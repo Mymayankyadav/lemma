@@ -1,13 +1,20 @@
 import {readFileSync} from 'node:fs';
 import type {BrowserContext, Page, Route} from '@playwright/test';
 import {parseReaderDocument, type ReaderSection} from '../../../src/reader/doc';
+import {splitTextSource} from '../../../src/pdf/text-source';
 
 export type ReaderFixtureSurface = Pick<Page, 'addInitScript' | 'route'>;
 
 const latex = readFileSync(new URL('../../fixtures/reader/reading-view.tex', import.meta.url), 'utf8');
 const pdf = readFileSync(new URL('../../fixtures/reader/rotated-source.pdf', import.meta.url));
+const tallPdf = readFileSync(new URL('../../fixtures/reader/tall-scan.pdf', import.meta.url));
+const figureArchive = Buffer.from(readFileSync(new URL('../../fixtures/reader/reading-pdf-figure.zip.b64', import.meta.url), 'utf8').trim(), 'base64');
+const nativeUpload = readFileSync(new URL('../../fixtures/reader/reading-native-upload.pdf', import.meta.url));
 const plot = JSON.parse(readFileSync(new URL('../../../contracts/v2/reader-figure.fixtures.json', import.meta.url), 'utf8')).valid[0];
 const article = parseReaderDocument(new File([latex], 'reading-view.tex'));
+const figureArticle = parseReaderDocument(new File([new Uint8Array(figureArchive)], 'reading-view.zip'));
+const storedSource = splitTextSource(latex, 'tex');
+const storedArticle = parseReaderDocument(new File([storedSource.pages.map(page => page.body).join('\n\n')], 'reading-view.tex'));
 const uuid = (n: number) => '88888888-8888-4888-8888-' + String(n).padStart(12, '0');
 const sourceId = {latex: uuid(1), pdf: uuid(2)};
 const at = '2026-12-05T10:00:00.000Z';
@@ -41,23 +48,34 @@ function bookRows(sections: ReaderSection[]) {
   return rows;
 }
 
-export async function readerFixture({localFigureAnchor = false}: {localFigureAnchor?: boolean} = {}) {
-  const parsed = await article;
+export async function readerFixture({localFigureAnchor = false, storedText = false, extensionlessPdf = false,
+  tallScan = false, pdfFigure = false, nativeNamedPdf = false}: {
+  localFigureAnchor?: boolean; storedText?: boolean; extensionlessPdf?: boolean; tallScan?: boolean;
+  pdfFigure?: boolean; nativeNamedPdf?: boolean;
+} = {}) {
+  const parsed = await (pdfFigure ? figureArticle : storedText ? storedArticle : article);
   const sections = bookRows(parsed.sections);
   const winding = sections.find(row => row.anchor === 'sec:winding')!;
   const example = sections.find(row => row.title === 'Reading the example')!;
   const cauchy = sections.find(row => row.anchor === 'sec:cauchy')!;
+  const nativeOutline = sections.map(row => ({title: row.title.slice(0, 200), page: row.ord, level: row.parent_id ? 1 : 0}));
+  const theorem = {...cauchy, id: uuid(49), parent_id: cauchy.id, kind: 'theorem', ord: 0,
+    anchor: 'thm:cauchy', title: 'Theorem 1.1 Integrals around a small loop', body: 'The integrals vanish.'};
+  if (pdfFigure) sections.push(theorem);
+  const textCitationPage = pdfFigure ? cauchy.ord : storedSource.outline.find(item => item.title === "Cauchy's theorem")!.page;
   const pdfSection = {
     ...winding, source_id: sourceId.pdf, id: uuid(50), parent_id: null, ord: 1, label: '2', anchor: 'compactness',
-    title: 'Compactness', body: '', page_from: 2, page_to: 3, minutes: {original: 1, explained: 1, crash: 1},
+    title: 'Compactness', body: '', page_from: tallScan ? 1 : 2, page_to: tallScan ? 1 : 3, minutes: {original: 1, explained: 1, crash: 1},
   };
   const positions = new Map<string, Row>([[sourceId.latex, {
     id: uuid(60), source_id: sourceId.latex, section_id: winding.id, layer: 'original', anchor: null, version: 1,
   }]]);
   const progress = new Map<string, Row>();
-  const positionHistory = new Map<string, string>();
+  const positionHistory = new Map<string, {at: string; actionNumber: number}>();
+  const positionOperations = new Map<string, string>();
   let commandCount = 0;
-  const receipts = new Map<string, unknown>();
+  const receipts = new Map<string, {status: string; operationId: string; actionNo: number; changed: {id: string; version: number}[]}>();
+  const receiptResources = new Map<string, string>();
   const figureHeading = 'Moving the origin between the loops';
   const originalEquationBlock = parsed.references['eq:winding'].blockId;
   const columns = Array.from({length: 32}, (_, index) => String(index + 1));
@@ -82,7 +100,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
       ] : []),
       '[^intuition]: This explanation uses the continuous choice of an angle along the curve.',
     ].join('\n\n'),
-    refs: [{kind: 'section', section_id: cauchy.id}], author: 'claude', handoff_id: uuid(62),
+    refs: [{kind: 'section', section_id: cauchy.id}, ...(storedText || pdfFigure ? [{kind: 'page', page: textCitationPage}] : [])], author: 'claude', handoff_id: uuid(62),
     stale: false, cleared: false, version: 1,
   };
   const figure = {
@@ -117,14 +135,15 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
     };
     await page.route('**/storage/v1/**', async route => {
       const path = new URL(route.request().url()).pathname;
-      const format = path.includes('reading-view.tex') ? 'latex' : 'pdf';
+      const nativePath = sourceId.latex + '.pdf';
+      const format = path.includes('reading-view.') || path.endsWith('/' + nativePath) ? 'latex' : 'pdf';
       if (route.request().method() === 'POST') {
         return route.fulfill({json: {signedURL: '/object/sign/sources/' + owner +
-          (format === 'latex' ? '/reading-view.tex' : '/sample.pdf') + '?token=fixture'}});
+          (format === 'latex' ? (pdfFigure ? '/' + nativePath : '/reading-view.tex') : '/sample.pdf') + '?token=fixture'}});
       }
       return route.fulfill(format === 'latex'
-        ? {body: latex, contentType: 'application/x-tex', headers: {'access-control-allow-origin': '*'}}
-        : {body: pdf, contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
+        ? {body: pdfFigure ? nativeUpload : latex, contentType: pdfFigure ? 'application/pdf' : 'application/x-tex', headers: {'access-control-allow-origin': '*'}}
+        : {body: tallScan ? tallPdf : pdf, contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
     });
     await page.route('**/rest/v1/**', async route => {
       const request = route.request();
@@ -149,22 +168,31 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
         });
         const row = {...p.target, ...p.patch, id: prior?.id ?? uuid(100 + commandCount), version: version + 1};
         store.set(key, row);
-        if (isPosition) positionHistory.set(row.id, new Date().toISOString());
         const receipt = {status: 'ok', operationId: p.operationId, actionNo: ++commandCount, changed: [{id: row.id, version: row.version}]};
+        if (isPosition) {
+          positionHistory.set(row.id, {at: new Date().toISOString(), actionNumber: receipt.actionNo});
+          positionOperations.set(p.target.source_id, p.operationId);
+        }
         receipts.set(p.operationId, receipt);
+        receiptResources.set(p.operationId, p.resource);
         return route.fulfill({json: receipt});
       }
       let data: unknown;
       switch (path) {
         case 'reader_books':
           data = [{source_id: source, project_id: projectId, title: isPdf ? 'Topology notes' : 'Complex Analysis',
-            page_count: isPdf ? 3 : null, structure_version: 1}];
+            page_count: isPdf ? (tallScan ? 1 : 3) : storedText ? storedSource.pageCount : pdfFigure ? nativeOutline.length : null, structure_version: 1}];
           break;
         case 'sources': {
-          const filename = isPdf ? 'sample.pdf' : 'reading-view.tex';
-          data = [{id: source, filename, storage_path: owner + '/' + filename, outline: [], has_text: !isPdf, projects: {slug: 'logic'}}];
+          const filename = isPdf ? (extensionlessPdf ? 'Topology notes' : nativeNamedPdf ? 'sample.tex' : 'sample.pdf') : pdfFigure ? 'reading-view.zip' : 'reading-view.tex';
+          const storage_path = !isPdf && storedText ? null : owner + '/' + (isPdf ? 'sample.pdf' : pdfFigure ? sourceId.latex + '.pdf' : filename);
+          const outline = isPdf ? [] : storedText ? storedSource.outline : pdfFigure ? nativeOutline : [];
+          data = [{id: source, filename, storage_path, outline, has_text: !isPdf, version: 1, projects: {slug: 'logic'}}];
           break;
         }
+        case 'source_pages':
+          data = !isPdf && storedText ? storedSource.pages : [];
+          break;
         case 'reader_sections':
           data = (isPdf ? [pdfSection] : sections).filter(row => !eq('id') || row.id === eq('id'));
           break;
@@ -183,12 +211,25 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
           data = [...progress.values()].filter(row => row.source_id === source &&
             (!sectionId || row.section_id === sectionId) && (!eq('layer') || row.layer === eq('layer')));
           break;
+        case 'command_receipts': {
+          const contains = url.searchParams.get('result');
+          const match = contains?.startsWith('cs.') ? JSON.parse(contains.slice(3)) as {status?: string; changed?: {id: string; version: number}[]} : {};
+          data = [...receipts.values()].filter(receipt =>
+            (!eq('operation_id') || receipt.operationId === eq('operation_id')) &&
+            (!eq('resource') || receiptResources.get(receipt.operationId) === eq('resource')) &&
+            (!eq('result->>actionNo') || String(receipt.actionNo) === eq('result->>actionNo')) &&
+            (!match.status || receipt.status === match.status) &&
+            (!match.changed || match.changed.every(expected => receipt.changed.some(row => row.id === expected.id && row.version === expected.version))))
+            .map(receipt => ({operation_id: receipt.operationId, status: receipt.status}));
+          break;
+        }
         case 'action_changes': {
           const row = JSON.parse(eq('row_pk') ?? '{}');
           const activeLayer = url.searchParams.get('actions.undone_by') === 'is.null' &&
             url.searchParams.get('actions.undoes') === 'is.null';
           const time = row.id === explained.id && !activeLayer ? '2026-12-07T10:00:00.000Z' : at;
-          data = [{actions: {created_at: positionHistory.get(row.id) ?? time}}];
+          const saved = positionHistory.get(row.id);
+          data = [{action_number: String(saved?.actionNumber ?? 0), actions: {created_at: saved?.at ?? time, undoes: null}}];
           break;
         }
         default:
@@ -198,7 +239,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
     });
   }
 
-  return {ids: sourceId, sections, winding, cauchy, example, pdfSection, originalEquationBlock, positions, progress, install};
+  return {ids: sourceId, sections, winding, cauchy, example, theorem, pdfSection, originalEquationBlock, textCitationPage, positions, positionOperations, progress, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {

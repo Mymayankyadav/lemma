@@ -1,9 +1,21 @@
 import {expect, test, type Page} from '@playwright/test';
 import axe from 'axe-core';
 import {newReaderPage, readerFixture, readerUrl} from './reader/fixture';
+import {positionPdfOffset} from '../../src/features/reader/shared/positionCache';
 
 const section = (page: Page) => page.getByRole('region', {name: /The winding number|Reading the example|Cauchy|Compactness/});
 const layer = (page: Page, name: string) => page.getByRole('group', {name: 'Reading layer'}).getByRole('button', {name});
+
+const originalPdfFrame = (page: Page) => page.locator('[data-reader-pdf-page]').first();
+async function displayedPdfOffset(page: Page) {
+  return originalPdfFrame(page).evaluate(frame => {
+    const pane = frame.closest<HTMLElement>('[data-reader-scroll]')!;
+    const header = pane.querySelector<HTMLElement>(':scope > [data-reader-scroll-heading]');
+    const top = Math.max(pane.getBoundingClientRect().top + pane.clientTop, header?.getBoundingClientRect().bottom ?? 0);
+    const bounds = frame.getBoundingClientRect();
+    return Math.max(0, (top - bounds.top) / bounds.height);
+  });
+}
 
 async function audit(page: Page) {
   await page.addScriptTag({content: axe.source});
@@ -24,7 +36,7 @@ for (const mode of modes) test.describe(mode.name, () => {
   test.use({viewport: mode.viewport, hasTouch: mode.hasTouch, serviceWorkers: 'block', deviceScaleFactor: 1});
 
   test('reads a LaTeX book, follows references, opens an original PDF and resumes', async ({page, browser, baseURL}) => {
-    const fixture = await readerFixture({localFigureAnchor: true});
+    const fixture = await readerFixture({localFigureAnchor: true, storedText: true, extensionlessPdf: true});
     await fixture.install(page);
     await page.goto(readerUrl(fixture.ids.latex));
     await expect(page.getByRole('heading', {level: 1, name: 'The winding number'})).toBeVisible();
@@ -50,7 +62,7 @@ for (const mode of modes) test.describe(mode.name, () => {
     await click(section(page).getByRole('link', {name: 'Footnote 1'}));
     await expect(section(page).getByRole('note', {name: 'Footnote 1'})).toBeVisible();
 
-    await click(section(page).getByRole('link', {name: 'Theorem 1.1', exact: true}));
+    await click(section(page).getByRole('link', {name: 'Theorem 1', exact: true}));
     await expect(page.getByRole('heading', {level: 1, name: "Cauchy's theorem"})).toBeVisible();
     await expect(section(page).locator('[data-reader-anchor]:focus')).toContainText('Integrals around a small loop');
     await page.keyboard.press('ArrowRight');
@@ -65,8 +77,17 @@ for (const mode of modes) test.describe(mode.name, () => {
     const figureHeading = section(page).getByRole('heading', {name: 'Moving the origin between the loops', exact: true});
     const plot = figureHeading.locator('..').getByRole('img', {name: 'The winding number'});
     await expect(plot).toBeVisible();
-    await click(section(page).getByRole('button', {name: 'Outside'}));
-    await expect(section(page).getByRole('button', {name: 'Outside'})).toHaveAttribute('aria-pressed', 'true');
+    const preset = section(page).getByRole('button', {name: 'Outside'});
+    await click(preset);
+    await expect(preset).toHaveAttribute('aria-pressed', 'true');
+    await preset.focus();
+    await page.keyboard.press('/');
+    await expect(page.getByRole('dialog', {name: 'Search book'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(preset).toBeFocused();
+    await page.keyboard.press('l');
+    await expect(layer(page, 'Crash')).toHaveAttribute('aria-pressed', 'true');
+    await click(layer(page, 'Explained'));
     const horizontalAreas = [section(page).getByRole('region', {name: 'Table'}), section(page).locator('pre.reader-code')];
     const focusedOffset = () => page.evaluate(() => document.activeElement?.scrollLeft ?? 0);
     for (const area of horizontalAreas) {
@@ -81,6 +102,12 @@ for (const mode of modes) test.describe(mode.name, () => {
     await expect(layer(page, 'Explained')).toHaveAttribute('aria-pressed', 'true');
     await expect(section(page).getByRole('note', {name: 'Footnote 1'}))
       .toContainText('This explanation uses the continuous choice of an angle along the curve.');
+    await click(page.getByRole('navigation', {name: 'Original citations'}).getByRole('link', {name: 'p. ' + fixture.textCitationPage, exact: true}));
+    await expect(layer(page, 'Original')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('heading', {level: 1, name: "Cauchy's theorem"})).toBeVisible();
+    await expect(section(page).locator('[data-reader-anchor]:focus')).toContainText("Cauchy's theorem");
+    await page.keyboard.press('ArrowRight');
+    await click(layer(page, 'Explained'));
     await click(page.getByRole('navigation', {name: 'Original citations'}).getByRole('link', {name: /Cauchy's theorem/}));
     await expect(layer(page, 'Original')).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('/');
@@ -157,8 +184,129 @@ for (const mode of modes) test.describe(mode.name, () => {
         await nextDevice.goto(readerUrl(fixture.ids.latex));
         await expect(nextDevice.getByRole('heading', {level: 1, name: 'Reading the example'})).toBeAttached();
         await expect.poll(() => section(nextDevice).evaluate(element => element.scrollTop)).toBeGreaterThan(100);
+        // Keep the laptop's query cache while the other device reads elsewhere.
+        await page.evaluate(() => {window.location.hash = '/projects';});
+        await expect(page.locator('.reader-frame')).toHaveCount(0);
+        await nextDevice.goto(readerUrl(fixture.ids.latex, fixture.winding.id));
+        await expect.poll(() => fixture.positions.get(fixture.ids.latex)?.section_id).toBe(fixture.winding.id);
+        await page.evaluate(book => {window.location.hash = '/read/' + book;}, fixture.ids.latex);
+        await expect(page.getByRole('heading', {level: 1, name: 'The winding number'})).toBeVisible();
       } finally {await other.close();}
     }
+  });
+
+  test('restores a point within a scanned PDF page after reload and on another viewport', async ({page, browser, baseURL}) => {
+    const fixture = await readerFixture({tallScan: true});
+    await fixture.install(page);
+    const visits = mode.layout === 'phone' ? [{query: '', offset: .4}, {query: '?layer=original&page=1', offset: .6}] : [{query: '', offset: .4}];
+    for (const visit of visits) {
+      await page.goto(readerUrl(fixture.ids.pdf, visit.query ? fixture.pdfSection.id : undefined, visit.query));
+      await expect(originalPdfFrame(page)).toBeVisible();
+      if (visit.query) await expect(page.getByRole('dialog', {name: 'Original page'})).toBeVisible();
+      const geometry = await originalPdfFrame(page).evaluate((frame, offset) => {
+        const pane = frame.closest<HTMLElement>('[data-reader-scroll]')!;
+        const header = pane.querySelector<HTMLElement>(':scope > [data-reader-scroll-heading]');
+        const top = Math.max(pane.getBoundingClientRect().top + pane.clientTop, header?.getBoundingClientRect().bottom ?? 0);
+        const bounds = frame.getBoundingClientRect();
+        pane.scrollTop += bounds.top - top + bounds.height * offset;
+        return {height: bounds.height, viewport: pane.clientHeight, selectable: frame.querySelector('.textLayer')?.textContent};
+      }, visit.offset);
+      expect(geometry.height).toBeGreaterThan(geometry.viewport * 2);
+      expect(geometry.selectable).toBe('');
+      await expect.poll(() => positionPdfOffset(fixture.positionOperations.get(fixture.ids.pdf) ?? '')).toBeCloseTo(visit.offset, 3);
+      await page.reload();
+      await expect(originalPdfFrame(page)).toBeVisible();
+      await expect.poll(() => displayedPdfOffset(page)).toBeCloseTo(visit.offset, 2);
+    }
+    const other = await browser.newContext({viewport: mode.layout === 'phone' ? {width: 1440, height: 900} : {width: 390, height: 844},
+      hasTouch: mode.layout !== 'phone', baseURL, serviceWorkers: 'block'});
+    try {
+      const device = await newReaderPage(other, fixture);
+      await device.goto(readerUrl(fixture.ids.pdf));
+      await expect(originalPdfFrame(device)).toBeVisible();
+      await expect.poll(() => displayedPdfOffset(device)).toBeCloseTo(visits.at(-1)!.offset, 2);
+    } finally {await other.close();}
+  });
+
+  test('typesets the saved native upload and follows its page citation', async ({page}) => {
+    const fixture = await readerFixture({pdfFigure: true});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.latex));
+    await expect(section(page).locator('.reader-theorem').first()).toBeVisible();
+    await expect(section(page).locator('.katex-mathml math').first()).toBeAttached();
+    const figure = section(page).locator('figure').filter({hasText: 'Embedded PDF plot'});
+    await expect(figure.getByRole('img', {name: 'Embedded PDF figure'})).toBeVisible();
+    await expect(figure.locator('figcaption')).toContainText('Embedded PDF plot');
+    await expect(figure.locator('.reader-pdf-bar')).toHaveCount(0);
+    await expect(figure.locator('[data-reader-pdf-page]')).toHaveCount(0);
+    await layer(page, 'Explained').click();
+    await page.getByRole('link', {name: 'p. ' + fixture.textCitationPage, exact: true}).click();
+    await expect(layer(page, 'Original')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('heading', {name: "Cauchy's theorem", level: 1})).toBeVisible();
+    await page.goto(readerUrl(fixture.ids.latex, fixture.theorem.id));
+    await expect(page.locator('.reader-section .reader-theorem-label')).toContainText('Integrals around a small loop');
+  });
+
+  test('counts PDF reading time after the page can be read', async ({page}) => {
+    const fixture = await readerFixture({tallScan: true});
+    let available = false;
+    await page.clock.install();
+    await fixture.install(page);
+    await page.route('**/storage/v1/**', route => !available && route.request().method() === 'GET'
+      ? route.fulfill({status: 404, headers: {'access-control-allow-origin': '*'}}) : route.fallback());
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, mode.layout === 'wide' ? '?layer=crash' : ''));
+    await expect(page.getByText('The original PDF could not be opened.')).toBeVisible();
+    await expect(page.getByRole('button', {name: 'Finish section'})).toHaveCount(0);
+    await page.clock.runFor(20_000);
+    available = true;
+    await page.getByRole('button', {name: 'Try again'}).click();
+    await expect(originalPdfFrame(page)).toBeVisible();
+    await page.clock.runFor(10_000);
+    const seconds = () => [...fixture.progress.values()].find(row => row.layer === 'original')?.seconds_read ?? 0;
+    await expect.poll(seconds).toBeGreaterThan(0);
+    expect(seconds()).toBeLessThanOrEqual(12);
+    expect([...fixture.progress.values()].some(row => row.layer === 'crash')).toBe(false);
+  });
+
+  if (mode.layout === 'phone') test('resumes extracted text after closing the cited PDF page', async ({page}) => {
+    const fixture = await readerFixture();
+    fixture.pdfSection.body = Array.from({length: 40}, (_, index) => 'Extracted paragraph ' + (index + 1) +
+      '. The finite subcover is an important construction in this section of the compactness notes.').join('\n\n');
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, '?layer=original&page=2'));
+    await expect(page.getByRole('img', {name: 'Original PDF page 2'})).toBeVisible();
+    await page.getByRole('button', {name: 'Close original page'}).click();
+    const scroller = section(page);
+    await scroller.getByText(/Extracted paragraph 12\./).evaluate(paragraph => {
+      const pane = paragraph.closest<HTMLElement>('[data-reader-scroll]')!;
+      pane.scrollTop = paragraph.getBoundingClientRect().top - pane.getBoundingClientRect().top + 8;
+    });
+    await expect.poll(() => fixture.positions.get(fixture.ids.pdf)?.anchor?.exact).toBeTruthy();
+    const before = await scroller.evaluate(pane => pane.scrollTop);
+    await page.reload();
+    await expect(scroller.getByText(/Extracted paragraph 12\./)).toBeInViewport();
+    await expect(page.getByRole('dialog', {name: 'Original page'})).toHaveCount(0);
+    expect(Math.abs(await scroller.evaluate(pane => pane.scrollTop) - before)).toBeLessThan(16);
+  });
+
+  test('keeps search and layer shortcuts available from the original PDF controls', async ({page}) => {
+    const fixture = await readerFixture({nativeNamedPdf: true});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, '?layer=original&page=2'));
+    const nextPage = page.getByRole('button', {name: 'Next page'});
+    await expect(nextPage).toBeEnabled();
+    await nextPage.focus();
+    await page.keyboard.press('l');
+    await expect(layer(page, 'Explained')).toHaveAttribute('aria-pressed', 'true');
+    await layer(page, 'Original').click();
+    await expect(nextPage).toBeEnabled();
+    await nextPage.focus();
+    await page.keyboard.press('/');
+    const search = page.getByRole('dialog', {name: 'Search book'});
+    await expect(search).toBeVisible();
+    await expect(search.getByRole('button', {name: 'Close search book'})).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(search).toHaveCount(0);
   });
 
   for (const theme of ['light', 'dark'] as const) test('captures and audits ' + theme, async ({page}, info) => {

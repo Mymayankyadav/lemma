@@ -8,6 +8,7 @@ import type {SectionContent} from '../shared/readingContent';
 import {indexSections, resolveReadingVisit, siblingSections, type ReadingPosition, type ProgressChange, type ReaderBook} from '../shared/readingModel';
 import {getMode} from '../../../data/mode';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
+import {PROGRESS_FLUSH_MS} from '../shared/readingPosition';
 import ReaderFrame from './ReaderFrame';
 import ReadingView from './ReadingView';
 import {CrashPlanReading, PlanPage, useCrashPlanNavigation} from '../plan/PlanPage';
@@ -24,6 +25,11 @@ function Empty({message, onRetry}: {message: string; onRetry?: () => void}) {
 }
 
 export default function Page() {
+  const location = useLocation();
+  return <ReadingPage key={location.key}/>;
+}
+
+function ReadingPage() {
   const {book: bookId = '', section: sectionId} = useParams();
   const location = useLocation();
   const planRedirect = useCrashPlanNavigation(bookId);
@@ -31,26 +37,51 @@ export default function Page() {
   const queryClient = useQueryClient();
   const owner = authOwner() ?? readDeviceSession()?.ownerId ?? null;
   const bookKey = useMemo(() => ['reader-book', owner, bookId], [owner, bookId]);
-  const bookQuery = useQuery({queryKey: bookKey, queryFn: () => liveReader.book(bookId), enabled: !demo, refetchOnWindowFocus: false});
+  const bookQuery = useQuery({queryKey: bookKey, queryFn: () => liveReader.book(bookId), enabled: !demo,
+    staleTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false});
+  const [hasOpened, setHasOpened] = useState(false);
+  useEffect(() => {
+    if (bookQuery.isFetchedAfterMount && !bookQuery.isFetching && !bookQuery.isError) setHasOpened(true);
+  }, [bookQuery.isFetchedAfterMount, bookQuery.isFetching, bookQuery.isError]);
   const book = bookQuery.data;
   const openedBook = book?.id;
+  const openedOwner = book?.ownerId;
   const index = useMemo(() => indexSections(book?.sections ?? []), [book?.sections]);
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const readingQuery = new URLSearchParams(query);
   readingQuery.delete('plan');
   const returnTo = location.pathname + (readingQuery.toString() ? '?' + readingQuery : '');
   useEffect(() => {
-    if (demo || !openedBook) return;
+    if (demo || !openedBook || !openedOwner || !hasOpened) return;
+    let active = true, resuming = false;
+    const resumePosition = async () => {
+      if (resuming) return;
+      resuming = true;
+      try {
+        const saved = await liveReader.resumePosition(openedBook, openedOwner);
+        if (active && saved) queryClient.setQueryData<ReaderBook | null>(bookKey, old => lastReadingPosition(old, saved));
+      } catch { /* Keep the pending observation for the next reconnect or tick. */ }
+      finally {resuming = false;}
+    };
+    void resumePosition();
+    const interval = window.setInterval(() => {void resumePosition();}, PROGRESS_FLUSH_MS);
+    window.addEventListener('online', resumePosition);
     void liveReader.resumeProgress(openedBook, progress => {
       queryClient.setQueryData<ReaderBook | null>(bookKey, old => updateBookProgress(old, progress));
-    }).then(() => resumeCrashPlanReading(openedBook)).then(() => {
+    }, openedOwner).then(() => resumeCrashPlanReading(openedBook, openedOwner)).then(() => {
       void queryClient.invalidateQueries({queryKey: ['reader-crash-plan', bookKey[1], openedBook]});
     }).catch(() => {});
-  }, [demo, openedBook, bookKey, queryClient]);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('online', resumePosition);
+    };
+  }, [demo, openedBook, openedOwner, hasOpened, bookKey, queryClient]);
   // A saved position should choose the initial bare-route visit only. Autosaving must not move the reader.
   return <ReaderFrame>{planRedirect ? <Navigate to={planRedirect} state={location.state} replace/> :
-    demo ? <Empty message="Open your signed-in library to read a book."/> : bookQuery.isError && !book ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
-    bookQuery.isPending ? <Empty message="Opening book…"/> :
+    demo ? <Empty message="Open your signed-in library to read a book."/> :
+    !hasOpened && bookQuery.isError ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
+    !hasOpened ? <Empty message="Opening book…"/> :
     !book ? <Empty message="Book unavailable."/> :
     query.get('plan') !== '1' && (query.has('checkId') || query.has('questionId')) ?
       <PlanParagraphVisit key={location.key} book={book} query={query} bookKey={bookKey}>
@@ -85,7 +116,7 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
   const [finishedInReader, setFinishedInReader] = useState(false);
   const section = visit.section;
   const planId = query.get('planId'), blockId = query.get('blockId');
-  const loadPdf = useCallback(() => liveReader.pdfUrl(book.id), [book.id]);
+  const loadPdf = useCallback(() => liveReader.pdfUrl(book.id, book.ownerId), [book.id, book.ownerId]);
   const content = useQuery({
     queryKey: [...bookKey, 'section', section?.id, book.structureVersion],
     queryFn: () => liveReader.section(book, section!),
@@ -101,7 +132,7 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
   const checkFinish = !!(!finishedInReader && canRead && alreadyRead && planId && section && !siblingSections(index, section).next);
   const finishEligibility = useQuery({
     queryKey: [...bookKey, 'finish-plan-section', planId, blockId, section?.id],
-    queryFn: () => canFinishCrashPlanSection(book.id, planId!, blockId, section!.id),
+    queryFn: () => canFinishCrashPlanSection(book.id, planId!, blockId, section!.id, book.ownerId),
     enabled: checkFinish, staleTime: 0,
   });
   async function savePosition(position: ReadingPosition) {
@@ -112,12 +143,12 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
       // can now resume from the position read after its initial jump.
       window.history.replaceState({...window.history.state, readerVisitedTarget: entry}, '');
     }
-    const saved = await liveReader.savePosition(book.id, position);
+    const saved = await liveReader.savePosition(book.id, position, book.ownerId);
     if (saved) queryClient.setQueryData<ReaderBook | null>(bookKey, old => lastReadingPosition(old, saved));
   }
   async function saveProgress(change: ProgressChange) {
-    const intent = rememberCrashPlanReading(book.id, planId, blockId, change);
-    const progress = await liveReader.saveProgress(book.id, change);
+    const intent = rememberCrashPlanReading(book.id, planId, blockId, change, book.ownerId);
+    const progress = await liveReader.saveProgress(book.id, change, book.ownerId);
     queryClient.setQueryData<ReaderBook | null>(bookKey, old => updateBookProgress(old, progress));
     try {
       await saveCrashPlanReading(book.id, planId, change, intent);

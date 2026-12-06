@@ -8,7 +8,7 @@ import {FullscreenPaper} from './FullscreenPaper';
 import {clearPadInk,initializePadInk,padStrokePath,replacePadStrokes,undoPadInk,withPadStrokeBrush,type PadInkHistory,type PadStrokes} from '../../ui/v7/ink/ink';
 import {drawingStrokeColor,inkBounds,rasterizeInk,reencodePhoto} from '../../ui/v7/ink/images';
 import {TUTOR_ATTACHMENT_COUNT,type TutorAttachment,type TutorDrawingInk,type TutorImageDraft} from '../../data/tutor/attachment-types';
-import {assertTutorInkScope,editInkDraft,emptyInk,finishStagedDrawing,keepDraftImage,readInkDraft,readTutorImage,writeInkDraft,
+import {assertTutorInkScope,editInkDraft,emptyInk,finishStagedDrawing,keepDraftImage,readInkDraft,readTutorImage,writeInkEdit,updateInkDraft,
   type InkDraft,type InkRecovery,type TutorInkScope} from '../../data/tutor/ink-storage';
 import {MathText} from '../../ui/MathText';
 import {EQUATION_MODEL,EQUATION_MODEL_BYTES} from './input/equationModel';
@@ -16,11 +16,14 @@ import {EquationDownloadRequired,equationModelCached,recognizeEquation} from './
 import './scratchpad.css';
 
 const openingInk:InkRecovery={draft:emptyInk,status:'loading'};
-export function useTutorInk(scope:TutorInkScope,enabled:boolean) {
+export function useTutorInk(scope:TutorInkScope,enabled:boolean,retention?:{
+  keep:(ids:readonly string[])=>void;visible:(draft:InkDraft)=>InkDraft;
+}) {
   const [recovery,setRecovery] = useState(openingInk);
   const [error,setError] = useState('');
   const latest=useRef(openingInk), pending=useRef<Promise<unknown>>(Promise.resolve());
-  const mounted=useRef<{scope:TutorInkScope}|null>(null),readAttempt=useRef(0);
+  const mounted=useRef<{scope:TutorInkScope;saved:InkDraft;stored:InkDraft}|null>(null),readAttempt=useRef(0);
+  const retain=useRef(retention);retain.current=retention;
   const publish=useCallback((value:InkRecovery)=>{
     latest.current=value;
     setRecovery(value);
@@ -32,27 +35,69 @@ export function useTutorInk(scope:TutorInkScope,enabled:boolean) {
     const current=()=>mounted.current===binding&&readAttempt.current===attempt;
     publish({draft:latest.current.draft,status:'loading'});
     void pending.current.catch(()=>{}).then(()=>current()?readInkDraft(scope):undefined).then(draft=>{
-      if(current()&&draft)publish({draft,status:'ready'});
+      if(current()&&draft){
+        const visible=retain.current?.visible(draft)??draft;
+        binding.saved=visible;
+        binding.stored=draft;
+        publish({draft:visible,status:'ready'});
+      }
     }).catch(()=>{if(current())publish({...latest.current,status:'failed'});});
   },[enabled,publish,scope]);
   useLayoutEffect(()=>{
     if(!enabled)return;
-    mounted.current={scope};
+    mounted.current={scope,saved:emptyInk,stored:emptyInk};
     latest.current=openingInk;
     retry();
     return ()=>{mounted.current=null;};
   },[scope,enabled,retry]);
-  const update=useCallback(async (change:InkDraft|((draft:InkDraft)=>InkDraft))=>{
+  const update=useCallback(async (change:InkDraft|((draft:InkDraft)=>InkDraft),options:{latestStored?:boolean}={})=>{
     const binding=mounted.current, current=latest.current;
     assertTutorInkScope(scope);
     if(!enabled||binding?.scope!==scope||current.status!=='ready')throw new Error('Reopen the saved images first.');
-    const next=typeof change==='function'?change(current.draft):change;
-    if(next===current.draft)return pending.current;
-    publish({draft:next,status:'ready'});
-    pending.current=pending.current.catch(()=>{}).then(()=>writeInkDraft(scope,next));
+    const cleanup=options.latestStored&&typeof change==='function'?change:undefined;
+    const next=cleanup?current.draft:typeof change==='function'?change(current.draft):change;
+    if(next===current.draft&&!cleanup)return pending.current;
+    if(next!==current.draft){
+      if(next.photos!==current.draft.photos){
+        const ids=new Set(current.draft.photos.map(photo=>photo.id));
+        retain.current?.keep(next.photos.filter(photo=>!ids.has(photo.id)).map(photo=>photo.id));
+      }
+      publish({draft:next,status:'ready'});
+    }
+    let refresh=false;
+    const writing=pending.current.catch(()=>{}).then(async()=>{
+      if(cleanup){
+        // The visible legacy draft can omit photos that are still held by a peer.
+        // Compute removals from the canonical row and publish its local projection.
+        refresh=cleanup(binding.stored)!==binding.stored||
+          Boolean(retain.current&&retain.current.visible(current.draft)!==current.draft);
+        const stored=await updateInkDraft(scope,draft=>{
+          const updated=cleanup(draft);
+          refresh ||= updated!==draft;
+          return updated;
+        });
+        binding.stored=stored;
+        return stored;
+      }
+      // A later write includes earlier local edits that failed to reach storage.
+      const stored=await writeInkEdit(scope,binding.saved,next);
+      binding.saved=next;
+      binding.stored=stored;
+      return stored;
+    });
+    pending.current=writing;
     try {
-      await pending.current;
-      if(mounted.current===binding)setError('');
+      const stored=await writing;
+      if(mounted.current===binding){
+        // A later local edit owns the view; otherwise show the fresh row so a
+        // concurrent tab's retained images remain available after cleanup.
+        if(cleanup&&refresh&&latest.current===current){
+          const visible=retain.current?.visible(stored)??stored;
+          binding.saved=visible;
+          publish({draft:visible,status:'ready'});
+        }
+        setError('');
+      }
     } catch(error) {
       if(mounted.current===binding)setError('The drawing is open here. This device could not save it.');
       throw error;

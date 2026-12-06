@@ -5,7 +5,7 @@ The project rules are in https://github.com/Mymayankyadav/lemma-control/blob/mai
 Read CURRENT.md and the notes in docs/current/ before you change code.
 
 ## Names
-- Builders: `chat-<n>#<tag>` (chats: choose a 4-character tag of random lowercase letters or digits at your first run and keep it for the conversation) or `codex-<order id>` (Codex). Reviewers: `codex-<order id>`. `ci` and `owner-setup*` are reserved.
+- Builders: `chat-<n>#<tag>` (chats: choose a 4-character tag of random lowercase letters or digits at your first run and keep it for the conversation) or `codex-<order id>` (Codex). Reviewers: `codex-<order id>`, or `claude-<order id>` for a task the board marks `crew: claude` (Claude sessions Control starts for that order; Owner, 6 Dec 2026). `ci` and `owner-setup*` are reserved.
 - Session lock (unchanged): CI remembers the last tag and time seen for each chat-<n>. If a different tag uses the same chat-<n> within 3 hours, its PR fails `scope` and its verdicts are ignored. Choose another number.
 - Every commit carries the trailer `Agent: <your name>`.
 
@@ -43,7 +43,7 @@ CI creates incidents and names them by failure signature. Before acting on any f
 CI merges. Agents never merge, never update a branch from main for the sake of merging, and never remove labels (except a reviewer removing `ready` with `Rework`).
 - Ready: after meeting Done, add the `ready` label and comment `Ready · Head: <full 40-character lowercase sha>` with `Agent: <name>` on the next line, right after your last push. A continuation builder posts it under its own name. Any push voids Ready and verdicts.
 - Verdicts come only from reviewers started by an order in `lemma-control`. First line `Approve`, `Fixed, re-review`, `Rework` or `Spec question`; second line `Order: <id> · Head: <sha> · Agent: <name>`. Rubric: `lemma-control/REVIEW.md`.
-- CI merges when Ready, the required approvals (2 for 🔒 tasks, else 1) and green `scope` and `fast-gate` name the same head, each approval comes from a distinct `order-reviewer` order in `lemma-control` and is signed `codex-<that order>`, the approver authored no commit in the PR, the PR has the `ready` label and no `hold` label, and no S0 is open.
+- CI merges when Ready, the required approvals (2 for 🔒 tasks, else 1) and green `scope` and `fast-gate` name the same head, each approval comes from a distinct `order-reviewer` order in `lemma-control` and is signed `codex-<that order>` (or `claude-<that order>`), the approver authored no commit in the PR, the PR has the `ready` label and no `hold` label, and no S0 is open.
 - Additional scrutiny applies to `supabase/**` (automatic production deployment), default-on flags and captures in `ci/review-required.json`. For v6 captures compare each changed PNG with the same-named mockup in `docs/v6/screens/`; for v7 apply the Owner-approved reference and gallery rules.
 - Request changes only for a blocking finding in REVIEW.md; never for a merge conflict or style.
 - `rules:` PRs are merged by the Owner or Control only. Revert and calibration PRs keep their own CI path.

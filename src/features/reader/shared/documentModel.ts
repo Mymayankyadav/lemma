@@ -1,5 +1,5 @@
-import type {ReaderDocument, ReaderSection} from '../../../reader/doc';
-import {locationTarget, type ReadingReferences} from './readingContent';
+import type {ReaderBlock, ReaderDocument, ReaderSection} from '../../../reader/doc';
+import {locationTarget, textParts, type ReadingReferences} from './readingContent';
 import {indexAnchors, type ReadingSection, type ReadingTarget} from './readingModel';
 
 function flatten(sections: ReaderSection[]) {
@@ -62,6 +62,26 @@ export function indexOriginal(document: ReaderDocument, stored: ReadingSection[]
   return {document, sections, originals};
 }
 
+export function indexedSectionBlocks(indexed: ReturnType<typeof indexOriginal>, row: ReadingSection) {
+  const direct = indexed.originals.get(row.id);
+  if (direct || !row.parentId) return direct?.blocks;
+  const parent = indexed.originals.get(row.parentId);
+  if (!parent) return undefined;
+  // The Library stores theorem children as their own rows. Their typed blocks
+  // still belong to the parent in the parsed document.
+  const blockId = row.anchor && (indexed.document.references[row.anchor]?.blockId ?? row.anchor);
+  const theorems = [...textParts(parent.blocks)].flatMap(({block}) =>
+    block.type === 'theorem' && block.kind === row.kind ? [block] : []);
+  const anchored = theorems.find(block => block.id === blockId);
+  if (anchored) return [anchored];
+  const matches = theorems.filter(block => {
+    const name = block.name ?? block.kind[0].toUpperCase() + block.kind.slice(1);
+    const title = [name, block.number, block.title].filter(Boolean).join(' ');
+    return block.page === (row.pageFrom ?? undefined) && key(title) === key(row.title);
+  });
+  return matches.length === 1 ? matches : undefined;
+}
+
 export function bookReferences(stored: ReadingSection[], indexed: ReturnType<typeof indexOriginal> | null): ReadingReferences {
   const names = new Map<string, ReadingTarget>();
   const anchors = indexAnchors(stored, section => section.anchor);
@@ -83,6 +103,90 @@ export function bookReferences(stored: ReadingSection[], indexed: ReturnType<typ
 
 export function documentBlocks(doc: ReaderDocument) {
   return flatten(doc.sections).flatMap(({section}) => section.blocks);
+}
+
+/** Native imports index virtual pages in the same order as their parsed sections. */
+export function nativePageTarget(indexed: ReturnType<typeof indexOriginal>, outline: readonly {title: string; page: number}[]) {
+  const sections = flatten(indexed.document.sections);
+  const starts: {page: number; target: ReadingTarget}[] = [];
+  let cursor = 0;
+  for (const {title, page} of outline) {
+    const at = sections.findIndex(({section}, index) => index >= cursor && section.title.slice(0, 200) === title);
+    if (at < 0) continue;
+    cursor = at + 1;
+    const {section} = sections[at];
+    const sectionId = indexed.sections.get(section.id);
+    if (sectionId) starts.push({page, target: {sectionId, anchor: section.blocks[0]?.id}});
+  }
+  starts.reverse();
+  return (page: number) => starts.find(start => start.page <= page)?.target;
+}
+
+function pagePartKey({block, text}: {block: ReaderBlock; text: string}) {
+  const image = block.type === 'figure' ? block.image ?? block.images?.[0] : undefined;
+  // The importer strips NUL bytes from text, leaving distinct keys for image targets.
+  return key(text) || (image ? '\0' + image + '\0' : '');
+}
+
+/** Virtual text pages retain whole-document IDs and section ownership. */
+export function textPageTargets(
+  indexed: ReturnType<typeof indexOriginal>, pages: {page: number; document: ReaderDocument}[], outline: readonly {page: number}[],
+  outlineTarget?: (page: number) => ReadingTarget | undefined,
+) {
+  const entries = flatten(indexed.document.sections).flatMap(({section}) => {
+    const sectionId = indexed.sections.get(section.id);
+    return sectionId ? [...textParts(section.blocks)].map(part => ({block: part.block, text: pagePartKey(part), sectionId})) : [];
+  }).filter(entry => entry.text);
+  const targets = new Map<number, ReadingTarget>();
+  if (!entries.length) return targets;
+  const starts = new Set(outline.map(item => item.page));
+  const fragments = pages.map(page => ({
+    page: page.page, parts: [...textParts(documentBlocks(page.document))].map(part => ({...part, text: pagePartKey(part)})).filter(part => part.text),
+  }));
+  const runs = [{page: 0, start: 0}];
+  let nextHeading = 0;
+  for (const fragment of fragments) {
+    if (!starts.has(fragment.page)) continue;
+    const heading = fragment.parts.find(part => part.block.type === 'heading');
+    if (!heading || heading.block.type !== 'heading') continue;
+    const level = heading.block.level;
+    const start = entries.findIndex((entry, index) => index >= nextHeading && entry.block.type === 'heading' &&
+      entry.block.level === level && entry.text === heading.text);
+    if (start < 0) continue;
+    runs.push({page: fragment.page, start});
+    nextHeading = start + 1;
+  }
+  let runIndex = -1, cursor = 0;
+  let spans: {start: number; end: number; target: ReadingTarget}[] = [];
+  let source = '';
+  for (const fragment of fragments) {
+    let current = 0;
+    while (current + 1 < runs.length && runs[current + 1].page <= fragment.page) current++;
+    if (current !== runIndex) {
+      runIndex = current;
+      cursor = 0;
+      let offset = 0;
+      const run = entries.slice(runs[current].start, runs[current + 1]?.start);
+      spans = run.map(entry => {
+        const start = offset;
+        offset += entry.text.length + 1;
+        return {start, end: offset - 1, target: {sectionId: entry.sectionId, anchor: entry.block.id}};
+      });
+      source = run.map(entry => entry.text).join(' ');
+    }
+    let target: ReadingTarget | undefined;
+    for (const part of fragment.parts) {
+      const at = source.indexOf(part.text, cursor);
+      if (at < 0) continue;
+      target ??= spans.find(span => span.start <= at && at < span.end)?.target;
+      cursor = at + part.text.length;
+    }
+    // A chunk can cut a code fence or TeX environment. Its run's heading is
+    // still a valid Original anchor when the standalone fragment cannot match.
+    const fallback = outlineTarget?.(fragment.page) ?? spans[0]?.target;
+    if (target ?? fallback) targets.set(fragment.page, (target ?? fallback)!);
+  }
+  return targets;
 }
 
 export function localDocumentReferences(document: ReaderDocument, sectionId: string): ReadingReferences {

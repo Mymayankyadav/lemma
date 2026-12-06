@@ -17,18 +17,18 @@ export type CrashPlanExam = {id: string; title: string; startsAt: string | null;
 export type CrashPlanProgress = ReadingProgress & {planId: string; blockId: string; state: 'reading' | 'done'};
 export type CrashPlanReplacement = PlanBlockReplacement & {planId: string};
 type ReadingIdentity = PlanIdentity & {owner: string};
-type ReadSection = {section_id: string; layer: ReadingLayer};
-type BlockWithReadSections = ReaderPlanBlock & {read_sections?: ReadSection[]};
+type ReadSection = NonNullable<ReaderPlanBlock['read_sections']>[number];
 
-function readSections(block: BlockWithReadSections): readonly ReadSection[] {
+function readSections(block: ReaderPlanBlock): readonly ReadSection[] {
   return block.read_sections ?? [];
 }
 
-function account(): ReadingIdentity {
+function account(expectedOwner?: string): ReadingIdentity {
   const session = readDeviceSession();
   const owner = authOwner() ?? session?.ownerId;
   const generation = authGeneration();
   if (!owner || authSignedOut()) throw new Error('Sign in to open a crash plan.');
+  if (expectedOwner && expectedOwner !== owner) throw new Error('The signed-in account changed. Reopen the book to continue.');
   return {
     owner,
     key: JSON.stringify([owner, session?.sessionId ?? null]),
@@ -60,7 +60,7 @@ async function all<T>(identity: PlanIdentity, read: (request: ReaderPageRequest)
 }
 
 export async function loadCrashPlanData(book: LiveReadingBook) {
-  const identity = account();
+  const identity = account(book.ownerId);
   await resumeCrashPlanReading(book.id);
   identity.verify();
   const metadata = await reader.readBook(book.id);
@@ -288,8 +288,8 @@ function scopedPlanProgress(identity: ReadingIdentity, bookId: string, plans: Re
   return [...scoped.values()];
 }
 
-export async function canFinishCrashPlanSection(bookId: string, planId: string, blockId: string | null, sectionId: string) {
-  const identity = account();
+export async function canFinishCrashPlanSection(bookId: string, planId: string, blockId: string | null, sectionId: string, owner?: string) {
+  const identity = account(owner);
   const plans = await all(identity, request => reader.listPlans(bookId, request));
   identity.verify();
   const plan = plans.find(row => row.id === planId);
@@ -302,9 +302,11 @@ export async function canFinishCrashPlanSection(bookId: string, planId: string, 
   return !progress.some(row => row.section_id === sectionId && readLayers.has(row.layer) && row.status === 'done');
 }
 
-export function rememberCrashPlanReading(bookId: string, planId: string | null, blockId: string | null, change: ProgressChange) {
+export function rememberCrashPlanReading(bookId: string, planId: string | null, blockId: string | null, change: ProgressChange, owner?: string) {
   if (!planId || (!change.finished && !change.seconds)) return undefined;
-  const identity = account();
+  // An outgoing reader can still queue ordinary book progress for its original owner.
+  if (owner && (authSignedOut() || owner !== (authOwner() ?? readDeviceSession()?.ownerId))) return undefined;
+  const identity = account(owner);
   const reading = {bookId, planId, blockId: blockId || null, sectionId: change.sectionId, layer: change.layer};
   const localSeconds = change.seconds && !sharedReading.observe(identity.owner, reading, change.seconds) ? change.seconds : 0;
   if (change.finished) return readingJournal.remember(identity.key, reading, localSeconds);
@@ -385,8 +387,8 @@ export async function saveCrashPlanReading(bookId: string, planId: string | null
   }
 }
 
-export async function resumeCrashPlanReading(bookId: string) {
-  const identity = account();
+export async function resumeCrashPlanReading(bookId: string, owner?: string) {
+  const identity = account(owner);
   const key = JSON.stringify([identity.key, bookId]);
   const existing = readingRestores.get(key);
   if (existing) return existing;

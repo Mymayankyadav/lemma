@@ -125,6 +125,7 @@ export interface ReaderPlanBlock {
   minutes: number;
   state: ReaderPlanBlockState;
   check_id?: string | null;
+  read_sections?: {section_id: string; layer: ReaderLayer}[];
 }
 export interface ReaderPlan extends ReaderRecord {
   goal: ReaderPlanGoal;

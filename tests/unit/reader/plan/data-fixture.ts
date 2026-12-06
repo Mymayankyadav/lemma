@@ -43,9 +43,10 @@ function block(blockId: string, sectionId: string, state: ReaderPlanBlock['state
 }
 
 function fixture() {
+  const ownerId = `plan-data-fixture-owner-${++nextOwner}`;
   const cached: LiveReadingBook = {
-    id: bookId, title: 'Cached book', returnTo: '/p/algebra', pdf: false, structureVersion: 1, pageCount: null,
-    source: {filename: 'old.tex', storage_path: null, outline: [], has_text: true, projects: {slug: 'algebra'}},
+    id: bookId, ownerId, title: 'Cached book', returnTo: '/p/algebra', pdf: false, structureVersion: 1, pageCount: null,
+    source: {filename: 'old.tex', storage_path: null, outline: [], has_text: true, projects: {slug: 'algebra'}, version: 1},
     sections: [{id: sectionA, title: 'First', parentId: null, ord: 1, kind: 'section', minutes: {original: 20}}],
     position: null, progress: [],
   };
@@ -71,7 +72,7 @@ function fixture() {
   const receipts = new Map<string, {command: ReaderCommand; receipt: ReaderReceipt}>();
   function checkBook(requestedBook: string) {assert.equal(requestedBook, bookId);}
   return {
-    ownerId: `plan-data-fixture-owner-${++nextOwner}`,
+    ownerId,
     sessionId: 'fixture-session',
     cached,
     state,
@@ -555,6 +556,17 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     const replanned = replanBlocks({sections: loaded.sections, plan: loaded.plans[0], progress, nowMs});
     assert.deepEqual(replanned.map(row => [row.id, row.minutes, row.state]), [[blockA, 20, 'doing']]);
     assert.deepEqual(replanBlocks({sections: loaded.sections, plan: {...loaded.plans[0], blocks: replanned}, progress, nowMs}), replanned);
+  });
+
+  test('an outgoing reader cannot read plans or journal a plan finish under the new account', async () => {
+    const {model: oldBook} = setup();
+    const {session, shared} = setup();
+    const change: ProgressChange = {sectionId: sectionA, layer: 'original', seconds: 15, finished: true};
+    assert.equal(data.rememberCrashPlanReading(bookId, planId, blockA, change, oldBook.ownerId), undefined);
+    assert.equal(session.length + shared.length, 0);
+    await assert.rejects(data.canFinishCrashPlanSection(bookId, planId, blockA, sectionA, oldBook.ownerId), /account changed/);
+    await assert.rejects(data.resumeCrashPlanReading(bookId, oldBook.ownerId), /account changed/);
+    await assert.rejects(data.loadCrashPlanData(oldBook.cached), /account changed/);
   });
 
   test('a pending reading intent cannot act under a different account with the same book and plan IDs', async () => {

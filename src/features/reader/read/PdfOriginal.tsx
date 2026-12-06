@@ -10,7 +10,9 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 type PageProps = {
   loadUrl: () => Promise<string | null>;
   page: number;
-  onPage: (page: number) => void;
+  onPage?: (page: number) => void;
+  label?: string;
+  onReady?: (frame: HTMLElement, page: number) => (() => void) | undefined;
 };
 
 function useWidth() {
@@ -27,7 +29,7 @@ function useWidth() {
   return {ref, width};
 }
 
-export default function PdfOriginal({loadUrl, page, onPage}: PageProps) {
+export default function PdfOriginal({loadUrl, page, onPage, label, onReady}: PageProps) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{pdf: PDFDocumentProxy} | {pdf: null; error: string} | null>(null);
   useEffect(() => {
@@ -62,7 +64,7 @@ export default function PdfOriginal({loadUrl, page, onPage}: PageProps) {
   </div>;
   const shown = Math.min(Math.max(1, page), result.pdf.numPages);
   return <div className="reader-pdf">
-    <div className="reader-pdf-bar" aria-label="PDF page controls">
+    {onPage && <div className="reader-pdf-bar" aria-label="PDF page controls">
       <button type="button" className="reader-icon" aria-label="Previous page" disabled={shown <= 1} onClick={() => onPage(shown - 1)}>
         <ChevronLeft aria-hidden="true" size={18}/>
       </button>
@@ -70,15 +72,20 @@ export default function PdfOriginal({loadUrl, page, onPage}: PageProps) {
       <button type="button" className="reader-icon" aria-label="Next page" disabled={shown >= result.pdf.numPages} onClick={() => onPage(shown + 1)}>
         <ChevronRight aria-hidden="true" size={18}/>
       </button>
-    </div>
-    <PdfPage key={shown} pdf={result.pdf} number={shown}/>
+    </div>}
+    <PdfPage key={shown} pdf={result.pdf} number={shown} label={label} onReady={onReady}/>
   </div>;
 }
 
-function PdfPage({pdf, number}: {pdf: PDFDocumentProxy; number: number}) {
+function PdfPage({pdf, number, label, onReady}: {pdf: PDFDocumentProxy; number: number} & Pick<PageProps, 'label' | 'onReady'>) {
   const {ref, width} = useWidth();
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [painted, setPainted] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (painted && status === 'ready') return onReady?.(painted, number);
+  }, [painted, status, number, onReady]);
 
   useEffect(() => {
     if (!width) return;
@@ -88,6 +95,7 @@ function PdfPage({pdf, number}: {pdf: PDFDocumentProxy; number: number}) {
     let paint: ReturnType<PDFPageProxy['render']> | undefined;
     let text: TextLayer | undefined;
     setStatus('loading');
+    setPainted(null);
 
     void (async () => {
       try {
@@ -105,11 +113,11 @@ function PdfPage({pdf, number}: {pdf: PDFDocumentProxy; number: number}) {
         canvas.width = Math.max(1, Math.floor(viewport.width * output));
         canvas.height = Math.max(1, Math.floor(viewport.height * output));
         canvas.setAttribute('role', 'img');
-        canvas.setAttribute('aria-label', 'Original PDF page ' + number);
+        canvas.setAttribute('aria-label', label ?? 'Original PDF page ' + number);
         const selectable = document.createElement('div');
         selectable.className = 'textLayer';
         selectable.setAttribute('role', 'region');
-        selectable.setAttribute('aria-label', 'Selectable text for PDF page ' + number);
+        selectable.setAttribute('aria-label', label ? 'Selectable text for ' + label : 'Selectable text for PDF page ' + number);
         frame.append(canvas, selectable);
 
         paint = page.render({
@@ -125,6 +133,7 @@ function PdfPage({pdf, number}: {pdf: PDFDocumentProxy; number: number}) {
         await Promise.all([paint.promise, text.render()]);
         if (!removed) {
           mount.replaceChildren(frame);
+          setPainted(frame);
           setStatus('ready');
         }
       } catch {
@@ -139,7 +148,7 @@ function PdfPage({pdf, number}: {pdf: PDFDocumentProxy; number: number}) {
       paint?.cancel();
       text?.cancel();
     };
-  }, [attempt, number, pdf, ref, width]);
+  }, [attempt, number, pdf, ref, width, label]);
 
   return <>
     {status === 'loading' && <p className="reader-support" role="status">Loading page {number}…</p>}
