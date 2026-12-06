@@ -187,6 +187,7 @@ describe('PlatformPort v1', () => {
         {eventName: 'timerChanged'}, {eventName: 'moneyObservation'}, {eventName: 'moneyIntakeCoverage'},
       ]);
       expect(nativePromise).toHaveBeenCalledWith('LemmaNative', 'shareTake', undefined);
+      expect(nativePromise).toHaveBeenCalledWith('LemmaNative', 'shareTake', {session: 'demo:default'});
       expect(fetch).not.toHaveBeenCalled();
     } finally {
       interval.mockRestore();

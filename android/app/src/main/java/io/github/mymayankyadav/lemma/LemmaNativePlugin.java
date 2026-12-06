@@ -658,11 +658,32 @@ public class LemmaNativePlugin extends Plugin {
 
     @PluginMethod
     public void shareTake(PluginCall call) {
-        call.resolve(result("items", ShareIntake.take()));
+        String session = call.getString("session", "");
+        if (session.isEmpty()) { call.reject("Share session required"); return; }
+        try {
+            call.resolve(result("items", ShareIntake.take(getContext(), session)));
+        } catch (java.io.IOException | org.json.JSONException unavailable) {
+            call.reject("Could not read incoming shares");
+        }
     }
 
     @PluginMethod
-    public void shareAck(PluginCall call){ShareIntake.ack(getContext(),call.getArray("paths",new JSArray()));call.resolve();}
+    public void shareAck(PluginCall call) {
+        String id = call.getString("id", ""), session = call.getString("session", "");
+        JSArray paths = call.getArray("paths", new JSArray());
+        if (id.isEmpty()) {
+            ShareIntake.ackCachedFiles(getContext(), paths);
+        } else {
+            if (session.isEmpty()) { call.reject("Share session required"); return; }
+            try {
+                ShareIntake.ack(getContext(), id, session, paths);
+            } catch (java.io.IOException | org.json.JSONException unavailable) {
+                call.reject("Could not acknowledge the incoming share");
+                return;
+            }
+        }
+        call.resolve();
+    }
 
     private Intent recogniser(String prompt) {
         return new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)

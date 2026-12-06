@@ -2,7 +2,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import {authGeneration,publishAuth} from '../../../src/data/authBoundary'
 import {openLiveManualTutor} from '../../../src/data/tutor/live-manual'
 import {emptyInk,readInkDraft,writeInkDraft} from '../../../src/data/tutor/ink-storage'
-import {readTutorPendingImageIds,removeDeletedOwnerTutorData,tutorLocalScopeActive,tutorOwnerDeleted,tutorPendingImagesPrefix,tutorStorageOwner,writeTutorLocal} from '../../../src/data/tutor/local-storage'
+import {holdTutorDraftImages,readTutorDraftImageHolds,removeDeletedOwnerTutorData,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner,writeTutorLocal} from '../../../src/data/tutor/local-storage'
 import type {TutorThreadView} from '../../../src/data/tutor/manual-api'
 
 const mocks=vi.hoisted(()=>({mode:'live',rpc:vi.fn()}))
@@ -16,6 +16,7 @@ const keys=(id=owner)=>[
  'lemma.tutor.connector.v1:'+tuple(id)+':turn',
  ...['question','context','source','attached-local','reply:turn','followup'].map(field=>'lemma.tutor.draft:'+tuple(id)+':'+field),
  'lemma.tutor.draft:'+tuple(id)+':question:pending-images:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+ 'lemma.tutor.draft:'+tuple(id)+':question:open-images:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
  'lemma.tutor.draft:'+tuple(id,'input','preferences')+':input-assist',
 ]
 const saved:TutorThreadView={head:{threadId:'thread',lastSequence:1,pendingTurnId:null},canSubmit:true,canConnect:false,
@@ -56,15 +57,28 @@ describe('owner-scoped tutor local cleanup',()=>{
  })
  it('combines active pending images from multiple tabs for only the exact draft',()=>{
   const question='lemma.tutor.draft:'+tuple()+':question',now=Date.now()
-  const marker=tutorPendingImagesPrefix(question)
+  const marker=question+':pending-images:'
   const record=(expiresAt:number,ids:string[])=>JSON.stringify({expiresAt,ids})
   localStorage.setItem(marker+'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',record(now+60_000,['kept','shared']))
   localStorage.setItem(marker+'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',record(now+60_000,['shared','latest']))
   localStorage.setItem(marker+'cccccccc-cccc-4ccc-8ccc-cccccccccccc',record(now-1,['expired']))
   localStorage.setItem(marker+'malformed',record(now+60_000,['invalid holder']))
-  localStorage.setItem(tutorPendingImagesPrefix('lemma.tutor.draft:'+tuple(owner,'other path')+':question')+
+  localStorage.setItem('lemma.tutor.draft:'+tuple(owner,'other path')+':question:pending-images:'+
    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',record(now+60_000,['unrelated']))
-  expect(readTutorPendingImageIds(question).sort()).toEqual(['kept','latest','shared'])
+  expect(readTutorDraftImageHolds(question)?.sort()).toEqual(['kept','latest','shared'])
+ })
+ it('protects an opening composer and keeps live image holds independent of time and checkpoint',()=>{
+  const scope={ownerId:owner,generation:authGeneration()}
+  const question='lemma.tutor.draft:'+tuple()+':question'
+  const otherQuestion='lemma.tutor.draft:'+tuple(owner,'other path')+':question'
+  const open=holdTutorDraftImages(scope,question),other=holdTutorDraftImages(scope,otherQuestion)
+  expect(readTutorDraftImageHolds(question)).toBeNull()
+  open.keep(['one','two']);other.keep(['other'])
+  vi.spyOn(Date,'now').mockReturnValue(Date.now()+2*24*60*60_000)
+  expect(readTutorDraftImageHolds(question)).toEqual(['one','two'])
+  expect(readTutorDraftImageHolds(otherQuestion)).toEqual(['other'])
+  open.close();other.close()
+  expect(readTutorDraftImageHolds(question)).toEqual([])
  })
  it.each(['different owner','new generation','demo mode'])('does nothing for a stale deletion scope: %s',async kind=>{
   const generation=authGeneration(),stored=keys()

@@ -44,8 +44,8 @@ export type TutorThreadView={
  canSubmit?:boolean
  canConnect?:boolean
  connectorDelivery?:ConnectorDelivery
- reconciled?:readonly {operation:string;status:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection;acceptedSpans?:readonly TutorAcceptedSpan[]}[]
- outbox?:readonly {operationId:string;operation:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection;acceptedSpans?:readonly TutorAcceptedSpan[]}[]
+ reconciled?:readonly {operationId:string;operation:string;status:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:TutorComposerDraft['attachments']}[]
+ outbox?:readonly {operationId:string;operation:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:TutorComposerDraft['attachments']}[]
 }
 export type ManualTutor={
  close:()=>void

@@ -144,12 +144,15 @@ begin
      'sourceVersion',v_concept.version,'keepVersion',v_other.version,
      'mergeAllowed',v_allowed,'protectedDependencies',v_protected);
   end if;
-  if v_direct_links>0 then
-   raise exception 'Atlas merge conflicts with a relationship between these concepts. Keep both ideas and connect them with an approved alias.'
-    using detail=v_protected::text;
-  end if;
   if v_conflicting_links>0 then
    raise exception 'Atlas merge has conflicting relationship types. Keep both ideas and connect them with an approved alias.'
+    using detail=v_protected::text;
+  end if;
+  -- Keep the existing learning-history refusal when both protections apply.
+  if v_direct_links>0 and not exists(
+   select 1 from pg_catalog.jsonb_each_text(v_protected-'directLinks') dependency
+    where dependency.value::bigint>0) then
+   raise exception 'Atlas merge conflicts with a relationship between these concepts. Keep both ideas and connect them with an approved alias.'
     using detail=v_protected::text;
   end if;
   if not v_allowed then

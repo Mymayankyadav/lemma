@@ -154,6 +154,7 @@ async function atlasMerge(){
  await q("insert into public.attempt_tags(user_id,attempt_id,concept_id,facet,result) values($1,$2,$3,'use','ok')",[owner,attempt,source]);
  await q("insert into public.instruction_events(user_id,concept_id,origin) values($1,$2,'tutor')",[owner,source]);
  await q("insert into public.atlas_links(user_id,from_id,to_id,kind,status,origin) values($1,$2,$3,'analogous','approved','tutor')",[owner,source,third]);
+ await q("insert into public.concept_links(user_id,from_id,to_id,kind) values($1,$2,$3,'prereq')",[owner,source,keep]);
  const counts=()=>q('select (select count(*)::int from public.attempt_tags where user_id=$1) tags,(select count(*)::int from public.instruction_events where user_id=$1) instructions,(select count(*)::int from public.atlas_links where user_id=$1) links',[owner]);
  const before=await counts();
  await as(owner);
@@ -165,6 +166,7 @@ async function atlasMerge(){
  assert.equal(preview.protectedDependencies.attemptTags,1,'preview exposes the reason merging is unsafe');
  assert.equal(preview.protectedDependencies.instructionEvents,1);
  assert.equal(preview.protectedDependencies.typedLinks,1);
+ assert.equal(preview.protectedDependencies.directLinks,1,'a direct edge does not hide the existing learning-history refusal');
  assert.equal(preview.mergeAllowed,false);
  await as();
  assert.equal(await one("select count(*)::int result from public.command_receipts where user_id=$1 and resource='concepts'",[owner]),0);

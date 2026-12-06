@@ -8,14 +8,14 @@ import {holdCaptureText,takeCaptureText} from '../../../src/platform/share';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {readRoomRecent} from '../../../src/ui/v7/room';
 
-const f=vi.hoisted(()=>({home:{projects:[],due:0},settings:{timeZone:'UTC',ui:{}},createTask:vi.fn(),room:false,verifyingSavedOwner:false}));
+const f=vi.hoisted(()=>({home:{projects:[],due:0},settings:{timeZone:'UTC',ui:{}},createTask:vi.fn(),room:false,verifyingSavedOwner:false,hasSavedSession:false}));
 vi.mock('../../../src/data/authBoundary',async importOriginal=>{
  const actual=await importOriginal<typeof import('../../../src/data/authBoundary')>();
  return {...actual,authSignedOut:()=>!f.verifyingSavedOwner&&actual.authSignedOut()};
 });
 vi.mock('../../../src/data/deviceSession',async importOriginal=>{
  const actual=await importOriginal<typeof import('../../../src/data/deviceSession')>();
- return {...actual,readDeviceSession:()=>f.verifyingSavedOwner?{ownerId:'owner-a',sessionId:'saved-session'}:null};
+ return {...actual,readDeviceSession:()=>f.hasSavedSession?{ownerId:'owner-a',sessionId:'saved-session'}:null};
 });
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:f.home}),useSettings:()=>({data:f.settings})}));
 vi.mock('../../../src/data/tasks',()=>({getTaskApi:()=>({createTask:f.createTask})}));
@@ -50,7 +50,7 @@ beforeAll(async()=>{await import('../../../src/app/v7/CaptureSheet');});
 beforeEach(()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});localStorage.clear();sessionStorage.clear();history.replaceState({},'','/?demo=0');
  while(takeCaptureText()!==null){/* Each test starts with an empty native queue. */}
- f.verifyingSavedOwner=false;publishAuth(null);publishAuth({id:'owner-a'});f.room=false;f.createTask.mockReset().mockResolvedValue({record:{id:'task',version:1}});
+ f.verifyingSavedOwner=false;f.hasSavedSession=false;publishAuth(null);publishAuth({id:'owner-a'});f.room=false;f.createTask.mockReset().mockResolvedValue({record:{id:'task',version:1}});
  host=document.createElement('div');document.body.append(host);root=createRoot(host);client=new QueryClient();
 });
 afterEach(async()=>{await act(async()=>root.unmount());client.clear();host.remove();publishAuth(null);});
@@ -103,7 +103,7 @@ it.each(['owner-b','owner-a'])('clears text shares across sign-out and sign-in a
  expect(captureText()).toBeUndefined();expect(takeCaptureText()).toBeNull();
 });
 it('retains the draft and starts recording when the saved owner is verified',async()=>{
- publishAuth(null);f.verifyingSavedOwner=true;f.room=true;
+ publishAuth(null);f.verifyingSavedOwner=true;f.hasSavedSession=true;f.room=true;
  await render(<main><h1>RETURNING OWNER TITLE</h1></main>);
  holdCaptureText('Returning owner proof');await openCapture();
  expect(captureText()).toBe('Returning owner proof');expect(readRoomRecent()).toEqual([]);

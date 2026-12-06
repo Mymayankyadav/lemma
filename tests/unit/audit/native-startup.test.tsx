@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import {it,expect,vi,beforeEach,afterEach} from 'vitest';
-import {act} from 'react';
+import {act,useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {HashRouter,useLocation} from 'react-router';
+import AuthGate from '../../../src/app/AuthGate';
+import CaptureSheet from '../../../src/app/v7/CaptureSheet';
+import {publishAuth} from '../../../src/data/authBoundary';
 import {useAuth,useHome} from '../../../src/data/hooks';
 import {startNative} from '../../../src/platform/start';
 import {takeSharedSources} from '../../../src/platform/share';
@@ -13,7 +17,7 @@ vi.mock('../../../src/data/live/client',()=>({liveClient:()=>({auth:{
  onAuthStateChange:(cb:any)=>{f.auth=cb;return {data:{subscription:{unsubscribe(){}}}};},exchangeCodeForSession:f.exchange},rpc:async()=>({data:{},error:null})})}));
 vi.mock('../../../src/data/env',()=>({supabaseUrl:'https://example.invalid',supabasePublishableKey:'fake'}));
 vi.mock('../../../src/data/mode',()=>({getMode:()=> 'live'}));
-vi.mock('../../../src/data',()=>({getApi:()=>({getAuth:async()=>f.user,getHome:async()=>({private:'Private proof of A',projects:[],due:0}),getSettings:async()=>({timeZone:'UTC',notify:{enabled:false}})})}));
+vi.mock('../../../src/data',()=>({getApi:()=>({getAuth:async()=>f.user,getHome:async()=>({private:'Private proof of A',projects:[],due:0}),getSettings:async()=>({timeZone:'UTC',notify:{enabled:false}}),bootstrap:async()=>({timeZone:'UTC',notify:{enabled:false}})})}));
 vi.mock('../../../src/data/study',()=>({getStudyApi:()=>({activeStudyEntry:async()=>null,listCalendarBlocks:async()=>[]})}));
 vi.mock('../../../src/data/parked-thoughts',()=>({getThoughtApi:()=>({})}));
 vi.mock('../../../src/platform/bridge',()=>({lemmaNative:async()=>f.native}));
@@ -24,13 +28,22 @@ vi.mock('@capacitor/app',()=>({App:{getInfo:async()=>({id:'io.github.mymayankyad
 vi.mock('@capacitor/core',()=>({Capacitor:{convertFileSrc:(s:string)=>s}}));
 vi.mock('@capacitor/browser',()=>({Browser:{close:async()=>{}}}));
 let interval:any;
+const ownerId='056a13b3-b157-48d4-bcdd-c9526af3ee9a';
+const sessionId='146367b3-ba65-4d1d-b6d1-d651f977b94c';
+const storageKey='sb-example-auth-token';
+function saveFixtureSession(){
+ f.user={id:ownerId,email:'fixture@example.test'};
+ const accessToken='fixture.'+btoa(JSON.stringify({sub:ownerId,session_id:sessionId}))+'.fixture';
+ localStorage.setItem(storageKey,JSON.stringify({user:f.user,access_token:accessToken}));
+ return accessToken;
+}
 beforeEach(()=>{
  f.launch=null;f.auth=null;f.listeners={};f.user={email:'A@example.test'};f.exchange.mockReset().mockResolvedValue({error:null});
  f.native=new Proxy({pushToken:async()=>({configured:false,token:null}),timerPendingActions:async()=>({actions:[]}),shareTake:async()=>({items:[]})},{get(target:any,key){if(key==='then')return undefined;return key in target?target[key]:async()=>({});}});
  interval=vi.spyOn(window,'setInterval').mockReturnValue(1);takeSharedSources();
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
 });
-afterEach(()=>{interval.mockRestore();vi.unstubAllGlobals();});
+afterEach(()=>{interval.mockRestore();localStorage.removeItem(storageKey);vi.unstubAllGlobals();});
 
 it('control: Capacitor replays the retained initial OAuth callback to the startup listener',async()=>{
  vi.stubGlobal('Capacitor',{isNativePlatform:()=>true,getPlatform:()=> 'android'});
@@ -46,6 +59,7 @@ it('control: Capacitor replays the retained initial OAuth callback to the startu
 });
 
 it('retains every file from consecutive share intents until the New path importer consumes them',async()=>{
+ saveFixtureSession();publishAuth(f.user);
  f.native.shareTake=async()=>({items:[
  {kind:'file',files:[{path:'file-a',name:'first.md',mime:'text/markdown',size:6}]},
  {kind:'file',files:[{path:'file-b',name:'second.md',mime:'text/markdown',size:6}]},
@@ -56,7 +70,54 @@ it('retains every file from consecutive share intents until the New path importe
  expect(files.map(x=>x.name)).toEqual(['first.md','second.md']);
 });
 
+it('keeps a live native share queued through Sign in until the signed-in Capture can open it',async()=>{
+ const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const previousLocation=location.href;
+ const delivery={id:'launch-proof',kind:'text',text:'Keep this proof through sign-in'};
+ let queued=true;
+ const take=vi.fn(async (options?:{session:string})=>{
+  const items=queued?[delivery]:[];
+  if(!options)queued=false;
+  return {items};
+ });
+ const ack=vi.fn(async()=>{queued=false;});
+ f.native.shareTake=take;f.native.shareAck=ack;f.user=null;publishAuth(null);
+ history.replaceState(null,'','#/');
+ function CaptureRoute(){
+  const {pathname}=useLocation(),[open,setOpen]=useState(false);
+  useEffect(()=>{
+   if(pathname==='/sign-in')return;
+   const show=()=>setOpen(true);
+   window.addEventListener('v7:capture',show);
+   return()=>window.removeEventListener('v7:capture',show);
+  },[pathname]);
+  return pathname==='/sign-in'?<h1>Sign in</h1>:open?<CaptureSheet onClose={()=>setOpen(false)}/>:<h1>Today</h1>;
+ }
+ try{
+  await act(async()=>root.render(<QueryClientProvider client={client}><HashRouter>
+   <AuthGate><CaptureRoute/></AuthGate>
+  </HashRouter></QueryClientProvider>));
+  await vi.waitFor(()=>expect(host.textContent).toContain('Sign in'));
+  await act(async()=>{await startNative();await vi.dynamicImportSettled();});
+  expect(location.hash).toBe('#/sign-in');
+  expect(take).not.toHaveBeenCalled();expect(ack).not.toHaveBeenCalled();expect(queued).toBe(true);
+
+  const accessToken=saveFixtureSession();
+  await act(async()=>f.auth('SIGNED_IN',{user:f.user,access_token:accessToken}));
+  await vi.waitFor(()=>expect(host.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe(delivery.text));
+  expect(take).toHaveBeenCalledWith({session:JSON.stringify([ownerId,sessionId])});
+  expect(ack).toHaveBeenCalledExactlyOnceWith({id:delivery.id,session:JSON.stringify([ownerId,sessionId])});
+  expect(queued).toBe(false);
+ }finally{
+  await act(async()=>root.unmount());client.clear();host.remove();
+  localStorage.removeItem(storageKey);publishAuth(null);
+  history.replaceState(null,'',previousLocation);
+ }
+});
+
 it('clears private query data and the authenticated view when the SDK signs out outside useSignOut',async()=>{
+ saveFixtureSession();publishAuth(f.user);
  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  function Protected(){const auth=useAuth(),home=useHome();return <p>{auth.data?home.data?.private:'Signed out'}</p>;}

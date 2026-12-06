@@ -6,9 +6,10 @@ const deletedPrefix='lemma.tutor.deleted.v1:'
 const deletedOwners=new Set<string>()
 const listeners=new Set<()=>void>()
 
-export const tutorPendingImagesPrefix=(questionKey:string)=>questionKey+':pending-images:'
+const tutorPendingImagesPrefix=(questionKey:string)=>questionKey+':pending-images:'
+const tutorOpenImagesPrefix=(questionKey:string)=>questionKey+':open-images:'
 
-export function readTutorPendingImageIds(questionKey:string):string[] {
+function readTutorPendingImageIds(questionKey:string):string[] {
  const prefix=tutorPendingImagesPrefix(questionKey),now=Date.now(),ids=new Set<string>()
  for(const key of Object.keys(localStorage)){
   if(!key.startsWith(prefix)||!tutorStorageOwner(key))continue
@@ -19,6 +20,73 @@ export function readTutorPendingImageIds(questionKey:string):string[] {
    if(pending.expiresAt<=now||!Number.isFinite(pending.expiresAt)||!Array.isArray(pending.ids))continue
    for(const id of pending.ids)if(typeof id==='string')ids.add(id)
   }catch{/* A malformed marker does not describe a live draft. */}
+ }
+ return [...ids]
+}
+
+type OpenImages={ids:string[]|null;locked?:true}
+function readOpenImages(key:string):OpenImages|undefined {
+ try {
+  const hold=JSON.parse(localStorage.getItem(key)??'null') as OpenImages|null
+  if(hold&&(hold.ids===null||Array.isArray(hold.ids)))return hold
+ }catch{/* Ignore unrelated or invalid metadata. */}
+}
+
+/** A null image list protects the opening snapshot until its IndexedDB read completes. */
+export function holdTutorDraftImages(scope:Scope,questionKey:string) {
+ const key=tutorOpenImagesPrefix(questionKey)+crypto.randomUUID()
+ let hold:OpenImages={ids:null},closed=false
+ const write=(next:OpenImages)=>{
+  writeTutorLocal(scope,key,JSON.stringify(next))
+  hold=next
+ }
+ write(hold)
+ // Lock ownership outlives inactivity or a frozen tab and ends if its document dies.
+ let unlock:(()=>void)|undefined
+ if(navigator.locks){
+  const lifetime=new Promise<void>(resolve=>{unlock=resolve})
+  void navigator.locks.request(key,async()=>{
+   if(closed||!tutorLocalScopeActive(scope))return
+   try {write({...hold,locked:true})}catch{/* Keep the conservative marker. */}
+   await lifetime
+  }).catch(()=>{})
+ }
+ return {
+  keep(ids:readonly string[]|null){
+   if(closed)return
+   const next=ids&&[...new Set(ids)].sort()
+   if(next===null?hold.ids===null:hold.ids?.length===next.length&&hold.ids.every((id,index)=>id===next[index]))return
+   try {write({...hold,ids:next})}catch{
+    // If the list cannot grow, keep the opening marker's broader protection.
+    if(hold.ids!==null)try {write({...hold,ids:null})}catch{/* Storage is no longer writable. */}
+   }
+  },
+  close(){
+   closed=true
+   try {localStorage.removeItem(key)}catch{/* A dead lock allows the next visit to collect it. */}
+   unlock?.()
+  },
+ }
+}
+
+/** Remove only markers whose browser lock was acquired and is no longer held. */
+export async function retireClosedTutorImageHolds(questionKey:string):Promise<void> {
+ if(!navigator.locks)return
+ const prefix=tutorOpenImagesPrefix(questionKey)
+ const candidates=Object.keys(localStorage).filter(key=>key.startsWith(prefix)&&readOpenImages(key)?.locked===true)
+ if(!candidates.length)return
+ const {held}=await navigator.locks.query()
+ const live=new Set(held?.map(lock=>lock.name))
+ for(const key of candidates)if(!live.has(key))localStorage.removeItem(key)
+}
+
+export function readTutorDraftImageHolds(questionKey:string):string[]|null {
+ const prefix=tutorOpenImagesPrefix(questionKey),ids=new Set(readTutorPendingImageIds(questionKey))
+ for(const key of Object.keys(localStorage)){
+  if(!key.startsWith(prefix)||!tutorStorageOwner(key))continue
+  const hold=readOpenImages(key)
+  if(hold?.ids===null)return null
+  for(const id of hold?.ids??[])if(typeof id==='string')ids.add(id)
  }
  return [...ids]
 }
@@ -42,7 +110,7 @@ export function tutorStorageOwner(key:string):string|null {
    const valid=prefix==='lemma.tutor.confirmed.v1:'?suffix==='':
     (prefix==='lemma.tutor.pending.v1:'||prefix==='lemma.tutor.connector.v1:')?suffix.startsWith(':')&&suffix.length>1:
      [':question',':context',':source',':attached-local',':ink',':followup',':removed-messages'].includes(suffix)||
-     /^:question:pending-images:[0-9a-f-]{36}$/.test(suffix)||
+     /^:question:(?:pending|open)-images:[0-9a-f-]{36}$/.test(suffix)||
      ([':input-assist',':writing-aid',':writing-aid-model'].includes(suffix)&&scope[1]==='input'&&scope[2]==='preferences')||
      (suffix.startsWith(':reply:')&&suffix.length>7)||
      // N228: a questionnaire's unsaved answers, kept until the server has them.

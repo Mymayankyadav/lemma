@@ -44,6 +44,7 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         configureLabDebugging(intent);
         // BridgeActivity.load forwards the launch intent here before onCreate returns.
+        // Capture reports success only after the queue can survive this activity and process.
         boolean launch = intent != null && intent == creatingLaunchIntent;
         if (launch && launchShareHandled) return;
         if (ShareIntake.capture(this, intent) && launch) launchShareHandled = true;
