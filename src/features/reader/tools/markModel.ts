@@ -37,7 +37,8 @@ function readingParts(blocks: ReaderBlock[], inheritedPage?: number): {text: str
       case 'theorem': return [...part([block.name ?? block.kind, block.number, block.title].filter(Boolean).join(' ')), ...children(block.blocks)];
       case 'proof': return [...part(block.title ? 'Proof · ' + block.title : 'Proof'), ...children(block.blocks)];
       case 'equation': return part([block.tex ?? (block.mathml ? mathText(block.mathml) : block.text),
-        block.rows?.length ? block.rows.flatMap(row => row.number ? [equationLabel(row.number)] : []).join(' ') :
+        // ReadingBlocks renders row numbers as adjacent inline spans.
+        block.rows?.length ? block.rows.flatMap(row => row.number ? [equationLabel(row.number)] : []).join('') :
           block.number && equationLabel(block.number)].filter(Boolean).join(' '));
       case 'list': return block.items.flatMap(children);
       case 'quote': return children(block.blocks);

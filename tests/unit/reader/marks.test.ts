@@ -213,6 +213,42 @@ it('exports a relocated PDF highlight with its resolved page while preserving th
   expect(saved.anchor.page).toBe(2);
 });
 
+it('keeps saved adjacent equation-number quotes found when their section is offscreen', () => {
+  const mark = {...highlight, anchor: {exact: '(3.1)(3.2)', prefix: '', suffix: ''}};
+  const original: SectionContent['original'] = {assets: {}, macros: {}, figures: new Map(), unplacedFigures: [], blocks: []};
+  const explained: NonNullable<SectionContent['explained']> = {...original, claude: true, writtenAt: null, stale: false, citations: [], blocks: [
+    {type: 'equation', id: 'aligned', tex: 'a=b\\\\c=d', rows: [{number: '3.1'}, {number: '3.2'}]},
+  ]};
+  expect(resolveLayerMark(mark, {original, explained, references: {names: new Map(), sections: new Map()}}, false).status).toBe('found');
+});
+
+it('resolves a selection across two rendered equation numbers after leaving its surface', () => {
+  const layer = document.createElement('article');
+  layer.innerHTML = '<div class="reader-equation"><div class="reader-equation-formula">a=b c=d</div>' +
+    '<div class="reader-equation-numbers"><span class="reader-equation-number">(3.1)</span>' +
+    '<span class="reader-equation-number">(3.2)</span></div></div>';
+  document.body.append(layer);
+  const selection = window.getSelection()!;
+  try {
+    const spans = layer.querySelectorAll('.reader-equation-number');
+    const range = document.createRange();
+    range.setStart(spans[0].firstChild!, 0);
+    range.setEnd(spans[1].firstChild!, 5);
+    selection.removeAllRanges(); selection.addRange(range);
+    const surface = indexMarkSurface(layer, 'explained');
+    const picked = selectedMark([surface], selection)!;
+    expect(picked.anchor.exact).toBe('(3.1)(3.2)');
+    expect(findMarkQuote(surface.text, picked.anchor).status).toBe('found');
+    const original: SectionContent['original'] = {assets: {}, macros: {}, figures: new Map(), unplacedFigures: [], blocks: []};
+    const explained: NonNullable<SectionContent['explained']> = {...original, claude: true, writtenAt: null, stale: false, citations: [], blocks: [
+      {type: 'equation', id: 'aligned', text: 'a=b c=d', rows: [{number: '3.1'}, {number: '3.2'}]},
+    ]};
+    layer.remove();
+    expect(resolveLayerMark({...highlight, anchor: picked.anchor},
+      {original, explained, references: {names: new Map(), sections: new Map()}}, false).status).toBe('found');
+  } finally {selection.removeAllRanges(); layer.remove();}
+});
+
 it('resolves an unchanged fallback Original heading when its section is no longer mounted', () => {
   const original: SectionContent['original'] = {assets: {}, macros: {}, figures: new Map(), unplacedFigures: [], blocks: [
     {type: 'paragraph', id: 'statement', content: [{type: 'text', text: 'Every compact metric space is complete.'}]},

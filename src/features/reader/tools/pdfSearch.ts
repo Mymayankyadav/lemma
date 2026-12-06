@@ -18,6 +18,20 @@ function sectionForPage(sections: readonly ReadingSection[], page: number) {
     b.ord - a.ord || a.id.localeCompare(b.id))[0] ?? ranged[0] ?? ordered[0];
 }
 
+function theoremHeading(line: string, label: string, title?: string) {
+  const span = searchSpans(line, label, undefined, false, 1)[0];
+  if (span?.start !== 0) return false;
+  let remainder = line.slice(span.end);
+  const printedTitle = title && '(' + title + ')';
+  if (printedTitle && remainder.trimStart().startsWith(printedTitle)) {
+    remainder = remainder.trimStart().slice(printedTitle.length);
+  }
+  const rest = remainder.trimStart();
+  // A parser-recognized label can also begin an ordinary sentence. Require a
+  // heading boundary or a new statement before promoting it above prose.
+  return !rest || /^(?:[.:]|[-–—](?!\s*\d))/u.test(rest) || /^\s+\p{Lu}/u.test(remainder);
+}
+
 function nativeLabel(texts: readonly string[], query: string, page: number, pageCount: number) {
   if (!isReaderLabelQuery(query)) return;
   const number = query.match(/[\p{L}]?\d+(?:\.\d+)*[\p{L}]?/u)?.[0];
@@ -25,8 +39,12 @@ function nativeLabel(texts: readonly string[], query: string, page: number, page
     if (number && !line.includes(number)) continue;
     const builder = new DocumentBuilder('pdf');
     buildPdf({pages: [{page, label: String(page), body: line}], pageCount, outline: [], hasText: true}, builder);
-    const names = new Map(Object.keys(builder.document.references).map(name => [name, {sectionId: '', page}]));
-    if (labelTarget(names, query)) return line.trim();
+    const keys = Object.keys(builder.document.references);
+    const names = new Map(keys.map(name => [name, {sectionId: '', page}]));
+    if (!labelTarget(names, query)) continue;
+    const block = builder.document.sections[0]?.blocks[0];
+    if (block?.type === 'theorem' && !theoremHeading(line.trim(), keys[0] ?? '', block.title)) continue;
+    return line.trim();
   }
 }
 

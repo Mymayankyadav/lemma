@@ -64,14 +64,28 @@ it('searches a word split across PDF text runs without joining words across line
 
 it('ranks a native theorem declaration above earlier prose mentions without an ephemeral block anchor', async () => {
   const {task} = fixture([
-    [{str: 'See Theorem 3.2 for the argument.', hasEOL: true}],
-    [{str: 'Theorem 3.2. Every compact space has the stated property.', hasEOL: true}],
+    [{str: 'Theorem 3.2 is used again in Chapter 4.', hasEOL: true}],
+    [{str: 'Theorem 3.2 (Compactness).', hasEOL: true}],
   ]);
   const hits = rankedSearchHits(await searchPdfDocument(book, 'Theorem 3.2', task, new AbortController().signal, noop));
   expect(hits.map(hit => [hit.kind, hit.page])).toEqual([['label', 2], ['page', 1]]);
-  expect(hits[0].quote).toBe('Theorem 3.2. Every compact space has the stated property.');
+  expect(hits[0].quote).toBe('Theorem 3.2 (Compactness).');
   expect(hits[0].anchor).toBeUndefined();
   expect(sectionPath(hits[0].bookId, hits[0], hits[0].layer)).toBe('/read/book/compactness?layer=original&page=2');
+});
+
+it('keeps inline theorem declarations while treating grammatical continuations as prose', async () => {
+  const declarations = ['Theorem 3.2', 'Theorem 3.2 (Compactness)',
+    'Theorem 3.2. Every compact space has a finite subcover.', 'Theorem 3.2: Every compact space has a finite subcover.',
+    'Theorem 3.2:Every compact space has a finite subcover.',
+    'Theorem 3.2 — Every compact space has a finite subcover.', 'Theorem 3.2 Every compact space has a finite subcover.'];
+  const prose = ['Theorem 3.2 implies the following fact.', 'Theorem 3.2, cited earlier, applies here.',
+    "Theorem 3.2's converse fails.", 'Theorem 3.2 (see below) follows from this argument.', 'Theorem 3.2–3.4 are used here.'];
+  for (const line of [...declarations, ...prose]) {
+    const {task} = fixture([[{str: line, hasEOL: true}]]);
+    const [hit] = await searchPdfDocument(book, 'Theorem 3.2', task, new AbortController().signal, noop);
+    expect(hit.kind).toBe(declarations.includes(line) ? 'label' : 'page');
+  }
 });
 
 it('uses the PDF parser for native equation and figure label aliases while keeping prose as text', async () => {

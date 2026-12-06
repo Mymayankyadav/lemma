@@ -186,6 +186,34 @@ try {
       assert.equal(virtual.section_id, final.id, filename);
       assert.equal(virtual.section_title, 'Final argument', filename);
     }
+    if (filename.endsWith('.tex')) {
+      const environments = ['equation', 'align', 'gather', 'multline', 'displaymath', 'alignat', 'flalign'];
+      const mathPages = [String.raw`\(m {q}\)`, String.raw`\[m {q}\]`,
+        ...environments.flatMap(name => [name, name + '*'].map(environment =>
+          '\\begin{' + environment + '}' + (name === 'alignat' ? '{2}' : '') + '\nm {q}\n\\end{' + environment + '}'))];
+      for (const [index, body] of mathPages.entries()) {
+        await f.q('insert into public.source_pages(user_id,source_id,page,body) values ($1,$2,$3,$4)',
+          [owner.owner, textBook, index + 4, 'The source formula follows.\n' + body]);
+      }
+      const notMath = ['Ordinary prose m q.', String.raw`\(m\)\(q\)`, String.raw`\[m\]\[q\]`,
+        String.raw`\\(m {q}\\)`, String.raw`\\[m {q}\\]`,
+        String.raw`\\begin{equation}m {q}\\end{equation}`,
+        String.raw`\begin{equation}m\end{equation}\begin{equation}q\end{equation}`,
+        String.raw`\begin{equation*}m {q}\end{equation}`];
+      for (const [index, body] of notMath.entries()) {
+        await f.q('insert into public.source_pages(user_id,source_id,page,body) values ($1,$2,$3,$4)',
+          [owner.owner, textBook, index + 40, body]);
+      }
+      await f.q('update public.sources set page_count=$3 where user_id=$1 and id=$2',
+        [owner.owner, textBook, 39 + notMath.length]);
+      for (const scope of [textBook, null]) {
+        const math = (await query('mq', scope)).filter(hit => hit.book_id === textBook);
+        assert.deepEqual(math.map(hit => hit.page).sort((a, b) => a - b), mathPages.map((_, index) => index + 4));
+        assert.ok(math.every(hit => hit.kind === 'page' && hit.section_id === final.id && hit.layer === 'original'));
+        assert.ok(math.every(hit => hit.quote === 'm {q' && hit.snippet.includes(hit.quote)));
+      }
+      assert.deepEqual(await query('2mq', textBook), []);
+    }
   }
 
   const repeatedBook = await f.source(owner.owner, owner.project, 'Repeated headings');

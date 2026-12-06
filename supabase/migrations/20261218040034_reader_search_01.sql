@@ -176,15 +176,31 @@ language sql stable security invoker set search_path = '' as $search$
     from books b
     join public.source_pages p on p.user_id = b.user_id and p.source_id = b.source_id
   ), formulas as materialized (
-    -- Tokenize delimiters, including escaped dollars and adjacent formulas.
+    -- Tokenize Markdown and LaTeX math, including escaped delimiters and
+    -- adjacent formulas. Text-only LaTeX uploads need no stored file to search.
     -- Bare searches normalize known math only, never neighbouring prose.
     select d.hit_id, d.book_id, d.kind, d.layer, f.at,
-      coalesce(f.parts[1], f.parts[2]) as body, f.parts[1] is not null as display
+      coalesce(f.parts[1], f.parts[2], f.parts[3], f.parts[4],
+        case when f.parts[5] in ('alignat', 'alignat*')
+          then regexp_replace(f.parts[6], $arg$^\s*\{\s*[0-9]+\s*\}$arg$, '')
+          else f.parts[6] end) as body,
+      coalesce(f.parts[1], f.parts[4], f.parts[6]) is not null as display
     from documents d
-    cross join lateral regexp_matches(d.body,
-      $math$(?:\$\$((?:\\.|[^\\$]|\$(?!\$))+)\$\$|\$(?!\$)((?:\\.|[^\\$\r\n])+)\$|\\.|[^\\$]+|\$\$|\$)$math$,
-      'g') with ordinality as f(parts, at)
-    where f.parts[1] is not null or f.parts[2] is not null
+    cross join (values ($env$(?:equation|align(?:at)?|gather|multline|displaymath|flalign)\*?$env$)) math_syntax(environment)
+    cross join lateral (
+      select $escape$\\(?![][()]|(?:begin|end)\s*\{\s*$escape$ || math_syntax.environment || $escape$\s*\}).$escape$ as escaped
+    ) tex
+    cross join lateral regexp_matches(d.body, $math$(?:
+        \$\$((?:\\.|[^\\$]|\$(?!\$))+)\$\$
+      | \$(?!\$)((?:\\.|[^\\$\r\n])+)\$
+      | \\\(((?:$math$ || tex.escaped || $math$|[^\\$\r\n]|\r?\n(?![ \t]*\r?\n))+)\\\)
+      | \\\[((?:$math$ || tex.escaped || $math$|[^\\$])+)\\\]
+      | \\begin\s*\{\s*($math$ || math_syntax.environment || $math$)\s*\}
+        ((?:$math$ || tex.escaped || $math$|[^\\$])+)
+        \\end\s*\{\s*($math$ || math_syntax.environment || $math$)\s*\}
+      | \\. | [^\\$]+ | \$\$ | \$
+      )$math$, 'gx') with ordinality as f(parts, at)
+    where coalesce(f.parts[1], f.parts[2], f.parts[3], f.parts[4]) is not null or f.parts[5] = f.parts[7]
   ), formula_matches as materialized (
     select distinct on (f.hit_id, f.book_id, f.kind, f.layer)
       f.*, (regexp_match(f.body, t.math_pattern))[1] as found

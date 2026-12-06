@@ -182,8 +182,8 @@ for (const layout of layouts) test.describe(layout.name, () => {
 
   test('jumps to a native-only PDF theorem label ahead of earlier mentions in both scopes', async ({page}) => {
     const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([
-      ['See Theorem 3.2 for the argument.'],
-      ['See Theorem 3.2 again.', 'Theorem 3.2', 'Every compact space has the stated property.'],
+      ['Theorem 3.2 is used again in Chapter 4.'],
+      ['Theorem 3.2 implies the following fact.', 'Theorem 3.2', 'Every compact space has the stated property.'],
     ])});
     await fixture.install(page);
     await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
