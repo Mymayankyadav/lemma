@@ -1,0 +1,74 @@
+\documentclass{book}
+\usepackage{amsmath,amsthm}
+\title{Complex Analysis}
+\newtheorem{theorem}{Theorem}[chapter]
+\newtheorem{definition}[theorem]{Definition}
+\newcommand{\C}{\mathbb{C}}
+\begin{document}
+\chapter{Complex integrals}
+\section{Cauchy's theorem}\label{sec:cauchy}
+\begin{theorem}[Integrals around a small loop]\label{thm:cauchy}
+If a function is holomorphic on a disk, its integral around a closed curve in the disk vanishes.
+\end{theorem}
+
+\section{The winding number}\label{sec:winding}
+\begin{definition}[Winding number]\label{def:winding}
+For a closed curve $\gamma$ in $\C$ missing $z_0$, its winding number is
+\begin{equation}
+ n(\gamma,z_0)= \frac{1}{2\pi i}\oint_{\gamma}\frac{dz}{z-z_0}.
+ \label{eq:winding}
+\end{equation}
+\end{definition}
+
+Stand at $z_0$ and follow a point once around $\gamma$. The total number of turns is the winding number.
+The integral measures the accumulated change of angle. Compare \autoref{thm:cauchy} for the holomorphic case.\footnote{The curve is oriented by the direction of traversal.}
+
+\begin{figure}
+\caption{Moving the origin between the loops}\label{fig:loops}
+\end{figure}
+
+\begin{proof}[The count stays constant on each region]
+A small movement of $z_0$ changes the integral continuously. The integral divided by $2\pi i$ is an integer.
+A continuous integer-valued function is constant on a connected region.
+\end{proof}
+
+\subsection{Reading the example}
+Begin outside the curve and follow it once. Notice which direction the tangent points near the top of the outer loop. An outside point returns to its starting ray without making a net turn.
+
+Move inside the outer loop and repeat the experiment. The ray makes one full turn even though there is a short interval where its angle decreases.
+
+Move the point inside the smaller loop. The parametrization first turns around one lobe and then crosses into the other. The total angle covers two full turns.
+
+Compare curves with the same image but opposite orientations. Reversing the parametrization reverses the sign of the winding number. The geometric region is unchanged, while the direction of travel changes.
+
+The integral formula makes the same prediction. A substitution that reverses the parameter limits negates the resulting integral. This is a direct check that direction belongs to the data.
+
+A curve can be traversed twice. The two traversals contribute additively. Even if their rates vary, the winding number is twice the value for a single traversal.
+
+Choose a point far enough away that the curve fits inside a small disk in front of it. The entire path of the ray lies in less than a full angular turn. This bounds the change and forces the winding number to be zero.
+
+A point may move without crossing the curve. As long as this happens, it stays in the same connected component and its winding number remains fixed.
+
+To see the distinction between components, draw a path from the smaller loop to the outside. Every such path meets the curve. Near a crossing the integral cannot be continued through the curve without resolving the singularity.
+
+Now compare the values in the inner and outer regions. This is a useful special case of how contour integrals detect singularities.
+
+The count also applies to a polygonal approximation of the same loop. Once the segments stay away from the chosen point, small changes in the approximation have the same count.
+
+Return to the formula and consider the contribution of a small section of the curve. Each small contribution is a change of angle, and summing them recovers the full turn count.
+
+One can repeat the reasoning for a curve made of straight segments. Along each segment the change of angle has a continuous choice. A change of branch at a vertex has no effect on the sum.
+
+The formula for a circle centered at the point is especially short. The parameter derivative cancels the radial factor, leaving an integral of the constant $i$ over one period.
+
+Consider the same circle with a smaller radius. The angle function has the same total change. Equality of the two winding numbers does not require equality of the lengths of the circles.
+
+The finite sum over segments approaches the curve integral when the polygonal path converges with its parametrization. In practice, you can also monitor the angles directly from the graph.
+
+Write down your predicted turn count before replaying the figure. Test it with the moving point in each region and check which discontinuity would occur if the point reached the curve.
+
+As a final check, place the point near the boundary of the outer loop on either side. The two integral values differ even though the points are close. The missing boundary explains why continuity is not violated.
+
+\section{Cauchy's formula}\label{sec:formula}
+The value inside the contour can be written as an integral. The winding number records how many times the contour encloses the point.
+\end{document}
