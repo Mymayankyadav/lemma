@@ -198,11 +198,16 @@ export function nearestTickIndex(origin: number, step: number, value: number): n
   return Number.isSafeInteger(adjacent) && tickValue(origin, step, adjacent) === value ? adjacent : index
 }
 
-export function sliderTickCount({ min, max }: Range, step: number): number {
+export function sliderTickCount(range: Range, step: number): number {
+  const { min, max } = range
   const { whole, remainder, stride } = divideTicks(min, step, max)
   const index = Number(whole)
-  if (10_000_000_000n * remainder < stride) return index
-  if (Number.isSafeInteger(index) && tickValue(min, step, index) === max) return index
+  if (remainder === 0n) return index
+  if (Number.isSafeInteger(index)) {
+    const tick = tickValue(min, step, index)
+    if (max === tick || (10_000_000_000n * remainder < stride &&
+        isAtTick(max, tick, index, { range, step, origin: min }))) return index
+  }
   // A range ending between representable ticks gets a final shorter step.
   return Number(whole + 1n)
 }
@@ -220,10 +225,13 @@ export function tickValue(origin: number, step: number, index: number): number {
 type TickGrid = { range: Range; step: number; origin?: number }
 
 function isAtTick(value: number, tick: number, index: number, { range, step, origin = 0 }: TickGrid): boolean {
+  if (value === tick) return true
   // An expression can reach the same tick through a different sequence of operations.
   // Limit the roundoff comparison to a tiny fraction of a step.
   const difference = Math.abs(value - tick)
   if (difference / step > 1e-9) return false
+  // Wide ranges must still distinguish values stated to six decimal places.
+  if (decimalParts(value).exponent >= -6 && decimalParts(tick).exponent >= -6) return false
   if (value === origin + index * step) return true
   const scale = Math.max(Math.abs(range.min), Math.abs(range.max), step)
   return difference / scale <= 2 * Number.EPSILON

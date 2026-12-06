@@ -209,6 +209,12 @@ describe('reader figure contract and renderer', () => {
     expect(snapToBounds(-2.94, range, step)).toBe(-2.94)
   })
 
+  it('keeps off-grid decimal positions distinct from a snap tick on a wide range', () => {
+    const range = { min: -10_000_000_000, max: 10_000_000_000 }
+    expect(stepPointAxis(-0.000001, 1, range, 20_000)).toBe(0)
+    expect(stepPointAxis(0.000001, -1, range, 20_000)).toBe(0)
+  })
+
   it('steps past a decimal snap position reached by arithmetic', () => {
     const range = { min: -1, max: 1 }
     expect(stepPointAxis(0.7 - 0.4, 1, range, 0.1)).toBe(0.4)
@@ -290,6 +296,34 @@ describe('reader figure contract and renderer', () => {
     expect(sliderValue(parameter, 4)).toBe(1)
     expect(sliderIndex(parameter, 1)).toBe(4)
     expect(sliderIndex(parameter, 0.89)).toBe(3)
+  })
+
+  it('keeps a distinct decimal endpoint after a nearby full step', () => {
+    const base = fixtures.valid[1]
+    const slider = { ...base.parameters![0], min: '0', max: '20000.000001', step: '20000', initial: '0' }
+    const parameter = prepare({ ...base, parameters: [slider] }).parameters[0]
+    expect(parameter.ticks).toBe(2)
+    expect(stepSlider(parameter, 0, 1)).toBe(20_000)
+    expect(stepSlider(parameter, 20_000, 1)).toBe(parameter.max)
+    expect(stepSlider(parameter, parameter.max, -1)).toBe(20_000)
+  })
+
+  it('counts an endpoint computed with roundoff as the same full step', () => {
+    const base = fixtures.valid[1]
+    const slider = { ...base.parameters![0], min: '0', max: '0.1+0.2', step: '0.1', initial: '0' }
+    const parameter = prepare({ ...base, parameters: [slider] }).parameters[0]
+    expect(parameter.ticks).toBe(3)
+    expect(stepSlider(parameter, parameter.max, -1)).toBe(0.2)
+  })
+
+  it('moves to the first tick in the pressed direction from a distinct off-grid decimal', () => {
+    const base = fixtures.valid[1]
+    const parameter = prepare({ ...base, parameters: [{ ...base.parameters![0],
+      min: '-10000000000', max: '10000000000', step: '20000', initial: '-0.000001',
+    }] }).parameters[0]
+    expect(parameter.ticks).toBe(1_000_000)
+    expect(stepSlider(parameter, parameter.initial, 1)).toBe(0)
+    expect(stepSlider(parameter, 0.000001, -1)).toBe(0)
   })
 
   it('counts all dense decimal slider ticks and keeps off-grid steps directional', () => {

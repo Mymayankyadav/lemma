@@ -194,6 +194,27 @@ test.describe('reader figure kit', () => {
     await expect(start).toHaveAttribute('aria-pressed', 'true')
   })
 
+  test('slider arrows visit a full step before a nearby decimal endpoint', async ({ page }) => {
+    await open(page)
+    await page.evaluate(spec => window.showReaderFigure(spec), {
+      ...fixtures.valid[2],
+      parameters: [{ id: 'amount', label: 'Amount', min: '0', max: '20000.000001', step: '20000', initial: '0' }],
+      chips: [
+        { label: 'Full step', values: [{ parameter: 'amount', value: '20000' }] },
+        { label: 'Endpoint', values: [{ parameter: 'amount', value: '20000.000001' }] },
+      ],
+    })
+    const amount = page.getByRole('slider', { name: 'Amount' })
+    const fullStep = page.getByRole('button', { name: 'Full step' })
+    const endpoint = page.getByRole('button', { name: 'Endpoint' })
+    await amount.press('ArrowRight')
+    await expect(fullStep).toHaveAttribute('aria-pressed', 'true')
+    await amount.press('ArrowRight')
+    await expect(endpoint).toHaveAttribute('aria-pressed', 'true')
+    await amount.press('ArrowLeft')
+    await expect(fullStep).toHaveAttribute('aria-pressed', 'true')
+  })
+
   test('pointer drags the reference point with snapping and the walker along the curve', async ({ page }) => {
     await open(page)
     await slider(page).press('End')
