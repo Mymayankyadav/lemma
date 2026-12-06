@@ -72,7 +72,9 @@ function* textParts(blocks: ReaderBlock[]) {
 function blockQuote(block: ReaderBlock) {
   if ('content' in block) return inlineText(block.content);
   if (block.type === 'figure') return inlineText(block.body ?? []);
-  if (block.type === 'table') return block.rows.map(row => row.map(inlineText).join(' ')).join(' ');
+  if (block.type === 'table') return [
+    inlineText(block.caption ?? []), ...block.rows.map(row => row.map(inlineText).join(' ')),
+  ].join(' ');
   if (block.type === 'equation') return block.text ?? block.tex ?? '';
   if (block.type === 'code') return block.text;
   return 'title' in block ? block.title ?? '' : '';

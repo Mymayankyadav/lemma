@@ -169,6 +169,7 @@ function showBlock(block: ReaderBlock, context: Context): ReactNode {
         return <tr key={i}>{row.map((cell, j) => <Cell key={j} scope={head ? 'col' : undefined}><Inline values={cell} context={context}/></Cell>)}</tr>;
       };
       return <div className="reader-table" tabIndex={0} role="region" aria-label="Table"><table>
+        {!!block.caption?.length && <caption className="reader-caption"><Inline values={block.caption} context={context}/></caption>}
         {header > 0 && <thead>{block.rows.slice(0, header).map((row, i) => renderRow(row, true, i))}</thead>}
         <tbody>{block.rows.slice(header).map((row, i) => renderRow(row, false, i))}</tbody>
       </table></div>;

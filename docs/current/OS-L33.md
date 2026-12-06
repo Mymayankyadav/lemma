@@ -9,7 +9,7 @@ Reading position uses a text quote, Unicode offset and optional page to resume o
 ### Verification
 
 - `tests/unit/reader/reading-view.test.ts` checks the 900 px layout boundary, navigation from the contents and directly opened theorems, position resolution, visible and active time, and ordered writes. It verifies resume within repeated text and at image-only blocks, and position tracking with open and closed proofs. The figure cases cover contextual quotes, equation-row labels, Unicode offsets, PDF pages, quotes spanning blocks, and the reading order of LaTeX and EPUB figure text.
-- `tests/unit/reader/reading-blocks.test.tsx` checks that display TeX and MathML keep their layout inside tables and every image in an archived figure renders in source order.
+- `tests/unit/reader/reading-blocks.test.tsx` checks display TeX and MathML in tables, EPUB table captions and their use as figure anchors, and the source order of images in an archived figure.
 - `tests/e2e/reader/read.spec.ts` opens the LaTeX fixture and PDF fixture in 390 × 844 phone, 1180 × 820 iPad touch and desktop viewports. It exercises layer switching, references and footnotes, proofs, figure controls at a layer-local heading, original PDF selection and paging, keyboard shortcuts, and progress and position restoration after reload and in a fresh browser context. A rotated PDF page verifies text-layer alignment, and the one-section PDF book reaches 100% when marked read. The test also verifies the Claude date after a rewrite is undone. It runs axe and captures both themes in `tests/fixtures/reader/screens/`.
 
 The browser runs used Chromium, including a touch-enabled iPad viewport. The physical iPad Safari and Android beta app checks are the owner checks after merge.

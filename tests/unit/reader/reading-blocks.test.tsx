@@ -1,10 +1,13 @@
+import {readFileSync} from 'node:fs';
 import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MemoryRouter} from 'react-router';
 import {afterEach, expect, it, vi} from 'vitest';
 import {ReadingBlocks} from '../../../src/features/reader/read/ReadingBlocks';
-import type {ReadingBlocksContent} from '../../../src/features/reader/shared/readingContent';
+import {parseReaderDocument} from '../../../src/reader/doc';
+import {documentBlocks} from '../../../src/features/reader/shared/documentModel';
+import {placeFigures, type ReadingBlocksContent} from '../../../src/features/reader/shared/readingContent';
 
 const references = {names: new Map(), sections: new Map()};
 const content: ReadingBlocksContent = {blocks: [], macros: {}, assets: {}, figures: new Map(), unplacedFigures: []};
@@ -24,6 +27,26 @@ it('renders the document parser’s display TeX and MathML inside a table', () =
   </MemoryRouter>);
   expect(view.querySelector('td .katex-display .katex-mathml math')).toBeTruthy();
   expect(view.querySelector('td [data-display-math][tabindex="0"] math mi')?.textContent).toBe('y');
+});
+
+it('renders an imported EPUB table caption and uses it as a figure anchor', async () => {
+  const file = new File([new Uint8Array(readFileSync('tests/fixtures/reader/book.epub'))], 'book.epub');
+  const doc = await parseReaderDocument(file);
+  const table = documentBlocks(doc).find(block => block.type === 'table' && block.caption?.length);
+  if (!table) throw new Error('Expected a captioned table in the EPUB fixture');
+  const view = document.createElement('div');
+  view.innerHTML = renderToStaticMarkup(<MemoryRouter>
+    <ReadingBlocks book="fixture" content={{...content, blocks: [table]}} references={references}/>
+  </MemoryRouter>);
+  expect(view.querySelector('table > caption')?.textContent).toBe('Measurements at noon');
+  expect(view.querySelector('table > caption em')?.textContent).toBe('noon');
+  const figure = {
+    id: 'plot', source_id: 'fixture', section_id: 'section', version: 1, author: 'claude' as const,
+    spec: {}, caption: '', anchor: {exact: 'Measurements at noon', prefix: '', suffix: ''},
+  };
+  const placed = placeFigures([table], [figure], references.names, 'section', true);
+  expect(placed.figures.get(table.id)).toEqual([figure]);
+  expect(placed.unplacedFigures).toEqual([]);
 });
 
 it('renders and releases each image referenced by a single archived figure', async () => {
