@@ -1,4 +1,5 @@
 import {setBetaTesting} from './helpers/beta';
+import {fixAuditDate} from './helpers/motion-audit';
 import {expect,test,type Page,type TestInfo} from '@playwright/test';
 import {NOW} from './v7-scenes';
 
@@ -8,8 +9,10 @@ type Mark={name:string;tag:string};
 type SignatureRun={old:Mark[];next:Mark[];frames:number[];progress:number[];duration:number;cls:number;finished:boolean;failure?:string};
 type FadeRun={name:string;duration:number;keys:string[];progress:number[]};
 
-test.beforeEach(async({page})=>{await setBetaTesting(page);
- await page.clock.setFixedTime(NOW);
+test.beforeEach(async({page})=>{
+ await setBetaTesting(page);
+ // Pin the demo date and keep native frame callbacks for motion measurements.
+ await fixAuditDate(page,NOW);
 });
 
 const transitions=[

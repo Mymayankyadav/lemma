@@ -10,6 +10,12 @@ This bundle builds on the Life data layer in #1987. Each release flag defaults o
 | OS-L12 | Gmail read-only index, YouTube search, arXiv queries and GitHub public activity through the `life-sync` worker. | `life-sync.test.ts`, `life-today.mjs` and `life-integrations.spec.ts` cover the recorded providers, OAuth, Vault, quota, redaction and Settings. |
 | OS-L24 | Morning brief, weekly review and a copyable `life_context` for a chat narrative. | `life-brief.test.ts` and `life-brief.spec.ts` exercise the report rules, demo data and chat context. |
 
+### Fast-gate repair · 6 December 2026
+
+The Money palette audit verifies the five OS navigation links and the Reader Library link in Study. It also exercises the classic six-link dock and its direct Library link. Each layout verifies the applied palette on the Money submit action.
+
+The signature motion audit uses the shared date fixture so Chromium schedules the animation frames it measures. The audit checks the 240 ms transition, its intermediate frames, zero layout shift, and the reduced-motion fallback.
+
 ### Reviewer rework · 6 December 2026
 
 - OS-L10 renders a broken-recipe example in Needs you. The Life release audit mounts both v7 Beta themes at 320 px and 200% text, checks layout and contrast on the hub surfaces, and checks contrast in the original Money overview reached through the tab.
