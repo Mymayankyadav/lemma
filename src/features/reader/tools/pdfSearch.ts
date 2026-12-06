@@ -32,7 +32,7 @@ function theoremHeading(line: string, label: string, title?: string) {
   return !rest || /^(?:[.:]|[-–—](?!\s*\d))/u.test(rest) || /^\s+\p{Lu}/u.test(remainder);
 }
 
-function nativeLabel(texts: readonly string[], query: string, page: number, pageCount: number) {
+function pdfLabel(texts: readonly string[], query: string, page: number, pageCount: number) {
   if (!isReaderLabelQuery(query)) return;
   const number = query.match(/[\p{L}]?\d+(?:\.\d+)*[\p{L}]?/u)?.[0];
   for (const text of texts) for (const line of text.split('\n')) {
@@ -46,6 +46,18 @@ function nativeLabel(texts: readonly string[], query: string, page: number, page
     if (block?.type === 'theorem' && !theoremHeading(line.trim(), keys[0] ?? '', block.title)) continue;
     return line.trim();
   }
+}
+
+/** Verify declarations in saved PDF transcriptions, including OCR-only books. */
+export function searchPdfLabels(book: ReaderBook, query: string, pages: readonly {page: number; body: string}[]): ReaderSearchHit[] {
+  const pageCount = Math.max(book.pageCount ?? 0, ...pages.map(page => page.page));
+  return pages.flatMap(({page, body}) => {
+    const section = sectionForPage(book.sections, page);
+    const label = section && pdfLabel([body], query, page, pageCount);
+    return label && section ? [{id: 'pdf-label:' + page, bookId: book.id, bookTitle: book.title,
+      sectionId: section.id, sectionTitle: section.title, layer: 'original' as const, kind: 'label' as const,
+      page, snippet: label, quote: label, rank: 121}] : [];
+  });
 }
 
 /** Search selectable text one page at a time, without a canvas or OCR dependency. */
@@ -78,7 +90,7 @@ export async function searchPdfDocument(
           items.map(item => item.str + (item.hasEOL ? '\n' : '')).join('')];
         const section = sectionForPage(book.sections, number);
         if (!section) continue;
-        const label = nativeLabel(texts, query, number, pdf.numPages);
+        const label = pdfLabel(texts, query, number, pdf.numPages);
         if (label) {
           hits.push({id: 'pdf-label:' + number, bookId: book.id, bookTitle: book.title,
             sectionId: section.id, sectionTitle: section.title, layer: 'original', kind: 'label', page: number,

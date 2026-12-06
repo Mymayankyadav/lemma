@@ -12,8 +12,8 @@ import {bookReferences, indexOriginal} from '../shared/documentModel';
 import {liveReader} from '../shared/liveReader';
 import {indexSections, type ReadingLayer} from '../shared/readingModel';
 import {originalSearchHits} from './originalSearch';
-import {searchPdfDocument} from './pdfSearch';
-import {isReaderLabelQuery, localSearchLabels, SEARCH_PAGE_SIZE, type ReaderSearchHit, type SearchKind} from './search';
+import {searchPdfDocument, searchPdfLabels} from './pdfSearch';
+import {isPdfTheoremLabelQuery, isReaderLabelQuery, localSearchLabels, SEARCH_PAGE_SIZE, type ReaderSearchHit, type SearchKind} from './search';
 
 type SearchRow = {
   hit_id: string;
@@ -116,6 +116,21 @@ export function searchOriginalBooks(
             const content = await liveReader.section(book, first);
             verify();
             addHits(localSearchLabels(book, first.id, content, query).filter(hit => hit.layer === 'original'));
+          } catch {verify(); partial = true;}
+        }
+        if (book.pdf && isPdfTheoremLabelQuery(query)) {
+          try {
+            for (let offset = 0; ; offset += 250) {
+              const {data, error} = await db.from('source_pages').select('page,body')
+                .eq('user_id', owner).eq('source_id', book.id).order('page').range(offset, offset + 249).abortSignal(signal);
+              verify();
+              if (error) throw new LemmaError('server', error.message);
+              const pages: {page: number; body: string}[] = data ?? [];
+              const hits = searchPdfLabels(book, query, pages);
+              verify();
+              if (hits.length) addHits(hits);
+              if (pages.length < 250) break;
+            }
           } catch {verify(); partial = true;}
         }
         if (!book.source.storage_path) return;

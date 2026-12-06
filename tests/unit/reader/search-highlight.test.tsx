@@ -26,6 +26,23 @@ it('highlights an anchored source heading even when it is outside the block wrap
   expect(found.ranges[0].toString()).toBe('Reading the example');
 });
 
+it('resolves a plain layer result to its printed heading without using another layer’s reused id', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section"><h1 data-reader-anchor="heading">Original title</h1>' +
+    '<div data-reader-mark-layer="explained"><div data-reader-anchor="mention">We will apply Theorem 3.2 later.</div>' +
+    '<div data-reader-anchor="heading"><h2>Theorem 3.2</h2></div></div></article>';
+  const original: SectionContent['original'] = {blocks: [], assets: {}, macros: {}, figures: new Map(), unplacedFigures: []};
+  const content: SectionContent = {original, references: {names: new Map(), sections: new Map()}, explained: {
+    ...original, claude: true, writtenAt: null, stale: false, citations: [], blocks: [
+      {type: 'paragraph', id: 'mention', content: [{type: 'text', text: 'We will apply Theorem 3.2 later.'}]},
+      {type: 'heading', id: 'heading', level: 2, content: [{type: 'text', text: 'Theorem 3.2'}]},
+    ],
+  }};
+  const found = findReaderSearchMatch(root, {hit: {...hit, quote: 'Theorem 3.2'}, query: 'Theorem 3.2'}, content);
+  expect(found?.element).toBe(root.querySelector('[data-reader-mark-layer="explained"] [data-reader-anchor="heading"]'));
+  expect(found?.ranges).toEqual([]);
+});
+
 it('keeps a PDF result on its physical page when the selectable PDF layer is unavailable', () => {
   const root = document.createElement('div');
   root.innerHTML = '<article class="reader-section"><h1>Continuity</h1><div data-reader-mark-layer="original">' +

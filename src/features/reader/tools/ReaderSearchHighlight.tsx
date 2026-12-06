@@ -1,6 +1,6 @@
 import {useLayoutEffect, useState, type RefObject} from 'react';
 import type {SectionContent} from '../shared/readingContent';
-import {isSearchTex, labelTarget, searchSpans, taggedEquationAnchor, type ReaderSearchFocus, type SearchSpan} from './search';
+import {isSearchTex, labelTarget, numberedHeadingAnchor, searchSpans, taggedEquationAnchor, type ReaderSearchFocus, type SearchSpan} from './search';
 import {revealMarkRange} from './markSurfaces';
 import './readerSearch.css';
 
@@ -106,15 +106,17 @@ export function findReaderSearchMatch(
   const physicalPage = pdfBook && (hit.kind === 'page' || nativeLabel) ? hit.page : undefined;
   const tagQuote = hit.quote && /^\\tag\*?\s*\{\s*[\p{L}\p{N}.]+\s*\}$/u.test(hit.quote) ? hit.quote : undefined;
   const tagged = !hit.anchor && tagQuote ? taggedEquationAnchor(content?.[hit.layer]?.blocks ?? [], query) : undefined;
-  if (!nativeLabel && (hit.kind === 'label' || tagged)) {
+  const declaredHeading = !hit.anchor && (hit.kind === 'layer' || hit.kind === 'label' || hit.kind === 'section' && !pdfBook)
+    ? numberedHeadingAnchor(content?.[hit.layer]?.blocks ?? [], query) : undefined;
+  if (!nativeLabel && (hit.kind === 'label' || tagged || declaredHeading)) {
     const current = content?.[hit.layer]?.localReferences;
     const resolved = (current && labelTarget(current.names, query)) ??
       (hit.layer === 'original' && content ? labelTarget(content.references.names, query) : undefined);
     const anchor = hit.kind === 'label'
       ? hit.anchor ?? (resolved && resolved.sectionId === hit.sectionId ? resolved.anchor : undefined) ??
-        taggedEquationAnchor(content?.[hit.layer]?.blocks ?? [], query)
-      : tagged;
-    const target = anchor && [heading, ...(section?.querySelectorAll<HTMLElement>('[data-reader-anchor]') ?? [])]
+        taggedEquationAnchor(content?.[hit.layer]?.blocks ?? [], query) ?? declaredHeading
+      : tagged ?? declaredHeading;
+    const target = anchor && [hit.layer === 'original' ? heading : null, ...(section?.querySelectorAll<HTMLElement>('[data-reader-anchor]') ?? [])]
       .find(item => item?.dataset.readerAnchor === anchor);
     const element = target || (hit.kind === 'label' ? heading : undefined);
     if (element && (physicalPage === undefined ||

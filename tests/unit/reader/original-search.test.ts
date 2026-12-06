@@ -31,6 +31,17 @@ it('searches nested TeX and figure captions with stable block targets', () => {
   expect(originalSearchHits(book, originals, 'punctured plane').map(hit => hit.anchor)).toEqual(['figure']);
 });
 
+it('ranks a printed Markdown heading label above its earlier prose mention', () => {
+  const source: ReaderBlock[] = [
+    {type: 'paragraph', id: 'mention', content: [{type: 'text', text: 'We will apply Theorem 3.2 later.'}]},
+    {type: 'heading', id: 'heading', level: 2, content: [{type: 'text', text: 'Theorem 3.2'}]},
+  ];
+  const [found] = originalSearchHits(book, new Map([['section', {blocks: source}]]), 'Theorem 3.2');
+  expect(found.kind).toBe('label');
+  expect(found.anchor).toBe('heading');
+  expect(found.rank).toBeGreaterThan(120);
+});
+
 it('finds a remote file equation tag ahead of a prose mention and an unanchored persisted label', () => {
   const remote = {...book, id: 'remote-book'};
   const original: ReaderBlock[] = [

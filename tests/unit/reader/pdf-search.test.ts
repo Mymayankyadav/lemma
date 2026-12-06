@@ -1,8 +1,11 @@
 import {expect, it} from 'vitest';
 import type {ReaderBook} from '../../../src/features/reader/shared/readingModel';
 import {sectionPath} from '../../../src/features/reader/shared/readingModel';
-import {searchPdfDocument} from '../../../src/features/reader/tools/pdfSearch';
-import {rankedSearchHits} from '../../../src/features/reader/tools/search';
+import {searchPdfDocument, searchPdfLabels} from '../../../src/features/reader/tools/pdfSearch';
+import {localSearchLabels, rankedSearchHits} from '../../../src/features/reader/tools/search';
+import {DocumentBuilder} from '../../../src/reader/doc/document';
+import {buildPdf} from '../../../src/reader/doc/pdf';
+import {bookReferences, indexOriginal} from '../../../src/features/reader/shared/documentModel';
 
 const book: ReaderBook = {id: 'book', title: 'Topology', returnTo: '/projects', pdf: true,
   structureVersion: 1, pageCount: 1, position: null, progress: [], sections: [
@@ -86,6 +89,29 @@ it('keeps inline theorem declarations while treating grammatical continuations a
     const [hit] = await searchPdfDocument(book, 'Theorem 3.2', task, new AbortController().signal, noop);
     expect(hit.kind).toBe(declarations.includes(line) ? 'label' : 'page');
   }
+});
+
+it('finds an OCR-only declaration instead of the parser’s first duplicate reference', async () => {
+  const pages = [
+    {page: 1, label: '1', body: 'Theorem 3.2 follows from the next argument.'},
+    {page: 2, label: '2', body: 'Theorem 3.2 (Compactness).'},
+  ];
+  const builder = new DocumentBuilder('pdf');
+  buildPdf({pages, pageCount: 2, outline: [], hasText: false}, builder);
+  const scanned = {...book, sections: [{...book.sections[0], anchor: builder.document.sections[0].id}]};
+  const indexed = indexOriginal(builder.document, scanned.sections);
+  const references = bookReferences(scanned.sections, indexed);
+  const first = references.names.get('Theorem 3.2');
+  expect(indexed.originals.get('compactness')?.blocks.find(block => block.id === first?.anchor)?.page).toBe(1);
+  const content = {references, original: {blocks: indexed.originals.get('compactness')?.blocks ?? [],
+    macros: {}, assets: {}, figures: new Map(), unplacedFigures: []}};
+  expect(localSearchLabels(scanned, 'compactness', content, 'Theorem 3.2')).toEqual([]);
+  const {task} = fixture([[], []]);
+  const hits = rankedSearchHits([...localSearchLabels(scanned, 'compactness', content, 'Theorem 3.2'),
+    ...searchPdfLabels(scanned, 'Theorem 3.2', pages),
+    ...await searchPdfDocument(scanned, 'Theorem 3.2', task, new AbortController().signal, noop)]);
+  expect(hits.map(hit => [hit.kind, hit.page, hit.anchor])).toEqual([['label', 2, undefined]]);
+  expect(hits[0].quote).toBe('Theorem 3.2 (Compactness).');
 });
 
 it('uses the PDF parser for native equation and figure label aliases while keeping prose as text', async () => {

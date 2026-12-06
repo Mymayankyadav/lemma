@@ -47,8 +47,8 @@ function bookRows(sections: ReaderSection[]) {
   return rows;
 }
 
-export async function readerFixture({localFigureAnchor = false, textbookTools = false, textOnly = false, pdfOverride}: {
-  localFigureAnchor?: boolean; textbookTools?: boolean; textOnly?: boolean; pdfOverride?: Buffer;
+export async function readerFixture({localFigureAnchor = false, textbookTools = false, textOnly = false, pdfOverride, pdfTranscription}: {
+  localFigureAnchor?: boolean; textbookTools?: boolean; textOnly?: boolean; pdfOverride?: Buffer; pdfTranscription?: readonly string[];
 } = {}) {
   const sourceTex = textbookTools ? latex.replace('\\begin{proof}',
     'Compare equation \\eqref{eq:winding} and \\autoref{fig:loops}.\n\n\\begin{proof}') : latex;
@@ -116,6 +116,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
       {query: 'become continuous', kind: 'layer', snippet: 'The eigenvalues become continuous across the limiting interval.', quote: 'become\n\ncontinuous'},
       {query: '(4.13)', kind: 'layer', snippet: 'x=2\\tag{4.13}', quote: '\\tag{4.13}'},
       {query: '(4.15)', kind: 'layer', snippet: 'x=2\\tag{4.15}', quote: '\\tag{4.15}'},
+      {query: 'theorem 9.7', kind: 'layer', snippet: 'We will apply Theorem 9.7 after the example.', quote: 'Theorem 9.7'},
     ].map(result => ({
       ...result, hit_id: uuid(61) + ':' + result.query, book_id: sourceId.latex, book_title: 'Complex Analysis',
       section_id: winding.id, section_title: winding.title, layer: 'explained', anchor: null, page: null, excerpt: null, rank: 100,
@@ -143,6 +144,9 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
         '$$\nx=2\\tag{4.13}\n$$',
         'See (4.15) below. Type this Markdown to number an equation:',
         '```markdown\n$$\nx=2\\tag{4.15}\n$$\n```',
+        'We will apply Theorem 9.7 after the example.',
+        '## Theorem 9.7',
+        'Every compact metric space is complete.',
       ] : []),
       localFigureAnchor ? '## ' + figureHeading : figureHeading,
       'A small move inside one region leaves the number unchanged. The count can change when the point crosses the curve.[^intuition]',
@@ -260,7 +264,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
         case 'reader_books':
           data = (eq('source_id') ? [source] : [sourceId.latex, sourceId.pdf]).map(id => ({
             source_id: id, project_id: projectId, title: id === sourceId.pdf ? 'Topology notes' : 'Complex Analysis',
-            page_count: id === sourceId.pdf ? 3 : textOnly ? virtual.pageCount : null,
+            page_count: id === sourceId.pdf ? pdfTranscription?.length ?? 3 : textOnly ? virtual.pageCount : null,
             structure_version: id === sourceId.pdf ? pdfSection.structure_version : Math.max(1, ...sections.map(row => row.structure_version)),
           }));
           break;
@@ -268,11 +272,12 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
           const filename = isPdf ? 'sample.pdf' : 'reading-view.tex';
           data = [{id: source, short: isPdf ? 'Topology' : 'Complex analysis', project_id: projectId,
             filename, storage_path: !isPdf && textOnly ? null : owner + '/' + filename,
-            outline: !isPdf && textOnly ? virtual.outline : [], has_text: !isPdf || textbookTools, projects: {slug: 'logic'}}];
+            outline: !isPdf && textOnly ? virtual.outline : [], has_text: !isPdf || !pdfTranscription && textbookTools, projects: {slug: 'logic'}}];
           break;
         }
         case 'source_pages':
-          data = !isPdf && textOnly ? virtual.pages : textbookTools && isPdf ? [
+          data = isPdf && pdfTranscription ? pdfTranscription.map((body, index) => ({page: index + 1, label: String(index + 1), body})) :
+            !isPdf && textOnly ? virtual.pages : textbookTools && isPdf ? [
             {page: 2, label: '2', body: '2 Compactness\nA compact set admits a finite subcover.'},
             {page: 3, label: '3', body: 'The next page gives a proof.'},
           ] : [];

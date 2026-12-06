@@ -1,6 +1,7 @@
 import type {SectionContent} from '../shared/readingContent';
 import type {ReaderBook, ReadingLayer, ReadingTarget} from '../shared/readingModel';
 import type {ReaderBlock} from '../../../reader/doc';
+import {plainText} from '../../../reader/doc/document';
 
 export const SEARCH_QUERY_LIMIT = 240;
 export const SEARCH_PAGE_SIZE = 30;
@@ -50,6 +51,26 @@ export function isReaderLabelQuery(query: string) {
   return /^(?:\([\p{L}\p{N}.]+\)|(?:[\p{L}][\p{L} .-]*\s+|§)[\p{L}]?\d+(?:\.\d+)*[\p{L}]?|[\p{L}][\w-]*:[\p{L}\p{N}_./:-]+)$/u.test(label);
 }
 
+export function isPdfTheoremLabelQuery(query: string) {
+  return /^(?:theorem|definition|lemma|proposition|corollary|example|exercise|remark)\s+\d+(?:\.\d+)*$/u.test(normalizedLabel(query));
+}
+
+/** Printed Markdown headings have slug references rather than printed-label aliases. */
+export function numberedHeadingAnchor(blocks: readonly ReaderBlock[], query: string): string | undefined {
+  const label = normalizedLabel(query);
+  if (!isReaderLabelQuery(query) || label.includes(':') || !/\p{N}/u.test(label)) return;
+  for (const block of blocks) {
+    if (block.type === 'heading') {
+      const text = plainText(block.content).trim();
+      const printed = text.match(/^(?:\([\p{L}\p{N}.]+\)|(?:[\p{L}][\p{L} .-]*\s+|§)[\p{L}]?\d+(?:\.\d+)*[\p{L}]?)(?=$|[\s:.,–—-])/u)?.[0] ?? text;
+      if (normalizedLabel(printed) === label) return block.id;
+    }
+    const children = block.type === 'list' ? block.items.flat() : 'blocks' in block ? block.blocks : undefined;
+    const nested = children && numberedHeadingAnchor(children, query);
+    if (nested) return nested;
+  }
+}
+
 export function labelTarget(names: ReadonlyMap<string, ReadingTarget>, query: string) {
   const key = normalizedLabel(query);
   if (!key) return;
@@ -84,10 +105,13 @@ export function localSearchLabels(book: ReaderBook, sectionId: string, content: 
   ] as const;
   const hits: ReaderSearchHit[] = [];
   for (const [layer, references] of layers) {
-    const tag = taggedEquationAnchor(content[layer]?.blocks ?? [], query);
+    const tag = taggedEquationAnchor(content[layer]?.blocks ?? [], query) ?? numberedHeadingAnchor(content[layer]?.blocks ?? [], query);
     const indexed = (references && labelTarget(references.names, query)) ??
       (layer === 'original' ? labelTarget(content.references.names, query) : undefined);
     const target = tag && !indexed?.anchor ? {sectionId, anchor: tag} : indexed;
+    // OCR's heuristic reference index keeps the first duplicate, including a
+    // sentence mention. The owner-bound page scan verifies theorem declarations.
+    if (book.pdf && layer === 'original' && !content.original.localReferences && target?.anchor && isPdfTheoremLabelQuery(query)) continue;
     const section = book.sections.find(row => row.id === target?.sectionId);
     if (!target || !section) continue;
     const isPersistedAlias = !target.anchor && [section.title, section.anchor].every(value =>

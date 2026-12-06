@@ -2,7 +2,7 @@ import type {ReaderBlock, ReaderInline} from '../../../reader/doc';
 import {plainText} from '../../../reader/doc/document';
 import type {ReadingBlocksContent} from '../shared/readingContent';
 import type {ReaderBook} from '../shared/readingModel';
-import {searchSpans, taggedEquationAnchor, type ReaderSearchHit, type SearchSpan} from './search';
+import {numberedHeadingAnchor, searchSpans, taggedEquationAnchor, type ReaderSearchHit, type SearchSpan} from './search';
 
 function ownText(block: ReaderBlock) {
   switch (block.type) {
@@ -51,7 +51,7 @@ export function originalSearchHits(
   for (const section of book.sections) {
     const original = originals.get(section.id);
     if (!original) continue;
-    const tag = taggedEquationAnchor(original.blocks, query);
+    const tag = taggedEquationAnchor(original.blocks, query) ?? numberedHeadingAnchor(original.blocks, query);
     if (tag) {
       hits.push({id: ['label', section.id, 'original', tag].join(':'), bookId: book.id, bookTitle: book.title,
         sectionId: section.id, sectionTitle: section.title, layer: 'original', kind: 'label',

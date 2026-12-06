@@ -208,6 +208,43 @@ for (const layout of layouts) test.describe(layout.name, () => {
     }
   });
 
+  test('jumps to an OCR-only declaration ahead of a sentence mention in both scopes', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([[], []]), pdfTranscription: [
+      '2 Compactness\nTheorem 3.2 follows from the next argument.', 'Theorem 3.2 (Compactness).',
+    ]});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
+    for (const library of [false, true]) {
+      const search = await openSearch(page, 'Theorem 3.2', library);
+      const first = search.locator('.reader-search-results button').first();
+      await expect(first).toContainText('Jump to label');
+      await press(first);
+      await expect(page).toHaveURL(new RegExp('/read/' + fixture.ids.pdf + '/' + fixture.pdfSection.id + '.*page=2'));
+      if (layout.touch) {
+        const original = page.getByRole('dialog', {name: 'Original page', exact: true});
+        await expect(original.locator('[data-reader-search-excerpt]')).toContainText('Theorem 3.2 (Compactness).');
+        await expect(original.locator('[data-reader-search-excerpt] mark')).toHaveText('Theorem 3.2');
+        await press(page.getByRole('button', {name: 'Close original page'}));
+      } else await expect(reading(page).locator('[data-reader-search-match]')).toContainText('Compactness');
+      expect(fixture.searches).toContainEqual(expect.objectContaining({p_book: library ? null : fixture.ids.pdf, p_query: 'Theorem 3.2'}));
+    }
+  });
+
+  test('resolves a printed Markdown heading from a remote result and a local label jump', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.latex, fixture.cauchy.id));
+    const remote = await openSearch(page, 'Theorem 9.7');
+    await press(remote.getByRole('button', {name: /Explained.*Theorem 9\.7/}));
+    await expect(reading(page).locator('[data-reader-search-match] h2')).toHaveText('Theorem 9.7');
+    const local = await openSearch(page, 'Theorem 9.7');
+    const first = local.locator('.reader-search-results button').first();
+    await expect(first).toContainText('Jump to label');
+    await press(first);
+    await expect(page).toHaveURL(/layer=explained.*anchor=/);
+    await expect(reading(page).locator('[data-reader-search-match] h2')).toHaveText('Theorem 9.7');
+  });
+
   test('shows layer estimates and progress and peeks at a theorem, equation, and figure in place', async ({page}) => {
     const fixture = await openBook(page);
     if (layout.touch) await press(page.getByRole('button', {name: 'Contents'}));
