@@ -13,6 +13,7 @@ declare
   target jsonb;
   handoff public.reader_handoffs%rowtype;
   response jsonb;
+  stamp timestamptz;
 begin
   if not public.reader_object(p_command,array['schemaVersion','resource','operation','operationId','expectedVersion','target','patch'],
       array['schemaVersion','resource','operation','operationId','expectedVersion','patch'])
@@ -74,8 +75,9 @@ begin
     and exists(select 1 from public.actions a where a.user_id=p_owner and a.txid=txid_current()
       and a.no=(response->>'actionNo')::bigint) then
     perform public.reader_active_handoff(p_owner,secret,p_code);
-    update public.reader_handoffs h set connected_at=coalesce(h.connected_at,clock_timestamp()),
-      expires_at=clock_timestamp()+interval '10 minutes' where h.id=handoff.id;
+    stamp:=clock_timestamp();
+    update public.reader_handoffs h set connected_at=stamp,expires_at=stamp+interval '10 minutes'
+      where h.id=handoff.id and h.connected_at is null;
   end if;
   perform public.reader_connector_secret(p_owner,p_connector_hash,true);
   return response;

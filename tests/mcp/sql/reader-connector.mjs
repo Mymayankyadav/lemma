@@ -73,6 +73,9 @@ try {
   await assert.rejects(sqlConnector(handoff.code,{operation:'next'},alice.owner,bobHash),{code:'42501'});
   await assert.rejects(sqlConnector(handoff.code,{operation:'next'},bob.owner,bobHash),{code:'42501'});
   assert.equal(await f.value("select result ? 'code' as value from public.command_receipts where user_id=$1 and operation_id=$2",[alice.owner,start.operationId]),false);
+  const firstPoll=await sqlConnector(handoff.code,{operation:'next'});
+  assert.equal(firstPoll.event,null);
+  const listeningExpires=firstPoll.expiresAt;
 
   const connector=readerConnector(ctx,aliceSecret);
   const next=async (cursor)=>JSON.parse(await connector.next(handoff.code,cursor,new AbortController().signal));
@@ -110,6 +113,8 @@ try {
   await assert.rejects(content('reader_layers','set',0,{...layerPatch,refs:[{kind:'section',section_id:strangersSection.id}]},first.id),/section reference/i);
   const layer=await content('reader_layers','set',0,layerPatch,first.id);
   assert.equal(layer.status,'ok');
+  assert.equal((await appHandoff({operation:'status',id:handoff.id})).expiresAt,listeningExpires,
+    'saving a layer must not restart the listening window');
   assert.equal((await read({what:'reader_books',limit:1})).books[0].coverage.crash,1);
   assert.equal((await read({what:'reader_section',id:first.id,layer:'crash'})).revision.author,'claude');
   await f.undo(alice.owner,layer.actionNo);
@@ -152,7 +157,6 @@ try {
   const exact=askCommand('Explain: why this vector?');
   const askedAsQuestion=await ask('question',exact);
   const ordinary=(await next()).event;
-  const listeningExpires=(await appHandoff({operation:'status',id:handoff.id})).expiresAt;
   assert.equal(await f.value('select extract(epoch from expires_at-connected_at)::int as value from public.reader_handoffs where id=$1',
     [handoff.id]),600,'listening lasts ten minutes from the first connection');
   assert.deepEqual([ordinary.id,ordinary.kind,ordinary.question,ordinary.version],
