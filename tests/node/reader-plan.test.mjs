@@ -17,13 +17,15 @@ registerHooks({resolve(specifier, context, nextResolve) {
   return nextResolve(specifier, context);
 }});
 
-const {buildPlanBlocks, replanBlocks, planBudget, planReadingLayer, applyPlanProgress, countSectionTheorems, currentPlanBlock} =
+const {buildPlanBlocks, replanBlocks, planBudget, planReadingLayer, planLayerSections, applyPlanProgress, countSectionTheorems, currentPlanBlock} =
   await import('../../src/features/reader/plan/planner.ts');
 const {createPlanCommands} = await import('../../src/features/reader/plan/planCommands.ts');
 const {LemmaError} = await import('../../src/data/api.ts');
 const {examSectionIds} = await import('../../src/features/reader/plan/examSections.ts');
 const {cacheCheckAnswer, canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks} =
   await import('../../src/features/reader/plan/quickCheckModel.ts');
+const {DocumentBuilder} = await import('../../src/reader/doc/document.ts');
+const {buildMarkdown} = await import('../../src/reader/doc/markdown.ts');
 
 const id = n => '88888888-8888-4888-8888-' + String(n).padStart(12, '0');
 const now = Date.parse('2026-12-06T10:00:00Z');
@@ -323,11 +325,11 @@ test('a remounted check recovers the immutable submitted answer and retries its 
   });
   await assert.rejects(fixture.service.answer(id(90), id(500), 'q1', ['B', 'C']));
   const recovered = fixture.service.pendingAnswer(id(90), id(500), 'q1');
-  assert.deepEqual(recovered, ['B', 'C']);
-  recovered.push('A');
-  assert.deepEqual(fixture.service.pendingAnswer(id(90), id(500), 'q1'), ['B', 'C']);
+  assert.deepEqual(recovered.answer, ['B', 'C']);
+  recovered.answer.push('A');
+  assert.deepEqual(fixture.service.pendingAnswer(id(90), id(500), 'q1').answer, ['B', 'C']);
   assert.equal(fixture.service.pendingAnswer(id(90), id(501), 'q1'), undefined);
-  await fixture.service.answer(id(90), id(500), 'q1', fixture.service.pendingAnswer(id(90), id(500), 'q1'));
+  assert.deepEqual((await recovered.retry()).answer, ['B', 'C']);
   assert.deepEqual(fixture.sent[0], fixture.sent[1]);
   assert.equal(fixture.service.pendingAnswer(id(90), id(500), 'q1'), undefined);
 });
@@ -397,4 +399,60 @@ test('connector Markdown links and padded code resolve through the reader parser
   const quote = exact => question('mcq', 'A', {exact, prefix: '', suffix: ''});
   assert.match(link(quote('See [the definition](<https://en.wikipedia.org/wiki/Ring_(mathematics)>) for details.')), /anchor=definition$/);
   assert.match(link(quote('Run ` check `.')), /anchor=run$/);
+});
+
+test('refined theorem blocks load layer availability outside the contents and replan at the real reading time', () => {
+  const sections = [section(1, {kind: 'chapter', minutes: {original: 30}}),
+    section(2, {kind: 'theorem', parentId: id(1), minutes: {original: 20, explained: 8, crash: 2}})];
+  const saved = plan([{id: id(2), title: 'Theorem', section_ids: [id(2)], minutes: 20, state: 'doing'}]);
+  assert.deepEqual(planLayerSections(sections, []).map(row => row.id), [id(1)]);
+  const reads = planLayerSections(sections, [saved]);
+  assert.deepEqual(reads.map(row => row.id), [id(1), id(2)]);
+  for (const row of reads) row.availableLayers = ['original'];
+  assert.deepEqual(planReadingLayer(sections[1]), {layer: 'original', minutes: 20});
+  assert.equal(replanBlocks({sections, plan: saved, nowMs: now + 115 * 60_000})[0].state, 'skipped');
+});
+
+test('paragraph links prefer the only matching paragraph over a repeated heading in either layer', () => {
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown('# Compactness\n\nCompactness gives a finite subcover.', builder);
+  const blocks = builder.finish().sections.flatMap(section => section.blocks);
+  const cited = question('mcq', 'A', {exact: 'Compactness', prefix: '', suffix: ''});
+  const link = makeCheckParagraphLinks(id(90), [{sectionId: id(1), layer: 'crash', blocks}], 'crash');
+  assert.match(link(cited), /layer=crash&anchor=block-2$/);
+  const across = makeCheckParagraphLinks(id(90), [
+    {sectionId: id(1), layer: 'crash', blocks: [blocks[0]]},
+    {sectionId: id(1), layer: 'original', blocks: [blocks[1]]},
+  ], 'crash');
+  assert.match(across(cited), /layer=original&anchor=block-2$/);
+  const equation = makeCheckParagraphLinks(id(90), [{sectionId: id(1), blocks: [{id: 'equation', type: 'equation', tex: 'x_1=2'}]}]);
+  assert.match(equation(question('mcq', 'A', {exact: '$x_1=2$', prefix: '', suffix: ''})), /anchor=equation$/);
+});
+
+test('a recovered answer retains its operation after settlement and cannot overwrite a newer answer', async () => {
+  let release;
+  const delayed = new Promise(resolve => {release = resolve;});
+  const receipts = new Map();
+  let stored = {id: id(700), source_id: id(90), check_id: id(500), question_id: 'q1', answer: 'C', version: 1};
+  const fixture = storeFixture(async command => {
+    if (receipts.has(command.operationId)) return receipts.get(command.operationId);
+    assert.equal(command.expectedVersion, stored.version);
+    stored = {...stored, answer: command.patch.answer, version: stored.version + 1};
+    const receipt = success(command, stored.version);
+    receipts.set(command.operationId, receipt);
+    await delayed;
+    return receipt;
+  });
+  const original = fixture.service.answer(id(90), id(500), 'q1', 'A', stored);
+  const recovery = fixture.service.pendingAnswer(id(90), id(500), 'q1');
+  release();
+  await original;
+  assert.equal(fixture.service.pendingAnswer(id(90), id(500), 'q1'), undefined);
+  stored = {...stored, answer: 'B', version: 3};
+  const current = [stored];
+  const replay = await recovery.retry();
+  assert.deepEqual(fixture.sent[0], fixture.sent[1]);
+  assert.equal(stored.answer, 'B');
+  assert.equal(stored.version, 3);
+  assert.equal(cacheCheckAnswer(current, replay), current);
 });

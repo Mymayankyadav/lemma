@@ -6,8 +6,8 @@ import {
   reader, type ReaderCheckAnswer, type ReaderPage, type ReaderPageRequest,
 } from '../../../data/reader';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
-import {indexSections, type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
-import {countSectionTheorems, type PlanSection} from './planner';
+import {type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
+import {countSectionTheorems, planLayerSections, type PlanSection} from './planner';
 import {createPlanCommands, type PlanIdentity} from './planCommands';
 import {examSectionIds} from './examSections';
 
@@ -65,10 +65,10 @@ export async function loadCrashPlanData(book: LiveReadingBook) {
     ...section, minutes: byId.get(section.id)!.minutes,
     theoremCount: countSectionTheorems(byId.get(section.id)!.body),
   }));
-  const readable = indexSections(sections).contents;
+  const readable = planLayerSections(sections, plans);
   // Bound parallel reads even for a large textbook. Layer estimates remain the imported contents' estimates.
   for (let start = 0; start < readable.length; start += 8) {
-    await Promise.all(readable.slice(start, start + 8).map(async ({section}) => {
+    await Promise.all(readable.slice(start, start + 8).map(async section => {
       const layers = await all(identity, request => reader.listLayers(book.id, section.id, request));
       const model = sections.find(row => row.id === section.id)!;
       model.availableLayers = ['original', ...layers.filter(row => !row.cleared && row.body.trim()).map(row => row.layer)];

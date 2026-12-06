@@ -315,12 +315,12 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
     finish(selected, true);
   }, [answers.data, blocked, check, creating, finish, isAnswered, plan, selected]);
 
-  async function saveAnswer(questionId: string, answer: ReaderCheckAnswer['answer']) {
+  async function saveAnswer(questionId: string, answer: ReaderCheckAnswer['answer'], retry?: () => Promise<ReaderCheckAnswer>) {
     if (!check) return;
     await queryClient.cancelQueries({queryKey: answerKey, exact: true});
     const previous = queryClient.getQueryData<ReaderCheckAnswer[]>(answerKey)?.find(row => row.question_id === questionId);
     try {
-      const saved = await saveCrashPlanAnswer(book.id, check.id, questionId, answer, previous);
+      const saved = await (retry ? retry() : saveCrashPlanAnswer(book.id, check.id, questionId, answer, previous));
       queryClient.setQueryData<ReaderCheckAnswer[]>(answerKey, current => cacheCheckAnswer(current, saved));
     } catch (error) {
       if (error instanceof PlanSaveConflictError || (error instanceof LemmaError && error.code === 'conflict')) {
@@ -413,7 +413,10 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
               {check ? answers.isError ? <p role="alert">Saved answers could not be opened.{' '}
                 <button type="button" className="reader-control" onClick={() => {void answers.refetch();}}>Try again</button>
               </p> : answers.data ? <QuickCheck key={check.id} check={check} answers={answers.data} onSave={saveAnswer}
-                pendingAnswer={questionId => pendingCrashPlanAnswer(book.id, check.id, questionId)}
+                pendingAnswer={questionId => {
+                  const pending = pendingCrashPlanAnswer(book.id, check.id, questionId);
+                  return pending && {answer: pending.answer, retry: () => saveAnswer(questionId, pending.answer, pending.retry)};
+                }}
                 paragraphLink={question => {
                   const link = paragraphs.data?.(question);
                   return link ? withPlan(link, plan.id) : null;

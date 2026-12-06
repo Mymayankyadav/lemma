@@ -241,3 +241,25 @@ test('replaying an old answer receipt preserves the newer answer and does not fi
   expect([...fixture.progress.values()].some(row => row.status === 'done')).toBe(false);
   expect([...fixture.plans.values()][0].blocks.find(block => block.section_ids.includes(fixture.winding.id))?.state).toBe('doing');
 });
+
+test('a refined theorem block opens its available layer and replans using that layer time', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000902';
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
+    minutes: 20, ends_at: new Date(started + 5 * 60_000).toISOString(), blocks: [{
+      id: fixture.theorem.id, title: 'Theorem sprint', section_ids: [fixture.theorem.id], minutes: 20, state: 'doing',
+    }]});
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, `?plan=1&planId=${planId}`));
+  const block = page.getByRole('region', {name: 'Study blocks'}).getByRole('listitem');
+  await expect(block.getByRole('link', {name: 'Read Original'})).toBeVisible();
+  expect(fixture.layerReads).toContain(fixture.theorem.id);
+  await block.getByRole('link', {name: 'Read Original'}).click();
+  await expect(page.getByRole('button', {name: 'Original', exact: true})).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  await page.getByRole('button', {name: 'Replan'}).click();
+  await expect(block).toContainText('Skipped');
+  await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('skipped');
+});

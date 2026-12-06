@@ -13,6 +13,12 @@ export type PlanSection = ReadingSection & {
 };
 export type PlanBudgetInput = {hours: number} | {endsAt: string};
 
+export function planLayerSections(sections: readonly PlanSection[], plans: readonly Pick<ReaderPlan, 'blocks'>[]) {
+  const ids = new Set(indexSections(sections).contents.map(({section}) => section.id));
+  for (const plan of plans) for (const block of plan.blocks) for (const id of block.section_ids) ids.add(id);
+  return sections.filter(section => ids.has(section.id));
+}
+
 type PlanSources = {
   sections: readonly PlanSection[];
   examSectionIds?: readonly string[];

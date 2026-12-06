@@ -117,7 +117,10 @@ function bestHit(hits: Iterable<Hit>, preferredLayer: ReadingLayer, page?: numbe
   let ambiguous = false;
   for (const hit of hits) {
     const layerScore = hit.layer === preferredLayer ? 2 : hit.layer === 'original' ? 1 : 0;
-    const score = layerScore + (hit.atOffset ? 4 : 0) + (page !== undefined && page === hit.block.page ? 8 : 0);
+    // A section heading repeating a paragraph's words is not a second paragraph candidate.
+    // Keep nonparagraph anchors as a fallback when the quote has no paragraph hit.
+    const score = (hit.block.type === 'paragraph' ? 16 : 0) + layerScore +
+      (hit.atOffset ? 4 : 0) + (page !== undefined && page === hit.block.page ? 8 : 0);
     if (score > bestScore) {
       best = hit;
       bestScore = score;

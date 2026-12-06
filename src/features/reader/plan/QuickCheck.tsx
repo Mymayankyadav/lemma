@@ -9,19 +9,20 @@ type Props = {
   answers: readonly ReaderCheckAnswer[];
   onSave: (questionId: string, answer: CheckAnswer) => Promise<void>;
   paragraphLink: (question: ReaderQuestion) => string | null;
-  pendingAnswer?: (questionId: string) => CheckAnswer | undefined;
+  pendingAnswer?: (questionId: string) => {answer: CheckAnswer; retry: () => Promise<void>} | undefined;
 };
 
 type QuestionProps = Pick<Props, 'onSave' | 'paragraphLink' | 'pendingAnswer'> & {question: ReaderQuestion; saved?: ReaderCheckAnswer};
-type FailedSave = {answer: CheckAnswer; message: string; mustRetry: boolean};
+type FailedSave = {answer: CheckAnswer; message: string; mustRetry: boolean; retry?: () => Promise<void>};
 
 function Question({question, saved, onSave, paragraphLink, pendingAnswer}: QuestionProps) {
   const name = useId();
   const [recovery] = useState(() => pendingAnswer?.(question.id));
-  const [draft, setDraft] = useState<CheckAnswer | null>(recovery ?? null);
+  const [draft, setDraft] = useState<CheckAnswer | null>(recovery?.answer ?? null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<FailedSave | null>(() => recovery === undefined ? null : {
-    answer: recovery, message: 'An earlier answer still needs confirmation. Retry it to continue.', mustRetry: true,
+    answer: recovery.answer, retry: recovery.retry,
+    message: 'An earlier answer still needs confirmation. Retry it to continue.', mustRetry: true,
   });
   const several = question.kind === 'msq';
   const answer = draft ?? saved?.answer ?? (several ? [] : '');
@@ -50,14 +51,22 @@ function Question({question, saved, onSave, paragraphLink, pendingAnswer}: Quest
     const submitted = failed?.answer ?? answer;
     setSaving(true);
     try {
-      await onSave(question.id, submitted);
+      if (failed?.retry) await failed.retry();
+      else await onSave(question.id, submitted);
       setDraft(null);
       setFailed(null);
     } catch (error) {
+      const mustRetry = isUncertainPlanSave(error);
+      let retry = failed?.retry;
+      if (mustRetry && !retry) {
+        // Signing out can invalidate recovery while the original request is finishing.
+        try { retry = pendingAnswer?.(question.id)?.retry; } catch { /* Keep the original save error visible. */ }
+      }
       setFailed({
         answer: submitted,
         message: error instanceof Error && error.message ? error.message : 'Try again.',
-        mustRetry: isUncertainPlanSave(error),
+        mustRetry,
+        retry: mustRetry ? retry : undefined,
       });
     } finally {
       setSaving(false);

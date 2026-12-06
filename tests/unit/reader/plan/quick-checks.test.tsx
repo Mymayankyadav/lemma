@@ -78,6 +78,18 @@ it('does not replace a newer wrong answer with a correct answer from an older op
   expect(cacheCheckAnswer(previous, {...newer, version: 10, answer: 'A'})[0].answer).toBe('A');
 });
 
+it('links to the paragraph when a heading repeats its quote, including across layers', () => {
+  const heading: ReaderBlock = {id: 'heading', type: 'heading', level: 1, content: [{type: 'text', text: 'Compactness'}]};
+  const paragraph = p('paragraph', 'Compactness gives a finite subcover.');
+  const question = {...one, anchor: {exact: 'Compactness', prefix: '', suffix: ''}};
+  const sameLayer = makeCheckParagraphLinks('book', [{sectionId: 'section', layer: 'crash', blocks: [heading, paragraph]}], 'crash');
+  expect(sameLayer(question)).toBe('/read/book/section?layer=crash&anchor=paragraph');
+  const acrossLayers = makeCheckParagraphLinks('book', [
+    {sectionId: 'section', layer: 'crash', blocks: [heading]}, {sectionId: 'section', blocks: [paragraph]},
+  ], 'crash');
+  expect(acrossLayers(question)).toBe('/read/book/section?layer=original&anchor=paragraph');
+});
+
 it('uses page and Unicode offset to select the cited paragraph and leaves ambiguous quotes unresolved', () => {
   const link = makeCheckParagraphLinks('book', [{sectionId: 'section', blocks: [
     p('first', '𝑥 Term.', 3), p('second', '𝑥 Term.', 4),
@@ -174,7 +186,13 @@ it('restores an interrupted answer after leaving and reopening the check', async
   }
   function render() {
     root.render(<MemoryRouter><QuickCheck check={check} answers={answers} onSave={onSave}
-      paragraphLink={() => null} pendingAnswer={questionId => service.pendingAnswer('book', check.id, questionId)}/></MemoryRouter>);
+      paragraphLink={() => null} pendingAnswer={questionId => {
+        const pending = service.pendingAnswer('book', check.id, questionId);
+        return pending && {answer: pending.answer, retry: async () => {
+          answers = cacheCheckAnswer(answers, await pending.retry());
+          render();
+        }};
+      }}/></MemoryRouter>);
   }
   try {
     await act(async () => render());
@@ -191,6 +209,71 @@ it('restores an interrupted answer after leaving and reopening the check', async
     expect(host.querySelector('[aria-live]')?.textContent).toBe('Correct.');
     expect(host.querySelector<HTMLInputElement>('input[value="B"]')?.disabled).toBe(false);
   } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps a recovery button bound to its original command after that command settles', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const check: ReaderCheck = {id: 'check', source_id: 'book', version: 1, section_id: null,
+    plan_id: 'plan', block_id: 'block', questions: [one]};
+  let stored: ReaderCheckAnswer = {id: 'answer', source_id: 'book', check_id: check.id, question_id: one.id, answer: 'B', version: 1};
+  let answers = [stored];
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {release = resolve;});
+  const receipts = new Map<string, {operationId: string; status: 'ok'; actionNo: number; changed: {id: string; version: number}[]}>();
+  const command = vi.fn(async (input: ReaderCommand) => {
+    const receipt = receipts.get(input.operationId);
+    if (receipt) return receipt;
+    if (input.resource !== 'reader_check_answers') throw new Error('Unexpected command');
+    expect(input.expectedVersion).toBe(stored.version);
+    stored = {...stored, answer: input.patch.answer, version: stored.version + 1};
+    const saved = {operationId: input.operationId, status: 'ok' as const, actionNo: stored.version,
+      changed: [{id: stored.id, version: stored.version}]};
+    receipts.set(input.operationId, saved);
+    await gate;
+    return saved;
+  });
+  let sequence = 0;
+  const service = createPlanCommands({command, newId: () => String(sequence++), identity: () => ({key: 'owner', verify() {}})});
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const onSave = vi.fn(async (questionId: string, answer: CheckAnswer) => {
+    answers = cacheCheckAnswer(answers, await service.answer('book', check.id, questionId, answer, answers[0]));
+    render();
+  });
+  function render() {
+    root.render(<MemoryRouter><QuickCheck check={check} answers={answers} onSave={onSave} paragraphLink={() => null}
+      pendingAnswer={questionId => {
+        const pending = service.pendingAnswer('book', check.id, questionId);
+        return pending && {answer: pending.answer, retry: async () => {
+          answers = cacheCheckAnswer(answers, await pending.retry());
+          render();
+        }};
+      }}/></MemoryRouter>);
+  }
+  try {
+    await act(async () => render());
+    await act(async () => host.querySelector<HTMLInputElement>('input[value="A"]')!.click());
+    await act(async () => host.querySelector('button')!.click());
+    await act(async () => root.render(null));
+    await act(async () => render());
+    expect(host.querySelector('button')?.textContent).toBe('Retry answer');
+    await act(async () => {release(); await onSave.mock.results[0].value;});
+    stored = {...stored, answer: 'B', version: 3};
+    answers = [stored];
+    await act(async () => render());
+    await act(async () => host.querySelector('button')!.click());
+    expect(command.mock.calls[1][0]).toEqual(command.mock.calls[0][0]);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(stored).toMatchObject({answer: 'B', version: 3});
+    expect(host.querySelector<HTMLInputElement>('input:checked')?.value).toBe('B');
+    expect(host.querySelector('[aria-live]')?.textContent).toContain('Incorrect.');
+  } finally {
+    release();
     await act(async () => root.unmount());
     host.remove();
     vi.unstubAllGlobals();
