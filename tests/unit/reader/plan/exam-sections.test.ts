@@ -18,6 +18,16 @@ it('uses a numbered section ending at sentence punctuation to prioritize a tight
   expect(buildPlanBlocks({sections, minutes: 10, examSectionIds: named}).map(row => row.id)).toEqual(['energy']);
 });
 
+it('prioritizes exam sections named for the book with an uppercase source UUID', () => {
+  const bookId = 'abcdef00-0000-4000-8000-000000000001';
+  const named = examSectionIds(sections, [
+    {key: 'energy', title: 'Review energy', section: '2.1', source: bookId.toUpperCase(), marks: 10},
+    {key: 'power', title: 'Review power', section: '2.2', source: 'ABCDEF00-0000-4000-8000-000000000002', marks: 10},
+  ], bookId);
+  expect(named).toEqual(['energy']);
+  expect(buildPlanBlocks({sections, minutes: 10, examSectionIds: named}).map(row => row.id)).toEqual(['energy']);
+});
+
 it('matches plural numbered section references and keeps each dotted label whole', () => {
   expect(examReading('Exercises from sections 2.1 and 2.2')).toEqual(['energy', 'power']);
   expect(examReading('Use sections 2.1.3, 2.2, and 1.')).toEqual(['dense', 'power', 'kinetic']);

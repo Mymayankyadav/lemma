@@ -10,6 +10,8 @@ Reading with an explicit plan ID can resolve a block after passing through an un
 
 Control added the reader entry and progress wiring, the shared optional `ReaderPlanBlock.read_sections` field and a new migration to OS-L37 Scope. The migration validates each section and layer pair, retains evidence for sections that remain in an older client's rescheduled block, and preserves check linkage and answers through the existing versioned command and Undo. The migration compares section UUIDs case-insensitively, and the reader normalizes section references from saved plans before matching them to book sections. The reader binds plan writes to the owner who opened the book.
 
+Exam blueprint references match book UUIDs case-insensitively when ranking sections.
+
 ### Done verification
 
 | Requirement | Code and evidence |

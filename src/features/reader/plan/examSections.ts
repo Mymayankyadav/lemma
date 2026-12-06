@@ -92,7 +92,7 @@ export function examSectionIds(
   const references = sections.map(sectionReference);
   const matched = new Set<string>();
   for (const row of blueprint) {
-    if (row.source && uuid.test(row.source) && row.source !== sourceId) continue;
+    if (row.source && uuid.test(row.source) && row.source.toLowerCase() !== sourceId.toLowerCase()) continue;
     const specified = specifiedSections(references, row.section);
     if (specified.length) {
       for (const section of specified) matched.add(section.id);
