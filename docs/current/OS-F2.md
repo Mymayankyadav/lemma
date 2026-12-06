@@ -10,7 +10,15 @@ This bundle builds on the Life data layer in #1987. Each release flag defaults o
 | OS-L12 | Gmail read-only index, YouTube search, arXiv queries and GitHub public activity through the `life-sync` worker. | `life-sync.test.ts`, `life-today.mjs` and `life-integrations.spec.ts` cover the recorded providers, OAuth, Vault, quota, redaction and Settings. |
 | OS-L24 | Morning brief, weekly review and a copyable `life_context` for a chat narrative. | `life-brief.test.ts` and `life-brief.spec.ts` exercise the report rules, demo data and chat context. |
 
-### Continuation after the base merged · 6 December 2026
+### Reviewer rework · 6 December 2026
+
+- OS-L10 renders a broken-recipe example in Needs you. The Life release audit mounts both v7 Beta themes at 320 px and 200% text, checks layout and contrast on the hub surfaces, and checks contrast in the original Money overview reached through the tab.
+- OS-L13 keeps a read-only Security destination. OS-L14 owns the app-locked Stop all action. The merge retains Reader routes and opens the Library under Study when both flags are on, with five primary destinations across both OS options.
+- OS-L11 uses the latest applicable completed local day for sleep in all Home wrappers. The Life detail uses the v7 caption token. The original request, DOM and four-row checks and all three reported Today design lint scenes cover the result.
+- OS-L12 checks inexpensive prerequisites before running the existing Gmail privacy grammar. The recorded Gmail worker check uses the real Edge Runtime with its two-second CPU limit and checks the saved index, continuation and rotation.
+- OS-L24 compares sleep with study on the measurement date and uses that date in the sheet and copied context. Weekly period rules remain covered by the existing tests.
+
+### Earlier continuation after the base merged · 6 December 2026
 
 [OS-F1 PR #1987](https://github.com/Mymayankyadav/lemma/pull/1987) is merged. Merge commit `901b8bb224c12d5d27132bd2792492b597db37d3` preserves the previous OS-F2 head `45d5463d6d4fcb1c3ad0666befd89cff45948105` and main `276e9e61852c1d5f51ec515a538c3e3651727d1e` as its two parents. No rebase or force-push. Main's phone-capture, OAuth fixture, browser-link and Reader changes are retained; previously merged migrations and protected paths match main.
 
@@ -52,7 +60,7 @@ The weekly review now bounds Life activity to the seven local dates shown in its
 
 Gmail also protects bare credentials under exact sign-in subjects and literal approvals directly tied to sign-in requests. Ordinary status and date previews, methods and references remain readable. Clause-leading alphanumeric building identifiers are redacted when followed by a postal block. A seminar or deadline subject can supply the context for a dated invitation or closing notice, with publication and registration-opening dates excluded and conflicts left for confirmation.
 
-### Verification in this continuation
+### Earlier verification
 
 - `node scripts/ci/lint.mjs` passes across 2,932 files. `npm run contracts:gen -- --check` and `git diff --check origin/main` pass.
 - Supplemental Node 24 checks execute the production Life feed and daily adapters, flag/navigation preferences, all four recorded sync providers, OAuth/cron and quota paths, and briefing/context rules. The daily adapter checks cover 1,400 usage rows and reproduce the old `app_category` failure before the fix. These checks use transport/runtime stubs and are not reported as Vitest, browser or SQL runs.
