@@ -4,6 +4,15 @@ import type {TutorThreadView} from '../../src/data/tutor/manual-api'
 import {encodeAuthoredDraft} from '../../src/features/tutor/writingAid/authorship'
 import {liveTutorFixtureResponse,prepareLiveTutor} from './helpers/live-tutor'
 
+function waitForStartReceipt(page:Page,endpoint:'tutor_owner_command'|'tutor_owner_ink_command',operationId:string){
+ return page.waitForResponse(response=>{
+  const request=response.request()
+  if(!response.ok()||request.method()!=='POST'||!new URL(request.url()).pathname.endsWith('/rest/v1/rpc/'+endpoint))return false
+  const command=request.postDataJSON()?.p_command
+  return command?.operation==='start'&&command.operationId===operationId
+ })
+}
+
 for(const queued of [false,true]){
  test(queued?'Reconnect keeps a queued answer with missing images editable':'Scratch off still blocks a restored image reference',async({page})=>{
   const {owner,cpId,payload}=await prepareLiveTutor(page)
@@ -291,9 +300,13 @@ for(const [scenario,title] of receiptScenarios)test(title,async({page,context})=
   if(competingDraft)await newerTab.evaluate(({key,newerDraft})=>localStorage.setItem(key+':question',newerDraft),{key,newerDraft})
   if(scenario==='elapsed')await page.clock.runFor(600)
   if(peerReconciles){
+   const peerReceipt=waitForStartReceipt(newerTab,'tutor_owner_ink_command',sentOperation!)
    await newerTab.bringToFront()
    await newerTab.evaluate(()=>window.dispatchEvent(new Event('focus')))
+   await peerReceipt
    await expect.poll(()=>peerRefreshedAfterReceipt).toBe(true)
+   // The sender's response is still held while the peer applies the receipt.
+   await expect.poll(storedQuestion).toBeNull()
    await expect(peerAnswer.getByRole('button',{name:'View photo',exact:true})).toHaveCount(2)
   }
   release()
@@ -493,7 +506,7 @@ test('live checkpoint restores a lost acknowledgement, accepts a reviewed paste 
  const {owner,cpId,threadId,projectId,proposalId,payload}=await prepareLiveTutor(page)
  let thread:TutorThreadView={head:{threadId:null,pendingTurnId:null,lastSequence:0},turns:[],recoveredDrafts:[],canSubmit:true,canConnect:false}
  let startCount=0
- let startCommand:Record<string,unknown>|undefined
+ let startCommand:({operationId:string}&Record<string,unknown>)|undefined
  const errors:string[]=[]
  page.on('pageerror',error=>errors.push(error.message))
  await page.route('**/rest/v1/**',async route=>{
@@ -543,9 +556,13 @@ test('live checkpoint restores a lost acknowledgement, accepts a reviewed paste 
  await dialog.getByLabel('Question',{exact:true}).fill('Can I reverse this implication?')
  await dialog.getByRole('button',{name:'Save question',exact:true}).click()
  await expect(dialog.getByRole('region',{name:'Pending tutor submission'})).toContainText('Can I reverse this implication?')
+ // The saved conversation can display the handoff before the replay is confirmed.
+ const replayedReceipt=waitForStartReceipt(page,'tutor_owner_command',startCommand!.operationId)
  await page.reload()
  await open.click()
+ await replayedReceipt
  await expect(dialog.getByLabel('Text for your tutor')).toHaveValue('Can I reverse this implication?')
+ await expect(dialog.getByRole('button',{name:'Check for reply',exact:true})).toBeEnabled()
  await expect(dialog.getByRole('region',{name:'Pending tutor submission'})).toHaveCount(0)
  expect(startCount).toBe(2)
  await dialog.getByLabel('Paste reply').fill('A reviewed paste.')

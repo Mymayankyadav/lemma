@@ -1,0 +1,55 @@
+{
+  "table": "app_device_approval_keys",
+  "version": 1,
+  "columns": {
+    "id": {
+      "classification": "derived",
+      "appPath": "none in Core: the Android app writes it through register_app_device_approval (lemma-android A18)",
+      "mcpPath": "not exposed to MCP",
+      "exportPolicy": "not exported: device approval key material",
+      "deletionPolicy": "account purge via owner cascade; removing the device in app_devices cascades"
+    },
+    "user_id": {
+      "classification": "derived",
+      "appPath": "none in Core: the Android app writes it through register_app_device_approval (lemma-android A18)",
+      "mcpPath": "not exposed to MCP",
+      "exportPolicy": "not exported: device approval key material",
+      "deletionPolicy": "account purge via owner cascade; removing the device in app_devices cascades"
+    },
+    "device_id": {
+      "classification": "command-managed",
+      "appPath": "none in Core: the Android app writes it through register_app_device_approval (lemma-android A18)",
+      "mcpPath": "not exposed to MCP",
+      "exportPolicy": "not exported: device approval key material",
+      "deletionPolicy": "account purge via owner cascade; removing the device in app_devices cascades"
+    },
+    "approval_key": {
+      "classification": "command-managed",
+      "appPath": "none in Core: the Android app writes it through register_app_device_approval (lemma-android A18)",
+      "mcpPath": "not exposed to MCP",
+      "exportPolicy": "not exported: device approval key material",
+      "deletionPolicy": "account purge via owner cascade; removing the device in app_devices cascades"
+    },
+    "revision": {
+      "classification": "command-managed",
+      "appPath": "none in Core: the Android app writes it through register_app_device_approval (lemma-android A18)",
+      "mcpPath": "not exposed to MCP",
+      "exportPolicy": "not exported: device approval key material",
+      "deletionPolicy": "account purge via owner cascade; removing the device in app_devices cascades"
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "none in Core: the Android app writes it through register_app_device_approval (lemma-android A18)",
+      "mcpPath": "not exposed to MCP",
+      "exportPolicy": "not exported: device approval key material",
+      "deletionPolicy": "account purge via owner cascade; removing the device in app_devices cascades"
+    },
+    "retired_at": {
+      "classification": "command-managed",
+      "appPath": "none in Core: the Android app writes it through register_app_device_approval (lemma-android A18)",
+      "mcpPath": "not exposed to MCP",
+      "exportPolicy": "not exported: device approval key material",
+      "deletionPolicy": "account purge via owner cascade; removing the device in app_devices cascades"
+    }
+  }
+}
