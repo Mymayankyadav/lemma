@@ -55,18 +55,15 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
               </div> : <fieldset disabled={!editable || !supported || changeRule.isPending}>
                 <legend>{label}{prior === null && <small>Phone default</small>}{row?.unsigned && <small>Unsigned on this device</small>}</legend>
                 <div className="life-site-rule-choices">
-                  {choices.map(decision => {
-                    const restrictedBySaved = view === 'session' && saved?.decision === 'blocked' && decision === 'passkey';
-                    const tooLoose = restrictedBySaved || loosens(prior, decision) && !canLoosen;
-                    return <label key={decision}>
-                      <input type="radio" name={action} checked={decision === prior} disabled={tooLoose}
-                        onChange={() => revision && changeRule.mutate({prior, change: {
-                          targetKind: selected.kind, target: selected.target, action, scope: view,
-                          decision, revision, sessionId: liveSession ?? null,
-                        }})}/>
-                      {decisionName[decision]}
-                    </label>;
-                  })}
+                  {choices.map(decision => <label key={decision}>
+                    <input type="radio" name={action} checked={decision === prior}
+                      disabled={loosens(prior, decision) && !canLoosen}
+                      onChange={() => revision && changeRule.mutate({prior, change: {
+                        targetKind: selected.kind, target: selected.target, action, scope: view,
+                        decision, revision, sessionId: liveSession ?? null,
+                      }})}/>
+                    {decisionName[decision]}
+                  </label>)}
                 </div>
               </fieldset>}
             </li>;

@@ -132,3 +132,76 @@ test('the Android editor retries the existing signed change after a transport fa
     vi.unstubAllGlobals();
   }
 });
+
+test.each([
+  {platform: 'Android', android: true},
+  {platform: 'web', android: false},
+])('$platform requires a phone-signed session Passkey over a saved Block', async ({android}) => {
+  const sessionId = '20000000-0000-4000-8000-000000000003';
+  const sessionRevision = 'c'.repeat(64);
+  const defaultsRevision = 'd'.repeat(64);
+  const issued = Math.floor(Date.now() / 1000);
+  const statement = ['org.lemma.browser.rules/policy-edit/v1', 'b'.repeat(64), owner, 'fixture-phone', sessionRevision,
+    defaultsRevision, 'site', origin, 'send', 'session', 'blocked', 'passkey', issued, issued + 300, ''].join('\n');
+  const signature = 'MAYCAQECAQE=';
+  const policyEdit = {statement, signatureBase64: signature};
+  let saved = false;
+  rpc.mockImplementation(async (name: string): Promise<RuleSnapshot> => {
+    if (name !== 'life_site_rules_snapshot') throw new Error('Unexpected Life RPC');
+    return {revision, defaultsRevision, sessionId, sessionRevision: saved ? 'e'.repeat(64) : sessionRevision,
+      targets: [{kind: 'site', target: origin, label: 'New site', permanent: [{action: 'send', decision: 'blocked', unsigned: true}],
+        session: saved ? [{action: 'send', decision: 'passkey', unsigned: false, policyEdit}] : []}]};
+  });
+  invoke.mockImplementation(async () => {
+    saved = true;
+    return {data: {applied: true}, error: null};
+  });
+  vi.stubGlobal('Capacitor', {isNativePlatform: () => android, getPlatform: () => android ? 'android' : 'web'});
+  const supports = vi.spyOn(platformPort.life, 'supports').mockReturnValue(true);
+  const rulesGet = vi.spyOn(platformPort.life, 'rulesGet').mockResolvedValue({ok: true, rules: [
+    {target: 'new-site.invalid', actionClass: 'send', decision: 'blocked', source: 'site', signedHere: false},
+  ]});
+  const rulesSet = vi.spyOn(platformPort.life, 'rulesSet').mockImplementation(async ({changes: [edit]}) => ({
+    ok: true, applied: 1, changes: [{...edit, policyEdit}],
+  }));
+  try {
+    await withEditor(async (host, cache) => {
+      const buttons = Array.from(host.querySelectorAll('button'));
+      const sessionRules = buttons.find(button => button.textContent === 'Rules for this session')!;
+      await act(async () => sessionRules.click());
+      const [block, passkey] = host.querySelectorAll<HTMLInputElement>('input[name="send"]');
+      expect(block.checked).toBe(true);
+      expect(passkey.disabled).toBe(!android);
+      if (!android) {
+        await act(async () => passkey.click());
+        expect(block.checked).toBe(true);
+        expect(cache.getMutationCache().getAll()).toHaveLength(0);
+        expect(rulesGet).not.toHaveBeenCalled();
+        expect(rulesSet).not.toHaveBeenCalled();
+        expect(invoke).not.toHaveBeenCalled();
+        return;
+      }
+      await act(async () => {
+        passkey.click();
+        await vi.waitFor(() => expect(cache.getMutationCache().getAll()[0]?.state.status).toBe('success'));
+      });
+      expect(rulesGet).toHaveBeenCalledOnce();
+      expect(rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
+        {target: 'new-site.invalid', actionClass: 'send', scope: 'session', decision: 'passkey'},
+      ]});
+      expect(invoke).toHaveBeenCalledExactlyOnceWith('mcp/life/rules', {body: {expectedOwner: owner,
+        change: {targetKind: 'site', target: origin, action: 'send', scope: 'session', decision: 'passkey',
+          revision: sessionRevision, sessionId}, proof: {statement, signature},
+      }});
+      expect(passkey.checked).toBe(true);
+      await act(async () => buttons.find(button => button.textContent === 'Saved rules')!.click());
+      expect(block.checked).toBe(true);
+    });
+  } finally {
+    invoke.mockReset();
+    rulesSet.mockRestore();
+    rulesGet.mockRestore();
+    supports.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
