@@ -19,6 +19,7 @@ export type RuleTarget = {kind: 'site' | 'group'; target: string; label: string;
 export type RuleChoice = {
   action: RuleAction;
   decision: RuleDecision | null;
+  scopedDecision?: RuleDecision | null;
   unsigned: boolean;
   policyEdit?: {statement: string; signatureBase64: string};
 };

@@ -14,6 +14,7 @@ import {ruleRevisionFor, saveSignedRule} from './save';
 const example: RuleSnapshot = {revision: '', defaultsRevision: null, sessionId: null, sessionRevision: null, targets: []};
 
 type PhoneEdit = {scope: string; change: RuleChange; acknowledged: boolean};
+type RuleEdit = {change: RuleChange; effectivePrior: RuleDecision | null; scopedPrior: RuleDecision | null};
 
 function phoneEditScope(generation: number, snapshot?: RuleSnapshot) {
   const owner = authOwner();
@@ -25,15 +26,18 @@ function phoneEditKey(scope: string, rule: Omit<RuleChange, 'decision'>) {
   return JSON.stringify([scope, rule.targetKind, rule.target, rule.action, rule.scope, rule.sessionId, rule.revision]);
 }
 
-function ruleChoiceFor(target: RuleSnapshot['targets'][number], scope: RuleChange['scope'], action: RuleAction): RuleChoice | undefined {
-  return target[scope].find(choice => choice.action === action) ?? target.permanent.find(choice => choice.action === action);
+function ruleChoiceFor(target: RuleSnapshot['targets'][number], scope: RuleChange['scope'], action: RuleAction) {
+  const scoped = target[scope].find(choice => choice.action === action);
+  const row: RuleChoice | undefined = scoped ?? target.permanent.find(choice => choice.action === action);
+  const scopedPrior = scoped?.scopedDecision === undefined ? scoped?.decision ?? null : scoped.scopedDecision;
+  return {row, scopedPrior};
 }
 
 function activePhoneEdit(edit: PhoneEdit, scope: string | null, snapshot?: RuleSnapshot) {
   if (!snapshot || edit.scope !== scope || ruleRevisionFor(snapshot, edit.change) !== edit.change.revision) return false;
   const {targetKind, target, action, scope: ruleScope} = edit.change;
   const row = snapshot.targets.find(row => row.kind === targetKind && row.target === target);
-  return !!row && (ruleChoiceFor(row, ruleScope, action)?.decision ?? null) === null;
+  return !!row && (ruleChoiceFor(row, ruleScope, action).row?.decision ?? null) === null;
 }
 
 export function SiteRules({generation, demo, back}: {generation: number; demo: boolean; back: string}) {
@@ -63,22 +67,22 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
     });
   }, [data, scope]);
   const changeRule = useMutation({
-    onMutate({change}: {change: RuleChange; prior: RuleDecision | null}) {
+    onMutate({change}: RuleEdit) {
       if (!scope) return;
       const edit: PhoneEdit = {scope, change, acknowledged: false};
       const key = phoneEditKey(scope, change);
       setPhoneEdits(current => new Map(current).set(key, edit));
       return edit;
     },
-    async mutationFn({change, prior}: {change: RuleChange; prior: RuleDecision | null}) {
+    async mutationFn({change, effectivePrior, scopedPrior}: RuleEdit) {
       const owner = authOwner();
       if (generation !== authGeneration() || !owner) throw new Error('The signed-in account changed.');
-      if (!loosens(prior, change.decision)) {
+      if (!loosens(effectivePrior, change.decision)) {
         const result = await securityRpc<{applied: boolean}>('life_site_rule_tighten', {p_change: change});
         if (!result.applied) throw new Error('This rule changed. Check its current decision.');
         return false;
       }
-      const result = await saveSignedRule({owner, generation, change, authorize: candidate => phone.authorize(candidate, prior),
+      const result = await saveSignedRule({owner, generation, change, authorize: candidate => phone.authorize(candidate, scopedPrior),
         async upload(proof) {
           const {data: receipt, error} = await liveClient().functions.invoke('mcp/life/rules', {
             body: {expectedOwner: owner, change, proof},
@@ -141,7 +145,7 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
             'Review the current choice and try again.'}</>}</p>}
         <ul className="life-site-rule-list">
           {(Object.entries(ruleActions) as [RuleAction, string][]).map(([action, label]) => {
-            const row = ruleChoiceFor(selected, view, action);
+            const {row, scopedPrior} = ruleChoiceFor(selected, view, action);
             const prior = row?.decision ?? null;
             const rule = revision && {targetKind: selected.kind, target: selected.target, action, scope: view,
               revision, sessionId: liveSession ?? null};
@@ -158,7 +162,7 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
                     const tooLoose = loosens(prior, decision) && (!phoneAvailable || !data.defaultsRevision);
                     return <label key={decision}>
                       <input type="radio" name={action} checked={decision === (local ?? prior)} disabled={tooLoose}
-                        onChange={() => rule && changeRule.mutate({prior, change: {...rule, decision}})}/>
+                        onChange={() => rule && changeRule.mutate({effectivePrior: prior, scopedPrior, change: {...rule, decision}})}/>
                       {decisionName[decision]}
                     </label>;
                   })}

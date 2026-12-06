@@ -6,6 +6,7 @@ import {expect, test, vi} from 'vitest';
 import {authGeneration, onAccountChange, publishAuth} from '../../../src/data/authBoundary';
 import {SiteRules} from '../../../src/features/security/rules/SiteRules';
 import {loosens, type RuleChange, type RuleDecision, type RuleProof, type RuleSnapshot} from '../../../src/features/security/rules/model';
+import * as nativeRules from '../../../src/features/security/rules/phone';
 import {platformPort} from '../../../src/platform/port';
 
 const {rpc, invoke} = vi.hoisted(() => ({rpc: vi.fn(), invoke: vi.fn()}));
@@ -333,7 +334,7 @@ test('the Android editor confirms a stored site Allow after losing the response 
   const issued = Math.floor(Date.now() / 1000);
   const defaultsRevision = 'd'.repeat(64);
   const statement = ['org.lemma.browser.rules/policy-edit/v1', 'b'.repeat(64), owner, 'fixture-phone', revision,
-    defaultsRevision, 'site', origin, 'read', 'permanent', 'ask-every-time', 'allow', issued, issued + 300, ''].join('\n');
+    defaultsRevision, 'site', origin, 'read', 'permanent', 'session-only', 'allow', issued, issued + 300, ''].join('\n');
   const signature = 'MAYCAQECAQE=';
   let stored: {change: RuleChange; proof: RuleProof} | undefined;
   rpc.mockImplementation(async (name: string, args: {p_change: RuleChange; p_proof: RuleProof}): Promise<RuleSnapshot | boolean> => {
@@ -344,7 +345,7 @@ test('the Android editor confirms a stored site Allow after losing the response 
     if (name !== 'life_site_rules_snapshot') throw new Error('Unexpected Life RPC');
     return {revision: stored ? 'c'.repeat(64) : revision, defaultsRevision, sessionId: null, sessionRevision: null,
       targets: [{kind: 'site', target: origin, label: 'New site', inheritedGroup: 'Shops', session: [],
-        permanent: [{action: 'read', decision: 'ask-every-time', unsigned: true}]}]};
+        permanent: [{action: 'read', decision: 'ask-every-time', scopedDecision: stored ? 'allow' : 'session-only', unsigned: true}]}]};
   });
   invoke.mockImplementationOnce(async (_route, {body}) => {
     stored = {change: body.change, proof: body.proof};
@@ -353,11 +354,20 @@ test('the Android editor confirms a stored site Allow after losing the response 
   vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
   const supports = vi.spyOn(platformPort.life, 'supports').mockReturnValue(true);
   const rulesGet = vi.spyOn(platformPort.life, 'rulesGet').mockResolvedValue({ok: true, rules: [
-    {target: 'new-site.invalid', actionClass: 'read', decision: 'ask-every-time', source: 'site', signedHere: false},
+    {target: 'new-site.invalid', actionClass: 'read', decision: 'session-only', source: 'site', signedHere: true},
   ]});
   const rulesSet = vi.spyOn(platformPort.life, 'rulesSet').mockImplementation(async ({changes: [edit]}) => ({
     ok: true, applied: 1, changes: [{...edit, policyEdit: {statement, signatureBase64: signature}}],
   }));
+  const suppliedPrior = vi.fn();
+  const phoneFactory = nativeRules.phoneRules;
+  const phoneSpy = vi.spyOn(nativeRules, 'phoneRules').mockImplementation((port, android) => {
+    const phone = phoneFactory(port, android);
+    return {...phone, authorize(candidate, prior) {
+      suppliedPrior(prior);
+      return phone.authorize(candidate, prior);
+    }};
+  });
   try {
     await withEditor(async (host, cache) => {
       const options = readRow(host)!.querySelectorAll('input');
@@ -369,6 +379,7 @@ test('the Android editor confirms a stored site Allow after losing the response 
       expect(rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
         {target: 'new-site.invalid', actionClass: 'read', decision: 'allow', scope: 'all'},
       ]});
+      expect(suppliedPrior).toHaveBeenCalledExactlyOnceWith('session-only');
       expect(invoke).toHaveBeenCalledOnce();
       expect(rpc.mock.calls.filter(([name]) => name === 'life_site_rule_accepted')).toEqual([[
         'life_site_rule_accepted', {p_change: stored?.change, p_proof: {statement, signature}},
@@ -377,6 +388,7 @@ test('the Android editor confirms a stored site Allow after losing the response 
       expect(host.querySelector('[role="alert"]')).toBeNull();
     });
   } finally {
+    phoneSpy.mockRestore();
     rulesSet.mockRestore();
     rulesGet.mockRestore();
     supports.mockRestore();

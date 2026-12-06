@@ -7,7 +7,7 @@ import type {PlatformPort} from '../../../src/platform/port';
 import {phoneDecisionUnavailable, phoneRules, phoneSessionUnavailable} from '../../../src/features/security/rules/phone';
 import {saveSignedRule} from '../../../src/features/security/rules/save';
 import {verifyRuleEdit, type RulesAuthority} from '../../../src/features/security/rules/signature';
-import type {RuleChange, RuleDecision, RuleProof, RuleSnapshot} from '../../../src/features/security/rules/model';
+import {loosens, type RuleChange, type RuleDecision, type RuleProof, type RuleSnapshot} from '../../../src/features/security/rules/model';
 
 const owner = '10000000-0000-4000-8000-000000000001';
 const phone = '20000000-0000-4000-8000-000000000002';
@@ -195,6 +195,42 @@ describe('Android rule submission', () => {
       {target: 'example.invalid', actionClass: 'read', scope: 'session', decision: 'session-only'},
     ]});
   });
+
+  it.each([
+    {scope: 'session', nativeScope: 'session', scopedPrior: 'ask-every-time', effectivePrior: 'blocked'},
+    {scope: 'permanent', nativeScope: 'all', scopedPrior: 'session-only', effectivePrior: 'ask-every-time'},
+  ] as const)('verifies the signed $scope edit against its exact prior under a stricter effective choice',
+    async ({scope, nativeScope, scopedPrior, effectivePrior}) => {
+      publishAuth({id: owner});
+      const edit: RuleChange = {...change, scope, sessionId: scope === 'session' ? phone : null};
+      const issued = Math.floor(Date.now() / 1000);
+      const native = mockPhone(['catalogue.invalid'], edit.action, null, scopedPrior);
+      let nativePrior: RuleDecision = scopedPrior;
+      native.rulesGet.mockResolvedValue({ok: true, rules: [
+        {target: 'catalogue.invalid', actionClass: edit.action, decision: nativePrior,
+          source: scope === 'session' ? 'session' : 'site', signedHere: true},
+      ]});
+      native.rulesSet.mockImplementation(async ({changes: [request]}) => {
+        if (!loosens(nativePrior, request.decision)) return {ok: true, applied: 0, changes: []};
+        const signed = proof(edit, issued, issued + 300, nativePrior);
+        nativePrior = request.decision;
+        return {ok: true, applied: 1, changes: [{...request, policyEdit: {
+          statement: signed.statement, signatureBase64: signed.signature,
+        }}]};
+      });
+      const scopedAuthority = {...authority, priorDecision: scopedPrior};
+      const upload = vi.fn(async (signed: RuleProof) => verifyRuleEdit(signed, edit, scopedAuthority, issued));
+      await expect(saveSignedRule({owner, generation: authGeneration(), change: edit,
+        authorize: candidate => phoneRules(native.port, true).authorize(candidate, scopedPrior),
+        upload, confirm: noReceipt, refresh: vi.fn<() => Promise<RuleSnapshot>>(),
+      })).resolves.toBeUndefined();
+      expect(nativePrior).toBe('allow');
+      expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
+        {target: 'catalogue.invalid', actionClass: 'navigate', scope: nativeScope, decision: 'allow'},
+      ]});
+      await expect(verifyRuleEdit(upload.mock.calls[0][0], edit, {...authority, priorDecision: effectivePrior}, issued)).resolves.toBe(false);
+      await expect(verifyRuleEdit(proof(edit, issued, issued + 300, effectivePrior), edit, scopedAuthority, issued)).resolves.toBe(false);
+    });
 
   it.each([
     {scope: 'permanent', nativeScope: 'all', prior: 'blocked', requested: 'allow'},

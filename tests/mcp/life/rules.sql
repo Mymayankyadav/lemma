@@ -291,6 +291,65 @@ select life_test.ok(public.life_site_rule_tighten(owner,jsonb_build_object(
   'targetKind','group','target','_99000000-0000-4000-8000-000000000016','action','read','scope','permanent','sessionId',null::uuid,
   'revision',public.life_site_rules_snapshot(owner)->>'revision','decision','ask-every-time')) @> '{"applied":true,"unsigned":true}',
   'the owner sets a saved group Ask that can mask a saved site Allow') from rule_session_fixture;
+
+savepoint exact_scoped_prior;
+reset role;
+create function pg_temp.scoped_rule_test_proof(p_owner uuid,p_phone uuid,p_key text,p_defaults text,p_change jsonb,p_prior text)
+returns jsonb language sql as $$
+  select jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',p_key,p_owner,p_phone,
+    p_change->>'revision',p_defaults,p_change->>'targetKind',p_change->>'target',p_change->>'action',p_change->>'scope',
+    p_prior,p_change->>'decision',floor(extract(epoch from clock_timestamp())),
+    ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),'signature','fixture verified scoped-prior proof')
+$$;
+do $$
+declare
+  fixture rule_session_fixture;
+  scenario record;
+  app_session uuid;
+  rules_key text;
+  defaults_revision text;
+  proposal jsonb;
+  signed_proof jsonb;
+begin
+  perform life_test.claim('security-fixture');
+  select * into strict fixture from rule_session_fixture;
+  select session_id into strict app_session from life_test.owners where id = fixture.owner;
+  select key_id,installed_defaults_revision into strict rules_key,defaults_revision from public.life_device_keys
+    where (user_id,app_device_id,purpose) = (fixture.owner,fixture.other_phone,'rules') and revoked_at is null;
+  for scenario in select * from (values
+    ('https://new-site.invalid','session','blocked','ask-every-time'),
+    ('https://strict-member.invalid','permanent','ask-every-time','session-only')
+  ) examples(target,scope,effective,scoped) loop
+    proposal := jsonb_build_object('targetKind','site','target',scenario.target,'action','read','scope',scenario.scope,
+      'sessionId',case when scenario.scope = 'session' then fixture.other_session end,
+      'revision',public.life_site_rules_snapshot(fixture.owner)->>'revision','decision',scenario.scoped);
+    signed_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,proposal,scenario.effective);
+    perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,proposal,signed_proof)
+      @> '{"applied":true,"unsigned":false}','a previous phone edit establishes the exact scoped decision');
+    perform life_test.ok(pg_temp.projected_read_rule(fixture.owner,'site',scenario.target,scenario.scope)
+      @> jsonb_build_object('decision',scenario.effective,'scopedDecision',scenario.scoped),
+      'the owner snapshot preserves both the effective restriction and the editable scope');
+
+    proposal := proposal || jsonb_build_object('revision',public.life_site_rules_snapshot(fixture.owner)->>'revision','decision','allow');
+    perform life_test.ok(public.life_rule_authority(fixture.owner,app_session,rules_key,proposal)->>'priorDecision' = scenario.scoped,
+      'signature authority reads the exact scoped prior');
+    perform life_test.ok(public.life_site_rule_tighten(fixture.owner,proposal) @> '{"applied":false,"unsigned":true}',
+      'the same desired change remains forbidden as an unsigned edit');
+    signed_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,proposal,scenario.effective);
+    perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,proposal,signed_proof)
+      @> '{"applied":false,"unsigned":true}','a signature claiming the stricter effective prior fails the transaction recheck');
+    signed_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,proposal,scenario.scoped);
+    perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,proposal,signed_proof)
+      @> '{"applied":true,"unsigned":false}','the authorized exact-scope loosening applies');
+    perform life_test.ok(pg_temp.projected_read_rule(fixture.owner,'site',scenario.target,scenario.scope)
+      @> jsonb_build_object('decision',scenario.effective,'scopedDecision','allow'),
+      'the stricter saved or inherited decision still governs the action');
+  end loop;
+end
+$$;
+rollback to savepoint exact_scoped_prior;
+release savepoint exact_scoped_prior;
+
 select public.life_site_rules_snapshot(owner)->>'revision' as masked_site_revision from rule_session_fixture \gset
 reset role;
 create temporary table masked_site_receipt as

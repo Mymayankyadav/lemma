@@ -72,7 +72,8 @@ create trigger life_policy_tracks_rule_session_start after insert on public.life
   for each row when (new.mode in ('watch','drive') and new.ended_at is null)
   execute function lemma_life.track_rule_session_start();
 
-create function lemma_life.rule_override(p_owner uuid,p_kind text,p_target text,p_action text,p_session uuid)
+create function lemma_life.rule_override(p_owner uuid,p_kind text,p_target text,p_action text,p_session uuid,
+  p_exact_scope boolean default false)
 returns jsonb language sql stable set search_path = '' as $$
   with edits as (
     select p.id,p.session_id,p.decision,p.created_at as changed_at,
@@ -100,13 +101,13 @@ returns jsonb language sql stable set search_path = '' as $$
   ), session_edit as (
     select * from choices where session_id = p_session order by changed_at desc,lemma_life.rule_decision_rank(decision),id limit 1
   )
-  select coalesce((
+  select case when p_exact_scope and p_session is not null then (select choice from session_edit) else coalesce((
     select s.choice from session_edit s left join saved p on true
     where p.changed_at is null or
       lemma_life.rule_decision_rank(s.decision) <= lemma_life.rule_decision_rank(p.decision)
-  ),(select choice from saved))
+  ),(select choice from saved)) end
 $$;
-revoke all on function lemma_life.rule_override(uuid,text,text,text,uuid) from public, anon, authenticated, service_role;
+revoke all on function lemma_life.rule_override(uuid,text,text,text,uuid,boolean) from public, anon, authenticated, service_role;
 
 create function lemma_life.rule_choice(p_owner uuid,p_kind text,p_target text,p_action text,p_session uuid)
 returns jsonb language sql stable set search_path = '' as $$
@@ -214,10 +215,14 @@ begin
   )
   select coalesce(jsonb_agg(jsonb_build_object('kind',t.kind,'target',t.target,'label',t.label,
     'inheritedGroup',t.inherited_group,
-    'permanent',(select jsonb_agg(lemma_life.rule_choice(owner_id,t.kind,t.target,a.action,null) order by a.action)
+    'permanent',(select jsonb_agg(lemma_life.rule_choice(owner_id,t.kind,t.target,a.action,null) ||
+      jsonb_build_object('scopedDecision',lemma_life.rule_override(owner_id,t.kind,t.target,a.action,null,p_exact_scope => true)->'decision')
+      order by a.action)
       from unnest(array['read','navigate','download','field.edit','form.submit','upload','account.sign_in']) a(action)),
     'session',case when session_ref is null then '[]'::jsonb else
-      (select jsonb_agg(lemma_life.rule_choice(owner_id,t.kind,t.target,a.action,session_ref) order by a.action)
+      (select jsonb_agg(lemma_life.rule_choice(owner_id,t.kind,t.target,a.action,session_ref) ||
+        jsonb_build_object('scopedDecision',lemma_life.rule_override(owner_id,t.kind,t.target,a.action,session_ref,p_exact_scope => true)->'decision')
+        order by a.action)
       from unnest(array['read','navigate','download','field.edit','form.submit','upload','account.sign_in']) a(action)) end)
     order by t.kind,t.label,t.target),'[]'::jsonb) into listing from targets t;
   return jsonb_build_object('revision',active_revision,
@@ -262,7 +267,8 @@ declare
   trusted_revision text;
   enrolled_defaults text;
   enrolled_device_key uuid;
-  prior text;
+  effective_prior text;
+  scoped_prior text;
   signed boolean := false;
   allowed boolean;
   edit_id uuid;
@@ -302,17 +308,19 @@ begin
     trusted_revision is distinct from p_change->>'revision' then
     return '{"applied":false,"stale":true}'::jsonb;
   end if;
-  prior := lemma_life.rule_choice(owner_id,kind,target_ref,action_wire,session_ref)->>'decision';
+  effective_prior := lemma_life.rule_choice(owner_id,kind,target_ref,action_wire,session_ref)->>'decision';
   if enrolled_device_key is not null then
+    -- The phone signs the prior decision for the exact target and scope.
+    scoped_prior := lemma_life.rule_override(owner_id,kind,target_ref,action_wire,session_ref,p_exact_scope => true)->>'decision';
     signed := (scope = 'permanent' or enrolled_device_key = current_session.device_key_id)
       and enrolled_defaults = pg_catalog.split_part(p_proof->>'statement',chr(10),6)
       and trusted_revision = pg_catalog.split_part(p_proof->>'statement',chr(10),5)
-      and (prior is null or prior = pg_catalog.split_part(p_proof->>'statement',chr(10),11))
+      and (scoped_prior is null or scoped_prior = pg_catalog.split_part(p_proof->>'statement',chr(10),11))
       and extract(epoch from pg_catalog.clock_timestamp()) < pg_catalog.split_part(p_proof->>'statement',chr(10),14)::bigint;
   end if;
   -- Only the enrolled phone can attest to an installed default that Core has
   -- no override for. An unsigned edit can still explicitly block the action.
-  allowed := coalesce(signed,false) or lemma_life.rule_decision_rank(requested) <= lemma_life.rule_decision_rank(coalesce(prior,'blocked'));
+  allowed := coalesce(signed,false) or lemma_life.rule_decision_rank(requested) <= lemma_life.rule_decision_rank(coalesce(effective_prior,'blocked'));
   insert into lemma_life.policy_edits(user_id,target_kind,target,action_class,decision,session_id,statement,signature,unsigned,applied)
     values (owner_id,kind,target_ref,action_wire,requested,session_ref,left(p_proof->>'statement',1024),left(p_proof->>'signature',128),
       not coalesce(signed,false),allowed)
@@ -349,7 +357,8 @@ begin
     'publicKey',encode(k.public_key,'hex'),
     'policyRevision',lemma_life.active_rule_revision(coalesce(p.revision,lemma_life.initial_rule_revision(p_owner)),s.id,s.device_id),
     'defaultsRevision',k.installed_defaults_revision,'priorDecision',
-    lemma_life.rule_choice(p_owner,p_change->>'targetKind',p_change->>'target',p_change->>'action',(p_change->>'sessionId')::uuid)->>'decision')
+    lemma_life.rule_override(p_owner,p_change->>'targetKind',p_change->>'target',p_change->>'action',
+      (p_change->>'sessionId')::uuid,p_exact_scope => true)->>'decision')
   from public.life_device_keys k join public.life_device_keys d on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
   join public.app_devices phone on (phone.user_id,phone.id) = (k.user_id,k.app_device_id) and phone.platform = 'android'
   left join lemma_life.rule_policy_revisions p on p.user_id = k.user_id
