@@ -5,13 +5,13 @@ import {createRequire, registerHooks} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import test from 'node:test';
 
-// Node 24 strips the repository's TypeScript. Resolve its bundler-style imports
+// Node strips the repository's TypeScript. Resolve its bundler-style imports
 // so the same modules can also be checked with existing packages supplied through NODE_PATH.
 const require = createRequire(import.meta.url);
 const markedUrl = pathToFileURL(require.resolve('marked')).href;
 const validationUrl = new URL('../../src/pdf/validate.ts', import.meta.url).href;
 let katexUrl;
-try {katexUrl = pathToFileURL(require.resolve('katex')).href;}
+try {katexUrl = import.meta.resolve('katex');}
 catch {
   // These cases exercise reference resolution, not mathematical rendering.
   katexUrl = 'data:text/javascript,export class ParseError extends Error {} export default {};';

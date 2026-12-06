@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import {expect, it} from 'vitest';
 import {crashPlanFixture} from '../../../e2e/reader/crash-plan-fixture';
 
