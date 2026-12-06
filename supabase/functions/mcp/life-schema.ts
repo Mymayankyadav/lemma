@@ -45,18 +45,49 @@ function hasFormat(value: string, format: InputSchema['format']) {
   }
 }
 
+// Every JSON string, including names and values in open proposal payloads, must
+// survive PostgreSQL jsonb decoding before the audited transaction can run.
+function validJsonText(value: unknown): boolean {
+  const pending = [value];
+  const seen = new Set<object>();
+  const validString = (text: string) => !text.includes('\0') && text.isWellFormed();
+  while (pending.length) {
+    const item = pending.pop();
+    if (typeof item === 'string') {
+      if (!validString(item)) return false;
+    } else if (typeof item === 'number') {
+      if (!Number.isFinite(item)) return false;
+    } else if (item !== null && typeof item === 'object') {
+      if (seen.has(item)) return false;
+      seen.add(item);
+      if (Array.isArray(item)) pending.push(...item);
+      else {
+        for (const [key,child] of Object.entries(item)) {
+          if (!validString(key)) return false;
+          pending.push(child);
+        }
+      }
+    } else if (item !== null && typeof item !== 'boolean') return false;
+  }
+  return true;
+}
+
 /** Evaluate the keywords used by the Life tool template. References stay in the advertised schema. */
 export function matchesInput(schema: InputSchema, value: unknown, defs = schema.$defs): boolean {
+  return validJsonText(value) && matchesSchema(schema,value,defs);
+}
+
+function matchesSchema(schema: InputSchema, value: unknown, defs = schema.$defs): boolean {
   if (schema.$ref) {
     const target = defs?.[schema.$ref.replace(/^#\/\$defs\//, '')];
-    return target !== undefined && matchesInput(target, value, defs);
+    return target !== undefined && matchesSchema(target, value, defs);
   }
   if (Object.hasOwn(schema, 'const') && !Object.is(schema.const, value)) return false;
   if (schema.enum && !schema.enum.includes(value)) return false;
-  if (schema.not && matchesInput(schema.not, value, defs)) return false;
+  if (schema.not && matchesSchema(schema.not, value, defs)) return false;
   if (typeof value === 'string' && ((schema.pattern && !new RegExp(schema.pattern, 'u').test(value)) ||
     !hasFormat(value, schema.format))) return false;
-  if (schema.oneOf && schema.oneOf.filter(arm => matchesInput(arm, value, defs)).length !== 1) return false;
+  if (schema.oneOf && schema.oneOf.filter(arm => matchesSchema(arm, value, defs)).length !== 1) return false;
   switch (schema.type) {
     case 'object': {
       if (!isObject(value)) return false;
@@ -64,14 +95,14 @@ export function matchesInput(schema: InputSchema, value: unknown, defs = schema.
       const keys = Object.keys(value);
       return keys.length >= (schema.minProperties ?? 0) && keys.length <= (schema.maxProperties ?? Infinity) &&
         (schema.required ?? []).every(key => Object.hasOwn(value, key)) &&
-        keys.every(key => Object.hasOwn(properties, key) ? matchesInput(properties[key], value[key], defs) :
+        keys.every(key => Object.hasOwn(properties, key) ? matchesSchema(properties[key], value[key], defs) :
           schema.additionalProperties !== false);
     }
     case 'array':
       return Array.isArray(value) && value.length >= (schema.minItems ?? 0) &&
         value.length <= (schema.maxItems ?? Infinity) &&
         (!schema.uniqueItems || new Set(value).size === value.length) &&
-        value.every(item => !schema.items || matchesInput(schema.items, item, defs));
+        value.every(item => !schema.items || matchesSchema(schema.items, item, defs));
     case 'string': {
       if (typeof value !== 'string' || value.includes('\0') || !value.isWellFormed()) return false;
       const length = Array.from(value).length;
