@@ -22,12 +22,16 @@ export function briefDates(now: Date, zone: string, period: BriefPeriod) {
   const first = shiftDay(today, 1 - days);
   const studyFirst = period === 'morning' ? shiftDay(today, -1) : first;
   const studyDays = period === 'morning' ? 2 : days;
-  return {today, first, days, studyFirst, studyDays, range: calendarRange(first, zone, days),
-    studyRange: calendarRange(studyFirst, zone, studyDays), activityEnd: calendarRange(today, zone, 8).end};
+  const range = calendarRange(first, zone, days);
+  const activityDays = period === 'weekly' ? days : 8;
+  const activityEndDay = shiftDay(first, activityDays);
+  return {today, first, days, studyFirst, studyDays, range, activityEndDay,
+    studyRange: calendarRange(studyFirst, zone, studyDays),
+    activityEnd: period === 'weekly' ? range.end : calendarRange(first, zone, activityDays).end};
 }
 
 export function briefRules(facts: Facts) {
-  const {first, today, studyFirst, studyDays, range, studyRange, activityEnd} = briefDates(facts.now, facts.zone, facts.period);
+  const {first, today, studyFirst, studyDays, range, studyRange, activityEnd, activityEndDay} = briefDates(facts.now, facts.zone, facts.period);
   const study = savedSlices(facts.entries, studyRange);
   const metrics = new Map(facts.daily.map(day => [day.day, day]));
   const measured = Array.from({length: studyDays}, (_, offset) => {
@@ -51,7 +55,7 @@ export function briefRules(facts: Facts) {
   const blocks = visibleBlocks(facts.blocks, range);
   const calendar = facts.period === 'weekly' ? blocks : blocks.filter(block => Date.parse(block.endsAt) > facts.now.getTime());
   const activity = facts.rows.filter(row => {
-    if (row.schedule_precision === 'date' && row.schedule_date) return row.schedule_date >= first && row.schedule_date < shiftDay(today, 8);
+    if (row.schedule_precision === 'date' && row.schedule_date) return row.schedule_date >= first && row.schedule_date < activityEndDay;
     const at = Date.parse(row.occurred_at);
     return at >= Date.parse(range.start) && at < Date.parse(activityEnd);
   });

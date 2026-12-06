@@ -1,8 +1,30 @@
-import {expect, it} from 'vitest';
-import type {ActivityItem} from '../../src/data/life/feed';
+import {expect, it, vi} from 'vitest';
+import {activityWindow, type ActivityItem} from '../../src/data/life/feed';
 import type {CalendarBlockRecord, StudyEntryRecord} from '../../src/data/study/contract';
+import {useLifeBrief} from '../../src/features/life/brief/read';
 import {briefDates, briefRules, lifeContext, narrativePrompt} from '../../src/features/life/brief/rules';
 import contract from '../../contracts/v1/life-context.schema.json';
+
+const {activityQuery, from, useQuery} = vi.hoisted(() => {
+  const activityQuery = {
+    select: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    or: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn().mockResolvedValue({data: [], error: null}),
+  };
+  const useQuery = vi.fn((_options: {queryFn: () => Promise<unknown>}) => ({data: undefined, isError: false}));
+  return {activityQuery, from: vi.fn(() => activityQuery), useQuery};
+});
+vi.mock('@tanstack/react-query', () => ({useQuery}));
+vi.mock('../../src/data/authBoundary', () => ({authGeneration: () => 0, authOwner: () => 'owner'}));
+vi.mock('../../src/data/hooks', () => ({
+  useHome: () => ({isError: false}),
+  useSettings: () => ({data: {timeZone: 'America/New_York'}, isSuccess: true, isError: false}),
+}));
+vi.mock('../../src/data/life/daily', () => ({readDailyLife: async () => []}));
+vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from})}));
+vi.mock('../../src/data/mode', () => ({getMode: () => 'live'}));
+vi.mock('../../src/data/study', () => ({getStudyApi: () => ({
+  listStudyEntries: async () => [], listCalendarBlocks: async () => [],
+})}));
 
 const zone = 'America/New_York';
 const now = new Date('2026-11-02T15:00:00.000Z');
@@ -34,6 +56,41 @@ it('compares screen time and study only on matching days and accounts for DST an
   expect(brief.averageStudyOnSleepDays).toBe(58);
   expect(brief.sleepDays).toBe(2);
   expect(brief.comparison).toEqual({days: 1, through: '2026-11-02', screen: 0, study: 55});
+});
+
+it('reports only Life activity inside the weekly civil range across a time change and shifted placeholders', () => {
+  const report = briefRules({period: 'weekly', now, zone, due: 0, entries: [], daily: [], blocks: [], rows: [
+    life('before-week', 'seminar', '2026-10-27T03:59:59.999Z'),
+    life('first-midnight', 'seminar', '2026-10-27T04:00:00Z'),
+    life('last-exact', 'deadline', '2026-11-03T04:59:59.999Z'),
+    life('next-midnight', 'deadline', '2026-11-03T05:00:00Z'),
+    {...life('date-only-today', 'seminar', '2026-11-03T05:00:00Z'), schedule_precision: 'date', schedule_date: '2026-11-02'},
+    {...life('date-only-tomorrow', 'seminar', '2026-11-03T04:59:59.999Z'), schedule_precision: 'date', schedule_date: '2026-11-03'},
+    life('delivery', 'delivery', '2026-10-27T04:00:00Z'),
+    life('next-delivery', 'delivery', '2026-11-03T05:00:00Z'),
+  ]});
+  expect([report.first, report.today]).toEqual(['2026-10-27', '2026-11-02']);
+  expect(report.events.map(row => row.id)).toEqual(['first-midnight', 'last-exact', 'date-only-today']);
+  expect(report.deliveries.map(row => row.id)).toEqual(['delivery']);
+});
+
+it('uses each brief period’s civil and instant bounds before paging live activity', async () => {
+  vi.useFakeTimers({now: new Date('2026-12-05T10:00:00Z')});
+  try {
+    for (const [period, first, endDay] of [
+      ['weekly', '2026-11-29', '2026-12-06'],
+      ['morning', '2026-12-05', '2026-12-13'],
+    ] as const) {
+      useLifeBrief(period);
+      await useQuery.mock.lastCall![0].queryFn();
+      expect(from).toHaveBeenLastCalledWith('life_activity_index_v');
+      expect(activityQuery.or).toHaveBeenLastCalledWith(activityWindow(`${first}T05:00:00.000Z`, `${endDay}T05:00:00.000Z`, first, endDay));
+      expect(activityQuery.range).toHaveBeenLastCalledWith(0, 99);
+      expect(activityQuery.or.mock.invocationCallOrder.at(-1)).toBeLessThan(activityQuery.range.mock.invocationCallOrder.at(-1)!);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('shows upcoming calendar and Life items and keeps source text out of the contract-shaped chat result', () => {

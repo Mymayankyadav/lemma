@@ -7,7 +7,6 @@ import {getMode} from '../../../data/mode';
 import {getStudyApi} from '../../../data/study';
 import {ownerZone} from '../../../lib/format';
 import {briefDates, briefRules, type BriefPeriod} from './rules';
-import {shiftDay} from '../../calendar/model';
 
 async function activity(demo: boolean, start: string, end: string, firstDay: string, endDay: string): Promise<ActivityItem[]> {
   if (demo) return exampleActivity();
@@ -36,7 +35,7 @@ export function useLifeBrief(period: BriefPeriod) {
   const demo = getMode() === 'demo';
   const zone = ownerZone(settings.data);
   const now = new Date();
-  const {today, first, studyFirst, studyDays, range, studyRange, activityEnd} = briefDates(now, zone, period);
+  const {today, first, studyFirst, studyDays, range, studyRange, activityEnd, activityEndDay} = briefDates(now, zone, period);
   const result = useQuery({
     queryKey: ['life-brief', demo, authOwner(), authGeneration(), period, today, zone],
     enabled: demo || settings.isSuccess,
@@ -44,7 +43,7 @@ export function useLifeBrief(period: BriefPeriod) {
       const study = getStudyApi();
       const [entries, blocks, rows, daily] = await Promise.all([
         study.listStudyEntries(studyRange), study.listCalendarBlocks(range),
-        activity(demo, range.start, activityEnd, first, shiftDay(today, 8)), readDailyLife(demo, studyFirst, studyDays),
+        activity(demo, range.start, activityEnd, first, activityEndDay), readDailyLife(demo, studyFirst, studyDays),
       ]);
       return {period, zone, entries, blocks, rows,
         daily: demo && period === 'morning' ? daily.map(row => row.day === today ? {...row, screen: null} : row) : daily};
