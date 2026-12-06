@@ -7,6 +7,27 @@ import {platformPort} from './port';
 
 const SHARE_CHUNK_BYTES = 256 * 1024;
 
+// Older Android bridges serialize the complete Capacitor call into one string.
+// Use V8's 32-bit limit to guard that fallback on all Android devices.
+export const ANDROID_BRIDGE_STRING_LIMIT=2**28-16;
+
+export function supportsChunkedFileShare():boolean {
+  const capabilities = platformPort.discover();
+  return capabilities.kind === 'legacy-android' && capabilities.methods.includes('shareFileChunk');
+}
+
+function fitsAndroidShare(text:string,name:string,mime:string,title:string) {
+  const envelope=JSON.stringify({callbackId:String(Number.MAX_SAFE_INTEGER),pluginId:'LemmaNative',methodName:'shareFile',
+    options:{name,mime,text:'',title}});
+  let length=text.length+envelope.length;
+  // Capacitor's JSON escaping adds a backslash or a six-character Unicode escape.
+  for(const [character] of text.matchAll(/["\\\u0000-\u001f]/g)){
+    length+=/[\u0000-\u0007\u000b\u000e-\u001f]/.test(character)?5:1;
+    if(length>ANDROID_BRIDGE_STRING_LIMIT)return false;
+  }
+  return length<=ANDROID_BRIDGE_STRING_LIMIT;
+}
+
 /** The backup's file name for a day, as the website's download names it. */
 export function backupFileName(now: Date = new Date()): string {
   return 'lemma-backup-' + now.toISOString().slice(0, 10) + '.json';
@@ -16,7 +37,7 @@ export function backupFileName(now: Date = new Date()): string {
 export async function shareFile(blob: Blob, name: string, title = 'Save your Lemma backup', isCurrent = () => true): Promise<boolean> {
   const native = await platformPort.native();
   const mime = blob.type || 'application/json';
-  if (blob.size > SHARE_CHUNK_BYTES && platformPort.discover().methods.some(method => method === 'shareFileChunk')) {
+  if (blob.size > SHARE_CHUNK_BYTES && supportsChunkedFileShare()) {
     if (!isCurrent()) return false;
     const id = crypto.randomUUID();
     let shared = false;
@@ -37,8 +58,10 @@ export async function shareFile(blob: Blob, name: string, title = 'Save your Lem
       if (!shared) await native.shareFileChunk({operation: 'cancel', id}).catch(() => undefined);
     }
   }
+  if(blob.size>ANDROID_BRIDGE_STRING_LIMIT)throw new RangeError('The file exceeds the Android share limit');
   const text = await blob.text();
   if (!isCurrent()) return false;
+  if(!fitsAndroidShare(text,name,mime,title))throw new RangeError('The file exceeds the Android share limit');
   const {shared} = await native.shareFile({name, mime, text, title});
   return shared === true;
 }

@@ -1,4 +1,4 @@
-import {lemmaNative, type LemmaNativePlugin} from './bridge';
+import {lemmaNative, type LemmaLifePlugin, type LemmaNativePlugin} from './bridge';
 import {isNative} from './native';
 
 // Keep this closed to the existing typed bridge surface. Capacitor also exports
@@ -57,32 +57,51 @@ export interface PlatformPort {
   readonly version: 1;
   discover(): PlatformCapabilities;
   native(): Promise<LemmaNativePlugin>;
+  readonly life: LemmaLifePlugin & {supports(method: keyof LemmaLifePlugin): boolean};
 }
 
 type MethodHeader = {name?: unknown; rtype?: unknown};
 type PluginHeader = {name?: unknown; methods?: unknown};
+type NativeCapacitor = {
+  PluginHeaders?: unknown;
+  nativePromise?: (plugin: string, method: string, options: unknown) => Promise<unknown>;
+  nativeCallback?: unknown;
+};
 type NativeWindow = Window & {
   androidBridge?: {postMessage?: unknown};
-  Capacitor?: {PluginHeaders?: unknown; nativePromise?: unknown; nativeCallback?: unknown};
+  Capacitor?: NativeCapacitor;
 };
 
 const unsupported: PlatformCapabilities = Object.freeze({kind: 'unsupported', methods: Object.freeze([] as const)});
 
-function discover(): PlatformCapabilities {
-  if (typeof window === 'undefined' || !isNative()) return unsupported;
+function nativeCapacitor(): NativeCapacitor | undefined {
+  if (typeof window === 'undefined' || !isNative()) return;
   const {androidBridge, Capacitor} = window as NativeWindow;
-  if (typeof androidBridge?.postMessage !== 'function' || !Array.isArray(Capacitor?.PluginHeaders)) return unsupported;
-  const headers = (Capacitor.PluginHeaders as (PluginHeader | null)[]).filter(header => header?.name === 'LemmaNative');
-  const methodsField = headers.length === 1 ? headers[0]?.methods : undefined;
-  if (!Array.isArray(methodsField)) return unsupported;
+  if (typeof androidBridge?.postMessage === 'function') return Capacitor;
+}
 
-  const advertised = methodsField as (MethodHeader | null)[];
+function methodHeaders(headers: unknown, plugin: string): readonly (MethodHeader | null)[] {
+  if (!Array.isArray(headers)) return [];
+  const matches = (headers as (PluginHeader | null)[]).filter(header => header?.name === plugin);
+  const methods = matches.length === 1 ? matches[0]?.methods : undefined;
+  return Array.isArray(methods) ? methods : [];
+}
+
+function advertisedMethod(methods: readonly (MethodHeader | null)[], name: string): MethodHeader | null {
+  const entries = methods.filter(method => method?.name === name);
+  return entries.length === 1 ? entries[0] : null;
+}
+
+function discover(): PlatformCapabilities {
+  const capacitor = nativeCapacitor();
+  if (!capacitor) return unsupported;
+  const advertised = methodHeaders(capacitor.PluginHeaders, 'LemmaNative');
   const canDispatch = (name: string, types: readonly (string | undefined)[]) => {
-    const entries = advertised.filter(method => method?.name === name);
-    if (entries.length !== 1) return false;
-    const type = entries[0]?.rtype;
+    const entry = advertisedMethod(advertised, name);
+    if (!entry) return false;
+    const type = entry.rtype;
     return types.some(allowed => allowed === type) &&
-      (type === 'promise' ? typeof Capacitor.nativePromise === 'function' : typeof Capacitor.nativeCallback === 'function');
+      (type === 'promise' ? typeof capacitor.nativePromise === 'function' : typeof capacitor.nativeCallback === 'function');
   };
   // Android's JSExport omits rtype for the inherited RETURN_NONE listener pair.
   const methods = methodNames.filter(name => name === 'addListener'
@@ -91,6 +110,29 @@ function discover(): PlatformCapabilities {
     : canDispatch(name, ['promise']));
   return methods.length ? {kind: 'legacy-android', methods} : unsupported;
 }
+
+const lifePlugin = 'LemmaLife';
+
+function lifeTransport(method: keyof LemmaLifePlugin) {
+  const capacitor = nativeCapacitor();
+  const send = capacitor?.nativePromise;
+  if (!capacitor || typeof send !== 'function') return;
+  const advertised = methodHeaders(capacitor.PluginHeaders, lifePlugin);
+  if (advertisedMethod(advertised, method)?.rtype === 'promise') return {capacitor, send};
+}
+
+const browserOpen: LemmaLifePlugin['browserOpen'] = async options => {
+  const transport = lifeTransport('browserOpen');
+  if (!transport) return {ok: false, error: 'unsupported'};
+  const result = await transport.send.call(transport.capacitor, lifePlugin, 'browserOpen', options);
+  if (typeof result === 'object' && result !== null && !Array.isArray(result) && 'ok' in result) {
+    if (result.ok === true) return {ok: true};
+    if (result.ok === false && 'error' in result && typeof result.error === 'string') {
+      return {ok: false, error: result.error};
+    }
+  }
+  return {ok: false, error: 'unavailable'};
+};
 
 function requireMethod(native: LemmaNativePlugin | null, method: PlatformMethod): LemmaNativePlugin {
   const capability = discover();
@@ -127,4 +169,5 @@ export const platformPort: PlatformPort = {
   version: 1,
   discover,
   native: () => lemmaNative(bindNative),
+  life: {supports: method => lifeTransport(method) !== undefined, browserOpen},
 };

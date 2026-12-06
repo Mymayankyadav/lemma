@@ -87,11 +87,25 @@ function collectConstantLoopAdds(source:string,schema:Map<string,Set<string>>):v
   }
 }
 
+/** Include static public DDL immediately after a guarded extension install. */
+function guardedExtensionDdl(source:string):string{
+  const statements:string[]=[];
+  for(const block of source.matchAll(/\bdo\s+\$([a-z_][a-z0-9_]*)?\$([\s\S]*?)\$\1\$\s*;/gi)){
+    const guard=/^\s*begin\s+if\s+exists\s*\(select 1 from pg_catalog\.pg_available_extensions where name = '([a-z_][a-z0-9_]*)'\)\s+then\b/i.exec(block[2]);
+    if(!guard)continue;
+    const install=/^\s*create extension if not exists ([a-z_][a-z0-9_]*)\b[^;]*;/i.exec(block[2].slice(guard[0].length));
+    if(install?.[1].toLowerCase()!==guard[1].toLowerCase())continue;
+    const directAdds=/^(?:\s*alter\s+table\s+public\.[^;]+;)*/i.exec(block[2].slice(guard[0].length+install[0].length));
+    if(directAdds?.[0])statements.push(directAdds[0]);
+  }
+  return statements.join('\n');
+}
+
 /** Recover public table/column names from additive SQL, not an informal schema list. */
 export function columnsFromMigrations(sources:readonly string[]):Map<string,Set<string>>{
   const schema=new Map<string,Set<string>>();
   for(const source of sources){
-    for(const statement of executableSql(source).split(';')){
+    for(const statement of (executableSql(source)+'\n'+guardedExtensionDdl(source)).split(';')){
       const create=/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?public\.([a-z_][a-z0-9_]*)\s*\(/i.exec(statement);
       if(create){
         const table=create[1];
@@ -202,6 +216,19 @@ describe('N40 complete capability registry',()=>{
       'alter table public.settings add column capability_fixture_new_minutes int;']);
     expect(()=>enforceCoverage(schema,inventoryDocs()))
       .toThrow('Unclassified column settings.capability_fixture_new_minutes');
+  });
+  it('classifies columns added after an extension is installed conditionally',()=>{
+    const schema=columnsFromMigrations([
+      'create table public.extension_fixture(id uuid);',
+      `do $fixture$
+       begin
+        if exists (select 1 from pg_catalog.pg_available_extensions where name = 'vector') then
+         create extension if not exists vector with schema extensions;
+         alter table public.extension_fixture add column embedding extensions.vector(384);
+        end if;
+       end $fixture$;`,
+    ]);
+    expect([...schema.get('extension_fixture')!]).toEqual(['id','embedding']);
   });
   it('handles a table created in a future migration, multiple adds and dropped columns',()=>{
     const schema=columnsFromMigrations([

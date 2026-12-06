@@ -1,8 +1,9 @@
-import {Fragment, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
+import {Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {Link} from 'react-router';
 import DOMPurify from 'dompurify';
 import katex from 'katex';
 import type {ReaderAsset, ReaderBlock, ReaderInline} from '../../../reader/doc';
+import {safeLink} from '../../../reader/doc/paths';
 import type {ReaderFigure} from '../../../data/reader';
 import {useMathOverflow} from '../../../ui/useMathOverflow';
 import {
@@ -98,6 +99,21 @@ const imageTypes: Record<string, string> = {
   gif: 'image/gif', avif: 'image/avif', svg: 'image/svg+xml',
 };
 
+const PdfFigure = lazy(() => import('./PdfOriginal'));
+
+function ArchivePdf({asset, alt}: {asset: ReaderAsset; alt: string}) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const next = URL.createObjectURL(new Blob([Uint8Array.from(asset.bytes)], {type: 'application/pdf'}));
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [asset]);
+  const loadUrl = useCallback(async () => url, [url]);
+  return url ? <Suspense fallback={<p className="reader-support" role="status">Opening PDF figure…</p>}>
+    <PdfFigure loadUrl={loadUrl} page={1} label={alt || 'Embedded PDF figure'}/>
+  </Suspense> : null;
+}
+
 function ArchiveImage({asset, path, alt}: {asset: ReaderAsset; path: string; alt: string}) {
   const [src, setSrc] = useState<string>();
   useEffect(() => {
@@ -162,7 +178,13 @@ function showBlock(block: ReaderBlock, context: Context): ReactNode {
       return <figure className="reader-illustration">
         {images.map((path, index) => {
           const asset = context.content.assets[path];
-          return asset && <ArchiveImage key={index} asset={asset} path={path} alt={path === block.image ? block.alt ?? '' : ''}/>;
+          const alt = path === block.image ? block.alt ?? '' : '';
+          if (asset) return asset.mediaType?.toLowerCase() === 'application/pdf' || (!asset.mediaType && /\.pdf$/i.test(path))
+            ? <ArchivePdf key={index} asset={asset} alt={alt}/>
+            : <ArchiveImage key={index} asset={asset} path={path} alt={alt}/>;
+          const remote = safeLink(path);
+          return remote && /^https?:\/\//i.test(remote)
+            ? <img key={index} src={remote} alt={alt} loading="lazy" referrerPolicy="no-referrer"/> : null;
         })}
         {block.body && <p className="reader-paragraph"><Inline values={block.body} context={context}/></p>}
         {block.blocks && <BlockList blocks={block.blocks} context={context} nested/>}

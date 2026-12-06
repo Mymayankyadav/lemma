@@ -1,4 +1,4 @@
-import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router';
 import {Bookmark, ChevronLeft, ChevronRight, List, Search, SquarePen} from 'lucide-react';
 import {
@@ -26,6 +26,8 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 's
 type Sheet = 'contents' | 'search' | 'marks' | 'ask' | 'original';
 type Props = {
   book: ReaderBook;
+  ownerId?: string;
+  sourceVersion?: number;
   index: SectionIndex;
   section: ReadingSection;
   layer: ReadingLayer;
@@ -75,6 +77,7 @@ export default function ReadingView(props: Props) {
   const [openSheet, setSheet] = useState<Sheet | null>(() => !wide && book.pdf && props.openPdf ? 'original' : null);
   const sheet = wide && (openSheet === 'original' || openSheet === 'contents') ? null : openSheet;
   const [page, setPage] = useState(props.page ?? restore?.page ?? section.pageFrom ?? (book.pdf ? 1 : undefined));
+  const [pdfReady, setPdfReady] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const layerRef = useRef<HTMLButtonElement>(null);
@@ -86,23 +89,40 @@ export default function ReadingView(props: Props) {
   const written = layer === 'original' ? undefined : content?.[layer];
   const heading = content?.original.blocks[0]?.type === 'heading' ? content.original.blocks[0] : undefined;
   const hasOriginalText = !!content?.original.blocks.some(block => block.type !== 'heading');
-  const canRead = layer === 'original' ? hasOriginalText || book.pdf : !!written;
+  const originalReady = hasOriginalText || pdfReady;
+  const canRead = layer === 'original' ? originalReady : !!written;
+  const readingVisible = sheet === 'original' ? pdfReady : !sheet && (canRead || (wide && originalReady));
   const sectionRead = book.progress.some(row => row.sectionId === section.id && row.layer === layer && row.state === 'done');
   const inlinePdf = book.pdf && layer === 'original' && !wide && !hasOriginalText;
+  const resumedPdf = useRef(false);
   const session = useReadingSession({
     sectionId: section.id, layer, restore, target, page, ready: !!content && !error,
-    trackTime: canRead,
+    trackTime: !!written || layer === 'original' || wide || book.pdf, timeLayer: written ? layer : 'original',
+    timePaused: !readingVisible, knownPositionTime: book.position?.updatedAt,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
-  const marks = useReaderMarks({book, index, section, layer, page, root: session.root, targetMark: props.mark,
+  const marks = useReaderMarks({book, ownerId: props.ownerId, sourceVersion: props.sourceVersion,
+    index, section, layer, page, root: session.root, targetMark: props.mark,
     content, loadSection: props.loadSection, loadPdf});
   useLayoutEffect(() => {
-    if (marks.targetPage) setPage(marks.targetPage);
+    if (marks.targetPage && marks.targetPage !== page) changePage(marks.targetPage);
   }, [marks.targetPage]);
   const {peek, open: openReference, close: closeReference} = useReaderPeek({
     book, section, content, loadSection: props.loadSection,
   });
   const searchFallback = useReaderSearchHighlight(session.root, props.searchFocus, content, book.pdf);
+  const {trackPdf} = session;
+  const trackOriginal = useCallback((frame: HTMLElement, number: number) => {
+    const cleanup = trackPdf(frame, number);
+    setPdfReady(true);
+    return () => { cleanup?.(); setPdfReady(false); };
+  }, [trackPdf]);
+
+  useEffect(() => {
+    if (!content || resumedPdf.current) return;
+    resumedPdf.current = true;
+    if (book.pdf && restore?.pdfOffset !== undefined && !wide && !inlinePdf) setSheet('original');
+  }, [book.pdf, content, restore, wide, inlinePdf]);
 
   useLayoutEffect(() => {
     if (props.focus === 'layer') layerRef.current?.focus({preventScroll: true});
@@ -124,11 +144,15 @@ export default function ReadingView(props: Props) {
 
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
-      if (sheet || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (event.target instanceof Element &&
-        event.target.closest('input,textarea,select,[contenteditable],dialog,.reader-figure,.reader-pdf,[data-math-scroll]')) return;
-      if (window.getSelection()?.isCollapsed === false) return;
+      if ((sheet && sheet !== 'original') || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      const focused = event.target instanceof Element ? event.target : null;
+      if (focused?.closest('input,textarea,select,[contenteditable]') || (sheet !== 'original' && focused?.closest('dialog'))) return;
       const key = event.key.toLowerCase();
+      if (key === 'arrowleft' || key === 'arrowright') {
+        if (sheet || focused?.closest('.reader-figure,.reader-pdf,[data-math-scroll]') || window.getSelection()?.isCollapsed === false) return;
+        const scrollArea = focused?.closest('.reader-table,.reader-code');
+        if (scrollArea && scrollArea.scrollWidth > scrollArea.clientWidth) return;
+      }
       if (key === '/') {
         event.preventDefault();
         setSheet('search');
@@ -143,22 +167,22 @@ export default function ReadingView(props: Props) {
         void navigate(sectionPath(book.id, {sectionId: previous.id}, layer), {state: {readerFocus: 'heading'}});
       } else if (key === 'arrowright' && next) {
         event.preventDefault();
-        if (content) session.finish();
+        if (canRead) session.finish();
         void navigate(sectionPath(book.id, {sectionId: next.id}, layer), {state: {readerFocus: 'heading'}});
       }
     }
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
-  }, [book.id, content, layer, navigate, next, page, previous, section.id, session, sheet]);
+  }, [book.id, canRead, layer, navigate, next, page, previous, section.id, session, sheet]);
 
   function changePage(number: number) {
     setPage(number);
-    session.changed();
+    session.changed({block: null, offset: 0, fraction: 0, page: number, pdfOffset: 0});
   }
 
   const original = book.pdf
     ? <div data-reader-mark-layer="original" data-reader-mark-pdf=""><Suspense fallback={<p className="reader-support" role="status">Opening original PDF…</p>}>
-      <PdfOriginal loadUrl={loadPdf} page={page ?? 1} onPage={changePage}/>
+      <PdfOriginal key={props.sourceVersion} loadUrl={loadPdf} page={page ?? 1} onPage={changePage} onReady={trackOriginal}/>
     </Suspense></div>
     : content ? <div data-reader-mark-layer="original"><ReadingBlocks book={book.id} content={content.original}
       references={content.references} primary={false} onReference={openReference}/></div> : null;
@@ -187,7 +211,7 @@ export default function ReadingView(props: Props) {
           aria-label={'Previous section, ' + previous.title} aria-keyshortcuts="ArrowLeft"><ChevronLeft size={16} aria-hidden="true"/>{previous.label ?? 'Previous'}</Link> : <span/>}
         {wide && <span className="reader-keys" aria-hidden="true"><kbd>←</kbd><kbd>→</kbd> section <kbd>/</kbd> search <kbd>L</kbd> layer</span>}
         {next ? <Link to={sectionPath(book.id, {sectionId: next.id}, layer)} state={{readerFocus: 'heading'}}
-          aria-label={'Next section, ' + next.title} aria-keyshortcuts="ArrowRight" onClick={() => {if (content) session.finish();}}>
+          aria-label={'Next section, ' + next.title} aria-keyshortcuts="ArrowRight" onClick={() => {if (canRead) session.finish();}}>
           {next.label ?? 'Next'}<ChevronRight size={16} aria-hidden="true"/>
         </Link> : content && !error && canRead ? <button type="button" className="reader-text-button"
           aria-disabled={sectionRead || undefined} onClick={() => {if (!sectionRead) session.finish();}}>
@@ -229,7 +253,7 @@ export default function ReadingView(props: Props) {
       {wide && <aside className="reader-contents-pane" aria-labelledby="reader-contents-title">
         <h2 id="reader-contents-title">Contents</h2>{contents}
       </aside>}
-      <div ref={session.scroller} className="reader-section-scroll" tabIndex={0} role="region" aria-labelledby="reader-section-title">
+      <div ref={session.scroller} className="reader-section-scroll" data-reader-scroll data-reader-pdf-scroll={inlinePdf || undefined} tabIndex={0} role="region" aria-labelledby="reader-section-title">
         <article className="reader-section" data-reader-mark-layer={layer === 'original' ? 'original' : undefined}>
           {content && !error && <MarkToolbar marks={marks} onOpenMarks={() => setSheet('marks')}/>}
           {saveError && <p className="reader-support" role="status">Reading progress could not sync yet.</p>}
@@ -268,8 +292,8 @@ export default function ReadingView(props: Props) {
           {!wide && travel}
         </article>
       </div>
-      {wide && (peek ? <ReaderReferencePeek book={book.id} peek={peek} close={closeReference} wide/> : <aside className="reader-original-pane" aria-labelledby="reader-original-title">
-        <h2 id="reader-original-title" tabIndex={-1}>{book.pdf ? 'Original page' : 'Original'}</h2>
+      {wide && (peek ? <ReaderReferencePeek book={book.id} peek={peek} close={closeReference} wide/> : <aside className="reader-original-pane" data-reader-scroll aria-labelledby="reader-original-title">
+        <h2 id="reader-original-title" data-reader-scroll-heading tabIndex={-1}>{book.pdf ? 'Original page' : 'Original'}</h2>
         <div className="reader-original-body">{original}</div>
       </aside>)}
       {wide && travel}
@@ -286,14 +310,15 @@ export default function ReadingView(props: Props) {
       </button>
     </footer>}
 
-    {sheet && <ReaderDialog title={{contents: 'Contents', search: 'Search book', marks: 'Marks', ask: 'Ask Claude', original: 'Original page'}[sheet]}
+    {sheet && <ReaderDialog key={sheet} title={{contents: 'Contents', search: 'Search book', marks: 'Marks', ask: 'Ask Claude', original: 'Original page'}[sheet]}
       onClose={() => setSheet(null)}>
       {sheet === 'contents' ? contents : sheet === 'original' ? <>
         {props.searchFocus && ['page', 'label'].includes(props.searchFocus.hit.kind) && props.searchFocus.hit.layer === 'original' &&
           props.searchFocus.hit.page === page && <ReaderSearchPassage focus={props.searchFocus} fallback/>}
         {original}
       </> :
-        sheet === 'search' ? <ReaderSearch book={book} sectionId={section.id} content={content} onVisit={visitSearch}/> :
+        sheet === 'search' ? <ReaderSearch book={book} ownerId={props.ownerId} sourceVersion={props.sourceVersion}
+          sectionId={section.id} content={content} onVisit={visitSearch}/> :
         sheet === 'marks' ? <MarksPanel marks={marks}/> :
         <p className="reader-support">Asking Claude from the reader is coming soon.</p>}
     </ReaderDialog>}

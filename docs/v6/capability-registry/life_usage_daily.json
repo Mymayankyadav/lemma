@@ -1,0 +1,49 @@
+{
+  "table": "life_usage_daily",
+  "version": 1,
+  "description": "Owner daily usage by category or app, replaced atomically through the first-party upload RPC.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use life_upsert_usage_day; direct table writes are revoked.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "day": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use life_upsert_usage_day; direct table writes are revoked.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "dimension": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use life_upsert_usage_day; direct table writes are revoked.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "key": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use life_upsert_usage_day; direct table writes are revoked.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "minutes": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use life_upsert_usage_day; direct table writes are revoked.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "updated_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use life_upsert_usage_day; direct table writes are revoked.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}

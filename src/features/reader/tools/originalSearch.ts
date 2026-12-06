@@ -1,8 +1,24 @@
-import type {ReaderBlock, ReaderInline} from '../../../reader/doc';
+import type {ReaderBlock, ReaderDocument, ReaderInline} from '../../../reader/doc';
 import {plainText} from '../../../reader/doc/document';
+import {bookReferences, indexedSectionBlocks, indexOriginal} from '../shared/documentModel';
 import type {ReadingBlocksContent} from '../shared/readingContent';
-import type {ReaderBook} from '../shared/readingModel';
-import {isSearchTex, numberedHeadingAnchor, searchSpans, taggedEquationAnchor, type ReaderSearchHit, type SearchSpan} from './search';
+import {indexSections, type ReaderBook} from '../shared/readingModel';
+import {isSearchTex, localSearchLabels, numberedHeadingAnchor, searchSpans, taggedEquationAnchor, type ReaderSearchHit, type SearchSpan} from './search';
+
+/** Use the same source and child-section blocks as the mounted reading view. */
+export function originalDocumentSearchHits(book: ReaderBook, document: ReaderDocument, query: string) {
+  const first = indexSections(book.sections).contents[0]?.section;
+  if (!first) return [];
+  const indexed = indexOriginal(document, book.sections);
+  const references = bookReferences(book.sections, indexed);
+  const content = {references, original: {blocks: [], macros: {}, assets: {}, figures: new Map(), unplacedFigures: []}};
+  const originals = new Map<string, {blocks: ReaderBlock[]}>();
+  for (const section of book.sections) {
+    const blocks = indexedSectionBlocks(indexed, section);
+    if (blocks) originals.set(section.id, {blocks});
+  }
+  return [...localSearchLabels(book, first.id, content, query), ...originalSearchHits(book, originals, query)];
+}
 
 type MathEdges = {firstMath?: boolean; lastMath?: boolean};
 

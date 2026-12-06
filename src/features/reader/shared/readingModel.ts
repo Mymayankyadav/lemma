@@ -25,6 +25,8 @@ export type ReadingAnchor = {
   offset: number;
   fraction: number;
   page?: number;
+  /** Visible top of an original PDF page, relative to its full rendered height. */
+  pdfOffset?: number;
   quote?: ReaderQuoteAnchor;
 };
 
@@ -134,9 +136,11 @@ export function resolveReadingVisit(
   const page = pageFromQuery(query.get('page'));
   const layer = layerFromQuery(query.get('layer')) ?? (anchor || page ? 'original' : saved?.layer ?? 'original');
   const resume = saved?.layer === layer && (targetVisited || (!anchor && !page));
+  const restore = resume ? saved.anchor : null;
+  const restoreText = restore?.pdfOffset === undefined && (!!restore?.quote?.exact || restore?.quote?.start !== undefined);
   return {
     section, layer, anchor: resume ? undefined : anchor, page: resume ? undefined : page,
-    openPdf: page !== undefined && layer === 'original', restore: resume ? saved.anchor : null,
+    openPdf: page !== undefined && layer === 'original' && !restoreText, restore,
   };
 }
 

@@ -6,7 +6,7 @@
  */
 import type {NotifyPrefs} from '../data/types';
 import type {CalendarBlockRecord} from '../data/study/contract';
-import type {NativeReminder} from './bridge';
+import type {NativeReminder, NativeReminderPlan} from './bridge';
 
 const HORIZON_MS = 48 * 3600_000;
 /** AW4 (v7 UX audit r3, Owner decision E16): the reminder kinds this phone can deliver itself (`planReminders` reads
@@ -62,31 +62,22 @@ function clockLabel(ms: number, zone: string, clock24h: boolean): string {
   return new Intl.DateTimeFormat('en-GB', {timeZone: zone, hour: clock24h ? '2-digit' : 'numeric', minute: '2-digit', hour12: !clock24h}).format(new Date(ms));
 }
 
-/** Everything the phone should have scheduled right now (the native side replaces its whole schedule with this). */
-export function planReminders({prefs, due, blocks, now, zone, clock24h, serverDue}: ReminderInput): NativeReminder[] {
-  if (!prefs?.enabled || prefs.mode === 'off') return [];
+/** Give Android the alternatives it can install if a candidate expires or a delivery fills its day. */
+export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, serverDue}: ReminderInput): {
+  items: NativeReminder[]; schedule: NativeReminderPlan;
+} {
+  const schedule = {candidates: [] as NativeReminder[], maxPerDay: Math.max(1, Math.ceil(prefs?.maxPerDay ?? 5)), zone};
+  if (!prefs?.enabled || prefs.mode === 'off') return {items: [], schedule};
   const quiet = prefs.quiet;
-  const out: NativeReminder[] = [];
-  if (!serverDue && prefs.kinds?.due === true && due >= (prefs.dueThreshold ?? 10)) {
-    const today = zonedParts(now, zone).date, time = prefs.studyTime ?? '09:00';
-    let at = zonedInstant(today, time, zone);
-    if (at <= now + 60_000) at = zonedInstant(addDays(today, 1), time, zone);
-    if (!inQuietHours(at, zone, quiet)) out.push({
-      id: 'due', channel: 'review', at, route: '/review',
-      title: due === 1 ? '1 card due' : due + ' cards due',
-      body: 'Your review is ready when you are.',
-      publicTitle: 'Review is ready',
-      actions: [{id: 'open', label: 'Start review', route: '/review'}, {id: 'later', label: 'Later'}, {id: 'not_today', label: 'Not today'}],
-    });
-  }
+  const {candidates, maxPerDay} = schedule;
   if (prefs.kinds?.plan === true) {
     for (const block of blocks) {
       if (block.kind !== 'study' || block.status !== 'planned') continue;
       const at = Date.parse(block.startsAt), end = Date.parse(block.endsAt);
       if (!(at > now) || at > now + HORIZON_MS || inQuietHours(at, zone, quiet)) continue;
       const minutes = Math.max(1, Math.round((end - at) / 60_000));
-      out.push({
-        id: 'block:' + block.id, channel: 'calendar', at, route: '/?startBlock=' + encodeURIComponent(block.id),
+      candidates.push({
+        id: 'block:' + block.id, channel: 'calendar', at, endsAt: end, route: '/?startBlock=' + encodeURIComponent(block.id),
         title: block.title || 'Study block',
         body: 'Starts ' + clockLabel(at, zone, clock24h) + ' · ' + minutes + ' min',
         publicTitle: 'A study block is starting',
@@ -94,13 +85,39 @@ export function planReminders({prefs, due, blocks, now, zone, clock24h, serverDu
       });
     }
   }
-  out.sort((a, b) => a.at - b.at);
-  // "At most N a day", counted per local day in the learner's zone.
-  const cap = Math.max(1, prefs.maxPerDay ?? 5), perDay = new Map<string, number>();
-  return out.filter(item => {
+  if (!serverDue && prefs.kinds?.due === true && due >= (prefs.dueThreshold ?? 10)) {
+    const today = zonedParts(now, zone).date, time = prefs.studyTime ?? '09:00';
+    const firstDay = zonedInstant(today, time, zone) > now ? today : addDays(today, 1);
+    const lastBlockDay = zonedParts(candidates.reduce((latest, item) => Math.max(latest, item.at), now), zone).date;
+    // Include a fallback beyond the days that the planned blocks can fill.
+    const lastDay = addDays(lastBlockDay > firstDay ? lastBlockDay : firstDay, 1);
+    for (let day = firstDay; day <= lastDay; day = addDays(day, 1)) {
+      const at = zonedInstant(day, time, zone);
+      if (inQuietHours(at, zone, quiet)) continue;
+      candidates.unshift({
+        id: 'due', channel: 'review', at, route: '/review',
+        title: due === 1 ? '1 card due' : due + ' cards due',
+        body: 'Your review is ready when you are.',
+        publicTitle: 'Review is ready',
+        actions: [{id: 'open', label: 'Start review', route: '/review'}, {id: 'later', label: 'Later'}, {id: 'not_today', label: 'Not today'}],
+      });
+    }
+  }
+  candidates.sort((a, b) => a.at - b.at);
+  // The preselected list also works with Android builds that only accept items.
+  const perDay = new Map<string, number>();
+  let dueScheduled = false;
+  const items = candidates.filter(item => {
+    if (item.id === 'due' && dueScheduled) return false;
     const day = zonedParts(item.at, zone).date, count = perDay.get(day) ?? 0;
-    if (count >= cap) return false;
+    if (count >= maxPerDay) return false;
     perDay.set(day, count + 1);
+    if (item.id === 'due') dueScheduled = true;
     return true;
   });
+  return {items, schedule};
+}
+
+export function planReminders(input: ReminderInput): NativeReminder[] {
+  return planReminderSchedule(input).items;
 }

@@ -1,0 +1,84 @@
+{
+  "table": "life_device_keys",
+  "version": 1,
+  "description": "Trusted A5 P-256 public keys for registered app devices and their separate signing purposes.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "id": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "app_device_id": {
+      "classification": "derived",
+      "appPath": "The owner enrolls a key for an existing app device via life_register_device_key.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed with the app device or owning account."
+    },
+    "label": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "purpose": {
+      "classification": "command-managed",
+      "appPath": "The owner enrolls either a device-result key or a separate rules key.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed with the app device or owning account."
+    },
+    "algorithm": {
+      "classification": "derived",
+      "appPath": "The enrollment RPC fixes the algorithm to P-256.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed with the app device or owning account."
+    },
+    "public_key": {
+      "classification": "credential",
+      "appPath": "First-party owner read through Life RLS. Enrollment validates the compressed P-256 point.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "Excluded from portable export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "key_id": {
+      "classification": "derived",
+      "appPath": "Enrollment derives A5's SHA-256 fingerprint from the canonical DER public key.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "Excluded from portable export.",
+      "deletionPolicy": "Removed with the app device or owning account."
+    },
+    "installed_defaults_revision": {
+      "classification": "command-managed",
+      "appPath": "The first-party owner session supplies the installed revision when it enrolls or refreshes the same rules key.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed with the app device or owning account."
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "revoked_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}

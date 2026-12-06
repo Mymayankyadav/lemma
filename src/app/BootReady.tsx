@@ -1,9 +1,9 @@
-import {useEffect} from 'react';
+import {useLayoutEffect} from 'react';
 import {surfaceBetaEnabled} from './surfaceBeta';
 
-/** Reveal the first live shell or a recoverable boot state behind the HTML splash. */
+/** Retire the HTML splash before the replacement surface can be observed. */
 export default function BootReady(){
- useEffect(()=>{
+ useLayoutEffect(()=>{
   const splash=document.querySelector<HTMLElement>('.lemma-splash');
   if(!splash)return;
   if(!surfaceBetaEnabled()){splash.remove();return;}

@@ -13,12 +13,16 @@ describe('FIX-507c Atlas route-aware prefetch',()=>{
    expect(routes).not.toContain(`from '../features/${feature}/Page'`)
   }
   const split=routes.match(/createLazyModule\(\(\)=>import\('\.\.\/features\/.+?\/Page'\)\)/g)??[]
-  expect(split).toHaveLength(18)
+  expect(split).toHaveLength(20)
   const browser=readFileSync('tests/e2e/fix-632-direct-routes.spec.ts','utf8')
   expect(browser).toContain('QA3_ROUTES')
   expect(browser).toContain('demo=extreme')
   expect(browser).toContain('readiness.landmark')
   expect(browser).toContain('toHaveCount(0')
+  const life=readFileSync('tests/e2e/life-collections-memory.spec.ts','utf8')
+  expect(life).toContain("'/life/web', heading: 'Life · Web'")
+  expect(life).toContain("'/life/memory', heading: 'Life · Memory'")
+  expect(life).toContain('demo=extreme')
  })
  it('prefetches Atlas data only on demo Paths, not live Paths or Today',()=>{
   const projects=readFileSync('src/features/projects/Page.tsx','utf8')

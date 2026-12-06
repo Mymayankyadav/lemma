@@ -1,0 +1,42 @@
+{
+  "table": "life_sites",
+  "version": 1,
+  "description": "Life sites in the Life data layer.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "id": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "origin": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "label": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}

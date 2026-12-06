@@ -4,16 +4,17 @@ import {isAuthSessionMissingError} from '@supabase/supabase-js'
 import { MAX_SOURCE_FILE_BYTES, textKind } from '../../pdf/validate'
 import { liveClient } from './client'
 import {authGeneration, authOwner, authSignedOut} from '../authBoundary'
-import { checked, fail, owner, rows, toDb, settingsRow, styleRow, subjectRow, projectRow, sourceRow, sessionRow, checkpointRow, cardState, cardStateDb, commentRow, slugify, noteOrds, type Row } from './helpers'
+import { checked, fail, owner, rows, toDb, settingsRow, styleRow, subjectRow, projectRow, sourceRow, sessionRow, checkpointRow, cardState, cardStateDb, commentRow, slugify, type Row } from './helpers'
 import { projectProgress, conceptStatus } from '../../lib/derive'
 import {buildAtlasEnvelope,runAtlasMutation,runAtlasPreview} from './atlas-command'
 import { studyDay } from '../../lib/calendar'
 import { ingest } from '../../pdf/ingest'
 import type { ProjectSummary, CheckpointView, ReviewItem, Proposal, AtlasGraph, Settings, SessionEvent } from '../types'
-import { LemmaError, notImplemented } from '../api'
+import { BackupTooLargeError, LemmaError, notImplemented } from '../api'
 import { decodeCardPageCursor, encodeCardPageCursor, uuidCardPageId } from '../card-cursor'
 import {pathForecast} from '../path-review-forecast'
 import {SOURCE_SEARCH_LIMIT,sourceSearchFilter,sourceSearchTerm} from '../source-search'
+import {backupSourceOriginals,sha256Hex} from './source-backup'
 
 type HomeReviewOutlook={
  decks:import('../types').DeckNode[]
@@ -72,41 +73,6 @@ async function evidenceEvents(db:ReturnType<typeof liveClient>,uid:string,events
 }
 
 type LiveDb=ReturnType<typeof liveClient>
-
-async function sha256Hex(bytes:ArrayBuffer):Promise<string> {
- const digest=await crypto.subtle.digest('SHA-256',bytes)
- return Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('')
-}
-
-async function sourceOriginalParts(db:LiveDb,uid:string,sources:Row[],checkAccount:()=>void):Promise<BlobPart[]> {
- const originals:BlobPart[]=[]
- const chunkSize=24*1024 // A multiple of three keeps intermediate Base64 chunks unpadded.
- for(const source of sources){
-  const path=source.storage_path
-  if(path==null||path==='')continue // Text-only and transcribed sources can have no stored PDF.
-  checkAccount()
-  const incomplete=()=>new LemmaError('server','Source PDF backup is incomplete')
-  const id=source.id
-  if(typeof id!=='string'||!uuidCardPageId.test(id)||path!==`${uid}/${id}.pdf`)throw incomplete()
-  const {data:file,error}=await db.storage.from('sources').download(path)
-  checkAccount()
-  if(error||!file||file.size===0||(source.bytes!=null&&file.size!==Number(source.bytes)))throw incomplete()
-  const buffer=await file.arrayBuffer()
-  // The source row's checksum can describe a text import to which the connector later attached a PDF.
-  const sha256=await sha256Hex(buffer)
-  checkAccount()
-
-  const bytes=new Uint8Array(buffer)
-  const pdf:BlobPart[]=[`    {"id":${JSON.stringify(id)},"sha256":"${sha256}","data":"data:application/pdf;base64,`]
-  for(let offset=0;offset<bytes.length;offset+=chunkSize){
-   pdf.push(btoa(String.fromCharCode(...bytes.subarray(offset,offset+chunkSize))))
-  }
-  pdf.push('"}')
-  if(originals.length)originals.push(',\n')
-  originals.push(new Blob(pdf))
- }
- return originals
-}
 
 // Share overlapping Route and Tutor reads. Discard both successes and failures
 // on settlement so a later refresh always reads the current owner data.
@@ -202,6 +168,7 @@ function pathDueByCode(due:ReviewItem[],slug:string){
 /** Owner-scoped implementation; all queries use the browser session and RLS. */
 export class LiveAdapter implements LemmaApi {
  private readonly noteEdits=new Map<string,{operationId:string;expected:number;id:string}>();
+ private readonly noteCreates=new Map<string,string>();
  async getAdaptiveData(now?:Date){return (await import('../adaptive/live')).readAdaptiveData(now)}
  readonly mode = 'live' as const
  /** Uncertain Atlas results must retain the exact command receipt identity. */
@@ -1038,7 +1005,7 @@ export class LiveAdapter implements LemmaApi {
   const [historyPage,commentsPage]=await Promise.all([
    this.getCardHistoryPage(no),this.getCardCommentsPage(no)
   ])
-  return {note:{noteId:note.id,noteNo:Number(note.no),front:note.front,back:note.back,type:note.type,
+  return {note:{noteId:note.id,noteNo:Number(note.no),version:Number(note.version),front:note.front,back:note.back,type:note.type,
     kind:note.kind,tags:note.tags??[],status:note.status,origin:note.origin,
     projectSlug:project?.slug??'',checkpointCode:cps[0]?.code??null,
     sessionNumber:sessions[0]?.number??null,
@@ -1053,48 +1020,69 @@ export class LiveAdapter implements LemmaApi {
   const [input]=args,db=liveClient(),generation=authGeneration(),uid=await owner(db)
   const checkAccount=()=>{
    if(authGeneration()!==generation||authSignedOut()||(authOwner()!==null&&authOwner()!==uid))
-    throw new LemmaError('auth','The note account changed. Reopen the card creator.')
-  }
-  checkAccount()
-  const project=checked(await db.from('projects').select('*').eq('user_id',uid).eq('slug',input.projectSlug).single()) as Row
-  let checkpointId:string|null=null
-  if(input.checkpointCode){
-    const cp=checked(await db.from('checkpoints').select('id').eq('user_id',uid).eq('project_id',project.id).eq('code',input.checkpointCode).single()) as Row
-    checkpointId=cp.id
-  }
-  checkAccount()
-  const note=checked(await db.from('notes').insert({user_id:uid,project_id:project.id,checkpoint_id:checkpointId,
-    front:input.front,back:input.back,type:input.type,kind:input.kind,origin:'user'}).select('*').single()) as Row
-  checkAccount()
-  const cardRows=noteOrds(input.front,input.type).map(ord=>({user_id:uid,note_id:note.id,ord}))
-  try {
-   const {error}=await db.from('cards').insert(cardRows)
-   if(error)throw error
-  } catch(error) {
-   // A failed acknowledgement does not mean the insert rolled back. Never
-   // delete this already-visible note: another client may have graded a card.
-   checkAccount()
-   let saved:Row[]=[]
-   try {
-    saved=checked(await db.from('cards').select('ord').eq('user_id',uid).eq('note_id',note.id)) as Row[]
-   } catch {
-    // Reconciliation can also be offline. Preserve the note and original error.
+    throw new LemmaError('auth','The card account changed.');
+  };
+  checkAccount();
+  const payload={projectSlug:input.projectSlug,front:input.front,back:input.back,type:input.type,kind:input.kind,
+   ...(input.checkpointCode?{checkpointCode:input.checkpointCode}:{})};
+  const key=uid+':'+generation+':'+JSON.stringify(payload);
+  const explicitOperationId=input.operationId;
+  const operationId=explicitOperationId??this.noteCreates.get(key)??crypto.randomUUID();
+  if(explicitOperationId===undefined)this.noteCreates.set(key,operationId);
+  const request={p_operation:operationId,p_input:payload,p_owner:uid};
+  const send=async()=>{
+   let result;
+   try{result=await db.rpc('create_note_atomic',request);}
+   catch(error){
+    checkAccount();
+    if(error instanceof TypeError)throw new LemmaError('offline','Could not confirm the card creation.');
+    fail(error);
    }
-   checkAccount()
-   if(cardRows.length>0&&cardRows.every(card=>saved.some(row=>row.ord===card.ord)))
-    return {noteNo:Number(note.no)}
-   fail(error)
+   checkAccount();
+   if(result.error){
+    const {error,status}=result;
+    // A gateway can lose the receipt after Postgres has committed, even with a JSON error body.
+    if(status===0||[502,503,504,520].includes(status)||(status>=500&&status<600&&!error.code))
+     throw new LemmaError('offline','Could not confirm the card creation.');
+   }
+   return checked(result) as {status:string;operationId:string;noteNo:number};
+  };
+  // Replay the same command once when the response is uncertain. The note,
+  // every variant and the trusted receipt are committed in one transaction.
+  let receipt;
+  try{receipt=await send();}
+  catch(error){
+   checkAccount();
+   if(!(error instanceof LemmaError)||error.code!=='offline')throw error;
+   try{receipt=await send();}
+   catch{checkAccount();throw error;}
   }
-  checkAccount()
-  return {noteNo:Number(note.no)}
+  checkAccount();
+  if(receipt.status==='conflict')throw new LemmaError('conflict','This card creation changed. Reopen the editor.');
+  const noteNo=Number(receipt.noteNo);
+  if(receipt.status!=='ok'||receipt.operationId!==operationId||!Number.isSafeInteger(noteNo)||noteNo<1)
+   throw new LemmaError('server','Invalid card creation receipt');
+  if(explicitOperationId===undefined&&this.noteCreates.get(key)===operationId)this.noteCreates.delete(key);
+  return {noteNo}
  }
  async updateNote(...args: Parameters<LemmaApi['updateNote']>): ReturnType<LemmaApi['updateNote']> {
-  const [no,patch]=args,db=liveClient(),uid=await owner(db)
+  const [no,patch,expectedVersion,expectedNoteId]=args,db=liveClient(),generation=authGeneration(),uid=await owner(db)
+  const checkAccount=()=>{
+   if(authGeneration()!==generation||authSignedOut()||(authOwner()!==null&&authOwner()!==uid))
+    throw new LemmaError('auth','The card account changed.');
+  };
+  checkAccount();
+  if(!Number.isSafeInteger(expectedVersion)||Number(expectedVersion)<1)
+   throw new LemmaError('conflict','Reopen the card before editing it.');
   const note=checked(await db.from('notes').select('*').eq('user_id',uid).eq('no',no).single()) as Row
-  const key=uid+':'+no+':'+JSON.stringify(patch);
-  const saved=this.noteEdits.get(key)??{operationId:crypto.randomUUID(),expected:Number(note.version),id:String(note.id)};
+  checkAccount();
+  if(expectedNoteId!==undefined&&expectedNoteId!==note.id)
+   throw new LemmaError('conflict','The selected card changed.');
+  const key=uid+':'+generation+':'+note.id+':'+no+':'+expectedVersion+':'+JSON.stringify(patch);
+  const saved=this.noteEdits.get(key)??{operationId:crypto.randomUUID(),expected:Number(expectedVersion),id:String(note.id)};
   this.noteEdits.set(key,saved);
   const result=await db.rpc('edit_note_atomic',{p_id:saved.id,p_expected:saved.expected,p_patch:patch,p_operation:saved.operationId});
+  checkAccount();
   const response=checked(result) as {status:string};
   if(response.status==='conflict'){this.noteEdits.delete(key);throw new LemmaError('conflict','Note changed on another device');}
   if(response.status!=='ok')throw new LemmaError('server','Invalid audited note response');
@@ -1102,9 +1090,10 @@ export class LiveAdapter implements LemmaApi {
 
  }
  async setNoteStatus(...args: Parameters<LemmaApi['setNoteStatus']>): ReturnType<LemmaApi['setNoteStatus']> {
-  const [no,status,guard]=args,db=liveClient()
-  const checkAccount=(uid=authOwner())=>{
-   if(guard&&(uid!==guard.ownerId||authOwner()!==guard.ownerId||authGeneration()!==guard.generation))
+  const [no,status,guard]=args,db=liveClient(),generation=authGeneration(),initialOwner=authOwner()
+  const checkAccount=(uid=initialOwner)=>{
+   if(authGeneration()!==generation||authSignedOut()||(initialOwner!==null&&uid!==initialOwner)||
+     (guard&&(uid!==guard.ownerId||initialOwner!==guard.ownerId||generation!==guard.generation)))
     throw new LemmaError('auth','The card account changed.')
   }
   checkAccount()
@@ -1261,6 +1250,7 @@ export class LiveAdapter implements LemmaApi {
   return {aggregate,reviews:[],sessions:[],checkpointEvents:[],projects:[],misconceptions:[]}
  }
  async exportAll(...args: Parameters<LemmaApi['exportAll']>): ReturnType<LemmaApi['exportAll']> {
+  const [options]=args
   const db=liveClient(),generation=authGeneration(),uid=await owner(db)
   const checkAccount=()=>{
    const currentOwner=authOwner()
@@ -1278,9 +1268,11 @@ export class LiveAdapter implements LemmaApi {
    const seen=new Set<string>()
    let cursor:string|null=null
    for(let pageNo=0;pageNo<10000;pageNo++){
+    checkAccount()
     const payload=checked(await db.rpc('owner_export_page',{
      p_snapshot:snapshot,p_table:table,p_offset:cursor===null?0:Number(cursor),p_limit:100
     })) as unknown
+    checkAccount()
     if(!payload||typeof payload!=='object'||Array.isArray(payload))
      throw new LemmaError('server','Malformed owner export response')
     const page=payload as Record<string,unknown>
@@ -1318,8 +1310,8 @@ export class LiveAdapter implements LemmaApi {
    manifest.push({table,count:tables[table].length})
   }
   checkAccount()
-  const sourceOriginals=await sourceOriginalParts(db,uid,tables.sources??[],checkAccount)
   const savedPads=authOwner()===uid?await (await import('../../features/pad/padDraftStore')).exportSavedPadDrafts(uid,checkAccount):[]
+  const originals=await backupSourceOriginals(db,uid,tables.sources??[],checkAccount,options?.maxBytes);
   const tutorImages=[];
   for(const attachment of tables.tutor_turn_attachments??[]){
    checkAccount();
@@ -1332,14 +1324,16 @@ export class LiveAdapter implements LemmaApi {
   checkAccount()
   const metadata=JSON.stringify({
    format:'lemma-backup-v2',schemaVersion:2,exportedAt:new Date().toISOString(),
-   manifest:{registry:'lemma_undo_tables',tables:manifest},tables,
+   manifest:{registry:'lemma_undo_tables',tables:manifest,
+    originals:{complete:true,count:originals.count,bytes:originals.bytes}},tables,
    ...(tutorImages.length?{tutorImages}:{}),
    ...(savedPads.length?{devicePad:{version:1,checkpoints:savedPads}}:{})
   },null,2)
   // Keep PDF data in Blob parts so large backups do not become one JavaScript string.
-  result=new Blob(sourceOriginals.length
-   ?[metadata.slice(0,-2),',\n  "sourceOriginals": [\n',...sourceOriginals,'\n  ]\n}']
+  result=new Blob(originals.count
+   ?[metadata.slice(0,-2),',\n  "sourceOriginals": ',originals.json,'\n}']
    :[metadata],{type:'application/json'})
+  if(options&&result.size>options.maxBytes)throw new BackupTooLargeError();
   }finally{try{await db.rpc('end_owner_export',{p_snapshot:snapshot})}catch{/* snapshot expires; cleanup retries later */}}
   checkAccount()
   return result

@@ -1,0 +1,63 @@
+{
+  "table": "life_capture_tokens",
+  "version": 1,
+  "description": "Life capture tokens in the Life data layer.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party Settings list and token management RPCs.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "id": {
+      "classification": "derived",
+      "appPath": "First-party Settings list and token management RPCs.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "label": {
+      "classification": "command-managed",
+      "appPath": "First-party Settings list and token management RPCs.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "token_hash": {
+      "classification": "credential",
+      "appPath": "Capture worker credential lookup. Settings receives token metadata only.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "Excluded from portable export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "First-party Settings list and token management RPCs.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "expires_at": {
+      "classification": "command-managed",
+      "appPath": "First-party Settings list and token management RPCs.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "revoked_at": {
+      "classification": "derived",
+      "appPath": "First-party Settings list and token management RPCs.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "last_used_at": {
+      "classification": "derived",
+      "appPath": "First-party Settings list and token management RPCs.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}

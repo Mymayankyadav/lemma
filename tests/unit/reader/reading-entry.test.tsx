@@ -1,0 +1,168 @@
+import {act, type ReactNode} from 'react';
+import {createRoot, type Root} from 'react-dom/client';
+import {createMemoryRouter, RouterProvider} from 'react-router';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import Page from '../../../src/features/reader/read/Page';
+import type {LiveReadingBook} from '../../../src/features/reader/shared/liveReader';
+import type {ReadingPosition, ProgressChange} from '../../../src/features/reader/shared/readingModel';
+
+const mocks = vi.hoisted(() => ({book: vi.fn(), section: vi.fn(), view: vi.fn(), resumePosition: vi.fn(), resumeProgress: vi.fn(),
+  savePosition: vi.fn(), saveProgress: vi.fn(), owner: 'owner', flushOnUnmount: false}));
+vi.mock('../../../src/data/authBoundary', () => ({authOwner: () => mocks.owner, authSignedOut: () => false}));
+vi.mock('../../../src/data/deviceSession', () => ({readDeviceSession: () => null}));
+vi.mock('../../../src/data/mode', () => ({getMode: () => 'live'}));
+vi.mock('../../../src/features/reader/read/ReaderFrame', () => ({default: ({children}: {children: ReactNode}) => <div>{children}</div>}));
+vi.mock('../../../src/features/reader/read/ReadingView', async () => {
+  const {useLayoutEffect} = await import('react');
+  return {default: (props: {section: {id: string};
+    savePosition: (position: ReadingPosition) => Promise<void>; saveProgress: (change: ProgressChange) => Promise<void>;
+  }) => {
+    const {section, savePosition, saveProgress} = props;
+    mocks.view(section.id, props);
+    useLayoutEffect(() => () => {
+      if (mocks.flushOnUnmount) {void savePosition(observation); void saveProgress(elapsed);}
+    }, []);
+    return <p data-section>{section.id}</p>;
+  }};
+});
+vi.mock('../../../src/features/reader/shared/liveReader', () => ({liveReader: {
+  book: mocks.book, section: mocks.section, resumeProgress: mocks.resumeProgress, resumePosition: mocks.resumePosition,
+  savePosition: mocks.savePosition, saveProgress: mocks.saveProgress, pdfUrl: async () => null,
+}}));
+
+const book: LiveReadingBook = {
+  ownerId: 'owner', id: 'book', title: 'Book', returnTo: '/', pdf: false, pageCount: null, structureVersion: 1, progress: [],
+  source: {filename: 'book.md', storage_path: null, outline: [], has_text: true, version: 1, projects: null},
+  sections: ['laptop', 'phone'].map((id, ord) => ({id, ord, parentId: null, kind: 'section', title: id, minutes: {}})),
+  position: {sectionId: 'laptop', layer: 'original', anchor: {block: null, offset: 0, fraction: 0}, updatedAt: 10},
+};
+const observation: ReadingPosition = {sectionId: 'laptop', layer: 'original', anchor: {block: null, offset: 0, fraction: .3}, updatedAt: 30};
+const elapsed: ProgressChange = {sectionId: 'laptop', layer: 'original', seconds: 2, finished: false};
+let host: HTMLDivElement, root: Root, client: QueryClient;
+let router: ReturnType<typeof createMemoryRouter>;
+
+beforeEach(() => {
+  Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
+  mocks.book.mockReset();
+  mocks.section.mockReset().mockResolvedValue({});
+  mocks.view.mockReset();
+  mocks.resumePosition.mockReset().mockResolvedValue(null);
+  mocks.resumeProgress.mockReset().mockResolvedValue(undefined);
+  mocks.savePosition.mockReset().mockResolvedValue(null);
+  mocks.saveProgress.mockReset().mockResolvedValue({...elapsed, state: 'reading'});
+  mocks.owner = 'owner';
+  mocks.flushOnUnmount = false;
+  window.history.replaceState({}, '');
+  client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: 30_000}}});
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  router.dispose();
+  client.clear();
+  host.remove();
+  window.history.replaceState({}, '');
+});
+
+it('waits for the current device-independent position when a bare route reopens inside the cache window', async () => {
+  let reply!: (value: LiveReadingBook) => void;
+  mocks.book.mockImplementation(() => new Promise<LiveReadingBook>(resolve => {reply = resolve;}));
+  client.setQueryData(['reader-book', 'owner', 'book'], book);
+  router = createMemoryRouter([{path: '/read/:book/:section?', element: <Page/>}], {initialEntries: ['/read/book']});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  expect(mocks.book).toHaveBeenCalledWith('book');
+  expect(mocks.view).not.toHaveBeenCalled();
+  expect(mocks.resumePosition).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('Opening book');
+  await act(async () => reply({...book, position: {...book.position!, sectionId: 'phone', updatedAt: 20}}));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(host.querySelector('[data-section]')?.textContent).toBe('phone');
+  });
+  expect(mocks.view.mock.calls.every(([id]) => id === 'phone')).toBe(true);
+  expect(mocks.resumePosition).toHaveBeenCalledExactlyOnceWith('book', 'owner');
+  await act(async () => {window.dispatchEvent(new Event('online'));});
+  expect(mocks.resumePosition).toHaveBeenCalledTimes(2);
+
+  // A later reconnect can refresh the book without tearing down its active visit.
+  let fail!: (error: Error) => void;
+  mocks.book.mockImplementation(() => new Promise((_resolve, reject) => {fail = reject;}));
+  let refresh!: Promise<void>;
+  await act(async () => {refresh = client.refetchQueries({queryKey: ['reader-book', 'owner', 'book']});});
+  expect(host.querySelector('[data-section]')?.textContent).toBe('phone');
+  expect(host.textContent).not.toContain('Opening book');
+  await act(async () => {fail(new Error('Temporary reconnect failure')); await refresh;});
+  expect(host.querySelector('[data-section]')?.textContent).toBe('phone');
+});
+
+it('binds outgoing cleanup and reconnect callbacks to the owner that opened the book', async () => {
+  mocks.book.mockResolvedValue(book);
+  router = createMemoryRouter([{path: '/read/:book/:section?', element: <Page/>}], {initialEntries: ['/read/book']});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(host.querySelector('[data-section]')?.textContent).toBe('laptop');
+  });
+  expect(mocks.savePosition).not.toHaveBeenCalled();
+  expect(mocks.saveProgress).not.toHaveBeenCalled();
+  mocks.owner = 'other-owner';
+  await act(async () => {window.dispatchEvent(new Event('online'));});
+  expect(mocks.resumePosition).toHaveBeenLastCalledWith('book', 'owner');
+  expect(mocks.resumeProgress).toHaveBeenCalledWith('book', expect.any(Function), 'owner');
+  mocks.flushOnUnmount = true;
+  await act(async () => root.render(null));
+  expect(mocks.savePosition).toHaveBeenCalledExactlyOnceWith('book', observation, 'owner');
+  expect(mocks.saveProgress).toHaveBeenCalledExactlyOnceWith('book', elapsed, 'owner');
+  expect(client.getQueryData(['reader-book', 'other-owner', 'book'])).toBeUndefined();
+});
+
+it.each([false, true])('restores a consumed mark/search entry without repeating its initial target (consumed=%s)', async consumed => {
+  const hit = {id: 'hit', bookId: 'book', bookTitle: 'Book', sectionId: 'laptop', sectionTitle: 'laptop',
+    layer: 'original', kind: 'section', snippet: 'matching phrase', rank: 64};
+  const searchFocus = {hit, query: 'matching phrase'};
+  window.history.replaceState({key: 'tool-entry', ...(consumed ? {readerVisitedTarget: 'tool-entry'} : {})}, '');
+  mocks.book.mockResolvedValue({...book, position: observation});
+  router = createMemoryRouter([{path: '/read/:book/:section?', element: <Page/>}], {initialEntries: [{
+    pathname: '/read/book/laptop', search: '?mark=mark-a', key: 'tool-entry', state: {readerSearch: searchFocus},
+  }]});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(mocks.view).toHaveBeenCalled();
+  });
+  const props = mocks.view.mock.lastCall![1];
+  expect(props.ownerId).toBe('owner');
+  expect(props.sourceVersion).toBe(1);
+  expect(props.mark).toBe(consumed ? undefined : 'mark-a');
+  expect(props.searchFocus).toEqual(consumed ? undefined : searchFocus);
+  if (consumed) expect(props.restore).toEqual(observation.anchor);
+  await act(async () => {await props.savePosition(observation);});
+  expect(window.history.state.readerVisitedTarget).toBe('tool-entry');
+});
+
+it('checks the opening owner before returning a cached section and after an awaited section', async () => {
+  mocks.book.mockResolvedValue(book);
+  router = createMemoryRouter([{path: '/read/:book/:section?', element: <Page/>}], {initialEntries: ['/read/book']});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(mocks.view).toHaveBeenCalled();
+  });
+  const props = mocks.view.mock.lastCall![1];
+  const cached = {source: 'owner-only cached section'};
+  client.setQueryData(['reader-book', 'owner', 'book', 'section', 'laptop', 1, 1], cached);
+  expect(await props.loadSection('laptop')).toBe(cached);
+  let finish!: (value: unknown) => void;
+  mocks.section.mockImplementation(() => new Promise(resolve => {finish = resolve;}));
+  const pending = props.loadSection('phone');
+  mocks.owner = 'other-owner';
+  const rejected = expect(pending).rejects.toThrow('signed-in account changed');
+  finish({source: 'old owner'});
+  await rejected;
+  await expect(props.loadSection('laptop')).rejects.toThrow('signed-in account changed');
+  expect(mocks.section.mock.calls.filter(([, section]) => section.id === 'phone')).toHaveLength(1);
+});

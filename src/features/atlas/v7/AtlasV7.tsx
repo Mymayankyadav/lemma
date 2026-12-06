@@ -30,6 +30,7 @@ import './atlas.css';
 import {isFlagOn} from '../../../flags';
 import {matchesFilter,type AtlasFilter} from './filters';
 import {rememberRoomItem} from '../../../ui/v7/room';
+import {recentSessionForMountedView} from '../../../ui/v7/recentScope';
 import {ConceptFacets} from '../../adaptive/panels/ConceptFacets';
 import {typedEdges} from './typedLinks';
 import {AtlasLayerContent,AtlasLayers,usedBridges} from '../../adaptive/panels/AtlasLayers';
@@ -214,7 +215,7 @@ export default function AtlasV7(){
  const studyRepair=useStudyUi();
  const screens=useSurfaceBeta();
  const [legacyView,setLegacyView]=useState<'map'|'themes'|'bridges'>('map'),[atlasFilter,setAtlasFilter]=useState<AtlasFilter>('all'),[atlasKind,setAtlasKind]=useState<string>('any');
- const room=isFlagOn('v7Room'),home=useHome();
+ const room=isFlagOn('v7Room'),home=useHome(),navigationScope=useRef(recentSessionForMountedView()).current;
  const [subset,setSubset]=useState<'All'|'Tonight'|'Shaky'|'Demonstrated'>('All');
  const [stale,setStale]=useState(false),[layers,setLayers]=useState(false);
  // N227: Atlas V3's typed links on the map, an optional view kept per device.
@@ -308,7 +309,7 @@ export default function AtlasV7(){
   setInitialPeek(false);
   if(screens)setFrameAnchor(index===null?null:model.stars[focus?.members.has(index)?focus.anchor:index].id);
   setExpanded(index!==null&&(view==='list'||openActions));
-  if(room&&index!==null)rememberRoomItem({id:'concept:'+model.stars[index].id,group:'Concepts',title:model.stars[index].name,to:'/atlas?id='+encodeURIComponent(model.stars[index].id)});
+  if(room&&index!==null)rememberRoomItem({id:'concept:'+model.stars[index].id,group:'Concepts',title:model.stars[index].name,to:'/atlas?id='+encodeURIComponent(model.stars[index].id)},navigationScope);
   update({id:index===null?null:model.stars[index].id,view:screens&&atlasView!=='map'?view:undefined});
   if(index!==null&&fly&&mapVisible)map.current?.flyTo(index);
  };
@@ -321,7 +322,7 @@ export default function AtlasV7(){
    const oldest=inspectorHistory.current.keys().next().value;
    if(oldest!==undefined)inspectorHistory.current.delete(oldest);
   }
-  if(room)rememberRoomItem({id:'concept:'+target.id,group:'Concepts',title:target.name,to:'/atlas?id='+encodeURIComponent(target.id)});
+  if(room)rememberRoomItem({id:'concept:'+target.id,group:'Concepts',title:target.name,to:'/atlas?id='+encodeURIComponent(target.id)},navigationScope);
   neighbourTarget.current=target.id;
   focusResult.current=target.id;
   update({id:target.id},true);

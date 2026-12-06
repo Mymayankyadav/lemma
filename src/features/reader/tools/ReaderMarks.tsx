@@ -22,6 +22,8 @@ const highlightNames = [...markColours.map(colour => 'reader-mark-' + colour), '
 
 type Options = {
   book: ReaderBook;
+  ownerId?: string;
+  sourceVersion?: number;
   index: SectionIndex;
   section?: ReadingSection;
   layer: ReadingLayer;
@@ -44,13 +46,16 @@ function touchesMarkSurface(record: MutationRecord) {
     (node.matches(markSurfaceSelector) || node.querySelector(markSurfaceSelector)));
 }
 
-export function useMarkSurfaces(root: Options['root'], page: number | undefined, paintSaved: boolean, documentKey: string) {
+export function useMarkSurfaces(root: Options['root'], page: number | undefined, paintSaved: boolean, documentKey: string, enabled = true) {
   const [surfaces, setSurfaces] = useState<MarkSurface[]>([]);
   const [selection, setSelection] = useState<SelectedMark | null>(null);
   const queryClient = useQueryClient();
   const evidenceKey = useMemo(() => pdfMarkEvidenceKey(documentKey), [documentKey]);
   const {data: evidence} = useQuery<PdfMarkEvidence>({queryKey: evidenceKey, queryFn: skipToken});
   useLayoutEffect(() => {
+    setSurfaces([]);
+    setSelection(null);
+    if (!enabled) return;
     if (!root.current) return;
     const element = root.current;
     let current: MarkSurface[] = [];
@@ -101,8 +106,8 @@ export function useMarkSurfaces(root: Options['root'], page: number | undefined,
       window.cancelAnimationFrame(frame);
       document.removeEventListener('selectionchange', onSelection);
     };
-  }, [root, page, paintSaved, queryClient, evidenceKey]);
-  return {surfaces, selection, evidence};
+  }, [root, page, paintSaved, queryClient, evidenceKey, enabled]);
+  return {surfaces: enabled ? surfaces : [], selection: enabled ? selection : null, evidence: enabled ? evidence : undefined};
 }
 
 export function usePaintMarks(marks: ReaderMark[], positions: ReturnType<typeof resolveMarkSurfaces>, target: string | undefined) {
@@ -135,15 +140,17 @@ export function usePaintMarks(marks: ReaderMark[], positions: ReturnType<typeof 
 
 export function useReaderMarks(options: Options) {
   const {book, section, layer, page, root, targetMark, content} = options;
-  const owner = useSyncExternalStore(subscribeDeviceSession, marksOwner, () => null);
+  const currentOwner = useSyncExternalStore(subscribeDeviceSession, marksOwner, () => null);
+  const openedOwner = options.ownerId ?? currentOwner;
+  const owner = openedOwner === currentOwner ? openedOwner : null;
   const queryClient = useQueryClient();
   const key = ['reader-marks', owner, book.id] as const;
   const query = useQuery({queryKey: key, queryFn: ({signal}) => listBookMarks(owner!, book.id, signal), enabled: !!owner});
-  const rows = query.data ?? noMarks;
-  const documentKey = JSON.stringify([owner, book.id, book.structureVersion]);
+  const rows = owner ? query.data ?? noMarks : noMarks;
+  const documentKey = JSON.stringify([openedOwner, book.id, book.structureVersion, options.sourceVersion]);
   const {surfaces, selection, evidence} = useMarkSurfaces(root, page,
     rows.some(mark => !!mark.anchor.exact && (mark.section_id === section?.id || book.pdf && mark.layer === 'original')),
-    documentKey);
+    documentKey, !!owner);
   const nativeQuery = usePdfMarkEvidence({owner, book, index: options.index, marks: rows, documentKey, evidence, loadPdf: options.loadPdf});
   const resolved = useMemo(() => resolveMarkSurfaces(rows, section?.id ?? '', surfaces, content, book.pdf, {section, evidence}),
     [rows, section, surfaces, content, book.pdf, evidence]);
@@ -313,7 +320,7 @@ export function MarksPanel({marks}: {marks: Marks}) {
   const sections = [...new Set(marks.rows.flatMap(mark => mark.anchor.exact && mark.section_id !== marks.section?.id &&
     marks.index.byId.has(mark.section_id) ? [mark.section_id] : []))];
   const texts = useQueries({queries: sections.map(id => ({
-    queryKey: ['reader-marks-text', marks.owner, marks.book.id, marks.book.structureVersion, id],
+    queryKey: ['reader-marks-text', marks.owner, marks.book.id, marks.book.structureVersion, marks.sourceVersion, id],
     queryFn: async () => {
       if (!marks.owner || marks.owner !== marksOwner()) throw new LemmaError('auth', 'The signed-in account changed.');
       const content = await marks.loadSection(id);

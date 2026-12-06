@@ -90,7 +90,12 @@ describe('Reader documents', () => {
     })
     expect(doc.references['eq:last']).toMatchObject({ row: 2 })
     expect(doc.references['(3)']).toEqual(doc.references['eq:last'])
-    expect(assertTarget(doc, 'eq:multi', 'equation')).toMatchObject({ number: '4' })
+    const multline = assertTarget(doc, 'eq:multi', 'equation')
+    expect(multline).toMatchObject({
+      number: '4',
+      rows: [{ number: undefined, label: 'eq:multi' }, { number: '4' }],
+    })
+    expect(doc.references['(4)']).toMatchObject({ blockId: multline.id, row: 1 })
     expect(allBlocks(doc).filter((block) => block.type === 'equation' && !block.number)).toHaveLength(3)
     expect(doc.macros).toEqual({
       '\\RR': '\\mathbf{R}',
@@ -144,6 +149,8 @@ describe('Reader documents', () => {
           target: doc.references['tab:caption'],
         }),
         expect.objectContaining({ type: 'reference', key: 'sample', text: '[Sample]' }),
+        expect.objectContaining({ type: 'reference', key: 'notes', text: '[1]' }),
+        expect.objectContaining({ type: 'reference', key: 'eq:multi', text: '(4)' }),
         expect.objectContaining({ type: 'link', href: 'https://example.org/a%20b' }),
         expect.objectContaining({ type: 'emphasis' }),
         expect.objectContaining({ type: 'strong' }),
@@ -170,6 +177,34 @@ Text $\field,\field[C],\unknownmath{x}$.
       expect.objectContaining({ type: 'equation', tex: 'z=\\text{1}+\\text{(1)}' }),
     )
     expect(doc.warnings).toEqual(['Unknown LaTeX command \\unknownmath.'])
+  })
+
+  it.each([
+    { cls: 'book', part: 'I', equation: '1.1', sectionNumber: undefined },
+    { cls: 'amsbook', part: '1', equation: '2', sectionNumber: '1.1.1' },
+  ])('uses $cls numbering for the preface and section depth', async ({ cls, part, equation, sectionNumber }) => {
+    const source = String.raw`\documentclass{${cls}}
+\begin{document}
+\part{Foundations}
+\chapter*{Preface}
+\begin{equation}\label{eq:preface}x=1\end{equation}
+\chapter{First chapter}
+\begin{equation}\label{eq:chapter}y=2\end{equation}
+\section{Results}\subsection{Details}\subsubsection{Examples}\label{sec:example}
+See \eqref{eq:preface}, \eqref{eq:chapter} and \ref{sec:example}.
+\end{document}`
+    const doc = await parseReaderDocument(file('book.tex', source))
+    expect(doc.sections[0]).toMatchObject({ kind: 'part', number: part })
+    expect(assertTarget(doc, '(1)', 'equation')).toMatchObject({ label: 'eq:preface' })
+    expect(assertTarget(doc, `(${equation})`, 'equation')).toMatchObject({ label: 'eq:chapter' })
+    expect([...sections(doc)].at(-1)).toMatchObject({ title: 'Examples', number: sectionNumber })
+    const refs = allInlines(doc).filter((item) => item.type === 'reference')
+    expect(refs.map((item) => item.text)).toEqual(['(1)', `(${equation})`, '1.1.1'])
+  })
+
+  it('keeps an empty line after an end-of-line LaTeX comment', async () => {
+    const doc = await parseReaderDocument(file('comments.tex', 'One% end\n\nTwo% join\nfold.'))
+    expect(allInlines(doc)).toEqual([{ type: 'text', text: 'One' }, { type: 'text', text: 'Twofold.' }])
   })
 
   it('resets and prefixes theorem counters subordinate to another theorem', async () => {
@@ -641,6 +676,22 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
     expect(doc.warnings).toEqual([])
   })
 
+  it('preserves a spine navigation document and numbers headings with unnumbered nav labels', async () => {
+    const doc = await parseReaderDocument(file('spine-navigation.epub'))
+    const [contents, chapter] = doc.sections
+    expect(contents.title).toBe('Table of contents')
+    expect(contents.blocks.map((block) => block.type)).toEqual(['heading', 'list'])
+    expect(chapter).toMatchObject({ title: 'Introduction', number: '1' })
+    const heading = assertTarget(doc, '§1', 'heading')
+    expect(heading).toBe(chapter.blocks[0])
+    const key = 'OPS/chapter.xhtml#intro'
+    expect(doc.references[key]).toEqual(doc.references['§1'])
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({ type: 'reference', key, target: doc.references[key] }),
+    )
+    expect(doc.warnings).toEqual([])
+  })
+
   it('follows EPUB spine and nav, keeps MathML and links, and sanitizes XHTML', async () => {
     const doc = await parseReaderDocument(file('book.epub'))
     expect(doc.title, doc.warnings.join(' ')).toBe('Mathematics from EPUB')
@@ -661,6 +712,10 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
       id: last.blocks[0].id,
       content: [{ type: 'text', text: 'Final work' }],
     })
+    expect(last.blocks.find((block) => block.type === 'list')?.items).toMatchObject(
+      ['Median', 'Middle value.'].map((text) => [{ type: 'paragraph', content: [{ type: 'text', text }] }]),
+    )
+    expect(last.blocks).toContainEqual(expect.objectContaining({ type: 'code', text: 'first line\nsecond line' }))
     expect(chapter.children[0].title).toBe('A smaller section')
     expect(chapter.children[0].children[0]).toMatchObject({
       title: 'A small detail',
@@ -801,13 +856,18 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
     expect(doc.warnings).toEqual([])
   })
 
-  it('keeps display TeX in formatted Markdown and charges its reading time', async () => {
-    const doc = await parseReaderDocument(file('wrapped.md', '# Math\n\n**Before $$x=1$$ after.**'))
+  it('keeps TeX in formatted Markdown and counts the display in reading time', async () => {
+    const source = '# Math\n\n**Before $$x=1$$ after.**\n\n*Number $x^*$ and $x_1$*'
+    const doc = await parseReaderDocument(file('wrapped.md', source))
     const [section] = doc.sections
-    expect(section.blocks.map((block) => block.type)).toEqual(['heading', 'paragraph', 'equation', 'paragraph'])
+    expect(section.blocks.map((block) => block.type)).toEqual([
+      'heading', 'paragraph', 'equation', 'paragraph', 'paragraph',
+    ])
     expect(section.blocks[2]).toMatchObject({ tex: 'x=1' })
-    expect(section.words).toBe(3)
-    expect(section.minutes.original).toBe(3 / 200 + 0.5)
+    expect(section.words).toBe(5)
+    expect(section.minutes.original).toBe(5 / 200 + 0.5)
+    expect(section.blocks[4]).toMatchObject({ content: [{ type: 'emphasis' }] })
+    expect(allInlines(doc).filter((item) => item.type === 'math').map((item) => item.tex)).toEqual(['x^*', 'x_1'])
   })
 
   it('resolves a literal Unicode Markdown fragment to its heading', async () => {
@@ -818,8 +878,13 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
     expect(doc.warnings).toEqual([])
   })
 
-  it('uses PDF outline order and physical ranges and indexes printed theorem, equation and figure numbers', async () => {
-    const doc = await parseReaderPdf(pdf())
+  it.each(['numbered', 'unnumbered'])('matches %s PDF bookmarks to printed headings', async (bookmarkStyle) => {
+    const extracted = pdf()
+    if (bookmarkStyle === 'unnumbered') {
+      for (const item of extracted.outline) item.title = item.title.replace(/^(?:Chapter )?\d+(?:\.\d+)* /, '')
+      extracted.pages[0].body = extracted.pages[0].body.replace('Chapter 1 ', 'Chapter 1\n')
+    }
+    const doc = await parseReaderPdf(extracted)
     expect(doc.sections.map((section) => [section.title, section.pageFrom, section.pageTo])).toEqual([
       ['Foundations', 1, 2],
       ['Limits', 3, 3],
@@ -828,6 +893,7 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
       ['Compactness', 1, 2],
       ['Sequences', 2, 2],
     ])
+    expect(doc.sections[0].blocks[1]).toMatchObject({ content: [{ type: 'text', text: 'Ideas about sets.' }] })
     expect(assertTarget(doc, '§1.1', 'heading')).toMatchObject({ page: 1 })
     expect(assertTarget(doc, 'Theorem 1.1', 'theorem')).toMatchObject({ title: 'Finite subcover', number: '1.1' })
     expect(assertTarget(doc, 'Definition 1.4', 'theorem')).toMatchObject({ kind: 'definition', page: 2 })
@@ -848,9 +914,73 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
     expect(doc.sections[1]).toMatchObject({ title: 'Limits', pageFrom: 3, pageTo: 3 })
   })
 
+  it('keeps paragraphs in their sections when a PDF bookmark title wraps', async () => {
+    const titles = ['Introduction', 'An introduction to foundational methods for comparing structures', 'Conclusion']
+    const doc = await parseReaderPdf({
+      pageCount: 1,
+      hasText: true,
+      pages: [{
+        page: 1,
+        label: '1',
+        body: [
+          '1 Introduction',
+          'First paragraph.',
+          '2 An introduction to foundational methods for',
+          'comparing structures',
+          'Second paragraph.',
+          '3 Conclusion',
+          'Final paragraph.',
+        ].join('\n'),
+      }],
+      outline: titles.map((title) => ({ title, page: 1, level: 0 })),
+    })
+    expect(doc.sections.map((section) => section.title)).toEqual(titles)
+    expect(doc.sections.map((section) => section.blocks[1])).toMatchObject(
+      ['First paragraph.', 'Second paragraph.', 'Final paragraph.'].map((text) => ({
+        content: [{ type: 'text', text }],
+      })),
+    )
+    expect(assertTarget(doc, '§2', 'heading')).toBe(doc.sections[1].blocks[0])
+  })
+
+  it('recognizes ordinary PDF headings, functions and declarations alongside prose references', async () => {
+    const doc = await parseReaderPdf({
+      pageCount: 1,
+      hasText: true,
+      outline: [],
+      pages: [{
+        page: 1,
+        label: '1',
+        body: [
+          '1 Why compactness?',
+          'sin x (1)',
+          'log x (2)',
+          'Theorem 1 gives a finite subcover.',
+          'Theorem 1 Every cover has a finite subcover.',
+          '',
+          'Figure 1 shows a finite subcover.',
+          'Figure 1: A finite subcover.',
+        ].join('\n'),
+      }],
+    })
+    expect(doc.sections[0].title).toBe('Why compactness?')
+    expect(assertTarget(doc, '§1', 'heading')).toBe(doc.sections[0].blocks[0])
+    expect(assertTarget(doc, '(1)', 'equation')).toMatchObject({ text: 'sin x' })
+    expect(assertTarget(doc, '(2)', 'equation')).toMatchObject({ text: 'log x' })
+    expect(assertTarget(doc, 'Theorem 1', 'theorem')).toMatchObject({
+      blocks: [{ content: [{ type: 'text', text: 'Every cover has a finite subcover.' }] }],
+    })
+    expect(assertTarget(doc, 'Fig. 1', 'figure')).toMatchObject({
+      caption: [{ type: 'text', text: 'A finite subcover.' }],
+    })
+    expect(doc.sections[0].blocks.filter((block) => block.type === 'theorem' || block.type === 'figure')).toHaveLength(2)
+    expect(allInlines(doc)).toContainEqual({ type: 'text', text: 'Theorem 1 gives a finite subcover.' })
+    expect(allInlines(doc)).toContainEqual({ type: 'text', text: 'Figure 1 shows a finite subcover.' })
+  })
+
   it('indexes numbered PDF expressions without an equality sign', async () => {
-    const prose = ['The substitution x = 0 gives (2)', 'with the constant shown explicitly.']
-    const lines = ['1. Expressions', 'f ( x ) (1)', ...prose, 'x − y (2)', 'x - y', '(3)']
+    const prose = ['The substitution x = 0 gives (2)', 'A simple comparison x < 1 gives (2)', 'By Lemma 1, x < 1 as in (2)']
+    const lines = ['1. Expressions', 'f ( x ) (1)', ...prose, 'x − y (2)', 'x - y', '(3)', 'x 2 (4)', 'ab (5)']
     const doc = await parseReaderPdf({
       pageCount: 1,
       hasText: true,
@@ -860,10 +990,12 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
     expect(assertTarget(doc, '(1)', 'equation')).toMatchObject({ text: 'f ( x )' })
     expect(assertTarget(doc, '(2)', 'equation')).toMatchObject({ text: 'x − y' })
     expect(assertTarget(doc, '(3)', 'equation')).toMatchObject({ text: 'x - y' })
+    expect(assertTarget(doc, '(4)', 'equation')).toMatchObject({ text: 'x 2' })
+    expect(assertTarget(doc, '(5)', 'equation')).toMatchObject({ text: 'ab' })
     expect(doc.sections[0].blocks).toContainEqual(
       expect.objectContaining({ type: 'paragraph', content: [{ type: 'text', text: prose.join(' ') }] }),
     )
-    expect(doc.sections[0].minutes.original).toBe(doc.sections[0].words / 200 + 1.5)
+    expect(doc.sections[0].minutes.original).toBe(doc.sections[0].words / 200 + 2.5)
   })
 
   it('keeps a numbered PDF heading ending in a parenthesized year', async () => {

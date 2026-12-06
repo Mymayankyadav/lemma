@@ -13,6 +13,7 @@ const screens=[
  ['/proposals/:id','plan-proposal'], ['/review','review'], ['/review/run','review-run'],
  ['/review/done','review-done'], ['/cards','cards'], ['/cards/:no','card'], ['/atlas','atlas'],
  ['/insights','insights'], ['/settings','settings'], ['/sign-in','sign-in'], ['/kit','kit'],
+ ['/life/web','life/web'], ['/life/memory','life/memory'],
 ] as const;
 
 describe('FIX #632: Today entry does not eagerly import unrelated routes',()=>{

@@ -166,25 +166,75 @@ function decimalParts(value: number) {
   return { units: BigInt(whole + fraction), exponent: Number(exponent) - fraction.length }
 }
 
+function decimalUnits(parts: ReturnType<typeof decimalParts>, exponent: number): bigint {
+  return parts.units * 10n ** BigInt(parts.exponent - exponent)
+}
+
+function divideTicks(origin: number, step: number, value: number) {
+  const start = decimalParts(origin)
+  const interval = decimalParts(step)
+  const target = decimalParts(value)
+  const exponent = Math.min(start.exponent, interval.exponent, target.exponent)
+  const delta = decimalUnits(target, exponent) - decimalUnits(start, exponent)
+  const stride = decimalUnits(interval, exponent)
+  return { whole: delta / stride, remainder: delta % stride, stride }
+}
+
+export function nearestTickIndex(origin: number, step: number, value: number): number {
+  if (!Number.isFinite(value)) return value
+  const { whole, remainder, stride } = divideTicks(origin, step, value)
+  // Match Math.round's tie direction while keeping large decimal indices exact.
+  const twiceRemainder = 2n * remainder
+  let nearest = whole
+  if (twiceRemainder >= stride) nearest++
+  if (twiceRemainder < -stride) nearest--
+  const index = Number(nearest)
+  if (!Number.isSafeInteger(index)) return index
+
+  // A tick can convert to a Number whose shortest decimal representation lies closer to its neighbour.
+  const tick = tickValue(origin, step, index)
+  if (tick === value) return index
+  const adjacent = index + (tick < value ? 1 : -1)
+  return Number.isSafeInteger(adjacent) && tickValue(origin, step, adjacent) === value ? adjacent : index
+}
+
+export function sliderTickCount(range: Range, step: number): number {
+  const { min, max } = range
+  const { whole, remainder, stride } = divideTicks(min, step, max)
+  const index = Number(whole)
+  if (remainder === 0n) return index
+  if (Number.isSafeInteger(index)) {
+    const tick = tickValue(min, step, index)
+    if (max === tick || (10_000_000_000n * remainder < stride &&
+        isAtTick(max, tick, index, { range, step, origin: min }))) return index
+  }
+  // A range ending between representable ticks gets a final shorter step.
+  return Number(whole + 1n)
+}
+
 export function tickValue(origin: number, step: number, index: number): number {
   const start = decimalParts(origin)
   const interval = decimalParts(step)
   // Add and multiply in common decimal units before converting back to a number.
   const exponent = Math.min(start.exponent, interval.exponent)
-  const base = start.units * 10n ** BigInt(start.exponent - exponent)
-  const stride = interval.units * 10n ** BigInt(interval.exponent - exponent)
+  const base = decimalUnits(start, exponent)
+  const stride = decimalUnits(interval, exponent)
   return Number(`${base + BigInt(index) * stride}e${exponent}`)
 }
 
 type TickGrid = { range: Range; step: number; origin?: number }
 
 function isAtTick(value: number, tick: number, index: number, { range, step, origin = 0 }: TickGrid): boolean {
-  if (value === origin + index * step) return true
+  if (value === tick) return true
   // An expression can reach the same tick through a different sequence of operations.
   // Limit the roundoff comparison to a tiny fraction of a step.
   const difference = Math.abs(value - tick)
+  if (difference / step > 1e-9) return false
+  // Wide ranges must still distinguish values stated to six decimal places.
+  if (decimalParts(value).exponent >= -6 && decimalParts(tick).exponent >= -6) return false
+  if (value === origin + index * step) return true
   const scale = Math.max(Math.abs(range.min), Math.abs(range.max), step)
-  return difference / step <= 1e-9 && difference / scale <= 2 * Number.EPSILON
+  return difference / scale <= 2 * Number.EPSILON
 }
 
 export function nextTickIndex(index: number, tick: number, value: number, direction: number, grid: TickGrid): number {
@@ -193,8 +243,8 @@ export function nextTickIndex(index: number, tick: number, value: number, direct
 }
 
 function snapIndexBounds(range: Range, step: number): Range | undefined {
-  const first = Math.round(range.min / step)
-  const last = Math.round(range.max / step)
+  const first = nearestTickIndex(0, step, range.min)
+  const last = nearestTickIndex(0, step, range.max)
   if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) return
   const firstTick = tickValue(0, step, first)
   const lastTick = tickValue(0, step, last)
@@ -208,7 +258,7 @@ export function snapToBounds(value: number, range: Range, step?: number) {
   const bounded = clamp(value, range)
   if (!step) return bounded
   const indices = snapIndexBounds(range, step)
-  const index = Math.round(bounded / step)
+  const index = nearestTickIndex(0, step, bounded)
   if (!indices || !Number.isSafeInteger(index)) return bounded
   return clamp(tickValue(0, step, clamp(index, indices)), range)
 }
@@ -218,7 +268,7 @@ export function stepPointAxis(value: number, direction: number, range: Range, sn
   if (snap === undefined) return clamp(value + direction * (width(range) / 50), range)
   const indices = snapIndexBounds(range, snap)
   if (!indices) return clamp(value + direction * snap, range)
-  const index = Math.round(value / snap)
+  const index = nearestTickIndex(0, snap, value)
   const next = nextTickIndex(index, tickValue(0, snap, index), value, direction, { range, step: snap })
   const snapped = clamp(tickValue(0, snap, clamp(next, indices)), range)
   // At an edge between grid lines, the nearest snap point may be behind the current point.

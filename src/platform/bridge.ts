@@ -47,6 +47,7 @@ export interface NativeReminder {
   id: string;
   channel: 'review' | 'calendar' | 'plan' | 'resume' | 'digest' | 'tutor';
   at: number;
+  endsAt?: number;
   title: string;
   body: string;
   /** Route opened by a tap, e.g. `/review`. */
@@ -56,9 +57,16 @@ export interface NativeReminder {
   publicTitle: string;
 }
 
+export interface NativeReminderPlan {
+  candidates: NativeReminder[];
+  maxPerDay: number;
+  zone: string;
+}
+
 export interface DeviceCalendarEvent {key: string; title: string; start: number; end: number; description: string; timeZone: string}
 export interface DeviceCalendar {id: string; name: string; account: string; colour: number}
-export interface SharedItem {kind: 'text' | 'file'; text?: string; subject?: string; files?: {path: string; name: string; mime: string; size: number}[]}
+export interface SharedItem {id?: string; kind: 'text' | 'file'; text?: string; subject?: string; files?: {path: string; name: string; mime: string; size: number}[]}
+export interface ShareTakeOptions {session: string}
 
 export type PermissionWord = 'granted' | 'denied' | 'prompt';
 export interface NativeMoneyObservation {
@@ -86,7 +94,10 @@ export interface LemmaNativePlugin {
   requestNotifications(): Promise<{permission: PermissionWord}>;
   openNotificationSettings(options: {channel?: string}): Promise<void>;
   openExactAlarmSettings(): Promise<void>;
-  remindersSet(options: {items: NativeReminder[]}): Promise<{scheduled: number}>;
+  remindersSet(options: {
+    items: NativeReminder[];
+    schedule?: NativeReminderPlan;
+  }): Promise<{scheduled: number}>;
 
   studyModeStatus(): Promise<{access: boolean; enabled: boolean; active: boolean}>;
   studyModeSetEnabled(options: {enabled: boolean}): Promise<void>;
@@ -99,8 +110,8 @@ export interface LemmaNativePlugin {
   calendarRemoveAll(): Promise<{deleted: number}>;
   calendarBusy(options: {from: number; to: number; calendarIds: string[]}): Promise<{busy: {start: number; end: number}[]}>;
 
-  shareAck(options:{paths:string[]}):Promise<void>;
-  shareTake(): Promise<{items: SharedItem[]}>;
+  shareAck(options: {paths: string[]} | {id: string; session: string; paths?: string[]}): Promise<void>;
+  shareTake(options?: ShareTakeOptions): Promise<{items: SharedItem[]}>;
   voiceAvailable(): Promise<{available: boolean}>;
   voiceRecognise(options: {prompt: string}): Promise<{text: string | null}>;
   shortcutsSet(options: {items: {id: string; label: string; route: string}[]}): Promise<void>;
@@ -131,6 +142,13 @@ export interface LemmaNativePlugin {
   keyTap(): Promise<void>;
 
   addListener(event: 'timerAction' | 'shareReceived' | 'pushToken' | 'timerChanged' | 'moneyObservation' | 'moneyIntakeCoverage', handler: () => void): Promise<{remove: () => Promise<void>}>;
+}
+
+/** The browser entry point of Android's separate LemmaLife plugin. */
+export interface LemmaLifePlugin {
+  browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<
+    {readonly ok: true} | {readonly ok: false; readonly error: string}
+  >;
 }
 
 /**

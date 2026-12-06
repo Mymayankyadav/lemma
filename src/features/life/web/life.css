@@ -1,0 +1,73 @@
+.life-data-panel {
+  display: grid;
+  gap: var(--v7-space-3, 12px);
+  margin: var(--v7-space-4, 16px) auto;
+  width: min(100%, 48rem);
+  padding: var(--v7-space-4, 16px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.life-data-panel h2,
+.life-data-panel h3,
+.life-data-panel p {
+  margin: 0;
+}
+.life-data-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v7-space-4, 16px);
+  align-items: center;
+}
+.life-data-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.life-data-links [aria-current] {
+  font-weight: 700;
+}
+.life-data-list {
+  display: grid;
+  gap: var(--v7-space-3, 12px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.life-data-list > li {
+  display: grid;
+  justify-items: start;
+  gap: var(--v7-space-2, 8px);
+  min-width: 0;
+  padding: var(--v7-space-4, 16px);
+  border: 1px solid var(--v7-role-border-subtle);
+  border-radius: var(--v7-radius-2, 8px);
+  background: var(--v7-role-surface-raised);
+}
+.life-data-panel form {
+  display: grid;
+  justify-items: start;
+  gap: var(--v7-space-2, 8px);
+}
+.life-data-panel :is(input, textarea, select) {
+  width: 100%;
+  max-width: 28rem;
+}
+.life-data-copy {
+  white-space: pre-wrap;
+}
+.life-collection-values {
+  display: grid;
+  gap: var(--v7-space-2, 8px);
+  margin: 0 0 var(--v7-space-2, 8px);
+}
+.life-collection-values div {
+  display: grid;
+  grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
+  gap: var(--v7-space-2, 8px);
+}
+.life-collection-values dt {
+  font-weight: 600;
+}
+.life-collection-values dd {
+  margin: 0;
+}

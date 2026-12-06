@@ -8,10 +8,9 @@ import {liveClient} from '../../../data/live/client';
 import {reader} from '../../../data/reader';
 import {MAX_SOURCE_FILE_BYTES} from '../../../pdf/validate';
 import {parseReaderDocument} from '../../../reader/doc';
-import {bookReferences, indexOriginal} from '../shared/documentModel';
 import {liveReader} from '../shared/liveReader';
 import {indexSections, type ReadingLayer} from '../shared/readingModel';
-import {originalSearchHits} from './originalSearch';
+import {originalDocumentSearchHits} from './originalSearch';
 import {searchPdfDocument, searchPdfLabels} from './pdfSearch';
 import {isPdfDeclarationLabelQuery, isReaderLabelQuery, localSearchLabels, SEARCH_PAGE_SIZE, type ReaderSearchHit, type SearchKind} from './search';
 
@@ -111,7 +110,7 @@ export function searchOriginalBooks(
         verify();
         const first = book && indexSections(book.sections).contents[0]?.section;
         if (!book || !first) return;
-        if (book.pdf && isReaderLabelQuery(query)) {
+        if ((book.pdf || !book.source.storage_path) && isReaderLabelQuery(query)) {
           try {
             const content = await liveReader.section(book, first);
             verify();
@@ -132,6 +131,12 @@ export function searchOriginalBooks(
               if (pages.length < 250) break;
             }
           } catch {verify(); partial = true;}
+        }
+        if (book.nativeOriginal) {
+          const hits = originalDocumentSearchHits(book, book.nativeOriginal, query);
+          verify();
+          if (hits.length) addHits(hits);
+          return;
         }
         if (!book.source.storage_path) return;
         const {data, error} = await db.storage.from('sources').createSignedUrl(book.source.storage_path, 300);
@@ -158,10 +163,7 @@ export function searchOriginalBooks(
         }
         const document = await parseReaderDocument(new File([blob], book.source.filename, {type: blob.type}));
         verify();
-        const indexed = indexOriginal(document, book.sections);
-        const references = bookReferences(book.sections, indexed);
-        const content = {references, original: {blocks: [], macros: {}, assets: {}, figures: new Map(), unplacedFigures: []}};
-        const hits = [...localSearchLabels(book, first.id, content, query), ...originalSearchHits(book, indexed.originals, query)];
+        const hits = originalDocumentSearchHits(book, document, query);
         verify();
         if (hits.length) addHits(hits);
       } catch {

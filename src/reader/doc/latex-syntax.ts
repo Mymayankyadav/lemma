@@ -164,6 +164,7 @@ export function cleanTex(source: string): string {
     cursor.index = pattern.lastIndex
     if (match[0][0] === '%') {
       pieces.push(files.slice(start, match.index))
+      if (files[cursor.index] === '\n') pieces.push('\n')
       start = cursor.index
     } else if (match[1] === 'begin') {
       const name = cursor.argument()
@@ -178,6 +179,22 @@ export function cleanTex(source: string): string {
   if (!start) return files
   pieces.push(files.slice(start))
   return pieces.join('')
+}
+
+export function hasDocumentClass(source: string): boolean {
+  const cursor = new TexCursor(cleanTex(source))
+  const commands = /\\begin\s*\{([^{}\n]+)\}|\\([A-Za-z@]+\*?|[^\n])/g
+  for (let token = commands.exec(cursor.source); token; token = commands.exec(cursor.source)) {
+    cursor.index = commands.lastIndex
+    const command = token[2]
+    if (command === 'documentclass') {
+      cursor.argument('[')
+      if (cursor.argument()?.trim()) return true
+    } else if (command === 'url' || command === 'href') cursor.argument()
+    else skipVerbatim(cursor, command, token[1])
+    commands.lastIndex = cursor.index
+  }
+  return false
 }
 
 const tableRules = new Set(['hline', 'toprule', 'midrule', 'bottomrule'])

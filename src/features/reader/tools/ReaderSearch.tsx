@@ -1,6 +1,6 @@
 import {useEffect, useId, useMemo, useState, useSyncExternalStore} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
-import {onAccountChange} from '../../../data/authBoundary';
+import {subscribeDeviceSession} from '../../../data/deviceSession';
 import type {SectionContent} from '../shared/readingContent';
 import {LAYER_TITLE, type ReaderBook} from '../shared/readingModel';
 import {readerSearchOwner, readerSearchPage, searchOriginalBooks} from './readerSearchApi';
@@ -13,17 +13,15 @@ type Scope = 'book' | 'library';
 type OriginalMatches = {key: string; hits: ReaderSearchHit[]; pending: boolean; partial: boolean};
 type Props = {
   book: ReaderBook;
+  ownerId?: string;
+  sourceVersion?: number;
   sectionId: string;
   content?: SectionContent;
   onVisit: (hit: ReaderSearchHit, query: string) => void;
 };
 
-function subscribeAccount(listener: () => void) {
-  return onAccountChange(listener);
-}
-
-function useOriginalMatches(owner: string | null, book: string, query: string, scope: Scope) {
-  const key = JSON.stringify([owner, book, query, scope]);
+function useOriginalMatches(owner: string | null, book: string, query: string, scope: Scope, sourceVersion?: number) {
+  const key = JSON.stringify([owner, book, query, scope, sourceVersion]);
   const [data, setData] = useState<OriginalMatches>();
   useEffect(() => {
     if (!owner || !query) return;
@@ -49,13 +47,14 @@ function resultSource(hit: ReaderSearchHit) {
   return LAYER_TITLE[hit.layer];
 }
 
-export default function ReaderSearch({book, sectionId, content, onVisit}: Props) {
+export default function ReaderSearch({book, ownerId, sourceVersion, sectionId, content, onVisit}: Props) {
   const field = useId();
   const [input, setInput] = useState('');
   const [submitted, setSubmitted] = useState('');
   const [scope, setScope] = useState<Scope>('book');
   const [originalLimit, setOriginalLimit] = useState(SEARCH_PAGE_SIZE);
-  const owner = useSyncExternalStore(subscribeAccount, readerSearchOwner, () => null);
+  const currentOwner = useSyncExternalStore(subscribeDeviceSession, readerSearchOwner, () => null);
+  const owner = !ownerId || ownerId === currentOwner ? currentOwner : null;
   const trimmed = input.trim();
   const query = trimmed === submitted ? trimmed : '';
   useEffect(() => {
@@ -63,13 +62,13 @@ export default function ReaderSearch({book, sectionId, content, onVisit}: Props)
     return () => window.clearTimeout(timer);
   }, [trimmed]);
 
-  const local = useMemo(() => query ? localSearchLabels(book, sectionId, content, query) : [],
-    [book, sectionId, content, query]);
-  const originals = useOriginalMatches(owner, book.id, query, scope);
+  const local = useMemo(() => owner && query ? localSearchLabels(book, sectionId, content, query) : [],
+    [owner, book, sectionId, content, query]);
+  const originals = useOriginalMatches(owner, book.id, query, scope, sourceVersion);
   useEffect(() => setOriginalLimit(SEARCH_PAGE_SIZE), [query, scope]);
   const searchedBook = scope === 'book' ? book.id : null;
   const results = useInfiniteQuery({
-    queryKey: ['reader-search', owner, searchedBook, query],
+    queryKey: ['reader-search', owner, searchedBook, query, sourceVersion],
     enabled: Boolean(owner && query),
     initialPageParam: 0,
     queryFn: ({pageParam, signal}) => readerSearchPage(owner!, query, searchedBook, pageParam, signal),
@@ -79,7 +78,7 @@ export default function ReaderSearch({book, sectionId, content, onVisit}: Props)
     refetchOnWindowFocus: false,
   });
   const originalHits = rankedSearchHits(originals?.hits ?? []);
-  const groups = groupSearchHits([...local, ...originalHits.slice(0, originalLimit), ...(results.data?.pages.flatMap(page => page.hits) ?? [])]);
+  const groups = owner ? groupSearchHits([...local, ...originalHits.slice(0, originalLimit), ...(results.data?.pages.flatMap(page => page.hits) ?? [])]) : [];
   const waiting = !!trimmed && (!query || results.isFetching && !results.isFetchingNextPage || !!originals?.pending);
 
   return <div className="reader-search-tools">

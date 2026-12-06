@@ -7,8 +7,8 @@ import type { MathValue } from './complex'
 import { compileExpression, isReservedName } from './expression'
 import type { CompiledExpression } from './expression'
 import {
-  atFraction, clamp, closestDefinedParameter, curvePoint, insideRegion, interpolate, nearestCurveParameter, nextTickIndex,
-  sampleCurve, segmentFraction, snapToBounds, stepAlongCurve, stepPointAxis, tickValue, width, winding,
+  atFraction, clamp, closestDefinedParameter, curvePoint, insideRegion, interpolate, nearestCurveParameter, nearestTickIndex,
+  nextTickIndex, sampleCurve, segmentFraction, sliderTickCount, snapToBounds, stepAlongCurve, stepPointAxis, tickValue, width, winding,
 } from './geometry'
 import type { Bounds, Coordinate, Range, SampledCurve } from './geometry'
 import { decodeFigureSpec, FigureSpecError } from './schema'
@@ -121,10 +121,7 @@ function prepareParameter(spec: ReaderFigureParameter, field: string): Parameter
   const limits = range(constant(spec.min, field + '.min'), constant(spec.max, field + '.max'), field + '.max')
   const step = positive(spec.step, field + '.step')
   const initial = inRange(constant(spec.initial, field + '.initial'), limits, field + '.initial')
-  const steps = width(limits) / step
-  // Round away floating-point noise when a step divides the range evenly.
-  const nearest = Math.round(steps)
-  const ticks = Math.max(1, Math.abs(steps - nearest) < 1e-10 ? nearest : Math.ceil(steps))
+  const ticks = Math.max(1, sliderTickCount(limits, step))
   if (!Number.isSafeInteger(ticks)) throw new FigureSpecError(field + '.step', 'Step is too small for this range')
   return { ...limits, id: spec.id, label: spec.label, step, initial, ticks, slider: spec.slider ?? true }
 }
@@ -134,7 +131,8 @@ export function sliderValue(parameter: Parameter, index: number) {
 }
 
 export function sliderIndex(parameter: Parameter, value: number) {
-  const index = Math.min(parameter.ticks - 1, Math.max(0, Math.round((value - parameter.min) / parameter.step)))
+  const nearest = nearestTickIndex(parameter.min, parameter.step, value)
+  const index = clamp(nearest, { min: 0, max: parameter.ticks - 1 })
   return parameter.max - value <= Math.abs(sliderValue(parameter, index) - value) ? parameter.ticks : index
 }
 

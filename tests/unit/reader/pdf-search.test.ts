@@ -91,7 +91,7 @@ it('keeps inline theorem declarations while treating grammatical continuations a
   }
 });
 
-it('finds an OCR-only declaration instead of the parser’s first duplicate reference', async () => {
+it('finds an OCR-only declaration after an earlier prose mention', async () => {
   const pages = [
     {page: 1, label: '1', body: 'Theorem 3.2 follows from the next argument.'},
     {page: 2, label: '2', body: 'Theorem 3.2 (Compactness).'},
@@ -102,7 +102,7 @@ it('finds an OCR-only declaration instead of the parser’s first duplicate refe
   const indexed = indexOriginal(builder.document, scanned.sections);
   const references = bookReferences(scanned.sections, indexed);
   const first = references.names.get('Theorem 3.2');
-  expect(indexed.originals.get('compactness')?.blocks.find(block => block.id === first?.anchor)?.page).toBe(1);
+  expect(indexed.originals.get('compactness')?.blocks.find(block => block.id === first?.anchor)?.page).toBe(2);
   const content = {references, original: {blocks: indexed.originals.get('compactness')?.blocks ?? [],
     macros: {}, assets: {}, figures: new Map(), unplacedFigures: []}};
   expect(localSearchLabels(scanned, 'compactness', content, 'Theorem 3.2')).toEqual([]);
@@ -193,7 +193,7 @@ it('finds OCR-only figure captions through each printed alias instead of the fir
   const indexed = indexOriginal(builder.document, scanned.sections);
   const references = bookReferences(scanned.sections, indexed);
   const first = references.names.get('Figure 2.3');
-  expect(indexed.originals.get('compactness')?.blocks.find(block => block.id === first?.anchor)?.page).toBe(1);
+  expect(indexed.originals.get('compactness')?.blocks.find(block => block.id === first?.anchor)?.page).toBe(2);
   const content = {references, original: {blocks: indexed.originals.get('compactness')?.blocks ?? [],
     macros: {}, assets: {}, figures: new Map(), unplacedFigures: []}};
   for (const query of ['Figure 2.3', 'Fig. 2.3', 'Fig 2.3']) {

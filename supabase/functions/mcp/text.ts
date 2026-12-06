@@ -19,15 +19,26 @@ export function number(s: string, letter: string): number {
   if (!m) throw new Error('Use ' + letter + ' followed by a number');
   return Number(m[1]);
 }
-export function pageRange(a: string, b?: string): string[] {
-  if (!b || a === b) return [a];
-  if (!/^\d+$/.test(a) || !/^\d+$/.test(b)) throw new Error('For roman pages, read one page at a time');
-  const first = Number(a), last = Number(b);
-  if (last < first || last - first >= 5) throw new Error('Read at most 5 consecutive pages');
-  return Array.from({length:last-first+1},(_,i)=>String(first+i));
+export const MAX_PAGE_LABEL_LENGTH = 12;
+
+export function pageRange(from: string, to?: string): string[] {
+  if (!to || from === to) return [from];
+  if (!/^\d+$/.test(from) || !/^\d+$/.test(to)) throw new Error('For roman pages, read one page at a time');
+  const first = Number(from), last = Number(to);
+  const distance = last - first;
+  if (distance < 0 || distance >= 5) throw new Error('Read at most 5 consecutive pages');
+  const between = Array.from({length: Math.max(0, distance - 1)}, (_, i) => String(first + i + 1));
+  return [from, ...between, to];
+}
+
+export function printedPageLabels(label: string): string[] {
+  return Array.from({length: MAX_PAGE_LABEL_LENGTH - label.length + 1}, (_, i) =>
+    label.padStart(label.length + i, '0'));
 }
 export function normalizedFront(s: string): string {
-  return s.toLowerCase().replace(/[$\\]/g,'').replace(/\s+/g,' ').trim();
+  // Mathematical case and notation can change the answer. Only normalize
+  // canonical Unicode and whitespace before deciding to discard a duplicate.
+  return s.normalize('NFC').replace(/\s+/g,' ').trim();
 }
 /** PDF indexes are one-based integers; source labels may also be roman. */
 export function validPdfPageIndex(value:string):boolean{

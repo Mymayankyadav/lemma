@@ -83,6 +83,25 @@ const mathExtensions: TokenizerAndRendererExtension[] = [
 
 const markdown = new Marked({ gfm: true })
 markdown.use(...mathExtensions.map((extension) => ({ extensions: [extension] })))
+markdown.use({
+  hooks: {
+    emStrongMask(src) {
+      // Marked matches emphasis before lexing its contents. Keep its offsets while masking TeX.
+      const parts: string[] = []
+      let start = 0
+      const opens = /\$\$?/g
+      for (let opening = opens.exec(src); opening; opening = opens.exec(src)) {
+        const delimiter = opening[0] === '$$' ? '$$' : '$'
+        const result = math(src.slice(opening.index), delimiter, delimiter === '$')
+        if (!result) continue
+        const body = result.raw.slice(delimiter.length, -delimiter.length).replace(/[^\n]/g, 'x')
+        parts.push(src.slice(start, opening.index), delimiter, body, delimiter)
+        start = opens.lastIndex = opening.index + result.raw.length
+      }
+      return start ? parts.join('') + src.slice(start) : src
+    },
+  },
+})
 
 type DisplayTex = Extract<ReaderInline, { type: 'math' }> & { display: true }
 const isDisplayTex = (item: ReaderInline): item is DisplayTex => item.type === 'math' && item.display === true
@@ -105,6 +124,31 @@ function* separateDisplays(content: ReaderInline[]): Generator<ReaderInline> {
   }
 }
 
+function* splitParagraphImages(
+  tokens: Token[],
+): Generator<{ tokens: Token[]; image?: Tokens.Image; href?: string }> {
+  let run: Token[] = []
+  for (const token of tokens) {
+    if (token.type === 'image') {
+      if (run.length) yield { tokens: run }
+      const image = token as Tokens.Image
+      yield { image, tokens: [{ type: 'text', text: image.text, raw: image.text }] }
+      run = []
+    } else if (token.type === 'em' || token.type === 'strong' || token.type === 'link') {
+      const wrapper = token as Tokens.Em | Tokens.Strong | Tokens.Link
+      for (const part of splitParagraphImages(wrapper.tokens)) {
+        const wrapped = { ...wrapper, tokens: part.tokens }
+        if (part.image) {
+          if (run.length) yield { tokens: run }
+          yield { image: part.image, tokens: [wrapped], href: wrapper.type === 'link' ? wrapper.href : part.href }
+          run = []
+        } else run.push(wrapped)
+      }
+    } else run.push(token)
+  }
+  if (run.length || !tokens.length) yield { tokens: run }
+}
+
 export function buildMarkdown(source: string, builder: DocumentBuilder) {
   const slugs = new Set<string>()
   const nextSuffix = new Map<string, number>()
@@ -112,6 +156,12 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
   const noteNumber = (key: string) => {
     if (!notes.has(key)) notes.set(key, String(notes.size + 1))
     return notes.get(key)!
+  }
+
+  function linkInline(href: string, content: ReaderInline[]): ReaderInline {
+    if (href.startsWith('#') && href.length > 1)
+      return builder.reference('link', href, plainText(content), content)
+    return { type: 'link', href, content }
   }
 
   function inlines(tokens: Token[]): ReaderInline[] {
@@ -144,9 +194,7 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
           const link = token as Tokens.Link
           const content = inlines(link.tokens)
           const href = safeLink(link.href)
-          if (href?.startsWith('#') && href.length > 1)
-            result.push(builder.reference('link', href, plainText(content), content))
-          else if (href) result.push({ type: 'link', href, content })
+          if (href) result.push(linkInline(href, content))
           else result.push(...content)
           break
         }
@@ -201,8 +249,7 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
         case 'paragraph':
         case 'text': {
           const item = token as Tokens.Paragraph | Tokens.Text
-          let inline: Token[] = []
-          const flush = () => {
+          const addProse = (tokens: Token[]) => {
             let run: ReaderInline[] = []
             const prose = () => {
               if (run.some((part) => part.type !== 'text' || part.text.trim())) {
@@ -210,31 +257,30 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
               }
               run = []
             }
-            for (const part of separateDisplays(inlines(inline))) {
+            for (const part of separateDisplays(inlines(tokens))) {
               if (isDisplayTex(part)) {
                 prose()
                 builder.add({ type: 'equation', tex: part.tex }, parent)
               } else run.push(part)
             }
             prose()
-            inline = []
           }
-          for (const part of item.tokens ?? [item]) {
-            if (part.type === 'image') {
-              flush()
-              const image = part as Tokens.Image
-              builder.add(
-                {
-                  type: 'figure',
-                  image: safeLink(image.href),
-                  caption: textInline(image.title ?? ''),
-                  alt: image.text,
-                },
-                parent,
-              )
-            } else inline.push(part)
+          for (const { tokens, image, href } of splitParagraphImages(item.tokens ?? [item])) {
+            if (!image) {
+              addProse(tokens)
+              continue
+            }
+            builder.add(
+              {
+                type: 'figure',
+                image: safeLink(image.href),
+                caption: textInline(image.title ?? ''),
+                alt: image.text,
+                ...(href && safeLink(href) ? { body: inlines(tokens) } : {}),
+              },
+              parent,
+            )
           }
-          flush()
           break
         }
         case 'readerDisplay':

@@ -125,6 +125,15 @@ jobs:
           if [[ -f supabase/functions/life-sync/index.ts ]]; then
             supabase functions deploy life-sync --no-verify-jwt
           fi
+      # OS-L32 (plan 18): reader-import fetches an arXiv source, or the PDF when there is none, for a signed-in user.
+      # The handler checks the app session itself (like life-sync) and answers the CORS preflight, so the gateway's
+      # JWT check is off. Skipped until the function exists on main.
+      - name: Deploy reader-import function
+        if: steps.credentials.outputs.ready == 'true'
+        run: |
+          if [[ -f supabase/functions/reader-import/index.ts ]]; then
+            supabase functions deploy reader-import --no-verify-jwt
+          fi
       - name: Set up Node.js for MCP smoke
         if: steps.deploy_mcp.outputs.deployed == 'true'
         uses: actions/setup-node@v4

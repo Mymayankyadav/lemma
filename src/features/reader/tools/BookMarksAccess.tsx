@@ -14,8 +14,9 @@ export default function BookMarksAccess({book}: {book: LiveReadingBook}) {
     if (!section) return Promise.reject(new Error('This section is no longer in the book.'));
     return liveReader.section(book, section);
   }, [book, index]);
-  const loadPdf = useCallback(() => liveReader.pdfUrl(book.id), [book.id]);
-  const marks = useReaderMarks({book, index, root, layer: 'original', loadSection, loadPdf});
+  const loadPdf = useCallback(() => liveReader.pdfUrl(book.id, book.ownerId), [book.id, book.ownerId, book.source.version]);
+  const marks = useReaderMarks({book, ownerId: book.ownerId, sourceVersion: book.source.version,
+    index, root, layer: 'original', loadSection, loadPdf});
   return <div ref={root}>
     <p>{book.title}</p>
     <button type="button" className="reader-control" onClick={() => setOpen(true)}>Marks</button>

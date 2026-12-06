@@ -235,7 +235,8 @@ export function createLatexMath(builder: DocumentBuilder) {
           pieces.push(() => prefix + alias + suffix + (optional ? '{' + optional() + '}' : delimiter))
           start = commands.lastIndex = cursor.index
         } else if (Object.hasOwn(texReferenceCommands, name)) {
-          if (name === 'cite' && cursor.argument('[') !== undefined) cursor.argument('[')
+          const before = name === 'cite' ? cursor.argument('[') : undefined
+          const after = before === undefined ? undefined : cursor.argument('[')
           const keys = cursor
             .argument()
             ?.split(',')
@@ -244,16 +245,23 @@ export function createLatexMath(builder: DocumentBuilder) {
           if (!keys?.length) continue
           const references = keys.map((key) => builder.reference(texReferenceCommands[name], key))
           const prefix = source.slice(start, token.index)
-          pieces.push(
-            () =>
-              prefix +
-              '\\text{' +
-              references
-                .map((ref) => (ref.target ? ref.text : '??'))
-                .join(', ')
-                .replace(/[\\{}#%&_$~^]/g, (char) => textEscape[char]) +
-              '}',
-          )
+          const prenote = after === undefined ? undefined : before?.trim()
+          const postnote = (after ?? before)?.trim()
+          const resolvePrenote = prenote ? normalize(prenote, bindings, depth + 1) : undefined
+          const resolvePostnote = postnote ? normalize(postnote, bindings, depth + 1) : undefined
+          const hasNotes = resolvePrenote || resolvePostnote
+          pieces.push(() => {
+            const text = references
+              .map((ref) => {
+                if (!ref.target) return '??'
+                return hasNotes ? ref.text.slice(1, -1) : ref.text
+              })
+              .join(', ')
+              .replace(/[\\{}#%&_$~^]/g, (char) => textEscape[char])
+            const leading = resolvePrenote ? resolvePrenote() + ' ' : ''
+            const trailing = resolvePostnote ? ', ' + resolvePostnote() : ''
+            return prefix + '\\text{' + (hasNotes ? '[' + leading + text + trailing + ']' : text) + '}'
+          })
           start = commands.lastIndex = cursor.index
         } else {
           if (root.history.has(spelling)) preserveUnbound.add(spelling)

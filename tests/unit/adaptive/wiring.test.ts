@@ -7,6 +7,8 @@ import {endSession,saveProgress,startSession} from '../../../supabase/functions/
 import {setPrompt} from '../../../supabase/functions/mcp/tools/control';
 import {studyRules} from '../../../supabase/functions/mcp/rules';
 import {fakeContext,OWNER} from './fakedb';
+import {fingerprint,legacyFingerprint} from '../../../supabase/functions/_shared/adaptive/items.ts';
+import pairFingerprintCases from '../../fixtures/bug1812-item-fingerprints.json';
 
 const row=(flags:any={})=>({user_id:OWNER,version:1,flags,time_zone:'Asia/Calcutta',rollover_hour:4,connector_last_client:'claude',master_prompt:null});
 const proj={id:'p1',slug:'topo',title:'Topology',status:'active',next_session_number:3,system:false,prompt:'',style:'socratic'};
@@ -81,6 +83,40 @@ describe('end_session and save_progress',()=>{
     const rpc=c.batch.find(op=>op.op==='rpc');expect(rpc.args.p_payload.events[0]).toMatchObject({concept:'compactness',level:'understand',recall:true});
     expect(c.notices?.[0]).toMatch(/^LINT diagnostic/);
   });
+  async function expectFingerprintGroups({groups,legacy,legacyGroup,baseKey}:{
+    groups:string[][];legacy:boolean;legacyGroup?:number;baseKey?:string;
+  }){
+    const c=ctxWith({items:true,recheck_v2:true});
+    const prompts=groups.flat();
+    for(let offset=0;offset<prompts.length;offset+=10){
+      const events=prompts.slice(offset,offset+10).map(item=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item}));
+      await saveProgress(c,{project:'topo',session:'S2',events});
+    }
+
+    const saved=c.batch.filter(op=>op.op==='rpc'&&op.fn==='save_progress')
+      .flatMap(op=>op.args.p_payload.events as {item:string;fp:string;item_identity:string}[]);
+    expect(saved.map(e=>e.item)).toEqual(prompts);
+    expect(saved.map(e=>e.item_identity)).toEqual(await Promise.all(prompts.map(fingerprint)));
+    const legacyKey=baseKey??legacyFingerprint(prompts[0]);
+    expect(prompts.map(legacyFingerprint)).toEqual(prompts.map(()=>legacyKey));
+    const shapedKey=new RegExp('^v2-'+legacyKey+'-[a-z0-9]+-[a-z0-9]+$');
+
+    const distinct=new Set<string>();
+    let first=0;
+    for(const [index,group] of groups.entries()){
+      const key=saved[first].fp;
+      if(legacy||index===legacyGroup) expect(key).toBe(legacyKey);
+      else expect(key).toMatch(shapedKey);
+      expect(saved.slice(first,first+group.length).map(e=>e.fp)).toEqual(group.map(()=>key));
+      distinct.add(key);
+      first+=group.length;
+    }
+    expect(distinct.size).toBe(groups.length);
+  }
+
+  // Control's 08:15 UTC rule applies to every written pair across the prompt.
+  it.each(pairFingerprintCases)('save_progress applies the shared pair cases for $name',expectFingerprintGroups);
+
   it('start_session marks the sessions it interrupts as abandoned only under recheck_v2',async()=>{
     const old=sessionRow({id:'s0',number:1,checkpoint_id:'other',last_activity_at:'2026-11-17T00:00:00Z'});
     vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-17T06:00:00Z'));

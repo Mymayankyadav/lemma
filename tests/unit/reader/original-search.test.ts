@@ -1,7 +1,8 @@
 import {expect, it} from 'vitest';
-import type {ReaderBlock} from '../../../src/reader/doc';
+import type {ReaderBlock, ReaderDocument} from '../../../src/reader/doc';
 import {sectionPath, type ReaderBook} from '../../../src/features/reader/shared/readingModel';
-import {originalSearchHits} from '../../../src/features/reader/tools/originalSearch';
+import {originalDocumentSearchHits, originalSearchHits} from '../../../src/features/reader/tools/originalSearch';
+import {indexedSectionBlocks, indexOriginal} from '../../../src/features/reader/shared/documentModel';
 import {rankedSearchHits} from '../../../src/features/reader/tools/search';
 
 const book: ReaderBook = {id: 'book', title: 'Analysis', returnTo: '/projects', pdf: false,
@@ -16,6 +17,26 @@ const blocks: ReaderBlock[] = [
   {type: 'figure', id: 'figure', caption: [{type: 'text', text: 'A contour in the punctured plane'}]},
 ];
 const originals = new Map([['section', {blocks}]]);
+
+it('searches extracted native source and separately stored theorem rows with the mounted block IDs', () => {
+  const document: ReaderDocument = {format: 'latex', macros: {}, assets: {}, warnings: [],
+    references: {'thm:attached': {sectionId: 'native-source', blockId: 'attached-theorem'}}, sections: [{
+      id: 'native-source', kind: 'section', title: 'Native chapter', children: [], words: 10,
+      minutes: {original: 1, explained: 1, crash: 1}, blocks: [{type: 'theorem', id: 'attached-theorem', kind: 'theorem', number: '1',
+        blocks: [{type: 'paragraph', id: 'statement', content: [{type: 'text', text: 'The attached native statement survives its PDF carrier.'}]}]}],
+    }]};
+  const source = document.sections[0];
+  const parent = {...book.sections[0], title: source.title, anchor: source.id};
+  const child = {...parent, id: 'theorem-row', parentId: parent.id, kind: 'theorem', title: 'Theorem 1', anchor: 'thm:attached', ord: 2};
+  const native = {...book, sections: [parent, child]};
+  const hits = originalDocumentSearchHits(native, document, 'attached native statement');
+  const hit = hits.find(hit => hit.sectionId === child.id)!;
+  const mounted = indexedSectionBlocks(indexOriginal(document, native.sections), child)!;
+  expect(hit.quote).toBe('attached native statement');
+  expect(mounted[0].type).toBe('theorem');
+  if (mounted[0].type === 'theorem') expect(mounted[0].blocks.some(block => block.id === hit.anchor)).toBe(true);
+  expect(originalDocumentSearchHits(native, document, 'thm:attached').some(hit => hit.kind === 'label')).toBe(true);
+});
 
 it('finds displayed source prose without relying on a saved section body or an RPC result', () => {
   const hits = originalSearchHits(book, originals, 'closed curve in the disk');
