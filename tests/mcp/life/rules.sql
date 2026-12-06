@@ -145,5 +145,78 @@ select life_test.ok(public.life_site_rule_tighten(owner,jsonb_build_object(
 reset role;
 select life_test.ok(lemma_life.rule_choice(owner,'site','https://new-site.invalid','read',null) @>
   '{"decision":"blocked","unsigned":true}', 'the explicit Block persists') from rule_session_fixture;
+
+create function pg_temp.projected_read_rule(p_owner uuid,p_kind text,p_target text,p_scope text)
+returns jsonb language sql stable as $$
+  select rule from jsonb_array_elements(public.life_site_rules_snapshot(p_owner)->'targets') as t(target)
+  cross join lateral jsonb_array_elements(t.target->p_scope) as r(rule)
+  where t.target->>'kind' = p_kind and t.target->>'target' = p_target and r.rule->>'action' = 'read'
+$$;
+insert into public.life_site_groups(user_id,id,label,sites)
+  select f.owner,g.id,g.label,g.sites from rule_session_fixture f cross join (values
+    ('99000000-0000-4000-8000-000000000016'::uuid,'Session fixture',array['https://strict-member.invalid','https://overlap.invalid']),
+    ('99000000-0000-4000-8000-000000000017'::uuid,'Overlap fixture',array['https://overlap.invalid'])
+  ) g(id,label,sites);
+insert into public.life_site_rules(user_id,group_id,action_class,decision,made_on,signed_statement,device_signature,signed_by_key_id)
+  select f.owner,'99000000-0000-4000-8000-000000000016','read','allow','phone','fixture signed Allow',
+    decode('3006020101020102','hex'),k.id from rule_session_fixture f join public.life_device_keys k
+    on (k.user_id,k.key_id) = (f.owner,:'original_rules_key');
+
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_site_rule_tighten(owner,jsonb_build_object(
+  'targetKind','site','target','https://overlap.invalid','action','read','scope','session','sessionId',other_session,
+  'revision',public.life_site_rules_snapshot(owner)->>'sessionRevision','decision','ask-every-time')) @> '{"applied":true,"unsigned":true}',
+  'an overlapping member can initially tighten its session decision') from rule_session_fixture;
+select life_test.ok(public.life_site_rule_tighten(owner,jsonb_build_object(
+  'targetKind','group','target','_99000000-0000-4000-8000-000000000017','action','read','scope','permanent','sessionId',null::uuid,
+  'revision',public.life_site_rules_snapshot(owner)->>'revision','decision','blocked')) @> '{"applied":true,"unsigned":true}',
+  'the second group can add a saved Block') from rule_session_fixture;
+select life_test.ok(pg_temp.projected_read_rule(owner,'site','https://overlap.invalid','permanent')->>'decision' = 'blocked'
+  and pg_temp.projected_read_rule(owner,'site','https://overlap.invalid','session')->>'decision' = 'blocked',
+  'the strictest overlapping group also constrains a member with a session site rule') from rule_session_fixture;
+
+select life_test.ok(public.life_site_rule_tighten(owner,jsonb_build_object(
+  'targetKind','group','target','_99000000-0000-4000-8000-000000000016','action','read','scope','session','sessionId',other_session,
+  'revision',public.life_site_rules_snapshot(owner)->>'sessionRevision','decision','blocked')) @> '{"applied":true,"unsigned":true}',
+  'the group can block the current session while keeping its saved Allow') from rule_session_fixture;
+select life_test.ok(pg_temp.projected_read_rule(owner,'site','https://strict-member.invalid','permanent')->>'decision' = 'allow'
+  and pg_temp.projected_read_rule(owner,'site','https://strict-member.invalid','session')->>'decision' = 'blocked',
+  'the untouched member inherits saved Allow and current-session Block') from rule_session_fixture;
+select life_test.ok(public.life_site_rule_tighten(owner,jsonb_build_object(
+  'targetKind','site','target','https://strict-member.invalid','action','read','scope','permanent','sessionId',null::uuid,
+  'revision',public.life_site_rules_snapshot(owner)->>'revision','decision','ask-every-time')) @> '{"applied":true,"unsigned":true}',
+  'the website can tighten the member site saved decision to Ask') from rule_session_fixture;
+select life_test.ok(pg_temp.projected_read_rule(owner,'site','https://strict-member.invalid','permanent') @>
+  '{"decision":"ask-every-time","unsigned":true}'
+  and pg_temp.projected_read_rule(owner,'site','https://strict-member.invalid','session')->>'decision' = 'blocked',
+  'a saved site Ask preserves the stricter current-session group Block') from rule_session_fixture;
+select public.life_site_rules_snapshot(owner)->>'sessionRevision' as strict_session_revision from rule_session_fixture \gset
+
+set local role service_role;
+select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'other_rules_key',jsonb_build_object(
+  'scope','session','sessionId',f.other_session,'targetKind','group','target','_99000000-0000-4000-8000-000000000016','action','read'))
+  @> jsonb_build_object('phoneId',f.other_phone,'policyRevision',:'strict_session_revision','priorDecision','blocked'),
+  'live authority still binds a same-scope group edit to its enrolled phone and current prior')
+  from rule_session_fixture f join life_test.owners o on o.id = f.owner;
+select life_test.ok(public.life_rule_record(f.owner,o.session_id,:'other_rules_key',jsonb_build_object(
+  'scope','session','sessionId',f.other_session,'targetKind','group','target','_99000000-0000-4000-8000-000000000016',
+  'action','read','decision','ask-every-time','revision',:'strict_session_revision'),
+  jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'other_rules_key',f.owner,
+    f.other_phone,:'strict_session_revision',repeat('e',64),'group','_99000000-0000-4000-8000-000000000016','read',
+    'session','blocked','ask-every-time',floor(extract(epoch from clock_timestamp())),
+    ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),'signature','fixture verified same-scope proof'))
+  @> '{"applied":true,"unsigned":false}', 'a verified phone edit can replace the stricter decision in its own scope')
+  from rule_session_fixture f join life_test.owners o on o.id = f.owner;
+
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(pg_temp.projected_read_rule(owner,'group','_99000000-0000-4000-8000-000000000016','session') @>
+  '{"decision":"ask-every-time","unsigned":false,"policyEdit":{"signatureBase64":"fixture verified same-scope proof"}}'
+  and pg_temp.projected_read_rule(owner,'site','https://strict-member.invalid','session') @>
+    '{"decision":"ask-every-time","unsigned":true}'
+  and pg_temp.projected_read_rule(owner,'site','https://overlap.invalid','session')->>'decision' = 'blocked',
+  'proof stays on its group row, equal site decisions keep their own provenance, and overlapping Blocks persist')
+  from rule_session_fixture;
 rollback;
-\echo OS-L19 session rule revision, phone binding and unset defaults passed
+\echo OS-L19 session rule revision, phone binding, unset defaults and scope precedence passed
