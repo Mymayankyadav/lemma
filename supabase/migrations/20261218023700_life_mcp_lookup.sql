@@ -169,7 +169,10 @@ declare
   actor public.life_clients;
   epoch bigint;
   recipe lemma_life.lookup_recipes;
-  window_grant public.life_grants;
+  window_grant_id uuid;
+  window_generation bigint;
+  window_expires_at timestamptz;
+  window_has_budget boolean;
   request public.life_access_requests;
   task_id uuid := p_request_key;
   now_at timestamptz;
@@ -201,7 +204,10 @@ begin
     if not found then outcome := 'refused'; reason := 'unknown_recipe'; end if;
   end if;
   if outcome is null then
-    select g.* into window_grant from public.life_grants g
+    -- The policy lock serializes reservation counts and task inserts for this owner.
+    select g.id,g.generation,g.expires_at,budget.available
+      into window_grant_id,window_generation,window_expires_at,window_has_budget
+      from public.life_grants g
       join lemma_life.mcp_access_details d on (d.user_id,d.request_id) = (g.user_id,g.request_id)
       join lemma_life.mcp_approval_devices approval on (approval.user_id,approval.request_id,approval.device_id)
         = (g.user_id,g.request_id,recipe.device_id)
@@ -210,11 +216,15 @@ begin
       join lemma_life.lookup_approved_recipes a on (a.user_id,a.request_id,a.source,a.action,a.device_id,a.site_id,a.recipe_ref) =
         (g.user_id,g.request_id,recipe.source,recipe.action,recipe.device_id,recipe.site_id,recipe.recipe_ref)
         and a.registration_id = recipe.registration_id
+      cross join lateral (
+        select count(*) < 12 as available from lemma_life.lookup_tasks t
+        where (t.user_id,t.grant_id) = (g.user_id,g.id)
+      ) budget
       where (g.user_id,g.client_id,g.scope) = (p_owner,actor.id,'life.lookup') and d.kind = 'lookup'
         and d.details->'sources' ? p_source
         and approved_key.purpose = 'device' and approved_key.revoked_at is null
         and lemma_life.grant_allows(p_owner,actor.id,g.id,'life.lookup',p_oauth_client,p_auth_session)
-      order by g.expires_at desc,g.id limit 1;
+      order by budget.available desc,g.expires_at desc,g.id limit 1;
     if not found then
       select r.* into request from public.life_access_requests r
         join lemma_life.mcp_access_details d on (d.user_id,d.request_id) = (r.user_id,r.id)
@@ -233,33 +243,33 @@ begin
       end if;
       outcome := case when request.decision = 'pending' and request.deadline_at > now_at then 'waiting_for_owner'
         when request.decision = 'pending' then 'expired' else 'denied' end;
-    elsif (select count(*) from lemma_life.lookup_tasks t where (t.user_id,t.grant_id) = (p_owner,window_grant.id)) >= 12 then
+    elsif not window_has_budget then
       outcome := 'budget_exceeded';
     end if;
   end if;
   if outcome is not null then
-    perform lemma_life.mcp_receipt(actor,p_request_key,'life.lookup',window_grant.id,'lookup',null,outcome);
+    perform lemma_life.mcp_receipt(actor,p_request_key,'life.lookup',window_grant_id,'lookup',null,outcome);
     return jsonb_build_object('code',outcome,'details',jsonb_strip_nulls(jsonb_build_object('reason',reason,
       'requestId',request.id,'retryAfterSec',case when outcome = 'waiting_for_owner' then 20 end)));
   end if;
   now_at := clock_timestamp();
-  command_expires := least(now_at+interval '90 seconds',window_grant.expires_at,to_timestamp(p_expires_at));
+  command_expires := least(now_at+interval '90 seconds',window_expires_at,to_timestamp(p_expires_at));
   if command_expires <= now_at then
-    perform lemma_life.mcp_receipt(actor,p_request_key,'life.lookup',window_grant.id,'lookup',null,'expired');
+    perform lemma_life.mcp_receipt(actor,p_request_key,'life.lookup',window_grant_id,'lookup',null,'expired');
     return '{"code":"expired"}'::jsonb;
   end if;
 
   -- Each read uses a short phone session. The owner-approved grant bounds
   -- the longer window and retains the call budget between reads.
   insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,client_id,task,state,started_at,expires_at)
-    values (p_owner,task_id,recipe.device_id,window_grant.generation,'lookup',actor.id,'Read a connected source','active',now_at,command_expires);
+    values (p_owner,task_id,recipe.device_id,window_generation,'lookup',actor.id,'Read a connected source','active',now_at,command_expires);
   insert into public.life_device_commands(user_id,id,device_id,generation,session_id,grant_id,correlation_id,
     protocol_version,kind,args,issued_at,expires_at)
-    values (p_owner,task_id,recipe.device_id,window_grant.generation,task_id,window_grant.id,task_id::text,2,'lookup',
+    values (p_owner,task_id,recipe.device_id,window_generation,task_id,window_grant_id,task_id::text,2,'lookup',
       jsonb_build_object('recipe_id',recipe.recipe_ref,'inputs',p_inputs,'task_ref',task_id),now_at,command_expires);
   insert into lemma_life.lookup_tasks(user_id,id,client_id,calling_session,device_id,grant_id,generation,source,action,recipe_ref,site_id,
     registration_id,created_at,expires_at)
-    values (p_owner,task_id,actor.id,p_auth_session,recipe.device_id,window_grant.id,window_grant.generation,p_source,p_action,
+    values (p_owner,task_id,actor.id,p_auth_session,recipe.device_id,window_grant_id,window_generation,p_source,p_action,
       recipe.recipe_ref,recipe.site_id,recipe.registration_id,now_at,command_expires);
   return jsonb_build_object('taskId',task_id);
 end

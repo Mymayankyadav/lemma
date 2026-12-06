@@ -164,15 +164,52 @@ select life_test.ok(lemma_life.scope_max('life.lookup') = interval '60 minutes' 
   'Lookup has the larger bound and the supervised scopes keep their limits');
 
 savepoint lookup_window_choices;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_lookup_source_register(phone,'overlap-shop','search','recipe-fixture','Overlap shop',
+  'https://reference.fixture.invalid'),'the phone registers a source separate from the default window') from lookup_test;
 set local role service_role;
 update lookup_test set approval = (public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
-  '{"op":"request","kind":"lookup","sources":["sample-shop"],"minutes":60,"purpose":"Longer lookup window"}')#>>'{value,requestId}')::uuid;
+  '{"op":"request","kind":"lookup","sources":["overlap-shop"],"minutes":60,"purpose":"Longer lookup window"}')#>>'{value,requestId}')::uuid;
 select life_test.ok(public.life_phone_decide_access(owner,phone,approval,true,null),'the phone can approve an explicit 60-minute window')
   from lookup_test;
 reset role;
 select life_test.ok((select expires_at-issued_at from public.life_grants where request_id = approval) = interval '60 minutes',
   'the standing consent cap does not shorten a separately approved 60-minute window') from lookup_test;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_begin('overlap-shop') ? 'taskId','the 60-minute window accepts a reservation')
+  from generate_series(1,12);
+select life_test.ok(pg_temp.lookup_begin('overlap-shop') = '{"code":"budget_exceeded","details":{}}'::jsonb,
+  'the 60-minute window reaches its budget while still active');
+
+select public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
+  '{"op":"request","kind":"lookup","sources":["overlap-shop"],"minutes":15,"purpose":"Shorter lookup window"}')
+    #>>'{value,requestId}' as short_request from lookup_test \gset
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'short_request',true,null),
+  'the same phone approves an overlapping 15-minute window') from lookup_test;
+update lookup_test set task = (pg_temp.lookup_begin('overlap-shop')->>'taskId')::uuid;
+reset role;
+select life_test.ok((select short_window.expires_at-short_window.issued_at = interval '15 minutes'
+    and long_window.revoked_at is null and long_window.expires_at > short_window.expires_at
+    and short_window.expires_at > clock_timestamp()
+  from public.life_device_commands c
+  join public.life_grants short_window on (short_window.user_id,short_window.id) = (c.user_id,c.grant_id)
+  join public.life_grants long_window on (long_window.user_id,long_window.request_id) = (c.user_id,f.approval)
+  where (c.user_id,c.id,c.device_id,short_window.request_id) = (f.owner,f.task,f.phone,:'short_request'::uuid)),
+  'the next command uses the fresh 15-minute window while the exhausted 60-minute window is still active') from lookup_test f;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_begin('overlap-shop') ? 'taskId','the fresh window accepts a reservation')
+  from generate_series(1,11);
+select life_test.ok(pg_temp.lookup_begin('overlap-shop') = '{"code":"budget_exceeded","details":{}}'::jsonb,
+  'exhausting both eligible windows returns a budget error without requesting approval');
+reset role;
+select life_test.ok((select count(*) = 24 and count(*) filter (where g.request_id = f.approval) = 12
+    and count(*) filter (where g.request_id = :'short_request'::uuid) = 12
+  from lemma_life.lookup_tasks t join public.life_grants g on (g.user_id,g.id) = (t.user_id,t.grant_id)
+  where (t.user_id,t.source) = (f.owner,'overlap-shop')),
+  'each overlapping window retains its own 12 reservations') from lookup_test f;
 rollback to savepoint lookup_window_choices;
 release savepoint lookup_window_choices;
 
