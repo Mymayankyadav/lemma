@@ -23,6 +23,17 @@ insert into lemma_life.rule_policy_revisions(user_id,revision)
   select owner,repeat('c',64) from rule_session_fixture
   on conflict (user_id) do update set revision = excluded.revision;
 
+-- Native statements use whole seconds. Wait until a fresh statement can
+-- follow any real rule change exercised by the fixture.
+create function pg_temp.wait_for_fresh_rule_proof(p_owner uuid,p_key text)
+returns void language sql as $$
+  select pg_sleep(greatest(0,lemma_life.rule_proof_not_before(p_owner,k.id,s.started_at) -
+    extract(epoch from clock_timestamp()))::double precision)
+  from public.life_device_keys k left join lemma_life.active_rule_session(p_owner) s on true
+  where (k.user_id,k.key_id) = (p_owner,p_key)
+$$;
+select pg_temp.wait_for_fresh_rule_proof(owner,:'other_rules_key') from rule_session_fixture;
+
 set local role authenticated;
 select life_test.claim('security-fixture');
 select public.life_site_rules_snapshot(owner)->>'revision' as active_revision from rule_session_fixture \gset
@@ -329,6 +340,8 @@ select life_test.ok(pg_temp.projected_read_rule(owner,'site','https://strict-mem
   'a saved site Ask preserves the stricter current-session group Block') from rule_session_fixture;
 select public.life_site_rules_snapshot(owner)->>'sessionRevision' as strict_session_revision from rule_session_fixture \gset
 
+reset role;
+select pg_temp.wait_for_fresh_rule_proof(owner,:'other_rules_key') from rule_session_fixture;
 set local role service_role;
 select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'other_rules_key',jsonb_build_object(
   'scope','session','sessionId',f.other_session,'targetKind','group','target','_99000000-0000-4000-8000-000000000016','action','read'))
@@ -378,6 +391,7 @@ begin
   select session_id into strict app_session from life_test.owners where id = fixture.owner;
   select key_id,installed_defaults_revision into strict rules_key,defaults_revision from public.life_device_keys
     where (user_id,app_device_id,purpose) = (fixture.owner,fixture.other_phone,'rules') and revoked_at is null;
+  perform pg_temp.wait_for_fresh_rule_proof(fixture.owner,rules_key);
   for scenario in select * from (values
     ('https://new-site.invalid','session','blocked','ask-every-time'),
     ('https://strict-member.invalid','permanent','ask-every-time','session-only')
@@ -448,5 +462,35 @@ select life_test.denies($sql$select public.life_site_rule_accepted(gen_random_uu
 select life_test.claim('security-fixture',true);
 select life_test.denies($sql$select public.life_site_rule_accepted(owner,change,proof)
   from masked_site_receipt$sql$);
+
+reset role;
+select life_test.claim('security-fixture');
+create temporary table group_membership_proof as
+  select f.owner,o.session_id as auth_session,change,
+    pg_temp.scoped_rule_test_proof(f.owner,f.other_phone,:'other_rules_key',repeat('e',64),change,'blocked',lpad('41',64,'0')) as proof
+  from rule_session_fixture f join life_test.owners o on o.id = f.owner
+  cross join lateral (select jsonb_build_object('targetKind','group','target','_99000000-0000-4000-8000-000000000017',
+    'action','read','scope','permanent','decision','allow','revision',public.life_site_rules_snapshot(f.owner)->>'revision') as change) c;
+grant select on group_membership_proof to service_role;
+savepoint unchanged_group;
+set local role service_role;
+select life_test.ok(public.life_rule_record(owner,auth_session,:'other_rules_key',change,proof)
+  @> '{"applied":true,"unsigned":false}','the pending signed approval is valid for the original group') from group_membership_proof;
+rollback to unchanged_group;
+release savepoint unchanged_group;
+
+set local role authenticated;
+update public.life_site_groups set sites = sites || array['https://new-member.invalid']
+  where id = '99000000-0000-4000-8000-000000000017';
+select public.life_site_rules_snapshot(owner)->>'revision' as expanded_group_revision from rule_session_fixture \gset
+set local role service_role;
+select life_test.ok((public.life_rule_authority(owner,auth_session,:'other_rules_key',change)->>'proofNotBefore')::bigint
+    > split_part(proof->>'statement',chr(10),13)::bigint
+  and public.life_rule_record(owner,auth_session,:'other_rules_key',change || jsonb_build_object('revision',:'expanded_group_revision'),proof)
+    @> '{"applied":false,"unsigned":true}',
+  'a prior signed group approval remains invalid after adding a site even with a current editor token') from group_membership_proof;
+reset role;
+select life_test.ok(lemma_life.rule_choice(owner,'site','https://new-member.invalid','read',null)->>'decision' = 'blocked',
+  'the newly added site retains the group Block') from rule_session_fixture;
 rollback;
-\echo OS-L19 shared active rule revision, phone binding, unset defaults and scope precedence passed
+\echo OS-L19 phone revisions, policy-change replay protection, owner scope, and unsigned rules passed

@@ -26,6 +26,8 @@ Before a native session edit, the adapter reads `browserSessions` after `rulesGe
 
 Core tracks the last consumed signed revision per enrolled rules key. The next proof must carry a greater native revision and meet any minimum revision reported by a phone-only tightening. A reported revision can authorize the next signed statement at that revision once. The saving transaction rechecks both bounds and records the exact signed revision with the edit. The P-256 and PostgreSQL tests cover tightening followed by two signed loosening edits, an older proof replayed with a fresh editor token, and an unverified proof refused as an unsigned edit.
 
+An intervening Core rule, group membership or session change sets the earliest valid signing time. The cutoff also accounts for edits accepted from other phones. Core checks it during signature verification and again under the saving lock. The regression confirms that a pending group approval cannot extend to a site added after signing, even with a refreshed editor token.
+
 The pinned A9 success envelope leaves the revision in the native store after an unsigned edit. Core learns it from the next signed statement. When a host returns the phone ID and native revision with a proofless tightening, the owner-only revision RPC records that value immediately for the enrolled phone. The metadata grants no policy change. [Pinned bridge reply](https://github.com/Mymayankyadav/lemma-android/blob/e65c96311803528c3b34b2b8afbc99ca68c7ef67/bridge/web/contract.ts#L115-L126) · [Native commit](https://github.com/Mymayankyadav/lemma-android/blob/e65c96311803528c3b34b2b8afbc99ca68c7ef67/bridge/native/src/main/java/io/github/mymayankyadav/lemma/bridge/RulesBridge.java#L334-L368)
 
 ### Known gaps (Harden)

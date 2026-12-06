@@ -16,7 +16,7 @@ export type RulesAuthority = {
   editRevision: string;
   lastSignedPhoneRevision: string | null;
   reportedPhoneRevision: string | null;
-  sessionStartedAt: number | null;
+  proofNotBefore: number;
   defaultsRevision: string;
   priorDecision: RuleDecision | null;
 };
@@ -98,8 +98,7 @@ export async function verifyRuleEdit(proof: RuleProof, change: RuleChange, autho
       requested !== change.decision || !decisions.includes(requested as RuleDecision) ||
       !decisions.includes(previous as RuleDecision) || !loosens(previous as RuleDecision, requested as RuleDecision)) return false;
   const from = Number(issued), until = Number(expires);
-  if (from > now || now >= until || until - from > 300 ||
-      (authority.sessionStartedAt !== null && from < authority.sessionStartedAt)) return false;
+  if (from < authority.proofNotBefore || from > now || now >= until || until - from > 300) return false;
 
   return verifyEnrolledP256(authority.publicKey,key,proof.signature,new TextEncoder().encode(proof.statement));
 }

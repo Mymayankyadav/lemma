@@ -1,12 +1,14 @@
 set search_path = lemma_life, pg_catalog;
 create table rule_policy_revisions (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  revision text not null check (revision ~ '^[0-9a-f]{64}$')
+  revision text not null check (revision ~ '^[0-9a-f]{64}$'),
+  invalidated_at timestamptz
 );
 create table rule_phone_revisions (
   user_id uuid not null,
   rules_key_id uuid not null,
   signed_revision text check (signed_revision ~ '^[0-9a-f]{64}$'),
+  accepted_at timestamptz,
   reported_revision text check (reported_revision ~ '^[0-9a-f]{64}$'),
   primary key (user_id,rules_key_id),
   foreign key (user_id,rules_key_id) references public.life_device_keys(user_id,id) on delete cascade
@@ -46,15 +48,34 @@ returns int language sql immutable strict set search_path = '' as $$
 $$;
 revoke all on function lemma_life.rule_decision_rank(text) from public, anon, authenticated, service_role;
 
+create function lemma_life.advance_rule_edit_revision(p_owner uuid,p_invalidate_proofs boolean default true)
+returns void language sql set search_path = '' as $$
+  insert into lemma_life.rule_policy_revisions as r(user_id,revision,invalidated_at)
+    values (p_owner,encode(sha256(uuid_send(gen_random_uuid())),'hex'),case when p_invalidate_proofs then clock_timestamp() end)
+  on conflict (user_id) do update set revision = excluded.revision,
+    invalidated_at = greatest(r.invalidated_at,excluded.invalidated_at)
+$$;
+revoke all on function lemma_life.advance_rule_edit_revision(uuid,boolean) from public, anon, authenticated, service_role;
+
+-- A proof signed before a Core-only change or a change from another phone
+-- cannot be replayed with a freshly loaded editor token. The signing phone's
+-- own order is enforced by its native revision, including edits in one second.
+create function lemma_life.rule_proof_not_before(p_owner uuid,p_key uuid,p_started_at timestamptz)
+returns bigint language sql stable set search_path = '' as $$
+  select coalesce(ceil(extract(epoch from greatest(p_started_at,
+    (select invalidated_at from lemma_life.rule_policy_revisions where user_id = p_owner),
+    (select max(accepted_at) from lemma_life.rule_phone_revisions where user_id = p_owner and rules_key_id <> p_key)
+  ))),0)::bigint
+$$;
+revoke all on function lemma_life.rule_proof_not_before(uuid,uuid,timestamptz) from public, anon, authenticated, service_role;
+
 -- Older first-party clients still write blocks through life_block_site_rule.
 -- Order decision edits with policy proofs without moving an existing decision
 -- forward when OS-F1 links or unlinks the same origin as a Lookup source.
 create function lemma_life.track_legacy_rule_edit()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  insert into lemma_life.rule_policy_revisions(user_id,revision)
-    values (new.user_id,encode(sha256(uuid_send(gen_random_uuid())),'hex'))
-    on conflict (user_id) do update set revision = excluded.revision;
+  perform lemma_life.advance_rule_edit_revision(new.user_id);
   new.updated_at := clock_timestamp();
   return new;
 end
@@ -70,9 +91,7 @@ create trigger life_policy_tracks_legacy_rule_edit before insert or update of de
 create function lemma_life.track_rule_session_start()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  insert into lemma_life.rule_policy_revisions(user_id,revision)
-    values (new.user_id,encode(sha256(uuid_send(gen_random_uuid())),'hex'))
-    on conflict (user_id) do update set revision = excluded.revision;
+  perform lemma_life.advance_rule_edit_revision(new.user_id);
   return null;
 end
 $$;
@@ -144,9 +163,7 @@ declare
   removes_sites boolean := not (new.sites @> old.sites);
 begin
   if not (adds_sites or removes_sites) then return new; end if;
-  insert into lemma_life.rule_policy_revisions(user_id,revision)
-    values (new.user_id,encode(sha256(uuid_send(gen_random_uuid())),'hex'))
-    on conflict (user_id) do update set revision = excluded.revision;
+  perform lemma_life.advance_rule_edit_revision(new.user_id);
   if current_setting('role',true) = 'authenticated' and exists (
     select 1 from (
       select null::uuid as id union all select id from public.life_browser_sessions
@@ -283,7 +300,6 @@ declare
   scoped_prior text;
   signed boolean := false;
   allowed boolean;
-  edit_id uuid;
 begin
   if jsonb_typeof(p_change) is distinct from 'object' or kind is null or kind not in ('site','group')
     or target_ref is null or scope is null or scope not in ('session','permanent')
@@ -334,8 +350,9 @@ begin
       and enrolled_defaults = pg_catalog.split_part(p_proof->>'statement',chr(10),6)
       and phone_revision ~ '^[0-9a-f]{64}$'
       and (scoped_prior is null or scoped_prior = pg_catalog.split_part(p_proof->>'statement',chr(10),11))
-      and (current_session.id is null or pg_catalog.split_part(p_proof->>'statement',chr(10),13)::bigint >=
-        ceil(extract(epoch from current_session.started_at)))
+      and pg_catalog.split_part(p_proof->>'statement',chr(10),13)::bigint between
+        lemma_life.rule_proof_not_before(owner_id,enrolled_rules_key,current_session.started_at) and
+        floor(extract(epoch from pg_catalog.clock_timestamp()))
       and extract(epoch from pg_catalog.clock_timestamp()) < pg_catalog.split_part(p_proof->>'statement',chr(10),14)::bigint;
   end if;
   -- A failed phone proof cannot be retried as an unsigned tightening.
@@ -343,19 +360,15 @@ begin
     else lemma_life.rule_decision_rank(requested) <= lemma_life.rule_decision_rank(coalesce(effective_prior,'blocked')) end;
   insert into lemma_life.policy_edits(user_id,target_kind,target,action_class,decision,session_id,statement,signature,request_revision,unsigned,applied)
     values (owner_id,kind,target_ref,action_wire,requested,session_ref,left(p_proof->>'statement',1024),left(p_proof->>'signature',128),
-      trusted_revision,not coalesce(signed,false),allowed)
-    returning id into edit_id;
+      trusted_revision,not coalesce(signed,false),allowed);
   if signed then
-    insert into lemma_life.rule_phone_revisions(user_id,rules_key_id,signed_revision)
-      values (owner_id,enrolled_rules_key,phone_revision)
-    on conflict (user_id,rules_key_id) do update set signed_revision = excluded.signed_revision;
+    insert into lemma_life.rule_phone_revisions(user_id,rules_key_id,signed_revision,accepted_at)
+      values (owner_id,enrolled_rules_key,phone_revision,clock_timestamp())
+    on conflict (user_id,rules_key_id) do update set signed_revision = excluded.signed_revision, accepted_at = excluded.accepted_at;
   end if;
   -- Advance the editor's optimistic-lock token independently of the phone's
   -- authorization revision, which comes from the verified statement.
-  if allowed then
-    update lemma_life.rule_policy_revisions set revision = pg_catalog.encode(pg_catalog.sha256(pg_catalog.uuid_send(edit_id)),'hex')
-      where user_id = owner_id;
-  end if;
+  if allowed then perform lemma_life.advance_rule_edit_revision(owner_id,not signed); end if;
   return jsonb_build_object('applied',allowed,'unsigned',not coalesce(signed,false));
 end
 $$;
@@ -416,7 +429,7 @@ begin
     'publicKey',encode(k.public_key,'hex'),
     'editRevision',lemma_life.active_rule_revision(coalesce(p.revision,lemma_life.initial_rule_revision(p_owner)),s.id,s.device_id),
     'lastSignedPhoneRevision',r.signed_revision,'reportedPhoneRevision',r.reported_revision,
-    'sessionStartedAt',ceil(extract(epoch from s.started_at)),
+    'proofNotBefore',lemma_life.rule_proof_not_before(p_owner,k.id,s.started_at),
     'defaultsRevision',k.installed_defaults_revision,'priorDecision',
     lemma_life.rule_override(p_owner,p_change->>'targetKind',p_change->>'target',p_change->>'action',
       (p_change->>'sessionId')::uuid,p_exact_scope => true)->>'decision')

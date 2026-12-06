@@ -22,7 +22,7 @@ const point = (key: KeyObject) =>
   ECDH.convertKey(key.export({type:'spki',format:'der'}).subarray(-65),'prime256v1',undefined,'hex','compressed');
 const authority: RulesAuthority = {ownerId: owner, phoneId: phone, editRevision: revision, priorDecision: 'blocked',
   defaultsRevision: 'b'.repeat(64), keyId: createHash('sha256').update(spki).digest('hex'), publicKey: point(pair.publicKey),
-  lastSignedPhoneRevision: null, reportedPhoneRevision: null, sessionStartedAt: null};
+  lastSignedPhoneRevision: null, reportedPhoneRevision: null, proofNotBefore: 0};
 
 function proof(target = change, from = now, to = now + 300, prior: RuleDecision = 'blocked', phoneRevision = target.revision) {
   const statement = ['org.lemma.browser.rules/policy-edit/v1', authority.keyId, authority.ownerId, authority.phoneId,
@@ -114,9 +114,22 @@ describe('Life rule authority', () => {
 
     const nextSessionId = '30000000-0000-4000-8000-000000000004';
     const nextRevision = createHash('sha256').update([revision, nextSessionId, phone].join(':')).digest('hex');
-    const nextAuthority = {...activeAuthority, editRevision: nextRevision, sessionStartedAt: now + 1};
+    const nextAuthority = {...activeAuthority, editRevision: nextRevision, proofNotBefore: now + 1};
     await expect(verifyRuleEdit(savedProof, {...saved, revision: nextRevision}, nextAuthority, now + 1)).resolves.toBe(false);
     await expect(verifyRuleEdit(sessionProof, {...scoped, revision: nextRevision, sessionId: nextSessionId}, nextAuthority, now + 1)).resolves.toBe(false);
+  });
+
+  it('requires a new signed group approval after the policy changes', async () => {
+    const group: RuleChange = {...change, targetKind: 'group', target: 'commerce'};
+    const phoneRevision = '2'.padStart(64, '0');
+    const pending = proof(group, now, now + 300, 'blocked', phoneRevision);
+    await expect(verifyRuleEdit(pending, group, authority, now)).resolves.toBe(true);
+
+    const refreshed = {...group, revision: 'c'.repeat(64)};
+    const refreshedAuthority = {...authority, editRevision: refreshed.revision, proofNotBefore: now + 1};
+    await expect(verifyRuleEdit(pending, refreshed, refreshedAuthority, now + 1)).resolves.toBe(false);
+    await expect(verifyRuleEdit(proof(refreshed, now + 1, now + 300, 'blocked', '3'.padStart(64, '0')),
+      refreshed, refreshedAuthority, now + 1)).resolves.toBe(true);
   });
 });
 
