@@ -6,6 +6,37 @@ const reading = (page: Page) => page.getByRole('region', {name: /The winding num
 const selectedQuote = 'Each small change in angle adds to the count.';
 const noteText = 'Review how the change in angle builds the winding number.';
 
+function tallSearchPdf() {
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>'];
+  for (const [index, text] of ['First page.', 'Bottommost native search passage.', 'Last page.'].entries()) {
+    const stream = 'BT /F1 14 Tf 72 72 Td (' + text + ') Tj ET\n';
+    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 1800] /Resources << /Font << /F1 9 0 R >> >> /Contents ' +
+      (4 + index * 2) + ' 0 R >>', '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream');
+  }
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  let pdf = '%PDF-1.7\n';
+  const offsets = [0];
+  objects.forEach((object, index) => {offsets.push(pdf.length); pdf += (index + 1) + ' 0 obj\n' + object + '\nendobj\n';});
+  const start = pdf.length;
+  pdf += 'xref\n0 10\n0000000000 65535 f \n' + offsets.slice(1).map(at => String(at).padStart(10, '0') + ' 00000 n \n').join('') +
+    'trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n' + start + '\n%%EOF\n';
+  return Buffer.from(pdf);
+}
+
+async function expectSearchRangeInPane(native: Locator) {
+  await expect.poll(() => native.evaluate(element => {
+    const range = [...(CSS.highlights.get('reader-search-result') ?? [])]
+      .find(item => element.contains(item.startContainer)) as Range | undefined;
+    const pane = element.closest<HTMLElement>('.reader-section-scroll,.reader-original-pane,dialog');
+    if (!range || !pane) return false;
+    const bounds = range.getBoundingClientRect(), visible = pane.getBoundingClientRect();
+    const header = pane.querySelector(':scope > header,:scope > h2')?.getBoundingClientRect();
+    return bounds.height > 0 && bounds.top >= Math.max(visible.top, header?.bottom ?? 0, 0) &&
+      bounds.bottom <= Math.min(visible.bottom, window.innerHeight) &&
+      bounds.left >= Math.max(visible.left, 0) && bounds.right <= Math.min(visible.right, window.innerWidth);
+  })).toBe(true);
+}
+
 async function selectQuote(page: Page) {
   const paragraph = reading(page).locator('.reader-paragraph').filter({hasText: selectedQuote});
   const selection = await paragraph.evaluate((element, exact) => {
@@ -122,12 +153,26 @@ for (const layout of layouts) test.describe(layout.name, () => {
       const surface = layout.touch ? page.getByRole('dialog', {name: 'Original page', exact: true}) : page;
       const native = surface.locator('.reader-pdf-page .textLayer[data-reader-search-match]');
       await expect(native).toContainText('every open cover');
-      await expect(native).toBeInViewport();
+      await expectSearchRangeInPane(native);
       expect(fixture.searches).toContainEqual(expect.objectContaining({
         p_book: library ? null : fixture.ids.pdf, p_query: 'every open cover',
       }));
       if (layout.touch) await press(page.getByRole('button', {name: 'Close original page'}));
     }
+  });
+
+  test('reveals the exact native search range near the bottom of a tall PDF page', async ({page}) => {
+    await page.setViewportSize({...layout.viewport, height: 390});
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: tallSearchPdf()});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
+    await expect(page.getByRole('heading', {level: 1, name: 'Compactness'})).toBeVisible();
+    const search = await openSearch(page, 'Bottommost native search passage');
+    await press(search.getByRole('button', {name: /Original · Page 2.*Bottommost native search passage/}));
+    const surface = layout.touch ? page.getByRole('dialog', {name: 'Original page', exact: true}) : page;
+    const native = surface.locator('.reader-pdf-page .textLayer[data-reader-search-match]');
+    await expect(native).toContainText('Bottommost native search passage');
+    await expectSearchRangeInPane(native);
   });
 
   test('shows layer estimates and progress and peeks at a theorem, equation, and figure in place', async ({page}) => {
@@ -215,11 +260,21 @@ for (const layout of layouts) test.describe(layout.name, () => {
   });
 
   test('highlights a virtual source page in a text-only book', async ({page}) => {
-    await openBook(page);
+    const fixture = await readerFixture({textbookTools: true, textOnly: true});
+    let fileRequests = 0;
+    page.on('request', request => {if (request.url().includes('/storage/v1/')) fileRequests++;});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.latex, fixture.cauchy.id));
+    await expect(page.getByRole('heading', {level: 1, name: "Cauchy's theorem"})).toBeVisible();
     const search = await openSearch(page, 'accumulated change of angle');
-    await press(search.getByRole('button', {name: /Original.*Page 1.*accumulated/}));
+    expect(fixture.virtualPage).toBe(3);
+    await expect(search.getByRole('heading', {name: 'The winding number', exact: true})).toBeVisible();
+    await press(search.getByRole('button', {name: /Original.*Page 3.*accumulated/}));
+    await expect(page).toHaveURL(new RegExp('/read/' + fixture.ids.latex + '/' + fixture.winding.id + '.*page=3'));
+    await expect(page.getByRole('heading', {level: 1, name: 'The winding number'})).toBeVisible();
     await expect(reading(page).locator('[data-reader-search-match]')).toContainText('accumulated change of angle');
     await expect(reading(page).getByRole('heading', {name: 'Search match', exact: true})).toHaveCount(0);
+    expect(fileRequests).toBe(0);
   });
 
   test('retains a mark on a fallback Original heading after visiting another section', async ({page}) => {

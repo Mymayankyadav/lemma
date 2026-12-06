@@ -162,10 +162,74 @@ try {
     const found = (await query('ab', owner.book)).filter(hit => hit.section_id === equation.id && hit.layer === 'explained');
     assert.equal(found.length > 0, expected, body);
   }
+  for (const filename of ['virtual.md', 'virtual.tex', 'mime-detected.data']) {
+    const textBook = await f.source(owner.owner, owner.project, filename);
+    const opening = section({kind: 'chapter', ord: 0, title: 'Opening', label: '1',
+      page_from: null, page_to: null, body: 'First chapter.'});
+    const final = section({kind: 'chapter', ord: 1, title: 'Final argument', label: '2',
+      page_from: null, page_to: null, body: 'Second chapter.'});
+    await f.call(owner.owner, readerCommand('reader_sections', 'replace', textBook, 0, {}, {sections: [opening, final]}));
+    const decorated = filename.endsWith('.tex') ? '\\textbf{Final argument}' : '**Final argument**';
+    await f.q('update public.sources set filename=$3, storage_path=null, outline=$4::jsonb where user_id=$1 and id=$2',
+      [owner.owner, textBook, filename, JSON.stringify([
+        {title: '1. Opening', page: 1, level: 0}, {title: '2. ' + decorated, page: 2, level: 0},
+        {title: 'Invalid metadata', page: '999999999999999999', level: 0},
+      ])]);
+    // This continuation page has no heading; the phrase is absent from both
+    // saved section bodies, and there is no stored file for a client to scan.
+    await f.q('insert into public.source_pages(user_id,source_id,page,body) values ($1,$2,3,$3)',
+      [owner.owner, textBook, 'An unindexed virtual passage concludes the final argument.']);
+    for (const scope of [textBook, null]) {
+      const [virtual] = (await query('unindexed virtual passage', scope)).filter(hit => hit.book_id === textBook);
+      assert.equal(virtual.kind, 'page', filename);
+      assert.equal(virtual.page, 3, filename);
+      assert.equal(virtual.section_id, final.id, filename);
+      assert.equal(virtual.section_title, 'Final argument', filename);
+    }
+  }
+
+  const repeatedBook = await f.source(owner.owner, owner.project, 'Repeated headings');
+  const north = section({id: '77777777-7777-4777-8777-777777777701', kind: 'chapter', ord: 0, title: 'North', page_from: null, page_to: null});
+  const south = section({id: '77777777-7777-4777-8777-777777777702', kind: 'chapter', ord: 1, title: 'South', page_from: null, page_to: null});
+  const northShared = section({id: '77777777-7777-4777-8777-777777777703', parent_id: north.id, kind: 'section', ord: 0, title: 'Shared', page_from: null, page_to: null});
+  const southShared = section({id: '77777777-7777-4777-8777-777777777704', parent_id: south.id, kind: 'section', ord: 0, title: 'Shared', page_from: null, page_to: null});
+  await f.call(owner.owner, readerCommand('reader_sections', 'replace', repeatedBook, 0, {}, {
+    sections: [north, south, northShared, southShared],
+  }));
+  await f.q('update public.sources set filename=$3, storage_path=null, outline=$4::jsonb where user_id=$1 and id=$2',
+    [owner.owner, repeatedBook, 'repeated.tex', JSON.stringify([
+      {title: 'North', page: 1, level: 0}, {title: 'Shared', page: 2, level: 1},
+      {title: 'South', page: 3, level: 0}, {title: 'Shared', page: 4, level: 1},
+      {title: 'Retired heading', page: 7, level: 0},
+    ])]);
+  await f.q('insert into public.source_pages(user_id,source_id,page,body) values ($1,$2,6,$3),($1,$2,8,$4)',
+    [owner.owner, repeatedBook, 'A page-only companion statement.', 'A withdrawn outline passage.']);
+  assert.equal((await query('page-only companion statement', repeatedBook))[0].section_id, southShared.id);
+  // An unmatched boundary must not reuse the previously resolved Shared section.
+  assert.equal((await query('withdrawn outline passage', repeatedBook))[0].section_id, north.id);
+
+  const titleBook = await f.source(owner.owner, owner.project, 'Virtual titles');
+  const titleRows = ['Opening', 'C++', 'Shared', '🧮'].map((title, ord) => section({
+    kind: 'chapter', title, ord, page_from: null, page_to: null,
+  }));
+  await f.call(owner.owner, readerCommand('reader_sections', 'replace', titleBook, 0, {}, {sections: titleRows}));
+  await f.q('update public.sources set filename=$3, storage_path=null, outline=$4::jsonb where user_id=$1 and id=$2',
+    [owner.owner, titleBook, 'headings.md', JSON.stringify(
+      ['Opening', 'C', 'C++', 'Shared', 'A Shared', '🧮', '***'].map((title, index) => ({title, page: index + 1, level: 0})),
+    )]);
+  for (const [page, phrase, target] of [
+    [3, 'cpp heading passage', titleRows[1]], [4, 'shared heading passage', titleRows[2]],
+    [6, 'emoji heading passage', titleRows[3]], [7, 'unmapped symbols passage', titleRows[0]],
+  ]) {
+    await f.q('insert into public.source_pages(user_id,source_id,page,body) values ($1,$2,$3,$4)',
+      [owner.owner, titleBook, page, phrase]);
+    assert.equal((await query(phrase, titleBook))[0].section_id, target.id, phrase);
+  }
+
   await assert.rejects(f.as('', () => f.q("select * from public.reader_search('spectral')"), 'anon'),
     {code: '42501'});
 
-  console.log('PASS reader search ranks, paginates, discovers labels and literal tag candidates, normalizes TeX, and isolates owners');
+  console.log('PASS reader search ranks, paginates, routes physical and virtual pages, discovers labels and literal tag candidates, normalizes TeX, and isolates owners');
 } finally {
   await f.db.close();
 }

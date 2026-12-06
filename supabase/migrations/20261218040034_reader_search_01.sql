@@ -21,7 +21,7 @@ returns table (
   rank real
 )
 language sql stable security invoker set search_path = '' as $search$
-  with input as (
+  with recursive input as (
     select auth.uid() as owner, btrim(p_query) as term
     where char_length(btrim(p_query)) between 1 and 240 and auth.uid() is not null
   ), terms as (
@@ -65,13 +65,73 @@ language sql stable security invoker set search_path = '' as $search$
     ) as math_pattern
     from terms
   ), sections as materialized (
-    select s.*, b.title as book_title
+    select s.*, b.title as book_title, b.filename as book_filename, b.outline::jsonb as book_outline
     from input i
     join public.reader_sections s on s.user_id = i.owner and s.active
     join public.sources b on b.user_id = i.owner and b.id = s.source_id
     where p_book is null or s.source_id = p_book
   ), books as (
-    select distinct user_id, source_id, book_title from sections
+    select distinct user_id, source_id, book_title, book_filename, book_outline from sections
+  ), section_paths(source_id, id, path, visited) as (
+    select s.source_id, s.id, array[s.ord], array[s.id]
+    from sections s
+    where s.parent_id is null or not exists (
+      select 1 from sections parent where parent.source_id = s.source_id and parent.id = s.parent_id
+    )
+    union all
+    select s.source_id, s.id, parent.path || s.ord, parent.visited || s.id
+    from section_paths parent join sections s on s.source_id = parent.source_id and s.parent_id = parent.id
+    where not s.id = any(parent.visited)
+  ), virtual_outline as (
+    select b.source_id, entry.ordinality, entry.value->>'title' as title,
+      case when entry.value->>'page' ~ '^[0-9]{1,9}$' then (entry.value->>'page')::integer end as page,
+      case when entry.value->>'level' in ('0','1') then (entry.value->>'level')::integer end as level
+    from books b cross join lateral jsonb_array_elements(
+      case when jsonb_typeof(b.book_outline) = 'array' then b.book_outline else '[]'::jsonb end
+    ) with ordinality entry(value, ordinality)
+    -- Text imports can be identified by MIME at upload, so do not require a
+    -- particular text suffix. Legacy nameless PDFs retain physical routing.
+    where nullif(b.book_filename, '') is not null and b.book_filename !~* '[.]pdf$'
+  ), heading_texts(basis, source_id, id, page, level, title, position) as (
+    select 'outline', o.source_id, null::uuid, o.page, o.level, o.title,
+      array[o.page::bigint, o.ordinality]
+    from virtual_outline o where o.page > 0 and o.level is not null and nullif(o.title, '') is not null
+    union all
+    select 'section', s.source_id, s.id, null::integer,
+      case s.kind when 'chapter' then 0 when 'section' then 1 end, s.title,
+      coalesce(p.path, array[s.ord])::bigint[]
+    from sections s left join section_paths p on p.source_id = s.source_id and p.id = s.id
+    where s.kind in ('chapter','section')
+  ), heading_plain as (
+    select h.*, regexp_replace(regexp_replace(regexp_replace(h.title,
+      $link$\[([^]]*)\]\([^)]*\)$link$, '\1', 'g'),
+      $format$\\(emph|textbf|textit|textsc|textrm|textsf|texttt|textnormal|underline|mbox)[*]?[[:space:]]*$format$, '', 'g'),
+      '<[^>]*>|[*_`{}$]', '', 'g') as plain
+    from heading_texts h
+  ), heading_numbers as (
+    select h.*, regexp_match(btrim(h.plain),
+      '^(part|chapter|section|§)[[:space:]]*([0-9]+(?:[.][0-9]+)*|[A-Z](?:[.][0-9]+)*|[IVXLCDM]+)(?:[.:][[:space:]]*|[[:space:]]+|$)(.*)$',
+      'i') as prefixed, regexp_match(btrim(h.plain),
+      '^([0-9]+(?:[.][0-9]+)*)(?:[.:][[:space:]]*|[[:space:]]+)([^[:space:]].*)$') as numbered
+    from heading_plain h
+  ), heading_keys as (
+    select h.*, regexp_replace(lower(normalize(coalesce(
+      nullif(btrim(h.prefixed[3]), ''), h.numbered[2], btrim(h.plain)
+    ), NFC)), '[[:space:]]+', ' ', 'g') as heading_key
+    from heading_numbers h
+  ), numbered_headings as (
+    select h.*, row_number() over (
+      partition by basis, source_id, level, heading_key order by position, id
+    ) as occurrence, count(*) over (partition by basis, source_id, level, heading_key) as copies
+    from heading_keys h
+  ), virtual_targets as (
+    -- Pair repeated headings only when both sequences agree. Reader ordinals
+    -- are sibling-local, so section order must use the full ancestor path.
+    select o.source_id, o.page, o.position, s.id
+    from numbered_headings o left join numbered_headings s on s.basis = 'section'
+      and s.source_id = o.source_id and s.level = o.level and s.heading_key = o.heading_key and s.heading_key <> ''
+      and s.copies = o.copies and s.occurrence = o.occurrence
+    where o.basis = 'outline'
   ), labels as (
     select s.id::text as hit_id, s.source_id as book_id, s.book_title,
       s.id as section_id, s.title as section_title, 'original'::text as layer, 'label'::text as kind,
@@ -164,14 +224,23 @@ language sql stable security invoker set search_path = '' as $search$
         m.weight + least(5, 5 * ts_rank_cd(m.vector, m.words)))::real, m.literal, m.math_found, m.tag_found
     from matched m
     left join lateral (
+      -- Select the actual boundary before its section: an unmatched or retired
+      -- newer heading must not inherit the preceding heading's destination.
+      select v.id from virtual_targets v
+      where m.kind = 'page' and v.source_id = m.book_id and v.page <= m.page
+      order by v.page desc, v.position desc limit 1
+    ) virtual_target on true
+    left join lateral (
       select candidate.id, candidate.title, candidate.ord
       from public.reader_sections candidate
       where m.kind = 'page' and candidate.user_id = m.owner and candidate.source_id = m.book_id and candidate.active
       -- A page with no containing section can still be opened in the book.
-      order by (m.page between candidate.page_from and candidate.page_to) desc nulls last,
+      order by coalesce(m.page between candidate.page_from and candidate.page_to, false) desc,
         case when m.page between candidate.page_from and candidate.page_to
           then candidate.page_to - candidate.page_from end asc nulls last,
         case when m.page between candidate.page_from and candidate.page_to then -candidate.ord end,
+        (candidate.id = virtual_target.id) desc nulls last,
+        (candidate.page_from is not null and candidate.page_to is not null) desc,
         candidate.ord, candidate.id
       limit 1
     ) s on true

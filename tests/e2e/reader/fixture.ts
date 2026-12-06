@@ -2,6 +2,7 @@ import {readFileSync} from 'node:fs';
 import type {BrowserContext, Page, Route} from '@playwright/test';
 import type {ReaderMark} from '../../../src/data/reader';
 import {parseReaderDocument, type ReaderSection} from '../../../src/reader/doc';
+import {splitTextSource} from '../../../src/pdf/text-source';
 
 const latex = readFileSync(new URL('../../fixtures/reader/reading-view.tex', import.meta.url), 'utf8');
 const pdf = readFileSync(new URL('../../fixtures/reader/rotated-source.pdf', import.meta.url));
@@ -46,13 +47,19 @@ function bookRows(sections: ReaderSection[]) {
   return rows;
 }
 
-export async function readerFixture({localFigureAnchor = false, textbookTools = false}: {
-  localFigureAnchor?: boolean; textbookTools?: boolean;
+export async function readerFixture({localFigureAnchor = false, textbookTools = false, textOnly = false, pdfOverride}: {
+  localFigureAnchor?: boolean; textbookTools?: boolean; textOnly?: boolean; pdfOverride?: Buffer;
 } = {}) {
   const sourceTex = textbookTools ? latex.replace('\\begin{proof}',
     'Compare equation \\eqref{eq:winding} and \\autoref{fig:loops}.\n\n\\begin{proof}') : latex;
   const parsed = await (textbookTools ? parseReaderDocument(new File([sourceTex], 'reading-view.tex')) : article);
+  const virtual = splitTextSource(sourceTex, 'tex');
   const sections = bookRows(parsed.sections);
+  if (textOnly) for (const [index, heading] of virtual.outline.entries()) {
+    const row = sections.find(section => section.title === heading.title);
+    if (row) row.body = virtual.pages.filter(page => page.page >= heading.page &&
+      page.page < (virtual.outline[index + 1]?.page ?? Infinity)).map(page => page.body).join('\n\n');
+  }
   const winding = sections.find(row => row.anchor === 'sec:winding')!;
   const example = sections.find(row => row.title === 'Reading the example')!;
   const cauchy = sections.find(row => row.anchor === 'sec:cauchy')!;
@@ -83,6 +90,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
   const marks = new Map<string, ReaderMark>();
   const searches: SearchCall[] = [];
   const proposals = new Map<string, ProposalRow>();
+  const virtualPage = virtual.pages.find(page => page.body.includes('accumulated change of angle'))!.page;
   const searchRows = [
     ...['finite subcover', 'compact set'].map(query => ({
       query,
@@ -91,9 +99,9 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
       snippet: 'A compact set admits a finite subcover.', quote: query, excerpt: null, rank: 8,
     })),
     {
-      query: 'accumulated change of angle', hit_id: 'virtual-page-1', book_id: sourceId.latex,
+      query: 'accumulated change of angle', hit_id: String(virtualPage), book_id: sourceId.latex,
       book_title: 'Complex Analysis', section_id: winding.id, section_title: winding.title,
-      layer: 'original', kind: 'page', anchor: null, page: 1,
+      layer: 'original', kind: 'page', anchor: null, page: virtualPage,
       snippet: 'The integral measures the accumulated change of angle.', quote: 'accumulated change of angle', excerpt: null, rank: 64,
     },
     ...['bound continuity', 'hilbert-space'].map(query => ({
@@ -191,7 +199,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
       }
       return route.fulfill(format === 'latex'
         ? {body: sourceTex, contentType: 'application/x-tex', headers: {'access-control-allow-origin': '*'}}
-        : {body: pdf, contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
+        : {body: pdfOverride ?? pdf, contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
     });
     await page.route('**/rest/v1/**', async route => {
       const request = route.request();
@@ -252,18 +260,19 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
         case 'reader_books':
           data = (eq('source_id') ? [source] : [sourceId.latex, sourceId.pdf]).map(id => ({
             source_id: id, project_id: projectId, title: id === sourceId.pdf ? 'Topology notes' : 'Complex Analysis',
-            page_count: id === sourceId.pdf ? 3 : null,
+            page_count: id === sourceId.pdf ? 3 : textOnly ? virtual.pageCount : null,
             structure_version: id === sourceId.pdf ? pdfSection.structure_version : Math.max(1, ...sections.map(row => row.structure_version)),
           }));
           break;
         case 'sources': {
           const filename = isPdf ? 'sample.pdf' : 'reading-view.tex';
           data = [{id: source, short: isPdf ? 'Topology' : 'Complex analysis', project_id: projectId,
-            filename, storage_path: owner + '/' + filename, outline: [], has_text: !isPdf || textbookTools, projects: {slug: 'logic'}}];
+            filename, storage_path: !isPdf && textOnly ? null : owner + '/' + filename,
+            outline: !isPdf && textOnly ? virtual.outline : [], has_text: !isPdf || textbookTools, projects: {slug: 'logic'}}];
           break;
         }
         case 'source_pages':
-          data = textbookTools && isPdf ? [
+          data = !isPdf && textOnly ? virtual.pages : textbookTools && isPdf ? [
             {page: 2, label: '2', body: '2 Compactness\nA compact set admits a finite subcover.'},
             {page: 3, label: '3', body: 'The next page gives a proof.'},
           ] : [];
@@ -317,7 +326,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
     const version = Math.max(1, ...sections.map(row => row.structure_version)) + 1;
     for (const row of sections) if (!ids || ids.includes(row.id)) {row.active = false; row.structure_version = version;}
   }
-  return {ids: sourceId, winding, cauchy, example, storedTheorem, pdfSection, originalEquationBlock,
+  return {ids: sourceId, winding, cauchy, example, storedTheorem, pdfSection, originalEquationBlock, virtualPage,
     positions, progress, marks, searches, proposals, retireSections, install};
 }
 

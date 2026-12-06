@@ -1,6 +1,7 @@
 import {useLayoutEffect, useState, type RefObject} from 'react';
 import type {SectionContent} from '../shared/readingContent';
 import {isSearchTex, labelTarget, searchSpans, taggedEquationAnchor, type ReaderSearchFocus, type SearchSpan} from './search';
+import {revealMarkRange} from './markSurfaces';
 import './readerSearch.css';
 
 const highlightName = 'reader-search-result';
@@ -180,7 +181,8 @@ export function useReaderSearchHighlight(
       for (let parent = marked.parentElement; parent && parent !== surface; parent = parent.parentElement) {
         if (parent instanceof HTMLDetailsElement) parent.open = true;
       }
-      marked.scrollIntoView?.({block: 'center', inline: 'nearest'});
+      if (match.ranges.length) revealMarkRange(match.ranges[0]);
+      else marked.scrollIntoView?.({block: 'center', inline: 'nearest'});
       const focusable = marked.closest<HTMLElement>('[tabindex]');
       focusable?.focus({preventScroll: true});
     };
