@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/browser-step.schema.json",
+  "title": "BrowserSecureFillStepV2",
+  "description": "Ask the phone to fill a code or password in a supervised Drive session after owner approval.",
+  "type": "object",
+  "properties": {
+    "secure_fill": {
+      "$ref": "#/$defs/SecureFillArgs"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "secure_fill"
+  ],
+  "$defs": {
+    "SecureFillArgs": {
+      "title": "BrowserSecureFillArgsV2",
+      "type": "object",
+      "properties": {
+        "ref": {
+          "description": "The field reference from the current browser snapshot.",
+          "type": "string",
+          "pattern": "^e[0-9]{1,5}$"
+        },
+        "kind": {
+          "$ref": "#/$defs/SecureFillKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ref",
+        "kind"
+      ]
+    },
+    "SecureFillKind": {
+      "title": "BrowserSecureFillKindV2",
+      "type": "string",
+      "enum": [
+        "code",
+        "password"
+      ]
+    },
+    "PhoneStep": {
+      "title": "DeviceSecureFillStepV2",
+      "description": "A secure fill in args.steps of the existing act command envelope. The relay resolves the target against the bound snapshot.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "secure_fill"
+        },
+        "target_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "fill_kind": {
+          "$ref": "#/$defs/SecureFillKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "target_ref",
+        "fill_kind"
+      ]
+    }
+  }
+}

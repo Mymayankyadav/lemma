@@ -33,6 +33,7 @@ import Focus from '../v6/Focus';
 import {Group,InfoRow,PlanningLists,ReminderLists,StudyLists,SettingsSaveButtons,SwitchRow} from './SettingsLists';
 import {DataAccount} from './DataAccount';
 import {CaptureTokens} from './CaptureTokens';
+import {SecurityCentre} from '../../security/SecurityCentre';
 import './settings.css';
 import {isNative} from '../../../platform/native';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
@@ -42,11 +43,11 @@ import {PAPERS,SKIES,choosePaper,chooseSky,readPaper,readSky,type Paper,type Sky
 const PhoneAbout=retryNamed(()=>import('./PhoneSettings'),module=>module.PhoneAbout);
 
 type Mode='auto'|'day'|'night';
-type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced';
-const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced'};
+type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'security'|'advanced';
+const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',security:'Connections and security',advanced:'Advanced'};
 /** Old `?section=` links keep working: each v6 section id opens the v7 page that now holds it. */
 const legacySection:Record<string,Section>={appearance:'appearance',connector:'tutor',tutor:'tutor',study:'study',activities:'study',focus:'study',planning:'planning',reminders:'reminders',notifications:'reminders',subjects:'subjects',account:'data',export:'data'};
-export const sectionOf=(value:string|null):Section|null=>value?legacySection[value]??((value in sectionTitle)?value as Section:null):null;
+export const sectionOf=(value:string|null):Section|null=>value==='security'&&!isFlagOn('life')?null:value?legacySection[value]??((value in sectionTitle)?value as Section:null):null;
 const modeWord:Record<Mode,string>={auto:'Auto',day:'Day',night:'Night'};
 
 /** One line per index row with the current value (PLAN §6.14 "Done when"). */
@@ -54,6 +55,7 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
  if(!settings)return '';
  switch(section){
   case 'advanced':return 'Beta testing and diagnostics';
+  case 'security':return 'AI access, site rules and activity';
   case 'appearance':return mode==='auto'?(systemNight?'Night':'Day')+' · follows the system':modeWord[mode];
   case 'tutor':
    if(tutorReleased)return settings.connectorLastSeenAt?'Checkpoint chat · Connector used':'Checkpoint chat';
@@ -65,8 +67,8 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
   case 'data':return getMode()==='demo'?'Example workspace':'Export, sign out or delete';
  }
 }
-const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes};
-const groups:Section[][]=[['appearance','tutor'],['study','planning','reminders'],['subjects','data','advanced']];
+const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,security:Eye,advanced:Shapes};
+const groups:Section[][]=[['appearance','tutor'],['study','planning','reminders'],['subjects','data','security','advanced']];
 
 function ThemeCard({mode}:{mode:Mode}){
  return <>
@@ -262,7 +264,7 @@ export default function SettingsV7(){
  const index=(current:Section|null)=><>
   {settings.isPending&&<Skeleton/>}
   {settings.isError&&<div role="alert" className="v7-progress-error"><p>Erratum: your settings didn’t load. Try again.</p><Button onClick={()=>{void settings.refetch();}}>Retry</Button></div>}
-  {settings.data&&groups.map((group,index)=><ul key={index} className="v7-settings-card">{group.map(item=>{const Icon=icons[item];return <li key={item}>
+  {settings.data&&groups.map((group,index)=><ul key={index} className="v7-settings-card">{group.filter(item=>item!=='security'||isFlagOn('life')).map(item=>{const Icon=icons[item];return <li key={item}>
    <Link className="v7-settings-row" to={'/settings?section='+item} aria-current={item===current?'page':undefined}><span className="v7-settings-icon" aria-hidden="true"><Icon/></span>
     <span><strong>{sectionTitle[item]}</strong><small>{settingsSummary(item,settings.data,subjects.data?.length??0,mode,systemNight,tutorReleased)}</small></span><ChevronRight aria-hidden="true"/></Link></li>;})}</ul>)}
  </>;
@@ -281,6 +283,7 @@ export default function SettingsV7(){
    setParams(next,{replace:true});
   }}/><PlanningGoals/></>}
   {section==='reminders'&&<ReminderLists settings={data}/>}
+  {section==='security'&&isFlagOn('life')&&<SecurityCentre/>}
   {section==='data'&&<>
    <DataAccount demo={getMode()==='demo'} signingOut={signOut.isPending} onSignOut={()=>{void signOut.mutateAsync().then(()=>navigate('/sign-in'));}}/>
    {isFlagOn('lifeCapture')&&<div className="v7-settings-body"><CaptureTokens/></div>}

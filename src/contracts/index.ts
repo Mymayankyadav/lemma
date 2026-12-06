@@ -179,6 +179,14 @@ export interface BrowserNextInput {
   readonly session_id: WireUuid
 }
 
+export interface BrowserPasskeyAuditRecordV2 {
+  readonly step_index: BrowserSafetyStepIndexV2
+  readonly origin: ExactOrigin
+  readonly event: "approved_with_passkey"
+  readonly approval: BrowserStepApprovalProofV2
+  readonly performed_at?: BrowserSafetyPerformedAtV2
+}
+
 export type BrowserReadInput = BrowserAttachInput | BrowserNextInput | BrowserSnapshotInput | BrowserTabsInput | BrowserHistoryInput
 
 export interface BrowserReadRefused {
@@ -188,10 +196,47 @@ export interface BrowserReadRefused {
 
 export type BrowserReadResult = BrowserAttached | BrowserSnapshot | BrowserTabs | BrowserHistory | BrowserReadRefused
 
+export type BrowserSafetyAuditEventV2 = "code_filled" | "password_filled" | "paid_in_upi_app"
+
+export type BrowserSafetyAuditRecordV2 = BrowserSafetyEventRecordV2 | BrowserPasskeyAuditRecordV2
+
+export type BrowserSafetyAuditRecordsV2 = ReadonlyArray<BrowserSafetyAuditRecordV2>
+
+export interface BrowserSafetyEventRecordV2 {
+  readonly step_index: BrowserSafetyStepIndexV2
+  readonly origin: ExactOrigin
+  readonly event: BrowserSafetyAuditEventV2
+  readonly performed_at?: BrowserSafetyPerformedAtV2
+}
+
+export type BrowserSafetyPerformedAtV2 = string
+
+export type BrowserSafetyStepIndexV2 = number
+
+export type BrowserSafetyStepOutcomeV2 = "passkey_required" | "code_waiting" | "your_turn_payment" | "filled" | "declined" | "expired"
+
+export interface BrowserSafetyStepResultV2 {
+  readonly outcome: BrowserSafetyStepOutcomeV2
+  readonly step_index: BrowserSafetyStepIndexV2
+}
+
+export type BrowserSafetyWaitingReasonV2 = "passkey_required" | "code_waiting" | "your_turn_payment"
+
 export interface BrowserScroll {
   readonly kind: "scroll"
   readonly direction: ScrollDirection
   readonly viewport_steps: number
+}
+
+export interface BrowserSecureFillArgsV2 {
+  readonly ref: string
+  readonly kind: BrowserSecureFillKindV2
+}
+
+export type BrowserSecureFillKindV2 = "code" | "password"
+
+export interface BrowserSecureFillStepV2 {
+  readonly secure_fill: BrowserSecureFillArgsV2
 }
 
 export interface BrowserSelect {
@@ -216,6 +261,13 @@ export type BrowserStep = BrowserClick | BrowserFillText | BrowserSelect | Brows
 export interface BrowserStepApplied {
   readonly outcome: "applied"
   readonly step_index: number
+}
+
+export interface BrowserStepApprovalProofV2 {
+  readonly enrollment_id: WireUuid
+  readonly key_id: string
+  readonly frame_json: string
+  readonly signature_der_base64: string
 }
 
 export type BrowserStepOutcome = BrowserStepApplied | BrowserStepRefused | BrowserStepPaused | BrowserStepStale
@@ -368,6 +420,25 @@ export interface DeviceHandedOverPayload {
   readonly results?: BrowserInterruptedStepResults
 }
 
+export interface DeviceLookupCommandV2 {
+  readonly kind: "lookup"
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly device_id: WireUuid
+  readonly issued_at: UtcTimestamp
+  readonly expires_at: UtcTimestamp
+  readonly correlation_id: OpaqueRef
+  readonly session_id: WireUuid
+  readonly args: LookupInput
+}
+
+export interface DeviceLookupResultV2 {
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly completed_at: UtcTimestamp
+  readonly result: LookupResult
+}
+
 export interface DevicePaused {
   readonly outcome: "paused"
   readonly protocol_version: 1
@@ -394,6 +465,12 @@ export interface DeviceRefusedPayload {
 }
 
 export type DeviceResult = DeviceDone | DeviceRefused | DeviceWaiting | DeviceHandedOver | DevicePaused | DeviceStale
+
+export interface DeviceSecureFillStepV2 {
+  readonly kind: "secure_fill"
+  readonly target_ref: OpaqueRef
+  readonly fill_kind: BrowserSecureFillKindV2
+}
 
 export interface DeviceStale {
   readonly outcome: "stale_ref"

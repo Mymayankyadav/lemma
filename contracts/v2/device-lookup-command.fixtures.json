@@ -1,0 +1,106 @@
+{
+  "valid": [
+    {
+      "kind": "lookup",
+      "command_id": "00000000-0000-4000-8000-000000000102",
+      "device_id": "00000000-0000-4000-8000-000000000103",
+      "issued_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2026-01-01T00:01:00Z",
+      "correlation_id": "fixture-correlation",
+      "protocol_version": 2,
+      "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {
+        "recipe_id": "sample-lookup",
+        "inputs": [
+          {
+            "name": "query",
+            "value": {
+              "type": "text",
+              "value": "paper"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "lookup",
+      "command_id": "00000000-0000-4000-8000-000000000102",
+      "device_id": "00000000-0000-4000-8000-000000000103",
+      "issued_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2026-01-01T00:01:00Z",
+      "correlation_id": "fixture-correlation",
+      "protocol_version": 1,
+      "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {
+        "recipe_id": "sample-lookup",
+        "inputs": [
+          {
+            "name": "query",
+            "value": {
+              "type": "text",
+              "value": "paper"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "lookup",
+      "command_id": "00000000-0000-4000-8000-000000000102",
+      "device_id": "00000000-0000-4000-8000-000000000103",
+      "issued_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2026-01-01T00:01:00Z",
+      "correlation_id": "fixture-correlation",
+      "protocol_version": 2,
+      "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {
+        "recipe_id": "sample-lookup",
+        "inputs": [],
+        "url": "https://example.invalid"
+      }
+    }
+  ],
+  "validResults": [
+    {
+      "command_id": "00000000-0000-4000-8000-000000000102",
+      "completed_at": "2026-01-01T00:00:05Z",
+      "protocol_version": 2,
+      "result": {
+        "outcome": "done",
+        "summary": "Two sample items"
+      }
+    },
+    {
+      "command_id": "00000000-0000-4000-8000-000000000102",
+      "completed_at": "2026-01-01T00:00:05Z",
+      "protocol_version": 2,
+      "result": {
+        "outcome": "refused",
+        "code": "owner_required"
+      }
+    },
+    {
+      "command_id": "00000000-0000-4000-8000-000000000102",
+      "completed_at": "2026-01-01T00:00:05Z",
+      "protocol_version": 2,
+      "result": {
+        "outcome": "pending",
+        "task_ref": "phone-task"
+      }
+    }
+  ],
+  "invalidResults": [
+    {
+      "command_id": "00000000-0000-4000-8000-000000000102",
+      "completed_at": "2026-01-01T00:00:05Z",
+      "protocol_version": 2,
+      "result": {
+        "outcome": "done",
+        "summary": "Two sample items",
+        "content": "<html>"
+      }
+    }
+  ]
+}
