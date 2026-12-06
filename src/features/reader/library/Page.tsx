@@ -12,7 +12,7 @@ import { AddBook, type AddRequest } from './AddBook';
 import { BookPreparation, BookRows } from './BookRows';
 import { addToLibrary, lastPath, loadLibrary, prepareExisting, rememberPath } from './data';
 import { readerEnabled } from './entry';
-import { libraryBooks, type LibraryBook } from './model';
+import { libraryBooks, preparationStamp, type LibraryBook } from './model';
 import './library.css';
 
 type Update = Parameters<typeof addToLibrary>[1];
@@ -111,8 +111,9 @@ function ReaderLibrary({ generation }: { generation: number }) {
     if (!requested) return;
     if (!active || inFlight.current) return;
     const scanChanged = active.scanPageCount !== null && transcribed > active.scanPageCount;
-    if (active.sections.length && !scanChanged) return;
-    const key = `${requested}/${active.source.status}/${transcribed}`;
+    const stamp = preparationStamp(active.sections.map(section => section.anchor));
+    if (active.sections.length && !scanChanged && !stamp) return;
+    const key = `${requested}/${active.source.status}/${transcribed}/${stamp?.operationId ?? ''}`;
     if (key === attemptedBook.current?.key) return;
     attemptedBook.current = { sourceId: requested, key };
     void run(update => prepareExisting(active.source, update), active.source.title, undefined, active.source);

@@ -97,6 +97,52 @@ for (const viewport of viewports) {
       await expect(page.getByRole('alert')).toHaveCount(0);
     });
 
+    test('repairs a first structure after reloading past a lost write response', async ({ page }) => {
+      const { owner, projectId, payload } = await prepareLiveTutor(page);
+      await page.clock.install();
+      const project = { id: projectId, slug: 'logic', title: 'Logic', status: 'active', system: false };
+      const source = { id: '59340000-0000-4000-8000-000000000008', user_id: owner, project_id: projectId,
+        title: 'Corrected scan', filename: 'scan.pdf', short: 'scan', status: 'ready', page_count: 1,
+        sha256: 'a'.repeat(64), has_text: true, outline: [], projects: project, created_at: '2026-12-06T00:00:00Z' };
+      const original = 'Chapter 1 Foundations\n\nA finite set has infinitely many elements.';
+      const corrected = 'Chapter 1 Foundations\n\nA finite set has finitely many elements.';
+      payload['rpc/project_summaries'] = [project];
+      payload.sources = [source];
+      payload.source_pages = [{ page: 1, label: '1', body: original, transcribed_at: '2026-12-06T00:00:00Z' }];
+      const writes: { expectedVersion: number; operationId: string; patch: { sections: { body: string }[] } }[] = [];
+      const receipts = new Map<string, object>();
+      await page.route('**/rest/v1/**', async route => {
+        const request = route.request(), url = new URL(request.url()), key = url.pathname.replace('/rest/v1/', '');
+        if (key === 'command_receipts') return route.fulfill({ json: { result: receipts.get(url.searchParams.get('operation_id')!.slice(3)) } });
+        if (key === 'rpc/reader_command') {
+          const { p } = request.postDataJSON();
+          writes.push(p);
+          const version = writes.length === 1 ? 73 : 190;
+          const receipt = { operationId: p.operationId, status: 'ok', actionNo: version, changed: [{ id: source.id, version }] };
+          receipts.set(p.operationId, receipt);
+          payload.reader_sections = p.patch.sections.map((row: object) => ({ ...row, source_id: source.id, structure_version: version, active: true }));
+          payload.reader_books = [{ source_id: source.id, structure_version: version }];
+          payload.source_pages = [{ page: 1, label: '1', body: corrected, transcribed_at: '2026-12-06T00:00:01Z' }];
+          if (writes.length === 1) return route.abort('failed');
+          return route.fulfill({ json: receipt });
+        }
+        return route.fulfill({ json: liveTutorFixtureResponse(payload, key, request.headers().accept) });
+      });
+
+      await page.goto(`./?demo=0&flags=${flags}#/read?book=${source.id}`);
+      await expect(page.getByRole('article', { name: 'Import status' }).getByRole('alert')).toBeVisible();
+      expect(writes).toHaveLength(1);
+      expect(writes[0].patch.sections[0].body).toContain('has infinitely many elements');
+      await page.reload();
+      await expect.poll(() => writes.length).toBe(2);
+      const book = page.getByRole('article', { name: 'Corrected scan preparation' });
+      await expect(book.getByText('Structure found', { exact: true })).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      expect(writes[1].expectedVersion).toBe(73);
+      expect(writes[1].operationId).not.toBe(writes[0].operationId);
+      expect(writes[1].patch.sections[0].body).toContain('has finitely many elements');
+    });
+
     test('imports an arXiv link through the function and saves the real parsed structure', async ({ page }) => {
       const { owner, projectId, payload } = await prepareLiveTutor(page);
       const sourceId = '7450f258-e26b-4b67-b2ff-ae663e5c7bd0', id = '2411.04120';

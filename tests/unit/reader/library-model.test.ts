@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { attachedChatUrl, bookKind, defaultPath, libraryBooks, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, uploadKind, uploadProblem, type LibrarySource } from '../../../src/features/reader/library/model';
+import { attachedChatUrl, bookKind, defaultPath, libraryBooks, originalSectionAnchor, preparationStamp, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, uploadKind, uploadProblem, type LibrarySource } from '../../../src/features/reader/library/model';
 import { pdfStructure, readerSectionId, structureRows } from '../../../src/features/reader/library/structure';
 import { parseReaderDocument } from '../../../src/reader/doc';
 
@@ -11,6 +11,16 @@ const source = (id: string, filename: string, title = id): LibrarySource => ({
 });
 
 describe('Library model', () => {
+  it('keeps scan counts and selects the latest persisted preparation fingerprint', () => {
+    const first = `lemma:prepared:0:10000000-0000-4000-8000-000000000001:${'a'.repeat(64)}:${SCANNED_STRUCTURE_ANCHOR}:section:1:first`;
+    const second = `lemma:prepared:73:10000000-0000-4000-8000-000000000002:${'b'.repeat(64)}:${SCANNED_STRUCTURE_ANCHOR}:section:2:second`;
+    expect(scannedPageCount([second, first])).toBe(3);
+    expect(originalSectionAnchor(first)).toBe(`${SCANNED_STRUCTURE_ANCHOR}:section:1:first`);
+    expect(preparationStamp([second, first])).toEqual({ baseVersion: 73,
+      operationId: '10000000-0000-4000-8000-000000000002', fingerprint: 'b'.repeat(64) });
+    expect(preparationStamp(['ordinary-anchor', null])).toBeNull();
+  });
+
   it('keeps a deeply nested saved outline in order without blocking other books', () => {
     const id = (index: number) => `30000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
     const sections = Array.from({ length: 10_000 }, (_, index) => ({

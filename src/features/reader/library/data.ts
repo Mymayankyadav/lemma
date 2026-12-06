@@ -10,7 +10,7 @@ import { textKind } from '../../../pdf/validate';
 import { parseReaderDocument, type ReaderDocument } from '../../../reader/doc';
 import { saveSourceText, sourceHash, storeOriginal, type ReaderOriginalExtension } from '../../../../supabase/functions/reader-import/source';
 import { documentPages, markScanSections, pdfStructure, readerInput, readerSectionId, structureRows } from './structure';
-import { bookKind, importTitle, scannedPageCount, sourceUploadKind, uploadKind, uploadProblem, type LibraryData, type LibrarySource, type PathChoice } from './model';
+import { bookKind, importTitle, originalSectionAnchor, preparationStamp, scannedPageCount, sourceUploadKind, uploadKind, uploadProblem, type LibraryData, type LibrarySource, type PathChoice } from './model';
 import type { AddRequest } from './AddBook';
 import { existingPages, invokeArxiv, libraryOwner, liveLibrary, liveSource, originalFile, sourceSectionAnchors, type IndexedPages } from './live';
 
@@ -68,8 +68,22 @@ export async function loadLibrary(): Promise<LibraryData> {
   };
 }
 
+interface ContentGuard { fingerprint: string; check: () => Promise<void> }
+
+async function preparationVersion(sourceId: string, operationId: string, verify: () => void): Promise<number | null> {
+  const { db, userId, verify: verifyOwner } = await libraryOwner();
+  verify();
+  const { data, error } = await db.from('command_receipts').select('result').eq('user_id', userId)
+    .eq('operation_id', operationId).eq('resource', 'reader_sections').maybeSingle();
+  verifyOwner();
+  verify();
+  if (error) throw error;
+  const result = data?.result as { status?: string; changed?: { id: string; version: number }[] } | undefined;
+  return result?.status === 'ok' ? result.changed?.find(row => row.id === sourceId)?.version ?? null : null;
+}
+
 async function saveStructure(sourceId: string, document: ReaderDocument, verify: () => void, scanPages?: number[],
-  verifyContent?: () => Promise<void>) {
+  verifyContent?: ContentGuard) {
   const sections = await structureRows(document, sourceId, scanPages !== undefined);
   verify();
   if (!sections.length) throw unreadable();
@@ -77,28 +91,76 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
   if (getMode() === 'demo') { demoSections.set(sourceId, sections); return; }
   const current = await reader.readBook(sourceId);
   verify();
-  const prepared = async () => {
-    const anchors = await sourceSectionAnchors(sourceId);
-    verify();
+  const prepared = async (version: number, anchors: (string | null)[]) => {
     if (!anchors.length) return false;
     const previous = scannedPageCount(anchors);
-    return previous === null || (scanPages !== undefined && previous >= scanPages.length);
+    if (previous !== null && (scanPages === undefined || previous < scanPages.length)) return false;
+    const stamp = preparationStamp(anchors);
+    if (!verifyContent || !stamp || stamp.fingerprint === verifyContent.fingerprint) return true;
+    // Only repair our own committed outline. A subsequent editor's structure wins.
+    const writtenVersion = await preparationVersion(sourceId, stamp.operationId, verify);
+    verify();
+    return writtenVersion !== version;
   };
-  if (current && await prepared()) return;
-  await verifyContent?.();
+  const anchors = current ? await sourceSectionAnchors(sourceId) : [];
+  verify();
+  if (current && await prepared(current.structure_version, anchors)) return;
+  const operationId = crypto.randomUUID();
+  if (verifyContent) {
+    // Keep stamps on untouched chapters, so a later batch does not invalidate
+    // their Claude layers. Put the new stamp on a section that already changed.
+    const existing = new Map(anchors.map(anchor => [originalSectionAnchor(anchor), anchor]));
+    let changed = sections.findIndex(section => !existing.has(section.anchor ?? ''));
+    if (changed < 0 && current) {
+      const saved = new Map<string, ReaderSectionInput>();
+      let offset = 0;
+      for (;;) {
+        const page = await reader.listSections(sourceId, { offset, limit: 400 });
+        verify();
+        for (const section of page.rows) saved.set(section.id, section);
+        if (page.nextOffset === null) break;
+        offset = page.nextOffset;
+      }
+      changed = sections.findIndex(section => {
+        const previous = saved.get(section.id);
+        return !previous || Object.entries(section).some(([key, value]) => {
+          const old = previous[key as keyof ReaderSectionInput];
+          if (key === 'minutes') return (['original', 'explained', 'crash'] as const)
+            .some(layer => (section.minutes?.[layer] ?? 0) !== (previous.minutes?.[layer] ?? 0));
+          return JSON.stringify(value) !== JSON.stringify(key === 'anchor' ? originalSectionAnchor(old as string | null) : old);
+        });
+      });
+      if (changed < 0) { await verifyContent.check(); verify(); return; }
+    }
+    for (const section of sections) section.anchor = existing.get(section.anchor ?? '') ?? section.anchor;
+    const marked = sections[Math.max(0, changed)];
+    marked.anchor = `lemma:prepared:${current?.structure_version ?? 0}:${operationId}:${verifyContent.fingerprint}:${originalSectionAnchor(marked.anchor)}`;
+  }
+  await verifyContent?.check();
   verify();
   const receipt = await reader.command({
-    operationId: crypto.randomUUID(), expectedVersion: current?.structure_version ?? 0,
+    operationId, expectedVersion: current?.structure_version ?? 0,
     resource: 'reader_sections', operation: 'replace', target: { source_id: sourceId }, patch: { sections },
   });
   verify();
-  if (receipt.status === 'conflict' && !await prepared())
-    throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
+  if (receipt.status === 'conflict') {
+    const latest = await reader.readBook(sourceId);
+    verify();
+    const latestAnchors = await sourceSectionAnchors(sourceId);
+    verify();
+    if (!latest || !await prepared(latest.structure_version, latestAnchors))
+      throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
+    return;
+  }
+  // A Sources correction may commit while the Reader command is in flight.
+  // The stored fingerprint makes that failure recoverable after a reload too.
+  await verifyContent?.check();
+  verify();
 }
 
 const unreadable = () => new LemmaError('invalid', 'This file could not be read. Check the file and try again.');
 
-interface PreparedFile { document: ReaderDocument | null; scanPages?: number[]; transcription?: boolean; verifyContent?: () => Promise<void> }
+interface PreparedFile { document: ReaderDocument | null; scanPages?: number[]; transcription?: boolean; verifyContent?: ContentGuard }
 interface ParsedFile extends PreparedFile { extracted: IngestResult }
 async function parseFile(file: File): Promise<ParsedFile> {
   const problem = uploadProblem(file);
@@ -254,7 +316,7 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
       { pageCount: current.pageCount, status: current.status, hasText: current.hasText });
     verifyOwner();
     if (!completed) throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
-    prepared = { ...await preparedPdf(full.hasText, complete), verifyContent: transcriptionGuard(current, saved, verify) };
+    prepared = { ...await preparedPdf(full.hasText, complete), verifyContent: await transcriptionGuard(current, saved, verify) };
   } else if (getMode() === 'live' && !storedPdfPages && (kind === 'arxiv' || kind === 'epub' || kind === 'latex')) {
     const file = await originalFile(source);
     verify();
@@ -284,14 +346,17 @@ function transcriptionSnapshot(indexed: IndexedPages): string {
   return JSON.stringify(indexed.pages.filter(page => transcribed.has(page.page)));
 }
 
-function transcriptionGuard(source: LibrarySource, indexed: IndexedPages, verify: () => void): () => Promise<void> {
+async function transcriptionGuard(source: LibrarySource, indexed: IndexedPages, verify: () => void): Promise<ContentGuard> {
   const snapshot = transcriptionSnapshot(indexed);
-  return async () => {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshot));
+  verify();
+  const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  return { fingerprint, check: async () => {
     const latest = await sourcePages(source);
     verify();
     if (transcriptionSnapshot(latest) !== snapshot)
       throw new LemmaError('conflict', 'The transcription changed while this book was being prepared. Open it again to retry.');
-  };
+  } };
 }
 
 function mergePdfPages(full: IngestResult, saved: IndexedPages): IndexedPages {
@@ -313,7 +378,7 @@ async function preparedPdf(hasOriginalText: boolean, extracted: IndexedPages): P
 async function fromSourcePages(source: LibrarySource, verify: () => void, indexed?: IndexedPages, original?: File): Promise<PreparedFile> {
   let extracted = indexed ?? await sourcePages(source);
   verify();
-  const verifyContent = transcriptionGuard(source, extracted, verify);
+  const verifyContent = await transcriptionGuard(source, extracted, verify);
   if (sourceUploadKind(source) === 'pdf') {
     const transcribed = new Set(extracted.transcribedPages);
     // The legacy Sources index clips extracted pages at 20,000 UTF-16 units

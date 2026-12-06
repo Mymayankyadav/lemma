@@ -6,10 +6,24 @@ export type BookKind = UploadKind | 'arxiv' | 'transcription' | 'source';
 export type Layer = 'original' | 'explained' | 'crash';
 export type WrittenLayer = Exclude<Layer, 'original'>;
 export const SCANNED_STRUCTURE_ANCHOR = 'lemma:scanned-pdf';
+const preparationPattern = /^lemma:prepared:(\d+):([a-f0-9-]{36}):([a-f0-9]{64}):/;
+
+export function preparationStamp(anchors: Iterable<string | null | undefined>) {
+  let latest: { baseVersion: number; operationId: string; fingerprint: string } | null = null;
+  for (const anchor of anchors) {
+    const match = preparationPattern.exec(anchor ?? '');
+    if (match && (!latest || Number(match[1]) > latest.baseVersion))
+      latest = { baseVersion: Number(match[1]), operationId: match[2], fingerprint: match[3] };
+  }
+  return latest;
+}
+
+export const originalSectionAnchor = (anchor: string | null | undefined) => (anchor ?? '').replace(preparationPattern, '');
 
 export function scannedPageCount(anchors: Iterable<string | null | undefined>): number | null {
   let count: number | null = null, legacy: number | null = null;
-  for (const anchor of anchors) {
+  for (const stored of anchors) {
+    const anchor = originalSectionAnchor(stored);
     if (anchor === SCANNED_STRUCTURE_ANCHOR) legacy ??= 0;
     const section = /^lemma:scanned-pdf:section:(\d+):/.exec(anchor ?? '');
     if (section) count = (count ?? 0) + Number(section[1]);

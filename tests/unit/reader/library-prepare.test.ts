@@ -5,7 +5,7 @@ import { LemmaError } from '../../../src/data';
 import { publishAuth } from '../../../src/data/authBoundary';
 import type { ReaderSectionInput } from '../../../src/data/reader';
 import { addToLibrary, prepareExisting } from '../../../src/features/reader/library/data';
-import { scannedPageCount, SCANNED_STRUCTURE_ANCHOR, type LibrarySource } from '../../../src/features/reader/library/model';
+import { preparationStamp, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, type LibrarySource } from '../../../src/features/reader/library/model';
 import { pdfDocument } from '../../../supabase/functions/reader-import/pdf';
 import { sourceHash } from '../../../supabase/functions/reader-import/source';
 import * as pdfIngest from '../../../src/pdf/ingest';
@@ -14,7 +14,7 @@ vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url', () => ({
   default: new URL('../../../node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).href,
 }));
 
-const mock = vi.hoisted(() => ({ pages: vi.fn(), original: vi.fn(), readBook: vi.fn(), sectionAnchors: vi.fn(), command: vi.fn(),
+const mock = vi.hoisted(() => ({ pages: vi.fn(), original: vi.fn(), readBook: vi.fn(), listSections: vi.fn(), sectionAnchors: vi.fn(), command: vi.fn(),
   addSource: vi.fn(), getProject: vi.fn(), photoPdf: vi.fn(), quickSave: vi.fn(), libraryOwner: vi.fn(), deviceSession: vi.fn(), liveSource: vi.fn() }));
 vi.mock('../../../src/data', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/data')>(), getApi: () => ({ addSource: mock.addSource, getProject: mock.getProject }),
@@ -23,7 +23,7 @@ vi.mock('../../../src/data/deviceSession', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/data/deviceSession')>(), readDeviceSession: mock.deviceSession,
 }));
 vi.mock('../../../src/data/mode', () => ({ getMode: () => 'live' }));
-vi.mock('../../../src/data/reader', () => ({ reader: { readBook: mock.readBook, command: mock.command } }));
+vi.mock('../../../src/data/reader', () => ({ reader: { readBook: mock.readBook, listSections: mock.listSections, command: mock.command } }));
 vi.mock('../../../src/features/reader/library/live', () => ({
   existingPages: mock.pages, originalFile: mock.original, sourceSectionAnchors: mock.sectionAnchors, libraryOwner: mock.libraryOwner,
   liveSource: mock.liveSource,
@@ -168,6 +168,80 @@ it.each([['connector', 'during indexing'], ['connector', 'during structure prepa
   expect(writtenSections()[0].body).toContain('has finitely many elements');
   expect(writtenSections()[0].body).not.toContain('has infinitely many elements');
   if (upload !== 'connector') expect(mock.original).not.toHaveBeenCalled();
+});
+
+it.each(['correction during write', 'lost write response', 'offline verification', 'newer outline before retry', 'newer outline during retry'])(
+  'recovers an unverified first structure without overwriting another editor: %s', async timing => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'write-race', projectId: path.id, path, filename: 'scan.pdf', storedName: 'scan.pdf',
+    title: 'Scanned book', short: 'scan', pageCount: 2, hasText: true, status: 'ready', sha256: 'a'.repeat(64),
+    outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  const wrong = 'Chapter 2 Applications\n\nA finite set has infinitely many elements.';
+  const correct = 'Chapter 2 Applications\n\nA finite set has finitely many elements.';
+  let body = wrong, version = 0, failVerification = timing === 'offline verification';
+  let saved: ReaderSectionInput[] = [];
+  const receipts = new Map<string, { status: string; changed: { id: string; version: number }[] }>();
+  mock.pages.mockImplementation(async () => {
+    if (version && failVerification) { failVerification = false; throw new Error('Offline during verification'); }
+    return { pageCount: 2, hasText: true, outline: [], transcribedPages: [1, 2], pages: [
+      { page: 1, label: '1', body: 'Chapter 1 Foundations\n\nThis chapter stays unchanged.' }, { page: 2, label: '2', body },
+    ] };
+  });
+  mock.readBook.mockImplementation(async () => version ? { structure_version: version } : null);
+  mock.sectionAnchors.mockImplementation(async () => saved.map(section => section.anchor));
+  mock.listSections.mockImplementation(async () => ({ nextOffset: null, rows: saved.map(section => ({ ...section,
+    minutes: { crash: section.minutes?.crash, explained: section.minutes?.explained, original: section.minutes?.original },
+  })) }));
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async input => {
+    const url = new URL(String(input));
+    expect(url.pathname).toBe('/rest/v1/command_receipts');
+    expect(url.searchParams.get('user_id')).toBe('eq.owner');
+    expect(url.searchParams.get('resource')).toBe('eq.reader_sections');
+    return Response.json({ result: receipts.get(url.searchParams.get('operation_id')!.slice(3)) });
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  mock.command.mockImplementation(async input => {
+    expect(input.expectedVersion).toBe(version);
+    if (version && timing === 'newer outline during retry') {
+      version = 300;
+      saved[1] = { ...saved[1], body: 'An outline edited by the owner.' };
+      return { status: 'conflict', changed: [], conflict: { currentVersion: version } };
+    }
+    const first = version === 0;
+    version = first ? 73 : 190;
+    body = correct;
+    saved = input.patch.sections;
+    const receipt = { status: 'ok', changed: [{ id: source.id, version }] };
+    receipts.set(input.operationId, receipt);
+    if (first && timing === 'lost write response') throw new Error('Write response lost');
+    return receipt;
+  });
+
+  if (timing === 'lost write response') await expect(prepareExisting(source, vi.fn())).rejects.toThrow('Write response lost');
+  else if (timing === 'offline verification') await expect(prepareExisting(source, vi.fn())).rejects.toThrow('Offline during verification');
+  else await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
+  expect(saved[1].body).toContain('has infinitely many elements');
+  expect(preparationStamp(saved.map(section => section.anchor))).toMatchObject({ operationId: mock.command.mock.calls[0][0].operationId });
+  expect(scannedPageCount(saved.map(section => section.anchor))).toBe(2);
+  const unchanged = { ...saved[0] };
+  if (timing === 'newer outline before retry') {
+    version = 250;
+    saved[1] = { ...saved[1], body: 'An outline edited by the owner.' };
+  }
+  await expect(prepareExisting(source, vi.fn())).resolves.toMatchObject({ sourceId: source.id });
+  expect(saved[0]).toEqual(unchanged);
+  if (timing.startsWith('newer outline')) {
+    expect(saved[1].body).toBe('An outline edited by the owner.');
+    expect(mock.command).toHaveBeenCalledTimes(timing.endsWith('before retry') ? 1 : 2);
+  } else {
+    expect(saved[1].body).toContain('has finitely many elements');
+    expect(saved[1].body).not.toContain('has infinitely many elements');
+    expect(mock.command.mock.calls[1][0].expectedVersion).toBe(73);
+    expect(mock.command.mock.calls[1][0].operationId).not.toBe(mock.command.mock.calls[0][0].operationId);
+    await prepareExisting(source, vi.fn());
+    expect(mock.command).toHaveBeenCalledTimes(2);
+  }
 });
 
 it.each(['first Read', 'new upload'])('recovers dense PDF text beyond the legacy page index on %s', async entry => {
