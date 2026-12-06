@@ -34,7 +34,7 @@ export function serveLifeEdge(req: Request): Response | Promise<Response> {
         return typeof args.handle === 'string' ? lookupStatus(db,caller,key,args.handle,signal) :
           accessWithSources(db,caller,key,signal);
       }
-      if (tool === 'browser_read' || tool === 'browser_act') return relayBrowser(db,caller,key,tool,args,signal);
+      if (tool === 'browser_read' || tool === 'browser_act') return relayBrowser(db,caller,key,tool,args,signal,undefined,notifyLifeAccess);
       if (tool === 'access' && args.op === 'request') return requestLifeAccess(db,notifyLifeAccess,caller,key,args,signal);
       return callLife(db,caller,key,tool,args,signal);
     },

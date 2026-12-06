@@ -156,6 +156,23 @@ test('Drive requests send only a committed approval reference to the push sender
   assert.deepEqual(events,['life_mcp_request_access',key]);
 });
 
+test('an unfamiliar attach notifies the committed approval without a second audited request', async () => {
+  const events = [];
+  const db = {async rpc(name,args) {
+    events.push(name);
+    assert.equal(name,'life_browser_begin');
+    assert.equal(args.p_request_key,key);
+    return {data:{code:'waiting_for_owner',requestId:session},error:null};
+  }};
+  const notify = async (owner,requestId) => {
+    assert.equal(owner,caller.owner);
+    events.push(requestId);
+  };
+  const result = await relayBrowser(db,caller,key,'browser_read',{op:'attach',code:'LMA-123'},signal,undefined,notify);
+  assert.deepEqual(result,{code:'waiting_for_owner'});
+  assert.deepEqual(events,['life_browser_begin',session]);
+});
+
 test('Stop sends the policy epoch without request details',async () => {
   const sender = {async send(token,data,options) {
     assert.equal(token,'fixture-only');

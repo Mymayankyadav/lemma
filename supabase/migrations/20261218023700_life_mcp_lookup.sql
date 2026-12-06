@@ -363,6 +363,7 @@ declare
   new_grant uuid;
   attachment_version bigint;
   enrolled_key uuid;
+  session public.life_browser_sessions;
 begin
   select * into policy from public.life_policy where user_id = p_owner and enabled for update;
   if not found then return false; end if;
@@ -387,12 +388,12 @@ begin
     ) then return false; end if;
     expiry := decided + request.requested_seconds*interval '1 second';
   else
-    select s.expires_at into expiry from public.life_browser_sessions s
+    select s.* into session from public.life_browser_sessions s
       where (s.user_id,s.id,s.device_id,s.generation,s.mode) = (p_owner,p_session,p_device,policy.generation,metadata.kind)
         and s.device_key_id = enrolled_key and s.ended_at is null and s.expires_at > decided
         and (s.client_id is null or s.client_id = request.client_id) for update;
     if not found then return false; end if;
-    expiry := least(expiry,decided+request.requested_seconds*interval '1 second');
+    expiry := least(session.expires_at,decided+request.requested_seconds*interval '1 second');
   end if;
   update public.life_access_requests set decision = 'approved',decided_at = decided where (user_id,id) = (p_owner,p_request);
   insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
@@ -402,11 +403,21 @@ begin
       where (user_id,id) = (p_owner,p_session) and client_id is null;
     insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id)
       values (p_owner,enrolled_key,request.client_id) on conflict do nothing;
-    attachment_version := lemma_life.advance_browser_attachment(p_owner,p_session);
-    insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version)
-      values (p_owner,p_session,request.client_id,request.scope,new_grant,attachment_version) on conflict (user_id,session_id)
+    -- An unfamiliar client's first approval must not consume the code the owner
+    -- just shared. Renewing an existing attachment still revokes its old work.
+    if session.state = 'waiting_for_chat' and not exists (select 1 from lemma_life.browser_bindings b
+      where (b.user_id,b.session_id) = (p_owner,p_session)) then
+      select v.version into attachment_version from lemma_life.browser_attachment_versions v
+        where (v.user_id,v.session_id) = (p_owner,p_session) and exists (
+          select 1 from lemma_life.browser_attach_codes c where (c.user_id,c.session_id,c.attachment_version) =
+            (p_owner,p_session,v.version) and c.consumed_at is null and c.expires_at > decided);
+    end if;
+    if attachment_version is null then attachment_version := lemma_life.advance_browser_attachment(p_owner,p_session); end if;
+    insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version,allow_history)
+      values (p_owner,p_session,request.client_id,request.scope,new_grant,attachment_version,session.allow_history) on conflict (user_id,session_id)
       do update set client_id = excluded.client_id,scope = excluded.scope,grant_id = excluded.grant_id,
-        attachment_version = excluded.attachment_version,snapshot_ref = null,snapshot_targets = '{}'::jsonb,allow_history = false;
+        attachment_version = excluded.attachment_version,snapshot_ref = null,snapshot_targets = '{}'::jsonb,
+        allow_history = excluded.allow_history;
   end if;
   insert into lemma_life.mcp_approval_devices(user_id,request_id,device_id,device_key_id)
     values (p_owner,p_request,p_device,enrolled_key);
@@ -453,6 +464,7 @@ returns public.life_device_commands language plpgsql set search_path = '' as $$
 declare
   command public.life_device_commands;
   binding record;
+  session public.life_browser_sessions;
 begin
   perform 1 from public.life_policy where user_id = p_owner and enabled for share;
   if not found then return null; end if;
@@ -481,11 +493,23 @@ begin
           (b.user_id,b.session_id,b.attachment_version)
       where (b.user_id,b.command_id) = (p_owner,p_command) and b.released_at is null;
   end if;
-  if not found or command.grant_id is distinct from binding.grant_id or not exists (select 1 from public.life_browser_sessions s
+  if not found or command.grant_id is distinct from binding.grant_id then return null; end if;
+  select s.* into session from public.life_browser_sessions s
     where (s.user_id,s.id,s.device_id,s.device_key_id,s.generation) =
       (p_owner,binding.session_id,command.device_id,command.device_key_id,command.generation)
       and (s.client_id = binding.client_id or (command.kind = 'attach' and s.client_id is null))
-      and s.ended_at is null and s.expires_at > clock_timestamp()) then return null; end if;
+      and s.ended_at is null and s.expires_at > clock_timestamp() for share;
+  if not found then return null; end if;
+  if command.kind <> 'lookup' and (
+    session.state in ('paused','handed_over') or (command.kind <> 'attach' and session.state <> 'active')
+    or (command.kind = 'history' and (not session.allow_history or not exists (
+      select 1 from lemma_life.browser_bindings b where (b.user_id,b.session_id,b.client_id) =
+        (p_owner,session.id,binding.client_id) and b.allow_history)))
+  ) then
+    update public.life_device_commands set status = 'cancelled'
+      where (user_id,id) = (p_owner,p_command) and status in ('queued','claimed');
+    return null;
+  end if;
   if not exists (select 1 from public.life_clients c where (c.user_id,c.id) = (p_owner,binding.client_id)
     and (lemma_life.mcp_actor(p_owner,c.oauth_client_id,binding.calling_session,ceil(extract(epoch from command.expires_at))::bigint)).status = 'active'
     and lemma_life.grant_allows(p_owner,c.id,binding.grant_id,binding.scope,c.oauth_client_id,binding.calling_session)) then
@@ -515,8 +539,6 @@ begin
   if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
   command := lemma_life.live_phone_command(owner_id,p_command);
   if command.id is null or command.device_id is distinct from p_device then return null; end if;
-  if command.kind = 'act' and not exists (select 1 from public.life_browser_sessions s
-    where (s.user_id,s.id,s.state) = (owner_id,command.session_id,'active') for share) then next_status := 'cancelled'; end if;
   update public.life_device_commands set status = next_status
     where (user_id,id,status,version) = (owner_id,p_command,'queued',p_expected_version)
     returning * into command;

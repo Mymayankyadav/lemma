@@ -1,6 +1,7 @@
 -- Run in the disposable Life harness after the known security fixture.
 begin;
 create temp table relay_test as select *,gen_random_uuid() as call_key,gen_random_uuid() as stopped_key,
+  gen_random_uuid() as auto_attach_key,gen_random_uuid() as history_key,
   gen_random_uuid() as older_key,gen_random_uuid() as newer_key,
   gen_random_uuid() as snapshot_key,gen_random_uuid() as fresh_key,gen_random_uuid() as action_key,
   gen_random_uuid() as pause_snapshot_key,gen_random_uuid() as pause_action_key,
@@ -8,6 +9,8 @@ create temp table relay_test as select *,gen_random_uuid() as call_key,gen_rando
   '99000000-0000-4000-8000-000000000001'::uuid as phone,'99000000-0000-4000-8000-000000000002'::uuid as browser
   from life_test.security_chat;
 grant select on relay_test to service_role,authenticated;
+update public.life_browser_sessions s set allow_history = true
+  from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
 with approved as (
   insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
     select owner,(chat->>'client')::uuid,'life.browser',900,0,now(),now()+interval '10 minutes','approved',clock_timestamp() from relay_test
@@ -53,14 +56,22 @@ reset role;
 update lemma_life.browser_attach_codes set expires_at = clock_timestamp()-interval '1 second' where attach_ref = 'attach-expired';
 set local role service_role;
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-456"}')->>'code' = 'expired','expired code refuses attach');
-select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-123','attach-fixture',false),
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-123','attach-fixture',true),
   'phone registers an attach code') from relay_test;
-select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-123"}')->>'code' = 'waiting_for_owner',
+select pg_temp.browser_begin(auto_attach_key,'attach','{"attach_ref":"LMA-123"}') as initial_attach from relay_test \gset
+select life_test.ok(:'initial_attach'::jsonb->>'code' = 'waiting_for_owner',
   'an unfamiliar client cannot use an unbound attach code');
 select public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from now()+interval '2 minutes')::bigint,approval_key,
   '{"op":"request","kind":"drive","task":"Read the sample"}')#>>'{value,requestId}' as drive_request
   from relay_test \gset
+select life_test.ok(:'initial_attach'::jsonb->>'requestId' = :'drive_request',
+  'the first attach creates the same pending approval as an explicit request');
+reset role;
+select life_test.ok((select count(*) from public.life_grant_uses a where a.request_key = f.auto_attach_key) = 1
+  and exists (select 1 from lemma_life.mcp_call_details a where (a.user_id,a.request_key,a.tool,a.operation) =
+    (f.owner,f.auto_attach_key,'browser_read','attach')),
+  'the automatic approval retains exactly one browser-call receipt') from relay_test f;
 set local role authenticated;
 select life_test.claim('security-fixture');
 select life_test.ok(public.life_phone_pending_access(phone) @> jsonb_build_array(
@@ -81,17 +92,21 @@ select life_test.ok(public.life_phone_decide_access(owner,phone,:'drive_request'
   'the owner approves the unfamiliar client on the phone') from relay_test;
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'snapshot','{}')->>'code' = 'denied',
   'phone approval still requires a successful attach before browser reads');
-select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-127','attach-fixture',false),
-  'issue a fresh code for the approved attachment') from relay_test;
 reset role;
+select life_test.ok((select b.allow_history from lemma_life.browser_bindings b
+  where (b.user_id,b.session_id) = (f.owner,f.browser)),
+  'the approval binding inherits the owner session history switch') from relay_test f;
 select life_test.ok((select expires_at from lemma_life.browser_attach_codes where consumed_at is null) <= clock_timestamp()+interval '5 minutes',
   'attach expires within five minutes');
 set local role service_role;
-select life_test.ok(pg_temp.browser_begin(call_key,'attach','{"attach_ref":"LMA-127"}')#>>'{command,args,attach_ref}' = 'attach-fixture',
-  'attach queues only the phone reference') from relay_test;
-select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-127"}')->>'code' = 'refused',
+select life_test.ok(pg_temp.browser_begin(call_key,'attach','{"attach_ref":"LMA-123"}')#>>'{command,args,attach_ref}' = 'attach-fixture',
+  'the original code still queues the approved phone reference') from relay_test;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-123"}')->>'code' = 'refused',
   'attach code is single-use before the phone responds');
 reset role;
+update public.life_browser_sessions s set attach_code_hash = sha256(convert_to('legacy-code','UTF8')),
+  attach_expires_at = s.started_at + interval '5 minutes'
+  from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
 select life_test.ok((select c.client_id = (f.chat->>'client')::uuid and g.request_id = :'drive_request'::uuid
   from lemma_life.browser_attach_codes c join public.life_grants g on (g.user_id,g.id) = (c.user_id,c.grant_id)
   where (c.user_id,c.attach_ref) = (f.owner,'attach-fixture') and c.client_id is not null),
@@ -109,7 +124,20 @@ select life_test.ok(pg_temp.browser_release(call_key)#>>'{value,session}' = brow
 select life_test.ok((select count(*) from public.life_grant_uses a where a.request_key = f.call_key) = 1,
   'successful attach is audited once') from relay_test f;
 select life_test.ok(pg_temp.browser_release(call_key)->>'code' = 'expired','result cannot be released twice') from relay_test;
-select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-124','older-attach',false),'register older attempt') from relay_test;
+select life_test.ok(pg_temp.browser_begin(history_key,'history','{}') ? 'command',
+  'the owner history opt-in authorizes a history command') from relay_test;
+reset role;
+select life_test.ok(s.state = 'active' and s.attach_code_hash is null and s.attach_expires_at is null,
+  'signed attach releases the waiting session and retires its legacy code')
+  from public.life_browser_sessions s join relay_test f on (s.user_id,s.id) = (f.owner,f.browser);
+update public.life_browser_sessions s set allow_history = false
+  from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
+select life_test.ok(not pg_temp.complete_browser(history_key,'{"kind":"history","entries":[]}'),
+  'disabling history before claim prevents the queued read') from relay_test;
+set local role service_role;
+select life_test.ok(pg_temp.browser_release(history_key)->>'code' = 'denied',
+  'the history denial releases no content') from relay_test;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-124','older-attach',true),'register older attempt') from relay_test;
 select life_test.ok(pg_temp.browser_begin(older_key,'attach','{"attach_ref":"LMA-124"}') ? 'command','queue the older attempt') from relay_test;
 select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-125','newer-attach',false),'issue a new version') from relay_test;
 select life_test.ok(pg_temp.browser_begin(newer_key,'attach','{"attach_ref":"LMA-125"}') ? 'command','queue the newer attempt') from relay_test;
@@ -124,7 +152,74 @@ select life_test.ok(pg_temp.complete_browser(newer_key,jsonb_build_object('kind'
 set local role service_role;
 select life_test.ok(pg_temp.browser_release(newer_key)#>>'{value,session}' = browser::text,'the newest attachment is bound') from relay_test;
 select life_test.ok(pg_temp.browser_release(older_key)->>'code' = 'expired','a late attach cannot overwrite a newer binding') from relay_test;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'history','{}')->>'code' = 'denied',
+  'an attach option cannot enable history against the owner session switch');
 reset role;
+select life_test.ok(not c.allow_history,'attach history cannot widen the session permission')
+  from lemma_life.browser_attach_codes c join relay_test f on c.user_id = f.owner where c.attach_ref = 'older-attach';
+
+-- Owner takeover blocks page content at enqueue, claim, upload and release.
+do $$
+declare
+  f relay_test;
+  paused_state text;
+  op text;
+  call_id uuid;
+  command_id uuid;
+  auth_session uuid;
+  enrolled_key text;
+  response jsonb;
+  private_page jsonb;
+begin
+  select * into strict f from relay_test;
+  select o.session_id,d.key_id into auth_session,enrolled_key from life_test.owners o
+    join public.life_device_keys d on (d.user_id,d.app_device_id,d.purpose) = (o.id,f.phone,'device') where o.id = f.owner;
+  private_page := jsonb_build_object('kind','snapshot','document',jsonb_build_object('session_id',f.browser,
+    'snapshot_ref','paused-private','summary','Owner private page','targets','[]'::jsonb));
+  foreach paused_state in array array['paused','handed_over'] loop
+    update public.life_browser_sessions set state = paused_state where (user_id,id) = (f.owner,f.browser);
+    foreach op in array array['snapshot','next','tabs','history'] loop
+      call_id := gen_random_uuid();
+      response := pg_temp.browser_begin(call_id,op,'{}');
+      perform life_test.ok(response = jsonb_build_object('code',paused_state),
+        'owner takeover denies ' || op || ' before enqueue');
+      perform life_test.ok(not exists (select 1 from lemma_life.browser_calls where request_key = call_id),
+        'takeover denial creates no device command');
+    end loop;
+
+    update public.life_browser_sessions set state = 'active' where (user_id,id) = (f.owner,f.browser);
+    call_id := gen_random_uuid();
+    perform life_test.ok(pg_temp.browser_begin(call_id,'snapshot','{}') ? 'command','active snapshot queues');
+    update public.life_browser_sessions set state = paused_state where (user_id,id) = (f.owner,f.browser);
+    perform life_test.ok(not pg_temp.complete_browser(call_id,private_page),'takeover prevents queued content from being claimed');
+    perform life_test.ok(pg_temp.browser_release(call_id) = jsonb_build_object('code',paused_state),
+      'claim denial releases the takeover outcome only');
+
+    update public.life_browser_sessions set state = 'active' where (user_id,id) = (f.owner,f.browser);
+    call_id := gen_random_uuid();
+    response := pg_temp.browser_begin(call_id,'snapshot','{}');
+    command_id := (response#>>'{command,command_id}')::uuid;
+    perform life_test.ok(public.life_phone_command(f.phone,command_id,1) is not null,'active phone claims the read');
+    update public.life_browser_sessions set state = paused_state where (user_id,id) = (f.owner,f.browser);
+    perform life_test.ok(not public.life_record_phone_result(f.owner,auth_session,command_id,enrolled_key,
+      date_trunc('second',clock_timestamp()),'done',private_page,2,sha256(convert_to(private_page::text,'UTF8')),
+      decode('3006020101020102','hex')),'takeover rejects upload after claim');
+    perform life_test.ok(pg_temp.browser_release(call_id) = jsonb_build_object('code',paused_state),
+      'upload denial releases no private page');
+
+    update public.life_browser_sessions set state = 'active' where (user_id,id) = (f.owner,f.browser);
+    call_id := gen_random_uuid();
+    perform pg_temp.browser_begin(call_id,'snapshot','{}');
+    perform life_test.ok(pg_temp.complete_browser(call_id,private_page),'active phone completes a signed page');
+    update public.life_browser_sessions set state = paused_state where (user_id,id) = (f.owner,f.browser);
+    perform life_test.ok(pg_temp.browser_release(call_id) = jsonb_build_object('code',paused_state),
+      'takeover prevents release of an already signed private page');
+    perform life_test.ok(exists (select 1 from lemma_life.mcp_call_details where request_key = call_id and outcome = paused_state),
+      'takeover is audited before the denied result returns');
+  end loop;
+  update public.life_browser_sessions set state = 'active' where (user_id,id) = (f.owner,f.browser);
+end
+$$;
 insert into auth.sessions(id,user_id,oauth_client_id,created_at)
   select revoked_session,owner,(chat->>'oauth')::uuid,now()-interval '3 minutes' from relay_test;
 insert into lemma_life.connection_revocations(user_id,client_id,revoked_at,reconnected_at)
