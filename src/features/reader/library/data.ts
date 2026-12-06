@@ -69,7 +69,7 @@ export async function loadLibrary(): Promise<LibraryData> {
   };
 }
 
-interface ContentGuard { fingerprint: string; check: () => Promise<void> }
+interface ContentGuard { fingerprint: string; check: () => Promise<void>; physicalPageCount?: number }
 
 async function preparationVersion(sourceId: string, operationId: string, verify: () => void): Promise<number | null> {
   const { db, userId, verify: verifyOwner } = await libraryOwner();
@@ -169,7 +169,8 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
       verify();
     } else {
       const marked = sections[changed];
-      marked.anchor = `lemma:prepared:${current?.structure_version ?? 0}:${operationId}:${verifyContent.fingerprint}:${originalSectionAnchor(marked.anchor)}`;
+      const physical = verifyContent.physicalPageCount ? `pdf-pages:${verifyContent.physicalPageCount}:` : '';
+      marked.anchor = `lemma:prepared:${current?.structure_version ?? 0}:${operationId}:${verifyContent.fingerprint}:${physical}${originalSectionAnchor(marked.anchor)}`;
     }
   }
   await verifyContent?.check();
@@ -320,7 +321,8 @@ async function fromPdfOriginal(source: LibrarySource, file: File, verify: () => 
   const complete = mergePdfPages(full, saved, sourceUploadKind(current) === 'pdf');
   // A rendered PDF can be attached to a Source whose index still contains its
   // original logical text pages. Keep that index usable in Sources and the connector.
-  const logicalIndex = sourceUploadKind(current) !== 'pdf' && (saved.pages.length > 0 || (current.pageCount ?? 0) > 0);
+  const logicalIndex = saved.pageCount > full.pageCount ||
+    (sourceUploadKind(current) !== 'pdf' && (saved.pages.length > 0 || (current.pageCount ?? 0) > 0));
   const { db, userId, verify: verifyOwner } = await libraryOwner();
   verify();
   const completed = await saveSourceText(db, userId, source.id, logicalIndex ? saved : complete,
@@ -328,7 +330,8 @@ async function fromPdfOriginal(source: LibrarySource, file: File, verify: () => 
       ...(logicalIndex ? { preserveIndex: true } : { originalPageCount: full.pageCount }) });
   verifyOwner();
   if (!completed) throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
-  return { ...await preparedPdf(full.hasText, complete), verifyContent: await transcriptionGuard(current, saved, verify) };
+  return { ...await preparedPdf(full.hasText, complete),
+    verifyContent: { ...await transcriptionGuard(current, saved, verify), physicalPageCount: full.pageCount } };
 }
 
 async function prepareSource(initialSource: LibrarySource, update: Update, verify: () => void, original?: File): Promise<Result> {
@@ -349,7 +352,7 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
     // Connector attachments may remain extracting after save_pages commits a
     // transcription. Its saved provenance distinguishes them from an upload
     // whose ordinary extraction is still in progress.
-    if (source.status === 'extracting' && sourceUploadKind(source) === 'pdf') {
+    if (source.status === 'extracting' && sourceUploadKind(source) === 'pdf' && source.sha256 == null) {
       indexed = await sourcePages(source);
       verify();
     }

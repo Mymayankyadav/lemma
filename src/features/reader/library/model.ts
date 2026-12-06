@@ -6,14 +6,15 @@ export type BookKind = UploadKind | 'arxiv' | 'transcription' | 'source';
 export type Layer = 'original' | 'explained' | 'crash';
 export type WrittenLayer = Exclude<Layer, 'original'>;
 export const SCANNED_STRUCTURE_ANCHOR = 'lemma:scanned-pdf';
-const preparationPattern = /^lemma:prepared:(\d+):([a-f0-9-]{36}):([a-f0-9]{64}):/;
+const preparationPattern = /^lemma:prepared:(\d+):([a-f0-9-]{36}):([a-f0-9]{64}):(?:pdf-pages:(\d+):)?/;
 
 export function preparationStamp(anchors: Iterable<string | null | undefined>) {
-  let latest: { baseVersion: number; operationId: string; fingerprint: string } | null = null;
+  let latest: { baseVersion: number; operationId: string; fingerprint: string; physicalPageCount?: number } | null = null;
   for (const anchor of anchors) {
     const match = preparationPattern.exec(anchor ?? '');
     if (match && (!latest || Number(match[1]) > latest.baseVersion))
-      latest = { baseVersion: Number(match[1]), operationId: match[2], fingerprint: match[3] };
+      latest = { baseVersion: Number(match[1]), operationId: match[2], fingerprint: match[3],
+        ...(Number.isSafeInteger(Number(match[4])) && Number(match[4]) > 0 ? { physicalPageCount: Number(match[4]) } : {}) };
   }
   return latest;
 }
@@ -220,13 +221,14 @@ function savedBooks(data: LibraryData): LibraryBook[] {
     const incomplete = chapters.findIndex(chapter => !complete(chapter, 'explained') || !complete(chapter, 'crash'));
     const scanPageCount = scannedPageCount(sections.map(section => section.anchor));
     const physicalPages = sections.reduce((last, section) => Math.max(last, section.pageTo ?? section.pageFrom ?? 0), 0);
+    const stamp = preparationStamp((preparations.get(source.id) ?? []).map(section => section.anchor));
     return {
       source, kind, sections, chapters, lastRead, written,
       theoremCount: sections.filter(section => theoremKinds.has(section.kind)).length,
-      pageCount: sourceUploadKind(source) !== 'pdf' && physicalPages > 0 ? physicalPages : source.pageCount,
+      pageCount: stamp?.physicalPageCount ?? (sourceUploadKind(source) !== 'pdf' && physicalPages > 0 ? physicalPages : source.pageCount),
       awaitingTranscription: scanPageCount === 0,
       scanPageCount,
-      preparationOperationId: preparationStamp((preparations.get(source.id) ?? []).map(section => section.anchor))?.operationId,
+      preparationOperationId: stamp?.operationId,
       progress: units.length ? Math.round(100 * units.filter(section => read.has(section.id)).length / units.length) : 0,
       preparation: {
         total: chapters.length,

@@ -230,6 +230,38 @@ export async function indexedText(indexed: IngestResult & { transcribedPages: nu
       const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
       if (hash === sha) return value;
     }
+    if (kind === 'md') {
+      // A document can mix hard cuts with full-length paragraphs. Only accept
+      // a mixed reconstruction when its original checksum proves every choice.
+      const cuts = joins.flatMap((join, index) => join ? [index] : []);
+      function* masks() {
+        if (cuts.length <= 7) {
+          for (let mask = 1; mask < 2 ** cuts.length - 1; mask++) {
+            const candidate = joins.map(() => false);
+            cuts.forEach((cut, bit) => { candidate[cut] = !!(mask & (2 ** bit)); });
+            yield candidate;
+          }
+        } else {
+          // Large indexes cannot be searched exponentially. Prioritize single
+          // deviations from either extreme and bound the additional hashing.
+          for (const cut of cuts.slice(0, 64)) {
+            const spacedMask = joins.map(() => false), closedMask = joins.slice();
+            spacedMask[cut] = true; closedMask[cut] = false;
+            yield spacedMask; yield closedMask;
+          }
+        }
+      }
+      let budget = 128 * 1024 * 1024;
+      mixed: for (const ending of ['\n', '\r\n', '\r']) for (const suffix of ['', ending]) for (const mask of masks()) {
+        const value = text(mask).replaceAll('\n', ending) + suffix;
+        const bytes = new TextEncoder().encode(value);
+        if (bytes.byteLength > budget) break mixed;
+        budget -= bytes.byteLength;
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+        if (hash === sha) return value;
+      }
+    }
   }
   const samePages = (read: IngestResult) => read.pages.length === pages.length && read.pages.every((page, index) => page.body === pages[index].body);
   if (kind === 'tex') {

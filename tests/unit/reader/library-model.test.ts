@@ -23,6 +23,16 @@ describe('Library model', () => {
     expect(books.find(book => book.source.id === legacy.id)?.source.pageCount).toBe(2);
     expect(books.find(book => book.source.id === pdf.id)?.pageCount).toBe(20);
   });
+  it('retains a confirmed PDF count separately from its editable Source index and later outline edits', () => {
+    const pdf = { ...source('attached', 'notes.pdf'), pageCount: 2 };
+    const anchor = `lemma:prepared:0:10000000-0000-4000-8000-000000000001:${'a'.repeat(64)}:pdf-pages:1:${SCANNED_STRUCTURE_ANCHOR}:section:1:chapter`;
+    const data = { sources: [pdf], sections: [], layers: [], progress: [], positions: [],
+      preparationAnchors: [{ sourceId: pdf.id, anchor }] };
+    expect(libraryBooks(data).books[0]).toMatchObject({ pageCount: 1, source: { pageCount: 2 } });
+    expect(preparationStamp([anchor])?.physicalPageCount).toBe(1);
+    expect(originalSectionAnchor(anchor)).toBe(`${SCANNED_STRUCTURE_ANCHOR}:section:1:chapter`);
+    expect(scannedPageCount([anchor])).toBe(1);
+  });
   it.each([
     ['2026-12-05T12:00:00+00:00', '2026-12-05T12:00:00.123456+00:00'],
     ['2026-12-05T12:00:00.123455+00:00', '2026-12-05T12:00:00.123456+00:00'],
@@ -180,6 +190,8 @@ describe('Reader document to a structure replace', () => {
     '# Foundations\n\n' + 'A'.repeat(8_000) + '# This is prose\n\nExample.',
     '# Foundations\n\n' + 'A'.repeat(8_000) + '\n\n## Another section\n\nExample.',
     '# Foundations\n\n' + 'A'.repeat(8_000) + '\n\n### Actual subject',
+    '# Foundations\n\n' + 'A'.repeat(8_000) + '### This is prose\n\n' + 'B'.repeat(8_000) + '\n\n### Real heading',
+    '# Foundations\n\n' + 'A'.repeat(8_000) + '\n\n### Real heading\n\n' + 'B'.repeat(8_000) + '### This is prose',
     '# Foundations\n\n' + 'A'.repeat(7_999) + '𝑥# This is prose',
     '# Foundations\n\n```text\n' + 'A'.repeat(10_000) + '\n```',
   ])('reconstructs indexed Markdown without changing its confirmed bytes %#', async body => {
@@ -198,7 +210,7 @@ describe('Reader document to a structure replace', () => {
   });
 
   it.each(['\r\n', '\r'])('recovers a hard Markdown cut using the original %j line-ending checksum', async ending => {
-    const body = ('# Foundations\n\n' + 'A'.repeat(8_000) + '### This is prose\n\nA second paragraph.\n').replaceAll('\n', ending);
+    const body = ('# Foundations\n\n' + 'A'.repeat(8_000) + '### This is prose\n\n' + 'B'.repeat(8_000) + '\n\n### Real heading\n').replaceAll('\n', ending);
     const indexed = { ...splitTextSource(body, 'md'), transcribedPages: [] };
     expect(await indexedMarkdown(indexed, await sourceHash(new Blob([body])))).toBe(body);
   });

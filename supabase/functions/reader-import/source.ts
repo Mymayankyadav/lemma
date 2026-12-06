@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { sourcePdf, type ReaderOriginalExtension } from './original.ts';
+import { readerOriginal, sourcePdf, type ReaderOriginalExtension } from './original.ts';
 
 export type { ReaderOriginalExtension } from './original.ts';
 
@@ -98,23 +98,44 @@ export async function storeOriginal(
   const sourceId = row.id, path = `${owner}/${sourceId}.pdf`;
   const bucket = db.storage.from('sources');
   const current = () => matching().eq('id', sourceId).maybeSingle();
+  const verifyOriginal = async (candidate: Reservation) => {
+    const conflict = () => new SourceUploadConflict('This source already has a different original file. Choose another Path to keep both originals.');
+    if (candidate.storage_path !== path) throw conflict();
+    const saved = checked(await bucket.download(path));
+    let original: Blob;
+    try { original = await readerOriginal(saved, candidate.filename); }
+    catch { throw conflict(); }
+    if ((upload.extension !== 'pdf' && original === saved) || original.size !== upload.file.size || await sourceHash(original) !== sha)
+      throw conflict();
+  };
+  const uploadOriginal = async (candidate: Reservation) => {
+    const result = await bucket.upload(path, stored, { upsert: false, contentType: 'application/pdf' });
+    // A lost upload reply or a sibling can leave an object behind. Size alone
+    // cannot prove its contents, including for legacy Sources with an old hash.
+    if (result.error) {
+      try { await verifyOriginal({ ...candidate, storage_path: path }); }
+      catch (error) {
+        if (error instanceof SourceUploadConflict) throw error;
+        throw new Error(result.error.message);
+      }
+    }
+  };
   if (row.status === 'ready') {
-    if (row.storage_path) return sourceId;
+    if (row.storage_path) { await verifyOriginal(row); return sourceId; }
     // Legacy Sources stores TeX as indexed text only. Reuse its identity and
     // transcription, while attaching the identical original required by import.
     if (upload.extension !== 'tex' || !/\.(tex|latex|ltx)$/i.test(row.filename) || row.bytes !== upload.file.size)
       throw new SourceUploadConflict('This file already exists without a compatible original upload. Check it under Sources on its Path.');
-    const result = await bucket.upload(path, stored, { upsert: false, contentType: 'application/pdf' });
-    if (result.error) {
-      const info = await bucket.info(path);
-      if (info.error || info.data?.size !== stored.size) throw new Error(result.error.message);
-    }
+    await uploadOriginal(row);
     const attached = await db.from('sources').update({ storage_path: path, bytes: stored.size })
       .eq('user_id', owner).eq('id', sourceId).eq('sha256', sha).eq('status', 'ready')
       .eq('version', row.version).is('storage_path', null).select('id').maybeSingle();
     if (attached.error) throw new Error(attached.error.message);
     const latest = checked(await current()) as Reservation;
-    if (latest.status === 'ready' && latest.storage_path === path && latest.bytes === stored.size) return sourceId;
+    if (latest.status === 'ready' && latest.storage_path === path && latest.bytes === stored.size) {
+      await verifyOriginal(latest);
+      return sourceId;
+    }
     throw new SourceUploadConflict('This source changed while its original was being attached. Try adding the same file again.');
   }
   // Do not take over the ordinary PDF uploader or a differently wrapped native file.
@@ -126,11 +147,7 @@ export async function storeOriginal(
     throw new SourceUploadConflict('This file has an unfinished upload. Check it under Sources on its Path.');
 
   try {
-    const result = await bucket.upload(path, stored, { upsert: false, contentType: 'application/pdf' });
-    if (result.error) {
-      const info = await bucket.info(path);
-      if (info.error || info.data?.size !== stored.size) throw new Error(result.error.message);
-    }
+    await uploadOriginal(row);
     if (row.status === 'uploading') {
       const started = await db.from('sources').update({ storage_path: path, status: 'extracting' })
         .eq('user_id', owner).eq('id', sourceId).eq('sha256', sha)
@@ -138,7 +155,7 @@ export async function storeOriginal(
       if (started.error) throw new Error(started.error.message);
     }
     row = checked(await current()) as Reservation;
-    if (row.status === 'ready') return sourceId;
+    if (row.status === 'ready') { await verifyOriginal(row); return sourceId; }
     if (row.status !== 'extracting' || row.storage_path !== path)
       throw new SourceUploadConflict('This upload changed. Try adding the same file again.');
     if (extracted) await indexSourcePages(db, owner, sourceId, extracted);
@@ -149,7 +166,15 @@ export async function storeOriginal(
       .eq('sha256', sha).eq('status', 'extracting').eq('version', row.version).select('id').maybeSingle());
     return sourceId;
   } catch (error) {
-    try { if ((await current()).data?.status === 'ready') return sourceId; } catch { /* Keep the original failure. */ }
+    if (!(error instanceof SourceUploadConflict)) {
+      try {
+        const latest = (await current()).data as Reservation | null;
+        if (latest?.status === 'ready') { await verifyOriginal(latest); return sourceId; }
+      } catch (recoveryError) {
+        if (recoveryError instanceof SourceUploadConflict) throw recoveryError;
+        // Keep the original transient failure.
+      }
+    }
     // Keep the reservation resumable. Aborting it could delete another identical
     // request's in-flight object or pages, which do not advance the source version.
     throw error;

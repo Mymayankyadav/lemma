@@ -394,13 +394,18 @@ it.each(['tex', 'md', 'epub'])('prepares a rendered PDF attached to a legacy %s 
   expect(metadata).not.toHaveBeenCalled();
 });
 
-it.each([{ transcribedPages: [], pending: false }, { transcribedPages: [1, 2], pending: false }, { transcribedPages: [1, 2], pending: true }])(
-  'keeps rendered PDF bounds physical and preserves editable legacy index rows: %j', async ({ transcribedPages, pending }) => {
+it.each([
+  { extension: 'tex', transcribedPages: [], pending: false },
+  { extension: 'tex', transcribedPages: [1, 2], pending: false },
+  { extension: 'md', transcribedPages: [1, 2], pending: true },
+  { extension: 'pdf', transcribedPages: [1, 2], pending: false },
+  { extension: 'pdf', transcribedPages: [1, 2], pending: true },
+])('keeps rendered PDF bounds physical and preserves editable legacy index rows: %j', async ({ extension, transcribedPages, pending }) => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
   const outline = [{ title: 'Probability', page: 1, level: 1 }, { title: 'Examples', page: 2, level: 1 }];
-  const source: LibrarySource = { id: 'rendered-physical', projectId: path.id, path, filename: pending ? 'notes.md' : 'notes.tex', storedName: 'rendered-physical.pdf',
-    title: 'Notes', short: 'notes', pageCount: 2, hasText: true, status: pending ? 'extracting' : 'ready', sha256: 'a'.repeat(64), outline, createdAt: '2026-12-05T00:00:00Z' };
+  const source: LibrarySource = { id: 'rendered-physical', projectId: path.id, path, filename: `notes.${extension}`, storedName: 'rendered-physical.pdf',
+    title: 'Notes', short: 'notes', pageCount: 2, hasText: true, status: pending ? 'extracting' : 'ready', sha256: extension === 'pdf' ? null : 'a'.repeat(64), outline, createdAt: '2026-12-05T00:00:00Z' };
   const pages = [
     { page: 1, label: '1', body: transcribedPages.length ? 'Chapter 1 Probability\n\nAuthoritative physical transcription.' : '\\section{Probability} Legacy text.' },
     { page: 2, label: '2', body: '\\section{Examples} Archival logical page only.' },
@@ -437,6 +442,7 @@ it.each([{ transcribedPages: [], pending: false }, { transcribedPages: [1, 2], p
   expect(archival).toEqual(new Map(pages.map(page => [page.page, page.body])));
   expect(archival.has(2)).toBe(true);
   expect(storedSource.page_count).toBeGreaterThanOrEqual(2);
+  expect(preparationStamp(writtenSections().map(section => section.anchor))?.physicalPageCount).toBe(1);
 });
 
 it('first Read keeps a long indexed Markdown line within its original chapter', async () => {
@@ -607,6 +613,30 @@ it('waits for an extracting browser upload that has no committed transcription',
 
   await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
   expect(mock.command).not.toHaveBeenCalled();
+  expect(mock.original).not.toHaveBeenCalled();
+});
+
+it('waits for every browser PDF index batch even if an earlier page has a transcription', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'batched-pdf', projectId: path.id, path, filename: 'notes.pdf',
+    title: 'Notes', short: 'notes', pageCount: 51, hasText: true, status: 'extracting', sha256: 'a'.repeat(64),
+    outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  const pages = Array.from({ length: 50 }, (_, index) => ({ page: index + 1, label: String(index + 1),
+    body: index ? 'Original indexed text.' : 'Chapter 1 Foundations\n\nA checked transcription.' }));
+  mock.liveSource.mockResolvedValue(source);
+  mock.pages.mockImplementation(async () => ({ pageCount: 51, hasText: true, outline: [], transcribedPages: [1], pages: pages.slice() }));
+  mock.readBook.mockResolvedValue(null); mock.command.mockResolvedValue({ status: 'ok' });
+  await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
+  expect(mock.command).not.toHaveBeenCalled();
+  source.status = 'ready';
+  pages.push({ page: 51, label: '51', body: 'Chapter 2 Applications\n\nTheorem 2.1 (Boundary): Every set qualifies.' });
+  await prepareExisting(source, vi.fn());
+  expect(mock.command).toHaveBeenCalledOnce();
+  expect(writtenSections()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ title: 'Applications', page_from: 51, page_to: 51 }),
+    expect.objectContaining({ title: 'Theorem 2.1 Boundary', page_from: 51 }),
+  ]));
   expect(mock.original).not.toHaveBeenCalled();
 });
 

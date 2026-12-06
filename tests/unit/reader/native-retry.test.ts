@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
-import { saveSourceText, sourceHash, storeOriginal } from '../../../supabase/functions/reader-import/source';
-import { readerOriginal } from '../../../supabase/functions/reader-import/original';
+import { saveSourceText, sourceHash, SourceUploadConflict, storeOriginal } from '../../../supabase/functions/reader-import/source';
+import { readerOriginal, sourcePdf } from '../../../supabase/functions/reader-import/original';
 
 const owner = '11111111-1111-4111-8111-111111111111';
 const pathId = '22222222-2222-4222-8222-222222222222';
@@ -22,6 +22,9 @@ function fixture() {
     if (url.pathname.includes('/storage/v1/object/info/'))
       return state.stored ? Response.json({ size: state.stored.size }) : Response.json({ message: 'Not found' }, { status: 404 });
     if (url.pathname.startsWith('/storage/')) {
+      if (method === 'GET') return state.stored
+        ? new Response(state.stored, { headers: { 'Content-Type': 'application/pdf' } })
+        : Response.json({ message: 'Not found' }, { status: 404 });
       expect(method).toBe('POST');
       expect(new Headers(init?.headers).get('x-upsert')).toBe('false');
       state.uploads++;
@@ -106,6 +109,42 @@ it.each([false, true])('attaches a legacy ready TeX original while preserving it
   expect(await (await readerOriginal(state.stored!, 'legacy.latex')).text()).toBe(await upload.file.text());
   expect(state.pages.get(1)?.body).toBe('Saved transcription.');
   expect(state.inserts).toBe(0);
+  expect(state.aborts).toBe(0);
+});
+
+it('refuses to reuse a ready legacy hash whose attachment is a different rendered PDF', async () => {
+  const { db, state } = fixture();
+  const id = await storeOriginal(db, owner, pathId, upload, extracted);
+  const rendered = new Blob(['%PDF-1.7 A connector-attached rendering.'], { type: 'application/pdf' });
+  state.stored = rendered;
+  Object.assign(state.row!, { filename: 'legacy.tex', bytes: rendered.size });
+  const before = structuredClone(state.row), uploads = state.uploads;
+  await expect(storeOriginal(db, owner, pathId, upload, extracted)).rejects.toBeInstanceOf(SourceUploadConflict);
+  expect(state.stored).toBe(rendered);
+  expect(state.row).toEqual(before);
+  expect(state.uploads).toBe(uploads);
+  // A verified matching native original still reuses the ready Source.
+  state.stored = sourcePdf(upload.file, 'tex');
+  await expect(storeOriginal(db, owner, pathId, upload, extracted)).resolves.toBe(id);
+  expect(state.uploads).toBe(uploads);
+  expect(state.row).toEqual(before);
+});
+
+it.each(['ready', 'legacy', 'uploading'])('does not reuse or link a different same-size original in a %s reservation', async stateKind => {
+  const { db, state } = fixture();
+  const id = '33333333-3333-4333-8333-333333333333';
+  const other = sourcePdf(new Blob([(await upload.file.text()).replace('A paragraph.', 'B paragraph.')]), 'tex');
+  expect(other.size).toBe(sourcePdf(upload.file, 'tex').size);
+  state.stored = other;
+  state.row = { id, user_id: owner, project_id: pathId, sha256: await sourceHash(upload.file),
+    status: stateKind === 'uploading' ? 'uploading' : 'ready', version: 3, filename: upload.filename, kind: 'book',
+    bytes: stateKind === 'legacy' ? upload.file.size : other.size, page_count: null,
+    storage_path: stateKind === 'ready' ? `${owner}/${id}.pdf` : null };
+  const before = structuredClone(state.row);
+  await expect(storeOriginal(db, owner, pathId, upload, extracted)).rejects.toBeInstanceOf(SourceUploadConflict);
+  expect(state.row).toEqual(before);
+  expect(state.stored).toBe(other);
+  expect(state.pages.size).toBe(0);
   expect(state.aborts).toBe(0);
 });
 

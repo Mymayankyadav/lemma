@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { deflateRawSync, gunzipSync, gzipSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { createClient } from '@supabase/supabase-js';
 import { arxivId, downloadArxiv, MAX_ARXIV_BYTES } from '../../../supabase/functions/reader-import/arxiv';
@@ -34,6 +34,27 @@ function sourceTar(files: Record<string, string>): Uint8Array<ArrayBuffer> {
     return [header, body, Buffer.alloc((512 - body.length % 512) % 512)];
   });
   return new Uint8Array(Buffer.concat([...members, Buffer.alloc(1024)]));
+}
+
+function sourceZip(name: string, text: string, method = 0, flags = 0, corrupt = false): Uint8Array<ArrayBuffer> {
+  const filename = Buffer.from(name), body = Buffer.from(text);
+  const packed = method === 8 ? deflateRawSync(body) : body;
+  let crc = 0xffffffff;
+  for (const byte of body) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  const checksum = ((crc ^ 0xffffffff) ^ Number(corrupt)) >>> 0;
+  const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22);
+  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(flags, 6); local.writeUInt16LE(method, 8); local.writeUInt32LE(checksum, 14);
+  local.writeUInt32LE(packed.length, 18); local.writeUInt32LE(body.length, 22); local.writeUInt16LE(filename.length, 26);
+  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+  central.writeUInt16LE(flags, 8); central.writeUInt16LE(method, 10); central.writeUInt32LE(checksum, 16);
+  central.writeUInt32LE(packed.length, 20); central.writeUInt32LE(body.length, 24); central.writeUInt16LE(filename.length, 28);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(central.length + filename.length, 12); end.writeUInt32LE(local.length + filename.length + packed.length, 16);
+  return new Uint8Array(Buffer.concat([local, filename, packed, central, filename, end]));
 }
 
 function fixture() {
@@ -90,6 +111,45 @@ describe('reader-import', () => {
     expect((await f.request({ arxiv: '2411.04120', pathId })).status).toBe(201);
     expect(f.fetch.mock.calls.map(([url]) => String(url))).toEqual(['https://arxiv.org/e-print/2411.04120', 'https://arxiv.org/pdf/2411.04120']);
     expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({ extension: 'pdf', mime: 'application/pdf' }));
+  });
+
+  it.each([
+    ['paper.ps', '%!PS-Adobe-3.0\nshowpage', 0, 0, false],
+    ['../paper.tex', paper, 0, 0, false],
+    ['paper.tex', '', 0, 0, false],
+    ['paper.tex', paper, 0, 1, false],
+    ['paper.tex', paper, 12, 0, false],
+    ['paper.tex', paper, 8, 0, true],
+  ] as const)('falls back when a ZIP has no readable source member: %s, method %s', async (name, body, method, flags, corrupt) => {
+    const f = fixture();
+    f.fetch.mockResolvedValueOnce(new Response(sourceZip(name, body, method, flags, corrupt), { headers: { 'Content-Type': 'application/zip' } }))
+      .mockResolvedValueOnce(new Response('%PDF-1.7 fallback'));
+    expect((await f.request({ arxiv: '2411.04120', pathId })).status).toBe(201);
+    expect(f.fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/e-print/2411.04120', '/pdf/2411.04120']);
+    expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({ extension: 'pdf' }));
+  });
+
+  it.each([0, 8])('retains every original ZIP byte when a safe TeX member uses compression method %s', async method => {
+    const bytes = sourceZip('chapters/PAPER.LTX', paper, method);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes));
+    const file = await downloadArxiv('2411.04120', fetch);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(file.extension).toBe('zip');
+    expect(file.bytes).toEqual(bytes);
+  });
+
+  it.each([
+    ['<!doctype html><html>Source unavailable. \\begin{document}</html>', false],
+    ['The source is unavailable.', false],
+    ['The source is unavailable.', true],
+    ['% A comment mentioning \\documentclass{article}\nSource unavailable.', true],
+  ] as const)('falls back for an opaque e-print response without TeX: %s (gzip %s)', async (body, compressed) => {
+    const f = fixture();
+    f.fetch.mockResolvedValueOnce(new Response(compressed ? new Uint8Array(gzipSync(body)) : body,
+      { headers: { 'Content-Type': 'application/x-eprint' } })).mockResolvedValueOnce(new Response('%PDF-1.7 fallback'));
+    expect((await f.request({ arxiv: '2411.04120', pathId })).status).toBe(201);
+    expect(f.fetch).toHaveBeenCalledTimes(2);
+    expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({ extension: 'pdf' }));
   });
 
   it.each(['application/postscript', 'application/octet-stream', 'application/x-eprint'])(
@@ -163,6 +223,13 @@ describe('reader-import', () => {
     const file = await downloadArxiv('2411.04120', fetch);
     expect(file.extension).toBe('tex.gz');
     expect(file.bytes).toEqual(bytes);
+  });
+
+  it('recognizes TeX across expanded stream boundaries without retaining the expanded body', async () => {
+    const bytes = new Uint8Array(gzipSync('%' + 'x'.repeat(66_042) + '\n' + paper));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes));
+    expect(await downloadArxiv('2411.04120', fetch)).toMatchObject({ extension: 'tex.gz', bytes });
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it('recognizes a gzip-compressed tar source without changing its bytes', async () => {

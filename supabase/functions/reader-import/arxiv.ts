@@ -75,8 +75,33 @@ export interface ArxivFile {
   mime: 'application/pdf' | 'text/x-tex' | 'application/zip' | 'application/gzip';
 }
 
-function isTex(text: string): boolean {
-  return !text.includes('\0') && /\\(?:document(?:class|style)|begin\s*\{|input\b|def\s*\\|section\s*\{|bye\b)/.test(text);
+function texProbe() {
+  let found = false, invalid = false, comment = false, escaped = false, word: string | null = null, argument = '';
+  const feed = (text: string) => {
+    for (const char of text) {
+      if (char === '\0') invalid = true;
+      if (comment) { if (char === '\n' || char === '\r') comment = false; continue; }
+      if (word !== null) {
+        if (/[a-z]/i.test(char)) { word = word.length < 16 ? word + char : 'unsupported-command'; continue; }
+        if (['documentclass', 'documentstyle', 'input', 'bye'].includes(word)) found = true;
+        argument = word === 'begin' || word === 'section' ? '{' : word === 'def' ? '\\' : '';
+        word = null;
+      }
+      if (argument) {
+        if (/\s/.test(char)) continue;
+        if (char === argument) found = true;
+        argument = '';
+      }
+      if (escaped) {
+        escaped = false;
+        if (/[a-z]/i.test(char)) word = char;
+        continue;
+      }
+      if (char === '%') comment = true;
+      else if (char === '\\') escaped = true;
+    }
+  };
+  return { feed, result: () => { feed('\n'); return found && !invalid; } };
 }
 
 function legacyRendering(bytes: Uint8Array): boolean {
@@ -92,6 +117,73 @@ function isTar(bytes: Uint8Array) {
   return checksum === Number.parseInt(expected, 8);
 }
 const tooLarge = new ImportProblem(413, 'Choose a file no larger than 50 MB.');
+
+function archivePath(name: string): string | null {
+  if (!name || /^[\/\\]|^[a-z][a-z0-9+.-]*:|[\\\u0000-\u001f\u007f]/i.test(name)) return null;
+  const parts: string[] = [];
+  for (const part of name.split('/')) {
+    if (part === '..') { if (parts.pop() === undefined) return null; }
+    else if (part && part !== '.') parts.push(part);
+  }
+  return parts.join('/') || null;
+}
+
+const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
+  for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0);
+  return value;
+});
+
+async function validZipMember(bytes: Uint8Array<ArrayBuffer>, method: number, size: number, checksum: number) {
+  const stream = new Blob([bytes]).stream();
+  const reader = (method === 8 ? stream.pipeThrough(new DecompressionStream('deflate-raw')) : stream).getReader();
+  let expanded = 0, crc = 0xffffffff;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      expanded += value.byteLength;
+      if (expanded > size) return false;
+      for (const byte of value) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 0xff];
+    }
+    return expanded === size && ((crc ^ 0xffffffff) >>> 0) === checksum;
+  } catch { return false; }
+  finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
+}
+
+/** Match the document reader's supported ZIP members without retaining expanded files. */
+async function zipHasSource(bytes: Uint8Array<ArrayBuffer>) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u16 = (at: number) => view.getUint16(at, true), u32 = (at: number) => view.getUint32(at, true);
+  try {
+    let end = view.byteLength - 22;
+    const earliest = Math.max(0, end - 65_535);
+    while (end >= earliest && (u32(end) !== 0x06054b50 || end + 22 + u16(end + 20) !== view.byteLength)) end--;
+    if (end < earliest) throw new Error('Missing ZIP directory.');
+    const count = u16(end + 10), directory = u32(end + 16), directoryEnd = directory + u32(end + 12);
+    if (count > 10_000 || u16(end + 4) || u16(end + 6) || u16(end + 8) !== count || directoryEnd > end)
+      throw new Error('Unsupported ZIP directory.');
+    let offset = directory, expanded = 0;
+    for (let entry = 0; entry < count; entry++) {
+      if (offset + 46 > directoryEnd || u32(offset) !== 0x02014b50) throw new Error('Truncated ZIP directory.');
+      const flags = u16(offset + 8), method = u16(offset + 10), checksum = u32(offset + 16);
+      const packed = u32(offset + 20), size = u32(offset + 24), local = u32(offset + 42);
+      const nameEnd = offset + 46 + u16(offset + 28), next = nameEnd + u16(offset + 30) + u16(offset + 32);
+      if (next > directoryEnd) throw new Error('Truncated ZIP member.');
+      const name = new TextDecoder().decode(bytes.subarray(offset + 46, nameEnd));
+      offset = next;
+      const path = archivePath(name);
+      if (!path || name.endsWith('/') || (flags & 1) || (method !== 0 && method !== 8)) continue;
+      if (expanded + size > 4 * MAX_ARXIV_BYTES) break;
+      if (local + 30 > directory || u32(local) !== 0x04034b50) continue;
+      const start = local + 30 + u16(local + 26) + u16(local + 28);
+      if (start + packed > directory || (method === 0 && packed !== size)) continue;
+      expanded += size;
+      if (size > 0 && /\.(?:tex|ltx|latex)$/i.test(path) &&
+          await validZipMember(bytes.subarray(start, start + packed), method, size, checksum)) return true;
+    }
+    return false;
+  } catch { throw new ImportProblem(422, 'The arXiv source archive could not be read.'); }
+}
 
 async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): Promise<'tex.gz' | 'tar.gz' | null> {
   const stream = new Blob([bytes]).stream();
@@ -125,8 +217,15 @@ async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): 
     if (length !== header.length || !isTar(header)) {
       const prefix = new TextDecoder().decode(header.subarray(0, length));
       if (legacyRendering(header.subarray(0, length)) || /^\s*(?:%PDF-[12]\.\d|<!doctype\s+html|<html\b)/i.test(prefix)) return null;
-      if (!length || header.subarray(0, length).includes(0)) throw new Error('Unrecognized source archive.');
-      return 'tex.gz';
+      const probe = texProbe(), decoder = new TextDecoder(), buffer = new Uint8Array(64 * 1024);
+      probe.feed(decoder.decode(header.subarray(0, length), { stream: true }));
+      for (;;) {
+        const count = await consume(buffer.length, buffer);
+        if (!count) break;
+        probe.feed(decoder.decode(buffer.subarray(0, count), { stream: true }));
+      }
+      probe.feed(decoder.decode());
+      return probe.result() ? 'tex.gz' : null;
     }
     const text = (start: number, end: number) => new TextDecoder().decode(header.subarray(start, end)).split('\0', 1)[0];
     for (let entry = 0; entry < 10_000; entry++) {
@@ -137,13 +236,8 @@ async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): 
       const padded = Math.ceil(size / 512) * 512;
       if (!Number.isSafeInteger(size) || padded > limit) throw new Error('Invalid archive member size.');
       const name = [text(345, 500), text(0, 100)].filter(Boolean).join('/');
-      const parts: string[] = [];
-      const safe = !!name && !/^[\/\\]|^[a-z][a-z0-9+.-]*:|[\\\u0000-\u001f\u007f]/i.test(name) && name.split('/').every(part => {
-        if (part === '..') return parts.pop() !== undefined;
-        if (part && part !== '.') parts.push(part);
-        return true;
-      });
-      if (safe && size > 0 && (header[156] === 0 || header[156] === 48) && /\.(?:tex|ltx|latex)$/i.test(parts.join('/')))
+      const path = archivePath(name);
+      if (path && size > 0 && (header[156] === 0 || header[156] === 48) && /\.(?:tex|ltx|latex)$/i.test(path))
         return 'tar.gz';
       if (await consume(padded) !== padded || await consume(header.length, header) !== header.length)
         throw new Error('Truncated source archive.');
@@ -163,8 +257,9 @@ async function readFile(response: Response, id: string, pdfOnly: boolean, limit:
     if (!extension) return null;
     return { id, bytes, extension, mime: 'application/gzip' };
   }
-  if (!pdfOnly && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04)
-    return { id, bytes, extension: 'zip', mime: 'application/zip' };
+  if (!pdfOnly && bytes[0] === 0x50 && bytes[1] === 0x4b &&
+      ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06)))
+    return await zipHasSource(bytes) ? { id, bytes, extension: 'zip', mime: 'application/zip' } : null;
   // Fetch may decode arXiv's Content-Encoding before the archive reaches us.
   if (!pdfOnly && isTar(bytes)) {
     if (!await archiveExtension(bytes, false)) return null;
@@ -174,9 +269,10 @@ async function readFile(response: Response, id: string, pdfOnly: boolean, limit:
   const decoder = new TextDecoder();
   const prefix = decoder.decode(bytes.subarray(0, 1024));
   if (/^\s*%PDF-[12]\.\d/.test(prefix)) return { id, bytes, extension: 'pdf', mime: 'application/pdf' };
-  if (!pdfOnly && bytes.length && !bytes.includes(0) &&
-      (mime === 'application/x-eprint' || (mime !== 'text/html' && isTex(decoder.decode(bytes))))) {
-    return { id, bytes, extension: 'tex', mime: 'text/x-tex' };
+  if (!pdfOnly && bytes.length && mime !== 'text/html' && !/^\s*(?:<!doctype\s+html|<html\b)/i.test(prefix)) {
+    const probe = texProbe();
+    probe.feed(decoder.decode(bytes));
+    if (probe.result()) return { id, bytes, extension: 'tex', mime: 'text/x-tex' };
   }
   return null;
 }
