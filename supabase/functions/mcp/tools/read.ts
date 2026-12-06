@@ -2,7 +2,7 @@ import { Context, scoped, all } from '../db.ts';
 import { project, checkpoints, checkpoint, session, source } from '../resolve.ts';
 import { settings, packet } from '../packet.ts';
 import { day, ui, display } from '../derive.ts';
-import { cut, capped, date, pageRange, number, validPdfPageIndex } from '../text.ts';
+import { cut, capped, date, pageRange, printedPageLabels, number, validPdfPageIndex } from '../text.ts';
 import { sourceLine } from '../v3.ts';
 import {readExam} from '../exam.ts';
 import {readStudyRecords} from './study-read.ts';
@@ -146,6 +146,210 @@ export async function get(c: Context, a:any):Promise<string>{
   throw new Error('Unknown get what');
 }
 
+type SourcePage = {source_id: string; page: number; label: string | null; body: string};
+type PageResult = {data: SourcePage[] | null; error: {message: string} | null};
+
+function sourcePageQuery(c: Context, sourceIds: string[], ascending = true) {
+ return scoped(c, 'source_pages', 'source_id,page,label,body').in('source_id', sourceIds).order('page', {ascending});
+}
+
+async function pageRows(query: PromiseLike<PageResult>): Promise<SourcePage[]> {
+ const {data, error} = await query;
+ if (error) throw Error(error.message);
+ return data ?? [];
+}
+
+type PageWindow = {sourceId: string; fromPage: number; toPage?: number};
+
+async function firstPagePerSource(c: Context, windows: PageWindow[], labels: string[], ascending = true) {
+ const first = new Map<string, SourcePage>();
+ // Bound the PostgREST filter length. Drop sources as soon as their first match is known.
+ const batchSize = 24;
+ for (let offset = 0; offset < windows.length; offset += batchSize) {
+  let pending = windows.slice(offset, offset + batchSize);
+  while (pending.length) {
+   let query = sourcePageQuery(c, pending.map(window => window.sourceId), ascending).in('label', labels);
+   if (pending.some(window => window.fromPage > 1 || window.toPage !== undefined)) {
+    const filters = pending.map(({sourceId, fromPage, toPage}) => {
+     const upper = toPage === undefined ? '' : ',page.lte.' + toPage;
+     return `and(source_id.eq.${sourceId},page.gte.${fromPage}${upper})`;
+    });
+    query = query.or(filters.join(','));
+   }
+   const rows = await pageRows(query.limit(pending.length));
+   for (const row of rows) {
+    if (!first.has(row.source_id)) first.set(row.source_id, row);
+   }
+   if (rows.length < pending.length) break;
+   pending = pending.filter(window => !first.has(window.sourceId));
+  }
+ }
+ return first;
+}
+
+async function advanceClosingPages(c: Context, ends: Map<string, SourcePage>, preceding: Iterable<SourcePage>, label: string) {
+ const after = new Map<string, number>();
+ for (const row of preceding) {
+  const end = ends.get(row.source_id);
+  if (end && end.page < row.page) after.set(row.source_id, Math.max(row.page, after.get(row.source_id) ?? 0));
+ }
+ const windows = [...after].map(([sourceId, fromPage]) => ({sourceId, fromPage}));
+ for (const [sourceId, last] of await firstPagePerSource(c, windows, [label])) ends.set(sourceId, last);
+}
+
+function orderPrintedPages(pages: SourcePage[], from: string, to: string): SourcePage[] {
+ // Two explicitly requested bounds can have the same numeric value but different spellings.
+ const requestedLabel = (row: SourcePage) =>
+  row.label === from || row.label === to ? row.label : String(Number(row.label));
+ const bySource = new Map<string, SourcePage[]>();
+ for (const row of pages) {
+  const rows = bySource.get(row.source_id);
+  if (rows) rows.push(row);
+  else bySource.set(row.source_id, [row]);
+ }
+ const books = [...bySource.values()].map(rows => {
+  rows.sort((a, b) => a.page - b.page);
+  const labels = new Set(rows.map(requestedLabel));
+  return {rows, bounds: Number(labels.has(from)) + Number(labels.has(to)), coverage: labels.size};
+ }).sort((a, b) => b.bounds - a.bounds || b.coverage - a.coverage || a.rows[0].page - b.rows[0].page ||
+  a.rows[0].source_id.localeCompare(b.rows[0].source_id));
+
+ // Keep the best matching book together and reserve room for every requested number before duplicates.
+ const first = new Map<string, SourcePage>();
+ const duplicates: SourcePage[] = [];
+ for (const {rows} of books) {
+  for (const row of rows) {
+   const label = requestedLabel(row);
+   if (first.has(label)) duplicates.push(row);
+   else first.set(label, row);
+  }
+ }
+ const distinct = [...first.values()];
+ if (distinct.some(row => row.source_id !== distinct[0].source_id)) {
+  distinct.sort((a, b) => Number(a.label) - Number(b.label) || Number(b.label === from) - Number(a.label === from));
+ }
+ return distinct.concat(duplicates);
+}
+
+async function addMissingPrintedPages(pages: SourcePage[], labels: string[], readOthers: () => Promise<SourcePage[]>) {
+ const missing = new Set(labels.map(Number));
+ for (const page of pages) missing.delete(Number(page.label));
+ if (!missing.size) return;
+ const others = await readOthers();
+ for (const page of others) {
+  if (missing.has(Number(page.label))) pages.push(page);
+ }
+}
+
+async function printedRangePages(c: Context, sourceIds: string[], labels: string[], plainFallback = false): Promise<SourcePage[]> {
+ const exact = (values: string[]) => pageRows(sourcePageQuery(c, sourceIds).in('label', values).limit(40));
+ if (labels.length === 1) return exact(labels);
+
+ const from = labels[0], to = labels[labels.length - 1];
+ const intermediate = labels.slice(1, -1);
+ const isPadded = (label: string | null) => /^0\d/.test(label ?? '');
+ const paddedBounds = isPadded(from) || isPadded(to) || plainFallback;
+ const sources = sourceIds.map(sourceId => ({sourceId, fromPage: 1}));
+ const [literal, starts, ends] = await Promise.all([
+  exact(labels), firstPagePerSource(c, sources, [from]), firstPagePerSource(c, sources, [to]),
+ ]);
+ await advanceClosingPages(c, ends, starts.values(), to);
+ const bounds = [...starts.values()].flatMap(first => {
+  const last = ends.get(first.source_id);
+  return last ? [{sourceId: first.source_id, first, last,
+   fromPage: Math.min(first.page, last.page) + 1, toPage: Math.max(first.page, last.page) - 1}] : [];
+ });
+ const partialRange = paddedBounds && bounds.length === 0;
+ const hasBound = (sourceId: string) => starts.has(sourceId) || ends.has(sourceId);
+ const windows: PageWindow[] = bounds.filter(({first, fromPage, toPage}) => fromPage <= toPage &&
+  (paddedBounds || intermediate.some(label => !literal.some(row =>
+   row.source_id === first.source_id && row.label === label && row.page >= fromPage && row.page <= toPage))));
+ if (partialRange && intermediate.length) {
+  // A closing label can repeat before and after the saved interior pages.
+  const closingSources = sources.filter(window => ends.has(window.sourceId));
+  const lastClosings = await firstPagePerSource(c, closingSources, [to], false);
+  for (const {sourceId} of sources) {
+   const start = starts.get(sourceId), end = lastClosings.get(sourceId);
+   windows.push({sourceId, fromPage: (start?.page ?? 0) + 1, toPage: end ? end.page - 1 : undefined});
+  }
+ }
+
+ const width = Math.min(from.length, to.length);
+ const candidates = (await Promise.all(intermediate.map(async label => {
+  const spelling = label.padStart(width, '0');
+  const preferred = await firstPagePerSource(c, windows, [spelling]);
+  const remaining = windows.filter(window => !preferred.has(window.sourceId));
+  const anchored = remaining.filter(window => hasBound(window.sourceId));
+  const fallback = await firstPagePerSource(c, anchored, printedPageLabels(label));
+  // With neither endpoint, keep the old plain-number fallback if no better match exists.
+  if (partialRange && !preferred.size && !fallback.size && spelling !== label) {
+   const unbounded = remaining.filter(window => !hasBound(window.sourceId));
+   const plain = await firstPagePerSource(c, unbounded, [label]);
+   return [...plain.values()];
+  }
+  return [...preferred.values(), ...fallback.values()];
+ }))).flat();
+
+ if (partialRange) {
+  await advanceClosingPages(c, ends, candidates, to);
+  const pages = [...starts.values(), ...candidates, ...ends.values()];
+  if (plainFallback) return orderPrintedPages(pages, from, to);
+  const paddedSources = new Set(pages.filter(row => isPadded(row.label)).map(row => row.source_id));
+  if (!paddedSources.size) {
+   const plain = pageRange(String(Number(from)), String(Number(to)));
+   const canonical = await printedRangePages(c, sourceIds, plain, true);
+   // A book with plain bounds may cover only part of the range another book supplied.
+   const bookPage = (row: SourcePage) => row.source_id + ':' + Number(row.label);
+   const covered = new Set(canonical.map(bookPage));
+   const combined = canonical.concat(pages.filter(row => !covered.has(bookPage(row))));
+   return orderPrintedPages(combined, plain[0], plain[plain.length - 1]);
+  }
+  // Fill a missing padded bound with its plain spelling only on the matching side of saved pages.
+  const edges = new Map<string, {first: number; last: number}>();
+  for (const {source_id, page} of pages) {
+   if (!paddedSources.has(source_id)) continue;
+   const known = edges.get(source_id);
+   edges.set(source_id, {first: Math.min(known?.first ?? page, page), last: Math.max(known?.last ?? page, page)});
+  }
+  const plainFrom = String(Number(from)), plainTo = String(Number(to));
+  if (!starts.size && plainFrom !== from && plainFrom !== to) {
+   const before = [...edges].map(([sourceId, {first}]) => ({sourceId, fromPage: 1, toPage: first - 1}));
+   const matches = await firstPagePerSource(c, before, [plainFrom], false);
+   pages.push(...matches.values());
+  }
+  if (!ends.size && plainTo !== to && plainTo !== from) {
+   const after = [...edges].map(([sourceId, {last}]) => ({sourceId, fromPage: last + 1}));
+   const matches = await firstPagePerSource(c, after, [plainTo]);
+   pages.push(...matches.values());
+  }
+  const plainSources = sourceIds.filter(sourceId => !paddedSources.has(sourceId));
+  if (plainSources.length) {
+   await addMissingPrintedPages(pages, labels, () =>
+    printedRangePages(c, plainSources, pageRange(plainFrom, plainTo), true));
+  }
+  return orderPrintedPages(pages, from, to);
+ }
+ const replacements = new Map<string, SourcePage[]>();
+ for (const {sourceId, first, last} of bounds) {
+  const matches = candidates.filter(row => row.source_id === sourceId);
+  if (paddedBounds || matches.some(row => isPadded(row.label))) {
+   replacements.set(sourceId, [first, ...matches, last]);
+  }
+ }
+ if (!replacements.size) return literal;
+ const completeSources = new Set(bounds.map(bound => bound.sourceId));
+ const complete = literal.filter(row => completeSources.has(row.source_id) && !replacements.has(row.source_id));
+ const partial = literal.filter(row => !completeSources.has(row.source_id) &&
+  (!paddedBounds || row.label === from || row.label === to));
+ const pages = [...complete, ...[...replacements.values()].flat(), ...partial];
+ if (paddedBounds && completeSources.size < sourceIds.length) {
+  // Only books missing a bound remain. Resolve their own windows for numbers the complete books lack.
+  const partialSources = sourceIds.filter(sourceId => !completeSources.has(sourceId));
+  await addMissingPrintedPages(pages, labels, () => printedRangePages(c, partialSources, labels, plainFallback));
+ }
+ return orderPrintedPages(pages, from, to);
+}
+
 export async function readPages(c:Context,a:any):Promise<string>{
  const p=await project(c,a.project);
  const selected=a.source?[await source(c,p,a.source)]:(await scoped(c,'sources').eq('project_id',p.id)).data||[];
@@ -155,14 +359,14 @@ export async function readPages(c:Context,a:any):Promise<string>{
  const labels=pageRange(a.from,a.to);
  if(a.pdf&&labels.some((x:string)=>!validPdfPageIndex(x)))
    throw Error('PDF page indexes must be positive integers');
- let q=scoped(c,'source_pages').in('source_id',readable.map((x:any)=>x.id));
- if(a.pdf)q=q.gte('page',Number(labels[0])).lte('page',Number(labels[labels.length-1])).order('page');
- else q=q.in('label',labels).order('page');
- const {data,error}=await q.limit(40);
- if(error)throw Error(error.message);
- if(!data?.length)throw Error('No pages found. Use get(what=outline) for page indexes.');
+ const sourceIds = readable.map((x:any)=>x.id);
+ const pages = a.pdf
+  ? await pageRows(sourcePageQuery(c, sourceIds).gte('page', Number(labels[0]))
+   .lte('page', Number(labels[labels.length - 1])).limit(40))
+  : await printedRangePages(c, sourceIds, labels);
+ if (!pages.length) throw Error('No pages found. Use get(what=outline) for page indexes.');
  const parts:string[]=[];
- for(const row of data.slice(0,5)){
+ for(const row of pages.slice(0,5)){
   const src=readable.find((x:any)=>x.id===row.source_id);
   const head='=== '+(src?.short||'?')+' "'+cut(src?.title||'',50)+'" p.'+(row.label||row.page)+' (pdf '+row.page+') ===\\n';
   const room=12000-parts.join('\\n').length-head.length-80;
