@@ -16,8 +16,8 @@ EPUB, LaTeX and archive originals are standard, lossless embedded attachments in
 - `import-edge.test.ts` covers verified sessions, arXiv IDs and links, host and redirect restrictions, PDF fallback, download size and concurrent quota reservations. Deno checked the deployable entry point.
 - `original.test.ts` independently opens the PDF attachments with PDF.js and compares their bytes. `v6-export.test.ts` checks the backup checksum and recovers the native EPUB bytes from the export.
 - Playwright passed 17 Chromium tests. The Library suite exercised ZIP, Markdown, and mocked arXiv imports at 390×844 and 1180×820, including oversized, unreadable, and offline failures. It also verified the default-off route, first Read from a Path, recovery when an upload finishes after first Read, EPUB upload and byte recovery through mocked private Storage, progress-only Continue, and the inline photograph handoff. The upload recovery cases check polling and Try again. The existing route and source storage suites ran against the same production build.
-- The Reader access, command, limits, structure, and history SQL checks passed with PGlite. Repository lint and the production build passed.
-- `LEMMA_PERF=off npm test -- --maxWorkers 3` passed 4,483 tests with one skip on `4ffb61d`, before the sparse PDF and upload recovery fixes. The targeted suite passed after both fixes.
+- The Reader access, command, limits, structure, and history SQL checks and the inherited OAuth Realtime check passed with PGlite. The two-backend Reader test uses CI’s PostgreSQL fixture. Repository lint and the production build passed.
+- `LEMMA_PERF=off npm test -- --maxWorkers 3` passed 4,502 tests with one skip on the updated Reader stack.
 
 The `reader-import` deploy step is on `main`. This branch includes the current Reader data and document bases while their PRs are open. [Deployment workflow #2009](https://github.com/Mymayankyadav/lemma/pull/2009)
 
