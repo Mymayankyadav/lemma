@@ -4,7 +4,7 @@ import {X} from 'lucide-react';
 import type {ReadingBlocksContent, ReadingReferences, SectionContent} from '../shared/readingContent';
 import {sectionPath, type ReaderBook, type ReadingLayer, type ReadingSection, type ReadingTarget} from '../shared/readingModel';
 import {ReadingBlocks} from '../read/ReadingBlocks';
-import {referencePreview, type OpenReaderPeek} from './referencePreview';
+import {isReferenceSection, referencePreview, type OpenReaderPeek} from './referencePreview';
 import './readerReferencePeek.css';
 
 export type {OpenReaderPeek} from './referencePreview';
@@ -36,10 +36,11 @@ export function useReaderPeek({book, section, content, loadSection}: {
 
   const open: OpenReaderPeek = (target, layer, trigger) => {
     const {anchor} = target;
-    if (!anchor) return false;
+    const targetKind = book.sections.find(entry => entry.id === target.sectionId)?.kind;
+    if (!anchor && !isReferenceSection(targetKind)) return false;
     const request = {target, layer, trigger};
     if (target.sectionId === section.id && content) {
-      const preview = referencePreview(content, layer, anchor);
+      const preview = referencePreview(content, layer, anchor, targetKind);
       if (!preview) return false;
       sequence.current++;
       opener.current = trigger;
@@ -53,7 +54,7 @@ export function useReaderPeek({book, section, content, loadSection}: {
       try {
         const destination = await loadSection(target.sectionId);
         if (id !== sequence.current) return;
-        const preview = destination && referencePreview(destination, layer, anchor);
+        const preview = destination && referencePreview(destination, layer, anchor, targetKind);
         if (!destination || !preview) {
           opener.current = null;
           setPeek(null);

@@ -17,9 +17,13 @@ function referenceBlock(blocks: ReaderBlock[], anchor: string) {
   return equation;
 }
 
-export function referencePreview(section: SectionContent, layer: ReadingLayer, anchor: string): ReadingBlocksContent | undefined {
+export const isReferenceSection = (kind: string | undefined) => kind === 'theorem' || kind === 'equation' || kind === 'figure';
+
+export function referencePreview(section: SectionContent, layer: ReadingLayer, anchor?: string, sectionKind?: string): ReadingBlocksContent | undefined {
   const content = section[layer];
   if (!content) return;
+  // Stored references can address the whole theorem/equation/figure section.
+  if (!anchor) return isReferenceSection(sectionKind) ? content : undefined;
   const block = referenceBlock(content.blocks, anchor);
   if (block) {
     if (block.type === 'theorem' || block.type === 'equation' || block.type === 'figure' || block.type === 'table') {

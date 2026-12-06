@@ -3,14 +3,14 @@ import {useInfiniteQuery} from '@tanstack/react-query';
 import {onAccountChange} from '../../../data/authBoundary';
 import type {SectionContent} from '../shared/readingContent';
 import {LAYER_TITLE, type ReaderBook} from '../shared/readingModel';
-import {readerSearchOwner, readerSearchPage, searchLibraryLabels} from './readerSearchApi';
+import {readerSearchOwner, readerSearchPage, searchOriginalBooks} from './readerSearchApi';
 import {
-  groupSearchHits, isReaderLabelQuery, localSearchLabels, SEARCH_QUERY_LIMIT, type ReaderSearchHit,
+  groupSearchHits, localSearchLabels, rankedSearchHits, SEARCH_PAGE_SIZE, SEARCH_QUERY_LIMIT, type ReaderSearchHit,
 } from './search';
 import {SearchText} from './ReaderSearchHighlight';
 
 type Scope = 'book' | 'library';
-type LibraryLabels = {key: string; hits: ReaderSearchHit[]; pending: boolean; partial: boolean};
+type OriginalMatches = {key: string; hits: ReaderSearchHit[]; pending: boolean; partial: boolean};
 type Props = {
   book: ReaderBook;
   sectionId: string;
@@ -22,9 +22,9 @@ function subscribeAccount(listener: () => void) {
   return onAccountChange(listener);
 }
 
-function useLibraryLabels(owner: string | null, book: string, query: string) {
-  const key = JSON.stringify([owner, book, query]);
-  const [data, setData] = useState<LibraryLabels>();
+function useOriginalMatches(owner: string | null, book: string, query: string, scope: Scope) {
+  const key = JSON.stringify([owner, book, query, scope]);
+  const [data, setData] = useState<OriginalMatches>();
   useEffect(() => {
     if (!owner || !query) return;
     const controller = new AbortController();
@@ -33,12 +33,12 @@ function useLibraryLabels(owner: string | null, book: string, query: string) {
       if (!controller.signal.aborted) setData(previous =>
         previous?.key === key ? {...previous, pending: false, partial} : previous);
     };
-    void searchLibraryLabels(owner, book, query, controller.signal, hits => {
+    void searchOriginalBooks(owner, book, query, scope === 'library', controller.signal, hits => {
       if (!controller.signal.aborted) setData(previous =>
         previous?.key === key ? {...previous, hits: [...previous.hits, ...hits]} : previous);
     }).then(finish, () => finish(true));
     return () => controller.abort();
-  }, [key, owner, book, query]);
+  }, [key, owner, book, query, scope]);
   return data?.key === key ? data : undefined;
 }
 
@@ -54,6 +54,7 @@ export default function ReaderSearch({book, sectionId, content, onVisit}: Props)
   const [input, setInput] = useState('');
   const [submitted, setSubmitted] = useState('');
   const [scope, setScope] = useState<Scope>('book');
+  const [originalLimit, setOriginalLimit] = useState(SEARCH_PAGE_SIZE);
   const owner = useSyncExternalStore(subscribeAccount, readerSearchOwner, () => null);
   const trimmed = input.trim();
   const query = trimmed === submitted ? trimmed : '';
@@ -64,7 +65,8 @@ export default function ReaderSearch({book, sectionId, content, onVisit}: Props)
 
   const local = useMemo(() => query ? localSearchLabels(book, sectionId, content, query) : [],
     [book, sectionId, content, query]);
-  const labels = useLibraryLabels(owner, book.id, scope === 'library' && isReaderLabelQuery(query) ? query : '');
+  const originals = useOriginalMatches(owner, book.id, query, scope);
+  useEffect(() => setOriginalLimit(SEARCH_PAGE_SIZE), [query, scope]);
   const searchedBook = scope === 'book' ? book.id : null;
   const results = useInfiniteQuery({
     queryKey: ['reader-search', owner, searchedBook, query],
@@ -76,8 +78,9 @@ export default function ReaderSearch({book, sectionId, content, onVisit}: Props)
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
-  const groups = groupSearchHits([...local, ...(labels?.hits ?? []), ...(results.data?.pages.flatMap(page => page.hits) ?? [])]);
-  const waiting = !!trimmed && (!query || results.isFetching && !results.isFetchingNextPage || !!labels?.pending);
+  const originalHits = rankedSearchHits(originals?.hits ?? []);
+  const groups = groupSearchHits([...local, ...originalHits.slice(0, originalLimit), ...(results.data?.pages.flatMap(page => page.hits) ?? [])]);
+  const waiting = !!trimmed && (!query || results.isFetching && !results.isFetchingNextPage || !!originals?.pending);
 
   return <div className="reader-search-tools">
     <form role="search" className="reader-search-form" onSubmit={event => {
@@ -99,7 +102,7 @@ export default function ReaderSearch({book, sectionId, content, onVisit}: Props)
     {waiting && !!owner && <p className="reader-support" role="status">Searching…</p>}
     {trimmed && !owner && <p className="reader-support" role="status">Sign in to search your books.</p>}
     {query && results.isError && <p className="reader-support" role="status">Search could not finish. Submit the search to try again.</p>}
-    {query && labels?.partial && <p className="reader-support" role="status">Some books could not be checked for labels.</p>}
+    {query && originals?.partial && <p className="reader-support" role="status">Some original files could not be searched.</p>}
     {query && !waiting && results.isSuccess && !groups.length && <p className="reader-support" role="status">No matches.</p>}
     <div className="reader-search-results">
       {groups.map(group => <section key={group.key}>
@@ -113,6 +116,8 @@ export default function ReaderSearch({book, sectionId, content, onVisit}: Props)
         </li>)}</ul>
       </section>)}
     </div>
+    {originalHits.length > originalLimit && <button type="button" className="reader-control"
+      onClick={() => setOriginalLimit(limit => limit + SEARCH_PAGE_SIZE)}>More original matches</button>}
     {results.hasNextPage && <button type="button" className="reader-control"
       onClick={() => {void results.fetchNextPage();}} disabled={results.isFetching}>
       {results.isFetchingNextPage ? 'Loading more…' : 'More results'}

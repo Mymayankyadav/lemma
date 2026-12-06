@@ -56,4 +56,12 @@ describe('reader reference previews', () => {
     expect(referencePreview(section, 'crash', 'equation')).toBeUndefined();
     expect(referencePreview(section, 'original', 'heading')).toBeUndefined();
   });
+
+  it('peeks at a whole stored theorem, equation or figure section without a separate block anchor', () => {
+    for (const kind of ['theorem', 'equation', 'figure']) {
+      expect(referencePreview(section, 'original', undefined, kind)).toBe(original);
+    }
+    expect(referencePreview(section, 'explained', undefined, 'theorem')).toBe(section.explained);
+    expect(referencePreview(section, 'original', undefined, 'chapter')).toBeUndefined();
+  });
 });

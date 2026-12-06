@@ -95,6 +95,9 @@ export default function ReadingView(props: Props) {
   });
   const marks = useReaderMarks({book, index, section, layer, page, root: session.root, targetMark: props.mark,
     content, loadSection: props.loadSection});
+  useLayoutEffect(() => {
+    if (marks.targetPage) setPage(marks.targetPage);
+  }, [marks.targetPage]);
   const {peek, open: openReference, close: closeReference} = useReaderPeek({
     book, section, content, loadSection: props.loadSection,
   });

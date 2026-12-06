@@ -6,14 +6,17 @@ const ignored = '.reader-interactive, .reader-caption:empty, script, style, [dat
 const block = 'h1,h2,div,p,pre,li,summary,th,td,caption,figcaption,br';
 
 type Point = {node: Node; offset: number};
-type Character = {value: string; before: Point; after: Point; offset: number; page?: number};
+type TextRun = {
+  value: string; start: number; end: number; before: Point; after: Point; page?: number;
+  raw?: string; textNode?: Node; leading: number; direct: boolean;
+};
 
 export type MarkSurface = {
   element: HTMLElement;
   layer: ReaderLayer;
   page?: number;
   text: string;
-  characters: Character[];
+  runs: TextRun[];
 };
 
 function scannedPage(element: Element) {
@@ -21,24 +24,23 @@ function scannedPage(element: Element) {
   return Number.isSafeInteger(page) && page > 0 ? page : undefined;
 }
 
-/** Keep each character's DOM points so highlighting never replaces React or PDF.js text nodes. */
+/** Store one run per text node, with DOM offsets calculated only for a selected quote. */
 export function indexMarkSurface(element: HTMLElement, layer: ReaderLayer, page?: number): MarkSurface {
-  const characters: Character[] = [];
+  const runs: TextRun[] = [];
   let offset = 0;
-  function append(raw: string, before: Point, after: Point, physicalPage?: number) {
-    for (const char of raw.normalize('NFC')) {
-      const value = /\s/u.test(char) ? ' ' : char;
-      if (value === ' ' && (!characters.length || characters.at(-1)?.value === ' ')) continue;
-      characters.push({value, before, after, offset, page: physicalPage});
-      offset += value.length;
-    }
+  function append(raw: string, before: Point, after: Point, physicalPage?: number, textNode?: Node) {
+    const normalized = raw.normalize('NFC').replace(/\s+/gu, ' ');
+    const leading = normalized.startsWith(' ') && (!offset || runs.at(-1)?.value.endsWith(' ')) ? 1 : 0;
+    const value = normalized.slice(leading);
+    if (!value) return;
+    runs.push({value, start: offset, end: offset + value.length, before, after, page: physicalPage,
+      raw: textNode ? raw : undefined, textNode, leading, direct: normalized === raw});
+    offset += value.length;
   }
   function walk(node: Node, before: Point, after: Point, physicalPage?: number) {
     if (node.nodeType === Node.TEXT_NODE) {
-      // Group combining marks with their base character before normalizing.
-      for (const part of (node.nodeValue ?? '').matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
-        append(part[0], {node, offset: part.index}, {node, offset: part.index + part[0].length}, physicalPage);
-      }
+      const raw = node.nodeValue ?? '';
+      append(raw, {node, offset: 0}, {node, offset: raw.length}, physicalPage, node);
       return;
     }
     if (!(node instanceof Element) || node.matches(ignored)) return;
@@ -54,8 +56,13 @@ export function indexMarkSurface(element: HTMLElement, layer: ReaderLayer, page?
     if (node.matches(block)) append(' ', after, after, nextPage);
   }
   walk(element, {node: element, offset: 0}, {node: element, offset: element.childNodes.length}, page);
-  if (characters.at(-1)?.value === ' ') characters.pop();
-  return {element, layer, page, text: characters.map(character => character.value).join(''), characters};
+  const last = runs.at(-1);
+  if (last?.value.endsWith(' ')) {
+    last.value = last.value.slice(0, -1);
+    last.end--;
+    if (!last.value) runs.pop();
+  }
+  return {element, layer, page, text: runs.map(run => run.value).join(''), runs};
 }
 
 export function readMarkSurfaces(root: HTMLElement, page?: number) {
@@ -65,25 +72,65 @@ export function readMarkSurfaces(root: HTMLElement, page?: number) {
     if (!element.hasAttribute('data-reader-mark-pdf')) return [indexMarkSurface(element, layer)];
     const textLayer = element.querySelector<HTMLElement>('.textLayer');
     if (!textLayer) return [];
-    // The PDF viewer can clamp a page request to the document's actual last page.
     const displayed = Number(textLayer.getAttribute('aria-label')?.match(/\d+$/)?.[0]);
     return [indexMarkSurface(textLayer, layer, displayed || page)];
   });
 }
 
-function lowerBound(characters: Character[], movedPast: (character: Character) => boolean) {
-  let from = 0, to = characters.length;
+function lowerBound(runs: TextRun[], movedPast: (run: TextRun) => boolean) {
+  let from = 0, to = runs.length;
   while (from < to) {
     const middle = Math.floor((from + to) / 2);
-    if (movedPast(characters[middle])) from = middle + 1;
+    if (movedPast(runs[middle])) from = middle + 1;
     else to = middle;
   }
   return from;
 }
 
 function singlePage(surface: MarkSurface, from: number, to: number) {
-  const page = surface.characters[from]?.page;
-  return page && surface.characters.slice(from, to).every(part => part.page === page) ? page : undefined;
+  const start = lowerBound(surface.runs, run => run.end <= from);
+  const page = surface.runs[start]?.page;
+  if (!page) return undefined;
+  for (let i = start; i < surface.runs.length && surface.runs[i].start < to; i++) {
+    if (surface.runs[i].page !== page) return undefined;
+  }
+  return page;
+}
+
+// Normalization changes only whitespace or Unicode combining sequences. Walk those
+// groups lazily instead of retaining an object for every character in a chapter.
+function normalizedGroups(raw: string) {
+  return raw.matchAll(/\s+|[^\s\p{M}]\p{M}*|\p{M}+/gu);
+}
+
+function textPoint(run: TextRun, relative: number, edge: 'start' | 'end'): Point {
+  if (!run.textNode || run.raw === undefined) return edge === 'start' ? run.before : run.after;
+  const target = relative + run.leading;
+  if (run.direct) return {node: run.textNode, offset: target};
+  let normalized = 0;
+  for (const group of normalizedGroups(run.raw)) {
+    const value = /^\s/u.test(group[0]) ? ' ' : group[0].normalize('NFC');
+    if (target <= normalized) return {node: run.textNode, offset: group.index};
+    normalized += value.length;
+    if (target <= normalized) return {node: run.textNode,
+      offset: target === normalized || edge === 'end' ? group.index + group[0].length : group.index};
+  }
+  return {node: run.textNode, offset: run.raw.length};
+}
+
+function textOffset(run: TextRun, rawOffset: number, edge: 'start' | 'end') {
+  if (run.direct) return Math.max(0, Math.min(run.value.length, rawOffset - run.leading));
+  let normalized = 0;
+  for (const group of normalizedGroups(run.raw ?? '')) {
+    if (rawOffset <= group.index) break;
+    const length = /^\s/u.test(group[0]) ? 1 : group[0].normalize('NFC').length;
+    if (rawOffset < group.index + group[0].length) {
+      if (edge === 'end') normalized += length;
+      break;
+    }
+    normalized += length;
+  }
+  return Math.max(0, Math.min(run.value.length, normalized - run.leading));
 }
 
 export type SelectedMark = {surface: MarkSurface; anchor: ReaderQuoteAnchor | null};
@@ -93,32 +140,35 @@ export function selectedMark(surfaces: MarkSurface[], selection: Selection | nul
   const range = selection.getRangeAt(0);
   const surface = surfaces.find(({element}) => element.contains(range.startContainer) && element.contains(range.endContainer));
   if (!surface) return null;
-  const {characters, text} = surface;
+  const {runs, text} = surface;
   const start = range.cloneRange(), end = range.cloneRange();
   start.collapse(true);
   end.collapse(false);
-  const compare = (edge: Range, point: Point) => edge.comparePoint(point.node, point.offset);
-  let first = lowerBound(characters, char => compare(start, char.after) <= 0);
-  let last = lowerBound(characters, char => compare(end, char.before) < 0);
-  while (characters[first]?.value === ' ') first++;
-  while (characters[last - 1]?.value === ' ') last--;
-  if (first >= last) return null;
-  const from = characters[first].offset;
-  const to = characters[last - 1].offset + characters[last - 1].value.length;
-  const anchor = last - first > maxQuoteLength ? null : quoteAnchor(text, from, to, singlePage(surface, first, last));
-  return {surface, anchor};
+  const first = lowerBound(runs, run => start.comparePoint(run.after.node, run.after.offset) <= 0);
+  const last = lowerBound(runs, run => end.comparePoint(run.before.node, run.before.offset) < 0) - 1;
+  if (!runs[first] || last < first) return null;
+  let from = runs[first].start + (runs[first].textNode === range.startContainer ? textOffset(runs[first], range.startOffset, 'start') : 0);
+  let to = runs[last].start + (runs[last].textNode === range.endContainer ? textOffset(runs[last], range.endOffset, 'end') : runs[last].value.length);
+  while (text[from] === ' ') from++;
+  while (text[to - 1] === ' ') to--;
+  if (from >= to) return null;
+  let count = 0;
+  for (const _character of text.slice(from, to)) if (++count > maxQuoteLength) return {surface, anchor: null};
+  return {surface, anchor: quoteAnchor(text, from, to, singlePage(surface, from, to))};
 }
 
 export function surfaceQuoteRange(surface: MarkSurface, from: number, to: number, page?: number) {
-  const {characters} = surface;
-  const start = lowerBound(characters, character => character.offset + character.value.length <= from);
-  const end = lowerBound(characters, character => character.offset < to) - 1;
-  if (end < start || !characters[start] || !characters[end]) return null;
-  const hitPage = singlePage(surface, start, end + 1);
+  const {runs} = surface;
+  const start = lowerBound(runs, run => run.end <= from);
+  const end = lowerBound(runs, run => run.start < to) - 1;
+  if (end < start || !runs[start] || !runs[end]) return null;
+  const hitPage = singlePage(surface, from, to);
   if (page && hitPage && page !== hitPage) return null;
+  const before = textPoint(runs[start], from - runs[start].start, 'start');
+  const after = textPoint(runs[end], to - runs[end].start, 'end');
   const range = surface.element.ownerDocument.createRange();
-  range.setStart(characters[start].before.node, characters[start].before.offset);
-  range.setEnd(characters[end].after.node, characters[end].after.offset);
+  range.setStart(before.node, before.offset);
+  range.setEnd(after.node, after.offset);
   return range;
 }
 
@@ -133,15 +183,16 @@ export function currentMarkLocation(surfaces: MarkSurface[], layer: ReaderLayer,
       ? {exact: '', prefix: '', suffix: '', page}
       : {exact: '', prefix: '', suffix: '', start: 0, end: 0};
   }
-  const {characters, element, text} = surface;
+  const {runs, element, text} = surface;
   const scroller = element.closest('.reader-section-scroll, .reader-original-pane, dialog');
   const blocks = [...element.querySelectorAll('.reader-block, p, summary')];
   const top = scroller?.getBoundingClientRect().top ?? 0;
   const visible = blocks.find(item => item.getBoundingClientRect().bottom > top);
-  const first = visible ? Math.max(0, characters.findIndex(part => visible.contains(part.before.node) && part.value !== ' ')) : 0;
-  const last = Math.min(first + 80, characters.length);
-  const from = characters[first].offset, to = characters[last]?.offset ?? text.length;
-  return quoteAnchor(text, from, from + text.slice(from, to).trimEnd().length, singlePage(surface, first, last));
+  const run = visible && runs.find(part => visible.contains(part.before.node) && part.value !== ' ');
+  const from = run ? run.start : 0;
+  const excerpt = Array.from(text.slice(from, from + 160)).slice(0, 80).join('').trimEnd();
+  const to = from + excerpt.length;
+  return quoteAnchor(text, from, to, singlePage(surface, from, to));
 }
 
 export function revealMarkRange(range: Range) {

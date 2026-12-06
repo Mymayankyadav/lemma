@@ -9,6 +9,6 @@ export default function ReaderReferenceLink({book, target, layer, onReference, c
 }) {
   return <Link to={sectionPath(book, target, layer)} aria-label={label} onClick={event => {
     if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (target.anchor && onReference?.(target, layer, event.currentTarget)) event.preventDefault();
+    if (onReference?.(target, layer, event.currentTarget)) event.preventDefault();
   }}>{children}</Link>;
 }

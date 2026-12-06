@@ -1,7 +1,7 @@
 import {expect, it} from 'vitest';
 import type {ReaderMark} from '../../../src/data/reader';
 import {findMarkQuote, normalizeMarkText, quoteAnchor} from '../../../src/features/reader/tools/markAnchors';
-import {filterMarks, layerMarkStatus, markPath, marksMarkdown} from '../../../src/features/reader/tools/markModel';
+import {filterMarks, layerMarkStatus, markPath, marksMarkdown, resolveLayerMark} from '../../../src/features/reader/tools/markModel';
 import {indexMarkSurface, readMarkSurfaces, selectedMark, surfaceQuoteRange} from '../../../src/features/reader/tools/markSurfaces';
 import type {SectionContent} from '../../../src/features/reader/shared/readingContent';
 import {indexSections, type ReaderBook, type ReadingSection} from '../../../src/features/reader/shared/readingModel';
@@ -73,6 +73,36 @@ it('takes PDF quotes from selectable page text rather than controls and retains 
   expect(page.page).toBe(3);
   expect(surfaceQuoteRange(page, 0, 5, 2)).toBeNull();
   expect(surfaceQuoteRange(page, 0, 5, 3)?.toString()).toBe('Proof');
+});
+
+it('relocates a saved PDF quote across physical pages and links to its resolved page', () => {
+  const mark = {...highlight, layer: 'original' as const, anchor: {exact: 'finite subcover', prefix: '', suffix: '', page: 2}};
+  const original: SectionContent['original'] = {assets: {}, macros: {}, figures: new Map(), unplacedFigures: [], blocks: [
+    {id: 'p2', type: 'paragraph', page: 2, content: [{type: 'text', text: 'The introduction was rewritten.'}]},
+    {id: 'p3', type: 'paragraph', page: 3, content: [{type: 'text', text: 'A compact set admits a finite subcover.'}]},
+  ]};
+  const content = {original, references: {names: new Map(), sections: new Map()}};
+  expect(resolveLayerMark(mark, content, true)).toEqual({status: 'found', page: 3});
+  expect(markPath({...book, pdf: true}, mark, resolveLayerMark(mark, content, true).page))
+    .toBe('/read/book/section?layer=original&page=3&mark=mark-a');
+  expect(layerMarkStatus({...mark, anchor: {...mark.anchor, exact: 'withdrawn quote'}}, content, true)).toBe('missing');
+});
+
+it('maps normalized whitespace and Unicode to precise DOM boundaries within a long text run', () => {
+  const element = document.createElement('div');
+  element.textContent = ' \n🧮  cafe\u0301\t\tand   theorem.  ';
+  const surface = indexMarkSurface(element, 'original');
+  expect(surface.text).toBe('🧮 café and theorem.');
+  const from = surface.text.indexOf('café'), to = surface.text.indexOf(' theorem');
+  const range = surfaceQuoteRange(surface, from, to)!;
+  expect(range.toString()).toBe('cafe\u0301\t\tand');
+  const selection = window.getSelection()!;
+  document.body.append(element);
+  try {
+    selection.removeAllRanges();
+    selection.addRange(range);
+    expect(selectedMark([surface], selection)?.anchor?.exact).toBe('café and');
+  } finally {selection.removeAllRanges(); element.remove();}
 });
 
 it('checks marks across layer rewrites and exports all of a book’s marks as literal Markdown', () => {

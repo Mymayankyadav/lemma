@@ -27,11 +27,13 @@ export function ReaderSearchPassage({focus}: {focus?: ReaderSearchFocus}) {
 
 type Match = {element: HTMLElement; ranges: Range[]; inline?: boolean};
 
-function textMatch(element: HTMLElement, query: string, pdf: boolean): Match | undefined {
+function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: number): Match | undefined {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement;
-      return !parent || parent.closest('[aria-hidden="true"],button,.lemma-math,.reader-mathml')
+      const physicalPage = Number(parent?.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage);
+      return !parent || parent.closest('[aria-hidden="true"],button,.lemma-math,.reader-mathml') ||
+        (page !== undefined && physicalPage !== page)
         ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
     },
   });
@@ -58,7 +60,7 @@ function textMatch(element: HTMLElement, query: string, pdf: boolean): Match | u
   return {element: passage ?? element, ranges};
 }
 
-function findMatch(root: HTMLElement, {hit, query}: ReaderSearchFocus, content?: SectionContent): Match | undefined {
+export function findReaderSearchMatch(root: HTMLElement, {hit, query}: ReaderSearchFocus, content?: SectionContent): Match | undefined {
   const heading = root.querySelector<HTMLElement>('.reader-section h1');
   if (hit.kind === 'answer') {
     const saved = root.querySelector<HTMLElement>('[data-reader-saved-answer]');
@@ -78,6 +80,8 @@ function findMatch(root: HTMLElement, {hit, query}: ReaderSearchFocus, content?:
   const pdf = hit.kind === 'page' && hit.page && root.querySelector<HTMLElement>(
     '.reader-pdf-page .textLayer[aria-label="Selectable text for PDF page ' + hit.page + '"]',
   );
+  const blocks = [...(section?.querySelectorAll<HTMLElement>('[data-reader-anchor]') ?? [])];
+  const anchored = hit.anchor && blocks.find(element => element.dataset.readerAnchor === hit.anchor);
   for (const term of new Set([query, hit.quote])) {
     if (!term) continue;
     if (pdf) {
@@ -85,15 +89,18 @@ function findMatch(root: HTMLElement, {hit, query}: ReaderSearchFocus, content?:
       if (match) return match;
     }
     if (isSearchTex(query) && section) {
-      const formula = [...section.querySelectorAll<HTMLElement>('.lemma-math')].find(element => {
+      const formulas = [...(anchored ? anchored.querySelectorAll<HTMLElement>('.lemma-math') : []),
+        ...section.querySelectorAll<HTMLElement>('.lemma-math')];
+      const formula = formulas.find(element => {
+        if (hit.kind === 'page' && Number(element.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage) !== hit.page) return false;
         const tex = element.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? element.textContent ?? '';
         return searchSpans(tex, term, undefined, true).length > 0;
       });
       if (formula) return {element: formula, ranges: []};
     }
-    const candidates = [hit.kind !== 'page' && heading, ...(section?.querySelectorAll<HTMLElement>('[data-reader-block]') ?? [])];
+    const candidates = [anchored, hit.kind === 'section' && !hit.anchor && heading, ...blocks];
     for (const element of candidates) {
-      const match = element && textMatch(element, term, false);
+      const match = element && textMatch(element, term, false, hit.kind === 'page' ? hit.page : undefined);
       if (match) return match;
     }
   }
@@ -114,7 +121,7 @@ export function useReaderSearchHighlight(
     };
     const paint = () => {
       clear();
-      const match = findMatch(surface, focus, content);
+      const match = findReaderSearchMatch(surface, focus, content);
       if (!match) return;
       const canPaint = !!(highlights && typeof Highlight === 'function' && match.ranges.length);
       if (canPaint && highlights) highlights.set(highlightName, new Highlight(...match.ranges));

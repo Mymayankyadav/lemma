@@ -5,9 +5,13 @@ import {deviceSessionId, readDeviceSession} from '../../../data/deviceSession';
 import {supabasePublishableKey, supabaseUrl} from '../../../data/env';
 import {liveClient} from '../../../data/live/client';
 import {reader} from '../../../data/reader';
+import {MAX_SOURCE_FILE_BYTES} from '../../../pdf/validate';
+import {parseReaderDocument} from '../../../reader/doc';
+import {bookReferences, indexOriginal} from '../shared/documentModel';
 import {liveReader} from '../shared/liveReader';
 import {indexSections, type ReadingLayer} from '../shared/readingModel';
-import {localSearchLabels, SEARCH_PAGE_SIZE, type ReaderSearchHit, type SearchKind} from './search';
+import {originalSearchHits} from './originalSearch';
+import {isReaderLabelQuery, localSearchLabels, SEARCH_PAGE_SIZE, type ReaderSearchHit, type SearchKind} from './search';
 
 type SearchRow = {
   hit_id: string;
@@ -44,9 +48,7 @@ function verifySearchAccount(owner: string, signal: AbortSignal) {
   };
 }
 
-export async function readerSearchPage(
-  owner: string, query: string, book: string | null, offset: number, signal: AbortSignal,
-) {
+async function readerSearchClient(owner: string, signal: AbortSignal) {
   const verify = verifySearchAccount(owner, signal);
   verify();
   const {data: {session}, error: sessionError} = await liveClient().auth.getSession();
@@ -63,9 +65,16 @@ export async function readerSearchPage(
     accessToken: async () => token,
     global: {fetch: (input, init) => {
       verify();
-      return fetch(input, init);
+      return fetch(input, {...init, signal});
     }},
   });
+  return {db, verify};
+}
+
+export async function readerSearchPage(
+  owner: string, query: string, book: string | null, offset: number, signal: AbortSignal,
+) {
+  const {db, verify} = await readerSearchClient(owner, signal);
   const {data, error} = await db.rpc('reader_search', {
     p_query: query, p_book: book, p_offset: offset, p_limit: SEARCH_PAGE_SIZE + 1,
   }).abortSignal(signal);
@@ -81,34 +90,68 @@ export async function readerSearchPage(
   return {hits, nextOffset: rows.length > SEARCH_PAGE_SIZE ? offset + SEARCH_PAGE_SIZE : null};
 }
 
-/** Numbered targets in the source file can be absent from saved section text. */
-export async function searchLibraryLabels(
-  owner: string, currentBook: string, query: string, signal: AbortSignal, addHits: (hits: ReaderSearchHit[]) => void,
+let originalWork: Promise<unknown> = Promise.resolve();
+
+/** File-backed originals can differ from the saved section body used by SQL. */
+export function searchOriginalBooks(
+  owner: string, currentBook: string, query: string, library: boolean, signal: AbortSignal,
+  addHits: (hits: ReaderSearchHit[]) => void,
 ) {
-  const verify = verifySearchAccount(owner, signal);
-  let offset: number | null = 0;
-  let partial = false;
-  while (offset !== null) {
-    verify();
-    const page = await reader.listBooks({offset, limit: 8});
-    for (const row of page.rows) {
-      if (row.source_id === currentBook) continue;
+  // The parser has no cancellation input. Finish/discard an aborted parse before
+  // starting another one, so typing never builds several large document trees.
+  const work = originalWork.catch(() => {}).then(async () => {
+    const {db, verify} = await readerSearchClient(owner, signal);
+    let partial = false;
+    async function scan(id: string) {
       verify();
       try {
-        const book = await liveReader.book(row.source_id);
+        const book = await liveReader.book(id);
         verify();
         const first = book && indexSections(book.sections).contents[0]?.section;
-        if (!book || !first) continue;
-        const content = await liveReader.section(book, first);
+        if (!book || !first) return;
+        if (book.pdf) {
+          if (!isReaderLabelQuery(query)) return;
+          const content = await liveReader.section(book, first);
+          verify();
+          addHits(localSearchLabels(book, first.id, content, query).filter(hit => hit.layer === 'original'));
+          return;
+        }
+        if (!book.source.storage_path) return;
+        const {data, error} = await db.storage.from('sources').createSignedUrl(book.source.storage_path, 300);
         verify();
-        const hits = localSearchLabels(book, first.id, content, query).filter(hit => hit.layer === 'original');
+        if (error || !data?.signedUrl) throw new LemmaError('server', 'The original book could not be opened.');
+        const response = await fetch(data.signedUrl, {signal});
+        verify();
+        if (!response.ok || Number(response.headers.get('content-length')) > MAX_SOURCE_FILE_BYTES) {
+          throw new LemmaError('server', 'The original book could not be searched.');
+        }
+        const blob = await response.blob();
+        verify();
+        if (blob.size > MAX_SOURCE_FILE_BYTES) throw new LemmaError('invalid', 'The original book is too large.');
+        const document = await parseReaderDocument(new File([blob], book.source.filename, {type: blob.type}));
+        verify();
+        const indexed = indexOriginal(document, book.sections);
+        const references = bookReferences(book.sections, indexed);
+        const content = {references, original: {blocks: [], macros: {}, assets: {}, figures: new Map(), unplacedFigures: []}};
+        const hits = [...localSearchLabels(book, first.id, content, query), ...originalSearchHits(book, indexed.originals, query)];
+        verify();
         if (hits.length) addHits(hits);
       } catch {
         verify();
         partial = true;
       }
     }
-    offset = page.nextOffset;
-  }
-  return partial;
+    await scan(currentBook);
+    let offset: number | null = library ? 0 : null;
+    while (offset !== null) {
+      verify();
+      const page = await reader.listBooks({offset, limit: 8});
+      verify();
+      for (const row of page.rows) if (row.source_id !== currentBook) await scan(row.source_id);
+      offset = page.nextOffset;
+    }
+    return partial;
+  });
+  originalWork = work;
+  return work;
 }

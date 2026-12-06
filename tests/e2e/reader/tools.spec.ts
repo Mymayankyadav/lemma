@@ -75,6 +75,14 @@ for (const layout of layouts) test.describe(layout.name, () => {
     if (layout.touch) await press(page.getByRole('button', {name: 'Close original page'}));
     await expect(page.locator('[data-reader-search-match]')).toContainText(/finite\s*subcover/);
     expect(fixture.searches).toContainEqual(expect.objectContaining({p_book: null, p_query: 'finite subcover'}));
+
+    // The SQL fixture deliberately has no hit for this original-file-only text.
+    // Search it from another book so Library must read and route the source file.
+    const originalLibrary = await openSearch(page, 'closed curve in the disk', true);
+    await expect(originalLibrary.getByText('Complex Analysis', {exact: true})).toBeVisible();
+    await press(originalLibrary.getByRole('button', {name: /closed curve in the disk/}));
+    await expect(page.getByRole('heading', {level: 1, name: "Cauchy's theorem"})).toBeVisible();
+    await expect(reading(page).locator('[data-reader-search-match]')).toContainText('closed curve in the disk');
   });
 
   test('shows layer estimates and progress and peeks at a theorem, equation, and figure in place', async ({page}) => {
@@ -110,6 +118,12 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await expect(peek.getByText(/Moving the origin between the loops/)).toBeVisible();
     await expect(peek.getByRole('img', {name: 'The winding number'})).toBeVisible();
     await expect(page).toHaveURL(originalUrl);
+    await press(peek.getByRole('button', {name: 'Close reference peek'}));
+    await press(page.getByRole('group', {name: 'Reading layer'}).getByRole('button', {name: 'Explained'}));
+    const explainedUrl = page.url();
+    await press(reading(page).getByRole('link', {name: 'stored theorem', exact: true}));
+    await expect(peek.getByText('Every compact metric space is complete.')).toBeVisible();
+    await expect(page).toHaveURL(explainedUrl);
   });
 
   test('persists highlighted text, a bookmark and a note, then opens the highlight as a card proposal', async ({page}) => {

@@ -7,12 +7,14 @@ export const normalizeMarkText = (value: string) => value.normalize('NFC').repla
 
 /** `from` and `to` are UTF-16 offsets in normalized text. Saved offsets count Unicode characters. */
 export function quoteAnchor(text: string, from: number, to: number, page?: number): ReaderQuoteAnchor {
-  const before = Array.from(text.slice(0, from));
+  let start = 0;
+  for (const _character of text.slice(0, from)) start++;
+  const before = Array.from(text.slice(Math.max(0, from - contextLength * 2), from));
   const exact = text.slice(from, to);
   return {
     exact, prefix: before.slice(-contextLength).join(''),
     suffix: Array.from(text.slice(to, to + contextLength * 2)).slice(0, contextLength).join(''),
-    start: before.length, end: before.length + Array.from(exact).length,
+    start, end: start + Array.from(exact).length,
     ...(page === undefined ? {} : {page}),
   };
 }
@@ -36,6 +38,13 @@ export function findMarkQuote(text: string, anchor: ReaderQuoteAnchor): QuoteMat
   const exact = normalizeMarkText(anchor.exact);
   if (!exact) return {status: 'location'};
   const prefix = normalizeMarkText(anchor.prefix), suffix = normalizeMarkText(anchor.suffix);
+  let savedOffset = 0, count = 0;
+  if (anchor.start !== undefined) {
+    for (const character of text) {
+      if (count++ >= anchor.start) break;
+      savedOffset += character.length;
+    }
+  }
   let best = -1, bestScore = -1, ties = 0, atSavedOffset = -1;
   for (let at = text.indexOf(exact); at !== -1; at = text.indexOf(exact, at + 1)) {
     const after = at + exact.length;
@@ -52,7 +61,7 @@ export function findMarkQuote(text: string, anchor: ReaderQuoteAnchor): QuoteMat
     ties++;
     // Compare the recorded code point offset only once a candidate matches all its context.
     if (score > 0 && score === prefix.length + suffix.length && anchor.start !== undefined &&
-        at >= anchor.start && at <= anchor.start * 2 && Array.from(text.slice(0, at)).length === anchor.start) {
+        at === savedOffset) {
       atSavedOffset = at;
     }
   }

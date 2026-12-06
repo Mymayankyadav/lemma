@@ -6,6 +6,7 @@ import {supabasePublishableKey, supabaseUrl} from '../../../data/env';
 import {liveClient} from '../../../data/live/client';
 import type {Database} from '../../../data/live/database.types';
 import {reader, type ReaderCommand, type ReaderMark} from '../../../data/reader';
+import {highlightProposal} from './markProposal';
 
 export type MarkCommand = Extract<ReaderCommand, {resource: 'reader_marks'}>;
 
@@ -56,17 +57,6 @@ export async function saveReaderMark(owner: string, command: MarkCommand) {
   const changed = receipt.changed[0];
   if (!changed || receipt.actionNo <= 0) throw new LemmaError('server', 'The reader did not confirm the mark.');
   return changed;
-}
-
-export function highlightProposal(mark: ReaderMark, sectionTitle: string, source: string | null) {
-  if (mark.kind !== 'highlight' || !mark.anchor.exact.trim()) throw new LemmaError('invalid', 'Select a highlight with a quote.');
-  return {
-    front: 'Recall the highlighted statement from ' + sectionTitle + '.',
-    back: mark.anchor.exact,
-    type: 'basic', kind: 'other',
-    ...(source ? {source} : {}),
-    ...(mark.anchor.page ? {page: String(mark.anchor.page)} : {}),
-  };
 }
 
 /** A pending card proposal uses the same owner policy, journal and approval path as other Inbox cards. */

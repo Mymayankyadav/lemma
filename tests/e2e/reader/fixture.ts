@@ -56,6 +56,10 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
   const winding = sections.find(row => row.anchor === 'sec:winding')!;
   const example = sections.find(row => row.title === 'Reading the example')!;
   const cauchy = sections.find(row => row.anchor === 'sec:cauchy')!;
+  const storedTheorem = {...winding, id: uuid(49), parent_id: cauchy.id, ord: sections.length + 1,
+    kind: 'theorem', title: 'Compactness lemma', anchor: 'thm:stored', label: '3.2',
+    body: 'Every compact metric space is complete.'};
+  if (textbookTools) sections.push(storedTheorem);
   const pdfSection = {
     ...winding, source_id: sourceId.pdf, id: uuid(50), parent_id: null, ord: 1, label: '2', anchor: 'compactness',
     title: 'Compactness', body: textbookTools ? 'A compact set admits a finite subcover.' : '',
@@ -81,11 +85,6 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
   const proposals = new Map<string, ProposalRow>();
   const searchRows = [
     {
-      hit_id: 'section:' + cauchy.id, book_id: sourceId.latex, book_title: 'Complex Analysis', section_id: cauchy.id,
-      section_title: cauchy.title, layer: 'original', kind: 'section', anchor: null, page: null,
-      snippet: 'Its integral around a closed curve in the disk vanishes.', quote: 'closed curve in the disk', excerpt: null, rank: 10,
-    },
-    {
       hit_id: 'page:' + sourceId.pdf + ':2', book_id: sourceId.pdf, book_title: 'Topology notes', section_id: pdfSection.id,
       section_title: pdfSection.title, layer: 'original', kind: 'page', anchor: null, page: 2,
       snippet: 'A compact set admits a finite subcover.', quote: 'finite subcover', excerpt: null, rank: 8,
@@ -101,6 +100,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
     body: [
       'Think of the winding number as ${n(\\gamma,z_0)}$ full turns.',
       'Stand at $z_0$ and watch a point move along the loop. Each small change in angle adds to the count.',
+      ...(textbookTools ? ['See the [stored theorem](#thm:stored).'] : []),
       localFigureAnchor ? '## ' + figureHeading : figureHeading,
       'A small move inside one region leaves the number unchanged. The count can change when the point crosses the curve.[^intuition]',
       // Give the layer enough independently numbered blocks to reuse the original equation's ID.
@@ -214,8 +214,10 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
       let data: unknown;
       switch (path) {
         case 'reader_books':
-          data = [{source_id: source, project_id: projectId, title: isPdf ? 'Topology notes' : 'Complex Analysis',
-            page_count: isPdf ? 3 : null, structure_version: 1}];
+          data = (eq('source_id') ? [source] : [sourceId.latex, sourceId.pdf]).map(id => ({
+            source_id: id, project_id: projectId, title: id === sourceId.pdf ? 'Topology notes' : 'Complex Analysis',
+            page_count: id === sourceId.pdf ? 3 : null, structure_version: 1,
+          }));
           break;
         case 'sources': {
           const filename = isPdf ? 'sample.pdf' : 'reading-view.tex';
@@ -271,7 +273,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
     });
   }
 
-  return {ids: sourceId, winding, cauchy, example, pdfSection, originalEquationBlock, positions, progress, marks, searches, proposals, install};
+  return {ids: sourceId, winding, cauchy, example, storedTheorem, pdfSection, originalEquationBlock, positions, progress, marks, searches, proposals, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {

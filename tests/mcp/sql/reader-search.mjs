@@ -5,7 +5,8 @@ const f = await openReaderDb(process.env.N191_POSTGRES_URL);
 try {
   const owner = await f.student('reader-search-owner');
   const other = await f.student('reader-search-other');
-  const second = await f.source(owner.owner, owner.project, 'Reader search second book');
+  await assert.rejects(f.source(owner.owner, owner.project, 'Reader search second book'), {code: '22001'});
+  const second = await f.source(owner.owner, owner.project, 'Search second book');
   const chapter = section({
     title: 'Continuity', label: '3', page_from: 1, page_to: 8,
     body: 'Spectral continuity explains why the eigenvalues converge.',

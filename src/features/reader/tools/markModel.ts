@@ -22,46 +22,64 @@ function inlineText(inlines: ReaderInline[]): string {
 
 const equationLabel = (number: string) => number.startsWith('(') ? number : '(' + number + ')';
 
-function readingText(blocks: ReaderBlock[]): string {
-  return blocks.map(block => {
+function readingParts(blocks: ReaderBlock[], inheritedPage?: number): {text: string; page?: number}[] {
+  return blocks.flatMap(block => {
+    const page = block.page ?? inheritedPage;
+    const part = (text: string | undefined) => text ? [{text, page}] : [];
+    const children = (items: ReaderBlock[]) => readingParts(items, page);
     switch (block.type) {
-      case 'heading': case 'paragraph': return inlineText(block.content);
-      case 'theorem': return [block.name ?? block.kind, block.number, block.title, readingText(block.blocks)].filter(Boolean).join(' ');
-      case 'proof': return (block.title ? 'Proof · ' + block.title : 'Proof') + ' ' + readingText(block.blocks);
-      case 'equation': return [block.tex ?? (block.mathml ? mathText(block.mathml) : block.text),
+      case 'heading': case 'paragraph': return part(inlineText(block.content));
+      case 'theorem': return [...part([block.name ?? block.kind, block.number, block.title].filter(Boolean).join(' ')), ...children(block.blocks)];
+      case 'proof': return [...part(block.title ? 'Proof · ' + block.title : 'Proof'), ...children(block.blocks)];
+      case 'equation': return part([block.tex ?? (block.mathml ? mathText(block.mathml) : block.text),
         block.rows?.length ? block.rows.flatMap(row => row.number ? [equationLabel(row.number)] : []).join(' ') :
-          block.number && equationLabel(block.number)].filter(Boolean).join(' ');
-      case 'list': return block.items.map(readingText).join(' ');
-      case 'quote': return readingText(block.blocks);
-      case 'code': return block.text;
-      case 'footnote': return block.number + '. ' + readingText(block.blocks);
-      case 'figure': return [inlineText(block.body ?? []), readingText(block.blocks ?? []),
-        (block.number ? 'Figure ' + block.number + ' · ' : '') + inlineText(block.caption)].join(' ');
-      case 'table': return [inlineText(block.caption ?? []), ...block.rows.map(row => row.map(inlineText).join(' '))].join(' ');
+          block.number && equationLabel(block.number)].filter(Boolean).join(' '));
+      case 'list': return block.items.flatMap(children);
+      case 'quote': return children(block.blocks);
+      case 'code': return part(block.text);
+      case 'footnote': return [...part(block.number + '.'), ...children(block.blocks)];
+      case 'figure': return [...part(inlineText(block.body ?? [])), ...children(block.blocks ?? []),
+        ...part((block.number ? 'Figure ' + block.number + ' · ' : '') + inlineText(block.caption))];
+      case 'table': return part([inlineText(block.caption ?? []), ...block.rows.map(row => row.map(inlineText).join(' '))].join(' '));
     }
-  }).join(' ');
+  });
 }
 
 export type MarkStatus = 'found' | 'missing' | 'ambiguous' | 'location' | 'unverified';
 
 /** Check Marks whose layer is not mounted, using the same math source and text as the reading surface. */
-export function layerMarkStatus(mark: ReaderMark, content: SectionContent | undefined, pdf: boolean): MarkStatus {
-  if (!mark.anchor.exact) return 'location';
-  if (!content) return 'unverified';
-  const {page} = mark.anchor;
+export function resolveLayerMark(mark: ReaderMark, content: SectionContent | undefined, pdf: boolean): {status: MarkStatus; page?: number} {
+  if (!mark.anchor.exact) return {status: 'location', page: mark.anchor.page};
+  if (!content) return {status: 'unverified'};
   const blocks = content[mark.layer]?.blocks ?? [];
-  const text = normalizeMarkText(readingText(page ? blocks.filter(block => !block.page || block.page === page) : blocks));
-  const result = findMarkQuote(text, mark.anchor).status;
-  // Image-only originals can still have a live PDF.js text layer. A rough imported index cannot prove a quote disappeared there.
-  return result === 'missing' && pdf && mark.layer === 'original' ? 'unverified' : result;
+  let offset = 0;
+  const spans = readingParts(blocks).flatMap(part => {
+    const text = normalizeMarkText(part.text);
+    if (!text) return [];
+    const span = {text, page: part.page, start: offset, end: offset + text.length};
+    offset = span.end + 1;
+    return [span];
+  });
+  const result = findMarkQuote(spans.map(span => span.text).join(' '), mark.anchor);
+  if (result.status === 'found') {
+    const page = spans.find(span => span.end > result.from)?.page ?? mark.anchor.page;
+    return {status: result.status, page};
+  }
+  // An image-only imported index cannot prove a quote disappeared from PDF.js text.
+  const unverified = !spans.length && pdf && mark.layer === 'original';
+  return {status: result.status === 'missing' && unverified ? 'unverified' : result.status};
+}
+
+export function layerMarkStatus(mark: ReaderMark, content: SectionContent | undefined, pdf: boolean): MarkStatus {
+  return resolveLayerMark(mark, content, pdf).status;
 }
 
 export function filterMarks(marks: ReaderMark[], kind: ReaderMarkKind | '', colour: ReaderColour | '') {
   return marks.filter(mark => (!kind || mark.kind === kind) && (!colour || mark.colour === colour));
 }
 
-export function markPath(book: ReaderBook, mark: ReaderMark) {
-  return sectionPath(book.id, {sectionId: mark.section_id, page: mark.anchor.page}, mark.layer) + '&mark=' + encodeURIComponent(mark.id);
+export function markPath(book: ReaderBook, mark: ReaderMark, page = mark.anchor.page) {
+  return sectionPath(book.id, {sectionId: mark.section_id, page}, mark.layer) + '&mark=' + encodeURIComponent(mark.id);
 }
 
 export function markLabel(mark: ReaderMark) {

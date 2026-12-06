@@ -111,39 +111,35 @@ export function groupSearchHits(hits: readonly ReaderSearchHit[]) {
   return [...sections.values()];
 }
 
-function mappedSearchText(value: string, tex: boolean) {
-  let normalized = '';
-  const source: SearchSpan[] = [];
-  let offset = 0;
-  for (const char of value) {
-    const end = offset + char.length;
-    const space = /\s/u.test(char);
-    if (tex && (space || /[{}$]/u.test(char))) {
-      offset = end;
-      continue;
-    }
-    if (space && normalized.endsWith(' ')) {
-      source[source.length - 1].end = end;
-    } else {
-      const part = tex ? char : space ? ' ' : char.toLowerCase();
-      normalized += part;
-      for (let unit = 0; unit < part.length; unit++) source.push({start: offset, end});
-    }
-    offset = end;
-  }
-  return {normalized, source};
-}
-
-export function searchSpans(value: string, query: string, quote?: string, tex = isSearchTex(query)): SearchSpan[] {
-  const {normalized, source} = mappedSearchText(value, tex);
+export function searchSpans(value: string, query: string, quote?: string, tex = isSearchTex(query), limit = 1000): SearchSpan[] {
+  const normalized = tex ? value.replace(/[\s{}$]+/gu, '') : value.replace(/\s+/gu, ' ').toLowerCase();
   for (const term of new Set([query, quote ?? ''])) {
     const needle = tex ? normalizeSearchTex(term) : term.trim().replace(/\s+/gu, ' ').toLowerCase();
     if (!needle) continue;
     const matches: SearchSpan[] = [];
-    for (let start = normalized.indexOf(needle); start >= 0; start = normalized.indexOf(needle, start + needle.length)) {
-      matches.push({start: source[start].start, end: source[start + needle.length - 1].end});
+    for (let start = normalized.indexOf(needle); start >= 0 && matches.length < limit; start = normalized.indexOf(needle, start + needle.length)) {
+      matches.push({start, end: start + needle.length});
     }
-    if (matches.length) return matches;
+    if (!matches.length) continue;
+    // Translate just the matched boundaries. A chapter-sized source needs no
+    // per-character source map, even when whitespace or braces are removed.
+    const mapped: SearchSpan[] = [];
+    let at = 0, index = 0, begin = -1;
+    for (const group of value.matchAll(/\s+|[^\s]/gu)) {
+      const raw = group[0];
+      const part = tex ? raw.replace(/[\s{}$]+/gu, '') : /^\s/u.test(raw) ? ' ' : raw.toLowerCase();
+      const after = at + part.length;
+      while (matches[index] && after > matches[index].start && part) {
+        if (begin < 0) begin = group.index;
+        if (after < matches[index].end) break;
+        mapped.push({start: begin, end: group.index + raw.length});
+        begin = -1;
+        index++;
+      }
+      if (index === matches.length) break;
+      at = after;
+    }
+    return mapped;
   }
   return [];
 }

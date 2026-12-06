@@ -10,7 +10,7 @@ import ReaderDialog from '../read/ReaderDialog';
 import type {SectionContent} from '../shared/readingContent';
 import type {ReaderBook, ReadingLayer, ReadingSection, SectionIndex} from '../shared/readingModel';
 import {findMarkQuote} from './markAnchors';
-import {downloadMarks, filterMarks, layerMarkStatus, markColours, markKinds, markLabel, markPath, marksMarkdown, type MarkStatus} from './markModel';
+import {downloadMarks, filterMarks, resolveLayerMark, markColours, markKinds, markLabel, markPath, marksMarkdown, type MarkStatus} from './markModel';
 import {listBookMarks, marksOwner, proposeHighlightCard, saveReaderMark, type MarkCommand} from './markStore';
 import {currentMarkLocation, markSurfaceSelector, readMarkSurfaces, revealMarkRange, selectedMark, surfaceQuoteRange, type MarkSurface, type SelectedMark} from './markSurfaces';
 import './readerMarks.css';
@@ -41,7 +41,7 @@ function touchesMarkSurface(record: MutationRecord) {
     (node.matches(markSurfaceSelector) || node.querySelector(markSurfaceSelector)));
 }
 
-function useMarkSurfaces(root: Options['root'], page: number | undefined) {
+function useMarkSurfaces(root: Options['root'], page: number | undefined, paintSaved: boolean) {
   const [surfaces, setSurfaces] = useState<MarkSurface[]>([]);
   const [selection, setSelection] = useState<SelectedMark | null>(null);
   useLayoutEffect(() => {
@@ -49,16 +49,33 @@ function useMarkSurfaces(root: Options['root'], page: number | undefined) {
     const element = root.current;
     let current: MarkSurface[] = [];
     let frame = 0;
-    function onSelection() {setSelection(selectedMark(current, window.getSelection()));}
-    function index() {
-      frame = 0;
+    function selectionInside() {
+      const selected = window.getSelection();
+      const start = selected?.anchorNode;
+      const parent = start instanceof Element ? start : start?.parentElement;
+      return selected && !selected.isCollapsed && start && element.contains(start) && parent?.closest(markSurfaceSelector);
+    }
+    function read() {
       current = readMarkSurfaces(element, page);
       setSurfaces(current);
+    }
+    function onSelection() {
+      if (!selectionInside()) {setSelection(null); return;}
+      if (!current.length) read();
+      setSelection(selectedMark(current, window.getSelection()));
+    }
+    function index() {
+      frame = 0;
+      if (paintSaved || selectionInside()) read();
       onSelection();
     }
+    setSurfaces([]);
     index();
     const observer = new MutationObserver(records => {
-      if (!frame && records.some(touchesMarkSurface)) frame = window.requestAnimationFrame(index);
+      if (!records.some(touchesMarkSurface)) return;
+      current = [];
+      setSurfaces([]);
+      if (!frame && (paintSaved || selectionInside())) frame = window.requestAnimationFrame(index);
     });
     observer.observe(element, {childList: true, characterData: true, subtree: true});
     document.addEventListener('selectionchange', onSelection);
@@ -67,25 +84,27 @@ function useMarkSurfaces(root: Options['root'], page: number | undefined) {
       window.cancelAnimationFrame(frame);
       document.removeEventListener('selectionchange', onSelection);
     };
-  }, [root, page]);
+  }, [root, page, paintSaved]);
   return {surfaces, selection};
 }
 
-function resolveVisibleMarks(marks: ReaderMark[], sectionId: string, surfaces: MarkSurface[]) {
-  const results = new Map<string, {status: MarkStatus; ranges: Range[]}>();
+function resolveVisibleMarks(marks: ReaderMark[], sectionId: string, surfaces: MarkSurface[], content: SectionContent | undefined, pdf: boolean) {
+  const results = new Map<string, {status: MarkStatus; ranges: Range[]; page?: number}>();
   for (const mark of marks) {
     if (mark.section_id !== sectionId || !mark.anchor.exact) continue;
     let status: MarkStatus = 'unverified';
+    const inferred = resolveLayerMark(mark, content, pdf);
+    let page = inferred.page;
     const ranges: Range[] = [];
     for (const surface of surfaces) {
-      if (surface.layer !== mark.layer || !surface.text || (surface.page && mark.anchor.page && surface.page !== mark.anchor.page)) continue;
+      if (surface.layer !== mark.layer || !surface.text || (surface.page && page && surface.page !== page)) continue;
       const hit = findMarkQuote(surface.text, mark.anchor);
       if (hit.status === 'found') {
-        const range = surfaceQuoteRange(surface, hit.from, hit.to, mark.anchor.page);
-        if (range) ranges.push(range);
+        const range = surfaceQuoteRange(surface, hit.from, hit.to, inferred.page);
+        if (range) {ranges.push(range); page ??= surface.page;}
       } else if (hit.status === 'ambiguous' || status === 'unverified') status = hit.status;
     }
-    results.set(mark.id, {status: ranges.length ? 'found' : status, ranges});
+    results.set(mark.id, {status: ranges.length ? 'found' : status, ranges, page});
   }
   return results;
 }
@@ -121,8 +140,8 @@ export function useReaderMarks(options: Options) {
   const key = ['reader-marks', owner, book.id] as const;
   const query = useQuery({queryKey: key, queryFn: ({signal}) => listBookMarks(owner!, book.id, signal), enabled: !!owner});
   const rows = query.data ?? noMarks;
-  const {surfaces, selection} = useMarkSurfaces(root, page);
-  const resolved = useMemo(() => resolveVisibleMarks(rows, section.id, surfaces), [rows, section.id, surfaces]);
+  const {surfaces, selection} = useMarkSurfaces(root, page, rows.some(mark => mark.section_id === section.id && !!mark.anchor.exact));
+  const resolved = useMemo(() => resolveVisibleMarks(rows, section.id, surfaces, content, book.pdf), [rows, section.id, surfaces, content, book.pdf]);
   usePaintMarks(rows, resolved, targetMark);
 
   const busy = useRef(false);
@@ -133,15 +152,21 @@ export function useReaderMarks(options: Options) {
 
   function location(): MarkLocation {
     if (selection?.anchor) return {layer: selection.surface.layer, anchor: selection.anchor};
-    return {layer, anchor: currentMarkLocation(surfaces, layer, page)};
+    const current = surfaces.length || !root.current ? surfaces : readMarkSurfaces(root.current, page);
+    return {layer, anchor: currentMarkLocation(current, layer, page)};
   }
 
   function statusFor(mark: ReaderMark, markContent?: SectionContent): MarkStatus {
     if (!options.index.byId.has(mark.section_id)) return 'missing';
     const visible = resolved.get(mark.id)?.status;
     if (visible === 'found') return visible;
-    const inferred = layerMarkStatus(mark, mark.section_id === section.id ? content : markContent, book.pdf);
+    const inferred = resolveLayerMark(mark, mark.section_id === section.id ? content : markContent, book.pdf).status;
     return inferred === 'unverified' ? visible ?? inferred : inferred;
+  }
+
+  function pageFor(mark: ReaderMark, markContent?: SectionContent) {
+    return resolveLayerMark(mark, mark.section_id === section.id ? content : markContent, book.pdf).page ??
+      resolved.get(mark.id)?.page ?? mark.anchor.page;
   }
 
   async function apply<T>(retryKey: string, execute: (id: string, confirmedOwner: string) => Promise<T>, failed: string) {
@@ -212,8 +237,8 @@ export function useReaderMarks(options: Options) {
   }
 
   const target = rows.find(row => row.id === targetMark);
-  return {...options, owner, rows, query, working, notice, selection, location, statusFor, create, remove, makeCard,
-    targetStatus: target && statusFor(target)};
+  return {...options, owner, rows, query, working, notice, selection, location, statusFor, pageFor, create, remove, makeCard,
+    targetStatus: target && statusFor(target), targetPage: book.pdf && target?.layer === 'original' ? pageFor(target) : undefined};
 }
 
 type Marks = ReturnType<typeof useReaderMarks>;
@@ -320,9 +345,10 @@ export function MarksPanel({marks}: {marks: Marks}) {
       {ordered.map(mark => {
         const section = marks.index.byId.get(mark.section_id);
         const status = statusFor(mark);
+        const page = marks.pageFor(mark, content.get(mark.section_id));
         return <li key={mark.id}>
-          <p className="reader-mark-label">{mark.colour && <span aria-hidden="true" data-mark-colour={mark.colour}/>} {markLabel(mark)}</p>
-          {section ? <Link to={markPath(marks.book, mark)} state={{readerFocus: 'heading'}}>{mark.anchor.exact || section.title}</Link> :
+          <p className="reader-mark-label">{mark.colour && <span aria-hidden="true" data-mark-colour={mark.colour}/>} {markLabel({...mark, anchor: {...mark.anchor, page}})}</p>
+          {section ? <Link to={markPath(marks.book, mark, page)} state={{readerFocus: 'heading'}}>{mark.anchor.exact || section.title}</Link> :
             mark.anchor.exact && <p>{mark.anchor.exact}</p>}
           {section && mark.anchor.exact && <p className="reader-mark-section">{section.title}</p>}
           {!section && <p className="reader-support">Section no longer available.</p>}
