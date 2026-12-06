@@ -44,6 +44,15 @@ create table mcp_mail_redactions (
   primary key (user_id,dedupe_key_hash)
 );
 revoke all on table mcp_mail_redactions from public, anon, authenticated, service_role;
+create table mcp_rate_windows (
+  user_id uuid not null,
+  client_id uuid not null,
+  window_start timestamptz not null,
+  calls integer not null check (calls between 1 and 120),
+  primary key (user_id,client_id),
+  foreign key (user_id,client_id) references public.life_clients(user_id,id) on delete cascade
+);
+revoke all on table mcp_rate_windows from public, anon, authenticated, service_role;
 reset search_path;
 
 create function public.life_proposal_context(p_id uuid)
@@ -112,6 +121,51 @@ end
 $$;
 revoke all on function lemma_life.mcp_receipt(public.life_clients,uuid,text,uuid,text,text,text)
   from public, anon, authenticated, service_role;
+
+-- Admit each tool call once, before any business dispatch or transport polling.
+-- The serving transaction still checks the grant and records its own outcome.
+create function public.life_mcp_admit(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
+  p_request_key uuid,p_tool text,p_valid_arguments boolean,p_stop boolean)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  actor public.life_clients;
+  calls_used integer;
+  outcome text := 'allowed';
+  scope_name text;
+begin
+  if p_request_key is null or p_valid_arguments is null or p_stop is null
+    or p_tool is null or p_tool not in ('access','browser_act','browser_read','life_context','life_get','life_search','lookup','propose')
+    or (p_stop and (p_tool <> 'access' or not p_valid_arguments)) then
+    raise exception 'Invalid Life admission' using errcode = '22023';
+  end if;
+  select * into actor from lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at);
+  if actor.id is null then return '{"outcome":"denied"}'::jsonb; end if;
+  if actor.status <> 'active' then
+    outcome := 'denied';
+  elsif not p_stop then
+    insert into lemma_life.mcp_rate_windows as w(user_id,client_id,window_start,calls)
+      values (actor.user_id,actor.id,pg_catalog.date_trunc('minute',pg_catalog.clock_timestamp(),'UTC'),1)
+      on conflict (user_id,client_id) do update set
+        window_start = greatest(w.window_start,excluded.window_start),
+        calls = case when w.window_start < excluded.window_start then 1 else w.calls + 1 end
+      where w.window_start < excluded.window_start or w.calls < 120
+      returning calls into calls_used;
+    if calls_used is null then outcome := 'rate_limited';
+    elsif not p_valid_arguments then outcome := 'invalid_arguments';
+    end if;
+  end if;
+  if outcome <> 'allowed' then
+    scope_name := case p_tool when 'life_context' then 'life.context.read' when 'propose' then 'life.propose'
+      when 'lookup' then 'life.lookup' when 'life_get' then 'life.items.read' when 'life_search' then 'life.items.read'
+      else 'life.browser' end;
+    perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,null,p_tool,null,outcome);
+  end if;
+  return pg_catalog.jsonb_build_object('outcome',outcome);
+end
+$$;
+revoke all on function public.life_mcp_admit(uuid,uuid,uuid,bigint,uuid,text,boolean,boolean)
+  from public, anon, authenticated, service_role;
+grant execute on function public.life_mcp_admit(uuid,uuid,uuid,bigint,uuid,text,boolean,boolean) to service_role;
 
 -- Use the same Vault and pg_net setup as push_kick. PostgreSQL commits the
 -- policy change before pg_net can send its queued request.
@@ -210,8 +264,8 @@ returns boolean language sql immutable strict set search_path = '' as $$
     )
     -- Match a password in URI userinfo ahead of the host, using the original text.
     or p_text ~* (
-      $uri$\m[a-z][a-z0-9+.-]*://(?:[a-z0-9._~!$&'()*+,;=-]|%[0-9a-f]{2})*:$uri$ ||
-      $uri$(?:[a-z0-9._~!$&'()*+,;=:-]|%[0-9a-f]{2})+@(?:[[:alnum:]_~-]|\[|%[0-9a-f]{2})$uri$
+      $uri$\m[a-z][a-z0-9+.-]*://[^[:space:][:cntrl:]/?#:@<>"\\]*:$uri$ ||
+      $uri$[^[:space:][:cntrl:]/?#@<>"\\]+@[^[:space:][:cntrl:]/?#@<>"\\]$uri$
     )
     or content ~ $card$(^|[^[:alnum:]])(?:[0-9][ -]?){12,18}[0-9]($|[^[:alnum:]])$card$
   from (select pg_catalog.translate(p_text,U&'_\00A0\202F\2010\2011\2012\2013\2014\2212','   ------') as content,
@@ -237,6 +291,12 @@ revoke all on function lemma_life.retain_mcp_mail_redaction() from public, anon,
 create trigger life_mail_retains_mcp_redaction
   after update of subject,snippet,dedupe_key or delete on public.life_mail_messages
   for each row execute function lemma_life.retain_mcp_mail_redaction();
+
+create function lemma_life.mcp_capture_text(payload jsonb)
+returns text language sql immutable strict set search_path = '' as $$
+  select case payload->>'type' when 'text' then payload->>'text' when 'url' then payload->>'url' end
+$$;
+revoke all on function lemma_life.mcp_capture_text(jsonb) from public, anon, authenticated, service_role;
 
 create function lemma_life.mcp_items(p_owner uuid,p_at timestamptz)
 returns table(kind text,id uuid,title text,snippet text,at timestamptz,category text,sensitivity text)
@@ -272,9 +332,10 @@ language sql stable set search_path = '' as $$
   from public.life_collections c where c.user_id = p_owner
     and not lemma_life.mcp_sensitive_text(concat_ws(' ',c.title,c.columns::text))
   union all
-  select 'capture',p.id,p.title,''::text,p.created_at,null::text,'private'
-  from public.life_proposals p where p.user_id = p_owner and p.kind = 'capture' and p.status <> 'rejected'
-    and not lemma_life.mcp_sensitive_text(p.title)
+  select 'capture',p.id,p.title,coalesce(left(c.body,200),''),p.created_at,null::text,'private'
+  from public.life_proposals p cross join lateral (select lemma_life.mcp_capture_text(p.payload) as body) c
+  where p.user_id = p_owner and p.kind = 'capture' and p.status <> 'rejected'
+    and not lemma_life.mcp_sensitive_text(concat_ws(' ',p.title,c.body))
 $$;
 revoke all on function lemma_life.mcp_items(uuid,timestamptz) from public, anon, authenticated, service_role;
 
@@ -341,7 +402,9 @@ begin
     where (not p_args ? 'kinds' or (p_args->'kinds') ? i.kind)
       and (not p_args ? 'category' or lower(i.category) = lower(p_args->>'category'))
       and (search_from is null or i.at >= search_from) and (search_until is null or i.at <= search_until)
-      and (r.id is not null or strpos(lower(i.title),query_text) > 0 or strpos(lower(i.snippet),query_text) > 0)
+      and (r.id is not null or strpos(lower(i.title),query_text) > 0 or strpos(lower(i.snippet),query_text) > 0
+        or (i.kind = 'capture' and exists (select 1 from public.life_proposals p
+          where (p.user_id,p.id) = (p_owner,i.id) and strpos(lower(lemma_life.mcp_capture_text(p.payload)),query_text) > 0)))
   ), page as (
     select i.* from items i cross join cursor_rank r
     where cursor_time is null or i.memory_rank > r.position or (i.memory_rank = r.position
@@ -365,6 +428,7 @@ create function lemma_life.mcp_get(p_owner uuid,p_args jsonb,p_at timestamptz)
 returns jsonb language plpgsql stable set search_path = '' as $$
 declare
   item jsonb;
+  capture_body text;
   item_id uuid;
   item_kind text := pg_catalog.split_part(p_args->>'handle',':',1);
   id_text text := pg_catalog.split_part(p_args->>'handle',':',2);
@@ -381,6 +445,10 @@ begin
         select left(m.body,6000) from public.memories m
           join public.memory_categories c on (c.user_id,c.id) = (m.user_id,m.category_id) and c.chat_readable
           where (m.user_id,m.id) = (p_owner,item_id)));
+    elsif item_kind = 'capture' then
+      select lemma_life.mcp_capture_text(p.payload) into capture_body from public.life_proposals p
+        where (p.user_id,p.id) = (p_owner,item_id);
+      if capture_body is not null then item := item || pg_catalog.jsonb_build_object('body',capture_body); end if;
     elsif item_kind = 'collection' then
       item := item || pg_catalog.jsonb_build_object('rows',coalesce((
         select jsonb_agg(to_jsonb(r) - 'user_id' - 'collection_id' order by r.position)

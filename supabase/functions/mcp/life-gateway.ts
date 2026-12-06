@@ -1,5 +1,5 @@
 import {embedText} from '../embed/model.ts';
-import {lifeErrors, type LifeCallResult, type LifeErrorCode, type LifeTool, type OAuthCaller} from './life-profile.ts';
+import {lifeErrors, type LifeAdmission, type LifeCallResult, type LifeErrorCode, type LifeTool, type OAuthCaller} from './life-profile.ts';
 import {isObject, type JsonObject} from './life-schema.ts';
 
 type RpcResult = PromiseLike<{data: unknown; error: unknown}>;
@@ -25,6 +25,15 @@ export function lifeOutcome(data: JsonObject): LifeCallResult {
     ...(isObject(data.details) ? {details: data.details} : {}),
   };
   throw new Error('Invalid Life transaction receipt');
+}
+
+export async function admitLife(db: LifeDatabase, caller: OAuthCaller, key: string, tool: LifeTool,
+  validArguments: boolean, stop: boolean, signal: AbortSignal): Promise<LifeAdmission> {
+  const {outcome} = await lifeRpc(db, 'life_mcp_admit', {
+    ...lifeCallerArgs(caller), p_request_key: key, p_tool: tool, p_valid_arguments: validArguments, p_stop: stop,
+  }, signal);
+  if (outcome === 'allowed' || outcome === 'denied' || outcome === 'invalid_arguments' || outcome === 'rate_limited') return outcome;
+  throw new Error('Invalid Life admission receipt');
 }
 
 /** Keep authorization, the operation and its receipt in one database call. */

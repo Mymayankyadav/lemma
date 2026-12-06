@@ -163,6 +163,7 @@ create temp table mcp_privacy_memory as
     ('uri memory body','Catalogue account link','https://reader:synthetic-secret@catalogue.invalid/',true),
     ('encoded uri memory body','Catalogue encoded link',
       'https://read%65r:synthetic%3Asecret%40catalogue@catalogue.invalid/',true),
+    ('unicode uri memory body','Catalogue Unicode link','https://讀者:密語🔑@catalogue.invalid/',true),
     ('public memory body','Catalogue public link','https://catalogue.invalid/',false)
   ) m(name,title,body,withheld);
 grant select on mcp_privacy_memory to authenticated;
@@ -294,7 +295,7 @@ select life_test.ok(result->>'code' = 'refused', 'a known handle cannot release 
 select life_test.ok(jsonb_array_length(result#>'{value,item,rows}') = 1
   and result#>'{value,item,rows,0}' @> '{"title":"Regular row","data":{"value":"Catalogue sample"}}',
   'collection body keeps ordinary rows and omits sensitive cells') from mcp_privacy_releases where name = 'collection body';
-select life_test.ok((select count(*) from mcp_privacy_releases) = 42 and not exists (
+select life_test.ok((select count(*) from mcp_privacy_releases) = 43 and not exists (
   select 1 from mcp_privacy_releases p where (
     select count(*) from public.life_grant_uses r join lemma_life.mcp_call_details d using(user_id,request_key)
     where (r.user_id,r.request_key,d.tool,d.outcome) = (f.owner,p.request_key,p.tool,coalesce(p.result->>'code','served'))
@@ -401,6 +402,75 @@ select life_test.ok(not exists (select 1 from lemma_life.mcp_mail_redactions whe
 rollback to savepoint mcp_mail_lifetime;
 release savepoint mcp_mail_lifetime;
 
+savepoint mcp_capture_reads;
+create temp table mcp_capture_cases as
+  select gen_random_uuid() as id,c.* from (values
+    ('text','owner','text',repeat('Capture notes. ',20) || 'capturetail saved text',null::text),
+    ('url','owner','url','https://catalogue.invalid/' || repeat('a',220) || '/capturetail',null),
+    ('private','owner','text',repeat('Capture notes. ',20) || 'capturetail Password: synthetic-capture-secret',null),
+    ('rejected','owner','text',repeat('Capture notes. ',20) || 'capturetail rejected capture',null),
+    ('other','other','text',repeat('Capture notes. ',20) || 'capturetail belongs to the other owner',null),
+    ('file','owner','file','Y2FwdHVyZXRhaWw=','attachment.txt')
+  ) c(name,account,kind,content,filename);
+create temp table mcp_capture_credentials(account text primary key,digest text not null);
+grant insert on mcp_capture_credentials to authenticated;
+grant select on mcp_capture_credentials,mcp_capture_cases to service_role;
+set local role authenticated;
+select life_test.claim('owner');
+insert into mcp_capture_credentials values ('owner',encode(sha256(convert_to(
+  public.life_create_capture_token('MCP capture fixture')->>'token','UTF8')),'hex'));
+select life_test.claim('other');
+insert into mcp_capture_credentials values ('other',encode(sha256(convert_to(
+  public.life_create_capture_token('MCP capture fixture')->>'token','UTF8')),'hex'));
+set local role service_role;
+select life_test.ok(public.life_submit_capture(t.digest,c.id,c.kind,c.content,c.filename)->>'id' = c.id::text,
+  'owner capture token submits ' || c.name) from mcp_capture_cases c join mcp_capture_credentials t using(account);
+reset role;
+update public.life_proposals set status = 'rejected',decided_at = clock_timestamp()
+  where user_id = life_test.id('owner') and id = (select id from mcp_capture_cases where name = 'rejected');
+
+create temp table mcp_capture_calls (like mcp_privacy_releases including defaults);
+insert into mcp_capture_calls(name,tool,args)
+  values ('search','life_search','{"query":"capturetail","kinds":["capture"]}');
+insert into mcp_capture_calls(name,tool,args)
+  select c.name,'life_get',jsonb_build_object('handle','capture:' || c.id,'part','body') from mcp_capture_cases c
+  union all select 'summary','life_get',jsonb_build_object('handle','capture:' || c.id,'part','summary')
+  from mcp_capture_cases c where c.name = 'text';
+grant select,update on mcp_capture_calls to service_role;
+set local role service_role;
+update mcp_capture_calls set result = pg_temp.mcp(tool,args,request_key);
+reset role;
+select life_test.ok(jsonb_array_length(result#>'{value,items}') = 2 and not exists (
+  select 1 from mcp_capture_cases c where c.name in ('text','url') and not (result#>'{value,items}' @>
+    jsonb_build_array(jsonb_build_object('handle','capture:' || c.id,'snippet',left(c.content,200))))),
+  'search finds only the two owner captures with matches beyond both the title and snippet')
+  from mcp_capture_calls where name = 'search';
+select life_test.ok(result#>>'{value,item,body}' = c.content and result#>>'{value,untrusted}' = 'true',
+  'capture get returns the complete typed ' || c.kind || ' as untrusted content')
+  from mcp_capture_calls r join mcp_capture_cases c using(name) where c.name in ('text','url');
+select life_test.ok(result#>'{value,item}' ? 'handle' and not (result#>'{value,item}' ?| array['body','payload']),
+  'capture ' || name || ' returns a preview without attachment bytes or opaque payload fields')
+  from mcp_capture_calls where name in ('file','summary');
+select life_test.ok(result->>'code' = 'refused', 'capture get refuses ' || name)
+  from mcp_capture_calls where name in ('private','rejected','other');
+
+update public.life_grants g set revoked_at = clock_timestamp() from mcp_profile_fixture f
+  where (g.user_id,g.id) = (f.owner,(f.chat->>'grant')::uuid);
+insert into mcp_capture_calls(name,tool,args)
+  select 'no scope ' || name,tool,args from mcp_capture_calls where name in ('search','text');
+set local role service_role;
+update mcp_capture_calls set result = pg_temp.mcp(tool,args,request_key) where result is null;
+reset role;
+select life_test.ok(result->>'code' = 'denied', 'capture read requires its own grant for ' || name)
+  from mcp_capture_calls where name like 'no scope %';
+select life_test.ok((select count(*) from mcp_capture_calls) = 10 and not exists (
+  select 1 from mcp_capture_calls r where (
+    select count(*) from public.life_grant_uses g join lemma_life.mcp_call_details d using(user_id,request_key)
+    where (g.user_id,g.request_key,d.tool,d.outcome) = (f.owner,r.request_key,r.tool,coalesce(r.result->>'code','served'))
+  ) <> 1),'each capture read has one transaction receipt') from mcp_profile_fixture f;
+rollback to savepoint mcp_capture_reads;
+release savepoint mcp_capture_reads;
+
 savepoint mcp_collection_precision;
 create temp table mcp_precision_fixture as
   select owner,gen_random_uuid() as proposal,gen_random_uuid() as read_receipt from mcp_profile_fixture;
@@ -433,6 +503,70 @@ select life_test.ok((select count(*) from public.life_grant_uses g join lemma_li
   'the collection read records a single receipt') from mcp_precision_fixture f;
 rollback to savepoint mcp_collection_precision;
 release savepoint mcp_collection_precision;
+
+savepoint mcp_admission;
+create temp table mcp_admission_actors as
+  select 'primary' as name,owner,chat from mcp_profile_fixture
+  union all select 'second',owner,life_test.search_grant(owner) from mcp_profile_fixture;
+grant select on mcp_admission_actors to service_role;
+create function pg_temp.admit_call(connection text,call_id uuid,tool text,valid boolean,stop boolean)
+returns jsonb language sql as $$
+  select public.life_mcp_admit(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+    extract(epoch from now()+interval '1 minute')::bigint,call_id,tool,valid,stop)
+  from mcp_admission_actors where name = connection
+$$;
+create temp table mcp_admission_calls as
+  select gen_random_uuid() as request_key,c.*,null::jsonb as result from (values
+    ('at limit','primary','life_search',true,false,'allowed'),
+    ('over limit','primary','browser_act',true,false,'rate_limited'),
+    ('independent client','second','life_search',true,false,'allowed'),
+    ('invalid proposal','second','propose',false,false,'invalid_arguments'),
+    ('stop','primary','access',true,true,'allowed'),
+    ('next minute','primary','life_search',true,false,'allowed')
+  ) c(name,connection,tool,valid,stop,expected);
+grant select,update on mcp_admission_calls to service_role;
+insert into lemma_life.mcp_rate_windows(user_id,client_id,window_start,calls)
+  select owner,(chat->>'client')::uuid,date_trunc('minute',clock_timestamp(),'UTC') + interval '1 minute',119
+  from mcp_admission_actors where name = 'primary';
+select count(*) as proposals_before_admission from public.life_proposals \gset
+
+set local role authenticated;
+select life_test.denies($call$select public.life_mcp_admit(null,null,null,null,null,'life_get',true,false)$call$);
+set local role service_role;
+select life_test.denies($call$select calls from lemma_life.mcp_rate_windows$call$);
+update mcp_admission_calls set result = pg_temp.admit_call(connection,request_key,tool,valid,stop) where name = 'at limit';
+update mcp_admission_calls set result = pg_temp.admit_call(connection,request_key,tool,valid,stop) where name <> 'at limit'
+  and name <> 'next minute';
+reset role;
+select life_test.ok(w.calls = case when a.name = 'primary' then 120 else 2 end,
+  'capacity, invalid input and Stop are metered correctly for ' || a.name)
+  from mcp_admission_actors a left join lemma_life.mcp_rate_windows w
+    on (w.user_id,w.client_id) = (a.owner,(a.chat->>'client')::uuid);
+update lemma_life.mcp_rate_windows w set window_start = date_trunc('minute',clock_timestamp(),'UTC') - interval '1 minute'
+  from mcp_admission_actors a where a.name = 'primary' and (w.user_id,w.client_id) = (a.owner,(a.chat->>'client')::uuid);
+set local role service_role;
+update mcp_admission_calls set result = pg_temp.admit_call(connection,request_key,tool,valid,stop) where name = 'next minute';
+select life_test.ok(result->>'outcome' = 'allowed'
+  and pg_temp.mcp('access','{"op":"stop"}',request_key)#>>'{value,stopped}' = 'true',
+  'Stop admitted at capacity reaches the serving transaction') from mcp_admission_calls where name = 'stop';
+reset role;
+select life_test.ok(result->>'outcome' = expected, 'the gateway admission outcome is correct for ' || name)
+  from mcp_admission_calls;
+select life_test.ok(w.calls = 1
+  and (select count(*) from lemma_life.mcp_rate_windows where user_id = a.owner) = 2,
+  'the next minute reuses the client row and starts a fresh allowance')
+  from mcp_admission_actors a join lemma_life.mcp_rate_windows w
+    on (w.user_id,w.client_id) = (a.owner,(a.chat->>'client')::uuid) where a.name = 'primary';
+select life_test.ok((select count(*) from public.life_proposals) = :'proposals_before_admission'::bigint,
+  'admission refuses the invalid proposal without creating an Inbox item');
+select life_test.ok((select count(*) from public.life_grant_uses g join lemma_life.mcp_call_details d using(user_id,request_key)
+  where (g.user_id,g.request_key,d.tool,d.outcome) = (f.owner,c.request_key,c.tool,
+    case when c.name = 'stop' then 'served' else c.expected end)) =
+    case when c.expected <> 'allowed' or c.name = 'stop' then 1 else 0 end,
+  'admission and serving record exactly one receipt for ' || c.name)
+  from mcp_admission_calls c cross join mcp_profile_fixture f;
+rollback to savepoint mcp_admission;
+release savepoint mcp_admission;
 
 create function pg_temp.audit_failure() returns trigger language plpgsql as $$
 begin

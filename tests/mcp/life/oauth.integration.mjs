@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createClient} from '@supabase/supabase-js';
 import {startConsentStack} from '../../fixtures/oauth-consent/stack.ts';
-import {callLife} from '../../../supabase/functions/mcp/life-gateway.ts';
+import {admitLife, callLife} from '../../../supabase/functions/mcp/life-gateway.ts';
 import {serveLife} from '../../../supabase/functions/mcp/life-profile.ts';
 
 const sessionOptions = {auth:{persistSession:false,autoRefreshToken:false}};
@@ -116,12 +116,13 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
         const {data,error} = await admin.auth.getClaims(token);
         return error ? null : data?.claims;
       },
+      admit: (...args) => admitLife(admin,...args),
       call: (...args) => callLife(admin,...args),
     };
-    const search = (token, options = profile) => serveLife(new Request(resource,{
+    const search = (token, options = profile, args = {query:'seminar'}) => serveLife(new Request(resource,{
       method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json','MCP-Protocol-Version':'2025-11-25'},
       body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',
-        params:{name:'life_search',arguments:{query:'seminar'}}}),
+        params:{name:'life_search',arguments:args}}),
     }),options);
     const directRead = token => fetch(`${stack.origin}/rest/v1/life_activity_items?select=title`,{
       headers:{Authorization:`Bearer ${token}`},
@@ -145,6 +146,16 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
     const {result} = await served.json();
     assert.equal(result.structuredContent.items[0].title,'Life integration seminar');
 
+    const invalid = await search(oauthToken,{...profile,call:async()=>assert.fail('Invalid search reached its reader')},
+      {query:'seminar',limit:21});
+    assert.equal(invalid.status,200);
+    assert.equal(stack.query(`select count(*) from public.life_grant_uses g
+      join lemma_life.mcp_call_details d using (user_id,request_key)
+      where g.decision = 'denied' and g.grant_id is null and d.tool = 'life_search' and d.outcome = 'invalid_arguments'`),'1');
+    const rejected = await invalid.json();
+    assert.equal(rejected.result.isError,true);
+    assert.equal(rejected.result.structuredContent.code,'invalid_arguments');
+
     const earlierApproval = await startConsent();
     assert.ifError((await earlierApproval.record()).error);
     const stale = await startConsent();
@@ -162,7 +173,7 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
     assert.equal((await stale.record()).error?.code,'42501');
     assert.equal(stack.query('select count(*) from public.life_grants where revoked_at is null'),'0');
     const denied = await search(oauthToken);
-    assert.equal(stack.query('select count(*) from public.life_grant_uses where decision = \'denied\''),'1');
+    assert.equal(stack.query('select count(*) from public.life_grant_uses where decision = \'denied\''),'2');
     assert.equal((await denied.json()).result.structuredContent.code,'denied');
 
     const fresh = await startConsent();
