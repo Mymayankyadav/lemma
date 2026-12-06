@@ -36,6 +36,8 @@ The sixth review corrected request-ID correlation for malformed parameters on bo
 
 The seventh review added regressions for passwords in URI userinfo, single-use and other marked-code prompts, exact collection values after RPC JSON decoding, and version headers on initialization. The text filter preserves the owner’s originals while withholding sensitive read projections. Collection numeric cells use their exact decimal text in both MCP result formats. Legacy initialization accepts an omitted header and validates a supplied header; modern initialization validates its metadata and headers before rejecting the unsupported method. The privacy fixture uses the owner writers and checks one audit receipt per read.
 
+The eighth review added neutral-subject mail regressions for provider names and punctuation between a short code and its label. It also restored Android group loosening when Core has no scoped override and the native group rows agree. Known Core priors retain precedence; conflicting or invalid native decisions do not authorize a write. The returned phone proof still goes through the existing enrollment, revision and signature checks.
+
 The requested `life-mcp.mjs` replay could not import `tsx`; `life-embedding.mjs` could not start Docker; and `oauth-client-realtime.mjs` could not import PGlite. The checkout has no installed project npm dependencies and started with about 127 MB free. Vitest, TypeScript and the project Playwright runner therefore remain for CI, including the PostgreSQL race and browser regressions added in this continuation. The design-kit check stops at missing TypeScript. Device tests not runnable here (no KVM). No suite or assertion was skipped or relaxed in the committed tests.
 
 ### Phone integration boundary
