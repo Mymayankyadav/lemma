@@ -1,5 +1,7 @@
 ## OS-L10 Life hub
 
+The demo adapter supplies a broken reading-list recipe under Needs you. The hub regression verifies its title and failure reason in that group. The release audit boots the shipped Beta shell at 320 px and 200% text, asserts the day or night v7 ink token, checks hub reflow and contrast, and follows Money into the original overview for its contrast check.
+
 Activity groups items that need a decision, deliveries, suggested collections and the week ahead. Mail reads the owner’s index and lets them review a calendar draft for a seminar or deadline. Money opens the existing Money screen. Web and Memory retain the collection and category controls, with a review panel for memory proposals. The decision RPC keeps the memory and proposal disposition in one transaction. Source labels on memories are visible beside their contents.
 
 The live adapter reads owner-scoped data. The Mail index follows each message’s retention and offers a calendar action when its linked seminar or deadline is available. The example adapter serves fictional records independently of provider credentials. The `life` flag defaults off and is on for Beta testing.

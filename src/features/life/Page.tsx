@@ -1,5 +1,5 @@
 import {useInfiniteQuery, useQuery} from '@tanstack/react-query';
-import {Activity, ArrowUpRight, CalendarClock, Package, Sparkles} from 'lucide-react';
+import {Activity, ArrowUpRight, CalendarClock, Package, Sparkles, TriangleAlert} from 'lucide-react';
 import {Link, Navigate, useLocation} from 'react-router';
 import type {ReactNode} from 'react';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
@@ -8,7 +8,7 @@ import {getMode} from '../../data/mode';
 import {useSettings} from '../../data/hooks';
 import {ownerZone} from '../../lib/format';
 import {isFlagOn} from '../../flags';
-import {LIFE_PAGE_SIZE, listActivity, listNeedsReview, type ActivityGroup, type ActivityItem} from '../../data/life/feed';
+import {exampleBrokenRecipes, LIFE_PAGE_SIZE, listActivity, listNeedsReview, type ActivityGroup, type ActivityItem} from '../../data/life/feed';
 import {Button} from '../../ui/v7/components';
 import {LifeGate, LifePanel} from './Layout';
 import {listLifeInbox} from './web/collections';
@@ -54,6 +54,7 @@ function LifeActivity() {
   const pending = proposals.data ?? [];
   const needsReview = pending.filter(row => row.kind !== 'collection');
   const collections = pending.filter(row => row.kind === 'collection');
+  const brokenRecipes = demo ? exampleBrokenRecipes : [];
 
   return <LifePanel page="activity" label="Activity">
     {(feeds.some(feed => feed.isPending) || proposals.isPending || sources.isPending) && !settings.isError && <p role="status">Loading Life activity…</p>}
@@ -67,11 +68,16 @@ function LifeActivity() {
         if (sources.isError) void sources.refetch();
         if (settings.isError) void settings.refetch();
       }}>Retry</Button></p>}
-    <Group title="Needs you" empty={sources.isSuccess && proposals.isSuccess && needsReview.length === 0 && needsConnection.length === 0}>
+    <Group title="Needs you" empty={sources.isSuccess && proposals.isSuccess &&
+      needsReview.length === 0 && needsConnection.length === 0 && brokenRecipes.length === 0}>
       {needsConnection.map(source => <li key={source.provider} className="life-feed-row">
         <span className="life-feed-icon"><ArrowUpRight size={18} aria-hidden="true"/></span>
         <div><h3>{source.status === 'needs_auth' ? 'Reconnect ' + integrations[source.provider].label :
           integrations[source.provider].label + ' sync failed'}</h3><Link to="/settings?section=integrations">Open Integrations</Link></div>
+      </li>)}
+      {brokenRecipes.map(recipe => <li key={recipe.id} className="life-feed-row">
+        <span className="life-feed-icon"><TriangleAlert size={18} aria-hidden="true"/></span>
+        <div><h3>{recipe.title}</h3><p>{recipe.summary}</p></div>
       </li>)}
       {needsReview.map(row => <li className="life-feed-row" key={row.id}>
         <span className="life-feed-icon"><Activity size={18} aria-hidden="true"/></span>

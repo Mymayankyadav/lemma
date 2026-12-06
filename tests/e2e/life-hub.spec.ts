@@ -1,10 +1,20 @@
 import {createRequire} from 'node:module';
-import {expect, test} from '@playwright/test';
+import {expect, test, type Page} from '@playwright/test';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
+import {setBetaTesting} from './helpers/beta';
 import type {AxeResults} from 'axe-core';
 
 const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 const route = (path: string, flags = 'life,money') => '/lemma/?demo=1&flags=' + flags + '#' + path;
+
+async function expectContrast(page: Page, scope: string) {
+  const violations = await page.evaluate(async scope => {
+    const axe = (window as unknown as {axe: {run: (scope: string, options: unknown) => Promise<AxeResults>}}).axe;
+    const result = await axe.run(scope, {runOnly: ['color-contrast']});
+    return result.violations.map(violation => violation.nodes.map(node => node.target.join(' ')));
+  }, scope);
+  expect(violations, scope).toEqual([]);
+}
 
 test('Life hub opens its five demo tabs and the original Money screen', async ({page}) => {
   await page.goto(route('/life'));
@@ -14,6 +24,9 @@ test('Life hub opens its five demo tabs and the original Money screen', async ({
     await expect(page.getByRole('heading', {name})).toBeVisible();
   }
   await expect(page.getByText('Notebook delivery')).toBeVisible();
+  const needsYou = page.locator('.life-feed-group').filter({has: page.getByRole('heading', {name: 'Needs you', exact: true})});
+  await expect(needsYou.getByRole('heading', {name: 'Reading list recipe broke'})).toBeVisible();
+  await expect(needsYou.getByText('The source page changed.')).toBeVisible();
   await tabs.getByRole('link', {name: 'Mail'}).click();
   const mail = page.getByRole('region', {name: 'Mail index'});
   await expect(mail.getByRole('heading', {name: 'Algebraic topology seminar'})).toBeVisible();
@@ -38,26 +51,36 @@ test('Life hub opens its five demo tabs and the original Money screen', async ({
   await expect(page.locator('main h1')).toContainText('Money');
 });
 
-for (const theme of ['graph', 'graph-night']) {
+for (const [theme, mode, ink] of [['graph', 'day', '#181716'], ['graph-night', 'night', '#F9F9F5']] as const) {
   test(`Life release audit at 320 px and 200% text in ${theme}`, async ({page}) => {
     await page.setViewportSize({width: 320, height: 800});
-    for (const path of ['/life', '/life/mail', '/life/money', '/life/web', '/life/memory']) {
-      await page.goto(route(path, 'life,-money'));
-      await expect(page.getByRole('navigation', {name: 'Life pages'})).toBeVisible();
-      await page.evaluate(theme => {
-        document.documentElement.dataset.theme = theme;
-        document.documentElement.style.fontSize = '200%';
-      }, theme);
+    await setBetaTesting(page);
+    await page.addInitScript(mode => localStorage.setItem('lemma.ui', JSON.stringify({mode})), mode);
+    await page.goto(route('/life', 'v7Shell'));
+    const root = page.locator('html[data-v7][data-v7-beta]');
+    await expect(root).toHaveAttribute('data-theme', theme);
+    await expect.poll(() => root.evaluate(node =>
+      getComputedStyle(node).getPropertyValue('--v7-role-text-primary').trim().toUpperCase())).toBe(ink);
+    await root.evaluate(node => {node.style.fontSize = '200%';});
+    await page.addScriptTag({path: axePath});
+    const tabs = page.getByRole('navigation', {name: 'Life pages'});
+    for (const tab of ['Activity', 'Mail', 'Web', 'Memory']) {
+      const link = tabs.getByRole('link', {name: tab, exact: true});
+      await link.click();
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      await expect(root).toHaveAttribute('data-theme', theme);
+      await expect(root).toHaveCSS('font-size', '32px');
       await expect(page.locator('main').getByRole('status').filter({hasText: /^Loading/})).toHaveCount(0);
-      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
-      await page.addScriptTag({path: axePath});
-      const violations = await page.evaluate(async () => {
-        const axe = (window as unknown as {axe: {run: (scope: string, options: unknown) => Promise<AxeResults>}}).axe;
-        const result = await axe.run('.life-data-panel', {runOnly: ['color-contrast']});
-        return result.violations.map(violation => violation.nodes.map(node => node.target.join(' ')));
-      });
-      expect(violations, path).toEqual([]);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), {message: tab}).toBeLessThanOrEqual(321);
+      await expectContrast(page, '.life-data-panel');
     }
+    await tabs.getByRole('link', {name: 'Money', exact: true}).click();
+    await expect(page).toHaveURL(/#\/money$/);
+    const overview = 'main.money-page[data-view="overview"]';
+    await expect(page.locator(overview)).toBeVisible();
+    await expect(root).toHaveCSS('font-size', '32px');
+    await expect(root).toHaveAttribute('data-theme', theme);
+    await expectContrast(page, overview);
   });
 }
 

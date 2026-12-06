@@ -16,6 +16,11 @@ export type ActivityItem = {
   schedule_precision?: 'exact' | 'date' | 'unknown' | null;
   schedule_date?: string | null;
 };
+export const exampleBrokenRecipes = [{
+  id: 'reading-list-recipe',
+  title: 'Reading list recipe broke',
+  summary: 'The source page changed.',
+}] as const;
 export type MailMessage = {
   id: string;
   subject: string;
