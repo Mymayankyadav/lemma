@@ -82,6 +82,7 @@ function texProbe() {
   let argument = '', capture = '', value = '';
   let definitions = 0, definitionDepth = 0, unbracedName = false;
   let verbPending = 0, inlineDelimiter = '', literalSuffix = '', literalMatch = 0, literalText = false;
+  let urlArgument = '', urlBraces = 0;
   let math = '', mathVisible = false;
   const command = (name: string) => {
     if (definitions) {
@@ -97,6 +98,7 @@ function texProbe() {
       return;
     }
     if (name === 'verb') { verbPending = 1; return; }
+    if (name === 'url' || name === 'href') { urlArgument = name; return; }
     // Formula commands can be the only visible content, including inside groups.
     // Keep this evidence inside a real display, outside definitions and metadata.
     if (math && !capture && !/^(?:begin|end|label|tag|nonumber|notag)$/.test(name)) mathVisible = true;
@@ -152,6 +154,21 @@ function texProbe() {
       if (word !== null) {
         if (/[a-z@]/i.test(char)) { word = word.length < 32 ? word + char : 'unsupported-command'; continue; }
         command(word); word = null;
+      }
+      if (urlArgument) {
+        // The first URL argument is literal, so % does not start a TeX comment.
+        if (urlBraces) {
+          if (escaped) escaped = false;
+          else if (char === '\\') escaped = true;
+          else if (char === '{') urlBraces++;
+          else if (char === '}') {
+            if (--urlBraces === 0) { urlArgument = ''; closeLiteral(); }
+          } else if (urlArgument === 'url' && !/\s/.test(char)) literalText = true;
+          continue;
+        }
+        if (/\s/.test(char)) continue;
+        if (char === '{') { urlBraces = 1; literalText = false; continue; }
+        urlArgument = '';
       }
       if (verbPending) {
         if (verbPending === 1 && char === '*') { verbPending = 2; continue; }

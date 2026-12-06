@@ -280,6 +280,27 @@ describe('reader-import', () => {
   });
 
   it.each([
+    String.raw`\usepackage{url}\urldef\dataset\url{https://example.test/Research%20Data}`,
+    String.raw`\usepackage{hyperref}\title{\href{https://example.test/Research%20Data}{Experiments}}`,
+  ].flatMap(preamble => [false, true].map(compressed => ({ preamble, compressed }))))(
+    'retains TeX with a percent-encoded preamble URL (gzip: $compressed, $preamble)', async ({ preamble, compressed }) => {
+    const body = String.raw`\documentclass{article}` + '\n' + preamble + '\n' +
+      String.raw`\begin{document}\section{Results} A readable result.\end{document}`;
+    // In gzip, the URL's percent escape begins in the next probe chunk.
+    const source = compressed ? '%' + 'x'.repeat(510 - body.indexOf('%')) + '\n' + body : body;
+    if (compressed) expect(source[512]).toBe('%');
+    const document = await parseReaderDocument(new File([source], 'paper.tex'));
+    expect(document.sections.some(section => section.title === 'Results')).toBe(true);
+    const bytes = compressed ? new Uint8Array(gzipSync(source)) : new TextEncoder().encode(source);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes))
+      .mockResolvedValueOnce(new Response('%PDF-1.4 fallback'));
+    const file = await downloadArxiv('2411.04120', fetch);
+    expect(file.extension).toBe(compressed ? 'tex.gz' : 'tex');
+    expect(file.bytes).toEqual(bytes);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
     ['equation', String.raw`\sin(-\theta)=-\sin(\theta)`],
     ['gather*', String.raw`{\angleOnly}`],
     ['displaymath', '(+)=(-)'],
