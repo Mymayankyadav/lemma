@@ -191,7 +191,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
     });
   }
 
-  return {ids: sourceId, winding, cauchy, example, pdfSection, originalEquationBlock, positions, progress, install};
+  return {ids: sourceId, sections, winding, cauchy, example, pdfSection, originalEquationBlock, positions, progress, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {

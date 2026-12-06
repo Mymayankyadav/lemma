@@ -9,6 +9,7 @@ import {getMode} from '../../../data/mode';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import ReaderFrame from './ReaderFrame';
 import ReadingView from './ReadingView';
+import {CrashPlanEntry, PlanPage} from '../plan/PlanPage';
 
 function Empty({message, onRetry}: {message: string; onRetry?: () => void}) {
   return <div className="reader-empty">
@@ -30,11 +31,15 @@ export default function Page() {
   const book = bookQuery.data;
   const index = useMemo(() => indexSections(book?.sections ?? []), [book?.sections]);
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const readingQuery = new URLSearchParams(query);
+  readingQuery.delete('plan');
+  const returnTo = location.pathname + (readingQuery.toString() ? '?' + readingQuery : '');
   // A saved position should choose the initial bare-route visit only. Autosaving must not move the reader.
   return <ReaderFrame>{demo ? <Empty message="Open your signed-in library to read a book."/> : bookQuery.isError && !book ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
     bookQuery.isPending ? <Empty message="Opening book…"/> :
     !book ? <Empty message="Book unavailable."/> :
     !book.sections.length ? <Empty message="This book has no reading sections yet."/> :
+    query.get('plan') === '1' ? <PlanPage key={book.id} book={book} owner={owner} returnTo={returnTo}/> :
     <Visit key={location.key} entry={location.key} book={book} index={index} sectionId={sectionId} query={query}
       focus={(location.state as {readerFocus?: 'layer' | 'heading'} | null)?.readerFocus}
       bookKey={bookKey} queryClient={queryClient}/>}
@@ -80,8 +85,11 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
     queryClient.setQueryData<ReaderBook | null>(bookKey, old => updateBookProgress(old, progress));
   }
   if (!section) return <Empty message="This section is no longer in the book."/>;
-  return <ReadingView book={book} index={index} section={section} layer={visit.layer} content={content.data}
-    restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
-    loadPdf={loadPdf} error={content.isError && !content.data}
-    retry={() => {void content.refetch();}} savePosition={savePosition} saveProgress={saveProgress}/>;
+  return <div className="reader-plan-entry-layout">
+    <CrashPlanEntry bookId={book.id} sectionId={section.id} layer={visit.layer}/>
+    <ReadingView book={book} index={index} section={section} layer={visit.layer} content={content.data}
+      restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
+      loadPdf={loadPdf} error={content.isError && !content.data}
+      retry={() => {void content.refetch();}} savePosition={savePosition} saveProgress={saveProgress}/>
+  </div>;
 }

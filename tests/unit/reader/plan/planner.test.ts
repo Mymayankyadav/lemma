@@ -1,0 +1,165 @@
+import {describe, expect, it} from 'vitest';
+import type {ReaderPlanBlock} from '../../../../src/data/reader';
+import type {ReadingProgress} from '../../../../src/features/reader/shared/readingModel';
+import {
+  applyPlanProgress, buildPlanBlocks, countSectionTheorems, planBudget, planReadingLayer,
+  remainingPlanMinutes, replanBlocks, type PlanSection,
+} from '../../../../src/features/reader/plan/planner';
+
+const start = Date.parse('2026-12-06T08:00:00Z');
+const deadline = '2026-12-06T10:00:00.000Z';
+const minute = 60_000;
+
+function section(id: string, ord: number, estimates: PlanSection['minutes'], extra: Partial<PlanSection> = {}): PlanSection {
+  return {id, title: id, ord, kind: 'section', parentId: null, minutes: estimates, ...extra};
+}
+
+function block(id: string, minutes: number, extra: Partial<ReaderPlanBlock> = {}): ReaderPlanBlock {
+  return {id, title: id, minutes, state: 'todo', section_ids: [id], ...extra};
+}
+
+describe('crash plan time budget', () => {
+  it('turns hours or an end time into a deadline and whole schedulable minutes', () => {
+    expect(planBudget({hours: 2}, start)).toEqual({minutes: 120, ends_at: deadline});
+    expect(planBudget({endsAt: '2026-12-06T10:00:59Z'}, start)).toEqual({
+      minutes: 120, ends_at: '2026-12-06T10:00:59.000Z',
+    });
+    expect(remainingPlanMinutes(deadline, start + 32 * minute + 1)).toBe(87);
+    expect(remainingPlanMinutes(deadline, start + 121 * minute)).toBe(0);
+  });
+
+  it('rejects invalid, expired, and subminute budgets', () => {
+    expect(planBudget({hours: NaN}, start)).toBeNull();
+    expect(planBudget({hours: 0.01}, start)).toBeNull();
+    expect(planBudget({hours: 50_000_000}, start)).toBeNull();
+    expect(planBudget({endsAt: 'next Friday'}, start)).toBeNull();
+    expect(planBudget({endsAt: deadline}, start + 120 * minute)).toBeNull();
+    expect(remainingPlanMinutes('invalid', start)).toBe(0);
+  });
+});
+
+describe('build crash plan blocks', () => {
+  it('uses Crash, then Explained, then Original and stays within the budget', () => {
+    const long = section('too long', 0, {crash: 12});
+    const crash = section('crash', 1, {crash: 2.2, explained: 8, original: 20});
+    const explained = section('explained', 2, {crash: 3, explained: 4.2, original: 20}, {availableLayers: ['explained']});
+    const original = section('original', 3, {crash: 0, original: 3});
+    const missing = section('untimed', 4, {});
+    const sections = [long, crash, explained, original, missing];
+    expect(sections.map(item => planReadingLayer(item)?.layer)).toEqual(['crash', 'crash', 'explained', 'original', undefined]);
+    const blocks = buildPlanBlocks({sections, minutes: 11, examSectionIds: [long.id]});
+    expect(blocks.map(item => [item.id, item.minutes])).toEqual([['crash', 3], ['explained', 5], ['original', 3]]);
+    expect(buildPlanBlocks({sections, minutes: 2})).toEqual([]);
+  });
+
+  it('prioritizes exam sections, theorem counts, and contents order', () => {
+    const results = ['**Theorem 1 (Compactness)**', '> **Lemma 2.1**', '## Corollary: Completeness',
+      'Use Theorem 1 here.', '**Definition 4**'].join('\n');
+    expect(countSectionTheorems(results)).toBe(3);
+    const sections = [
+      section('second tie', 3, {original: 3}),
+      section('proofs', 2, {original: 3}, {theoremCount: countSectionTheorems(results)}),
+      section('first tie', 1, {original: 3}),
+      section('named', 4, {original: 3}),
+      section('two results', 0, {original: 3}, {theoremCount: 2}),
+      section('theorem', 0, {}, {kind: 'theorem', parentId: 'proofs'}),
+      section('lemma', 1, {}, {kind: 'lemma', parentId: 'proofs'}),
+      section('named theorem', 0, {}, {kind: 'theorem', parentId: 'named'}),
+      section('three results', 1, {original: 3}, {theoremCount: 3}),
+    ];
+    const blocks = buildPlanBlocks({sections, minutes: 18, examSectionIds: ['named theorem']});
+    expect(blocks.map(item => item.id)).toEqual(['named', 'three results', 'proofs', 'two results', 'first tie', 'second tie']);
+    const ranked = buildPlanBlocks({sections: [
+      section('ordinary', 0, {original: 2}),
+      section('rich', 1, {original: 2}),
+      section('first result', 0, {}, {kind: 'theorem', parentId: 'rich'}),
+      section('second result', 1, {}, {kind: 'corollary', parentId: 'rich'}),
+    ], minutes: 2});
+    expect(ranked.map(item => item.id)).toEqual(['rich']);
+  });
+
+  it('caps the plan at 40 unique blocks even when the book and time budget allow more', () => {
+    const sections = Array.from({length: 55}, (_, ord) => section(`section ${ord + 1}`, ord, {original: 1}));
+    const blocks = buildPlanBlocks({sections, minutes: 120});
+    expect(blocks).toHaveLength(40);
+    expect(blocks.map(item => item.section_ids[0])).toEqual(sections.slice(0, 40).map(item => item.id));
+  });
+});
+
+describe('replan crash blocks', () => {
+  it('keeps completed and skipped blocks and fills the time left with unread work', () => {
+    const sections = [
+      section('complete', 0, {original: 40}),
+      section('skip', 1, {original: 35}),
+      section('in progress', 2, {crash: 30, original: 90}),
+      section('replacement', 3, {original: 35}),
+    ];
+    const original = buildPlanBlocks({sections, minutes: 120});
+    expect(original.map(item => item.id)).toEqual(['complete', 'skip', 'in progress']);
+    const blocks = original.map(item => item.id === 'skip' ? {...item, state: 'skipped' as const} : item);
+    const progress: ReadingProgress[] = [
+      {sectionId: 'complete', layer: 'explained', state: 'done', seconds: 20 * 60},
+      {sectionId: 'in progress', layer: 'crash', state: 'reading', seconds: 10 * 60},
+      {sectionId: 'in progress', layer: 'original', state: 'reading', seconds: 25 * 60},
+    ];
+    const result = replanBlocks({sections, plan: {blocks, minutes: 120, ends_at: deadline}, nowMs: start + 65 * minute, progress});
+    expect(result.map(item => [item.id, item.minutes, item.state])).toEqual([
+      ['complete', 40, 'done'], ['skip', 35, 'skipped'], ['in progress', 20, 'doing'], ['replacement', 35, 'todo'],
+    ]);
+    expect(blocks[2]).toMatchObject({minutes: 30, state: 'todo'});
+  });
+
+  it('deducts partial progress only once across repeated replans', () => {
+    const sections = [section('current', 0, {original: 20})];
+    const progress: ReadingProgress[] = [{sectionId: 'current', layer: 'original', state: 'reading', seconds: 5 * 60}];
+    const plan = {blocks: [block('current', 20)], minutes: 120, ends_at: deadline};
+    const first = replanBlocks({sections, plan, nowMs: start + 20 * minute, progress});
+    const second = replanBlocks({sections, plan: {...plan, blocks: first}, nowMs: start + 25 * minute, progress});
+    expect(second).toEqual(first);
+    expect(second[0]).toMatchObject({minutes: 15, state: 'doing'});
+  });
+
+  it('keeps checked blocks and their identities when they no longer fit', () => {
+    const sections = [
+      section('large one', 0, {original: 20}),
+      section('large two', 1, {original: 20}),
+      section('small', 2, {original: 4}),
+    ];
+    const grouped = block('claude block', 40, {section_ids: ['large one', 'large two'], check_id: 'saved check'});
+    const plan = {blocks: [grouped], minutes: 120, ends_at: deadline};
+    const withTime = replanBlocks({sections, plan, nowMs: start});
+    expect(withTime).toEqual([grouped, block('small', 4)]);
+    const nearDeadline = replanBlocks({sections, plan, nowMs: start + 115 * minute});
+    expect(nearDeadline).toEqual([block('small', 4), {...grouped, state: 'skipped'}]);
+    const expired = replanBlocks({sections, plan, nowMs: start + 120 * minute});
+    expect(expired).toEqual([{...grouped, state: 'skipped'}]);
+  });
+
+  it('counts history and retained checks toward the 40-block limit', () => {
+    const sections = Array.from({length: 55}, (_, ord) => section(`section ${ord + 1}`, ord, {original: ord === 39 ? 40 : 1}));
+    const old = buildPlanBlocks({sections, minutes: 120});
+    const blocks = old.map((item, index) => {
+      if (index === 0) return {...item, state: 'skipped' as const};
+      return index === 39 ? {...item, check_id: 'saved check'} : item;
+    });
+    const result = replanBlocks({sections, plan: {blocks, minutes: 120, ends_at: deadline}, nowMs: start + 80 * minute,
+      examSectionIds: ['section 55']});
+    expect(result).toHaveLength(40);
+    expect(result[0]).toMatchObject({id: 'section 1', state: 'skipped'});
+    expect(result[1]).toMatchObject({id: 'section 55', state: 'todo'});
+    expect(result.at(-1)).toMatchObject({id: 'section 40', state: 'skipped', check_id: 'saved check'});
+    expect(result.filter(item => item.state === 'todo').reduce((sum, item) => sum + item.minutes, 0)).toBe(38);
+  });
+});
+
+describe('crash plan reading progress', () => {
+  it('reflects partial and complete progress across sections and preserves skips', () => {
+    const grouped = block('grouped', 6, {section_ids: ['first', 'second']});
+    const skipped = block('skipped', 3, {state: 'skipped'});
+    const first: ReadingProgress = {sectionId: 'first', layer: 'original', seconds: 30, state: 'done'};
+    const second: ReadingProgress = {sectionId: 'second', layer: 'crash', seconds: 60, state: 'done'};
+    expect(applyPlanProgress([grouped, skipped], [first])).toEqual([{...grouped, state: 'doing'}, skipped]);
+    expect(applyPlanProgress([grouped, skipped], [first, second, {...first, sectionId: 'skipped'}]))
+      .toEqual([{...grouped, state: 'done'}, skipped]);
+  });
+});

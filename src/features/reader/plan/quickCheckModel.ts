@@ -1,0 +1,136 @@
+import type {ReaderCheckAnswer, ReaderQuestion, ReaderQuoteAnchor} from '../../../data/reader';
+import type {ReaderBlock} from '../../../reader/doc';
+import {plainText} from '../../../reader/doc/document';
+import {matchingQuoteOffsets} from '../shared/readingContent';
+import {sectionPath, type ReadingLayer} from '../shared/readingModel';
+
+export type CheckAnswer = ReaderCheckAnswer['answer'];
+
+const normalized = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
+
+export function canSaveCheckAnswer(question: ReaderQuestion, answer: CheckAnswer) {
+  if (question.kind === 'msq') {
+    return Array.isArray(answer) && answer.length > 0 && new Set(answer).size === answer.length &&
+      answer.every(option => question.options.includes(option));
+  }
+  return typeof answer === 'string' && (question.kind === 'short' ? !!answer.trim() : question.options.includes(answer));
+}
+
+export function isCheckAnswerCorrect(question: ReaderQuestion, answer: CheckAnswer) {
+  if (question.kind === 'msq') {
+    return Array.isArray(answer) && answer.length === question.answer.length &&
+      question.answer.every(option => answer.includes(option));
+  }
+  if (typeof answer !== 'string') return false;
+  return question.kind === 'short' ? normalized(answer) === normalized(question.answer) : answer === question.answer;
+}
+
+type CheckSection = {sectionId: string; blocks: readonly ReaderBlock[]; layer?: ReadingLayer};
+type Span = {block: ReaderBlock; index: number; end: number};
+
+function blockText(block: ReaderBlock) {
+  if ('content' in block) return plainText(block.content);
+  if (block.type === 'figure') return plainText(block.body ?? []);
+  if (block.type === 'table') return [plainText(block.caption ?? []), ...block.rows.flatMap(row => row.map(plainText))].join(' ');
+  if (block.type === 'equation') return block.text ?? block.tex ?? '';
+  if (block.type === 'code') return block.text;
+  return 'title' in block ? block.title ?? '' : '';
+}
+
+function indexSection({sectionId, blocks, layer = 'original'}: CheckSection) {
+  const stack: {block: ReaderBlock; caption?: string}[] = blocks.map(block => ({block})).reverse();
+  const parts: string[] = [];
+  const spans: Span[] = [];
+  let index = 0;
+  while (stack.length) {
+    const {block, caption} = stack.pop()!;
+    const text = normalized(caption ?? blockText(block));
+    if (text) {
+      spans.push({block, index, end: index + text.length});
+      parts.push(text);
+      index += text.length + 1;
+    }
+    if (caption !== undefined) continue;
+    if (block.type === 'figure' && block.caption.length) stack.push({block, caption: plainText(block.caption)});
+    const children = block.type === 'list' ? block.items.flat() : 'blocks' in block ? block.blocks ?? [] : [];
+    for (let i = children.length - 1; i >= 0; i--) {
+      stack.push({block: children[i]});
+    }
+  }
+  return {sectionId, layer, body: parts.join(' '), spans};
+}
+
+type IndexedSection = ReturnType<typeof indexSection>;
+type Hit = {sectionId: string; layer: ReadingLayer; block: ReaderBlock; atOffset: boolean};
+
+function utf16Index(text: string, offset: number | undefined) {
+  if (offset === undefined) return undefined;
+  let index = 0;
+  for (const char of text) {
+    if (offset-- === 0) return index;
+    index += char.length;
+  }
+  return offset === 0 ? index : undefined;
+}
+
+function* quoteHits(sections: readonly IndexedSection[], quote: ReaderQuoteAnchor): Generator<Hit> {
+  for (const {sectionId, layer, body, spans} of sections) {
+    let spanIndex = 0;
+    const expected = utf16Index(body, quote.start);
+    for (const index of matchingQuoteOffsets(body, quote)) {
+      while (spans[spanIndex] && index >= spans[spanIndex].end) spanIndex++;
+      const span = spans[spanIndex];
+      if (span && index >= span.index && (!quote.page || !span.block.page || span.block.page === quote.page)) {
+        yield {sectionId, layer, block: span.block, atOffset: index === expected};
+      }
+    }
+  }
+}
+
+function* positionHits(sections: readonly IndexedSection[], quote: ReaderQuoteAnchor): Generator<Hit> {
+  for (const {sectionId, layer, body, spans} of sections) {
+    const index = utf16Index(body, quote.start);
+    for (const span of spans) {
+      if (span.block.type !== 'paragraph') continue;
+      const onPage = span.block.page === quote.page;
+      const atOffset = index !== undefined && index >= span.index && index < span.end;
+      if ((atOffset && (!quote.page || !span.block.page || onPage)) || (quote.start === undefined && quote.page && onPage)) {
+        yield {sectionId, layer, block: span.block, atOffset};
+      }
+    }
+  }
+}
+
+function bestHit(hits: Iterable<Hit>, preferredLayer: ReadingLayer, page?: number) {
+  let best: Hit | undefined;
+  let bestScore = -1;
+  let ambiguous = false;
+  for (const hit of hits) {
+    const layerScore = hit.layer === preferredLayer ? 2 : hit.layer === 'original' ? 1 : 0;
+    const score = layerScore + (hit.atOffset ? 4 : 0) + (page !== undefined && page === hit.block.page ? 8 : 0);
+    if (score > bestScore) {
+      best = hit;
+      bestScore = score;
+      ambiguous = false;
+    } else if (score === bestScore && best &&
+      (best.sectionId !== hit.sectionId || best.layer !== hit.layer || best.block.id !== hit.block.id)) {
+      ambiguous = true;
+    }
+  }
+  return {hit: ambiguous ? undefined : best, found: best !== undefined};
+}
+
+/** Resolve a stored quote to the same block anchor the ordinary reading view renders. */
+export function makeCheckParagraphLinks(bookId: string, sections: readonly CheckSection[], preferredLayer: ReadingLayer = 'original') {
+  const indexed = sections.map(indexSection);
+  return ({anchor}: ReaderQuestion) => {
+    const link = (hit: Hit | undefined) => hit
+      ? sectionPath(bookId, {sectionId: hit.sectionId, anchor: hit.block.id}, hit.layer)
+      : null;
+    if (!normalized(anchor.exact)) return link(bestHit(positionHits(indexed, anchor), preferredLayer, anchor.page).hit);
+    const contextual = bestHit(quoteHits(indexed, anchor), preferredLayer, anchor.page);
+    if (contextual.found) return link(contextual.hit);
+    // The source can change around an intact quote. Require a uniquely located paragraph.
+    return link(bestHit(quoteHits(indexed, {...anchor, prefix: '', suffix: ''}), preferredLayer, anchor.page).hit);
+  };
+}

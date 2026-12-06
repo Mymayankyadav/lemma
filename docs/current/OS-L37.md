@@ -1,9 +1,34 @@
 ## OS-L37 · Crash plans and quick checks
 
-Implementation in progress by chat-731492#q8mv.
+Crash plans open from the reading view, behind the existing default-off `reader` flag. The plan uses a supplied number of hours or an end time, and can link to an exam on the book's Path. It schedules at most 40 blocks from the contents, preferring available Crash, Explained, then Original reading times. Exam-named sections come first, followed by sections with more theorems and then contents order.
 
-Stacked on OS-L33 (#2005), branch `task/OS-L33-reading-view`.
+The screen shows the deadline's remaining time, each block's state, the current block, reading links, Skip and Replan. Replanning accounts for elapsed time and recorded reading, excludes skipped or completed work, and keeps checked blocks and their IDs so saved questions and answers survive. A finished block updates the ordinary book progress through the existing reader commands. Blocks with a check wait for correct saved answers; a block with no check can be finished after reading.
 
-This task adds crash plans built from reading times, exam priorities, quick checks, paragraph links, and saved progress behind `reader`.
+Quick checks support one choice, several choices, and short answers. Incorrect responses show their explanation and a link to the exact paragraph, including generated layers. Quote context, page hints and Unicode offsets distinguish repeated text. Answers persist through reload. Version conflicts refresh the affected state; interrupted saves retain their operation ID and offer an exact retry.
 
-Verification and self-review results will be recorded here before completion.
+No dependency, flag, migration, calendar or day-plan changes were added. The reader-page wiring in `src/features/reader/read/Page.tsx` is the one scope exception expressly approved by the user in this build session on 6 December 2026; the existing reader had no extension hook in `plan/`.
+
+### Done verification
+
+| Requirement | Code and evidence |
+| --- | --- |
+| Hours/end time and optional Path exam | `PlanPage`, `planData`, `examSections`; native budget and blueprint tests; Playwright two-hour exam and end-time cases. |
+| At most 40 blocks, budget, layer fallback, theorem/exam order | `planner`; `tests/unit/reader/plan/planner.test.ts`; native suite exercises 240 budgets, valid whole-minute blocks, layer availability and priority. |
+| Time left, states/current block, Skip and Replan | `PlanPage` and `replanBlocks`; unit cases cover elapsed time, partial progress, skips, checked-group preservation and limits; phone/wide Playwright flows exercise replacement blocks as the deadline approaches. |
+| Three answer kinds, wrong explanation and exact paragraph | `QuickCheck` and `quickCheckModel`; unit/native tests cover grading and quote resolution; both viewport flows answer checks and follow the rendered paragraph link. |
+| Saved answers and block/book progress | Existing versioned reader commands through `planCommands`/`planData`; native tests cover lost responses, receipt versions, conflicts and account changes; Playwright verifies reload and the saved book-progress row. |
+| Existing default-off reader flag | Entry is inside OS-L33's guarded reader route; no standalone unguarded route or new flag. |
+
+### Tests run
+
+- `node --test tests/node/reader-plan.test.mjs`: 20 tests passed, using the actual TypeScript modules under Node 24.
+- The 10 planner Vitest cases and the pure quick-check cases also passed with their assertions executed through a local Node compatibility harness. This does not count as a native Vitest or React run.
+- TypeScript/TSX syntax parsed with the already installed Playwright Babel parser; `git diff --check` passed.
+- Full `npm run typecheck`, `npm test -- tests/unit/reader/plan`, production build, and Playwright execution could not run: the initial full clone failed with no disk space, so a compact checkout was used; TypeScript, Vitest, the app dependencies and `@playwright/test` are not installed. The existing global Playwright CLI has no `test` command. No dependency installation was retried on the nearly full disk.
+- Full repository lint could not run from the compact checkout because its supporting CI files are absent. The affected source and tests receive the syntax and whitespace checks above.
+
+### Delivery
+
+Stacked from OS-L33 branch `task/OS-L33-reading-view` at `c9bd1a1e9dcadd3f42ec45786609e07ef374d349`. Independent self-review is in progress. The task remains unready until the base merges and the required merge from `origin/main` and test rerun are complete.
+
+Waiting for base: #2005

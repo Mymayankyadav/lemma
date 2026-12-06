@@ -1,0 +1,248 @@
+import assert from 'node:assert/strict';
+import {existsSync} from 'node:fs';
+import {registerHooks} from 'node:module';
+import test from 'node:test';
+
+// Node 24 strips the repository's TypeScript. Resolve its bundler-style imports
+// so the same pure modules can also be checked when frontend packages cannot be installed.
+registerHooks({resolve(specifier, context, nextResolve) {
+  if (specifier.startsWith('.') && context.parentURL?.startsWith('file:')) {
+    const source = new URL(specifier + '.ts', context.parentURL);
+    if (existsSync(source)) return nextResolve(source.href, context);
+  }
+  return nextResolve(specifier, context);
+}});
+
+const {buildPlanBlocks, replanBlocks, planBudget, planReadingLayer, applyPlanProgress, countSectionTheorems} =
+  await import('../../src/features/reader/plan/planner.ts');
+const {createPlanCommands} = await import('../../src/features/reader/plan/planCommands.ts');
+const {examSectionIds} = await import('../../src/features/reader/plan/examSections.ts');
+const {canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks} =
+  await import('../../src/features/reader/plan/quickCheckModel.ts');
+
+const id = n => '88888888-8888-4888-8888-' + String(n).padStart(12, '0');
+const now = Date.parse('2026-12-06T10:00:00Z');
+const section = (n, extra = {}) => ({id: id(n), parentId: null, ord: n, kind: 'section',
+  title: 'Section ' + n, label: String(n), minutes: {original: 30, explained: 15, crash: 10}, ...extra});
+const progress = (n, layer, state, seconds = 0) => ({sectionId: id(n), layer, state, seconds});
+const plan = blocks => ({id: id(99), source_id: id(90), version: 7, goal: 'skim',
+  ends_at: new Date(now + 120 * 60_000).toISOString(), minutes: 120, exam_id: null, blocks});
+const draft = () => {const {id: _, source_id: __, version: ___, ...value} = plan(buildPlanBlocks({sections: [section(1)], minutes: 120})); return value;};
+
+test('two hours and an equivalent end time create the same bounded budget', () => {
+  const budget = planBudget({hours: 2}, now);
+  assert.equal(budget.minutes, 120);
+  assert.deepEqual(planBudget({endsAt: budget.ends_at}, now), budget);
+  for (const hours of [0, -1, Infinity, NaN]) assert.equal(planBudget({hours}, now), null);
+  assert.equal(planBudget({endsAt: 'not a date'}, now), null);
+  assert.equal(planBudget({endsAt: new Date(now - 1).toISOString()}, now), null);
+});
+
+test('the reading layer falls back through actual available content', () => {
+  assert.deepEqual(planReadingLayer(section(1)), {layer: 'crash', minutes: 10});
+  assert.deepEqual(planReadingLayer(section(1, {availableLayers: ['original', 'explained']})), {layer: 'explained', minutes: 15});
+  assert.deepEqual(planReadingLayer(section(1, {availableLayers: ['original']})), {layer: 'original', minutes: 30});
+  assert.equal(planReadingLayer(section(1, {minutes: {crash: NaN, original: 0}})), null);
+});
+
+test('exam sections precede theorem-rich sections and every generated budget respects 40 blocks', () => {
+  const sections = [section(1), section(2, {theoremCount: 4}), section(3, {theoremCount: 1})];
+  assert.deepEqual(buildPlanBlocks({sections, minutes: 30, examSectionIds: [id(3)]}).map(block => block.id), [id(3), id(2), id(1)]);
+  const large = Array.from({length: 130}, (_, i) => section(i + 1, {minutes: {crash: (i % 13) + .1}, theoremCount: i % 5}));
+  for (let budget = 1; budget <= 240; budget++) {
+    const blocks = buildPlanBlocks({sections: large, minutes: budget});
+    assert.ok(blocks.length <= 40);
+    assert.ok(blocks.reduce((sum, block) => sum + block.minutes, 0) <= budget);
+    assert.equal(new Set(blocks.map(block => block.id)).size, blocks.length);
+    assert.ok(blocks.every(block => Number.isInteger(block.minutes) && block.minutes >= 1));
+  }
+});
+
+test('replan uses time left, excludes skipped and completed work, and preserves checked blocks and answers', () => {
+  const sections = Array.from({length: 6}, (_, i) => section(i + 1));
+  const original = plan(buildPlanBlocks({sections, minutes: 120}));
+  original.blocks[0].state = 'skipped';
+  original.blocks[1].state = 'done';
+  original.blocks[5].check_id = id(500);
+  const revised = replanBlocks({sections, plan: original, nowMs: now + 95 * 60_000});
+  const active = revised.filter(block => ['todo', 'doing'].includes(block.state));
+  assert.ok(active.reduce((sum, block) => sum + block.minutes, 0) <= 25);
+  assert.ok(active.every(block => ![id(1), id(2)].includes(block.id)));
+  assert.equal(revised.find(block => block.id === id(1)).state, 'skipped');
+  assert.equal(revised.find(block => block.id === id(2)).state, 'done');
+  assert.equal(revised.find(block => block.id === id(6)).check_id, id(500));
+  assert.equal(revised.find(block => block.id === id(6)).state, 'skipped');
+  const expired = replanBlocks({sections, plan: original, nowMs: now + 125 * 60_000});
+  assert.equal(expired.filter(block => ['todo', 'doing'].includes(block.state)).length, 0);
+});
+
+test('recorded progress reduces remaining work and finishes the matching block', () => {
+  const sections = [section(1), section(2)];
+  const readings = [progress(1, 'crash', 'reading', 300), progress(2, 'original', 'done')];
+  const blocks = buildPlanBlocks({sections, minutes: 5, progress: readings});
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].minutes, 5);
+  assert.equal(blocks[0].state, 'doing');
+  assert.equal(applyPlanProgress(blocks, [progress(1, 'crash', 'done')])[0].state, 'done');
+  assert.equal(countSectionTheorems('**Theorem 1.** A fact.\n\nLemma 2: Another fact.\nThis theorem is discussed in prose.'), 2);
+});
+
+test('exam blueprint references match exact labels or names and stay within the book', () => {
+  const sections = [section(1, {title: 'Cauchy theorem'}), section(2, {title: 'Compactness'})];
+  assert.deepEqual(examSectionIds(sections, [{key: 'a', title: 'Review Cauchy theorem', marks: 5}], id(90)), [id(1)]);
+  assert.deepEqual(examSectionIds(sections, [{key: 'b', title: 'Proof', section: '2', marks: 5}], id(90)), [id(2)]);
+  assert.deepEqual(examSectionIds(sections, [{key: 'c', title: 'Cauchy theorem', source: id(91), marks: 5}], id(90)), []);
+  assert.deepEqual(examSectionIds(sections, [{key: 'd', title: 'Review section 1.2', marks: 5}], id(90)), []);
+});
+
+const question = (kind, answer, anchor = {exact: 'A useful fact.', prefix: '', suffix: ''}) => ({
+  id: 'q1', kind, prompt: 'Which statement holds?', options: ['A', 'B', 'C'], answer,
+  explanation: 'Use the condition in the cited paragraph.', anchor,
+});
+const paragraph = (id, text, extra = {}) => ({id, type: 'paragraph', content: [{type: 'text', text}], ...extra});
+
+test('one-choice answers distinguish a valid wrong answer from a correct answer', () => {
+  const check = question('mcq', 'B');
+  assert.equal(canSaveCheckAnswer(check, 'A'), true);
+  assert.equal(isCheckAnswerCorrect(check, 'A'), false);
+  assert.equal(isCheckAnswerCorrect(check, 'B'), true);
+  assert.equal(canSaveCheckAnswer(check, 'unknown'), false);
+});
+
+test('several-choice answers compare complete sets and reject missing or duplicate choices', () => {
+  const check = question('msq', ['A', 'C']);
+  assert.equal(isCheckAnswerCorrect(check, ['C', 'A']), true);
+  assert.equal(isCheckAnswerCorrect(check, ['A']), false);
+  assert.equal(isCheckAnswerCorrect(check, ['A', 'B', 'C']), false);
+  assert.equal(canSaveCheckAnswer(check, ['A', 'A']), false);
+  assert.equal(canSaveCheckAnswer(check, []), false);
+});
+
+test('short answers normalize spaces but preserve mathematical case', () => {
+  const check = question('short', 'A = B');
+  assert.equal(isCheckAnswerCorrect(check, '  A   = B  '), true);
+  assert.equal(isCheckAnswerCorrect(check, 'a = b'), false);
+  assert.equal(canSaveCheckAnswer(check, ' '), false);
+});
+
+test('a wrong-answer link locates the exact nested paragraph across block sections', () => {
+  const link = makeCheckParagraphLinks(id(90), [
+    {sectionId: id(1), blocks: [paragraph('p1', 'Another fact.')]},
+    {sectionId: id(2), blocks: [{id: 'proof', type: 'proof', blocks: [paragraph('p2', 'A useful fact.')]}]},
+  ]);
+  assert.equal(link(question('mcq', 'A')), `/read/${id(90)}/${id(2)}?layer=original&anchor=p2`);
+});
+
+test('quote context disambiguates repeated passages and missing quotes never invent a link', () => {
+  const link = makeCheckParagraphLinks(id(90), [{sectionId: id(1), blocks: [
+    paragraph('p1', 'First. A useful fact. End.'), paragraph('p2', 'Second. A useful fact. End.'),
+  ]}]);
+  const anchor = {exact: 'A useful fact.', prefix: 'Second.', suffix: 'End.'};
+  assert.match(link(question('mcq', 'A', anchor)), /anchor=p2$/);
+  assert.equal(link(question('mcq', 'A')), null);
+  assert.equal(link(question('mcq', 'A', {exact: 'Missing.', prefix: '', suffix: ''})), null);
+});
+
+test('page hints disambiguate matching paragraphs without opening the PDF overlay', () => {
+  const link = makeCheckParagraphLinks(id(90), [{sectionId: id(1), blocks: [
+    paragraph('page-one', 'A useful fact.', {page: 1}), paragraph('page-two', 'A useful fact.', {page: 2}),
+  ]}]);
+  const target = link(question('mcq', 'A', {exact: 'A useful fact.', prefix: '', suffix: '', page: 2}));
+  assert.match(target, /anchor=page-two$/);
+  assert.equal(new URLSearchParams(target.split('?')[1]).has('page'), false);
+});
+
+test('a quote found in Crash links back to Crash rather than losing its paragraph', () => {
+  const link = makeCheckParagraphLinks(id(90), [
+    {sectionId: id(1), layer: 'original', blocks: [paragraph('original', 'The full proof.')]},
+    {sectionId: id(1), layer: 'crash', blocks: [paragraph('crash', 'A useful fact.')]},
+  ], 'crash');
+  assert.match(link(question('mcq', 'A')), /layer=crash&anchor=crash$/);
+});
+
+function storeFixture(transport) {
+  let sequence = 1000;
+  let valid = true;
+  const sent = [];
+  const service = createPlanCommands({
+    newId: () => id(sequence++),
+    identity: () => ({key: 'fixture-owner-session', verify() {if (!valid) throw new Error('Account changed');}}),
+    command: async input => {
+      sent.push(structuredClone(input));
+      return transport(input, sent.length);
+    },
+  });
+  return {service, sent, switchAccount: () => {valid = false;}};
+}
+const success = (command, version = 11) => ({operationId: command.operationId, status: 'ok', actionNo: 1,
+  changed: [{id: command.target.id ?? id(700), version}]});
+
+test('a response lost after create is retried with the original operation and plan ID', async () => {
+  const fixture = storeFixture(async (command, attempt) => {
+    if (attempt === 1) throw new Error('Response lost');
+    return success(command);
+  });
+  const value = draft();
+  await assert.rejects(fixture.service.create(id(90), value), /Response lost/);
+  const saved = await fixture.service.create(id(90), value);
+  assert.deepEqual(fixture.sent[0], fixture.sent[1]);
+  assert.equal(saved.id, fixture.sent[0].target.id);
+  assert.equal(saved.version, 11);
+});
+
+test('an uncertain save cannot be silently replaced by different content', async () => {
+  const fixture = storeFixture(async () => {throw new Error('Response lost');});
+  const value = draft();
+  await assert.rejects(fixture.service.create(id(90), value));
+  await assert.rejects(fixture.service.create(id(90), {...value, minutes: 90}), /Retry the previous save/);
+  assert.equal(fixture.sent.length, 1);
+});
+
+test('an incomplete success receipt also retains the original create identity', async () => {
+  const fixture = storeFixture(async (command, attempt) => attempt === 1
+    ? {...success(command), changed: []} : success(command));
+  const value = draft();
+  await assert.rejects(fixture.service.create(id(90), value), /could not be confirmed/);
+  await fixture.service.create(id(90), value);
+  assert.deepEqual(fixture.sent[0], fixture.sent[1]);
+});
+
+test('conflicts keep the saved plan intact and never retry with a newer version', async () => {
+  const fixture = storeFixture(async command => ({status: 'conflict', operationId: command.operationId,
+    actionNo: null, changed: [], conflict: {currentVersion: 12}}));
+  const original = plan(buildPlanBlocks({sections: [section(1)], minutes: 120}));
+  const unchanged = structuredClone(original);
+  await assert.rejects(fixture.service.update(original, {blocks: [{...original.blocks[0], state: 'skipped'}]}), /changed on another device/);
+  assert.deepEqual(original, unchanged);
+  assert.equal(fixture.sent.length, 1);
+  assert.equal(fixture.sent[0].expectedVersion, 7);
+});
+
+test('answers carry their exact saved version and retain their data', async () => {
+  const fixture = storeFixture(async command => success(command, 21));
+  const previous = {id: id(700), source_id: id(90), check_id: id(500), question_id: 'q1', answer: 'A', version: 14};
+  const saved = await fixture.service.answer(id(90), id(500), 'q1', ['B', 'C'], previous);
+  assert.equal(fixture.sent[0].expectedVersion, 14);
+  assert.deepEqual(fixture.sent[0].target, {source_id: id(90), check_id: id(500), question_id: 'q1'});
+  assert.deepEqual(saved.answer, ['B', 'C']);
+  assert.equal(saved.version, 21);
+  await assert.rejects(fixture.service.answer(id(90), id(501), 'q1', 'B', previous), /different question/);
+  assert.equal(fixture.sent.length, 1);
+});
+
+test('answer retries keep the original envelope after a refresh observes the committed answer', async () => {
+  const fixture = storeFixture(async (command, attempt) => {
+    if (attempt === 1) throw new Error('Response lost after commit');
+    return success(command, 21);
+  });
+  await assert.rejects(fixture.service.answer(id(90), id(500), 'q1', 'B'));
+  const refreshed = {id: id(700), source_id: id(90), check_id: id(500), question_id: 'q1', answer: 'B', version: 21};
+  const saved = await fixture.service.answer(id(90), id(500), 'q1', 'B', refreshed);
+  assert.deepEqual(fixture.sent[0], fixture.sent[1]);
+  assert.equal(saved.version, 21);
+});
+
+test('an account switch discards the response before it can enter this plan cache', async () => {
+  const fixture = storeFixture(async command => {fixture.switchAccount(); return success(command);});
+  await assert.rejects(fixture.service.create(id(90), draft()), /Account changed/);
+});

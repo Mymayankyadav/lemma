@@ -1,0 +1,122 @@
+import {act} from 'react';
+import {createRoot} from 'react-dom/client';
+import {MemoryRouter} from 'react-router';
+import {expect, it, vi} from 'vitest';
+import type {ReaderCheck, ReaderCheckAnswer, ReaderQuestion} from '../../../../src/data/reader';
+import {QuickCheck} from '../../../../src/features/reader/plan/QuickCheck';
+import {
+  canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks, type CheckAnswer,
+} from '../../../../src/features/reader/plan/quickCheckModel';
+import type {ReaderBlock} from '../../../../src/reader/doc';
+
+const anchor = {exact: 'the origin', prefix: 'Keep', suffix: 'outside the curve.'};
+const base = {anchor, explanation: 'The origin must be outside the curve.'};
+const one = {...base, id: 'one', kind: 'mcq', prompt: 'Which choice works?', options: ['A', 'B'], answer: 'A'} satisfies ReaderQuestion;
+const several = {...base, id: 'several', kind: 'msq', prompt: 'Which conditions hold?', options: ['A', 'B', 'C'], answer: ['A', 'C']} satisfies ReaderQuestion;
+const short = {...base, id: 'short', kind: 'short', prompt: 'What is the term?', options: ['A', 'B'], answer: 'café au lait'} satisfies ReaderQuestion;
+
+const p = (id: string, text: string, page?: number): ReaderBlock => ({type: 'paragraph', id, content: [{type: 'text', text}], page});
+
+it('validates answer shapes and grades an unordered selection or normalized short answer', () => {
+  expect(canSaveCheckAnswer(one, 'A')).toBe(true);
+  expect(canSaveCheckAnswer(one, ['A'])).toBe(false);
+  expect(canSaveCheckAnswer(one, 'missing')).toBe(false);
+  expect(isCheckAnswerCorrect(one, 'A')).toBe(true);
+  expect(isCheckAnswerCorrect(one, 'B')).toBe(false);
+
+  expect(canSaveCheckAnswer(several, ['C', 'A'])).toBe(true);
+  expect(canSaveCheckAnswer(several, ['A', 'A'])).toBe(false);
+  expect(canSaveCheckAnswer(several, [])).toBe(false);
+  expect(isCheckAnswerCorrect(several, ['C', 'A'])).toBe(true);
+  expect(isCheckAnswerCorrect(several, ['A'])).toBe(false);
+  expect(isCheckAnswerCorrect(several, ['A', 'B', 'C'])).toBe(false);
+
+  expect(canSaveCheckAnswer(short, ' \t ')).toBe(false);
+  expect(isCheckAnswerCorrect(short, ' cafe\u0301  au lait ')).toBe(true);
+  expect(isCheckAnswerCorrect({...short, answer: 'x'}, 'X')).toBe(false);
+});
+
+it('finds a contextual quote in the exact nested paragraph across multiple sections', () => {
+  const link = makeCheckParagraphLinks('book', [
+    {sectionId: 'first', blocks: [p('other', 'Place the origin inside the curve.')]},
+    {sectionId: 'second', blocks: [{type: 'proof', id: 'proof', blocks: [p('tested', 'Keep the origin outside the curve.')]}]},
+  ]);
+  expect(link(one)).toBe('/read/book/second?layer=original&anchor=tested');
+  expect(link({...one, anchor: {...anchor, exact: 'a removed sentence'}})).toBeNull();
+});
+
+it('uses page and Unicode offset to select the cited paragraph and leaves ambiguous quotes unresolved', () => {
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', blocks: [
+    p('first', '𝑥 Term.', 3), p('second', '𝑥 Term.', 4),
+  ]}]);
+  const quote = {exact: 'Term', prefix: '', suffix: ''};
+  expect(link({...one, anchor: quote})).toBeNull();
+  expect(link({...one, anchor: {...quote, page: 4}})).toBe('/read/book/section?layer=original&anchor=second');
+  expect(link({...one, anchor: {...quote, start: 10, end: 14}})).toBe('/read/book/section?layer=original&anchor=second');
+});
+
+it('links to the written layer containing the quote context and prefers the study layer for shared text', () => {
+  const link = makeCheckParagraphLinks('book', [
+    {sectionId: 'section', blocks: [p('original', 'Keep the origin inside the curve.')]},
+    {sectionId: 'section', blocks: [p('explained', 'Keep the origin outside the curve.')], layer: 'explained'},
+    {sectionId: 'section', blocks: [p('crash', 'Keep the origin in view.')], layer: 'crash'},
+  ], 'crash');
+  expect(link(one)).toBe('/read/book/section?layer=explained&anchor=explained');
+  expect(link({...one, anchor: {exact: 'the origin', prefix: '', suffix: ''}})).toBe('/read/book/section?layer=crash&anchor=crash');
+});
+
+it('restores all saved responses and retries the exact answer after an interrupted save', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const check: ReaderCheck = {
+    id: 'check', source_id: 'book', version: 1, section_id: null, plan_id: 'plan', block_id: 'block',
+    questions: [one, several, short],
+  };
+  const saved = (question_id: string, answer: CheckAnswer): ReaderCheckAnswer => ({
+    id: question_id, source_id: check.source_id, version: 2, check_id: check.id, question_id, answer,
+  });
+  let answers = [saved(one.id, 'B'), saved(several.id, ['A', 'C']), saved(short.id, 'café au lait')];
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', blocks: [p('tested', 'Keep the origin outside the curve.')]}]);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const onSave = vi.fn(async (questionId: string, response: CheckAnswer) => {
+    answers = answers.map(answer => answer.question_id === questionId ? saved(questionId, response) : answer);
+    render();
+  }).mockRejectedValueOnce(new Error('The connection was interrupted.'));
+  function render() {
+    root.render(<MemoryRouter><QuickCheck check={check} answers={answers} onSave={onSave} paragraphLink={link}/></MemoryRouter>);
+  }
+  try {
+    await act(async () => render());
+    const [single, multiple, text] = host.querySelectorAll('form');
+    expect(single.querySelector<HTMLInputElement>('input:checked')?.value).toBe('B');
+    expect(single.textContent).toContain('Incorrect. ' + base.explanation);
+    expect(single.querySelector('a')?.getAttribute('href')).toBe('/read/book/section?layer=original&anchor=tested');
+    expect([...multiple.querySelectorAll<HTMLInputElement>('input:checked')].map(input => input.value)).toEqual(['A', 'C']);
+    expect(text.querySelector('input')?.value).toBe('café au lait');
+
+    await act(async () => single.querySelector<HTMLInputElement>('input[value="A"]')!.click());
+    const submit = single.querySelector('button')!;
+    await act(async () => submit.click());
+    expect(onSave).toHaveBeenNthCalledWith(1, one.id, 'A');
+    expect(single.querySelector<HTMLInputElement>('input:checked')?.value).toBe('A');
+    expect(single.querySelector('[role="alert"]')?.textContent).toBe('Couldn’t save your answer. The connection was interrupted.');
+    expect(single.textContent).not.toContain('Correct.');
+    expect(submit.textContent).toBe('Retry answer');
+    const otherOption = single.querySelector<HTMLInputElement>('input[value="B"]')!;
+    expect(otherOption.disabled).toBe(true);
+    await act(async () => otherOption.click());
+    expect(single.querySelector<HTMLInputElement>('input:checked')?.value).toBe('A');
+
+    await act(async () => submit.click());
+    expect(onSave).toHaveBeenNthCalledWith(2, one.id, 'A');
+    expect(otherOption.disabled).toBe(false);
+    expect(single.querySelector('[aria-live]')?.textContent).toBe('Correct.');
+    expect(single.querySelector('a')).toBeNull();
+    expect(single.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

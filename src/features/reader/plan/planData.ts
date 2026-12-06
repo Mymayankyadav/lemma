@@ -1,0 +1,112 @@
+import {authGeneration, authOwner, authSignedOut, onAccountChange} from '../../../data/authBoundary';
+import {readDeviceSession} from '../../../data/deviceSession';
+import {getExamApi} from '../../../data/exam/queries';
+import {
+  reader, type ReaderCheckAnswer, type ReaderPage, type ReaderPageRequest,
+} from '../../../data/reader';
+import {liveReader, type LiveReadingBook} from '../shared/liveReader';
+import {indexSections, type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
+import {countSectionTheorems, type PlanSection} from './planner';
+import {createPlanCommands, type PlanIdentity} from './planCommands';
+import {examSectionIds} from './examSections';
+
+export type CrashPlanExam = {id: string; title: string; startsAt: string | null; sectionIds: string[]};
+
+function account(): PlanIdentity {
+  const session = readDeviceSession();
+  const owner = authOwner() ?? session?.ownerId;
+  const generation = authGeneration();
+  if (!owner || authSignedOut()) throw new Error('Sign in to open a crash plan.');
+  return {
+    key: JSON.stringify([owner, session?.sessionId ?? null]),
+    verify() {
+      const currentOwner = authOwner();
+      const currentSession = readDeviceSession();
+      const restored = generation === 0 && authGeneration() === 1 && currentOwner === owner;
+      if (authSignedOut() || (currentOwner !== null && currentOwner !== owner) ||
+        (authGeneration() !== generation && !restored) || (session &&
+        (currentSession?.ownerId !== owner || currentSession.sessionId !== session.sessionId))) {
+        throw new Error('The signed-in account changed. Reopen the book to continue.');
+      }
+    },
+  };
+}
+
+async function all<T>(identity: PlanIdentity, read: (request: ReaderPageRequest) => Promise<ReaderPage<T>>) {
+  const rows: T[] = [];
+  let offset: number | null = 0;
+  while (offset !== null) {
+    identity.verify();
+    const page: ReaderPage<T> = await read({offset, limit: 500});
+    identity.verify();
+    rows.push(...page.rows);
+    if (page.nextOffset !== null && page.nextOffset <= offset) throw new Error('The book could not be loaded. Try again.');
+    offset = page.nextOffset;
+  }
+  return rows;
+}
+
+export async function loadCrashPlanData(book: LiveReadingBook) {
+  const identity = account();
+  const metadata = await reader.readBook(book.id);
+  identity.verify();
+  if (!metadata) throw new Error('This book is no longer available.');
+  const [rows, plans, checks, progress, exams] = await Promise.all([
+    all(identity, request => reader.listSections(book.id, request)),
+    all(identity, request => reader.listPlans(book.id, request)),
+    all(identity, request => reader.listChecks(book.id, request)),
+    all(identity, request => reader.listProgress(book.id, request)),
+    getExamApi().read(metadata.project_id, book.source.projects?.slug ?? ''),
+  ]);
+  identity.verify();
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const sections: PlanSection[] = book.sections.filter(section => byId.has(section.id)).map(section => ({
+    ...section, minutes: byId.get(section.id)!.minutes,
+    theoremCount: countSectionTheorems(byId.get(section.id)!.body),
+  }));
+  const readable = indexSections(sections).contents;
+  // Bound parallel reads even for a large textbook. Layer estimates remain the imported contents' estimates.
+  for (let start = 0; start < readable.length; start += 8) {
+    await Promise.all(readable.slice(start, start + 8).map(async ({section}) => {
+      const layers = await all(identity, request => reader.listLayers(book.id, section.id, request));
+      const model = sections.find(row => row.id === section.id)!;
+      model.availableLayers = ['original', ...layers.filter(row => !row.cleared && row.body.trim()).map(row => row.layer)];
+    }));
+  }
+  identity.verify();
+  return {
+    sections, plans, checks,
+    progress: progress.map(row => ({sectionId: row.section_id, layer: row.layer, state: row.status, seconds: row.seconds_read})) as ReadingProgress[],
+    exams: exams.sittings.filter(exam => ['planned', 'active', 'paused'].includes(exam.status)).map(exam => ({
+      id: exam.id, title: exam.title, startsAt: exam.starts_at,
+      sectionIds: examSectionIds(sections, exam.blueprint, book.id),
+    })) satisfies CrashPlanExam[],
+  };
+}
+
+export function loadCrashPlanAnswers(bookId: string, checkId: string): Promise<ReaderCheckAnswer[]> {
+  return all(account(), request => reader.listCheckAnswers(bookId, checkId, request));
+}
+
+const commands = createPlanCommands({command: command => reader.command(command), identity: account, newId: () => crypto.randomUUID()});
+let commandOwner = authOwner() ?? readDeviceSession()?.ownerId;
+onAccountChange(user => {
+  if (user?.id !== commandOwner) commands.clear();
+  commandOwner = user?.id;
+});
+export const createCrashPlan = commands.create;
+export const updateCrashPlan = commands.update;
+export const saveCrashPlanAnswer = commands.answer;
+
+export async function completeCrashPlanBlock(
+  bookId: string, sections: readonly {sectionId: string; layer: ReadingLayer}[],
+): Promise<ReadingProgress[]> {
+  const identity = account();
+  const progress: ReadingProgress[] = [];
+  for (const section of sections) {
+    identity.verify();
+    progress.push(await liveReader.saveProgress(bookId, {...section, seconds: 0, finished: true}));
+    identity.verify();
+  }
+  return progress;
+}

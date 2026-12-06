@@ -1,0 +1,130 @@
+import {expect, test} from '@playwright/test';
+import {checkPrompts, crashParagraph, crashPlanFixture} from './crash-plan-fixture';
+import {newReaderPage, readerUrl} from './fixture';
+
+function testTime() {
+  return Math.floor((Date.now() - 30 * 60_000) / 60_000) * 60_000;
+}
+
+for (const layout of ['phone', 'wide'] as const) {
+  test.describe(`Crash plan on ${layout}`, () => {
+    test.use({viewport: layout === 'phone' ? {width: 390, height: 844} : {width: 1180, height: 820},
+      hasTouch: layout === 'phone'});
+
+    test('builds a two-hour exam plan, saves quick checks, and replans around a skip', async ({context}) => {
+      const fixture = await crashPlanFixture();
+      const page = await newReaderPage(context, fixture);
+      const started = testTime();
+      await page.clock.setFixedTime(started);
+      await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id));
+      await page.getByRole('link', {name: 'Crash plan'}).click();
+      await page.getByLabel('Hours available').fill('2');
+      await page.getByLabel('Link to exam').selectOption(fixture.exam.id);
+      await page.getByRole('button', {name: 'Build plan'}).click();
+
+      const current = page.locator('[aria-current="step"]');
+      const studyBlocks = page.getByRole('region', {name: 'Study blocks'});
+      const block = (title: string) => studyBlocks.getByRole('listitem').filter({has: page.getByRole('heading', {name: title, exact: true})});
+      await expect(page.getByText('2 h left in this plan')).toBeVisible();
+      await expect(page.getByText(fixture.exam.title, {exact: false})).toBeVisible();
+      await expect(current).toContainText(fixture.winding.title);
+      await expect(current.getByRole('link', {name: 'Read Crash'})).toBeVisible();
+      await expect(block(fixture.cauchy.title)).toContainText('35 min');
+      await expect(block(fixture.example.title)).toContainText('25 min');
+      await expect(block(fixture.formula.title)).toHaveCount(0);
+      expect([...fixture.plans.values()][0]).toMatchObject({goal: 'exam', exam_id: fixture.exam.id, minutes: 120});
+
+      const oneAnswer = page.getByRole('group', {name: checkPrompts.one});
+      await oneAnswer.getByRole('radio', {name: 'One', exact: true}).check();
+      await oneAnswer.getByRole('button', {name: 'Check answer'}).click();
+      await expect(page.getByText('Incorrect.', {exact: true})).toBeVisible();
+      await expect(page.getByText('The turn counts add over repeated traversals.', {exact: false})).toBeVisible();
+      expect([...fixture.answers.values()]).toEqual([expect.objectContaining({question_id: 'loop', answer: 'One'})]);
+      expect([...fixture.progress.values()].some(row => row.status === 'done')).toBe(false);
+
+      await page.reload();
+      await expect(oneAnswer.getByRole('radio', {name: 'One', exact: true})).toBeChecked();
+      const paragraph = page.getByRole('link', {name: 'Read the paragraph'});
+      await expect(paragraph).toHaveAttribute('href', /layer=crash&anchor=.+/);
+      const anchor = new URLSearchParams((await paragraph.getAttribute('href'))!.split('?')[1]).get('anchor');
+      expect(anchor).toBeTruthy();
+      await paragraph.click();
+      await expect(page.getByRole('button', {name: 'Crash', exact: true})).toHaveAttribute('aria-pressed', 'true');
+      const target = page.locator(`[data-reader-anchor="${anchor}"]`).filter({hasText: crashParagraph});
+      await expect(target).toBeInViewport();
+      await page.getByRole('link', {name: 'Crash plan'}).click();
+
+      await oneAnswer.getByRole('radio', {name: 'Two', exact: true}).check();
+      await oneAnswer.getByRole('button', {name: 'Check answer'}).click();
+      await expect(page.getByText('Correct.', {exact: true})).toHaveCount(1);
+      const several = page.getByRole('group', {name: checkPrompts.several});
+      await several.getByRole('checkbox', {name: 'Clockwise loop'}).check();
+      await several.getByRole('button', {name: 'Check answer'}).click();
+      await expect(page.getByText('Incorrect.', {exact: true})).toBeVisible();
+      await several.getByRole('checkbox', {name: 'Clockwise loop'}).uncheck();
+      await several.getByRole('checkbox', {name: 'Positive double loop'}).check();
+      await several.getByRole('checkbox', {name: 'Positive loop', exact: true}).check();
+      await several.getByRole('button', {name: 'Check answer'}).click();
+      await expect(page.getByText('Correct.', {exact: true})).toHaveCount(2);
+      const short = page.getByRole('group', {name: checkPrompts.short});
+      await short.getByRole('textbox', {name: 'Short answer'}).fill('Arc length');
+      await short.getByRole('button', {name: 'Check answer'}).click();
+      await expect(page.getByText('Incorrect.', {exact: true})).toBeVisible();
+      await short.getByRole('textbox', {name: 'Short answer'}).fill('Winding number');
+      await short.getByRole('button', {name: 'Check answer'}).click();
+      await expect(page.getByText('Correct.', {exact: true})).toHaveCount(3);
+      await expect(block(fixture.winding.title)).toContainText('Done');
+      await expect(current).toContainText(fixture.cauchy.title);
+      await expect(current.getByRole('link', {name: 'Read Original'})).toBeVisible();
+      expect([...fixture.progress.values()]).toContainEqual(expect.objectContaining({
+        section_id: fixture.winding.id, layer: 'crash', status: 'done',
+      }));
+      await page.getByRole('link', {name: 'Back to reading'}).click();
+      await expect(page.getByText(/25% read/)).toBeVisible();
+      await page.getByRole('link', {name: 'Crash plan'}).click();
+
+      await page.getByRole('button', {name: 'Skip', exact: true}).click();
+      await expect(block(fixture.cauchy.title)).toContainText('Skipped');
+      await expect(current).toContainText(fixture.example.title);
+      await expect(current.getByRole('link', {name: 'Read Explained'})).toBeVisible();
+      await page.clock.setFixedTime(started + 49 * 60_000);
+      await page.getByRole('button', {name: 'Replan'}).click();
+      await expect(page.getByText('1 h 11 min left in this plan')).toBeVisible();
+      await expect(block(fixture.formula.title)).toBeVisible();
+      await expect(block(fixture.cauchy.title)).toContainText('Skipped');
+
+      await page.clock.setFixedTime(started + 61 * 60_000);
+      await page.getByRole('button', {name: 'Replan'}).click();
+      await expect(page.getByText('59 min left in this plan')).toBeVisible();
+      await expect(block(fixture.formula.title)).toHaveCount(0);
+      await page.reload();
+      await expect(block(fixture.winding.title)).toContainText('Done');
+      await expect(block(fixture.cauchy.title)).toContainText('Skipped');
+      await expect(current).toContainText(fixture.example.title);
+      expect([...fixture.plans.values()][0].blocks.map(row => row.state)).toEqual(['done', 'skipped', 'doing']);
+    });
+  });
+}
+
+test('uses an end time and retries the exact plan after an interrupted response', async ({context}) => {
+  const fixture = await crashPlanFixture({failCreateResponse: true});
+  const page = await newReaderPage(context, fixture);
+  const started = testTime();
+  const deadline = new Date(started + 120 * 60_000);
+  const localValue = new Date(deadline.getTime() - deadline.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, '?plan=1'));
+  await page.getByRole('radio', {name: 'End time'}).check();
+  await page.getByLabel('Finish by').fill(localValue);
+  await page.getByRole('button', {name: 'Build plan'}).click();
+  const retry = page.getByRole('button', {name: 'Retry save'});
+  await expect(retry).toBeVisible();
+  await page.clock.setFixedTime(started + 10 * 60_000);
+  await retry.click();
+  await expect(page.getByRole('region', {name: 'Study blocks'})).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  const writes = fixture.writes.filter(write => write.resource === 'reader_plans' && write.operation === 'create');
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toEqual(writes[1]);
+  expect([...fixture.plans.values()]).toEqual([expect.objectContaining({minutes: 120, exam_id: null, ends_at: deadline.toISOString()})]);
+});
