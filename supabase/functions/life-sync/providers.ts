@@ -81,32 +81,47 @@ const authenticationDeterminer = String.raw`(?:(?:your|the|this|my|our|an?)\s+)?
 const authenticationAction = String.raw`(?:${authenticationLogin}|authenticat(?:e|ing)|(?:verif(?:y|ying)|confirm(?:ing)?|validat(?:e|ing)|approv(?:e|ing)|authori[sz](?:e|ing))\s+${authenticationDeterminer}${authenticationTarget}|(?:access(?:ing)?|activat(?:e|ing)|recover(?:ing)?|unlock(?:ing)?)\s+${authenticationDeterminer}account|${authenticationTarget}\s+(?:verification|confirmation|authentication|access|activation|recovery))`;
 const authenticationPurpose = String.raw`(?:(?:finish|complete|continue|resume)\s+(?:(?:your|the|this)\s+)?)?${authenticationAction}${authenticationChannel}`;
 const codeDeterminer = String.raw`(?:your|the|this)\s+`;
-const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+(?:${codeDeterminer})?(?:following\s+)?(?:code\b)?` + codeConnector;
-const instructedChallenge = new RegExp(String.raw`\b` + challengeInstruction +
-  challengeToken + authenticationChannel + String.raw`\s+(?:to|for)\s+` + authenticationPurpose + String.raw`\b`, 'giu');
-const purposeThenChallenge = new RegExp(String.raw`\b` + authenticationPurpose +
-  String.raw`(?:\s*[:,]\s*|\s+)(?:(?:by|please)\s+)?` + challengeInstruction + challengeToken, 'giu');
-const challengeWith = new RegExp(String.raw`\b` + authenticationPurpose + String.raw`\s+with\s+` + challengeToken, 'giu');
-const codeHead = String.raw`(?:^|[.!?;\n]\s*|\b${codeDeterminer}|\b(?:enter|use|type|provide|input)\s+(?:${codeDeterminer})?(?:following\s+)?)`;
-const codeLifetime = String.raw`(?:(?:temporary|single[- ]use|one[- ]time)\s+)?`;
+const codeLifetime = String.raw`(?:(?:temporary|single[\p{Pd} ]use|one[\p{Pd} ]time)\s+)?`;
+const credentialCount = String.raw`(?:(?:\p{Nd}{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ \t\p{Pd}−]?(?:digits?|characters?|letters?)\s+)?`;
 // Authentication numbers need an explicit purpose; a booking confirmation
 // number or an ordinary reference number alone is not a sign-in challenge.
 const authenticationFactor = String.raw`(?:(?:2|two|multi)[\p{Pd} ]?(?:step|factor)|2fa|mfa)`;
 const authenticationNumberPurpose = String.raw`(?:verification|security|authenticat(?:ion|or)|authori[sz]ation)`;
-const authenticationCodePurpose = String.raw`(?:${authenticationNumberPurpose}|confirmation|access|recovery|activation|reset)`;
-const factorQualified = String.raw`${authenticationFactor}(?:\s+${authenticationCodePurpose})?`;
-const accountOrLoginPurpose = String.raw`(?:account\s+(?:access|recovery|activation|verification)|(?:sign|log)[\p{Pd} ]?in(?:\s+access)?)`;
-const namedCodeNoun = String.raw`${codeLifetime}(?:(?:${authenticationCodePurpose}|${factorQualified}|${accountOrLoginPurpose})\s+codes?|(?:${authenticationNumberPurpose}|${factorQualified}|${accountOrLoginPurpose})\s+numbers?)\b`;
-const codeNoun = String.raw`(?:${namedCodeNoun}|${codeLifetime}codes?\b)`;
-const qualifiedCode = String.raw`(?:\s+(?:to|for)\s+${authenticationPurpose}\b)?`;
-const genericCode = new RegExp(String.raw`(?:${codeHead}${codeNoun}|\b${namedCodeNoun})` + qualifiedCode + codeConnector + challengeToken, 'giu');
-const codeBeforeLabel = new RegExp(challengeToken + codeConnector + codeDeterminer + codeNoun, 'giu');
+const authenticationCodePurpose = String.raw`${authenticationNumberPurpose}|confirmation|access|recovery|activation|reset`;
+const factorQualified = String.raw`${authenticationFactor}(?:\s+(?:${authenticationCodePurpose}))?`;
+const accountOrLoginPurpose = String.raw`account\s+(?:access|recovery|activation|verification)|(?:sign|log)[\p{Pd} ]?in(?:\s+(?:${authenticationCodePurpose}))?`;
+const authenticationTokenPurpose = String.raw`${authenticationNumberPurpose}|${factorQualified}|${accountOrLoginPurpose}|access|refresh|bearer|session|oauth(?:\s*2(?:\.0)?)?|(?:password\s+)?reset|recovery|activation`;
+const namedCodeNoun = String.raw`${codeLifetime}${credentialCount}(?:(?:${authenticationCodePurpose}|${factorQualified}|${accountOrLoginPurpose})\s+codes?|(?:${authenticationNumberPurpose}|${factorQualified}|${accountOrLoginPurpose})\s+numbers?|(?:${authenticationTokenPurpose})\s+tokens?)\b`;
+const bareCodeNoun = String.raw`${codeLifetime}${credentialCount}codes?\b`;
+const bareTokenNoun = String.raw`${codeLifetime}${credentialCount}tokens?\b`;
+const codeNoun = String.raw`(?:${namedCodeNoun}|${bareCodeNoun})`;
+const challengeDescriptor = String.raw`(?:${codeDeterminer})?(?:following\s+)?(?:${codeNoun}|${bareTokenNoun})?` + codeConnector;
+const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+` + challengeDescriptor;
+const instructedChallenge = new RegExp(String.raw`\b` + challengeInstruction +
+  challengeToken + authenticationChannel + String.raw`\s+(?:to|for)\s+` + authenticationPurpose + String.raw`\b`, 'giu');
+const purposeThenChallenge = new RegExp(String.raw`\b` + authenticationPurpose +
+  String.raw`(?:\s*[:,]\s*|\s+)(?:(?:by|please)\s+)?` + challengeInstruction + challengeToken, 'giu');
+const challengeWith = new RegExp(String.raw`\b` + authenticationPurpose + String.raw`\s+with\s+` + challengeDescriptor + challengeToken, 'giu');
+const codeHead = String.raw`(?:^|[.!?;\n]\s*|\b${codeDeterminer}|\b(?:enter|use|type|provide|input)\s+(?:${codeDeterminer})?(?:following\s+)?)`;
+const codeQualification = String.raw`\s+(?:to|for)\s+${authenticationPurpose}\b`;
+const qualifiedCode = String.raw`(?:${codeQualification})?`;
+const credentialPhrase = String.raw`(?:${codeNoun}${qualifiedCode}|${bareTokenNoun}${codeQualification})`;
+const genericCode = new RegExp(String.raw`(?:${codeHead}${credentialPhrase}|\b${namedCodeNoun}${qualifiedCode})` + codeConnector + challengeToken, 'giu');
+const codeBeforeLabel = new RegExp(challengeToken + codeConnector + codeDeterminer + credentialPhrase, 'giu');
 const leadingChallenge = new RegExp(String.raw`^\s*(?:please\s+)?` + challengeInstruction + challengeToken, 'iu');
 const authenticationSubject = new RegExp(String.raw`^(?:please\s+)?` + authenticationPurpose +
   String.raw`(?:\s+(?:required|request|confirmation|challenge))?[.!]?\s*$`, 'iu');
 const credentialSubject = new RegExp(String.raw`^(?:${codeDeterminer})?${namedCodeNoun}${qualifiedCode}${codeConnector}$`, 'iu');
 const bareCredentialValue = new RegExp(String.raw`^\s*` + challengeToken + String.raw`(?=[\s.!?;,]|$)`, 'iu');
 const codeShaped = (value: string) => /\p{Nd}/u.test(value) || /^[A-Z]{4,16}$/.test(value.replace(/\.+$/, ''));
+const explicitTokenLabel = new RegExp(String.raw`\b(?:${authenticationTokenPurpose})\s+tokens?\b`, 'iu');
+function opaqueTokenShaped(value: string) {
+  const token = value.replace(/\.+$/, '');
+  return /^[A-Za-z]{20,128}$/.test(token) || /^[A-Za-z._+-]{16,128}$/.test(token) &&
+    (/(?:[A-Za-z]+[._+-]){2}[A-Za-z]/.test(token) || /[A-Z]/.test(token) && /[a-z]/.test(token));
+}
+const credentialValueShaped = (context: string, value: string) =>
+  codeShaped(value) || explicitTokenLabel.test(context) && opaqueTokenShaped(value);
 function securityMessage(text: string) {
   // A course identifier and a separate RSVP sign-in reminder are unrelated.
   // Bind an unlabelled token to its own authentication instruction instead.
@@ -115,7 +130,7 @@ function securityMessage(text: string) {
     /^[.!]?\s*$/.test(text.slice(leading[0].length));
   return credentialReference.test(text) || !!standaloneNumber ||
     [genericCode, codeBeforeLabel, instructedChallenge, purposeThenChallenge, challengeWith].some(pattern =>
-      [...text.matchAll(pattern)].some(match => codeShaped(match[1])));
+      [...text.matchAll(pattern)].some(match => credentialValueShaped(match[0], match[1])));
 }
 const calendarTransition = String.raw`(?:\s+|,\s*)(?:(?:on|by|before|when\s*:|date\s*:)\s+)?(?:${isoPattern}|${writtenPattern})`;
 const calendarLabel = String.raw`(?:(?:the|your|our)\s+)?(?:deadline|seminar|event|when|calendar|date|meeting|workshop|submit by)\b`;
@@ -145,18 +160,23 @@ const locality = String.raw`(?!(?:${isoPattern}|${writtenPattern}))\p{L}[^,;.!?\
 const postalLocalities = String.raw`${locality}(?:,[ \t]*${locality}){0,2}[ \t]+`;
 const postalEnd = String.raw`(?=[ \t]*(?:[,;.!?\n]|$)|${calendarTransition})`;
 const postalContinuation = String.raw`(?=[ \t]*(?:,[ \t]*|[ \t]+)${postalLocalities}${postCode}${postalEnd})`;
-const addressName = String.raw`${namedStreetWord}(?:[ \t]+${namedStreetWord}){0,5}`;
+const addressName = String.raw`${namedStreetWord}(?:[ \t]+${namedStreetWord}){0,5}?`;
 const numberedPostal = String.raw`(?<![\p{L}\p{Nd}/\p{Pd}−])${civicNumber}[ \t]+${addressName}(?=(?:[ \t]*[,\n][ \t]*${postalLocalities}${postCode}|[ \t]+${postalLocalities}${mixedPostCode})${postalEnd})`;
 // A building identifier also needs a location cue and postal continuation;
 // course, room and transport identifiers alone are not postal addresses.
 const contextualBuilding = String.raw`(?:${deliveryDestination}|\bat\s+)${buildingCode}${postalContinuation}`;
-// A labelled venue can identify a civic address without a known suffix or
-// postcode. Keep online room counts and calendar dates out of this grammar.
+// A location cue with a civic address and locality needs no known suffix or
+// postcode. Explicit venue labels can also introduce a street on its own.
 const venueLabel = String.raw`\b(?:location|venue)\b[ \t]*(?::|=|\p{Pd}|\bis\b)\s*`;
-const venueLocality = String.raw`(?!(?:(?:the|an?)\s+)?(?:online|remote|virtual)\b)${locality}`;
-const venueCivic = String.raw`(?:(?:n(?:o\.?|[º°])|#)[ \t]*)?${civicNumber}[ \t]+(?!(?:breakout|online|remote|virtual)\b)${addressName}[ \t]*(?:,\s*|\n[ \t]*)${venueLocality}`;
-const venueAddress = String.raw`${venueLabel}(?=${venueCivic})`;
-const postalSpan = new RegExp('(?:' + [addressLabel, venueAddress, deliveryAddress, contextualBuilding, numberedPostal, unitAddress, streetAddress, prefixedStreet, numberAfterStreet, postBox].join('|') +
+const venueLocality = String.raw`(?!(?:${calendarLabel}|(?:(?:the|an?)\s+)?(?:online|remote|virtual)\b))${locality}?`;
+const venueCivicHead = String.raw`(?:(?:n(?:o\.?|[º°])|#)[ \t]*)?${civicNumber}[ \t]+`;
+const venueNameEnd = String.raw`(?=[ \t]*(?:[.!?](?=\s|$)|[;\n]|$)|(?:[ \t]*[\p{Pd}−])?${calendarTransition})`;
+const venueLocalityTail = String.raw`[ \t]*(?:,\s*|\n[ \t]*)${venueLocality}(?:,[ \t]*${venueLocality}){0,2}?`;
+const civicWithLocality = new RegExp(String.raw`(?:${venueLabel}|(?<=\bat[ \t]+))${venueCivicHead}(${addressName})${venueLocalityTail}${venueNameEnd}`, 'giu');
+const standaloneVenue = new RegExp(String.raw`${venueLabel}${venueCivicHead}(${addressName})${venueNameEnd}`, 'giu');
+const nonPostalVenueName = /^(?:breakout|online|remote|virtual|[ap]\.?m\.?)(?=[ \t]|$)|\b(?:participants?|attendees?|people|handouts?|copies|rooms?|seats?|tickets?|codes?|references?)$/iu;
+const redactCivicVenue = (match: string, name: string) => nonPostalVenueName.test(name) ? match : '[address]';
+const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, contextualBuilding, numberedPostal, unitAddress, streetAddress, prefixedStreet, numberAfterStreet, postBox].join('|') +
   ')[^;]*?' + addressEnd, 'giu');
 
 function redactPhones(text: string) {
@@ -170,6 +190,8 @@ export function redactMail(value: string, maximum = 200): string {
   const safe = safeText(value, true);
   if (securityMessage(safe)) return bounded('[security code]', maximum);
   const text = safe
+    .replace(civicWithLocality, redactCivicVenue)
+    .replace(standaloneVenue, redactCivicVenue)
     .replace(postalSpan, '[address]')
     .replace(/\s+/g, ' ')
     .replace(/(?:mailto:)?[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu, '[address]')
@@ -299,7 +321,7 @@ export function indexGmail(response: unknown, now: Date): Item | null {
   const subjectChallenge = (authenticationSubject.test(safeText(subject)) && leadingChallenge.exec(safeText(snippet))) ||
     (credentialSubject.test(safeText(subject)) && bareCredentialValue.exec(safeText(snippet)));
   const sensitive = [subject, snippet, header('from')].some(value => securityMessage(safeText(value))) ||
-    !!subjectChallenge && codeShaped(subjectChallenge[1]);
+    !!subjectChallenge && credentialValueShaped(subject, subjectChallenge[1]);
   const sender = redactMail(header('from').split('<', 1)[0], 120);
   const title = sensitive ? 'Account security message' : redactMail(subject, 240) || 'No subject';
   return {

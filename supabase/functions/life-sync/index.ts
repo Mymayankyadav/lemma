@@ -30,6 +30,7 @@ const deps: SyncDependencies = {
   stageOAuth: (hash, code) => rpc('life_sync_oauth_stage', {p_state_hash: hash, p_code: code}),
   takeOAuth: (owner, proofHash) => rpc('life_sync_oauth_take', {p_owner: owner, p_proof_hash: proofHash}),
   claim: () => rpc<Job[]>('life_sync_claim'),
+  active: job => rpc('life_sync_job_active', {p_owner: job.owner, p_provider: job.provider, p_job: job.job}),
   finish: (job, result) => rpc('life_sync_finish', {
     p_owner: job.owner, p_provider: job.provider, p_job: job.job, p_result: result,
   }),

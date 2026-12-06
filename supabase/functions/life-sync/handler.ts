@@ -23,6 +23,7 @@ export type SyncDependencies = {
   stageOAuth: (hash: string, code: string) => Promise<{native: boolean} | null>;
   takeOAuth: (owner: string, proofHash: string) => Promise<OAuth | null>;
   claim: () => Promise<Job[]>;
+  active: (job: Job) => Promise<boolean>;
   finish: (job: Job, result: Result) => Promise<boolean>;
   reserveYouTube: () => Promise<boolean>;
 };
@@ -63,40 +64,60 @@ async function googleClient(deps: SyncDependencies): Promise<GoogleClient | null
   return id && secret ? {id, secret, redirect: deps.callbackUrl} : null;
 }
 
-async function runJob(job: Job, deps: SyncDependencies): Promise<Result> {
+class RetiredJob extends Error {}
+class LeaseCheckError extends Error {}
+
+async function runJob(job: Job, deps: SyncDependencies): Promise<Result | null> {
   let rotated: string | undefined;
+  const requireActive = async () => {
+    let active: boolean;
+    try {active = await deps.active(job);} catch {throw new LeaseCheckError();}
+    if (active !== true) throw new RetiredJob();
+  };
+  // A job can be disconnected, replaced or expire while an earlier request
+  // is in flight. Recheck its database lease before every subsequent read.
+  const get: Fetch = async (input, init) => {
+    await requireActive();
+    return deps.fetch(input, init);
+  };
   try {
+    await requireActive();
     const config = normalizeConfig(job.provider, job.config);
     switch (job.provider) {
       case 'gmail': {
         const config = await googleClient(deps);
         if (!config) return {status: 'error'};
         if (!job.refresh) return {status: 'needs_auth'};
-        const tokens = await googleTokens(deps.fetch, config, {refresh: job.refresh});
+        const tokens = await googleTokens(get, config, {refresh: job.refresh});
         rotated = tokens.refresh || undefined;
-        const page = await gmail(deps.fetch, tokens.access, deps.now(), job.continuation ?? undefined);
+        const page = await gmail(get, tokens.access, deps.now(), job.continuation ?? undefined);
         return {status: 'ready', items: page.items, continuation: page.next, refresh: rotated};
       }
       case 'youtube': {
         const key = await deps.key('youtube_key');
         if (!key) return {status: 'error'};
-        return {status: 'ready', items: await youtube(deps.fetch, config.queries![0], key, deps.reserveYouTube)};
+        return {status: 'ready', items: await youtube(get, config.queries![0], key, async () => {
+          await requireActive();
+          return deps.reserveYouTube();
+        })};
       }
       case 'arxiv': {
         const items: Item[] = [];
         for (const query of config.queries!) {
           if (query !== config.queries![0]) await deps.sleep(3100);
-          items.push(...await arxiv(deps.fetch, query));
+          items.push(...await arxiv(get, query));
         }
         return {status: 'ready', items: [...new Map(items.map(item => [item.key, item])).values()]};
       }
       case 'github': {
         const key = await deps.key('github_token');
         if (!key) return {status: 'error'};
-        return {status: 'ready', items: await github(deps.fetch, config.login!, key)};
+        return {status: 'ready', items: await github(get, config.login!, key)};
       }
     }
   } catch (error) {
+    if (error instanceof RetiredJob) return null;
+    if (error instanceof LeaseCheckError) throw error;
     return {status: error instanceof ProviderError ? error.kind : 'error', refresh: rotated};
   }
 }
@@ -161,7 +182,10 @@ export async function handleLifeSync(request: Request, deps: SyncDependencies): 
     if (body?.action === 'sync') {
       if (!await verifies(request.headers.get('X-Lemma-Life-Sync'), deps.cronSecret)) return json({error: 'Sync authorization required.'}, 401);
       const jobs = await deps.claim();
-      const outcomes = await Promise.allSettled(jobs.map(async job => deps.finish(job, await runJob(job, deps))));
+      const outcomes = await Promise.allSettled(jobs.map(async job => {
+        const result = await runJob(job, deps);
+        return result ? deps.finish(job, result) : false;
+      }));
       if (outcomes.some(outcome => outcome.status === 'rejected')) return json({error: 'Some Life sources could not be saved.'}, 503);
       return json({processed: outcomes.filter(outcome => outcome.status === 'fulfilled' && outcome.value).length});
     }

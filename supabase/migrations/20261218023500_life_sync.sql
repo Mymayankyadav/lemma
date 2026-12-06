@@ -229,15 +229,17 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('life-sync-claim',0));
   for job in
     with arxiv_candidate as (
-      select user_id from lemma_life.sync_connections
-      where provider = 'arxiv' and status in ('ready','quota','error')
-        and next_sync_at <= statement_timestamp()
+      select c.user_id from lemma_life.sync_connections c
+      where c.provider = 'arxiv' and c.status in ('ready','quota','error')
+        and c.next_sync_at <= statement_timestamp()
+        and exists (select from public.life_sources s where (s.user_id,s.id) = (c.user_id,c.source_id) and s.enabled)
         and not exists (select from lemma_life.sync_connections
           where provider = 'arxiv' and lease_until > statement_timestamp())
-      order by next_sync_at,user_id limit 1
+      order by c.next_sync_at,c.user_id limit 1
     ), candidates as (
       select c.user_id,c.provider from lemma_life.sync_connections c
       where status in ('ready','quota','error') and next_sync_at <= statement_timestamp()
+        and exists (select from public.life_sources s where (s.user_id,s.id) = (c.user_id,c.source_id) and s.enabled)
         and (lease_until is null or lease_until <= statement_timestamp())
         and (provider <> 'arxiv' or user_id in (select user_id from arxiv_candidate))
       order by next_sync_at,c.user_id,c.provider for update skip locked limit 8
@@ -258,6 +260,20 @@ $$;
 revoke all on function public.life_sync_claim() from public,anon,authenticated,service_role;
 grant execute on function public.life_sync_claim() to service_role;
 
+-- A retired lease must not authorize a later provider read, even if the
+-- provider's token revocation is unavailable or an earlier response is late.
+create function public.life_sync_job_active(p_owner uuid,p_provider text,p_job uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select from lemma_life.sync_connections c
+    join public.life_sources s on (s.user_id,s.id) = (c.user_id,c.source_id)
+    where (c.user_id,c.provider,c.claimed) = (p_owner,p_provider,p_job)
+      and c.status in ('ready','quota','error') and c.lease_until > statement_timestamp() and s.enabled
+  )
+$$;
+revoke all on function public.life_sync_job_active(uuid,text,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.life_sync_job_active(uuid,text,uuid) to service_role;
+
 create function public.life_sync_finish(p_owner uuid,p_provider text,p_job uuid,p_result jsonb)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare
@@ -275,9 +291,11 @@ declare
   result text := p_result->>'status';
   current_at timestamptz := statement_timestamp();
 begin
-  select * into connection from lemma_life.sync_connections
-    where (user_id,provider,claimed) = (p_owner,p_provider,p_job)
-      and lease_until > current_at for update;
+  select * into connection from lemma_life.sync_connections c
+    where (c.user_id,c.provider,c.claimed) = (p_owner,p_provider,p_job)
+      and c.status in ('ready','quota','error') and c.lease_until > current_at
+      and exists (select from public.life_sources s where (s.user_id,s.id) = (c.user_id,c.source_id) and s.enabled)
+    for update;
   if not found then return false; end if;
   if result is null or result not in ('ready','needs_auth','quota','error') then
     raise exception 'Invalid Life sync outcome' using errcode = '22023';

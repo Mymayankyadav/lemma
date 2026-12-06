@@ -7,7 +7,7 @@ import {arxiv, calendarFinding, github, gmail, gmailScope, indexGmail, normalize
 import {handleLifeSync, type Job, type Result, type SyncDependencies} from '../../supabase/functions/life-sync/handler';
 
 const fixedNow = new Date('2026-12-05T12:00:00Z');
-function fetchMock(implementation: (url: URL, init?: RequestInit) => Response): Fetch {
+function fetchMock(implementation: (url: URL, init?: RequestInit) => Response | Promise<Response>): Fetch {
   return vi.fn(async (input, init) => implementation(new URL(String(input)), init));
 }
 
@@ -169,6 +169,8 @@ describe('Life source fixtures', () => {
   });
 
   it.each([
+    ['Workspace notice', 'Your sign-in verification token is 482639.', '482639'],
+    ['Workspace notice', 'Use this 6-digit code to log in: 482639.', '482639'],
     ['Account update', 'Your 2-step verification number is 481726. It will expire in 10 minutes.', '481726'],
     ['Account update', 'Your authorization code is 654321. It will expire in 10 minutes.', '654321'],
     ['Sign-in challenge', 'Your PIN is 654321.', '654321'],
@@ -325,6 +327,117 @@ describe('Life source fixtures', () => {
     expect(item).toMatchObject({kind: 'seminar', summary: snippet,
       event: {date: '2026-12-08', time: '16:00'}, mail: {important: true}});
     expect(redactMail(snippet)).toBe(snippet);
+  });
+
+  it.each([
+    'sign-in verification token', 'login confirmation token', 'account verification token', '2-step verification token',
+    'authentication token', 'authenticator token', 'authorisation token', 'access token', 'refresh token',
+    'bearer token', 'password reset token', 'session token', 'OAuth 2.0 token',
+  ])('suppresses named authentication tokens in either order and across fields: %s', label => {
+    for (const [snippet, credential, subject] of [
+      ['The temporary ' + label + ' is: “ABCD.EFG9”.', 'ABCD.EFG9', 'Workspace notice'],
+      ['482 639 is your ' + label + '.', '482 639', 'Workspace notice'],
+      ['482639. It expires in 10 minutes.', '482639', 'Your ' + label],
+    ]) {
+      const item = indexGmail({id: 'fixture-token', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+        snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+      expect(item).toMatchObject({title: 'Account security message', summary: '', kind: 'mail', mail: {important: false}});
+      expect(JSON.stringify(item)).not.toContain(credential);
+      if (subject === 'Workspace notice') expect(redactMail(snippet)).toBe('[security code]');
+    }
+  });
+
+  it.each([
+    ['refresh token', 'abcd-efgh-ijkl-mnop'], ['access token', 'abcdefghjkmnpqrstvwxy'],
+    ['session token', 'qrst-UVWX-yzab-CDER'], ['authentication token', 'aQWrtUiPQlmNIxzt'],
+  ])('suppresses an explicitly labelled opaque %s without requiring digits', (label, credential) => {
+    for (const [snippet, subject] of [
+      ['Your ' + label + ' is ' + credential + '.', 'Workspace notice'],
+      [credential + ' is your ' + label + '.', 'Workspace notice'],
+      [credential + '. It expires in 10 minutes.', 'Your ' + label],
+    ]) {
+      const item = indexGmail({id: 'fixture-opaque-token', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+        snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+      expect(item).toMatchObject({title: 'Account security message', summary: '', kind: 'mail', mail: {important: false}});
+      expect(JSON.stringify(item)).not.toContain(credential);
+    }
+  });
+
+  it.each(['6-digit code', 'six-digit code', '6 digit code', '６‑digit code', 'six-character token', 'eight character token', 'ten-letter code'])(
+    'shares a counted credential descriptor across authentication instructions: %s', descriptor => {
+      for (const snippet of [
+        'Use this ' + descriptor + ' to log in: 482639.',
+        '482639 is your ' + descriptor + ' to log in.',
+        'To log in, enter your ' + descriptor + ': 482639.',
+        'Use the following ' + descriptor + ' 482639 in the app to sign in.',
+        'Confirm your sign-in with the following ' + descriptor + ': 482639.',
+      ]) {
+        const item = indexGmail({id: 'fixture-counted-code', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+          snippet, payload: {headers: [{name: 'Subject', value: 'Workspace notice'}]}}, fixedNow);
+        expect(item).toMatchObject({title: 'Account security message', summary: '', kind: 'mail', mail: {important: false}});
+        expect(JSON.stringify(item)).not.toContain('482639');
+        expect(redactMail(snippet)).toBe('[security code]');
+      }
+    });
+
+  it.each([
+    'Your access token is available in Settings.',
+    'Your 2-step verification token will appear in your profile.',
+    'Refresh tokens are regenerated automatically.',
+    'Your authentication token is cryptographically verified.',
+    'Your verification token is case-insensitive.',
+    'OAuth 2.0 tokens are available after approval.',
+    'Your six-digit course code is 481726.',
+    'Your six-digit catalogue identifier is 481726.',
+    'Use your six-digit reservation number to check your ticket.',
+    'Your booking confirmation number is 481726.',
+    'Your RSVP registration token is 481726.',
+    '481726 is your course completion token.',
+    'Your token is 481726. Confirm your attendance.',
+    'Your six-digit token is 481726. Sign in separately to see the readings.',
+    'The access token: December 8, 2026 at 16:00.',
+  ])('keeps value-free and academic token references separate from sign-in challenges: %s', prefix => {
+    const snippet = prefix + ' Seminar December 8, 2026 at 16:00.';
+    const item = indexGmail({id: 'fixture-token-control', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+      snippet, payload: {headers: [{name: 'Subject', value: 'Calendar reminder'}]}}, fixedNow);
+    expect(item).toMatchObject({summary: snippet, kind: 'seminar',
+      event: {date: '2026-12-08', time: '16:00'}, mail: {important: true}});
+    expect(redactMail(snippet)).toBe(snippet);
+  });
+
+  it.each([
+    ['Join us at 18 Orchard Gardens, Sampleton.', '18 Orchard Gardens|Sampleton'],
+    ['Join us at 18 orchard gardens, sampleton.', '18 orchard gardens|sampleton'],
+    ['Seminar venue: 10 Test Parade.', '10 Test Parade'],
+    ['Meeting location: 10 Example Parade. Bring a notebook.', '10 Example Parade'],
+    ['Seminar venue: 16 Orchard Promenade\n', '16 Orchard Promenade'],
+    ['Workshop location = No. 8 Lower Harbor Parade;', '8 Lower Harbor Parade'],
+    ['Venue: 10 test parade.', '10 test parade'],
+    ['Venue: 13 Broadway.', '13 Broadway'],
+    ['Event venue: 18 Rue de la Mer.', '18 Rue de la Mer'],
+    ['Meeting location: 26 Queen Anne Promenade?', '26 Queen Anne Promenade'],
+  ])('redacts civic location cues and keeps a following calendar sentence: %s', (prefix, privateParts) => {
+    const snippet = prefix + ' Seminar on 2026-12-08 at 16:00.';
+    const item = indexGmail({id: 'fixture-civic-location', internalDate: String(fixedNow.getTime()),
+      snippet, payload: {headers: [{name: 'Subject', value: 'Workspace notice'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
+    expect(item?.summary).toMatch(/\[address\].*Seminar on 2026-12-08 at 16:00/);
+    for (const part of privateParts.split('|')) expect(JSON.stringify(item)).not.toContain(part);
+    if (prefix.includes('Bring a notebook.')) expect(item?.summary).toContain('Bring a notebook.');
+    expect(redactMail(snippet)).toBe(item?.summary);
+  });
+
+  it.each([
+    'Seminar venue: 7 Willow Esplanade on 2026-12-08 at 16:00.',
+    'Seminar location is 24B Market Quadrant, December 8, 2026 at 16:00.',
+    'Seminar venue: #14 Orchard Quadrant — December 8, 2026 at 16:00.',
+  ])('stops a civic venue at the adjacent event date: %s', snippet => {
+    const item = indexGmail({id: 'fixture-venue-date', internalDate: String(fixedNow.getTime()),
+      snippet, payload: {headers: [{name: 'Subject', value: 'Workspace notice'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
+    expect(item?.summary).toContain('[address]');
+    expect(item?.summary).toContain('2026');
+    expect(JSON.stringify(item)).not.toMatch(/Willow Esplanade|Market Quadrant|Orchard Quadrant/);
   });
 
   it.each([
@@ -491,7 +604,8 @@ function deps(overrides: Partial<SyncDependencies> = {}): SyncDependencies {
     appUrl: 'https://lemma.example.test/workspace/', now: () => fixedNow, sleep: async () => undefined,
     owner: async authorization => authorization === 'Bearer first-party' ? 'verified-owner' : null,
     key: async name => 'fixture-' + name, control: async () => ({applied: true}),
-    stageOAuth: async () => null, takeOAuth: async () => null, claim: async () => [], finish: async () => true, reserveYouTube: async () => true,
+    stageOAuth: async () => null, takeOAuth: async () => null, claim: async () => [], active: async () => true,
+    finish: async () => true, reserveYouTube: async () => true,
     ...overrides,
   };
 }
@@ -582,4 +696,109 @@ it('processes a cron batch with per-job provider results and quota failures', as
   expect(seen.get('youtube')).toMatchObject({status: 'quota'});
   expect(seen.get('arxiv')?.items).toHaveLength(1);
   expect(de.sleep).toHaveBeenCalledWith(3100);
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => {resolve = done;});
+  return {promise, resolve};
+}
+
+it.each(['token', 'list', 'detail-batch'] as const)(
+  'starts no further Gmail reads after disconnect during a pending %s response', async pause => {
+    let connected = true;
+    const reached = deferred<void>(), release = deferred<void>();
+    const reads: string[] = [];
+    const source: Job = {owner: 'verified-owner', provider: 'gmail', config: {}, job: 'fixture-lease',
+      refresh: 'fixture-refresh', continuation: null};
+    const finish = vi.fn<SyncDependencies['finish']>(async () => true);
+    const worker = deps({claim: async () => [source], active: async () => connected, finish,
+      fetch: fetchMock(async url => {
+        reads.push(url.pathname);
+        if (url.pathname === '/token') {
+          if (pause === 'token') {reached.resolve(undefined); await release.promise;}
+          return Response.json({access_token: 'fixture-access', refresh_token: 'fixture-rotated', scope: gmailScope});
+        }
+        if (url.pathname.endsWith('/messages')) {
+          if (pause === 'list') {reached.resolve(undefined); await release.promise;}
+          return Response.json({messages: Array.from({length: 7}, (_, n) => ({id: 'fixture-' + n}))});
+        }
+        if (pause === 'detail-batch' && reads.filter(path => /\/messages\//.test(path)).length <= 6) {
+          if (reads.filter(path => /\/messages\//.test(path)).length === 6) reached.resolve(undefined);
+          await release.promise;
+        }
+        return Response.json({id: url.pathname.split('/').at(-1), internalDate: String(fixedNow.getTime()),
+          snippet: 'An ordinary fixture notice.', payload: {headers: [{name: 'Subject', value: 'Fixture notice'}]}});
+      }),
+    });
+    // These are separate Edge request dependencies; cancellation is shared
+    // only through the database-shaped connection state.
+    const owner = deps({control: async (_owner, provider, action) => {
+      expect([provider, action]).toEqual(['gmail', 'disconnect']);
+      connected = false;
+      return {applied: true, revoke: 'fixture-refresh'};
+    }, fetch: fetchMock(url => {
+      expect(url.href).toBe('https://oauth2.googleapis.com/revoke');
+      throw new Error('Transient fixture revocation failure');
+    })});
+    const syncing = handleLifeSync(post({action: 'sync'}, {'X-Lemma-Life-Sync': cronSecret}), worker);
+    await reached.promise;
+    const disconnected = await handleLifeSync(post({action: 'disconnect', provider: 'gmail'},
+      {Authorization: 'Bearer first-party'}), owner);
+    expect(await disconnected.json()).toEqual({status: 'disconnected'});
+    const alreadyStarted = [...reads];
+    release.resolve(undefined);
+    expect(await (await syncing).json()).toEqual({processed: 0});
+    expect(reads).toEqual(alreadyStarted);
+    expect(finish).not.toHaveBeenCalled();
+    expect(owner.fetch).toHaveBeenCalledTimes(1);
+  });
+
+it('stops a disconnected arXiv job before its next delayed query', async () => {
+  let connected = true;
+  const reached = deferred<void>(), release = deferred<void>();
+  const source: Job = {owner: 'verified-owner', provider: 'arxiv', config: {queries: ['first', 'second']},
+    job: 'fixture-arxiv-lease', refresh: null, continuation: null};
+  const fetch = fetchMock(() => new Response(xml)), finish = vi.fn<SyncDependencies['finish']>(async () => true);
+  const worker = deps({claim: async () => [source], active: async () => connected, fetch, finish,
+    sleep: async () => {reached.resolve(undefined); await release.promise;}});
+  const syncing = handleLifeSync(post({action: 'sync'}, {'X-Lemma-Life-Sync': cronSecret}), worker);
+  await reached.promise;
+  const owner = deps({control: async () => {connected = false; return {applied: true};}});
+  expect(await (await handleLifeSync(post({action: 'disconnect', provider: 'arxiv'},
+    {Authorization: 'Bearer first-party'}), owner)).json()).toEqual({status: 'disconnected'});
+  release.resolve(undefined);
+  expect(await (await syncing).json()).toEqual({processed: 0});
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(finish).not.toHaveBeenCalled();
+});
+
+it.each(['gmail', 'youtube', 'arxiv', 'github'] as const)('skips a retired %s lease before provider work or quota use', async provider => {
+  const source: Job = {owner: 'verified-owner', provider, config: {queries: ['topology'], login: 'example'},
+    job: 'retired-fixture', refresh: 'fixture-refresh', continuation: null};
+  const finish = vi.fn<SyncDependencies['finish']>(async () => true), reserveYouTube = vi.fn(async () => true);
+  const de = deps({claim: async () => [source], active: async () => false, finish, reserveYouTube});
+  expect(await (await handleLifeSync(post({action: 'sync'}, {'X-Lemma-Life-Sync': cronSecret}), de)).json())
+    .toEqual({processed: 0});
+  expect(de.fetch).not.toHaveBeenCalled();
+  expect(finish).not.toHaveBeenCalled();
+  expect(reserveYouTube).not.toHaveBeenCalled();
+});
+
+it('fails closed on a late lease lookup failure without saving the rotated token as a provider error', async () => {
+  let exchanged = false;
+  const source: Job = {owner: 'verified-owner', provider: 'gmail', config: {},
+    job: 'fixture-lease', refresh: 'fixture-refresh', continuation: null};
+  const finish = vi.fn<SyncDependencies['finish']>(async () => true);
+  const de = deps({claim: async () => [source], active: async () => {
+    if (exchanged) throw new Error('Lease lookup unavailable');
+    return true;
+  }, finish, fetch: fetchMock(url => {
+    expect(url.href).toBe('https://oauth2.googleapis.com/token');
+    exchanged = true;
+    return Response.json({access_token: 'fixture-access', refresh_token: 'fixture-rotated', scope: gmailScope});
+  })});
+  expect((await handleLifeSync(post({action: 'sync'}, {'X-Lemma-Life-Sync': cronSecret}), de)).status).toBe(503);
+  expect(de.fetch).toHaveBeenCalledTimes(1);
+  expect(finish).not.toHaveBeenCalled();
 });
