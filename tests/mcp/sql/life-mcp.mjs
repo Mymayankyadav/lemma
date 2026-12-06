@@ -20,6 +20,7 @@ await runLifeSql('postgres:17', [
   'supabase/migrations/20261218023700_life_mcp_lookup.sql',
   'tests/mcp/life/profile.sql',
   'tests/fixtures/security/settings.sql',
+  'tests/mcp/life/security.sql',
   'tests/fixtures/security/rules.sql',
   'tests/mcp/life/rules.sql',
   'tests/mcp/life/browser.sql',

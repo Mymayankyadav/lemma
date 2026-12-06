@@ -189,12 +189,16 @@ $$;
 revoke all on function public.life_security_overview(uuid) from public, anon, authenticated, service_role;
 grant execute on function public.life_security_overview(uuid) to authenticated;
 
-create function public.life_security_audit(p_expected_owner uuid,p_day date,p_client uuid,p_kind text)
+create function public.life_security_audit(p_expected_owner uuid,p_day date,p_client uuid,p_kind text,
+  p_before_at timestamptz default null,p_before_id uuid default null)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   owner_id uuid := lemma_life.require_owner(p_expected_owner);
   lines jsonb;
 begin
+  if (p_before_at is null) <> (p_before_id is null) then
+    raise exception 'Both audit cursor fields are required' using errcode = '22023';
+  end if;
   with activity as (
     select g.request_key as id,g.created_at as at,g.client_id as client,
       coalesce(d.tool,g.scope) as tool,d.operation,coalesce(d.outcome,g.decision) as outcome,d.session_id as session
@@ -212,11 +216,12 @@ begin
     select a.* from activity a
     where (p_day is null or (a.at at time zone 'UTC')::date = p_day)
       and (p_client is null or p_client = a.client) and (p_kind is null or p_kind = a.tool)
+      and (p_before_at is null or a.at < p_before_at or (a.at = p_before_at and a.id > p_before_id))
     order by a.at desc,a.id limit 100
   )
   select coalesce(jsonb_agg(to_jsonb(f) order by f.at desc,f.id),'[]'::jsonb) into lines from filtered f;
   return lines;
 end
 $$;
-revoke all on function public.life_security_audit(uuid,date,uuid,text) from public, anon, authenticated, service_role;
-grant execute on function public.life_security_audit(uuid,date,uuid,text) to authenticated;
+revoke all on function public.life_security_audit(uuid,date,uuid,text,timestamptz,uuid) from public, anon, authenticated, service_role;
+grant execute on function public.life_security_audit(uuid,date,uuid,text,timestamptz,uuid) to authenticated;
