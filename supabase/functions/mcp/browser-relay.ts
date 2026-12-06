@@ -86,6 +86,22 @@ async function verifySafetyApprovals(db: LifeDatabase, owner: string, key: strin
   return true;
 }
 
+/** Durable owner audit at signed-result ingestion (life-device-edge). The A5 envelope is already
+ * verified and stored; this checks every per-use approval signature, then asks SQL to journal the
+ * stored result's owner events. Returns false only when the journal write itself failed (retryable). */
+export async function recordSafetyAudit(db: LifeDatabase, owner: string, authSession: string, command: unknown,
+  observed: unknown, signal: AbortSignal): Promise<boolean> {
+  if (!isObject(command) || command.kind !== 'act' || typeof command.correlation_id !== 'string' ||
+      !uuid.test(command.correlation_id) || !resultForBrowserCommand(command,observed) ||
+      !isObject(observed.payload) || !Array.isArray(observed.payload.audit) || observed.payload.audit.length === 0) return true;
+  // An unverifiable proof is never journalled. The stored result stays unreleasable: the relay
+  // and life_browser_release check the same proofs before chat sees anything.
+  if (!await verifySafetyApprovals(db,owner,command.correlation_id,command,observed,signal).catch(() => null)) return true;
+  const request = db.rpc('life_browser_record_safety',{p_owner:owner,p_auth_session:authSession,p_command:command.command_id});
+  const {error} = await (request.abortSignal?.(signal) ?? request);
+  return !error;
+}
+
 function safetyReceipt(command: JsonObject, wire: unknown): {payload:{results:{step_index:number;outcome:string}[]}} | null {
   if (!resultForBrowserCommand(command,wire)) return null;
   if (isBrowserSafetyResult(wire,true)) return wire;

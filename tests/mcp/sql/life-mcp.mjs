@@ -10,6 +10,7 @@ const gatewayTests = [
   'browser-contracts.test.mjs',
   'browser-approval.test.mjs',
   'browser-safety-policy.test.mjs',
+  'browser-safety-audit.test.mjs',
   'device-result.test.mjs',
   'lookup.test.mjs',
   'oauth.integration.mjs',
@@ -30,4 +31,12 @@ await runLifeSql('postgres:17', [
   'tests/mcp/life/browser.sql',
   'tests/mcp/life/lookup.sql',
   'tests/mcp/life/lookup-concurrency.sql',
+  // OS-L28 runs after the baseline fixtures so they also cover its replaced functions.
+  'tests/mcp/sql/fixtures/life/os-l28-prerequisites.sql',
+  'supabase/migrations/20261218030100_os_l40_app_device_approval_keys.sql',
+  'supabase/migrations/20261218031300_os_l28_browser_safety.sql',
+  'tests/mcp/life/rules.sql',
+  'tests/mcp/life/browser.sql',
+  'tests/mcp/sql/os-l28-browser-safety-rules.sql',
+  'tests/mcp/sql/os-l28-browser-safety.sql',
 ],verifyLookupForget);

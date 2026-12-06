@@ -85,7 +85,7 @@
       "step_index": 0,
       "event": "password_filled",
       "origin": "https://signin.example.invalid",
-      "performed_at": "2026-12-03T10:00:00.000Z"
+      "performed_at": "2026-12-03T10:00:00.250Z"
     },
     {
       "step_index": 2,

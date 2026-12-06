@@ -1,4 +1,5 @@
 import {adminClient} from './db.ts';
+import {recordSafetyAudit} from './browser-relay.ts';
 import {mcpCorsHeaders} from './http-cors.ts';
 import {verifyPhoneResult} from './life-device-result.ts';
 import {lifeOwner} from './life-owner.ts';
@@ -32,5 +33,11 @@ export async function serveLifeDeviceResult(req: Request) {
     ...args,p_key:verified.key,p_completed_at:verified.completedAt,p_outcome:verified.outcome,p_payload:verified.payload,
     p_version:authority.data.version,p_result_sha256:verified.resultDigest,p_signature:verified.signature,
   }).abortSignal(req.signal);
-  return reply(saved.error ? 503 : saved.data === true ? 204 : 409);
+  if (saved.error) return reply(503);
+  if (saved.data !== true) return reply(409);
+  // OS-L28: journal fills, passkey approvals and UPI payments for the owner now, even if the chat
+  // has gone. A failed write asks the phone to resend the same signed result (both steps are idempotent).
+  const audited = await recordSafetyAudit(db,caller.p_owner,caller.p_auth_session,authority.data.command,body,req.signal)
+    .catch(() => false);
+  return reply(audited ? 204 : 503);
 }

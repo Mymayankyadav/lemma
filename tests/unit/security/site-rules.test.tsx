@@ -32,6 +32,8 @@ async function withEditor(check: (host: HTMLElement, cache: QueryClient) => Prom
       <SiteRules generation={generation} demo={false} back="/settings?section=security"/>
     </MemoryRouter></QueryClientProvider>));
     await act(async () => {await vi.waitFor(() => expect(cache.getQueryState(['life-site-rules', generation, false])?.status).toBe('success'));});
+    // React Query notifies the mounted editor after the cache settles. Wait for that render too.
+    await act(async () => {await vi.waitFor(() => expect(host.querySelector('.life-site-rule-list')).not.toBeNull());});
     await check(host, cache);
   } finally {
     await act(async () => root.unmount());
