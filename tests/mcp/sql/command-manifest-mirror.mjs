@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
 import {tsImport} from 'tsx/esm/api';
 import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
+import {readerRegistry} from './fixtures/reader.mjs';
 const {registeredResources}=await tsImport('../../../supabase/functions/mcp/tools/registry.ts',import.meta.url);
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
@@ -22,15 +23,16 @@ try{
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  const migrations=(await readdir(dir)).filter(x=>x.endsWith('.sql')&&!x.includes('_storage')).sort();
  for(const migration of migrations)await db.exec(await readFile(new URL(migration,dir),'utf8'));
- // The static manifest mirrors the database registry exactly.
+ // Compare the public capability manifest and the reader's app-only contract
+ // together. Every migrated registry row must match one of the two inventories.
  const manifest=JSON.parse(await readFile(new URL('../../../docs/v6/capability-registry/lemma_command_resources.json',import.meta.url),'utf8'));
  const live=await q(`select resource,command_fn,mcp_ok,"schema",
   to_regclass(format('public.%I',resource)) is not null as has_relation
   from public.lemma_command_resources order by resource`);
  const norm=r=>({resource:r.resource,command_fn:r.command_fn,mcp_ok:r.mcp_ok,
   operations:[...r.schema.operations].sort(),fields:[...r.schema.fields].sort()});
- assert.deepEqual([...manifest.resources].map(norm).sort((a,b)=>a.resource<b.resource?-1:1),live.map(norm),
-  'docs/v6/capability-registry/lemma_command_resources.json must mirror public.lemma_command_resources');
+ assert.deepEqual([...manifest.resources,...readerRegistry].map(norm).sort((a,b)=>a.resource<b.resource?-1:1),live.map(norm),
+  'the MCP and app-only reader manifests must mirror public.lemma_command_resources');
 
  // BUG1793: compare the production discovery modes with the migrated relations.
  const enabled=live.filter(row=>row.mcp_ok);
