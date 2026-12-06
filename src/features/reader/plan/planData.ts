@@ -436,11 +436,26 @@ export async function completeCrashPlanBlock(
   bookId: string, sections: readonly {sectionId: string; layer: ReadingLayer}[],
 ): Promise<ReadingProgress[]> {
   const identity = account();
+  async function currentSection(sectionId: string) {
+    identity.verify();
+    const section = await reader.readSection(bookId, sectionId);
+    identity.verify();
+    return section;
+  }
+
   const progress: ReadingProgress[] = [];
   for (const section of sections) {
-    identity.verify();
-    progress.push(await liveReader.saveProgress(bookId, {...section, seconds: 0, finished: true}));
-    identity.verify();
+    if (!(await currentSection(section.sectionId))?.active) continue;
+    try {
+      const saved = await liveReader.saveProgress(bookId, {...section, seconds: 0, finished: true});
+      identity.verify();
+      progress.push(saved);
+    } catch (error) {
+      // A retained block may reference a section retired since its progress was checked.
+      if (!(error instanceof LemmaError) || error.code !== 'not_found' || (await currentSection(section.sectionId))?.active !== false) {
+        throw error;
+      }
+    }
   }
   return progress;
 }

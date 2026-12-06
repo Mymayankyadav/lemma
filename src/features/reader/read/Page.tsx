@@ -53,7 +53,7 @@ export default function Page() {
     bookQuery.isPending ? <Empty message="Opening book…"/> :
     !book ? <Empty message="Book unavailable."/> :
     query.get('plan') !== '1' && (query.has('checkId') || query.has('questionId')) ?
-      <PlanParagraphVisit key={location.key} bookId={book.id} query={query} bookKey={bookKey}>
+      <PlanParagraphVisit key={location.key} book={book} query={query} bookKey={bookKey}>
         {({book, index, sectionId, query, content}) => <Visit entry={location.key} book={book} index={index} sectionId={sectionId}
           query={query} pinnedContent={content} bookKey={bookKey} queryClient={queryClient}/>}
       </PlanParagraphVisit> :

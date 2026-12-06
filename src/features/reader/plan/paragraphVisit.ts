@@ -6,6 +6,10 @@ import type {CheckParagraph} from './planNavigation';
 import {planReadingLayer} from './planner';
 import {makeCheckParagraphLinks} from './quickCheckModel';
 
+export function withCurrentBookReading(snapshot: LiveReadingBook, current: Pick<LiveReadingBook, 'position' | 'progress'>): LiveReadingBook {
+  return {...snapshot, position: current.position, progress: current.progress};
+}
+
 async function findRow<Row extends {id: string}>(id: string, read: (request: ReaderPageRequest) => Promise<ReaderPage<Row>>) {
   let offset: number | null = 0;
   while (offset !== null) {

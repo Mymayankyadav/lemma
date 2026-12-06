@@ -71,6 +71,16 @@ it('uses the reader parser for a connector quote with a parenthesized URL or pad
     .toBe('/read/book/section?layer=original&anchor=run');
 });
 
+it('keeps a literal price and Windows path in prose when another price spells out the dollar escape', () => {
+  const exact = String.raw`A $25 copy needs \textbf{a note} at C:\Reader. The label is \$25.`;
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown(String.raw`A $25 copy needs **a note** at C:\Reader. The label is \$25.`, builder);
+  const blocks = builder.finish().sections.flatMap(section => section.blocks);
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source: exact, blocks}]);
+  expect(link({...one, anchor: {exact, prefix: '', suffix: '', start: 0, end: [...exact].length}}))
+    .toBe('/read/book/section?layer=original&anchor=block-1');
+});
+
 it.each([
   ['Read [the proof][proof].', '[proof]: https://example.invalid/proof'],
   ['Read [the proof][].', '[the proof]: https://example.invalid/proof'],
@@ -103,6 +113,21 @@ it('uses source definitions in the prefix and suffix of a duplicated quote', () 
   expect(link({...one, anchor: quote})).toBeNull();
   expect(link({...one, anchor: {...quote, prefix: 'Use [Case B][case].'}})).toBe(second);
   expect(link({...one, anchor: {...quote, suffix: 'See [Example B][example].'}})).toBe(second);
+});
+
+it('identifies the Markdown footnote by source key before a fragment can renumber it', () => {
+  const first = 'A useful fact.[^first]';
+  const second = 'A useful fact.[^other]';
+  const source = `${first}\n\n${second}\n\n[^first]: The first note.\n[^other]: The other note.`;
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown(source, builder);
+  const blocks = builder.finish().sections.flatMap(section => section.blocks);
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+  const quote = {exact: second, prefix: '', suffix: ''};
+  const target = '/read/book/section?layer=original&anchor=block-2';
+  expect(link({...one, anchor: quote})).toBe(target);
+  expect(link({...one, anchor: {...quote, start: 0, end: first.length}})).toBe(target);
+  expect(link({...one, anchor: {...quote, exact: 'A useful fact.2'}})).toBe(target);
 });
 
 it('does not replace a newer wrong answer with a correct answer from an older operation receipt', () => {

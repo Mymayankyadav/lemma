@@ -45,7 +45,22 @@ function sectionReference(section: ReadingSection) {
   return {id: section.id, names, label, titleNumber, titleMatch, labelMatch};
 }
 
-function* specificTitleIds(sections: readonly ReturnType<typeof sectionReference>[], prose: string) {
+type SectionReference = ReturnType<typeof sectionReference>;
+
+function labeledSections(sections: readonly SectionReference[], prose: string) {
+  const numbers = sectionNumbers(prose);
+  return sections.filter(({label, titleNumber, labelMatch}) =>
+    numbers.has(label) || (titleNumber && numbers.has(titleNumber)) || labelMatch?.test(prose));
+}
+
+function specifiedSections(sections: readonly SectionReference[], field?: string) {
+  if (!field) return [];
+  const name = referenceName(field);
+  const exact = sections.filter(section => section.names.includes(name));
+  return exact.length ? exact : labeledSections(sections, normalize(field));
+}
+
+function* specificTitleIds(sections: readonly SectionReference[], prose: string) {
   const spans = sections.flatMap(({id, titleMatch}) => titleMatch ? [...prose.matchAll(titleMatch)].map(match => ({
     id, start: match.index, end: match.index + match[0].length,
   })) : []);
@@ -66,17 +81,15 @@ export function examSectionIds(
   const matched = new Set<string>();
   for (const row of blueprint) {
     if (row.source && uuid.test(row.source) && row.source !== sourceId) continue;
-    const explicit = [row.section, row.key].filter((value): value is string => !!value).map(referenceName)
-      .map(name => references.filter(section => section.names.includes(name))).find(entries => entries.length > 0);
-    if (explicit) {
+    const specified = specifiedSections(references, row.section);
+    const key = referenceName(row.key);
+    const explicit = specified.length ? specified : references.filter(section => section.names.includes(key));
+    if (explicit.length) {
       for (const section of explicit) matched.add(section.id);
       continue;
     }
     const prose = normalize([row.title, row.section, row.note].filter(Boolean).join(' '));
-    const numbers = sectionNumbers(prose);
-    for (const {id, label, titleNumber, labelMatch} of references) {
-      if (numbers.has(label) || (titleNumber && numbers.has(titleNumber)) || labelMatch?.test(prose)) matched.add(id);
-    }
+    for (const {id} of labeledSections(references, prose)) matched.add(id);
     for (const id of specificTitleIds(references, prose)) matched.add(id);
   }
   return sections.filter(section => matched.has(section.id)).map(section => section.id);

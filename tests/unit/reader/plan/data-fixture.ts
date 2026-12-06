@@ -10,7 +10,7 @@ import {DocumentBuilder} from '../../../../src/reader/doc/document';
 import {buildMarkdown} from '../../../../src/reader/doc/markdown';
 import {applyProgress, type ProgressChange, type ReadingLayer, type ReadingProgress} from '../../../../src/features/reader/shared/readingModel';
 import {buildPlanBlocks, currentPlanBlock, replanBlocks} from '../../../../src/features/reader/plan/planner';
-import {resolvePlanParagraph} from '../../../../src/features/reader/plan/paragraphVisit';
+import {resolvePlanParagraph, withCurrentBookReading} from '../../../../src/features/reader/plan/paragraphVisit';
 import {planParagraphFromQuery, planParagraphPath} from '../../../../src/features/reader/plan/planNavigation';
 
 const id = (number: number) => '88888888-8888-4888-8888-' + String(number).padStart(12, '0');
@@ -59,6 +59,8 @@ function fixture() {
     plans: [{id: planId, source_id: bookId, goal: 'skim', minutes: 120, ends_at: '2026-12-31T12:00:00Z',
       blocks: [block(blockA, sectionA, 'doing')], exam_id: null, version: 7}] as ReaderPlan[],
     progress: [] as ReaderProgress[],
+    progressAttempts: [] as ProgressChange[],
+    beforeProgressWrite: null as ((change: ProgressChange) => void) | null,
     commands: [] as ReaderCommand[],
     committed: [] as string[],
     loseNextPlanReply: false,
@@ -74,7 +76,7 @@ function fixture() {
     state,
     reader: {
       async readBook(book: string) {checkBook(book); return structuredClone(state.metadata);},
-      async listSections(book: string, request?: ReaderPageRequest) {checkBook(book); return page(state.sections, request);},
+      async listSections(book: string, request?: ReaderPageRequest) {checkBook(book); return page(state.sections.filter(row => row.active), request);},
       async readSection(book: string, sectionId: string) {checkBook(book); return structuredClone(state.sections.find(row => row.id === sectionId) ?? null);},
       async listPlans(book: string, request?: ReaderPageRequest) {checkBook(book); return page(state.plans, request);},
       async listChecks(book: string, request?: ReaderPageRequest) {checkBook(book); return page(state.checks, request);},
@@ -137,7 +139,11 @@ function fixture() {
       },
       async saveProgress(book: string, change: ProgressChange): Promise<ReadingProgress> {
         checkBook(book);
-        assert.ok(state.sections.some(section => section.id === change.sectionId));
+        state.progressAttempts.push(structuredClone(change));
+        state.beforeProgressWrite?.(change);
+        if (!state.sections.some(section => section.id === change.sectionId && section.active)) {
+          throw new LemmaError('not_found', 'Section not found in this book.');
+        }
         const index = state.progress.findIndex(row => row.section_id === change.sectionId && row.layer === change.layer);
         const previous = state.progress[index];
         const result = applyProgress(previous && {sectionId: previous.section_id, layer: previous.layer,
@@ -738,5 +744,67 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     state.afterSectionRead = () => {state.sections[0].body = 'The source changed.';};
     await assert.rejects(resolvePlanParagraph(model.cached, {planId, blockId: blockA, checkId, questionId: 'proof'}),
       /text changed while opening the paragraph/);
+  });
+
+  test('a pinned paragraph visit receives current book completion and position while retaining its resolved outline', async () => {
+    const {model} = setup();
+    const pinned = {...model.cached, structureVersion: 1};
+    const position = {sectionId: sectionA, layer: 'original' as const,
+      anchor: {block: 'block-1', offset: 0, fraction: 1}, updatedAt: 100};
+    await finish(model, sectionA, blockA);
+    const current = {...model.cached, structureVersion: 2, position, sections: [],
+      progress: model.state.progress.map(row => ({sectionId: row.section_id, layer: row.layer,
+        state: row.status, seconds: row.seconds_read}))};
+    const displayed = withCurrentBookReading(pinned, current);
+    assert.equal(displayed.structureVersion, 1);
+    assert.equal(displayed.sections, pinned.sections);
+    assert.equal(displayed.progress, current.progress);
+    assert.equal(displayed.progress[0].state, 'done');
+    assert.equal(displayed.position, position);
+    assert.deepEqual(pinned.progress, []);
+    assert.equal(pinned.position, null);
+  });
+
+  for (const duringWrite of [false, true]) {
+    test(`a retained checked group completes when a member retires ${duringWrite ? 'during its progress write' : 'before completion'}`, async () => {
+      const {model} = setup();
+      const {state} = model;
+      const retired = section(sectionB, 'Removed section', {ord: 2, active: duringWrite});
+      state.sections.push(retired);
+      state.plans[0].blocks = [{...block(blockA, sectionA, 'doing'),
+        section_ids: [sectionA, sectionB], minutes: 40, check_id: id(41)}];
+      if (duringWrite) state.beforeProgressWrite = change => {
+        if (change.sectionId === sectionB) retired.active = false;
+      };
+      // A correct retained check calls the same completion operation before marking its plan block Done.
+      const progress = await data.completeCrashPlanBlock(bookId, [
+        {sectionId: sectionA, layer: 'original'}, {sectionId: sectionB, layer: 'original'},
+      ]);
+      assert.deepEqual(progress.map(row => [row.sectionId, row.state]), [[sectionA, 'done']]);
+      assert.deepEqual(state.progress.map(row => row.section_id), [sectionA]);
+      assert.deepEqual(state.progressAttempts.map(row => row.sectionId), duringWrite ? [sectionA, sectionB] : [sectionA]);
+      const saved = await data.updateCrashPlan(state.plans[0], {
+        blocks: state.plans[0].blocks.map(row => ({...row, state: 'done' as const})),
+      });
+      assert.equal(saved.blocks[0].state, 'done');
+      assert.equal(saved.blocks[0].check_id, id(41));
+      assert.equal(state.plans[0].blocks[0].state, 'done');
+    });
+  }
+
+  test('an unrelated missing progress record still prevents completion of an active checked group', async () => {
+    const {model} = setup();
+    const {state} = model;
+    state.sections.push(section(sectionB, 'Still active', {ord: 2}));
+    state.plans[0].blocks = [{...block(blockA, sectionA, 'doing'), section_ids: [sectionA, sectionB],
+      minutes: 40, check_id: id(41)}];
+    state.beforeProgressWrite = change => {
+      if (change.sectionId === sectionB) throw new LemmaError('not_found', 'Unrelated missing progress record.');
+    };
+    await assert.rejects(data.completeCrashPlanBlock(bookId, [
+      {sectionId: sectionA, layer: 'original'}, {sectionId: sectionB, layer: 'original'},
+    ]), /Unrelated missing progress record/);
+    assert.equal(state.plans[0].blocks[0].state, 'doing');
+    assert.equal(state.commands.length, 0);
   });
 }

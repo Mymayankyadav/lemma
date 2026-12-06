@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {createRequire, registerHooks} from 'node:module';
 import {pathToFileURL} from 'node:url';
@@ -804,4 +805,62 @@ test('explicit exam references and specific titles do not also prioritize unrela
     assert.deepEqual(named, [id(2)]);
     assert.deepEqual(buildPlanBlocks({sections, minutes: 8, examSectionIds: named}).map(block => block.id), [id(2)]);
   }
+});
+
+test('a literal price followed by Windows paths cannot hang positional paragraph resolution', () => {
+  const exact = 'A useful fact.';
+  const source = exact + '\n\nThe printed price is $25. ' + Array.from({length: 30}, () => String.raw`C:\folder\file`).join(' ');
+  // Isolate the actual resolver: a regressed synchronous expression must fail this test rather than hang the test runner.
+  const probe = `
+    import assert from 'node:assert/strict';
+    import {existsSync} from 'node:fs';
+    import {createRequire, registerHooks} from 'node:module';
+    import {pathToFileURL} from 'node:url';
+    const require = createRequire(pathToFileURL(process.cwd() + '/package.json'));
+    const marked = pathToFileURL(require.resolve('marked')).href;
+    registerHooks({resolve(specifier, context, nextResolve) {
+      if (specifier === 'marked') return nextResolve(marked, context);
+      if (specifier.startsWith('.') && context.parentURL?.startsWith('file:')) {
+        const path = new URL(specifier.endsWith('.ts') ? specifier : specifier + '.ts', context.parentURL);
+        if (existsSync(path)) return nextResolve(path.href, context);
+      }
+      return nextResolve(specifier, context);
+    }});
+    const {makeCheckParagraphLinks} = await import(${JSON.stringify(new URL('../../src/features/reader/plan/quickCheckModel.ts', import.meta.url).href)});
+    const {DocumentBuilder} = await import(${JSON.stringify(new URL('../../src/reader/doc/document.ts', import.meta.url).href)});
+    const {buildMarkdown} = await import(${JSON.stringify(new URL('../../src/reader/doc/markdown.ts', import.meta.url).href)});
+    const source = ${JSON.stringify(source)};
+    const builder = new DocumentBuilder('markdown');
+    buildMarkdown(source, builder);
+    const blocks = builder.finish().sections.flatMap(section => section.blocks);
+    const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+    assert.equal(link({id: 'proof', kind: 'short', prompt: 'Which fact?', options: [], answer: 'A', explanation: 'Use the fact.',
+      anchor: {exact: ${JSON.stringify(exact)}, prefix: '', suffix: '', start: 0, end: ${exact.length}}}),
+      '/read/book/section?layer=original&anchor=block-1');
+    console.log('resolved');
+  `;
+  assert.equal(execFileSync(process.execPath, ['--input-type=module', '--eval', probe],
+    {encoding: 'utf8', timeout: 5000, maxBuffer: 1024 * 1024}).trim(), 'resolved');
+});
+
+test('raw footnote identities select the right paragraph without offsets and repair a stale offset', () => {
+  const first = 'A useful fact.[^alpha]';
+  const exact = 'A useful fact.[^bravo]';
+  const source = `${first}\n\n${exact}\n\n[^alpha]: First note.\n[^bravo]: Second note.`;
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown(source, builder);
+  const blocks = builder.finish().sections.flatMap(section => section.blocks);
+  const link = makeCheckParagraphLinks(id(90), [{sectionId: id(1), source, blocks}]);
+  const anchor = {exact, prefix: '', suffix: ''};
+  const expected = `/read/${id(90)}/${id(1)}?layer=original&anchor=block-2`;
+  assert.equal(link(question('mcq', 'A', anchor)), expected);
+  assert.equal(link(question('mcq', 'A', {...anchor, start: 0, end: first.length})), expected);
+});
+
+test('a written explicit exam section is resolved before a colliding blueprint key', () => {
+  const sections = [section(1, {title: 'Groups', minutes: {original: 8}, theoremCount: 4}),
+    section(2, {title: 'Symmetry groups', label: '2.1', minutes: {original: 8}})];
+  const named = examSectionIds(sections, [{key: 'groups', section: 'Section 2.1', title: 'Exercise', marks: 10}], id(90));
+  assert.deepEqual(named, [id(2)]);
+  assert.deepEqual(buildPlanBlocks({sections, minutes: 8, examSectionIds: named}).map(row => row.id), [id(2)]);
 });

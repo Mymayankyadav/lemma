@@ -47,6 +47,10 @@ it('follows an explicit section reference and prefers longer matching titles at 
   ];
   const explicit = [{key: 'groups', title: 'Symmetry groups', section: 'sec:symmetry', marks: 10}];
   expect(examSectionIds(book, explicit, 'book')).toEqual(['energy']);
+  for (const section of ['Section 2.1', 'Section 2.1.']) {
+    expect(examSectionIds(book, [{...explicit[0], section}], 'book')).toEqual(['energy']);
+  }
+  expect(examSectionIds(book, [{...explicit[0], section: 'Section 9'}], 'book')).toEqual(['dense']);
   expect(examReading('Review Symmetry groups and Matrices.', book)).toEqual(['energy', 'power']);
   expect(examReading('Review Groups, then Symmetry groups.', book)).toEqual(['dense', 'energy']);
   expect(buildPlanBlocks({sections: book, minutes: 10, examSectionIds: examReading('Review Symmetry groups', book)})

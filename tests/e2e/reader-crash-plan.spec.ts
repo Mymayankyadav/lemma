@@ -1133,6 +1133,108 @@ test('a quick-check link opened in a new tab resolves a moved paragraph and refu
   await expect(tab.locator('.reader-view')).toHaveCount(0);
 });
 
+test('finishing the final section from a resolved check paragraph updates the same reading view', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000921';
+  const quote = 'The value inside the contour can be written as an integral.';
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
+    minutes: 120, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [{
+      id: fixture.formula.id, title: fixture.formula.title, section_ids: [fixture.formula.id], minutes: 45, state: 'doing',
+    }]});
+  fixture.attachCheck(planId, {sectionId: fixture.formula.id, exact: quote});
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.formula.id, `?plan=1&planId=${planId}`));
+  const question = page.getByRole('group', {name: checkPrompts.one});
+  await question.getByRole('radio', {name: 'One', exact: true}).check();
+  await question.getByRole('button', {name: 'Check answer'}).click();
+  await page.getByRole('link', {name: 'Read the paragraph'}).click();
+
+  const target = page.getByRole('region', {name: fixture.formula.title, exact: true})
+    .locator('[data-reader-anchor]').filter({hasText: quote});
+  await expect(target).toBeFocused();
+  const anchor = await target.getAttribute('data-reader-anchor');
+  expect(anchor).toBeTruthy();
+  const paragraphUrl = page.url();
+  await expect(page.getByText(/25% read/)).toHaveCount(0);
+  await page.getByRole('button', {name: 'Finish section', exact: true}).click();
+  await expect.poll(() => fixture.progress.get(`${fixture.formula.id}:original`)?.status).toBe('done');
+  await expect(page.getByRole('button', {name: 'Section read', exact: true})).toBeDisabled();
+  await expect(page.getByText(/25% read/)).toBeVisible();
+  await expect(target).toHaveAttribute('data-reader-anchor', anchor!);
+  expect(page.url()).toBe(paragraphUrl);
+  expect(fixture.plans.get(planId)?.blocks[0].state).toBe('doing');
+});
+
+test('a retained grouped check can complete after its outline retires one member', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000922';
+  const sectionIds = [fixture.cauchy.id, fixture.winding.id];
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'exam', exam_id: fixture.exam.id, version: 3,
+    minutes: 120, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [{
+      id: 'integral-check-group', title: 'Integral techniques', section_ids: sectionIds, minutes: 80, state: 'doing',
+    }]});
+  fixture.attachCheck(planId);
+  const checkId = fixture.plans.get(planId)!.blocks[0].check_id;
+  expect(checkId).toBeTruthy();
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(started);
+  const firstMetadata = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET' && url.pathname.endsWith('/reader_books') &&
+      url.searchParams.get('source_id') === `eq.${fixture.ids.latex}`;
+  });
+  await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, `?plan=1&planId=${planId}`));
+  const one = page.getByRole('group', {name: checkPrompts.one});
+  await expect(one).toBeVisible();
+  await expect(page.getByRole('link', {name: `${fixture.cauchy.title} · Original`, exact: true})).toBeVisible();
+
+  const metadata = await (await firstMetadata).json();
+  const revised = Array.isArray(metadata) ? metadata.map(row => ({...row, structure_version: 2})) : {...metadata, structure_version: 2};
+  const retired = fixture.cauchy.id;
+  const outline = fixture.sections.map(section => ({...section, active: section.id !== retired && section.parent_id !== retired,
+    structure_version: 2}));
+  let writesToRetired = 0;
+  await page.route('**/rest/v1/**', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/rpc/reader_command')) {
+      const {p} = request.postDataJSON();
+      if (p.resource === 'reader_progress' && p.target.section_id === retired) {
+        writesToRetired++;
+        return route.fulfill({status: 404, json: {code: 'P0002', message: 'Active reader section not found'}});
+      }
+      return route.fallback();
+    }
+    if (url.searchParams.get('source_id') !== `eq.${fixture.ids.latex}`) return route.fallback();
+    if (url.pathname.endsWith('/reader_books')) return route.fulfill({json: revised});
+    if (!url.pathname.endsWith('/reader_sections')) return route.fallback();
+    const id = url.searchParams.get('id');
+    const active = url.searchParams.get('active') === 'eq.true';
+    const rows = outline.filter(section => (!id || id === `eq.${section.id}`) && (!active || section.active));
+    const single = request.headers().accept?.includes('vnd.pgrst.object');
+    return route.fulfill({json: single ? rows[0] ?? null : rows});
+  });
+
+  await one.getByRole('radio', {name: 'Two', exact: true}).check();
+  await one.getByRole('button', {name: 'Check answer'}).click();
+  await expect(page.getByText('Correct.', {exact: true})).toHaveCount(1);
+  const several = page.getByRole('group', {name: checkPrompts.several});
+  await several.getByRole('checkbox', {name: 'Positive loop', exact: true}).check();
+  await several.getByRole('checkbox', {name: 'Positive double loop'}).check();
+  await several.getByRole('button', {name: 'Check answer'}).click();
+  await expect(page.getByText('Correct.', {exact: true})).toHaveCount(2);
+  const short = page.getByRole('group', {name: checkPrompts.short});
+  await short.getByRole('textbox', {name: 'Short answer'}).fill('Winding number');
+  await short.getByRole('button', {name: 'Check answer'}).click();
+  await expect(page.getByText('Correct.', {exact: true})).toHaveCount(3);
+  await expect.poll(() => fixture.plans.get(planId)?.blocks[0]).toMatchObject({state: 'done', check_id: checkId, section_ids: sectionIds});
+  expect(writesToRetired).toBe(0);
+  expect(fixture.progress.get(`${fixture.winding.id}:crash`)?.status).toBe('done');
+});
+
 test('a check attached between snapshot reads cannot be bypassed as an unchecked block', async ({context}) => {
   const fixture = await crashPlanFixture({emptyAttachedCheckReads: 2});
   const page = await newReaderPage(context, fixture);

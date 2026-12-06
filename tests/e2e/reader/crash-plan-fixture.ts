@@ -48,7 +48,6 @@ export async function crashPlanFixture({
   let missingAnswerReply = failAnswerResponseFor;
   let missingPlanCompletionReply = failPlanCompletionResponse;
   let missingChecks = emptyAttachedCheckReads;
-  const quote = {exact: crashParagraph, prefix: '', suffix: ''};
   const layerBase = {source_id: book.ids.latex, version: 1, author: 'claude', handoff_id: null,
     stale: false, cleared: false} as const;
   let crashLayer: ReaderLayerRecord = {...layerBase, refs: [], id: id(2), section_id: book.winding.id, layer: 'crash',
@@ -58,11 +57,12 @@ export async function crashPlanFixture({
   const exam = {id: id(1), title: 'Complex Analysis final', status: 'planned', starts_at: '2027-02-01T10:00:00.000Z',
     blueprint: [{key: 'winding', section: 'sec:winding', title: 'The winding number', marks: 10}]};
 
-  function attachCheck(planId: string) {
+  function attachCheck(planId: string, {sectionId = book.winding.id, exact = crashParagraph}: {sectionId?: string; exact?: string} = {}) {
     const plan = plans.get(planId);
     if (!plan) throw new Error('The fixture plan must be saved before adding a check.');
-    const block = plan.blocks.find(row => row.section_ids.includes(book.winding.id));
+    const block = plan.blocks.find(row => row.section_ids.includes(sectionId));
     if (!block) return;
+    const quote = {exact, prefix: '', suffix: ''};
     // Model the existing Claude check command attaching a new check to the saved block.
     const check: ReaderCheck = {
       id: id(nextVersion), source_id: plan.source_id, plan_id: plan.id, block_id: block.id, section_id: null, version: nextVersion++,

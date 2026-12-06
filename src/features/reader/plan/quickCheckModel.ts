@@ -1,6 +1,6 @@
 import {lexer, walkTokens} from 'marked';
 import type {ReaderCheck, ReaderCheckAnswer, ReaderPlan, ReaderPlanBlock, ReaderQuestion, ReaderQuoteAnchor} from '../../../data/reader';
-import type {ReaderBlock} from '../../../reader/doc';
+import type {ReaderBlock, ReaderInline} from '../../../reader/doc';
 import {DocumentBuilder, plainText} from '../../../reader/doc/document';
 import {buildMarkdown} from '../../../reader/doc/markdown';
 import {matchingQuoteOffsets} from '../shared/readingContent';
@@ -58,30 +58,38 @@ export function isQuickCheckComplete(check: ReaderCheck | undefined, answers: re
 type CheckSection = {sectionId: string; blocks: readonly ReaderBlock[]; layer?: ReadingLayer; source?: string};
 type Span = {block: ReaderBlock; index: number; end: number};
 
-function blockText(block: ReaderBlock) {
-  if ('content' in block) return plainText(block.content);
-  if (block.type === 'figure') return plainText(block.body ?? []);
-  if (block.type === 'table') return [plainText(block.caption ?? []), ...block.rows.flatMap(row => row.map(plainText))].join(' ');
+function footnoteKeyText(inlines: ReaderInline[]): string {
+  return inlines.map(inline => {
+    if (inline.type === 'reference' && inline.style === 'footnote') return `\uFDD2${inline.key}\uFDD3`;
+    if ('content' in inline && inline.content) return footnoteKeyText(inline.content);
+    return plainText([inline]);
+  }).join('');
+}
+
+function blockText(block: ReaderBlock, inlineText: typeof plainText) {
+  if ('content' in block) return inlineText(block.content);
+  if (block.type === 'figure') return inlineText(block.body ?? []);
+  if (block.type === 'table') return [inlineText(block.caption ?? []), ...block.rows.flatMap(row => row.map(inlineText))].join(' ');
   if (block.type === 'equation') return block.text ?? block.tex ?? '';
   if (block.type === 'code') return block.text;
   return 'title' in block ? block.title ?? '' : '';
 }
 
-function indexSection({sectionId, blocks, layer = 'original', source}: CheckSection) {
+function indexSection({sectionId, blocks, layer = 'original', source}: CheckSection, inlineText = plainText) {
   const stack: {block: ReaderBlock; caption?: string}[] = blocks.map(block => ({block})).reverse();
   const parts: string[] = [];
   const spans: Span[] = [];
   let index = 0;
   while (stack.length) {
     const {block, caption} = stack.pop()!;
-    const text = normalized(caption ?? blockText(block));
+    const text = normalized(caption ?? blockText(block, inlineText));
     if (text) {
       spans.push({block, index, end: index + text.length});
       parts.push(text);
       index += text.length + 1;
     }
     if (caption !== undefined) continue;
-    if (block.type === 'figure' && block.caption.length) stack.push({block, caption: plainText(block.caption)});
+    if (block.type === 'figure' && block.caption.length) stack.push({block, caption: inlineText(block.caption)});
     const children = block.type === 'list' ? block.items.flat() : 'blocks' in block ? block.blocks ?? [] : [];
     for (let i = children.length - 1; i >= 0; i--) {
       stack.push({block: children[i]});
@@ -158,9 +166,9 @@ function bestHit(hits: Iterable<Hit>, preferredLayer: ReadingLayer, page?: numbe
 function sourceQuoteBlocks(source: string) {
   const literals: string[] = [];
   const protect = (text: string) => `\uE000${literals.push(text) - 1}\uE001`;
-  // Translate source TeX prose to Markdown, preserving code and math verbatim.
-  const protectedSource = source.replace(/(`+)([\s\S]*?)\1|\$\$([\s\S]+?)\$\$|\$((?:\\.|[^$\n])+)\$|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]/g,
-    (match, _ticks, _code, _display, _math, paren, bracket) => protect(
+  // Inline math gives escaped pairs and plain characters distinct starts. Markdown handles escapes outside math.
+  const protectedSource = source.replace(/(`+)([\s\S]*?)\1|\$\$([\s\S]+?)\$\$|\$((?:\\[^\r\n]|[^\\$\r\n])+)\$|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]|(\\[^\r\n])/g,
+    (match, _ticks, _code, _display, _math, paren, bracket, escaped) => escaped ?? protect(
       paren !== undefined ? `$${paren}$` : bracket !== undefined ? `$$${bracket}$$` : match));
   const markdown = protectedSource.replace(/\\(textbf|textit|emph|texttt)\{([^{}]*)\}/g, (_match, kind, value) => {
     const marker = kind === 'textbf' ? '**' : kind === 'texttt' ? '`' : '*';
@@ -188,7 +196,7 @@ function referenceDefinitions(source?: string) {
   return definitions;
 }
 
-function sourceQuoteText(source: string, definitions: ReadonlyMap<string, string>) {
+function sourceQuoteText(source: string, definitions: ReadonlyMap<string, string>, inlineText: typeof plainText) {
   if (!source) return '';
   let inherited: string[] = [];
   if (definitions.size && source.includes('[')) {
@@ -197,7 +205,7 @@ function sourceQuoteText(source: string, definitions: ReadonlyMap<string, string
   }
   // Supply the document's definitions to the parser and exclude the added definition blocks from the quote.
   const blocks = sourceQuoteBlocks([...inherited, source].join('\n\n')).slice(inherited.length);
-  return indexSection({sectionId: 'quote', blocks}).body;
+  return indexSection({sectionId: 'quote', blocks}, inlineText).body;
 }
 
 function contextMatches(before: string, after: string, prefix: string, suffix: string) {
@@ -205,7 +213,7 @@ function contextMatches(before: string, after: string, prefix: string, suffix: s
 }
 
 /** Map Unicode positions in the connector's raw body to a rendered paragraph. */
-function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuoteAnchor): Generator<Hit> {
+function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuoteAnchor, inlineText: typeof plainText): Generator<Hit> {
   if (quote.start === undefined) return;
   const exact = normalized(quote.exact);
   const prefix = normalized(quote.prefix);
@@ -216,12 +224,12 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
     const start = utf16Index(source, quote.start);
     const end = utf16Index(source, quote.end);
     if (start === undefined || end === undefined || end < start) continue;
-    const renderedRange = sourceQuoteText(source.slice(start, end), definitions);
-    if (exact && renderedRange !== sourceQuoteText(quote.exact, definitions)) continue;
+    const renderedRange = sourceQuoteText(source.slice(start, end), definitions, inlineText);
+    if (exact && renderedRange !== sourceQuoteText(quote.exact, definitions, inlineText)) continue;
     let marker = '\uFDD0position\uFDEF';
     while (source.includes(marker)) marker += '\uFDEF';
-    const original = indexSection({sectionId, blocks: sourceQuoteBlocks(source)});
-    const marked = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, start) + marker + source.slice(start))});
+    const original = indexSection({sectionId, blocks: sourceQuoteBlocks(source)}, inlineText);
+    const marked = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, start) + marker + source.slice(start))}, inlineText);
     let indexed = marked;
     let offset = marked.body.indexOf(marker);
     let afterMarker = offset + marker.length;
@@ -229,8 +237,8 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
       // Opening list and quotation delimiters can change meaning when preceded by a marker.
       // The independently rendered parts establish the boundary when they reconstruct the full text.
       if (exact && !renderedRange) continue;
-      const before = sourceQuoteText(source.slice(0, start), definitions);
-      const after = sourceQuoteText(source.slice(renderedRange ? end : start), definitions);
+      const before = sourceQuoteText(source.slice(0, start), definitions, inlineText);
+      const after = sourceQuoteText(source.slice(renderedRange ? end : start), definitions, inlineText);
       if ([before, renderedRange, after].filter(Boolean).join(' ') !== original.body) continue;
       indexed = original;
       offset = before ? before.length + 1 : 0;
@@ -241,7 +249,8 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
       const after = normalized(indexed.body.slice(afterMarker));
       if ((exact && !renderedRange) || !after.startsWith(renderedRange) ||
         !contextMatches(indexed.body.slice(0, offset), after.slice(renderedRange.length),
-          sourceQuoteText(quote.prefix, definitions) || prefix, sourceQuoteText(quote.suffix, definitions) || suffix)) continue;
+          sourceQuoteText(quote.prefix, definitions, inlineText) || prefix,
+          sourceQuoteText(quote.suffix, definitions, inlineText) || suffix)) continue;
     }
     const text = (indexed: IndexedSection, span: Span) => normalized(indexed.body.slice(span.index, span.end).replace(marker, ''));
     const selected = indexed.spans.find(span => offset >= span.index && offset < span.end);
@@ -265,20 +274,27 @@ function* renderedQuoteHits(quotes: readonly {section: IndexedSection; quote: Re
 
 /** Resolve a stored quote to the same block anchor the ordinary reading view renders. */
 export function makeCheckParagraphLinks(bookId: string, sections: readonly CheckSection[], preferredLayer: ReadingLayer = 'original') {
-  const indexed = sections.map(section => ({...indexSection(section), definitions: referenceDefinitions(section.source)}));
+  const display = sections.map(section => ({...indexSection(section), definitions: referenceDefinitions(section.source)}));
+  let footnotes: SourceSection[] | undefined;
   return ({anchor}: ReaderQuestion) => {
+    // A fragment assigns its own footnote numbers. Authored Markdown references identify the source note key.
+    const usesFootnoteKey = [anchor.exact, anchor.prefix, anchor.suffix].some(text => /\[\^[^\]\s]+\]/.test(text));
+    const inlineText = usesFootnoteKey ? footnoteKeyText : plainText;
+    const indexed = usesFootnoteKey
+      ? (footnotes ??= sections.map((section, i) => ({...indexSection(section, footnoteKeyText), definitions: display[i].definitions})))
+      : display;
     const link = (hit: Hit | undefined) => hit
       ? sectionPath(bookId, {sectionId: hit.sectionId, anchor: hit.block.id}, hit.layer)
       : null;
-    const sourcePosition = bestHit(sourceOffsetHits(indexed, anchor), preferredLayer, anchor.page);
+    const sourcePosition = bestHit(sourceOffsetHits(indexed, anchor, inlineText), preferredLayer, anchor.page);
     if (sourcePosition.found) return link(sourcePosition.hit);
     if (!normalized(anchor.exact)) return link(bestHit(positionHits(indexed, anchor), preferredLayer, anchor.page).hit);
     const contextual = bestHit(quoteHits(indexed, anchor), preferredLayer, anchor.page);
     if (contextual.found) return link(contextual.hit);
     const rendered = indexed.map(section => ({section, quote: {
-      exact: sourceQuoteText(anchor.exact, section.definitions),
-      prefix: sourceQuoteText(anchor.prefix, section.definitions),
-      suffix: sourceQuoteText(anchor.suffix, section.definitions),
+      exact: sourceQuoteText(anchor.exact, section.definitions, inlineText),
+      prefix: sourceQuoteText(anchor.prefix, section.definitions, inlineText),
+      suffix: sourceQuoteText(anchor.suffix, section.definitions, inlineText),
       page: anchor.page,
     }}));
     // Without a source-position match, rendered text still needs a unique contextual match.

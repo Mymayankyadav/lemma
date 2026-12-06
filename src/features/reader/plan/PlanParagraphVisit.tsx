@@ -5,7 +5,7 @@ import {authGeneration} from '../../../data/authBoundary';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import type {SectionContent} from '../shared/readingContent';
 import {indexSections} from '../shared/readingModel';
-import {resolvePlanParagraph} from './paragraphVisit';
+import {resolvePlanParagraph, withCurrentBookReading} from './paragraphVisit';
 import {planParagraphFromQuery} from './planNavigation';
 
 type ResolvedVisit = NonNullable<Awaited<ReturnType<typeof resolvePlanParagraph>>> & {
@@ -24,10 +24,11 @@ function ParagraphStatus({message, backTo, alert, onRetry}: {
   </div>;
 }
 
-export function PlanParagraphVisit({bookId, query, bookKey, children}: {
-  bookId: string; query: URLSearchParams; bookKey: readonly unknown[]; children: (visit: ResolvedVisit) => ReactNode;
+export function PlanParagraphVisit({book: currentBook, query, bookKey, children}: {
+  book: LiveReadingBook; query: URLSearchParams; bookKey: readonly unknown[]; children: (visit: ResolvedVisit) => ReactNode;
 }) {
   const queryClient = useQueryClient();
+  const bookId = currentBook.id;
   const reference = planParagraphFromQuery(query);
   const paragraph = useQuery({
     queryKey: [...bookKey, 'quick-check-paragraph', reference], enabled: !!reference,
@@ -64,5 +65,5 @@ export function PlanParagraphVisit({bookId, query, bookKey, children}: {
   if (!reference || paragraph.isError || !data) return <ParagraphStatus alert
     message={paragraph.isError ? 'Couldn’t open the paragraph.' : 'This paragraph is no longer available in the current text.'}
     backTo={backTo} onRetry={reference ? () => {void paragraph.refetch();} : undefined}/>;
-  return children({...data, index});
+  return children({...data, book: withCurrentBookReading(data.book, currentBook), index});
 }
