@@ -289,6 +289,7 @@ export async function readEpubEntry(
     else if (kind === 'html' && !root.sliceId && part.root.sliceId) {
       // The DOM can synthesize a body before its actual opening tag reaches a slice.
       root.attrs = part.root.attrs
+      root.sourceId = part.root.sourceId
       root.sliceId = part.root.sliceId
     }
     append(root, part.root.children)

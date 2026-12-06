@@ -4,14 +4,13 @@ import { theoremKind, theoremNames } from './headings'
 import { inlineTex, MAX_TEX_DEPTH, texInlineCommand, texMacroCommands } from './latex-inline'
 import type { TexFootnote, TexInlineContext } from './latex-inline'
 import { createLatexMath } from './latex-math'
-import { cleanTex, joinTex, splitTex, TexCursor, verbatimEnvs } from './latex-syntax'
+import { cleanTex, joinTex, splitTex, stripTableRules, TexCursor, verbatimEnvs } from './latex-syntax'
 import { archivePath, imageType } from './paths'
 import type { EquationRow, ReaderBlock, ReaderInline, ReaderSectionKind, TheoremKind } from './types'
 
 const sectioning = ['part', 'chapter', 'section', 'subsection', 'subsubsection'] as const
 type Sectioning = (typeof sectioning)[number]
 const sectionNames = ['Part', 'Chapter', 'Section', 'Section', 'Section']
-const theoremCounters = new Set<string>(sectioning)
 const mathEnvs = new Set(['equation', 'align', 'gather', 'multline', 'displaymath', 'alignat', 'flalign'])
 function roman(value: number) {
   if (!value || value > 3999) return String(value)
@@ -55,6 +54,7 @@ const standardEnvs = new Set([
   'tabularx',
   'thebibliography',
 ])
+const optionalEnvArguments = new Set(['figure', 'table', 'itemize', 'enumerate', 'description', 'lstlisting', 'minted'])
 
 interface Theorem {
   title: string
@@ -69,6 +69,7 @@ type LabelBlock = {
   name?: string
   title?: string
 }
+type TableBlock = Extract<ReaderBlock, { type: 'table' }>
 type LatexMath = ReturnType<typeof createLatexMath>
 type PendingFootnote = {
   key: string
@@ -198,6 +199,7 @@ class LatexReader {
   #chaptered = false
   #appendix = false
   #lastLabel?: LabelBlock
+  #floatTables?: TableBlock[]
 
   constructor(
     readonly builder: DocumentBuilder,
@@ -393,7 +395,8 @@ class LatexReader {
           cursor.index++
           append('{')
         } else if (visible) {
-          content.push(...this.#math.scope(() => inlineTex(argument, inlineContext, depth + 1)))
+          const group = this.#math.scope(() => inlineTex(argument, inlineContext, depth + 1))
+          for (const inline of group) content.push(inline)
         } else this.#math.scope(() => this.parse(argument, file, { visible, depth: depth + 1 }))
         continue
       }
@@ -521,7 +524,9 @@ class LatexReader {
         if (['setlength', 'addtolength'].includes(command)) cursor.argument()
       } else if (!noOutputCommands.has(command)) {
         const inlines = texInlineCommand(cursor, command, inlineContext, depth)
-        if (visible) content.push(...inlines)
+        if (visible) {
+          for (const inline of inlines) content.push(inline)
+        }
       }
     }
     flush()
@@ -684,15 +689,16 @@ class LatexReader {
     }
 
     if (mathEnvs.has(bare) || verbatimEnvs.has(environment) || standardEnvs.has(bare) || bare === 'abstract') {
-      const optional = standardEnvs.has(bare) || verbatimEnvs.has(environment) ? cursor.argument('[') : undefined
+      const optional = optionalEnvArguments.has(bare) ? cursor.argument('[') : undefined
       const language =
         bare === 'minted'
           ? cursor.argument()
           : /(?:^|,)\s*language\s*=\s*([^,]+)/i.exec(optional ?? '')?.[1].trim()
-      if (bare === 'thebibliography' || bare === 'tabular' || bare === 'tabularx' || bare === 'alignat')
+      if (bare === 'tabular' || bare === 'tabularx') {
+        if (bare === 'tabularx' || environment === 'tabular*') cursor.argument()
+        cursor.argument('[')
         cursor.argument()
-      if (bare === 'tabularx') cursor.argument()
-      if (bare === 'tabular' || bare === 'tabularx') cursor.argument('[')
+      } else if (bare === 'thebibliography' || bare === 'alignat') cursor.argument()
       const result = cursor.environment(environment, verbatimEnvs.has(environment))
       if (!result.closed) builder.warn('Unclosed LaTeX environment: ' + environment.slice(0, 100) + '.')
       const raw = result.body
@@ -727,18 +733,34 @@ class LatexReader {
   }
 
   count(counter: string, within?: string) {
+    const { key, prefix } = this.counterPosition(counter, within)
+    const value = (this.#counters.get(key) ?? 0) + 1
+    this.#counters.set(key, value)
+    return prefix + value
+  }
+
+  private counterPosition(
+    counter: string,
+    within?: string,
+    seen = new Set<string>(),
+  ): { key: string; prefix: string } {
     within = this.#numberWithin.get(counter) ?? within
-    if (!within || !theoremCounters.has(within)) {
-      const number = (this.#counters.get(counter) ?? 0) + 1
-      this.#counters.set(counter, number)
-      return String(number)
-    }
+    if (!within) return { key: counter, prefix: '' }
     const level = sectioning.indexOf(within as Sectioning)
-    const scope = counter + ':' + this.#sectionOrdinals.slice(0, level + 1).join(':')
-    const value = (this.#counters.get(scope) ?? 0) + 1
-    this.#counters.set(scope, value)
-    const from = level === 0 ? 0 : level === 1 || this.#chaptered ? 1 : 2
-    return this.sectionNumber(level, from) + '.' + value
+    if (level >= 0) {
+      const from = level === 0 ? 0 : level === 1 || this.#chaptered ? 1 : 2
+      return {
+        key: counter + ':' + this.#sectionOrdinals.slice(0, level + 1).join(':'),
+        prefix: this.sectionNumber(level, from) + '.',
+      }
+    }
+    const parent = this.#theorems.get(within)
+    if (!parent || parent.counter !== within || seen.has(counter) || seen.size >= MAX_TEX_DEPTH)
+      return { key: counter, prefix: '' }
+    seen.add(counter)
+    const scope = this.counterPosition(within, parent.within, seen)
+    const value = this.#counters.get(scope.key) ?? 0
+    return { key: counter + ':' + scope.key + ':' + value, prefix: scope.prefix + value + '.' }
   }
 
   equations(raw: string, environment: string, parent?: ReaderBlock[]) {
@@ -814,8 +836,8 @@ class LatexReader {
           const text = cursor.argument()
           if (text === undefined) break
           const extracted = takeLabels(text)
-          labels.push(...extracted.labels)
-          caption.push(...this.inlines(extracted.text, depth + 1))
+          for (const label of extracted.labels) labels.push(label)
+          for (const inline of this.inlines(extracted.text, depth + 1)) caption.push(inline)
           numbered ||= command === 'caption'
           return true
         }
@@ -902,10 +924,25 @@ class LatexReader {
     const cursor = new TexCursor(raw)
     let start = 0
     const pieces: TexCursor[] = []
-    const labels: string[] = []
+    const captions: { number?: string; labels: string[] }[] = []
+    const leadingLabels: string[] = []
+    let labels = leadingLabels
     for (let token = tokens.exec(raw); token; token = tokens.exec(raw)) {
-      if (!['caption', 'caption*', 'label'].includes(token[1])) continue
       cursor.index = tokens.lastIndex
+      if (token[1] === 'verb' || token[1] === 'verb*') {
+        cursor.verbatim()
+        tokens.lastIndex = cursor.index
+        continue
+      }
+      if (token[1] === 'begin') {
+        const name = cursor.argument()
+        if (name && verbatimEnvs.has(name)) {
+          cursor.environment(name, true)
+          tokens.lastIndex = cursor.index
+        }
+        continue
+      }
+      if (!['caption', 'caption*', 'label'].includes(token[1])) continue
       if (token[1] !== 'label') cursor.argument('[')
       const argument = cursor.argument()
       if (argument === undefined) continue
@@ -913,29 +950,46 @@ class LatexReader {
       if (token[1] === 'label') labels.push(argument.trim())
       else {
         const caption = takeLabels(argument)
-        labels.push(...caption.labels)
+        labels = caption.labels
+        const number =
+          token[1] === 'caption' ? this.count('table', this.#chaptered ? 'chapter' : undefined) : undefined
+        captions.push({ labels, number })
         const origin = source.origin?.(token.index)
         pieces.push(new TexCursor('\n\n' + caption.text + '\n\n', () => origin))
       }
       start = tokens.lastIndex = cursor.index
     }
     pieces.push(source.slice(start))
-    const before = this.#lastLabel
-    this.parse(joinTex(pieces), file, { visible: true, depth: depth + 1, parent })
-    if (this.#lastLabel !== before && this.#lastLabel?.block.type === 'table') {
-      labels.forEach((label) => this.label(label))
+    const tables: TableBlock[] = []
+    const outerTables = this.#floatTables
+    this.#floatTables = tables
+    try {
+      this.parse(joinTex(pieces), file, { visible: true, depth: depth + 1, parent })
+    } finally {
+      this.#floatTables = outerTables
+    }
+    if (!tables.length) return
+    if (!captions.length) {
+      this.builder.target(tables.at(-1)!, leadingLabels, { name: 'Table' })
+      return
+    }
+    captions[0].labels = leadingLabels.concat(captions[0].labels)
+    // Match captions and tabular blocks in source order within the float.
+    for (const [i, { number, labels }] of captions.entries()) {
+      const block = tables[Math.min(i, tables.length - 1)]
+      this.#lastLabel = { block, number, name: 'Table' }
+      this.builder.target(block, [number && 'Table ' + number, ...labels], { number, name: 'Table' })
     }
   }
 
   table(raw: string, depth: number, parent?: ReaderBlock[]) {
-    const rows = splitTex(raw.replace(/\\(?:hline|toprule|midrule|bottomrule)\b/g, ''), 'row')
+    const rows = splitTex(stripTableRules(raw), 'row')
       .filter((part) => part.text.trim())
       .map((part) => splitTex(part.text, 'cell').map((cell) => this.inlines(cell.text.trim(), depth + 1)))
     const block = this.builder.add({ type: 'table', rows }, parent)
     if (block) {
-      const number = this.count('table', this.#chaptered ? 'chapter' : undefined)
-      this.#lastLabel = { block, number, name: 'Table' }
-      this.builder.target(block, ['Table ' + number], { number, name: 'Table' })
+      this.#lastLabel = { block, name: 'Table' }
+      this.#floatTables?.push(block)
     }
   }
 

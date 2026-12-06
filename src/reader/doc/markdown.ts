@@ -191,7 +191,7 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
           if (!parent) builder.section(item.depth, headingKind(item.depth - 1), title, { number, label: slug })
           const block = builder.add({ type: 'heading', level: item.depth, content }, parent)
           if (block)
-            builder.target(block, [slug, `#${encodeURIComponent(slug)}`, number && `§${number}`], {
+            builder.target(block, [slug, `#${slug}`, `#${encodeURIComponent(slug)}`, number && `§${number}`], {
               number,
               title,
               name: 'Section',
