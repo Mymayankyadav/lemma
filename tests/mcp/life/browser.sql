@@ -53,8 +53,8 @@ $$;
 
 savepoint browser_chat_start;
 with approved as (
-  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,deadline_at,decision,decided_at)
-    select owner,(chat->>'client')::uuid,'life.watch',900,0,now()+interval '10 minutes','approved',clock_timestamp() from relay_test
+  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
+    select owner,(chat->>'client')::uuid,'life.watch',900,0,now(),now()+interval '10 minutes','approved',clock_timestamp() from relay_test
   returning user_id,id,client_id,scope
 )
 insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
@@ -117,6 +117,21 @@ $$;
 rollback to savepoint browser_chat_start;
 release savepoint browser_chat_start;
 
+savepoint attach_replacement;
+set local role service_role;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-132','approval-old',false),
+  'the phone shares an initial code') from relay_test;
+select pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-132"}')#>>'{requestId}' as old_approval \gset
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-133','approval-new',false),
+  'the phone replaces the code') from relay_test;
+select pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-133"}')#>>'{requestId}' as new_approval \gset
+select life_test.ok(:'old_approval' <> :'new_approval', 'a replacement code has its own approval');
+select life_test.ok(not public.life_phone_decide_access(owner,phone,:'old_approval',true,browser)
+  and public.life_phone_decide_access(owner,phone,:'new_approval',true,browser),
+  'only the current attachment version can be approved') from relay_test;
+rollback to savepoint attach_replacement;
+release savepoint attach_replacement;
+
 set local role service_role;
 select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-456','attach-expired',false),'register expiry test code') from relay_test;
 reset role;
@@ -132,8 +147,68 @@ select public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'sess
   extract(epoch from now()+interval '2 minutes')::bigint,approval_key,
   '{"op":"request","kind":"drive","task":"Read the sample"}')#>>'{value,requestId}' as drive_request
   from relay_test \gset
-select life_test.ok(:'initial_attach'::jsonb->>'requestId' = :'drive_request',
-  'the first attach creates the same pending approval as an explicit request');
+select :'initial_attach'::jsonb->>'requestId' as attach_request \gset
+select life_test.ok(:'attach_request' <> :'drive_request',
+  'a code-based attach and an explicit chat start keep distinct approvals');
+reset role;
+insert into public.app_devices(user_id,device_key,platform,label)
+  select owner,'other-browser-push-fixture','android','Second browser phone' from relay_test
+  returning id as other_browser_phone \gset
+set local role authenticated;
+select life_test.claim('security-fixture');
+select public.life_register_device_key(:'other_browser_phone','device',:'replacement_public_key');
+reset role;
+insert into public.device_push_tokens(user_id,device_key,token)
+  select a.user_id,a.device_key,case when a.id = f.phone then 'browser-session-fixture-token' else 'browser-other-fixture-token' end
+  from relay_test f join public.app_devices a on a.user_id = f.owner and a.id in (f.phone,:'other_browser_phone'::uuid);
+insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at,state,allow_history)
+  select owner,phone,0,'drive','Read the sample',clock_timestamp()+interval '5 minutes','active',true from relay_test
+  returning id as active_browser \gset
+set local role service_role;
+select life_test.ok(public.life_register_browser_attach(owner,phone,:'active_browser','LMA-131','active-attach',false),
+  'the active unbound browser shares a code with history disabled') from relay_test;
+select pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-131"}')#>>'{requestId}' as active_request \gset
+select life_test.ok(:'active_request' <> :'drive_request' and :'active_request' <> :'attach_request',
+  'two same-task attach sessions keep distinct approvals');
+select life_test.ok((notice->'tokens') @> '[{"token":"browser-session-fixture-token"}]'
+  and jsonb_array_length(notice->'tokens') = 1,
+  'each attach notice reaches only the enrolled session phone')
+  from relay_test cross join (values (:'attach_request'::uuid),(:'active_request'::uuid)) requests(id)
+  cross join lateral public.life_push_request(owner,requests.id) as n(notice);
+select life_test.ok(not (public.life_push_request(owner,:'drive_request') ? 'tokens'),
+  'an explicit start continues to use owner notification recipients') from relay_test;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-131"}')#>>'{requestId}' = :'active_request',
+  'retrying the same current code reuses its approval');
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'active_request',true,:'active_browser'),
+  'the phone approves the exact active browser attachment') from relay_test;
+select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),'browser_read','history',:'active_browser','{}',20000)
+    ->>'code' = 'denied','an active approval has no read authority before signed attach completion') from relay_test;
+reset role;
+select life_test.ok((select s.client_id is null from public.life_browser_sessions s where s.id = :'active_browser')
+  and (select c.consumed_at is null from lemma_life.browser_attach_codes c where c.session_id = :'active_browser')
+  and not exists (select 1 from lemma_life.browser_bindings b where b.session_id = :'active_browser'),
+  'the active approval preserves the original code and defers client binding');
+select gen_random_uuid() as active_call \gset
+set local role service_role;
+select life_test.ok(pg_temp.browser_begin(:'active_call','attach','{"attach_ref":"LMA-131"}') ? 'command',
+  'the original active code queues after approval');
+reset role;
+select life_test.ok(pg_temp.complete_browser(:'active_call',jsonb_build_object('kind','session','session_id',:'active_browser')),
+  'the phone signs the active browser attachment');
+set local role service_role;
+select life_test.ok(pg_temp.browser_release(:'active_call')#>>'{value,session}' = :'active_browser',
+  'the active caller attaches after signed completion');
+select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),'browser_read','history',:'active_browser','{}',20000)
+    ->>'code' = 'denied','a history-disabled attach code stays restrictive after completion') from relay_test;
+reset role;
+select life_test.ok((select g.request_id = :'active_request' and not b.allow_history from lemma_life.browser_bindings b
+  join public.life_grants g on (g.user_id,g.id) = (b.user_id,b.grant_id) where b.session_id = :'active_browser'),
+  'the signed active attachment keeps its specific grant and code history setting');
+set local role service_role;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-123"}')#>>'{requestId}' = :'attach_request',
+  'approving one code does not bypass another session approval already pending');
 reset role;
 select life_test.ok((select count(*) from public.life_grant_uses a where a.request_key = f.auto_attach_key) = 1
   and exists (select 1 from lemma_life.mcp_call_details a where (a.user_id,a.request_key,a.tool,a.operation) =
@@ -142,7 +217,7 @@ select life_test.ok((select count(*) from public.life_grant_uses a where a.reque
 set local role authenticated;
 select life_test.claim('security-fixture');
 select life_test.ok(public.life_phone_pending_access(phone) @> jsonb_build_array(
-    jsonb_build_object('id',:'drive_request','kind','drive','task','Read the sample','clientLabel','Chat')),
+    jsonb_build_object('id',:'attach_request','kind','drive','task','Read the sample','clientLabel','Chat')),
   'the first-party phone can read the request details before approval') from relay_test;
 select life_test.denies($sql$
   insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
@@ -151,7 +226,7 @@ $sql$);
 select life_test.denies($sql$select public.life_register_browser_attach(owner,phone,browser,'LMA-128','unverified',false)
   from relay_test$sql$);
 select life_test.denies(format($sql$select public.life_phone_decide_access(owner,phone,%L::uuid,true,browser)
-  from relay_test$sql$,:'drive_request'));
+  from relay_test$sql$,:'attach_request'));
 select life_test.claim('security-fixture',true);
 select life_test.denies($sql$select public.life_phone_pending_access(phone) from relay_test$sql$);
 savepoint wrong_attach_session;
@@ -160,19 +235,18 @@ insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,
   select owner,phone,0,'drive','Different waiting session',clock_timestamp()+interval '5 minutes' from relay_test
   returning id as wrong_browser \gset
 set local role service_role;
-select life_test.ok(not public.life_phone_decide_access(owner,phone,:'drive_request',true,:'wrong_browser'),
+select life_test.ok(not public.life_phone_decide_access(owner,phone,:'attach_request',true,:'wrong_browser'),
   'an attach approval cannot start a different waiting session') from relay_test;
 rollback to savepoint wrong_attach_session;
 release savepoint wrong_attach_session;
 set local role service_role;
-select life_test.ok(public.life_phone_decide_access(owner,phone,:'drive_request',true,browser),
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'attach_request',true,browser),
   'the owner approves the unfamiliar client on the phone') from relay_test;
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'snapshot','{}')->>'code' = 'denied',
   'phone approval still requires a successful attach before browser reads');
 reset role;
-select life_test.ok((select b.allow_history from lemma_life.browser_bindings b
-  where (b.user_id,b.session_id) = (f.owner,f.browser)),
-  'the approval binding inherits the owner session history switch') from relay_test f;
+select life_test.ok(not exists (select 1 from lemma_life.browser_bindings b where (b.user_id,b.session_id) = (f.owner,f.browser)),
+  'the waiting approval also defers client binding until signed completion') from relay_test f;
 select life_test.ok((select expires_at from lemma_life.browser_attach_codes where consumed_at is null) <= clock_timestamp()+interval '5 minutes',
   'attach expires within five minutes');
 set local role service_role;
@@ -181,10 +255,11 @@ select life_test.ok(pg_temp.browser_begin(call_key,'attach','{"attach_ref":"LMA-
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-123"}')->>'code' = 'refused',
   'attach code is single-use before the phone responds');
 reset role;
-update public.life_browser_sessions s set attach_code_hash = sha256(convert_to('legacy-code','UTF8')),
+update public.life_browser_sessions s set client_id = (f.chat->>'client')::uuid,
+  attach_code_hash = sha256(convert_to('legacy-code','UTF8')),
   attach_expires_at = s.started_at + interval '5 minutes'
   from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
-select life_test.ok((select c.client_id = (f.chat->>'client')::uuid and g.request_id = :'drive_request'::uuid
+select life_test.ok((select c.client_id = (f.chat->>'client')::uuid and g.request_id = :'attach_request'::uuid
   from lemma_life.browser_attach_codes c join public.life_grants g on (g.user_id,g.id) = (c.user_id,c.grant_id)
   where (c.user_id,c.attach_ref) = (f.owner,'attach-fixture') and c.client_id is not null),
   'the server consumes the code for the exact approved client and grant') from relay_test f;

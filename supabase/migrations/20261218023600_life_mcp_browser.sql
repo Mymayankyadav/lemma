@@ -73,6 +73,8 @@ create table mcp_access_details (
   kind text not null check (kind in ('drive','watch','lookup')),
   details jsonb not null,
   attach_session_id uuid check (attach_session_id is null or kind in ('drive','watch')),
+  attach_version bigint check ((attach_version is null) = (attach_session_id is null)),
+  lookup_registration_id uuid check (lookup_registration_id is null or kind = 'lookup'),
   lookup_notice_attempts smallint not null default 0 check (lookup_notice_attempts between 0 and 3),
   lookup_notice_attempted_at timestamptz,
   lookup_notice_delivered_at timestamptz,
@@ -141,8 +143,23 @@ $$;
 revoke all on function public.life_register_browser_attach(uuid,uuid,uuid,text,text,boolean) from public,anon,authenticated,service_role;
 grant execute on function public.life_register_browser_attach(uuid,uuid,uuid,text,text,boolean) to service_role;
 
-create function public.life_mcp_request_access(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
-  p_request_key uuid,p_args jsonb)
+create function lemma_life.attach_request_device(p_owner uuid,p_session uuid,p_version bigint,p_device uuid,p_now timestamptz)
+returns boolean language sql stable set search_path = '' as $$
+  select exists (
+    select 1 from public.life_browser_sessions s join lemma_life.browser_attachment_versions v
+      on (v.user_id,v.session_id) = (s.user_id,s.id)
+    join lemma_life.browser_attach_codes c on (c.user_id,c.session_id,c.attachment_version) = (v.user_id,v.session_id,v.version)
+    join public.life_device_keys k on (k.user_id,k.app_device_id,k.id) = (s.user_id,s.device_id,s.device_key_id)
+    where (s.user_id,s.id,s.device_id,v.version) = (p_owner,p_session,p_device,p_version)
+      and k.revoked_at is null and s.ended_at is null and s.expires_at > p_now and c.consumed_at is null and c.expires_at > p_now
+  )
+$$;
+revoke all on function lemma_life.attach_request_device(uuid,uuid,bigint,uuid,timestamptz)
+  from public,anon,authenticated,service_role;
+
+create function lemma_life.request_access(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
+  p_request_key uuid,p_args jsonb,p_attach_session uuid default null,p_attach_version bigint default null,
+  p_lookup_registration uuid default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   actor public.life_clients;
@@ -172,11 +189,8 @@ begin
       elsif jsonb_array_length(p_args->'sources') = 0 or not exists (
         select 1 from public.life_device_keys d
         where d.user_id = p_owner and d.purpose = 'device' and d.revoked_at is null
-          and not exists (
-            select 1 from jsonb_array_elements_text(p_args->'sources') as requested(source)
-            where not exists (select 1 from lemma_life.lookup_recipes r
-              where (r.user_id,r.device_id,r.source) = (p_owner,d.app_device_id,requested.source))
-          ) for share of d
+          and lemma_life.lookup_request_device(p_owner,p_args->'sources',p_lookup_registration,d.app_device_id)
+          for share of d
       ) then outcome := 'refused'; end if;
     end if;
   end if;
@@ -185,6 +199,8 @@ begin
       on (d.user_id,d.request_id) = (r.user_id,r.id)
     where (r.user_id,r.client_id,r.generation,d.kind) = (p_owner,actor.id,policy.generation,requested_kind)
       and r.decision = 'pending' and r.deadline_at > now_at and d.details = p_args
+      and d.attach_session_id is not distinct from p_attach_session and d.attach_version is not distinct from p_attach_version
+      and d.lookup_registration_id is not distinct from p_lookup_registration
     order by r.created_at desc limit 1;
     if request_id is null and (select count(*) from lemma_life.mcp_access_details d
       join public.life_access_requests r on (r.user_id,r.id) = (d.user_id,d.request_id)
@@ -193,7 +209,8 @@ begin
     elsif request_id is null then
       insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at)
         values (p_owner,actor.id,scope_name,duration*60,policy.generation,now_at,now_at+interval '10 minutes') returning id into request_id;
-      insert into lemma_life.mcp_access_details(user_id,request_id,kind,details) values (p_owner,request_id,requested_kind,p_args);
+      insert into lemma_life.mcp_access_details(user_id,request_id,kind,details,attach_session_id,attach_version,lookup_registration_id)
+        values (p_owner,request_id,requested_kind,p_args,p_attach_session,p_attach_version,p_lookup_registration);
     end if;
   end if;
   perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,grant_id,'access',requested_kind,coalesce(outcome,'waiting_for_owner'));
@@ -201,20 +218,16 @@ begin
   return jsonb_build_object('value',jsonb_build_object('requestId',request_id,'status','pending'));
 end
 $$;
+revoke all on function lemma_life.request_access(uuid,uuid,uuid,bigint,uuid,jsonb,uuid,bigint,uuid)
+  from public,anon,authenticated,service_role;
+
+create function public.life_mcp_request_access(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
+  p_request_key uuid,p_args jsonb)
+returns jsonb language sql security definer set search_path = '' as $$
+  select lemma_life.request_access(p_owner,p_oauth_client,p_auth_session,p_expires_at,p_request_key,p_args)
+$$;
 revoke all on function public.life_mcp_request_access(uuid,uuid,uuid,bigint,uuid,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.life_mcp_request_access(uuid,uuid,uuid,bigint,uuid,jsonb) to service_role;
-
-create function public.life_push_request(p_owner uuid,p_request uuid)
-returns jsonb language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object('kind',case d.kind when 'lookup' then 'access_request' else 'drive_request' end,'clientLabel',c.label)
-  from public.life_access_requests r join lemma_life.mcp_access_details d on (d.user_id,d.request_id) = (r.user_id,r.id)
-    join public.life_clients c on (c.user_id,c.id) = (r.user_id,r.client_id)
-    join public.life_policy p on (p.user_id,p.generation) = (r.user_id,r.generation)
-  where (r.user_id,r.id) = (p_owner,p_request) and r.decision = 'pending' and r.deadline_at > statement_timestamp()
-    and c.status = 'active' and p.enabled
-$$;
-revoke all on function public.life_push_request(uuid,uuid) from public,anon,authenticated,service_role;
-grant execute on function public.life_push_request(uuid,uuid) to service_role;
 
 create function public.life_browser_begin(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
   p_request_key uuid,p_tool text,p_op text,p_session uuid,p_args jsonb,p_wait_ms integer)
@@ -238,6 +251,7 @@ declare
   steps integer;
   phone_steps jsonb;
   approval jsonb;
+  approved_attach_grant uuid;
   started_seq bigint;
 begin
   if p_op not in ('attach','next','snapshot','tabs','history','act') or p_wait_ms not between 1000 and 25000
@@ -304,14 +318,28 @@ begin
       scope_name := case when session.mode = 'watch' then 'life.watch' else 'life.browser' end;
       select * into binding from lemma_life.browser_bindings b
         where (b.user_id,b.session_id) = (p_owner,session.id);
-      checked_grant := case when binding.client_id = actor.id and binding.scope = scope_name and
+      select g.id into approved_attach_grant from public.life_grants g
+        join lemma_life.mcp_access_details d on (d.user_id,d.request_id) = (g.user_id,g.request_id)
+        join lemma_life.mcp_approval_devices a on (a.user_id,a.request_id) = (d.user_id,d.request_id)
+        where (g.user_id,g.client_id,g.scope,d.attach_session_id,d.attach_version,a.device_key_id) =
+          (p_owner,actor.id,scope_name,session.id,code.attachment_version,session.device_key_id)
+          and lemma_life.grant_allows(p_owner,actor.id,g.id,scope_name,p_oauth_client,p_auth_session)
+        order by g.expires_at desc,g.id limit 1;
+      checked_grant := coalesce(approved_attach_grant,case when binding.client_id = actor.id and binding.scope = scope_name and
         lemma_life.grant_allows(p_owner,actor.id,binding.grant_id,scope_name,p_oauth_client,p_auth_session)
-        then binding.grant_id else lemma_life.mcp_grant(actor,scope_name,p_auth_session) end;
+        then binding.grant_id else lemma_life.mcp_grant(actor,scope_name,p_auth_session) end);
       if checked_grant is null then outcome := 'denied';
-      elsif (binding.client_id is not null and binding.client_id <> actor.id) or not exists (
+      elsif binding.client_id is not null and binding.client_id <> actor.id then outcome := 'denied';
+      elsif approved_attach_grant is null and (not exists (
         select 1 from lemma_life.browser_trusted_clients t
         where (t.user_id,t.device_key_id,t.client_id) = (p_owner,session.device_key_id,actor.id)
-      ) then outcome := 'waiting_for_owner'; end if;
+      ) or exists (
+        select 1 from lemma_life.mcp_access_details d join public.life_access_requests r
+          on (r.user_id,r.id) = (d.user_id,d.request_id)
+        where (d.user_id,d.attach_session_id,d.attach_version,r.client_id,r.generation) =
+          (p_owner,session.id,code.attachment_version,actor.id,policy.generation)
+          and r.decision = 'pending' and r.deadline_at > launched_at
+      )) then outcome := 'waiting_for_owner'; end if;
     elsif session.state = 'waiting_for_chat' or session.client_id is null then outcome := 'denied';
     else
       if p_op = 'history' and not (binding.allow_history and session.allow_history) then outcome := 'denied';
@@ -342,14 +370,12 @@ begin
   end if;
   if outcome is not null then
     if outcome = 'waiting_for_owner' and p_op = 'attach' then
-      approval := public.life_mcp_request_access(p_owner,p_oauth_client,p_auth_session,p_expires_at,p_request_key,
-        jsonb_build_object('op','request','kind',session.mode,'task',session.task));
+      approval := lemma_life.request_access(p_owner,p_oauth_client,p_auth_session,p_expires_at,p_request_key,
+        jsonb_build_object('op','request','kind',session.mode,'task',session.task),chosen_session,attachment_version);
       -- Keep the approval and the one browser-call receipt in this transaction.
       update lemma_life.mcp_call_details set tool = p_tool,operation = p_op,session_id = chosen_session
         where (user_id,request_key) = (p_owner,p_request_key);
       if approval ? 'code' then return approval; end if;
-      update lemma_life.mcp_access_details set attach_session_id = coalesce(attach_session_id,chosen_session)
-        where (user_id,request_id) = (p_owner,(approval#>>'{value,requestId}')::uuid);
       return jsonb_build_object('code','waiting_for_owner','requestId',approval#>'{value,requestId}');
     end if;
     perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,checked_grant,p_tool,p_op,outcome);
@@ -493,6 +519,8 @@ begin
           on conflict (user_id,session_id) do update set client_id = excluded.client_id,
             scope = excluded.scope,grant_id = excluded.grant_id,attachment_version = excluded.attachment_version,
             allow_history = excluded.allow_history,snapshot_ref = null,snapshot_targets = '{}'::jsonb;
+        insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id)
+          values (p_owner,session.device_key_id,actor.id) on conflict do nothing;
       end if;
     elsif device_result.outcome = 'done' and call.operation in ('snapshot','next') and device_result.payload->>'kind' = 'snapshot' then
       if device_result.payload#>>'{document,session_id}' is distinct from call.session_id::text then outcome := 'refused';
