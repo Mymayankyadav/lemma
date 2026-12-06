@@ -199,6 +199,48 @@ insert into public.life_device_commands(user_id,device_id,generation,session_id,
 select life_test.ok(exists(select 1 from public.life_device_commands where session_id = :'attached_scope_session_id'
   and grant_id = :'matching_grant_id'),'a browser command can bind to the attached session client''s grant');
 
+savepoint lookup_command_contract;
+reset role;
+with requests as (
+  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,
+    created_at,deadline_at,decision,decided_at)
+  select life_test.id('owner'),client_id,'life.lookup',600,0,statement_timestamp(),
+    statement_timestamp()+interval '5 minutes','approved',statement_timestamp()
+  from unnest(array[:'owner_client_id'::uuid,:'replacement_client_id'::uuid]) clients(client_id)
+  returning user_id,client_id,id,scope,generation
+)
+insert into public.life_grants(user_id,client_id,request_id,scope,generation,issued_at,expires_at)
+  select user_id,client_id,id,scope,generation,statement_timestamp(),statement_timestamp()+interval '10 minutes'
+  from requests;
+select id as lookup_grant_id from public.life_grants where client_id = :'owner_client_id' and scope = 'life.lookup' \gset
+select id as wrong_lookup_grant_id from public.life_grants
+  where client_id = :'replacement_client_id' and scope = 'life.lookup' \gset
+
+set local role service_role;
+insert into public.life_browser_sessions(user_id,device_id,generation,mode,client_id,task,state,expires_at)
+  values (life_test.id('owner'),:'owner_device_id',0,'lookup',:'owner_client_id','Read a connected source','active',
+    statement_timestamp()+interval '90 seconds')
+  returning id as lookup_session_id,started_at as lookup_started_at,expires_at as lookup_expires_at \gset
+insert into public.life_device_commands(user_id,id,device_id,generation,session_id,grant_id,correlation_id,
+  protocol_version,kind,args,issued_at,expires_at)
+  values (life_test.id('owner'),:'lookup_session_id',:'owner_device_id',0,:'lookup_session_id',:'lookup_grant_id',
+    :'lookup_session_id',2,'lookup',jsonb_build_object('recipe_id','fixture-recipe','inputs','[]'::jsonb,
+      'task_ref',:'lookup_session_id'::uuid),:'lookup_started_at',:'lookup_expires_at');
+select life_test.ok(exists(select 1 from public.life_device_commands where user_id = life_test.id('owner')
+  and id = :'lookup_session_id' and session_id = :'lookup_session_id' and grant_id = :'lookup_grant_id'
+  and protocol_version = 2 and kind = 'lookup' and status = 'queued'),
+  'a version 2 lookup command is queued for an active client-bound lookup session');
+select life_test.denies(format($sql$
+  insert into public.life_device_commands(user_id,device_id,generation,session_id,grant_id,correlation_id,
+    protocol_version,kind,args,expires_at)
+  values (life_test.id('owner'),%L,0,%L,%L,'invalid-lookup-command',%s,%L,'{}',%L)
+$sql$,:'owner_device_id',:'lookup_session_id',grant_id,protocol_version,kind,:'lookup_expires_at'),expected)
+from (values (:'lookup_grant_id',1,'lookup','23514'),(:'lookup_grant_id',2,'snapshot','23514'),
+  (:'lookup_grant_id',3,'lookup','23514'),(:'wrong_lookup_grant_id',2,'lookup','42501'))
+  as invalid(grant_id,protocol_version,kind,expected);
+rollback to savepoint lookup_command_contract;
+release savepoint lookup_command_contract;
+
 insert into public.life_browser_events(user_id,session_id,kind,payload,created_at)
   values (life_test.id('owner'),:'attached_scope_session_id','page','{"page":"listing"}',
     statement_timestamp()-interval '25 hours');

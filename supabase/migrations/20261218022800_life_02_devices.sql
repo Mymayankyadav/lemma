@@ -158,7 +158,7 @@ create table public.life_device_commands (
   foreign key (user_id, device_id, device_key_id) references public.life_device_keys(user_id, app_device_id, id) on delete cascade,
   foreign key (user_id, grant_id) references public.life_grants(user_id, id),
   check ((protocol_version = 1 and kind in ('attach','next','snapshot','tabs','history','act'))
-    or (protocol_version = 2 and kind = 'tab')),
+    or (protocol_version = 2 and kind in ('tab','lookup'))),
   check ((kind = 'attach') = (session_id is null)),
   check (status not in ('claimed','done') or claimed_at is not null),
   check (status <> 'queued' or claimed_at is null),
