@@ -80,7 +80,7 @@ test('live Web and Memory can reach saved rows beyond the first page', async ({p
       expect(url.searchParams.get('rows.order')).toBe('position.asc');
       return requestRoute.fulfill({json: collections.slice(offset, offset + limit)});
     }
-    if (resource === 'memories') {
+    if (resource === 'life_memory_index_v') {
       expect(url.searchParams.get('order')).toBe('updated_at.desc,id.asc');
       return requestRoute.fulfill({json: memories.slice(offset, offset + limit)});
     }

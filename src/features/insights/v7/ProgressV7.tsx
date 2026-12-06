@@ -1,3 +1,4 @@
+import {useOsNavigation} from '../../../app/v7/osNavPreference';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {MoreActions} from '../../../ui/v7/ActionSheet';
 import {GoalEditor} from './GoalEditor';
@@ -42,9 +43,10 @@ const confidenceWord={sure:'Sure',unsure:'Unsure',guess:'Guess'} as const;
 const gradeColors=GRADE_KEYS.map(key=>GRADES[key].colour);
 
 /** Overview and Learning share the hub, with the time log on its own route. */
-export function ProgressTabs({current}:{current:Tab|'log'}){
+export function ProgressTabs({current}:{current:Tab|'log'|'life'}){
  return <nav className="v7-hub-tabs" aria-label="Progress sections">
   {(['overview','learning'] as const).map(tab=><Link key={tab} to={'/insights'+(tab==='overview'?'':'?tab='+tab)} aria-current={current===tab?'page':undefined}>{tabWords[tab]}</Link>)}
+  {useOsNavigation()&&<Link to="/insights/life" aria-current={current==='life'?'page':undefined}>Life</Link>}
   <Link to="/log" aria-current={current==='log'?'page':undefined}>Log</Link>
  </nav>;
 }

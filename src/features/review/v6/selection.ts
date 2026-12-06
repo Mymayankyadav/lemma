@@ -19,7 +19,7 @@ export function defaultSelection(nodes:DeckNode[]):Set<string>{
  return new Set(nodes.flatMap(n=>[...(n.due>0?[n.key]:[]),...n.children.filter(c=>c.due>0).map(c=>c.key)]));
 }
 /** The same shorter after-exam round on Today and in the Review hub. */
-export function manageableReviewBatch(batch:readonly ReviewItem[],estimatedMinutes:number|null,roundCards:number,roundMinutes:number){
+export function manageableReviewBatch<T>(batch:readonly T[],estimatedMinutes:number|null,roundCards:number,roundMinutes:number){
  const secondsPerCard=estimatedMinutes&&batch.length?Math.max(10,Math.ceil(estimatedMinutes*60/batch.length)):45;
  return {batch:batch.slice(0,Math.min(roundCards,Math.floor(roundMinutes*60/secondsPerCard))),secondsPerCard};
 }

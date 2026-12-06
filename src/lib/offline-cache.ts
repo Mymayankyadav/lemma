@@ -64,8 +64,8 @@ export function isOfflineKey(key:readonly unknown[],owner?:string):key is Offlin
  * Never let snake_case, kebab-case, dots or spaces bypass the offline allowlist. */
 const privateKey=(key:string):boolean=>{
  const normalized=key.replace(/[^a-z0-9]/gi,'').toLowerCase()
- // N261: the study offline snapshot must never persist Money's nested Home payload.
- return normalized==='money'||normalized.startsWith('money')||normalized==='auth'||normalized==='authscope'||normalized==='endpoint'||
+ // Keep the nested Life and Money projections out of the study offline snapshot.
+ return normalized==='life'||normalized==='money'||normalized.startsWith('money')||normalized==='auth'||normalized==='authscope'||normalized==='endpoint'||
   /(?:connector|secret|token|authorization|credential|subscription|pushkey|widgetkey|sessionkey|password|apikey|refreshkey|p256dh|authkey|privatekey|servicerolekey|accesskey|vapidkey)/.test(normalized)
 }
 const privateValue=/(?:\/functions\/v1\/mcp\/|\/mcp\/[^\s/]+|bearer\s+\S+|SENTINEL-SECRET|sb_secret_|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b)/i

@@ -14,18 +14,19 @@ import {RulerSlider} from '../../../ui/v7/RulerSlider';
 import {useAgenda} from '../../../data/adaptive/agenda-api';
 import {setDayCapacity} from '../../../data/adaptive/capacity-override';
 import {authGeneration,authSignedOut} from '../../../data/authBoundary';
-import {projectQuery} from '../../../data/hooks';
+import {projectQuery,useSettings} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import type {CalendarBlockRecord,StudyLinks} from '../../../data/study/contract';
 import type {TaskRecord} from '../../../data/tasks/contract';
-import type {ProjectSummary,ReviewItem} from '../../../data/types';
+import type {ProjectSummary} from '../../../data/types';
 import {formatClock,formatDuration} from '../../../lib/format';
 import {kitSubject} from '../../atlas/v7/model';
 import {courseAction,fallbackTutor,freeMinutes,nextStep} from './nextStepModel';
-import {readScheduledCheckpoint} from './scheduledCheckpoint';
+import type {LifeTodayWorkspace} from './readLifeTodayDay';
+import {readScheduledCheckpoint, snapshotCheckpoint} from './scheduledCheckpoint';
 import {startsIn} from './todayModel';
-import {useTodayReviewRound} from './useTodayReviewRound';
+import {compactLiveReviewRound,useTodayReviewRound} from './useTodayReviewRound';
 
 const parts = ['Checks','Learn','Practice','Close'] as const;
 type Part = typeof parts[number];
@@ -33,6 +34,7 @@ type Props = {
   now: number; day: string; zone: string; localMinute: number; logged: number; clock24h: boolean;
   focusMinutes: number; due: number; reviewed: number; reviewMinutes: number; pending: boolean; closed: boolean; afterExam: boolean;
   projects: readonly ProjectSummary[]; tasks: readonly TaskRecord[];
+  workspace?: LifeTodayWorkspace;
   commitment?: CalendarBlockRecord;
   signature?: string;
   startingFocus?: boolean;
@@ -54,11 +56,11 @@ function LoopRibbon({part,closed,due,reviewed}:{part:Part;closed:boolean;due:num
   })}</ol>;
 }
 
-function ReviewBreakdown({projects,cards}:{projects:readonly ProjectSummary[];cards:readonly ReviewItem[]}) {
+function ReviewBreakdown({projects,slugs}:{projects:readonly ProjectSummary[];slugs:readonly string[]}) {
   const subjects=new Map(projects.map(project=>[project.slug,project.subject.name]));
   const counts = new Map<string,number>();
-  for (const card of cards) {
-    const name=subjects.get(card.projectSlug)??'Other';
+  for (const slug of slugs) {
+    const name=subjects.get(slug)??'Other';
     counts.set(name,(counts.get(name)??0)+1);
   }
   return <>{[...counts].sort((a,b)=>b[1]-a[1]).map(([name,count])=><span className="v7-today-review-count" key={name}>
@@ -67,10 +69,12 @@ function ReviewBreakdown({projects,cards}:{projects:readonly ProjectSummary[];ca
   </span>)}</>;
 }
 
-function NextTutorRow({project,href}:{project:ProjectSummary & {current:NonNullable<ProjectSummary['current']>};href:string}) {
-  const {data} = useQuery(projectQuery(project.slug));
+function NextTutorRow({project,href,workspace}:{project:ProjectSummary & {current:NonNullable<ProjectSummary['current']>};href:string;workspace?:LifeTodayWorkspace}) {
+  const {data} = useQuery({...projectQuery(project.slug), enabled: !workspace && !authSignedOut()});
   const subject = kitSubject(project.subject.name);
-  const step = data?.checkpoints.find(checkpoint=>checkpoint.code===project.current.code)?.currentStepText;
+  const step = workspace ? workspace.checkpointSources.checkpoints.find(checkpoint =>
+    checkpoint.project_id === project.id && checkpoint.code === project.current.code)?.current_step_text :
+    data?.checkpoints.find(checkpoint=>checkpoint.code===project.current.code)?.currentStepText;
   return <li>
     <Link to={href} className="v7-today-next-row" data-v7-state="row">
       <span className="v7-today-next-time">Then</span>
@@ -86,6 +90,7 @@ function NextTutorRow({project,href}:{project:ProjectSummary & {current:NonNulla
 
 export function NextStep(props: Props) {
   const {enabled,query} = useAgenda();
+  const settings = useSettings();
   const sharedNavigation = useSignatureNavigation();
   const scopedReview = useStudyUi();
   const [why,setWhy] = useState(false), [chosen,setChosen] = useState<number | null>(null);
@@ -96,22 +101,27 @@ export function NextStep(props: Props) {
   const target = props.projects.find(project=>project.id===course?.projectId);
   const checkpoint = useQuery({
     queryKey:['today-scheduled-checkpoint',getMode(),authGeneration(),target?.id,target?.slug,course?.kind,course?.id],
-    enabled:!authSignedOut() && !!target && !!course && course.kind!=='practice' && !props.pending && !props.closed && props.localMinute>=240 && props.localMinute<1260,
+    enabled:!props.workspace && !authSignedOut() && !!target && !!course && course.kind!=='practice' && !props.pending && !props.closed && props.localMinute>=240 && props.localMinute<1260,
     queryFn:()=>readScheduledCheckpoint(course!,target!.slug),
     staleTime:30_000,
   });
   const waitingForAgenda = enabled && query.isPending;
-  const recommendation = nextStep(read,{...props,active:props.pending,scopedReview,checkpoint:checkpoint.data,
+  const known = props.workspace && course && target ? snapshotCheckpoint(course,props.workspace.checkpointSources) : checkpoint.data;
+  const recommendation = nextStep(read,{...props,active:props.pending,scopedReview,checkpoint:known,
     loadingCheckpoint:checkpoint.isFetching&&!checkpoint.data,waitingForAgenda});
   const automaticReview = recommendation.href==='/review?start=1';
-  const review = useTodayReviewRound(automaticReview,props.afterExam);
-  const reviewCount = review.cards?.length;
+  const review = useTodayReviewRound(automaticReview&&!props.workspace,props.afterExam);
+  const compact = automaticReview&&props.workspace&&settings.data
+    ?compactLiveReviewRound(props.workspace.reviewProjects,props.afterExam,settings.data.reviewBudget):undefined;
+  const slugs = compact?.projects ?? review.cards?.map(card=>card.projectSlug);
+  const reviewCount = slugs?.length;
+  const resuming = props.workspace?.reviewOpen ?? review.resuming;
   const step = automaticReview ? {...recommendation,
-    title:review.resuming?'Review in progress':reviewCount?`Review ${reviewCount} ${reviewCount===1?'card':'cards'}`:
+    title:resuming?'Review in progress':reviewCount?`Review ${reviewCount} ${reviewCount===1?'card':'cards'}`:
       reviewCount===0?`${props.due} ${props.due===1?'card':'cards'} due`:'Review cards',
-    action:review.resuming?'Resume review':reviewCount===0?'Open review':'Start review',
-    href:!review.resuming&&reviewCount===0?'/review':recommendation.href,
-    minutes:review.resuming?undefined:review.minutes??undefined,
+    action:resuming?'Resume review':reviewCount===0?'Open review':'Start review',
+    href:!resuming&&reviewCount===0?'/review':recommendation.href,
+    minutes:resuming?undefined:compact?.minutes??review.minutes??undefined,
   } : recommendation;
   const tutor = fallbackTutor(read,props.projects,waitingForAgenda);
   const tutorPath = props.projects.find(project=>project.current);
@@ -154,7 +164,7 @@ export function NextStep(props: Props) {
   // The lead subject: the one with most cards in this review round, else the path the tutor continues. Its emblem
   // bleeds off the card's corner, as on the earlier hero.
   const leadCounts=new Map<string,number>();
-  for(const card of review.cards??[]){const name=props.projects.find(project=>project.slug===card.projectSlug)?.subject.name;if(name)leadCounts.set(name,(leadCounts.get(name)??0)+1);}
+  for(const slug of slugs??[]){const name=props.projects.find(project=>project.slug===slug)?.subject.name;if(name)leadCounts.set(name,(leadCounts.get(name)??0)+1);}
   const lead=[...leadCounts].sort((a,b)=>b[1]-a[1])[0]?.[0]??tutorPath?.subject.name;
   return <>
     <section className={'v7-today-next v7-card'+(lead?' '+subjectClass(kitSubject(lead)):'')} aria-label="Your next step"
@@ -167,9 +177,9 @@ export function NextStep(props: Props) {
           <Info size={14} aria-hidden="true"/>Why this
         </button>
         <h2>{step.title}</h2>
-        {(step.minutes!==undefined||automaticReview&&!review.resuming&&reviewCount!==0)&&<p className="v7-today-next-meta">
+        {(step.minutes!==undefined||automaticReview&&!resuming&&reviewCount!==0)&&<p className="v7-today-next-meta">
           {step.minutes!==undefined?<span>About {formatDuration(step.minutes)}</span>:<span>{props.due} due</span>}
-          {!review.resuming&&review.cards&&<ReviewBreakdown projects={props.projects} cards={review.cards}/>}
+          {!resuming&&slugs&&<ReviewBreakdown projects={props.projects} slugs={slugs}/>}
         </p>}
       </div>
       <div className="v7-today-next-actions">
@@ -190,7 +200,7 @@ export function NextStep(props: Props) {
     {(hasTutor||commitment)&&<section className="v7-today-later v7-card" aria-label="Later today" data-v7-layer="raised">
       <h2 className="v7-card-title">Later today</h2>
       <ul className="v7-today-then">
-        {thenTutor&&tutorPath?.current&&<NextTutorRow project={{...tutorPath,current:tutorPath.current}} href={thenTutor.href}/>}
+        {thenTutor&&tutorPath?.current&&<NextTutorRow project={{...tutorPath,current:tutorPath.current}} href={thenTutor.href} workspace={props.workspace}/>}
         {commitment&&<li>
           <button type="button" className="v7-today-next-row" data-v7-state="row" aria-haspopup="dialog"
             onClick={event=>props.onCommitmentDetails(commitment,event.currentTarget)}>

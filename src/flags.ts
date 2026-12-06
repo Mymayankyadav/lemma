@@ -30,8 +30,12 @@ export const FLAG_DEFAULTS = {
   captureMenu: false,
   /** OS-L9: device tokens for Shortcut capture. */
   lifeCapture: false,
-  /** OS-L20: Life Web, Memory and collection review. */
+  /** OS-L10/OS-L20: Life hub, memory and collection review. */
   life: false,
+  /** OS-L13: Study, Life and the experimental Browser navigation. */
+  osNav: false,
+  /** OS-L24: optional morning brief and weekly review. */
+  lifeBriefing: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
@@ -104,7 +108,7 @@ export const FLAG_DEFAULTS = {
   oauthConsent: false,
 } as const satisfies Record<string, boolean>;
 /** Beta testing devices get features in Build. */
-const betaDefaults = {...FLAG_DEFAULTS, reader:true, browserLinks:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true};
+const betaDefaults = {...FLAG_DEFAULTS, reader:true, browserLinks:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 

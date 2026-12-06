@@ -1,17 +1,15 @@
 import {useInfiniteQuery, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {useState, type FormEvent} from 'react';
-import {useSurfaceBeta} from '../../../app/surfaceBeta';
-import {HubHeader} from '../../../app/v7/PageHeaders';
-import NotFoundV7 from '../../../app/v7/NotFoundV7';
 import {getMode} from '../../../data/mode';
-import {isFlagOn} from '../../../flags';
 import {Button, Switch} from '../../../ui/v7/components';
-import {LifeTabs} from '../web/Page';
+import {LifeGate, LifePanel} from '../Layout';
+import {MemoryProposals} from './Proposals';
 import {createCategory, createMemory, loadCategories, loadMemories, MEMORY_PAGE_SIZE, setChatAccess, type Memory} from './memories';
 
 function MemoryList({memories, complete}: {memories: Memory[]; complete: boolean}) {
   return memories.length ? <ul>{memories.map(memory => <li key={memory.id}>
-    <strong>{memory.title}</strong><p className="life-data-copy">{memory.body}</p>
+    <strong>{memory.title}</strong><small>{memory.source_label ?? 'Saved in Lemma'}</small>
+    <p className="life-data-copy">{memory.body}</p>
   </li>)}</ul> : complete && <p>No memories in this category.</p>;
 }
 
@@ -39,6 +37,7 @@ function LifeMemory() {
   const addMemory = useMutation({mutationFn: (memory: Omit<Memory, 'id'>) => createMemory(demo, memory),
     onSuccess: () => cache.invalidateQueries({queryKey: memoryKey}),
   });
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [label, setLabel] = useState('');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -55,23 +54,27 @@ function LifeMemory() {
       {onSuccess: () => {setTitle(''); setBody('');}});
   }
 
-  return <main id="main-content" className="v7-page">
-    <HubHeader title="Life · Memory"/>
-    <section className="life-data-panel" aria-label="Memories">
-      <LifeTabs page="memory"/>
+  return <LifePanel page="memory" label="Memories">
+      <MemoryProposals demo={demo}/>
       <h2>Memories</h2>
       {(categories.isPending || memories.isPending) && <p role="status">Loading memories…</p>}
       {categories.isError && <p role="alert">Memory categories could not be loaded. <Button onClick={() => void categories.refetch()}>Retry</Button></p>}
       {memories.isError && !memories.isFetchNextPageError && <p role="alert">Memories could not be loaded. <Button onClick={() => void memories.refetch()}>Retry</Button></p>}
       {toggle.isError && <p role="alert">{toggle.error.message}</p>}
       {categories.data && <>
-        <ul className="life-data-list">{categories.data.map(group => <li key={group.id}>
+        {categories.data.length > 0 && <div className="life-controls" role="group" aria-label="Memory categories">
+          <Button variant="secondary" aria-pressed={categoryFilter === null} onClick={() => setCategoryFilter(null)}>All categories</Button>
+          {categories.data.map(group => <Button key={group.id} variant="secondary" aria-pressed={categoryFilter === group.id}
+            onClick={() => setCategoryFilter(group.id)}>{group.label} · {groups.get(group.id)?.length ?? 0}{memories.hasNextPage ? '+' : ''}</Button>)}
+        </div>}
+        {memories.isSuccess && groups.size === 0 && <p>No memories yet. Save a memory below.</p>}
+        <ul className="life-data-list">{categories.data.filter(group => categoryFilter === null || categoryFilter === group.id).map(group => <li key={group.id}>
           <h3>{group.label}</h3>
           <Switch label="Chats can read this" checked={group.chat_readable}
             disabled={toggle.isPending} onChange={enabled => toggle.mutate({id: group.id, enabled})}/>
           <MemoryList memories={groups.get(group.id) ?? []} complete={memories.isSuccess && !memories.hasNextPage}/>
         </li>)}
-        {groups.has(null) && <li>
+        {categoryFilter === null && groups.has(null) && <li>
           <h3>Uncategorized</h3><MemoryList memories={groups.get(null) ?? []} complete={false}/>
         </li>}</ul>
         {memories.isFetchNextPageError && <p role="alert">More memories could not be loaded.</p>}
@@ -100,11 +103,9 @@ function LifeMemory() {
           {addMemory.isError && <p role="alert">{addMemory.error.message}</p>}
         </form>
       </>}
-    </section>
-  </main>;
+  </LifePanel>;
 }
 
 export default function Page() {
-  useSurfaceBeta();
-  return isFlagOn('life') ? <LifeMemory/> : <NotFoundV7/>;
+  return <LifeGate><LifeMemory/></LifeGate>;
 }

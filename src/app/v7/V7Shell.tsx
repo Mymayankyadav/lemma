@@ -7,12 +7,12 @@ import {useRouteIntent} from './routeIntent';
 import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from '../../ui/v7/layers';
 import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type MouseEvent,type PointerEvent,type ReactNode,type RefObject} from 'react';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
-import {useDeviceCommands} from '../../platform/useDeviceCommands';
+import {useLifeWorkspaceDeviceCommands} from '../../features/home/v7/useLifeWorkspaceDeviceCommands';
 import {peekCaptureText} from '../../platform/share';
 import {browserAvailable,openBrowser} from '../../platform/browser';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
-import {BookOpen,CalendarDays,ChartColumn,ChevronDown,House,Pause,Play,Plus,Route,Search,Settings} from 'lucide-react';
+import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings} from 'lucide-react';
 import {MEANING_ICON} from '../../ui/v7/meanings';
 import {useHome} from '../../data/hooks';
 import {getStudyApi} from '../../data/study';
@@ -49,19 +49,36 @@ import {ShortcutHint} from '../../ui/KeyHints';
 import CaptureMenu from './CaptureMenu';
 import {captureMenuItems,captureMenuRoute,captureMenuTitle,type CaptureMenuChoice} from './captureMenuModel';
 import type {CaptureKind} from './captureModel';
+import {useOsNavigation} from './osNavPreference';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
 
 /** PLAN §6.1: floating tab bar, session row, capture button and the three header kinds. */
-export const tabs=[
+export const classicTabs=[
  {to:'/',label:'Today',Icon:House,match:(path:string)=>path==='/'},
  {to:'/projects',label:'Paths',Icon:Route,match:(path:string)=>path.startsWith('/projects')||path.startsWith('/p/')||path.startsWith('/s/')||path==='/atlas'||path.startsWith('/cards')},
  {to:'/review',label:'Review',Icon:MEANING_ICON.review,match:(path:string)=>path.startsWith('/review')||path.startsWith('/practice')},
  {to:'/calendar',label:'Calendar',Icon:CalendarDays,match:(path:string)=>path.startsWith('/calendar')||path.startsWith('/tasks')},
  {to:'/insights',label:'Progress',Icon:ChartColumn,match:(path:string)=>path.startsWith('/insights')||path.startsWith('/log')},
 ] as const;
-const readerTabs=[...tabs,{to:'/read',label:'Library',Icon:BookOpen,match:(path:string)=>path==='/read'||path.startsWith('/read/')}] as const;
+const readerTabs=[...classicTabs,{to:'/read',label:'Library',Icon:BookOpen,match:(path:string)=>path==='/read'||path.startsWith('/read/')}] as const;
+
+const studyTab = {to: '/review', label: 'Study', Icon: GraduationCap,
+ match: (path: string) => classicTabs[1].match(path) || classicTabs[2].match(path) || path.startsWith('/pad')};
+const lifeTab = {to: '/life', label: 'Life', Icon: Activity,
+ match: (path: string) => path.startsWith('/life') || path.startsWith('/money')};
+const optionA = [classicTabs[0], studyTab, classicTabs[3], lifeTab, classicTabs[4]];
+const optionB = [classicTabs[0], studyTab,
+ {to: '/life/browser', label: 'Browser', Icon: Globe, match: (path: string) => path === '/life/browser'},
+ classicTabs[3],
+ {to: '/more', label: 'More', Icon: Ellipsis,
+  match: (path: string) => path === '/more' || lifeTab.match(path) || classicTabs[4].match(path) || path === '/settings'},
+];
+const emptySubjects: [] = [];
+const lifeLinks = [
+ ['/life','Activity'], ['/life/mail','Mail'], ['/life/memory','Memory'], ['/life/web','Web'], ['/settings?section=security','Security'],
+] as const;
 
 function SessionRow({entry}:{entry:StudyEntryRecord}){
  const home=useHome(),now=useNow(entry.status==='paused'?null:1000),navigate=useNavigate();
@@ -167,7 +184,7 @@ function Capture(){
 }
 
 /** Keep the single-row dock when all names and adjacent controls fit. */
-function useTabLabelsFit(ref:RefObject<HTMLElement|null>,wide:boolean,enabled:boolean,hasSession:boolean,capture:boolean):boolean{
+function useTabLabelsFit(ref:RefObject<HTMLElement|null>,wide:boolean,enabled:boolean,hasSession:boolean,capture:boolean,layout:string|null):boolean{
  const [fit,setFit]=useState(true);
  useLayoutEffect(()=>{
   const nav=ref.current,row=nav?.parentElement;
@@ -198,11 +215,12 @@ function useTabLabelsFit(ref:RefObject<HTMLElement|null>,wide:boolean,enabled:bo
   let active=true;
   void document.fonts?.ready.then(()=>{if(active)check();}).catch(()=>undefined);
   return()=>{active=false;observer?.disconnect();window.removeEventListener('resize',check);};
- },[ref,wide,enabled,hasSession,capture]);
+ },[ref,wide,enabled,hasSession,capture,layout]);
  return fit;
 }
 
-function LibraryNav({path,pending}:{path:string;pending:number}){
+function LibraryNav({route,pending,life}:{route:string;pending:number;life:boolean}){
+ const path=route.split('?')[0];
  const scroll=useRef<HTMLElement>(null),[more,setMore]=useState(false);
  const moneyEnabled=isFlagOn('money');
  useLayoutEffect(()=>{
@@ -218,7 +236,7 @@ function LibraryNav({path,pending}:{path:string;pending:number}){
   for(const child of nav.children)resize?.observe(child);
   nav.addEventListener('scroll',measure,{passive:true});
   return()=>{resize?.disconnect();nav.removeEventListener('scroll',measure);};
- },[moneyEnabled]);
+ },[moneyEnabled,life]);
  function showMore(){
   const nav=scroll.current;
   if(!nav)return;
@@ -230,6 +248,8 @@ function LibraryNav({path,pending}:{path:string;pending:number}){
  return <div className="v7-rail-library-frame" data-library-more={more||undefined}>
   <nav ref={scroll} id="v7-rail-library" className="v7-rail-library" aria-label="Library"><p className="v7-eyebrow">Library</p>
    {moneyEnabled&&<Link to="/money" data-v7-state="row" aria-current={path==='/money'||path.startsWith('/money/')?'page':undefined}>Money</Link>}
+   {life&&lifeLinks.map(([to,label])=><Link key={to} to={to} data-v7-state="row"
+    aria-current={route===to||path===to?'page':undefined}>{label}</Link>)}
    {([['/proposals','Inbox'+(pending?' · '+pending:'')],['/cards','Cards'],['/atlas','Atlas'],['/tasks','Tasks'],['/practice','Practice'],['/log','Time log']] as const).map(([to,label])=><Link key={to} to={to} data-v7-state="row" aria-current={path===to||path.startsWith(to+'/')?'page':undefined}>{label}</Link>)}
   </nav>
   {more&&<button type="button" className="v7-rail-library-more" aria-controls="v7-rail-library" onClick={showMore}>More <ChevronDown aria-hidden="true" size={16}/></button>}
@@ -275,9 +295,11 @@ function openWorkspaceBrowserLink(event:MouseEvent<HTMLDivElement>,scope:string,
 
 /** Wraps every v7 route except the kit. Immersive screens provide their own navigation and actions. */
 export default function V7Shell({children,immersive=false,capture=true}:{children:ReactNode;immersive?:boolean;capture?:boolean}){
- const destinations=readerEnabled()?readerTabs:tabs;
- const uiBeta=useSurfaceBeta();
- const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome(),{entry}=useActiveFocus();
+ const uiBeta=useSurfaceBeta(),osNavigation=useOsNavigation();
+ const destinations=osNavigation==='B'?optionB:osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
+ const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
+ const compactToday=location.pathname==='/'&&isFlagOn('life')&&getMode()!=='demo';
+ const {entry}=useActiveFocus(compactToday&&home.data?.todayWorkspace!==null);
  const dataRouter=useContext(UNSAFE_DataRouterContext);
  useRouteGround(location.pathname,location.search);
  const beta=uiBeta,foundations=uiBeta,screens=uiBeta,baseMotion=uiBeta;
@@ -289,12 +311,12 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   let cancel=()=>{};
   function next(){
    const to=pendingDestinations.shift();
-   if(to)cancel=afterPaintOnIdle(()=>{warm.current(to,beta);next();});
+   if(to)cancel=afterPaintOnIdle(()=>{warm.current(to,beta&&!compactToday);next();});
   }
   next();
   return()=>cancel();
- },[baseMotion,beta,destinations]);
- useFocusChangeListener();
+ },[baseMotion,beta,destinations,compactToday]);
+ useFocusChangeListener(compactToday);
  const shell=useRef<HTMLDivElement>(null),routeTrigger=useRef<HTMLAnchorElement|null>(null);
  const routePending=useRef<RoutePendingHandle>(null);
  const signature=!!useActiveRouteSignature();
@@ -309,7 +331,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  const recordingScope=useRef(mountedScope).current;
  useLayoutEffect(()=>{searchBack.current.clear();setSearching(null);},[navigationScope]);
  const wide=useMinWidth(700);
- const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide,!immersive,Boolean(entry),capture);
+ const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide,!immersive,Boolean(entry),capture,osNavigation);
  const indicateTab=useCallback((path:string)=>{
   if(uiBeta&&path!==location.pathname)haptic('select');
   if(!baseMotion)return;
@@ -317,7 +339,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  },[baseMotion,destinations,location.pathname,uiBeta]);
  useLayoutEffect(()=>{updatePendingTab(tabbar.current,-1,false);},[baseMotion,location.key]);
  // A subject colour chosen in Settings redraws every screen in that colour (PLAN §6.14).
- const colours=useSubjectColours();
+ const colours=useSubjectColours(compactToday&&home.data?.todayWorkspace!==null ? home.data?.todayWorkspace?.subjects ?? emptySubjects : undefined);
  // PLAN §6.15: a new owner (no paths, first run neither finished nor skipped) starts on the first-run steps, once.
  const settings=useSettings();
  useLayoutEffect(()=>{
@@ -351,7 +373,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  },[appearanceMode,colourFamily]);
  // AW6: haptic() follows Lemma's Haptics switch everywhere in v7.
  useHapticsSetting();
- useDeviceCommands();
+ useLifeWorkspaceDeviceCommands();
  useEffect(()=>{if(typeof reduceEffects==='boolean')applyReduceEffects(reduceEffects);},[reduceEffects]);
  useEffect(()=>{
   if(location.pathname!=='/'||!settings.data||!home.data||uiBeta)return;
@@ -474,8 +496,8 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
    <div className="v7-dock-row">
    <nav ref={tabbar} aria-label="Main navigation" className="v7-tabbar" data-labels={labelsFit?'all':'selected'} style={{'--v7-tab-index':Math.max(0,active),'--v7-tab-count':destinations.length} as CSSProperties}>
     {active>=0&&<span className="v7-tab-pill" aria-hidden="true"/>}
-    {destinations.map(({to,label,Icon},index)=><Link key={label} to={to} className="v7-tab" data-v7-state="tab" aria-current={index===active?'page':undefined} aria-keyshortcuts={screens&&wide?String(index+1):undefined}>
-     <span className="v7-tab-icon"><Icon aria-hidden="true"/>{label==='Review'&&due>0&&<span className="v7-tab-pip" aria-label={due+' cards due'}>{due>99?'99+':due}</span>}</span>
+    {destinations.map(({to,label,Icon},index)=><Link key={label} to={to} className="v7-tab" data-v7-state="tab" aria-label={osNavigation?label:undefined} aria-description={label==='Study'&&due>0?due+' cards due':undefined} aria-current={index===active?'page':undefined} aria-keyshortcuts={screens&&wide?String(index+1):undefined}>
+     <span className="v7-tab-icon"><Icon aria-hidden="true"/>{(label==='Review'||label==='Study')&&due>0&&<span className="v7-tab-pip" aria-label={due+' cards due'}>{due>99?'99+':due}</span>}</span>
      {screens&&<ShortcutHint keys={String(index+1)}/>}
      <span className="v7-tab-label">{label}</span>
     </Link>)}
@@ -483,7 +505,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
    {entry&&<SessionRow entry={entry}/>}
    {capture&&<Capture key={mountedScope}/>}
    </div>
-   <LibraryNav path={location.pathname} pending={home.data?.pendingProposals??0}/>
+   <LibraryNav life={Boolean(osNavigation)} route={location.pathname+location.search} pending={home.data?.pendingProposals??0}/>
    <Link className="v7-rail-settings" to="/settings" data-v7-state="row"><Settings aria-hidden="true"/><span>Settings</span></Link>
   </Dock>}
   <Sheet open={shortcuts} onClose={()=>setShortcuts(false)} title="Keyboard shortcuts" footer={<Button variant="primary" onClick={()=>setShortcuts(false)}>Done</Button>}>

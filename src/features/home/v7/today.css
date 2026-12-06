@@ -361,3 +361,43 @@
 :where(html[data-v7]) .v7-today-next-tile {position:absolute;left:0;top:50%;transform:translateY(-50%);width:64px;height:64px;display:grid;place-items:center;
   border-radius:var(--v7-radius-3,14px);background:var(--v7-role-surface-sunken);color:var(--v7-subject,var(--v7-role-text-secondary));overflow:hidden;}
 :where(html[data-v7]) .v7-today-next-tile :is(svg,img) {width:56px!important;height:56px!important;}
+
+.v7-today-life ul {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.v7-today-life li + li {
+  border-block-start: var(--v7-hairline) solid var(--v7-role-border-subtle);
+}
+
+.v7-today-life-row {
+  display: flex;
+  align-items: start;
+  gap: var(--v7-space-3);
+  padding-block: var(--v7-space-3);
+  overflow-wrap: anywhere;
+}
+
+.v7-today-life-row > svg {
+  margin-block-start: 2px;
+  color: var(--v7-role-text-secondary);
+  flex: none;
+}
+
+.v7-today-life-row > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.v7-today-life-row small {
+  display: block;
+  color: var(--v7-role-text-secondary);
+  font-size: var(--v7-type-caption);
+}
+
+.v7-today-life .money-today-card {
+  padding-inline: 0;
+}
