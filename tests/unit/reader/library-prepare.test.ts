@@ -1,24 +1,30 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
+import { createClient } from '@supabase/supabase-js';
 import { publishAuth } from '../../../src/data/authBoundary';
 import type { ReaderSectionInput } from '../../../src/data/reader';
 import { addToLibrary, prepareExisting } from '../../../src/features/reader/library/data';
-import { SCANNED_STRUCTURE_ANCHOR, type LibrarySource } from '../../../src/features/reader/library/model';
+import { scannedPageCount, SCANNED_STRUCTURE_ANCHOR, type LibrarySource } from '../../../src/features/reader/library/model';
+import { pdfDocument } from '../../../supabase/functions/reader-import/pdf';
+
+vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url', () => ({
+  default: new URL('../../../node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).href,
+}));
 
 const mock = vi.hoisted(() => ({ pages: vi.fn(), original: vi.fn(), readBook: vi.fn(), sectionAnchors: vi.fn(), command: vi.fn(),
-  addSource: vi.fn(), photoPdf: vi.fn(), quickSave: vi.fn() }));
+  addSource: vi.fn(), photoPdf: vi.fn(), quickSave: vi.fn(), libraryOwner: vi.fn() }));
 vi.mock('../../../src/data', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/data')>(), getApi: () => ({ addSource: mock.addSource }),
 }));
 vi.mock('../../../src/data/mode', () => ({ getMode: () => 'live' }));
 vi.mock('../../../src/data/reader', () => ({ reader: { readBook: mock.readBook, command: mock.command } }));
 vi.mock('../../../src/features/reader/library/live', () => ({
-  existingPages: mock.pages, originalFile: mock.original, sourceSectionAnchors: mock.sectionAnchors,
+  existingPages: mock.pages, originalFile: mock.original, sourceSectionAnchors: mock.sectionAnchors, libraryOwner: mock.libraryOwner,
 }));
 vi.mock('../../../src/features/reader/library/photoPdf', () => ({ photoPdf: mock.photoPdf }));
 vi.mock('../../../src/data/quick-captures', () => ({ getQuickCaptureApi: () => ({ save: mock.quickSave }) }));
 
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); publishAuth(null); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetAllMocks(); publishAuth(null); });
 
 it('refreshes an arXiv scan from multiple batches of saved transcription', async () => {
   vi.stubGlobal('navigator', { onLine: true });
@@ -53,6 +59,67 @@ it('refreshes an arXiv scan from multiple batches of saved transcription', async
 function writtenSections(): ReaderSectionInput[] {
   return mock.command.mock.lastCall?.[0].patch.sections;
 }
+
+it('prepares a Sources scan with selectable page numbers and refreshes it after transcription', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const scan: LibrarySource = {
+    id: 'sparse-scan', projectId: path.id, path, filename: 'scan.pdf', title: 'Scan', short: 'scan',
+    pageCount: 2, hasText: false, status: 'ready', outline: [], createdAt: '2026-12-06T00:00:00Z',
+  };
+  const first = { page: 1, label: '1', body: '1' };
+  const second = { page: 2, label: '2', body: 'This page was saved by the transcription flow.' };
+  mock.pages.mockResolvedValueOnce({ pageCount: 2, hasText: true, transcribedPages: [], outline: [], pages: [first, { ...second, body: '' }] })
+    .mockResolvedValueOnce({ pageCount: 2, hasText: true, transcribedPages: [2], outline: [], pages: [first, second] });
+  mock.readBook.mockResolvedValueOnce(null).mockResolvedValueOnce({ structure_version: 1 });
+  mock.command.mockResolvedValue({ status: 'ok' });
+
+  await expect(prepareExisting(scan, vi.fn())).resolves.toMatchObject({ sourceId: scan.id, transcription: true });
+  const original = writtenSections();
+  expect(original[0].body).toBe('1');
+  expect(scannedPageCount(original.map(row => row.anchor))).toBe(0);
+
+  mock.sectionAnchors.mockResolvedValueOnce(original.map(row => row.anchor));
+  await expect(prepareExisting({ ...scan, hasText: true }, vi.fn())).resolves.toMatchObject({ transcription: false });
+  const updated = writtenSections();
+  expect(updated[0]).toMatchObject({ id: original[0].id, body: `1\n\n${second.body}` });
+  expect(scannedPageCount(updated.map(row => row.anchor))).toBe(1);
+});
+
+it('keeps the PDF ingestion scan classification for a newly saved arXiv original', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const scan: LibrarySource = {
+    id: 'arxiv-sparse-scan', projectId: path.id, path, filename: 'arXiv 2411.04120.pdf', title: 'arXiv 2411.04120', short: 'paper',
+    pageCount: null, hasText: false, status: 'ready', outline: [], createdAt: '2026-12-06T00:00:00Z',
+  };
+  const content = 'BT /F1 12 Tf 40 40 Td (1) Tj ET\n';
+  const pdf = pdfDocument([
+    ['<< /Type /Catalog /Pages 2 0 R >>'],
+    ['<< /Type /Pages /Count 1 /Kids [3 0 R] >>'],
+    ['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>'],
+    ['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'],
+    [`<< /Length ${content.length} >>\nstream\n${content}endstream`],
+  ], 1);
+  const saveMetadata = vi.fn();
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async (input, init) => {
+    if (String(input).startsWith('https://fixture.test/rest/v1/sources?')) {
+      saveMetadata(JSON.parse(String(init?.body)));
+      return Response.json({ id: scan.id });
+    }
+    return new Response(null, { status: 201 });
+  } } });
+  mock.original.mockResolvedValueOnce(new File([pdf], scan.filename, { type: 'application/pdf' }));
+  mock.libraryOwner.mockResolvedValueOnce({ db, userId: 'owner', verify: vi.fn() });
+  mock.readBook.mockResolvedValueOnce(null);
+  mock.command.mockResolvedValue({ status: 'ok' });
+
+  await expect(prepareExisting(scan, vi.fn())).resolves.toMatchObject({ sourceId: scan.id, transcription: true });
+  expect(saveMetadata).toHaveBeenCalledWith(expect.objectContaining({ has_text: false, page_count: 1 }));
+  const sections = writtenSections();
+  expect(sections[0].body).toBe('1');
+  expect(scannedPageCount(sections.map(row => row.anchor))).toBe(0);
+});
 
 it('keeps an unchanged chapter identical when another scan chapter gets transcribed', async () => {
   vi.stubGlobal('navigator', { onLine: true });

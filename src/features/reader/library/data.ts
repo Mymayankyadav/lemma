@@ -89,9 +89,8 @@ async function parseFile(file: File): Promise<ParsedFile> {
   try {
     if (uploadKind(file) === 'pdf') {
       const extracted = await ingest(file);
-      const hasText = extracted.pages.some(page => !!page.body.trim());
-      return { extracted, document: await pdfStructure({ ...extracted, hasText }), transcription: !hasText,
-        scanPages: hasText ? undefined : [] };
+      return { extracted, document: await pdfStructure(extracted), transcription: !extracted.hasText,
+        scanPages: extracted.hasText ? undefined : [] };
     }
     const document = await parseReaderDocument(await readerInput(file));
     if (!document.sections.length) throw unreadable();
@@ -199,15 +198,18 @@ export async function prepareExisting(source: LibrarySource, update: Update): Pr
 
 async function fromSourcePages(source: LibrarySource): Promise<PreparedFile> {
   const extracted = await sourcePages(source);
-  const pdf = sourceUploadKind(source) === 'pdf';
-  if (!extracted.hasText) return {
-    document: pdf ? await pdfStructure(extracted) : null, transcription: true, scanPages: pdf ? extracted.transcribedPages : undefined,
-  };
+  if (sourceUploadKind(source) === 'pdf') {
+    // Sources can classify a PDF with selectable footers as a scan. A saved transcription can then set hasText.
+    const scan = !source.hasText || !extracted.hasText || extracted.transcribedPages.length > 0;
+    const scanPages = scan ? extracted.transcribedPages : undefined;
+    return { document: await pdfStructure(extracted), scanPages, transcription: scanPages?.length === 0 };
+  }
+  if (!extracted.hasText) return { document: null, transcription: true };
   if (textKind({ name: source.filename, type: '' })) {
     const file = new File([extracted.pages.map(page => page.body).join('\n\n')], source.filename);
     return { document: await parseReaderDocument(file) };
   }
-  return { document: await pdfStructure(extracted), scanPages: pdf && extracted.transcribedPages.length ? extracted.transcribedPages : undefined };
+  return { document: await pdfStructure(extracted) };
 }
 
 async function addPhotos(request: Extract<AddRequest, { kind: 'photos' }>, update: Update): Promise<Result> {
