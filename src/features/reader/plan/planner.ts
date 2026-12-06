@@ -12,6 +12,7 @@ export type PlanSection = ReadingSection & {
   availableLayers?: readonly ReadingLayer[];
 };
 export type PlanBudgetInput = {hours: number} | {endsAt: string};
+export type PlanReadingProgress = ReadingProgress & {blockId?: string};
 
 export function planLayerSections(sections: readonly PlanSection[], plans: readonly Pick<ReaderPlan, 'blocks'>[]) {
   const ids = new Set(indexSections(sections).contents.map(({section}) => section.id));
@@ -22,7 +23,7 @@ export function planLayerSections(sections: readonly PlanSection[], plans: reado
 type PlanSources = {
   sections: readonly PlanSection[];
   examSectionIds?: readonly string[];
-  progress?: readonly ReadingProgress[];
+  progress?: readonly PlanReadingProgress[];
 };
 
 function minutesBetween(end: number, start: number) {
@@ -56,12 +57,13 @@ export function countSectionTheorems(body: string) {
   return [...body.matchAll(label)].length;
 }
 
-function indexProgress(progress: readonly ReadingProgress[]) {
+function indexProgress(progress: readonly PlanReadingProgress[], blockId?: string) {
+  const rows = progress.filter(row => row.blockId === undefined || row.blockId === blockId);
   return {
-    done: new Set(progress.filter(row => row.state === 'done').map(row => row.sectionId)),
-    started: new Set(progress.filter(row => row.state === 'reading' || row.state === 'skimmed' || row.state === 'done')
+    done: new Set(rows.filter(row => row.state === 'done').map(row => row.sectionId)),
+    started: new Set(rows.filter(row => row.state === 'reading' || row.state === 'skimmed' || row.state === 'done')
       .map(row => row.sectionId)),
-    seconds: new Map(progress.map(row => [readingProgressKey(row.sectionId, row.layer), row.seconds])),
+    seconds: new Map(rows.map(row => [readingProgressKey(row.sectionId, row.layer), row.seconds])),
   };
 }
 
@@ -76,27 +78,27 @@ export function currentPlanBlock(blocks: readonly ReaderPlanBlock[]) {
   return blocks.find(block => !terminal(block));
 }
 
-export function finishPlanReading(blocks: readonly ReaderPlanBlock[], sectionId: string) {
-  const next = blocks.map(block => {
-    if (terminal(block) || !block.section_ids.includes(sectionId)) return block;
-    // A grouped block has an explicit Finish block action after its reading links.
-    const state = !block.check_id && block.section_ids.length === 1 ? 'done' : 'doing';
-    return block.state === state ? block : {...block, state} as ReaderPlanBlock;
-  });
-  const current = currentPlanBlock(next);
-  return next.map(block => block === current && block.state === 'todo' ? {...block, state: 'doing' as const} : block);
+export function finishPlanReading(blocks: readonly ReaderPlanBlock[], sectionId: string, blockId?: string | null) {
+  const current = currentPlanBlock(blocks);
+  const target = blockId == null ? current : blocks.find(block => block.id === blockId);
+  if (!target || terminal(target) || !target.section_ids.includes(sectionId)) return [...blocks];
+  // An individual finish contributes to a group's reading. Its remaining sections and check still govern completion.
+  const state: ReaderPlanBlock['state'] = !target.check_id && target.section_ids.length === 1 ? 'done' : 'doing';
+  const updated = blocks.map<ReaderPlanBlock>(block => block === target && block.state !== state ? {...block, state} : block);
+  if (target !== current || state !== 'done') return updated;
+  const next = currentPlanBlock(updated);
+  return updated.map(block => block === next && block.state === 'todo' ? {...block, state: 'doing' as const} : block);
 }
 
 function withProgress(block: ReaderPlanBlock, progress: PlanProgress): ReaderPlanBlock {
   if (terminal(block)) return block;
-  if (block.section_ids.every(id => progress.done.has(id))) return {...block, state: 'done'};
+  if (!block.check_id && block.section_ids.every(id => progress.done.has(id))) return {...block, state: 'done'};
   if (block.state === 'todo' && block.section_ids.some(id => progress.started.has(id))) return {...block, state: 'doing'};
   return block;
 }
 
-export function applyPlanProgress(blocks: readonly ReaderPlanBlock[], progress: readonly ReadingProgress[]) {
-  const index = indexProgress(progress);
-  return blocks.map(block => withProgress(block, index));
+export function applyPlanProgress(blocks: readonly ReaderPlanBlock[], progress: readonly PlanReadingProgress[]) {
+  return blocks.map(block => withProgress(block, indexProgress(progress, block.id)));
 }
 
 function outlinePriorities(index: ReturnType<typeof indexSections>, examSectionIds: readonly string[]) {
@@ -115,28 +117,35 @@ function outlinePriorities(index: ReturnType<typeof indexSections>, examSectionI
   return {counts, exam};
 }
 
-type SectionRating = {order: number; minutes: number | null; theorems: number; exam: boolean};
+type SectionRating = {order: number; reading: ReturnType<typeof planReadingLayer>; theorems: number; exam: boolean};
 
-function rateSections(sections: readonly PlanSection[], examSectionIds: readonly string[], progress: PlanProgress) {
+function rateSections(sections: readonly PlanSection[], examSectionIds: readonly string[]) {
   const index = indexSections(sections);
   const {counts, exam} = outlinePriorities(index, examSectionIds);
   const ratings = new Map<string, SectionRating>(index.ordered.map(({section}: {section: PlanSection}, order) => {
     const reading = planReadingLayer(section);
-    const seconds = reading ? progress.seconds.get(readingProgressKey(section.id, reading.layer)) ?? 0 : 0;
-    const minutes = progress.done.has(section.id) ? 0 : reading && Math.max(1, Math.ceil(reading.minutes - seconds / 60));
     const theorems = Math.max(counts.get(section.id) ?? 0, section.theoremCount ?? 0);
-    return [section.id, {order, minutes, theorems, exam: exam.has(section.id)}] as const;
+    return [section.id, {order, reading, theorems, exam: exam.has(section.id)}] as const;
   }));
   return {ratings, contents: index.contents};
 }
 
-type Candidate = {block: ReaderPlanBlock; exam: boolean; theorems: number; order: number};
+function readingMinutes(sectionId: string, {reading}: SectionRating, progress: PlanProgress) {
+  if (progress.done.has(sectionId)) return 0;
+  if (!reading) return null;
+  const seconds = progress.seconds.get(readingProgressKey(sectionId, reading.layer)) ?? 0;
+  return Math.max(1, Math.ceil(reading.minutes - seconds / 60));
+}
+
+type Candidate = {block: ReaderPlanBlock; exam: boolean; theorems: number; order: number; existing?: boolean};
 
 function newCandidates({contents, ratings}: ReturnType<typeof rateSections>, progress: PlanProgress): Candidate[] {
   return contents.flatMap(({section}) => {
     const rating = ratings.get(section.id);
-    if (!rating?.minutes) return [];
-    const {exam, theorems, order, minutes} = rating;
+    if (!rating) return [];
+    const minutes = readingMinutes(section.id, rating, progress);
+    if (!minutes) return [];
+    const {exam, theorems, order} = rating;
     const block: ReaderPlanBlock = {
       id: section.id,
       title: section.title.trim() || section.label?.trim() || 'Untitled section',
@@ -153,10 +162,10 @@ function schedule(candidates: Candidate[], minutes: number, slots: number) {
   const chosen: ReaderPlanBlock[] = [];
   const covered = new Set<string>();
   const ids = new Set<string>();
-  for (const {block} of candidates) {
+  for (const {block, existing} of candidates) {
     // A checked block has a reserved slot so it can keep its check if it leaves the schedule.
     if ((!block.check_id && slots <= 0) || block.minutes > minutes || ids.has(block.id) ||
-      block.section_ids.some(id => covered.has(id))) continue;
+      (!existing && block.section_ids.some(id => covered.has(id)))) continue;
     minutes -= block.minutes;
     if (!block.check_id) slots--;
     block.section_ids.forEach(id => covered.add(id));
@@ -170,40 +179,44 @@ export function buildPlanBlocks({sections, minutes, examSectionIds = [], progres
   if (!Number.isFinite(minutes) || minutes < 1 || minutes > maxMinutes) return [];
   // A new study plan may review previously read material; existing-plan calculations can still use completion.
   const index = indexProgress(includeRead ? progress.filter(row => row.state !== 'done') : progress);
-  const rated = rateSections(sections, examSectionIds, index);
+  const rated = rateSections(sections, examSectionIds);
   return schedule(newCandidates(rated, index), Math.floor(minutes), MAX_PLAN_BLOCKS);
 }
 
-function rateExistingBlock(block: ReaderPlanBlock, ratings: ReadonlyMap<string, SectionRating>, excluded: ReadonlySet<string>): Candidate | null {
+function rateExistingBlock(block: ReaderPlanBlock, ratings: ReadonlyMap<string, SectionRating>, progress: PlanProgress): Candidate | null {
   let minutes = 0, theorems = 0, order = Infinity, exam = false;
   let untimed = false;
   for (const id of new Set(block.section_ids)) {
     const rating = ratings.get(id);
-    if (!rating || excluded.has(id)) return null;
-    if (rating.minutes == null) untimed = true;
-    else minutes += rating.minutes;
+    if (!rating) return null;
+    const remaining = readingMinutes(id, rating, progress);
+    if (remaining == null) untimed = true;
+    else minutes += remaining;
     theorems += rating.theorems;
     order = Math.min(order, rating.order);
     exam ||= rating.exam;
   }
   // Imported typed subsections can have no per-layer estimates. A refined block still has a valid duration.
   if (untimed) minutes = block.minutes;
-  return minutes > 0 ? {block: {...block, minutes}, exam, theorems, order} : null;
+  if (!minutes && block.check_id) minutes = 1;
+  return minutes > 0 ? {block: {...block, minutes}, exam, theorems, order, existing: true} : null;
 }
 
 export function replanBlocks({sections, plan, nowMs, examSectionIds = [], progress = []}: PlanSources & {
   plan: Pick<ReaderPlan, 'ends_at' | 'minutes' | 'blocks'>;
   nowMs: number;
 }) {
-  const index = indexProgress(progress);
-  const blocks = plan.blocks.map(block => withProgress(block, index));
+  const indexed = plan.blocks.map(block => {
+    const reading = indexProgress(progress, block.id);
+    return {block: withProgress(block, reading), reading};
+  });
+  const blocks = indexed.map(({block}) => block);
   const history = blocks.filter(terminal);
-  const pending = blocks.filter(block => !terminal(block));
-  const checked = pending.filter(block => block.check_id);
-  const excluded = new Set(history.flatMap(block => block.section_ids));
-  const rated = rateSections(sections, examSectionIds, index);
-  const existing = pending.flatMap(block => {
-    const candidate = rateExistingBlock(block, rated.ratings, excluded);
+  const checked = blocks.filter(block => !terminal(block) && block.check_id);
+  const rated = rateSections(sections, examSectionIds);
+  const existing = indexed.flatMap(({block, reading}) => {
+    if (terminal(block)) return [];
+    const candidate = rateExistingBlock(block, rated.ratings, reading);
     return candidate ? [candidate] : [];
   });
   // Unchecked groups may no longer fit; retain their individual sections as alternatives.
@@ -211,7 +224,8 @@ export function replanBlocks({sections, plan, nowMs, examSectionIds = [], progre
   const retained = [...history, ...checked];
   const ids = new Set(retained.map(block => block.id));
   const sectionsInPlan = new Set(retained.flatMap(block => block.section_ids));
-  const fresh = newCandidates(rated, index).filter(({block}) => !ids.has(block.id) && !sectionsInPlan.has(block.section_ids[0]));
+  const fresh = newCandidates(rated, indexProgress(progress)).filter(({block}) =>
+    !ids.has(block.id) && !sectionsInPlan.has(block.section_ids[0]));
   // Completed work is already removed from the workload. The deadline is the clock budget.
   const minutes = Math.min(plan.minutes, remainingPlanMinutes(plan.ends_at, nowMs));
   const active = schedule([...existing, ...fresh], minutes, MAX_PLAN_BLOCKS - history.length - checked.length);

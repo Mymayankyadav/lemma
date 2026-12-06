@@ -85,6 +85,8 @@ export async function loadCrashPlanData(book: LiveReadingBook) {
   return {
     sections, plans, checks,
     progress: progress.map(row => ({sectionId: row.section_id, layer: row.layer, state: row.status, seconds: row.seconds_read})) as ReadingProgress[],
+    planProgress: readingJournal.completed(identity.key, book.id).filter(entry => progress.some(row =>
+      row.section_id === entry.sectionId && row.layer === entry.layer && row.status === 'done')),
     exams: exams.sittings.filter(exam => ['planned', 'active', 'paused'].includes(exam.status)).map(exam => ({
       id: exam.id, title: exam.title, startsAt: exam.starts_at,
       sectionIds: examSectionIds(sections, exam.blueprint, book.id),
@@ -125,13 +127,16 @@ const readingJournal = createPlanReadingJournal({
 });
 const readingRestores = new Map<string, Promise<void>>();
 
-export function rememberCrashPlanReading(bookId: string, planId: string | null, change: ProgressChange) {
-  if (!planId || !change.finished) return undefined;
-  return readingJournal.remember(account().key, {bookId, planId, sectionId: change.sectionId, layer: change.layer});
+export function rememberCrashPlanReading(bookId: string, planId: string | null, blockId: string | null, change: ProgressChange) {
+  if (!planId || !blockId || !change.finished) return undefined;
+  return readingJournal.remember(account().key, {bookId, planId, blockId, sectionId: change.sectionId, layer: change.layer});
 }
 
 export async function saveCrashPlanReading(bookId: string, planId: string | null, change: ProgressChange, intent?: Intent) {
-  if (!planId || !change.finished) return;
+  if (!planId || !change.finished || !intent) return;
+  if (intent.bookId !== bookId || intent.planId !== planId || intent.sectionId !== change.sectionId || intent.layer !== change.layer) {
+    throw new Error('The reading finish belongs to a different plan block.');
+  }
   const identity = account();
   function acknowledged() {
     identity.verify();
@@ -141,7 +146,7 @@ export async function saveCrashPlanReading(bookId: string, planId: string | null
     const plans = await all(identity, request => reader.listPlans(bookId, request));
     const plan = plans.find(row => row.id === planId);
     if (!plan) return acknowledged();
-    const blocks = finishPlanReading(plan.blocks, change.sectionId);
+    const blocks = finishPlanReading(plan.blocks, change.sectionId, intent.blockId);
     if (blocks.every((block, index) => block === plan.blocks[index])) return acknowledged();
     try {
       await commands.update(plan, {blocks});

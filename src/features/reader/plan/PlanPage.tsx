@@ -38,6 +38,8 @@ export function CrashPlanEntry({bookId, sectionId, layer}: {
   const query = new URLSearchParams({plan: '1', layer});
   const planId = new URLSearchParams(search).get('planId');
   if (planId) query.set('planId', planId);
+  const blockId = new URLSearchParams(search).get('blockId');
+  if (blockId) query.set('blockId', blockId);
   return <div className="reader-plan-entry">
     <Link className="reader-control" to={`${sectionPath(bookId, {sectionId})}?${query}`}>
       <Clock3 size={17} aria-hidden="true"/> Crash plan
@@ -59,15 +61,20 @@ export function useCrashPlanNavigation(bookId: string) {
   const {pathname, search} = useLocation();
   const query = new URLSearchParams(search);
   const requested = query.get('planId');
-  const previous = useRef({bookId, planId: requested});
-  if (previous.current.bookId !== bookId || requested) previous.current = {bookId, planId: requested};
-  if (requested || !previous.current.planId) return null;
-  query.set('planId', previous.current.planId);
+  const blockId = query.get('blockId');
+  const previous = useRef({bookId, planId: requested, blockId});
+  if (previous.current.bookId !== bookId || (requested && requested !== previous.current.planId)) {
+    previous.current = {bookId, planId: requested, blockId};
+  } else if (blockId) previous.current.blockId = blockId;
+  if (query.get('plan') === '1' || !previous.current.planId) return null;
+  if (requested && (blockId || !previous.current.blockId)) return null;
+  if (!requested) query.set('planId', previous.current.planId);
+  if (!blockId && previous.current.blockId) query.set('blockId', previous.current.blockId);
   return {pathname, search: '?' + query};
 }
 
-function withPlan(path: string, planId: string) {
-  return `${path}${path.includes('?') ? '&' : '?'}planId=${encodeURIComponent(planId)}`;
+function withPlan(path: string, planId: string, blockId: string) {
+  return `${path}${path.includes('?') ? '&' : '?'}planId=${encodeURIComponent(planId)}&blockId=${encodeURIComponent(blockId)}`;
 }
 
 function formatTimeLeft(endsAt: string, now: number) {
@@ -163,7 +170,7 @@ function ReadBlock({block, plan, sections}: {
       if (!section) return null;
       const layer = planReadingLayer(section)?.layer ?? 'original';
       const label = block.section_ids.length === 1 ? `Read ${LAYER_TITLE[layer]}` : `${section.title} · ${LAYER_TITLE[layer]}`;
-      return <Link key={id} to={withPlan(sectionPath(plan.source_id, {sectionId: id}, layer), plan.id)}>{label}</Link>;
+      return <Link key={id} to={withPlan(sectionPath(plan.source_id, {sectionId: id}, layer), plan.id, block.id)}>{label}</Link>;
     })}
   </div>;
 }
@@ -210,6 +217,7 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
   const selectPlan = useCallback((id: string) => {
     const params = new URLSearchParams(search);
     params.set('planId', id);
+    params.delete('blockId');
     setSelection(null);
     setCreating(false);
     navigate({pathname, search: '?' + params}, {replace: true});
@@ -253,8 +261,12 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
     const latest = data?.progress ?? book.progress;
     // Lifetime book completion is not completion of a new review session. Explicit finishes
     // from plan reading links, Finish block, and saved checks persist the plan's own states.
-    return latest.map(row => row.state === 'done' ? {...row, state: 'unread' as const, seconds: 0} : row);
-  }, [book.progress, data?.progress]);
+    const ordinary = latest.map(row => row.state === 'done' ? {...row, state: 'unread' as const, seconds: 0} : row);
+    const completed = data?.planProgress.filter(row => row.planId === plan?.id).map(row => ({
+      blockId: row.blockId, sectionId: row.sectionId, layer: row.layer, state: 'done' as const, seconds: 0,
+    })) ?? [];
+    return [...ordinary, ...completed];
+  }, [book.progress, data?.progress, data?.planProgress, plan?.id]);
   const blocks = useMemo(() => plan ? applyPlanProgress(plan.blocks, progress) : [], [plan, progress]);
   const progressChanged = plan && blocks.some((block, index) => block.state !== plan.blocks[index]?.state);
   useEffect(() => {
@@ -452,11 +464,11 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
                 }}
                 paragraphLink={question => {
                   const link = paragraphs.data?.(question);
-                  return link ? withPlan(link, plan.id) : null;
+                  return link ? withPlan(link, plan.id, selected.id) : null;
                 }} onFollowParagraph={async question => {
                   const fresh = await paragraphs.refetch();
                   const link = !fresh.isError && fresh.data?.(question);
-                  return link ? withPlan(link, plan.id) : null;
+                  return link ? withPlan(link, plan.id, selected.id) : null;
                 }}/>
                 : !answers.isError && <p role="status">Opening quick check…</p>}</>
                 : selected.check_id ? <p role="status">This block’s quick check is still loading.{' '}

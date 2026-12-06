@@ -518,7 +518,7 @@ test('explicit reading completion advances only its plan block and preserves che
   const checked = finishPlanReading(first, id(2));
   assert.equal(checked[1].state, 'doing');
   assert.equal(checked[1].check_id, id(500));
-  assert.equal(finishPlanReading(checked, id(3))[2].state, 'doing');
+  assert.equal(finishPlanReading(checked, id(3), 'group')[2].state, 'doing');
 });
 
 test('raw Markdown Unicode offsets disambiguate repeated paragraphs despite markup and blank lines', () => {
@@ -561,7 +561,7 @@ function readingJournalStorage() {
 test('a plan reading finish survives remount until the matching pending intent is acknowledged', () => {
   const storage = readingJournalStorage();
   const account = 'fixture-account-session';
-  const reading = {bookId: id(90), planId: id(99), sectionId: id(1), layer: 'crash'};
+  const reading = {bookId: id(90), planId: id(99), blockId: 'first', sectionId: id(1), layer: 'crash'};
   const initial = createPlanReadingJournal(storage, () => id(801));
   const old = initial.remember(account, reading);
   const reopened = createPlanReadingJournal(storage);
@@ -585,7 +585,7 @@ test('a malformed saved finish is reported and preserved', () => {
   const storage = readingJournalStorage();
   const journal = createPlanReadingJournal(storage);
   const account = 'fixture-account-session';
-  const reading = {bookId: id(90), planId: id(99), sectionId: id(1), layer: 'crash'};
+  const reading = {bookId: id(90), planId: id(99), blockId: 'first', sectionId: id(1), layer: 'crash'};
   const pending = journal.remember(account, reading);
   const [key] = storage.entries.keys();
   const invalid = JSON.stringify([{...pending, token: null}]);
@@ -594,4 +594,63 @@ test('a malformed saved finish is reported and preserved', () => {
   assert.throws(() => journal.remember(account, reading), /saved crash plan reading journal is invalid/);
   assert.throws(() => journal.acknowledge(account, pending), /saved crash plan reading journal is invalid/);
   assert.equal(storage.getItem(key), invalid);
+});
+
+test('saved quote context repairs a raw offset after same-length paragraphs swap', () => {
+  const exact = 'Finite subcover.';
+  for (const [caseA, caseB] of [['Case A.', 'Case B.'], ['**Case A.**', '**Case B.**']]) {
+    const prefix = 'Case A.';
+    const start = [...(caseA + ' ')].length;
+    const quoted = question('mcq', 'A', {exact, prefix, suffix: '', start, end: start + [...exact].length});
+    const source = `${caseB} ${exact}\n\n${caseA} ${exact}`;
+    const blocks = [paragraph('first', 'Case B. ' + exact), paragraph('second', prefix + ' ' + exact)];
+    const link = makeCheckParagraphLinks(id(90), [{sectionId: id(1), blocks, source}]);
+    assert.equal(link(quoted), `/read/${id(90)}/${id(1)}?layer=original&anchor=second`);
+  }
+});
+
+test('replan retains current-block reading completion in a checked group and reserves time for its check', () => {
+  const sections = [section(1, {minutes: {original: 15}}), section(2, {minutes: {original: 15}})];
+  const group = {id: 'group', title: 'Two proofs', section_ids: [id(1), id(2)], minutes: 30, state: 'doing', check_id: id(500)};
+  const completed = [{...progress(1, 'original', 'done'), blockId: group.id}];
+  const revised = replanBlocks({sections, plan: plan([group]), nowMs: now + 105 * 60_000, progress: completed});
+  assert.deepEqual(revised, [{...group, minutes: 15}]);
+  completed.push({...progress(2, 'original', 'done'), blockId: group.id});
+  assert.equal(applyPlanProgress([group], completed)[0].state, 'doing');
+  assert.deepEqual(replanBlocks({sections, plan: plan([group]), nowMs: now + 119 * 60_000, progress: completed}),
+    [{...group, minutes: 1}]);
+});
+
+test('separate review blocks sharing a section retain their own completion and remaining reading budget', () => {
+  const sections = [section(1, {minutes: {original: 15}})];
+  const first = {id: 'intro', title: 'Introduction', section_ids: [id(1)], minutes: 15, state: 'doing'};
+  const second = {...first, id: 'review', title: 'Review', state: 'todo'};
+  const blocks = finishPlanReading([first, second], id(1), first.id);
+  assert.deepEqual(blocks.map(block => block.state), ['done', 'doing']);
+  const completed = [{...progress(1, 'original', 'done'), blockId: first.id}];
+  assert.deepEqual(applyPlanProgress(blocks, completed).map(block => block.state), ['done', 'doing']);
+  assert.deepEqual(replanBlocks({sections, plan: plan(blocks), nowMs: now + 105 * 60_000, progress: completed}), blocks);
+  const notRead = replanBlocks({sections, plan: plan([first, second]), nowMs: now + 90 * 60_000});
+  assert.deepEqual(notRead.map(block => block.id), [first.id, second.id]);
+});
+
+test('confirmed reading stays with its original plan block after remount and cannot finish another review', () => {
+  const storage = readingJournalStorage();
+  const journal = createPlanReadingJournal(storage);
+  const account = 'fixture-account-session';
+  const reading = {bookId: id(90), planId: id(99), blockId: 'group', sectionId: id(1), layer: 'original'};
+  const intent = journal.remember(account, reading);
+  journal.acknowledge(account, intent);
+  const reopened = createPlanReadingJournal(storage);
+  assert.deepEqual(reopened.list(account, reading.bookId), []);
+  assert.deepEqual(reopened.completed(account, reading.bookId), [intent]);
+  assert.deepEqual(reopened.completed('another-session', reading.bookId), []);
+  const blocks = [
+    {id: 'group', title: 'Two proofs', section_ids: [id(1), id(2)], minutes: 30, state: 'doing', check_id: id(500)},
+    {id: 'review', title: 'Review', section_ids: [id(1)], minutes: 15, state: 'todo'},
+  ];
+  const scoped = reopened.completed(account, reading.bookId).map(row => ({
+    blockId: row.blockId, sectionId: row.sectionId, layer: row.layer, state: 'done', seconds: 0,
+  }));
+  assert.deepEqual(applyPlanProgress(blocks, scoped).map(block => block.state), ['doing', 'todo']);
 });

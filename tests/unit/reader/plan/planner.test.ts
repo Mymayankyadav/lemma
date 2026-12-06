@@ -3,7 +3,7 @@ import type {ReaderPlanBlock} from '../../../../src/data/reader';
 import type {ReadingProgress} from '../../../../src/features/reader/shared/readingModel';
 import {
   applyPlanProgress, buildPlanBlocks, countSectionTheorems, currentPlanBlock, finishPlanReading, planBudget, planReadingLayer,
-  remainingPlanMinutes, replanBlocks, type PlanSection,
+  remainingPlanMinutes, replanBlocks, type PlanReadingProgress, type PlanSection,
 } from '../../../../src/features/reader/plan/planner';
 
 const start = Date.parse('2026-12-06T08:00:00Z');
@@ -135,6 +135,33 @@ describe('replan crash blocks', () => {
     expect(second[0]).toMatchObject({minutes: 15, state: 'doing'});
   });
 
+  it('uses finished reading within a checked group and reserves time for its check', () => {
+    const sections = [section('first', 0, {original: 15}), section('second', 1, {original: 15})];
+    const grouped = block('checked group', 30, {section_ids: ['first', 'second'], check_id: 'saved check'});
+    const plan = {blocks: [grouped], minutes: 120, ends_at: deadline};
+    const first: PlanReadingProgress = {sectionId: 'first', blockId: grouped.id, layer: 'original', state: 'done', seconds: 0};
+    const second: PlanReadingProgress = {...first, sectionId: 'second'};
+    const options = {sections, plan, nowMs: start + 105 * minute};
+
+    expect(replanBlocks({...options, progress: [first, {...second, blockId: 'different block'}]}))
+      .toEqual([{...grouped, minutes: 15, state: 'doing'}]);
+    expect(applyPlanProgress([grouped], [first, second])).toEqual([{...grouped, state: 'doing'}]);
+    expect(replanBlocks({...options, progress: [first, second]})).toEqual([{...grouped, minutes: 1, state: 'doing'}]);
+  });
+
+  it('preserves repeated saved reading blocks without adding another copy from the contents', () => {
+    const sections = [section('shared section', 0, {original: 8}), section('other section', 1, {original: 2})];
+    const earlier = block('first purpose', 8, {section_ids: ['shared section']});
+    const later = block('second purpose', 8, {section_ids: ['shared section']});
+    const history = [block('prior purpose', 8, {section_ids: ['shared section'], state: 'done'}),
+      block('omitted purpose', 8, {section_ids: ['shared section'], state: 'skipped'})];
+    for (const previous of [[], history]) {
+      const plan = {blocks: [...previous, earlier, later], minutes: 120, ends_at: deadline};
+      const result = replanBlocks({sections, plan, nowMs: start + 90 * minute});
+      expect(result).toEqual([...previous, earlier, later, block('other section', 2)]);
+    }
+  });
+
   it('keeps checked blocks and their identities when they no longer fit', () => {
     const sections = [
       section('large one', 0, {original: 20}),
@@ -221,6 +248,21 @@ describe('crash plan reading progress', () => {
     const partlyRead = finishPlanReading([grouped, next], 'first section');
     expect(partlyRead).toEqual([{...grouped, state: 'doing'}, next]);
     expect(finishPlanReading(partlyRead, 'second section')).toEqual(partlyRead);
+  });
+
+  it('finishes only the requested block when its section appears in multiple blocks', () => {
+    const current = block('current', 7, {section_ids: ['shared section'], state: 'doing'});
+    const later = block('later', 7, {section_ids: ['shared section']});
+    const next = block('next section', 3);
+    const blocks = [current, later, next];
+    const scoped: PlanReadingProgress = {sectionId: 'shared section', blockId: later.id, layer: 'original', state: 'done', seconds: 0};
+
+    const finishedLater = finishPlanReading(blocks, 'shared section', later.id);
+    expect(finishedLater).toEqual([current, {...later, state: 'done'}, next]);
+    expect(applyPlanProgress(blocks, [scoped])).toEqual(finishedLater);
+    expect(finishPlanReading(finishedLater, 'shared section', later.id)).toEqual(finishedLater);
+    expect(finishPlanReading(blocks, 'shared section')).toEqual([{...current, state: 'done'}, {...later, state: 'doing'}, next]);
+    expect(finishPlanReading(blocks, 'next section')).toEqual(blocks);
   });
 
   it('completes a single-section block, preserves terminal blocks, and activates the next block', () => {

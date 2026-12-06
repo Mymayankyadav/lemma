@@ -93,7 +93,7 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
     if (saved) queryClient.setQueryData<ReaderBook | null>(bookKey, old => lastReadingPosition(old, saved));
   }
   async function saveProgress(change: ProgressChange) {
-    const intent = rememberCrashPlanReading(book.id, query.get('planId'), change);
+    const intent = rememberCrashPlanReading(book.id, query.get('planId'), query.get('blockId'), change);
     const progress = await liveReader.saveProgress(book.id, change);
     queryClient.setQueryData<ReaderBook | null>(bookKey, old => updateBookProgress(old, progress));
     await saveCrashPlanReading(book.id, query.get('planId'), change, intent);

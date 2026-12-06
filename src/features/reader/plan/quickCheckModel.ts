@@ -180,24 +180,41 @@ function sourceQuoteText(source: string) {
   return source ? indexSection({sectionId: 'quote', blocks: sourceQuoteBlocks(source)}).body : '';
 }
 
+function contextMatches(before: string, after: string, prefix: string, suffix: string) {
+  return (!prefix || normalized(before).endsWith(prefix)) && (!suffix || normalized(after).startsWith(suffix));
+}
+
 /** Map Unicode positions in the connector's raw body to a rendered paragraph. */
 function* sourceOffsetHits(sections: readonly IndexedSection[], quote: ReaderQuoteAnchor): Generator<Hit> {
   if (quote.start === undefined) return;
+  const exact = normalized(quote.exact);
+  const prefix = normalized(quote.prefix);
+  const suffix = normalized(quote.suffix);
+  const renderedExact = sourceQuoteText(quote.exact);
   for (const section of sections) {
     const {source, sectionId, layer} = section;
     if (source === undefined) continue;
     const start = utf16Index(source, quote.start);
     const end = utf16Index(source, quote.end);
     if (start === undefined || end === undefined || end < start) continue;
-    if (normalized(quote.exact) && sourceQuoteText(source.slice(start, end)) !== sourceQuoteText(quote.exact)) continue;
+    if (exact && sourceQuoteText(source.slice(start, end)) !== renderedExact) continue;
     let marker = '\uFDD0position\uFDEF';
     while (source.includes(marker)) marker += '\uFDEF';
     const original = indexSection({sectionId, blocks: sourceQuoteBlocks(source)});
     const marked = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, start) + marker + source.slice(start))});
     // Inserting within a markup delimiter can change its grammar. Such a position is not evidence.
     if (normalized(marked.body.replace(marker, '')) !== original.body) continue;
+    const offset = marked.body.indexOf(marker);
+    if (offset < 0) continue;
+    // An unchanged quote can occupy the old offset after a different paragraph moves there.
+    if (!contextMatches(source.slice(0, start), source.slice(end), prefix, suffix)) {
+      const after = normalized(marked.body.slice(offset + marker.length));
+      if (!renderedExact || !after.startsWith(renderedExact) ||
+        !contextMatches(marked.body.slice(0, offset), after.slice(renderedExact.length),
+          sourceQuoteText(quote.prefix) || prefix, sourceQuoteText(quote.suffix) || suffix)) continue;
+    }
     const text = (indexed: IndexedSection, span: Span) => normalized(indexed.body.slice(span.index, span.end).replace(marker, ''));
-    const selected = marked.spans.find(span => marked.body.slice(span.index, span.end).includes(marker));
+    const selected = marked.spans.find(span => offset >= span.index && offset < span.end);
     if (!selected) continue;
     const selectedText = text(marked, selected);
     const matching = (indexed: IndexedSection) => indexed.spans.filter(span =>

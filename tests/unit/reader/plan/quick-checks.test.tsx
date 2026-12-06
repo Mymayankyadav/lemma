@@ -127,6 +127,31 @@ it('leaves an offset unresolved when raw and rendered quote counts disagree', ()
   expect(link({...one, anchor: {exact, prefix: '', suffix: '', start, end: start + [...exact].length}})).toBeNull();
 });
 
+it.each([['Case A.', 'Case B.'], ['**Case A.**', '**Case B.**']])(
+  'prefers the saved paragraph context when a same-length paragraph moves to its raw offset (%s)', (caseA, caseB) => {
+    const exact = 'Finite subcover.';
+    const source = `${caseB} ${exact}\n\n${caseA} ${exact}`;
+    const blocks = [p('first', 'Case B. ' + exact), p('second', 'Case A. ' + exact)];
+    const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+    const start = [...(caseA + ' ')].length;
+    const quote = {exact, prefix: 'Case A.', suffix: '', start, end: start + [...exact].length};
+    expect(link({...one, anchor: quote})).toBe('/read/book/section?layer=original&anchor=second');
+  },
+);
+
+it('keeps a valid raw offset when rendered prefix and suffix match surrounding Markdown', () => {
+  const exact = 'Finite subcover.';
+  const paragraph = '**Case A.** ' + exact + ' **Proof.**';
+  const source = paragraph + '\n\n' + paragraph;
+  const text = 'Case A. ' + exact + ' Proof.';
+  const blocks = [p('first', text), p('second', text)];
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+  const start = [...(paragraph + '\n\n**Case A.** ')].length;
+  const quote = {exact, prefix: 'Case A.', suffix: 'Proof.', start, end: start + [...exact].length};
+  expect(link({...one, anchor: quote})).toBe('/read/book/section?layer=original&anchor=second');
+  expect(link({...one, anchor: {...quote, suffix: 'Example.'}})).toBeNull();
+});
+
 it('links to the written layer containing the quote context and prefers the study layer for shared text', () => {
   const link = makeCheckParagraphLinks('book', [
     {sectionId: 'section', blocks: [p('original', 'Keep the origin inside the curve.')]},

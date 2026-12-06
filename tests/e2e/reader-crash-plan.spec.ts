@@ -252,6 +252,92 @@ test('resumes finishing a plan section after reloading before the reading save r
   await expect(page.getByRole('region', {name: 'Study blocks'}).getByRole('listitem')).toContainText('Done');
 });
 
+for (const previouslyRead of [false, true]) {
+  test(`replanning keeps a partly read checked block after ${previouslyRead ? 'rereading' : 'reading'} a section`, async ({context}) => {
+    const fixture = await crashPlanFixture();
+    const started = testTime();
+    const planId = '77777777-7777-4777-8777-000000000908';
+    const blockId = 'complex-integrals-review';
+    const title = 'Complex integrals review';
+    const progressKey = `${fixture.cauchy.id}:original`;
+    fixture.sections.find(section => section.id === fixture.cauchy.id)!.minutes = {original: 15};
+    fixture.sections.find(section => section.id === fixture.winding.id)!.minutes = {original: 15, crash: 15};
+    if (previouslyRead) {
+      fixture.progress.set(progressKey, {id: fixture.cauchy.id, source_id: fixture.ids.latex,
+        section_id: fixture.cauchy.id, layer: 'original', version: 1, status: 'done', seconds_read: 900});
+    }
+    fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'exam', exam_id: fixture.exam.id, version: 3,
+      minutes: 30, ends_at: new Date(started + 30 * 60_000).toISOString(), blocks: [{
+        id: blockId, title, section_ids: [fixture.cauchy.id, fixture.winding.id], minutes: 30, state: 'doing',
+      }]});
+    fixture.attachCheck(planId);
+    const attached = fixture.plans.get(planId)!;
+    const checkId = attached.blocks[0].check_id;
+    expect(checkId).toBeTruthy();
+
+    const page = await newReaderPage(context, fixture);
+    await page.clock.setFixedTime(started);
+    await page.goto(readerUrl(fixture.ids.latex, fixture.cauchy.id, `?plan=1&planId=${planId}`));
+    const current = page.locator('[aria-current="step"]');
+    const replan = page.getByRole('button', {name: 'Replan'});
+    await expect(current).toContainText(title);
+    if (previouslyRead) {
+      await replan.click();
+      await expect.poll(() => fixture.plans.get(planId)!.version).toBeGreaterThan(attached.version);
+      await expect(current).toContainText('30 min');
+    }
+    await current.getByRole('link', {name: `${fixture.cauchy.title} · Original`, exact: true}).click();
+    await page.getByRole('link', {name: `Next section, ${fixture.winding.title}`}).click();
+    await expect.poll(() => fixture.progress.get(progressKey)?.version ?? 0).toBeGreaterThan(previouslyRead ? 1 : 0);
+    await expect.poll(() => fixture.progress.get(progressKey)?.status).toBe('done');
+    await page.getByRole('link', {name: 'Crash plan'}).click();
+    await expect(page.getByRole('group', {name: checkPrompts.one})).toBeVisible();
+    await page.reload();
+    await expect(current).toContainText(title);
+
+    await page.clock.setFixedTime(started + 15 * 60_000);
+    await replan.click();
+    await expect(page.getByText('15 min left in this plan')).toBeVisible();
+    await expect.poll(() => fixture.plans.get(planId)?.blocks.find(block => block.id === blockId)).toMatchObject({
+      state: 'doing', minutes: 15, check_id: checkId,
+    });
+    await expect(current).toContainText('15 min');
+    await expect(page.getByRole('group', {name: checkPrompts.one})).toBeVisible();
+  });
+}
+
+test('finishing a shared section completes only the plan block opened for reading', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000909';
+  const firstId = 'formula-first-pass';
+  const secondId = 'formula-second-pass';
+  const firstTitle = 'First pass of the formula';
+  const secondTitle = 'Second pass of the formula';
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
+    minutes: 90, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [
+      {id: firstId, title: firstTitle, section_ids: [fixture.formula.id], minutes: 45, state: 'doing'},
+      {id: secondId, title: secondTitle, section_ids: [fixture.formula.id], minutes: 45, state: 'todo'},
+    ]});
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.formula.id, `?plan=1&planId=${planId}`));
+  const current = page.locator('[aria-current="step"]');
+  await expect(current).toContainText(firstTitle);
+  await current.getByRole('link', {name: 'Read Original'}).click();
+  await expect.poll(() => new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('blockId')).toBe(firstId);
+  await page.getByRole('button', {name: 'Finish section'}).click();
+  await expect.poll(() => fixture.plans.get(planId)?.blocks.map(({id, state}) => ({id, state}))).toEqual([
+    {id: firstId, state: 'done'}, {id: secondId, state: 'doing'},
+  ]);
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  const firstBlock = page.getByRole('region', {name: 'Study blocks'}).getByRole('listitem')
+    .filter({has: page.getByRole('heading', {name: firstTitle, exact: true})});
+  await expect(firstBlock).toContainText('Done');
+  await expect(current).toContainText(secondTitle);
+  await expect(current.getByRole('link', {name: 'Read Original'})).toHaveAttribute('href', new RegExp(`blockId=${secondId}(?:&|$)`));
+});
+
 for (const refresh of ['immediate', 'remount'] as const) {
 test(`replaying an old answer receipt preserves the newer answer after ${refresh} retry`, async ({context}) => {
   const fixture = await crashPlanFixture({failAnswerResponseFor: 'loop'});
