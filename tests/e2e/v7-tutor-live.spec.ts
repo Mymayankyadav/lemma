@@ -492,7 +492,15 @@ for(const [scenario,title] of peerDraftScenarios){
     await answer.fill(fresh)
     expect(await stored()).toBe(original)
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')))
+    const pendingClosingWrites=()=>other.evaluate(async name=>{
+     const {held,pending}=await navigator.locks.query()
+     const holder=held?.find(lock=>lock.name===name)
+     return pending?.filter(lock=>lock.name===name&&lock.clientId!==holder?.clientId).length??0
+    },key)
+    await expect.poll(pendingClosingWrites).toBeGreaterThan(0)
     await page.close()
+    // Chromium can report the page closed before its queued request is discarded.
+    await expect.poll(pendingClosingWrites).toBe(0)
     const peerStored=()=>other.evaluate(key=>localStorage.getItem(key),key)
     expect(await peerStored()).toBe(original)
     // The paused clock belongs to the browser context and survives the closed tab.
