@@ -71,6 +71,8 @@ async function lastRead(context: LibraryOwner, { table, ids }: ReadQuery) {
   // Restoring a deleted source reinserts reading rows, but is not a new read.
   const query = db.from('action_changes').select('row_pk,actions!inner(created_at)')
     .eq('actions.user_id', userId).is('actions.undoes', null).eq('table_name', table).not('new', 'is', null);
+  // A later skip/reset changes completion, not the time this book was read.
+  if (table === 'reader_progress') query.in('new->>status', ['reading', 'skimmed', 'done']);
   if (ids.length === 1) query.eq('row_pk', JSON.stringify({ user_id: userId, id: ids[0] }));
   else query.in('row_pk->>id', ids);
   const result = await query.order('action_no', { ascending: false }).limit(1);
@@ -102,8 +104,7 @@ export async function liveLibrary(): Promise<LibraryData> {
   const visibleProgress = progress.filter(row => visible.has(row.source_id));
   const queries: ReadQuery[] = visiblePositions.map(({ id }) => ({ table: 'reader_positions', ids: [id] }));
   const progressBySource = new Map<string, string[]>();
-  for (const { id, source_id, status } of visibleProgress) {
-    if (status === 'unread' || status === 'skipped') continue;
+  for (const { id, source_id } of visibleProgress) {
     const previous = progressBySource.get(source_id);
     if (previous) previous.push(id);
     else progressBySource.set(source_id, [id]);
@@ -149,15 +150,27 @@ export async function sourceSectionAnchors(sourceId: string, includeRetired = fa
   return rows.map(row => row.anchor);
 }
 
-export type IndexedPages = IngestResult & { transcribedPages: number[] };
+export type IndexedPages = IngestResult & { transcribedPages: number[]; legacyTexIndex?: boolean };
 
-export async function existingPages(source: LibrarySource): Promise<IndexedPages> {
+export async function existingPages(source: LibrarySource, inspectNativeIndex = false): Promise<IndexedPages> {
   const { db, userId, verify } = await libraryOwner();
   const pages = await allRows<{ page: number; label: string | null; body: string; transcribed_at: string | null }>((first, last) => db.from('source_pages')
     .select('page,label,body,transcribed_at').eq('user_id', userId).eq('source_id', source.id).order('page').range(first, last));
   verify();
+  let legacyTexIndex = false;
+  if (inspectNativeIndex && /\.(?:tex|latex|ltx)$/i.test(source.filename)) {
+    // A ready text-only Source keeps its raw TeX index when an identical native
+    // original is attached later. Fresh native imports have a derived index.
+    const attached = await db.from('action_changes').select('action_no,actions!inner(user_id)')
+      .eq('actions.user_id', userId).eq('table_name', 'sources').eq('row_pk', JSON.stringify({ id: source.id })).eq('op', 'update')
+      .contains('old', { status: 'ready', storage_path: null })
+      .contains('new', { status: 'ready', storage_path: `${userId}/${source.id}.pdf` }).limit(1);
+    verify();
+    legacyTexIndex = (checked(attached) as unknown[]).length > 0;
+  }
   const pageCount = Math.max(source.pageCount ?? 0, pages.at(-1)?.page ?? 0);
   return { pageCount, outline: source.outline, hasText: pages.some(page => !!page.body.trim()),
+    legacyTexIndex,
     transcribedPages: pages.filter(page => !!page.transcribed_at).map(page => page.page),
     pages: pages.map(({ page, label, body }) => ({ page, label: label ?? String(page), body })) };
 }

@@ -167,11 +167,22 @@ describe('Library model', () => {
         { sectionId: 'first', layer: 'original', state: 'done', readAt: '2026-01-01T10:00:00Z' },
         { sectionId: 'first', layer: 'explained', state: 'done' },
         { sectionId: 'second', layer: 'explained', state: 'skimmed', readAt },
-        { sectionId: 'second', layer: 'crash', state: 'skipped', readAt: '2026-01-05T10:00:00Z' },
+        { sectionId: 'second', layer: 'crash', state: 'skipped' },
       ],
     });
     expect(book.progress).toBe(100);
     expect(book.lastRead).toBe(readAt);
+    expect(recent).toEqual([book]);
+  });
+
+  it.each(['skipped', 'unread'])('keeps a previous read in Continue after its current progress becomes %s', state => {
+    const readAt = '2026-12-05T10:00:00Z';
+    const { books: [book], recent } = libraryBooks({ sources: [source('book', 'book.pdf')],
+      sections: [{ id: 'first', sourceId: 'book', parentId: null, ord: 0, kind: 'section', title: 'First' }],
+      positions: [], layers: [], progress: [{ sectionId: 'first', layer: 'original', state, readAt }],
+    });
+    expect(book.lastRead).toBe(readAt);
+    expect(book.progress).toBe(0);
     expect(recent).toEqual([book]);
   });
 

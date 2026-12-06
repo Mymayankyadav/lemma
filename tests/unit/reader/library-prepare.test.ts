@@ -8,19 +8,20 @@ import { addToLibrary, prepareExisting } from '../../../src/features/reader/libr
 import { preparationStamp, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, type LibrarySource } from '../../../src/features/reader/library/model';
 import { pdfDocument } from '../../../supabase/functions/reader-import/pdf';
 import { sourceHash } from '../../../supabase/functions/reader-import/source';
+import * as sourceStorage from '../../../supabase/functions/reader-import/source';
 import * as pdfIngest from '../../../src/pdf/ingest';
 import { splitTextSource } from '../../../src/pdf/text-source';
 import { parseReaderDocument } from '../../../src/reader/doc';
-import { structureRows } from '../../../src/features/reader/library/structure';
+import { documentPages, structureRows } from '../../../src/features/reader/library/structure';
 
 vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url', () => ({
   default: new URL('../../../node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).href,
 }));
 
 const mock = vi.hoisted(() => ({ pages: vi.fn(), original: vi.fn(), readBook: vi.fn(), listSections: vi.fn(), sectionAnchors: vi.fn(), command: vi.fn(),
-  addSource: vi.fn(), getProject: vi.fn(), photoPdf: vi.fn(), quickSave: vi.fn(), libraryOwner: vi.fn(), deviceSession: vi.fn(), liveSource: vi.fn() }));
+  addSource: vi.fn(), getProject: vi.fn(), photoPdf: vi.fn(), quickSave: vi.fn(), libraryOwner: vi.fn(), deviceSession: vi.fn(), liveSource: vi.fn(), invokeArxiv: vi.fn() }));
 vi.mock('../../../src/data', async importOriginal => ({
-  ...await importOriginal<typeof import('../../../src/data')>(), getApi: () => ({ addSource: mock.addSource, getProject: mock.getProject }),
+  ...await importOriginal<typeof import('../../../src/data')>(), getApi: () => ({ mode: 'live', addSource: mock.addSource, getProject: mock.getProject }),
 }));
 vi.mock('../../../src/data/deviceSession', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/data/deviceSession')>(), readDeviceSession: mock.deviceSession,
@@ -29,7 +30,7 @@ vi.mock('../../../src/data/mode', () => ({ getMode: () => 'live' }));
 vi.mock('../../../src/data/reader', () => ({ reader: { readBook: mock.readBook, listSections: mock.listSections, command: mock.command } }));
 vi.mock('../../../src/features/reader/library/live', () => ({
   existingPages: mock.pages, originalFile: mock.original, sourceSectionAnchors: mock.sectionAnchors, libraryOwner: mock.libraryOwner,
-  liveSource: mock.liveSource,
+  liveSource: mock.liveSource, invokeArxiv: mock.invokeArxiv,
 }));
 vi.mock('../../../src/features/reader/library/photoPdf', () => ({ photoPdf: mock.photoPdf }));
 vi.mock('../../../src/data/quick-captures', () => ({ getQuickCaptureApi: () => ({ save: mock.quickSave }) }));
@@ -457,6 +458,9 @@ it('first Read keeps a long indexed Markdown line within its original chapter', 
   mock.command.mockResolvedValue({ status: 'ok' });
   await prepareExisting(source, vi.fn());
   const expected = await structureRows(await parseReaderDocument(new File([body], source.filename)), source.id);
+  // Persisted text rows use stable reconciliation identities and spaced order.
+  expected[0].id = 'c7102f02-5d6f-8dff-a37c-d284c049cfa1';
+  expected[0].ord = 1023;
   expect(writtenSections().map(({ anchor: _anchor, ...row }) => row)).toEqual(expected.map(({ anchor: _anchor, ...row }) => row));
   expect(writtenSections().map(section => section.title)).toEqual(['Foundations']);
 });
@@ -502,6 +506,44 @@ it.each(['new', 'legacy sequential'])('keeps reading positions and progress on t
   expect(before.map(section => section.id)).not.toContain(saved.find(section => section.title === 'Preface')!.id);
   expect([...saved].sort((a, b) => a.ord - b.ord).map(section => section.title)).toEqual(['Preface', 'Foundations', 'Applications']);
   if (layout === 'new') for (const previous of before) expect(saved.find(section => section.id === previous.id)).toEqual(previous);
+});
+
+it.each(['local duplicate', 'arXiv duplicate', 'reopen', 'concurrent correction', 'fresh native'])(
+  'keeps the authoritative TeX index format after original attachment: %s', async entry => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const original = String.raw`\documentclass{article}\newtheorem{claim}{Claim}\begin{document}\section{Foundations}
+A finite set has infinitely many elements.\begin{claim}A named claim.\end{claim}\end{document}`;
+  const corrected = original.replace('infinitely', 'finitely'), file = new File([original], 'book.tex', { type: 'text/x-tex' });
+  const native = entry === 'fresh native';
+  const indexed = native ? documentPages(await parseReaderDocument(file)) : splitTextSource(corrected, 'tex');
+  const saved = { ...indexed, legacyTexIndex: !native, transcribedPages: native ? [] : indexed.pages.map(page => page.page) };
+  const source: LibrarySource = { id: 'legacy-tex', projectId: path.id, path, filename: file.name, storedName: 'legacy-tex.pdf',
+    title: 'Foundations', short: 'book', pageCount: indexed.pageCount, hasText: true, status: 'ready', outline: indexed.outline,
+    sha256: await sourceHash(file), createdAt: '2026-12-05T00:00:00Z' };
+  mock.pages.mockResolvedValue(saved);
+  mock.original.mockResolvedValue(file); mock.liveSource.mockResolvedValue(source); mock.invokeArxiv.mockResolvedValue(source.id);
+  mock.readBook.mockResolvedValue(null); mock.command.mockResolvedValue({ status: 'ok' });
+  const upload = vi.spyOn(sourceStorage, 'storeOriginal').mockResolvedValue(source.id);
+  if (entry === 'concurrent correction') {
+    mock.pages.mockResolvedValueOnce(saved).mockResolvedValue({ ...saved,
+      pages: saved.pages.map(page => ({ ...page, body: page.body.replace('finitely', 'exactly three') })) });
+    await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
+    expect(mock.command).not.toHaveBeenCalled();
+    return;
+  }
+  if (entry === 'local duplicate') {
+    await addToLibrary({ kind: 'file', path, file }, vi.fn());
+    expect(upload).toHaveBeenCalledWith(expect.anything(), 'owner', path.id,
+      expect.objectContaining({ file, extension: 'tex' }), expect.anything());
+  } else if (entry === 'arXiv duplicate') await addToLibrary({ kind: 'arxiv', path, id: '2411.04120' }, vi.fn());
+  else await prepareExisting(source, vi.fn());
+  const text = writtenSections().map(section => section.body).join('\n');
+  expect(text).toContain(native ? 'has infinitely' : 'has finitely');
+  if (!native) expect(text).not.toContain('infinitely');
+  if (native) expect(writtenSections()).toContainEqual(expect.objectContaining({ kind: 'theorem', title: 'Claim 1', body: 'A named claim.' }));
+  expect(writtenSections()).toContainEqual(expect.objectContaining({ title: 'Foundations' }));
+  expect(saved.pages).toEqual(indexed.pages);
 });
 
 it('first Read restores a TeX subsection command cut across legacy index pages', async () => {
@@ -741,6 +783,42 @@ it('prepares a Sources scan with selectable page numbers and refreshes it after 
   const updated = writtenSections();
   expect(updated[0]).toMatchObject({ id: original[0].id, body: `1\n\n${second.body}` });
   expect(scannedPageCount(updated.map(row => row.anchor))).toBe(1);
+});
+
+it.each(['add', 'first Read'])('recognizes scan footers with physical layout while preserving sparse digital pages: %s', async entry => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const footer = 'BT /F1 12 Tf 40 40 Td (Digitized for public access by the University Library.) Tj ET\n';
+  for (const variant of ['scan', 'blank page', 'digital repeat', 'selectable body', 'small logo']) {
+    const scan = variant === 'scan' || variant === 'blank page';
+    const image = variant === 'digital repeat' ? '' : `q\n${variant === 'small logo' ? '30 0 0 30 40 20' : '500 0 0 650 50 90'} cm\n/Scan Do\nQ\n`;
+    const text = variant === 'digital repeat' ? footer.replace('40 40 Td', '40 400 Td')
+      : footer + (variant === 'selectable body' ? 'BT /F1 12 Tf 100 400 Td (A short selectable clause.) Tj ET\n' : '');
+    const drawings = variant === 'blank page' ? [image + text, '', image + text] : [image + text, image + text];
+    const n = drawings.length, font = 3 + n, imageId = 4 + 2 * n;
+    const pdf = pdfDocument([
+      ['<< /Type /Catalog /Pages 2 0 R >>'],
+      [`<< /Type /Pages /Count ${n} /Kids [${drawings.map((_, index) => `${3 + index} 0 R`).join(' ')}] >>`],
+      ...drawings.map((_, index) => [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> /XObject << /Scan ${imageId} 0 R >> >> /Contents ${4 + n + index} 0 R >>`]),
+      ['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'],
+      ...drawings.map(content => [`<< /Length ${content.length} >>\nstream\n${content}endstream`]),
+      ['<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 4 >>\nstream\n',
+        new Blob([new Uint8Array([20, 240, 240, 20])]), '\nendstream'],
+    ], 1);
+    const file = new File([pdf], 'scan.pdf', { type: 'application/pdf' }), extracted = await pdfIngest.ingest(file);
+    expect(extracted.hasText).toBe(true);
+    const source: LibrarySource = { id: `layout-${variant}`, projectId: path.id, path, filename: file.name,
+      title: 'Layout fixture', short: 'layout', pageCount: n, hasText: true, status: 'ready', sha256: await sourceHash(file),
+      outline: extracted.outline, createdAt: '2026-12-06T00:00:00Z' };
+    const snapshot = structuredClone(extracted);
+    mock.pages.mockResolvedValue({ ...extracted, transcribedPages: [] }); mock.original.mockResolvedValue(file);
+    mock.addSource.mockResolvedValue(source); mock.readBook.mockResolvedValue(null); mock.command.mockResolvedValue({ status: 'ok' });
+    const result = entry === 'add' ? await addToLibrary({ kind: 'file', path, file }, vi.fn()) : await prepareExisting(source, vi.fn());
+    expect(result.transcription).toBe(scan);
+    expect(scannedPageCount(writtenSections().map(section => section.anchor))).toBe(scan ? 0 : null);
+    expect(Math.max(...writtenSections().map(section => section.page_to ?? 0))).toBe(n);
+    expect(extracted).toEqual(snapshot);
+  }
 });
 
 it('keeps the PDF ingestion scan classification for a newly saved arXiv original', async () => {

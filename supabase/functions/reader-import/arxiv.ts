@@ -75,33 +75,75 @@ export interface ArxivFile {
   mime: 'application/pdf' | 'text/x-tex' | 'application/zip' | 'application/gzip';
 }
 
+/** Bounded lexical evidence of a paper, excluding comments and macro definitions. */
 function texProbe() {
-  let found = false, invalid = false, comment = false, escaped = false, word: string | null = null, argument = '';
+  let found = false, invalid = false, comment = false, escaped = false, word: string | null = null;
+  let depth = 0, optional = 0, body = false, visible = false, plain = false;
+  let argument = '', capture = '', value = '';
+  let definitions = 0, definitionDepth = 0, unbracedName = false;
+  const command = (name: string) => {
+    if (definitions) {
+      if (unbracedName && depth === definitionDepth) { definitions--; unbracedName = false; }
+      return;
+    }
+    const groups = /^(?:def|gdef|edef|xdef)$/.test(name) ? 1
+      : /^(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|DeclareMathOperator|newtheorem)$/.test(name) ? 2
+      : /^(?:newenvironment|renewenvironment)$/.test(name) ? 3 : 0;
+    if (groups) {
+      definitions = groups; definitionDepth = depth;
+      unbracedName = /^(?:newcommand|renewcommand|providecommand|DeclareRobustCommand)$/.test(name);
+      return;
+    }
+    if (depth) { if (capture === 'heading') value += name; return; }
+    if (name === 'begin' || name === 'end') argument = name;
+    else if (/^(?:part|chapter|section|subsection|subsubsection)$/.test(name)) argument = 'heading';
+    else if (name === 'document') body = true; // AMS-TeX.
+    else if (name === 'bye' || name === 'enddocument') found ||= visible || plain;
+  };
   const feed = (text: string) => {
     for (const char of text) {
       if (char === '\0') invalid = true;
       if (comment) { if (char === '\n' || char === '\r') comment = false; continue; }
       if (word !== null) {
-        if (/[a-z]/i.test(char)) { word = word.length < 16 ? word + char : 'unsupported-command'; continue; }
-        if (['documentclass', 'documentstyle', 'input', 'bye'].includes(word)) found = true;
-        argument = word === 'begin' || word === 'section' ? '{' : word === 'def' ? '\\' : '';
-        word = null;
-      }
-      if (argument) {
-        if (/\s/.test(char)) continue;
-        if (char === argument) found = true;
-        argument = '';
+        if (/[a-z@]/i.test(char)) { word = word.length < 32 ? word + char : 'unsupported-command'; continue; }
+        command(word); word = null;
       }
       if (escaped) {
         escaped = false;
-        if (/[a-z]/i.test(char)) word = char;
+        if (/[a-z@]/i.test(char)) word = char;
+        else if (body && !definitions && !/\s/.test(char)) visible = true;
         continue;
       }
-      if (char === '%') comment = true;
-      else if (char === '\\') escaped = true;
+      if (char === '%') { comment = true; continue; }
+      if (char === '\\') { escaped = true; continue; }
+      if (!depth && char === '[') { optional++; continue; }
+      if (optional) { if (char === ']') optional--; continue; }
+      if (argument) {
+        if (/\s/.test(char) || char === '*') continue;
+        if (char === '{') { capture = argument; value = ''; }
+        else if (argument === 'end') found ||= visible || plain; // Plain TeX's bare \end.
+        argument = '';
+      }
+      if (char === '{') { if (definitions && depth === definitionDepth) unbracedName = false; depth++; continue; }
+      if (char === '}') {
+        depth = Math.max(0, depth - 1);
+        if (definitions && depth === definitionDepth) definitions--;
+        if (!depth && capture) {
+          if (capture === 'begin' && value.trim() === 'document') body = true;
+          if (capture === 'end' && value.trim() === 'document') { found ||= visible; body = false; }
+          if (capture === 'heading' && value.trim()) found = true;
+          capture = ''; value = '';
+        }
+        continue;
+      }
+      if (capture) { if (value.length < 64) value += char; continue; }
+      if (!definitions && /[\p{L}\p{N}$]/u.test(char)) {
+        if (!depth) plain = true;
+        if (body) visible = true;
+      }
     }
   };
-  return { feed, result: () => { feed('\n'); return found && !invalid; } };
+  return { feed, result: () => { feed('\n'); return !invalid && (found || (body && visible) || (argument === 'end' && plain)); } };
 }
 
 function legacyRendering(bytes: Uint8Array): boolean {
@@ -137,16 +179,19 @@ async function validZipMember(bytes: Uint8Array<ArrayBuffer>, method: number, si
   const stream = new Blob([bytes]).stream();
   const reader = (method === 8 ? stream.pipeThrough(new DecompressionStream('deflate-raw')) : stream).getReader();
   let expanded = 0, crc = 0xffffffff;
+  const probe = texProbe(), decoder = new TextDecoder();
   try {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
       expanded += value.byteLength;
-      if (expanded > size) return false;
+      if (expanded > size) return { valid: false, source: false };
       for (const byte of value) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 0xff];
+      probe.feed(decoder.decode(value, { stream: true }));
     }
-    return expanded === size && ((crc ^ 0xffffffff) >>> 0) === checksum;
-  } catch { return false; }
+    probe.feed(decoder.decode());
+    return { valid: expanded === size && ((crc ^ 0xffffffff) >>> 0) === checksum, source: probe.result() };
+  } catch { return { valid: false, source: false }; }
   finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
 }
 
@@ -163,6 +208,7 @@ async function zipHasSource(bytes: Uint8Array<ArrayBuffer>) {
     if (count > 10_000 || u16(end + 4) || u16(end + 6) || u16(end + 8) !== count || directoryEnd > end)
       throw new Error('Unsupported ZIP directory.');
     let offset = directory, expanded = 0;
+    const seen = new Set<string>();
     for (let entry = 0; entry < count; entry++) {
       if (offset + 46 > directoryEnd || u32(offset) !== 0x02014b50) throw new Error('Truncated ZIP directory.');
       const flags = u16(offset + 8), method = u16(offset + 10), checksum = u32(offset + 16);
@@ -178,8 +224,10 @@ async function zipHasSource(bytes: Uint8Array<ArrayBuffer>) {
       const start = local + 30 + u16(local + 26) + u16(local + 28);
       if (start + packed > directory || (method === 0 && packed !== size)) continue;
       expanded += size;
-      if (size > 0 && /\.(?:tex|ltx|latex)$/i.test(path) &&
-          await validZipMember(bytes.subarray(start, start + packed), method, size, checksum)) return true;
+      if (!seen.has(path) && /\.(?:tex|ltx|latex)$/i.test(path)) {
+        const member = await validZipMember(bytes.subarray(start, start + packed), method, size, checksum);
+        if (member.valid) { seen.add(path); if (member.source) return true; }
+      }
     }
     return false;
   } catch { return false; }
@@ -192,7 +240,7 @@ async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): 
   const limit = 4 * MAX_ARXIV_BYTES;
   // Inspect headers without retaining expanded member bodies. This shares the
   // document reader's expansion ceiling even for a highly compressed e-print.
-  const consume = async (length: number, output?: Uint8Array): Promise<number> => {
+  const consume = async (length: number, output?: Uint8Array, inspect?: (bytes: Uint8Array) => void): Promise<number> => {
     let size = 0;
     while (size < length) {
       if (offset === chunk.length) {
@@ -204,7 +252,9 @@ async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): 
         offset = 0;
       }
       const take = Math.min(chunk.length - offset, length - size);
-      output?.set(chunk.subarray(offset, offset + take), size);
+      const part = chunk.subarray(offset, offset + take);
+      output?.set(part, size);
+      inspect?.(part);
       offset += take;
       size += take;
     }
@@ -228,6 +278,7 @@ async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): 
       probe.feed(decoder.decode());
       return probe.result() ? 'tex.gz' : null;
     }
+    const seen = new Set<string>();
     const text = (start: number, end: number) => new TextDecoder().decode(header.subarray(start, end)).split('\0', 1)[0];
     for (let entry = 0; entry < 10_000; entry++) {
       if (header.every(byte => byte === 0)) return null;
@@ -238,15 +289,21 @@ async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): 
       if (!Number.isSafeInteger(size) || padded > limit) throw new Error('Invalid archive member size.');
       const name = [text(345, 500), text(0, 100)].filter(Boolean).join('/');
       const path = archivePath(name);
-      if (path && size > 0 && (header[156] === 0 || header[156] === 48) && /\.(?:tex|ltx|latex)$/i.test(path)) {
-        // The reader requires the entire padded member and a valid gzip stream.
-        // A promising header alone can still describe an empty/truncated archive.
-        if (await consume(padded) !== padded) return null;
-        await consume(limit);
-        return 'tar.gz';
-      }
-      if (await consume(padded) !== padded || await consume(header.length, header) !== header.length)
-        throw new Error('Truncated source archive.');
+      const regular = path && (header[156] === 0 || header[156] === 48);
+      const candidate = regular && !seen.has(path) && /\.(?:tex|ltx|latex)$/i.test(path);
+      if (regular) seen.add(path);
+      if (candidate) {
+        const probe = texProbe(), decoder = new TextDecoder();
+        if (await consume(size, undefined, part => probe.feed(decoder.decode(part, { stream: true }))) !== size ||
+            await consume(padded - size) !== padded - size) return null;
+        probe.feed(decoder.decode());
+        if (probe.result()) {
+          // Verify the complete gzip stream even after finding a readable member.
+          await consume(limit);
+          return 'tar.gz';
+        }
+      } else if (await consume(padded) !== padded) return null;
+      if (await consume(header.length, header) !== header.length) throw new Error('Truncated source archive.');
     }
     throw new Error('Archive entry limit exceeded.');
   } catch { return null; }

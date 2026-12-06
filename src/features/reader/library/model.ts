@@ -190,7 +190,7 @@ function savedBooks(data: LibraryData): LibraryBook[] {
     if (!numberedChapters.length) for (const section of chapters) chapterIds.add(section.id);
     const position = positions.get(source.id);
     const progressRows = sections.flatMap(section => progress.get(section.id) ?? []);
-    const latest = (readingHistory.get(source.id) ?? []).filter(row => row.readAt && row.state !== 'unread' && row.state !== 'skipped')
+    const latest = (readingHistory.get(source.id) ?? []).filter(row => row.readAt)
       .sort((a, b) => compareReadTimes(a.readAt ?? '', b.readAt ?? '')).at(-1);
     const lastRead = [position?.readAt, latest?.readAt].flatMap(value => value ? [value] : []).sort(compareReadTimes).at(-1) ?? null;
     const currentLayer = position?.layer ?? latest?.layer ?? 'original';

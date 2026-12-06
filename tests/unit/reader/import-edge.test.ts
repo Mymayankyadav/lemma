@@ -217,6 +217,45 @@ describe('reader-import', () => {
     if (encoding === 'gzip') expect(file.bytes).toEqual(bytes);
   });
 
+  it.each(['raw', 'gzip', 'tar.gz', 'decoded tar', 'stored zip', 'deflated zip'])(
+    'falls back for auxiliary-only TeX even when it contains nested document markers: %s', async encoding => {
+    const macros = String.raw`% Auxiliary commands for paper.ps
+\documentclass{article}
+\newcommand{\headingexample}{\section{Fake}}
+\def\example{\begin{document}Fake text.\end{document}}
+\input macros
+`;
+    const tar = sourceTar({ 'paper.ps': '%!PS-Adobe-3.0\nshowpage\n', 'macros.tex': macros });
+    const bytes = encoding === 'raw' ? new TextEncoder().encode(macros)
+      : encoding === 'gzip' ? new Uint8Array(gzipSync(macros))
+      : encoding === 'tar.gz' ? new Uint8Array(gzipSync(tar)) : encoding === 'decoded tar' ? tar
+      : sourceZip('macros.tex', macros, encoding === 'deflated zip' ? 8 : 0);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes))
+      .mockResolvedValueOnce(new Response('%PDF-1.4 fallback', { headers: { 'Content-Type': 'application/pdf' } }));
+    expect((await downloadArxiv('hep-th/9601001', fetch)).extension).toBe('pdf');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(String(fetch.mock.calls[1][0])).toBe('https://arxiv.org/pdf/hep-th/9601001');
+  });
+
+  it('continues past an auxiliary TeX member to a real paper without changing the archive', async () => {
+    const tar = sourceTar({ 'macros.tex': String.raw`\newcommand{\x}{x+y}`, 'paper.tex': paper });
+    const bytes = new Uint8Array(gzipSync(tar));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(bytes));
+    expect(await downloadArxiv('2411.04120', fetch)).toMatchObject({ extension: 'tar.gz', bytes });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    String.raw`A plain TeX paper with a readable body.\bye`,
+    String.raw`\input amstex\document A legacy AMS-TeX paper.\enddocument`,
+    String.raw`\documentstyle{article}\begin{document}A LaTeX 2.09 paper.\end{document}`,
+  ])('retains readable legacy TeX source: %s', async body => {
+    const bytes = new Uint8Array(gzipSync(body));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(bytes));
+    expect(await downloadArxiv('hep-th/9601001', fetch)).toMatchObject({ extension: 'tex.gz', bytes });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it.each(['missing member', 'partial member', 'missing padding', 'corrupt gzip'])(
     'fetches the PDF when an e-print tar cannot supply its promised TeX: %s', async damage => {
     const tar = sourceTar({ 'paper.tex': paper });

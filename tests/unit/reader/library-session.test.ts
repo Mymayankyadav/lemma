@@ -88,6 +88,28 @@ it.each(['rendered PDF', 'native TeX'])('reopens a legacy TeX source with its ac
   expect(file?.type).toBe(kind === 'native TeX' ? 'text/x-tex' : 'application/pdf');
 });
 
+it.each([true, false])('identifies a legacy raw TeX index from its owner-scoped attachment history: %s', async legacy => {
+  transport.mockImplementation(async input => {
+    const url = new URL(String(input)), table = url.pathname.split('/').at(-1);
+    if (table === 'source_pages') return Response.json([{ page: 1, label: '1', body: '\\section{Sets} Corrected text.', transcribed_at: '2026-12-05T00:00:00Z' }]);
+    expect(table).toBe('action_changes');
+    expect(url.searchParams.get('actions.user_id')).toBe(`eq.${owner}`);
+    expect(url.searchParams.get('table_name')).toBe('eq.sources');
+    expect(url.searchParams.get('row_pk')).toBe(`eq.${JSON.stringify({ id: sourceId })}`);
+    expect(url.searchParams.get('op')).toBe('eq.update');
+    expect(url.searchParams.get('old')).toBe('cs.' + JSON.stringify({ status: 'ready', storage_path: null }));
+    expect(url.searchParams.get('new')).toBe('cs.' + JSON.stringify({ status: 'ready', storage_path: `${owner}/${sourceId}.pdf` }));
+    return Response.json(legacy ? [{ action_no: 1 }] : []);
+  });
+  const { existingPages } = await import('../../../src/features/reader/library/live');
+  const pages = await existingPages({ id: sourceId, projectId: 'path', path: { id: 'path', slug: 'logic', title: 'Logic' },
+    filename: 'notes.tex', storedName: `${sourceId}.pdf`, title: 'Notes', short: 'notes', status: 'ready', pageCount: 1,
+    hasText: true, outline: [], createdAt: '2026-12-05T00:00:00Z' }, true);
+  expect(pages.legacyTexIndex).toBe(legacy);
+  expect(pages.transcribedPages).toEqual([1]);
+  expect(pages.pages[0].body).toBe('\\section{Sets} Corrected text.');
+});
+
 it.each(['position', 'progress', 'retired progress'])('keeps the original last-read date and Continue order after a deleted book’s %s is restored', async reading => {
   const oldRead = '2026-12-02T00:00:00Z', newerRead = '2026-12-03T00:00:00Z', restored = '2026-12-05T00:00:00Z';
   const newerId = '55555555-5555-4555-8555-555555555555';
@@ -124,6 +146,39 @@ it.each(['position', 'progress', 'retired progress'])('keeps the original last-r
   const { books, recent } = libraryBooks(await liveLibrary());
   expect(books.find(book => book.source.id === sourceId)?.lastRead).toBe(oldRead);
   expect(recent.map(book => book.source.id)).toEqual([newerId, sourceId]);
+});
+
+it.each(['skipped', 'unread'])('keeps the actual read date after marking progress %s, without treating that change as a read', async status => {
+  const readAt = '2026-12-05T00:00:00Z', changedAt = '2026-12-06T00:00:00Z';
+  const neverId = '55555555-5555-4555-8555-555555555555';
+  const sources = [sourceId, neverId].map(id => ({ ...source, id, project_id: 'path', filename: 'book.pdf',
+    page_count: 1, has_text: true, outline: [] }));
+  const progress = [sourceId, neverId].map(id => ({ id: `${id}-progress`, source_id: id, section_id: `${id}-section`,
+    layer: 'original', status }));
+  const sections = progress.map(row => ({ id: row.section_id, source_id: row.source_id, parent_id: null,
+    ord: 0, kind: 'section', title: 'Introduction', active: true }));
+  const events = [
+    { row_pk: { user_id: owner, id: progress[0].id }, table_name: 'reader_progress', action_no: 1,
+      new: { ...progress[0], status: 'done' }, actions: { created_at: readAt, undoes: null } },
+    ...progress.map((row, index) => ({ row_pk: { user_id: owner, id: row.id }, table_name: 'reader_progress', action_no: index + 2,
+      new: row, actions: { created_at: changedAt, undoes: null } })),
+  ];
+  const tables: Record<string, unknown[]> = { sources, reader_sections: sections, reader_layers: [], reader_positions: [], reader_progress: progress };
+  transport.mockImplementation(async input => {
+    const url = new URL(String(input)), table = url.pathname.split('/').at(-1)!;
+    if (table !== 'action_changes') return Response.json(tables[table] ?? []);
+    expect(url.searchParams.get('new->>status')).toBe('in.(reading,skimmed,done)');
+    expect(url.searchParams.get('actions.undoes')).toBe('is.null');
+    const id = JSON.parse(url.searchParams.get('row_pk')!.slice(3)).id;
+    return Response.json(events.filter(event => event.row_pk.id === id && ['reading', 'skimmed', 'done'].includes(event.new.status))
+      .sort((a, b) => b.action_no - a.action_no).slice(0, 1));
+  });
+  const { liveLibrary } = await import('../../../src/features/reader/library/live');
+  const { libraryBooks } = await import('../../../src/features/reader/library/model');
+  const { books, recent } = libraryBooks(await liveLibrary());
+  expect(books.find(book => book.source.id === sourceId)).toMatchObject({ lastRead: readAt, progress: 0 });
+  expect(books.find(book => book.source.id === neverId)?.lastRead).toBeNull();
+  expect(recent.map(book => book.source.id)).toEqual([sourceId]);
 });
 
 it('keeps a retired preparation marker available without showing its retired chapter', async () => {

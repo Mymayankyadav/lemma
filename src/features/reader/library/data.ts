@@ -13,6 +13,7 @@ import { documentPages, indexedText, markScanSections, pdfStructure, readerInput
 import { bookKind, importTitle, originalSectionAnchor, preparationStamp, scannedPageCount, sourceUploadKind, uploadKind, uploadProblem, type LibraryData, type LibrarySource, type PathChoice } from './model';
 import type { AddRequest } from './AddBook';
 import { existingPages, invokeArxiv, libraryOwner, liveLibrary, liveSource, originalFile, sourceSectionAnchors, type IndexedPages } from './live';
+import { ambiguousPdfText, hasScannedBody } from './pdfScan';
 
 type Stage = 'fetching' | 'reading' | 'saving';
 type Update = (stage: Stage, title?: string) => void;
@@ -104,7 +105,8 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
     // Only repair our own committed outline. A subsequent editor's structure wins.
     let writtenVersion = await preparationVersion(sourceId, stamp.operationId, verify);
     verify();
-    if (writtenVersion === version) return !needsCoverage && stamp.fingerprint === verifyContent.fingerprint;
+    if (writtenVersion === version) return !needsCoverage && !(previous === null && scanPages !== undefined) &&
+      stamp.fingerprint === verifyContent.fingerprint;
     // Deletion-only writes preserve every surviving anchor. Their deterministic
     // receipts extend the last stamped write without invalidating chapter layers.
     while (writtenVersion !== null && writtenVersion < version) {
@@ -156,7 +158,7 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
       if (!previous) continue;
       const plain = originalSectionAnchor(section.anchor), old = originalSectionAnchor(previous.anchor);
       // A correction elsewhere must not change this digital chapter's anchor.
-      const unchangedDigital = scannedPageCount([old]) === null && plain.startsWith('lemma:scanned-pdf:section:0:') &&
+      const unchangedDigital = (scanPages?.length ?? 0) > 0 && scannedPageCount([old]) === null && plain.startsWith('lemma:scanned-pdf:section:0:') &&
         plain.slice('lemma:scanned-pdf:section:0:'.length) === old && same(section, previous, true);
       const unchangedText = (document.format === 'markdown' || document.format === 'latex') && same(section, previous, true);
       if (unchangedDigital || unchangedText || same(section, previous)) Object.assign(section, Object.fromEntries(
@@ -289,6 +291,11 @@ async function addLocal(request: Extract<AddRequest, { kind: 'file' }>, update: 
     verify();
     sourceId = await storeOriginal(db, userId, path.id, { file, filename: file.name, title, extension: native }, extracted);
     verifyOwner();
+    if (native === 'tex') {
+      const source = await liveSource(sourceId);
+      verify();
+      return prepareSource({ ...source, path }, update, verify, file);
+    }
   } else {
     // The demo Sources adapter accepts text uploads and keeps their extracted pages in memory.
     const upload = api.mode === 'demo' && native && !textKind(file)
@@ -303,8 +310,8 @@ async function addLocal(request: Extract<AddRequest, { kind: 'file' }>, update: 
   return { sourceId, transcription: document === null };
 }
 
-async function sourcePages(source: LibrarySource): Promise<IndexedPages> {
-  if (getMode() === 'live') return existingPages(source);
+async function sourcePages(source: LibrarySource, inspectNativeIndex = false): Promise<IndexedPages> {
+  if (getMode() === 'live') return existingPages(source, inspectNativeIndex);
   const api = getApi(), pages: IngestResult['pages'] = [];
   const transcribedPages: number[] = [];
   for (let page = 1; page <= (source.pageCount ?? 0); page++) {
@@ -341,7 +348,10 @@ async function fromPdfOriginal(source: LibrarySource, file: File, verify: () => 
       ...(logicalIndex ? { preserveIndex: true } : { originalPageCount: full.pageCount }) });
   verifyOwner();
   if (!completed) throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
-  return { ...await preparedPdf(full.hasText, complete),
+  const scannedBody = !saved.transcribedPages.length && full.hasText && ambiguousPdfText(full.pages)
+    ? await hasScannedBody(file).catch(() => false) : false;
+  verify();
+  return { ...await preparedPdf(full.hasText, complete, scannedBody),
     verifyContent: { ...await transcriptionGuard(current, saved, verify), physicalPageCount: full.pageCount } };
 }
 
@@ -376,24 +386,29 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   const storedPdfPages = sourceUploadKind(source) === 'pdf' && (source.pageCount !== null || indexed !== undefined);
   let prepared: PreparedFile;
   if (readPdfOriginal) {
-    const file = await originalFile(source);
+    const file = original ?? await originalFile(source);
     verify();
     if (!file) throw new LemmaError('invalid', 'The original upload is unavailable. Try again.');
     prepared = await fromPdfOriginal(source, file, verify);
   } else if (getMode() === 'live' && !storedPdfPages && (kind === 'arxiv' || kind === 'epub' || kind === 'latex')) {
-    const file = await originalFile(source);
+    const file = original ?? await originalFile(source);
     verify();
     if (file && uploadKind(file) === 'pdf') prepared = await fromPdfOriginal(source, file, verify);
     else if (file) {
-      const parsed = await parseFile(file);
-      prepared = parsed;
-      if (parsed.document && !parsed.document.sections.length) throw unreadable();
-      if (source.pageCount === null) {
-        verify();
-        const { db, userId, verify: verifyOwner } = await libraryOwner();
-        verify();
-        await saveSourceText(db, userId, source.id, parsed.extracted);
-        verifyOwner();
+      const saved = extension(file) === 'tex' ? await sourcePages(source, true) : undefined;
+      verify();
+      if (saved?.legacyTexIndex) prepared = await fromSourcePages(source, verify, saved);
+      else {
+        const parsed = await parseFile(file);
+        prepared = parsed;
+        if (parsed.document && !parsed.document.sections.length) throw unreadable();
+        if (source.pageCount === null) {
+          verify();
+          const { db, userId, verify: verifyOwner } = await libraryOwner();
+          verify();
+          await saveSourceText(db, userId, source.id, parsed.extracted);
+          verifyOwner();
+        }
       }
     } else prepared = await fromSourcePages(source, verify, indexed, original, uploadedMarkdown);
   } else prepared = await fromSourcePages(source, verify, indexed, original, uploadedMarkdown);
@@ -434,9 +449,9 @@ function mergePdfPages(full: IngestResult, saved: IndexedPages, useSavedOutline 
     outline: full.outline.length ? full.outline : useSavedOutline ? saved.outline.filter(item => physical(item.page)) : [] };
 }
 
-async function preparedPdf(hasOriginalText: boolean, extracted: IndexedPages): Promise<PreparedFile> {
+async function preparedPdf(hasOriginalText: boolean, extracted: IndexedPages, scannedBody = false): Promise<PreparedFile> {
   // Selectable footers do not turn a scan into a digital text source.
-  const scan = !hasOriginalText || !extracted.hasText || extracted.transcribedPages.length > 0;
+  const scan = scannedBody || !hasOriginalText || !extracted.hasText || extracted.transcribedPages.length > 0;
   const scanPages = scan ? extracted.transcribedPages : undefined;
   return { document: await pdfStructure(extracted), scanPages, transcription: scanPages?.length === 0 };
 }
@@ -460,7 +475,17 @@ async function fromSourcePages(source: LibrarySource, verify: () => void, indexe
         extracted = mergePdfPages(full, extracted);
       }
     }
-    return { ...await preparedPdf(source.hasText, extracted), verifyContent };
+    let scannedBody = false;
+    if (!transcribed.size && source.hasText && extracted.hasText && ambiguousPdfText(extracted.pages)) {
+      // Layout is extra evidence; an unavailable original must not hide an indexed book.
+      try {
+        const file = original ?? (getMode() === 'live' ? await originalFile(source) : null);
+        verify();
+        if (file) scannedBody = await hasScannedBody(file);
+      } catch { /* Keep the usable index when optional layout inspection is unavailable. */ }
+      verify();
+    }
+    return { ...await preparedPdf(source.hasText, extracted, scannedBody), verifyContent };
   }
   if (!extracted.hasText) return { document: null, transcription: true };
   const kind = textKind({ name: source.filename, type: '' });
