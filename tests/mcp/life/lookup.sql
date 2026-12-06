@@ -58,9 +58,9 @@ returns jsonb language sql as $$
     from lookup_test f join life_test.owners o on o.id = f.owner
 $$;
 create function pg_temp.lookup_result(result jsonb,p_signature bytea default decode('3006020101020102','hex'),
-  version_delta bigint default 0)
+  version_delta bigint default 0,key_override text default null)
 returns boolean language sql as $$
-  select public.life_record_phone_result(f.owner,o.session_id,f.task,k.key_id,date_trunc('second',c.claimed_at),
+  select public.life_record_phone_result(f.owner,o.session_id,f.task,coalesce(key_override,k.key_id),date_trunc('second',c.claimed_at),
     result->>'outcome',result,c.version+version_delta,sha256(convert_to(result::text,'UTF8')),p_signature)
     from lookup_test f join life_test.owners o on o.id = f.owner
     join public.life_device_keys k on (k.user_id,k.app_device_id,k.purpose) = (f.owner,f.phone,'device')
@@ -131,6 +131,56 @@ insert into public.app_devices(user_id,id,device_key,platform,label)
 set local role authenticated;
 select life_test.claim('security-fixture');
 select public.life_register_device_key(other_phone,'device',:'replacement_public_key') from lookup_test;
+savepoint lookup_replace_revoked_phone;
+select life_test.ok(not public.life_lookup_source_register(other_phone,'sample-shop','search','recipe-fixture','Sample shop',
+  'https://reference.fixture.invalid'),'a second active phone cannot take the registered recipe') from lookup_test;
+set local role service_role;
+select life_test.ok(public.life_phone_decide_access(owner,phone,approval,true,null),
+  'the original phone approves its registered recipe') from lookup_test;
+update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_phone_command(phone,task,1) is not null,'the original phone claims the Lookup') from lookup_test;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_result('{"outcome":"done","summary":"Old phone result"}'),
+  'the original phone stores a signed result');
+set local role authenticated;
+select life_test.claim('security-fixture');
+select public.life_revoke_device_keys(phone) from lookup_test;
+set local role service_role;
+select life_test.ok(public.life_mcp_status(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid())#>'{value,sources}' = '[]'::jsonb,
+  'revocation removes the old recipe from discovery') from lookup_test;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_lookup_source_register(other_phone,'sample-shop','search','recipe-fixture','Sample shop',
+  'https://reference.fixture.invalid'),'a replacement phone can register after revocation') from lookup_test;
+reset role;
+select life_test.ok(exists (select 1 from lemma_life.lookup_recipes r join lemma_life.lookup_approved_recipes a
+  on (a.user_id,a.source,a.action) = (r.user_id,r.source,r.action)
+  where (r.user_id,r.device_id,a.device_id,a.request_id) = (f.owner,f.other_phone,f.phone,f.approval)
+    and r.registration_id <> a.registration_id),'replacement rotates the recipe registration') from lookup_test f;
+set local role service_role;
+select life_test.ok(public.life_mcp_status(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid())#>'{value,sources}' @>
+    '[{"source":"sample-shop","actions":["search"]}]','discovery lists the replacement phone recipe') from lookup_test;
+select life_test.ok(public.life_lookup_release(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),task,
+  '{"outcome":"done","summary":"Old phone result"}',true) = '{"code":"denied"}',
+  'replacement does not release a result signed by the revoked phone') from lookup_test;
+select pg_temp.lookup_begin('sample-shop') as replacement_request \gset
+select life_test.ok(:'replacement_request'::jsonb->>'code' = 'waiting_for_owner'
+  and (:'replacement_request'::jsonb#>>'{details,requestId}')::uuid <> approval,
+  'the replacement registration requires a fresh approval') from lookup_test;
+select life_test.ok(public.life_phone_decide_access(owner,other_phone,(:'replacement_request'::jsonb#>>'{details,requestId}')::uuid,true,null),
+  'the replacement phone approves its fresh window') from lookup_test;
+update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_phone_command(other_phone,task,1)->>'device_id' = other_phone::text,
+  'the fresh window queues its command on the replacement phone') from lookup_test;
+rollback to savepoint lookup_replace_revoked_phone;
+release savepoint lookup_replace_revoked_phone;
 select life_test.ok(public.life_lookup_source_register(other_phone,'other-source','search','recipe-fixture','Other source',
   'https://reference.fixture.invalid'),'the second phone registers a distinct source') from lookup_test;
 select life_test.ok(not (public.life_phone_pending_access(other_phone) @> jsonb_build_array(jsonb_build_object('id',approval)))
@@ -382,6 +432,91 @@ select life_test.ok(pg_temp.lookup_read() @> '{"code":"needs_you","details":{"ta
   'owner_required maps to needs_you with terminal task metadata');
 rollback to savepoint lookup_owner_required;
 release savepoint lookup_owner_required;
+
+savepoint lookup_session_authority;
+set local role service_role;
+update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
+update public.life_browser_sessions s set state = 'paused',pause_reason = 'owner_touch'
+  from lookup_test f where (s.user_id,s.id) = (f.owner,f.task);
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(task is not null and public.life_phone_command(phone,task,1) is null,
+  'a paused Lookup quietly refuses the claim') from lookup_test;
+set local role service_role;
+update public.life_browser_sessions s set state = 'active',pause_reason = null
+  from lookup_test f where (s.user_id,s.id) = (f.owner,f.task);
+set local role authenticated;
+select life_test.ok(public.life_phone_command(phone,task,1) is not null,'the resumed Lookup can claim') from lookup_test;
+set local role service_role;
+update public.life_browser_sessions s set state = 'paused',pause_reason = 'owner_touch'
+  from lookup_test f where (s.user_id,s.id) = (f.owner,f.task);
+select life_test.ok(pg_temp.lookup_command() is null
+  and not pg_temp.lookup_result('{"outcome":"done","summary":"Paused content"}'),
+  'pause closes authority and upload even after the phone claimed');
+update public.life_browser_sessions s set state = 'active',pause_reason = null
+  from lookup_test f where (s.user_id,s.id) = (f.owner,f.task);
+reset role;
+select coalesce((select a.seen_at from lemma_life.mcp_phone_activity a
+  where (a.user_id,a.device_key_id) = (c.user_id,c.device_key_id)),'-infinity') as activity_before
+  from lookup_test f join public.life_device_commands c on (c.user_id,c.id) = (f.owner,f.task) \gset
+set local role service_role;
+select life_test.ok(not pg_temp.lookup_result('{"outcome":"pending","task_ref":"lookup-activity"}',key_override => repeat('f',64)),
+  'a result from a different key is refused');
+reset role;
+select life_test.ok(coalesce((select a.seen_at from lemma_life.mcp_phone_activity a
+  where (a.user_id,a.device_key_id) = (c.user_id,c.device_key_id)),'-infinity') = :'activity_before'::timestamptz,
+  'the refused key does not refresh phone activity')
+  from lookup_test f join public.life_device_commands c on (c.user_id,c.id) = (f.owner,f.task);
+set local role service_role;
+select life_test.ok(pg_temp.lookup_result('{"outcome":"pending","task_ref":"lookup-activity"}'),
+  'an active signed pending update is accepted');
+reset role;
+select life_test.ok((select a.seen_at from lemma_life.mcp_phone_activity a
+  where (a.user_id,a.device_key_id) = (c.user_id,c.device_key_id)) = greatest(c.claimed_at,:'activity_before'::timestamptz),
+  'the signed pending reply records the bounded phone completion time')
+  from lookup_test f join public.life_device_commands c on (c.user_id,c.id) = (f.owner,f.task);
+delete from lemma_life.mcp_phone_activity a using lookup_test f,public.life_device_commands c
+  where (c.user_id,c.id) = (f.owner,f.task) and (a.user_id,a.device_key_id) = (c.user_id,c.device_key_id);
+set local role service_role;
+select life_test.ok(pg_temp.lookup_result('{"outcome":"done","summary":"Active content"}'),
+  'an active signed terminal result is stored');
+reset role;
+select life_test.ok(a.seen_at = r.completed_at,'the newly stored terminal result records phone activity')
+  from lookup_test f join public.life_device_commands c on (c.user_id,c.id) = (f.owner,f.task)
+  join public.life_device_results r on (r.user_id,r.command_id) = (c.user_id,c.id)
+  left join lemma_life.mcp_phone_activity a on (a.user_id,a.device_key_id) = (c.user_id,c.device_key_id);
+savepoint lookup_owner_end;
+set local role service_role;
+update public.life_browser_sessions s set ended_at = clock_timestamp(),end_reason = 'owner'
+  from lookup_test f where (s.user_id,s.id) = (f.owner,f.task);
+select life_test.ok(pg_temp.lookup_command() is null
+  and not pg_temp.lookup_result('{"outcome":"done","summary":"Active content"}'),
+  'an ended Lookup refuses result authority and a result retry');
+select gen_random_uuid() as ended_release_key \gset
+select life_test.ok(public.life_lookup_poll(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,task) = '{"state":"closed"}'::jsonb
+  and public.life_lookup_release(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+    extract(epoch from now()+interval '2 minutes')::bigint,:'ended_release_key',task,
+    '{"outcome":"done","summary":"Active content"}',true) = '{"code":"denied"}'::jsonb,
+  'owner end closes polling and withholds a stored signed result while the grant is live') from lookup_test;
+reset role;
+select life_test.ok(exists (select 1 from lemma_life.mcp_call_details d where (d.user_id,d.request_key,d.tool,d.outcome) =
+  (f.owner,:'ended_release_key'::uuid,'lookup','denied')),'the ended release records a denial receipt') from lookup_test f;
+rollback to savepoint lookup_owner_end;
+release savepoint lookup_owner_end;
+set local role service_role;
+select gen_random_uuid() as active_release_key \gset
+select life_test.ok(public.life_lookup_poll(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,task)->>'state' = 'result'
+  and public.life_lookup_release(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+    extract(epoch from now()+interval '2 minutes')::bigint,:'active_release_key',task,
+    '{"outcome":"done","summary":"Active content"}',true)#>>'{value,wire,summary}' = 'Active content',
+  'a completed Lookup still returns its signed result while the session is active') from lookup_test;
+reset role;
+select life_test.ok(exists (select 1 from lemma_life.mcp_call_details d where (d.user_id,d.request_key,d.tool,d.outcome) =
+  (f.owner,:'active_release_key'::uuid,'lookup','complete')),'the active release records a complete receipt') from lookup_test f;
+rollback to savepoint lookup_session_authority;
+release savepoint lookup_session_authority;
 
 savepoint lookup_receipt_operations;
 reset role;
