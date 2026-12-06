@@ -38,6 +38,8 @@ The seventh review added regressions for passwords in URI userinfo, single-use a
 
 The eighth review added neutral-subject mail regressions for provider names and punctuation between a short code and its label. It also restored Android group loosening when Core has no scoped override and the native group rows agree. Known Core priors retain precedence; conflicting or invalid native decisions do not authorize a write. The returned phone proof still goes through the existing enrollment, revision and signature checks.
 
+The ninth review added a private, hashed mail redaction marker so replacing or deleting a snippet cannot expose a credential through the retained Activity copy. Its lifecycle fixture checks 14 audited reads, owner storage, expiry, private access and account deletion. Android edits to unset Core rules now let A9 classify the exact native scope. An exact proofless commit displays as a scoped “On this phone” choice and makes no Core write; signed edits retain the verified upload path. A newer native commit invalidates an older retained proof for that scoped rule, while an unchanged retry still performs one native commit.
+
 The requested `life-mcp.mjs` replay could not import `tsx`; `life-embedding.mjs` could not start Docker; and `oauth-client-realtime.mjs` could not import PGlite. The checkout has no installed project npm dependencies and started with about 127 MB free. Vitest, TypeScript and the project Playwright runner therefore remain for CI, including the PostgreSQL race and browser regressions added in this continuation. The design-kit check stops at missing TypeScript. Device tests not runnable here (no KVM). No suite or assertion was skipped or relaxed in the committed tests.
 
 ### Phone integration boundary
