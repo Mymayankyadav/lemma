@@ -74,7 +74,7 @@ describe('live tutor persistence',()=>{
   const recovered=await reopened.resume(undefined,true)
   expect(recovered.head.lastSequence).toBe(2)
   expect(recovered.outbox).toEqual([])
-  expect(recovered.reconciled).toEqual([{operation:'start',status:'submitted',text:draft.question,turnId:undefined}])
+  expect(recovered.reconciled).toEqual([{operationId:'same-id',operation:'start',status:'submitted',text:draft.question,turnId:undefined}])
   const calls=rpc.mock.calls.filter(call=>call[0]==='tutor_owner_command')
   expect(calls).toHaveLength(2);expect(calls[0][1]).toEqual(calls[1][1])
  })

@@ -95,6 +95,11 @@ public final class SessionStore {
         prefs(context).edit().clear().apply();
     }
 
+    static boolean hasSavedSession(Context context) {
+        SharedPreferences saved = prefs(context);
+        return saved.contains("iv") || saved.contains("data");
+    }
+
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
