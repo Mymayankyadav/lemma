@@ -37,6 +37,13 @@ create table mcp_reconnected_sessions (
   foreign key (user_id,client_id) references connection_revocations(user_id,client_id) on delete cascade
 );
 revoke all on table connection_revocations,mcp_reconnected_sessions from public, anon, authenticated, service_role;
+-- Keep the redaction decision when a mail observation loses its credential cue.
+create table mcp_mail_redactions (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  dedupe_key_hash bytea not null,
+  primary key (user_id,dedupe_key_hash)
+);
+revoke all on table mcp_mail_redactions from public, anon, authenticated, service_role;
 reset search_path;
 
 create function public.life_proposal_context(p_id uuid)
@@ -213,6 +220,24 @@ returns boolean language sql immutable strict set search_path = '' as $$
 $$;
 revoke all on function lemma_life.mcp_sensitive_text(text) from public, anon, authenticated, service_role;
 
+create function lemma_life.retain_mcp_mail_redaction()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if lemma_life.mcp_sensitive_text(pg_catalog.concat_ws(' ',old.subject,old.snippet)) then
+    -- An account cascade has already removed the owner when it deletes mail.
+    insert into lemma_life.mcp_mail_redactions(user_id,dedupe_key_hash)
+      select u.id,pg_catalog.sha256(pg_catalog.convert_to(old.dedupe_key,'UTF8'))
+      from auth.users u where u.id = old.user_id
+      on conflict do nothing;
+  end if;
+  return null;
+end
+$$;
+revoke all on function lemma_life.retain_mcp_mail_redaction() from public, anon, authenticated, service_role;
+create trigger life_mail_retains_mcp_redaction
+  after update of subject,snippet,dedupe_key or delete on public.life_mail_messages
+  for each row execute function lemma_life.retain_mcp_mail_redaction();
+
 create function lemma_life.mcp_items(p_owner uuid,p_at timestamptz)
 returns table(kind text,id uuid,title text,snippet text,at timestamptz,category text,sensitivity text)
 language sql stable set search_path = '' as $$
@@ -222,8 +247,12 @@ language sql stable set search_path = '' as $$
   where a.user_id = p_owner and not a.dismissed and a.expires_at > p_at
     and (k.kind = 'activity' or a.kind = 'web')
     and not lemma_life.mcp_sensitive_text(concat_ws(' ',a.title,a.summary))
-    -- The mail writer also copies the subject into Activity. Its sensitive
-    -- cue may appear only in the mail snippet.
+    -- A mail copy needs a live source with the same subject. Its sensitive
+    -- cue may appear only in the mail snippet, even when Activity deduped to another kind.
+    and (a.kind <> 'mail' or exists (select 1 from public.life_mail_messages m
+      where (m.user_id,m.dedupe_key,m.subject) = (a.user_id,a.dedupe_key,a.title) and m.expires_at > p_at))
+    and not exists (select 1 from lemma_life.mcp_mail_redactions r
+      where (r.user_id,r.dedupe_key_hash) = (a.user_id,pg_catalog.sha256(pg_catalog.convert_to(a.dedupe_key,'UTF8'))))
     and not exists (select 1 from public.life_mail_messages m
       where (m.user_id,m.dedupe_key) = (a.user_id,a.dedupe_key)
         and lemma_life.mcp_sensitive_text(concat_ws(' ',m.subject,m.snippet)))
@@ -231,6 +260,8 @@ language sql stable set search_path = '' as $$
   select 'mail',m.id,m.subject,m.snippet,m.received_at,null::text,'private'
   from public.life_mail_messages m where m.user_id = p_owner and m.expires_at > p_at
     and not lemma_life.mcp_sensitive_text(concat_ws(' ',m.subject,m.snippet))
+    and not exists (select 1 from lemma_life.mcp_mail_redactions r
+      where (r.user_id,r.dedupe_key_hash) = (m.user_id,pg_catalog.sha256(pg_catalog.convert_to(m.dedupe_key,'UTF8'))))
   union all
   select 'memory',m.id,m.title,left(m.body,200),m.updated_at,c.label,'private'
   from public.memories m join public.memory_categories c on (c.user_id,c.id) = (m.user_id,m.category_id)

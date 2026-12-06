@@ -300,6 +300,107 @@ select life_test.ok((select count(*) from mcp_privacy_releases) = 42 and not exi
     where (r.user_id,r.request_key,d.tool,d.outcome) = (f.owner,p.request_key,p.tool,coalesce(p.result->>'code','served'))
   ) <> 1),'each protected or ordinary release has one transaction receipt') from mcp_profile_fixture f;
 
+savepoint mcp_mail_lifetime;
+create temp table mcp_mail_lifetime_reads (like mcp_privacy_releases including defaults);
+grant select,update on mcp_mail_lifetime_reads to service_role;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.denies($call$select user_id from lemma_life.mcp_mail_redactions$call$);
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_mail_messages','operation','save','patch',jsonb_build_object(
+    'message_key','privacy-mail-lifetime','dedupe_key','privacy-mail-lifetime',
+    'subject','524913','snippet','Your verification code is 524913.','received_at',now())))->>'status' = 'applied',
+  'the owner saves mail with the code cue in the snippet');
+select m.id as lifetime_mail_id,a.id as lifetime_activity_id
+  from public.life_mail_messages m join public.life_activity_items a using(user_id,dedupe_key)
+  where m.message_key = 'privacy-mail-lifetime' and (m.subject,m.snippet,a.kind,a.title,a.summary) =
+    ('524913','Your verification code is 524913.','mail','524913','') \gset
+reset role;
+
+insert into mcp_mail_lifetime_reads(name,tool,args)
+  select p.stage || ' ' || c.name,c.tool,c.args
+  from (values ('indexed'),('updated'),('deleted')) p(stage)
+  cross join (values
+    ('search','life_search','{"query":"524913","kinds":["activity","mail"]}'::jsonb),
+    ('context','life_context',jsonb_build_object('date',(now() at time zone 'UTC')::date,
+      'sections','["mail","activity"]'::jsonb)),
+    ('mail','life_get',jsonb_build_object('handle','mail:' || :'lifetime_mail_id','part','summary')),
+    ('activity','life_get',jsonb_build_object('handle','activity:' || :'lifetime_activity_id','part','summary'))
+  ) c(name,tool,args);
+set local role service_role;
+select life_test.denies($call$select user_id from lemma_life.mcp_mail_redactions$call$);
+update mcp_mail_lifetime_reads set result = pg_temp.mcp(tool,args,request_key) where name like 'indexed %';
+
+set local role authenticated;
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_mail_messages','operation','save','patch',jsonb_build_object(
+    'message_key','privacy-mail-lifetime','dedupe_key','privacy-mail-lifetime',
+    'subject','524913','snippet','Status refreshed.','received_at',now())))->>'id' = :'lifetime_mail_id',
+  'updating the mail snippet keeps the same mail row');
+select life_test.ok(exists (select 1 from public.life_mail_messages m join public.life_activity_items a using(user_id,dedupe_key)
+  where (m.id,m.subject,m.snippet,a.id,a.title,a.summary) =
+    (:'lifetime_mail_id'::uuid,'524913','Status refreshed.',:'lifetime_activity_id'::uuid,'524913','')),
+  'the owner sees the updated snippet and the original Activity title');
+set local role service_role;
+update mcp_mail_lifetime_reads set result = pg_temp.mcp(tool,args,request_key) where name like 'updated %';
+
+set local role authenticated;
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_mail_messages','operation','delete','id',:'lifetime_mail_id'))->>'status' = 'applied',
+  'the owner deletes only the indexed mail');
+select life_test.ok(not exists (select 1 from public.life_mail_messages where id = :'lifetime_mail_id'::uuid)
+  and exists (select 1 from public.life_activity_items where id = :'lifetime_activity_id'::uuid
+    and kind = 'mail' and title = '524913' and summary = ''),
+  'the original Activity remains visible to the owner after mail deletion');
+set local role service_role;
+update mcp_mail_lifetime_reads set result = pg_temp.mcp(tool,args,request_key) where name like 'deleted %';
+reset role;
+
+-- Age the ordinary mail index while its Activity copy is still current.
+update public.life_mail_messages set received_at = now() - interval '1 day',expires_at = now() - interval '1 minute'
+  where user_id = life_test.id('owner') and message_key = 'privacy-parcel';
+insert into mcp_mail_lifetime_reads(name,tool,args)
+  select 'expired activity','life_get',jsonb_build_object('handle','activity:' || id,'part','summary')
+  from public.life_activity_items where user_id = life_test.id('owner') and dedupe_key = 'privacy-parcel'
+    and expires_at > clock_timestamp();
+insert into mcp_mail_lifetime_reads(name,tool,args)
+  values ('ordinary note','life_search','{"query":"ledger","kinds":["activity"]}');
+set local role service_role;
+update mcp_mail_lifetime_reads set result = pg_temp.mcp(tool,args,request_key) where result is null;
+reset role;
+select life_test.ok(result#>'{value,items}' = '[]'::jsonb, 'search withholds the mail code for ' || name)
+  from mcp_mail_lifetime_reads where tool = 'life_search' and name <> 'ordinary note';
+select life_test.ok(result#>'{value,sections,mail}' @> '[{"title":"Privacy fixture parcel"}]'
+  and result#>'{value,sections,activity}' @> '[{"title":"Privacy fixture parcel"}]'
+  and not (result#>'{value,sections,mail}' @> '[{"title":"524913"}]')
+  and not (result#>'{value,sections,activity}' @> '[{"title":"524913"}]'),
+  'context keeps active ordinary mail and withholds the code for ' || name)
+  from mcp_mail_lifetime_reads where tool = 'life_context';
+select life_test.ok(result->>'code' = 'refused', 'a known handle is refused for ' || name)
+  from mcp_mail_lifetime_reads where tool = 'life_get';
+select life_test.ok(result#>'{value,items}' @> '[{"title":"Ledger item"}]', 'ordinary non-mail Activity remains readable')
+  from mcp_mail_lifetime_reads where name = 'ordinary note';
+select life_test.ok((select count(*) from mcp_mail_lifetime_reads) = 14 and not exists (
+  select 1 from mcp_mail_lifetime_reads p where (
+    select count(*) from public.life_grant_uses r join lemma_life.mcp_call_details d using(user_id,request_key)
+    where (r.user_id,r.request_key,d.tool,d.outcome) = (f.owner,p.request_key,p.tool,coalesce(p.result->>'code','served'))
+  ) <> 1),'each mail lifecycle read has one transaction receipt') from mcp_profile_fixture f;
+
+insert into auth.users(id) values (gen_random_uuid()) returning id as mail_cascade_owner \gset
+insert into public.life_mail_messages(user_id,message_key,dedupe_key,subject,snippet,expires_at)
+  select :'mail_cascade_owner'::uuid,mail_key,mail_key,'524913','Your verification code is 524913.',now()+interval '1 day'
+  from (values ('cascade-marked'),('cascade-live')) m(mail_key);
+update public.life_mail_messages set snippet = 'Status refreshed.'
+  where user_id = :'mail_cascade_owner'::uuid and message_key = 'cascade-marked';
+select life_test.ok((select count(*) from lemma_life.mcp_mail_redactions where user_id = :'mail_cascade_owner'::uuid) = 1,
+  'the erased snippet leaves a private redaction marker');
+delete from auth.users where id = :'mail_cascade_owner'::uuid;
+select life_test.ok(not exists (select 1 from lemma_life.mcp_mail_redactions where user_id = :'mail_cascade_owner'::uuid)
+  and not exists (select 1 from public.life_mail_messages where user_id = :'mail_cascade_owner'::uuid),
+  'account deletion removes mail and existing markers without recreating them');
+rollback to savepoint mcp_mail_lifetime;
+release savepoint mcp_mail_lifetime;
+
 savepoint mcp_collection_precision;
 create temp table mcp_precision_fixture as
   select owner,gen_random_uuid() as proposal,gen_random_uuid() as read_receipt from mcp_profile_fixture;
