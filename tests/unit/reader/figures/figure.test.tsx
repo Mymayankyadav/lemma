@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import fixtures from '../../../../contracts/v2/reader-figure.fixtures.json'
 import { ReaderFigure, prepareReaderFigure } from '../../../../src/reader/figures'
-import { changeValues, drawFigure, initialState, movePoint, sliderIndex, sliderValue } from '../../../../src/reader/figures/model'
+import { changeValues, drawFigure, initialState, movePoint, sliderIndex, sliderValue, stepSlider } from '../../../../src/reader/figures/model'
 import { curvePath, sampleCurve, snapToBounds, stepAlongCurve, stepPointAxis, winding } from '../../../../src/reader/figures/geometry'
 
 function prepare(data: unknown) {
@@ -200,6 +200,15 @@ describe('reader figure contract and renderer', () => {
     expect(stepPointAxis(0.4, -1, { min, max: 0.5 }, 0.1)).toBe(min)
   })
 
+  it('does not skip a representable tick on a dense decimal snap grid', () => {
+    const range = { min: -3, max: 3 }
+    const step = 0.0000000000000005
+    const next = -2.9399999999999995
+    expect(stepPointAxis(-2.94, 1, range, step)).toBe(next)
+    expect(stepPointAxis(next, -1, range, step)).toBe(-2.94)
+    expect(snapToBounds(-2.94, range, step)).toBe(-2.94)
+  })
+
   it('steps past a decimal snap position reached by arithmetic', () => {
     const range = { min: -1, max: 1 }
     expect(stepPointAxis(0.7 - 0.4, 1, range, 0.1)).toBe(0.4)
@@ -281,5 +290,30 @@ describe('reader figure contract and renderer', () => {
     expect(sliderValue(parameter, 4)).toBe(1)
     expect(sliderIndex(parameter, 1)).toBe(4)
     expect(sliderIndex(parameter, 0.89)).toBe(3)
+  })
+
+  it('counts all dense decimal slider ticks and keeps off-grid steps directional', () => {
+    const base = fixtures.valid[1]
+    const parameter = prepare({ ...base, parameters: [{ ...base.parameters![0],
+      min: '-3', max: '1', step: '0.0000000000000005', initial: '-0.78',
+    }] }).parameters[0]
+    expect(parameter.ticks).toBe(8_000_000_000_000_000)
+    expect(stepSlider(parameter, 1, -1)).toBe(0.9999999999999995)
+    expect(stepSlider(parameter, 0.9999999999999995, 1)).toBe(1)
+    expect(stepSlider(parameter, -0.7799999999999998, -1)).toBe(-0.78)
+  })
+
+  it('recovers a slider tick after converting it to a number', () => {
+    const base = fixtures.valid[1]
+    const slider = { ...base.parameters![0], min: '1', max: '1.00000000000005',
+      step: '0.00000000000000023', initial: '1.000000000000001' }
+    const parameter = prepare({ ...base, parameters: [slider] }).parameters[0]
+    expect(sliderIndex(parameter, parameter.initial)).toBe(5)
+    expect(stepSlider(parameter, parameter.initial, 1)).toBe(1.0000000000000013)
+    expect(stepSlider(parameter, 1.0000000000000013, -1)).toBe(parameter.initial)
+
+    const endpoint = prepare({ ...base, parameters: [{ ...slider, initial: '1', max: '1.0000000000000007' }] }).parameters[0]
+    expect(endpoint.ticks).toBe(3)
+    expect(stepSlider(endpoint, endpoint.max, -1)).toBe(1.0000000000000004)
   })
 })
