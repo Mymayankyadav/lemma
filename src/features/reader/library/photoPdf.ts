@@ -16,7 +16,7 @@ async function photoPage(file: File): Promise<PhotoPage> {
       const { width, height } = fittedImageSize(photo.width, photo.height, edge);
       canvas.width = width;
       canvas.height = height;
-      context.fillStyle = '#fff';
+      context.fillStyle = 'white';
       context.fillRect(0, 0, width, height);
       context.drawImage(photo, 0, 0, width, height);
       const image = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));

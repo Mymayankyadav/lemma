@@ -49,28 +49,28 @@
   text-decoration: none;
 }
 
-.reader-book-row:hover { background: var(--v7-role-state-hover, color-mix(in srgb, currentColor 6%, transparent)); }
 .reader-book-title, .reader-book-metadata { display: grid; min-width: 0; gap: .1rem; overflow-wrap: anywhere; }
 .reader-book-title small, .reader-book-metadata { color: var(--reader-muted); }
 .reader-book-metadata { grid-column: 2; }
 .reader-recent .reader-book-row { padding-inline: 0; }
 
 .reader-cover {
+  --reader-cover-color: var(--v7-role-subject-analysis, Highlight);
   display: grid;
   place-items: center;
   align-self: start;
   width: 2.65rem;
   height: 3.45rem;
   border-radius: .28rem .42rem .42rem .28rem;
-  background: #385461;
-  border-inline-start: 4px solid #0003;
-  color: #fff;
+  background: var(--reader-cover-color);
+  border-inline-start: 4px solid var(--v7-backdrop, ButtonBorder);
+  color: var(--v7-role-text-on-action, HighlightText);
 }
 
-.reader-cover[data-format="latex"] { background: #92385d; }
-.reader-cover[data-format="arxiv"] { background: #53643c; }
-.reader-cover[data-format="epub"] { background: #796024; }
-.reader-cover[data-format="markdown"] { background: #535482; }
+.reader-cover[data-format="latex"] { --reader-cover-color: var(--v7-role-action-bg, Highlight); }
+.reader-cover[data-format="arxiv"] { --reader-cover-color: var(--v7-role-subject-combinatorics, Highlight); }
+.reader-cover[data-format="epub"] { --reader-cover-color: var(--v7-role-subject-algebra, Highlight); }
+.reader-cover[data-format="markdown"] { --reader-cover-color: var(--v7-role-subject-probability, Highlight); }
 .reader-library progress { width: 100%; height: .4rem; accent-color: var(--reader-accent); }
 
 .reader-preparation, .reader-add, .reader-job {
@@ -96,7 +96,7 @@
 .reader-contents ol { margin: 0; padding-inline-start: 1.4rem; }
 .reader-contents li { padding-block: .2rem; }
 .reader-job { align-items: start; overflow-wrap: anywhere; }
-.reader-job [role="alert"] { color: var(--v7-role-danger-fg, #ad3131); }
+.reader-job [role="alert"] { color: var(--v7-role-status-danger, var(--error, CanvasText)); }
 
 .reader-add { align-self: start; }
 .reader-add form { display: grid; gap: .85rem; }
@@ -119,9 +119,14 @@
 .reader-format-choices button svg { flex: none; color: var(--reader-accent); }
 .reader-format-choices button small { display: block; color: var(--reader-muted); font-weight: 400; }
 .reader-format-choices button[aria-pressed="true"] { border-color: var(--reader-accent); }
-.reader-format-choices button:enabled:hover { background: var(--v7-role-state-hover, color-mix(in srgb, currentColor 6%, transparent)); }
 .reader-format-choices button:disabled { opacity: .65; }
 .reader-picked-files { color: var(--reader-muted); overflow-wrap: anywhere; }
+
+@media (hover: hover) {
+  .reader-book-row:hover, .reader-format-choices button:enabled:hover {
+    background: var(--v7-role-state-hover, color-mix(in srgb, currentColor 6%, transparent));
+  }
+}
 
 @media (min-width: 900px) {
   .reader-library-layout { grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem); grid-template-areas: 'status add' 'books add'; }
