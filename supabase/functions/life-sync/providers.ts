@@ -66,16 +66,37 @@ const credentialLabel = String.raw`\b(?:passwords?|otps?|pins?|passcodes?|cvv|cv
 const credentialReference = new RegExp(credentialLabel, 'i');
 const labelledCredential = new RegExp(credentialLabel +
   String.raw`(?:[\s:=#-]+(?:code|is|number)\b){0,2}[\s:=#-]*\p{Nd}{3,10}(?!\p{Nd})`, 'giu');
-const signInReference = /\b(?:sign(?:ing)?[- ]?in|log(?:ging)?[- ]?in|authenticate|verify (?:your )?(?:account|identity)|account (?:verification|activation|recovery))\b/i;
-// A date elsewhere in an RSVP reminder is not a credential. Unlabelled
-// challenges need an instruction immediately followed by a token with digits.
-const credentialValue = /\b(?:enter|use|type|provide)\s+(?=[\p{L}\p{Nd}._+-]*\p{Nd})[\p{L}\p{Nd}._+-]{3,128}(?![\p{L}\p{Nd}])/iu;
-const securityMessage = (text: string) => credentialReference.test(text) ||
-  signInReference.test(text) && credentialValue.test(text);
-const addressEnd = String.raw`(?=$|[;\n]|[.!?] *(?:deadline|(?:the )?seminar|event|when|calendar|date|meeting|workshop|submit by)\b)`;
+const challengeToken = String.raw`([\p{L}\p{Nd}._+-]{3,128})(?![\p{L}\p{Nd}])`;
+const authenticationPurpose = String.raw`(?:sign(?:ing)?[- ]?in|log(?:ging)?[- ]?in|authenticate|(?:verify|confirm|validate)\s+(?:(?:your|the|this)\s+)?(?:account|identity|e-?mail(?:\s+address)?|phone(?:\s+number)?|mobile(?:\s+number)?)|(?:access|activate|recover|unlock)\s+(?:your\s+)?account)`;
+const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+(?:(?:the|your|this)\s+)?(?:code\s+)?`;
+const instructedChallenge = new RegExp(String.raw`\b` + challengeInstruction +
+  challengeToken + String.raw`\s+(?:to|for)\s+` + authenticationPurpose + String.raw`\b`, 'giu');
+const purposeThenChallenge = new RegExp(String.raw`\b` + authenticationPurpose +
+  String.raw`(?:\s*[:,]\s*|\s+)(?:(?:by|please)\s+)?` + challengeInstruction + challengeToken, 'giu');
+const challengeWith = new RegExp(String.raw`\b` + authenticationPurpose + String.raw`\s+with\s+` + challengeToken, 'giu');
+const genericCode = new RegExp(String.raw`(?:^|[.!?;\n]\s*|\byour\s+)code\b\s*(?:(?:is|are)\s+|[:=#-]\s*)?` + challengeToken, 'giu');
+const leadingChallenge = new RegExp(String.raw`^\s*(?:please\s+)?` + challengeInstruction + challengeToken, 'iu');
+const authenticationSubject = new RegExp(String.raw`^(?:please\s+)?` + authenticationPurpose +
+  String.raw`(?:\s+(?:required|request|confirmation|challenge))?[.!]?\s*$`, 'iu');
+const codeShaped = (value: string) => /\p{Nd}/u.test(value) || /^[A-Z]{4,16}$/.test(value.replace(/\.+$/, ''));
+function securityMessage(text: string) {
+  // A course identifier and a separate RSVP sign-in reminder are unrelated.
+  // Bind an unlabelled token to its own authentication instruction instead.
+  const leading = leadingChallenge.exec(text)?.[1].replace(/\.+$/, '');
+  return credentialReference.test(text) || !!leading && /^\p{Nd}{5,10}$/u.test(leading) ||
+    [genericCode, instructedChallenge, purposeThenChallenge, challengeWith].some(pattern =>
+      [...text.matchAll(pattern)].some(match => codeShaped(match[1])));
+}
+const calendarTransition = String.raw`(?:\s+|,\s*)(?:(?:on|by|before|when\s*:|date\s*:)\s+)?(?:${isoPattern}|${writtenPattern})`;
+const calendarLabel = String.raw`(?:(?:the|your|our)\s+)?(?:deadline|seminar|event|when|calendar|date|meeting|workshop|submit by)\b`;
+const addressEnd = String.raw`(?=$|;|\n\s*\n|[.!?]\s*${calendarLabel}|\n\s*${calendarLabel}|${calendarTransition})`;
 const addressLabel = String.raw`\b(?:(?:(?:shipping|delivery|billing|mailing|postal|street) )?address|ship(?:ping)? to|deliver(?:y)? to)\s*(?::|=|\bis\b)\s*`;
-const streetAddress = String.raw`(?<![\p{L}\p{Nd}])\p{Nd}{1,6}(?:[/-]\p{Nd}{1,6})?[\s,]+(?:[\p{L}\p{Nd}][\p{L}\p{Nd}.'’-]*\s+){1,6}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl|Square|Sq|Close|Crescent|Cres|Parkway|Pkwy|Terrace|Ter)\b\.?`;
+const unitAddress = String.raw`\b(?:flat|apartment|apt|suite|unit|room|floor|house|plot|building|bldg|block)(?!\p{L})\.?\s*(?:no\.?\s*|[#:-]\s*)?(?=[\p{L}\p{Nd}/-]*\p{Nd})[\p{L}\p{Nd}/-]{1,16}\b`;
+const streetAddress = String.raw`(?<![\p{L}\p{Nd}])\p{Nd}{1,6}(?:[/-]\p{Nd}{1,6})?[\s,]+(?:[\p{L}\p{Nd}][\p{L}\p{Nd}.'’-]*\s+){1,6}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl|Square|Sq|Close|Crescent|Cres|Parkway|Pkwy|Terrace|Ter|Walk|Cross|Circle|Alley|Mews|Quay|Row|Highway)\b\.?`;
 const postBox = String.raw`\b(?:P\.?\s*O\.?|Post\s+Office)\s+Box\s+[\p{L}\p{Nd}-]+\b`;
+const deliveryAddress = String.raw`\b(?:deliver(?:ed|y)?|ship(?:ped|ping)?|sent|mailed|returned)\s+to\s*(?::|=)?\s*(?=${unitAddress}|${postBox}|\p{Nd}{1,6}[\s,]+\p{L})`;
+const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, unitAddress, streetAddress, postBox].join('|') +
+  ')[^;]*?' + addressEnd, 'giu');
 
 function redactPhones(text: string) {
   return text.replace(/(?:\(\p{Nd}{2,4}\)[ ,.\p{Pd}−]*\p{Nd}[\p{Nd} ,.\/\p{Pd}−]{4,}\p{Nd}|[+＋]?\p{Nd}[\p{Nd} (),.\/\p{Pd}−]{5,}\p{Nd})(?:\s*(?:ext\.?|x)\s*\p{Nd}{1,6})?/giu, match => {
@@ -88,8 +109,7 @@ export function redactMail(value: string, maximum = 200): string {
   const safe = safeText(value, true);
   if (securityMessage(safe)) return bounded('[security code]', maximum);
   const text = safe
-    .replace(new RegExp(addressLabel + '[^;\\n]+?' + addressEnd, 'gi'), '[address]')
-    .replace(new RegExp('(?:' + streetAddress + '|' + postBox + ')[^;\\n]*?' + addressEnd, 'giu'), '[address]')
+    .replace(postalSpan, '[address]')
     .replace(/\s+/g, ' ')
     .replace(/(?:mailto:)?[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu, '[address]')
     .replace(labelledCredential, '[security code]');
@@ -208,7 +228,9 @@ export function indexGmail(response: unknown, now: Date): Item | null {
   const subject = header('subject');
   const snippet = string(message.snippet);
   const {kind, event, at} = calendarFinding(subject, snippet, now);
-  const sensitive = securityMessage(safeText(subject + ' ' + snippet + ' ' + header('from')));
+  const subjectChallenge = authenticationSubject.test(safeText(subject)) && leadingChallenge.exec(safeText(snippet));
+  const sensitive = [subject, snippet, header('from')].some(value => securityMessage(safeText(value))) ||
+    !!subjectChallenge && codeShaped(subjectChallenge[1]);
   const sender = redactMail(header('from').split('<', 1)[0], 120);
   const title = sensitive ? 'Account security message' : redactMail(subject, 240) || 'No subject';
   return {
