@@ -173,6 +173,45 @@ select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId' and pg_temp.l
 
 set local role authenticated;
 select life_test.claim('security-fixture');
+select life_test.ok(public.life_lookup_source_register(phone,'routed-sample','search','recipe-fixture','Routed sample',
+    'https://reference.fixture.invalid') and public.life_lookup_source_register(other_phone,'routed-sample','detail','recipe-fixture',
+    'Other action','https://reference.fixture.invalid'),
+  'two phones register separate actions for one alias') from lookup_test;
+reset role;
+insert into public.device_push_tokens(user_id,device_key,token)
+  select a.user_id,a.device_key,case when a.id = f.phone then 'lookup-search-fixture-token' else 'lookup-detail-fixture-token' end
+  from lookup_test f join public.app_devices a on a.user_id = f.owner and a.id in (f.phone,f.other_phone);
+set local role service_role;
+select pg_temp.lookup_begin('routed-sample')#>>'{details,requestId}' as routed_request \gset
+select life_test.ok(public.life_push_request(owner,:'routed_request')->'tokens' @> '[{"token":"lookup-search-fixture-token"}]'
+  and jsonb_array_length(public.life_push_request(owner,:'routed_request')->'tokens') = 1,
+  'the automatic search wake routes only to the phone with the exact recipe') from lookup_test;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_phone_pending_access(phone) @> jsonb_build_array(jsonb_build_object('id',:'routed_request'))
+  and not (public.life_phone_pending_access(other_phone) @> jsonb_build_array(jsonb_build_object('id',:'routed_request'))),
+  'the detail-only phone cannot present the search approval') from lookup_test;
+set local role service_role;
+select life_test.ok(not public.life_phone_decide_access(owner,other_phone,:'routed_request',true,null),
+  'the detail-only phone cannot approve the search recipe') from lookup_test;
+savepoint routed_recipe_replaced;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_lookup_source_register(phone,'routed-sample','search','recipe-replaced','Routed sample',
+    'https://reference.fixture.invalid'),'the phone can replace the search recipe') from lookup_test;
+set local role service_role;
+select life_test.ok(not public.life_phone_decide_access(owner,phone,:'routed_request',true,null)
+  and public.life_push_request(owner,:'routed_request')->'tokens' = '[]'::jsonb,
+  'a stale automatic request cannot approve or wake a replacement registration') from lookup_test;
+rollback to savepoint routed_recipe_replaced;
+release savepoint routed_recipe_replaced;
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'routed_request',true,null),
+  'the exact recipe phone approves the automatic window') from lookup_test;
+select life_test.ok(pg_temp.lookup_begin('routed-sample') ? 'taskId',
+  'the approved exact registration queues the search action');
+
+set local role authenticated;
+select life_test.claim('security-fixture');
 select public.life_revoke_device_keys(other_phone) from lookup_test;
 set local role service_role;
 select life_test.ok(public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
@@ -343,6 +382,42 @@ select life_test.ok(pg_temp.lookup_read() @> '{"code":"needs_you","details":{"ta
   'owner_required maps to needs_you with terminal task metadata');
 rollback to savepoint lookup_owner_required;
 release savepoint lookup_owner_required;
+
+savepoint lookup_receipt_operations;
+reset role;
+do $$
+declare
+  fixture lookup_test;
+  oauth_client uuid;
+  oauth_session uuid;
+  oauth_expiry bigint := extract(epoch from now()+interval '2 minutes')::bigint;
+  task_ref uuid;
+  receipt_key uuid;
+  receipt_op text;
+begin
+  select * into strict fixture from lookup_test;
+  oauth_client := (fixture.chat->>'oauth')::uuid;
+  oauth_session := (fixture.chat->>'session')::uuid;
+  task_ref := (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
+  foreach receipt_op in array array['status','task_get','task_update'] loop
+    receipt_key := gen_random_uuid();
+    perform life_test.ok(public.life_lookup_release(fixture.owner,oauth_client,oauth_session,oauth_expiry,
+      receipt_key,task_ref,null,true,receipt_op)#>>'{value,status}' = 'pending','the original Lookup task is still pending');
+    perform life_test.ok(exists (select 1 from lemma_life.mcp_call_details d
+      where (d.user_id,d.request_key,d.tool,d.operation) = (fixture.owner,receipt_key,
+        case when receipt_op = 'status' then 'access' else 'lookup' end,receipt_op)),
+      'the status receipt identifies the actual requested operation');
+  end loop;
+  receipt_key := gen_random_uuid();
+  perform life_test.ok(public.life_lookup_cancel(fixture.owner,oauth_client,oauth_session,oauth_expiry,
+    receipt_key,task_ref,true) ? 'value','the task cancel request completes');
+  perform life_test.ok(exists (select 1 from lemma_life.mcp_call_details d
+    where (d.user_id,d.request_key,d.tool,d.operation) = (fixture.owner,receipt_key,'lookup','task_cancel')),
+    'an explicit Tasks cancellation has its own receipt operation');
+end
+$$;
+rollback to savepoint lookup_receipt_operations;
+release savepoint lookup_receipt_operations;
 
 set local role service_role;
 update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;

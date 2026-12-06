@@ -96,6 +96,7 @@ async function connectableClient({origin, anonKey, serviceKey}) {
 test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connection', {timeout:90_000}, async () => {
   const stack = await startConsentStack({browser:false,migrations:() => [
     readFileSync(new URL('./oauth-fixtures.sql',import.meta.url),'utf8'),
+    readFileSync(new URL('./lookup-push-fixture.sql',import.meta.url),'utf8'),
     ...migrations.map(name => readFileSync(new URL(`../../../supabase/migrations/${name}`,import.meta.url),'utf8')),
   ].join('\n')});
   try {
@@ -103,8 +104,10 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
     const first = await startConsent(['life.items.read','life.lookup']);
     assert.ifError((await first.record()).error);
     const oauthToken = await first.exchange();
-    assert.equal(stack.query("select bool_and(expires_at-issued_at = interval '15 minutes') from public.life_grants where scope = 'life.lookup'"),'t',
-      'standing Lookup consent keeps the 15 minutes shown on the existing consent screen');
+    assert.equal(stack.query(`select bool_and(g.expires_at-g.issued_at = interval '15 minutes' and r.requested_seconds = 900)
+      from public.life_grants g join public.life_access_requests r on (r.user_id,r.id) = (g.user_id,g.request_id)
+      where g.scope = 'life.lookup'`),'t',
+      'standing Lookup consent records and grants the 15 minutes shown on the existing consent screen');
     stack.query(`
       insert into public.life_activity_items(user_id,dedupe_key,kind,title,expires_at)
         select id,'seminar','seminar','Life integration seminar',statement_timestamp()+interval '1 hour' from auth.users;

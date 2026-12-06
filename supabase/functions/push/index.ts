@@ -90,8 +90,11 @@ Deno.serve(async request => {
       const {data,error} = await admin.rpc('life_push_request',{p_owner:owner,p_request:requestId});
       if (error) throw error;
       if (!data) return Response.json({sent:0});
-      const tokens = await database().tokens(owner);
-      return Response.json({sent:await sendLifeAccessNotice(send(),tokens,{...data,requestId})});
+      const {kind,clientLabel} = data;
+      const targeted = kind === 'access_request' || Object.hasOwn(data,'tokens');
+      const tokens = targeted ? data.tokens : await database().tokens(owner);
+      if (!Array.isArray(tokens) || !tokens.length) return Response.json({sent:0});
+      return Response.json({sent:await sendLifeAccessNotice(send(),tokens,{kind,clientLabel,requestId})});
     }
     if (body.act !== undefined) {
       const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {auth: {persistSession: false}});

@@ -32,7 +32,8 @@ export function serveLifeEdge(req: Request): Response | Promise<Response> {
     },
     admit: (...args) => admitLife(db, ...args),
     recordDenial: (...args) => recordLifeDenial(db, ...args),
-    task: (caller,key,op,id,signal) => op === 'cancel' ? lookupCancel(db,caller,key,id,signal) : lookupStatus(db,caller,key,id,signal),
+    task: (caller,key,op,id,signal) => op === 'cancel' ? lookupCancel(db,caller,key,id,signal,true) :
+      lookupStatus(db,caller,key,id,signal,op === 'get' ? 'task_get' : 'task_update'),
     async call(caller,key,tool,args,signal) {
       if (tool === 'lookup') return lookup(db,caller,key,args,signal,undefined,notifyLifeAccess);
       if (tool === 'access' && args.op === 'status') {
