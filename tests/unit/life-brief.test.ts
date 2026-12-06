@@ -1,0 +1,101 @@
+import {expect, it} from 'vitest';
+import type {ActivityItem} from '../../src/data/life/feed';
+import type {CalendarBlockRecord, StudyEntryRecord} from '../../src/data/study/contract';
+import {briefDates, briefRules, lifeContext, narrativePrompt} from '../../src/features/life/brief/rules';
+import contract from '../../contracts/v1/life-context.schema.json';
+
+const zone = 'America/New_York';
+const now = new Date('2026-11-02T15:00:00.000Z');
+const block = (id: string, startsAt: string, endsAt: string, status: CalendarBlockRecord['status'] = 'planned'): CalendarBlockRecord =>
+  ({id, startsAt, endsAt, status, title: 'Private calendar title', version: 1, kind: 'busy', timeZone: zone});
+const life = (id: string, kind: ActivityItem['kind'], occurred_at: string): ActivityItem =>
+  ({id, kind, title: 'Private provider title', summary: 'Private provider detail', source: null, occurred_at});
+function entry(id: string, start: string, end: string, pause?: [string, string]): StudyEntryRecord {
+  return {id, intent: 'Proof practice', source: 'manual', status: 'saved', reflection: null, rating: null, version: 1,
+    createdAt: start, updatedAt: end, savedAt: end, intervals: [
+      {id: id + '-focus', kind: 'focus', start, end},
+      ...(pause ? [{id: id + '-break', kind: 'break' as const, start: pause[0], end: pause[1]}] : []),
+    ]};
+}
+
+it('compares screen time and study only on matching days and accounts for DST and overlapping study', () => {
+  const range = briefDates(now, zone, 'weekly').range;
+  expect(range.end).toBe('2026-11-03T05:00:00.000Z');
+  expect(range.start).toBe('2026-10-27T04:00:00.000Z');
+  const brief = briefRules({period: 'weekly', now, zone, due: 9, entries: [
+    entry('one', '2026-11-02T12:00:00Z', '2026-11-02T13:00:00Z', ['2026-11-02T12:15:00Z', '2026-11-02T12:30:00Z']),
+    entry('overlap', '2026-11-02T12:40:00Z', '2026-11-02T13:10:00Z'),
+    entry('untracked-day', '2026-11-01T11:00:00Z', '2026-11-01T12:00:00Z'),
+  ], daily: [{day: '2026-11-02', sleep: 450, screen: 0}, {day: '2026-11-01', sleep: 420, screen: null}],
+  blocks: [], rows: []});
+  expect(brief.daily).toHaveLength(7);
+  expect(brief.logged).toBe(115);
+  expect(brief.averageSleep).toBe(435);
+  expect(brief.averageStudyOnSleepDays).toBe(58);
+  expect(brief.sleepDays).toBe(2);
+  expect(brief.comparison).toEqual({days: 1, through: '2026-11-02', screen: 0, study: 55});
+});
+
+it('shows upcoming calendar and Life items and keeps source text out of the contract-shaped chat result', () => {
+  const report = briefRules({period: 'morning', now, zone, due: 3, entries: [], daily: [], blocks: [
+    block('past', '2026-11-02T09:00:00Z', '2026-11-02T11:00:00Z'),
+    block('next', '2026-11-02T15:30:00Z', '2026-11-02T16:00:00Z'),
+    block('cancelled', '2026-11-02T16:00:00Z', '2026-11-02T17:00:00Z', 'cancelled'),
+  ], rows: [
+    life('parcel', 'delivery', '2026-11-02T11:00:00Z'),
+    life('seminar', 'seminar', '2026-11-03T16:00:00Z'),
+    life('deadline', 'deadline', '2026-11-02T18:00:00Z'),
+    life('far-future', 'seminar', '2026-11-30T18:00:00Z'),
+  ]});
+  expect(report.calendar.map(row => row.id)).toEqual(['next']);
+  expect(report.events.map(row => row.id)).toEqual(['deadline', 'seminar']);
+  expect(report.deliveries.map(row => row.id)).toEqual(['parcel']);
+  expect(report.averageSleep).toBeNull();
+  expect(report.averageStudyOnSleepDays).toBeNull();
+  expect(report.comparison).toBeNull();
+  const context = lifeContext(report);
+  const sectionSchema = contract.$defs.Result.properties.sections;
+  expect(context.sections).toHaveLength(sectionSchema.maxItems);
+  expect(context.sections.map(row => row.section)).toEqual(sectionSchema.items.properties.section.enum);
+  for (const row of context.sections) {
+    expect(Object.keys(row)).toEqual(sectionSchema.items.required);
+    expect(row.summary.length).toBeLessThanOrEqual(600);
+  }
+  expect(narrativePrompt(report)).toContain('from the life_context result below');
+  expect(narrativePrompt(report)).not.toContain('Private');
+});
+
+it('keeps a date-only seminar visible through its local day', () => {
+  const report = briefRules({period: 'morning', now, zone, due: 0, entries: [], daily: [], blocks: [], rows: [
+    {...life('previous-local-day', 'deadline', '2026-11-02T04:59:00Z'), schedule_precision: 'date'},
+    {...life('today-without-time', 'seminar', '2026-11-02T14:00:00Z'), schedule_precision: 'date'},
+    {...life('already-ended', 'seminar', '2026-11-02T14:30:00Z'), schedule_precision: 'exact'},
+    {...life('upcoming', 'seminar', '2026-11-02T15:30:00Z'), schedule_precision: 'exact'},
+  ]});
+  expect(report.events.map(row => row.id)).toEqual(['today-without-time', 'upcoming']);
+});
+
+it.each([
+  ['Pacific/Honolulu', '2026-12-06T20:00:00Z'],
+  ['Pacific/Kiritimati', '2026-12-06T01:00:00Z'],
+])('keeps announced civil dates after travel to %s', (zone, instant) => {
+  const report = briefRules({period: 'morning', now: new Date(instant), zone, due: 0, entries: [], daily: [], blocks: [], rows: [
+    {...life('today', 'seminar', '2026-12-06T09:00:00Z'), schedule_precision: 'date', schedule_date: '2026-12-06'},
+    {...life('yesterday', 'deadline', '2026-12-05T23:59:00Z'), schedule_precision: 'date', schedule_date: '2026-12-05'},
+    {...life('end-of-window', 'seminar', '2026-12-13T09:00:00Z'), schedule_precision: 'date', schedule_date: '2026-12-13'},
+    {...life('outside-window', 'seminar', '2026-12-14T00:00:00Z'), schedule_precision: 'date', schedule_date: '2026-12-14'},
+  ]});
+  expect(report.today).toBe('2026-12-06');
+  expect(report.events.map(row => row.id)).toEqual(['today', 'end-of-window']);
+});
+
+it('Morning uses the last completed device day when today has no screen aggregate', () => {
+  const brief = briefRules({period: 'morning', now, zone, due: 4, blocks: [], rows: [], entries: [
+    entry('today', '2026-11-02T12:00:00Z', '2026-11-02T12:30:00Z'),
+    entry('yesterday', '2026-11-01T12:00:00Z', '2026-11-01T13:00:00Z'),
+  ], daily: [{day: '2026-11-01', screen: 120, sleep: 435}, {day: '2026-11-02', screen: null, sleep: 460}]});
+  expect(brief.logged).toBe(30);
+  expect(brief.averageSleep).toBe(460);
+  expect(brief.averageStudyOnSleepDays).toBe(30);
+  expect(brief.comparison).toEqual({days: 1, through: '2026-11-01', screen: 120, study: 60});
+});

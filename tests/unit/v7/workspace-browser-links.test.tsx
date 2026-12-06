@@ -22,7 +22,7 @@ vi.mock('../../../src/app/v7/routeIntent',()=>({useRouteIntent:()=>({warm:()=>{}
 vi.mock('../../../src/app/v7/signatureTransition',()=>({useActiveRouteSignature:()=>null}));
 vi.mock('../../../src/ui/v7/grounds',()=>({useRouteGround:()=>{}}));
 vi.mock('../../../src/ui/v7/useHapticsSetting',()=>({useHapticsSetting:()=>{}}));
-vi.mock('../../../src/platform/useDeviceCommands',()=>({useDeviceCommands:()=>{}}));
+vi.mock('../../../src/features/home/v7/useLifeWorkspaceDeviceCommands',()=>({useLifeWorkspaceDeviceCommands:()=>{}}));
 vi.mock('../../../src/ui/v7/Sheet',()=>({Sheet:()=>null}));
 
 import V7Shell from '../../../src/app/v7/V7Shell';

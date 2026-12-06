@@ -1,10 +1,11 @@
 import {getApi} from '../../../data';
-import type {AdaptiveData} from '../../../data/adaptive/contract';
 import type {CourseAction} from './nextStepModel';
 
-type Checkpoint = {id:string;code:string;title:string;project_id:string;position:number;status:string;plan_state?:string;tier?:string;proposed?:boolean};
+type Checkpoint = {id:string;code:string;title:string;project_id:string;position:number;status:string;plan_state?:string;tier?:string;proposed?:boolean; needs_revisit?:boolean; current_step_text?:string|null};
+export type CheckpointSources = {checkpoints: Checkpoint[]; cpConcepts: {checkpoint_id:string; concept_id:string}[];
+ prereqs: {checkpoint_id:string; prereq_id:string}[]};
 
-export function scheduledConceptCheckpoint(action: CourseAction, rows: Pick<AdaptiveData['rows'],'checkpoints'|'cpConcepts'|'prereqs'>): Checkpoint | undefined {
+export function scheduledConceptCheckpoint(action: CourseAction, rows: CheckpointSources): Checkpoint | undefined {
   const checkpoints: Checkpoint[] = rows.checkpoints.filter(cp=>cp.project_id===action.projectId&&
     !cp.proposed&&(!cp.plan_state||cp.plan_state==='active')).sort((a,b)=>a.position-b.position);
   const pending = checkpoints.filter(cp=>cp.status!=='demonstrated');
@@ -30,4 +31,10 @@ export async function readScheduledCheckpoint(action: CourseAction, slug: string
   const {rows}=await getApi().getAdaptiveData();
   const checkpoint=scheduledConceptCheckpoint(action,rows);
   return checkpoint?{code:checkpoint.code,title:checkpoint.title}:null;
+}
+
+export function snapshotCheckpoint(action: CourseAction, sources: CheckpointSources) {
+  if (action.kind !== 'teach') return scheduledConceptCheckpoint(action,sources);
+  return sources.checkpoints.find(cp => cp.id === action.id && cp.project_id === action.projectId &&
+    !cp.proposed && (!cp.plan_state || cp.plan_state === 'active') && cp.status !== 'demonstrated' && !cp.needs_revisit);
 }

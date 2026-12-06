@@ -1,0 +1,464 @@
+export const providers = ['gmail', 'youtube', 'arxiv', 'github'] as const;
+export type Provider = typeof providers[number];
+export type Config = {queries?: string[]; login?: string};
+export type Item = {
+  key: string;
+  title: string;
+  summary: string;
+  kind: 'mail' | 'seminar' | 'deadline' | 'web';
+  at?: string;
+  event?: {date: string; time: string | null};
+  url?: string;
+  mail?: {sender: string; received: string; important: boolean};
+};
+export type Fetch = typeof fetch;
+type ObjectRow = Record<string, unknown>;
+
+const object = (value: unknown): ObjectRow => value && typeof value === 'object' && !Array.isArray(value) ? value as ObjectRow : {};
+const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+const string = (value: unknown) => typeof value === 'string' ? value : '';
+const bounded = (value: string, size: number) => Array.from(value.trim()).slice(0, size).join('');
+const dayMs = 86_400_000;
+const named: Record<string, string> = {amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' '};
+export const gmailScope = 'https://www.googleapis.com/auth/gmail.readonly';
+
+export function isProvider(value: unknown): value is Provider {
+  return typeof value === 'string' && providers.some(provider => provider === value);
+}
+
+export function normalizeConfig(provider: Provider, input: unknown): Config {
+  const config = object(input);
+  if (provider === 'gmail') return {};
+  if (provider === 'github') {
+    const login = string(config.login).trim();
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i.test(login)) throw new Error('Enter a valid GitHub username.');
+    return {login};
+  }
+  const values = Array.from(new Set(array(config.queries).map(value => string(value).trim()).filter(Boolean)));
+  const max = provider === 'arxiv' ? 5 : 1;
+  if (!values.length || values.length > max || values.some(value => value.length > 160)) {
+    throw new Error(provider === 'arxiv' ? 'Enter up to five queries of at most 160 characters.' : 'Enter one search query of at most 160 characters.');
+  }
+  return {queries: values};
+}
+
+export function decodeEntities(text: string): string {
+  return text.replace(/&(?:#(x[\da-f]{1,6}|\d{1,7})|([a-z]{2,6}));/gi, (entity, numeric, name) => {
+    if (name) return named[name.toLowerCase()] ?? entity;
+    const point = numeric.startsWith('x') || numeric.startsWith('X') ? parseInt(numeric.slice(1), 16) : Number(numeric);
+    return point > 0 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff) ? String.fromCodePoint(point) : ' ';
+  });
+}
+
+function safeText(text: string, keepLines = false): string {
+  return decodeEntities(decodeEntities(text.slice(0, 8000)))
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[\p{Cc}\p{Cf}]/gu, char => keepLines && char === '\n' ? '\n' : ' ')
+    .replace(keepLines ? /[^\S\n]+/g : /\s+/g, ' ').trim();
+}
+
+const months = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+const monthPattern = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
+const isoPattern = String.raw`\b(20\d{2}-\d\d-\d\d)(?:(?:T|\s+(?:at\s+)?)([0-2]?\d:[0-5]\d)(?::[0-5]\d)?(?:\s*(am|pm|a\.m\.|p\.m\.)(?![A-Za-z]))?(Z|[+-]\d\d:\d\d)?)?`;
+const writtenPattern = String.raw`\b(?:(${monthPattern})\.?\s+(\d{1,2})|(\d{1,2})\s+(${monthPattern})\.?)(?:,)?\s+(20\d{2})\b(?:\s+(?:at\s+)?(?:(\d{1,2}):([0-5]\d)(?:\s*(am|pm|a\.m\.|p\.m\.))?|(\d{1,2})\s*(am|pm|a\.m\.|p\.m\.)))?`;
+
+const credentialLabel = String.raw`\b(?:passwords?|otps?|pins?|passcodes?|cvv|cvc|(?:credit|debit) card numbers?|(?:verification|security|confirmation|authentication|authenticator|one[- ]time|log[- ]?in|sign[- ]?in|reset|two[- ]factor|2fa|mfa) codes?)\b`;
+const credentialReference = new RegExp(credentialLabel, 'i');
+const labelledCredential = new RegExp(credentialLabel +
+  String.raw`(?:[\s:=#-]+(?:code|is|number)\b){0,2}[\s:=#-]*\p{Nd}{3,10}(?!\p{Nd})`, 'giu');
+// Date text stays a date even after a value-bearing authentication label.
+const challengeDate = String.raw`(?:20\d{2}-\d\d-\d\d|(?:${monthPattern})\.?\s+\d{1,2},?\s+20\d{2}|\d{1,2}\s+(?:${monthPattern})\.?,?\s+20\d{2})(?!\d)`;
+const challengeToken = String.raw`(?<![\p{L}\p{Nd}])(?!(?:${challengeDate}))((?:\p{Nd}[ \p{Pd}−]?){4,9}\p{Nd}|[\p{L}\p{Nd}._+-]{3,128})(?![\p{L}\p{Nd}])["'“”‘’«»‹›]*`;
+const codePunctuation = String.raw`[\s:=#\p{Pd}−"'“”‘’«»‹›]*`;
+const codeConnector = codePunctuation + String.raw`(?:(?:is|are|as)\b` + codePunctuation + ')?';
+const authenticationEvent = String.raw`(?:(?:account|new|recent)\s+)?(?:sign|log)[\p{Pd} ]?in(?:\s+(?:attempt|request|activity))?`;
+const authenticationTarget = String.raw`(?:${authenticationEvent}|account|identity|e-?mail(?:\s+address)?|phone(?:\s+number)?|mobile(?:\s+number)?)`;
+const authNamedNoun = String.raw`(?:(?:your|the|this|my|our|an?)\s+)?(?:\p{L}[\p{L}\p{Nd}.'’-]{0,24}\s+){0,2}`;
+const authenticationDestination = String.raw`${authNamedNoun}(?:account|app|dashboard|portal|profile|site|website|workspace)\b`;
+const authenticationChannel = String.raw`(?:\s+(?:in(?:to)?|on|within|via|through|using)\s+${authNamedNoun}(?:app|browser|dashboard|device|field|form|page|phone|portal|screen|site|website|workspace)\b)?`;
+const authenticationLogin = String.raw`(?:sign(?:ing)?|log(?:ging)?)[- ]?in(?:\s*to\b(?:\s+${authenticationDestination})?)?`;
+const authenticationDeterminer = String.raw`(?:(?:your|the|this|my|our|an?)\s+)?`;
+const authenticationAction = String.raw`(?:${authenticationLogin}|authenticat(?:e|ing)|(?:verif(?:y|ying)|confirm(?:ing)?|validat(?:e|ing)|approv(?:e|ing)|authori[sz](?:e|ing))\s+${authenticationDeterminer}${authenticationTarget}|(?:access(?:ing)?|activat(?:e|ing)|recover(?:ing)?|unlock(?:ing)?)\s+${authenticationDeterminer}account|${authenticationTarget}\s+(?:verification|confirmation|authentication|access|activation|recovery))`;
+const authenticationPurpose = String.raw`(?:(?:finish|complete|continue|resume)\s+(?:(?:your|the|this)\s+)?)?${authenticationAction}${authenticationChannel}`;
+const codeDeterminer = String.raw`(?:your|the|this)\s+`;
+const codeLifetime = String.raw`(?:(?:temporary|single[\p{Pd} ]use|one[\p{Pd} ]time)\s+)?`;
+const credentialCount = String.raw`(?:(?:\p{Nd}{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ \t\p{Pd}−]?(?:digits?|characters?|letters?)\s+)?`;
+// Authentication numbers need an explicit purpose; a booking confirmation
+// number or an ordinary reference number alone is not a sign-in challenge.
+const authenticationFactor = String.raw`(?:(?:2|two|multi)[\p{Pd} ]?(?:step|factor)|2fa|mfa)`;
+const authenticationNumberPurpose = String.raw`(?:verification|security|authenticat(?:ion|or)|authori[sz]ation)`;
+const authenticationCodePurpose = String.raw`${authenticationNumberPurpose}|confirmation|access|recovery|activation|reset`;
+const factorQualified = String.raw`${authenticationFactor}(?:\s+(?:${authenticationCodePurpose}))?`;
+const accountOrLoginPurpose = String.raw`account\s+(?:access|recovery|activation|verification)|(?:sign|log)[\p{Pd} ]?in(?:\s+(?:${authenticationCodePurpose}))?`;
+const authenticationTokenPurpose = String.raw`${authenticationNumberPurpose}|${factorQualified}|${accountOrLoginPurpose}|access|refresh|bearer|session|oauth(?:\s*2(?:\.0)?)?|(?:password\s+)?reset|recovery|activation`;
+const namedCodeNoun = String.raw`${codeLifetime}${credentialCount}(?:(?:${authenticationCodePurpose}|${factorQualified}|${accountOrLoginPurpose})\s+codes?|(?:${authenticationNumberPurpose}|${factorQualified}|${accountOrLoginPurpose})\s+numbers?|(?:${authenticationTokenPurpose})\s+tokens?)\b`;
+const bareCodeNoun = String.raw`${codeLifetime}${credentialCount}codes?\b`;
+const bareTokenNoun = String.raw`${codeLifetime}${credentialCount}tokens?\b`;
+const codeNoun = String.raw`(?:${namedCodeNoun}|${bareCodeNoun})`;
+const challengeDescriptor = String.raw`(?:${codeDeterminer})?(?:following\s+)?(?:${codeNoun}|${bareTokenNoun})?` + codeConnector;
+const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+` + challengeDescriptor;
+const instructedChallenge = new RegExp(String.raw`\b` + challengeInstruction +
+  challengeToken + authenticationChannel + String.raw`\s+(?:to|for)\s+` + authenticationPurpose + String.raw`\b`, 'giu');
+const purposeThenChallenge = new RegExp(String.raw`\b` + authenticationPurpose +
+  String.raw`(?:\s*[:,]\s*|\s+)(?:(?:by|please)\s+)?` + challengeInstruction + challengeToken, 'giu');
+const challengeWith = new RegExp(String.raw`\b` + authenticationPurpose + String.raw`\s+with\s+` + challengeDescriptor + challengeToken, 'giu');
+const codeHead = String.raw`(?:^|[.!?;\n]\s*|\b${codeDeterminer}|\b(?:enter|use|type|provide|input)\s+(?:${codeDeterminer})?(?:following\s+)?)`;
+const codeQualification = String.raw`\s+(?:to|for)\s+${authenticationPurpose}\b`;
+const qualifiedCode = String.raw`(?:${codeQualification})?`;
+const credentialPhrase = String.raw`(?:${codeNoun}${qualifiedCode}|${bareTokenNoun}${codeQualification})`;
+const genericCode = new RegExp(String.raw`(?:${codeHead}${credentialPhrase}|\b${namedCodeNoun}${qualifiedCode})` + codeConnector + challengeToken, 'giu');
+const codeBeforeLabel = new RegExp(challengeToken + codeConnector + codeDeterminer + credentialPhrase, 'giu');
+const leadingChallenge = new RegExp(String.raw`^\s*(?:please\s+)?` + challengeInstruction + challengeToken, 'iu');
+const authenticationSubject = new RegExp(String.raw`^(?:please\s+)?` + authenticationPurpose +
+  String.raw`(?:\s+(?:required|request|confirmation|challenge))?[.!]?\s*$`, 'iu');
+const credentialSubject = new RegExp(String.raw`^(?:${codeDeterminer})?${namedCodeNoun}${qualifiedCode}${codeConnector}$`, 'iu');
+const bareCredentialValue = new RegExp(String.raw`^\s*` + challengeToken + String.raw`(?=[\s.!?;,]|$)`, 'iu');
+const codeShaped = (value: string) => /\p{Nd}/u.test(value) || /^[A-Z]{4,16}$/.test(value.replace(/\.+$/, ''));
+const explicitTokenLabel = new RegExp(String.raw`\b(?:${authenticationTokenPurpose})\s+tokens?\b`, 'iu');
+function opaqueTokenShaped(value: string) {
+  const token = value.replace(/\.+$/, '');
+  return /^[A-Za-z]{20,128}$/.test(token) || /^[A-Za-z._+-]{16,128}$/.test(token) &&
+    (/(?:[A-Za-z]+[._+-]){2}[A-Za-z]/.test(token) || /[A-Z]/.test(token) && /[a-z]/.test(token));
+}
+const credentialValueShaped = (context: string, value: string) =>
+  codeShaped(value) || explicitTokenLabel.test(context) && opaqueTokenShaped(value);
+function securityMessage(text: string) {
+  // A course identifier and a separate RSVP sign-in reminder are unrelated.
+  // Bind an unlabelled token to its own authentication instruction instead.
+  const leading = leadingChallenge.exec(text);
+  const standaloneNumber = leading && /^\p{Nd}{5,10}$/u.test(leading[1].replace(/\.+$/, '')) &&
+    /^[.!]?\s*$/.test(text.slice(leading[0].length));
+  return credentialReference.test(text) || !!standaloneNumber ||
+    [genericCode, codeBeforeLabel, instructedChallenge, purposeThenChallenge, challengeWith].some(pattern =>
+      [...text.matchAll(pattern)].some(match => credentialValueShaped(match[0], match[1])));
+}
+const calendarTransition = String.raw`(?:\s+|,\s*)(?:(?:on|by|before|when\s*:|date\s*:)\s+)?(?:${isoPattern}|${writtenPattern})`;
+const calendarLabel = String.raw`(?:(?:the|your|our)\s+)?(?:deadline|seminar|event|when|calendar|date|meeting|workshop|submit by)\b`;
+const addressEnd = String.raw`(?=$|;|\n\s*\n|[.!?]\s*${calendarLabel}|\n\s*${calendarLabel}|${calendarTransition})`;
+const addressLabel = String.raw`\b(?:(?:(?:shipping|delivery|billing|mailing|postal|street) )?address|ship(?:ping)? to|deliver(?:y)? to)\s*(?::|=|\bis\b)\s*`;
+const unitAddress = String.raw`\b(?:flat|apartment|apt|suite|unit|room|floor|house|plot|building|bldg|block)(?!\p{L})\.?\s*(?:no\.?\s*|[#:-]\s*)?(?=[\p{L}\p{Nd}/-]*\p{Nd})[\p{L}\p{Nd}/-]{1,16}\b`;
+const civicNumber = String.raw`\p{Nd}{1,6}\p{L}?(?:[/\p{Pd}−]\p{Nd}{1,6}\p{L}?)?`;
+const streetSuffix = String.raw`(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl|Square|Sq|Close|Crescent|Cres|Parkway|Pkwy|Terrace|Ter|Walk|Cross|Circle|Alley|Mews|Quay|Row|Highway)`;
+const streetPrefix = String.raw`(?:Rue|Avenue|Boulevard|Chemin|Route|Allée|Ruelle|Calle|Avenida|Camino|Rua|Estrada|Via|Viale|Piazza|Ulica)`;
+const streetAddress = String.raw`(?<![\p{L}\p{Nd}])${civicNumber}[\s,]+(?:[\p{L}\p{Nd}][\p{L}\p{Nd}.'’-]*\s+){1,6}${streetSuffix}\b\.?`;
+const prefixedStreet = String.raw`(?<![\p{L}\p{Nd}])${civicNumber}[\s,]+${streetPrefix}\s+(?=\p{L})`;
+// Street-first forms must not cross a sentence or consume a seminar date
+// as the civic number in an ordinary instruction such as "Take Route 24".
+const namedStreetWord = String.raw`(?!(?:${isoPattern}|${writtenPattern}))\p{L}[\p{L}\p{M}\p{Nd}'’-]*`;
+const streetName = String.raw`(?:${namedStreetWord}[ \t]+){1,6}`;
+const prefixStreetName = String.raw`${streetPrefix}[ \t]+${streetName}`;
+const suffixStreetName = String.raw`${streetName}${streetSuffix}\b\.?[ \t]+`;
+const attachedStreetName = String.raw`\p{L}[\p{L}\p{M}.'’-]*(?:straße|strasse|gasse|weg|platz|allee)\b[ \t]+`;
+const numberAfterStreet = String.raw`(?<![\p{L}\p{Nd}])(?:${prefixStreetName}|${suffixStreetName}|${attachedStreetName})(?:n(?:o\.?|[º°])\s*|#\s*)?${civicNumber}(?![\p{L}\p{Nd}/\p{Pd}−])(?=[ \t]*(?:[,;\n]|[.!?](?:\s|$)|$)|${calendarTransition})`;
+const postBox = String.raw`\b(?:P\.?\s*O\.?|Post\s+Office)\s+Box\s+[\p{L}\p{Nd}-]+\b`;
+const deliveryDestination = String.raw`\b(?:(?:deliver(?:ed|ing|y)?|ship(?:ped|ping)?|sent|mail(?:ed|ing)?|return(?:ed|ing)?|head(?:ed|ing)?|en[- ]route|on\s+(?:its|the)\s+way)\s+to|bound\s+for)\b\s*(?::|=)?\s*`;
+const deliveryAddress = String.raw`${deliveryDestination}(?=${unitAddress}|${postBox}|${civicNumber}[\s,]+\p{L})`;
+const buildingCode = String.raw`\p{L}{1,4}[ \t]*(?:[/\p{Pd}−][ \t]*)?\p{Nd}{1,6}\p{L}?(?:[/\p{Pd}−]\p{Nd}{1,6}\p{L}?)?(?![\p{L}\p{Nd}/\p{Pd}−])`;
+const mixedPostCode = String.raw`\p{L}{1,3}\p{Nd}{1,2}\p{L}?[ \t]+\p{Nd}\p{L}{2,3}\b`;
+const postCode = String.raw`(?:\p{Nd}{4,6}\b|${mixedPostCode})`;
+const locality = String.raw`(?!(?:${isoPattern}|${writtenPattern}))\p{L}[^,;.!?\n]{0,64}`;
+const postalLocalities = String.raw`${locality}(?:,[ \t]*${locality}){0,2}[ \t]+`;
+const postalEnd = String.raw`(?=[ \t]*(?:[,;.!?\n]|$)|${calendarTransition})`;
+const postalContinuation = String.raw`(?=[ \t]*(?:,[ \t]*|[ \t]+)${postalLocalities}${postCode}${postalEnd})`;
+const addressName = String.raw`${namedStreetWord}(?:[ \t]+${namedStreetWord}){0,5}?`;
+const numberedPostal = String.raw`(?<![\p{L}\p{Nd}/\p{Pd}−])${civicNumber}[ \t]+${addressName}(?=(?:[ \t]*[,\n][ \t]*${postalLocalities}${postCode}|[ \t]+${postalLocalities}${mixedPostCode})${postalEnd})`;
+// A building identifier also needs a location cue and postal continuation;
+// course, room and transport identifiers alone are not postal addresses.
+const contextualBuilding = String.raw`(?:${deliveryDestination}|\bat\s+)${buildingCode}${postalContinuation}`;
+// A location cue with a civic address and locality needs no known suffix or
+// postcode. Explicit venue labels can also introduce a street on its own.
+const venueLabel = String.raw`\b(?:location|venue)\b[ \t]*(?::|=|\p{Pd}|\bis\b)\s*`;
+const venueLocality = String.raw`(?!(?:${calendarLabel}|(?:(?:the|an?)\s+)?(?:online|remote|virtual)\b))${locality}?`;
+const venueCivicHead = String.raw`(?:(?:n(?:o\.?|[º°])|#)[ \t]*)?${civicNumber}[ \t]+`;
+const venueNameEnd = String.raw`(?=[ \t]*(?:[.!?](?=\s|$)|[;\n]|$)|(?:[ \t]*[\p{Pd}−])?${calendarTransition})`;
+const venueLocalityTail = String.raw`[ \t]*(?:,\s*|\n[ \t]*)${venueLocality}(?:,[ \t]*${venueLocality}){0,2}?`;
+const civicWithLocality = new RegExp(String.raw`(?:${venueLabel}|(?<=\bat[ \t]+))${venueCivicHead}(${addressName})${venueLocalityTail}${venueNameEnd}`, 'giu');
+const standaloneVenue = new RegExp(String.raw`${venueLabel}${venueCivicHead}(${addressName})${venueNameEnd}`, 'giu');
+const nonPostalVenueName = /^(?:breakout|online|remote|virtual|[ap]\.?m\.?)(?=[ \t]|$)|\b(?:participants?|attendees?|people|handouts?|copies|rooms?|seats?|tickets?|codes?|references?)$/iu;
+const redactCivicVenue = (match: string, name: string) => nonPostalVenueName.test(name) ? match : '[address]';
+const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, contextualBuilding, numberedPostal, unitAddress, streetAddress, prefixedStreet, numberAfterStreet, postBox].join('|') +
+  ')[^;]*?' + addressEnd, 'giu');
+
+function redactPhones(text: string) {
+  return text.replace(/(?:\(\p{Nd}{2,4}\)[ ,.\p{Pd}−]*\p{Nd}[\p{Nd} ,.\/\p{Pd}−]{4,}\p{Nd}|[+＋]?\p{Nd}[\p{Nd} (),.\/\p{Pd}−]{5,}\p{Nd})(?:\s*(?:ext\.?|x)\s*\p{Nd}{1,6})?/giu, match => {
+    const digits = match.match(/\p{Nd}/gu);
+    return digits && digits.length >= 7 ? '[phone or account number]' : match;
+  });
+}
+
+export function redactMail(value: string, maximum = 200): string {
+  const safe = safeText(value, true);
+  if (securityMessage(safe)) return bounded('[security code]', maximum);
+  const text = safe
+    .replace(civicWithLocality, redactCivicVenue)
+    .replace(standaloneVenue, redactCivicVenue)
+    .replace(postalSpan, '[address]')
+    .replace(/\s+/g, ' ')
+    .replace(/(?:mailto:)?[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu, '[address]')
+    .replace(labelledCredential, '[security code]');
+  // Recognized calendar text is kept intact when it sits beside a phone number.
+  let result = '', offset = 0;
+  for (const match of text.matchAll(new RegExp(isoPattern + '|' + writtenPattern, 'gi'))) {
+    result += redactPhones(text.slice(offset, match.index)) + match[0];
+    offset = match.index + match[0].length;
+  }
+  return bounded(result + redactPhones(text.slice(offset)), maximum);
+}
+
+function writtenDate(match: RegExpExecArray): Item['event'] {
+  const [, firstMonth, firstDay, secondDay, secondMonth, year, hh, minutes, suffix, h12, suffix12] = match;
+  const month = months.findIndex(value => value.startsWith((firstMonth || secondMonth).slice(0, 3).toLowerCase())) + 1;
+  const date = year + '-' + String(month).padStart(2, '0') + '-' + (firstDay || secondDay).padStart(2, '0');
+  return {date, time: calendarTime(hh ?? h12, minutes, suffix ?? suffix12)};
+}
+
+function calendarTime(hours?: string, minutes?: string, meridiem?: string): string | null {
+  const h = Number(hours);
+  return hours && (minutes || meridiem) && (meridiem ? h >= 1 && h <= 12 : h < 24) ?
+    String(meridiem ? h % 12 + (meridiem[0].toLowerCase() === 'p' ? 12 : 0) : h).padStart(2, '0') + ':' + (minutes ?? '00') : null;
+}
+
+const deadlinePattern = String.raw`\b(?:deadlines?|due(?!\s+(?:to|diligence|process|course|respect)\b)|submit(?:\s+(?!by\b)[a-z][a-z'’-]*){0,6}\s+by)\b`;
+const seminarPattern = String.raw`\b(?:seminar|colloquium|guest lecture)\b`;
+const otherDate = /\b(?:opens?|starts? (?:taking|accepting)|dated|posted|published|issued|announced|sent|updated)\b/i;
+const clauseBoundary = /[.!?;\n]/;
+
+function zoneAfterTime(tail: string): string | null | undefined {
+  const suffix = tail.trimStart().replace(/^\(\s*/, '');
+  const numeric = /^(?:(?:UTC|GMT)\s*)?([+-])(\d{1,2})(?::?([0-5]\d))?(?=[\s),.!?;]|$)/i.exec(suffix);
+  if (numeric) return Number(numeric[2]) < 24 ? numeric[1] + numeric[2].padStart(2, '0') + ':' + (numeric[3] ?? '00') : null;
+  if (/^(?:(?:UTC|GMT)\s*[+-]|[+-]\d)/i.test(suffix)) return null;
+  if (/^(?:Z|UTC|GMT)\b/i.test(suffix)) return 'Z';
+  // A named zone needs confirmation before we can treat this as an exact local time.
+  if (/^(?:[A-Z]{2,5}T\b|[A-Za-z_]+\/[A-Za-z_])/.test(suffix) ||
+      /^(?:[ECMP][SD]?T|AK[SD]T|HST|AE[SD]T|AC[SD]T|AWST|[CEW]E?S?T|IST|JST|KST|HKT|SGT|NZ[SD]T|BST|MSK|WIB|WITA|WIT)\b/i.test(suffix) ||
+      /^(?:[a-z-]+\s+){1,3}time\b/i.test(suffix)) return null;
+  return undefined;
+}
+
+function calendarDates(text: string, now: Date) {
+  return [
+    ...[...text.matchAll(new RegExp(isoPattern, 'gi'))].map(match => {
+      const [hour, minute] = match[2]?.split(':') ?? [];
+      return {match, value: {date: match[1], time: calendarTime(hour, minute, match[3])}, offset: match[4]};
+    }),
+    ...[...text.matchAll(new RegExp(writtenPattern, 'gi'))].map(match => ({
+      match, value: writtenDate(match), offset: undefined,
+    })),
+  ].flatMap(({match, value, offset}) => {
+    if (!value) return [];
+    const {date, time} = value;
+    const dateStamp = Date.parse(date + 'T00:00:00Z');
+    if (!Number.isFinite(dateStamp) || new Date(dateStamp).toISOString().slice(0, 10) !== date ||
+        dateStamp < now.getTime() - 90 * dayMs || dateStamp > now.getTime() + 90 * dayMs) return [];
+    const end = match.index + match[0].length;
+    const zone = time ? offset?.toUpperCase() ?? zoneAfterTime(text.slice(end)) : undefined;
+    const stamp = time && zone ? Date.parse(date + 'T' + time + ':00' + zone) : null;
+    if (stamp !== null && !Number.isFinite(stamp)) return [];
+    return [{
+      start: match.index, end, date, time: zone === null ? null : time, uncertainTime: zone === null,
+      at: stamp === null ? undefined : new Date(stamp).toISOString(),
+    }];
+  });
+}
+
+function associatedDate(text: string, markers: RegExpMatchArray[], date: ReturnType<typeof calendarDates>[number]) {
+  return markers.some(marker => {
+    const markerStart = marker.index ?? 0;
+    const markerEnd = markerStart + marker[0].length;
+    const dateBeforeMarker = date.end <= markerStart;
+    const gap = dateBeforeMarker ? text.slice(date.end, markerStart) : text.slice(markerEnd, date.start);
+    const beforeDate = text.slice(0, date.start).split(clauseBoundary).at(-1) ?? '';
+    return gap.length <= 64 && !clauseBoundary.test(gap) && !otherDate.test(gap) &&
+      (!dateBeforeMarker || !otherDate.test(beforeDate));
+  });
+}
+
+export function calendarFinding(subject: string, snippet: string, now: Date): {
+  kind: 'mail' | 'seminar' | 'deadline';
+  event?: Item['event'];
+  at?: string;
+} {
+  const segments = [safeText(subject, true), safeText(snippet, true)];
+  const markers = (text: string, pattern: string) => [...text.matchAll(new RegExp(pattern, 'gi'))];
+  const deadlines = segments.map(text => markers(text, deadlinePattern));
+  const seminars = segments.map(text => markers(text, seminarPattern));
+  const kind = deadlines.some(matches => matches.length) ? 'deadline' : seminars.some(matches => matches.length) ? 'seminar' : 'mail';
+  if (kind === 'mail') return {kind};
+  const eventMarkers = kind === 'deadline' ? deadlines : seminars;
+  const dates = segments.map(text => calendarDates(text, now));
+  const related = dates.flatMap((candidates, index) => candidates.filter(date => associatedDate(segments[index], eventMarkers[index], date)));
+  // A labelled subject can introduce a bare date in the snippet.
+  const bareDate = dates[1].length === 1 && eventMarkers[0].length ? dates[1][0] : undefined;
+  const barePrefix = bareDate ? segments[1].slice(0, bareDate.start).trim() : '';
+  const bareSuffix = bareDate ? segments[1].slice(bareDate.end).split(clauseBoundary)[0] : '';
+  const possible = [...related,
+    ...(bareDate && /^(?:on|by|(?:date|when)\s*:)?$/i.test(barePrefix) && !otherDate.test(bareSuffix) ? [bareDate] : []),
+  ];
+  // A date in the subject can introduce a more precise time in the snippet.
+  // Remove only compatible, less specific candidates; retain actual conflicts
+  // and named-zone uncertainty for the owner to confirm.
+  const precise = possible.filter(item => !possible.some(other => item !== other && item.date === other.date &&
+    !item.uncertainTime && (item.time === null && other.time !== null ||
+      item.time === other.time && !item.at && !!other.at)));
+  const distinct = new Map(precise.map(item => [item.at ?? item.date + 'T' + item.time, item]));
+  if (distinct.size !== 1) return {kind};
+  const event = distinct.values().next().value!;
+  return event.at ? {kind, at: event.at} : {kind, event: {date: event.date, time: event.time}};
+}
+
+export function indexGmail(response: unknown, now: Date): Item | null {
+  const message = object(response);
+  const id = string(message.id);
+  const received = Number(message.internalDate);
+  if (!/^[a-z0-9_-]{1,100}$/i.test(id) || !received || received < now.getTime() - 90 * dayMs ||
+      received > now.getTime() + dayMs) return null;
+  const headers = array(object(message.payload).headers).map(object);
+  const header = (name: string) => string(headers.find(row => string(row.name).toLowerCase() === name)?.value);
+  const subject = header('subject');
+  const snippet = string(message.snippet);
+  const {kind, event, at} = calendarFinding(subject, snippet, now);
+  const subjectChallenge = (authenticationSubject.test(safeText(subject)) && leadingChallenge.exec(safeText(snippet))) ||
+    (credentialSubject.test(safeText(subject)) && bareCredentialValue.exec(safeText(snippet)));
+  const sensitive = [subject, snippet, header('from')].some(value => securityMessage(safeText(value))) ||
+    !!subjectChallenge && credentialValueShaped(subject, subjectChallenge[1]);
+  const sender = redactMail(header('from').split('<', 1)[0], 120);
+  const title = sensitive ? 'Account security message' : redactMail(subject, 240) || 'No subject';
+  return {
+    key: id,
+    kind: sensitive ? 'mail' : kind,
+    title,
+    summary: sensitive ? '' : redactMail(snippet),
+    ...(sensitive ? {} : {event, at}),
+    mail: {sender: !sensitive && sender && sender !== '[address]' ? sender : 'Gmail', received: new Date(received).toISOString(),
+      important: !sensitive && (array(message.labelIds).includes('IMPORTANT') || array(message.labelIds).includes('STARRED'))},
+  };
+}
+
+export class ProviderError extends Error {
+  constructor(readonly kind: 'needs_auth' | 'quota' | 'error') {
+    super(kind);
+  }
+}
+
+async function request(get: Fetch, url: string | URL, init: RequestInit = {}) {
+  const response = await get(url, {...init, signal: AbortSignal.timeout(9000), redirect: 'error'});
+  if (!response.ok) throw new ProviderError(response.status === 429 ? 'quota' : 'error');
+  return response;
+}
+
+export type GoogleClient = {id: string; secret: string; redirect: string};
+
+export async function googleTokens(get: Fetch, client: GoogleClient, args: {code: string; verifier: string} | {refresh: string}) {
+  const body = new URLSearchParams({client_id: client.id, client_secret: client.secret});
+  if ('refresh' in args) {
+    body.set('grant_type', 'refresh_token');
+    body.set('refresh_token', args.refresh);
+  } else {
+    body.set('grant_type', 'authorization_code');
+    body.set('redirect_uri', client.redirect);
+    body.set('code', args.code);
+    body.set('code_verifier', args.verifier);
+  }
+  const response = await get('https://oauth2.googleapis.com/token', {
+    method: 'POST', body, signal: AbortSignal.timeout(9000), redirect: 'error',
+  });
+  const data = object(await response.json());
+  if (!response.ok) throw new ProviderError(data.error === 'invalid_grant' ? 'needs_auth' : 'error');
+  if (data.scope && !string(data.scope).split(' ').includes(gmailScope)) throw new ProviderError('needs_auth');
+  const access = string(data.access_token);
+  if (!access) throw new ProviderError('needs_auth');
+  return {access, refresh: string(data.refresh_token)};
+}
+
+export async function gmail(get: Fetch, accessToken: string, now: Date, continuation?: string): Promise<{items: Item[]; next?: string}> {
+  const headers = {Authorization: 'Bearer ' + accessToken};
+  const list = new URL('https://gmail.googleapis.com/gmail/v1/users/me/messages');
+  list.searchParams.set('q', 'in:inbox newer_than:7d');
+  list.searchParams.set('maxResults', '30');
+  if (continuation) list.searchParams.set('pageToken', continuation);
+  async function getGmail(url: URL) {
+    const response = await get(url, {headers, signal: AbortSignal.timeout(9000), redirect: 'error'});
+    if (response.status === 401) throw new ProviderError('needs_auth');
+    if (response.status === 404) return null;
+    if (!response.ok) throw new ProviderError(response.status === 429 ? 'quota' : 'error');
+    return object(await response.json());
+  }
+  const page = await getGmail(list);
+  if (!page) throw new ProviderError('error');
+  const ids = array(page.messages).map(row => string(object(row).id)).filter(id => /^[a-z0-9_-]{1,100}$/i.test(id)).slice(0, 30);
+  const output: Item[] = [];
+  for (let offset = 0; offset < ids.length; offset += 6) {
+    const group = await Promise.all(ids.slice(offset, offset + 6).map(async id => {
+      const url = new URL(list.origin + list.pathname + '/' + id);
+      url.searchParams.set('format', 'full');
+      // Partial response excludes every body and attachment field.
+      url.searchParams.set('fields', 'id,internalDate,labelIds,snippet,payload(headers(name,value))');
+      const message = await getGmail(url);
+      return message ? indexGmail(message, now) : null;
+    }));
+    for (const item of group) if (item) output.push(item);
+  }
+  return {items: output, next: bounded(string(page.nextPageToken), 512) || undefined};
+}
+
+export async function youtube(get: Fetch, query: string, key: string, reserve: () => Promise<boolean>): Promise<Item[]> {
+  if (!await reserve()) throw new ProviderError('quota');
+  const url = new URL('https://www.googleapis.com/youtube/v3/search');
+  url.search = new URLSearchParams({part: 'snippet', q: query, maxResults: '12', type: 'video', key}).toString();
+  const response = await get(url, {signal: AbortSignal.timeout(9000), redirect: 'error'});
+  if (!response.ok) {
+    const error = object(object(await response.json().catch(() => null)).error);
+    const reason = string(object(array(error.errors)[0]).reason);
+    throw new ProviderError(response.status === 429 || /quota|dailyLimit/i.test(reason) ? 'quota' : 'error');
+  }
+  return array(object(await response.json()).items).flatMap(value => {
+    const row = object(value);
+    const id = string(object(row.id).videoId);
+    const snippet = object(row.snippet);
+    const title = bounded(safeText(string(snippet.title)), 240);
+    if (!/^[\w-]{11}$/.test(id) || !title) return [];
+    return [{key: id, kind: 'web', title, summary: bounded(safeText(string(snippet.description)), 400),
+      url: 'https://www.youtube.com/watch?v=' + id}];
+  });
+}
+
+export async function arxiv(get: Fetch, query: string): Promise<Item[]> {
+  const url = new URL('https://export.arxiv.org/api/query');
+  url.search = new URLSearchParams({search_query: query, max_results: '12', sortBy: 'submittedDate', sortOrder: 'descending'}).toString();
+  const response = await request(get, url, {headers: {Accept: 'application/atom+xml'}});
+  const xml = (await response.text()).slice(0, 300_000);
+  if (!/<feed\b/.test(xml) || /<!DOCTYPE|<!ENTITY/i.test(xml)) throw new ProviderError('error');
+  const output: Item[] = [];
+  for (const [, entry] of xml.matchAll(/<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/g)) {
+    const value = (tag: 'id' | 'title' | 'summary') => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(entry)?.[1] ?? '';
+    const item = /^https?:\/\/arxiv\.org\/abs\/([\w.-]+(?:\/[\w.-]+)?)$/.exec(safeText(value('id')));
+    const title = bounded(safeText(value('title')), 240);
+    if (!item || !title) continue;
+    output.push({key: item[1], kind: 'web', title, summary: bounded(safeText(value('summary')), 400),
+      url: 'https://arxiv.org/abs/' + item[1]});
+  }
+  return output.slice(0, 12);
+}
+
+const eventLabels: Record<string, string> = {
+  PushEvent: 'Push', PullRequestEvent: 'Pull request', IssuesEvent: 'Issue', IssueCommentEvent: 'Issue comment',
+  ReleaseEvent: 'Release', CreateEvent: 'Created a ref', WatchEvent: 'Starred a repository', ForkEvent: 'Fork',
+};
+
+export async function github(get: Fetch, login: string, key: string): Promise<Item[]> {
+  const url = 'https://api.github.com/users/' + encodeURIComponent(login) + '/events/public?per_page=30';
+  const response = await request(get, url, {headers: {
+    Authorization: 'Bearer ' + key, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
+  }});
+  return array(await response.json()).flatMap(value => {
+    const event = object(value);
+    const id = string(event.id);
+    const name = string(object(event.repo).name);
+    const label = eventLabels[string(event.type)];
+    const at = string(event.created_at);
+    if (event.public !== true || !/^\d{1,40}$/.test(id) || !/^[\w.-]+\/[\w.-]+$/.test(name) || !label || !Number.isFinite(Date.parse(at))) return [];
+    return [{key: id, kind: 'web', title: bounded(label + ' · ' + name, 240), summary: '', at,
+      url: 'https://github.com/' + name}];
+  });
+}

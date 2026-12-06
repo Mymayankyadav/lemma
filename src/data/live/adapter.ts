@@ -376,10 +376,16 @@ export class LiveAdapter implements LemmaApi {
  async bootstrap(...args: Parameters<LemmaApi['bootstrap']>): ReturnType<LemmaApi['bootstrap']> {
   const db=liveClient()
   await owner(db)
+  const zone=typeof window==='undefined'?undefined:Intl.DateTimeFormat().resolvedOptions().timeZone
+  const route=typeof location==='undefined'?'':location.hash.slice(1).split('?',1)[0]
+  if(typeof window!=='undefined'&&currentEffectiveShell()==='v7'&&isFlagOn('life')&&(route==='/'||!route)){
+    const setup=await db.rpc('life_workspace_setup',{p_zone:zone??null})
+    if(setup.error&&!['PGRST202','42883'].includes(setup.error.code))fail(setup.error)
+    if(!setup.error&&setup.data&&!Array.isArray(setup.data))return settingsWithV6(setup.data as Row)
+  }
   let result=checked(await db.rpc('bootstrap')) as unknown as Row
   // Keep scheduling tied to the owner's local study day, not the server UTC date.
   if(typeof window !== 'undefined'){
-    const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
     if(zone && zone!==result.time_zone){
       const uid=await owner(db)
       result=checked(await db.from('settings').update({time_zone:zone})
