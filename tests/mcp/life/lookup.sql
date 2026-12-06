@@ -1,22 +1,41 @@
 begin;
-create temp table lookup_test as select *,null::uuid as approval,null::uuid as task,gen_random_uuid() as revoked_session,
+create temp table lookup_test as select *,null::uuid as approval,null::uuid as task,null::uuid as site_id,gen_random_uuid() as revoked_session,
   '99000000-0000-4000-8000-000000000001'::uuid as phone from life_test.security_chat;
 grant select,update on lookup_test to service_role,authenticated;
 set local role authenticated;
 select life_test.claim('security-fixture');
-select life_test.ok(public.life_lookup_source_register(phone,'sample-shop','search','sample-search','Sample shop'),
+select life_test.ok(not public.life_lookup_source_register(phone,'sample-shop','search','recipe-fixture','Sample shop',
+  'https://reference.fixture.invalid'),'a recipe cannot register before the owner connects its exact origin') from lookup_test;
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_sites',
+  'operation','save','patch','{"origin":"https://reference.fixture.invalid","label":"Reference fixture"}'::jsonb))->>'status' = 'applied',
+  'the owner connects the fixed SiteRecipe fixture origin');
+update lookup_test set site_id = (select id from public.life_sites where origin = 'https://reference.fixture.invalid');
+select life_test.ok(public.life_lookup_source_register(phone,'sample-shop','search','recipe-fixture','Sample shop',
+  'https://reference.fixture.invalid'),
   'the first-party enrolled phone registers source metadata') from lookup_test;
 select life_test.claim('security-fixture',true);
-select life_test.denies($sql$select public.life_lookup_source_register(phone,'oauth-write','search','invalid','Invalid')
+select life_test.denies($sql$select public.life_lookup_source_register(phone,'oauth-write','search','invalid','Invalid',
+  'https://reference.fixture.invalid')
   from lookup_test$sql$);
+set local role service_role;
+select life_test.ok(public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),jsonb_build_object(
+    'op','request','kind','lookup','sources',jsonb_build_array(source),'purpose','Unauthorized source query')) = '{"code":"denied"}'::jsonb,
+  'a client without Lookup permission cannot distinguish known and unknown sources')
+  from lookup_test cross join (values ('sample-shop'),('unknown')) sources(source);
 reset role;
+select life_test.ok(not exists (select 1 from lemma_life.mcp_access_details d where d.user_id = f.owner)
+  and not exists (select 1 from lemma_life.lookup_tasks t where t.user_id = f.owner),
+  'unauthorized source queries create neither approvals nor device work') from lookup_test f;
 with approved as (
   insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
-    select owner,(chat->>'client')::uuid,'life.lookup',900,0,now(),now()+interval '10 minutes','approved',clock_timestamp() from lookup_test
+    select owner,(chat->>'client')::uuid,'life.lookup',3600,0,now(),now()+interval '10 minutes','approved',clock_timestamp() from lookup_test
   returning user_id,id,client_id,scope
 )
 insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
-  select user_id,id,client_id,scope,0,now(),now()+interval '15 minutes' from approved;
+  select user_id,id,client_id,scope,0,now(),now()+interval '60 minutes' from approved;
+select life_test.ok((select expires_at-issued_at from public.life_grants g where (g.user_id,g.scope) = (f.owner,'life.lookup')) =
+  interval '15 minutes','the existing OAuth consent writer cannot silently widen its 15-minute standing permission') from lookup_test f;
 
 create function pg_temp.lookup_begin(source text,op text default 'search')
 returns jsonb language sql as $$
@@ -85,6 +104,105 @@ select life_test.ok((select expires_at-issued_at from public.life_grants where r
 select life_test.ok(lemma_life.scope_max('life.lookup') = interval '60 minutes' and
   lemma_life.scope_max('life.browser') = interval '15 minutes' and lemma_life.scope_max('life.watch') = interval '15 minutes',
   'Lookup has the larger bound and the supervised scopes keep their limits');
+
+savepoint lookup_window_choices;
+set local role service_role;
+update lookup_test set approval = (public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
+  '{"op":"request","kind":"lookup","sources":["sample-shop"],"minutes":60,"purpose":"Longer lookup window"}')#>>'{value,requestId}')::uuid;
+select life_test.ok(public.life_phone_decide_access(owner,phone,approval,true,null),'the phone can approve an explicit 60-minute window')
+  from lookup_test;
+reset role;
+select life_test.ok((select expires_at-issued_at from public.life_grants where request_id = approval) = interval '60 minutes',
+  'the standing consent cap does not shorten a separately approved 60-minute window') from lookup_test;
+rollback to savepoint lookup_window_choices;
+release savepoint lookup_window_choices;
+
+savepoint lookup_recipe_revision;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_lookup_source_register(phone,'sample-shop','search','recipe-fixture-revised','Sample shop',
+  'https://reference.fixture.invalid'),'the owner can replace a recipe mapping') from lookup_test;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_begin('sample-shop')->>'code' = 'waiting_for_owner',
+  'an old approved source alias does not authorize a replacement recipe');
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_lookup_source_register(phone,'sample-shop','read_more','recipe-added','Sample shop',
+  'https://reference.fixture.invalid'),'the owner can add a source action') from lookup_test;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_begin('sample-shop','read_more')->>'code' = 'waiting_for_owner',
+  'a newly registered action also requires a fresh approval');
+reset role;
+select life_test.ok(not exists (select 1 from lemma_life.lookup_tasks t where t.user_id = f.owner),
+  'changed recipe mappings cannot enqueue any task through the old window') from lookup_test f;
+rollback to savepoint lookup_recipe_revision;
+release savepoint lookup_recipe_revision;
+
+savepoint lookup_connected_site;
+set local role service_role;
+update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_phone_command(phone,task,1) is not null,'the connected source can be claimed') from lookup_test;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_result('{"outcome":"done","summary":"Content before disconnection"}'),
+  'the phone completes a result while the source is connected');
+select task as completed_before_forget from lookup_test \gset
+update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_sites',
+  'operation','delete','id',site_id))->>'status' = 'applied','the owner forgets the exact connected SiteRecipe origin') from lookup_test;
+select life_test.ok(public.life_phone_command(phone,task,1) is null,'a forgotten source cannot claim its queued task') from lookup_test;
+set local role service_role;
+select life_test.ok(public.life_mcp_status(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid())#>'{value,sources}' = '[]'::jsonb,
+  'forgetting a site removes its source from discovery') from lookup_test;
+select life_test.ok(pg_temp.lookup_begin('sample-shop')#>>'{details,reason}' = 'unknown_recipe',
+  'forgetting a site prevents new Lookup dispatch');
+update lookup_test set task = :'completed_before_forget';
+select life_test.ok(pg_temp.lookup_read()->>'code' = 'denied','forgetting a site prevents release of an already signed result');
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_sites',
+  'operation','save','patch','{"origin":"https://reference.fixture.invalid","label":"Reference again"}'::jsonb))->>'status' = 'applied',
+  'the owner reconnects the same origin');
+select life_test.ok(public.life_lookup_source_register(phone,'sample-shop','search','recipe-fixture','Sample shop',
+  'https://reference.fixture.invalid'),'the phone registers the reconnected source') from lookup_test;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_begin('sample-shop')->>'code' = 'waiting_for_owner',
+  'reconnecting the same recipe needs a new approval for the new connection');
+select life_test.ok(pg_temp.lookup_read()->>'code' = 'denied','reconnection does not release the old connection result');
+rollback to savepoint lookup_connected_site;
+release savepoint lookup_connected_site;
+
+savepoint lookup_origin_edit;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_sites',
+  'operation','save','id',site_id,'patch','{"origin":"https://changed.fixture.invalid"}'::jsonb))->>'status' = 'applied',
+  'the existing owner site editor can change an origin') from lookup_test;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_begin('sample-shop')#>>'{details,reason}' = 'unknown_recipe',
+  'editing the connection origin removes recipes for the previous origin');
+rollback to savepoint lookup_origin_edit;
+release savepoint lookup_origin_edit;
+
+savepoint lookup_owner_required;
+set local role service_role;
+update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_phone_command(phone,task,1) is not null,'the phone claims the owner-required lookup') from lookup_test;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_result('{"outcome":"refused","code":"owner_required"}'),
+  'the signed fixed-contract refusal can ask for the owner');
+select life_test.ok(pg_temp.lookup_read() @> '{"code":"needs_you","details":{"task":{"status":"completed"}}}'::jsonb,
+  'owner_required maps to needs_you with terminal task metadata');
+rollback to savepoint lookup_owner_required;
+release savepoint lookup_owner_required;
+
 set local role service_role;
 update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
 select life_test.ok(pg_temp.lookup_read()#>>'{value,handle}' = task::text,'task handle is available while the phone works') from lookup_test;
@@ -97,7 +215,7 @@ select life_test.ok(public.life_phone_command(gen_random_uuid(),task,1) is null 
   'the claim requires the original queued version and addressed device') from lookup_test;
 select life_test.ok(public.life_phone_command(phone,task,1) @> jsonb_build_object(
     'kind','lookup','protocol_version',2,'device_id',phone,'session_id',task,'command_id',task,
-    'args',jsonb_build_object('recipe_id','sample-search','inputs','[]'::jsonb)),
+    'args',jsonb_build_object('recipe_id','recipe-fixture','inputs','[]'::jsonb)),
   'the enrolled device claims the v2 command with its session and scalar recipe inputs') from lookup_test;
 select life_test.ok(public.life_phone_command(phone,task,1) is null,'a command cannot be claimed twice') from lookup_test;
 set local role service_role;

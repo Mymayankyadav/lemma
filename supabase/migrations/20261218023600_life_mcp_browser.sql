@@ -157,13 +157,13 @@ begin
   if not coalesce(policy.enabled,false) or actor.status <> 'active' then outcome := 'denied';
   elsif requested_kind is null or requested_kind not in ('watch','drive','lookup')
     or (case when requested_kind = 'lookup' then duration not in (15,30,60) else duration <> 15 end) then outcome := 'refused';
-  elsif requested_kind = 'lookup' and (jsonb_typeof(p_args->'sources') is distinct from 'array' or exists (
-    select 1 from jsonb_array_elements_text(p_args->'sources') q(source)
-    where not exists (select 1 from lemma_life.lookup_recipes r where r.user_id = p_owner and r.source = q.source)
-  )) then outcome := 'refused';
   else
     grant_id := lemma_life.mcp_grant(actor,scope_name,p_auth_session);
-    if grant_id is null then outcome := 'denied'; end if;
+    if grant_id is null then outcome := 'denied';
+    elsif requested_kind = 'lookup' and (jsonb_typeof(p_args->'sources') is distinct from 'array' or exists (
+      select 1 from jsonb_array_elements_text(p_args->'sources') q(source)
+      where not exists (select 1 from lemma_life.lookup_recipes r where r.user_id = p_owner and r.source = q.source)
+    )) then outcome := 'refused'; end if;
   end if;
   if outcome is null then
     select r.id into request_id from public.life_access_requests r join lemma_life.mcp_access_details d
