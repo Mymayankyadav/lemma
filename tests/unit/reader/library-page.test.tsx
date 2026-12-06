@@ -10,7 +10,9 @@ import type { LibraryData } from '../../../src/features/reader/library/model';
 
 const mock = vi.hoisted(() => ({ load: vi.fn(), add: vi.fn(), prepare: vi.fn() }));
 vi.mock('../../../src/app/surfaceBeta', () => ({ useSurfaceBeta() {} }));
-vi.mock('../../../src/features/reader/library/entry', () => ({ readerEnabled: () => true }));
+vi.mock('../../../src/features/reader/library/entry', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/features/reader/library/entry')>(), readerEnabled: () => true,
+}));
 vi.mock('../../../src/data/authBoundary', () => ({ authGeneration: () => 0, authOwner: () => 'owner', onAccountChange: () => () => {} }));
 vi.mock('../../../src/data/mode', () => ({ getMode: () => 'live' }));
 vi.mock('../../../src/data', () => ({ getApi: () => ({ getSourceTranscriptionStats: async () => [] }) }));
@@ -45,6 +47,7 @@ it('keeps the live photo handoff after selecting and refreshing the stamped book
     </MemoryRouter></QueryClientProvider>));
     await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Import photos')!.click());
     await vi.waitFor(() => expect(host.querySelector<HTMLAnchorElement>('a[href^="https://claude.ai/"]')?.href).toBe(photoChat));
+    expect(host.querySelector<HTMLAnchorElement>('a.reader-book-row')?.getAttribute('href')).toBe('/read?book=photos');
     await act(async () => client.invalidateQueries({ queryKey: ['reader-library'] }));
     expect(host.querySelector<HTMLAnchorElement>('a[href^="https://claude.ai/"]')?.textContent).toBe('Open Claude to transcribe');
     expect(mock.prepare).not.toHaveBeenCalled();
@@ -76,6 +79,7 @@ it('verifies a selected book whose only preparation marker is on a retired chapt
       <ReaderLibraryRoute/>
     </MemoryRouter></QueryClientProvider>));
     await vi.waitFor(() => expect(mock.prepare).toHaveBeenCalledOnce());
+    expect(host.querySelector<HTMLAnchorElement>('a.reader-book-row')?.getAttribute('href')).toBe('/read?book=notes');
     expect(mock.prepare.mock.calls[0][0]).toEqual(source);
     await act(async () => client.invalidateQueries({ queryKey: ['reader-library'] }));
     expect(mock.prepare).toHaveBeenCalledOnce();

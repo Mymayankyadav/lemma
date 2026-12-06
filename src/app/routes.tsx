@@ -35,9 +35,9 @@ export const screenRoutes=[
  lazyRoute('/settings',v7?v7Modules.settings:createLazyModule(()=>import('../features/settings/Page'))),
  lazyRoute('/sign-in',v7?v7Modules.signIn:createLazyModule(()=>import('../features/sign-in/Page'))),
  lazyRoute('/kit',v7?v7Modules.kit:createLazyModule(()=>import('../features/kit/Page'))),
- // Use AppShell's v7 fallback while the Reader has its own route family.
- {...lazyRoute('/read',v7Modules.readerLibrary),handle:{notFound:true}},
  ...moneyRoutes(),
  lazyRoute('/life/web',createLazyModule(()=>import('../features/life/web/Page'))),
  lazyRoute('/life/memory',createLazyModule(()=>import('../features/life/memory/Page'))),
+ // Use AppShell's v7 fallback while the Reader has its own route family.
+ {...lazyRoute('/read',v7Modules.readerLibrary),handle:{notFound:true}},
 ];
