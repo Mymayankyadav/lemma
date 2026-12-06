@@ -100,6 +100,9 @@ function validSafetySteps(steps: unknown[], wire: SafetyResult): boolean {
     const secure = isSecureFillStep(action);
     if (step.outcome === 'applied') return !secure;
     if (step.outcome === 'filled') return secure;
+    // V1 ordinary steps keep their indexed outcomes in an additive mixed batch,
+    // including a refused step before a later secure-fill wait or completion.
+    if (!secure && ['refused','paused','stale_ref'].includes(step.outcome)) return true;
     return index === results.length - 1 && safetyOutcomes[step.outcome] === wire.outcome &&
       (step.outcome !== 'code_waiting' || (secure && action.fill_kind === 'code'));
   })) return false;

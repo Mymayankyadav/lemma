@@ -228,6 +228,31 @@ test('legacy interruptions preserve applied and refused steps before an unreache
   }
 });
 
+test('additive v2 receipts preserve ordinary refusals before a wait or beside an audited action', async () => {
+  const ordinary = [{step_index:0,outcome:'applied'},{step_index:1,outcome:'refused',code:'denied'}];
+  const cases = [
+    {steps:[click,click,codeFill],reply:signedReply('waiting_for_owner',
+      [...ordinary,{step_index:2,outcome:'code_waiting'}])},
+    {steps:[click,click],reply:signedReply('done',ordinary,[approvalAudit({action:'order'})])},
+    {steps:[click,codeFill],reply:signedReply('done',[
+      {step_index:0,outcome:'refused',code:'denied'},{step_index:1,outcome:'filled'},
+    ],[{step_index:1,event:'code_filled',origin:'https://example.invalid'},approvalAudit({index:1})])},
+  ];
+  for (const {steps,reply} of cases) {
+    const {db,command} = safetyFixture(steps,reply);
+    assert.equal(validDeviceResult(reply),true);
+    assert.equal(resultForBrowserCommand(command,reply),true);
+    const details = {session,untrusted:true,payload:{kind:'steps',
+      results:reply.payload.results.map(({step_index,outcome}) => ({step_index,outcome}))}};
+    assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps},signal),
+      reply.outcome === 'done' ? {value:{status:'done',...details}} : {code:reply.outcome,details});
+  }
+  const invalid = signedReply('done',[{step_index:0,outcome:'refused',code:'denied'},
+    {step_index:1,outcome:'applied'}],[]);
+  const {command} = safetyFixture([codeFill,click],invalid);
+  assert.equal(resultForBrowserCommand(command,invalid),false);
+});
+
 test('a later ordinary step does not invalidate an earlier fill of a nearly expired SMS code', async () => {
   const steps = [codeFill,click];
   const approval = approvalAudit({issuedAtMs:Date.parse('2026-12-03T10:00:54Z'),
