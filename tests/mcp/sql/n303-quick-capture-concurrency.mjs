@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
 import {setTimeout as wait} from 'node:timers/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
+import {authJwt} from './fixtures/auth-jwt.mjs';
 const {default:pg}=await import(process.env.PG_MODULE||'pg');
 const {Client}=pg;
 const host=process.env.N195_PG_SOCKET;
@@ -34,6 +36,7 @@ try{
  }
  await schema.query(`
   create schema auth; create schema extensions; create table auth.users(id uuid primary key);
+  ${authJwt}
   create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('test.uid',true),'')::uuid $$;
   create function extensions.gen_random_bytes(n int) returns bytea language sql as $$ select decode(repeat('00',n),'hex') $$;
   grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
@@ -49,6 +52,7 @@ try{
   grant usage on schema storage to authenticated;
   grant select,insert,delete on storage.objects to authenticated;
  `);
+ await schema.query(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  const names=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
  assert(names.includes('20261218022400_n303_quick_captures.sql'));

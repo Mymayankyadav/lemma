@@ -100,6 +100,40 @@ jobs:
           if [[ -f supabase/functions/push/index.ts ]]; then
             supabase functions deploy push --no-verify-jwt
           fi
+      # OS-L9 (bundle OS-F1): the capture endpoint. The handler checks the per-device capture credential (a Bearer
+      # token whose hash the database holds), so the gateway's JWT check is off.
+      - name: Deploy capture function
+        if: steps.credentials.outputs.ready == 'true'
+        run: |
+          if [[ -f supabase/functions/capture/index.ts ]]; then
+            supabase functions deploy capture --no-verify-jwt
+          fi
+      # OS-L23 (bundle OS-F1): the embedding worker. The database webhook calls it with the shared secret the handler
+      # checks (Edge Function secret LIFE_EMBED_WEBHOOK_SECRET, the same value as Vault life_embed_webhook_secret,
+      # both set in Supabase, never in the repo), so the gateway's JWT check is off.
+      - name: Deploy embedding function
+        if: steps.credentials.outputs.ready == 'true'
+        run: |
+          if [[ -f supabase/functions/embed/index.ts ]]; then
+            supabase functions deploy embed --no-verify-jwt
+          fi
+      # OS-L12 (OS-F2): life-sync checks a signed-in workspace session itself for Settings and the shared
+      # LIFE_SYNC_CRON_SECRET for cron (Vault life_sync_cron_secret holds the same value), so the gateway's JWT check is off.
+      - name: Deploy life-sync function
+        if: steps.credentials.outputs.ready == 'true'
+        run: |
+          if [[ -f supabase/functions/life-sync/index.ts ]]; then
+            supabase functions deploy life-sync --no-verify-jwt
+          fi
+      # OS-L32 (plan 18): reader-import fetches an arXiv source, or the PDF when there is none, for a signed-in user.
+      # The handler checks the app session itself (like life-sync) and answers the CORS preflight, so the gateway's
+      # JWT check is off. Skipped until the function exists on main.
+      - name: Deploy reader-import function
+        if: steps.credentials.outputs.ready == 'true'
+        run: |
+          if [[ -f supabase/functions/reader-import/index.ts ]]; then
+            supabase functions deploy reader-import --no-verify-jwt
+          fi
       - name: Set up Node.js for MCP smoke
         if: steps.deploy_mcp.outputs.deployed == 'true'
         uses: actions/setup-node@v4

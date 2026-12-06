@@ -8,6 +8,7 @@ import {savePages} from '../../../supabase/functions/mcp/tools/transcribe';
 import {source as resolveSource,project as resolveProject} from '../../../supabase/functions/mcp/resolve';
 import {counts} from '../../../supabase/functions/mcp/packet';
 import {proposePlanChange,saveProgress} from '../../../supabase/functions/mcp/tools/write';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 vi.mock('../../../src/data/live/client',()=>({liveClient:vi.fn()}));
 vi.mock('../../../src/pdf/ingest',()=>({ingest:vi.fn()}));
@@ -38,6 +39,7 @@ beforeAll(async()=>{
  nullif(current_setting('test.uid',true),'')::uuid) $auth$;
  create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$;
  grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;`);
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')&&!f.includes('_storage')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
 },60000);

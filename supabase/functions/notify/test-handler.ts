@@ -1,3 +1,5 @@
+import {verifyAppSession,type VerifyUserToken} from '../_shared/app-session.ts';
+
 /**
  * NOTIF-4b3: owner-authenticated /test behavior, with network and database
  * adapters injected by the Edge route. Never uses the service role before
@@ -18,15 +20,15 @@ export interface TestPushMessage {kind:'test';tag:'test';title:string;body:strin
 export type TestPushOutcome={status:'sent'|'gone'|'retry'|'failed';httpStatus?:number};
 export interface TestPushDeps {
  configured:boolean;
- /** Must call supabase.auth.getUser(jwt), not parse JWT claims locally. */
- verifyJwt:(jwt:string)=>Promise<{id:string}|null>;
+ /** Must verify the bearer JWT through supabase.auth.getUser. */
+ verifyJwt:VerifyUserToken;
  /** Must filter the query by BOTH user_id and device id. */
  loadDevice:(ownerId:string,deviceId:string)=>Promise<TestDevice|null>;
  /** One attempt; the transport handles status classification, not retries. */
  send:(device:TestDevice,message:TestPushMessage)=>Promise<TestPushOutcome>;
 }
 export interface TestPushResponse {
- status:200|400|401|404|410|503;
+ status:200|400|401|403|404|410|503;
  body:{message:string};
 }
 const reply=(status:TestPushResponse['status'],message:string):TestPushResponse=>({status,body:{message}});
@@ -82,10 +84,11 @@ export async function handleTestPushRequest(
  const token=typeof authorization==='string'
   ?/^Bearer ([^\s]+)$/i.exec(authorization)?.[1]:undefined;
  if(!token)return reply(401,'Sign in to send a test reminder');
- let owner:{id:string}|null;
- try{owner=await deps.verifyJwt(token)}
+ let session:Awaited<ReturnType<typeof verifyAppSession>>;
+ try{session=await verifyAppSession(token,deps.verifyJwt)}
  catch{return reply(401,'Sign in to send a test reminder')}
- if(!owner||typeof owner.id!=='string'||!UUID.test(owner.id))
+ if(session.status===403)return reply(403,'Open Lemma to send a test reminder');
+ if(session.status!==200||!UUID.test(session.userId))
   return reply(401,'Sign in to send a test reminder');
  if(!input||typeof input!=='object'||Array.isArray(input))
   return reply(400,'Invalid device');
@@ -93,9 +96,9 @@ export async function handleTestPushRequest(
  if(Object.keys(raw).length!==1||typeof raw.deviceId!=='string'||!UUID.test(raw.deviceId))
   return reply(400,'Invalid device');
  let device:TestDevice|null;
- try{device=await deps.loadDevice(owner.id,raw.deviceId)}
+ try{device=await deps.loadDevice(session.userId,raw.deviceId)}
  catch{return reply(503,'Could not send test reminder')}
- if(!device||device.id!==raw.deviceId||device.userId!==owner.id||device.disabledAt)
+ if(!device||device.id!==raw.deviceId||device.userId!==session.userId||device.disabledAt)
   return reply(404,'Device not available');
  if(!usableSubscription(device.subscription))return reply(503,'Could not send test reminder');
  try{

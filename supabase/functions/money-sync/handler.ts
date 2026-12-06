@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
+import { verifyAppSession } from '../_shared/app-session.ts'
 import { readBoundedBytes } from '../_shared/money/edge-input.ts'
 import { validateIimaPacket, validateReferencePacket, verifyReferenceSignature } from './references.ts'
 import { authoritativeBrokerRows } from './kite.ts'
@@ -37,15 +38,6 @@ function client() {
   return url && service ? createClient(url,service,{ auth:{ persistSession:false, autoRefreshToken:false, detectSessionInUrl:false } }) : null
 }
 type Admin = NonNullable<ReturnType<typeof client>>
-
-async function appOwner(request: Request, admin: Admin) {
-  const match = /^Bearer ([A-Za-z0-9_.-]{40,12000})$/i.exec(request.headers.get('authorization') ?? '')
-  if (!match) return null
-  const claims = await admin.auth.getClaims(match[1])
-  if (claims.error || !claims.data || claims.data.claims.client_id !== undefined || claims.data.claims.role!=='authenticated') return null
-  const identity = await admin.auth.getUser(match[1])
-  return identity.error || !identity.data.user || identity.data.user.id!==claims.data.claims.sub ? null : identity.data.user.id
-}
 
 const getKiteCredentials = () => {
   const key = Deno.env.get('KITE_API_KEY')
@@ -175,8 +167,14 @@ export async function handleMoneySync(request: Request): Promise<Response> {
     if (path.endsWith('/prices/amfi')) return await syncAmfi(request,admin)
     if (path.endsWith('/kite/callback')) return request.method==='GET' ? await kiteCallback(request,admin) : respond({error:'method'},405)
     if (request.method!=='POST') return respond({error:'method'},405)
-    const owner = await appOwner(request,admin)
-    if (!owner) return respond({error:'app_session_required'},401)
+    const token = /^Bearer ([A-Za-z0-9_.-]{40,12000})$/i.exec(request.headers.get('authorization') ?? '')?.[1]
+    if (!token) return respond({error:'app_session_required'},401)
+    const session = await verifyAppSession(token, async candidate => {
+      const identity = await admin.auth.getUser(candidate)
+      return identity.error ? null : identity.data.user
+    })
+    if (session.status!==200) return respond({error:'app_session_required'},session.status)
+    const owner = session.userId
     if (path.endsWith('/experiments/evaluate')) return await concludeExperiment(request,admin,owner)
     if (path.endsWith('/kite/config')) {
       const credentials=getKiteCredentials()

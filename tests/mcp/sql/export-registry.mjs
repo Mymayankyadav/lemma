@@ -2,6 +2,7 @@
 // The owner export must be based on this registry, never a hardcoded table list.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite(),q=async(sql,args=[])=>(await db.query(sql,args)).rows;
 try{
@@ -12,6 +13,7 @@ try{
   "create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$ "+
   "select decode(repeat('00',n),'hex') $bytes$;"+
   "grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;");
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  const files=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
  for(const f of files)await db.exec(await readFile(new URL(f,dir),'utf8'));

@@ -1,6 +1,7 @@
 // N54 owner journal feed, bounded cursor, tenant RLS and retention: PGlite.
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const a='11111111-1111-1111-1111-111111111111';
@@ -22,6 +23,7 @@ try{
   'grant usage on schema auth to authenticated;',
   'grant execute on function auth.uid() to authenticated;'
  ].join('\n'));
+ await db.exec(oauthProviderSchemaSql);
  // Reproduce Supabase browser default table grants *before* creating any
  // domain tables. New read-only feed tables must revoke every write grant
  // explicitly: RLS by itself is not an ACL substitute.

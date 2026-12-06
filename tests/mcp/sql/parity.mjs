@@ -9,6 +9,7 @@ import {randomUUID} from 'node:crypto';
 import {tsImport} from 'tsx/esm/api';
 import {checkSessionProgressParity} from './fixtures/n191-session-progress-parity.mjs';
 import {checkExamParity} from './fixtures/n240-exam-parity.mjs';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {readRegisteredResource}=await tsImport('../../../supabase/functions/mcp/tools/registry.ts',import.meta.url);
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
@@ -362,6 +363,7 @@ try{
   "create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$ "+
   "select decode(repeat('00',n),'hex') $bytes$;"+
   "grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;");
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  for(const file of (await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort())
   await db.exec(await readFile(new URL(file,dir),'utf8'));

@@ -17,10 +17,10 @@ vi.mock('../../../src/data',()=>({getApi:()=>({getAuth:async()=>f.user,getHome:a
 vi.mock('../../../src/data/study',()=>({getStudyApi:()=>({activeStudyEntry:async()=>null,listCalendarBlocks:async()=>[]})}));
 vi.mock('../../../src/data/parked-thoughts',()=>({getThoughtApi:()=>({})}));
 vi.mock('../../../src/platform/bridge',()=>({lemmaNative:async()=>f.native}));
-vi.mock('../../../src/platform/device',()=>({DEVICE_PREFS_CHANGED:'prefs',checkForUpdate:async()=>{},readDevicePref:()=>false,AUTH_CALLBACK:'io.github.mymayankyadav.lemma://auth/callback',APP_ORIGIN:'https://mymayankyadav.github.io',APP_PATH:'/lemma/'}));
+vi.mock('../../../src/platform/device',async importOriginal=>({...await importOriginal<typeof import('../../../src/platform/device')>(),DEVICE_PREFS_CHANGED:'prefs',checkForUpdate:async()=>{},readDevicePref:()=>false}));
 vi.mock('../../../src/platform/splash',()=>({whenRootPainted:()=>{}}));
 vi.mock('../../../src/platform/NativeWelcome',()=>({default:()=>null}));
-vi.mock('@capacitor/app',()=>({App:{getInfo:async()=>({version:'1'}),addListener:async(name:string,cb:any)=>{f.listeners[name]=cb;return {};},getLaunchUrl:async()=>f.launch,toggleBackButtonHandler:async()=>{}}}));
+vi.mock('@capacitor/app',()=>({App:{getInfo:async()=>({id:'io.github.mymayankyadav.lemma',version:'1'}),addListener:async(name:string,cb:any)=>{f.listeners[name]=cb;return {};},getLaunchUrl:async()=>f.launch,toggleBackButtonHandler:async()=>{}}}));
 vi.mock('@capacitor/core',()=>({Capacitor:{convertFileSrc:(s:string)=>s}}));
 vi.mock('@capacitor/browser',()=>({Browser:{close:async()=>{}}}));
 let interval:any;
@@ -33,8 +33,10 @@ beforeEach(()=>{
 afterEach(()=>{interval.mockRestore();vi.unstubAllGlobals();});
 
 it('control: Capacitor replays the retained initial OAuth callback to the startup listener',async()=>{
- const url='io.github.mymayankyadav.lemma://auth/callback?code=valid-code-123456';
- expect(authCallback(url)).toEqual({code:'valid-code-123456'});
+ vi.stubGlobal('Capacitor',{isNativePlatform:()=>true,getPlatform:()=> 'android'});
+ const callback='io.github.mymayankyadav.lemma://auth/callback';
+ const url=`${callback}?code=valid-code-123456`;
+ expect(authCallback(url,callback)).toEqual({code:'valid-code-123456'});
  f.launch={url};await startNative();
  // BridgeActivity.load calls onNewIntent(getIntent()); AppPlugin retains this event until this listener arrives.
  f.listeners.appUrlOpen({url});

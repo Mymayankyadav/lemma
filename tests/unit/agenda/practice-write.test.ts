@@ -4,8 +4,10 @@ import {recordPractice} from '../../../supabase/functions/mcp/agenda';
 import {study} from '../../../supabase/functions/mcp/tools/study';
 import {PracticeScoreRejectedError,validPracticeScore,type PracticeScoreRequest} from '../../../supabase/functions/_shared/practice/delivery';
 import type {Context} from '../../../supabase/functions/mcp/db';
+import {edgeUserToken} from '../fixtures/edge-user-token';
 
 const owner='11111111-1111-4111-8111-111111111111';
+const authorization=`Bearer ${edgeUserToken(owner)}`;
 const request:PracticeScoreRequest={operationId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',requestId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   learnerConfirmed:true,outcome:{result:'ok',hintLevel:0,novelty:'novel'}};
 const receipt={status:'ok' as const,operationId:request.operationId,requestId:request.requestId,attemptId:'42',actionNo:7};
@@ -74,8 +76,8 @@ it('the MCP score command requires a separate explicit learner assessment and bi
 
 it('the browser score route authenticates the owner, bounds its body, and rejects caller state or missing confirmation',async()=>{
   const url='https://example.invalid/functions/v1/mcp/practice-result';
-  const headers={Authorization:'Bearer session.token','Idempotency-Key':request.operationId,'Content-Type':'application/json'};
-  const auth={verify:vi.fn(async()=>owner),record:vi.fn(async()=>receipt)};
+  const headers={Authorization:authorization,'Idempotency-Key':request.operationId,'Content-Type':'application/json'};
+  const auth={verifyUser:vi.fn(async():Promise<{id:string}|null>=>({id:owner})),record:vi.fn(async()=>receipt)};
   const req=(body:unknown,extra:RequestInit={})=>new Request(url,{method:'POST',headers,body:JSON.stringify(body),...extra});
   for(const bad of [{...request,userId:'other'},{...request,learnerConfirmed:false},null])
     expect((await browserPracticeResult(req(bad),auth,{})).status).toBe(400);
@@ -86,7 +88,7 @@ it('the browser score route authenticates the owner, bounds its body, and reject
   const response=await browserPracticeResult(req(request),auth,{});
   expect(await response.json()).toEqual(receipt);expect(response.headers.get('cache-control')).toContain('no-store');
   expect(auth.record).toHaveBeenCalledWith(owner,request);
-  auth.verify.mockResolvedValueOnce(null as never);
+  auth.verifyUser.mockResolvedValueOnce(null);
   expect((await browserPracticeResult(req(request),auth,{})).status).toBe(401);
   expect(auth.record).toHaveBeenCalledTimes(1);
 });
@@ -94,8 +96,8 @@ it('the browser score route authenticates the owner, bounds its body, and reject
 it('returns a bounded operation-bound 409 for a rejected session and keeps other failures uncertain',async()=>{
   const {c,rpc}=fixture();
   const req=()=>new Request('https://example.invalid/functions/v1/mcp/practice-result',{method:'POST',
-    headers:{Authorization:'Bearer session.token','Idempotency-Key':request.operationId,'Content-Type':'application/json'},body:JSON.stringify(sessionRequest)});
-  const auth={verify:vi.fn(async()=>owner),record:vi.fn(async(_owner:string,score:PracticeScoreRequest)=>recordPractice(c,score))};
+    headers:{Authorization:authorization,'Idempotency-Key':request.operationId,'Content-Type':'application/json'},body:JSON.stringify(sessionRequest)});
+  const auth={verifyUser:vi.fn(async()=>({id:owner})),record:vi.fn(async(_owner:string,score:PracticeScoreRequest)=>recordPractice(c,score))};
   rpc.mockResolvedValueOnce({data:null,error:sessionError});
   const response=await browserPracticeResult(req(),auth,{});
   expect(response.status).toBe(409);expect(await response.json()).toEqual(rejection);

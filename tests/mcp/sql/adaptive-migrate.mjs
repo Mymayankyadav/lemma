@@ -1,6 +1,7 @@
 // N169: adaptive_migrate on a production-shaped fixture: dry run == real run, idempotent, one undoable action, service-role only.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const q=async(s,p=[])=>(await db.query(s,p)).rows;
@@ -18,6 +19,7 @@ const state=async()=>(await q(`select (select count(*)::int from public.evidence
   (select capacity::text from public.settings where user_id='${owner}') cap,(select auto_prune_standard from public.projects where id='${project}') ap`))[0];
 try{
  await db.exec("create role anon; create role authenticated; create role service_role; create schema auth; create schema extensions; create table auth.users(id uuid primary key)");
+ await db.exec(oauthProviderSchemaSql);
  await db.exec("create function auth.uid() returns uuid language sql as $auth$ select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,nullif(current_setting('test.uid',true),'')::uuid) $auth$");
  await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$");
  await db.exec("grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated");

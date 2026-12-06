@@ -5,6 +5,7 @@ import {readdir,readFile} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {openN196Postgres} from './fixtures/n196-pg-fixture.mjs';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const here=dirname(fileURLToPath(import.meta.url));
 const root=resolve(here,'../../..');
 const foundation=process.env.N196_FOUNDATION_DIR||root;
@@ -16,6 +17,7 @@ try {
     if(!(await q('select 1 from pg_roles where rolname=$1',[role])).length)await db.exec('create role '+role);
   await db.exec(`create schema auth; create schema extensions; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql as $$select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid$$;`);
+  await db.exec(oauthProviderSchemaSql);
   await db.exec(`create function extensions.gen_random_bytes(n int) returns bytea language sql as $$select decode(repeat('00',n),'hex')$$;
     grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;`);
   const paths=new Map();
