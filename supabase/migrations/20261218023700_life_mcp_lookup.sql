@@ -604,8 +604,8 @@ begin
     update public.life_browser_sessions set client_id = request.client_id,
       state = case when chat_start then 'active' else state end
       where (user_id,id) = (p_owner,p_session) and (client_id is null or chat_start);
-    insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id)
-      values (p_owner,enrolled_key,request.client_id) on conflict do nothing;
+    insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id,scope)
+      values (p_owner,enrolled_key,request.client_id,request.scope) on conflict do nothing;
     attachment_version := lemma_life.advance_browser_attachment(p_owner,p_session);
     insert into lemma_life.browser_bindings as existing(user_id,session_id,client_id,scope,grant_id,attachment_version,allow_history)
       values (p_owner,p_session,request.client_id,request.scope,new_grant,attachment_version,session.allow_history) on conflict (user_id,session_id)

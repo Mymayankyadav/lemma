@@ -10,7 +10,8 @@ create table browser_trusted_clients (
   user_id uuid not null,
   device_key_id uuid not null,
   client_id uuid not null,
-  primary key (user_id,device_key_id,client_id),
+  scope text not null check (scope in ('life.browser','life.watch')),
+  primary key (user_id,device_key_id,client_id,scope),
   foreign key (user_id,device_key_id) references public.life_device_keys(user_id,id) on delete cascade,
   foreign key (user_id,client_id) references public.life_clients(user_id,id) on delete cascade
 );
@@ -251,6 +252,7 @@ declare
   steps integer;
   phone_steps jsonb;
   approval jsonb;
+  attach_decision text;
   approved_attach_grant uuid;
   started_seq bigint;
 begin
@@ -316,6 +318,14 @@ begin
     elsif session.state in ('paused','handed_over') then outcome := session.state;
     elsif p_op = 'attach' then
       scope_name := case when session.mode = 'watch' then 'life.watch' else 'life.browser' end;
+      -- An owner denial for this code takes precedence over approval or trust from another session.
+      select r.decision into attach_decision
+        from lemma_life.mcp_access_details d join public.life_access_requests r
+          on (r.user_id,r.id) = (d.user_id,d.request_id)
+        where (d.user_id,d.attach_session_id,d.attach_version,r.client_id,r.generation) =
+          (p_owner,session.id,code.attachment_version,actor.id,policy.generation)
+          and (r.decision = 'denied' or (r.decision = 'pending' and r.deadline_at > launched_at))
+        order by (r.decision = 'denied') desc limit 1;
       select * into binding from lemma_life.browser_bindings b
         where (b.user_id,b.session_id) = (p_owner,session.id);
       select g.id into approved_attach_grant from public.life_grants g
@@ -328,17 +338,14 @@ begin
       checked_grant := coalesce(approved_attach_grant,case when binding.client_id = actor.id and binding.scope = scope_name and
         lemma_life.grant_allows(p_owner,actor.id,binding.grant_id,scope_name,p_oauth_client,p_auth_session)
         then binding.grant_id else lemma_life.mcp_grant(actor,scope_name,p_auth_session) end);
-      if checked_grant is null then outcome := 'denied';
+      if attach_decision = 'denied' then
+        checked_grant := null;
+        outcome := 'denied';
+      elsif checked_grant is null then outcome := 'denied';
       elsif binding.client_id is not null and binding.client_id <> actor.id then outcome := 'denied';
-      elsif approved_attach_grant is null and (not exists (
+      elsif approved_attach_grant is null and (attach_decision = 'pending' or not exists (
         select 1 from lemma_life.browser_trusted_clients t
-        where (t.user_id,t.device_key_id,t.client_id) = (p_owner,session.device_key_id,actor.id)
-      ) or exists (
-        select 1 from lemma_life.mcp_access_details d join public.life_access_requests r
-          on (r.user_id,r.id) = (d.user_id,d.request_id)
-        where (d.user_id,d.attach_session_id,d.attach_version,r.client_id,r.generation) =
-          (p_owner,session.id,code.attachment_version,actor.id,policy.generation)
-          and r.decision = 'pending' and r.deadline_at > launched_at
+        where (t.user_id,t.device_key_id,t.client_id,t.scope) = (p_owner,session.device_key_id,actor.id,scope_name)
       )) then outcome := 'waiting_for_owner'; end if;
     elsif session.state = 'waiting_for_chat' or session.client_id is null then outcome := 'denied';
     else
@@ -519,8 +526,8 @@ begin
           on conflict (user_id,session_id) do update set client_id = excluded.client_id,
             scope = excluded.scope,grant_id = excluded.grant_id,attachment_version = excluded.attachment_version,
             allow_history = excluded.allow_history,snapshot_ref = null,snapshot_targets = '{}'::jsonb;
-        insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id)
-          values (p_owner,session.device_key_id,actor.id) on conflict do nothing;
+        insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id,scope)
+          values (p_owner,session.device_key_id,actor.id,call.scope) on conflict do nothing;
       end if;
     elsif device_result.outcome = 'done' and call.operation in ('snapshot','next') and device_result.payload->>'kind' = 'snapshot' then
       if device_result.payload#>>'{document,session_id}' is distinct from call.session_id::text then outcome := 'refused';

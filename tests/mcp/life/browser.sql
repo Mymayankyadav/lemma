@@ -59,6 +59,59 @@ with approved as (
 )
 insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
   select user_id,id,client_id,scope,0,now(),now()+interval '15 minutes' from approved;
+
+savepoint watch_approval_scope;
+do $$
+declare
+  fixture relay_test;
+  watch_session uuid;
+  watch_request uuid;
+  first_drive_key uuid := gen_random_uuid();
+  first_drive jsonb;
+  drive_request uuid;
+begin
+  select * into strict fixture from relay_test;
+  perform life_test.ok((select count(distinct scope) = 2 from public.life_grants
+    where (user_id,client_id) = (fixture.owner,(fixture.chat->>'client')::uuid)
+      and scope in ('life.watch','life.browser') and expires_at > clock_timestamp()),
+    'the same OAuth client has standing Watch and Drive grants');
+  watch_request := (public.life_mcp_request_access(fixture.owner,(fixture.chat->>'oauth')::uuid,(fixture.chat->>'session')::uuid,
+    extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
+    '{"op":"request","kind":"watch","task":"Watch before Drive"}')#>>'{value,requestId}')::uuid;
+  insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+    values (fixture.owner,fixture.phone,0,'watch','Watch before Drive',clock_timestamp()+interval '5 minutes')
+    returning id into watch_session;
+  perform life_test.ok(public.life_phone_decide_access(fixture.owner,fixture.phone,watch_request,true,watch_session),
+    'the fake phone approves and starts Watch');
+  perform life_test.ok(exists (select 1 from lemma_life.browser_bindings b
+    where (b.user_id,b.session_id,b.client_id,b.scope) =
+      (fixture.owner,watch_session,(fixture.chat->>'client')::uuid,'life.watch')),
+    'the Watch approval binds the client for Watch');
+  perform life_test.ok(public.life_register_browser_attach(fixture.owner,fixture.phone,fixture.browser,'LMA-138','first-drive',false),
+    'the same phone shares the client’s first Drive code');
+  first_drive := pg_temp.browser_begin(first_drive_key,'attach','{"attach_ref":"LMA-138"}');
+  perform life_test.ok(first_drive->>'code' = 'waiting_for_owner' and first_drive->>'requestId' is not null
+    and not (first_drive ? 'command'), 'Watch approval leaves the first Drive attachment waiting for approval');
+  drive_request := (first_drive->>'requestId')::uuid;
+  perform life_test.ok(exists (
+    select 1 from public.life_access_requests r join lemma_life.mcp_access_details a
+      on (a.user_id,a.request_id) = (r.user_id,r.id)
+    where (r.user_id,r.id,r.scope,r.decision,a.kind,a.attach_session_id) =
+      (fixture.owner,drive_request,'life.browser','pending','drive',fixture.browser)
+  ) and not exists (select 1 from public.life_device_commands c
+    where (c.user_id,c.correlation_id) = (fixture.owner,first_drive_key::text)
+  ) and not exists (select 1 from lemma_life.browser_calls b
+    where (b.user_id,b.request_key) = (fixture.owner,first_drive_key)),
+    'the first Drive attach creates an approval and queues no phone work');
+  perform life_test.ok(public.life_phone_decide_access(fixture.owner,fixture.phone,drive_request,true,fixture.browser),
+    'the fake phone separately approves the Drive attachment');
+  perform life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-138"}')
+    #>>'{command,args,attach_ref}' = 'first-drive','the approved Drive attachment can now queue');
+end
+$$;
+rollback to savepoint watch_approval_scope;
+release savepoint watch_approval_scope;
+
 do $$
 declare
   fixture relay_test;
@@ -122,6 +175,17 @@ set local role service_role;
 select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-132','approval-old',false),
   'the phone shares an initial code') from relay_test;
 select pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-132"}')#>>'{requestId}' as old_approval \gset
+savepoint replace_denied_code;
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'old_approval',false,browser),
+  'the phone denies the unfamiliar client’s first code') from relay_test;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-140','reissued-unfamiliar',false),
+  'the phone issues a new version for the unfamiliar client') from relay_test;
+select pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-140"}') as reissued_unfamiliar \gset
+select life_test.ok(:'reissued_unfamiliar'::jsonb->>'code' = 'waiting_for_owner'
+  and :'reissued_unfamiliar'::jsonb->>'requestId' <> :'old_approval',
+  'a new code version for an unfamiliar client can request fresh approval');
+rollback to savepoint replace_denied_code;
+release savepoint replace_denied_code;
 select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-133','approval-new',false),
   'the phone replaces the code') from relay_test;
 select pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-133"}')#>>'{requestId}' as new_approval \gset
@@ -179,6 +243,53 @@ select life_test.ok(not (public.life_push_request(owner,:'drive_request') ? 'tok
   'an explicit start continues to use owner notification recipients') from relay_test;
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-131"}')#>>'{requestId}' = :'active_request',
   'retrying the same current code reuses its approval');
+
+savepoint denied_attach_code;
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'attach_request',false,browser),
+  'the fake phone denies the first of the two same-task attachments') from relay_test;
+select gen_random_uuid() as denied_attach_before_trust,gen_random_uuid() as denied_attach_after_trust,
+  gen_random_uuid() as signed_other_attach \gset
+reset role;
+select (select count(*) from public.life_access_requests r where (r.user_id,r.client_id) = (f.owner,(f.chat->>'client')::uuid))
+  as requests_before_denied_retries from relay_test f \gset
+set local role service_role;
+select life_test.ok(pg_temp.browser_begin(:'denied_attach_before_trust','attach','{"attach_ref":"LMA-123"}') = '{"code":"denied"}',
+  'the denied code has no notification request ID on retry');
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'active_request',true,:'active_browser'),
+  'the fake phone separately approves the second same-task code') from relay_test;
+select life_test.ok(pg_temp.browser_begin(:'signed_other_attach','attach','{"attach_ref":"LMA-131"}') ? 'command',
+  'the separately approved code queues an attach');
+reset role;
+select life_test.ok(pg_temp.complete_browser(:'signed_other_attach',jsonb_build_object('kind','session','session_id',:'active_browser')),
+  'the fake phone signs the second same-task attachment');
+set local role service_role;
+select life_test.ok(pg_temp.browser_release(:'signed_other_attach')#>>'{value,session}' = :'active_browser',
+  'the signed Drive attachment is released for the same chat and phone');
+select life_test.ok(pg_temp.browser_begin(:'denied_attach_after_trust','attach','{"attach_ref":"LMA-123"}') = '{"code":"denied"}',
+  'a signed Drive attachment to another session cannot reopen the denied code');
+reset role;
+select life_test.ok((select count(*) from public.life_access_requests r where (r.user_id,r.client_id) =
+    (f.owner,(f.chat->>'client')::uuid)) = :'requests_before_denied_retries'::bigint
+  and not exists (select 1 from lemma_life.browser_bindings b where (b.user_id,b.session_id) = (f.owner,f.browser))
+  and exists (select 1 from public.life_browser_sessions s where (s.user_id,s.id) = (f.owner,f.browser) and s.client_id is null),
+  'both denied retries leave the access request count and denied session binding unchanged') from relay_test f;
+select life_test.ok((select count(*) from public.life_grant_uses u
+    where (u.user_id,u.request_key) = (f.owner,retry.key)) = 1
+  and exists (select 1 from public.life_grant_uses u join lemma_life.mcp_call_details d using (user_id,request_key)
+    where (u.user_id,u.request_key,u.decision,d.tool,d.operation,d.outcome) =
+      (f.owner,retry.key,'denied','browser_read','attach','denied'))
+  and not exists (select 1 from public.life_device_commands c where (c.user_id,c.correlation_id) = (f.owner,retry.key::text))
+  and not exists (select 1 from lemma_life.browser_calls b where (b.user_id,b.request_key) = (f.owner,retry.key)),
+  'each denied retry records one denied attach receipt and creates no phone command')
+  from relay_test f cross join (values (:'denied_attach_before_trust'::uuid),(:'denied_attach_after_trust'::uuid)) retry(key);
+set local role service_role;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-139','attach-reissued',false),
+  'the owner can issue a new code version for the formerly denied session') from relay_test;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-139"}')#>>'{command,args,attach_ref}' = 'attach-reissued',
+  'a newly issued version follows the normal path for a Drive-trusted client');
+rollback to savepoint denied_attach_code;
+release savepoint denied_attach_code;
+
 select life_test.ok(public.life_phone_decide_access(owner,phone,:'active_request',true,:'active_browser'),
   'the phone approves the exact active browser attachment') from relay_test;
 select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
