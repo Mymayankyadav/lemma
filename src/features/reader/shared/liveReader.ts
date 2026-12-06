@@ -108,19 +108,25 @@ async function journalDate(owner: string, table: 'reader_layers', record: {id: s
 async function storedPositionRecord(owner: string, record: ReaderPosition) {
   const entry = await journalEntry(owner, 'reader_positions', record);
   let operationId: string | undefined;
+  let anchorOperationId: string | undefined;
   let observedAt: number | null = null;
-  if (entry?.actions.undoes === null) {
-    // Match the current journal action as well as row/version: source undo can
-    // restore an older row version, whose original receipt is no longer current.
-    const receipt = checked(await liveClient().from('command_receipts').select('operation_id')
+  if (entry && (entry.actions.undoes === null || record.anchor?.page)) {
+    let query = liveClient().from('command_receipts').select('operation_id')
       .eq('user_id', owner).eq('resource', 'reader_positions').eq('trusted_writer_version', 1)
-      .eq('result->>actionNo', entry.action_number)
-      .contains('result', {status: 'ok', changed: [{id: record.id, version: record.version}]})
-      .maybeSingle()) as {operation_id: string} | null;
-    operationId = receipt?.operation_id;
-    observedAt = operationId ? positionObservationTime(operationId) : null;
+      .contains('result', {status: 'ok', changed: [{id: record.id, version: record.version}]});
+    if (entry.actions.undoes === null) query = query.eq('result->>actionNo', entry.action_number);
+    // Normal writes allocate globally unique revisions. Source undo/redo
+    // restores the complete row and its revision, so its original successful
+    // receipt still identifies the PDF anchor. That receipt is metadata only:
+    // the inverse action remains the current position's ordering authority.
+    const receipt = checked(await query.maybeSingle()) as {operation_id: string} | null;
+    anchorOperationId = receipt?.operation_id;
+    if (entry.actions.undoes === null) {
+      operationId = anchorOperationId;
+      observedAt = operationId ? positionObservationTime(operationId) : null;
+    }
   }
-  const pdfOffset = operationId && record.anchor?.page ? positionPdfOffset(operationId) : null;
+  const pdfOffset = anchorOperationId && record.anchor?.page ? positionPdfOffset(anchorOperationId) : null;
   const position: ReadingPosition = {
     sectionId: record.section_id, layer: record.layer,
     anchor: {block: null, offset: 0, fraction: 0, page: record.anchor?.page, quote: record.anchor ?? undefined,

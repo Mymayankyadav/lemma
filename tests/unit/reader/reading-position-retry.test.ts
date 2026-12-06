@@ -19,15 +19,20 @@ vi.mock('../../../src/data/authBoundary', () => ({
   authGeneration: () => 2, authOwner: () => 'owner', authSignedOut: () => false, onAccountChange: () => {},
 }));
 vi.mock('../../../src/data/deviceSession', () => ({readDeviceSession: () => null}));
-vi.mock('../../../src/data/reader', () => ({reader: {command: mocks.command, readPosition: mocks.read}}));
+vi.mock('../../../src/data/reader', () => ({reader: {command: mocks.command, readPosition: mocks.read,
+  readBook: async (id: string) => ({source_id: id, title: 'Scanned book', page_count: 1, structure_version: 1}),
+  listSections: async () => ({rows: [{id: 'local-section', parent_id: null, ord: 1, kind: 'section', title: 'Scan', minutes: {}}], nextOffset: null}),
+  listProgress: async () => ({rows: [], nextOffset: null}),
+}}));
 vi.mock('../../../src/reader/doc', () => ({parseReaderDocument: vi.fn(), parseReaderPdf: vi.fn()}));
 vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({from: (table: string) => {
-  expect(['action_changes', 'command_receipts']).toContain(table);
+  expect(['action_changes', 'command_receipts', 'sources']).toContain(table);
   const filters = new Map<string, string | number>();
   let contains: unknown;
   const query = {select: () => query, eq: (key: string, value: string | number) => {filters.set(key, value); return query;},
     order: () => query, limit: () => query, contains: (_key: string, value: unknown) => {contains = value; return query;},
-    maybeSingle: () => table === 'action_changes' ? mocks.journal() : mocks.receipt(filters, contains)};
+    maybeSingle: () => table === 'sources' ? Promise.resolve({data: {filename: 'tall-scan.pdf', storage_path: 'owner/tall-scan.pdf',
+      outline: [], has_text: false, projects: null}, error: null}) : table === 'action_changes' ? mocks.journal() : mocks.receipt(filters, contains)};
   return query;
 }})}));
 
@@ -58,7 +63,7 @@ beforeEach(() => {
     expect(filters.get('resource')).toBe('reader_positions');
     expect(filters.get('trusted_writer_version')).toBe(1);
     expect(contains).toEqual({status: 'ok', changed: [{id: row.id, version: row.version}]});
-    const operationId = receipts.get(String(filters.get('result->>actionNo')));
+    const operationId = receipts.get(String(filters.get('result->>actionNo') ?? row.version));
     return {data: operationId ? {operation_id: operationId} : null, error: null};
   });
   mocks.command.mockReset().mockImplementation(async command => {
@@ -263,4 +268,45 @@ it('uses the latest undo action even when it restores a known row version', asyn
   cachePendingPosition('owner', 'book', {...pending, sectionId: 'old-offline', updatedAt: 3500});
   await expect(liveReader.resumePosition('book')).resolves.toMatchObject({sectionId: pending.sectionId, updatedAt: 4000});
   expect(mocks.command).toHaveBeenCalledTimes(1);
+});
+
+it('recovers the exact PDF offset after source undo and redo without reviving the original observation time', async () => {
+  const {liveReader} = await import('../../../src/features/reader/shared/liveReader');
+  await liveReader.savePosition('book', {...pending, anchor: {block: null, offset: 0, fraction: 0, page: 1, pdfOffset: .6}});
+  await liveReader.savePosition('book', {...pending, updatedAt: 2500,
+    anchor: {block: null, offset: 0, fraction: 0, page: 1, pdfOffset: .8}});
+  const restoredVersion = row.version;
+  journalAt = 4000;
+  actionNumber = '5';
+  undoes = 4;
+  cachePendingPosition('owner', 'book', {...pending, sectionId: 'old-offline', updatedAt: 3500});
+  const saved = await liveReader.resumePosition('book');
+  expect(saved).toMatchObject({updatedAt: 4000, anchor: {page: 1, pdfOffset: .8}});
+  expect(row.version).toBe(restoredVersion);
+  expect(mocks.command).toHaveBeenCalledTimes(2);
+  expect(pendingReadingPosition('owner', 'book', null)).toBeNull();
+
+  vi.resetModules();
+  const secondDevice = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  expect((await secondDevice.book('book'))?.position).toMatchObject({updatedAt: 4000, anchor: {page: 1, pdfOffset: .8}});
+  // Redo deletes the source again; undoing that redo restores the same snapshot.
+  journalAt = 6000;
+  actionNumber = '7';
+  undoes = 6;
+  expect((await secondDevice.book('book'))?.position).toMatchObject({updatedAt: 6000, anchor: {page: 1, pdfOffset: .8}});
+  expect(mocks.receipt.mock.calls.at(-1)![0].has('result->>actionNo')).toBe(false);
+  expect(mocks.command).toHaveBeenCalledTimes(2);
+});
+
+for (const legacy of [false, true]) it('keeps the restored PDF page and undo date with ' + (legacy ? 'a legacy' : 'no') + ' receipt', async () => {
+  const {liveReader} = await import('../../../src/features/reader/shared/liveReader');
+  row = {...row, section_id: 'local-section', anchor: {exact: '', prefix: '', suffix: '', page: 1}};
+  if (legacy) receipts.set(String(row.version), crypto.randomUUID());
+  journalAt = 4000;
+  actionNumber = '5';
+  undoes = 4;
+  const restored = (await liveReader.book('book'))?.position;
+  expect(restored).toMatchObject({updatedAt: 4000, anchor: {page: 1}});
+  expect(restored?.anchor.pdfOffset).toBeUndefined();
+  expect(mocks.command).not.toHaveBeenCalled();
 });
