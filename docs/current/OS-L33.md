@@ -67,4 +67,10 @@ The reader handles `/` and `L` from focused figure preset and PDF navigation but
 
 Current-head test commands and results are recorded in the PR body. Device tests are not runnable here (no KVM).
 
-Nothing left.
+### Reviewer fixes · 6 December 2026
+
+Reader restores the native EPUB and LaTeX file from the Library's PDF attachment container before typesetting Original. Native virtual page citations open the corresponding Original section. A genuine PDF with a LaTeX filename still opens with PDF.js. The browser fixture covers the saved LaTeX container, its attached PDF figure and a virtual citation.
+
+Reading time pauses while a search, contents, bookmark or Ask dialog prevents reading and resumes when the dialog closes. The session test covers both transitions without restarting position tracking.
+
+The modal uses the browser's top layer for positioning, and the sticky headers use the v7 stacking token. Both design lint checks cover the stylesheet.

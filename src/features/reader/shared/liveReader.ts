@@ -11,7 +11,8 @@ import {parseReaderDocument, parseReaderPdf, type ReaderDocument} from '../../..
 import type {OutlineItem, IngestedPage} from '../../../pdf/parse';
 import {MAX_PAGE_CHARS} from '../../../pdf/text-source';
 import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
-import {bookReferences, documentBlocks, indexOriginal, localDocumentReferences, textPageTargets} from './documentModel';
+import {bookReferences, documentBlocks, indexOriginal, localDocumentReferences, nativePageTarget, textPageTargets} from './documentModel';
+import {readReaderAttachment, readerAttachmentFormat} from './readerAttachment';
 import {
   acknowledgePosition, acknowledgeProgress, cachePendingPosition, cachePendingProgress, pendingReadingPosition, readingWriteQueue,
   readPendingProgress, progressIntentId, progressRetryId, positionOperationId, positionObservationTime, positionPdfOffset, type PendingProgressWrite,
@@ -24,12 +25,13 @@ import {
 
 type SourceFile = {
   filename: string; storage_path: string | null; outline: OutlineItem[]; has_text: boolean;
-  projects: {slug: string} | null;
+  projects: {slug: string} | null; version: number;
 };
 
-export type LiveReadingBook = ReaderBook & {ownerId: string; source: SourceFile};
-type OriginalIndex = ReturnType<typeof indexOriginal> & {pageTargets: ReadonlyMap<number, ReadingTarget>};
+export type LiveReadingBook = ReaderBook & {ownerId: string; source: SourceFile; nativeOriginal?: ReaderDocument};
+type OriginalIndex = ReturnType<typeof indexOriginal> & {pageTarget?: (page: number) => ReadingTarget | undefined};
 const indexedBooks = new Map<string, Promise<OriginalIndex | null>>();
+const inspectedOriginals = new Map<string, Promise<ReaderDocument | null>>();
 const enqueue = readingWriteQueue();
 const batchSize = 250;
 type ProgressQueue = {jobs: PendingProgressWrite[]; flushing?: Promise<ReadingProgress>};
@@ -40,6 +42,7 @@ const knownPositionVersions = new Map<string, {id: string; version: number; oper
 
 onAccountChange(() => {
   indexedBooks.clear();
+  inspectedOriginals.clear();
   knownPositionVersions.clear();
   // Keep queued writes when the SDK first publishes the restored account.
   if (authGeneration() !== 1 || !authOwner()) pendingProgress.clear();
@@ -142,9 +145,37 @@ async function storedPosition(owner: string, record: ReaderPosition | null): Pro
   return record ? (await storedPositionRecord(owner, record)).position : null;
 }
 
+async function sourceBlob(id: string) {
+  const url = await getApi().getSourcePdfUrl(id);
+  if (!url) return null;
+  const response = await fetch(url);
+  if (!response.ok) throw new LemmaError('server', 'The original book file could not be loaded.');
+  if (Number(response.headers.get('content-length')) > MAX_SOURCE_FILE_BYTES) return null;
+  const blob = await response.blob();
+  return blob.size > MAX_SOURCE_FILE_BYTES ? null : blob;
+}
+
+function inspectNativeOriginal(id: string, source: SourceFile, identity: ReturnType<typeof account>) {
+  const format = readerAttachmentFormat(source.filename);
+  if (!format || !/\.pdf$/i.test(source.storage_path ?? '')) return null;
+  const key = JSON.stringify([identity.owner, id, source.storage_path, source.version]);
+  const cached = inspectedOriginals.get(key);
+  if (cached) return cached;
+  const task = sourceBlob(id).then(async blob => {
+    identity.verify();
+    const file = blob && await readReaderAttachment(blob, source.filename, format);
+    return file ? parseReaderDocument(file) : null;
+  });
+  inspectedOriginals.set(key, task);
+  if (inspectedOriginals.size > 2) inspectedOriginals.delete(inspectedOriginals.keys().next().value!);
+  void task.catch(() => { if (inspectedOriginals.get(key) === task) inspectedOriginals.delete(key); });
+  return task;
+}
+
 async function getDocument(book: LiveReadingBook, owner: string): Promise<{
   document: ReaderDocument; pages?: {page: number; document: ReaderDocument}[];
 } | null> {
+  if (book.nativeOriginal) return {document: book.nativeOriginal};
   if (book.pdf || !book.source.storage_path) {
     const pages: IngestedPage[] = [];
     for (let offset = 0; ; offset += batchSize) {
@@ -183,24 +214,23 @@ async function getDocument(book: LiveReadingBook, owner: string): Promise<{
     const fragments = await Promise.all(pages.map(async page => ({page: page.page, document: await parse(page.body)})));
     return {document, pages: fragments};
   }
-  const url = await getApi().getSourcePdfUrl(book.id);
-  if (!url) return null;
-  const response = await fetch(url);
-  if (!response.ok) throw new LemmaError('server', 'The original book file could not be loaded.');
-  if (Number(response.headers.get('content-length')) > MAX_SOURCE_FILE_BYTES) return null;
-  const blob = await response.blob();
-  if (blob.size > MAX_SOURCE_FILE_BYTES) return null;
-  return {document: await parseReaderDocument(new File([blob], book.source.filename, {type: blob.type}))};
+  const blob = await sourceBlob(book.id);
+  return blob ? {document: await parseReaderDocument(new File([blob], book.source.filename, {type: blob.type}))} : null;
 }
 
-function originalIndex(book: LiveReadingBook, owner: string) {
-  const key = JSON.stringify([owner, book.id, book.structureVersion]);
+function originalIndex(book: LiveReadingBook, owner: string): Promise<OriginalIndex | null> {
+  const key = JSON.stringify([owner, book.id, book.structureVersion, book.source.version]);
   const cached = indexedBooks.get(key);
   if (cached) return cached;
   const task = getDocument(book, owner).then(source => {
     if (!source) return null;
     const indexed = indexOriginal(source.document, book.sections);
-    return {...indexed, pageTargets: source.pages ? textPageTargets(indexed, source.pages, book.source.outline ?? []) : new Map<number, ReadingTarget>()};
+    const outline = book.source.outline ?? [];
+    if (source.pages) {
+      const targets = textPageTargets(indexed, source.pages, outline);
+      return {...indexed, pageTarget: (page: number) => targets.get(page)};
+    }
+    return book.nativeOriginal ? {...indexed, pageTarget: nativePageTarget(indexed, outline)} : indexed;
   });
   indexedBooks.set(key, task);
   if (indexedBooks.size > 2) indexedBooks.delete(indexedBooks.keys().next().value!);
@@ -212,9 +242,9 @@ async function markdown(body: string) {
   return parseReaderDocument(new File([body], 'section.md', {type: 'text/markdown'}));
 }
 
-function pageCitation(page: number, section: ReadingSection, book: ReaderBook, pageTargets: ReadonlyMap<number, ReadingTarget>) {
+function pageCitation(page: number, section: ReadingSection, book: ReaderBook, pageTarget: OriginalIndex['pageTarget']) {
   if (!book.pdf) {
-    const target = pageTargets.get(page);
+    const target = pageTarget?.(page);
     return target ? {...target, label: 'p. ' + page} : null;
   }
   // Overlapping ranges are common: prefer the narrowest section on the cited page.
@@ -231,7 +261,7 @@ function sectionCitation(id: string, book: ReaderBook) {
 async function writtenLayer(
   row: ReaderLayerRecord, book: LiveReadingBook, section: ReadingSection, owner: string,
   original: ReadingBlocksContent, figures: Parameters<typeof placeFigures>[1],
-  pageTargets: ReadonlyMap<number, ReadingTarget>,
+  pageTarget: OriginalIndex['pageTarget'],
 ): Promise<WrittenLayer> {
   const [doc, writtenAt] = await Promise.all([
     markdown(row.body),
@@ -242,7 +272,7 @@ async function writtenLayer(
   return {
     blocks, macros: original.macros, assets: original.assets, localReferences, claude: row.author === 'claude', writtenAt, stale: row.stale,
     citations: row.refs.flatMap(ref => {
-      const citation = ref.kind === 'page' ? pageCitation(ref.page, section, book, pageTargets) : sectionCitation(ref.section_id, book);
+      const citation = ref.kind === 'page' ? pageCitation(ref.page, section, book, pageTarget) : sectionCitation(ref.section_id, book);
       return citation ? [citation] : [];
     }),
     ...placeFigures(blocks, figures, localReferences.names, section.id, false),
@@ -430,7 +460,7 @@ export const liveReader = {
     const book = await reader.readBook(id);
     if (!book) return null;
     const [source, pages, position, progress] = await Promise.all([
-      liveClient().from('sources').select('filename,storage_path,outline,has_text,projects(slug)')
+      liveClient().from('sources').select('filename,storage_path,outline,has_text,version,projects(slug)')
         .eq('user_id', identity.owner).eq('id', id).maybeSingle(),
       all(async request => {
         const page = await reader.listSections(id, request);
@@ -442,10 +472,13 @@ export const liveReader = {
     identity.verify();
     const file = checked(source) as unknown as SourceFile | null;
     if (!file) return null;
+    const nativeOriginal = await inspectNativeOriginal(id, file, identity);
+    identity.verify();
     return {
-      ownerId: identity.owner, source: file, id: book.source_id, title: book.title, pageCount: book.page_count, structureVersion: book.structure_version,
-      pdf: /\.pdf$/i.test(file.filename) || /\.pdf$/i.test(file.storage_path ?? '') ||
-        (!file.filename && (book.page_count ?? 0) > 0),
+      ownerId: identity.owner, source: file, nativeOriginal: nativeOriginal ?? undefined,
+      id: book.source_id, title: book.title, pageCount: book.page_count, structureVersion: book.structure_version,
+      pdf: !nativeOriginal && (/\.pdf$/i.test(file.filename) || /\.pdf$/i.test(file.storage_path ?? '') ||
+        (!file.filename && (book.page_count ?? 0) > 0)),
       returnTo: file.projects?.slug ? '/p/' + encodeURIComponent(file.projects.slug) : '/projects',
       sections: pages, position: pendingReadingPosition(identity.owner, id, position),
       progress: progress.map(progressModel),
@@ -469,7 +502,7 @@ export const liveReader = {
       ...placeFigures(blocks, figures, localReferences?.names ?? references.names, section.id, true),
     };
     const written = await Promise.all(layers.filter(layer => !layer.cleared).map(async row =>
-      [row.layer, await writtenLayer(row, book, section, identity.owner, original, figures, indexed?.pageTargets ?? new Map())] as const));
+      [row.layer, await writtenLayer(row, book, section, identity.owner, original, figures, indexed?.pageTarget)] as const));
     identity.verify();
     return {original, references, ...Object.fromEntries(written)};
   },

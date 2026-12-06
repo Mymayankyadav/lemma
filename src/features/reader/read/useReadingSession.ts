@@ -14,6 +14,7 @@ type Options = {
   knownPositionTime?: number;
   ready: boolean;
   trackTime: boolean;
+  timePaused?: boolean;
   savePosition: (position: ReadingPosition) => Promise<void>;
   saveProgress: (change: ProgressChange) => Promise<void>;
   reportError: () => void;
@@ -28,6 +29,7 @@ export function useReadingSession(options: Options) {
     finish: () => void;
     changed: (anchor?: ReadingAnchor) => void;
     flush: () => void;
+    syncTime: () => boolean;
     trackPdf: (frame: HTMLElement, page: number) => () => void;
   } | null>(null);
 
@@ -42,7 +44,7 @@ export function useReadingSession(options: Options) {
     const element = scroller.current, surface = root.current;
     if (!options.ready || !element || !surface) return;
     const now = () => performance.now();
-    const active = () => options.trackTime && document.visibilityState === 'visible' && document.hasFocus();
+    const active = () => options.trackTime && !latest.current.timePaused && document.visibilityState === 'visible' && document.hasFocus();
     const clock = readingClock(now(), active());
     let positionTimer: number | undefined;
     const primaryAnchor = captureReadingAnchor(element, options.page);
@@ -135,11 +137,12 @@ export function useReadingSession(options: Options) {
       savePosition();
       saveProgress();
     }
-    function visibility() {
+    function syncTime() {
       const visible = active();
       clock.active(now(), visible);
-      if (!visible) flush();
+      return visible;
     }
+    function visibility() { if (!syncTime()) flush(); }
     function finish() {
       if (options.trackTime) finished = true;
       flush();
@@ -165,7 +168,7 @@ export function useReadingSession(options: Options) {
       if (positionTimer !== undefined || retryPosition) savePosition();
       saveProgress();
     }, PROGRESS_FLUSH_MS);
-    session.current = {finish, changed, flush, trackPdf};
+    session.current = {finish, changed, flush, trackPdf, syncTime};
     element.addEventListener('scroll', scrolled, {passive: true});
     surface.addEventListener('scroll', paneActivity, {capture: true, passive: true});
     surface.addEventListener('pointerdown', activity, {passive: true});
@@ -193,6 +196,8 @@ export function useReadingSession(options: Options) {
       document.removeEventListener('visibilitychange', visibility);
     };
   }, [options.ready, options.sectionId, options.layer, options.trackTime]);
+
+  useLayoutEffect(() => { session.current?.syncTime(); }, [options.timePaused]);
 
   // A PDF can paint before its section is ready. Changing this callback when
   // the session starts makes the painted frame register with that session too.

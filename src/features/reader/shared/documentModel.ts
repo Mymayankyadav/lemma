@@ -85,6 +85,23 @@ export function documentBlocks(doc: ReaderDocument) {
   return flatten(doc.sections).flatMap(({section}) => section.blocks);
 }
 
+/** Native imports index virtual pages in the same order as their parsed sections. */
+export function nativePageTarget(indexed: ReturnType<typeof indexOriginal>, outline: readonly {title: string; page: number}[]) {
+  const sections = flatten(indexed.document.sections);
+  const starts: {page: number; target: ReadingTarget}[] = [];
+  let cursor = 0;
+  for (const {title, page} of outline) {
+    const at = sections.findIndex(({section}, index) => index >= cursor && section.title.slice(0, 200) === title);
+    if (at < 0) continue;
+    cursor = at + 1;
+    const {section} = sections[at];
+    const sectionId = indexed.sections.get(section.id);
+    if (sectionId) starts.push({page, target: {sectionId, anchor: section.blocks[0]?.id}});
+  }
+  starts.reverse();
+  return (page: number) => starts.find(start => start.page <= page)?.target;
+}
+
 function pagePartKey({block, text}: {block: ReaderBlock; text: string}) {
   const image = block.type === 'figure' ? block.image ?? block.images?.[0] : undefined;
   // The importer strips NUL bytes from text, leaving distinct keys for image targets.

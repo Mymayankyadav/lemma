@@ -6,16 +6,18 @@ import {POSITION_DEBOUNCE_MS, PROGRESS_FLUSH_MS} from '../../../src/features/rea
 import type {ReadingAnchor, ReadingPosition} from '../../../src/features/reader/shared/readingModel';
 
 const savePosition = vi.fn<(position: ReadingPosition) => Promise<void>>();
+const saveProgress = vi.fn(async () => {});
 const reportError = vi.fn();
 let host: HTMLDivElement, root: Root;
 let activeSession: ReturnType<typeof useReadingSession>;
 
-function Session({restore = null, knownPositionTime = 0, pdfPane}: {
+function Session({restore = null, knownPositionTime = 0, pdfPane, trackTime = false, timePaused = false}: {
   restore?: ReadingAnchor | null; knownPositionTime?: number; pdfPane?: 'inline' | 'side' | 'dialog';
+  trackTime?: boolean; timePaused?: boolean;
 }) {
   const session = useReadingSession({
-    sectionId: 'section', layer: 'original', restore, knownPositionTime, ready: true, trackTime: false,
-    savePosition, saveProgress: async () => {}, reportError,
+    sectionId: 'section', layer: 'original', restore, knownPositionTime, ready: true, trackTime, timePaused,
+    savePosition, saveProgress, reportError,
   });
   activeSession = session;
   return <div ref={session.root}>
@@ -30,6 +32,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-06T13:00:00Z'));
   savePosition.mockReset().mockResolvedValue(undefined);
+  saveProgress.mockClear();
   reportError.mockReset();
   host = document.createElement('div');
   document.body.append(host);
@@ -39,7 +42,24 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it('pauses the reading clock while a non-reading dialog has focus and resumes it when dismissed', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.spyOn(performance, 'now').mockImplementation(Date.now);
+  await act(async () => root.render(<Session trackTime/>));
+  await act(async () => vi.advanceTimersByTimeAsync(3_000));
+  await act(async () => root.render(<Session trackTime timePaused/>));
+  await act(async () => vi.advanceTimersByTimeAsync(17_000));
+  expect(saveProgress.mock.calls).toEqual([[{sectionId: 'section', layer: 'original', seconds: 3, finished: false}]]);
+
+  await act(async () => root.render(<Session trackTime/>));
+  await act(async () => vi.advanceTimersByTimeAsync(PROGRESS_FLUSH_MS));
+  expect(saveProgress.mock.lastCall).toEqual([{sectionId: 'section', layer: 'original', seconds: 10, finished: false}]);
+  expect(savePosition).toHaveBeenCalledTimes(1);
 });
 
 it('retries a failed position on the periodic tick without another scroll or online event', async () => {

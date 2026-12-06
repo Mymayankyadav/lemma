@@ -82,7 +82,7 @@ export default function ReadingView(props: Props) {
   const resumedPdf = useRef(false);
   const session = useReadingSession({
     sectionId: section.id, layer, restore, target, page, ready: !!content && !error,
-    trackTime: canRead, knownPositionTime: book.position?.updatedAt,
+    trackTime: canRead, timePaused: !!sheet && sheet !== 'original', knownPositionTime: book.position?.updatedAt,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
 

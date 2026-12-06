@@ -228,19 +228,25 @@ for (const mode of modes) test.describe(mode.name, () => {
     } finally {await other.close();}
   });
 
-  test('displays a bundled LaTeX PDF figure with its caption', async ({page}) => {
+  test('typesets the saved native upload and follows its page citation', async ({page}) => {
     const fixture = await readerFixture({pdfFigure: true});
     await fixture.install(page);
     await page.goto(readerUrl(fixture.ids.latex));
+    await expect(section(page).locator('.reader-theorem').first()).toBeVisible();
+    await expect(section(page).locator('.katex-mathml math').first()).toBeAttached();
     const figure = section(page).locator('figure').filter({hasText: 'Embedded PDF plot'});
     await expect(figure.getByRole('img', {name: 'Embedded PDF figure'})).toBeVisible();
     await expect(figure.locator('figcaption')).toContainText('Embedded PDF plot');
     await expect(figure.locator('.reader-pdf-bar')).toHaveCount(0);
     await expect(figure.locator('[data-reader-pdf-page]')).toHaveCount(0);
+    await layer(page, 'Explained').click();
+    await page.getByRole('link', {name: 'p. ' + fixture.textCitationPage, exact: true}).click();
+    await expect(layer(page, 'Original')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('heading', {name: "Cauchy's theorem", level: 1})).toBeVisible();
   });
 
   test('keeps search and layer shortcuts available from the original PDF controls', async ({page}) => {
-    const fixture = await readerFixture();
+    const fixture = await readerFixture({nativeNamedPdf: true});
     await fixture.install(page);
     await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, '?layer=original&page=2'));
     const nextPage = page.getByRole('button', {name: 'Next page'});

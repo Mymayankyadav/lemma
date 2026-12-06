@@ -7,6 +7,7 @@ const latex = readFileSync(new URL('../../fixtures/reader/reading-view.tex', imp
 const pdf = readFileSync(new URL('../../fixtures/reader/rotated-source.pdf', import.meta.url));
 const tallPdf = readFileSync(new URL('../../fixtures/reader/tall-scan.pdf', import.meta.url));
 const figureArchive = Buffer.from(readFileSync(new URL('../../fixtures/reader/reading-pdf-figure.zip.b64', import.meta.url), 'utf8').trim(), 'base64');
+const nativeUpload = readFileSync(new URL('../../fixtures/reader/reading-native-upload.pdf', import.meta.url));
 const plot = JSON.parse(readFileSync(new URL('../../../contracts/v2/reader-figure.fixtures.json', import.meta.url), 'utf8')).valid[0];
 const article = parseReaderDocument(new File([latex], 'reading-view.tex'));
 const figureArticle = parseReaderDocument(new File([new Uint8Array(figureArchive)], 'reading-view.zip'));
@@ -45,14 +46,18 @@ function bookRows(sections: ReaderSection[]) {
   return rows;
 }
 
-export async function readerFixture({localFigureAnchor = false, storedText = false, extensionlessPdf = false, tallScan = false, pdfFigure = false}:
-  {localFigureAnchor?: boolean; storedText?: boolean; extensionlessPdf?: boolean; tallScan?: boolean; pdfFigure?: boolean} = {}) {
+export async function readerFixture({localFigureAnchor = false, storedText = false, extensionlessPdf = false,
+  tallScan = false, pdfFigure = false, nativeNamedPdf = false}: {
+  localFigureAnchor?: boolean; storedText?: boolean; extensionlessPdf?: boolean; tallScan?: boolean;
+  pdfFigure?: boolean; nativeNamedPdf?: boolean;
+} = {}) {
   const parsed = await (pdfFigure ? figureArticle : storedText ? storedArticle : article);
   const sections = bookRows(parsed.sections);
   const winding = sections.find(row => row.anchor === 'sec:winding')!;
   const example = sections.find(row => row.title === 'Reading the example')!;
   const cauchy = sections.find(row => row.anchor === 'sec:cauchy')!;
-  const textCitationPage = storedSource.outline.find(item => item.title === "Cauchy's theorem")!.page;
+  const nativeOutline = sections.map(row => ({title: row.title.slice(0, 200), page: row.ord, level: row.parent_id ? 1 : 0}));
+  const textCitationPage = pdfFigure ? cauchy.ord : storedSource.outline.find(item => item.title === "Cauchy's theorem")!.page;
   const pdfSection = {
     ...winding, source_id: sourceId.pdf, id: uuid(50), parent_id: null, ord: 1, label: '2', anchor: 'compactness',
     title: 'Compactness', body: '', page_from: tallScan ? 1 : 2, page_to: tallScan ? 1 : 3, minutes: {original: 1, explained: 1, crash: 1},
@@ -90,7 +95,7 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
       ] : []),
       '[^intuition]: This explanation uses the continuous choice of an angle along the curve.',
     ].join('\n\n'),
-    refs: [{kind: 'section', section_id: cauchy.id}, ...(storedText ? [{kind: 'page', page: textCitationPage}] : [])], author: 'claude', handoff_id: uuid(62),
+    refs: [{kind: 'section', section_id: cauchy.id}, ...(storedText || pdfFigure ? [{kind: 'page', page: textCitationPage}] : [])], author: 'claude', handoff_id: uuid(62),
     stale: false, cleared: false, version: 1,
   };
   const figure = {
@@ -125,13 +130,14 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
     };
     await page.route('**/storage/v1/**', async route => {
       const path = new URL(route.request().url()).pathname;
-      const format = path.includes('reading-view.') ? 'latex' : 'pdf';
+      const nativePath = sourceId.latex + '.pdf';
+      const format = path.includes('reading-view.') || path.endsWith('/' + nativePath) ? 'latex' : 'pdf';
       if (route.request().method() === 'POST') {
         return route.fulfill({json: {signedURL: '/object/sign/sources/' + owner +
-          (format === 'latex' ? (pdfFigure ? '/reading-view.zip' : '/reading-view.tex') : '/sample.pdf') + '?token=fixture'}});
+          (format === 'latex' ? (pdfFigure ? '/' + nativePath : '/reading-view.tex') : '/sample.pdf') + '?token=fixture'}});
       }
       return route.fulfill(format === 'latex'
-        ? {body: pdfFigure ? figureArchive : latex, contentType: pdfFigure ? 'application/zip' : 'application/x-tex', headers: {'access-control-allow-origin': '*'}}
+        ? {body: pdfFigure ? nativeUpload : latex, contentType: pdfFigure ? 'application/pdf' : 'application/x-tex', headers: {'access-control-allow-origin': '*'}}
         : {body: tallScan ? tallPdf : pdf, contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
     });
     await page.route('**/rest/v1/**', async route => {
@@ -170,13 +176,13 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
       switch (path) {
         case 'reader_books':
           data = [{source_id: source, project_id: projectId, title: isPdf ? 'Topology notes' : 'Complex Analysis',
-            page_count: isPdf ? (tallScan ? 1 : 3) : storedText ? storedSource.pageCount : null, structure_version: 1}];
+            page_count: isPdf ? (tallScan ? 1 : 3) : storedText ? storedSource.pageCount : pdfFigure ? nativeOutline.length : null, structure_version: 1}];
           break;
         case 'sources': {
-          const filename = isPdf ? (extensionlessPdf ? 'Topology notes' : 'sample.pdf') : pdfFigure ? 'reading-view.zip' : 'reading-view.tex';
-          const storage_path = !isPdf && storedText ? null : owner + '/' + (isPdf ? 'sample.pdf' : filename);
-          const outline = !isPdf && storedText ? storedSource.outline : [];
-          data = [{id: source, filename, storage_path, outline, has_text: !isPdf, projects: {slug: 'logic'}}];
+          const filename = isPdf ? (extensionlessPdf ? 'Topology notes' : nativeNamedPdf ? 'sample.tex' : 'sample.pdf') : pdfFigure ? 'reading-view.zip' : 'reading-view.tex';
+          const storage_path = !isPdf && storedText ? null : owner + '/' + (isPdf ? 'sample.pdf' : pdfFigure ? sourceId.latex + '.pdf' : filename);
+          const outline = isPdf ? [] : storedText ? storedSource.outline : pdfFigure ? nativeOutline : [];
+          data = [{id: source, filename, storage_path, outline, has_text: !isPdf, version: 1, projects: {slug: 'logic'}}];
           break;
         }
         case 'source_pages':

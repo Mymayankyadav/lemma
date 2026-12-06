@@ -32,7 +32,7 @@ vi.mock('../../../src/features/reader/shared/liveReader', () => ({liveReader: {
 
 const book: LiveReadingBook = {
   ownerId: 'owner', id: 'book', title: 'Book', returnTo: '/', pdf: false, pageCount: null, structureVersion: 1, progress: [],
-  source: {filename: 'book.md', storage_path: null, outline: [], has_text: true, projects: null},
+  source: {filename: 'book.md', storage_path: null, outline: [], has_text: true, version: 1, projects: null},
   sections: ['laptop', 'phone'].map((id, ord) => ({id, ord, parentId: null, kind: 'section', title: id, minutes: {}})),
   position: {sectionId: 'laptop', layer: 'original', anchor: {block: null, offset: 0, fraction: 0}, updatedAt: 10},
 };
