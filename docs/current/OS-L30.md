@@ -2,6 +2,16 @@
 
 Use the exports from `src/reader/doc`. `parseReaderDocument(file)` reads a local book file. `parseReaderPdf(extracted)` builds the same structure from pages and outline already read by PDF.js. Both return a `ReaderDocument` with a section tree, typed blocks, a reference index, and warnings. A reference resolves to a stable section and block ID, with an optional row offset for multi-row equations. The first target is kept when a printed reference is ambiguous. Embedded images are returned as bytes keyed by their archive path.
 
+### Hard-stop continuation · R-OS-L30-6dad738-1
+
+Agent: chat-739284#p6xq. Starting head: 6dad738a708ebc49e76e649d9e0bcc99937b17bb.
+
+This continuation applies REVIEW.md, "Hard stop from the third review", to the twelve findings in the [Rework verdict](https://github.com/Mymayankyadav/lemma/pull/2003#issuecomment-7454398367). The newest Control note (6 December 2026, 08:15 UTC) was read. The explicit hard stop supersedes that note's earlier fidelity bar.
+
+Only three findings qualify as H2: selecting the included LaTeX file instead of the manuscript omits authored sections; a citation inside display TeX drops its authored page locator; a linked Markdown image loses its image path and caption. These are the only repairs in this continuation, each with a regression test. The other nine findings preserve the content and concern numbering, reference/format fidelity, or heuristic edge cases; their reproductions are recorded below without changing their implementation.
+
+Implementation and verification are in progress. The two LaTeX regressions have reproduced the losses on the starting head.
+
 ### Verification
 
 | Requirement | Evidence |
@@ -29,3 +39,62 @@ Control assigned the following cases to Harden. [OS-L30 triage](https://github.c
 3. **LaTeX theorem labels after a nested display.** Declare `\newtheorem{thm}{Theorem}`, add one numbered equation, then read `\begin{thm}\begin{equation}x=1\end{equation}\label{thm:after}\end{thm}\ref{thm:after}`. The reference points to the nested equation and reads `2`. It should point to Theorem 1 and read `1`.
 4. **LaTeX `\notag` in `multline`.** Read `\begin{multline}a+b\\=c\notag\end{multline}` before a labeled `equation`. The following equation is numbered `(2)`. Its number should be `(1)`.
 5. **Outline-free PDF headings with mathematical punctuation.** Read an outline-free page containing `1. Overview` followed by `1.1 Graphs (A+B) (2024)`. The second line is indexed as equation `(2024)` and the subsection target `§1.1` is missing.
+
+
+The following nine findings from order R-OS-L30-6dad738-1 are also assigned to Harden by the hard-stop rule. File and line locations refer to reviewed head 6dad738. These cases are not repaired by this continuation.
+
+6. **Numbered LaTeX item labels (verdict finding 2; src/reader/doc/latex.ts:734).** In a stock article, reproduce with the following body. Both label targets point to the section heading, and the last reference reads "Section 1" instead of "item 2". Ordinary list contents survive; item-specific reference fidelity is outside this hard-stop repair.
+   ~~~tex
+   \section{Items}
+   \begin{enumerate}
+   \item\label{it:first} First item.
+   \item\label{it:second} Second item.
+   \end{enumerate}
+   \autoref{it:second}
+   ~~~
+
+7. **Explicit LaTeX footnote marks (verdict finding 3; src/reader/doc/latex-inline.ts:189 and latex.ts:336).** In a stock article, read the following body. The Reader numbers these notes 1, 2, 3; pdfLaTeX prints 1, 7, 2. Labels inside the notes follow the Reader's incorrect numbers. Note text remains present; this is numbering fidelity.
+   ~~~tex
+   \section{Notes}
+   A\footnote{First\label{fn:first}}
+   B\footnote[7]{Special\label{fn:special}}
+   C\footnote{Last\label{fn:last}}
+   \ref{fn:first}, \ref{fn:special}, \ref{fn:last}
+   ~~~
+
+8. **PDF display/prose detection (verdict finding 5; src/reader/doc/pdf.ts:12,184).** Compile a stock article containing numbered equation environments whose bodies are |x| and \det A, then read it through PDF.js and the Reader worker. The expressions remain in paragraphs and their equation targets are missing. Separately, put the following prose before its display: the prose is classified as another equation and takes the (1) reference target. These are pattern-detector misses; the extracted text remains present.
+   ~~~tex
+   For $x=0$ see \eqref{eq:check}
+   \begin{equation}\label{eq:check}x=0\end{equation}
+   ~~~
+
+9. **PDF exclamation and appendix headings (verdict finding 6; src/reader/doc/pdf.ts:74,121).** Compile an outline-free stock article with \section{Introduction!}; after PDF.js extraction the section and §1 target are missing. In a stock article using hyperref, put ordinary prose before \appendix\section{Auxiliary results}\subsection{Examples}. The Reader omits §A and §A.1 and assigns preceding prose to the appendix subsection. Text is retained; these are heading/outline matching and numbering cases.
+
+10. **EPUB TOC parent across auxiliary spine content (verdict finding 7; src/reader/doc/epub.ts:75,231).** Make an EPUB 3 whose linked TOC has "Part I. Basics" as parent of "Introduction". Place an auxiliary XHTML item with linear="no" between the part and introduction in the OPF spine; link that page from the book but omit it from the TOC. Introduction becomes a child of the auxiliary page instead of the linked part. This navigation placement falls outside the ordinary fixture; its content survives.
+
+11. **EPUB spacer before a pending TOC heading (verdict finding 8; src/reader/doc/epub.ts:415).** Use a filename-only TOC entry labelled "Introduction", and begin its chapter with the following XHTML. The Reader creates two nested Introduction sections and resolves the chapter path and #intro to different blocks. This is a pending-heading matching case; the visible chapter text survives.
+   ~~~html
+   <p>&#160;</p><h1 id="intro">1 Introduction</h1>
+   ~~~
+
+12. **EPUB anchor around a figure image (verdict finding 9; src/reader/doc/epub.ts:460).** Use the following figure and a chapter link to #fig-one. The image and caption survive and Fig. 1 resolves to the figure, but the wrapper anchor is not bound and the chapter link remains unresolved. This is reference fidelity for the wrapper placement.
+   ~~~html
+   <figure><a id="fig-one"><img src="dot.png" alt="A dot"/></a><figcaption>Figure 1. A dot.</figcaption></figure>
+   <p><a href="#fig-one">See the figure.</a></p>
+   ~~~
+
+13. **EPUB MathML annotation in a heading (verdict finding 10; src/reader/doc/epub-dom.ts:47).** Read an EPUB chapter with the heading below. DOMPurify unwraps the annotation into text, so the heading title becomes "An expression: x+yx+y". Presentation MathML survives and the unwanted suffix is plain text; this is duplicate formatting, not unsanitized HTML.
+   ~~~html
+   <h1>An expression: <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>+</mo><mi>y</mi></mrow><annotation encoding="application/x-tex">x+y</annotation></semantics></math></h1>
+   ~~~
+
+14. **Markdown entities and reference definitions (verdict finding 11; src/reader/doc/markdown.ts:180,319).** Read the following Markdown. The first title keeps the literal entity instead of Café, so the Contents link stays unresolved. The reference definition becomes a visible paragraph and increases the word count and reading-time estimate. The source text is retained; these are character-reference/link-definition fidelity cases beyond the listed plain heading/math fixture.
+   ~~~markdown
+   # Caf&eacute;
+   [Contents](#café)
+
+   ## Chapter B
+   [Chapter B][chapter-b]
+
+   [chapter-b]: #chapter-b
+   ~~~
