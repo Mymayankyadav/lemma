@@ -180,6 +180,29 @@ export function cleanTex(source: string): string {
   return pieces.join('')
 }
 
+const tableRules = new Set(['hline', 'toprule', 'midrule', 'bottomrule'])
+
+/** Remove table formatting commands while keeping those printed as literal code. */
+export function stripTableRules(source: string): string {
+  const commands = /\\([A-Za-z@]+\*?|[^\n])/g
+  const cursor = new TexCursor(source)
+  const pieces: string[] = []
+  let start = 0
+  for (let token = commands.exec(source); token; token = commands.exec(source)) {
+    const command = token[1]
+    cursor.index = commands.lastIndex
+    if (skipVerbatim(cursor, command, command === 'begin' ? cursor.argument() : undefined)) {
+      commands.lastIndex = cursor.index
+    } else if (tableRules.has(command)) {
+      pieces.push(source.slice(start, token.index))
+      start = cursor.index
+    }
+  }
+  if (!start) return source
+  pieces.push(source.slice(start))
+  return pieces.join('')
+}
+
 type Separator = 'row' | 'cell' | 'item' | 'bibitem'
 
 /** Split at commands or delimiters at the outer brace and environment depth. */

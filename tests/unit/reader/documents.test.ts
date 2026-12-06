@@ -172,6 +172,29 @@ Text $\field,\field[C],\unknownmath{x}$.
     expect(doc.warnings).toEqual(['Unknown LaTeX command \\unknownmath.'])
   })
 
+  it('resets and prefixes theorem counters subordinate to another theorem', async () => {
+    const source = String.raw`
+\documentclass{article}
+\usepackage{amsthm}
+\newtheorem{thm}{Theorem}[section]
+\newtheorem{claim}{Claim}[thm]
+\begin{document}
+\section{Results}
+\begin{thm}First theorem.\end{thm}
+\begin{claim}\label{cl:first}First claim.\end{claim}
+\begin{claim}\label{cl:second}Second claim.\end{claim}
+\begin{thm}Second theorem.\end{thm}
+\begin{claim}\label{cl:third}Third claim.\end{claim}
+See \ref{cl:first}, \ref{cl:second}, and \ref{cl:third}.
+\end{document}`
+    const doc = await parseReaderDocument(file('nested-counters.tex', source))
+    for (const [label, number] of [['cl:first', '1.1.1'], ['cl:second', '1.1.2'], ['cl:third', '1.2.1']]) {
+      expect(assertTarget(doc, label, 'theorem')).toMatchObject({ number })
+      expect(allInlines(doc)).toContainEqual(expect.objectContaining({ key: label, text: number }))
+    }
+    expect(doc.warnings).toEqual([])
+  })
+
   it('numbers tables at captions and points their labels to the captioned rows', async () => {
     const doc = await parseReaderDocument(
       file(
@@ -231,8 +254,11 @@ See \autoref{tab:first}, \autoref{tab:second}, and \autoref{tab:third}.
 \begin{table}
 \caption{State transitions}\label{tab:states}
 \begin{tabular}{ll}
+\hline
 \verb|x&y| & description \\
-\verb|\end{table}| & explanation
+\verb|\end{table}| & explanation \\
+\verb|\hline| & horizontal rule \\
+\hline
 \end{tabular}
 \end{table}
 The entries in \autoref{tab:states} are examples.
@@ -242,10 +268,36 @@ The entries in \autoref{tab:states} are examples.
       rows: [
         [[{ type: 'code', text: 'x&y' }], [{ type: 'text', text: 'description' }]],
         [[{ type: 'code', text: '\\end{table}' }], [{ type: 'text', text: 'explanation' }]],
+        [[{ type: 'code', text: '\\hline' }], [{ type: 'text', text: 'horizontal rule' }]],
       ],
     })
     expect(allInlines(doc)).toContainEqual(
       expect.objectContaining({ key: 'tab:states', text: 'Table 1', target: doc.references['tab:states'] }),
+    )
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('keeps bracketed quotation, code and cell text and consumes tabular width and position', async () => {
+    const source = String.raw`
+\documentclass{article}
+\usepackage{tabularx}
+\begin{document}
+\begin{quote}[Smith 2024] A quotation.\end{quote}
+\begin{verbatim}
+[1, 2, 3]
+\end{verbatim}
+\begin{tabular}{l}[Optional]\\\end{tabular}
+\begin{tabular*}{\linewidth}[t]{l}[First]\\\end{tabular*}
+\begin{tabularx}{\linewidth}[t]{X}[Second]\\\end{tabularx}
+\end{document}`
+    const doc = await parseReaderDocument(file('brackets.tex', source))
+    const blocks = allBlocks(doc)
+    expect(blocks).toContainEqual(expect.objectContaining({ type: 'code', text: '[1, 2, 3]' }))
+    expect(blocks).toContainEqual(
+      expect.objectContaining({ type: 'paragraph', content: [{ type: 'text', text: '[Smith 2024] A quotation.' }] }),
+    )
+    expect(blocks.filter((block) => block.type === 'table').map((block) => block.rows)).toEqual(
+      ['[Optional]', '[First]', '[Second]'].map((text) => [[[{ type: 'text', text }]]]),
     )
     expect(doc.warnings).toEqual([])
   })
@@ -758,6 +810,14 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
     expect(section.minutes.original).toBe(3 / 200 + 0.5)
   })
 
+  it('resolves a literal Unicode Markdown fragment to its heading', async () => {
+    const doc = await parseReaderDocument(file('french.md', '# Éléments\n\n[Voir la section](#éléments)'))
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({ key: '#éléments', target: doc.references['éléments'] }),
+    )
+    expect(doc.warnings).toEqual([])
+  })
+
   it('uses PDF outline order and physical ranges and indexes printed theorem, equation and figure numbers', async () => {
     const doc = await parseReaderPdf(pdf())
     expect(doc.sections.map((section) => [section.title, section.pageFrom, section.pageTo])).toEqual([
@@ -786,6 +846,24 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
       children: [{ kind: 'section', title: 'Compactness' }, { title: 'Sequences' }],
     })
     expect(doc.sections[1]).toMatchObject({ title: 'Limits', pageFrom: 3, pageTo: 3 })
+  })
+
+  it('indexes numbered PDF expressions without an equality sign', async () => {
+    const prose = ['The substitution x = 0 gives (2)', 'with the constant shown explicitly.']
+    const lines = ['1. Expressions', 'f ( x ) (1)', ...prose, 'x − y (2)', 'x - y', '(3)']
+    const doc = await parseReaderPdf({
+      pageCount: 1,
+      hasText: true,
+      outline: [],
+      pages: [{ page: 1, label: '1', body: lines.join('\n') }],
+    })
+    expect(assertTarget(doc, '(1)', 'equation')).toMatchObject({ text: 'f ( x )' })
+    expect(assertTarget(doc, '(2)', 'equation')).toMatchObject({ text: 'x − y' })
+    expect(assertTarget(doc, '(3)', 'equation')).toMatchObject({ text: 'x - y' })
+    expect(doc.sections[0].blocks).toContainEqual(
+      expect.objectContaining({ type: 'paragraph', content: [{ type: 'text', text: prose.join(' ') }] }),
+    )
+    expect(doc.sections[0].minutes.original).toBe(doc.sections[0].words / 200 + 1.5)
   })
 
   it('keeps a numbered PDF heading ending in a parenthesized year', async () => {
@@ -875,6 +953,19 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
     expect(cappedBlocks.sections[0].blocks).toHaveLength(MAX_READER_BLOCKS)
     expect(cappedBlocks.warnings).toContain('Reader block limit reached (200,000).')
   }, 20_000)
+
+  it('keeps large LaTeX inline groups and the text following them', async () => {
+    const body = 'Two~words. '.repeat(70_000)
+    const source = String.raw`Before.
+
+\textrm{{${body}}}
+
+After.`
+    const doc = await parseReaderDocument(file('large-group.tex', source))
+    expect(doc.warnings).toEqual([])
+    expect(doc.sections[0].words).toBe(140_002)
+    expect(doc.sections[0].blocks.at(-1)).toMatchObject({ content: [{ type: 'text', text: 'After.' }] })
+  })
 
   it('warns without throwing for seeded truncations and junk across the file formats', async () => {
     let seed = 0xe310

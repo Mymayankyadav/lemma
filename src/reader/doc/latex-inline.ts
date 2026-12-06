@@ -90,8 +90,9 @@ export function inlineTex(input: string | TexCursor, context: TexInlineContext, 
     if (token[0] === '\\') {
       cursor.index--
       const command = cursor.command()
-      if (command) result.push(...texInlineCommand(cursor, command, context, depth))
-      else {
+      if (command) {
+        for (const inline of texInlineCommand(cursor, command, context, depth)) result.push(inline)
+      } else {
         cursor.index++
         result.push(...textInline('\\'))
       }
@@ -105,8 +106,9 @@ export function inlineTex(input: string | TexCursor, context: TexInlineContext, 
     else if (token[0] === '{') {
       cursor.index--
       const group = cursor.argumentCursor()
-      if (group !== undefined) result.push(...context.scope(() => inlineTex(group, context, depth + 1)))
-      else {
+      if (group !== undefined) {
+        for (const inline of context.scope(() => inlineTex(group, context, depth + 1))) result.push(inline)
+      } else {
         cursor.index++
         result.push(...textInline('{'))
       }
@@ -163,14 +165,17 @@ export function texInlineCommand(
       .map((key) => key.trim())
       .filter(Boolean)
     const result: ReaderInline[] = []
-    if (before !== undefined && after !== undefined)
-      result.push(...scope(() => inlineTex(before + ' ', context, depth + 1)))
+    if (before !== undefined && after !== undefined) {
+      for (const inline of scope(() => inlineTex(before + ' ', context, depth + 1))) result.push(inline)
+    }
     keys.forEach((key, i) => {
       if (i > 0) result.push(...textInline(', '))
       result.push(builder.reference(texReferenceCommands[name], key, '\\' + name + '{' + key + '}'))
     })
     const note = after ?? before
-    if (note) result.push(...scope(() => inlineTex(', ' + note, context, depth + 1)))
+    if (note) {
+      for (const inline of scope(() => inlineTex(', ' + note, context, depth + 1))) result.push(inline)
+    }
     return result
   }
   if (command === 'href' || command === 'url') {

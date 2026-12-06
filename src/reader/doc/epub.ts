@@ -281,7 +281,7 @@ class EpubChapter {
               this.builder.reference('link', targetKey(target.path, target.fragment), plainText(content), content),
             )
           } else if (href) out.push({ type: 'link', href, content })
-          else out.push(...content)
+          else for (const inline of content) out.push(inline)
           break
         }
         case 'img':
@@ -291,7 +291,7 @@ class EpubChapter {
           out.push(...textInline(' '))
           break
         default:
-          out.push(...this.inlines(child.children, literal))
+          for (const inline of this.inlines(child.children, literal)) out.push(inline)
       }
     }
     return out
