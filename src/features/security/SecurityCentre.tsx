@@ -66,7 +66,7 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
   const [message, setMessage] = useState('');
   const [pin, setPin] = useState('');
   const [lockError, setLockError] = useState('');
-  const needsPin = !demo && !port.android && hasMoneyWebPin();
+  const needsWebPin = () => !demo && !port.android && hasMoneyWebPin();
 
   const action = useMutation({
     mutationFn: async (target: NonNullable<typeof confirm>) => {
@@ -98,7 +98,7 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
     formBusy.current = true;
     setLockError('');
     try {
-      const allowed = confirm !== 'stop' || (needsPin ? await unlockMoneyWeb(pin) : await port.confirm());
+      const allowed = confirm !== 'stop' || (needsWebPin() ? await unlockMoneyWeb(pin) : await port.confirm());
       setPin('');
       if (generation !== authGeneration()) return;
       if (!allowed) {
@@ -186,7 +186,7 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
     {confirm && <Sheet open title={title} onClose={() => openConfirm(null)}>
       <form className="life-security-confirm" onSubmit={event => void perform(event)}>
         <p>{confirm === 'stop' ? 'End running sessions and revoke all Life permissions.' : confirm.client.label}</p>
-        {confirm === 'stop' && needsPin && <Field label="App lock PIN" type="password" inputMode="numeric"
+        {confirm === 'stop' && needsWebPin() && <Field label="App lock PIN" type="password" inputMode="numeric"
           autoComplete="off" value={pin} onChange={event => setPin(event.target.value)} required/>}
         {lockError && <p role="alert">{lockError}</p>}
         {action.isError && <p role="alert">Could not change AI access. Try again.</p>}
