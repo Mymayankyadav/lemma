@@ -45,6 +45,22 @@ export function markPageFragments(text: string, from: number, to: number,
 
 export type QuoteMatch = {status: 'found'; from: number; to: number} | {status: 'missing' | 'ambiguous' | 'location'};
 
+export function matchesMarkContext(text: string, anchor: ReaderQuoteAnchor, from: number, to: number) {
+  const prefix = normalizeMarkText(anchor.prefix), suffix = normalizeMarkText(anchor.suffix);
+  if (!prefix && !suffix) return false;
+  return contextScore(text, prefix, suffix, from, to) === prefix.length + suffix.length;
+}
+
+export function markContextScore(text: string, anchor: ReaderQuoteAnchor, from: number, to: number) {
+  return contextScore(text, normalizeMarkText(anchor.prefix), normalizeMarkText(anchor.suffix), from, to);
+}
+
+function contextScore(text: string, prefix: string, suffix: string, from: number, to: number) {
+  const before = text.slice(Math.max(0, from - prefix.length - 1), from).trimEnd();
+  const after = text.slice(to, to + suffix.length + 1).trimStart();
+  return matchingContext(before, prefix, true) + matchingContext(after, suffix, false);
+}
+
 function matchingContext(actual: string, saved: string, backwards: boolean) {
   if (!saved) return 0;
   let matched = 0;
@@ -79,9 +95,7 @@ export function findMarkQuote(text: string, anchor: ReaderQuoteAnchor, preferred
     const beforeCharacter = text.slice(Math.max(0, at - 2), at).match(/.$/u)?.[0] ?? '';
     const afterCharacter = text.slice(after, after + 2).match(/^./u)?.[0] ?? '';
     if (wordStart && word.test(beforeCharacter) || wordEnd && word.test(afterCharacter)) continue;
-    const beforeText = text.slice(Math.max(0, at - prefix.length - 1), at).trimEnd();
-    const afterText = text.slice(after, after + suffix.length + 1).trimStart();
-    const score = matchingContext(beforeText, prefix, true) + matchingContext(afterText, suffix, false);
+    const score = contextScore(text, prefix, suffix, at, after);
     if (score < bestScore) continue;
     if (score > bestScore) {
       best = at;

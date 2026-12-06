@@ -1,6 +1,8 @@
 import {beforeEach, expect, it, vi} from 'vitest';
 import {DocumentBuilder} from '../../../src/reader/doc/document';
 import {buildLatex} from '../../../src/reader/doc/latex';
+import {buildMarkdown} from '../../../src/reader/doc/markdown';
+import {bookReferences, indexedSectionBlocks, indexOriginal} from '../../../src/features/reader/shared/documentModel';
 import type {LiveReadingBook} from '../../../src/features/reader/shared/liveReader';
 import {searchOriginalBooks} from '../../../src/features/reader/tools/readerSearchApi';
 import type {ReaderSearchHit} from '../../../src/features/reader/tools/search';
@@ -55,4 +57,29 @@ it('keeps cross-section label jumps in library search for text imports without a
   expect(hits.map(hit => [hit.kind, hit.sectionId, hit.anchor])).toContainEqual(['label', 'remote', 'theorem-block']);
   expect(reads.signed).not.toHaveBeenCalled();
   expect(reads.list).toHaveBeenCalledTimes(1);
+});
+
+it.each([false, true])('finds a printed equation heading in a later no-file section through its alias (library=%s)', async library => {
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown('# Introduction\n\nWarm-up text.\n\n## Equation 4.12: Identity\n\n$$x+y=z$$', builder);
+  const source = builder.document.sections.flatMap(section => [section, ...section.children]);
+  const remote = source.find(section => section.title.includes('Equation 4.12'))!;
+  const book: LiveReadingBook = {ownerId: 'owner', id: 'book', title: 'Book', returnTo: '/', pdf: false,
+    pageCount: 1, structureVersion: 1, position: null, progress: [],
+    source: {filename: 'book.md', storage_path: null, has_text: true, outline: [], projects: null, version: 1},
+    sections: source.map((section, ord) => ({id: 'stored-' + ord, parentId: ord ? 'stored-0' : null, ord,
+      kind: section.kind, title: section.title, anchor: section.id, minutes: {}}))};
+  const indexed = indexOriginal(builder.document, book.sections);
+  const references = bookReferences(book.sections, indexed);
+  reads.book.mockResolvedValue(book);
+  reads.section.mockImplementation(async (_book, section) => ({references, original: {
+    blocks: indexedSectionBlocks(indexed, section), macros: {}, assets: {}, figures: new Map(), unplacedFigures: [],
+  }}));
+  const hits: ReaderSearchHit[] = [];
+  expect(await searchOriginalBooks('owner', book.id, 'Eq. (4.12)', library,
+    new AbortController().signal, batch => hits.push(...batch))).toBe(false);
+  const target = book.sections.find(section => section.anchor === remote.id)!;
+  expect(hits.some(hit => hit.kind === 'label' && hit.sectionId === target.id && hit.anchor === remote.blocks[0].id)).toBe(true);
+  expect(reads.section).toHaveBeenCalledWith(book, target);
+  expect(reads.signed).not.toHaveBeenCalled();
 });

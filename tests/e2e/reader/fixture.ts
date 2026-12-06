@@ -179,7 +179,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
         '## Equation (8.21)',
         '$$x^2 + y^2 = 1$$',
         '## Figure 2.3',
-        '![The boundary curve](loop.svg)',
+        '![The boundary curve](loop.svg "The boundary curve")',
         '# Review notes',
         'This note is outside the numbered declarations.',
       ] : []),

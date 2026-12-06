@@ -111,11 +111,17 @@ export function searchOriginalBooks(
         const first = book && indexSections(book.sections).contents[0]?.section;
         if (!book || !first) return;
         if ((book.pdf || !book.source.storage_path) && isReaderLabelQuery(query)) {
-          try {
-            const content = await liveReader.section(book, first);
+          // No-file imports may expose only slug aliases for numbered Markdown
+          // headings. Check every parsed section for its printed declaration.
+          const sections = !book.pdf && !book.nativeOriginal ? book.sections : [first];
+          for (const section of sections) {
             verify();
-            addHits(localSearchLabels(book, first.id, content, query).filter(hit => hit.layer === 'original'));
-          } catch {verify(); partial = true;}
+            try {
+              const content = await liveReader.section(book, section);
+              verify();
+              addHits(localSearchLabels(book, section.id, content, query).filter(hit => hit.layer === 'original'));
+            } catch {verify(); partial = true;}
+          }
         }
         if (book.pdf && isPdfDeclarationLabelQuery(query)) {
           try {

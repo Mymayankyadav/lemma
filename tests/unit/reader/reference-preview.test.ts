@@ -77,7 +77,7 @@ describe('reader reference previews', () => {
     const builder = new DocumentBuilder('markdown');
     buildMarkdown('See [Theorem 9.7](#theorem-97), [the equation](#equation-412), [the figure](#figure-23), and [notes](#review-notes).\n\n' +
       '## **Theorem 9.7**\n\nEvery compact metric space is complete.\n\n### Proof detail\n\nTake a Cauchy sequence.\n\n' +
-      '## Equation (4.12)\n\n$$x^2 + y^2 = 1$$\n\n## Figure 2.3\n\n![The boundary curve](loop.svg)\n\n' +
+      '## Equation (4.12)\n\n$$x^2 + y^2 = 1$$\n\n## Figure 2.3\n\n![The boundary curve](loop.svg "The boundary curve")\n\n' +
       '# Review notes\n\nThis is outside every declaration.', builder);
     const blocks = documentBlocks(builder.document);
     const references = localDocumentReferences(builder.document, 'section');
@@ -90,6 +90,8 @@ describe('reader reference previews', () => {
       .toBe('Theorem 9.7 Every compact metric space is complete. Proof detail Take a Cauchy sequence.');
     expect(get('equation-412')?.blocks.map(block => block.type)).toEqual(['heading', 'equation']);
     expect(get('figure-23')?.blocks.map(block => block.type)).toEqual(['heading', 'figure']);
+    const figure = get('figure-23')?.blocks.find(block => block.type === 'figure');
+    expect(figure?.type === 'figure' && plainText(figure.caption)).toBe('The boundary curve');
     expect(theoremPreview?.macros).toBe(explained.macros);
     expect(theoremPreview?.assets).toBe(explained.assets);
     expect(theoremPreview?.localReferences).toBe(references);

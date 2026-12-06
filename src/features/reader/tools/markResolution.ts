@@ -1,19 +1,12 @@
 import type {ReaderMark} from '../../../data/reader';
 import type {SectionContent} from '../shared/readingContent';
 import type {ReadingSection} from '../shared/readingModel';
-import {findMarkQuote, markPageFragments, normalizeMarkText} from './markAnchors';
-import {resolveLayerMark, type MarkLocation, type MarkStatus} from './markModel';
+import {findMarkQuote, markContextScore, markPageFragments, matchesMarkContext, normalizeMarkText} from './markAnchors';
+import {resolveLayerMark, transcribedMarkContextScore, type MarkLocation, type MarkStatus} from './markModel';
 import {surfacePageBounds, surfaceQuoteRange, type MarkSurface} from './markSurfaces';
 
 export type PdfMarkEvidence = {pageCount: number; pages: ReadonlyMap<number, string>; documentId?: string};
 type SectionRange = Pick<ReadingSection, 'pageFrom' | 'pageTo'>;
-
-function matchesSavedContext(text: string, mark: ReaderMark, from: number, to: number) {
-  const prefix = normalizeMarkText(mark.anchor.prefix), suffix = normalizeMarkText(mark.anchor.suffix);
-  if (!prefix && !suffix) return false;
-  return (!prefix || text.slice(Math.max(0, from - prefix.length - 1), from).trimEnd().endsWith(prefix)) &&
-    (!suffix || text.slice(to, to + suffix.length + 1).trimStart().startsWith(suffix));
-}
 
 /** Only a complete native text range can disprove or relocate a PDF quote. */
 export function resolvePdfMark(mark: ReaderMark, evidence?: PdfMarkEvidence, section?: SectionRange): MarkLocation | undefined {
@@ -31,7 +24,7 @@ export function resolvePdfMark(mark: ReaderMark, evidence?: PdfMarkEvidence, sec
       if (savedText === undefined) return;
       const normalized = normalizeMarkText(savedText);
       const local = findMarkQuote(normalized, mark.anchor);
-      return local.status === 'found' && matchesSavedContext(normalized, mark, local.from, local.to)
+      return local.status === 'found' && matchesMarkContext(normalized, mark.anchor, local.from, local.to)
         ? {status: 'found', page: mark.anchor.page} : undefined;
     }
     const body = normalizeMarkText(pages.get(page)!);
@@ -63,7 +56,17 @@ export function resolveMarkLocation(
   const native = pdf ? resolvePdfMark(mark, evidence, section) : undefined;
   // A quote selected in the transcription may never have appeared verbatim in
   // native text. Either source can confirm it; absence needs both sources.
-  if (native?.status === 'found') return native;
+  if (native?.status === 'found') {
+    if (inferred.status === 'found' && inferred.page !== undefined && inferred.page !== native.page) {
+      const transcribedScore = transcribedMarkContextScore(mark, content, inferred.page);
+      const pages = native.fragments?.map(fragment => fragment.page) ?? (native.page ? [native.page] : []);
+      const text = normalizeMarkText(pages.map(page => evidence?.pages.get(page) ?? '').join(' '));
+      const found = findMarkQuote(text, mark.anchor);
+      const nativeScore = found.status === 'found' ? markContextScore(text, mark.anchor, found.from, found.to) : 0;
+      if (transcribedScore > nativeScore) return inferred;
+    }
+    return native;
+  }
   if (pdf && mark.layer === 'original' && mark.anchor.page && inferred.page !== undefined &&
       inferred.page !== mark.anchor.page && !native) return {status: 'unverified' as const, page: mark.anchor.page};
   return inferred.status === 'unverified' && native && (native.status !== 'missing' || content) ? native : inferred;

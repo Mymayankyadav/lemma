@@ -112,6 +112,30 @@ it('reveals a native PDF label declaration instead of the section heading or a s
   expect(found.ranges[0].toString()).toBe('Theorem 3.2');
 });
 
+it('keeps an OCR label on its verified declaration instead of a native or transcribed prose mention', () => {
+  for (const [query, declaration] of [
+    ['Theorem 3.2', 'Theorem 3.2 (Compactness).'],
+    ['Figure 2.3', 'Figure 2.3. The boundary curve.'],
+    ['(4.12)', 'x^2 + y^2 = 1 (4.12)'],
+  ]) {
+    const root = document.createElement('div');
+    root.innerHTML = '<article class="reader-section"><h1>Compactness</h1><div data-reader-mark-layer="original">' +
+      '<div data-reader-anchor="mention" data-reader-mark-page="2"><p>See ' + query + ' for details.</p></div>' +
+      '<div data-reader-anchor="declaration" data-reader-mark-page="2"><p>' + declaration + '</p></div></div></article>' +
+      '<div class="reader-pdf-page"><div class="textLayer" aria-label="Selectable text for PDF page 2"><span>See ' + query + ' for details.</span></div></div>';
+    const focus = {hit: {...hit, kind: 'label' as const, layer: 'original' as const, page: 2, quote: declaration}, query};
+    const found = findReaderSearchMatch(root, focus, undefined, true)!;
+    expect(found.element).toBe(root.querySelector('[data-reader-anchor="declaration"]'));
+    expect(found.ranges[0].toString()).toBe(declaration);
+    root.querySelector('[data-reader-anchor="declaration"]')!.remove();
+    expect(findReaderSearchMatch(root, focus, undefined, true)).toBeUndefined();
+    root.insertAdjacentHTML('beforeend', '<aside data-reader-search-excerpt>' + declaration + '</aside>');
+    const fallback = findReaderSearchMatch(root, focus, undefined, true)!;
+    expect(fallback.element).toBe(root.querySelector('[data-reader-search-excerpt]'));
+    expect(fallback.inline).toBe(true);
+  }
+});
+
 it('keeps an anchored prose hit ahead of a later formula containing the same term', () => {
   const root = document.createElement('div');
   root.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><h1>Angles</h1>' +

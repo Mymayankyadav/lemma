@@ -141,7 +141,7 @@ export function findReaderSearchMatch(
     const declaration = textMatch(pdf, hit.quote, true, undefined, false, false, true);
     if (declaration) return declaration;
   }
-  if (pdf) for (const term of nativeLabel && hit.quote ? [hit.quote, ...terms] : tagQuote ? [tagQuote, ...terms] : terms) {
+  if (pdf && !nativeLabel) for (const term of tagQuote ? [tagQuote, ...terms] : terms) {
     const match = textMatch(pdf, term, true, undefined, term !== query && !isSearchTex(query));
     if (match) return match;
   }
@@ -154,6 +154,16 @@ export function findReaderSearchMatch(
       return searchSpans(tex, term, undefined, true).length > 0;
     });
     return formula ? {element: formula, ranges: []} : undefined;
+  }
+  if (nativeLabel) {
+    // Native text may contain only a prose mention of an OCR declaration.
+    // Keep the verified declaration quote, or show its source excerpt.
+    if (hit.quote) for (const element of candidates) {
+      const match = element && matchElement(element, hit.quote);
+      if (match) return match;
+    }
+    const excerpt = root.querySelector<HTMLElement>('[data-reader-search-excerpt]');
+    return excerpt ? {element: excerpt, ranges: [], inline: true} : undefined;
   }
   // SQL discovers raw tags without parsing Markdown. A code example remains a
   // text hit; search its exact command before an earlier prose number.

@@ -121,6 +121,43 @@ it('requires complete native coverage before relocating a PDF-only quotation to 
   expect(resolvePdfMark(selected, {pageCount: 3, pages}, {pageFrom: 2, pageTo: 3})).toEqual({status: 'found', page: 2});
 });
 
+it('keeps a stronger transcribed quote instead of relocating it to unrelated native text', () => {
+  const quote = 'A continuous function is bounded.';
+  const original = 'Statement. ' + quote + ' This is our hypothesis.';
+  const unrelated = 'Exercise. ' + quote + ' Find a counterexample.';
+  const selected = {...mark, anchor: quoteAnchor(original, original.indexOf(quote), original.indexOf(quote) + quote.length, 2)};
+  const saved = JSON.stringify(selected.anchor);
+  const section: ReadingSection = {id: 'section', parentId: null, ord: 0, kind: 'section', title: 'Continuity',
+    minutes: {}, pageFrom: 2, pageTo: 3};
+  const transcribed = content([[2, original], [3, unrelated]]);
+  const evidence = {pageCount: 3, pages: new Map([[2, 'A scanned statement with no selectable text.'], [3, unrelated]])};
+  expect(resolvePdfMark(selected, evidence, section)).toEqual({status: 'found', page: 3});
+  expect(resolveMarkLocation(selected, transcribed, true, section, evidence)).toEqual({status: 'found', page: 2});
+  const revised = content([[2, 'Revised statement. ' + quote + ' This is our hypothesis.'], [3, unrelated]]);
+  expect(resolveMarkLocation(selected, revised, true, section, evidence)).toEqual({status: 'found', page: 2});
+  // A matching native context still follows a real relocation when the OCR context has changed.
+  const relocated = {pageCount: 3, pages: new Map([[2, unrelated], [3, original]])};
+  expect(resolveMarkLocation(selected, content([[2, unrelated]]), true, section, relocated)).toEqual({status: 'found', page: 3});
+  expect(JSON.stringify(selected.anchor)).toBe(saved);
+});
+
+it('paints the unchanged OCR passage while an unrelated native copy is mounted on another page', () => {
+  const quote = 'A continuous function is bounded.';
+  const original = 'Statement. ' + quote + ' This is our hypothesis.';
+  const unrelated = 'Exercise. ' + quote + ' Find a counterexample.';
+  const selected = {...mark, anchor: quoteAnchor(original, original.indexOf(quote), original.indexOf(quote) + quote.length, 2)};
+  const element = document.createElement('div');
+  element.innerHTML = '<p data-reader-mark-page="2">' + original + '</p>';
+  const surface = indexMarkSurface(element, 'original');
+  const evidence = {pageCount: 3, pages: new Map([[1, ''], [2, ''], [3, unrelated]])};
+  const found = resolveMarkSurfaces([selected], 'section', [surface, nativePage(3, unrelated)],
+    content([[2, original]]), true, {evidence}).get(mark.id)!;
+  expect(found.page).toBe(2);
+  expect(found.ranges).toHaveLength(1);
+  expect(found.ranges[0].startContainer).toBe(element.querySelector('p')!.firstChild);
+  expect(found.ranges[0].toString()).toBe(quote);
+});
+
 it('preserves verified physical fragments when a quote crosses a new page break', () => {
   const original = 'The continuous function is bounded.';
   const selected = {...mark, anchor: quoteAnchor(original, 4, 23, 1)};

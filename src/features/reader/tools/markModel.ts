@@ -2,7 +2,7 @@ import type {ReaderColour, ReaderMark, ReaderMarkKind, ReaderQuoteAnchor} from '
 import type {ReaderBlock, ReaderInline} from '../../../reader/doc';
 import type {SectionContent} from '../shared/readingContent';
 import {LAYER_TITLE, sectionPath, type ReaderBook, type SectionIndex} from '../shared/readingModel';
-import {findMarkQuote, markPageFragments, normalizeMarkText, type MarkFragment} from './markAnchors';
+import {findMarkQuote, markContextScore, markPageFragments, normalizeMarkText, type MarkFragment} from './markAnchors';
 
 export const markColours = ['yellow', 'pink', 'green', 'blue'] as const satisfies readonly ReaderColour[];
 export const markKinds = {highlight: 'Highlight', bookmark: 'Bookmark', note: 'Note'} satisfies Record<ReaderMarkKind, string>;
@@ -53,6 +53,15 @@ function readingParts(blocks: ReaderBlock[], inheritedPage?: number): {text: str
 
 export type MarkStatus = 'found' | 'missing' | 'ambiguous' | 'location' | 'unverified';
 export type MarkLocation = {status: MarkStatus; page?: number; fragments?: MarkFragment[]};
+
+/** A physical transcription can be stronger evidence than an unrelated native duplicate. */
+export function transcribedMarkContextScore(mark: ReaderMark, content: SectionContent | undefined, page: number) {
+  const blocks = content?.original.blocks ?? [];
+  const visible = blocks[0]?.type === 'heading' ? blocks.slice(1) : blocks;
+  const text = normalizeMarkText(readingParts(visible).filter(part => part.page === page).map(part => part.text).join(' '));
+  const found = findMarkQuote(text, mark.anchor);
+  return found.status === 'found' ? markContextScore(text, mark.anchor, found.from, found.to) : 0;
+}
 
 /** Check Marks whose layer is not mounted, using the same math source and text as the reading surface. */
 export function resolveLayerMark(mark: ReaderMark, content: SectionContent | undefined, pdf: boolean, title?: string): MarkLocation {
