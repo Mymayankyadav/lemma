@@ -100,7 +100,7 @@ it.each(['position', 'progress', 'retired progress'])('keeps the original last-r
   const progress = reading !== 'position' ? ['first', 'second'].map(id => ({
     id: `${id}-progress`, source_id: sourceId, section_id: reading === 'retired progress' ? `${id}-retired` : id, layer: 'original', status: 'done',
   })) : [];
-  const sections = ['first', 'second'].map((id, ord) => ({ id, source_id: sourceId, parent_id: null, ord, kind: 'section', title: id }));
+  const sections = ['first', 'second'].map((id, ord) => ({ id, source_id: sourceId, parent_id: null, ord, kind: 'section', title: id, active: true }));
   const records = [...positions.map(row => ({ ...row, table: 'reader_positions' })), ...progress.map(row => ({ ...row, table: 'reader_progress' }))];
   const events = records.flatMap(row => [
     { row_pk: { user_id: owner, id: row.id }, table_name: row.table, action_no: row.source_id === newerId ? 2 : 1,
@@ -124,4 +124,28 @@ it.each(['position', 'progress', 'retired progress'])('keeps the original last-r
   const { books, recent } = libraryBooks(await liveLibrary());
   expect(books.find(book => book.source.id === sourceId)?.lastRead).toBe(oldRead);
   expect(recent.map(book => book.source.id)).toEqual([newerId, sourceId]);
+});
+
+it('keeps a retired preparation marker available without showing its retired chapter', async () => {
+  const operation = '10000000-0000-4000-8000-000000000001';
+  const anchor = 'lemma:prepared:73:' + operation + ':' + 'a'.repeat(64) + ':mistaken';
+  const rows = [
+    { id: 'retained', source_id: sourceId, parent_id: null, ord: 0, kind: 'section', title: 'Foundations', anchor: 'foundations', active: true },
+    { id: 'retired', source_id: sourceId, parent_id: null, ord: 1, kind: 'section', title: 'Mistaken Heading', anchor, active: false },
+  ];
+  transport.mockImplementation(async input => {
+    const url = new URL(String(input)), table = url.pathname.split('/').at(-1);
+    if (table === 'sources') return Response.json([{ ...source, filename: 'notes.md', page_count: 1, has_text: true, outline: [] }]);
+    if (table === 'reader_sections') {
+      expect(url.searchParams.get('or')).toBe('(active.eq.true,anchor.like.lemma:prepared:%)');
+      return Response.json(rows);
+    }
+    return Response.json([]);
+  });
+  const { liveLibrary } = await import('../../../src/features/reader/library/live');
+  const { libraryBooks } = await import('../../../src/features/reader/library/model');
+  const data = await liveLibrary();
+  expect(data.sections.map(section => section.id)).toEqual(['retained']);
+  expect(data.preparationAnchors).toEqual([{ sourceId, anchor }]);
+  expect(libraryBooks(data).books[0].preparationOperationId).toBe(operation);
 });

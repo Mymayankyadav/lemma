@@ -37,6 +37,7 @@ vi.mock('../../../src/data/quick-captures', () => ({ getQuickCaptureApi: () => (
 beforeEach(() => {
   mock.deviceSession.mockReturnValue(null);
   mock.listSections.mockImplementation(async () => ({ rows: writtenSections() ?? [], nextOffset: null }));
+  mock.sectionAnchors.mockImplementation(async () => (writtenSections() ?? []).map(section => section.anchor));
   const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async () => {
     const book = await mock.readBook.mock.results.at(-1)?.value;
     return Response.json({ result: { status: 'ok', changed: [{ id: mock.command.mock.lastCall?.[0].target.source_id,
@@ -281,11 +282,89 @@ it('retires a removed heading when first-Read recovery changes no remaining sect
   await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
   expect(saved.map(section => section.title)).toEqual(['Foundations', 'Mistaken Heading']);
   const firstId = saved[0].id;
+  const unchanged = structuredClone(saved[0]);
   await prepareExisting(source, vi.fn());
   expect(saved.map(section => section.title)).toEqual(['Foundations']);
   expect(saved[0].id).toBe(firstId);
+  expect(saved[0]).toEqual(unchanged);
   await prepareExisting(source, vi.fn());
   expect(mock.command).toHaveBeenCalledTimes(2);
+});
+
+it.each(['lost response', 'correction during deletion', 'restored fingerprint', 'retired marker', 'owner edit', 'owner clear', 'successive deletions'])(
+  'recovers deletion-only preparation through trusted receipts and preserves chapter inputs: %s', async mode => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'deletion-chain', projectId: path.id, path, filename: 'notes.md', title: 'Notes', short: 'notes',
+    pageCount: 1, hasText: true, status: 'ready', outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  const base = '# Foundations\n\nThis section stays unchanged.';
+  const extra = base + '\n\n# Mistaken Heading';
+  const expanded = mode === 'successive deletions' ? extra + '\n\n# Another Mistake' : extra;
+  let body = base, version = 0;
+  const saved = new Map<string, ReaderSectionInput & { active: boolean }>();
+  const receipts = new Map<string, { status: string; changed: { id: string; version: number }[] }>();
+  const activeRows = () => [...saved.values()].filter(section => section.active).map(({ active: _active, ...section }) => section);
+  mock.pages.mockImplementation(async () => ({ pageCount: 1, hasText: true, outline: [], transcribedPages: [1],
+    pages: [{ page: 1, label: '1', body }] }));
+  mock.readBook.mockImplementation(async () => version ? { structure_version: version } : null);
+  mock.listSections.mockImplementation(async () => ({ rows: activeRows(), nextOffset: null }));
+  mock.sectionAnchors.mockImplementation(async (_source, includeRetired) =>
+    [...saved.values()].filter(section => includeRetired || section.active).map(section => section.anchor));
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async input => {
+    const url = new URL(String(input));
+    expect(url.pathname).toBe('/rest/v1/command_receipts');
+    expect(url.searchParams.get('user_id')).toBe('eq.owner');
+    expect(url.searchParams.get('resource')).toBe('eq.reader_sections');
+    expect(url.searchParams.get('trusted_writer_version')).toBe('eq.1');
+    return Response.json({ result: receipts.get(url.searchParams.get('operation_id')!.slice(3)) });
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  mock.command.mockImplementation(async input => {
+    expect(input.expectedVersion).toBe(version);
+    const call = mock.command.mock.calls.length;
+    for (const section of saved.values()) section.active = false;
+    for (const section of input.patch.sections) saved.set(section.id, { ...structuredClone(section), active: true });
+    version = [73, 190, 300, 450, 610][call - 1];
+    const receipt = { status: 'ok', changed: [{ id: source.id, version }] };
+    receipts.set(input.operationId, receipt);
+    if (call === 2) body = mode === 'successive deletions' ? extra : base;
+    if (call === 3) {
+      if (mode === 'lost response') throw new Error('Deletion response lost');
+      if (mode === 'correction during deletion') body = base.replace('unchanged', 'corrected during the command');
+      if (mode === 'restored fingerprint') body = extra;
+      if (mode === 'successive deletions') body = base;
+    }
+    return receipt;
+  });
+  await prepareExisting(source, vi.fn());
+  const survivor = structuredClone(activeRows()[0]);
+  body = expanded;
+  await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
+  expect(preparationStamp([...saved.values()].map(section => section.anchor))?.operationId).toBe(mock.command.mock.calls[1][0].operationId);
+  const deleting = prepareExisting(source, vi.fn());
+  if (mode === 'lost response') await expect(deleting).rejects.toThrow('Deletion response lost');
+  else if (['correction during deletion', 'restored fingerprint', 'successive deletions'].includes(mode))
+    await expect(deleting).rejects.toMatchObject({ code: 'conflict' });
+  else await deleting;
+  expect(activeRows()[0]).toEqual(survivor);
+  if (mode === 'retired marker') body = base.replace('unchanged', 'corrected after reopening');
+  if (mode === 'owner edit' || mode === 'owner clear') {
+    version = 999;
+    for (const section of saved.values()) if (section.active) {
+      if (mode === 'owner clear') section.active = false;
+      else section.body = 'An independently edited owner chapter.';
+    }
+    body = base.replace('unchanged', 'corrected after the owner edit');
+  }
+  await prepareExisting(source, vi.fn());
+  const calls = mock.command.mock.calls.length;
+  if (mode === 'owner clear') { expect(activeRows()).toEqual([]); expect(calls).toBe(3); }
+  else if (mode === 'owner edit') { expect(activeRows()[0].body).toBe('An independently edited owner chapter.'); expect(calls).toBe(3); }
+  else if (mode === 'restored fingerprint') expect(activeRows().map(section => section.title)).toEqual(['Foundations', 'Mistaken Heading']);
+  else if (mode === 'correction during deletion' || mode === 'retired marker') expect(activeRows()[0].body).toContain('corrected');
+  else { expect(activeRows()).toEqual([survivor]); expect(calls).toBe(mode === 'successive deletions' ? 4 : 3); }
+  await prepareExisting(source, vi.fn());
+  expect(mock.command).toHaveBeenCalledTimes(calls);
 });
 
 it.each(['tex', 'md', 'epub'])('prepares a rendered PDF attached to a legacy %s source through PDF extraction', async extension => {
@@ -315,6 +394,44 @@ it.each(['tex', 'md', 'epub'])('prepares a rendered PDF attached to a legacy %s 
   expect(metadata).toHaveBeenCalledWith(expect.objectContaining({ page_count: 2 }));
 });
 
+it.each([{ transcribedPages: [] }, { transcribedPages: [1, 2] }])('keeps rendered PDF bounds physical and preserves legacy index rows with transcription pages %j', async ({ transcribedPages }) => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const outline = [{ title: 'Probability', page: 1, level: 1 }, { title: 'Examples', page: 2, level: 1 }];
+  const source: LibrarySource = { id: 'rendered-physical', projectId: path.id, path, filename: 'notes.tex', storedName: 'rendered-physical.pdf',
+    title: 'Notes', short: 'notes', pageCount: 2, hasText: true, status: 'ready', sha256: 'a'.repeat(64), outline, createdAt: '2026-12-05T00:00:00Z' };
+  const pages = [
+    { page: 1, label: '1', body: transcribedPages.length ? 'Chapter 1 Probability\n\nAuthoritative physical transcription.' : '\\section{Probability} Legacy text.' },
+    { page: 2, label: '2', body: '\\section{Examples} Archival logical page only.' },
+  ];
+  mock.original.mockResolvedValue(new File(['%PDF-1.4 mocked extraction'], 'notes.tex.pdf', { type: 'application/pdf' }));
+  mock.liveSource.mockResolvedValue(source);
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, outline, transcribedPages, pages });
+  vi.spyOn(pdfIngest, 'ingest').mockResolvedValue({ pageCount: 1, hasText: true, outline: [],
+    pages: [{ page: 1, label: '1', body: 'Chapter 1 Probability\n\nPhysical PDF content.' }] });
+  const metadata = vi.fn(), archival = new Map(pages.map(page => [page.page, page.body]));
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async (input, init) => {
+    expect(init?.method).not.toBe('DELETE');
+    const url = new URL(String(input)), body = JSON.parse(String(init?.body));
+    if (url.pathname.endsWith('/source_pages')) {
+      expect(new Headers(init?.headers).get('prefer')).toContain('resolution=ignore-duplicates');
+      for (const page of body) if (!archival.has(page.page)) archival.set(page.page, page.body);
+      return new Response(null, { status: 201 });
+    }
+    expect(url.searchParams.get('page_count')).toBe('eq.2');
+    metadata(body);
+    return Response.json({ id: source.id });
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  mock.readBook.mockResolvedValue(null); mock.command.mockResolvedValue({ status: 'ok' });
+  await prepareExisting(source, vi.fn());
+  expect(metadata).toHaveBeenCalledWith(expect.objectContaining({ page_count: 1 }));
+  expect(writtenSections().every(section => section.page_from === 1 && section.page_to === 1)).toBe(true);
+  expect(writtenSections().map(section => section.body).join('\n')).toContain(transcribedPages.length ? 'Authoritative physical transcription.' : 'Physical PDF content.');
+  expect(writtenSections().map(section => section.body).join('\n')).not.toContain('Archival logical page only.');
+  expect(archival).toEqual(new Map(pages.map(page => [page.page, page.body])));
+});
+
 it('first Read keeps a long indexed Markdown line within its original chapter', async () => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
@@ -329,6 +446,28 @@ it('first Read keeps a long indexed Markdown line within its original chapter', 
   const expected = await structureRows(await parseReaderDocument(new File([body], source.filename)), source.id);
   expect(writtenSections().map(({ anchor: _anchor, ...row }) => row)).toEqual(expected.map(({ anchor: _anchor, ...row }) => row));
   expect(writtenSections().map(section => section.title)).toEqual(['Foundations']);
+});
+
+it('first Read restores a TeX subsection command cut across legacy index pages', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const prose = 'A finite set has a finite number of elements. '.repeat(180).slice(0, 7_995);
+  const body = '\\section{Foundations}\n\n' + prose + '.\n\\subsection{Sets}\n\nWe now prove the result.';
+  const tex = '\\documentclass{article}\\begin{document}\n' + body + '\n\\end{document}';
+  const file = new File([tex], 'proof.tex', { type: 'text/x-tex' });
+  const indexed = splitTextSource(tex, 'tex');
+  expect(indexed.pages[1].body.endsWith('\\su')).toBe(true);
+  const source: LibrarySource = { id: 'tex-boundary', projectId: path.id, path, filename: file.name, title: 'Proof', short: 'proof',
+    pageCount: indexed.pageCount, hasText: true, status: 'ready', outline: indexed.outline,
+    sha256: await sourceHash(file), createdAt: '2026-12-05T00:00:00Z' };
+  mock.original.mockResolvedValue(null);
+  mock.pages.mockResolvedValue({ ...indexed, transcribedPages: [] });
+  mock.readBook.mockResolvedValue(null);
+  mock.command.mockResolvedValue({ status: 'ok' });
+  await prepareExisting(source, vi.fn());
+  const expected = await structureRows(await parseReaderDocument(file), source.id);
+  expect(writtenSections().map(section => section.title)).toEqual(expected.map(section => section.title));
+  expect(writtenSections().map(section => section.title)).toEqual(['Foundations', 'Sets']);
 });
 
 it('keeps an unchanged digital chapter and its anchor when another page is first transcribed', async () => {

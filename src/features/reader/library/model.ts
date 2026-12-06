@@ -56,6 +56,7 @@ export interface PositionSummary { sourceId: string; layer: Layer; readAt: strin
 export interface LibraryData {
   sources: readonly LibrarySource[];
   sections: readonly SectionSummary[];
+  preparationAnchors?: readonly Pick<SectionSummary, 'sourceId' | 'anchor'>[];
   layers: readonly LayerSummary[];
   progress: readonly ProgressSummary[];
   positions: readonly PositionSummary[];
@@ -80,6 +81,7 @@ export interface LibraryBook {
   pageCount: number | null;
   awaitingTranscription: boolean;
   scanPageCount: number | null;
+  preparationOperationId?: string;
   lastRead: string | null;
   progress: number;
   written: ReadonlySet<Layer>;
@@ -165,6 +167,7 @@ function compareReadTimes(left: string, right: string): number {
 
 function savedBooks(data: LibraryData): LibraryBook[] {
   const bySource = byKey(data.sections, section => section.sourceId);
+  const preparations = byKey<Pick<SectionSummary, 'sourceId' | 'anchor'>>(data.preparationAnchors ?? data.sections, section => section.sourceId);
   const positions = new Map(data.positions.map(position => [position.sourceId, position]));
   const layers = byKey(data.layers.filter(layer => !layer.stale), layer => layer.sectionId);
   const progress = byKey(data.progress, read => read.sectionId);
@@ -220,6 +223,7 @@ function savedBooks(data: LibraryData): LibraryBook[] {
       pageCount: source.pageCount,
       awaitingTranscription: scanPageCount === 0,
       scanPageCount,
+      preparationOperationId: preparationStamp((preparations.get(source.id) ?? []).map(section => section.anchor))?.operationId,
       progress: units.length ? Math.round(100 * units.filter(section => read.has(section.id)).length / units.length) : 0,
       preparation: {
         total: chapters.length,

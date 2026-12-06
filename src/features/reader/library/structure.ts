@@ -210,8 +210,8 @@ export function documentPages(document: ReaderDocument) {
   return { pages, outline, pageCount: pages.length, hasText: pages.some(page => !!page.body.trim()) };
 }
 
-/** Recover legacy Markdown cuts without consuming genuine paragraph/heading boundaries. */
-export async function indexedMarkdown(indexed: IngestResult & { transcribedPages: number[] }, sha?: string | null): Promise<string> {
+/** Recover legacy text cuts without consuming genuine paragraph/heading boundaries. */
+export async function indexedText(indexed: IngestResult & { transcribedPages: number[] }, sha?: string | null, kind: 'md' | 'tex' = 'md'): Promise<string> {
   const { pages, outline } = indexed, transcribed = new Set(indexed.transcribedPages), starts = new Set(outline.map(item => item.page));
   const joins = pages.map((page, index) => {
     const next = pages[index + 1];
@@ -231,8 +231,37 @@ export async function indexedMarkdown(indexed: IngestResult & { transcribedPages
       if (hash === sha) return value;
     }
   }
-  // Without original bytes, close only cuts proven to manufacture an outline entry.
   const samePages = (read: IngestResult) => read.pages.length === pages.length && read.pages.every((page, index) => page.body === pages[index].body);
+  if (kind === 'tex') {
+    // Legacy TeX pages omit the preamble, so its original checksum may be
+    // unrecoverable. Reconnect cuts inside a structural command or its argument.
+    const candidate = text(joins), cuts: number[] = [];
+    let offset = 0;
+    for (let i = 0; i < pages.length; i++) {
+      offset += pages[i].body.length;
+      cuts.push(offset);
+      if (!joins[i]) offset += 2;
+    }
+    const command = /\\(?:part|chapter|(?:sub){0,2}section|(?:sub)?paragraph|begin|end|label|ref|eqref)\*?\s*(?:\[[^\]]*\]\s*)?\{/g;
+    let match: RegExpExecArray | null, cut = 0;
+    while ((match = command.exec(candidate))) {
+      let end = command.lastIndex, depth = 1;
+      while (end < candidate.length && depth) {
+        const char = candidate[end++];
+        if (char === '\\') { end++; continue; }
+        if (char === '{') depth++;
+        else if (char === '}') depth--;
+      }
+      if (depth) break;
+      while (cut < cuts.length && cuts[cut] <= match.index) cut++;
+      while (cut < cuts.length && cuts[cut] < end) { if (joins[cut]) closed[cut] = true; cut++; }
+      command.lastIndex = end;
+    }
+    const recovered = text(closed), replay = splitTextSource(recovered, 'tex');
+    return samePages(replay) && outline.every(item => replay.outline.some(row =>
+      row.page === item.page && row.title === item.title && row.level === item.level)) ? recovered : spaced;
+  }
+  // Without original bytes, close only cuts proven to manufacture an outline entry.
   let replay = splitTextSource(spaced, 'md');
   for (let i = 0; i < joins.length; i++) {
     if (!joins[i] || !replay.outline.some(item => item.page === pages[i + 1].page)) continue;
@@ -244,6 +273,8 @@ export async function indexedMarkdown(indexed: IngestResult & { transcribedPages
   }
   return text(closed);
 }
+
+export const indexedMarkdown = (indexed: IngestResult & { transcribedPages: number[] }, sha?: string | null) => indexedText(indexed, sha, 'md');
 
 /** arXiv sometimes supplies a gzip-compressed standalone TeX document. */
 export async function readerInput(file: File): Promise<File> {

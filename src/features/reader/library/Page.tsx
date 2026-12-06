@@ -114,9 +114,9 @@ function ReaderLibrary({ generation }: { generation: number }) {
     if (!requested) return;
     if (!active || inFlight.current) return;
     const scanChanged = active.scanPageCount !== null && transcribed > active.scanPageCount;
-    const stamp = preparationStamp(active.sections.map(section => section.anchor));
-    if (active.sections.length && !scanChanged && (!stamp || verifiedBook.current === requested)) return;
-    const key = `${requested}/${active.source.status}/${transcribed}/${stamp?.operationId ?? ''}`;
+    const operation = active.preparationOperationId ?? preparationStamp(active.sections.map(section => section.anchor))?.operationId;
+    if (active.sections.length && !scanChanged && (!operation || verifiedBook.current === requested)) return;
+    const key = `${requested}/${active.source.status}/${transcribed}/${operation ?? ''}`;
     if (key === attemptedBook.current?.key) return;
     attemptedBook.current = { sourceId: requested, key };
     void run(update => prepareExisting(active.source, update), active.source.title, undefined, active.source);

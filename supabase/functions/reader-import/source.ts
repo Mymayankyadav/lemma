@@ -43,10 +43,12 @@ async function indexSourcePages(db: SupabaseClient, owner: string, sourceId: str
 }
 
 export async function saveSourceText(db: SupabaseClient, owner: string, sourceId: string, read: SourceText,
-  confirmed?: { pageCount: number | null; status: string; hasText: boolean }) {
+  confirmed?: { pageCount: number | null; status: string; hasText: boolean; originalPageCount?: number }) {
   await indexSourcePages(db, owner, sourceId, read);
   // A concurrent first open or transcription may already have saved newer metadata.
-  let query = db.from('sources').update({ page_count: Math.max(read.pageCount, confirmed?.pageCount ?? 0), outline: read.outline,
+  // A complete PDF original replaces legacy logical page counts without deleting
+  // archived index rows. The same snapshot guards still protect concurrent edits.
+  let query = db.from('sources').update({ page_count: confirmed?.originalPageCount ?? Math.max(read.pageCount, confirmed?.pageCount ?? 0), outline: read.outline,
     has_text: read.hasText || confirmed?.hasText === true,
     ...(confirmed?.status === 'extracting' ? { status: 'ready' } : {}) }).eq('user_id', owner).eq('id', sourceId);
   query = confirmed?.pageCount != null ? query.eq('page_count', confirmed.pageCount) : query.is('page_count', null);

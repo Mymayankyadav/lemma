@@ -56,3 +56,35 @@ it('keeps the live photo handoff after selecting and refreshing the stamped book
     vi.resetAllMocks();
   }
 });
+
+it('verifies a selected book whose only preparation marker is on a retired chapter', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host), client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+  const source = { id: 'notes', projectId: 'path', path: { id: 'path', slug: 'logic', title: 'Logic' },
+    title: 'Notes', short: 'notes', filename: 'notes.md', pageCount: 1, hasText: true, status: 'ready' as const,
+    outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  const data: LibraryData = { sources: [source], sections: [{ id: 'retained', sourceId: source.id, parentId: null,
+    ord: 0, kind: 'section', title: 'Foundations', anchor: 'foundations' }], layers: [], progress: [], positions: [],
+    preparationAnchors: [{ sourceId: source.id, anchor: 'lemma:prepared:73:10000000-0000-4000-8000-000000000001:' + 'a'.repeat(64) + ':mistaken' }] };
+  mock.load.mockResolvedValue(data);
+  mock.prepare.mockResolvedValue({ sourceId: source.id });
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/read?book=notes']}>
+      <ReaderLibraryRoute/>
+    </MemoryRouter></QueryClientProvider>));
+    await vi.waitFor(() => expect(mock.prepare).toHaveBeenCalledOnce());
+    expect(mock.prepare.mock.calls[0][0]).toEqual(source);
+    await act(async () => client.invalidateQueries({ queryKey: ['reader-library'] }));
+    expect(mock.prepare).toHaveBeenCalledOnce();
+    expect(host.textContent).not.toContain('Mistaken Heading');
+  } finally {
+    await act(async () => root.unmount());
+    client.clear(); host.remove();
+    if (scroll) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', scroll);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    vi.resetAllMocks();
+  }
+});

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { attachedChatUrl, bookKind, defaultPath, libraryBooks, originalSectionAnchor, preparationStamp, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, uploadKind, uploadProblem, type LibrarySource } from '../../../src/features/reader/library/model';
-import { documentPages, indexedMarkdown, pdfStructure, readerSectionId, structureRows } from '../../../src/features/reader/library/structure';
+import { documentPages, indexedMarkdown, indexedText, pdfStructure, readerSectionId, structureRows } from '../../../src/features/reader/library/structure';
 import { parseReaderDocument, parseReaderPdf } from '../../../src/reader/doc';
 import { splitTextSource } from '../../../src/pdf/text-source';
 import { sourceHash } from '../../../supabase/functions/reader-import/source';
@@ -191,6 +191,26 @@ describe('Reader document to a structure replace', () => {
     const body = ('# Foundations\n\n' + 'A'.repeat(8_000) + '### This is prose\n\nA second paragraph.\n').replaceAll('\n', ending);
     const indexed = { ...splitTextSource(body, 'md'), transcribedPages: [] };
     expect(await indexedMarkdown(indexed, await sourceHash(new Blob([body])))).toBe(body);
+  });
+
+  it.each([
+    ['\\subsection{Sets}', 3],
+    ['\\subsection{Nested {Sets}}', 18],
+    ['\\subsection[Short]{Sets}', 15],
+    ['\\begin{theorem}Every set is a set.\\end{theorem}', 4],
+  ] as const)('recovers a TeX cut inside %s after the legacy index discards its preamble', async (command, cut) => {
+    const body = '\\section{Foundations}\n\n' + 'A'.repeat(8_000 - cut) + command + '\n\nA proof.';
+    const original = '\\documentclass{article}\\begin{document}\n' + body + '\n\\end{document}';
+    const indexed = { ...splitTextSource(original, 'tex'), transcribedPages: [] };
+    expect(await indexedText(indexed, await sourceHash(new Blob([original])), 'tex')).toBe(body);
+  });
+
+  it('preserves real TeX paragraph boundaries and saved transcription boundaries', async () => {
+    const body = '\\section{Foundations}\n\n' + 'A'.repeat(8_000) + '\n\n\\subsection{Sets}';
+    expect(await indexedText({ ...splitTextSource(body, 'tex'), transcribedPages: [] }, null, 'tex')).toBe(body);
+    const cut = '\\section{Foundations}\n\n' + 'A'.repeat(7_997) + '\\subsection{Sets}';
+    const indexed = { ...splitTextSource(cut, 'tex'), transcribedPages: [2] };
+    expect(await indexedText(indexed, null, 'tex')).toContain('\\su\n\nbsection{Sets}');
   });
 
   it('uses stable UUIDs and preserves hierarchy, theorem anchors and Markdown with TeX', async () => {
