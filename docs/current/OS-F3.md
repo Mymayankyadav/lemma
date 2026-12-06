@@ -24,7 +24,9 @@ Run `node tests/mcp/sql/life-mcp.mjs` for the gateway tests, the local GoTrue OA
 
 ### Verification in this continuation
 
-`node --test tests/mcp/life/{profile,browser,device-result,lookup}.test.mjs` passed 30 tests. Contract generation, dependency-free lint, generated design-token verification and whitespace checks passed. A dependency-free Node check exercised the real platform/security modules with the public A9 signature vector, exact native target resolution and one-commit proof retry. The additive guard confirms five new Life MCP migrations and no changes to any of the 268 migrations on the merged base.
+`node --test tests/mcp/life/{profile,browser,device-result,lookup}.test.mjs` passed 32 tests. Contract generation, dependency-free lint, generated design-token verification and whitespace checks passed. A dependency-free Node check exercised the real platform/security modules with the public A9 signature vector, exact native target resolution and one-commit proof retry. The additive guard confirms five new Life MCP migrations and no changes to any of the 268 migrations on the merged base.
+
+The third review also added regressions for exact proposal numbers, PostgreSQL-compatible date filters, recognized credentials withheld before Life data release, A9 saved-versus-session decisions, and refusing Lookup source combinations that have no eligible approving phone. All five issues were fixed inside the member scopes; their SQL and mounted browser cases remain in the normal CI suites.
 
 The requested `life-mcp.mjs` replay could not import `tsx`; `life-embedding.mjs` could not start Docker; and `oauth-client-realtime.mjs` could not import PGlite. The checkout has no installed project npm dependencies and started with about 127 MB free. Vitest, TypeScript and the project Playwright runner therefore remain for CI, including the PostgreSQL race and browser regressions added in this continuation. The design-kit check stops at missing TypeScript. Device tests not runnable here (no KVM). No suite or assertion was skipped or relaxed in the committed tests.
 
