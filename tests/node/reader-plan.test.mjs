@@ -17,7 +17,7 @@ registerHooks({resolve(specifier, context, nextResolve) {
   return nextResolve(specifier, context);
 }});
 
-const {buildPlanBlocks, replanBlocks, planBudget, planReadingLayer, planLayerSections, applyPlanProgress, countSectionTheorems, currentPlanBlock} =
+const {buildPlanBlocks, replanBlocks, planBudget, planReadingLayer, planLayerSections, applyPlanProgress, countSectionTheorems, currentPlanBlock, finishPlanReading} =
   await import('../../src/features/reader/plan/planner.ts');
 const {createPlanCommands} = await import('../../src/features/reader/plan/planCommands.ts');
 const {LemmaError} = await import('../../src/data/api.ts');
@@ -480,4 +480,118 @@ test('a known check reference cannot be treated as unchecked when its snapshot r
   assert.equal(checkForPlanBlock(block, [stale, attached], saved.id), attached);
   assert.equal(planChecksMissing([saved], [attached]), false);
   assert.equal(blockHasQuickCheck({...block, check_id: null}, [], saved.id), false);
+});
+
+test('untimed imported theorem blocks keep their saved duration when replan has enough time', () => {
+  const sections = [section(1, {minutes: {original: 7}}),
+    section(2, {kind: 'theorem', parentId: id(1), minutes: {}})];
+  for (const checked of [false, true]) {
+    const saved = plan([{id: id(60), title: 'Refined theorem', section_ids: [id(2)], minutes: 5, state: 'doing',
+      ...(checked ? {check_id: id(500)} : {})}]);
+    const revised = replanBlocks({sections, plan: saved, nowMs: now + 108 * 60_000});
+    assert.equal(revised.find(block => block.id === id(60))?.minutes, 5);
+    assert.equal(revised.find(block => block.id === id(60))?.state, 'doing');
+    assert.equal(revised.reduce((total, block) => total + block.minutes, 0), 12);
+    if (checked) assert.equal(revised.find(block => block.id === id(60))?.check_id, id(500));
+  }
+});
+
+test('a new exam review includes already read material and still prioritizes its named section', () => {
+  const sections = [section(1, {minutes: {original: 20}}), section(2, {minutes: {original: 20}})];
+  const readings = [progress(1, 'original', 'done', 1_200), progress(2, 'original', 'done', 1_200)];
+  const blocks = buildPlanBlocks({sections, minutes: 120, progress: readings, examSectionIds: [id(2)], includeRead: true});
+  assert.deepEqual(blocks.map(block => block.id), [id(2), id(1)]);
+  assert.deepEqual(blocks.map(block => block.minutes), [20, 20]);
+  assert.ok(blocks.every(block => block.state === 'todo'));
+});
+
+test('explicit reading completion advances only its plan block and preserves checks and skipped history', () => {
+  const blocks = [
+    {id: 'first', title: 'First', section_ids: [id(1)], minutes: 10, state: 'doing'},
+    {id: 'checked', title: 'Checked', section_ids: [id(2)], minutes: 10, state: 'todo', check_id: id(500)},
+    {id: 'group', title: 'Group', section_ids: [id(3), id(4)], minutes: 10, state: 'todo'},
+    {id: 'skip', title: 'Skip', section_ids: [id(1)], minutes: 10, state: 'skipped'},
+  ];
+  const first = finishPlanReading(blocks, id(1));
+  assert.deepEqual(first.map(block => block.state), ['done', 'doing', 'todo', 'skipped']);
+  assert.equal(first[3], blocks[3]);
+  const checked = finishPlanReading(first, id(2));
+  assert.equal(checked[1].state, 'doing');
+  assert.equal(checked[1].check_id, id(500));
+  assert.equal(finishPlanReading(checked, id(3))[2].state, 'doing');
+});
+
+test('raw Markdown Unicode offsets disambiguate repeated paragraphs despite markup and blank lines', () => {
+  for (const prefix of ['', 'An introduction.\n\n', '🧠 Review first.\n\n']) {
+    for (const exact of ['Use **compactness** here.', 'Use compactness here.']) {
+      const source = prefix + exact + '\n\n' + exact;
+      const builder = new DocumentBuilder('markdown');
+      buildMarkdown(source, builder);
+      const blocks = builder.finish().sections.flatMap(section => section.blocks);
+      const start = [...(prefix + exact + '\n\n')].length;
+      const quoted = question('mcq', 'A', {exact, prefix: '', suffix: '', start, end: start + [...exact].length});
+      const link = makeCheckParagraphLinks(id(90), [{sectionId: id(1), layer: 'crash', source, blocks}], 'crash');
+      assert.match(link(quoted), new RegExp(`layer=crash&anchor=${blocks.at(-1).id}$`));
+      assert.equal(link(question('mcq', 'A', {exact, prefix: '', suffix: ''})), null);
+    }
+  }
+});
+
+test('raw source offsets do not invent a paragraph when source and rendered duplicate counts disagree', () => {
+  const exact = 'Use **compactness** here.';
+  const source = exact + '\n\n' + exact + '\n\n' + exact;
+  const blocks = [paragraph('p1', 'Use compactness here.'), paragraph('p2', 'Use compactness here.')];
+  const link = makeCheckParagraphLinks(id(90), [{sectionId: id(1), layer: 'crash', source, blocks}], 'crash');
+  const start = [...(exact + '\n\n')].length;
+  assert.equal(link(question('mcq', 'A', {exact, prefix: '', suffix: '', start, end: start + [...exact].length})), null);
+});
+
+const {createPlanReadingJournal} = await import('../../src/features/reader/plan/planReadingJournal.ts');
+
+function readingJournalStorage() {
+  const entries = new Map();
+  return {
+    entries,
+    getItem: key => entries.get(key) ?? null,
+    setItem: (key, value) => entries.set(key, value),
+    removeItem: key => entries.delete(key),
+  };
+}
+
+test('a plan reading finish survives remount until the matching pending intent is acknowledged', () => {
+  const storage = readingJournalStorage();
+  const account = 'fixture-account-session';
+  const reading = {bookId: id(90), planId: id(99), sectionId: id(1), layer: 'crash'};
+  const initial = createPlanReadingJournal(storage, () => id(801));
+  const old = initial.remember(account, reading);
+  const reopened = createPlanReadingJournal(storage);
+  assert.deepEqual(reopened.list(account, reading.bookId), [old]);
+  const replacement = reopened.remember(account, reading);
+  assert.notEqual(replacement.token, old.token);
+  const otherBook = reopened.remember(account, {...reading, bookId: id(91)});
+  const otherPlan = reopened.remember(account, {...reading, planId: id(98)});
+  const otherAccount = reopened.remember('other-fixture-session', reading);
+
+  initial.acknowledge(account, old);
+  initial.acknowledge(account, {...replacement, layer: 'original'});
+  assert.deepEqual(reopened.list(account, reading.bookId), [replacement, otherPlan]);
+  initial.acknowledge(account, replacement);
+  assert.deepEqual(reopened.list(account, reading.bookId), [otherPlan]);
+  assert.deepEqual(reopened.list(account, otherBook.bookId), [otherBook]);
+  assert.deepEqual(reopened.list('other-fixture-session', reading.bookId), [otherAccount]);
+});
+
+test('a malformed saved finish is reported and preserved', () => {
+  const storage = readingJournalStorage();
+  const journal = createPlanReadingJournal(storage);
+  const account = 'fixture-account-session';
+  const reading = {bookId: id(90), planId: id(99), sectionId: id(1), layer: 'crash'};
+  const pending = journal.remember(account, reading);
+  const [key] = storage.entries.keys();
+  const invalid = JSON.stringify([{...pending, token: null}]);
+  storage.setItem(key, invalid);
+  assert.throws(() => journal.list(account, reading.bookId), /saved crash plan reading journal is invalid/);
+  assert.throws(() => journal.remember(account, reading), /saved crash plan reading journal is invalid/);
+  assert.throws(() => journal.acknowledge(account, pending), /saved crash plan reading journal is invalid/);
+  assert.equal(storage.getItem(key), invalid);
 });

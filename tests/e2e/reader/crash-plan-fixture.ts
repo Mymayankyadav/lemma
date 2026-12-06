@@ -1,5 +1,5 @@
 import type {Page, Route} from '@playwright/test';
-import type {ReaderCheck, ReaderCheckAnswer, ReaderCommand, ReaderPlan, ReaderReceipt} from '../../../src/data/reader';
+import type {ReaderCheck, ReaderCheckAnswer, ReaderCommand, ReaderLayerRecord, ReaderPlan, ReaderReceipt} from '../../../src/data/reader';
 import {readerFixture} from './fixture';
 
 const id = (n: number) => '77777777-7777-4777-8777-' + String(n).padStart(12, '0');
@@ -15,8 +15,12 @@ function rows(route: Route, data: unknown[]) {
   return route.fulfill({json: single ? data[0] ?? null : data});
 }
 
-export async function crashPlanFixture({failCreateResponse = false, failAnswerResponseFor = '', emptyAttachedCheckReads = 0}: {
+export async function crashPlanFixture({
+  failCreateResponse = false, failAnswerResponseFor = '', emptyAttachedCheckReads = 0,
+  timedTheorem = false, autoAttachCheck = true,
+}: {
   failCreateResponse?: boolean; failAnswerResponseFor?: string; emptyAttachedCheckReads?: number;
+  timedTheorem?: boolean; autoAttachCheck?: boolean;
 } = {}) {
   const book = await readerFixture();
   const formula = book.sections.find(section => section.anchor === 'sec:formula')!;
@@ -24,13 +28,13 @@ export async function crashPlanFixture({failCreateResponse = false, failAnswerRe
   const theorem = {...book.cauchy, id: id(600), parent_id: book.cauchy.id, ord: 0, kind: 'theorem',
     anchor: 'thm:cauchy', label: '1.1', title: 'Integrals around a small loop',
     body: 'A holomorphic function integrates to zero around a sufficiently small closed loop.',
-    minutes: {original: 20, explained: 8, crash: 2}};
+    minutes: timedTheorem ? {original: 20, explained: 8, crash: 2} : {}};
   const minutes = new Map([
     [book.winding.id, {original: 80, explained: 65, crash: 45}],
     [book.cauchy.id, {original: 35, crash: 5}],
     [book.example.id, {original: 56, explained: 25, crash: 10}],
     [formula.id, {original: 45}],
-    [theorem.id, {original: 20, explained: 8, crash: 2}],
+    [theorem.id, theorem.minutes],
   ]);
   const sections = [...book.sections, theorem].map(section => ({...section, minutes: minutes.get(section.id) ?? {}}));
   const plans = new Map<string, ReaderPlan>();
@@ -44,12 +48,20 @@ export async function crashPlanFixture({failCreateResponse = false, failAnswerRe
   let missingAnswerReply = failAnswerResponseFor;
   let missingChecks = emptyAttachedCheckReads;
   const quote = {exact: crashParagraph, prefix: '', suffix: ''};
+  const layerBase = {source_id: book.ids.latex, version: 1, author: 'claude', handoff_id: null,
+    stale: false, cleared: false} as const;
+  let crashLayer: ReaderLayerRecord = {...layerBase, refs: [], id: id(2), section_id: book.winding.id, layer: 'crash',
+    body: ['Keep track of orientation as you move.', crashParagraph].join('\n\n')};
+  const explainedLayer: ReaderLayerRecord = {...layerBase, refs: [], id: id(3), section_id: book.example.id, layer: 'explained',
+    body: 'Trace the curve through two regions.'};
   const exam = {id: id(1), title: 'Complex Analysis final', status: 'planned', starts_at: '2027-02-01T10:00:00.000Z',
     blueprint: [{key: 'winding', section: 'sec:winding', title: 'The winding number', marks: 10}]};
 
-  function checkFor(plan: ReaderPlan) {
+  function attachCheck(planId: string) {
+    const plan = plans.get(planId);
+    if (!plan) throw new Error('The fixture plan must be saved before adding a check.');
     const block = plan.blocks.find(row => row.section_ids.includes(book.winding.id));
-    if (!block || !plan.exam_id) return;
+    if (!block) return;
     // Model the existing Claude check command attaching a new check to the saved block.
     const check: ReaderCheck = {
       id: id(nextVersion), source_id: plan.source_id, plan_id: plan.id, block_id: block.id, section_id: null, version: nextVersion++,
@@ -65,6 +77,11 @@ export async function crashPlanFixture({failCreateResponse = false, failAnswerRe
     };
     checks.set(check.id, check);
     plans.set(plan.id, {...plan, version: nextVersion++, blocks: plan.blocks.map(row => row.id === block.id ? {...row, check_id: check.id} : row)});
+  }
+
+  function prependCrashParagraph(text: string) {
+    crashLayer = {...crashLayer, version: crashLayer.version + 1, body: text + '\n\n' + crashLayer.body};
+    return crashLayer.version;
   }
 
   async function install(page: Page) {
@@ -96,7 +113,7 @@ export async function crashPlanFixture({failCreateResponse = false, failAnswerRe
             saved = {...previous, ...p.patch, version: nextVersion++};
           }
           plans.set(saved.id, saved);
-          if (p.operation === 'create') checkFor(saved);
+          if (p.operation === 'create' && autoAttachCheck && saved.exam_id) attachCheck(saved.id);
         } else {
           const key = `${p.target.check_id}:${p.target.question_id}`;
           const previous = answers.get(key);
@@ -126,11 +143,8 @@ export async function crashPlanFixture({failCreateResponse = false, failAnswerRe
       if (resource === 'reader_layers' && source === book.ids.latex) {
         const section = eq('section_id');
         if (section) layerReads.push(section);
-        if (section === book.winding.id || section === book.example.id) {
-          return rows(route, [{id: id(2), source_id: source, section_id: section, version: 1,
-            body: section === book.winding.id ? ['Keep track of orientation as you move.', crashParagraph].join('\n\n') : 'Trace the curve through two regions.',
-            layer: section === book.winding.id ? 'crash' : 'explained', author: 'claude', refs: [], handoff_id: null, stale: false, cleared: false}]);
-        }
+        if (section === book.winding.id) return rows(route, [crashLayer]);
+        if (section === book.example.id) return rows(route, [explainedLayer]);
       }
       if (resource === 'reader_plans') return rows(route, [...plans.values()].filter(plan => plan.source_id === source));
       if (resource === 'reader_checks') {
@@ -146,5 +160,5 @@ export async function crashPlanFixture({failCreateResponse = false, failAnswerRe
     });
   }
 
-  return {...book, sections, formula, theorem, exam, plans, answers, writes, layerReads, install};
+  return {...book, sections, formula, theorem, exam, plans, answers, writes, layerReads, attachCheck, prependCrashParagraph, install};
 }

@@ -6,11 +6,12 @@ import {
   reader, type ReaderCheckAnswer, type ReaderPage, type ReaderPageRequest,
 } from '../../../data/reader';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
-import {type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
-import {countSectionTheorems, planLayerSections, type PlanSection} from './planner';
-import {createPlanCommands, type PlanIdentity} from './planCommands';
+import {type ProgressChange, type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
+import {countSectionTheorems, finishPlanReading, planLayerSections, type PlanSection} from './planner';
+import {createPlanCommands, PlanSaveConflictError, type PlanIdentity} from './planCommands';
 import {examSectionIds} from './examSections';
 import {planChecksMissing} from './quickCheckModel';
+import {createPlanReadingJournal, type Intent} from './planReadingJournal';
 
 export type CrashPlanExam = {id: string; title: string; startsAt: string | null; sectionIds: string[]};
 
@@ -50,6 +51,8 @@ async function all<T>(identity: PlanIdentity, read: (request: ReaderPageRequest)
 
 export async function loadCrashPlanData(book: LiveReadingBook) {
   const identity = account();
+  await resumeCrashPlanReading(book.id);
+  identity.verify();
   const metadata = await reader.readBook(book.id);
   identity.verify();
   if (!metadata) throw new Error('This book is no longer available.');
@@ -93,6 +96,17 @@ export function loadCrashPlanAnswers(bookId: string, checkId: string): Promise<R
   return all(account(), request => reader.listCheckAnswers(bookId, checkId, request));
 }
 
+export async function loadCrashPlanQuoteSources(bookId: string, sectionId: string) {
+  const identity = account();
+  const [section, layers] = await Promise.all([
+    reader.readSection(bookId, sectionId), all(identity, request => reader.listLayers(bookId, sectionId, request)),
+  ]);
+  identity.verify();
+  const sources: Partial<Record<ReadingLayer, string>> = {original: section?.body};
+  for (const layer of layers) if (!layer.cleared) sources[layer.layer] = layer.body;
+  return sources;
+}
+
 const commands = createPlanCommands({command: command => reader.command(command), identity: account, newId: () => crypto.randomUUID()});
 let commandOwner = authOwner() ?? readDeviceSession()?.ownerId;
 onAccountChange(user => {
@@ -103,6 +117,64 @@ export const createCrashPlan = commands.create;
 export const updateCrashPlan = commands.update;
 export const saveCrashPlanAnswer = commands.answer;
 export const pendingCrashPlanAnswer = commands.pendingAnswer;
+
+const readingJournal = createPlanReadingJournal({
+  getItem: key => sessionStorage.getItem(key),
+  setItem: (key, value) => sessionStorage.setItem(key, value),
+  removeItem: key => sessionStorage.removeItem(key),
+});
+const readingRestores = new Map<string, Promise<void>>();
+
+export function rememberCrashPlanReading(bookId: string, planId: string | null, change: ProgressChange) {
+  if (!planId || !change.finished) return undefined;
+  return readingJournal.remember(account().key, {bookId, planId, sectionId: change.sectionId, layer: change.layer});
+}
+
+export async function saveCrashPlanReading(bookId: string, planId: string | null, change: ProgressChange, intent?: Intent) {
+  if (!planId || !change.finished) return;
+  const identity = account();
+  function acknowledged() {
+    identity.verify();
+    if (intent) readingJournal.acknowledge(identity.key, intent);
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const plans = await all(identity, request => reader.listPlans(bookId, request));
+    const plan = plans.find(row => row.id === planId);
+    if (!plan) return acknowledged();
+    const blocks = finishPlanReading(plan.blocks, change.sectionId);
+    if (blocks.every((block, index) => block === plan.blocks[index])) return acknowledged();
+    try {
+      await commands.update(plan, {blocks});
+      return acknowledged();
+    } catch (error) {
+      // A newly attached check or a skipped block must be respected before repeating the state change.
+      if (!(error instanceof PlanSaveConflictError) || attempt === 1) throw error;
+    }
+  }
+}
+
+export async function resumeCrashPlanReading(bookId: string) {
+  const identity = account();
+  const key = JSON.stringify([identity.key, bookId]);
+  const existing = readingRestores.get(key);
+  if (existing) return existing;
+  const intents = readingJournal.list(identity.key, bookId);
+  if (!intents.length) return;
+  const restore = (async () => {
+    const progress = await all(identity, request => reader.listProgress(bookId, request));
+    for (const intent of intents) {
+      identity.verify();
+      if (progress.some(row => row.section_id === intent.sectionId && row.layer === intent.layer && row.status === 'done')) {
+        await saveCrashPlanReading(bookId, intent.planId, {
+          sectionId: intent.sectionId, layer: intent.layer, seconds: 0, finished: true,
+        }, intent);
+      }
+    }
+  })();
+  readingRestores.set(key, restore);
+  try { await restore; }
+  finally { if (readingRestores.get(key) === restore) readingRestores.delete(key); }
+}
 
 export function pendingCrashPlanSave(bookId: string) {
   const identity = account();

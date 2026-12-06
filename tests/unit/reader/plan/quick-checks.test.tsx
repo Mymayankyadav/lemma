@@ -1,6 +1,6 @@
 import {act} from 'react';
 import {createRoot} from 'react-dom/client';
-import {MemoryRouter} from 'react-router';
+import {MemoryRouter, useLocation} from 'react-router';
 import {expect, it, vi} from 'vitest';
 import type {ReaderCheck, ReaderCheckAnswer, ReaderCommand, ReaderQuestion} from '../../../../src/data/reader';
 import {QuickCheck} from '../../../../src/features/reader/plan/QuickCheck';
@@ -9,6 +9,8 @@ import {
   cacheCheckAnswer, canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks, type CheckAnswer,
 } from '../../../../src/features/reader/plan/quickCheckModel';
 import type {ReaderBlock} from '../../../../src/reader/doc';
+import {DocumentBuilder} from '../../../../src/reader/doc/document';
+import {buildMarkdown} from '../../../../src/reader/doc/markdown';
 
 const anchor = {exact: 'the origin', prefix: 'Keep', suffix: 'outside the curve.'};
 const base = {anchor, explanation: 'The origin must be outside the curve.'};
@@ -98,6 +100,31 @@ it('uses page and Unicode offset to select the cited paragraph and leaves ambigu
   expect(link({...one, anchor: quote})).toBeNull();
   expect(link({...one, anchor: {...quote, page: 4}})).toBe('/read/book/section?layer=original&anchor=second');
   expect(link({...one, anchor: {...quote, start: 10, end: 14}})).toBe('/read/book/section?layer=original&anchor=second');
+});
+
+it.each(['Use **compactness** here.', 'Use compactness here.'])(
+  'matches the raw Markdown Unicode offset of the second paragraph for %s', exact => {
+    const before = '🧠 Review first.\n\n' + exact + '\n\n';
+    const source = before + exact;
+    const builder = new DocumentBuilder('markdown');
+    buildMarkdown(source, builder);
+    const blocks = builder.finish().sections.flatMap(section => section.blocks);
+    const link = makeCheckParagraphLinks('book', [{sectionId: 'section', layer: 'crash', source, blocks}], 'crash');
+    const start = [...before].length;
+    const quote = {exact, prefix: '', suffix: ''};
+    expect(link({...one, anchor: {...quote, start, end: start + [...exact].length}}))
+      .toBe('/read/book/section?layer=crash&anchor=' + blocks.at(-1)!.id);
+    expect(link({...one, anchor: quote})).toBeNull();
+  },
+);
+
+it('leaves an offset unresolved when raw and rendered quote counts disagree', () => {
+  const exact = 'Use **compactness** here.';
+  const source = [exact, exact, exact].join('\n\n');
+  const blocks = [p('first', 'Use compactness here.'), p('second', 'Use compactness here.')];
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', layer: 'crash', source, blocks}], 'crash');
+  const start = [...(exact + '\n\n')].length;
+  expect(link({...one, anchor: {exact, prefix: '', suffix: '', start, end: start + [...exact].length}})).toBeNull();
 });
 
 it('links to the written layer containing the quote context and prefers the study layer for shared text', () => {
@@ -305,6 +332,100 @@ it('pauses grading during a saved-answer refresh without discarding another ques
     expect(host.textContent).toContain('Incorrect.');
     expect(host.querySelectorAll('fieldset')[1].disabled).toBe(false);
     expect(host.querySelector<HTMLInputElement>('input[type="checkbox"][value="B"]')?.checked).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+const planPath = '/read/book/section?plan=1';
+const cachedParagraph = '/read/book/section?layer=original&anchor=old';
+const passageCheck: ReaderCheck = {id: 'check', source_id: 'book', version: 1, section_id: null,
+  plan_id: 'plan', block_id: 'block', questions: [one]};
+const wrongPassageAnswer: ReaderCheckAnswer = {id: 'answer', source_id: 'book', check_id: passageCheck.id,
+  question_id: one.id, version: 1, answer: 'B'};
+
+function LocationOutput() {
+  const {pathname, search} = useLocation();
+  return <output>{pathname + search}</output>;
+}
+
+it('keeps the ordinary link href and waits for the fresh paragraph before navigating', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  let resolveParagraph!: (target: string | null) => void;
+  const pending = new Promise<string | null>(resolve => {resolveParagraph = resolve;});
+  const onFollowParagraph = vi.fn(() => pending);
+  let modifiedClickPrevented: boolean | undefined;
+  function observeModifiedClick(event: Event) {
+    modifiedClickPrevented = event.defaultPrevented;
+    event.preventDefault();
+  }
+  try {
+    await act(async () => root.render(<MemoryRouter initialEntries={[planPath]}>
+      <QuickCheck check={passageCheck} answers={[wrongPassageAnswer]} onSave={async () => {}}
+        paragraphLink={() => cachedParagraph} onFollowParagraph={onFollowParagraph}/>
+      <LocationOutput/>
+    </MemoryRouter>));
+    const link = host.querySelector('a')!;
+    expect(link.getAttribute('href')).toBe(cachedParagraph);
+    document.body.addEventListener('click', observeModifiedClick, {once: true});
+    await act(async () => link.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, ctrlKey: true})));
+    expect(modifiedClickPrevented).toBe(false);
+    expect(onFollowParagraph).not.toHaveBeenCalled();
+
+    await act(async () => link.click());
+    expect(onFollowParagraph).toHaveBeenCalledWith(one);
+    expect(host.querySelector('output')?.textContent).toBe(planPath);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('Opening paragraph…');
+    await act(async () => link.click());
+    expect(onFollowParagraph).toHaveBeenCalledTimes(1);
+
+    const fresh = '/read/book/section?layer=explained&anchor=fresh';
+    await act(async () => {resolveParagraph(fresh); await pending;});
+    expect(host.querySelector('output')?.textContent).toBe(fresh);
+    expect(host.querySelector('[role="status"]')).toBeNull();
+  } finally {
+    document.body.removeEventListener('click', observeModifiedClick);
+    resolveParagraph(null);
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('reports a refresh failure and a removed paragraph without navigating to the cached block', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  let href: string | null = cachedParagraph;
+  const onFollowParagraph = vi.fn(async () => {
+    href = null;
+    render();
+    return null;
+  }).mockRejectedValueOnce(new Error('The connection was interrupted.'));
+  function render() {
+    root.render(<MemoryRouter initialEntries={[planPath]}>
+      <QuickCheck check={passageCheck} answers={[wrongPassageAnswer]} onSave={async () => {}}
+        paragraphLink={() => href} onFollowParagraph={onFollowParagraph}/>
+      <LocationOutput/>
+    </MemoryRouter>);
+  }
+  try {
+    await act(async () => render());
+    await act(async () => host.querySelector('a')!.click());
+    expect(host.querySelector('output')?.textContent).toBe(planPath);
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Couldn’t open the paragraph.');
+
+    await act(async () => host.querySelector('a')!.click());
+    expect(onFollowParagraph).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('output')?.textContent).toBe(planPath);
+    expect(host.querySelector('a')).toBeNull();
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Couldn’t open the paragraph.');
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -76,6 +76,17 @@ export function currentPlanBlock(blocks: readonly ReaderPlanBlock[]) {
   return blocks.find(block => !terminal(block));
 }
 
+export function finishPlanReading(blocks: readonly ReaderPlanBlock[], sectionId: string) {
+  const next = blocks.map(block => {
+    if (terminal(block) || !block.section_ids.includes(sectionId)) return block;
+    // A grouped block has an explicit Finish block action after its reading links.
+    const state = !block.check_id && block.section_ids.length === 1 ? 'done' : 'doing';
+    return block.state === state ? block : {...block, state} as ReaderPlanBlock;
+  });
+  const current = currentPlanBlock(next);
+  return next.map(block => block === current && block.state === 'todo' ? {...block, state: 'doing' as const} : block);
+}
+
 function withProgress(block: ReaderPlanBlock, progress: PlanProgress): ReaderPlanBlock {
   if (terminal(block)) return block;
   if (block.section_ids.every(id => progress.done.has(id))) return {...block, state: 'done'};
@@ -155,23 +166,28 @@ function schedule(candidates: Candidate[], minutes: number, slots: number) {
   return chosen;
 }
 
-export function buildPlanBlocks({sections, minutes, examSectionIds = [], progress = []}: PlanSources & {minutes: number}) {
+export function buildPlanBlocks({sections, minutes, examSectionIds = [], progress = [], includeRead = false}: PlanSources & {minutes: number; includeRead?: boolean}) {
   if (!Number.isFinite(minutes) || minutes < 1 || minutes > maxMinutes) return [];
-  const index = indexProgress(progress);
+  // A new study plan may review previously read material; existing-plan calculations can still use completion.
+  const index = indexProgress(includeRead ? progress.filter(row => row.state !== 'done') : progress);
   const rated = rateSections(sections, examSectionIds, index);
   return schedule(newCandidates(rated, index), Math.floor(minutes), MAX_PLAN_BLOCKS);
 }
 
 function rateExistingBlock(block: ReaderPlanBlock, ratings: ReadonlyMap<string, SectionRating>, excluded: ReadonlySet<string>): Candidate | null {
   let minutes = 0, theorems = 0, order = Infinity, exam = false;
+  let untimed = false;
   for (const id of new Set(block.section_ids)) {
     const rating = ratings.get(id);
-    if (rating?.minutes == null || excluded.has(id)) return null;
-    minutes += rating.minutes;
+    if (!rating || excluded.has(id)) return null;
+    if (rating.minutes == null) untimed = true;
+    else minutes += rating.minutes;
     theorems += rating.theorems;
     order = Math.min(order, rating.order);
     exam ||= rating.exam;
   }
+  // Imported typed subsections can have no per-layer estimates. A refined block still has a valid duration.
+  if (untimed) minutes = block.minutes;
   return minutes > 0 ? {block: {...block, minutes}, exam, theorems, order} : null;
 }
 

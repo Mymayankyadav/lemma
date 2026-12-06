@@ -1,5 +1,5 @@
-import {useId, useState, type FormEvent} from 'react';
-import {Link} from 'react-router';
+import {useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent} from 'react';
+import {Link, useNavigate} from 'react-router';
 import type {ReaderCheck, ReaderCheckAnswer, ReaderQuestion} from '../../../data/reader';
 import {isUncertainPlanSave} from './planCommands';
 import {canSaveCheckAnswer, isCheckAnswerCorrect, type CheckAnswer} from './quickCheckModel';
@@ -9,14 +9,54 @@ type Props = {
   answers: readonly ReaderCheckAnswer[];
   onSave: (questionId: string, answer: CheckAnswer) => Promise<void>;
   paragraphLink: (question: ReaderQuestion) => string | null;
+  onFollowParagraph?: (question: ReaderQuestion) => Promise<string | null>;
   pendingAnswer?: (questionId: string) => {answer: CheckAnswer; retry: () => Promise<void>} | undefined;
   refreshing?: boolean;
 };
 
-type QuestionProps = Pick<Props, 'onSave' | 'paragraphLink' | 'pendingAnswer' | 'refreshing'> & {question: ReaderQuestion; saved?: ReaderCheckAnswer};
+type QuestionProps = Omit<Props, 'check' | 'answers'> & {question: ReaderQuestion; saved?: ReaderCheckAnswer};
 type FailedSave = {answer: CheckAnswer; message: string; mustRetry: boolean; retry?: () => Promise<void>};
 
-function Question({question, saved, onSave, paragraphLink, pendingAnswer, refreshing}: QuestionProps) {
+function ParagraphLink({href, question, onFollowParagraph}: Pick<Props, 'onFollowParagraph'> & {
+  href: string | null; question: ReaderQuestion;
+}) {
+  const navigate = useNavigate();
+  const request = useRef<symbol | null>(null);
+  const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
+  useLayoutEffect(() => () => {request.current = null;}, []);
+
+  async function follow(event: MouseEvent<HTMLAnchorElement>) {
+    if (!onFollowParagraph || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    if (request.current !== null) return;
+    const attempt = Symbol();
+    request.current = attempt;
+    setStatus('loading');
+    try {
+      const target = await onFollowParagraph(question);
+      if (request.current !== attempt) return;
+      if (!target) {
+        setStatus('error');
+        return;
+      }
+      await navigate(target);
+      if (request.current === attempt) setStatus('idle');
+    } catch {
+      if (request.current === attempt) setStatus('error');
+    } finally {
+      if (request.current === attempt) request.current = null;
+    }
+  }
+
+  return <>
+    {href && <Link to={href} onClick={follow}>Read the paragraph</Link>}
+    {status === 'loading' && <p role="status">Opening paragraph…</p>}
+    {status === 'error' && <p role="alert">Couldn’t open the paragraph.</p>}
+  </>;
+}
+
+function Question({question, saved, onSave, paragraphLink, onFollowParagraph, pendingAnswer, refreshing}: QuestionProps) {
   const name = useId();
   const [recovery] = useState(() => pendingAnswer?.(question.id));
   const [draft, setDraft] = useState<CheckAnswer | null>(recovery?.answer ?? null);
@@ -93,20 +133,20 @@ function Question({question, saved, onSave, paragraphLink, pendingAnswer, refres
       {correct === true && <p>Correct.</p>}
       {correct === false && <>
         <p><strong>Incorrect.</strong> {question.explanation}</p>
-        {link && <Link to={link}>Read the paragraph</Link>}
+        {(link || onFollowParagraph) && <ParagraphLink href={link} question={question} onFollowParagraph={onFollowParagraph}/>}
       </>}
     </div>
     {failed && !saving && <p role="alert">Couldn’t save your answer. {failed.message}</p>}
   </form>;
 }
 
-export function QuickCheck({check, answers, onSave, paragraphLink, pendingAnswer, refreshing}: Props) {
+export function QuickCheck({check, answers, ...questionProps}: Props) {
   const heading = useId();
   const saved = new Map(answers.filter(answer => answer.check_id === check.id).map(answer => [answer.question_id, answer]));
   return <section className="reader-plan-check" aria-labelledby={heading}>
     <h2 id={heading}>Quick check</h2>
-    {refreshing && <p role="status">Refreshing saved answers…</p>}
+    {questionProps.refreshing && <p role="status">Refreshing saved answers…</p>}
     {check.questions.map(question => <Question key={JSON.stringify([check.id, question.id])} question={question}
-      saved={saved.get(question.id)} onSave={onSave} paragraphLink={paragraphLink} pendingAnswer={pendingAnswer} refreshing={refreshing}/>)}
+      saved={saved.get(question.id)} {...questionProps}/>)}
   </section>;
 }

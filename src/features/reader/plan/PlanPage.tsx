@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useLocation, useNavigate} from 'react-router';
 import {ChevronLeft, Clock3} from 'lucide-react';
@@ -10,7 +10,7 @@ import {
   applyPlanProgress, buildPlanBlocks, currentPlanBlock, planBudget, planReadingLayer, replanBlocks, type PlanSection,
 } from './planner';
 import {
-  completeCrashPlanBlock, createCrashPlan, loadCrashPlanAnswers, loadCrashPlanData, pendingCrashPlanAnswer,
+  completeCrashPlanBlock, createCrashPlan, loadCrashPlanAnswers, loadCrashPlanData, loadCrashPlanQuoteSources, pendingCrashPlanAnswer,
   pendingCrashPlanSave, saveCrashPlanAnswer, updateCrashPlan,
 } from './planData';
 import {isUncertainPlanSave, PlanSaveConflictError} from './planCommands';
@@ -43,6 +43,27 @@ export function CrashPlanEntry({bookId, sectionId, layer}: {
       <Clock3 size={17} aria-hidden="true"/> Crash plan
     </Link>
   </div>;
+}
+
+export function CrashPlanReading({bookId, sectionId, layer, children}: {
+  bookId: string; sectionId: string; layer: ReadingLayer; children: ReactNode;
+}) {
+  return <div className="reader-plan-entry-layout">
+    <CrashPlanEntry bookId={bookId} sectionId={sectionId} layer={layer}/>
+    {children}
+  </div>;
+}
+
+/** Reader links and keyboard/layer controls share the current book's plan context. */
+export function useCrashPlanNavigation(bookId: string) {
+  const {pathname, search} = useLocation();
+  const query = new URLSearchParams(search);
+  const requested = query.get('planId');
+  const previous = useRef({bookId, planId: requested});
+  if (previous.current.bookId !== bookId || requested) previous.current = {bookId, planId: requested};
+  if (requested || !previous.current.planId) return null;
+  query.set('planId', previous.current.planId);
+  return {pathname, search: '?' + query};
 }
 
 function withPlan(path: string, planId: string) {
@@ -92,10 +113,10 @@ function PlanForm({data, saving, blocked, onCreate, onCancel}: {
     }
     const exam = data.exams.find(record => record.id === examId);
     const blocks = buildPlanBlocks({
-      sections: data.sections, minutes: budget.minutes, examSectionIds: exam?.sectionIds, progress: data.progress,
+      sections: data.sections, minutes: budget.minutes, examSectionIds: exam?.sectionIds, progress: data.progress, includeRead: true,
     });
     if (!blocks.length) {
-      setError('No unread section fits this time. Try a longer session.');
+      setError('No section fits this time. Try a longer session.');
       return;
     }
     setError('');
@@ -230,12 +251,10 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
 
   const progress = useMemo(() => {
     const latest = data?.progress ?? book.progress;
-    const checks = new Set(data?.checks.filter(check => check.plan_id === plan?.id).map(check => check.block_id));
-    // Finished reading can lead directly to the check. A checked block becomes done when its answers are correct.
-    const stillChecking = new Set(plan?.blocks.filter(block => block.state !== 'done' && block.state !== 'skipped' &&
-      (block.check_id || checks.has(block.id))).flatMap(block => block.section_ids));
-    return latest.map(row => row.state === 'done' && stillChecking.has(row.sectionId) ? {...row, state: 'skimmed' as const} : row);
-  }, [book.progress, data?.checks, data?.progress, plan]);
+    // Lifetime book completion is not completion of a new review session. Explicit finishes
+    // from plan reading links, Finish block, and saved checks persist the plan's own states.
+    return latest.map(row => row.state === 'done' ? {...row, state: 'unread' as const, seconds: 0} : row);
+  }, [book.progress, data?.progress]);
   const blocks = useMemo(() => plan ? applyPlanProgress(plan.blocks, progress) : [], [plan, progress]);
   const progressChanged = plan && blocks.some((block, index) => block.state !== plan.blocks[index]?.state);
   useEffect(() => {
@@ -263,14 +282,19 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
     staleTime: 0, refetchOnMount: 'always',
     queryFn: () => loadCrashPlanAnswers(book.id, check!.id)});
   const paragraphs = useQuery({
-    queryKey: [...dataKey, 'check-paragraphs', selected?.section_ids], enabled: !!check && !creating,
+    queryKey: [...dataKey, 'check-paragraphs', check?.id, check?.version, selected?.section_ids], enabled: !!check && !creating,
+    staleTime: 0, refetchOnMount: 'always',
     queryFn: async () => {
       const sources = book.sections.filter(section => selected?.section_ids.includes(section.id));
       const content = await Promise.all(sources.map(async section => {
-        const layers = await liveReader.section(book, section);
+        const [layers, source] = await Promise.all([
+          queryClient.fetchQuery({queryKey: [...bookKey, 'section', section.id, book.structureVersion],
+            queryFn: () => liveReader.section(book, section), staleTime: 0}),
+          loadCrashPlanQuoteSources(book.id, section.id),
+        ]);
         return (['original', 'crash', 'explained'] as const).flatMap(layer => {
           const blocks = layers[layer]?.blocks;
-          return blocks ? [{sectionId: section.id, layer, blocks}] : [];
+          return blocks ? [{sectionId: section.id, layer, blocks, source: source[layer]}] : [];
         });
       }));
       const first = selected?.section_ids[0];
@@ -428,6 +452,10 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
                 }}
                 paragraphLink={question => {
                   const link = paragraphs.data?.(question);
+                  return link ? withPlan(link, plan.id) : null;
+                }} onFollowParagraph={async question => {
+                  const fresh = await paragraphs.refetch();
+                  const link = !fresh.isError && fresh.data?.(question);
                   return link ? withPlan(link, plan.id) : null;
                 }}/>
                 : !answers.isError && <p role="status">Opening quick check…</p>}</>

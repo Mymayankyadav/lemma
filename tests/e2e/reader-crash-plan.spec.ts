@@ -201,6 +201,57 @@ test('reflects a reading save that finishes after the plan has already reopened'
   await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('done');
 });
 
+test('resumes finishing a plan section after reloading before the reading save responds', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000906';
+  const progressKey = `${fixture.formula.id}:original`;
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
+    minutes: 120, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [{
+      id: fixture.formula.id, title: fixture.formula.title, section_ids: [fixture.formula.id], minutes: 45, state: 'doing',
+    }]});
+
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(started);
+  const operations: string[] = [];
+  let startedFirst!: () => void;
+  let releaseFirst!: () => void;
+  const firstIssued = new Promise<void>(resolve => {startedFirst = resolve;});
+  const holdFirst = new Promise<void>(resolve => {releaseFirst = resolve;});
+  await page.route('**/rest/v1/rpc/reader_command', async route => {
+    const {p} = route.request().postDataJSON();
+    if (p.resource === 'reader_progress' && p.target.section_id === fixture.formula.id && p.patch.status === 'done') {
+      operations.push(p.operationId);
+      if (operations.length === 1) {
+        startedFirst();
+        await holdFirst;
+        // Reload destroys the page that issued this request. Only the replay reaches the fixture store.
+        return route.abort().catch(() => {});
+      }
+    }
+    return route.fallback();
+  });
+
+  await page.goto(readerUrl(fixture.ids.latex, fixture.formula.id, `?plan=1&planId=${planId}`));
+  await page.getByRole('link', {name: 'Read Original'}).click();
+  await page.getByRole('button', {name: 'Finish section'}).click();
+  await firstIssued;
+  expect(fixture.progress.get(progressKey)?.status).not.toBe('done');
+  expect(fixture.plans.get(planId)?.blocks[0].state).toBe('doing');
+
+  try {
+    await page.reload({waitUntil: 'domcontentloaded'});
+  } finally {
+    releaseFirst();
+  }
+  await expect.poll(() => fixture.progress.get(progressKey)?.status).toBe('done');
+  await expect(page.getByText(/25% read/)).toBeVisible();
+  await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('done');
+  expect(operations).toEqual([operations[0], operations[0]]);
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  await expect(page.getByRole('region', {name: 'Study blocks'}).getByRole('listitem')).toContainText('Done');
+});
+
 for (const refresh of ['immediate', 'remount'] as const) {
 test(`replaying an old answer receipt preserves the newer answer after ${refresh} retry`, async ({context}) => {
   const fixture = await crashPlanFixture({failAnswerResponseFor: 'loop'});
@@ -247,7 +298,7 @@ test(`replaying an old answer receipt preserves the newer answer after ${refresh
 }
 
 test('a refined theorem block opens its available layer and replans using that layer time', async ({context}) => {
-  const fixture = await crashPlanFixture();
+  const fixture = await crashPlanFixture({timedTheorem: true});
   const started = testTime();
   const planId = '77777777-7777-4777-8777-000000000902';
   fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
@@ -266,6 +317,126 @@ test('a refined theorem block opens its available layer and replans using that l
   await page.getByRole('button', {name: 'Replan'}).click();
   await expect(block).toContainText('Skipped');
   await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('skipped');
+});
+
+test('replanning retains the saved duration of an untimed imported theorem', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000903';
+  const savedBlock = {id: fixture.theorem.id, title: 'Theorem review', section_ids: [fixture.theorem.id],
+    minutes: 5, state: 'doing' as const};
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
+    minutes: 40, ends_at: new Date(started + 12 * 60_000).toISOString(), blocks: [savedBlock, {
+      id: fixture.cauchy.id, title: fixture.cauchy.title, section_ids: [fixture.cauchy.id], minutes: 35, state: 'todo',
+    }]});
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, `?plan=1&planId=${planId}`));
+  await expect(page.getByText('12 min left in this plan')).toBeVisible();
+  const current = page.locator('[aria-current="step"]');
+  await expect(current).toContainText(savedBlock.title);
+  await page.getByRole('button', {name: 'Replan'}).click();
+  await expect.poll(() => fixture.plans.get(planId)?.version ?? 0).toBeGreaterThan(3);
+  expect(fixture.plans.get(planId)?.blocks).toEqual([savedBlock]);
+  await expect(current).toContainText('5 min');
+  await expect(current.getByRole('link', {name: 'Read Original'})).toHaveAttribute('href',
+    new RegExp(`/${fixture.theorem.id}\\?layer=original`));
+});
+
+test('a first exam plan can review a completed book and records a new section finish', async ({context}) => {
+  const fixture = await crashPlanFixture({autoAttachCheck: false});
+  for (const section of fixture.sections) {
+    fixture.progress.set(`${section.id}:original`, {id: section.id, source_id: section.source_id,
+      section_id: section.id, layer: 'original', version: 1, status: 'done', seconds_read: 60});
+  }
+  const crashProgressKey = `${fixture.winding.id}:crash`;
+  fixture.progress.set(crashProgressKey, {id: '77777777-7777-4777-8777-000000000904', source_id: fixture.ids.latex,
+    section_id: fixture.winding.id, layer: 'crash', version: 1, status: 'done', seconds_read: 60});
+
+  const page = await newReaderPage(context, fixture);
+  const started = testTime();
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, '?layer=crash'));
+  await expect(page.getByText(/100% read/)).toBeVisible();
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  await page.getByLabel('Link to exam').selectOption(fixture.exam.id);
+  await page.getByRole('button', {name: 'Build plan'}).click();
+
+  const current = page.locator('[aria-current="step"]');
+  const namedBlock = page.getByRole('region', {name: 'Study blocks'}).getByRole('listitem')
+    .filter({has: page.getByRole('heading', {name: fixture.winding.title, exact: true})});
+  await expect(current).toContainText(fixture.winding.title);
+  const plan = [...fixture.plans.values()][0];
+  expect(plan.exam_id).toBe(fixture.exam.id);
+  expect(plan.blocks[0]).toMatchObject({section_ids: [fixture.winding.id], state: 'doing'});
+  const otherPlanId = '77777777-7777-4777-8777-000000000907';
+  fixture.plans.set(otherPlanId, {...plan, id: otherPlanId, goal: 'skim', exam_id: null, version: plan.version + 1,
+    ends_at: new Date(started + 3 * 60 * 60_000).toISOString(), blocks: [{
+      id: fixture.formula.id, title: 'Another study plan', section_ids: [fixture.formula.id], minutes: 45, state: 'doing',
+    }]});
+
+  await page.reload();
+  await expect(current).toContainText(fixture.winding.title);
+  await expect(page.getByLabel('Saved plan')).toHaveValue(plan.id);
+  await page.clock.setFixedTime(started + 20 * 60_000);
+  await page.getByRole('button', {name: 'Replan'}).click();
+  await expect.poll(() => fixture.plans.get(plan.id)?.version ?? 0).toBeGreaterThan(plan.version);
+  await expect(current).toContainText(fixture.winding.title);
+  expect(fixture.plans.get(plan.id)?.blocks[0].state).toBe('doing');
+
+  await current.getByRole('link', {name: 'Read Crash'}).click();
+  await expect(page.getByText(crashParagraph, {exact: true})).toBeVisible();
+  const planIdInReaderUrl = () => new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('planId');
+  const readingLayer = page.getByRole('group', {name: 'Reading layer'});
+  await readingLayer.getByRole('button', {name: 'Original', exact: true}).click();
+  await expect(readingLayer.getByRole('button', {name: 'Original', exact: true})).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(planIdInReaderUrl).toBe(plan.id);
+  await readingLayer.getByRole('button', {name: 'Crash', exact: true}).click();
+  await expect(page.getByText(crashParagraph, {exact: true})).toBeVisible();
+  await expect.poll(planIdInReaderUrl).toBe(plan.id);
+  await page.getByRole('link', {name: `Next section, ${fixture.example.title}`}).click();
+  await expect.poll(planIdInReaderUrl).toBe(plan.id);
+  await expect.poll(() => fixture.plans.get(plan.id)?.blocks[0].state).toBe('done');
+  expect(fixture.progress.get(crashProgressKey)?.status).toBe('done');
+  expect(fixture.progress.get(crashProgressKey)?.version ?? 0).toBeGreaterThan(1);
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  await expect(page.getByLabel('Saved plan')).toHaveValue(plan.id);
+  await expect(namedBlock).toContainText('Done');
+  await expect(current).toContainText(fixture.cauchy.title);
+});
+
+test('a new check follows the revised Crash paragraph while version one is still cached', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000905';
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'exam', exam_id: fixture.exam.id, version: 3,
+    minutes: 120, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [{
+      id: fixture.winding.id, title: fixture.winding.title, section_ids: [fixture.winding.id], minutes: 45, state: 'doing',
+    }]});
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, `?layer=crash&planId=${planId}`));
+  const target = page.locator('[data-reader-anchor]').filter({hasText: crashParagraph});
+  await expect(target).toBeVisible();
+  const oldAnchor = await target.getAttribute('data-reader-anchor');
+  expect(oldAnchor).toBeTruthy();
+
+  const inserted = 'Start by deciding which way the contour is oriented.';
+  expect(fixture.prependCrashParagraph(inserted)).toBe(2);
+  fixture.attachCheck(planId);
+  // Keep the prior normal-reader query cached inside its 30-second freshness window.
+  await page.clock.setFixedTime(started + 10_000);
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  const question = page.getByRole('group', {name: checkPrompts.one});
+  await question.getByRole('radio', {name: 'One', exact: true}).check();
+  await question.getByRole('button', {name: 'Check answer'}).click();
+  await expect(page.getByText('Incorrect.', {exact: true})).toBeVisible();
+  const paragraph = page.getByRole('link', {name: 'Read the paragraph'});
+  await expect(paragraph).toHaveAttribute('href', /layer=crash&anchor=.+/);
+  await paragraph.click();
+  await expect(page.getByText(inserted, {exact: true})).toBeVisible();
+  await expect(target).toBeFocused();
+  expect(await target.getAttribute('data-reader-anchor')).not.toBe(oldAnchor);
 });
 
 test('a check attached between snapshot reads cannot be bypassed as an unchecked block', async ({context}) => {

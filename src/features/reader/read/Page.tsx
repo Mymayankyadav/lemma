@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {Link, useLocation, useParams} from 'react-router';
+import {Link, Navigate, useLocation, useParams} from 'react-router';
 import {authOwner} from '../../../data/authBoundary';
 import {readDeviceSession} from '../../../data/deviceSession';
 import {lastReadingPosition, updateBookProgress} from '../shared/access';
@@ -9,7 +9,8 @@ import {getMode} from '../../../data/mode';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import ReaderFrame from './ReaderFrame';
 import ReadingView from './ReadingView';
-import {CrashPlanEntry, PlanPage} from '../plan/PlanPage';
+import {CrashPlanReading, PlanPage, useCrashPlanNavigation} from '../plan/PlanPage';
+import {rememberCrashPlanReading, resumeCrashPlanReading, saveCrashPlanReading} from '../plan/planData';
 
 function Empty({message, onRetry}: {message: string; onRetry?: () => void}) {
   return <div className="reader-empty">
@@ -23,6 +24,7 @@ function Empty({message, onRetry}: {message: string; onRetry?: () => void}) {
 export default function Page() {
   const {book: bookId = '', section: sectionId} = useParams();
   const location = useLocation();
+  const planRedirect = useCrashPlanNavigation(bookId);
   const demo = getMode() === 'demo';
   const queryClient = useQueryClient();
   const owner = authOwner() ?? readDeviceSession()?.ownerId ?? null;
@@ -39,10 +41,13 @@ export default function Page() {
     if (demo || !openedBook) return;
     void liveReader.resumeProgress(openedBook, progress => {
       queryClient.setQueryData<ReaderBook | null>(bookKey, old => updateBookProgress(old, progress));
+    }).then(() => resumeCrashPlanReading(openedBook)).then(() => {
+      void queryClient.invalidateQueries({queryKey: ['reader-crash-plan', bookKey[1], openedBook]});
     }).catch(() => {});
   }, [demo, openedBook, bookKey, queryClient]);
   // A saved position should choose the initial bare-route visit only. Autosaving must not move the reader.
-  return <ReaderFrame>{demo ? <Empty message="Open your signed-in library to read a book."/> : bookQuery.isError && !book ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
+  return <ReaderFrame>{planRedirect ? <Navigate to={planRedirect} state={location.state} replace/> :
+    demo ? <Empty message="Open your signed-in library to read a book."/> : bookQuery.isError && !book ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
     bookQuery.isPending ? <Empty message="Opening book…"/> :
     !book ? <Empty message="Book unavailable."/> :
     !book.sections.length ? <Empty message="This book has no reading sections yet."/> :
@@ -88,15 +93,19 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
     if (saved) queryClient.setQueryData<ReaderBook | null>(bookKey, old => lastReadingPosition(old, saved));
   }
   async function saveProgress(change: ProgressChange) {
+    const intent = rememberCrashPlanReading(book.id, query.get('planId'), change);
     const progress = await liveReader.saveProgress(book.id, change);
     queryClient.setQueryData<ReaderBook | null>(bookKey, old => updateBookProgress(old, progress));
+    await saveCrashPlanReading(book.id, query.get('planId'), change, intent);
+    if (change.finished && query.has('planId')) {
+      void queryClient.invalidateQueries({queryKey: ['reader-crash-plan', bookKey[1], book.id]});
+    }
   }
   if (!section) return <Empty message="This section is no longer in the book."/>;
-  return <div className="reader-plan-entry-layout">
-    <CrashPlanEntry bookId={book.id} sectionId={section.id} layer={visit.layer}/>
+  return <CrashPlanReading bookId={book.id} sectionId={section.id} layer={visit.layer}>
     <ReadingView book={book} index={index} section={section} layer={visit.layer} content={content.data}
       restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
       loadPdf={loadPdf} error={content.isError && !content.data}
       retry={() => {void content.refetch();}} savePosition={savePosition} saveProgress={saveProgress}/>
-  </div>;
+  </CrashPlanReading>;
 }

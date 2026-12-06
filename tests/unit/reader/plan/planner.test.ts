@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import type {ReaderPlanBlock} from '../../../../src/data/reader';
 import type {ReadingProgress} from '../../../../src/features/reader/shared/readingModel';
 import {
-  applyPlanProgress, buildPlanBlocks, countSectionTheorems, currentPlanBlock, planBudget, planReadingLayer,
+  applyPlanProgress, buildPlanBlocks, countSectionTheorems, currentPlanBlock, finishPlanReading, planBudget, planReadingLayer,
   remainingPlanMinutes, replanBlocks, type PlanSection,
 } from '../../../../src/features/reader/plan/planner';
 
@@ -78,6 +78,22 @@ describe('build crash plan blocks', () => {
     expect(ranked.map(item => item.id)).toEqual(['rich']);
   });
 
+  it('builds a new exam review from a fully read book and schedules the exam section first', () => {
+    const sections = [
+      section('earlier results', 0, {original: 6}, {theoremCount: 9}),
+      section('exam material', 1, {original: 7}),
+    ];
+    const progress: ReadingProgress[] = sections.map(({id}) => ({
+      sectionId: id, layer: 'original', state: 'done', seconds: 12 * 60,
+    }));
+    const options = {sections, minutes: 13, examSectionIds: ['exam material'], progress};
+    expect(buildPlanBlocks(options)).toEqual([]);
+    expect(buildPlanBlocks({...options, includeRead: true})).toEqual([
+      block('exam material', 7), block('earlier results', 6),
+    ]);
+    expect(buildPlanBlocks({...options, minutes: 7, includeRead: true})).toEqual([block('exam material', 7)]);
+  });
+
   it('caps the plan at 40 unique blocks even when the book and time budget allow more', () => {
     const sections = Array.from({length: 55}, (_, ord) => section(`section ${ord + 1}`, ord, {original: 1}));
     const blocks = buildPlanBlocks({sections, minutes: 120});
@@ -135,6 +151,21 @@ describe('replan crash blocks', () => {
     expect(expired).toEqual([{...grouped, state: 'skipped'}]);
   });
 
+  it('uses a saved refined block duration for an untimed imported theorem', () => {
+    const theorem = section('theorem', 0, {}, {kind: 'theorem', parentId: 'chapter'});
+    const sections = [
+      section('chapter', 0, {original: 20}), theorem,
+      section('next section', 1, {original: 7}),
+    ];
+    expect(planReadingLayer(theorem)).toBeNull();
+    for (const checkId of [null, 'theorem check']) {
+      const refined = block('theorem review', 5, {section_ids: [theorem.id], check_id: checkId});
+      const plan = {blocks: [refined], minutes: 120, ends_at: deadline};
+      const replanned = replanBlocks({sections, plan, nowMs: start + 108 * minute});
+      expect(replanned).toEqual([refined, block('next section', 7)]);
+    }
+  });
+
   it('counts history and retained checks toward the 40-block limit', () => {
     const sections = Array.from({length: 55}, (_, ord) => section(`section ${ord + 1}`, ord, {original: ord === 39 ? 40 : 1}));
     const old = buildPlanBlocks({sections, minutes: 120});
@@ -179,5 +210,28 @@ describe('crash plan reading progress', () => {
     expect(applyPlanProgress([grouped, skipped], [first])).toEqual([{...grouped, state: 'doing'}, skipped]);
     expect(applyPlanProgress([grouped, skipped], [first, second, {...first, sectionId: 'skipped'}]))
       .toEqual([{...grouped, state: 'done'}, skipped]);
+  });
+
+  it('keeps checked and grouped blocks open after their reading links are finished', () => {
+    const checked = block('checked section', 6, {check_id: 'saved check'});
+    const grouped = block('grouped', 9, {section_ids: ['first section', 'second section']});
+    const next = block('next section', 5);
+    expect(finishPlanReading([checked, next], 'checked section')).toEqual([{...checked, state: 'doing'}, next]);
+
+    const partlyRead = finishPlanReading([grouped, next], 'first section');
+    expect(partlyRead).toEqual([{...grouped, state: 'doing'}, next]);
+    expect(finishPlanReading(partlyRead, 'second section')).toEqual(partlyRead);
+  });
+
+  it('completes a single-section block, preserves terminal blocks, and activates the next block', () => {
+    const previouslyDone = block('previously done', 7, {section_ids: ['current section'], state: 'done', check_id: 'previous check'});
+    const skipped = block('skipped', 6, {section_ids: ['current section'], state: 'skipped'});
+    const current = block('current section', 5, {state: 'doing'});
+    const next = block('next section', 3);
+    const later = block('later section', 2);
+    const finished = finishPlanReading([previouslyDone, skipped, current, next, later], 'current section');
+    expect(finished).toEqual([previouslyDone, skipped, {...current, state: 'done'}, {...next, state: 'doing'}, later]);
+    expect(currentPlanBlock(finished)?.id).toBe(next.id);
+    expect(finishPlanReading(finished, 'current section')).toEqual(finished);
   });
 });
