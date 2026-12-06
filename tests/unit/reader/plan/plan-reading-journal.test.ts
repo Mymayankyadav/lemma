@@ -173,6 +173,27 @@ describe('crash plan reading journal', () => {
     expect(reopened.completed(account, first.bookId)).toEqual([separate, {...repeated, resolvedBlockId: 'resolved block'}]);
   });
 
+  it('restores a pre-dispatch block binding across reload, a new token, and a layer change', () => {
+    const storage = memoryStorage();
+    const original = {...first, layer: 'original'} as const;
+    const journal = createPlanReadingJournal(storage, () => 'before-dispatch');
+    const earlier = journal.remember(account, original);
+    journal.bind(account, earlier, 'resolved block');
+
+    let nextToken = 0;
+    const reopened = createPlanReadingJournal(storage, () => `after-reload-${++nextToken}`);
+    expect(reopened.boundBlock(account, original)).toBe('resolved block');
+    expect(reopened.list(account, first.bookId)).toEqual([{...earlier, resolvedBlockId: 'resolved block'}]);
+    const replacement = reopened.remember(account, original);
+    const alternateLayer = reopened.remember(account, first);
+    const bound = {...original, resolvedBlockId: 'resolved block'};
+    expect(replacement).toEqual({...bound, token: 'after-reload-1'});
+    expect(alternateLayer).toEqual({...bound, layer: 'crash', token: 'after-reload-2'});
+    reopened.bind(account, alternateLayer, 'later review');
+    expect(createPlanReadingJournal(storage).list(account, first.bookId)).toEqual([replacement, alternateLayer]);
+    expect(reopened.completed(account, first.bookId)).toEqual([]);
+  });
+
   it('discards only the matching pending token and keeps any existing completion', () => {
     const storage = memoryStorage();
     let nextToken = 0;

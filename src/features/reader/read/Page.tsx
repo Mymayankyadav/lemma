@@ -4,13 +4,13 @@ import {Link, Navigate, useLocation, useParams} from 'react-router';
 import {authOwner} from '../../../data/authBoundary';
 import {readDeviceSession} from '../../../data/deviceSession';
 import {lastReadingPosition, updateBookProgress} from '../shared/access';
-import {indexSections, resolveReadingVisit, type ReadingPosition, type ProgressChange, type ReaderBook} from '../shared/readingModel';
+import {indexSections, resolveReadingVisit, siblingSections, type ReadingPosition, type ProgressChange, type ReaderBook} from '../shared/readingModel';
 import {getMode} from '../../../data/mode';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import ReaderFrame from './ReaderFrame';
 import ReadingView from './ReadingView';
 import {CrashPlanReading, PlanPage, useCrashPlanNavigation} from '../plan/PlanPage';
-import {rememberCrashPlanReading, resumeCrashPlanReading, saveCrashPlanReading} from '../plan/planData';
+import {canFinishCrashPlanSection, rememberCrashPlanReading, resumeCrashPlanReading, saveCrashPlanReading} from '../plan/planData';
 
 function Empty({message, onRetry}: {message: string; onRetry?: () => void}) {
   return <div className="reader-empty">
@@ -51,7 +51,8 @@ export default function Page() {
     bookQuery.isPending ? <Empty message="Opening book…"/> :
     !book ? <Empty message="Book unavailable."/> :
     !book.sections.length ? <Empty message="This book has no reading sections yet."/> :
-    query.get('plan') === '1' ? <PlanPage key={book.id} book={book} owner={owner} returnTo={returnTo}/> :
+    query.get('plan') === '1' ? <PlanPage key={book.id} book={book} owner={owner} returnTo={returnTo}
+      returnSectionId={resolveReadingVisit(index, book.position, sectionId, readingQuery).section?.id}/> :
     <Visit key={location.key} entry={location.key} book={book} index={index} sectionId={sectionId} query={query}
       focus={(location.state as {readerFocus?: 'layer' | 'heading'} | null)?.readerFocus}
       bookKey={bookKey} queryClient={queryClient}/>}
@@ -73,13 +74,26 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
   // The navigation entry owns the initial position, even as autosaving updates the book cache.
   const [visit] = useState(() => resolveReadingVisit(index, book.position, sectionId, query,
     window.history.state?.readerVisitedTarget === entry));
+  const [finishedInReader, setFinishedInReader] = useState(false);
   const section = visit.section;
+  const planId = query.get('planId'), blockId = query.get('blockId');
   const loadPdf = useCallback(() => liveReader.pdfUrl(book.id), [book.id]);
   const content = useQuery({
     queryKey: [...bookKey, 'section', section?.id, book.structureVersion],
     queryFn: () => liveReader.section(book, section!),
     enabled: !!section,
     refetchOnWindowFocus: false,
+  });
+  const canRead = content.data && (visit.layer === 'original'
+    ? book.pdf || content.data.original.blocks.some(block => block.type !== 'heading')
+    : !!content.data[visit.layer]);
+  const alreadyRead = book.progress.some(row => row.sectionId === section?.id && row.layer === visit.layer && row.state === 'done');
+  // The Reader's ordinary Finish section is disabled for a completed last section. A new plan can review it again.
+  const checkFinish = !!(!finishedInReader && canRead && alreadyRead && planId && blockId && section && !siblingSections(index, section).next);
+  const finishEligibility = useQuery({
+    queryKey: [...bookKey, 'finish-plan-section', planId, blockId, section?.id],
+    queryFn: () => canFinishCrashPlanSection(book.id, planId!, blockId!, section!.id),
+    enabled: checkFinish, staleTime: 0,
   });
   async function savePosition(position: ReadingPosition) {
     queryClient.setQueryData<ReaderBook | null>(bookKey, old => lastReadingPosition(old, position));
@@ -93,19 +107,34 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
     if (saved) queryClient.setQueryData<ReaderBook | null>(bookKey, old => lastReadingPosition(old, saved));
   }
   async function saveProgress(change: ProgressChange) {
-    const intent = rememberCrashPlanReading(book.id, query.get('planId'), query.get('blockId'), change);
+    const intent = rememberCrashPlanReading(book.id, planId, blockId, change);
     const progress = await liveReader.saveProgress(book.id, change);
     queryClient.setQueryData<ReaderBook | null>(bookKey, old => updateBookProgress(old, progress));
-    await saveCrashPlanReading(book.id, query.get('planId'), change, intent);
-    if (change.finished && query.has('planId')) {
-      void queryClient.invalidateQueries({queryKey: ['reader-crash-plan', bookKey[1], book.id]});
+    try {
+      await saveCrashPlanReading(book.id, planId, change, intent);
+    } finally {
+      if (change.finished && planId) {
+        void queryClient.invalidateQueries({queryKey: ['reader-crash-plan', bookKey[1], book.id]});
+      }
     }
   }
+  function saveReaderProgress(change: ProgressChange) {
+    if (!change.finished) return saveProgress(change);
+    setFinishedInReader(true);
+    return saveProgress(change).catch(error => {
+      setFinishedInReader(false);
+      throw error;
+    });
+  }
   if (!section) return <Empty message="This section is no longer in the book."/>;
-  return <CrashPlanReading bookId={book.id} sectionId={section.id} layer={visit.layer}>
+  const finishSection = checkFinish && finishEligibility.isSuccess && finishEligibility.data
+    ? () => saveProgress({sectionId: section.id, layer: visit.layer, seconds: 0, finished: true}) : undefined;
+  const retryFinishEligibility = checkFinish && finishEligibility.isError ? () => {void finishEligibility.refetch();} : undefined;
+  return <CrashPlanReading bookId={book.id} sectionId={section.id} layer={visit.layer} onFinishSection={finishSection}
+    onRetryEligibility={retryFinishEligibility}>
     <ReadingView book={book} index={index} section={section} layer={visit.layer} content={content.data}
       restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
       loadPdf={loadPdf} error={content.isError && !content.data}
-      retry={() => {void content.refetch();}} savePosition={savePosition} saveProgress={saveProgress}/>
+      retry={() => {void content.refetch();}} savePosition={savePosition} saveProgress={saveReaderProgress}/>
   </CrashPlanReading>;
 }

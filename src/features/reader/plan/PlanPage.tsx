@@ -1,19 +1,20 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {Link, useLocation, useNavigate} from 'react-router';
+import {Link, useLocation, useNavigate, useNavigationType} from 'react-router';
 import {ChevronLeft, Clock3} from 'lucide-react';
 import {LemmaError} from '../../../data/api';
 import type {ReaderCheckAnswer, ReaderPlan, ReaderPlanBlock} from '../../../data/reader';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import {LAYER_TITLE, readingProgressKey, sectionPath, type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
 import {
-  applyPlanProgress, buildPlanBlocks, currentPlanBlock, planBudget, planReadingLayer, replanBlocks, type PlanSection,
+  applyPlanProgress, buildPlanBlocks, currentPlanBlock, planBudget, planReadingBlock, planReadingLayer, replanBlocks, type PlanSection,
 } from './planner';
 import {
   completeCrashPlanBlock, createCrashPlan, loadCrashPlanAnswers, loadCrashPlanData, loadCrashPlanQuoteSources, pendingCrashPlanAnswer,
   pendingCrashPlanSave, saveCrashPlanAnswer, updateCrashPlan,
 } from './planData';
 import {isUncertainPlanSave, PlanSaveConflictError} from './planCommands';
+import {canRefreshBookStructure, resolvePlanNavigation, type PlanReadingContext} from './planNavigation';
 import {QuickCheck} from './QuickCheck';
 import {blockHasQuickCheck, cacheCheckAnswer, checkForPlanBlock, isQuickCheckComplete, makeCheckParagraphLinks} from './quickCheckModel';
 import './plan.css';
@@ -31,27 +32,52 @@ type PlanWrite = {
 const dayTime = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
 const stateTitle = {todo: 'To do', doing: 'Reading', done: 'Done', skipped: 'Skipped'};
 
-export function CrashPlanEntry({bookId, sectionId, layer}: {
-  bookId: string; sectionId: string; layer: ReadingLayer;
-}) {
+type PlanEntryProps = {
+  bookId: string;
+  sectionId: string;
+  layer: ReadingLayer;
+  onFinishSection?: () => Promise<void>;
+  onRetryEligibility?: () => void;
+};
+
+export function CrashPlanEntry({bookId, sectionId, layer, onFinishSection, onRetryEligibility}: PlanEntryProps) {
   const {search} = useLocation();
+  const [finishStatus, setFinishStatus] = useState<'idle' | 'saving' | 'done' | 'error'>('idle');
   const query = new URLSearchParams({plan: '1', layer});
   const planId = new URLSearchParams(search).get('planId');
   if (planId) query.set('planId', planId);
   const blockId = new URLSearchParams(search).get('blockId');
   if (blockId) query.set('blockId', blockId);
+
+  async function finishSection() {
+    if (!onFinishSection) return;
+    setFinishStatus('saving');
+    try {
+      await onFinishSection();
+      setFinishStatus('done');
+    } catch {
+      setFinishStatus('error');
+    }
+  }
+
   return <div className="reader-plan-entry">
+    {onFinishSection && <button type="button" className="reader-control reader-plan-finish-section"
+      disabled={finishStatus === 'saving' || finishStatus === 'done'} onClick={() => {void finishSection();}}>
+      {finishStatus === 'saving' ? 'Saving section…' : finishStatus === 'done' ? 'Plan section finished' : 'Finish plan section'}
+    </button>}
     <Link className="reader-control" to={`${sectionPath(bookId, {sectionId})}?${query}`}>
       <Clock3 size={17} aria-hidden="true"/> Crash plan
     </Link>
+    {finishStatus === 'error' && <p className="reader-plan-finish-error" role="alert">This plan section could not be saved. Try again.</p>}
+    {onRetryEligibility && <p className="reader-plan-finish-error" role="alert">Plan progress could not be checked.{' '}
+      <button type="button" className="reader-control" onClick={onRetryEligibility}>Try again</button>
+    </p>}
   </div>;
 }
 
-export function CrashPlanReading({bookId, sectionId, layer, children}: {
-  bookId: string; sectionId: string; layer: ReadingLayer; children: ReactNode;
-}) {
+export function CrashPlanReading({children, ...entry}: PlanEntryProps & {children: ReactNode}) {
   return <div className="reader-plan-entry-layout">
-    <CrashPlanEntry bookId={bookId} sectionId={sectionId} layer={layer}/>
+    <CrashPlanEntry {...entry}/>
     {children}
   </div>;
 }
@@ -59,18 +85,11 @@ export function CrashPlanReading({bookId, sectionId, layer, children}: {
 /** Reader links and keyboard/layer controls share the current book's plan context. */
 export function useCrashPlanNavigation(bookId: string) {
   const {pathname, search} = useLocation();
-  const query = new URLSearchParams(search);
-  const requested = query.get('planId');
-  const blockId = query.get('blockId');
-  const previous = useRef({bookId, planId: requested, blockId});
-  if (previous.current.bookId !== bookId || (requested && requested !== previous.current.planId)) {
-    previous.current = {bookId, planId: requested, blockId};
-  } else if (blockId) previous.current.blockId = blockId;
-  if (query.get('plan') === '1' || !previous.current.planId) return null;
-  if (requested && (blockId || !previous.current.blockId)) return null;
-  if (!requested) query.set('planId', previous.current.planId);
-  if (!blockId && previous.current.blockId) query.set('blockId', previous.current.blockId);
-  return {pathname, search: '?' + query};
+  const navigation = useNavigationType();
+  const previous = useRef<PlanReadingContext | null>(null);
+  const {context, redirectSearch} = resolvePlanNavigation(previous.current, bookId, search, navigation);
+  previous.current = context;
+  return redirectSearch ? {pathname, search: redirectSearch} : null;
 }
 
 function withPlan(path: string, planId: string, blockId: string) {
@@ -175,18 +194,26 @@ function ReadBlock({block, plan, sections}: {
   </div>;
 }
 
-export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner: string | null; returnTo: string}) {
+export function PlanPage({book, owner, returnTo, returnSectionId}: {
+  book: LiveReadingBook; owner: string | null; returnTo: string; returnSectionId?: string;
+}) {
   const {pathname, search} = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const dataKey = useMemo(() => ['reader-crash-plan', owner, book.id, book.structureVersion], [book.id, book.structureVersion, owner]);
   const bookKey = useMemo(() => ['reader-book', owner, book.id], [book.id, owner]);
   // Reading updates a separate cache. Always load its latest progress on return to the plan.
-  const dataQuery = useQuery({queryKey: dataKey, queryFn: async () => {
+  const dataQuery = useQuery({queryKey: dataKey, queryFn: async ({signal}) => {
+    const before = queryClient.getQueryData<LiveReadingBook | null>(bookKey);
     const loaded = await loadCrashPlanData(book);
-    if (loaded.book.structureVersion !== book.structureVersion) {
-      queryClient.setQueryData<LiveReadingBook>(bookKey, previous =>
-        !previous || previous.structureVersion < loaded.book.structureVersion ? loaded.book : previous);
+    if (!signal.aborted && loaded.book.structureVersion !== book.structureVersion) {
+      // Undo can restore a lower token. Only replace the cache revision observed before this load.
+      queryClient.setQueryData<LiveReadingBook | null>(bookKey, previous => {
+        if (!previous || !canRefreshBookStructure(previous.structureVersion, book.structureVersion, loaded.book.structureVersion)) return;
+        return {...loaded.book,
+          position: previous.position !== before?.position ? previous.position : loaded.book.position,
+          progress: previous.progress !== before?.progress ? previous.progress : loaded.book.progress};
+      });
     }
     return loaded;
   }, staleTime: 0, refetchOnMount: 'always'});
@@ -401,9 +428,12 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
   const exam = data?.exams.find(row => row.id === plan?.exam_id);
   const done = blocks.filter(block => block.state === 'done').length;
   const showingPlan = !!plan && !creating;
+  const returnBlock = showingPlan && requested === plan.id && returnSectionId && !new URLSearchParams(search).has('blockId')
+    ? planReadingBlock(blocks, returnSectionId) : undefined;
+  const readingLink = returnBlock ? `${returnTo}&blockId=${encodeURIComponent(returnBlock.id)}` : returnTo;
   return <div className="reader-crash-plan">
     <header className="reader-plan-header">
-      <Link className="reader-control" to={returnTo}><ChevronLeft size={20} aria-hidden="true"/> Back to reading</Link>
+      <Link className="reader-control" to={readingLink}><ChevronLeft size={20} aria-hidden="true"/> Back to reading</Link>
       {showingPlan && <button type="button" className="reader-control" disabled={blocked} onClick={() => {
         setNotice('');
         setCreating(true);

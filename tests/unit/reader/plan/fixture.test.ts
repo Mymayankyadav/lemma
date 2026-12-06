@@ -8,6 +8,7 @@ it.each([
   {emptyAttachedCheckReads: 2},
   {timedTheorem: true},
   {autoAttachCheck: false},
+  {failPlanCompletionResponse: true},
 ])('constructs the crash-plan browser fixture with options %j', async options => {
   const fixture = await crashPlanFixture(options);
   expect(fixture.winding).toBeDefined();

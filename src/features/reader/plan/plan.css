@@ -25,6 +25,19 @@
 
 .reader-plan-entry {
   justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.reader-plan-entry .reader-plan-finish-section {
+  margin-inline-end: auto;
+  color: var(--reader-accent);
+}
+
+.reader-plan-finish-error {
+  flex-basis: 100%;
+  margin: 0 0 var(--v7-space-2);
+  color: var(--v7-role-status-danger-menu);
+  font-size: var(--v7-type-supporting);
 }
 
 .reader-plan-entry .reader-control,

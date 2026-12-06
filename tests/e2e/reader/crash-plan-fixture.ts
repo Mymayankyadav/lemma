@@ -17,10 +17,10 @@ function rows(route: Route, data: unknown[]) {
 
 export async function crashPlanFixture({
   failCreateResponse = false, failAnswerResponseFor = '', emptyAttachedCheckReads = 0,
-  timedTheorem = false, autoAttachCheck = true,
+  timedTheorem = false, autoAttachCheck = true, failPlanCompletionResponse = false,
 }: {
   failCreateResponse?: boolean; failAnswerResponseFor?: string; emptyAttachedCheckReads?: number;
-  timedTheorem?: boolean; autoAttachCheck?: boolean;
+  timedTheorem?: boolean; autoAttachCheck?: boolean; failPlanCompletionResponse?: boolean;
 } = {}) {
   const book = await readerFixture();
   const formula = book.sections.find(section => section.anchor === 'sec:formula')!;
@@ -46,6 +46,7 @@ export async function crashPlanFixture({
   let nextVersion = 10;
   let missingReply = failCreateResponse;
   let missingAnswerReply = failAnswerResponseFor;
+  let missingPlanCompletionReply = failPlanCompletionResponse;
   let missingChecks = emptyAttachedCheckReads;
   const quote = {exact: crashParagraph, prefix: '', suffix: ''};
   const layerBase = {source_id: book.ids.latex, version: 1, author: 'claude', handoff_id: null,
@@ -134,6 +135,11 @@ export async function crashPlanFixture({
         if (p.resource === 'reader_check_answers' && p.target.question_id === missingAnswerReply) {
           missingAnswerReply = '';
           return route.fulfill({status: 503, json: {message: 'Connection interrupted while saving the answer'}});
+        }
+        if (missingPlanCompletionReply && p.resource === 'reader_plans' && p.operation === 'update' &&
+            p.patch.blocks?.some(block => block.state === 'done')) {
+          missingPlanCompletionReply = false;
+          return route.fulfill({status: 503, json: {message: 'Connection interrupted while confirming the finished block'}});
         }
         return route.fulfill({json: receipt});
       }

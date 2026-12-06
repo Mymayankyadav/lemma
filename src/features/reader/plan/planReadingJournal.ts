@@ -1,6 +1,7 @@
 import {READER_LAYERS, type ReadingLayer} from '../shared/readingModel';
 
 type ReadingFinish = {bookId: string; planId: string; blockId: string; sectionId: string; layer: ReadingLayer};
+type ReadingVisit = Omit<ReadingFinish, 'layer'>;
 export type Intent = ReadingFinish & {token: string; resolvedBlockId?: string};
 type JournalStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 type BookJournal = {pending: Intent[]; completed: Intent[]};
@@ -26,13 +27,23 @@ function isIntentList(value: unknown, bookId: string): value is Intent[] {
   return Array.isArray(value) && value.every(entry => isIntent(entry, bookId));
 }
 
-function sameReading(first: ReadingFinish, second: ReadingFinish) {
+function sameVisit(first: ReadingVisit, second: ReadingVisit) {
   return first.bookId === second.bookId && first.planId === second.planId && first.blockId === second.blockId &&
-    first.sectionId === second.sectionId && first.layer === second.layer;
+    first.sectionId === second.sectionId;
+}
+
+function sameReading(first: ReadingFinish, second: ReadingFinish) {
+  return sameVisit(first, second) && first.layer === second.layer;
 }
 
 function sameIntent(first: Intent, second: Intent) {
   return first.token === second.token && sameReading(first, second);
+}
+
+function boundBlock(journal: BookJournal, visit: ReadingVisit) {
+  const completed = journal.completed.find(entry => sameVisit(entry, visit));
+  if (completed) return completed.resolvedBlockId ?? completed.blockId;
+  return journal.pending.find(entry => entry.resolvedBlockId && sameVisit(entry, visit))?.resolvedBlockId;
 }
 
 function decode(raw: string | null, bookId: string): BookJournal {
@@ -87,10 +98,21 @@ export function createPlanReadingJournal(storage: JournalStorage, newToken: () =
   return {
     list(accountKey: string, bookId: string) {return read(accountKey, bookId).pending;},
     completed(accountKey: string, bookId: string) {return read(accountKey, bookId).completed;},
+    boundBlock(accountKey: string, visit: ReadingVisit) {return boundBlock(read(accountKey, visit.bookId), visit);},
+    bind(accountKey: string, visit: ReadingVisit, blockId: string) {
+      const journal = read(accountKey, visit.bookId);
+      const resolvedBlockId = boundBlock(journal, visit) ?? blockId;
+      if (!isIdentifier(resolvedBlockId)) throw new Error('The crash plan reading finish is invalid.');
+      const pending = journal.pending.map(entry => sameVisit(entry, visit) && !entry.resolvedBlockId
+        ? {...entry, resolvedBlockId} : entry);
+      if (pending.some((entry, index) => entry !== journal.pending[index])) save(accountKey, visit.bookId, {...journal, pending});
+    },
     remember(accountKey: string, {bookId, planId, blockId, sectionId, layer}: ReadingFinish): Intent {
-      const intent = {bookId, planId, blockId, sectionId, layer, token: newToken()};
-      if (!isIntent(intent, bookId)) throw new Error('The crash plan reading finish is invalid.');
+      const visit = {bookId, planId, blockId, sectionId};
       const journal = read(accountKey, bookId);
+      const resolvedBlockId = boundBlock(journal, visit);
+      const intent = {...visit, layer, token: newToken(), ...(resolvedBlockId ? {resolvedBlockId} : {})};
+      if (!isIntent(intent, bookId)) throw new Error('The crash plan reading finish is invalid.');
       const pending = journal.pending.filter(entry => !sameReading(entry, intent));
       save(accountKey, bookId, {...journal, pending: [...pending, intent]});
       return intent;

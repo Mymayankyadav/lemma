@@ -2,12 +2,14 @@ import {LemmaError} from '../../../data/api';
 import type {
   ReaderCheckAnswer, ReaderCommand, ReaderPlan, ReaderReceipt,
 } from '../../../data/reader';
+import type {Intent} from './planReadingJournal';
 
 export type CrashPlanDraft = Pick<ReaderPlan, 'goal' | 'ends_at' | 'minutes' | 'blocks' | 'exam_id'>;
 export type CrashPlanPatch = Partial<CrashPlanDraft>;
 export type PlanIdentity = {key: string; verify: () => void};
 export type PendingCheckAnswer = {answer: ReaderCheckAnswer['answer']; retry: () => Promise<ReaderCheckAnswer>};
-type PendingWrite = {input: string; command: ReaderCommand};
+type ReadingCompletion = {intent: Intent; blockId: string};
+type PendingWrite = {input: string; command: ReaderCommand; reading?: ReadingCompletion};
 type Dependencies = {
   command: (command: ReaderCommand) => Promise<ReaderReceipt>;
   identity: () => PlanIdentity;
@@ -31,7 +33,8 @@ export function createPlanCommands({command, identity, newId}: Dependencies) {
   const pending = new Map<string, PendingWrite>();
 
   async function issue(
-    account: PlanIdentity, key: string, input: unknown, make: () => ReaderCommand, replay?: PendingWrite,
+    account: PlanIdentity, key: string, input: unknown, make: () => ReaderCommand,
+    {replay, reading}: {replay?: PendingWrite; reading?: ReadingCompletion} = {},
   ) {
     account.verify();
     const scopedKey = JSON.stringify([account.key, key]);
@@ -40,7 +43,7 @@ export function createPlanCommands({command, identity, newId}: Dependencies) {
     if (!replay && previous && previous.input !== serialized) {
       throw new Error('Retry the previous save before changing it. Its response has not arrived yet.');
     }
-    const work = replay ?? previous ?? {input: serialized, command: structuredClone(make())};
+    const work = replay ?? previous ?? {input: serialized, command: structuredClone(make()), reading};
     // Recovery retains the original envelope even after it settles. It must not displace a newer pending write.
     if (!replay || !previous) pending.set(scopedKey, work);
     const settle = () => {
@@ -66,6 +69,10 @@ export function createPlanCommands({command, identity, newId}: Dependencies) {
     return changed;
   }
 
+  function retry(account: PlanIdentity, key: string, work: PendingWrite) {
+    return issue(account, key, JSON.parse(work.input), () => work.command, {replay: work});
+  }
+
   return {
     clear() { pending.clear(); },
     pendingPlan(bookId: string) {
@@ -73,13 +80,19 @@ export function createPlanCommands({command, identity, newId}: Dependencies) {
       account.verify();
       for (const [scopedKey, work] of pending) {
         const [owner, key] = JSON.parse(scopedKey) as [string, string];
-        if (owner !== account.key || work.command.resource !== 'reader_plans' ||
+        if (owner !== account.key || work.reading || work.command.resource !== 'reader_plans' ||
           work.command.target.source_id !== bookId) continue;
-        return {
-          retry: () => issue(account, key, JSON.parse(work.input), () => work.command, work),
-        };
+        return {retry: () => retry(account, key, work)};
       }
       return null;
+    },
+    pendingReading(bookId: string, planId: string) {
+      const account = identity();
+      account.verify();
+      const key = 'plan:' + planId;
+      const work = pending.get(JSON.stringify([account.key, key]));
+      if (!work?.reading || work.command.target.source_id !== bookId) return null;
+      return {reading: work.reading, retry: () => retry(account, key, work)};
     },
     pendingAnswer(bookId: string, checkId: string, questionId: string): PendingCheckAnswer | undefined {
       const account = identity();
@@ -91,7 +104,7 @@ export function createPlanCommands({command, identity, newId}: Dependencies) {
         return {
           answer: structuredClone(issued.patch.answer),
           async retry() {
-            const saved = await issue(account, key, JSON.parse(work.input), () => issued, work);
+            const saved = await issue(account, key, JSON.parse(work.input), () => issued, {replay: work});
             return {source_id: bookId, check_id: checkId, question_id: questionId,
               answer: structuredClone(issued.patch.answer), ...saved};
           },
@@ -106,12 +119,12 @@ export function createPlanCommands({command, identity, newId}: Dependencies) {
       }));
       return {...structuredClone(draft), source_id: bookId, ...saved};
     },
-    async update(plan: ReaderPlan, patch: CrashPlanPatch): Promise<ReaderPlan> {
+    async update(plan: ReaderPlan, patch: CrashPlanPatch, reading?: ReadingCompletion): Promise<ReaderPlan> {
       const account = identity();
       const saved = await issue(account, 'plan:' + plan.id, {version: plan.version, patch}, () => ({
         operationId: newId(), resource: 'reader_plans', operation: 'update',
         target: {source_id: plan.source_id, id: plan.id}, expectedVersion: plan.version, patch,
-      }));
+      }), {reading});
       return {...structuredClone(plan), ...structuredClone(patch), ...saved};
     },
     async answer(

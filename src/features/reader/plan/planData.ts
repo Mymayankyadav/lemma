@@ -3,12 +3,12 @@ import {LemmaError} from '../../../data/api';
 import {readDeviceSession} from '../../../data/deviceSession';
 import {getExamApi} from '../../../data/exam/queries';
 import {
-  reader, type ReaderCheckAnswer, type ReaderPage, type ReaderPageRequest,
+  reader, type ReaderCheckAnswer, type ReaderPage, type ReaderPageRequest, type ReaderPlan,
 } from '../../../data/reader';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import {type ProgressChange, type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
 import {countSectionTheorems, finishPlanReading, planLayerSections, planReadingBlock, type PlanSection} from './planner';
-import {createPlanCommands, PlanSaveConflictError, type PlanIdentity} from './planCommands';
+import {createPlanCommands, PlanSaveConflictError, type CrashPlanPatch, type PlanIdentity} from './planCommands';
 import {examSectionIds} from './examSections';
 import {planChecksMissing} from './quickCheckModel';
 import {createPlanReadingJournal, type Intent} from './planReadingJournal';
@@ -125,7 +125,6 @@ onAccountChange(user => {
   commandOwner = user?.id;
 });
 export const createCrashPlan = commands.create;
-export const updateCrashPlan = commands.update;
 export const saveCrashPlanAnswer = commands.answer;
 export const pendingCrashPlanAnswer = commands.pendingAnswer;
 
@@ -135,6 +134,49 @@ const readingJournal = createPlanReadingJournal({
   removeItem: key => sessionStorage.removeItem(key),
 });
 const readingRestores = new Map<string, Promise<void>>();
+
+type ReadingRecovery = NonNullable<ReturnType<typeof commands.pendingReading>>;
+
+async function recoverReadingUpdate(identity: PlanIdentity, pending: ReadingRecovery) {
+  try {await pending.retry();}
+  catch (error) {
+    if (error instanceof PlanSaveConflictError) return;
+    throw error;
+  }
+  identity.verify();
+  const {intent, blockId} = pending.reading;
+  readingJournal.acknowledge(identity.key, intent, blockId);
+}
+
+export async function updateCrashPlan(plan: ReaderPlan, patch: CrashPlanPatch) {
+  const identity = account();
+  for (;;) {
+    identity.verify();
+    const pending = commands.pendingReading(plan.source_id, plan.id);
+    if (!pending) return commands.update(plan, patch);
+    await recoverReadingUpdate(identity, pending);
+  }
+}
+
+function targetForReading(identity: PlanIdentity, plan: ReaderPlan, visit: Parameters<typeof readingJournal.boundBlock>[1]) {
+  const binding = readingJournal.boundBlock(identity.key, visit);
+  return binding ? plan.blocks.find(block => block.id === binding && block.section_ids.includes(visit.sectionId)) :
+    planReadingBlock(plan.blocks, visit.sectionId, visit.blockId);
+}
+
+export async function canFinishCrashPlanSection(bookId: string, planId: string, blockId: string, sectionId: string) {
+  const identity = account();
+  const plans = await all(identity, request => reader.listPlans(bookId, request));
+  identity.verify();
+  const plan = plans.find(row => row.id === planId);
+  const target = plan && targetForReading(identity, plan, {bookId, planId, blockId, sectionId});
+  if (!target || target.state === 'done' || target.state === 'skipped') return false;
+  const readLayers = new Set(readingJournal.completed(identity.key, bookId).filter(entry => entry.planId === planId &&
+    (entry.resolvedBlockId ?? entry.blockId) === target.id && entry.sectionId === sectionId).map(entry => entry.layer));
+  if (!readLayers.size) return true;
+  const progress = await all(identity, request => reader.listProgress(bookId, request));
+  return !progress.some(row => row.section_id === sectionId && readLayers.has(row.layer) && row.status === 'done');
+}
 
 export function rememberCrashPlanReading(bookId: string, planId: string | null, blockId: string | null, change: ProgressChange) {
   if (!planId || !blockId || !change.finished) return undefined;
@@ -147,32 +189,37 @@ export async function saveCrashPlanReading(bookId: string, planId: string | null
     throw new Error('The reading finish belongs to a different plan block.');
   }
   const identity = account();
+  const reading = intent;
   function acknowledged(blockId?: string) {
     identity.verify();
-    if (intent) {
-      if (blockId) readingJournal.acknowledge(identity.key, intent, blockId);
-      else readingJournal.discard(identity.key, intent);
-    }
+    if (blockId) readingJournal.acknowledge(identity.key, reading, blockId);
+    else readingJournal.discard(identity.key, reading);
   }
-  for (let attempt = 0; attempt < 2; attempt++) {
+  let conflicts = 0;
+  for (;;) {
     const plans = await all(identity, request => reader.listPlans(bookId, request));
+    identity.verify();
+    // The read can already see a committed completion whose reply never arrived. Replay its
+    // envelope before acknowledging the intent or treating the plan as ready for another edit.
+    const pending = commands.pendingReading(bookId, planId);
+    if (pending) {
+      await recoverReadingUpdate(identity, pending);
+      continue;
+    }
     const plan = plans.find(row => row.id === planId);
     if (!plan) return acknowledged();
-    // Next may carry the previous block's URL context into a new section. Once resolved,
-    // retain that binding so leaving the same section again cannot finish a later review.
-    const binding = readingJournal.completed(identity.key, bookId).find(entry =>
-      entry.planId === planId && entry.blockId === intent.blockId && entry.sectionId === change.sectionId && entry.layer === change.layer);
-    const target = binding ? plan.blocks.find(block => block.id === (binding.resolvedBlockId ?? binding.blockId)) :
-      planReadingBlock(plan.blocks, change.sectionId, intent.blockId);
-    if (!target || !target.section_ids.includes(change.sectionId)) return acknowledged();
+    const target = targetForReading(identity, plan, reading);
+    if (!target) return acknowledged();
+    // Keep the navigation target across a lost reply, reload, or layer change.
+    readingJournal.bind(identity.key, reading, target.id);
     const blocks = finishPlanReading(plan.blocks, change.sectionId, target.id);
     if (blocks.every((block, index) => block === plan.blocks[index])) return acknowledged(target.id);
     try {
-      await commands.update(plan, {blocks});
+      await commands.update(plan, {blocks}, {intent: reading, blockId: target.id});
       return acknowledged(target.id);
     } catch (error) {
       // A newly attached check or a skipped block must be respected before repeating the state change.
-      if (!(error instanceof PlanSaveConflictError) || attempt === 1) throw error;
+      if (!(error instanceof PlanSaveConflictError) || ++conflicts === 2) throw error;
     }
   }
 }

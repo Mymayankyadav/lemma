@@ -27,6 +27,8 @@ const {blockHasQuickCheck, cacheCheckAnswer, canSaveCheckAnswer, checkForPlanBlo
   await import('../../src/features/reader/plan/quickCheckModel.ts');
 const {DocumentBuilder} = await import('../../src/reader/doc/document.ts');
 const {buildMarkdown} = await import('../../src/reader/doc/markdown.ts');
+const {registerPlanNavigationCases} = await import('../unit/reader/plan/navigation-fixture.ts');
+registerPlanNavigationCases(test);
 
 const id = n => '88888888-8888-4888-8888-' + String(n).padStart(12, '0');
 const now = Date.parse('2026-12-06T10:00:00Z');
