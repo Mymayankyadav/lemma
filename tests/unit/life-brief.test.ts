@@ -65,6 +65,15 @@ it('shows upcoming calendar and Life items and keeps source text out of the cont
   expect(narrativePrompt(report)).not.toContain('Private');
 });
 
+it('keeps a date-only seminar visible through its local day', () => {
+  const report = briefRules({period: 'morning', now, zone, due: 0, entries: [], daily: [], blocks: [], rows: [
+    {...life('previous-local-day', 'deadline', '2026-11-02T04:59:00Z'), schedule_precision: 'date'},
+    {...life('today-without-time', 'seminar', '2026-11-02T14:00:00Z'), schedule_precision: 'date'},
+    {...life('already-ended', 'seminar', '2026-11-02T14:30:00Z'), schedule_precision: 'exact'},
+    {...life('upcoming', 'seminar', '2026-11-02T15:30:00Z'), schedule_precision: 'exact'},
+  ]});
+  expect(report.events.map(row => row.id)).toEqual(['today-without-time', 'upcoming']);
+});
 
 it('Morning uses the last completed device day when today has no screen aggregate', () => {
   const brief = briefRules({period: 'morning', now, zone, due: 4, blocks: [], rows: [], entries: [

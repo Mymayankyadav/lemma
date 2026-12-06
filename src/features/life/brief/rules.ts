@@ -62,7 +62,9 @@ export function briefRules(facts: Facts) {
     period: facts.period, first, today, daily, logged: daily.reduce((sum, day) => sum + day.study, 0),
     due: Math.max(0, facts.due),
     averageSleep, averageStudyOnSleepDays, sleepDays: sleep.length, comparison, calendar, deliveries,
-    events: facts.period === 'morning' ? events.filter(row => row.schedule_precision === 'unknown' || Date.parse(row.occurred_at) >= current) : events,
+    // Date-only rows already passed the civil-day range check. Their stored time is a placeholder.
+    events: facts.period === 'morning' ? events.filter(row => row.schedule_precision === 'unknown' ||
+      row.schedule_precision === 'date' || Date.parse(row.occurred_at) >= current) : events,
   };
 }
 
