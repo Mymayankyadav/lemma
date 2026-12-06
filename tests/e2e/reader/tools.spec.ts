@@ -416,17 +416,17 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await press(reading(page).getByRole('button', {name: 'Highlight yellow', exact: true}));
     await expect.poll(() => [...fixture.marks.values()].find(mark => mark.kind === 'highlight')?.anchor.exact).toBe('The winding number');
 
-    const quote = await page.locator('.reader-section').evaluate(element => {
+    await page.locator('.reader-section').evaluate(element => {
       const heading = element.querySelector('h1')!;
       const paragraph = element.querySelector('.reader-paragraph')!;
       const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
       const end = walker.nextNode()!;
       const range = document.createRange(); range.setStart(heading, 0); range.setEnd(end, 8);
       const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
-      return heading.textContent + ' ' + end.textContent!.slice(0, 8);
     });
     await press(reading(page).getByRole('group', {name: 'Mark selected text'}).getByRole('button', {name: 'Bookmark', exact: true}));
-    await expect.poll(() => [...fixture.marks.values()].find(mark => mark.kind === 'bookmark')?.anchor.exact).toBe(quote);
+    await expect.poll(() => [...fixture.marks.values()].find(mark => mark.kind === 'bookmark')?.anchor.exact)
+      .toBe('The winding number Definition 1.2 Winding number For a cl');
     if (!layout.touch) await page.setViewportSize({width: 390, height: 844});
     await page.reload();
     await expect.poll(() => page.evaluate(() => {

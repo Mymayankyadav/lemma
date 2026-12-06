@@ -25,7 +25,7 @@
   gap: var(--v7-space-2);
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: calc(var(--v7-z-base) + 1);
   padding: 4px var(--v7-space-3);
   background: var(--reader-card);
   border-block-end: 1px solid var(--reader-rule);

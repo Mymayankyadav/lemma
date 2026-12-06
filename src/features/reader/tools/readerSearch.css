@@ -83,9 +83,14 @@
   overflow-wrap: anywhere;
 }
 
-.reader-search-results button:hover,
 .reader-search-results button:focus-visible {
   background: var(--reader-search-highlight);
+}
+
+@media (hover: hover) {
+  .reader-search-results button:hover {
+    background: var(--reader-search-highlight);
+  }
 }
 
 .reader-search-source {
