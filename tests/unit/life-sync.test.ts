@@ -64,6 +64,11 @@ describe('Life source fixtures', () => {
   });
 
   it.each([
+    'The venue for the seminar is 12 Example Parade, Exampleton.',
+    'The location of the meeting is 18 Sample Promenade, Exampletown.',
+    'The venue of our algebraic topology workshop will be 26 Example Quadrant, Sample City.',
+    'Location for the annual 3D printing workshop: 14 Orchard Quadrant, Sampletown.',
+    'The location for the visiting-speaker colloquium is now 42 Example Parade, Sampleton.',
     'Seminar location: 10 Example Parade, Sampleton.',
     'Seminar venue: 6 Sample Promenade, Exampletown.',
     'Meeting location is 42 Example Quadrant, Sample City.',
@@ -169,6 +174,7 @@ describe('Life source fixtures', () => {
   });
 
   it.each([
+    ['Notice', 'Use the code a9R7Xv when prompted to sign in.', 'a9R7Xv'],
     ['Account update', 'Sign in with the code xkpfzr.', 'xkpfzr'],
     ['Account update', 'Use xkpfzr to sign in to your account.', 'xkpfzr'],
     ['Account update', 'Use xkp fzr to sign in to your account.', 'xkp fzr'],
@@ -240,6 +246,52 @@ describe('Life source fixtures', () => {
     expect(redactMail(snippet)).not.toContain(credential);
   });
 
+  it.each(['a9R7Xv', 'xkpfzr', 'xkp fzr', 'qz mn pv', '482 731', '482731 abR', '“to in at”'])(
+    'keeps request conditions outside the literal credential: %s', credential => {
+      for (const [subject, snippet] of [
+        ['Notice', 'Use the code ' + credential + ' when prompted to sign in.'],
+        ['Notice', 'Use ' + credential + ' when you are prompted to sign in.'],
+        ['Notice', 'Type ' + credential + ' when asked to verify your email address.'],
+        ['Notice', 'Provide ' + credential + ' upon request to confirm your account.'],
+        ['Notice', 'Use ' + credential + ' in the app when prompted to sign in.'],
+        ['Notice', 'Use ' + credential + ', if you’re asked to log in.'],
+        ['Notice', 'Use this code when prompted to sign in: ' + credential + '.'],
+        ['Notice', 'Your access token is ' + credential + ', keep this window open.'],
+        ['Notice', 'Your access token is ' + credential + ' (valid for ten minutes).'],
+        ['Sign in required', 'Enter ' + credential + ' when prompted.'],
+        ['Your authorization token', '(' + credential + ') when asked.'],
+      ]) {
+        const item = indexGmail({id: 'fixture-conditional-credential', internalDate: String(fixedNow.getTime()),
+          labelIds: ['IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+        expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '',
+          mail: {sender: 'Gmail', important: false}});
+        expect(JSON.stringify(item)).not.toContain(credential);
+        expect(item?.event).toBeUndefined();
+        if (subject === 'Notice') expect(redactMail(snippet)).toBe('[security code]');
+      }
+    });
+
+  it.each(['Lemma', 'Example University', 'Workspace Cloud 2', 'École Exemple', 'workspace.example.invalid'])(
+    'recognizes named sign-in destinations in code and link instructions: %s', destination => {
+      const link = 'https://example.invalid/go/Q29XNG';
+      for (const purpose of ['Sign into ' + destination, 'Log in to ' + destination]) {
+        for (const [subject, snippet, secret] of [
+          ['Notice', purpose + ': ' + link, link],
+          ['Notice', purpose + ' with xkpfzr.', 'xkpfzr'],
+          ['Notice', 'Your code to ' + purpose + ' is xkpfzr.', 'xkpfzr'],
+          ['Notice', 'Use this link to ' + purpose + ': ' + link, link],
+          [purpose, 'Enter xkpfzr.', 'xkpfzr'],
+          [purpose, link, link],
+        ]) {
+          const item = indexGmail({id: 'fixture-named-authentication', internalDate: String(fixedNow.getTime()),
+            labelIds: ['IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+          expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '', mail: {important: false}});
+          expect(JSON.stringify(item)).not.toContain(secret);
+          if (subject === 'Notice') expect(redactMail(snippet)).toBe('[security code]');
+        }
+      }
+    });
+
   it.each(['xkpfzr', 'XmPqR', 'bvt', 'éclzt', 'br-kln', 'az.dev', 'xkp fzr', 'qz mn pv', 'écl zrt', 'b7t z2n'])(
     'protects literal authentication values independently of casing or grouping: %s', credential => {
       for (const [subject, snippet] of [
@@ -293,6 +345,14 @@ describe('Life source fixtures', () => {
     'To sign in, enter full name before the timer expires.',
     'To sign in, enter email address before it expires.',
     'To sign in, enter date of birth before the timer expires.',
+    'Use your phone when prompted to sign in.',
+    'Sign in with your school account if prompted.',
+    'Use an authenticator app upon request to sign in.',
+    'To sign in, enter user name when prompted.',
+    'Use the code when prompted to sign in.',
+    'Use the code displayed in the app when prompted to sign in.',
+    'Your access token is available when requested.',
+    'Your access token is stored encrypted when requested.',
   ])('preserves sign-in methods and value-free references: %s', prefix => {
     const snippet = prefix + ' Seminar December 8, 2026 at 16:00.';
     const item = indexGmail({id: 'fixture-authentication-method', internalDate: String(fixedNow.getTime()),
@@ -322,6 +382,8 @@ describe('Life source fixtures', () => {
       'To sign in, click ' + link + '.',
       'Sign in using this link: ' + link + '.',
       'Open ' + link + ' in your browser to sign in.',
+      'Open ' + link + ' when prompted to sign in.',
+      'Use this link when prompted to sign in: ' + link,
       'Your sign-in link is below.\n' + link,
       'Account verification URL: ' + link + '.',
       link + ' — your sign-in link.',
@@ -355,6 +417,8 @@ describe('Life source fixtures', () => {
     'Public link: https://library.example.invalid/notes.\nSign in to RSVP.',
     'Sign in to RSVP:\nReading https://library.example.invalid/notes.',
     'Sign in to your account; the worksheet is https://library.example.invalid/notes.',
+    'Open https://library.example.invalid/notes. Sign in when prompted to RSVP.',
+    'Use https://library.example.invalid/notes when prompted to find the reading. Sign in to RSVP.',
   ])('preserves public reading links beside independent sign-in reminders: %s', prefix => {
     const snippet = prefix + ' Seminar December 8, 2026 at 16:00.';
     const item = indexGmail({id: 'fixture-public-link', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
@@ -484,6 +548,11 @@ describe('Life source fixtures', () => {
     'Seminar location: 2026-12-08 at 16:00.',
     'Your 2-step verification number: 2026-12-08 at 16:00.',
     'Your verification number: DECEMBER 8, 2026 at 16:00.',
+    'The venue for the seminar is Zoom.',
+    'The location of the meeting is ID 481726 in Google Meet.',
+    'The venue for the workshop is 10 breakout rooms, Zoom.',
+    'The location of the seminar handout is 12 Project Examples.',
+    'The venue for the workshop has changed. There are 12 sample handouts.',
   ])('retains ordinary references and dates beside new authentication and venue labels: %s', prefix => {
     const snippet = prefix + ' Seminar December 8, 2026 at 16:00.';
     const item = indexGmail({id: 'fixture-label-control', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
@@ -668,6 +737,39 @@ describe('Life source fixtures', () => {
     expect(item?.at).toBeUndefined();
     expect(calendarFinding('Due diligence seminar', 'December 8, 2026 at 4 pm.', fixedNow))
       .toMatchObject({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
+  });
+
+  it.each(['2026-12-08', 'December 8, 2026', '8 Dec 2026'])(
+    'preserves exact times after comma-separated dates: %s', date => {
+      for (const join of [', at ', ',at ', ', ', ' , at ']) {
+        const snippet = 'Seminar on ' + date + join + '16:00.';
+        const expected = {kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}};
+        expect(calendarFinding('Notice', snippet, fixedNow)).toEqual(expected);
+        expect(calendarFinding(snippet, '', fixedNow)).toEqual(expected);
+        expect(calendarFinding('Deadline', 'Submit by ' + date + join + '16:00.', fixedNow))
+          .toEqual({...expected, kind: 'deadline'});
+        const item = indexGmail({id: 'fixture-comma-time', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+          snippet, payload: {headers: [{name: 'Subject', value: 'Notice'}]}}, fixedNow);
+        expect(item).toMatchObject({...expected, summary: snippet, mail: {important: true}});
+        expect(redactMail(snippet)).toBe(snippet);
+      }
+    });
+
+  it('keeps comma times precise with offsets and compatible evidence but retains ambiguity', () => {
+    expect(calendarFinding('Seminar', '2026-12-08, at 16:00+05:30.', fixedNow))
+      .toEqual({kind: 'seminar', at: '2026-12-08T10:30:00.000Z'});
+    expect(calendarFinding('Seminar', 'December 8, 2026, at 4 pm GMT+05:30.', fixedNow))
+      .toEqual({kind: 'seminar', at: '2026-12-08T10:30:00.000Z'});
+    expect(calendarFinding('Seminar on 2026-12-08', '2026-12-08, at 16:00.', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
+    for (const snippet of ['Seminar on 2026-12-08, at 16:00 EST.', 'Seminar on 2026-12-08, at the library.']) {
+      expect(calendarFinding('Notice', snippet, fixedNow))
+        .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: null}});
+    }
+    expect(calendarFinding('Notice', 'Seminar on 2026-12-08, at 16:00. Seminar on 2026-12-08, at 17:00.', fixedNow))
+      .toEqual({kind: 'seminar'});
+    expect(redactMail('Seminar on 2026-12-08, at 16:00. Call 555-0101.'))
+      .toBe('Seminar on 2026-12-08, at 16:00. Call [phone or account number].');
   });
 
   it('associates dates in the same clause and preserves explicit calendar offsets', () => {

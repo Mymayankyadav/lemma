@@ -59,8 +59,9 @@ function safeText(text: string, keepLines = false): string {
 
 const months = ['january','february','march','april','may','june','july','august','september','october','november','december'];
 const monthPattern = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
-const isoPattern = String.raw`\b(20\d{2}-\d\d-\d\d)(?:(?:T|\s+(?:at\s+)?)([0-2]?\d:[0-5]\d)(?::[0-5]\d)?(?:\s*(am|pm|a\.m\.|p\.m\.)(?![A-Za-z]))?(Z|[+-]\d\d:\d\d)?)?`;
-const writtenPattern = String.raw`\b(?:(${monthPattern})\.?\s+(\d{1,2})|(\d{1,2})\s+(${monthPattern})\.?)(?:,)?\s+(20\d{2})\b(?:\s+(?:at\s+)?(?:(\d{1,2}):([0-5]\d)(?:\s*(am|pm|a\.m\.|p\.m\.))?|(\d{1,2})\s*(am|pm|a\.m\.|p\.m\.)))?`;
+const dateTimeJoin = String.raw`(?:\s*,\s*|\s+)(?:at\s+)?`;
+const isoPattern = String.raw`\b(20\d{2}-\d\d-\d\d)(?:(?:T|${dateTimeJoin})([0-2]?\d:[0-5]\d)(?::[0-5]\d)?(?:\s*(am|pm|a\.m\.|p\.m\.)(?![A-Za-z]))?(Z|[+-]\d\d:\d\d)?)?`;
+const writtenPattern = String.raw`\b(?:(${monthPattern})\.?\s+(\d{1,2})|(\d{1,2})\s+(${monthPattern})\.?)(?:,)?\s+(20\d{2})\b(?:${dateTimeJoin}(?:(\d{1,2}):([0-5]\d)(?:\s*(am|pm|a\.m\.|p\.m\.))?|(\d{1,2})\s*(am|pm|a\.m\.|p\.m\.)))?`;
 
 const credentialLabel = String.raw`\b(?:passwords?|otps?|pins?|passcodes?|cvv|cvc|(?:credit|debit) card numbers?|(?:verification|security|confirmation|authentication|authenticator|one[- ]time|log[- ]?in|sign[- ]?in|reset|two[- ]factor|2fa|mfa) codes?)\b`;
 const credentialReference = new RegExp(credentialLabel, 'i');
@@ -68,24 +69,38 @@ const labelledCredential = new RegExp(credentialLabel +
   String.raw`(?:[\s:=#-]+(?:code|is|number)\b){0,2}[\s:=#-]*\p{Nd}{3,10}(?!\p{Nd})`, 'giu');
 // Date text stays a date even after a value-bearing authentication label.
 const challengeDate = String.raw`(?:20\d{2}-\d\d-\d\d|(?:${monthPattern})\.?\s+\d{1,2},?\s+20\d{2}|\d{1,2}\s+(?:${monthPattern})\.?,?\s+20\d{2})(?!\d)`;
+// Share boundaries with validation so a reference after a grouped literal
+// cannot make the parser reject the real credential that precedes it.
+const nonLiteralCredentialWord = String.raw`(?:you|she|her|him|who|this|that|these|those|them|they|here|there|above|below|following|what|which|whom|where|when|whose|your|ours|theirs|from|with|and|the|please|will|use|enter|code|token|number|available|unavailable|valid|invalid|active|inactive|enabled|disabled|pending|ready|required|optional|visible|hidden|stored|encrypted|expired|revoked|rotated|regenerated|renewed|generated|expires?|expiring|changes?|rotates?|displayed|printed|shown|given|sent|received|provided|issued|saved|protected|case[- ]?(?:in)?sensitive)`;
 const challengePart = String.raw`[\p{L}\p{Nd}]{2,8}`;
-const groupedConnector = String.raw`(?:and|as|are|at|before|by|for|from|in|is|it|on|or|the|to|via|we|will|with|may|must|can|could|should|would|has|have|was|were|you|your|which|that|this)`;
-const unquotedChallengePart = String.raw`(?!(?:${groupedConnector})\b)${challengePart}`;
+const conditionalIntro = String.raw`(?:when|if|once|as)`;
+const requestIntro = String.raw`(?:on|upon)`;
+const groupedConnector = String.raw`(?:${conditionalIntro}|${requestIntro}|and|are|at|before|by|for|from|in|is|it|or|the|to|via|we|will|with|may|must|can|could|should|would|has|have|was|were|you|your|which|that|this)`;
+const unquotedChallengePart = String.raw`(?!(?:${groupedConnector}|${nonLiteralCredentialWord})(?![\p{L}\p{M}\p{Nd}]))${challengePart}`;
 const quotedChallengeGroups = String.raw`(?<=["'“‘«‹][ \t]*)(?:${challengePart}[ \t]+){1,3}${challengePart}(?=[ \t]*["'”’»›])`;
 const groupedChallenge = String.raw`(?:${quotedChallengeGroups}|(?:${unquotedChallengePart}[ \t]+){1,3}${unquotedChallengePart})`;
-const challengeToken = String.raw`(?<![\p{L}\p{Nd}])(?!(?:${challengeDate}))((?:\p{Nd}[ \p{Pd}−]?){4,9}\p{Nd}|${groupedChallenge}|[\p{L}\p{Nd}._+-]{3,128})(?![\p{L}\p{Nd}])["'“”‘’«»‹›]*`;
-const codePunctuation = String.raw`[\s:=#\p{Pd}−"'“”‘’«»‹›]*`;
+const challengeToken = String.raw`(?<![\p{L}\p{Nd}])(?!(?:${challengeDate}))((?:\p{Nd}[ \p{Pd}−]?){4,9}\p{Nd}|${groupedChallenge}|[\p{L}\p{Nd}._+-]{3,128})(?![\p{L}\p{Nd}])[)"'“”‘’«»‹›]*`;
+const codePunctuation = String.raw`[\s:=#\p{Pd}−("'“”‘’«»‹›]*`;
 const codeConnector = codePunctuation + String.raw`(?:(?:is|are|as)\b` + codePunctuation + ')?';
 const authenticationEvent = String.raw`(?:(?:account|new|recent)\s+)?(?:sign|log)[\p{Pd} ]?in(?:\s+(?:attempt|request|activity))?`;
 const authenticationTarget = String.raw`(?:${authenticationEvent}|account|identity|e-?mail(?:\s+address)?|phone(?:\s+number)?|mobile(?:\s+number)?)`;
 const authNamedNoun = String.raw`(?:(?:your|the|this|my|our|an?)\s+)?(?:\p{L}[\p{L}\p{Nd}.'’-]{0,24}\s+){0,2}`;
-const authenticationDestination = String.raw`${authNamedNoun}(?:account|app|dashboard|portal|profile|site|website|workspace)\b`;
+const authServiceHost = String.raw`(?:[\p{L}\p{Nd}](?:[\p{L}\p{M}\p{Nd}-]{0,61}[\p{L}\p{Nd}])?\.){1,5}\p{L}[\p{L}\p{M}\p{Nd}-]{1,31}\b`;
+const authServiceName = String.raw`\p{L}[\p{L}\p{M}\p{Nd}\p{Pd}'’]{0,31}(?:[ \t]+(?!(?:is|are|as|with|in|into|on|via|using|through|within|and|but|or|then|to|for)\b)[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}\p{Pd}'’]{0,31}){0,3}\b`;
+const loginGoal = String.raw`(?:rsvp|(?:re)?register|(?:re)?submit|attend|book|browse|check|choose|claim|complete|continue|download|find|follow|get|go|join|learn|open|pay|read|reply|reserve|return|review|save|see|send|share|start|take|upload|use|verify|view|watch)\b`;
+const namedAccountDestination = String.raw`(?:${authServiceName}|${authNamedNoun}(?:account|app|dashboard|portal|profile|site|website|workspace)\b)`;
+const authenticationDestination = String.raw`(?:${authServiceHost}|${namedAccountDestination})`;
+const spacedAuthenticationDestination = String.raw`(?:${authServiceHost}|(?!(?:${loginGoal}))${namedAccountDestination})`;
 const authenticationChannelPhrase = String.raw`\s+(?:in(?:to)?|on|within|via|through|using)\s+${authNamedNoun}(?:app|browser|dashboard|device|field|form|page|phone|portal|screen|site|website|workspace)\b`;
 const authenticationChannel = String.raw`(?:${authenticationChannelPhrase})?`;
-const authenticationLogin = String.raw`(?:sign(?:ing)?|log(?:ging)?)[- ]?in(?:\s*to\b(?:\s+${authenticationDestination})?)?`;
+const authenticationLogin = String.raw`(?:sign(?:ing)?|log(?:ging)?)[ \p{Pd}]?in(?:to\b(?:\s+${authenticationDestination})?|\s+to\b(?:\s+${spacedAuthenticationDestination})?)?`;
 const authenticationDeterminer = String.raw`(?:(?:your|the|this|my|our|an?)\s+)?`;
 const authenticationAction = String.raw`(?:${authenticationLogin}|authenticat(?:e|ing)|(?:verif(?:y|ying)|confirm(?:ing)?|validat(?:e|ing)|approv(?:e|ing)|authori[sz](?:e|ing))\s+${authenticationDeterminer}${authenticationTarget}|(?:access(?:ing)?|activat(?:e|ing)|recover(?:ing)?|unlock(?:ing)?)\s+${authenticationDeterminer}account|${authenticationTarget}\s+(?:verification|confirmation|authentication|access|activation|recovery))`;
 const authenticationPurpose = String.raw`(?:(?:finish|complete|continue|resume)\s+(?:(?:your|the|this)\s+)?)?${authenticationAction}${authenticationChannel}`;
+const promptVerb = String.raw`(?:prompted|asked|requested|required|instructed)`;
+const requestCondition = String.raw`(?:${conditionalIntro}[ \t]+(?:you(?:[ \t]+(?:are|were)|['’]re)[ \t]+)?${promptVerb}|${requestIntro}[ \t]+(?:request|being[ \t]+${promptVerb}))\b`;
+const conditionalValue = String.raw`(?:${requestCondition}|\(${requestCondition}\))`;
+const valuePurposePrefix = String.raw`${authenticationChannel}(?:(?:[ \t]+|[ \t]*,[ \t]*)${conditionalValue}${authenticationChannel})?`;
 const codeDeterminer = String.raw`(?:your|the|this)\s+`;
 const codeLifetime = String.raw`(?:(?:temporary|single[\p{Pd} ]use|one[\p{Pd} ]time)\s+)?`;
 const credentialCount = String.raw`(?:(?:\p{Nd}{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ \t\p{Pd}−]?(?:digits?|characters?|letters?)\s+)?`;
@@ -104,12 +119,12 @@ const codeNoun = String.raw`(?:${namedCodeNoun}|${bareCodeNoun})`;
 const challengeDescriptor = String.raw`(?:${codeDeterminer})?(?:following\s+)?(?:${codeNoun}|${bareTokenNoun})?` + codeConnector;
 const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+` + challengeDescriptor;
 const instructedChallenge = new RegExp(String.raw`\b` + challengeInstruction +
-  challengeToken + authenticationChannel + String.raw`\s+(?:to|for)\s+` + authenticationPurpose + String.raw`\b`, 'dgiu');
+  challengeToken + valuePurposePrefix + String.raw`\s+(?:to|for)\s+` + authenticationPurpose + String.raw`\b`, 'dgiu');
 const purposeThenChallenge = new RegExp(String.raw`\b` + authenticationPurpose +
   String.raw`(?:\s*[:,]\s*|\s+)(?:(?:by|please)\s+)?` + challengeInstruction + challengeToken, 'dgiu');
 const challengeWith = new RegExp(String.raw`\b` + authenticationPurpose + String.raw`\s+with\s+` + challengeDescriptor + challengeToken, 'dgiu');
 const codeHead = String.raw`(?:^|[.!?;\n]\s*|\b${codeDeterminer}|\b(?:enter|use|type|provide|input)\s+(?:${codeDeterminer})?(?:following\s+)?)`;
-const codeQualification = String.raw`\s+(?:to|for)\s+${authenticationPurpose}\b`;
+const codeQualification = String.raw`${valuePurposePrefix}\s+(?:to|for)\s+${authenticationPurpose}\b`;
 const qualifiedCode = String.raw`(?:${codeQualification})?`;
 const credentialPhrase = String.raw`(?:${codeNoun}${qualifiedCode}|${bareTokenNoun}${codeQualification})`;
 const genericCode = new RegExp(String.raw`(?:${codeHead}${credentialPhrase}|\b${namedCodeNoun}${qualifiedCode})` + codeConnector + challengeToken, 'dgiu');
@@ -118,15 +133,15 @@ const leadingChallenge = new RegExp(String.raw`^\s*(?:please\s+)?` + challengeIn
 const authenticationSubject = new RegExp(String.raw`^(?:please\s+)?` + authenticationPurpose +
   String.raw`(?:\s+(?:required|request|confirmation|challenge))?[.!]?\s*$`, 'iu');
 const credentialSubject = new RegExp(String.raw`^(?:${codeDeterminer})?${namedCodeNoun}${qualifiedCode}${codeConnector}$`, 'iu');
-const bareCredentialValue = new RegExp(String.raw`^\s*` + challengeToken + String.raw`(?=[\s.!?;,]|$)`, 'diu');
+const bareCredentialValue = new RegExp(String.raw`^\s*(?:\([ \t]*)?["'“‘«‹]?[ \t]*` + challengeToken + String.raw`(?=[\s.!?;,]|$)`, 'diu');
 const credentialNounReference = new RegExp(String.raw`\b(?:${codeNoun}|${bareTokenNoun})`, 'iu');
-const referenceWord = /^(?:you|she|her|him|who|this|that|these|those|them|they|here|there|above|below|following|what|which|whom|where|when|whose|your|ours|theirs|from|with|and|the|please|will|use|enter|code|token|number)$/iu;
-const credentialStatus = /^(?:available|unavailable|valid|invalid|active|inactive|enabled|disabled|pending|ready|required|optional|visible|hidden|stored|encrypted|expired|revoked|rotated|regenerated|renewed|generated|expires?|expiring|changes?|rotates?|displayed|printed|shown|given|sent|received|provided|issued|saved|protected|case[- ]?(?:in)?sensitive)$/iu;
-const authenticationMethod = /^(?:(?:first|last|full|given|family) name|e-?mail address|date of birth|(?:school|work|personal|company|university) (?:account|profile|login)|(?:hardware|security|access) key|(?:text|sms|push) message|(?:video|voice|phone) call|(?:email|phone|device) verification|(?:two|2)[- ]factor authentication|(?:mobile|authenticator|browser|2fa|mfa) app|account|profile|phone|mobile|e-?mail|sms|device|tablet|computer|browser|app|link|passkey|security[- ]?key|authenticator|biometrics?|fingerprint|single[- ]?sign[- ]?on|sso|saml|oauth|oidc|webauthn|google|apple|microsoft|github|facebook|touch[- ]?id|face[- ]?id|credentials?|username)$/iu;
+const nonLiteralCredential = new RegExp(`^${nonLiteralCredentialWord}$`, 'iu');
+const authenticationMethod = /^(?:(?:first|last|full|given|family) name|e-?mail address|date of birth|(?:school|work|personal|company|university) (?:account|profile|login)|(?:hardware|security|access) key|(?:text|sms|push) message|(?:video|voice|phone) call|(?:email|phone|device) verification|(?:two|2)[- ]factor authentication|(?:mobile|authenticator|browser|2fa|mfa) app|account|profile|phone|mobile|e-?mail|sms|device|tablet|computer|browser|app|link|passkey|security[- ]?key|authenticator|biometrics?|fingerprint|single[- ]?sign[- ]?on|sso|saml|oauth|oidc|webauthn|google|apple|microsoft|github|facebook|touch[- ]?id|face[- ]?id|credentials?|user[ -]?name)$/iu;
 const referenceDeterminer = /\b(?:your|my|our|their|its|the|this|that|an?)\s*$/iu;
 const quoteBeforeValue = /["'“‘«‹][ \t]*$/u;
 const reverseLabelSeparator = /^[ \t]*(?:[=:\p{Pd}−]|(?:is|are|as)\b)/iu;
-const valueContinuation = /^[\t ]*(?:$|[.!?;\n]|,[\t ]*(?:and[\t ]+)?then\b|(?:,[\t ]*)?before[\t ]+(?:(?:(?:the|your|this)[\t ]+)?(?:code|token|timer|session|window)|it)[\t ]+(?:expires?|ends?|runs[\t ]+out)\b|,?[\t ]*(?:(?:and|which)\s+)?(?:expires?|will\s+expire|valid\s+(?:only\s+)?for)\b)/iu;
+const valueContinuation = /^[\t ]*(?:$|[,.!?;()\n]|before[\t ]+(?:(?:(?:the|your|this)[\t ]+)?(?:code|token|timer|session|window)|it)[\t ]+(?:expires?|ends?|runs[\t ]+out)\b|(?:(?:and|which)\s+)?(?:expires?|will\s+expire|valid\s+(?:only\s+)?for)\b)/iu;
+const promptAfterValue = new RegExp(String.raw`^[ \t]*${conditionalValue}${authenticationChannel}(?=[ \t]*(?:[,.!?:;()\n]|$)|\s+(?:to|for)\s+${authenticationPurpose}\b)`, 'iu');
 const valueChannel = new RegExp('^' + authenticationChannelPhrase + String.raw`(?=[ \t]*(?:[.!?;\n]|$))`, 'iu');
 type CredentialValuePosition = 'clause' | 'before-purpose' | 'before-label';
 // Bind literals to their instruction or label; case and digit content do not
@@ -140,11 +155,11 @@ function literalCredentialValue(text: string, match: RegExpMatchArray, position:
   const prefix = text.slice(match.index, start), tail = text.slice(end).replace(/^[ \t]*["'”’»›]+/, '');
   const labelled = namedSubject || position === 'before-label' || credentialNounReference.test(prefix);
   const quoted = quoteBeforeValue.test(prefix) && /^[ \t]*["'”’»›]/u.test(text.slice(end));
-  if (!quoted && value.split(/[ \t]+/u).some(part => referenceWord.test(part) || credentialStatus.test(part))) return false;
+  if (!quoted && value.split(/[ \t]+/u).some(part => nonLiteralCredential.test(part))) return false;
   if (!quoted && !labelled && (referenceDeterminer.test(prefix) || authenticationMethod.test(value))) return false;
   if (/\p{Nd}/u.test(value)) return true;
   if (position === 'before-label' && !quoted) return reverseLabelSeparator.test(tail);
-  return quoted || position !== 'clause' || /\.$/u.test(raw) || valueContinuation.test(tail) || valueChannel.test(tail);
+  return quoted || position !== 'clause' || /\.$/u.test(raw) || valueContinuation.test(tail) || promptAfterValue.test(tail) || valueChannel.test(tail);
 }
 const credentialMatchers = [
   [genericCode, 'clause'], [codeBeforeLabel, 'before-label'], [instructedChallenge, 'before-purpose'],
@@ -153,7 +168,7 @@ const credentialMatchers = [
 const linkWord = String.raw`(?:links?|urls?)\b`;
 const linkNoun = String.raw`${authenticationDeterminer}(?:(?:following|secure|personal)[ \t]+){0,2}${linkWord}`;
 const namedAuthLink = String.raw`${codeLifetime}(?:personal[ \t]+)?(?:magic|one[\p{Pd} ]time|${accountOrLoginPurpose}|(?:e-?mail|phone)\s+verification|verification|authentication|authori[sz]ation|(?:password\s+)?reset)\s+${linkWord}`;
-const qualifiedAuthLink = String.raw`${linkNoun}[ \t]+(?:to|for)[ \t]+${authenticationPurpose}\b`;
+const qualifiedAuthLink = String.raw`${linkNoun}${valuePurposePrefix}[ \t]+(?:to|for)[ \t]+${authenticationPurpose}\b`;
 const authenticationLinkLabel = String.raw`(?:${namedAuthLink}${qualifiedCode}|${qualifiedAuthLink})`;
 const linkInstruction = String.raw`(?:click(?:[ \t]+on)?|follow|open|paste|tap(?:[ \t]+on)?|use|visit|go[ \t]+to)[ \t]+`;
 const linkConnector = String.raw`[ \t]*(?:(?:is|are)\b[ \t]*)?(?:(?:here|below|as[ \t]+follows)\b[ \t]*(?:\.[ \t]*)?)?(?:[:=\p{Pd}−][ \t]*)?(?:\n[ \t]*)?[<(\["'“‘«‹]*[ \t]*`;
@@ -164,7 +179,7 @@ const afterLinkValue = String.raw`(?<![.!?;])[>)\]"'”’»›]*`;
 const linkInSecurityText = [
   new RegExp(String.raw`\b${authenticationLinkLabel}${linkConnector}${httpLinkValue}`, 'giu'),
   new RegExp(String.raw`\b${authenticationPurpose}\b(?:[ \t]*[:=\p{Pd}−]|[ \t]+(?:here|at|with|via|using)\b(?:[ \t]+${linkNoun})?|[ \t]*(?:[,:\p{Pd}−][ \t]*|[ \t]+)(?:please[ \t]+)?${linkInstruction}(?:${linkNoun})?)${linkConnector}${httpLinkValue}`, 'giu'),
-  new RegExp(String.raw`\b${linkInstruction}(?:${linkNoun})?${linkConnector}${httpLinkValue}${afterLinkValue}${authenticationChannel}[ \t]+(?:to|for)[ \t]+${authenticationPurpose}\b`, 'giu'),
+  new RegExp(String.raw`\b${linkInstruction}(?:${linkNoun})?${linkConnector}${httpLinkValue}${afterLinkValue}${valuePurposePrefix}[ \t]+(?:to|for)[ \t]+${authenticationPurpose}\b`, 'giu'),
   new RegExp(String.raw`${httpLinkValue}${afterLinkValue}(?:[ \t]*[:=,\p{Pd}−(][ \t]*|[ \t]+is[ \t]+)${authenticationDeterminer}${namedAuthLink}`, 'giu'),
 ];
 const authenticationLinkSubject = new RegExp(String.raw`^[ \t]*${authenticationDeterminer}${authenticationLinkLabel}[ \t]*[:.!?]?[ \t]*$`, 'iu');
@@ -225,7 +240,11 @@ const numberedPostal = String.raw`(?<![\p{L}\p{Nd}/\p{Pd}−])${civicNumber}[ \t
 const contextualBuilding = String.raw`(?:${deliveryDestination}|\bat\s+)${buildingCode}${postalContinuation}`;
 // A location cue with a civic address needs no known suffix or postcode.
 // Inferred "at" cues also exclude ordinary time and measurement phrases.
-const venueLabel = String.raw`\b(?:location|venue)\b[ \t]*(?::|=|\p{Pd}|\bis\b)\s*`;
+const venueEventWord = String.raw`[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}'’\p{Pd}]{0,29}`;
+const venueEventKind = String.raw`(?:(?:appointment|colloquium|conference|event|lecture|lesson|meeting|orientation|panel|presentation|seminar|session|symposium|tutorial|webinar|workshop)s?|class(?:es)?)\b`;
+const venueEventReference = String.raw`(?:[ \t]+(?:for|of)[ \t]+(?:(?:the|this|that|our|your|my|their|an?)[ \t]+)?(?:${venueEventWord}[ \t]+){0,3}${venueEventKind})?`;
+const venueCopula = String.raw`\b(?:(?:is|was)(?:[ \t]+now)?|will(?:[ \t]+now)?[ \t]+be)\b`;
+const venueLabel = String.raw`\b(?:location|venue)\b${venueEventReference}[ \t]*(?::|=|\p{Pd}|${venueCopula})\s*`;
 const venueLocality = String.raw`(?!(?:${calendarLabel}|(?:(?:the|an?)\s+)?(?:online|remote|virtual)\b))${locality}?`;
 const venueCivicHead = String.raw`(?:(?:n(?:o\.?|[º°])|#)[ \t]*)?${civicNumber}[ \t]+`;
 const venueNameEnd = String.raw`(?=[ \t]*(?:[.!?](?=\s|$)|[;\n]|$)|(?:[ \t]*[\p{Pd}−])?${calendarTransition})`;
