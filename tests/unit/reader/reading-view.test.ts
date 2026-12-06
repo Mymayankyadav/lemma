@@ -146,6 +146,24 @@ describe('reading progress and position writes', () => {
     };
     expect([...placeFigures(blocks, [figure], references, 'first', true).figures]).toEqual([['target', [figure]]]);
   });
+
+  it('places a quote that spans blocks at the start of the quote on its saved page', () => {
+    const blocks: ReaderBlock[] = [
+      {id: 'earlier-page', page: 2, type: 'paragraph', content: [{type: 'text', text: '🪢 Earlier loop next step.'}]},
+      {id: 'lead', page: 3, type: 'paragraph', content: [{type: 'text', text: 'Lead'}]},
+      {id: 'target', page: 3, type: 'paragraph', content: [{type: 'text', text: 'the loop'}]},
+      {id: 'continuation', page: 3, type: 'paragraph', content: [{type: 'text', text: 'next step'}]},
+    ];
+    const start = Array.from('🪢 Earlier loop next step. Lead the ').length;
+    const quote = {exact: 'loop next', prefix: 'the', suffix: 'step', page: 3};
+    const figure = {
+      id: 'plot', source_id: 'book', section_id: 'first', version: 1, author: 'claude' as const,
+      spec: {}, caption: '', anchor: {...quote, start, end: start + quote.exact.length},
+    };
+    expect([...placeFigures(blocks, [figure], new Map(), 'first', false).figures]).toEqual([['target', [figure]]]);
+    const quoteOnly = {...figure, anchor: quote};
+    expect([...placeFigures(blocks, [quoteOnly], new Map(), 'first', false).figures]).toEqual([['target', [quoteOnly]]]);
+  });
 });
 
 it('removes active and externally referenced content from an archived SVG', () => {

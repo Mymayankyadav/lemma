@@ -76,17 +76,24 @@ function blockQuote(block: ReaderBlock) {
 
 const normalized = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
 
-export function quoteMatch(text: string, quote: ReaderQuoteAnchor) {
-  const value = normalized(text), exact = normalized(quote.exact);
-  if (!exact) return -1;
-  const prefix = normalized(quote.prefix), suffix = normalized(quote.suffix);
-  let offset = value.indexOf(exact);
-  while (offset >= 0) {
-    if ((!prefix || value.slice(0, offset).trimEnd().endsWith(prefix)) &&
-      (!suffix || value.slice(offset + exact.length).trimStart().startsWith(suffix))) return offset;
-    offset = value.indexOf(exact, offset + 1);
+type QuoteText = Pick<ReaderQuoteAnchor, 'exact' | 'prefix' | 'suffix'>;
+
+function normalizedQuote({exact, prefix, suffix}: QuoteText): QuoteText {
+  return {exact: normalized(exact), prefix: normalized(prefix), suffix: normalized(suffix)};
+}
+
+function* quoteOffsets(value: string, {exact, prefix, suffix}: QuoteText) {
+  if (!exact) return;
+  for (let offset = value.indexOf(exact); offset >= 0; offset = value.indexOf(exact, offset + 1)) {
+    const after = offset + exact.length;
+    const prefixEnd = value[offset - 1] === ' ' ? offset - 1 : offset;
+    const suffixStart = value[after] === ' ' ? after + 1 : after;
+    if (value.endsWith(prefix, prefixEnd) && value.startsWith(suffix, suffixStart)) yield offset;
   }
-  return -1;
+}
+
+export function quoteMatch(text: string, quote: ReaderQuoteAnchor) {
+  return quoteOffsets(normalized(text), normalizedQuote(quote)).next().value ?? -1;
 }
 
 export function placeFigures(
@@ -98,16 +105,20 @@ export function placeFigures(
   if (!figures.length) return {figures: anchored, unplacedFigures};
   const ordered = flattenBlocks(blocks);
   const byId = new Map(ordered.map(block => [block.id, block]));
-  let position = 0;
+  let position = 0, index = 0;
   // As for saved reading positions, count Unicode characters in section order
-  // with a space between normalized blocks of text.
-  const spans = ordered.map(block => {
+  // with a space between normalized blocks. String searches use UTF-16 indices.
+  const spans = ordered.flatMap(block => {
     const text = normalized(blockQuote(block));
+    if (!text) return [];
     const start = position;
     const end = start + Array.from(text).length;
-    if (text) position = end + 1;
-    return {block, text, start, end};
+    const span = {block, text, start, end, index};
+    position = end + 1;
+    index += text.length + 1;
+    return [span];
   });
+  const sectionText = spans.map(span => span.text).join(' ');
   for (const figure of figures) {
     const {exact: hint, start, end, page} = figure.anchor;
     const target = resolveTarget(references, hint);
@@ -115,16 +126,25 @@ export function placeFigures(
     const onPage = (block?: ReaderBlock) => !!block && (!page || !block.page || block.page === page);
     const byLabel = labeled && onPage(byId.get(labeled)) ? labeled : onPage(byId.get(hint)) ? hint : undefined;
     const atOffset = start !== undefined && end !== undefined ? spans.find(span =>
-      span.text && onPage(span.block) && (start === end
+      onPage(span.block) && (start === end
         ? start >= span.start && start <= span.end
         : start < span.end && end > span.start)) : undefined;
-    const findMatch = (matches: (text: string) => boolean) =>
-      atOffset && matches(atOffset.text) ? atOffset : spans.find(span => onPage(span.block) && matches(span.text));
-    const quote = normalized(hint);
-    const match = quote
-      ? findMatch(text => quoteMatch(text, figure.anchor) >= 0) ?? findMatch(text => text.includes(quote))
-      : undefined;
-    const byOffset = !quote || match === atOffset ? atOffset?.block.id : undefined;
+    const findMatch = (quote: QuoteText) => {
+      let i = 0;
+      let first: typeof atOffset;
+      for (const hit of quoteOffsets(sectionText, quote)) {
+        while (spans[i] && hit >= spans[i].index + spans[i].text.length) i++;
+        const span = spans[i];
+        if (!span || !onPage(span.block)) continue;
+        if (!atOffset || span === atOffset) return span;
+        first ??= span;
+      }
+      return first;
+    };
+    const quote = normalizedQuote(figure.anchor);
+    const match = findMatch(quote) ?? ((quote.prefix || quote.suffix)
+      ? findMatch({exact: quote.exact, prefix: '', suffix: ''}) : undefined);
+    const byOffset = !quote.exact || match === atOffset ? atOffset?.block.id : undefined;
     const byPage = includeUnplaced && page ? ordered.find(block => block.page === page)?.id : undefined;
     const key = byOffset ?? byLabel ?? match?.block.id ?? byPage;
     if (key) {
