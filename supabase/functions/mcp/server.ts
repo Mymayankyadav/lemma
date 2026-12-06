@@ -1,7 +1,7 @@
 import { McpServer, z } from './deps.ts';
 import { Context, scoped, commitBatch } from './db.ts';
 import {setPrompt,history,undo,edit,add,remove,review,grade} from './tools/control.ts';
-import {cut} from './text.ts';
+import {cut, MAX_PAGE_LABEL_LENGTH} from './text.ts';
 import {isMachineRead} from './machine-reads.ts';
 import { INSTRUCTIONS, READER_RULES } from './rules.ts';
 import { prune } from './schema-prune.ts';
@@ -129,8 +129,8 @@ export function buildServer(c:Context,tutor?:TutorConnector,reader?:ReaderConnec
     layer:z.enum(['original','explained','crash']).optional()
   }),true,(a,ctx)=>get(ctx,a));
   register('read_pages',"PDF pages.",z.object({
-    project:optProject,source:S().optional(),from:S().min(1).max(12),
-    to:S().max(12).optional(),pdf:z.boolean().optional(),images:z.boolean().optional()
+    project:optProject,source:S().optional(),from:S().min(1).max(MAX_PAGE_LABEL_LENGTH),
+    to:S().max(MAX_PAGE_LABEL_LENGTH).optional(),pdf:z.boolean().optional(),images:z.boolean().optional()
   }),true,(a,ctx)=>readPages(ctx,a));
   register('search',"Search.",z.object({
     query:S().min(2).max(120),project:optProject,source:S().max(20).optional(),limit:z.number().int().min(1).max(8).optional(),
@@ -142,7 +142,7 @@ export function buildServer(c:Context,tutor?:TutorConnector,reader?:ReaderConnec
     project:name,source:S().max(20).optional(),title:S().max(120).optional(),
     kind:z.enum(['book','notes','slides','problems','syllabus','exam','other']).optional(),
     pages:z.array(z.object({page:z.number().int().min(1).max(100000),
-      label:S().max(12).optional(),text:S().min(1).max(8000),
+      label:S().max(MAX_PAGE_LABEL_LENGTH).optional(),text:S().min(1).max(8000),
       confidence:z.enum(['high','check']).optional()})).min(1).max(10),
     replace:z.boolean().optional(),client:z.enum(['claude','chatgpt']).optional()
   }),false,(a,ctx)=>savePages(ctx,a));
