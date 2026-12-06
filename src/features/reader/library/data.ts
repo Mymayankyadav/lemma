@@ -63,6 +63,7 @@ export async function loadLibrary(): Promise<LibraryData> {
     sources,
     sections: sources.flatMap(source => (demoSections.get(source.id) ?? []).map(section => ({
       id: section.id, sourceId: source.id, parentId: section.parent_id ?? null, ord: section.ord, kind: section.kind, title: section.title, anchor: section.anchor,
+      pageFrom: section.page_from, pageTo: section.page_to,
     }))),
     layers: [], progress: [], positions: [],
   };
@@ -317,10 +318,14 @@ async function fromPdfOriginal(source: LibrarySource, file: File, verify: () => 
   const saved = await sourcePages(current);
   verify();
   const complete = mergePdfPages(full, saved, sourceUploadKind(current) === 'pdf');
+  // A rendered PDF can be attached to a Source whose index still contains its
+  // original logical text pages. Keep that index usable in Sources and the connector.
+  const logicalIndex = sourceUploadKind(current) !== 'pdf' && (saved.pages.length > 0 || (current.pageCount ?? 0) > 0);
   const { db, userId, verify: verifyOwner } = await libraryOwner();
   verify();
-  const completed = await saveSourceText(db, userId, source.id, complete,
-    { pageCount: current.pageCount, status: current.status, hasText: current.hasText, originalPageCount: full.pageCount });
+  const completed = await saveSourceText(db, userId, source.id, logicalIndex ? saved : complete,
+    { pageCount: current.pageCount, status: current.status, hasText: current.hasText,
+      ...(logicalIndex ? { preserveIndex: true } : { originalPageCount: full.pageCount }) });
   verifyOwner();
   if (!completed) throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
   return { ...await preparedPdf(full.hasText, complete), verifyContent: await transcriptionGuard(current, saved, verify) };

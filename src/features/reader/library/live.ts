@@ -84,8 +84,8 @@ export async function liveLibrary(): Promise<LibraryData> {
   const [sources, sections, layers, positions, progress] = await Promise.all([
     allRows<SourceRow>((first, last) => db.from('sources').select(librarySourceFields).eq('user_id', userId)
       .neq('projects.status', 'archived').eq('projects.system', false).order('id').range(first, last)),
-    allRows<Pick<ReaderSection, 'id' | 'source_id' | 'parent_id' | 'ord' | 'title' | 'kind' | 'anchor' | 'active'>>((first, last) =>
-      db.from('reader_sections').select('id,source_id,parent_id,ord,title,kind,anchor,active').eq('user_id', userId)
+    allRows<Pick<ReaderSection, 'id' | 'source_id' | 'parent_id' | 'ord' | 'title' | 'kind' | 'anchor' | 'active' | 'page_from' | 'page_to'>>((first, last) =>
+      db.from('reader_sections').select('id,source_id,parent_id,ord,title,kind,anchor,active,page_from,page_to').eq('user_id', userId)
         .or('active.eq.true,anchor.like.lemma:prepared:%').order('id').range(first, last)),
     allRows<{ section_id: string; layer: ReaderGeneratedLayer; author: string; stale: boolean }>((first, last) =>
       db.from('reader_layers').select('section_id,layer,author,stale').eq('user_id', userId)
@@ -129,7 +129,8 @@ export async function liveLibrary(): Promise<LibraryData> {
   verify();
   return {
     sources: sources.map(librarySource),
-    sections: sections.filter(row => row.active).map(row => ({ id: row.id, sourceId: row.source_id, parentId: row.parent_id, kind: row.kind, ord: row.ord, title: row.title, anchor: row.anchor })),
+    sections: sections.filter(row => row.active).map(row => ({ id: row.id, sourceId: row.source_id, parentId: row.parent_id, kind: row.kind, ord: row.ord, title: row.title, anchor: row.anchor,
+      pageFrom: row.page_from, pageTo: row.page_to })),
     preparationAnchors: sections.filter(row => row.anchor?.startsWith('lemma:prepared:')).map(row => ({ sourceId: row.source_id, anchor: row.anchor })),
     layers: layers.map(row => ({ sectionId: row.section_id, layer: row.layer, author: row.author, stale: row.stale })),
     positions: readPositions,

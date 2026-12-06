@@ -174,7 +174,7 @@ for (const viewport of viewports) {
         if (key === 'rpc/reader_command') {
           const { p } = request.postDataJSON();
           saved.push(p);
-          payload.reader_sections = p.patch.sections.map((row: object) => ({ ...row, source_id: sourceId }));
+          payload.reader_sections = p.patch.sections.map((row: object) => ({ ...row, source_id: sourceId, structure_version: 1, active: true }));
           payload.reader_books = [{ source_id: sourceId, structure_version: 1 }];
           return route.fulfill({ json: { status: 'ok', actionNo: 1, changed: p.patch.sections } });
         }
@@ -232,7 +232,7 @@ for (const recovery of ['the next poll', 'Try again'] as const) {
       if (key === 'rpc/reader_command') {
         const { p } = request.postDataJSON();
         prepared.push(p.target.source_id);
-        payload.reader_sections = p.patch.sections.map((row: object) => ({ ...row, source_id: source.id }));
+        payload.reader_sections = p.patch.sections.map((row: object) => ({ ...row, source_id: source.id, structure_version: 1, active: true }));
         payload.reader_books = [{ source_id: source.id, structure_version: 1 }];
         return route.fulfill({ json: { status: 'ok', actionNo: 1, changed: p.patch.sections } });
       }
@@ -285,7 +285,7 @@ test('uploads an EPUB original to the private PDF bucket and prepares its chapte
     if (key === 'source_pages' && request.method() === 'POST') return route.fulfill({ status: 201, body: '' });
     if (key === 'rpc/reader_command') {
       const { p } = request.postDataJSON();
-      payload.reader_sections = p.patch.sections.map((row: object) => ({ ...row, source_id: sourceId }));
+      payload.reader_sections = p.patch.sections.map((row: object) => ({ ...row, source_id: sourceId, structure_version: 1, active: true }));
       return route.fulfill({ json: { status: 'ok', actionNo: 1, changed: p.patch.sections } });
     }
     return route.fulfill({ json: liveTutorFixtureResponse(payload, key, request.headers().accept) });
@@ -317,7 +317,7 @@ test('uses saved reading progress for Continue even without a position', async (
   payload.sources = sources.map(source => ({ ...source, user_id: owner, project_id: projectId, filename: `${source.title}.pdf`,
     projects: project, page_count: 2, status: 'ready', has_text: true, outline: [], created_at: positionDate }));
   payload.reader_sections = sectionIds.map((id, index) => ({ id, source_id: index < 2 ? progressSource.id : positionSource.id,
-    parent_id: null, ord: index, kind: 'section', title: 'Introduction' }));
+    parent_id: null, ord: index, kind: 'section', title: 'Introduction', structure_version: 1, active: true }));
   payload.reader_progress = progressIds.map((id, index) => ({ id, source_id: progressSource.id, section_id: sectionIds[index],
     layer: 'original', status: 'done' }));
   payload.reader_positions = [{ id: positionId, source_id: positionSource.id, layer: 'original' }];

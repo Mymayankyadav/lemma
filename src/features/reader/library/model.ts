@@ -48,6 +48,8 @@ export interface SectionSummary {
   kind: string;
   title: string;
   anchor?: string | null;
+  pageFrom?: number | null;
+  pageTo?: number | null;
 }
 export interface LayerSummary { sectionId: string; layer: WrittenLayer; author: string; stale: boolean }
 export interface ProgressSummary { sourceId?: string; sectionId: string; layer: Layer; state: string; readAt?: string | null }
@@ -217,10 +219,11 @@ function savedBooks(data: LibraryData): LibraryBook[] {
     };
     const incomplete = chapters.findIndex(chapter => !complete(chapter, 'explained') || !complete(chapter, 'crash'));
     const scanPageCount = scannedPageCount(sections.map(section => section.anchor));
+    const physicalPages = sections.reduce((last, section) => Math.max(last, section.pageTo ?? section.pageFrom ?? 0), 0);
     return {
       source, kind, sections, chapters, lastRead, written,
       theoremCount: sections.filter(section => theoremKinds.has(section.kind)).length,
-      pageCount: source.pageCount,
+      pageCount: sourceUploadKind(source) !== 'pdf' && physicalPages > 0 ? physicalPages : source.pageCount,
       awaitingTranscription: scanPageCount === 0,
       scanPageCount,
       preparationOperationId: preparationStamp((preparations.get(source.id) ?? []).map(section => section.anchor))?.operationId,

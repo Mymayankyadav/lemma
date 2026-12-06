@@ -13,6 +13,16 @@ const source = (id: string, filename: string, title = id): LibrarySource => ({
 });
 
 describe('Library model', () => {
+  it('uses physical Reader bounds for rendered text Sources while retaining native PDF counts', () => {
+    const legacy = { ...source('rendered', 'notes.tex'), pageCount: 2 };
+    const pdf = { ...source('digital', 'notes.pdf'), pageCount: 20 };
+    const { books } = libraryBooks({ sources: [legacy, pdf], layers: [], progress: [], positions: [],
+      sections: [legacy, pdf].map(book => ({ id: book.id + '-chapter', sourceId: book.id, parentId: null,
+        ord: 0, kind: 'chapter', title: 'Probability', pageFrom: 1, pageTo: 1 })) });
+    expect(books.find(book => book.source.id === legacy.id)?.pageCount).toBe(1);
+    expect(books.find(book => book.source.id === legacy.id)?.source.pageCount).toBe(2);
+    expect(books.find(book => book.source.id === pdf.id)?.pageCount).toBe(20);
+  });
   it.each([
     ['2026-12-05T12:00:00+00:00', '2026-12-05T12:00:00.123456+00:00'],
     ['2026-12-05T12:00:00.123455+00:00', '2026-12-05T12:00:00.123456+00:00'],

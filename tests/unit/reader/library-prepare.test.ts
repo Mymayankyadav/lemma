@@ -391,15 +391,16 @@ it.each(['tex', 'md', 'epub'])('prepares a rendered PDF attached to a legacy %s 
   expect(extraction).toHaveBeenCalledOnce();
   expect(writtenSections()[0]).toMatchObject({ title: 'Probability', page_to: 2, body: expect.stringContaining('independent events') });
   expect(writtenSections()[0].body).not.toContain('%PDF-');
-  expect(metadata).toHaveBeenCalledWith(expect.objectContaining({ page_count: 2 }));
+  expect(metadata).not.toHaveBeenCalled();
 });
 
-it.each([{ transcribedPages: [] }, { transcribedPages: [1, 2] }])('keeps rendered PDF bounds physical and preserves legacy index rows with transcription pages %j', async ({ transcribedPages }) => {
+it.each([{ transcribedPages: [], pending: false }, { transcribedPages: [1, 2], pending: false }, { transcribedPages: [1, 2], pending: true }])(
+  'keeps rendered PDF bounds physical and preserves editable legacy index rows: %j', async ({ transcribedPages, pending }) => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
   const outline = [{ title: 'Probability', page: 1, level: 1 }, { title: 'Examples', page: 2, level: 1 }];
-  const source: LibrarySource = { id: 'rendered-physical', projectId: path.id, path, filename: 'notes.tex', storedName: 'rendered-physical.pdf',
-    title: 'Notes', short: 'notes', pageCount: 2, hasText: true, status: 'ready', sha256: 'a'.repeat(64), outline, createdAt: '2026-12-05T00:00:00Z' };
+  const source: LibrarySource = { id: 'rendered-physical', projectId: path.id, path, filename: pending ? 'notes.md' : 'notes.tex', storedName: 'rendered-physical.pdf',
+    title: 'Notes', short: 'notes', pageCount: 2, hasText: true, status: pending ? 'extracting' : 'ready', sha256: 'a'.repeat(64), outline, createdAt: '2026-12-05T00:00:00Z' };
   const pages = [
     { page: 1, label: '1', body: transcribedPages.length ? 'Chapter 1 Probability\n\nAuthoritative physical transcription.' : '\\section{Probability} Legacy text.' },
     { page: 2, label: '2', body: '\\section{Examples} Archival logical page only.' },
@@ -410,6 +411,7 @@ it.each([{ transcribedPages: [] }, { transcribedPages: [1, 2] }])('keeps rendere
   vi.spyOn(pdfIngest, 'ingest').mockResolvedValue({ pageCount: 1, hasText: true, outline: [],
     pages: [{ page: 1, label: '1', body: 'Chapter 1 Probability\n\nPhysical PDF content.' }] });
   const metadata = vi.fn(), archival = new Map(pages.map(page => [page.page, page.body]));
+  const storedSource = { page_count: 2, outline, status: source.status };
   const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async (input, init) => {
     expect(init?.method).not.toBe('DELETE');
     const url = new URL(String(input)), body = JSON.parse(String(init?.body));
@@ -420,16 +422,21 @@ it.each([{ transcribedPages: [] }, { transcribedPages: [1, 2] }])('keeps rendere
     }
     expect(url.searchParams.get('page_count')).toBe('eq.2');
     metadata(body);
+    Object.assign(storedSource, body);
     return Response.json({ id: source.id });
   } } });
   mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
   mock.readBook.mockResolvedValue(null); mock.command.mockResolvedValue({ status: 'ok' });
   await prepareExisting(source, vi.fn());
-  expect(metadata).toHaveBeenCalledWith(expect.objectContaining({ page_count: 1 }));
+  if (pending) expect(metadata).toHaveBeenCalledWith({ status: 'ready' });
+  else expect(metadata).not.toHaveBeenCalled();
+  expect(storedSource).toEqual({ page_count: 2, outline, status: 'ready' });
   expect(writtenSections().every(section => section.page_from === 1 && section.page_to === 1)).toBe(true);
   expect(writtenSections().map(section => section.body).join('\n')).toContain(transcribedPages.length ? 'Authoritative physical transcription.' : 'Physical PDF content.');
   expect(writtenSections().map(section => section.body).join('\n')).not.toContain('Archival logical page only.');
   expect(archival).toEqual(new Map(pages.map(page => [page.page, page.body])));
+  expect(archival.has(2)).toBe(true);
+  expect(storedSource.page_count).toBeGreaterThanOrEqual(2);
 });
 
 it('first Read keeps a long indexed Markdown line within its original chapter', async () => {
