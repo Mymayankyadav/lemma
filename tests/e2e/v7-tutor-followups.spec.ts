@@ -69,13 +69,17 @@ test('messages can be posted while the tutor has not replied, each kept with the
   await expect(tutor(page).getByText(/Waiting for/)).toBeVisible();
   await expect(tutor(page).getByText('Is every continuous surjection a quotient map?')).toBeVisible();
   await expect(answer(page)).toHaveAttribute('data-placeholder', /Add to your question/).catch(() => undefined);
-  await answer(page).fill('Also, I think the answer to (a) is about open sets.');
+  const firstMessage = 'Also, I think the answer to (a) is about open sets.';
+  await answer(page).fill(firstMessage);
   await expect(send(page)).toBeEnabled();
   await send(page).click();
-  await expect(tutor(page).getByText('Also, I think the answer to (a) is about open sets.')).toBeVisible();
+  // The outgoing preview and read-only draft can both contain the text until the receipt arrives.
+  const conversation = tutor(page).getByRole('log', {name: 'Conversation'});
+  await expect(conversation.locator('[data-followup]')).toHaveText([firstMessage]);
   await expect(answer(page)).toHaveText('');
+  await expect(tutor(page).getByText(firstMessage, {exact: true})).toBeVisible();
   expect(server.adds).toHaveLength(1);
-  expect(server.adds[0].p_body).toBe('Also, I think the answer to (a) is about open sets.');
+  expect(server.adds[0].p_body).toBe(firstMessage);
   expect(String(server.adds[0].p_message)).toMatch(/^[0-9a-f-]{36}$/);
   // And another: it joins the same turn, after the first.
   await answer(page).fill('And I am stuck on (b).');

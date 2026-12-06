@@ -445,6 +445,7 @@ async function connectSession(): Promise<void> {
 
 /** The one-time "Welcome to the new app" sheet, in its own small React root (nothing in the web app's tree). */
 async function welcome(): Promise<void> {
+  if (readDevicePref('welcomeSeen', false)) return;
   const [{createElement}, {createRoot}, {default: NativeWelcome}] = await Promise.all([import('react'), import('react-dom/client'), import('./NativeWelcome')]);
   const host = document.createElement('div');
   host.id = 'lemma-native-welcome';

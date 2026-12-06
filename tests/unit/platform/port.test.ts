@@ -179,6 +179,8 @@ describe('PlatformPort v1', () => {
     try {
       const {startNative} = await import('../../../src/platform/start');
       await startNative();
+      await vi.dynamicImportSettled();
+      expect(document.getElementById('lemma-native-welcome')).toBeNull();
       const registrations = nativeCallback.mock.calls
         .filter(([plugin, method]) => plugin === 'LemmaNative' && method === 'addListener')
         .map(([, , options]) => options);
