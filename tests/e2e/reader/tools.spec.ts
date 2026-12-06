@@ -285,6 +285,31 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await expect(reading(page).getByRole('heading', {name: 'Review notes', exact: true}).locator('..')).toBeFocused();
   });
 
+  if (!layout.touch) test('restores and focuses the wide PDF pane from a reference peek', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, '?layer=explained'));
+    const url = page.url();
+    const original = page.getByRole('complementary', {name: 'Original page'});
+    const heading = original.getByRole('heading', {name: 'Original page'});
+    const pdfPage = original.getByRole('img', {name: 'Original PDF page 2'});
+    const showOriginal = page.getByRole('button', {name: 'Show original'});
+    await expect(pdfPage).toBeVisible();
+    await showOriginal.click();
+    await expect(heading).toBeFocused();
+
+    await reading(page).getByRole('link', {name: 'local theorem', exact: true}).click();
+    const peek = page.getByRole('complementary', {name: 'Reference peek'});
+    await expect(peek.getByText('Every compact metric space is complete.')).toBeVisible();
+    await expect(original).toHaveCount(0);
+
+    await showOriginal.click();
+    await expect(peek).toHaveCount(0);
+    await expect(pdfPage).toBeVisible();
+    await expect(heading).toBeFocused();
+    await expect(page).toHaveURL(url);
+  });
+
   test('shows layer estimates and progress and peeks at a theorem, equation, and figure in place', async ({page}) => {
     const fixture = await openBook(page);
     if (layout.touch) await press(page.getByRole('button', {name: 'Contents'}));

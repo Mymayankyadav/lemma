@@ -22,23 +22,24 @@ The complete textbook-tools feature is available behind the existing default-off
 | Anchoring, re-anchoring, missing quotes, four colours and all layers | `marks.test.ts`, `pdf-marks.test.ts`, `pdf-mark-evidence.test.ts`, `pdf-marks-query.test.ts`, `pdf-marks-cache.test.tsx`, `marks-memory.test.ts`; phone/wide persistence, native/OCR and cross-page fragment cases |
 | Marks filters and Markdown export | Mark-model assertions and phone/wide filters/downloads, including retired sections and an all-retired book |
 | Contents times, progress and states | `reader-contents.test.tsx` and phone/wide contents assertions |
-| Reference peeks and direct page citations | `reference-preview.test.ts`, `reference-link.test.tsx`, `reading-text-citations.test.ts`; phone/wide theorem/equation/figure peeks and source navigation; inherited `tests/e2e/reader-read.spec.ts` retains its base assertions |
+| Reference peeks and direct page citations | `reference-preview.test.ts`, `reference-link.test.tsx`, `reading-text-citations.test.ts`; phone/wide theorem/equation/figure peeks and source navigation; the wide PDF case checks that Show original restores the current page and focuses its heading |
 | Existing card proposal flow | `mark-proposal.test.ts` validates the actual card-front limit, Unicode titles and resolved page; phone/wide tests check the pending proposal and existing Inbox proposed-card article |
 | Account, revision and resume boundaries | `tool-session.test.tsx`, `reading-entry.test.tsx`, PDF evidence/cache tests and Original-search API tests |
 
 All unit filenames above are in `tests/unit/reader/`. Every blocking self-review finding has a regression test; round counts and the final verdict are recorded in the PR body.
 
-### Fast-gate repair
+### CI and review fixes
 
 - The design audit on `b036b5b` reported 120 raw z-index values against a limit of 118 and 44 unguarded hover rules against a limit of 43. The selection toolbar and reference peek header now use the shared v7 stacking tokens at their original elevations. Search results apply hover styling only on hover-capable devices and retain keyboard focus styling on every device. The existing static audit reproduced both failures and passed after the fix at 118 and 43.
 - The phone and wide bookmark regression now checks the entire selected passage, including the visible definition label between the Original heading and the first paragraph.
+- Show original in a wide PDF reader now closes the reference peek and focuses the Original heading as the pane remounts. The browser regression reproduced the inert button on the previous head.
 
 ### Local execution
 
 - `npm test -- --maxWorkers=2 tests/unit/reader tests/unit/repo/migration-versions.test.ts` passed **339 tests across 37 suites**, including the tool-session suite that could not collect in the prior checkout.
 - `node tests/mcp/sql/reader-search.mjs` passed with `PGLITE_MODULE` pointing to an isolated install of the CI-pinned **PGlite 0.5.13**. The committed fixture applied 274 migrations and checked all text sources, heading inputs, labels, TeX, raw quotes, ranking, pagination, section and page routing, and owner and anonymous isolation.
 - `npm run audit:ui:gates -- --project=chromium ui-design-lint.spec.ts --grep 'static style rules' --workers=1 --reporter=list` built the app and passed the failed gate test with its existing limits.
-- `npm run e2e -- --config /workspace/.lemma-playwright.config.mts --workers=3 --reporter=list tests/e2e/reader-read.spec.ts tests/e2e/reader/tools.spec.ts` built the app and passed all **71 browser tests**. The local config points Playwright at system Chromium and runs the repository's tests and assertions.
+- `npm run e2e -- --config /workspace/.lemma-playwright.config.mts --workers=3 --reporter=list tests/e2e/reader-read.spec.ts tests/e2e/reader/tools.spec.ts` covers both Reader browser specs. The local config points Playwright at system Chromium. The focused wide-PDF recovery case passed after the fix. The full results are recorded in the PR.
 - `npm run typecheck`, `node scripts/ci/lint.mjs`, `node scripts/v7/check-kit.mjs`, `npm run contracts:gen -- --check` and the task diff whitespace check passed. All 56 changed paths are in Scope. The workflow diff is empty.
 
 Nothing left.

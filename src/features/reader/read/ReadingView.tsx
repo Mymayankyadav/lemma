@@ -71,6 +71,8 @@ export default function ReadingView(props: Props) {
   const pdfReady = renderedPdfPage !== undefined;
   const [saveError, setSaveError] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const originalHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusOriginalAfterPeek = useRef(false);
   const layerRef = useRef<HTMLButtonElement>(null);
   const {previous, next} = siblingSections(index, section);
   const {number, total} = sectionCount(index, section);
@@ -101,6 +103,11 @@ export default function ReadingView(props: Props) {
   const {peek, open: openReference, close: closeReference} = useReaderPeek({
     book, section, content, loadSection: props.loadSection,
   });
+  useLayoutEffect(() => {
+    if (peek || !focusOriginalAfterPeek.current) return;
+    focusOriginalAfterPeek.current = false;
+    originalHeadingRef.current?.focus({preventScroll: true});
+  }, [peek]);
   const searchFallback = useReaderSearchHighlight(session.root, props.searchFocus, content, book.pdf);
   const {trackPdf} = session;
   const trackOriginal = useCallback((frame: HTMLElement, number: number) => {
@@ -192,8 +199,14 @@ export default function ReadingView(props: Props) {
   const contents = <ReaderContents book={book} index={index} section={section} layer={layer} onVisit={() => setSheet(null)}/>;
   const ask = () => setSheet('ask');
   const openOriginal = () => {
-    if (book.pdf && wide) document.getElementById('reader-original-title')?.focus({preventScroll: true});
-    else if (book.pdf) setSheet('original');
+    if (book.pdf && wide) {
+      if (peek) {
+        focusOriginalAfterPeek.current = true;
+        closeReference({restoreFocus: false});
+      } else {
+        originalHeadingRef.current?.focus({preventScroll: true});
+      }
+    } else if (book.pdf) setSheet('original');
     else visit({sectionId: section.id}, 'original');
   };
 
@@ -284,7 +297,7 @@ export default function ReadingView(props: Props) {
         </article>
       </div>
       {wide && (peek ? <ReaderReferencePeek book={book.id} peek={peek} close={closeReference} wide/> : <aside className="reader-original-pane" data-reader-scroll aria-labelledby="reader-original-title">
-        <h2 id="reader-original-title" data-reader-scroll-heading tabIndex={-1}>{book.pdf ? 'Original page' : 'Original'}</h2>
+        <h2 id="reader-original-title" ref={originalHeadingRef} data-reader-scroll-heading tabIndex={-1}>{book.pdf ? 'Original page' : 'Original'}</h2>
         <div className="reader-original-body">{original}</div>
       </aside>)}
       {wide && travel}

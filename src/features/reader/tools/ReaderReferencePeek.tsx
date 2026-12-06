@@ -24,11 +24,12 @@ export function useReaderPeek({book, section, content, loadSection}: {
   const opener = useRef<HTMLAnchorElement | null>(null);
   useLayoutEffect(() => () => { sequence.current++; }, []);
 
-  const close = useCallback(() => {
+  const close = useCallback(({restoreFocus = true}: {restoreFocus?: boolean} = {}) => {
     const request = ++sequence.current;
     const trigger = opener.current;
     opener.current = null;
     setPeek(null);
+    if (!restoreFocus) return;
     window.requestAnimationFrame(() => {
       if (sequence.current === request && trigger?.isConnected) trigger.focus({preventScroll: true});
     });
@@ -122,7 +123,7 @@ export function ReaderReferencePeek({book, peek, close, wide}: {
   const body = <>
     <header className="reader-peek-heading">
       <h2 id={title}>Reference peek</h2>
-      <button ref={closeButton} type="button" className="reader-icon" onClick={close} aria-label="Close reference peek">
+      <button ref={closeButton} type="button" className="reader-icon" onClick={() => close()} aria-label="Close reference peek">
         <X size={19} aria-hidden="true"/>
       </button>
     </header>

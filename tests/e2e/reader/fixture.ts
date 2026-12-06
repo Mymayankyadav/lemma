@@ -201,6 +201,11 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
     author: 'claude', handoff_id: uuid(62),
     stale: false, cleared: false, version: 1,
   };
+  const pdfExplanation = {
+    ...explained, id: uuid(65), source_id: sourceId.pdf, section_id: pdfSection.id, handoff_id: uuid(66),
+    body: 'See the [local theorem](#theorem-97).\n\n## Theorem 9.7\n\nEvery compact metric space is complete.',
+    refs: [{kind: 'page', page: 2}],
+  };
   const figure = {
     id: uuid(63), source_id: sourceId.latex, section_id: winding.id, version: 1, spec: plot,
     caption: '', author: 'claude', anchor: {
@@ -331,7 +336,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
             (eq('active') === undefined || row.active === (eq('active') === 'true')));
           break;
         case 'reader_layers':
-          data = sectionId === winding.id ? [explained] : [];
+          data = sectionId === winding.id ? [explained] : textbookTools && sectionId === pdfSection.id ? [pdfExplanation] : [];
           break;
         case 'reader_figures':
           data = sectionId === winding.id ? (localFigureAnchor ? [figure, originalFigure] : [figure]) : [];
