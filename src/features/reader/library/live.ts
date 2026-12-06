@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { LemmaError } from '../../../data/api';
 import { authGeneration, authOwner, authSignedOut } from '../../../data/authBoundary';
+import { deviceSessionId, readDeviceSession } from '../../../data/deviceSession';
 import { supabasePublishableKey, supabaseUrl } from '../../../data/env';
 import { liveClient } from '../../../data/live/client';
 import { checked, sourceRow } from '../../../data/live/helpers';
@@ -11,18 +12,29 @@ import { readerOriginal } from '../../../../supabase/functions/reader-import/ori
 import type { LibraryData, LibrarySource, PositionSummary } from './model';
 
 export async function libraryOwner() {
+  const generation = authGeneration(), startedSession = readDeviceSession();
+  if (authSignedOut()) throw new LemmaError('auth', 'Sign in to open your Library.');
   const { data: { session }, error } = await liveClient().auth.getSession();
   if (error || !session) throw new LemmaError('auth', 'Sign in to open your Library.');
-  const userId = session.user.id, generation = authGeneration();
+  const userId = session.user.id, token = session.access_token;
+  const sessionId = deviceSessionId(token, userId);
+  const matchesSession = (saved: ReturnType<typeof readDeviceSession>) => saved?.ownerId === userId && saved.sessionId === sessionId;
+  if (startedSession && !matchesSession(startedSession)) throw new LemmaError('auth', 'The signed-in account changed.');
+  const usesSavedSession = startedSession !== null || readDeviceSession() !== null;
   const verify = () => {
-    if (authSignedOut() || authGeneration() !== generation || (authOwner() !== null && authOwner() !== userId))
+    const currentGeneration = authGeneration(), currentOwner = authOwner();
+    const restored = generation === 0 && currentGeneration === 1 && currentOwner === userId && startedSession !== null;
+    // Another tab can change the saved session before the SDK announces it here.
+    const saved = readDeviceSession();
+    if (authSignedOut() || (currentOwner !== null && currentOwner !== userId) ||
+        (currentGeneration !== generation && !restored) || ((usesSavedSession || saved !== null) && !matchesSession(saved)))
       throw new LemmaError('auth', 'The signed-in account changed.');
   };
   verify();
   if (!supabaseUrl || !supabasePublishableKey) throw new LemmaError('server', 'Lemma Supabase configuration is missing');
   // Use the verified bearer for every request, even if the SDK session changes while an import is in flight.
   const db = createClient(supabaseUrl, supabasePublishableKey, {
-    accessToken: async () => session.access_token,
+    accessToken: async () => token,
     global: { fetch: (input, init) => { verify(); return fetch(input, init); } },
   });
   return { db, userId, verify };

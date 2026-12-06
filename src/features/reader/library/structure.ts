@@ -56,7 +56,7 @@ function blockText(block: ReaderBlock): string {
     case 'table': {
       const rows = block.rows.map(row => '| ' + row.map(cell => inlines(cell).replaceAll('|', '\\|')).join(' | ') + ' |');
       if (rows.length) rows.splice(1, 0, '| ' + block.rows[0].map(() => '---').join(' | ') + ' |');
-      return rows.join('\n');
+      return [inlines(block.caption ?? []), rows.join('\n')].filter(Boolean).join('\n\n');
     }
     case 'footnote': return `[^${block.number}]: ${blocksText(block.blocks).replaceAll('\n', '\n    ')}`;
   }
