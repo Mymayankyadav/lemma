@@ -1,0 +1,1141 @@
+[
+  {
+    "name": "Original issue and layout variants",
+    "legacy": false,
+    "groups": [
+      ["Is zero in [0,1]?","Is zero in: \"[0,1]\"?","Is zero in `[0,1]`?","Is zero in[0,1]?"],
+      ["Is zero in (0,1)?","Is zero in: \"(0,1)\"?","Is zero in `(0,1)`?"],
+      ["Is zero in [0,1)?"],
+      ["Is zero in (0,1]?"]
+    ],
+    "baseKey": "e-lmljmr",
+    "shapes": ["3[5]","3(5)","3[5)","3(5]"]
+  },
+  {
+    "name": "Scalar factor and grouped TeX from the first two verdicts",
+    "legacy": false,
+    "groups": [
+      ["Is zero in 2[0,1]?","Is zero in ${2}[0,1]$?","Is zero in $2[0,1]$?","Is zero in $2\\left[0, 1 \\right]$?"],
+      ["Is zero in 2(0,1)?","Is zero in ${2}(0,1)$?","Is zero in $2(0,1)$?"],
+      ["Is zero in 2[0,1)?","Is zero in ${2}[0,1)$?","Is zero in $2[0,1)$?"],
+      ["Is zero in 2(0,1]?","Is zero in ${2}(0,1]$?","Is zero in $2(0,1]$?"]
+    ],
+    "baseKey": "g-p1sus9"
+  },
+  {
+    "name": "A TeX text membership prompt",
+    "legacy": false,
+    "groups": [
+      ["Is $0\\text{ in the interval }[0,1]$?"],
+      ["Is $0\\text{ in the interval }(0,1)$?"],
+      ["Is $0\\text{ in the interval }[0,1)$?"],
+      ["Is $0\\text{ in the interval }(0,1]$?"]
+    ]
+  },
+  {
+    "name": "TeX thin spaces around real and layout-only commas",
+    "legacy": false,
+    "groups": [
+      ["Is $0\\in\\left[0,1\\right]$?","Is $0\\in\\left[0,\\,1\\right]$?","Is $0\\in\\left[0\\,,\\,\\,1\\right]$?","Is $0\\in\\left[0,\\;1\\right]$?","Is $0\\in\\quad \\left[0,1\\right]$?"],
+      ["Is $0\\in\\left(0,1\\right)$?","Is $0\\in\\left(0,\\,1\\right)$?","Is $0\\in\\quad (0,1)$?"],
+      ["Is $0\\in\\left[0\\,1\\right]$?","Is $0\\in\\left(0\\,1\\right)$?","Is $0\\in 0 1$?"]
+    ],
+    "legacyGroup": 2
+  },
+  {
+    "name": "A TeX line break followed by a literal comma",
+    "legacy": false,
+    "groups": [
+      ["Is zero in $[0\\\\,1]$?"],
+      ["Is zero in $(0\\\\,1)$?"]
+    ]
+  },
+  {
+    "name": "A TeX line break followed by a thin space",
+    "legacy": true,
+    "groups": [
+      ["Is zero in $[0\\\\\\,1]$?","Is zero in $(0\\\\\\,1)$?"]
+    ]
+  },
+  {
+    "name": "Function argument spacing from the first verdict",
+    "legacy": false,
+    "groups": [
+      ["Evaluate distance(x,y).","Evaluate distance (x,y)."],
+      ["Evaluate distance[x,y].","Evaluate distance [x,y]."]
+    ],
+    "baseKey": "l-1mfpnn6"
+  },
+  {
+    "name": "TeX pi scalar from the second verdict",
+    "legacy": false,
+    "groups": [
+      ["Is zero in $2\\pi[0,1]$?"],
+      ["Is zero in $2\\pi(0,1)$?"],
+      ["Is zero in $2\\pi[0,1)$?"],
+      ["Is zero in $2\\pi(0,1]$?"]
+    ]
+  },
+  {
+    "name": "Variable factor defined after the pair",
+    "legacy": false,
+    "groups": [
+      ["Evaluate $s[0,1]$ for $s=2$."],
+      ["Evaluate $s(0,1)$ for $s=2$."],
+      ["Evaluate $s[0,1)$ for $s=2$."],
+      ["Evaluate $s(0,1]$ for $s=2$."]
+    ]
+  },
+  {
+    "name": "Untyped indexing from the second verdict",
+    "legacy": false,
+    "groups": [
+      ["Find the value in $A[0,1]$.","Find the value in ${A}[0,1]$.","Find the value in $A [0,1]$."],
+      ["Find the value in $A(0,1)$.","Find the value in ${A}(0,1)$.","Find the value in $A (0,1)$."]
+    ],
+    "baseKey": "n-15k56hn"
+  },
+  {
+    "name": "Written infinity from the third verdict",
+    "legacy": false,
+    "groups": [
+      ["Is zero in (0, positive infinity)?"],
+      ["Is zero in [0, positive infinity)?","Is zero in \"[0, positive infinity)\"?","Is zero in `[0, positive infinity)`?","Is zero in: [0, positive infinity)?"]
+    ],
+    "baseKey": "u-cjh48t"
+  },
+  {
+    "name": "Vector magnitude from the third verdict",
+    "legacy": true,
+    "groups": [
+      ["Find the magnitude of the vector [3,4].","Find the magnitude of the vector (3,4)."]
+    ],
+    "baseKey": "10-1ojqslv"
+  },
+  {
+    "name": "Written interval given by from the fourth verdict",
+    "legacy": false,
+    "groups": [
+      ["Is zero in the interval given by [0, positive infinity)?"],
+      ["Is zero in the interval given by (0, positive infinity)?"]
+    ],
+    "baseKey": "1g-1f3gaj7"
+  },
+  {
+    "name": "Fraction endpoint from the fourth verdict",
+    "legacy": false,
+    "groups": [
+      ["Is 1/2 in [1/2,1]?"],
+      ["Is 1/2 in (1/2,1)?"]
+    ]
+  },
+  {
+    "name": "Union described in prose from the fourth verdict",
+    "legacy": false,
+    "groups": [
+      ["Is zero in the union of (2,3) and [0,1]?"],
+      ["Is zero in the union of (2,3) and (0,1)?"],
+      ["Is zero in the union of (2,3) and [0,1)?"],
+      ["Is zero in the union of (2,3) and (0,1]?"]
+    ]
+  },
+  {
+    "name": "Wrapped pair from the fourth verdict",
+    "legacy": false,
+    "groups": [
+      ["Is ([0,1]) an open interval?","Is [0,1] an open interval?","Is [[0,1]] an open interval?"],
+      ["Is ((0,1)) an open interval?","Is (0,1) an open interval?","Is [(0,1)] an open interval?"],
+      ["Is [0,1) an open interval?"],
+      ["Is (0,1] an open interval?"]
+    ],
+    "baseKey": "n-c84swg"
+  },
+  {
+    "name": "Coordinate of a vector from the fourth verdict",
+    "legacy": true,
+    "groups": [
+      ["Is 3 in [3,4] as the first coordinate of the vector?","Is 3 in (3,4) as the first coordinate of the vector?"]
+    ],
+    "baseKey": "1d-1nhq3ye"
+  },
+  {
+    "name": "Explicit list from the fourth verdict",
+    "legacy": true,
+    "groups": [
+      ["Is zero in [0,1] when read as a list?","Is zero in (0,1) when read as a list?"]
+    ]
+  },
+  {
+    "name": "All four symbolic forms",
+    "legacy": false,
+    "groups": [
+      ["Use [a,b]."],
+      ["Use (a,b)."],
+      ["Use [a,b)."],
+      ["Use (a,b]."]
+    ],
+    "shapes": ["1[3]","1(3)","1[3)","1(3]"]
+  },
+  {
+    "name": "Only the innermost group affects identity",
+    "legacy": false,
+    "groups": [
+      ["Find [[a,b],c].","Find ([a,b],c).","Find (([a,b]),c] ."],
+      ["Find [(a,b),c].","Find ((a,b),c).","Find [[(a,b)],c]."]
+    ],
+    "shapes": ["1[3]","1(3)"]
+  },
+  {
+    "name": "Nested endpoint groups with no pair",
+    "legacy": true,
+    "groups": [
+      ["Find [f(a),g(b)].","Find (f(a),g(b))."]
+    ]
+  },
+  {
+    "name": "Braces group the inner comma",
+    "legacy": false,
+    "groups": [
+      ["Find [{a,c},b]."],
+      ["Find ({a,c},b)."]
+    ],
+    "shapes": ["1[4]","1(4)"]
+  },
+  {
+    "name": "No top-level comma inside the square or round group",
+    "legacy": true,
+    "groups": [
+      ["Read [{a,b}].","Read ({a,b})."]
+    ]
+  },
+  {
+    "name": "No comma or only a semicolon",
+    "legacy": true,
+    "groups": [
+      ["Use [k;l].","Use (k;l).","Use [k l).","Use (k l]."]
+    ]
+  },
+  {
+    "name": "Only an empty group",
+    "legacy": true,
+    "groups": [
+      ["Keep it [].","Keep it ().","Keep it [).","Keep it (]."]
+    ]
+  },
+  {
+    "name": "A sole comma meets the pair rule",
+    "legacy": false,
+    "groups": [
+      ["Keep just [,]."],
+      ["Keep just (,)."],
+      ["Keep just [,)."],
+      ["Keep just (,]."]
+    ]
+  },
+  {
+    "name": "More than one top-level comma",
+    "legacy": true,
+    "groups": [
+      ["Sketch [a,b,c].","Sketch (a,b,c).","Sketch [a,b,c).","Sketch (a,b,c]."]
+    ]
+  },
+  {
+    "name": "Semicolon with decimal commas still contains two commas",
+    "legacy": true,
+    "groups": [
+      ["Is 0,5 in [0,5; 1,5]?","Is 0,5 in (0,5; 1,5)?","Is 0,5 in [0,5; 1,5)?","Is 0,5 in (0,5; 1,5]?"]
+    ]
+  },
+  {
+    "name": "Shape and no-shape with the shaped legacy row first",
+    "legacy": false,
+    "groups": [
+      ["Evaluate (a,b)."],
+      ["Evaluate a,b.","Evaluate [a b]."],
+      ["Evaluate [a,b]."]
+    ],
+    "legacyGroup": 1
+  },
+  {
+    "name": "Shape and no-shape with the unshaped legacy row first",
+    "legacy": false,
+    "groups": [
+      ["Evaluate p,q.","Evaluate (p q)."],
+      ["Evaluate (p,q)."],
+      ["Evaluate [p,q]."]
+    ],
+    "legacyGroup": 0
+  },
+  {
+    "name": "Identical pair shapes at different token positions",
+    "legacy": false,
+    "groups": [
+      ["Evaluate (a,b) c,d."],
+      ["Evaluate a,b (c,d)."]
+    ],
+    "shapes": ["1(3)","3(5)"]
+  },
+  {
+    "name": "Multiple innermost operands within a union wrapper",
+    "legacy": false,
+    "groups": [
+      ["Is zero in (2,3) ∪ [0,1]?","Is zero in ((2,3) ∪ [0,1])?","Is zero in [(2,3) ∪ [0,1]]?","Is zero in (2,3) ∪ ([0,1])?"],
+      ["Is zero in (2,3) ∪ (0,1)?","Is zero in ((2,3) ∪ (0,1))?","Is zero in (2,3) ∪ ((0,1))?"],
+      ["Is zero in (2,3) ∪ [0,1)?","Is zero in ((2,3) ∪ [0,1))?"],
+      ["Is zero in (2,3) ∪ (0,1]?","Is zero in ((2,3) ∪ (0,1])?"]
+    ]
+  },
+  {
+    "name": "Successive union with and without a wrapper",
+    "legacy": false,
+    "groups": [
+      ["Is zero in (2,3) ∪ (4,5) ∪ [0,1]?","Is zero in ((2,3) ∪ (4,5)) ∪ [0,1]?"],
+      ["Is zero in (2,3) ∪ (4,5) ∪ (0,1)?","Is zero in ((2,3) ∪ (4,5)) ∪ (0,1)?"],
+      ["Is zero in (2,3) ∪ (4,5) ∪ [0,1)?","Is zero in ((2,3) ∪ (4,5)) ∪ [0,1)?"],
+      ["Is zero in (2,3) ∪ (4,5) ∪ (0,1]?","Is zero in ((2,3) ∪ (4,5)) ∪ (0,1]?"]
+    ]
+  },
+  {
+    "name": "A change to either union operand matters",
+    "legacy": false,
+    "groups": [
+      ["Compute [a,b) ∪ (a,b]."],
+      ["Compute (a,b] ∪ [a,b)."],
+      ["Compute (a,b] ∪ (a,b]."]
+    ],
+    "shapes": ["1[3)4(6]","1(3]4[6)","1(3]4(6]"]
+  },
+  {
+    "name": "Whole word VECTOR between two pairs",
+    "legacy": true,
+    "groups": [
+      ["Compare [1,2] with VECTOR [0,1].","Compare (1,2] with VECTOR [0,1)."]
+    ]
+  },
+  {
+    "name": "Whole word POINT between two pairs",
+    "legacy": true,
+    "groups": [
+      ["Plot [0,1] as a «POINT» next to [1,2].","Plot (0,1) as a «POINT» next to (1,2)."]
+    ]
+  },
+  {
+    "name": "Whole word COORDINATE between two pairs",
+    "legacy": true,
+    "groups": [
+      ["Does [0,1] share a COORDINATE with [1,2]?","Does (0,1) share a COORDINATE with (1,2)?"]
+    ]
+  },
+  {
+    "name": "Whole word COORDINATES between two pairs",
+    "legacy": true,
+    "groups": [
+      ["Use [0,1] and COORDINATES [1,2].","Use (0,1) and COORDINATES (1,2)."]
+    ]
+  },
+  {
+    "name": "Whole word LIST before a pair",
+    "legacy": true,
+    "groups": [
+      ["List all the integers in [0,1].","List all the integers in (0,1).","List all the integers in [0,1).","List all the integers in (0,1]."]
+    ]
+  },
+  {
+    "name": "Whole word TUPLE between two pairs",
+    "legacy": true,
+    "groups": [
+      ["Append [0,1] to the TUPLE [1,2].","Append (0,1) to the TUPLE (1,2)."]
+    ]
+  },
+  {
+    "name": "Whole word PAIR between two pairs",
+    "legacy": true,
+    "groups": [
+      ["Match [0,1] with the PAIR [1,2].","Match (0,1) with the PAIR (1,2)."]
+    ]
+  },
+  {
+    "name": "Whole word SEQUENCE between two pairs",
+    "legacy": true,
+    "groups": [
+      ["Extend [0,1] with SEQUENCE [1,2].","Extend (0,1) with SEQUENCE (1,2)."]
+    ]
+  },
+  {
+    "name": "Whole word MATRIX after a pair",
+    "legacy": true,
+    "groups": [
+      ["Find the entry A[0,1] of the MaTrIx.","Find the entry A(0,1) of the MaTrIx."]
+    ],
+    "baseKey": "y-f90ud2"
+  },
+  {
+    "name": "Whole word LIST between two pairs",
+    "legacy": true,
+    "groups": [
+      ["Append [0,1] to LIST [1,2].","Append (0,1] to LIST [1,2)."]
+    ]
+  },
+  {
+    "name": "Whole word MATRIX between two pairs",
+    "legacy": true,
+    "groups": [
+      ["Compare A[0,1] with MATRIX A[1,2].","Compare A(0,1) with MATRIX A(1,2)."]
+    ]
+  },
+  {
+    "name": "INTERVAL lifts an override for every pair on the prompt",
+    "legacy": false,
+    "groups": [
+      ["For the INTERVAL [0,1], find the magnitude of the vector [3,4]."],
+      ["For the INTERVAL [0,1], find the magnitude of the vector (3,4)."],
+      ["For the INTERVAL (0,1), find the magnitude of the vector (3,4)."]
+    ]
+  },
+  {
+    "name": "A whole word INTERVAL after a pair lifts its override",
+    "legacy": false,
+    "groups": [
+      ["Use [0,1] as a vector and [2,3] as an INTERVAL."],
+      ["Use (0,1) as a vector and [2,3] as an INTERVAL."],
+      ["Use (0,1) as a vector and (2,3) as an INTERVAL."]
+    ]
+  },
+  {
+    "name": "Substrings cannot lift an override",
+    "legacy": true,
+    "groups": [
+      ["Use the vector [0,1] with intervals, _interval or interval2.","Use the vector (0,1) with intervals, _interval or interval2."]
+    ]
+  },
+  {
+    "name": "Type-word substrings are not whole words",
+    "legacy": false,
+    "groups": [
+      ["Use [0,1] with vectors, pointwise, coordinatewise, coordinatesystem, checklist, tuples, pairing, subsequence and matrix2."],
+      ["Use (0,1) with vectors, pointwise, coordinatewise, coordinatesystem, checklist, tuples, pairing, subsequence and matrix2."]
+    ]
+  },
+  {
+    "name": "Underscores and digits are word characters",
+    "legacy": false,
+    "groups": [
+      ["Compute [0,1] from _vector and 2list."],
+      ["Compute (0,1) from _vector and 2list."]
+    ]
+  },
+  {
+    "name": "Unicode letters adjoining a type word",
+    "legacy": false,
+    "groups": [
+      ["Use vectorα and ΩPOINT to explain [0,1]."],
+      ["Use vectorα and ΩPOINT to explain (0,1)."]
+    ]
+  },
+  {
+    "name": "Unicode letters adjoining interval do not lift the override",
+    "legacy": true,
+    "groups": [
+      ["Use the vector [0,1] with intervalβ or ΩINTERVAL.","Use the vector (0,1) with intervalβ or ΩINTERVAL."]
+    ]
+  },
+  {
+    "name": "Unicode numbers and combining marks adjoining a type word",
+    "legacy": false,
+    "groups": [
+      ["Use vector٢, point́ and ½tuple to explain [0,1]."],
+      ["Use vector٢, point́ and ½tuple to explain (0,1)."]
+    ]
+  },
+  {
+    "name": "A supplementary Unicode 17 letter adjoining a type word",
+    "legacy": false,
+    "groups": [
+      ["Use vector\ud802\udd4a and \ud802\udd4aPOINT to explain [0,1]."],
+      ["Use vector\ud802\udd4a and \ud802\udd4aPOINT to explain (0,1)."]
+    ]
+  },
+  {
+    "name": "Unicode numbers and combining marks adjoining interval",
+    "legacy": true,
+    "groups": [
+      ["Use the vector [0,1] with interval٢ or intervaĺ.","Use the vector (0,1) with interval٢ or intervaĺ."]
+    ]
+  },
+  {
+    "name": "Unicode format and private-use characters allow a word boundary",
+    "legacy": true,
+    "groups": [
+      ["Put [0,1] in a LIST​.","Put (0,1) in a LIST​."]
+    ]
+  },
+  {
+    "name": "Unicode case folding and JavaScript whitespace",
+    "legacy": false,
+    "groups": [
+      ["Evaluate ΟΣ(x,y).","Evaluate ος (x,y).","Evaluate ΟΣ (x,y)."],
+      ["Evaluate ΟΣ[x,y].","Evaluate ος [x,y]."]
+    ]
+  },
+  {
+    "name": "A lowercase expansion preceding the pair",
+    "legacy": false,
+    "groups": [
+      ["İ. Is zero in [0,1]?","i̇. Is zero in [0,1]?"],
+      ["İ. Is zero in (0,1)?","i̇. Is zero in (0,1)?"],
+      ["İ. Is zero in [0,1)?","i̇. Is zero in [0,1)?"],
+      ["İ. Is zero in (0,1]?","i̇. Is zero in (0,1]?"]
+    ]
+  },
+  {
+    "name": "An untyped graph vertex",
+    "legacy": false,
+    "groups": [
+      ["Is [3,4] connected to [1,2] in the grid graph?"],
+      ["Is (3,4) connected to [1,2] in the grid graph?"]
+    ],
+    "baseKey": "15-192pwfl"
+  },
+  {
+    "name": "A function named interval",
+    "legacy": false,
+    "groups": [
+      ["Evaluate the function interval[0,1]."],
+      ["Evaluate the function interval(0,1)."]
+    ],
+    "baseKey": "y-wvgtmr"
+  },
+  {
+    "name": "Explicit matrix before indexing",
+    "legacy": true,
+    "groups": [
+      ["Given the matrix A of sets, is 0 ∈ A[0,1]?","Given the matrix A of sets, is 0 ∈ A(0,1)?"]
+    ],
+    "baseKey": "13-j5r1b5"
+  },
+  {
+    "name": "Explicit matrix after indexing",
+    "legacy": true,
+    "groups": [
+      ["Is 0 ∈ A[0,1] if A is a matrix of sets?","Is 0 ∈ A(0,1) if A is a matrix of sets?"]
+    ],
+    "baseKey": "11-6i057h"
+  },
+  {
+    "name": "A matrix elsewhere in the prompt overrides an untyped pair",
+    "legacy": true,
+    "groups": [
+      ["Given the matrix A of sets, is 0 ∈ t[0,1]?","Given the matrix A of sets, is 0 ∈ t(0,1)?","Given the matrix A of sets, is 0 ∈ t[0,1)?","Given the matrix A of sets, is 0 ∈ t(0,1]?"]
+    ]
+  },
+  {
+    "name": "An explicit vector label after a pair",
+    "legacy": true,
+    "groups": [
+      ["Is [3,4] a compact representation of the vector from the origin?","Is (3,4) a compact representation of the vector from the origin?"]
+    ],
+    "baseKey": "1p-gf86f5"
+  },
+  {
+    "name": "An explicit coordinate label after a pair",
+    "legacy": true,
+    "groups": [
+      ["Does [3,4] contain 3 as its first coordinate?","Does (3,4) contain 3 as its first coordinate?"]
+    ],
+    "baseKey": "16-yjnxte"
+  },
+  {
+    "name": "Coordinate lists override both intersection operands",
+    "legacy": true,
+    "groups": [
+      ["Given two coordinate lists, find [0,1] ∩ [1,2].","Given two coordinate lists, find (0,1) ∩ [1,2].","Given two coordinate lists find [0,1] ∩ [1,2].","Given two coordinate lists, find [0,1] ∩ (1,2)."]
+    ],
+    "baseKey": "15-2p6c4v"
+  },
+  {
+    "name": "Coordinate lists override membership",
+    "legacy": true,
+    "groups": [
+      ["Given two coordinate lists, is zero in [0,1]?","Given two coordinate lists, is zero in (0,1)?","Given two coordinate lists, is zero in [0,1)?","Given two coordinate lists, is zero in (0,1]?"]
+    ]
+  },
+  {
+    "name": "Plural lists alone do not override an intersection",
+    "legacy": false,
+    "groups": [
+      ["Find [0,1] ∩ [1,2] as lists."],
+      ["Find (0,1) ∩ [1,2] as lists."]
+    ],
+    "baseKey": "n-qz6c3w"
+  },
+  {
+    "name": "Plural lists alone do not override a chain",
+    "legacy": false,
+    "groups": [
+      ["Find [0,1] ∩ [1,2] ∩ [0,3] as lists."],
+      ["Find (0,1) ∩ [1,2] ∩ [0,3] as lists."]
+    ]
+  },
+  {
+    "name": "Plural pairs and lists do not override the prompt",
+    "legacy": false,
+    "groups": [
+      ["Treat both pairs as lists. Find [3,4] ∩ [1,2].","Treat both pairs as lists find [3,4] ∩ [1,2].","Treat both pairs as lists Find [3,4] ∩ [1,2]."],
+      ["Treat both pairs as lists. Find (3,4) ∩ [1,2]."]
+    ],
+    "baseKey": "14-yrc4eo"
+  },
+  {
+    "name": "Plural lists in a later sentence",
+    "legacy": false,
+    "groups": [
+      ["Find [0,1] ∩ [1,2]. Compare those results as lists."],
+      ["Find (0,1) ∩ [1,2]. Compare those results as lists."],
+      ["Find [0,1) ∩ [1,2]. Compare those results as lists."],
+      ["Find (0,1] ∩ [1,2]. Compare those results as lists."]
+    ]
+  },
+  {
+    "name": "Spacing near a pair from mixed writers",
+    "legacy": false,
+    "groups": [
+      ["Evaluate slope(a,b).","Evaluate slope (a,b)."],
+      ["Evaluate slope[a,b].","Evaluate slope [a,b]."]
+    ]
+  },
+  {
+    "name": "A heading with no comma",
+    "legacy": true,
+    "groups": [
+      ["Exercise 5: Evaluate $f(2)$.","[Exercise 5] Evaluate $f(2)$."]
+    ],
+    "baseKey": "n-eobo63"
+  },
+  {
+    "name": "A heading can meet the pair rule",
+    "legacy": false,
+    "groups": [
+      ["Exercise 5, part B: Evaluate $f(2)$."],
+      ["[Exercise 5, part B] Evaluate $f(2)$."]
+    ],
+    "legacyGroup": 0,
+    "baseKey": "u-z88jqy"
+  },
+  {
+    "name": "A heading with a nested non-pair",
+    "legacy": true,
+    "groups": [
+      ["Exercise 5, part B (optional): Evaluate $f(2)$.","[Exercise 5, part B (optional)] Evaluate $f(2)$."]
+    ],
+    "baseKey": "13-3twqrw"
+  },
+  {
+    "name": "An editorial instruction can meet the pair rule",
+    "legacy": false,
+    "groups": [
+      ["Calculate x. Show your work, please."],
+      ["Calculate x. (Show your work, please.)"]
+    ],
+    "legacyGroup": 0,
+    "baseKey": "x-g3awf2"
+  },
+  {
+    "name": "A prose reference can meet the pair rule",
+    "legacy": false,
+    "groups": [
+      ["What is in [chapter one, example two]?"],
+      ["What is in (chapter one, example two]?"],
+      ["What is in (chapter one, example two)?"]
+    ],
+    "baseKey": "y-58akbx"
+  },
+  {
+    "name": "Punctuation between successive pairs",
+    "legacy": false,
+    "groups": [
+      ["Compare the intervals [0,1], [2,3].","Compare the intervals [0,1]; [2,3].","Compare the intervals [0,1] [2,3]."],
+      ["Compare the intervals [0,1], (2,3)."]
+    ]
+  },
+  {
+    "name": "An editorial pair following another pair",
+    "legacy": false,
+    "groups": [
+      ["Compare the intervals [0,1] [give reasons, please]."],
+      ["Compare the intervals [0,1] (give reasons, please)."],
+      ["Compare the intervals (0,1) [give reasons, please]."],
+      ["Compare the intervals (0,1) (give reasons, please)."]
+    ],
+    "baseKey": "19-yb07hk"
+  },
+  {
+    "name": "An editorial pair following an interval list",
+    "legacy": false,
+    "groups": [
+      ["Compare the intervals [0,1] [show work, please]."],
+      ["Compare the intervals [0,1] (show work, please)."]
+    ]
+  },
+  {
+    "name": "A written endpoint in a successive pair",
+    "legacy": false,
+    "groups": [
+      ["Compare the intervals [0,1] [square root of two, positive infinity)."],
+      ["Compare the intervals [0,1] (square root of two, positive infinity)."]
+    ]
+  },
+  {
+    "name": "A written square root endpoint",
+    "legacy": false,
+    "groups": [
+      ["Is zero in [0, square root of two)?"],
+      ["Is zero in (0, square root of two)?"]
+    ],
+    "baseKey": "v-16yymcs"
+  },
+  {
+    "name": "A written fractional endpoint",
+    "legacy": false,
+    "groups": [
+      ["Is zero in [0, one half)?"],
+      ["Is zero in (0, one half)?"]
+    ],
+    "baseKey": "l-1bmsnvp"
+  },
+  {
+    "name": "Infinity glyph",
+    "legacy": false,
+    "groups": [
+      ["Is zero in [0, ∞)?"],
+      ["Is zero in (0, ∞)?"]
+    ]
+  },
+  {
+    "name": "TeX infinity command",
+    "legacy": false,
+    "groups": [
+      ["Is zero in $[0, \\infty)$?"],
+      ["Is zero in $(0, \\infty)$?"]
+    ]
+  },
+  {
+    "name": "A named TeX closer is not a written bracket",
+    "legacy": true,
+    "groups": [
+      ["Is zero in $\\left[0,1\\right\\rbrack$?","Is zero in $\\left(0,1\\right\\rbrack$?"]
+    ]
+  },
+  {
+    "name": "A named TeX opener is not a written bracket",
+    "legacy": true,
+    "groups": [
+      ["Is zero in $\\left\\lbrack 0,1\\right]$?","Is zero in $\\left\\lbrack 0,1\\right)$?"]
+    ]
+  },
+  {
+    "name": "Symbolic membership with a variable",
+    "legacy": false,
+    "groups": [
+      ["Is 0 ∈ t [0,1]?","Is 0 ∈ t[0,1]?"],
+      ["Is 0 ∈ t (0,1)?","Is 0 ∈ t(0,1)?"],
+      ["Is 0 ∈ t [0,1)?","Is 0 ∈ t[0,1)?"],
+      ["Is 0 ∈ t (0,1]?","Is 0 ∈ t(0,1]?"]
+    ]
+  },
+  {
+    "name": "Connectivity in math mode",
+    "legacy": false,
+    "groups": [
+      ["Why is $[0,1]$ connected?"],
+      ["Why is $(0,1)$ connected?"],
+      ["Why is $[0,1)$ connected?"],
+      ["Why is $(0,1]$ connected?"]
+    ]
+  },
+  {
+    "name": "Covering with other pairs",
+    "legacy": false,
+    "groups": [
+      ["Cover [0,1] with the intervals (−1, ¾) and (¼, 2)."],
+      ["Cover (0,1) with the intervals (−1, ¾) and (¼, 2)."],
+      ["Cover [0,1) with the intervals (−1, ¾) and (¼, 2)."],
+      ["Cover (0,1] with the intervals (−1, ¾) and (¼, 2)."]
+    ]
+  },
+  {
+    "name": "Quantified membership",
+    "legacy": false,
+    "groups": [
+      ["Find all integers in [0,1]."],
+      ["Find all integers in (0,1)."],
+      ["Find all integers in [0,1)."],
+      ["Find all integers in (0,1]."]
+    ]
+  },
+  {
+    "name": "Inequality notation",
+    "legacy": false,
+    "groups": [
+      ["Write [0,1] in inequality notation."],
+      ["Write (0,1) in inequality notation."],
+      ["Write [0,1) in inequality notation."],
+      ["Write (0,1] in inequality notation."]
+    ]
+  },
+  {
+    "name": "Intersection in the reals",
+    "legacy": false,
+    "groups": [
+      ["In ℝ, is [0,1] ∩ [1,2] empty?"],
+      ["In ℝ, is (0,1) ∩ [1,2] empty?"],
+      ["In ℝ, is [0,1) ∩ [1,2] empty?"],
+      ["In ℝ, is (0,1] ∩ [1,2] empty?"]
+    ]
+  },
+  {
+    "name": "Intersecting an explicit interval",
+    "legacy": false,
+    "groups": [
+      ["Does [0,1] intersect the interval [1,2]?"],
+      ["Does (0,1) intersect the interval [1,2]?"],
+      ["Does [0,1) intersect the interval [1,2]?"],
+      ["Does (0,1] intersect the interval [1,2]?"]
+    ]
+  },
+  {
+    "name": "Topological property",
+    "legacy": false,
+    "groups": [
+      ["Is [0,1] closed in ℝ?"],
+      ["Is (0,1) closed in ℝ?"],
+      ["Is [0,1) closed in ℝ?"],
+      ["Is (0,1] closed in ℝ?"]
+    ]
+  },
+  {
+    "name": "Inequality conversion",
+    "legacy": false,
+    "groups": [
+      ["Write [0,1] as an inequality."],
+      ["Write (0,1) as an inequality."],
+      ["Write [0,1) as an inequality."],
+      ["Write (0,1] as an inequality."]
+    ]
+  },
+  {
+    "name": "Postposed inclusion",
+    "legacy": false,
+    "groups": [
+      ["Is zero included in [0,1]?"],
+      ["Is zero included in (0,1)?"],
+      ["Is zero included in [0,1)?"],
+      ["Is zero included in (0,1]?"]
+    ]
+  },
+  {
+    "name": "Fronted inclusion",
+    "legacy": false,
+    "groups": [
+      ["In [0,1], is zero included?"],
+      ["In (0,1), is zero included?"],
+      ["In [0,1), is zero included?"],
+      ["In (0,1], is zero included?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Does zero belong to %s?",
+    "legacy": false,
+    "groups": [
+      ["Does zero belong to [0,1]?"],
+      ["Does zero belong to (0,1)?"],
+      ["Does zero belong to [0,1)?"],
+      ["Does zero belong to (0,1]?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Count all integers in %s.",
+    "legacy": false,
+    "groups": [
+      ["Count all integers in [0,1]."],
+      ["Count all integers in (0,1)."],
+      ["Count all integers in [0,1)."],
+      ["Count all integers in (0,1]."]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Find all nonnegative integers in %s.",
+    "legacy": false,
+    "groups": [
+      ["Find all nonnegative integers in [0,1]."],
+      ["Find all nonnegative integers in (0,1)."],
+      ["Find all nonnegative integers in [0,1)."],
+      ["Find all nonnegative integers in (0,1]."]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Which integers in %s are even?",
+    "legacy": false,
+    "groups": [
+      ["Which integers in [0,1] are even?"],
+      ["Which integers in (0,1) are even?"],
+      ["Which integers in [0,1) are even?"],
+      ["Which integers in (0,1] are even?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Is $0\\in(0,1)\\cap%s$?",
+    "legacy": false,
+    "groups": [
+      ["Is $0\\in(0,1)\\cap[0,1]$?"],
+      ["Is $0\\in(0,1)\\cap(0,1)$?"],
+      ["Is $0\\in(0,1)\\cap[0,1)$?"],
+      ["Is $0\\in(0,1)\\cap(0,1]$?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Is $0\\in(2,3)\\setminus%s$?",
+    "legacy": false,
+    "groups": [
+      ["Is $0\\in(2,3)\\setminus[0,1]$?"],
+      ["Is $0\\in(2,3)\\setminus(0,1)$?"],
+      ["Is $0\\in(2,3)\\setminus[0,1)$?"],
+      ["Is $0\\in(2,3)\\setminus(0,1]$?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Find %s ∩ [1,2].",
+    "legacy": false,
+    "groups": [
+      ["Find [0,1] ∩ [1,2]."],
+      ["Find (0,1) ∩ [1,2]."],
+      ["Find [0,1) ∩ [1,2]."],
+      ["Find (0,1] ∩ [1,2]."]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Find %s ∩ [1,2]. Sort the other results as lists.",
+    "legacy": false,
+    "groups": [
+      ["Find [0,1] ∩ [1,2]. Sort the other results as lists."],
+      ["Find (0,1) ∩ [1,2]. Sort the other results as lists."],
+      ["Find [0,1) ∩ [1,2]. Sort the other results as lists."],
+      ["Find (0,1] ∩ [1,2]. Sort the other results as lists."]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Is zero in ((2,3) ∪ (0,1)) ∪ %s?",
+    "legacy": false,
+    "groups": [
+      ["Is zero in ((2,3) ∪ (0,1)) ∪ [0,1]?"],
+      ["Is zero in ((2,3) ∪ (0,1)) ∪ (0,1)?"],
+      ["Is zero in ((2,3) ∪ (0,1)) ∪ [0,1)?"],
+      ["Is zero in ((2,3) ∪ (0,1)) ∪ (0,1]?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Is zero in $\\frac{1}{2}%s$?",
+    "legacy": false,
+    "groups": [
+      ["Is zero in $\\frac{1}{2}[0,1]$?"],
+      ["Is zero in $\\frac{1}{2}(0,1)$?"],
+      ["Is zero in $\\frac{1}{2}[0,1)$?"],
+      ["Is zero in $\\frac{1}{2}(0,1]$?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Is zero in $\\frac{\\sqrt{2}}{2}%s$?",
+    "legacy": false,
+    "groups": [
+      ["Is zero in $\\frac{\\sqrt{2}}{2}[0,1]$?"],
+      ["Is zero in $\\frac{\\sqrt{2}}{2}(0,1)$?"],
+      ["Is zero in $\\frac{\\sqrt{2}}{2}[0,1)$?"],
+      ["Is zero in $\\frac{\\sqrt{2}}{2}(0,1]$?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Is zero in $\\sqrt{2}%s$?",
+    "legacy": false,
+    "groups": [
+      ["Is zero in $\\sqrt{2}[0,1]$?"],
+      ["Is zero in $\\sqrt{2}(0,1)$?"],
+      ["Is zero in $\\sqrt{2}[0,1)$?"],
+      ["Is zero in $\\sqrt{2}(0,1]$?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Is zero in $2^{3}%s$?",
+    "legacy": false,
+    "groups": [
+      ["Is zero in $2^{3}[0,1]$?"],
+      ["Is zero in $2^{3}(0,1)$?"],
+      ["Is zero in $2^{3}[0,1)$?"],
+      ["Is zero in $2^{3}(0,1]$?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Is zero in 2π%s?",
+    "legacy": false,
+    "groups": [
+      ["Is zero in 2π[0,1]?"],
+      ["Is zero in 2π(0,1)?"],
+      ["Is zero in 2π[0,1)?"],
+      ["Is zero in 2π(0,1]?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Express %s as a compound inequality.",
+    "legacy": false,
+    "groups": [
+      ["Express [0,1] as a compound inequality."],
+      ["Express (0,1) as a compound inequality."],
+      ["Express [0,1) as a compound inequality."],
+      ["Express (0,1] as a compound inequality."]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Why is %s connected in the usual topology?",
+    "legacy": false,
+    "groups": [
+      ["Why is [0,1] connected in the usual topology?"],
+      ["Why is (0,1) connected in the usual topology?"],
+      ["Why is [0,1) connected in the usual topology?"],
+      ["Why is (0,1] connected in the usual topology?"]
+    ]
+  },
+  {
+    "name": "separates all four pair forms in Cover [0, 1] with the intervals (−1, ¾) and %s.",
+    "legacy": false,
+    "groups": [
+      ["Cover [0, 1] with the intervals (−1, ¾) and [0,1]."],
+      ["Cover [0, 1] with the intervals (−1, ¾) and (0,1)."],
+      ["Cover [0, 1] with the intervals (−1, ¾) and [0,1)."],
+      ["Cover [0, 1] with the intervals (−1, ¾) and (0,1]."]
+    ]
+  },
+  {
+    "name": "keeps the legacy key for all four forms in Is the point 0 in %s?",
+    "legacy": true,
+    "groups": [
+      ["Is the point 0 in [0,1]?","Is the point 0 in (0,1)?","Is the point 0 in [0,1)?","Is the point 0 in (0,1]?"]
+    ]
+  },
+  {
+    "name": "keeps the legacy key for all four forms in Given the list of intervals, find %s ∩ [1,2].",
+    "legacy": true,
+    "groups": [
+      ["Given the list of intervals, find [0,1] ∩ [1,2].","Given the list of intervals, find (0,1) ∩ [1,2].","Given the list of intervals, find [0,1) ∩ [1,2].","Given the list of intervals, find (0,1] ∩ [1,2]."]
+    ]
+  },
+  {
+    "name": "keeps the legacy key for all four forms in Draw two coordinate lists. In ℝ, is %s ∩ [1,2] empty?",
+    "legacy": true,
+    "groups": [
+      ["Draw two coordinate lists. In ℝ, is [0,1] ∩ [1,2] empty?","Draw two coordinate lists. In ℝ, is (0,1) ∩ [1,2] empty?","Draw two coordinate lists. In ℝ, is [0,1) ∩ [1,2] empty?","Draw two coordinate lists. In ℝ, is (0,1] ∩ [1,2] empty?"]
+    ]
+  },
+  {
+    "name": "preserves the exact legacy key for point notation",
+    "legacy": true,
+    "groups": [
+      ["Plot the point [3,4].","Plot the point (3,4)."]
+    ],
+    "baseKey": "i-1qy465a"
+  },
+  {
+    "name": "preserves the exact legacy key for fronted coordinate inclusion",
+    "legacy": true,
+    "groups": [
+      ["In [3,4], is 3 included as its first coordinate?","In (3,4), is 3 included as its first coordinate?"]
+    ],
+    "baseKey": "18-crll7q"
+  },
+  {
+    "name": "preserves the exact legacy key for grouped intersection interpreted as coordinate lists",
+    "legacy": true,
+    "groups": [
+      ["Find ([0,1] ∩ [1,2]) as coordinate lists.","Find ((0,1) ∩ [1,2]) as coordinate lists."]
+    ],
+    "baseKey": "y-k8sw1k"
+  },
+  {
+    "name": "retains the written pair shapes for direct graph connection",
+    "legacy": false,
+    "groups": [
+      ["Is [3,4] connected directly to [1,2] in the grid graph?"],
+      ["Is (3,4) connected directly to [1,2] in the grid graph?"]
+    ],
+    "baseKey": "1e-8hlxz1"
+  },
+  {
+    "name": "retains the written pair shapes for vertex membership in a connected graph",
+    "legacy": false,
+    "groups": [
+      ["Is [3,4] connected in the grid graph?"],
+      ["Is (3,4) connected in the grid graph?"]
+    ],
+    "baseKey": "y-1iierdj"
+  },
+  {
+    "name": "retains the written pair shapes for graph edge connectivity",
+    "legacy": false,
+    "groups": [
+      ["Prove [3,4] is connected by an edge to [1,2] in the grid graph."],
+      ["Prove (3,4) is connected by an edge to [1,2] in the grid graph."]
+    ],
+    "baseKey": "1m-1sb9xls"
+  },
+  {
+    "name": "retains the written pair shapes for union of declared plural vectors",
+    "legacy": false,
+    "groups": [
+      ["Given two vectors, find [0,1] ∪ [1,2]."],
+      ["Given two vectors, find (0,1) ∪ (1,2)."]
+    ],
+    "baseKey": "w-p6bi9b"
+  },
+  {
+    "name": "retains the written pair shapes for three-operand intersection interpreted as plural lists",
+    "legacy": false,
+    "groups": [
+      ["Find [0,1] ∩ [1,2] ∩ [2,3] as lists."],
+      ["Find (0,1) ∩ (1,2) ∩ [2,3] as lists."]
+    ],
+    "baseKey": "t-1j02dj0"
+  },
+  {
+    "name": "retains the written pair shapes for a TeX map named interval",
+    "legacy": false,
+    "groups": [
+      ["Evaluate the map $\\operatorname{interval}[0,1]$."],
+      ["Evaluate the map $\\operatorname{interval}(0,1)$."]
+    ],
+    "baseKey": "17-zyraf2"
+  },
+  {
+    "name": "applies prompt-wide pair rules alongside vector and function notation with the word interval",
+    "legacy": false,
+    "groups": [
+      ["Take the vector [3,4]. Is zero in the interval [0,1]? Evaluate distance [x,y]."],
+      ["Take the vector (3,4). Is zero in the interval [0,1]? Evaluate distance(x,y)."],
+      ["Take the vector [3,4]. Is zero in the interval (0,1)? Evaluate distance [x,y]."],
+      ["Take the vector (3,4). Is zero in the interval (0,1)? Evaluate distance(x,y)."]
+    ]
+  },
+  {
+    "name": "applies prompt-wide pair rules alongside the plural lists in a later expression",
+    "legacy": false,
+    "groups": [
+      ["Is zero in [0,1]? Find [3,4] ∩ [1,2] as lists."],
+      ["Is zero in [0,1]? Find (3,4) ∩ (1,2) as lists."],
+      ["Is zero in (0,1)? Find [3,4] ∩ [1,2] as lists."],
+      ["Is zero in (0,1)? Find (3,4) ∩ (1,2) as lists."]
+    ]
+  },
+  {
+    "name": "applies prompt-wide pair rules alongside the word coordinate in an earlier expression",
+    "legacy": true,
+    "groups": [
+      ["Given two coordinate lists, find [3,4] ∩ [1,2]. Is zero in [0,1]?","Given two coordinate lists, find (3,4) ∩ (1,2). Is zero in [0,1]?","Given two coordinate lists, find [3,4] ∩ [1,2]. Is zero in (0,1)?","Given two coordinate lists, find (3,4) ∩ (1,2). Is zero in (0,1)?"]
+    ]
+  }
+]

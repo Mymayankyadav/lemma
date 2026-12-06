@@ -8,6 +8,7 @@ import {readdir,readFile} from 'node:fs/promises';
 import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const {fingerprint,legacyFingerprint}=await tsImport('../../../supabase/functions/_shared/adaptive/items.ts',import.meta.url);
+const itemCases=JSON.parse(await readFile(new URL('../../fixtures/bug1812-item-fingerprints.json',import.meta.url),'utf8'));
 const owner='11111111-1111-1111-1111-111111111111',U=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [subject,project,cp,sess,cA,cB,otherSubject,cOther]=[1,2,3,4,5,6,7,8].map(U);
 const dir=new URL('../../../supabase/migrations/',import.meta.url),all=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
@@ -42,65 +43,28 @@ const ev=(over={})=>({kind:'attempt',text:'tried it',outcome:'demonstrated',...o
 const saveItemEvents=({q},events,fields={})=>q('select public.save_progress($1,$2,$3,$4::jsonb)',[
  owner,project,sess,JSON.stringify({...fields,events}),
 ]);
-const forms=['[0,1]','(0,1)','[0,1)','(0,1]'];
-const scaled=forms.map(interval=>'Is zero in 2'+interval+'?');
-const grouped=forms.map(interval=>'Is zero in ${2}'+interval+'$?');
-const tex=forms.map(interval=>String.raw`Is $0\text{ in the interval }${interval}$?`);
-const written=['Is zero in (0, positive infinity)?','Is zero in [0, positive infinity)?'];
-const writtenLegacy=legacyFingerprint(written[0]);
-const vectors=['Find the magnitude of the vector [3,4].','Find the magnitude of the vector (3,4).'];
-const vectorLegacy='10-1ojqslv';
-const graph=['[3,4]','(3,4)'].map(vertex=>`Is ${vertex} connected to [1,2] in the grid graph?`);
-const namedFunction=['[0,1]','(0,1)'].map(args=>`Evaluate the function interval${args}.`);
-const indexedSet=['[0,1]','(0,1)'].map(index=>`Given the matrix A of sets, is 0 ∈ A${index}?`);
-const indexedSetAfter=['[0,1]','(0,1)'].map(index=>`Is 0 ∈ A${index} if A is a matrix of sets?`);
-const editorialTask=['[give reasons, please]','(give reasons, please)'].map(pair=>`Compare the intervals [0,1] ${pair}.`);
-const compactVector=['[3,4]','(3,4)'].map(pair=>`Is ${pair} a compact representation of the vector from the origin?`);
-const firstCoordinate=['[3,4]','(3,4)'].map(pair=>`Does ${pair} contain 3 as its first coordinate?`);
-const wrappedUnion='Is zero in ((2,3) ∪ [0,1])?';
-const declaredLists=['Given two coordinate lists, find [0,1] ∩ [1,2].',
- 'Given two coordinate lists, find (0,1) ∩ [1,2].','Given two coordinate lists find [0,1] ∩ [1,2].'];
-const listResult=['[0,1]','(0,1)'].map(pair=>`Find ${pair} ∩ [1,2] as lists.`);
-const listDirective=['Treat both pairs as lists. Find [3,4] ∩ [1,2].',
- 'Treat both pairs as lists. Find (3,4) ∩ [1,2].','Treat both pairs as lists find [3,4] ∩ [1,2].'];
-const distance='Evaluate distance(x,y).';
-const matrix='Find the value in $A[0,1]$.';
-const greek='Evaluate ΟΣ(x,y).';
-const mixedWriters='Evaluate slope(a,b).';
-const heading='Exercise 5: Evaluate $f(2)$.';
-const multipartHeading='Exercise 5, part B: Evaluate $f(2)$.';
-const optionalHeading='Exercise 5, part B (optional): Evaluate $f(2)$.';
-const instruction='Calculate x. Show your work, please.';
+const savePrompts=async (db,prompts,keyFor)=>{
+ for(let index=0;index<prompts.length;index+=10){
+  await saveItemEvents(db,prompts.slice(index,index+10).map(item=>ev({item,fp:keyFor(item)})));
+ }
+};
 const itemHistory=async({q})=>({
  items:await q('select * from public.items order by id'),
  evidence:await q('select * from public.evidence order by id'),
 });
 
-// Save through the deployed version before applying BUG1812 to the second database.
+// Use the deployed RPC to seed the legacy item and evidence for each case before installing BUG1812.
+const [closedPrompt,openPrompt]=['Is zero in [0,1]?','Is zero in (0,1)?'];
+const originalKey='e-lmljmr';
+const basePrompts=itemCases.map(({groups})=>groups[0][0]);
 await setFlags({recheck_v2:true,items:true});
-for(const db of [A,B]){
- await saveItemEvents(db,[
-  ev({item:scaled[0],fp:'g-p1sus9'}),ev({item:scaled[1],fp:'g-p1sus9'}),
-  ev({item:written[0],fp:writtenLegacy}),ev({item:vectors[0],fp:vectorLegacy}),
-  ev({item:distance,fp:'l-1mfpnn6'}),ev({item:matrix,fp:'n-15k56hn'}),
-  ev({item:graph[0],fp:'15-192pwfl'}),ev({item:namedFunction[0],fp:legacyFingerprint(namedFunction[0])}),
-  ev({item:indexedSet[0],fp:legacyFingerprint(indexedSet[0])}),
-  ev({item:indexedSetAfter[0],fp:legacyFingerprint(indexedSetAfter[0])}),
- ]);
- await saveItemEvents(db,[
-  ev({item:greek,fp:legacyFingerprint(greek)}),ev({item:heading,fp:'n-eobo63'}),
-  ev({item:multipartHeading,fp:'u-z88jqy'}),ev({item:optionalHeading,fp:'13-3twqrw'}),
-  ev({item:instruction,fp:'x-g3awf2'}),ev({item:editorialTask[0],fp:'19-yb07hk'}),
-  ev({item:compactVector[0],fp:'1p-gf86f5'}),ev({item:firstCoordinate[0],fp:'16-yjnxte'}),
-  ev({item:wrappedUnion,fp:'k-4sie2e'}),ev({item:declaredLists[0],fp:'15-2p6c4v'}),
- ]);
- await saveItemEvents(db,[
-  ev({item:listResult[0],fp:legacyFingerprint(listResult[0])}),ev({item:listDirective[0],fp:'14-yrc4eo'}),
- ]);
-}
+for(const db of [A,B]) await savePrompts(db,[...basePrompts,openPrompt],legacyFingerprint);
 const legacyHistory=await itemHistory(B);
-const seeded=new Map(legacyHistory.items.map(row=>[row.text,row.id]));
-assert.deepEqual(legacyHistory.evidence.slice(0,2).map(e=>e.item_id),[seeded.get(scaled[0]),seeded.get(scaled[0])]);
+const seeded=new Map(legacyHistory.items.map(row=>[row.fingerprint,row]));
+const originalAttempts=legacyHistory.evidence.filter(e=>[closedPrompt,openPrompt].includes(e.ctx.item));
+assert.equal(seeded.size,itemCases.length,'each shared case has its own legacy item');
+assert.deepEqual(originalAttempts.map(e=>e.item_id),[seeded.get(originalKey).id,seeded.get(originalKey).id],
+ 'the pre-migration RPC reproduces the conflated item in issue #1812');
 await B.db.exec(await readFile(new URL(itemMigration,dir),'utf8'));
 assert.deepEqual(await itemHistory(B),legacyHistory,'applying the migration preserves the full item and evidence history');
 
@@ -132,113 +96,54 @@ assert.equal(Object.keys((await call(A,structured)).ok??{}).length>0,true,'the p
 for(const c of [A,B])assert.ok((await call(c,{events:[{kind:'explanation',text:'Compactness explained',concepts:['compactness']}]})).ok);
 console.log('PASS save_progress before cutover equals the previous function on '+compared+' legacy payloads (only a structured attempt is refused)');
 
-// BUG1812: the stored evidence follows the production fingerprint across separate saves.
+// Replay the same cases as the production handler test, with current and legacy connector payloads.
 await setFlags({recheck_v2:true,items:true});
-const saveItems=items=>saveItemEvents(B,items.map(item=>ev({item,fp:fingerprint(item)})));
-const itemIds=async items=>(await B.q(`
- select distinct item_id from public.evidence where user_id=$1 and ctx->>'item'=any($2::text[]) order by item_id
-`,[owner,items])).map(row=>row.item_id);
+const [{id:lastLegacyEvent}]=await B.q('select max(id) id from public.session_events');
 const otherOwner=U(9);
+const vectorKey='10-1ojqslv';
+const vectorPrompt=itemCases.find(c=>c.baseKey===vectorKey).groups[0][1];
 await B.q('insert into auth.users(id) values($1)',[otherOwner]);
-const foreignItem=(await B.q(`
+const [foreignItem]=await B.q(`
  insert into public.items(user_id,origin,text,fingerprint) values($1,'tutor_generated',$2,$3) returning *
-`,[otherOwner,vectors[1],vectorLegacy]))[0];
+`,[otherOwner,vectorPrompt,vectorKey]);
 
-await saveItems(written);
-await saveItemEvents(B,written.map(item=>ev({item,fp:writtenLegacy})));
-await saveItems(vectors);
-assert.deepEqual({writtenIds:(await itemIds(written)).length,vectorIds:await itemIds(vectors)},
- {writtenIds:2,vectorIds:[seeded.get(vectors[0])]},
- 'Written endpoints split interval evidence, while both vector spellings reuse the seeded item');
-assert.deepEqual(await itemIds([written[0]]),[seeded.get(written[0])]);
+for(const [caseIndex,{name,groups,legacy,legacyGroup,baseKey,shapes}] of itemCases.entries()){
+ const prompts=groups.flat();
+ const key=legacyFingerprint(prompts[0]);
+ if(baseKey) assert.equal(key,baseKey,name);
+ assert.ok(prompts.every(prompt=>legacyFingerprint(prompt)===key),name+' shares one base key');
+
+ const writers=caseIndex%2===0 ? [fingerprint,legacyFingerprint] : [legacyFingerprint,fingerprint];
+ for(const writer of writers) await savePrompts(B,prompts,writer);
+ const evidence=await B.q(`
+  select e.ctx->>'item' prompt,e.ctx->>'fp' fp,i.id,i.user_id,i.fingerprint,
+   public.lemma_item_delimiter_shape(e.ctx->>'item') shape
+  from public.evidence e join public.items i on i.id=e.item_id
+  where e.user_id=$1 and e.session_event_id>$2 and e.ctx->>'item'=any($3::text[])
+ `,[owner,lastLegacyEvent,prompts]);
+
+ const ids=groups.map((group,groupIndex)=>{
+  const useLegacy=legacy||legacyGroup===groupIndex;
+  const [first]=evidence.filter(row=>row.prompt===group[0]);
+  assert.ok(first,name+' has evidence for '+group[0]);
+  for(const prompt of group){
+   const attempts=evidence.filter(row=>row.prompt===prompt);
+   assert.equal(attempts.length,2,name+' saves both writer versions for '+prompt);
+   for(const attempt of attempts){
+    assert.equal(attempt.id,first.id,name+' uses the same item for '+prompt);
+    assert.equal(attempt.user_id,owner,name+' links to the correct owner');
+    assert.equal(attempt.fp,attempt.fingerprint,name+' records the stored fingerprint in evidence');
+    assert.equal(attempt.shape===null,useLegacy,name+' classifies '+prompt);
+    if(shapes) assert.equal(attempt.shape,shapes[groupIndex],name+' records the written shape of '+prompt);
+   }
+  }
+  if(groupIndex===0) assert.equal(first.id,seeded.get(key).id,name+' reuses the pre-migration item');
+  if(legacy) assert.equal(first.fingerprint,key,name+' preserves the original fingerprint');
+  return first.id;
+ });
+ assert.equal(new Set(ids).size,groups.length,name+' keeps the expected item identities distinct');
+}
 assert.deepEqual(await B.q('select * from public.items where user_id=$1',[otherOwner]),[foreignItem]);
-const writtenLayout=['Is zero in "[0, positive infinity)"?','Is zero in `[0, positive infinity)`?',
- 'Is zero in: [0, positive infinity)?'];
-await saveItems(writtenLayout);
-assert.deepEqual(await itemIds(writtenLayout),await itemIds([written[1]]),'interval typography preserves the item ID');
-
-await saveItems(scaled);
-await saveItems(grouped);
-await saveItems(tex);
-await saveItems([String.raw`Is zero in $2\left[0, 1 \right]$?`,distance,matrix]);
-await saveItems(['Evaluate distance (x,y).','Find the value in ${A}[0,1]$.','Find the value in $A\u202f[0,1]$.','Evaluate ος (x,y).']);
-await saveItems([mixedWriters]);
-await saveItems([
- '[Exercise 5] Evaluate $f(2)$.','[Exercise 5, part B] Evaluate $f(2)$.',
- '[Exercise 5, part B (optional)] Evaluate $f(2)$.','Calculate x. (Show your work, please.)',
-]);
-await saveItemEvents(B,[
- ev({item:'Evaluate slope (a,b).',fp:legacyFingerprint(mixedWriters)}),
- ev({item:grouped[1],fp:'g-p1sus9'}),
-]);
-const registered=await B.q(`
- select i.id,i.text,i.fingerprint,count(e.id)::int attempts,bool_and(e.ctx->>'fp'=i.fingerprint) aligned
- from public.items i join public.evidence e on e.item_id=i.id
- group by i.id
-`);
-assert.equal(registered.length,30);
-const byText=new Map(registered.map(row=>[row.text,row]));
-assert.deepEqual(scaled.map(text=>byText.get(text)?.attempts),[5,3,2,2]);
-assert.deepEqual(tex.map(text=>byText.get(text)?.attempts),[1,1,1,1]);
-assert.deepEqual(written.map(text=>byText.get(text)?.attempts),[3,5]);
-assert.ok(registered.every(row=>row.aligned));
-const expectedReuse=[
- [scaled[0],'g-p1sus9',5],[distance,'l-1mfpnn6',3],[matrix,'n-15k56hn',4],
- [vectors[0],vectorLegacy,3],[written[0],writtenLegacy,3],
- [greek,legacyFingerprint(greek),2],[heading,'n-eobo63',2],[multipartHeading,'u-z88jqy',2],
- [optionalHeading,'13-3twqrw',2],[instruction,'x-g3awf2',2],
-];
-for(const [text,fp,attempts] of expectedReuse){
- assert.deepEqual(byText.get(text),{id:seeded.get(text),text,fingerprint:fp,attempts,aligned:true});
-}
-assert.equal(byText.get(mixedWriters)?.attempts,2,'the old writer reuses an item created by the new writer');
-
-for(const prompt of [String.raw`Is zero in $2\pi%s$?`,'Evaluate $s%s$ for $s=2$.','Is 0 ∈ t %s?',
- 'Why is $%s$ connected?','Is %s an open interval?','Cover %s with the intervals (−1, ¾) and (¼, 2).',
- 'Is zero in (2,3) ∪ %s?','Find all integers in %s.','Write %s in inequality notation.',
- 'In ℝ, is %s ∩ [1,2] empty?','Does %s intersect the interval [1,2]?','Is %s closed in ℝ?','Write %s as an inequality.',
- 'Given the matrix A of sets, is 0 ∈ t%s?','Given two coordinate lists, is zero in %s?',
- 'Is zero included in %s?','In %s, is zero included?','Find %s ∩ [1,2]. Compare those results as lists.']){
- const items=forms.map(form=>prompt.replace('%s',form));
- await saveItems(items);
- assert.equal((await itemIds(items)).length,4,prompt);
-}
-for(const items of [graph,namedFunction,indexedSet,indexedSetAfter,editorialTask,compactVector,firstCoordinate,declaredLists,listResult,listDirective]){
- await saveItems(items);
- assert.deepEqual(await itemIds(items),[seeded.get(items[0])],items[0]);
-}
-const listedChain=['[0,1]','(0,1)'].map(pair=>`Find ${pair} ∩ [1,2] ∩ [0,3] as lists.`);
-await saveItems(listedChain);
-assert.equal((await itemIds(listedChain)).length,1,'a type label applies to the complete set expression');
-for(const form of forms){
- const groupedUnion=[`Is zero in (2,3) ∪ ${form}?`,`Is zero in ((2,3) ∪ ${form})?`];
- const continuedUnion=[`Is zero in (2,3) ∪ (4,5) ∪ ${form}?`,`Is zero in ((2,3) ∪ (4,5)) ∪ ${form}?`];
- await saveItems([...groupedUnion,...continuedUnion]);
- assert.equal((await itemIds(groupedUnion)).length,1,'round grouping preserves interval union identity');
- assert.equal((await itemIds(continuedUnion)).length,1,'an outer set operator continues a grouped interval expression');
-}
-assert.deepEqual(await itemIds([wrappedUnion,'Is zero in (2,3) ∪ [0,1]?']),[seeded.get(wrappedUnion)]);
-const mixedContext=vectors.map(vector=>'For the interval [0,1], '+vector.toLowerCase());
-await saveItems(mixedContext);
-assert.equal((await itemIds(mixedContext)).length,1,'an interval cue does not apply to a separate vector');
-for(const endpoint of ['square root of two','one half']){
- const items=['[','('].map(left=>`Is zero in ${left}0, ${endpoint})?`);
- await saveItems(items);
- assert.equal((await itemIds(items)).length,2,`written endpoint ${endpoint}`);
-}
-const editorial=['[','('].map(left=>`What is in ${left}chapter one, example two]?`);
-await saveItems(editorial);
-assert.equal((await itemIds(editorial)).length,1,'a prose reference keeps its legacy item across bracket styles');
-const intervalList=[', ','; ',' '].map(separator=>`Compare the intervals [0,1]${separator}[2,3].`);
-const openedList='Compare the intervals [0,1], (2,3).';
-await saveItems([...intervalList,openedList]);
-assert.equal((await itemIds(intervalList)).length,1,'list punctuation preserves the interval items');
-assert.equal((await itemIds([...intervalList,openedList])).length,2,'boundaries of successive intervals remain significant');
-const editorialList=['[show work, please]','(show work, please)'].map(pair=>`Compare the intervals [0,1] ${pair}.`);
-const writtenList=['[','('].map(left=>`Compare the intervals [0,1] ${left}square root of two, positive infinity).`);
-await saveItems([...editorialList,...writtenList]);
-assert.equal((await itemIds(editorialList)).length,1,'an editorial pair after an interval list keeps the same item');
-assert.equal((await itemIds(writtenList)).length,2,'written endpoints in successive intervals remain significant');
 
 const allWrites=async()=>({
  ...await itemHistory(B),
@@ -248,5 +153,5 @@ const allWrites=async()=>({
 const beforeRejectedSave=await allWrites();
 const rolledBackItem='Is zero in [0,10)?';
 await assert.rejects(saveItemEvents(B,[ev({item:rolledBackItem,fp:fingerprint(rolledBackItem)}),ev({kind:'bogus'})],{step:2}),/Invalid event kind/);
-assert.deepEqual(await allWrites(),beforeRejectedSave,'a later invalid event rolls back the interval item and linked writes');
-console.log('PASS BUG1812 keeps interval evidence distinct, preserves legacy item identities, and rolls back invalid saves');
+assert.deepEqual(await allWrites(),beforeRejectedSave,'a later invalid event rolls back the item and linked writes');
+console.log('PASS BUG1812 shared item fingerprints across '+itemCases.length+' cases, including migration history, mixed writers, owner isolation, and rollback');

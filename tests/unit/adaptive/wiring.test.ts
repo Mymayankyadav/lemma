@@ -7,6 +7,8 @@ import {endSession,saveProgress,startSession} from '../../../supabase/functions/
 import {setPrompt} from '../../../supabase/functions/mcp/tools/control';
 import {studyRules} from '../../../supabase/functions/mcp/rules';
 import {fakeContext,OWNER} from './fakedb';
+import {legacyFingerprint} from '../../../supabase/functions/_shared/adaptive/items.ts';
+import pairFingerprintCases from '../../fixtures/bug1812-item-fingerprints.json';
 
 const row=(flags:any={})=>({user_id:OWNER,version:1,flags,time_zone:'Asia/Calcutta',rollover_hour:4,connector_last_client:'claude',master_prompt:null});
 const proj={id:'p1',slug:'topo',title:'Topology',status:'active',next_session_number:3,system:false,prompt:'',style:'socratic'};
@@ -81,191 +83,39 @@ describe('end_session and save_progress',()=>{
     const rpc=c.batch.find(op=>op.op==='rpc');expect(rpc.args.p_payload.events[0]).toMatchObject({concept:'compactness',level:'understand',recall:true});
     expect(c.notices?.[0]).toMatch(/^LINT diagnostic/);
   });
-  it.each([
-    'Is zero in %s?',
-    'Is the point 0 in %s?',
-    'Does zero belong to %s?',
-    'Is zero included in %s?',
-    'In %s, is zero included?',
-    'Find all integers in %s.',
-    'List all the integers in %s.',
-    'Count all integers in %s.',
-    'Find all nonnegative integers in %s.',
-    'Which integers in %s are even?',
-    'Is zero in (2,3) ∪ %s?',
-    String.raw`Is $0\in(0,1)\cap%s$?`,
-    String.raw`Is $0\in(2,3)\setminus%s$?`,
-    'In ℝ, is %s ∩ [1,2] empty?',
-    'Find %s ∩ [1,2].',
-    'Given the list of intervals, find %s ∩ [1,2].',
-    'Draw two coordinate lists. In ℝ, is %s ∩ [1,2] empty?',
-    'Find %s ∩ [1,2]. Sort the other results as lists.',
-    'Does %s intersect the interval [1,2]?',
-    'Is zero in ((2,3) ∪ (0,1)) ∪ %s?',
-    'Is zero in 2%s?',
-    String.raw`Is $0\text{ in the interval }%s$?`,
-    String.raw`Is zero in $\frac{1}{2}%s$?`,
-    String.raw`Is zero in $\frac{\sqrt{2}}{2}%s$?`,
-    String.raw`Is zero in $\sqrt{2}%s$?`,
-    String.raw`Is zero in $2^{3}%s$?`,
-    'Is 0 ∈ t%s?',
-    'Given the matrix A of sets, is 0 ∈ t%s?',
-    'Is zero in ${2}%s$?',
-    String.raw`Is zero in $2\pi%s$?`,
-    'Is zero in 2π%s?',
-    'Evaluate $s%s$ for $s=2$.',
-    'Is %s an open interval?',
-    'Write %s in inequality notation.',
-    'Write %s as an inequality.',
-    'Express %s as a compound inequality.',
-    'Is %s closed in ℝ?',
-    'Why is $%s$ connected?',
-    'Why is %s connected in the usual topology?',
-    'Cover %s with the intervals (−1, ¾) and (¼, 2).',
-    'Cover [0, 1] with the intervals (−1, ¾) and %s.',
-  ])('save_progress separates all four interval forms in %s',async(prompt)=>{
+  async function expectFingerprintGroups({groups,legacy,legacyGroup,baseKey}:{
+    groups:string[][];legacy:boolean;legacyGroup?:number;baseKey?:string;
+  }){
     const c=ctxWith({items:true,recheck_v2:true});
-    const intervals=['[0,1]','(0,1)','[0,1)','(0,1]'];
-    const events=intervals.map(interval=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item:prompt.replace('%s',interval)}));
+    const prompts=groups.flat();
+    for(let offset=0;offset<prompts.length;offset+=10){
+      const events=prompts.slice(offset,offset+10).map(item=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item}));
+      await saveProgress(c,{project:'topo',session:'S2',events});
+    }
 
-    await saveProgress(c,{project:'topo',session:'S2',events});
+    const saved=c.batch.filter(op=>op.op==='rpc'&&op.fn==='save_progress')
+      .flatMap(op=>op.args.p_payload.events as {item:string;fp:string}[]);
+    expect(saved.map(e=>e.item)).toEqual(prompts);
+    const legacyKey=baseKey??legacyFingerprint(prompts[0]);
+    expect(prompts.map(legacyFingerprint)).toEqual(prompts.map(()=>legacyKey));
+    const shapedKey=new RegExp('^v2-'+legacyKey+'-[a-z0-9]+-[a-z0-9]+$');
 
-    const request=c.batch.find(op=>op.op==='rpc'&&op.fn==='save_progress');
-    const fingerprints=request.args.p_payload.events.map((event:{fp:string})=>event.fp);
-    expect(fingerprints).toEqual(intervals.map(()=>expect.any(String)));
-    expect(new Set(fingerprints).size).toBe(intervals.length);
-  });
-  it.each([
-    {endpoint:'positive infinity',legacy:'u-cjh48t'},
-    {endpoint:'square root of two',legacy:'v-16yymcs'},
-    {endpoint:'one half',legacy:'l-1bmsnvp'},
-  ])('save_progress separates membership with the written endpoint $endpoint',async({endpoint,legacy})=>{
-    const c=ctxWith({items:true,recheck_v2:true});
-    const closedPrompt='Is zero in [0, '+endpoint+')?';
-    const openPrompt='Is zero in (0, '+endpoint+')?';
-    const events=[
-      {kind:'attempt',text:'Yes',outcome:'demonstrated',item:closedPrompt},
-      {kind:'attempt',text:'No',outcome:'demonstrated',item:openPrompt},
-    ];
+    const distinct=new Set<string>();
+    let first=0;
+    for(const [index,group] of groups.entries()){
+      const key=saved[first].fp;
+      if(legacy||index===legacyGroup) expect(key).toBe(legacyKey);
+      else expect(key).toMatch(shapedKey);
+      expect(saved.slice(first,first+group.length).map(e=>e.fp)).toEqual(group.map(()=>key));
+      distinct.add(key);
+      first+=group.length;
+    }
+    expect(distinct.size).toBe(groups.length);
+  }
 
-    await saveProgress(c,{project:'topo',session:'S2',events});
+  // Control's 08:15 UTC rule applies to every written pair across the prompt.
+  it.each(pairFingerprintCases)('save_progress applies the shared pair cases for $name',expectFingerprintGroups);
 
-    const request=c.batch.find(op=>op.op==='rpc'&&op.fn==='save_progress');
-    const [closed,open]=request.args.p_payload.events.map((event:{fp:string})=>event.fp);
-    expect(closed).toMatch(new RegExp('^v2-'+legacy+'-[a-z0-9]+-[a-z0-9]+$'));
-    expect(open).toBe(legacy);
-    expect(closed).not.toBe(open);
-  });
-  it('save_progress keeps interval keys across quote and code formatting',async()=>{
-    const c=ctxWith({items:true,recheck_v2:true});
-    const prompts=[
-      'Is zero in [0,1]?',
-      'Is zero in: "[0,1]"?',
-      'Is zero in `[0,1]`?',
-      'Is zero in (0,1)?',
-      'Is zero in: "(0,1)"?',
-      'Is zero in `(0,1)`?',
-    ];
-    const events=prompts.map(item=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item}));
-
-    await saveProgress(c,{project:'topo',session:'S2',events});
-
-    const request=c.batch.find(op=>op.op==='rpc'&&op.fn==='save_progress');
-    const fingerprints=request.args.p_payload.events.map((event:{fp:string})=>event.fp);
-    const [closed,,,open]=fingerprints;
-    expect(fingerprints).toEqual([closed,closed,closed,open,open,open]);
-    expect(closed).not.toBe(open);
-  });
-  it('save_progress keeps interval identities across parentheses grouping a union',async()=>{
-    const c=ctxWith({items:true,recheck_v2:true});
-    const prompts=[
-      'Is zero in (2,3) ∪ [0,1]?',
-      'Is zero in ((2,3) ∪ [0,1])?',
-      'Is zero in (2,3) ∪ ([0,1])?',
-      'Is zero in (2,3) ∪ (0,1)?',
-      'Is zero in ((2,3) ∪ (0,1))?',
-      'Is zero in (2,3) ∪ ((0,1))?',
-    ];
-    const events=prompts.map(item=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item}));
-
-    await saveProgress(c,{project:'topo',session:'S2',events});
-
-    const request=c.batch.find(op=>op.op==='rpc'&&op.fn==='save_progress');
-    const fingerprints=request.args.p_payload.events.map((event:{fp:string})=>event.fp);
-    const [closed,,,open]=fingerprints;
-    expect(fingerprints).toEqual([closed,closed,closed,open,open,open]);
-    expect(closed).not.toBe(open);
-  });
-  it.each([
-    {kind:'function spacing', legacy:'l-1mfpnn6', prompts:['Evaluate distance(x,y).','Evaluate distance (x,y).']},
-    {kind:'vector notation', legacy:'10-1ojqslv', prompts:['Find the magnitude of the vector [3,4].','Find the magnitude of the vector (3,4).']},
-    {kind:'matrix indexing', legacy:'n-15k56hn', prompts:['Find the value in $A[0,1]$.','Find the value in ${A}[0,1]$.','Find the value in $A [0,1]$.']},
-    {kind:'point notation', legacy:'i-1qy465a', prompts:['Plot the point [3,4].','Plot the point (3,4).']},
-    {kind:'prose in brackets', legacy:'y-58akbx', prompts:['What is in [chapter one, example two]?','What is in (chapter one, example two)?']},
-    {kind:'graph vertex connectivity', legacy:'15-192pwfl', prompts:['Is [3,4] connected to [1,2] in the grid graph?','Is (3,4) connected to [1,2] in the grid graph?']},
-    {kind:'direct graph connection', legacy:'1e-8hlxz1', prompts:['Is [3,4] connected directly to [1,2] in the grid graph?','Is (3,4) connected directly to [1,2] in the grid graph?']},
-    {kind:'vertex membership in a connected graph', legacy:'y-1iierdj', prompts:['Is [3,4] connected in the grid graph?','Is (3,4) connected in the grid graph?']},
-    {kind:'graph edge connectivity', legacy:'1m-1sb9xls', prompts:['Prove [3,4] is connected by an edge to [1,2] in the grid graph.','Prove (3,4) is connected by an edge to [1,2] in the grid graph.']},
-    {kind:'a compact vector representation', legacy:'1p-gf86f5', prompts:['Is [3,4] a compact representation of the vector from the origin?','Is (3,4) a compact representation of the vector from the origin?']},
-    {kind:'containment as a coordinate', legacy:'16-yjnxte', prompts:['Does [3,4] contain 3 as its first coordinate?','Does (3,4) contain 3 as its first coordinate?']},
-    {kind:'fronted coordinate inclusion', legacy:'18-crll7q', prompts:['In [3,4], is 3 included as its first coordinate?','In (3,4), is 3 included as its first coordinate?']},
-    {kind:'intersection of declared coordinate lists', legacy:'15-2p6c4v', prompts:['Given two coordinate lists, find [0,1] ∩ [1,2].','Given two coordinate lists, find (0,1) ∩ [1,2].','Given two coordinate lists, find [0,1] ∩ (1,2).','Given two coordinate lists find [0,1] ∩ [1,2].']},
-    {kind:'intersection interpreted as lists', legacy:'n-qz6c3w', prompts:['Find [0,1] ∩ [1,2] as lists.','Find (0,1) ∩ [1,2] as lists.']},
-    {kind:'separate instruction declaring list operands', legacy:'14-yrc4eo', prompts:['Treat both pairs as lists. Find [3,4] ∩ [1,2].','Treat both pairs as lists. Find (3,4) ∩ [1,2].','Treat both pairs as lists Find [3,4] ∩ [1,2].']},
-    {kind:'union of declared vectors', legacy:'w-p6bi9b', prompts:['Given two vectors, find [0,1] ∪ [1,2].','Given two vectors, find (0,1) ∪ (1,2).']},
-    {kind:'grouped intersection interpreted as coordinate lists', legacy:'y-k8sw1k', prompts:['Find ([0,1] ∩ [1,2]) as coordinate lists.','Find ((0,1) ∩ [1,2]) as coordinate lists.']},
-    {kind:'three-operand intersection interpreted as lists', legacy:'t-1j02dj0', prompts:['Find [0,1] ∩ [1,2] ∩ [2,3] as lists.','Find (0,1) ∩ (1,2) ∩ [2,3] as lists.']},
-    {kind:'a function named interval', legacy:'y-wvgtmr', prompts:['Evaluate the function interval[0,1].','Evaluate the function interval(0,1).']},
-    {kind:'a TeX map named interval', legacy:'17-zyraf2', prompts:[String.raw`Evaluate the map $\operatorname{interval}[0,1]$.`,String.raw`Evaluate the map $\operatorname{interval}(0,1)$.`]},
-    {kind:'indexing a named matrix of sets', legacy:'13-j5r1b5', prompts:['Given the matrix A of sets, is 0 ∈ A[0,1]?','Given the matrix A of sets, is 0 ∈ A(0,1)?']},
-    {kind:'indexing a matrix declared after the pair', legacy:'11-6i057h', prompts:['Is 0 ∈ A[0,1] if A is a matrix of sets?','Is 0 ∈ A(0,1) if A is a matrix of sets?']},
-  ])('save_progress preserves the exact legacy key for $kind',async({legacy,prompts})=>{
-    const c=ctxWith({items:true,recheck_v2:true});
-    const events=prompts.map(item=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item}));
-
-    await saveProgress(c,{project:'topo',session:'S2',events});
-
-    const request=c.batch.find(op=>op.op==='rpc'&&op.fn==='save_progress');
-    const fingerprints=request.args.p_payload.events.map((event:{fp:string})=>event.fp);
-    expect(fingerprints).toEqual(prompts.map(()=>legacy));
-  });
-  it.each([
-    {kind:'vector and function notation',prompts:[
-      'Take the vector [3,4]. Is zero in the interval [0,1]? Evaluate distance [x,y].',
-      'Take the vector (3,4). Is zero in the interval [0,1]? Evaluate distance(x,y).',
-      'Take the vector [3,4]. Is zero in the interval (0,1)? Evaluate distance [x,y].',
-      'Take the vector (3,4). Is zero in the interval (0,1)? Evaluate distance(x,y).',
-    ]},
-    {kind:'trailing instructions',prompts:[
-      'Compare the intervals [0,1] [give reasons, please].',
-      'Compare the intervals [0,1] (give reasons, please).',
-      'Compare the intervals (0,1) [give reasons, please].',
-      'Compare the intervals (0,1) (give reasons, please).',
-    ]},
-    {kind:'typed list operands in a later expression',prompts:[
-      'Is zero in [0,1]? Find [3,4] ∩ [1,2] as lists.',
-      'Is zero in [0,1]? Find (3,4) ∩ (1,2) as lists.',
-      'Is zero in (0,1)? Find [3,4] ∩ [1,2] as lists.',
-      'Is zero in (0,1)? Find (3,4) ∩ (1,2) as lists.',
-    ]},
-    {kind:'typed list operands in an earlier expression',prompts:[
-      'Given two coordinate lists, find [3,4] ∩ [1,2]. Is zero in [0,1]?',
-      'Given two coordinate lists, find (3,4) ∩ (1,2). Is zero in [0,1]?',
-      'Given two coordinate lists, find [3,4] ∩ [1,2]. Is zero in (0,1)?',
-      'Given two coordinate lists, find (3,4) ∩ (1,2). Is zero in (0,1)?',
-    ]},
-  ])('save_progress preserves only interval boundaries alongside $kind',async({prompts})=>{
-    const c=ctxWith({items:true,recheck_v2:true});
-    const events=prompts.map(item=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item}));
-
-    await saveProgress(c,{project:'topo',session:'S2',events});
-
-    const request=c.batch.find(op=>op.op==='rpc'&&op.fn==='save_progress');
-    const [closedSquare,closedRound,openSquare,openRound]=request.args.p_payload.events.map((event:{fp:string})=>event.fp);
-    expect(closedSquare).toBe(closedRound);
-    expect(openSquare).toBe(openRound);
-    expect(closedSquare).not.toBe(openSquare);
-  });
   it('start_session marks the sessions it interrupts as abandoned only under recheck_v2',async()=>{
     const old=sessionRow({id:'s0',number:1,checkpoint_id:'other',last_activity_at:'2026-11-17T00:00:00Z'});
     vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-17T06:00:00Z'));
