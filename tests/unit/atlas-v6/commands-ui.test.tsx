@@ -15,7 +15,7 @@ const graph={
  ],links:[]
 } as unknown as AtlasGraph;
 const impact={childConcepts:2,incomingPrerequisites:1,outgoingPrerequisites:0,
- relatedConcepts:3,notesAndCards:5,checkpointRefs:1};
+ relatedConcepts:3,notesAndCards:5,checkpointRefs:1,misconceptions:2,practiceTopics:3};
 const render=async(node:React.ReactNode)=>{
  const host=document.createElement('div');document.body.append(host);
  const root=createRoot(host);
@@ -26,6 +26,59 @@ const render=async(node:React.ReactNode)=>{
 beforeEach(()=>vi.clearAllMocks());
 
 describe('N105.2 Atlas explicit command controls',()=>{
+ it('shows protected learning history and refuses a destructive merge even on form submission',async()=>{
+  const previewConceptMerge=vi.fn(async()=>({
+   status:'ok',actionNo:null,changed:[],sourceVersion:3,keepVersion:4,impact,
+   mergeAllowed:false,protectedDependencies:{attemptTags:2,instructionEvents:1,typedLinks:1}
+  }));
+  const mergeConcept=vi.fn(),onSaved=vi.fn(),onClose=vi.fn();
+  vi.mocked(getApi).mockReturnValue({previewConceptMerge,mergeConcept} as never);
+  const {host,close}=await render(<AtlasCommands graph={graph}
+   sourceId="source" onClose={onClose} onSaved={onSaved}/>);
+  try{
+   const selector=host.querySelector('[aria-label="Atlas edit operation"]') as HTMLSelectElement;
+   await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(selector,'merge');
+    selector.dispatchEvent(new Event('change',{bubbles:true}));
+   });
+   await act(async()=>[...host.querySelectorAll('button')].find(b=>
+    b.textContent==='Preview merge impact')!.click());
+   expect((host.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+   expect(host.querySelector('[aria-label="Protected learning history"]')?.textContent).toContain('Attempt tags2');
+   expect(host.textContent).toContain('approved alias');
+   await act(async()=>host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+   expect(mergeConcept).not.toHaveBeenCalled();
+   expect(onSaved).not.toHaveBeenCalled();
+   expect(onClose).not.toHaveBeenCalled();
+  }finally{await close()}
+ });
+ it.each([
+  ['conflictingLinks','Conflicting relationship types'],['directLinks','Links between these concepts'],
+ ])('explains %s before refusing confirmation',async(key,label)=>{
+  const previewConceptMerge=vi.fn(async()=>({
+   status:'ok',actionNo:null,changed:[],sourceVersion:3,keepVersion:4,impact,
+   mergeAllowed:false,protectedDependencies:{[key]:1},
+  }));
+  const mergeConcept=vi.fn();
+  vi.mocked(getApi).mockReturnValue({previewConceptMerge,mergeConcept} as never);
+  const {host,close}=await render(<AtlasCommands graph={graph}
+   sourceId="source" onClose={vi.fn()} onSaved={vi.fn()}/>);
+  try{
+   const selector=host.querySelector('[aria-label="Atlas edit operation"]') as HTMLSelectElement;
+   await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(selector,'merge');
+    selector.dispatchEvent(new Event('change',{bubbles:true}));
+   });
+   await act(async()=>[...host.querySelectorAll('button')].find(b=>
+    b.textContent==='Preview merge impact')!.click());
+   expect(host.querySelector('[aria-label="Protected learning history"]')?.textContent)
+    .toContain(label+'1');
+   expect(host.textContent).toContain('This merge would lose a relationship');
+   expect((host.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+   await act(async()=>host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+   expect(mergeConcept).not.toHaveBeenCalled();
+  }finally{await close()}
+ });
  it('previews the exact merge under both owner versions before enabling confirmation',async()=>{
   const previewConceptMerge=vi.fn(async()=>({
    status:'ok',actionNo:null,changed:[],sourceVersion:3,keepVersion:4,impact
@@ -51,6 +104,9 @@ describe('N105.2 Atlas explicit command controls',()=>{
    expect(previewConceptMerge).toHaveBeenCalledWith('source','keep');
    expect(host.textContent).toContain('source v3, kept v4');
    expect(host.textContent).toContain('5');
+   const counts=host.querySelector('[aria-label="Server merge impact"] dl')!.textContent;
+   expect(counts).toContain('Misconceptions2');
+   expect(counts).toContain('Practice topics3');
    expect(confirm().disabled).toBe(false);
    await act(async()=>confirm().click());
    expect(mergeConcept).toHaveBeenCalledWith('source',3,'keep',4);

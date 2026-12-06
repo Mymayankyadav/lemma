@@ -6,7 +6,6 @@ export type ItemOrigin='source_exercise'|'source_example'|'source_theorem'|'plan
 export type Tag={concept_id:string;level:Level;role:'primary'|'secondary'|'used'};
 export type Item={id:string;origin:ItemOrigin;text:string;tags:Tag[];b:number;b_n:number;teaches:boolean;holdout:boolean;
   status:'active'|'needs_transcription'|'retired';has_reference_solution?:boolean};
-
 const LEGACY_PAIR_WORDS = new Set(['vector', 'point', 'coordinate', 'coordinates', 'list', 'tuple', 'pair', 'sequence', 'matrix']);
 
 // Match lemma_item_delimiter_shape in the BUG1812 migration.
@@ -69,7 +68,7 @@ export function legacyFingerprint(text: string): string {
 }
 
 /** Carry the legacy lookup key alongside the key that retains written pair brackets. */
-export function fingerprint(text: string): string {
+export function pairFingerprint(text: string): string {
   const lower = text.toLowerCase();
   const legacy = hashItemText(normalizedItemText(lower));
   const kept = pairDelimiterOffsets(text);
@@ -77,6 +76,27 @@ export function fingerprint(text: string): string {
   // Legacy case folding can expand Unicode and shift the bracket offsets.
   const offsets = lower.length === text.length ? kept : new Set([...kept].map(offset => text.slice(0, offset).toLowerCase().length));
   return 'v2-' + legacy + '-' + hashItemText(normalizedItemText(lower, offsets));
+}
+/** Mathematical case, punctuation and grouping remain significant. Only layout and
+ * the written pair-shape equivalences from BUG1812 are canonicalized. */
+export function itemIdentityText(text: string): string {
+  const source = text.normalize('NFC');
+  const kept = pairDelimiterOffsets(source);
+  return source
+    .replace(/\\(?:(?:left|right|quad)(?![A-Za-z])|[,;!])|[$()[\]]/g, (token, offset) => {
+      if (token === '(' || token === '[') return kept.has(offset) ? token : '(';
+      if (token === ')' || token === ']') return kept.has(offset) ? token : ')';
+      return ' ';
+    })
+    .replace(/\s*([()[\]{},])\s*/g, '$1')
+    .replace(/\s+/g, ' ').trim();
+}
+
+/** Collision-resistant identity, paired with the unchanged legacy lookup wire key. */
+export async function fingerprint(text: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(itemIdentityText(text))));
+  // 144 digest bits plus the version prefix fit the item's 40-character write limit.
+  return 'v3-' + Array.from(digest.subarray(0, 18), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 const EST=[-2,-1,0,1,2];
 /** Prior difficulty: an owner/tutor estimate of 1–5 maps to −2…+2; otherwise a default by origin and level (§10.3). */

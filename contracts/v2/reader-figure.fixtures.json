@@ -1,0 +1,739 @@
+{
+  "valid": [
+    {
+      "version": 1,
+      "title": "The winding number",
+      "description": "Press Play or drag. The ray from z₀ follows the limaçon and counts its turns.",
+      "view_box": {
+        "x_min": "-2.23",
+        "x_max": "5.1",
+        "y_min": "-1.94",
+        "y_max": "1.94"
+      },
+      "parameters": [
+        {
+          "id": "progress",
+          "label": "Curve progress",
+          "min": "0",
+          "max": "2*pi",
+          "step": "pi/180",
+          "initial": "3.87"
+        },
+        {
+          "id": "origin_x",
+          "label": "Horizontal position",
+          "min": "-2.23",
+          "max": "5.1",
+          "step": "0.05",
+          "initial": "0.55",
+          "slider": false
+        },
+        {
+          "id": "origin_y",
+          "label": "Vertical position",
+          "min": "-1.94",
+          "max": "1.94",
+          "step": "0.05",
+          "initial": "0",
+          "slider": false
+        }
+      ],
+      "elements": [
+        {
+          "kind": "complex",
+          "domain": {
+            "min": "0",
+            "max": "2*pi"
+          },
+          "samples": 361,
+          "z": "(1 + 2*cos(t)) * exp(i*t)",
+          "id": "limacon",
+          "color": "muted"
+        },
+        {
+          "kind": "complex",
+          "domain": {
+            "min": "0",
+            "max": "2*pi"
+          },
+          "samples": 361,
+          "z": "(1 + 2*cos(t)) * exp(i*t)",
+          "id": "trace",
+          "color": "accent",
+          "until": "progress"
+        },
+        {
+          "kind": "vector",
+          "id": "ray",
+          "from": {
+            "kind": "point",
+            "point": "origin"
+          },
+          "to": {
+            "kind": "point",
+            "point": "walker"
+          },
+          "color": "muted"
+        },
+        {
+          "kind": "point",
+          "id": "origin",
+          "label": "Move z₀",
+          "position": {
+            "kind": "xy",
+            "x": "origin_x",
+            "y": "origin_y"
+          },
+          "drag": {
+            "kind": "free",
+            "snap": "0.05",
+            "bind": {
+              "x": "origin_x",
+              "y": "origin_y"
+            }
+          }
+        },
+        {
+          "kind": "point",
+          "id": "walker",
+          "label": "Move along the curve",
+          "position": {
+            "kind": "on_curve",
+            "curve": "limacon",
+            "at": "progress"
+          },
+          "drag": {
+            "kind": "curve",
+            "target": "limacon",
+            "parameter": "progress"
+          },
+          "color": "accent"
+        },
+        {
+          "kind": "label",
+          "id": "curve_label",
+          "position": {
+            "kind": "xy",
+            "x": "2.58",
+            "y": "1.55"
+          },
+          "text": "\\gamma",
+          "tex": true,
+          "color": "muted"
+        },
+        {
+          "kind": "label",
+          "id": "center_label",
+          "position": {
+            "kind": "xy",
+            "x": "origin_x-0.28",
+            "y": "origin_y-0.3"
+          },
+          "text": "z_0",
+          "tex": true
+        }
+      ],
+      "play": {
+        "parameter": "progress",
+        "duration_ms": 4500
+      },
+      "chips": [
+        {
+          "label": "Outside",
+          "values": [
+            {
+              "parameter": "origin_x",
+              "value": "-0.65"
+            },
+            {
+              "parameter": "origin_y",
+              "value": "0"
+            }
+          ]
+        },
+        {
+          "label": "Big loop",
+          "values": [
+            {
+              "parameter": "origin_x",
+              "value": "1.55"
+            },
+            {
+              "parameter": "origin_y",
+              "value": "0"
+            }
+          ]
+        },
+        {
+          "label": "Small loop",
+          "values": [
+            {
+              "parameter": "origin_x",
+              "value": "0.55"
+            },
+            {
+              "parameter": "origin_y",
+              "value": "0"
+            }
+          ]
+        }
+      ],
+      "readouts": [
+        {
+          "label": "Turns",
+          "expression": "winding(limacon, origin, progress)",
+          "format": "decimal",
+          "digits": 1,
+          "unit": "turns"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "title": "Graphs and constrained points",
+      "description": "Compare a sine graph, an ellipse, and three ways of moving points.",
+      "view_box": {
+        "x_min": "-4",
+        "x_max": "4",
+        "y_min": "-3",
+        "y_max": "3"
+      },
+      "axes": true,
+      "grid": {
+        "x_step": "1",
+        "y_step": "1"
+      },
+      "parameters": [
+        {
+          "id": "amp",
+          "label": "Amplitude",
+          "min": "0",
+          "max": "3",
+          "step": "0.5",
+          "initial": "1"
+        }
+      ],
+      "elements": [
+        {
+          "kind": "region",
+          "id": "area",
+          "vertices": [
+            {
+              "kind": "xy",
+              "x": "-3",
+              "y": "-2"
+            },
+            {
+              "kind": "xy",
+              "x": "-1",
+              "y": "-2"
+            },
+            {
+              "kind": "xy",
+              "x": "-2",
+              "y": "0"
+            }
+          ],
+          "color": "geometry"
+        },
+        {
+          "kind": "polygon",
+          "id": "outline",
+          "vertices": [
+            {
+              "kind": "xy",
+              "x": "-2",
+              "y": "1.5"
+            },
+            {
+              "kind": "xy",
+              "x": "-1",
+              "y": "1.5"
+            },
+            {
+              "kind": "xy",
+              "x": "-1",
+              "y": "2.25"
+            },
+            {
+              "kind": "xy",
+              "x": "-2",
+              "y": "2.25"
+            }
+          ]
+        },
+        {
+          "kind": "function",
+          "id": "sine",
+          "domain": {
+            "min": "-4",
+            "max": "4"
+          },
+          "y": "amp*sin(t)",
+          "color": "analysis"
+        },
+        {
+          "kind": "parametric",
+          "id": "ellipse",
+          "domain": {
+            "min": "0",
+            "max": "2*pi"
+          },
+          "x": "2+cos(t)",
+          "y": "1.6+sin(t)/2",
+          "color": "success"
+        },
+        {
+          "kind": "circle",
+          "id": "circle",
+          "center": {
+            "kind": "xy",
+            "x": "2",
+            "y": "0"
+          },
+          "radius": "0.75",
+          "color": "muted"
+        },
+        {
+          "kind": "segment",
+          "id": "track",
+          "from": {
+            "kind": "xy",
+            "x": "0",
+            "y": "-2"
+          },
+          "to": {
+            "kind": "xy",
+            "x": "3",
+            "y": "-2"
+          },
+          "color": "muted"
+        },
+        {
+          "kind": "point",
+          "id": "inside",
+          "label": "Move inside the triangle",
+          "position": {
+            "kind": "xy",
+            "x": "-2",
+            "y": "-1"
+          },
+          "drag": {
+            "kind": "region",
+            "target": "area"
+          }
+        },
+        {
+          "kind": "point",
+          "id": "tracked",
+          "label": "Move along the segment",
+          "position": {
+            "kind": "xy",
+            "x": "1",
+            "y": "-1.6"
+          },
+          "drag": {
+            "kind": "segment",
+            "target": "track"
+          }
+        },
+        {
+          "kind": "point",
+          "id": "free",
+          "label": "Move on the quarter grid",
+          "position": {
+            "kind": "xy",
+            "x": "0",
+            "y": "1"
+          },
+          "drag": {
+            "kind": "free",
+            "snap": "0.25"
+          }
+        },
+        {
+          "kind": "point",
+          "id": "fixed",
+          "label": "Fixed center",
+          "position": {
+            "kind": "xy",
+            "x": "2",
+            "y": "0"
+          },
+          "color": "muted"
+        },
+        {
+          "kind": "vector",
+          "id": "arrow",
+          "from": {
+            "kind": "point",
+            "point": "fixed"
+          },
+          "to": {
+            "kind": "point",
+            "point": "free"
+          },
+          "color": "accent"
+        },
+        {
+          "kind": "label",
+          "id": "name",
+          "position": {
+            "kind": "xy",
+            "x": "-3.8",
+            "y": "2.5"
+          },
+          "text": "Sine graph"
+        }
+      ],
+      "readouts": [
+        {
+          "label": "Amplitude squared",
+          "expression": "amp^2",
+          "format": "decimal"
+        },
+        {
+          "label": "Complex value",
+          "expression": "amp + i",
+          "format": "complex"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "title": "A point",
+      "description": "One point at the origin.",
+      "view_box": {
+        "x_min": "-1",
+        "x_max": "1",
+        "y_min": "-1",
+        "y_max": "1"
+      },
+      "elements": [
+        {
+          "kind": "point",
+          "id": "origin",
+          "label": "Origin",
+          "position": {
+            "kind": "xy",
+            "x": "0",
+            "y": "0"
+          }
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "version": 2,
+      "title": "A point",
+      "description": "One point at the origin.",
+      "view_box": {
+        "x_min": "-1",
+        "x_max": "1",
+        "y_min": "-1",
+        "y_max": "1"
+      },
+      "elements": [
+        {
+          "kind": "point",
+          "id": "origin",
+          "label": "Origin",
+          "position": {
+            "kind": "xy",
+            "x": "0",
+            "y": "0"
+          }
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "title": "A point",
+      "view_box": {
+        "x_min": "-1",
+        "x_max": "1",
+        "y_min": "-1",
+        "y_max": "1"
+      },
+      "elements": [
+        {
+          "kind": "point",
+          "id": "origin",
+          "label": "Origin",
+          "position": {
+            "kind": "xy",
+            "x": "0",
+            "y": "0"
+          }
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "title": "A point",
+      "description": "One point at the origin.",
+      "view_box": {
+        "x_min": "-1",
+        "x_max": "1",
+        "y_min": "-1",
+        "y_max": "1"
+      },
+      "elements": [
+        {
+          "kind": "point",
+          "id": "origin",
+          "label": "Origin",
+          "position": {
+            "kind": "xy",
+            "x": "0",
+            "y": "0"
+          }
+        }
+      ],
+      "script": "draw()"
+    },
+    {
+      "version": 1,
+      "title": "A point",
+      "description": "One point at the origin.",
+      "view_box": {
+        "x_min": "-1",
+        "x_max": "1",
+        "y_min": "-1",
+        "y_max": "1"
+      },
+      "elements": [
+        {
+          "kind": "complex",
+          "domain": {
+            "min": "0",
+            "max": "2*pi"
+          },
+          "samples": 2001,
+          "z": "(1 + 2*cos(t)) * exp(i*t)",
+          "id": "over_limit"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "title": "A point",
+      "description": "One point at the origin.",
+      "view_box": {
+        "x_min": "-1",
+        "x_max": "1",
+        "y_min": "-1",
+        "y_max": "1"
+      },
+      "elements": [
+        {
+          "kind": "shape",
+          "id": "other"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "title": "A point",
+      "description": "One point at the origin.",
+      "view_box": {
+        "x_min": "-1",
+        "x_max": "1",
+        "y_min": "-1",
+        "y_max": "1"
+      },
+      "elements": [
+        {
+          "kind": "point",
+          "id": "origin",
+          "label": "Origin",
+          "position": {
+            "kind": "xy",
+            "x": "0"
+          }
+        }
+      ]
+    }
+  ],
+  "invalid_fields": [
+    "$.version",
+    "$.description",
+    "$.script",
+    "$.elements[0].samples",
+    "$.elements[0].kind",
+    "$.elements[0].position.y"
+  ],
+  "invalid_semantics": [
+    {
+      "field": "$.view_box.x_max",
+      "spec": {
+        "version": 1,
+        "title": "A point",
+        "description": "One point at the origin.",
+        "view_box": {
+          "x_min": "1",
+          "x_max": "-1",
+          "y_min": "-1",
+          "y_max": "1"
+        },
+        "elements": [
+          {
+            "kind": "point",
+            "id": "origin",
+            "label": "Origin",
+            "position": {
+              "kind": "xy",
+              "x": "0",
+              "y": "0"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "field": "$.elements[0].position.point",
+      "spec": {
+        "version": 1,
+        "title": "A point",
+        "description": "One point at the origin.",
+        "view_box": {
+          "x_min": "-1",
+          "x_max": "1",
+          "y_min": "-1",
+          "y_max": "1"
+        },
+        "elements": [
+          {
+            "kind": "point",
+            "id": "origin",
+            "label": "Origin",
+            "position": {
+              "kind": "point",
+              "point": "origin"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "field": "$.elements[0].z",
+      "spec": {
+        "version": 1,
+        "title": "A point",
+        "description": "One point at the origin.",
+        "view_box": {
+          "x_min": "-1",
+          "x_max": "1",
+          "y_min": "-1",
+          "y_max": "1"
+        },
+        "elements": [
+          {
+            "kind": "complex",
+            "domain": {
+              "min": "0",
+              "max": "2*pi"
+            },
+            "samples": 361,
+            "z": "sin(other)",
+            "id": "bad_expression"
+          }
+        ]
+      }
+    },
+    {
+      "field": "$.play.parameter",
+      "spec": {
+        "version": 1,
+        "title": "A point",
+        "description": "One point at the origin.",
+        "view_box": {
+          "x_min": "-1",
+          "x_max": "1",
+          "y_min": "-1",
+          "y_max": "1"
+        },
+        "elements": [
+          {
+            "kind": "point",
+            "id": "origin",
+            "label": "Origin",
+            "position": {
+              "kind": "xy",
+              "x": "0",
+              "y": "0"
+            }
+          }
+        ],
+        "play": {
+          "parameter": "missing",
+          "duration_ms": 1000
+        }
+      }
+    },
+    {
+      "field": "$.readouts[0].expression",
+      "spec": {
+        "version": 1,
+        "title": "A point",
+        "description": "One point at the origin.",
+        "view_box": {
+          "x_min": "-1",
+          "x_max": "1",
+          "y_min": "-1",
+          "y_max": "1"
+        },
+        "elements": [
+          {
+            "kind": "point",
+            "id": "origin",
+            "label": "Origin",
+            "position": {
+              "kind": "xy",
+              "x": "0",
+              "y": "0"
+            }
+          }
+        ],
+        "readouts": [
+          {
+            "label": "Unknown",
+            "expression": "winding(missing, origin, 0)",
+            "format": "integer"
+          }
+        ]
+      }
+    },
+    {
+      "field": "$.elements[0].drag.target",
+      "spec": {
+        "version": 1,
+        "title": "A point",
+        "description": "One point at the origin.",
+        "view_box": {
+          "x_min": "-1",
+          "x_max": "1",
+          "y_min": "-1",
+          "y_max": "1"
+        },
+        "elements": [
+          {
+            "kind": "point",
+            "id": "origin",
+            "label": "Origin",
+            "position": {
+              "kind": "xy",
+              "x": "0",
+              "y": "0"
+            },
+            "drag": {
+              "kind": "segment",
+              "target": "origin"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

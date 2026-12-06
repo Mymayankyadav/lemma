@@ -1,6 +1,7 @@
 import type {TutorComposerDraft,TutorContextSelection,TutorTurn} from './turn-model'
 import type {QuestionnaireAnswers,TutorQuestionnaire} from '../../../supabase/functions/_shared/tutor-questionnaire'
 import type {TutorAnswerAid} from '../../../supabase/functions/_shared/tutor-answer-aids'
+import type {TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer'
 
 type PendingTurn=Extract<TutorTurn,{status:'awaiting-tutor'}>
 type CompletedTurn=Extract<TutorTurn,{status:'completed'}>
@@ -43,8 +44,8 @@ export type TutorThreadView={
  canSubmit?:boolean
  canConnect?:boolean
  connectorDelivery?:ConnectorDelivery
- reconciled?:readonly {operation:string;status:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection}[]
- outbox?:readonly {operationId:string;operation:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection}[]
+ reconciled?:readonly {operationId:string;operation:string;status:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:TutorComposerDraft['attachments']}[]
+ outbox?:readonly {operationId:string;operation:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:TutorComposerDraft['attachments']}[]
 }
 export type ManualTutor={
  close:()=>void

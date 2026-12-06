@@ -4,11 +4,46 @@ import {Button,Field,Sheet} from '../../../ui/v7/components';
 import {AtlasChoice} from '../v7/AtlasChoice';
 import {getApi} from '../../../data';
 import type {AtlasGraph} from '../../../data/types';
-import type {AtlasLinkKind,AtlasMergePreview} from '../../../data/api';
+import type {AtlasLinkKind,AtlasMergeImpact,AtlasMergePreview} from '../../../data/api';
 
 type Mode='create'|'update'|'reparent'|'link'|'unlink'|'merge';
 const control='min-h-11 rounded-ctl border border-edge bg-[var(--paper)] px-3 py-2 text-label text-ink';
 type Concept=AtlasGraph['concepts'][number]&{version?:number};
+const dependencyLabels:Record<string,string>={
+ attemptTags:'Attempt tags',instructionEvents:'Instruction history',assumptions:'Assumptions',
+ recheckDecisions:'Recheck decisions',legacyEvidence:'Saved evidence',typedLinks:'Semantic links',
+ aliases:'Aliases',practiceBank:'Practice questions',rechecks:'Scheduled rechecks',
+ familyReferences:'Skill families',itemTags:'Exercise tags',cuedAttempts:'Cued attempts',cuedItems:'Cued exercises',
+ conflictingLinks:'Conflicting relationship types',
+ directLinks:'Links between these concepts',
+};
+const mergeBlocked=(preview:AtlasMergePreview|null)=>preview?.mergeAllowed===false||
+ Object.values(preview?.protectedDependencies??{}).some(count=>count>0);
+const mergeBlockedMessage=(preview:AtlasMergePreview)=>preview.protectedDependencies?.conflictingLinks||preview.protectedDependencies?.directLinks
+ ?'This merge would lose a relationship. Keep both ideas and connect them with an approved alias.'
+ :'This idea has saved learning history or semantic links. Keep both ideas and connect them with an approved alias.';
+function MergeImpact({impact,className}:{impact:AtlasMergeImpact;className:string}){
+ return <dl className={className}>
+  <div><dt>Children</dt><dd>{impact.childConcepts}</dd></div>
+  <div><dt>Prerequisites in</dt><dd>{impact.incomingPrerequisites}</dd></div>
+  <div><dt>Prerequisites out</dt><dd>{impact.outgoingPrerequisites}</dd></div>
+  <div><dt>Related links</dt><dd>{impact.relatedConcepts}</dd></div>
+  <div><dt>Notes/cards</dt><dd>{impact.notesAndCards}</dd></div>
+  <div><dt>Checkpoints</dt><dd>{impact.checkpointRefs}</dd></div>
+  {impact.misconceptions!==undefined&&<div><dt>Misconceptions</dt><dd>{impact.misconceptions}</dd></div>}
+  {impact.practiceTopics!==undefined&&<div><dt>Practice topics</dt><dd>{impact.practiceTopics}</dd></div>}
+ </dl>;
+}
+function MergeProtection({preview}:{preview:AtlasMergePreview}){
+ if(!mergeBlocked(preview))return null;
+ return <div role="status">
+  <p>{mergeBlockedMessage(preview)}</p>
+  <dl aria-label="Protected learning history">
+   {Object.entries(preview.protectedDependencies??{}).filter(([,count])=>count>0).map(([key,count])=>
+    <div key={key}><dt>{dependencyLabels[key]??key}</dt><dd>{count}</dd></div>)}
+  </dl>
+ </div>;
+}
 /** A saved edit is always an audited N105.1 owner command, never direct DML. */
 export default function AtlasCommands({graph,sourceId,onClose,onSaved,kit=false}:{
  graph:AtlasGraph;sourceId:string|null;onClose:()=>void;onSaved:()=>Promise<void>|void;kit?:boolean
@@ -67,6 +102,7 @@ export default function AtlasCommands({graph,sourceId,onClose,onSaved,kit=false}
     }else if(mode==='merge'){
      if(!preview||preview.keepId!==targetId)
       throw Error('Preview this exact merge before confirming');
+     if(mergeBlocked(preview))throw Error(mergeBlockedMessage(preview));
      // Both versions come from the owner RPC preview, not from UI guesses.
      await api.mergeConcept(source.id,preview.sourceVersion,targetId,preview.keepVersion);
     }
@@ -82,7 +118,7 @@ export default function AtlasCommands({graph,sourceId,onClose,onSaved,kit=false}
   onClose={()=>{if(!busy)onClose();}}
   footer={<><Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
    <Button variant="primary" type="submit" form={formId} loading={busy}
-    disabled={busy||(mode==='merge'&&(!preview||preview.keepId!==targetId))||(mode==='create'&&!subjectId)}>
+    disabled={busy||(mode==='merge'&&(!preview||preview.keepId!==targetId||mergeBlocked(preview)))||(mode==='create'&&!subjectId)}>
     {mode==='merge'?'Confirm merge':source?'Save changes':'Create idea'}
    </Button></>}>
   <form id={formId} className="v7-form-stack v7-atlas-command" onSubmit={event=>void submit(event)}>
@@ -107,15 +143,9 @@ export default function AtlasCommands({graph,sourceId,onClose,onSaved,kit=false}
     <Button disabled={busy||!targetId} onClick={()=>void inspect()}>Preview merge impact</Button>
     {preview&&preview.keepId===targetId&&<section aria-label="Server merge impact" className="v7-form-stack">
      <p className="v7-supporting">Verified preview · source v{preview.sourceVersion}, kept v{preview.keepVersion}</p>
-     <dl className="v7-atlas-impact">
-      <div><dt>Children</dt><dd>{preview.impact.childConcepts}</dd></div>
-      <div><dt>Prerequisites in</dt><dd>{preview.impact.incomingPrerequisites}</dd></div>
-      <div><dt>Prerequisites out</dt><dd>{preview.impact.outgoingPrerequisites}</dd></div>
-      <div><dt>Related links</dt><dd>{preview.impact.relatedConcepts}</dd></div>
-      <div><dt>Notes/cards</dt><dd>{preview.impact.notesAndCards}</dd></div>
-      <div><dt>Checkpoints</dt><dd>{preview.impact.checkpointRefs}</dd></div>
-     </dl>
-     <p className="v7-supporting">Merge moves linked evidence and removes the source idea. You can undo it in History.</p>
+     <MergeImpact className="v7-atlas-impact" impact={preview.impact}/>
+     <MergeProtection preview={preview}/>
+     {!mergeBlocked(preview)&&<p className="v7-supporting">Merge reassigns the listed references and removes the source idea. You can undo it in History.</p>}
     </section>}
    </>}
    {message&&<p role="alert" className="v7-error">{message}</p>}
@@ -175,22 +205,16 @@ export default function AtlasCommands({graph,sourceId,onClose,onSaved,kit=false}
     {preview&&preview.keepId===targetId&&<section aria-label="Server merge impact"
      className="mt-2 rounded-ctl border border-edge p-3 text-label">
      <p>Owner-verified preview · source v{preview.sourceVersion}, kept v{preview.keepVersion}</p>
-     <dl className="mt-2 grid grid-cols-2 gap-2 text-caption">
-      <div><dt>Children</dt><dd>{preview.impact.childConcepts}</dd></div>
-      <div><dt>Prerequisites in</dt><dd>{preview.impact.incomingPrerequisites}</dd></div>
-      <div><dt>Prerequisites out</dt><dd>{preview.impact.outgoingPrerequisites}</dd></div>
-      <div><dt>Related links</dt><dd>{preview.impact.relatedConcepts}</dd></div>
-      <div><dt>Notes/cards</dt><dd>{preview.impact.notesAndCards}</dd></div>
-      <div><dt>Checkpoints</dt><dd>{preview.impact.checkpointRefs}</dd></div>
-     </dl>
-     <p className="mt-2">Merge moves linked evidence and removes the source idea; it is auditable and undoable.</p>
+     <MergeImpact className="mt-2 grid grid-cols-2 gap-2 text-caption" impact={preview.impact}/>
+     <MergeProtection preview={preview}/>
+     {!mergeBlocked(preview)&&<p className="mt-2">Merge reassigns the listed references and removes the source idea. You can undo it in History.</p>}
     </section>}
    </div>}
    {message&&<p role="alert" className="mt-3 text-label text-red-600">{message}</p>}
    <div className="mt-4 flex justify-end gap-2">
     <button type="button" className={control} disabled={busy} onClick={onClose}>Cancel</button>
     <button type="submit" className={control+' font-semibold'}
-     disabled={busy||(mode==='merge'&&(!preview||preview.keepId!==targetId))||
+     disabled={busy||(mode==='merge'&&(!preview||preview.keepId!==targetId||mergeBlocked(preview)))||
       (mode==='create'&&!subjectId)}>
      {busy?'Saving…':mode==='merge'?'Confirm merge':'Save Atlas change'}
     </button>
