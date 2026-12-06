@@ -211,10 +211,11 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   // A retry can hold the source snapshot from when its upload was still in progress.
   const source = initialSource.status !== 'ready' && getMode() === 'live' ? await liveSource(initialSource.id) : initialSource;
   verify();
-  // The connector confirms the private original without running the browser's
-  // hashed upload/extraction pipeline. Its page count may cover only transcription.
+  // Connector and arXiv originals can be saved without browser extraction. Their
+  // page count may cover only transcription, even when arXiv already saved a hash.
   const readPdfOriginal = getMode() === 'live' && sourceUploadKind(source) === 'pdf' && (
-    (source.sha256 === null && /\.pdf$/i.test(source.storedName ?? '') && (source.status === 'ready' || source.status === 'extracting')) ||
+    ((source.sha256 === null || bookKind(source) === 'arxiv') && /\.pdf$/i.test(source.storedName ?? '') &&
+      (source.status === 'ready' || source.status === 'extracting')) ||
     (source.pageCount === null && source.status === 'ready'));
   let indexed: IndexedPages | undefined;
   if (source.status !== 'ready') {

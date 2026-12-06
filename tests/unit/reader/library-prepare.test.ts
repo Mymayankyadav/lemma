@@ -34,14 +34,16 @@ vi.mock('../../../src/data/quick-captures', () => ({ getQuickCaptureApi: () => (
 beforeEach(() => { mock.deviceSession.mockReturnValue(null); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetAllMocks(); publishAuth(null); });
 
-it.each(['digital', 'scan', 'partly transcribed'])('prepares every page of a confirmed connector PDF: %s', async kind => {
+it.each(['digital', 'scan', 'partly transcribed', 'partly transcribed arXiv', 'partly transcribed arXiv pending'])(
+  'prepares every page of a confirmed source PDF: %s', async kind => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
-  const partial = kind === 'partly transcribed', scan = kind === 'scan';
+  const partial = kind.startsWith('partly transcribed'), scan = kind === 'scan', arxiv = kind.includes('arXiv');
   const source: LibrarySource = {
-    id: 'connector-original', projectId: path.id, path, filename: 'attached.pdf', storedName: 'connector-original.pdf',
+    id: 'connector-original', projectId: path.id, path, filename: arxiv ? 'arXiv 2411.04120.pdf' : 'attached.pdf', storedName: 'connector-original.pdf',
     title: 'Attached book', short: 'attached', pageCount: partial ? 1 : 0, hasText: partial,
-    status: partial ? 'ready' : 'extracting', sha256: null, outline: [], createdAt: '2026-12-05T00:00:00Z',
+    status: partial && !kind.endsWith('pending') ? 'ready' : 'extracting', sha256: arxiv ? 'a'.repeat(64) : null,
+    outline: [], createdAt: '2026-12-05T00:00:00Z',
   };
   const transcription = { page: 1, label: '1', body: 'Chapter 1 Foundations\n\nAuthoritative transcription.' };
   mock.liveSource.mockResolvedValue(source);
@@ -72,7 +74,7 @@ it.each(['digital', 'scan', 'partly transcribed'])('prepares every page of a con
   await expect(prepareExisting(source, vi.fn())).resolves.toMatchObject({ sourceId: source.id, transcription: scan });
   expect(mock.original).toHaveBeenCalledExactlyOnceWith(source);
   expect(metadata).toHaveBeenCalledWith(expect.objectContaining({ page_count: 2, has_text: !scan,
-    ...(partial ? {} : { status: 'ready' }) }));
+    ...(source.status === 'extracting' ? { status: 'ready' } : {}) }));
   if (scan) expect(writtenSections()).toEqual([expect.objectContaining({ title: 'Original pages', page_from: 1, page_to: 2 })]);
   else expect(writtenSections()).toEqual(expect.arrayContaining([
     expect.objectContaining({ title: 'Foundations' }), expect.objectContaining({ title: 'Applications' }),
