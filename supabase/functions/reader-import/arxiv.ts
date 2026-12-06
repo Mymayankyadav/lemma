@@ -182,7 +182,7 @@ async function zipHasSource(bytes: Uint8Array<ArrayBuffer>) {
           await validZipMember(bytes.subarray(start, start + packed), method, size, checksum)) return true;
     }
     return false;
-  } catch { throw new ImportProblem(422, 'The arXiv source archive could not be read.'); }
+  } catch { return false; }
 }
 
 async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): Promise<'tex.gz' | 'tar.gz' | null> {
@@ -222,6 +222,7 @@ async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): 
       for (;;) {
         const count = await consume(buffer.length, buffer);
         if (!count) break;
+        if (expanded > MAX_ARXIV_BYTES) return null;
         probe.feed(decoder.decode(buffer.subarray(0, count), { stream: true }));
       }
       probe.feed(decoder.decode());
@@ -237,13 +238,18 @@ async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): 
       if (!Number.isSafeInteger(size) || padded > limit) throw new Error('Invalid archive member size.');
       const name = [text(345, 500), text(0, 100)].filter(Boolean).join('/');
       const path = archivePath(name);
-      if (path && size > 0 && (header[156] === 0 || header[156] === 48) && /\.(?:tex|ltx|latex)$/i.test(path))
+      if (path && size > 0 && (header[156] === 0 || header[156] === 48) && /\.(?:tex|ltx|latex)$/i.test(path)) {
+        // The reader requires the entire padded member and a valid gzip stream.
+        // A promising header alone can still describe an empty/truncated archive.
+        if (await consume(padded) !== padded) return null;
+        await consume(limit);
         return 'tar.gz';
+      }
       if (await consume(padded) !== padded || await consume(header.length, header) !== header.length)
         throw new Error('Truncated source archive.');
     }
     throw new Error('Archive entry limit exceeded.');
-  } catch { throw new ImportProblem(422, 'The arXiv source archive could not be read.'); }
+  } catch { return null; }
   finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
 }
 

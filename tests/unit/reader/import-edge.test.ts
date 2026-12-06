@@ -217,6 +217,21 @@ describe('reader-import', () => {
     if (encoding === 'gzip') expect(file.bytes).toEqual(bytes);
   });
 
+  it.each(['missing member', 'partial member', 'missing padding', 'corrupt gzip'])(
+    'fetches the PDF when an e-print tar cannot supply its promised TeX: %s', async damage => {
+    const tar = sourceTar({ 'paper.tex': paper });
+    const length = damage === 'missing member' ? 512 : damage === 'partial member' ? 520
+      : damage === 'missing padding' ? 512 + Buffer.byteLength(paper) : tar.length;
+    const bytes = new Uint8Array(gzipSync(tar.subarray(0, length)));
+    if (damage === 'corrupt gzip') bytes[bytes.length - 8] ^= 1;
+    const f = fixture();
+    f.fetch.mockResolvedValueOnce(new Response(bytes, { headers: { 'Content-Type': 'application/x-eprint-tar' } }))
+      .mockResolvedValueOnce(new Response('%PDF-1.7 fallback'));
+    expect((await f.request({ arxiv: '2411.04120', pathId })).status).toBe(201);
+    expect(f.fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/e-print/2411.04120', '/pdf/2411.04120']);
+    expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({ extension: 'pdf' }));
+  });
+
   it('retains a compressed single-file TeX download', async () => {
     const bytes = new Uint8Array(gzipSync('% Long comment\n'.repeat(1800) + paper));
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes));

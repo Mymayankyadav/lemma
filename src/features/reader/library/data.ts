@@ -9,7 +9,7 @@ import { ingest, type IngestResult } from '../../../pdf/ingest';
 import { textKind } from '../../../pdf/validate';
 import { parseReaderDocument, type ReaderDocument } from '../../../reader/doc';
 import { saveSourceText, sourceHash, storeOriginal, type ReaderOriginalExtension } from '../../../../supabase/functions/reader-import/source';
-import { documentPages, indexedText, markScanSections, pdfStructure, readerInput, readerSectionId, structureRows } from './structure';
+import { documentPages, indexedText, markScanSections, pdfStructure, readerInput, readerSectionId, reconcileTextSections, structureRows } from './structure';
 import { bookKind, importTitle, originalSectionAnchor, preparationStamp, scannedPageCount, sourceUploadKind, uploadKind, uploadProblem, type LibraryData, type LibrarySource, type PathChoice } from './model';
 import type { AddRequest } from './AddBook';
 import { existingPages, invokeArxiv, libraryOwner, liveLibrary, liveSource, originalFile, sourceSectionAnchors, type IndexedPages } from './live';
@@ -140,6 +140,10 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
         offset = page.nextOffset;
       }
     }
+    if (document.format === 'markdown' || document.format === 'latex') {
+      await reconcileTextSections(sections, [...saved.values()], sourceId, current?.structure_version ?? 0, document.format);
+      verify();
+    }
     const same = (section: ReaderSectionInput, previous: ReaderSectionInput, skipAnchor = false) =>
       Object.entries(section).every(([key, value]) => {
         if (key === 'anchor') return skipAnchor || originalSectionAnchor(value as string | null) === originalSectionAnchor(previous.anchor);
@@ -154,7 +158,8 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
       // A correction elsewhere must not change this digital chapter's anchor.
       const unchangedDigital = scannedPageCount([old]) === null && plain.startsWith('lemma:scanned-pdf:section:0:') &&
         plain.slice('lemma:scanned-pdf:section:0:'.length) === old && same(section, previous, true);
-      if (unchangedDigital || same(section, previous)) Object.assign(section, Object.fromEntries(
+      const unchangedText = (document.format === 'markdown' || document.format === 'latex') && same(section, previous, true);
+      if (unchangedDigital || unchangedText || same(section, previous)) Object.assign(section, Object.fromEntries(
         (['id', 'parent_id', 'ord', 'kind', 'label', 'title', 'page_from', 'page_to', 'anchor', 'body', 'words', 'minutes'] as const)
           .map(key => [key, previous[key]])));
     }
@@ -247,7 +252,12 @@ async function uploadSource(api: ReturnType<typeof getApi>, path: PathChoice, fi
     // The existing upload may have finished before a previous preparation failed.
     const source = project.sources.find(row => row.projectId === path.id && row.sha256 === hash && row.status === 'ready');
     if (!source) throw error;
-    return source;
+    // Include the current attachment format too: a legacy text Source may now
+    // have a rendered PDF attached, which first Read must open as a PDF.
+    const current = getMode() === 'live' ? await liveSource(source.id) : source;
+    verify();
+    if (current.projectId !== path.id || current.sha256 !== hash || current.status !== 'ready') throw error;
+    return current;
   }
 }
 
@@ -286,6 +296,7 @@ async function addLocal(request: Extract<AddRequest, { kind: 'file' }>, update: 
     const source = await uploadSource(api, path, upload, () => {}, verify);
     sourceId = source.id;
     if (api.mode === 'demo' && source.title !== title) await api.updateSource(sourceId, { title });
+    if (uploadKind(file) === 'markdown') return prepareSource({ ...source, path }, update, verify, file, document ?? undefined);
   }
   verify();
   if (document) await saveStructure(sourceId, document, verify);
@@ -334,7 +345,8 @@ async function fromPdfOriginal(source: LibrarySource, file: File, verify: () => 
     verifyContent: { ...await transcriptionGuard(current, saved, verify), physicalPageCount: full.pageCount } };
 }
 
-async function prepareSource(initialSource: LibrarySource, update: Update, verify: () => void, original?: File): Promise<Result> {
+async function prepareSource(initialSource: LibrarySource, update: Update, verify: () => void, original?: File,
+  uploadedMarkdown?: ReaderDocument): Promise<Result> {
   online();
   verify();
   // A retry can hold the source snapshot from when its upload was still in progress.
@@ -383,8 +395,8 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
         await saveSourceText(db, userId, source.id, parsed.extracted);
         verifyOwner();
       }
-    } else prepared = await fromSourcePages(source, verify, indexed, original);
-  } else prepared = await fromSourcePages(source, verify, indexed, original);
+    } else prepared = await fromSourcePages(source, verify, indexed, original, uploadedMarkdown);
+  } else prepared = await fromSourcePages(source, verify, indexed, original, uploadedMarkdown);
   const { document, transcription, scanPages, verifyContent } = prepared;
   verify();
   if (!document) return { sourceId: source.id, transcription: true };
@@ -429,7 +441,8 @@ async function preparedPdf(hasOriginalText: boolean, extracted: IndexedPages): P
   return { document: await pdfStructure(extracted), scanPages, transcription: scanPages?.length === 0 };
 }
 
-async function fromSourcePages(source: LibrarySource, verify: () => void, indexed?: IndexedPages, original?: File): Promise<PreparedFile> {
+async function fromSourcePages(source: LibrarySource, verify: () => void, indexed?: IndexedPages, original?: File,
+  uploadedMarkdown?: ReaderDocument): Promise<PreparedFile> {
   let extracted = indexed ?? await sourcePages(source);
   verify();
   const verifyContent = await transcriptionGuard(source, extracted, verify);
@@ -452,6 +465,10 @@ async function fromSourcePages(source: LibrarySource, verify: () => void, indexe
   if (!extracted.hasText) return { document: null, transcription: true };
   const kind = textKind({ name: source.filename, type: '' });
   if (kind) {
+    // Fresh Markdown keeps its complete original formatting. A duplicate with
+    // saved corrections uses the same authoritative page snapshot as first Read.
+    if (kind === 'md' && uploadedMarkdown && !extracted.transcribedPages.length)
+      return { document: uploadedMarkdown, verifyContent };
     const body = await indexedText(extracted, source.sha256, kind);
     verify();
     const file = new File([body], source.filename);

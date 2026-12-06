@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { attachedChatUrl, bookKind, defaultPath, libraryBooks, originalSectionAnchor, preparationStamp, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, uploadKind, uploadProblem, type LibrarySource } from '../../../src/features/reader/library/model';
-import { documentPages, indexedMarkdown, indexedText, pdfStructure, readerSectionId, structureRows } from '../../../src/features/reader/library/structure';
+import { documentPages, indexedMarkdown, indexedText, pdfStructure, readerSectionId, reconcileTextSections, structureRows } from '../../../src/features/reader/library/structure';
 import { parseReaderDocument, parseReaderPdf } from '../../../src/reader/doc';
 import { splitTextSource } from '../../../src/pdf/text-source';
 import { sourceHash } from '../../../supabase/functions/reader-import/source';
@@ -75,6 +75,50 @@ describe('Library model', () => {
     expect(books[0].sections.map(section => section.id)).toEqual(sections.map(section => section.id));
     expect(books[0].preparation).toEqual({ total: 1, explained: 0, crash: 0, next: 1 });
     expect(books[1].source.id).toBe('other');
+  });
+
+  it('matches duplicate text headings by their unchanged bodies without transferring an old identity to a new heading', async () => {
+    const make = async (body: string) => structureRows(await parseReaderDocument(new File([body], 'book.md')), 'book');
+    const saved = await make('# Details\n\nFirst subject.\n\n# Details\n\nSecond subject.');
+    const next = await make('# Details\n\nNew subject.\n\n# Details\n\nSecond subject.');
+    await reconcileTextSections(next, saved, 'book', 7, 'markdown');
+    expect(next[1].id).toBe(saved[1].id);
+    expect(saved.map(row => row.id)).not.toContain(next[0].id);
+    const identical = await make('# Details\n\nSame subject.\n\n# Details\n\nSame subject.');
+    const inserted = await make('# Details\n\nSame subject.\n\n# Details\n\nSame subject.\n\n# Details\n\nSame subject.');
+    await reconcileTextSections(inserted, identical, 'book', 8, 'markdown');
+    expect(inserted.every(row => !identical.some(previous => previous.id === row.id))).toBe(true);
+  });
+
+  it('keeps matching nested text identities and deletion gaps', async () => {
+    const body = '# First\n\n## Details\n\nFirst subject.\n\n# Middle\n\nRemoved subject.\n\n# Last\n\n## Details\n\nLast subject.';
+    const make = async (value: string) => structureRows(await parseReaderDocument(new File([value], 'book.md')), 'book');
+    const saved = await make(body);
+    const next = await make(body.replace('# Middle\n\nRemoved subject.\n\n', ''));
+    await reconcileTextSections(next, saved, 'book', 9, 'markdown');
+    for (const row of next) {
+      const old = saved.find(previous => previous.id === row.id)!;
+      expect(old).toBeDefined();
+      expect(row.parent_id).toBe(old.parent_id);
+      expect(row.ord).toBe(old.ord);
+      expect(row.body).toBe(old.body);
+    }
+    expect(next.filter(row => row.title === 'Details').map(row => row.id)).toHaveLength(2);
+  });
+
+  it('keeps authored TeX section and theorem labels through generated-number changes, including legacy theorem anchors', async () => {
+    const body = String.raw`\section{Foundations}\label{sec:foundations}\begin{result}\label{thm:finite}A finite set is finite.\end{result}\section{Applications}\label{sec:applications}Discrete variables.`;
+    const preamble = String.raw`\documentclass{article}\newtheorem{result}{Theorem}\begin{document}`;
+    const make = async (value: string) => structureRows(await parseReaderDocument(new File([preamble + value + String.raw`\end{document}`], 'book.tex')), 'book');
+    const saved = await make(body);
+    const theorem = saved.find(row => row.kind === 'theorem')!;
+    expect(theorem.anchor).toBe('thm:finite');
+    theorem.anchor = 'block-2';
+    const next = await make(String.raw`\section{Preface}\label{sec:preface}\begin{result}An earlier result.\end{result}` + body);
+    await reconcileTextSections(next, saved, 'book', 10, 'latex');
+    expect(next.find(row => row.title === 'Foundations')!.id).toBe(saved.find(row => row.title === 'Foundations')!.id);
+    expect(next.find(row => row.anchor === 'thm:finite')).toMatchObject({ id: theorem.id, label: '2' });
+    expect(next.find(row => row.title === 'Applications')!.id).toBe(saved.find(row => row.title === 'Applications')!.id);
   });
 
   it('lists every source and picks the three last read, independently of creation order', () => {

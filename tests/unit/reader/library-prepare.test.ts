@@ -461,6 +461,49 @@ it('first Read keeps a long indexed Markdown line within its original chapter', 
   expect(writtenSections().map(section => section.title)).toEqual(['Foundations']);
 });
 
+it.each(['new', 'legacy sequential'])('keeps reading positions and progress on the same chapters after a Markdown insertion: %s IDs', async layout => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'text-identity', projectId: path.id, path, filename: 'book.md', title: 'Book', short: 'book',
+    pageCount: 1, hasText: true, status: 'ready', outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  let body = '# Foundations\n\nFinite sets.\n\n# Applications\n\nDiscrete random variables.';
+  let version = 0, saved: ReaderSectionInput[] = [];
+  const receipts = new Map<string, unknown>();
+  mock.pages.mockImplementation(async () => ({ pageCount: 1, hasText: true, outline: [], transcribedPages: [1],
+    pages: [{ page: 1, label: '1', body }] }));
+  mock.readBook.mockImplementation(async () => version ? { structure_version: version } : null);
+  mock.sectionAnchors.mockImplementation(async () => saved.map(section => section.anchor));
+  mock.listSections.mockImplementation(async () => ({ rows: saved, nextOffset: null }));
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async input => {
+    const operation = new URL(String(input)).searchParams.get('operation_id')!.slice(3);
+    return Response.json({ result: receipts.get(operation) });
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  mock.command.mockImplementation(async input => {
+    expect(input.expectedVersion).toBe(version);
+    version += 17; saved = input.patch.sections;
+    const receipt = { status: 'ok', changed: [{ id: source.id, version }] };
+    receipts.set(input.operationId, receipt);
+    return receipt;
+  });
+  await prepareExisting(source, vi.fn());
+  if (layout === 'legacy sequential') {
+    const legacy = await structureRows(await parseReaderDocument(new File([body], source.filename)), source.id);
+    legacy[0].anchor = saved[0].anchor;
+    saved = legacy;
+  }
+  const before = saved.map(section => ({ ...section }));
+  const readingPosition = { sectionId: before[1].id }, progress = new Map([[before[1].id, 'done']]);
+  body = '# Preface\n\nNotes for this edition.\n\n' + body;
+  await prepareExisting(source, vi.fn());
+  expect(saved.find(section => section.id === readingPosition.sectionId)?.title).toBe('Applications');
+  expect(progress.get(saved.find(section => section.title === 'Applications')!.id)).toBe('done');
+  expect(saved.find(section => section.title === 'Foundations')!.id).toBe(before[0].id);
+  expect(before.map(section => section.id)).not.toContain(saved.find(section => section.title === 'Preface')!.id);
+  expect([...saved].sort((a, b) => a.ord - b.ord).map(section => section.title)).toEqual(['Preface', 'Foundations', 'Applications']);
+  if (layout === 'new') for (const previous of before) expect(saved.find(section => section.id === previous.id)).toEqual(previous);
+});
+
 it('first Read restores a TeX subsection command cut across legacy index pages', async () => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
@@ -855,6 +898,7 @@ it.each(['pdf', 'md'])('retries %s preparation after the source upload was alrea
     { ...source, id: 'other-hash', sha256: 'another-file' },
     source,
   ] });
+  mock.liveSource.mockResolvedValue(source);
   mock.pages.mockResolvedValue({ pageCount: 1, hasText: true, transcribedPages: [], outline: [],
     pages: [{ page: 1, label: '1', body: 'A page about sets.' }] });
   mock.readBook.mockResolvedValue(null);
@@ -867,6 +911,47 @@ it.each(['pdf', 'md'])('retries %s preparation after the source upload was alrea
   expect(mock.command).toHaveBeenCalledTimes(2);
   expect(mock.command.mock.lastCall?.[0]).toMatchObject({ target: { source_id: source.id }, operation: 'replace',
     patch: { sections: [expect.objectContaining({ body: expect.stringContaining('A page about sets.') })] } });
+});
+
+it.each(['saved correction', 'correction before write'])('re-adding Markdown respects its existing Source: %s', async timing => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const original = '# Foundations\n\nA finite set has infinitely many elements.';
+  const corrected = '# Foundations\n\nA finite set has finitely many elements.';
+  const file = new File([original], 'book.md', { type: 'text/markdown' });
+  const source: LibrarySource = { id: 'corrected-md', projectId: path.id, path, filename: file.name, title: 'Book', short: 'book',
+    pageCount: 1, hasText: true, status: 'ready', outline: [], sha256: await sourceHash(file), createdAt: '2026-12-05T00:00:00Z' };
+  let body = timing === 'saved correction' ? corrected : original;
+  mock.addSource.mockRejectedValue(new LemmaError('conflict', 'Already added'));
+  mock.getProject.mockResolvedValue({ sources: [source] });
+  mock.liveSource.mockResolvedValue(source);
+  mock.pages.mockImplementation(async () => ({ pageCount: 1, hasText: true, outline: [], transcribedPages: [1],
+    pages: [{ page: 1, label: '1', body }] }));
+  mock.readBook.mockImplementation(async () => { if (timing === 'correction before write') body = corrected; return null; });
+  mock.command.mockResolvedValue({ status: 'ok' });
+  const request = { kind: 'file' as const, path, file };
+  if (timing === 'correction before write') {
+    await expect(addToLibrary(request, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
+    expect(mock.command).not.toHaveBeenCalled();
+  }
+  await addToLibrary(request, vi.fn());
+  expect(writtenSections()[0].body).toContain('finitely many elements');
+  expect(writtenSections()[0].body).not.toContain('infinitely many elements');
+  expect(preparationStamp(writtenSections().map(section => section.anchor))).not.toBeNull();
+});
+
+it('guards a fresh Markdown import while preserving formatting absent from its legacy index', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const file = new File(['    literal code\n\n# Foundations\n\nA paragraph.'], 'book.md');
+  const source: LibrarySource = { id: 'fresh-md', projectId: path.id, path, filename: file.name, title: 'Book', short: 'book',
+    pageCount: 1, hasText: true, status: 'ready', outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  mock.addSource.mockResolvedValue(source);
+  mock.pages.mockResolvedValue({ ...splitTextSource(await file.text(), 'md'), transcribedPages: [] });
+  mock.readBook.mockResolvedValue(null); mock.command.mockResolvedValue({ status: 'ok' });
+  await addToLibrary({ kind: 'file', path, file }, vi.fn());
+  expect(writtenSections().map(section => section.body).join('\n')).toContain('```\nliteral code\n```');
+  expect(preparationStamp(writtenSections().map(section => section.anchor))).not.toBeNull();
 });
 
 it('reuses a draft’s photo keys on retry and gives new drafts fresh keys for the same source', async () => {

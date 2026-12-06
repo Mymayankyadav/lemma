@@ -3,7 +3,7 @@ import { MAX_SOURCE_FILE_BYTES } from '../../../pdf/validate';
 import { MAX_READER_SECTIONS, parseReaderPdf, type ReaderBlock, type ReaderDocument, type ReaderInline, type ReaderSection } from '../../../reader/doc';
 import type { IngestResult } from '../../../pdf/ingest';
 import { MAX_PAGE_CHARS, splitTextSource } from '../../../pdf/text-source';
-import { SCANNED_STRUCTURE_ANCHOR } from './model';
+import { originalSectionAnchor, SCANNED_STRUCTURE_ANCHOR } from './model';
 
 const CONTENT_LIMIT = 60_000;
 const SCAN_CHILD_ORDER = 2_000_000_000;
@@ -116,6 +116,11 @@ export async function structureRows(document: ReaderDocument, sourceId: string, 
   scan ||= document.format === 'pdf';
   const drafts: (Omit<ReaderSectionInput, 'id' | 'parent_id'> & { key: string; parent: string | null })[] = [];
   const matches = new Map<string, number>();
+  const texLabels = new Map<string, string[]>();
+  if (document.format === 'latex') for (const [label, location] of Object.entries(document.references)) {
+    const labels = texLabels.get(location.blockId) ?? [];
+    labels.push(label); texLabels.set(location.blockId, labels);
+  }
 
   // A later transcription can reveal a heading in front of the first saved chapter.
   // Key scanned headings by their own page and heading rather than their parser position.
@@ -136,9 +141,10 @@ export async function structureRows(document: ReaderDocument, sourceId: string, 
     for (const [i, block] of theoremBlocks(section.blocks).entries()) {
       const title = heading(block);
       const blockKey = scan ? scanKey(block.page, block.kind, block.number, title) : block.id;
+      const authoredLabel = texLabels.get(block.id)?.find(label => label !== `${block.name} ${block.number}`);
       drafts.push({
         key: blockKey, parent: key, ord: childOrder + continued.length + i,
-        kind: block.kind, title, label: block.number ?? null, anchor: blockKey,
+        kind: block.kind, title, label: block.number ?? null, anchor: authoredLabel ?? blockKey,
         body: splitBody(blocksText(block.blocks))[0], page_from: block.page ?? null, page_to: block.page ?? null,
       });
     }
@@ -175,6 +181,80 @@ export async function structureRows(document: ReaderDocument, sourceId: string, 
   }
   const ids = new Map(await Promise.all(drafts.map(async ({ key }) => [key, await readerSectionId(sourceId, key)] as const)));
   return drafts.map(({ key, parent, ...row }) => ({ ...row, id: ids.get(key)!, parent_id: parent ? ids.get(parent)! : null }));
+}
+
+/** Preserve reading-data identities when corrected text changes the parser's sequential IDs. */
+export async function reconcileTextSections(rows: ReaderSectionInput[], saved: ReaderSectionInput[], sourceId: string,
+  baseVersion: number, format: ReaderDocument['format']) {
+  const group = (items: ReaderSectionInput[], key: (row: ReaderSectionInput) => string) => {
+    const result = new Map<string, ReaderSectionInput[]>();
+    for (const row of items) { const value = key(row), found = result.get(value) ?? []; found.push(row); result.set(value, found); }
+    return result;
+  };
+  const parent = (row: ReaderSectionInput) => row.parent_id ?? '';
+  const incoming = group(rows, parent), previous = group(saved, parent), oldById = new Map(saved.map(row => [row.id, row]));
+  const label = (row: ReaderSectionInput) => {
+    const anchor = originalSectionAnchor(row.anchor);
+    return format === 'latex' && anchor && !/^(?:section-\d+|block-\d+|text:)/.test(anchor) ? JSON.stringify([row.kind, anchor]) : '';
+  };
+  const oldLabels = group(saved.filter(row => label(row)), label), newLabels = group(rows.filter(row => label(row)), label);
+  const title = (row: ReaderSectionInput) => JSON.stringify([row.kind, row.title]);
+  // Theorem display numbers change on insertion; their authored body does not.
+  const content = (row: ReaderSectionInput) => {
+    const name = theoremKinds.has(row.kind) && row.label
+      ? row.title.endsWith(` ${row.label}`) ? row.title.slice(0, -row.label.length - 1) : row.title.replace(` ${row.label} `, ' ')
+      : row.title;
+    return JSON.stringify([row.kind, name, row.body ?? '']);
+  };
+  const used = new Set<string>();
+  const pending = [{ rows: incoming.get('') ?? [], parentId: null as string | null }];
+  while (pending.length) {
+    const current = pending.pop()!, siblings = current.rows.slice().sort((a, b) => a.ord - b.ord);
+    const old = (previous.get(current.parentId ?? '') ?? []).slice().sort((a, b) => a.ord - b.ord);
+    const oldContent = group(old, content), newContent = group(siblings, content);
+    const oldTitles = group(old, title), newTitles = group(siblings, title);
+    const unique = (key: string, before: Map<string, ReaderSectionInput[]>, after: Map<string, ReaderSectionInput[]>) => {
+      const prior = before.get(key), next = after.get(key);
+      return prior?.length === 1 && next?.length === 1 && !used.has(prior[0].id) ? prior[0] : undefined;
+    };
+    const exact = (row: ReaderSectionInput) => {
+      const key = content(row), prior = oldContent.get(key), next = newContent.get(key)!;
+      const match = prior?.length === next.length ? prior[next.indexOf(row)] : undefined;
+      return match && !used.has(match.id) ? match : undefined;
+    };
+    for (const [index, row] of siblings.entries()) {
+      const originalId = row.id;
+      const authored = label(row);
+      const match = (authored ? unique(authored, oldLabels, newLabels) : undefined) ??
+        exact(row) ??
+        (!theoremKinds.has(row.kind) ? unique(title(row), oldTitles, newTitles) : undefined);
+      row.parent_id = current.parentId;
+      if (match) { row.id = match.id; used.add(match.id); }
+      else row.id = await readerSectionId(sourceId, JSON.stringify(['text-section-v1', baseVersion,
+        current.parentId, authored || title(row), row.body ?? '', index]));
+      if (!authored && !row.anchor) row.anchor = `text:${row.id}`;
+      pending.push({ rows: incoming.get(originalId) ?? [], parentId: row.id });
+    }
+    // Gaps are valid in OS-L29. Keep existing ordinals whenever inserted rows
+    // fit between them, so untouched chapters do not invalidate their layers.
+    const fixed = siblings.map(row => {
+      const prior = oldById.get(row.id);
+      return prior && parent(prior) === (current.parentId ?? '') ? prior.ord : null;
+    });
+    let lower = -1, start = 0, possible = true;
+    const orders: number[] = [];
+    for (let end = 0; end <= siblings.length; end++) {
+      if (end === siblings.length && start === end) break;
+      if (end < siblings.length && fixed[end] === null) continue;
+      const upper = end < siblings.length ? fixed[end]! : 2_147_483_647;
+      const step = Math.min(1024, Math.floor((upper - lower) / (end - start + 1)));
+      if (upper <= lower || step < 1) { possible = false; break; }
+      for (let index = start; index < end; index++) orders[index] = lower + step * (index - start + 1);
+      if (end < siblings.length) orders[end] = upper;
+      lower = upper; start = end + 1;
+    }
+    siblings.forEach((row, index) => { row.ord = possible ? orders[index] : (index + 1) * 1024; });
+  }
 }
 
 /** Record each transcribed page once so a later batch leaves unrelated section anchors intact. */
