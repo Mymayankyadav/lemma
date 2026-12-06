@@ -72,6 +72,22 @@ it('accepts a Library response when another tab refreshes the same session', asy
   await expect(liveSource(sourceId)).resolves.toMatchObject({ id: sourceId, title: source.title });
 });
 
+it.each(['rendered PDF', 'native TeX'])('reopens a legacy TeX source with its actual %s upload format', async kind => {
+  const { libraryOwner, originalFile } = await import('../../../src/features/reader/library/live');
+  const { sourcePdf } = await import('../../../supabase/functions/reader-import/original');
+  await libraryOwner();
+  const text = String.raw`\section{Probability} Probability of independent events.`;
+  const stored = kind === 'native TeX' ? sourcePdf(new Blob([text]), 'tex') : new Blob(['%PDF-1.4 fixture'], { type: 'application/pdf' });
+  transport.mockImplementation(async input => new URL(String(input)).pathname.startsWith('/storage/')
+    ? new Response(stored, { headers: { 'Content-Type': 'application/pdf' } })
+    : Response.json({ storage_path: `${owner}/${sourceId}.pdf`, bytes: stored.size }));
+  const file = await originalFile({ id: sourceId, projectId: 'path', path: { id: 'path', slug: 'logic', title: 'Logic' },
+    filename: 'notes.tex', title: 'Notes', short: 'notes', status: 'ready', pageCount: 1, hasText: true, outline: [],
+    createdAt: '2026-12-05T00:00:00Z' });
+  expect(file?.name).toBe(kind === 'native TeX' ? 'notes.tex' : 'notes.tex.pdf');
+  expect(file?.type).toBe(kind === 'native TeX' ? 'text/x-tex' : 'application/pdf');
+});
+
 it.each(['position', 'progress', 'retired progress'])('keeps the original last-read date and Continue order after a deleted book’s %s is restored', async reading => {
   const oldRead = '2026-12-02T00:00:00Z', newerRead = '2026-12-03T00:00:00Z', restored = '2026-12-05T00:00:00Z';
   const newerId = '55555555-5555-4555-8555-555555555555';

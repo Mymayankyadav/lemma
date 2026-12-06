@@ -224,8 +224,8 @@ export async function indexedMarkdown(indexed: IngestResult & { transcribedPages
   if (!joins.some(Boolean)) return spaced;
   // The source hash resolves otherwise indistinguishable full-length paragraphs.
   if (sha && !transcribed.size) {
-    for (const candidate of [spaced, text(joins)]) for (const suffix of ['', '\n']) {
-      const value = candidate + suffix;
+    for (const candidate of [spaced, text(joins)]) for (const ending of ['\n', '\r\n', '\r']) for (const suffix of ['', ending]) {
+      const value = candidate.replaceAll('\n', ending) + suffix;
       const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
       const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
       if (hash === sha) return value;

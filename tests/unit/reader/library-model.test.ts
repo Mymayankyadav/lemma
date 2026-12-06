@@ -13,6 +13,25 @@ const source = (id: string, filename: string, title = id): LibrarySource => ({
 });
 
 describe('Library model', () => {
+  it.each([
+    ['2026-12-05T12:00:00+00:00', '2026-12-05T12:00:00.123456+00:00'],
+    ['2026-12-05T12:00:00.123455+00:00', '2026-12-05T12:00:00.123456+00:00'],
+    ['2026-12-05T17:30:00+05:30', '2026-12-05T12:00:00.000001Z'],
+  ])('orders optional fractional seconds and time zones chronologically: %s', (older, newer) => {
+    const sources = ['A', 'B', 'C', 'D'].map(id => source(id, `${id}.pdf`));
+    const dates = [older, newer, '2026-12-05T13:00:00Z', '2026-12-05T14:00:00Z'];
+    const empty = { sources, sections: [], layers: [] };
+    const positions = sources.map(({ id }, index) => ({ sourceId: id, layer: 'original' as const, readAt: dates[index] }));
+    expect(libraryBooks({ ...empty, positions, progress: [] }).recent.map(book => book.source.id)).toEqual(['D', 'C', 'B']);
+    const progress = sources.flatMap(({ id }, index) => [
+      { sourceId: id, sectionId: `${id}-old`, layer: 'original' as const, state: 'done' as const, readAt: older },
+      { sourceId: id, sectionId: `${id}-new`, layer: 'explained' as const, state: 'done' as const, readAt: dates[index] },
+    ]);
+    const withProgress = libraryBooks({ ...empty, positions: [positions[0]], progress });
+    expect(withProgress.recent.map(book => book.source.id)).toEqual(['D', 'C', 'B']);
+    expect(withProgress.books.find(book => book.source.id === 'B')?.lastRead).toBe(newer);
+  });
+
   it('keeps scan counts and selects the latest persisted preparation fingerprint', () => {
     const first = `lemma:prepared:0:10000000-0000-4000-8000-000000000001:${'a'.repeat(64)}:${SCANNED_STRUCTURE_ANCHOR}:section:1:first`;
     const second = `lemma:prepared:73:10000000-0000-4000-8000-000000000002:${'b'.repeat(64)}:${SCANNED_STRUCTURE_ANCHOR}:section:2:second`;
@@ -166,6 +185,12 @@ describe('Reader document to a structure replace', () => {
     expect(repaired).toContain('B'.repeat(8_000) + '\n\n### Actual subject');
     indexed.transcribedPages.push(2);
     expect(await indexedMarkdown(indexed)).toContain('A'.repeat(8_000) + '\n\n# This is prose');
+  });
+
+  it.each(['\r\n', '\r'])('recovers a hard Markdown cut using the original %j line-ending checksum', async ending => {
+    const body = ('# Foundations\n\n' + 'A'.repeat(8_000) + '### This is prose\n\nA second paragraph.\n').replaceAll('\n', ending);
+    const indexed = { ...splitTextSource(body, 'md'), transcribedPages: [] };
+    expect(await indexedMarkdown(indexed, await sourceHash(new Blob([body])))).toBe(body);
   });
 
   it('uses stable UUIDs and preserves hierarchy, theorem anchors and Markdown with TeX', async () => {

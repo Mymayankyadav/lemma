@@ -142,7 +142,9 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
       if (unchangedDigital || same(section, previous)) section.anchor = previous.anchor;
     }
     const changed = sections.findIndex(section => !saved.has(section.id) || !same(section, saved.get(section.id)!));
-    if (changed < 0) { await verifyContent.check(); verify(); return; }
+    const retained = new Set(sections.map(section => section.id));
+    const removed = [...saved.keys()].some(id => !retained.has(id));
+    if (changed < 0 && !removed) { await verifyContent.check(); verify(); return; }
     const marked = sections[Math.max(0, changed)];
     marked.anchor = `lemma:prepared:${current?.structure_version ?? 0}:${operationId}:${verifyContent.fingerprint}:${originalSectionAnchor(marked.anchor)}`;
   }
@@ -279,6 +281,26 @@ export function prepareExisting(source: LibrarySource, update: Update): Promise<
   return inLibrarySession(verify => prepareSource(source, update, verify));
 }
 
+async function fromPdfOriginal(source: LibrarySource, file: File, verify: () => void): Promise<PreparedFile> {
+  const full = await ingest(file);
+  verify();
+  // Re-read after extraction so saved transcriptions stay authoritative.
+  const current = await liveSource(source.id);
+  verify();
+  if (current.status !== 'ready' && current.status !== 'extracting')
+    throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
+  const saved = await sourcePages(current);
+  verify();
+  const complete = mergePdfPages(full, saved);
+  const { db, userId, verify: verifyOwner } = await libraryOwner();
+  verify();
+  const completed = await saveSourceText(db, userId, source.id, complete,
+    { pageCount: current.pageCount, status: current.status, hasText: current.hasText });
+  verifyOwner();
+  if (!completed) throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
+  return { ...await preparedPdf(full.hasText, complete), verifyContent: await transcriptionGuard(current, saved, verify) };
+}
+
 async function prepareSource(initialSource: LibrarySource, update: Update, verify: () => void, original?: File): Promise<Result> {
   online();
   verify();
@@ -287,10 +309,11 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   verify();
   // Connector and arXiv originals can be saved without browser extraction. Their
   // page count may cover only transcription, even when arXiv already saved a hash.
-  const readPdfOriginal = getMode() === 'live' && sourceUploadKind(source) === 'pdf' && (
+  const readPdfOriginal = getMode() === 'live' && ((sourceUploadKind(source) === 'markdown' &&
+    /\.pdf$/i.test(source.storedName ?? '') && (source.status === 'ready' || source.status === 'extracting')) || (sourceUploadKind(source) === 'pdf' && (
     ((source.sha256 === null || bookKind(source) === 'arxiv') && /\.pdf$/i.test(source.storedName ?? '') &&
       (source.status === 'ready' || source.status === 'extracting')) ||
-    (source.pageCount === null && source.status === 'ready'));
+    (source.pageCount === null && source.status === 'ready'))));
   let indexed: IndexedPages | undefined;
   if (source.status !== 'ready') {
     // Connector attachments may remain extracting after save_pages commits a
@@ -311,28 +334,12 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
     const file = await originalFile(source);
     verify();
     if (!file) throw new LemmaError('invalid', 'The original upload is unavailable. Try again.');
-    const full = await ingest(file);
-    verify();
-    // Re-read after extraction so a transcription committed while the PDF was
-    // downloading stays authoritative and additional physical pages remain visible.
-    const current = await liveSource(source.id);
-    verify();
-    if (current.status !== 'ready' && current.status !== 'extracting')
-      throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
-    const saved = await sourcePages(current);
-    verify();
-    const complete = mergePdfPages(full, saved);
-    const { db, userId, verify: verifyOwner } = await libraryOwner();
-    verify();
-    const completed = await saveSourceText(db, userId, source.id, complete,
-      { pageCount: current.pageCount, status: current.status, hasText: current.hasText });
-    verifyOwner();
-    if (!completed) throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
-    prepared = { ...await preparedPdf(full.hasText, complete), verifyContent: await transcriptionGuard(current, saved, verify) };
+    prepared = await fromPdfOriginal(source, file, verify);
   } else if (getMode() === 'live' && !storedPdfPages && (kind === 'arxiv' || kind === 'epub' || kind === 'latex')) {
     const file = await originalFile(source);
     verify();
-    if (file) {
+    if (file && uploadKind(file) === 'pdf') prepared = await fromPdfOriginal(source, file, verify);
+    else if (file) {
       const parsed = await parseFile(file);
       prepared = parsed;
       if (parsed.document && !parsed.document.sections.length) throw unreadable();

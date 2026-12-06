@@ -153,6 +153,16 @@ function sectionOrder(sections: readonly SectionSummary[]): SectionSummary[] {
   return ordered;
 }
 
+function compareReadTimes(left: string, right: string): number {
+  const difference = Date.parse(left) - Date.parse(right);
+  if (Number.isFinite(difference) && difference !== 0) return difference;
+  if (!Number.isFinite(difference)) return left < right ? -1 : left > right ? 1 : 0;
+  // PostgreSQL timestamps retain microseconds beyond JavaScript's milliseconds.
+  const fraction = (value: string) => /[T ]\d{2}:\d{2}:\d{2}\.(\d+)/.exec(value)?.[1] ?? '';
+  const a = fraction(left), b = fraction(right), width = Math.max(a.length, b.length);
+  return a.padEnd(width, '0') < b.padEnd(width, '0') ? -1 : a.padEnd(width, '0') > b.padEnd(width, '0') ? 1 : 0;
+}
+
 function savedBooks(data: LibraryData): LibraryBook[] {
   const bySource = byKey(data.sections, section => section.sourceId);
   const positions = new Map(data.positions.map(position => [position.sourceId, position]));
@@ -175,8 +185,8 @@ function savedBooks(data: LibraryData): LibraryBook[] {
     const position = positions.get(source.id);
     const progressRows = sections.flatMap(section => progress.get(section.id) ?? []);
     const latest = (readingHistory.get(source.id) ?? []).filter(row => row.readAt && row.state !== 'unread' && row.state !== 'skipped')
-      .sort((a, b) => (a.readAt ?? '').localeCompare(b.readAt ?? '')).at(-1);
-    const lastRead = [position?.readAt, latest?.readAt].flatMap(value => value ? [value] : []).sort().at(-1) ?? null;
+      .sort((a, b) => compareReadTimes(a.readAt ?? '', b.readAt ?? '')).at(-1);
+    const lastRead = [position?.readAt, latest?.readAt].flatMap(value => value ? [value] : []).sort(compareReadTimes).at(-1) ?? null;
     const currentLayer = position?.layer ?? latest?.layer ?? 'original';
     const read = new Set(progressRows.filter(row => row.layer === currentLayer && (row.state === 'done' || row.state === 'skimmed')).map(row => row.sectionId));
     const written = new Set<Layer>(sections.length ? ['original'] : []);
@@ -224,6 +234,6 @@ function savedBooks(data: LibraryData): LibraryBook[] {
 export function libraryBooks(data: LibraryData): { books: LibraryBook[]; recent: LibraryBook[] } {
   const books = savedBooks(data).sort((a, b) => a.source.title.localeCompare(b.source.title));
   const recent = books.filter(book => book.lastRead !== null)
-    .sort((a, b) => (b.lastRead ?? '').localeCompare(a.lastRead ?? '')).slice(0, 3);
+    .sort((a, b) => compareReadTimes(b.lastRead ?? '', a.lastRead ?? '')).slice(0, 3);
   return { books, recent };
 }

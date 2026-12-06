@@ -79,6 +79,11 @@ function isTex(text: string): boolean {
   return !text.includes('\0') && /\\(?:document(?:class|style)|begin\s*\{|input\b|def\s*\\|section\s*\{|bye\b)/.test(text);
 }
 
+function legacyRendering(bytes: Uint8Array): boolean {
+  return (bytes[0] === 0xf7 && [2, 3, 7].includes(bytes[1])) ||
+    /^\s*%!PS(?:-|\s|$)/.test(new TextDecoder().decode(bytes.subarray(0, 128)));
+}
+
 function isTar(bytes: Uint8Array) {
   if (bytes.length < 512 || new TextDecoder().decode(bytes.subarray(257, 262)) !== 'ustar') return false;
   const expected = new TextDecoder().decode(bytes.subarray(148, 156)).split('\0', 1)[0].trim();
@@ -118,6 +123,8 @@ async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): 
     const length = await consume(header.length, header);
     if (length === header.length && header.every(byte => byte === 0)) return null;
     if (length !== header.length || !isTar(header)) {
+      const prefix = new TextDecoder().decode(header.subarray(0, length));
+      if (legacyRendering(header.subarray(0, length)) || /^\s*(?:%PDF-[12]\.\d|<!doctype\s+html|<html\b)/i.test(prefix)) return null;
       if (!length || header.subarray(0, length).includes(0)) throw new Error('Unrecognized source archive.');
       return 'tex.gz';
     }
@@ -150,7 +157,7 @@ async function readFile(response: Response, id: string, pdfOnly: boolean, limit:
   const bytes = await boundedBody(response, limit, tooLarge);
   const mime = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
   // The e-print endpoint can serve legacy renderings for papers without TeX source.
-  if (!pdfOnly && (mime === 'application/postscript' || mime === 'application/x-dvi')) return null;
+  if (!pdfOnly && (mime === 'application/postscript' || mime === 'application/x-dvi' || legacyRendering(bytes))) return null;
   if (!pdfOnly && bytes[0] === 0x1f && bytes[1] === 0x8b) {
     const extension = await archiveExtension(bytes, true);
     if (!extension) return null;

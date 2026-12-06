@@ -261,6 +261,60 @@ it.each(['correction during write', 'lost write response', 'offline verification
   }
 });
 
+it('retires a removed heading when first-Read recovery changes no remaining section content', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'removed-heading', projectId: path.id, path, filename: 'notes.md', title: 'Notes', short: 'notes',
+    pageCount: 1, hasText: true, status: 'ready', outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  const corrected = '# Foundations\n\nThe first section is unchanged.';
+  let body = corrected + '\n\n# Mistaken Heading', version = 0;
+  let saved: ReaderSectionInput[] = [];
+  mock.pages.mockImplementation(async () => ({ pageCount: 1, hasText: true, outline: [], transcribedPages: [1],
+    pages: [{ page: 1, label: '1', body }] }));
+  mock.readBook.mockImplementation(async () => version ? { structure_version: version } : null);
+  mock.sectionAnchors.mockImplementation(async () => saved.map(section => section.anchor));
+  mock.command.mockImplementation(async input => {
+    expect(input.expectedVersion).toBe(version);
+    saved = input.patch.sections; body = corrected; version = version ? 190 : 73;
+    return { status: 'ok', changed: [{ id: source.id, version }] };
+  });
+  await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
+  expect(saved.map(section => section.title)).toEqual(['Foundations', 'Mistaken Heading']);
+  const firstId = saved[0].id;
+  await prepareExisting(source, vi.fn());
+  expect(saved.map(section => section.title)).toEqual(['Foundations']);
+  expect(saved[0].id).toBe(firstId);
+  await prepareExisting(source, vi.fn());
+  expect(mock.command).toHaveBeenCalledTimes(2);
+});
+
+it.each(['tex', 'md', 'epub'])('prepares a rendered PDF attached to a legacy %s source through PDF extraction', async extension => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'rendered-tex', projectId: path.id, path, filename: `notes.${extension}`, storedName: 'rendered-tex.pdf',
+    title: 'Notes', short: 'notes', pageCount: 1, hasText: true, status: 'ready', sha256: 'a'.repeat(64), outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  mock.original.mockResolvedValue(new File(['%PDF-1.4 mocked extraction'], `notes.${extension}.pdf`, { type: 'application/pdf' }));
+  mock.liveSource.mockResolvedValue(source);
+  mock.pages.mockResolvedValue({ pageCount: 1, hasText: true, outline: [], transcribedPages: [],
+    pages: [{ page: 1, label: '1', body: String.raw`\section{Probability} Legacy text.` }] });
+  const extraction = vi.spyOn(pdfIngest, 'ingest').mockResolvedValue({ pageCount: 2, hasText: true,
+    outline: [{ title: 'Probability', page: 1, level: 0 }], pages: [
+      { page: 1, label: '1', body: 'Probability of independent events.' }, { page: 2, label: '2', body: 'Another physical page.' },
+    ] });
+  const metadata = vi.fn();
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async (input, init) => {
+    if (new URL(String(input)).pathname.endsWith('/sources')) metadata(JSON.parse(String(init?.body)));
+    return Response.json({ id: source.id });
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  mock.readBook.mockResolvedValue(null); mock.command.mockResolvedValue({ status: 'ok' });
+  await prepareExisting(source, vi.fn());
+  expect(extraction).toHaveBeenCalledOnce();
+  expect(writtenSections()[0]).toMatchObject({ title: 'Probability', page_to: 2, body: expect.stringContaining('independent events') });
+  expect(writtenSections()[0].body).not.toContain('%PDF-');
+  expect(metadata).toHaveBeenCalledWith(expect.objectContaining({ page_count: 2 }));
+});
+
 it('first Read keeps a long indexed Markdown line within its original chapter', async () => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };

@@ -92,12 +92,13 @@ describe('reader-import', () => {
     expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({ extension: 'pdf', mime: 'application/pdf' }));
   });
 
-  it('fetches the PDF when an e-print contains gzipped PostScript', async () => {
+  it.each(['application/postscript', 'application/octet-stream', 'application/x-eprint'])(
+    'fetches the PDF when a %s e-print contains gzipped PostScript', async mime => {
     const f = fixture();
     const postscript = new Uint8Array(gzipSync('%!PS-Adobe-3.0\n%%Pages: 1\nshowpage\n'));
     const pdf = '%PDF-1.7 synthetic fixture';
     f.fetch.mockResolvedValueOnce(new Response(postscript, {
-      headers: { 'Content-Type': 'application/postscript', 'Content-Encoding': 'x-gzip' },
+      headers: { 'Content-Type': mime, 'Content-Encoding': 'x-gzip' },
     })).mockResolvedValueOnce(new Response(pdf));
     expect((await f.request({ arxiv: 'hep-th/9601001', pathId })).status).toBe(201);
     expect(f.fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
@@ -107,6 +108,25 @@ describe('reader-import', () => {
     expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({
       extension: 'pdf', bytes: new TextEncoder().encode(pdf),
     }));
+  });
+
+  it.each([false, true])('recognizes standalone DVI bytes under an opaque MIME (gzip: %s)', async gzip => {
+    const f = fixture();
+    const dvi = new Uint8Array([0xf7, 2, 1, 2, 0, 0, 3]);
+    f.fetch.mockResolvedValueOnce(new Response(gzip ? new Uint8Array(gzipSync(dvi)) : dvi,
+      { headers: { 'Content-Type': 'application/octet-stream' } })).mockResolvedValueOnce(new Response('%PDF-1.7 fallback'));
+    expect((await f.request({ arxiv: 'hep-th/9601001', pathId })).status).toBe(201);
+    expect(f.fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/e-print/hep-th/9601001', '/pdf/hep-th/9601001']);
+    expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({ extension: 'pdf' }));
+  });
+
+  it.each(['%PDF-1.7 rendered document', '<!doctype html><html>Source unavailable</html>'])(
+    'fetches the ordinary PDF for a gzip e-print containing a rendering or response page: %s', async body => {
+    const f = fixture();
+    f.fetch.mockResolvedValueOnce(new Response(new Uint8Array(gzipSync(body)), { headers: { 'Content-Type': 'application/octet-stream' } }))
+      .mockResolvedValueOnce(new Response('%PDF-1.7 fallback'));
+    expect((await f.request({ arxiv: 'hep-th/9601001', pathId })).status).toBe(201);
+    expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({ extension: 'pdf' }));
   });
 
   it.each(['gzip', 'HTTP-decoded'])('fetches the PDF for a %s multifile PostScript archive without LaTeX', async encoding => {

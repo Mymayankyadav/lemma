@@ -171,7 +171,10 @@ export async function originalFile(source: LibrarySource): Promise<File | null> 
   if (error || !data) throw new LemmaError('server', 'Could not open the original upload. Try again.');
   const original = await readerOriginal(data, source.filename);
   verify();
-  return new File([original], source.filename, { type: original.type });
+  // A connector can attach a rendered PDF while retaining a legacy .tex name.
+  // Native attachments have their restored MIME; an ordinary PDF keeps the bucket's PDF MIME.
+  const filename = original.type === 'application/pdf' && !/\.pdf$/i.test(source.filename) ? `${source.filename}.pdf` : source.filename;
+  return new File([original], filename, { type: original.type });
 }
 
 export async function invokeArxiv(id: string, pathId: string): Promise<string> {
