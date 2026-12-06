@@ -66,7 +66,9 @@ const credentialLabel = String.raw`\b(?:passwords?|otps?|pins?|passcodes?|cvv|cv
 const credentialReference = new RegExp(credentialLabel, 'i');
 const labelledCredential = new RegExp(credentialLabel +
   String.raw`(?:[\s:=#-]+(?:code|is|number)\b){0,2}[\s:=#-]*\p{Nd}{3,10}(?!\p{Nd})`, 'giu');
-const challengeToken = String.raw`((?:\p{Nd}[ \p{Pd}−]?){4,9}\p{Nd}|[\p{L}\p{Nd}._+-]{3,128})(?![\p{L}\p{Nd}])["'“”‘’«»‹›]*`;
+// Date text stays a date even after a value-bearing authentication label.
+const challengeDate = String.raw`(?:20\d{2}-\d\d-\d\d|(?:${monthPattern})\.?\s+\d{1,2},?\s+20\d{2}|\d{1,2}\s+(?:${monthPattern})\.?,?\s+20\d{2})(?!\d)`;
+const challengeToken = String.raw`(?<![\p{L}\p{Nd}])(?!(?:${challengeDate}))((?:\p{Nd}[ \p{Pd}−]?){4,9}\p{Nd}|[\p{L}\p{Nd}._+-]{3,128})(?![\p{L}\p{Nd}])["'“”‘’«»‹›]*`;
 const codePunctuation = String.raw`[\s:=#\p{Pd}−"'“”‘’«»‹›]*`;
 const codeConnector = codePunctuation + String.raw`(?:(?:is|are|as)\b` + codePunctuation + ')?';
 const authenticationEvent = String.raw`(?:(?:account|new|recent)\s+)?(?:sign|log)[\p{Pd} ]?in(?:\s+(?:attempt|request|activity))?`;
@@ -87,7 +89,14 @@ const purposeThenChallenge = new RegExp(String.raw`\b` + authenticationPurpose +
 const challengeWith = new RegExp(String.raw`\b` + authenticationPurpose + String.raw`\s+with\s+` + challengeToken, 'giu');
 const codeHead = String.raw`(?:^|[.!?;\n]\s*|\b${codeDeterminer}|\b(?:enter|use|type|provide|input)\s+(?:${codeDeterminer})?(?:following\s+)?)`;
 const codeLifetime = String.raw`(?:(?:temporary|single[- ]use|one[- ]time)\s+)?`;
-const namedCodeNoun = String.raw`${codeLifetime}(?:access|recovery|activation|account\s+(?:access|recovery|activation|verification)|(?:sign|log)[\p{Pd} ]?in(?:\s+access)?)\s+codes?\b`;
+// Authentication numbers need an explicit purpose; a booking confirmation
+// number or an ordinary reference number alone is not a sign-in challenge.
+const authenticationFactor = String.raw`(?:(?:2|two|multi)[\p{Pd} ]?(?:step|factor)|2fa|mfa)`;
+const authenticationNumberPurpose = String.raw`(?:verification|security|authenticat(?:ion|or)|authori[sz]ation)`;
+const authenticationCodePurpose = String.raw`(?:${authenticationNumberPurpose}|confirmation|access|recovery|activation|reset)`;
+const factorQualified = String.raw`${authenticationFactor}(?:\s+${authenticationCodePurpose})?`;
+const accountOrLoginPurpose = String.raw`(?:account\s+(?:access|recovery|activation|verification)|(?:sign|log)[\p{Pd} ]?in(?:\s+access)?)`;
+const namedCodeNoun = String.raw`${codeLifetime}(?:(?:${authenticationCodePurpose}|${factorQualified}|${accountOrLoginPurpose})\s+codes?|(?:${authenticationNumberPurpose}|${factorQualified}|${accountOrLoginPurpose})\s+numbers?)\b`;
 const codeNoun = String.raw`(?:${namedCodeNoun}|${codeLifetime}codes?\b)`;
 const qualifiedCode = String.raw`(?:\s+(?:to|for)\s+${authenticationPurpose}\b)?`;
 const genericCode = new RegExp(String.raw`(?:${codeHead}${codeNoun}|\b${namedCodeNoun})` + qualifiedCode + codeConnector + challengeToken, 'giu');
@@ -95,6 +104,8 @@ const codeBeforeLabel = new RegExp(challengeToken + codeConnector + codeDetermin
 const leadingChallenge = new RegExp(String.raw`^\s*(?:please\s+)?` + challengeInstruction + challengeToken, 'iu');
 const authenticationSubject = new RegExp(String.raw`^(?:please\s+)?` + authenticationPurpose +
   String.raw`(?:\s+(?:required|request|confirmation|challenge))?[.!]?\s*$`, 'iu');
+const credentialSubject = new RegExp(String.raw`^(?:${codeDeterminer})?${namedCodeNoun}${qualifiedCode}${codeConnector}$`, 'iu');
+const bareCredentialValue = new RegExp(String.raw`^\s*` + challengeToken + String.raw`(?=[\s.!?;,]|$)`, 'iu');
 const codeShaped = (value: string) => /\p{Nd}/u.test(value) || /^[A-Z]{4,16}$/.test(value.replace(/\.+$/, ''));
 function securityMessage(text: string) {
   // A course identifier and a separate RSVP sign-in reminder are unrelated.
@@ -139,7 +150,13 @@ const numberedPostal = String.raw`(?<![\p{L}\p{Nd}/\p{Pd}−])${civicNumber}[ \t
 // A building identifier also needs a location cue and postal continuation;
 // course, room and transport identifiers alone are not postal addresses.
 const contextualBuilding = String.raw`(?:${deliveryDestination}|\bat\s+)${buildingCode}${postalContinuation}`;
-const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, contextualBuilding, numberedPostal, unitAddress, streetAddress, prefixedStreet, numberAfterStreet, postBox].join('|') +
+// A labelled venue can identify a civic address without a known suffix or
+// postcode. Keep online room counts and calendar dates out of this grammar.
+const venueLabel = String.raw`\b(?:location|venue)\b[ \t]*(?::|=|\p{Pd}|\bis\b)\s*`;
+const venueLocality = String.raw`(?!(?:(?:the|an?)\s+)?(?:online|remote|virtual)\b)${locality}`;
+const venueCivic = String.raw`(?:(?:n(?:o\.?|[º°])|#)[ \t]*)?${civicNumber}[ \t]+(?!(?:breakout|online|remote|virtual)\b)${addressName}[ \t]*(?:,\s*|\n[ \t]*)${venueLocality}`;
+const venueAddress = String.raw`${venueLabel}(?=${venueCivic})`;
+const postalSpan = new RegExp('(?:' + [addressLabel, venueAddress, deliveryAddress, contextualBuilding, numberedPostal, unitAddress, streetAddress, prefixedStreet, numberAfterStreet, postBox].join('|') +
   ')[^;]*?' + addressEnd, 'giu');
 
 function redactPhones(text: string) {
@@ -279,7 +296,8 @@ export function indexGmail(response: unknown, now: Date): Item | null {
   const subject = header('subject');
   const snippet = string(message.snippet);
   const {kind, event, at} = calendarFinding(subject, snippet, now);
-  const subjectChallenge = authenticationSubject.test(safeText(subject)) && leadingChallenge.exec(safeText(snippet));
+  const subjectChallenge = (authenticationSubject.test(safeText(subject)) && leadingChallenge.exec(safeText(snippet))) ||
+    (credentialSubject.test(safeText(subject)) && bareCredentialValue.exec(safeText(snippet)));
   const sensitive = [subject, snippet, header('from')].some(value => securityMessage(safeText(value))) ||
     !!subjectChallenge && codeShaped(subjectChallenge[1]);
   const sender = redactMail(header('from').split('<', 1)[0], 120);

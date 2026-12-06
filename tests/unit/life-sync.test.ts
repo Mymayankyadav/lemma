@@ -64,6 +64,25 @@ describe('Life source fixtures', () => {
   });
 
   it.each([
+    'Seminar location: 10 Example Parade, Sampleton.',
+    'Seminar venue: 6 Sample Promenade, Exampletown.',
+    'Meeting location is 42 Example Quadrant, Sample City.',
+    'Seminar venue = 24B Test Esplanade,\nExampleton.',
+    'Event location — 16 Harbor Parade\nExampleville.',
+    'Workshop venue:\nNo. 12B Sample Precinct, Fictional Borough.',
+    'Seminar venue: #14 Orchard Quadrant, Sampletown.',
+    'Event location: 24A–26B Sample Esplanade, Modeltown;',
+  ])('removes labelled venue addresses without a postcode and retains the event: %s', address => {
+    const snippet = address + ' Seminar on 2026-12-07 at 12:00.';
+    const item = indexGmail({id: 'fixture-venue', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+      snippet, payload: {headers: [{name: 'Subject', value: 'Topology seminar'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', event: {date: '2026-12-07', time: '12:00'}, mail: {important: true}});
+    expect(item?.summary).toMatch(/\[address\].*Seminar on 2026-12-07 at 12:00/);
+    expect(JSON.stringify(item)).not.toMatch(/Example Parade|Sampleton|Sample Promenade|Exampletown|Example Quadrant|Sample City|Test Esplanade|Exampleton|Harbor Parade|Exampleville|Sample Precinct|Fictional Borough|Orchard Quadrant|Sampletown|Sample Esplanade|Modeltown/);
+    expect(redactMail(snippet)).toBe(item?.summary);
+  });
+
+  it.each([
     ['Meeting location: 10 Example Parade, Sampleton AB1 2CD.', '10 Example Parade'],
     ['Meet at 67 Marigold Promenade, Example Village 122002.', '67 Marigold Promenade'],
     ['Delivery: 7 Orchid Enclave, Sample City 560100.', '7 Orchid Enclave'],
@@ -150,6 +169,8 @@ describe('Life source fixtures', () => {
   });
 
   it.each([
+    ['Account update', 'Your 2-step verification number is 481726. It will expire in 10 minutes.', '481726'],
+    ['Account update', 'Your authorization code is 654321. It will expire in 10 minutes.', '654321'],
     ['Sign-in challenge', 'Your PIN is 654321.', '654321'],
     ['Access alert', 'Your security code is 748205.', '748205'],
     ['Account notification', 'Your 2FA code is 917846.', '917846'],
@@ -248,6 +269,63 @@ describe('Life source fixtures', () => {
         expect(redactMail(snippet)).toBe('[security code]');
       }
     });
+
+  it.each([
+    '2-step verification number', 'two-step verification number', 'two-step confirmation number',
+    'two step verification code', 'two‑factor authentication number', '2 factor authentication number',
+    'multi-factor verification number', 'multifactor authentication number', '2FA number', 'MFA verification number',
+    'verification number', 'authorization code', 'authorisation code', 'authorisation number',
+    'authentication number', 'authenticator number', 'security number', 'sign-in access number', 'account verification number',
+  ])('suppresses value-bearing authentication labels in both orders: %s', label => {
+    for (const [snippet, credential] of [
+      ['Your ' + label + ' is: 481726.', '481726'],
+      ['The temporary ' + label + ' is “A7B.2C9”.', 'A7B.2C9'],
+      ['481 726 is your ' + label + '.', '481 726'],
+    ]) {
+      const item = indexGmail({id: 'fixture-security-label', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+        snippet, payload: {headers: [{name: 'Subject', value: 'Account update'}]}}, fixedNow);
+      expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '', mail: {important: false}});
+      expect(JSON.stringify(item)).not.toContain(credential);
+      expect(redactMail(snippet)).toBe('[security code]');
+    }
+  });
+
+  it.each(['Your 2-step verification number', 'Authorization code', 'Your account verification number is:'])(
+    'binds a bare credential snippet to its authentication subject: %s', subject => {
+      const message = {id: 'fixture-security-subject', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+        payload: {headers: [{name: 'Subject', value: subject}]}};
+      for (const credential of ['481726', 'A7B.2C9', '481 726']) {
+        const item = indexGmail({...message, snippet: credential + '. It expires in 10 minutes.'}, fixedNow);
+        expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '', mail: {important: false}});
+        expect(JSON.stringify(item)).not.toContain(credential);
+      }
+      expect(indexGmail({...message, snippet: 'It expires in 10 minutes.'}, fixedNow))
+        .toMatchObject({summary: 'It expires in 10 minutes.', mail: {important: true}});
+    });
+
+  it.each([
+    'Your 2-step verification number is available in Settings.',
+    'Your authorization code is visible once you sign in.',
+    'Authorization numbers are available in your account.',
+    'Your verification number expires after use.',
+    'The library catalogue number is 481726. Sign in to find the book.',
+    'The workshop reservation confirmation number is 481726.',
+    'Meeting location: 10 breakout rooms, Zoom.',
+    'Meeting location: ID 481726 in Google Meet.',
+    'Workshop venue: online session 10.',
+    'Venue: 10 participants, virtual.',
+    'Venue: 10 example handouts, December 8, 2026 at 16:00.',
+    'Seminar location: 2026-12-08 at 16:00.',
+    'Your 2-step verification number: 2026-12-08 at 16:00.',
+    'Your verification number: DECEMBER 8, 2026 at 16:00.',
+  ])('retains ordinary references and dates beside new authentication and venue labels: %s', prefix => {
+    const snippet = prefix + ' Seminar December 8, 2026 at 16:00.';
+    const item = indexGmail({id: 'fixture-label-control', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+      snippet, payload: {headers: [{name: 'Subject', value: 'Calendar reminder'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', summary: snippet,
+      event: {date: '2026-12-08', time: '16:00'}, mail: {important: true}});
+    expect(redactMail(snippet)).toBe(snippet);
+  });
 
   it.each([
     ['Application deadline 2026-12-09 at 17:00. Sign in to submit.', 'deadline', '2026-12-09', '17:00'],
