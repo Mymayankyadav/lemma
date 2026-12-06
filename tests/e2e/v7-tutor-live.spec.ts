@@ -495,6 +495,8 @@ for(const [scenario,title] of peerDraftScenarios){
     await page.close()
     const peerStored=()=>other.evaluate(key=>localStorage.getItem(key),key)
     expect(await peerStored()).toBe(original)
+    // The paused clock belongs to the browser context and survives the closed tab.
+    await other.clock.resume()
     await other.evaluate(()=>window.dispatchEvent(new Event('release-tutor-draft-close-lock')))
     if(scenario==='closed-peer'){
      await peerAnswer.fill(peerDraft)
