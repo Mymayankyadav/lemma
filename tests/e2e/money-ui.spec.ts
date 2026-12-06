@@ -139,18 +139,33 @@ test('Capture records money received as a credit', async ({ page }) => {
   await expect(entry.getByText('+₹500', { exact: true })).toBeVisible();
 });
 
-test('Money uses the active Beta palette for its primary action', async ({ page }) => {
+for (const navigation of [
+  { title: 'Money uses the active Beta palette for its primary action', flags: money, osNav: true },
+  { title: 'Money uses the active Beta palette with classic navigation', flags: money + ',-osNav', osNav: false },
+]) test(navigation.title, async ({ page }) => {
   await setBetaTesting(page);
-  await page.goto(`${money}#/settings?section=appearance`);
+  await page.goto(`${navigation.flags}#/settings?section=appearance`);
   const options = page.getByRole('radiogroup', { name: 'Colour theme', exact: true });
   await options.getByRole('radio', { name: 'Catppuccin Latte Dark', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-colour-theme', 'catppuccin-latte-dark');
-  await page.goto(`${money}#/money`);
+  await page.goto(`${navigation.flags}#/money`);
   await expect(page.locator('html')).toHaveAttribute('data-v7-beta', '');
   const mainNavigation = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(mainNavigation.getByRole('link')).toHaveCount(6);
-  await expect(mainNavigation.getByRole('link', { name: 'Library', exact: true })).toBeVisible();
-  await expect(mainNavigation.getByRole('link', { name: 'Library', exact: true })).toHaveAttribute('href', '#/read');
+  if (navigation.osNav) {
+    await expect(mainNavigation.getByRole('link')).toHaveCount(5);
+    await mainNavigation.getByRole('link', { name: 'Study', exact: true }).click();
+    const library = page.getByRole('navigation', { name: 'Study sections' }).getByRole('link', { name: 'Library', exact: true });
+    await expect(library).toBeVisible();
+    await expect(library).toHaveAttribute('href', '#/read');
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/money$/);
+  } else {
+    await expect(mainNavigation.getByRole('link')).toHaveCount(6);
+    const library = mainNavigation.getByRole('link', { name: 'Library', exact: true });
+    await expect(library).toBeVisible();
+    await expect(library).toHaveAttribute('href', '#/read');
+  }
+  await expect(page.locator('html')).toHaveAttribute('data-colour-theme', 'catppuccin-latte-dark');
   await page.getByRole('button', { name: 'Log money', exact: true }).click();
   await page.getByRole('textbox', { name: 'Amount (₹)', exact: true }).fill('120');
   const log = page.getByRole('button', { name: 'Add ₹120 spend', exact: true });
