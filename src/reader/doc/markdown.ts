@@ -83,6 +83,25 @@ const mathExtensions: TokenizerAndRendererExtension[] = [
 
 const markdown = new Marked({ gfm: true })
 markdown.use(...mathExtensions.map((extension) => ({ extensions: [extension] })))
+markdown.use({
+  hooks: {
+    emStrongMask(src) {
+      // Marked matches emphasis before lexing its contents. Keep its offsets while masking TeX.
+      const parts: string[] = []
+      let start = 0
+      const opens = /\$\$?/g
+      for (let opening = opens.exec(src); opening; opening = opens.exec(src)) {
+        const delimiter = opening[0] === '$$' ? '$$' : '$'
+        const result = math(src.slice(opening.index), delimiter, delimiter === '$')
+        if (!result) continue
+        const body = result.raw.slice(delimiter.length, -delimiter.length).replace(/[^\n]/g, 'x')
+        parts.push(src.slice(start, opening.index), delimiter, body, delimiter)
+        start = opens.lastIndex = opening.index + result.raw.length
+      }
+      return start ? parts.join('') + src.slice(start) : src
+    },
+  },
+})
 
 type DisplayTex = Extract<ReaderInline, { type: 'math' }> & { display: true }
 const isDisplayTex = (item: ReaderInline): item is DisplayTex => item.type === 'math' && item.display === true

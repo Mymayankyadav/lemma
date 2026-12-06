@@ -196,8 +196,12 @@ class LatexReader {
   #expanded = 0
   #bibliographyItems = 0
   #footnotes = 0
+  #documentClass = ''
+  #standardBook = false
   #chaptered = false
+  #sectionDepth?: number
   #appendix = false
+  #lastSectionNumber?: string
   #lastLabel?: LabelBlock
   #floatTables?: TableBlock[]
 
@@ -424,6 +428,7 @@ class LatexReader {
       const bare = command.replace(/\*$/, '')
       const atFile = cursor.origin?.(token.index) ?? file
       const section = sectioning.indexOf(bare as Sectioning)
+      if (command === 'setcounter' && this.setSectionDepth(cursor)) continue
       if (section >= 0) {
         cursor.argument('[')
         const title = cursor.argument()
@@ -515,12 +520,11 @@ class LatexReader {
       } else if (ignoredCommands.has(command)) {
         cursor.argument('[')
         const argument = cursor.argument()
-        if (
-          command === 'documentclass' &&
-          argument &&
-          /^(?:book|report|amsbook|memoir|scrbook|scrreprt)$/i.test(argument.trim())
-        )
-          this.#chaptered = true
+        if (command === 'documentclass' && argument) {
+          this.#documentClass = argument.trim().toLowerCase()
+          this.#standardBook = /^(?:book|report)$/.test(this.#documentClass)
+          this.#chaptered = /^(?:book|report|amsbook|memoir|scrbook|scrreprt)$/.test(this.#documentClass)
+        }
         if (['setlength', 'addtolength'].includes(command)) cursor.argument()
       } else if (!noOutputCommands.has(command)) {
         const inlines = texInlineCommand(cursor, command, inlineContext, depth)
@@ -533,19 +537,33 @@ class LatexReader {
     if (until && !builder.full) builder.warn('Unclosed LaTeX environment: ' + until + '.')
   }
 
+  private setSectionDepth(cursor: TexCursor) {
+    const start = cursor.index
+    const name = cursor.argument()?.trim()
+    const value = name === 'secnumdepth' ? cursor.argument()?.trim() : undefined
+    if (value && /^[+-]?\d+$/.test(value)) {
+      this.#sectionDepth = Number(value)
+      return true
+    }
+    cursor.index = start
+    return false
+  }
+
   heading(level: number, starred: boolean, raw: string, depth: number, parent?: ReaderBlock[]) {
     const builder = this.builder
     const content = this.inlines(raw, depth + 1)
     const title = plainText(content).trim()
     let number: string | undefined
     if (!parent) {
-      if (!starred) {
+      const limit = this.#sectionDepth ?? (this.#standardBook ? 2 : 3)
+      const sectionDepth = level === 0 && !this.#chaptered ? 0 : level - 1
+      if (!starred && sectionDepth <= limit) {
         this.#sectionNumbers[level]++
         this.#sectionOrdinals[level]++
         if (level > 0) this.#sectionNumbers.fill(0, level + 1)
         if (level === 1) this.#chaptered = true
-        const start = level === 0 ? 0 : this.#chaptered ? 1 : 2
-        number = this.sectionNumber(level, start)
+        number = this.sectionNumber(level)
+        this.#lastSectionNumber = number
       }
       const sectionKind: ReaderSectionKind = level === 4 ? 'subsection' : (sectioning[level] as ReaderSectionKind)
       const section = builder.section(level, sectionKind, title || 'Untitled section', { number })
@@ -557,17 +575,19 @@ class LatexReader {
     const block = builder.add({ type: 'heading', level: Math.max(1, level), content }, parent)
     if (!block) return
     const name = sectionNames[level]
-    this.#lastLabel = { block, number, name, title }
+    this.#lastLabel = { block, number: number ?? (starred ? undefined : this.#lastSectionNumber), name, title }
     if (number)
       builder.target(block, [name + ' ' + number, ...(level >= 2 ? ['§' + number] : [])], { number, name, title })
   }
 
-  sectionNumber(level: number, start: number) {
+  sectionNumber(level: number) {
+    const start = level <= 1 ? level : this.#chaptered && this.#documentClass !== 'amsbook' ? 1 : 2
+    const appendixLevel = this.#chaptered ? 1 : 2
     return this.#sectionNumbers
       .slice(start, level + 1)
       .map((value, i) => {
-        if (start === 0 && level === 0) return roman(value)
-        if (this.#appendix && i === 0 && (start === 1 || start === 2) && value > 0 && value <= 26)
+        if (level === 0 && !/^ams(?:art|book|proc)$/.test(this.#documentClass)) return roman(value)
+        if (this.#appendix && i === 0 && start === appendixLevel && value > 0 && value <= 26)
           return String.fromCharCode(64 + value)
         return String(value)
       })
@@ -744,14 +764,19 @@ class LatexReader {
     within?: string,
     seen = new Set<string>(),
   ): { key: string; prefix: string } {
-    within = this.#numberWithin.get(counter) ?? within
+    const explicit = this.#numberWithin.get(counter)
+    within = explicit ?? within
     if (!within) return { key: counter, prefix: '' }
     const level = sectioning.indexOf(within as Sectioning)
     if (level >= 0) {
-      const from = level === 0 ? 0 : level === 1 || this.#chaptered ? 1 : 2
+      const suppressChapter =
+        level === 1 &&
+        !explicit &&
+        ['equation', 'figure', 'table'].includes(counter) &&
+        (this.#documentClass === 'amsbook' || (this.#standardBook && !this.#sectionNumbers[1]))
       return {
         key: counter + ':' + this.#sectionOrdinals.slice(0, level + 1).join(':'),
-        prefix: this.sectionNumber(level, from) + '.',
+        prefix: suppressChapter ? '' : this.sectionNumber(level) + '.',
       }
     }
     const parent = this.#theorems.get(within)
@@ -772,13 +797,14 @@ class LatexReader {
       .filter((row) => row.tex || row.labels.length || row.tag)
     if (!cleaned.length) return
     const starred = environment.endsWith('*') || name === 'displaymath'
+    const within = this.#chaptered && this.#documentClass !== 'amsbook' ? 'chapter' : undefined
     let multlineNumber: string | undefined
     if (name === 'multline' && !starred && !cleaned.some((row) => row.tag))
-      multlineNumber = this.count('equation', this.#chaptered ? 'chapter' : undefined)
+      multlineNumber = this.count('equation', within)
     const rows: EquationRow[] = cleaned.map((row, i) => {
       let number = row.tag
       if (!number && !row.suppress && !starred && name !== 'multline')
-        number = this.count('equation', this.#chaptered ? 'chapter' : undefined)
+        number = this.count('equation', within)
       if (!number && multlineNumber && (row.labels.length || i === cleaned.length - 1)) number = multlineNumber
       return { number, label: row.labels[0] }
     })

@@ -34,8 +34,11 @@ function first(node: EpubNode, predicate: (child: EpubNode) => boolean) {
   for (const child of descendants(node)) if (predicate(child)) return child
 }
 
-const rawText = (node: EpubChild): string =>
-  typeof node === 'string' ? node : node.children.map(rawText).join('')
+function rawText(node: EpubChild): string {
+  if (typeof node === 'string') return node
+  if (node.tag === 'br') return '\n'
+  return node.children.map(rawText).join('')
+}
 const cleanText = (node: EpubNode) => rawText(node).replace(/\s+/g, ' ').trim()
 const hasInlineContent = (child: EpubChild): boolean =>
   typeof child === 'string'
@@ -422,7 +425,10 @@ class EpubChapter {
             parent,
           )
           if (!block) break
-          for (const item of elements(node).filter((child) => ['li', 'dt', 'dd'].includes(child.tag))) {
+          const entries = elements(node).flatMap((child) =>
+            node.tag === 'dl' && child.tag === 'div' ? elements(child) : [child],
+          )
+          for (const item of entries.filter((child) => ['li', 'dt', 'dd'].includes(child.tag))) {
             if (this.builder.full) break
             const blocks: ReaderBlock[] = []
             items.push(blocks)

@@ -7,11 +7,12 @@ const numberedBox =
   /^(theorem|definition|lemma|proposition|corollary|example|exercise|remark)\s+(\d+(?:\.\d+)*)(?:\s*\(([^()\n]+)\))?\s*[:.]?\s*(.*)$/i
 const figureCaption = /^(?:fig\.?|figure)\s+(\d+(?:\.\d+)*)(?:\s*[:.]\s*|\s+|$)(.*)$/i
 const equationNumber = /^(.*?)\s*\((\d+(?:\.\d+)*[a-z]?)\)\s*$/i
-const bareExpression = /^(?:\p{L}\s*\(\s*[\p{L}\p{N}]+(?:\s*,\s*[\p{L}\p{N}]+)*\s*\)|[\p{L}\p{N}]\s*-\s*[\p{L}\p{N}])$/u
-const startsWithProse = /^\p{Lu}\p{Ll}+\s+\p{Ll}{2,}\s+\p{L}/u
+const bareExpression = /^(?:\p{L}\s*\(\s*[\p{L}\p{N}]+(?:\s*,\s*[\p{L}\p{N}]+)*\s*\)|[\p{L}\p{N}]\s*-\s*[\p{L}\p{N}]|\p{L}{1,2}(?:\s+\p{N}+)?|\p{N}+)$/u
+const startsWithProse = /^\p{Lu}\p{Ll}*\s+\p{Lu}?\p{Ll}{2,}\s+[\p{L}\p{N}]/u
+const shortProse = /^(?:as|at|by|in|of|on|to)$/i
 const looksMathematical = (line: string) =>
   !startsWithProse.test(line) &&
-  (bareExpression.test(line) ||
+  ((bareExpression.test(line) && !shortProse.test(line)) ||
     /[=<>±−×÷∫∑∏√∈≈≤≥^_]|\\[a-zA-Z]|[\p{L}\p{N})]\s*\+\s*[\p{L}\p{N}(]/u.test(line))
 // A title word is separated from the rest of the line. Function calls such as Re(z) stay with the equation.
 function hasProseTitle(title: string) {
@@ -39,10 +40,10 @@ function heading(
         : number.prefix === 'section' || number.prefix === '§'
           ? 'section'
           : parts.length > 1
-            ? parts.length === 2 && (fromOutline || parts[0] === chapter)
+            ? parts.length === 2 && parts[0] === chapter
               ? 'section'
               : 'subsection'
-            : fromOutline
+            : fromOutline && !number.number
               ? headingKind(depth)
               : depth > 1
                 ? 'subsection'
@@ -64,45 +65,39 @@ function heading(
 }
 
 function placeOutline(items: OutlineItem[], lines: string[]) {
-  const markers = new Map<number, OutlineItem[]>()
-  const normalized = lines.map(normalize)
+  const markers = new Map<number, (OutlineItem & { end: number })[]>()
+  if (!items.length) return markers
+  const headings = lines.map(headingNumber)
   const positions = new Map<string, number[]>()
-  normalized.forEach((line, i) => {
-    const matches = positions.get(line) ?? []
+  headings.forEach(({ title }, i) => {
+    const key = normalize(title)
+    const matches = positions.get(key) ?? []
     matches.push(i)
-    positions.set(line, matches)
+    positions.set(key, matches)
   })
   let offset = 0
   for (const item of items) {
-    const title = headingNumber(item.title)
-    const possible = [
-      normalize(item.title),
-      normalize(title.title),
-      ...(title.number ? [normalize(`${title.number} ${title.title}`)] : []),
-    ]
-    let match = Infinity
-    for (const key of possible) {
-      const position = positions.get(key)?.find((i) => i >= offset)
-      if (position !== undefined) match = Math.min(match, position)
-    }
-    const at = Number.isFinite(match) ? match : offset
-    const existing = markers.get(at) ?? []
-    existing.push(item)
-    markers.set(at, existing)
-    // For bookmarks whose visible heading is absent, keep outline order without consuming a text line.
-    offset = Number.isFinite(match) ? at + 1 : at
-  }
-  return { markers, normalized }
-}
-
-function matchesBookmark(line: string | undefined, item: OutlineItem) {
-  const printed = headingNumber(item.title)
-  return (
-    line !== undefined &&
-    [item.title, printed.title, `${printed.number ?? ''} ${printed.title}`].some(
-      (title) => line === normalize(title),
+    const { title, number } = headingNumber(item.title)
+    const match = positions.get(normalize(title))?.find(
+      (i) => i >= offset && (!number || !headings[i].number || headings[i].number === number),
     )
-  )
+    let at = match ?? offset
+    let printed = match === undefined ? item.title : lines[match]
+    // PDF.js may put a part or chapter number on its own line above the heading.
+    if (match !== undefined && match > offset && !headings[match].number) {
+      const previous = headings[match - 1]
+      if (previous.title === lines[match - 1] && (previous.prefix === 'chapter' || previous.prefix === 'part')) {
+        at = match - 1
+        printed = lines[at] + ' ' + printed
+      }
+    }
+    const end = match === undefined ? offset : match + 1
+    const existing = markers.get(at) ?? []
+    existing.push({ ...item, title: number ? item.title : printed, end })
+    markers.set(at, existing)
+    offset = end
+  }
+  return markers
 }
 
 function detectedHeading(line: string) {
@@ -131,7 +126,7 @@ export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
   for (const page of extracted.pages) {
     if (builder.full) break
     const lines = page.body.split(/\r?\n/).map((line) => line.trim())
-    const { markers, normalized } = placeOutline(outline.get(page.page) ?? [], lines)
+    const markers = placeOutline(outline.get(page.page) ?? [], lines)
     let paragraph: string[] = []
     let container: ReaderBlock[] | undefined
     let caption: Extract<ReaderBlock, { type: 'figure' }> | undefined
@@ -146,8 +141,17 @@ export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
       if (bookmarks) {
         flush()
         caption = container = undefined
-        for (const bookmark of bookmarks) heading(builder, bookmark.title, bookmark.level, page.page, true)
-        if (bookmarks.some((bookmark) => matchesBookmark(normalized[i], bookmark))) continue
+        for (const bookmark of bookmarks) {
+          const printed = headingNumber(bookmark.title)
+          if (printed.prefix === 'chapter') chapter = printed.number
+          else if (bookmark.level === 0 || printed.prefix === 'part') chapter = undefined
+          heading(builder, bookmark.title, bookmark.level, page.page, true, chapter)
+        }
+        const end = bookmarks.at(-1)!.end
+        if (end > i) {
+          i = end - 1
+          continue
+        }
       }
       const line = lines[i]
       if (!line) {

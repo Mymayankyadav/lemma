@@ -164,6 +164,7 @@ export function cleanTex(source: string): string {
     cursor.index = pattern.lastIndex
     if (match[0][0] === '%') {
       pieces.push(files.slice(start, match.index))
+      if (files[cursor.index] === '\n') pieces.push('\n')
       start = cursor.index
     } else if (match[1] === 'begin') {
       const name = cursor.argument()

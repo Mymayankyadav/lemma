@@ -16,6 +16,8 @@ Use the exports from `src/reader/doc`. `parseReaderDocument(file)` reads a local
 
 The LaTeX regressions cover literal table commands, bracketed content, and theorem counters scoped to other theorems. PDF text regressions cover numbered expressions and distinguish references in prose from equation numbers. The Markdown link test checks Unicode heading fragments. The EPUB book fixture checks that a table caption keeps its text and emphasis through sanitization. Large inline content was verified with a LaTeX unit test and a Chromium EPUB worker check that kept all 260,000 inline entries and the paragraph that followed.
 
+Tests also verify PDF bookmarks aligned to visible headings, standard LaTeX book numbering and paragraph boundaries after comments, Markdown emphasis around TeX, and EPUB grouped definitions and line breaks in code.
+
 ### Known gaps (Harden)
 
 Control assigned the following cases to Harden. [OS-L30 triage](https://github.com/Mymayankyadav/lemma-control/blob/main/specs/OS-L30.md)
