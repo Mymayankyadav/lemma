@@ -189,15 +189,38 @@ $$;
 revoke all on function public.life_security_overview(uuid) from public, anon, authenticated, service_role;
 grant execute on function public.life_security_overview(uuid) to authenticated;
 
+create index life_grant_uses_owner_audit_time on public.life_grant_uses(user_id,created_at desc,request_key);
+
 create function public.life_security_audit(p_expected_owner uuid,p_day date,p_client uuid,p_kind text,
-  p_before_at timestamptz default null,p_before_id uuid default null)
+  p_before_at timestamptz default null,p_before_id uuid default null,p_time_zone text default 'UTC')
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   owner_id uuid := lemma_life.require_owner(p_expected_owner);
+  day_start timestamptz := '-infinity';
+  day_end timestamptz := 'infinity';
+  matching_tools text[] := case p_kind
+    when 'life_context' then array['life_context','life.context.read']
+    when 'life_items' then array['life_search','life_get','life.items.read']
+    when 'propose' then array['propose','life.propose']
+    when 'browser' then array['browser_read','browser_act','life.browser','life.watch']
+    when 'lookup' then array['lookup','life.lookup']
+    else array[p_kind]
+  end;
   lines jsonb;
 begin
   if (p_before_at is null) <> (p_before_id is null) then
     raise exception 'Both audit cursor fields are required' using errcode = '22023';
+  end if;
+  if p_time_zone is distinct from 'UTC' and not exists (
+    select 1 from pg_catalog.pg_timezone_names tz where tz.name = p_time_zone
+  ) then
+    raise exception 'Unknown audit time zone' using errcode = '22023';
+  end if;
+  if p_day between date '0001-01-01' and date '9999-12-31' then
+    -- Bound the index scan in UTC. The local-date check also covers a clock
+    -- change that repeats midnight, when converting midnight would pick one occurrence.
+    day_start := (p_day - 1)::timestamp at time zone 'UTC';
+    day_end := (p_day + 2)::timestamp at time zone 'UTC';
   end if;
   with activity as (
     select g.request_key as id,g.created_at as at,g.client_id as client,
@@ -214,8 +237,9 @@ begin
       on (g.user_id,g.request_key) = (b.user_id,b.request_key) where b.user_id = owner_id
   ), filtered as (
     select a.* from activity a
-    where (p_day is null or (a.at at time zone 'UTC')::date = p_day)
-      and (p_client is null or p_client = a.client) and (p_kind is null or p_kind = a.tool)
+    where a.at between day_start and day_end
+      and (p_day is null or (a.at at time zone p_time_zone)::date = p_day)
+      and (p_client is null or p_client = a.client) and (p_kind is null or a.tool = any(matching_tools))
       and (p_before_at is null or a.at < p_before_at or (a.at = p_before_at and a.id > p_before_id))
     order by a.at desc,a.id limit 100
   )
@@ -223,5 +247,5 @@ begin
   return lines;
 end
 $$;
-revoke all on function public.life_security_audit(uuid,date,uuid,text,timestamptz,uuid) from public, anon, authenticated, service_role;
-grant execute on function public.life_security_audit(uuid,date,uuid,text,timestamptz,uuid) to authenticated;
+revoke all on function public.life_security_audit(uuid,date,uuid,text,timestamptz,uuid,text) from public, anon, authenticated, service_role;
+grant execute on function public.life_security_audit(uuid,date,uuid,text,timestamptz,uuid,text) to authenticated;
