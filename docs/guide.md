@@ -27,6 +27,14 @@ In **Settings**, find the **Connector** URL and add it as a remote MCP server in
 
 If the tutor does not appear connected, open Settings, confirm the URL in the AI client's connector configuration, then have the tutor list your projects. In the app, refresh the Home page to update connection status. You retain the right to approve all proposals and amendments.
 
+## Send to your Inbox with Apple Shortcuts
+
+1. With Beta testing enabled, open **Settings › Data and account › Capture tokens**. Enter a device name and create a token. Copy it into your own Shortcut before dismissing the token.
+2. In Apple Shortcuts, create a shortcut that accepts text, URLs, or files from the Share Sheet. Add **Get Contents of URL** with your Lemma project's `/functions/v1/capture` address and select **POST**.
+3. Add the `Authorization` header with the value `Bearer YOUR_DEVICE_TOKEN`. Keep your copy of the Shortcut private.
+4. For text or a URL, set **Request Body** to **JSON** and send one field called `text` or `url` with the Shortcut Input. For a file, use **Form**, add a file field called `file`, and pass one file up to 1 MiB. Use an **If** action to choose the body from the type of the shared input.
+5. Run it from the Share Sheet, then open Lemma's Inbox. You can revoke the token from Settings if you lose the device or share the Shortcut.
+
 ## Offline, sync and safety
 
 The PWA service worker only caches **static app assets and fonts**. It does not cache authenticated Supabase REST responses, private PDFs or connector endpoints. A connectivity banner appears offline, and active views are re-fetched on reconnect. Non-idempotent actions such as reviews and proposal approvals require an explicit retry when the outcome is uncertain; they are never silently queued for replay.
