@@ -38,6 +38,9 @@ const result = (output: { content: { text: string }[] }) => JSON.parse(output.co
 
 Deno.test('reader tools use the study profile, preserve the tool list budget and follow the reader flag', async () => {
   const calls: string[] = []
+  const check = { questions: [{ id: 'rank', kind: 'short', prompt: 'What is the rank of the 2 by 2 identity matrix?',
+    options: ['Rank 1', 'Rank 2'], answer: '2, since its columns are linearly independent.',
+    explanation: 'The columns are the two standard basis vectors.', anchor: { exact: 'identity matrix', prefix: '', suffix: '' } }] }
   const db: Context['db'] = {
     from(table) {
       assert.equal(table, 'lemma_command_resources')
@@ -54,9 +57,10 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
       if (name === 'reader_connector_write') return { data: { status: 'ok', actionNo: 7 }, error: null }
       assert.equal(name, 'reader_connector_command')
       assert.equal(p.p_code, code)
-      const command = p.p_command as { operation: string; expectedVersion?: number; patch?: { handoff?: string; answer?: string } }
+      const command = p.p_command as { operation: string; expectedVersion?: number; patch?: Record<string, unknown> }
       assert.equal(command.patch?.handoff, undefined)
       if (command.operation === 'next') return { data: { event: { kind: 'quiz', id: turn, version: 1 }, cursor: '0' }, error: null }
+      if (command.operation === 'reply') assert.deepEqual(command.patch?.check, check)
       return { data: { status: command.operation === 'reply' ? 'answered' : 'claimed', version: command.expectedVersion! + 1 }, error: null }
     },
   }
@@ -66,6 +70,7 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
   const active = await on.call('initialize', init)
   assert.match(active.instructions, /Never invent page numbers/)
   assert.match(active.instructions, /10-minute listening window/)
+  assert.match(active.instructions, /check:\{questions:\[\.\.\.\]\}/)
   assert.doesNotMatch((await off.call('initialize', init)).instructions, /reader_next/)
   const list = await on.call('tools/list')
   assert.equal(list.tools.length, 24)
@@ -78,6 +83,7 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
   assert.equal((await off.tool('get', { what: 'reader_books' })).isError, true)
   const discover = result(await on.tool('get', { what: 'resources' })).reader
   assert.deepEqual(discover.commands.reader_turns, ['claim','renew','reply'])
+  assert.equal(discover.question.options, '2–8 distinct nonempty strings for every kind')
   assert.ok(discover.figureV1.$defs)
   assert.equal(result(await on.tool('get', { what: 'reader_section', id: section, layer: 'crash' })).layer, 'crash')
   assert.equal(result(await on.tool('get', { what: 'reader_next', id: code })).event.id, turn)
@@ -87,7 +93,7 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
   assert.equal((await off.tool('study', study('reader_turns','claim',1,{ handoff: code },turn))).isError, true)
   assert.equal(result(await on.tool('study', study('reader_turns','claim',1,{ handoff: code },turn))).version, 2)
   assert.equal(result(await on.tool('study', study('reader_turns','reply',2,{ handoff: code, claimId: randomUUID(),
-    generation: 1, answer: '$Av=\\lambda v$', refs: [{ kind: 'page', page: 1 }] },turn))).status, 'answered')
+    generation: 1, answer: '$Av=\\lambda v$', refs: [{ kind: 'page', page: 1 }], check },turn))).status, 'answered')
   assert.equal(result(await on.tool('study', study('reader_plans','create',0,{ source_id: book }))).actionNo, 7)
   assert.deepEqual(calls, ['reader_connector_read','reader_connector_command','reader_connector_command',
     'reader_connector_command','reader_connector_write'])

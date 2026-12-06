@@ -331,6 +331,51 @@ function insideRegion(vertices, target) {
   }
   return inside ? target : closest;
 }
+function decimalParts(value) {
+  const [mantissa, exponent = "0"] = String(value).split("e");
+  const [whole, fraction = ""] = mantissa.split(".");
+  return { units: BigInt(whole + fraction), exponent: Number(exponent) - fraction.length };
+}
+function decimalUnits(parts, exponent) {
+  return parts.units * 10n ** BigInt(parts.exponent - exponent);
+}
+function divideTicks(origin, step, value) {
+  const start = decimalParts(origin);
+  const interval = decimalParts(step);
+  const target = decimalParts(value);
+  const exponent = Math.min(start.exponent, interval.exponent, target.exponent);
+  const delta = decimalUnits(target, exponent) - decimalUnits(start, exponent);
+  const stride = decimalUnits(interval, exponent);
+  return { whole: delta / stride, remainder: delta % stride, stride };
+}
+function sliderTickCount(range2, step) {
+  const { min, max } = range2;
+  const { whole, remainder, stride } = divideTicks(min, step, max);
+  const index = Number(whole);
+  if (remainder === 0n) return index;
+  if (Number.isSafeInteger(index)) {
+    const tick = tickValue(min, step, index);
+    if (max === tick || 10000000000n * remainder < stride && isAtTick(max, tick, index, { range: range2, step, origin: min })) return index;
+  }
+  return Number(whole + 1n);
+}
+function tickValue(origin, step, index) {
+  const start = decimalParts(origin);
+  const interval = decimalParts(step);
+  const exponent = Math.min(start.exponent, interval.exponent);
+  const base = decimalUnits(start, exponent);
+  const stride = decimalUnits(interval, exponent);
+  return Number(`${base + BigInt(index) * stride}e${exponent}`);
+}
+function isAtTick(value, tick, index, { range: range2, step, origin = 0 }) {
+  if (value === tick) return true;
+  const difference = Math.abs(value - tick);
+  if (difference / step > 1e-9) return false;
+  if (decimalParts(value).exponent >= -6 && decimalParts(tick).exponent >= -6) return false;
+  if (value === origin + index * step) return true;
+  const scale = Math.max(Math.abs(range2.min), Math.abs(range2.max), step);
+  return difference / scale <= 2 * Number.EPSILON;
+}
 
 // contracts/v2/reader-figure.schema.json
 var reader_figure_schema_default = {
@@ -791,9 +836,7 @@ function prepareParameter(spec, field) {
   const limits = range(constant(spec.min, field + ".min"), constant(spec.max, field + ".max"), field + ".max");
   const step = positive(spec.step, field + ".step");
   const initial = inRange(constant(spec.initial, field + ".initial"), limits, field + ".initial");
-  const steps = width(limits) / step;
-  const nearest = Math.round(steps);
-  const ticks = Math.max(1, Math.abs(steps - nearest) < 1e-10 ? nearest : Math.ceil(steps));
+  const ticks = Math.max(1, sliderTickCount(limits, step));
   if (!Number.isSafeInteger(ticks)) throw new FigureSpecError(field + ".step", "Step is too small for this range");
   return { ...limits, id: spec.id, label: spec.label, step, initial, ticks, slider: spec.slider ?? true };
 }

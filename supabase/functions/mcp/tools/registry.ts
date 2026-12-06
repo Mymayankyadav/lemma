@@ -120,8 +120,8 @@ export async function registeredResources(c:Context,reader=false):Promise<string
     reader_turns:['handoff','claimId','generation','answer','refs','figure','check']
    },
    anchor:{exact:'quote or empty with page or offsets',prefix:'up to 64 characters',suffix:'up to 64 characters',page:'optional'},
-   question:{id:'string',kind:'mcq|msq|short',prompt:'string',options:'2–8 strings for choices',
-    answer:'option string, option strings for msq, or short text',explanation:'string',anchor:'quote anchor'},
+   question:{id:'string',kind:'mcq|msq|short',prompt:'string',options:'2–8 distinct nonempty strings for every kind',
+    answer:'one option for mcq, distinct options for msq, or free text for short',explanation:'string',anchor:'quote anchor'},
    planBlock:{id:'string',title:'string',section_ids:'UUIDs',minutes:'positive integer',
     state:'todo|doing|done|skipped',check_id:'optional UUID'},
    figureV1:readerFigureSchema}
