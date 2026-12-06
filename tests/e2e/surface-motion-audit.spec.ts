@@ -50,9 +50,12 @@ for(const viewport of sizes)test.describe(viewport.width+'px input',()=>{
           await audit.step(chapter('05'),'Return to the draft',()=>page.keyboard.press('Escape'),()=>expect(text).toHaveValue('Work through exercise tomorrow'));
           await page.keyboard.press('Escape');await page.getByRole('button',{name:'Discard changes',exact:true}).click();
           await expect(modal).toHaveCount(0);
-          await audit.step(chapter('04'),'Navigate to Paths',()=>page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Paths'}).click(),
+          await audit.step(chapter('04'),'Navigate to Study',()=>page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Study',exact:true}).click(),
+            ()=>expect(start).toBeVisible());
+          const study=page.getByRole('navigation',{name:'Study sections'});
+          await audit.step(chapter('04'),'Navigate to Paths',()=>study.getByRole('link',{name:'Paths',exact:true}).click(),
             ()=>expect(page.getByRole('heading',{name:'Paths',exact:true,level:1})).toBeVisible());
-          await audit.step(chapter('08'),'Navigate to Review',()=>page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:/Review/}).click(),
+          await audit.step(chapter('08'),'Navigate to Review',()=>study.getByRole('link',{name:'Review',exact:true}).click(),
             ()=>expect(start).toBeVisible());
           await audit.step(chapter('18'),'Start a review round',()=>act(start),()=>expect(page.getByRole('button',{name:'Show answer'})).toBeVisible());
           await audit.step(chapter('18'),'Reveal the answer',()=>page.getByRole('button',{name:'Show answer'}).click(),

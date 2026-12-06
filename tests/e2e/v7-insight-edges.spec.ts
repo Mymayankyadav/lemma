@@ -32,8 +32,8 @@ test("returning to Progress paints the saved chart on its first frame",async({pa
  await expect(figure).toBeVisible();
  const expected=await figure.innerText();
  const nav=page.getByRole("navigation",{name:"Main navigation"});
- await nav.getByRole("link",{name:"Paths"}).click();
- await expect(page.getByRole("heading",{level:1,name:"Paths"})).toBeVisible();
+ await nav.getByRole("link",{name:"Study",exact:true}).click();
+ await expect(page.getByRole("heading",{level:1,name:"Review",exact:true})).toBeVisible();
  // Observe the first paintable Progress frame, including one that contains only a loading indicator.
  const firstFigure=page.evaluate(()=>new Promise<string|null>(resolve=>{
   function frame(){

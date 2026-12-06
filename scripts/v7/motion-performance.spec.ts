@@ -263,11 +263,11 @@ test('warmed motion budgets at 4× Chromium CPU throttle',async({page,context},i
     await go('/');await capture.click();
     return dialog.getByRole('button',{name:'Close',exact:true});
    },check:async()=>{await expect(dialog).toHaveCount(0);await expect(capture).toBeFocused();}},
-  {name:'route-tab',event:'click',feedback:{selector:'.v7-tab[data-tab-destination],'+routeFeedback+'.v7-tab[href="#/projects"][aria-current="page"]'},
-   completed:'.v7-paths-list .v7-paths-title',watch:['data-tab-destination','aria-current'],
-   motion:'.v7-paths,.v7-tab-pill,.v7-route-departure',feedbackBudget:100,clsBudget:.05,
-   setup:async()=>{await go('/');return tabs.getByRole('link',{name:'Paths',exact:true});},
-   check:async()=>expect(page.getByRole('heading',{name:'Paths',exact:true,level:1})).toBeVisible()},
+  {name:'route-tab',event:'click',feedback:{selector:'.v7-tab[data-tab-destination],'+routeFeedback+'.v7-tab[href="#/review"][aria-current="page"]'},
+   completed:'.v7-rv [aria-label="Review counts"]',watch:['data-tab-destination','aria-current'],
+   motion:'.v7-rv,.v7-tab-pill,.v7-route-departure',feedbackBudget:100,clsBudget:.05,
+   setup:async()=>{await go('/');return tabs.getByRole('link',{name:'Study',exact:true});},
+   check:async()=>expect(page.getByRole('heading',{name:'Review',exact:true,level:1})).toBeVisible()},
   {name:'route-push',event:'click',feedback:{selector:'a[data-route-destination],'+routeFeedback+'main[aria-label="Path"]'},
    completed:'.v7-path .v7-path-head h1',watch:['data-route-destination'],motion:'.v7-path,.v7-path > *, .v7-path .v7-detail-title,.v7-route-departure',
    feedbackBudget:100,clsBudget:.05,
