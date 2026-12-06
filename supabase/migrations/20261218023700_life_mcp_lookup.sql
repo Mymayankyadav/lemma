@@ -162,6 +162,37 @@ $$;
 revoke all on function public.life_mcp_status(uuid,uuid,uuid,bigint,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.life_mcp_status(uuid,uuid,uuid,bigint,uuid) to service_role;
 
+-- The lookup caller holds the owner policy lock. A short lease throttles
+-- repeated tools calls and lets a disconnect retry the same request later.
+create function lemma_life.reserve_lookup_notice(p_owner uuid,p_request uuid)
+returns boolean language plpgsql set search_path = '' as $$
+declare
+  now_at timestamptz := clock_timestamp();
+begin
+  update lemma_life.mcp_access_details d set lookup_notice_attempts = d.lookup_notice_attempts + 1,
+    lookup_notice_attempted_at = now_at
+    from public.life_access_requests r
+    where (d.user_id,d.request_id,d.kind) = (p_owner,p_request,'lookup')
+      and (r.user_id,r.id) = (d.user_id,d.request_id) and r.decision = 'pending' and r.deadline_at > now_at
+      and d.lookup_notice_attempts < 3 and d.lookup_notice_delivered_at is null
+      and (d.lookup_notice_attempted_at is null or d.lookup_notice_attempted_at <= now_at-interval '20 seconds');
+  return found;
+end
+$$;
+revoke all on function lemma_life.reserve_lookup_notice(uuid,uuid) from public,anon,authenticated,service_role;
+
+create function public.life_lookup_notice_delivered(p_owner uuid,p_request uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  update lemma_life.mcp_access_details set lookup_notice_delivered_at = clock_timestamp()
+    where (user_id,request_id,kind) = (p_owner,p_request,'lookup')
+      and lookup_notice_attempts > 0 and lookup_notice_delivered_at is null;
+  return jsonb_build_object('recorded',found);
+end
+$$;
+revoke all on function public.life_lookup_notice_delivered(uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.life_lookup_notice_delivered(uuid,uuid) to service_role;
+
 create function public.life_lookup_begin(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
   p_request_key uuid,p_source text,p_action text,p_inputs jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -237,7 +268,8 @@ begin
           where (user_id,request_key) = (p_owner,p_request_key);
         if automatic_request ? 'value' then
           return jsonb_build_object('code','waiting_for_owner','details',jsonb_build_object(
-            'requestId',automatic_request#>>'{value,requestId}','retryAfterSec',20,'notify',true));
+            'requestId',automatic_request#>>'{value,requestId}','retryAfterSec',20,
+            'notify',lemma_life.reserve_lookup_notice(p_owner,(automatic_request#>>'{value,requestId}')::uuid)));
         end if;
         return automatic_request;
       end if;
@@ -250,7 +282,8 @@ begin
   if outcome is not null then
     perform lemma_life.mcp_receipt(actor,p_request_key,'life.lookup',window_grant_id,'lookup',null,outcome);
     return jsonb_build_object('code',outcome,'details',jsonb_strip_nulls(jsonb_build_object('reason',reason,
-      'requestId',request.id,'retryAfterSec',case when outcome = 'waiting_for_owner' then 20 end)));
+      'requestId',request.id,'retryAfterSec',case when outcome = 'waiting_for_owner' then 20 end,
+      'notify',case when outcome = 'waiting_for_owner' and lemma_life.reserve_lookup_notice(p_owner,request.id) then true end)));
   end if;
   now_at := clock_timestamp();
   command_expires := least(now_at+interval '90 seconds',window_expires_at,to_timestamp(p_expires_at));
@@ -455,6 +488,7 @@ declare
   attachment_version bigint;
   enrolled_key uuid;
   session public.life_browser_sessions;
+  chat_start boolean;
 begin
   select * into policy from public.life_policy where user_id = p_owner and enabled for update;
   if not found then return false; end if;
@@ -483,15 +517,22 @@ begin
       where (s.user_id,s.id,s.device_id,s.generation,s.mode) = (p_owner,p_session,p_device,policy.generation,metadata.kind)
         and s.device_key_id = enrolled_key and s.ended_at is null and s.expires_at > decided
         and (s.client_id is null or s.client_id = request.client_id) for update;
-    if not found then return false; end if;
+    if not found or (metadata.attach_session_id is not null and metadata.attach_session_id <> p_session) then return false; end if;
+    -- A session with a registered attach code still needs signed attach
+    -- completion. A fresh session started for a chat request has no code.
+    chat_start := metadata.attach_session_id is null and session.state in ('waiting_for_chat','active')
+      and session.attach_code_hash is null and not exists (
+        select 1 from lemma_life.browser_attachment_versions v where (v.user_id,v.session_id) = (p_owner,p_session)
+      );
     expiry := least(session.expires_at,decided+request.requested_seconds*interval '1 second');
   end if;
   update public.life_access_requests set decision = 'approved',decided_at = decided where (user_id,id) = (p_owner,p_request);
   insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
     values (p_owner,p_request,request.client_id,request.scope,policy.generation,decided,expiry) returning id into new_grant;
   if metadata.kind <> 'lookup' then
-    update public.life_browser_sessions set client_id = request.client_id
-      where (user_id,id) = (p_owner,p_session) and client_id is null;
+    update public.life_browser_sessions set client_id = request.client_id,
+      state = case when chat_start then 'active' else state end
+      where (user_id,id) = (p_owner,p_session) and (client_id is null or chat_start);
     insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id)
       values (p_owner,enrolled_key,request.client_id) on conflict do nothing;
     -- An unfamiliar client's first approval must not consume the code the owner
@@ -509,6 +550,11 @@ begin
       do update set client_id = excluded.client_id,scope = excluded.scope,grant_id = excluded.grant_id,
         attachment_version = excluded.attachment_version,snapshot_ref = null,snapshot_targets = '{}'::jsonb,
         allow_history = excluded.allow_history;
+    if chat_start and not exists (
+      select 1 from public.life_browser_events e where (e.user_id,e.session_id,e.kind) = (p_owner,p_session,'started')
+    ) then
+      insert into public.life_browser_events(user_id,session_id,kind,created_at) values (p_owner,p_session,'started',decided);
+    end if;
   end if;
   insert into lemma_life.mcp_approval_devices(user_id,request_id,device_id,device_key_id)
     values (p_owner,p_request,p_device,enrolled_key);
@@ -701,6 +747,7 @@ begin
   -- A pending Lookup acknowledges progress on the claim. Only a terminal
   -- result completes the command and is released through the gateway.
   if command.kind = 'lookup' and p_outcome = 'pending' then return true; end if;
+  if command.expires_at <= clock_timestamp() then return false; end if;
   insert into public.life_device_results(user_id,command_id,outcome,payload,completed_at,result_sha256,signature)
     values (p_owner,p_command,p_outcome,p_payload,completed,p_result_sha256,p_signature) on conflict do nothing;
   if not found then return false; end if;

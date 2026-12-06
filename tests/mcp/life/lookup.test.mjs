@@ -36,6 +36,37 @@ test('approval timeout, unknown recipe and per-window budget are reported withou
   }
 });
 
+test('automatic Lookup retries a failed wake of the same committed request and confirms success', async () => {
+  const controller = new AbortController();
+  const leases = [true, false, true, false];
+  const rpcCalls = [];
+  const notifications = [];
+  const db = {async rpc(name,params) {
+    rpcCalls.push(name);
+    if (name === 'life_lookup_begin') return {data:{code:'waiting_for_owner',details:{requestId:handle,
+      retryAfterSec:20,notify:leases.shift()}},error:null};
+    assert.equal(name,'life_lookup_notice_delivered');
+    assert.deepEqual(params,{p_owner:caller.owner,p_request:handle});
+    return {data:{recorded:true},error:null};
+  }};
+  async function notify(owner,requestId,observation) {
+    notifications.push([owner,requestId]);
+    if (notifications.length === 1) {
+      assert.equal(observation,controller.signal);
+      controller.abort();
+      throw observation.reason;
+    }
+    return true;
+  }
+  for (const observation of [controller.signal,signal,signal,signal]) {
+    const result = await lookup(db,caller,crypto.randomUUID(),args,observation,undefined,notify);
+    assert.deepEqual(result,{code:'waiting_for_owner',details:{requestId:handle,retryAfterSec:20}});
+  }
+  assert.deepEqual(notifications,[[caller.owner,handle],[caller.owner,handle]]);
+  assert.deepEqual(rpcCalls,['life_lookup_begin','life_lookup_begin','life_lookup_begin',
+    'life_lookup_notice_delivered','life_lookup_begin']);
+});
+
 test('slow lookups keep a task handle and completed website content is enveloped as untrusted', async () => {
   let clock = 0;
   let done = false;

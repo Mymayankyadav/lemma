@@ -72,6 +72,53 @@ select life_test.ok(public.life_mcp_status(owner,(chat->>'oauth')::uuid,(chat->>
   extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid())#>>'{value,sources,0,source}' = 'sample-shop',
   'access status lists the available recipes') from lookup_test;
 select life_test.ok(pg_temp.lookup_begin('unknown')#>>'{details,reason}' = 'unknown_recipe','unknown recipe refused');
+savepoint lookup_notice_retry;
+reset role;
+do $$
+declare
+  fixture lookup_test;
+  attempt record;
+  reply jsonb;
+  request_ref uuid;
+  call_key uuid;
+begin
+  select * into strict fixture from lookup_test;
+  for attempt in select * from (values (false,true),(false,false),(true,true),(true,true),(true,false))
+    scenarios(cooldown_elapsed,notice_due)
+  loop
+    if attempt.cooldown_elapsed then
+      update lemma_life.mcp_access_details set lookup_notice_attempted_at = clock_timestamp()-interval '21 seconds'
+        where (user_id,request_id) = (fixture.owner,request_ref);
+    end if;
+    call_key := gen_random_uuid();
+    reply := public.life_lookup_begin(fixture.owner,(fixture.chat->>'oauth')::uuid,(fixture.chat->>'session')::uuid,
+      extract(epoch from now()+interval '2 minutes')::bigint,call_key,'sample-shop','search','[]');
+    request_ref := coalesce(request_ref,(reply#>>'{details,requestId}')::uuid);
+    perform life_test.ok(reply->>'code' = 'waiting_for_owner' and (reply#>>'{details,requestId}')::uuid = request_ref
+      and coalesce((reply#>>'{details,notify}')::boolean,false) = attempt.notice_due,
+      'automatic Lookup retries use the same pending request, with a cooldown and three total attempts');
+    perform life_test.ok((select count(*) from public.life_grant_uses u where (u.user_id,u.request_key) = (fixture.owner,call_key)) = 1,
+      'each requesting lookup keeps one audit receipt');
+  end loop;
+  perform life_test.ok((select count(*) from lemma_life.mcp_access_details d where (d.user_id,d.kind) = (fixture.owner,'lookup')) = 1,
+    'the notice retry never opens a duplicate approval');
+end
+$$;
+rollback to savepoint lookup_notice_retry;
+set local role service_role;
+select pg_temp.lookup_begin('sample-shop')#>>'{details,requestId}' as delivered_lookup_request \gset
+select life_test.ok(public.life_lookup_notice_delivered(owner,:'delivered_lookup_request') @> '{"recorded":true}',
+  'a successful notification is recorded for its pending lookup') from lookup_test;
+reset role;
+update lemma_life.mcp_access_details set lookup_notice_attempted_at = clock_timestamp()-interval '21 seconds'
+  where request_id = :'delivered_lookup_request';
+set local role service_role;
+select life_test.ok(pg_temp.lookup_begin('sample-shop') = jsonb_build_object('code','waiting_for_owner','details',
+  jsonb_build_object('requestId',:'delivered_lookup_request','retryAfterSec',20)),
+  'a confirmed notification stays quiet even after the cooldown');
+rollback to savepoint lookup_notice_retry;
+release savepoint lookup_notice_retry;
+set local role service_role;
 update lookup_test set approval = (public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
   '{"op":"request","kind":"lookup","sources":["sample-shop"],"minutes":15,"purpose":"Lookup test"}')#>>'{value,requestId}')::uuid;
@@ -394,6 +441,10 @@ reset role;
 update public.life_grants g set expires_at = clock_timestamp()+interval '8 seconds'
   from watch_fixture f where (g.user_id,g.request_id) = (f.owner,f.watch_request);
 set local role service_role;
+select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),'browser_read','next',browser,'{}',20000)
+  #>'{value,events}' @> '[{"kind":"started"}]',
+  'Watch releases its chat-start event before polling the phone') from watch_fixture;
 select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from now()+interval '2 minutes')::bigint,call_key,'browser_read','next',browser,'{}',20000) ? 'command',
   'approved Watch authorization does not require browser Drive consent') from watch_fixture;

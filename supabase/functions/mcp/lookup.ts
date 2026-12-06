@@ -51,10 +51,13 @@ export async function lookup(db: LifeDatabase, caller: OAuthCaller, key: string,
     },signal);
     if (typeof start.taskId !== 'string' || !uuid.test(start.taskId)) {
       const response = lifeOutcome(start);
-      if ('code' in response && response.code === 'waiting_for_owner' && response.details?.notify === true) {
-        const {notify: _, ...details} = response.details;
+      if ('code' in response && response.code === 'waiting_for_owner' && response.details) {
+        const {notify: shouldNotify, ...details} = response.details;
         const id = details.requestId;
-        if (notify && typeof id === 'string' && uuid.test(id)) await notify(caller.owner,id,signal).catch(() => {});
+        if (shouldNotify === true && notify && typeof id === 'string' && uuid.test(id) &&
+            await notify(caller.owner,id,signal).catch(() => false)) {
+          await lifeRpc(db,'life_lookup_notice_delivered',{p_owner:caller.owner,p_request:id},AbortSignal.timeout(1_000)).catch(() => {});
+        }
         return {code:response.code,details};
       }
       return response;
