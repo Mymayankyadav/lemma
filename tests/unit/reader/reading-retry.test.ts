@@ -95,6 +95,7 @@ beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   sessionStorage.clear();
+  localStorage.clear();
   mocks.command.mockReset();
   mocks.read.mockReset();
   mocks.owner = 'owner';
@@ -192,7 +193,7 @@ it('counts an unissued intent once when a duplicate tab inherits its session sto
   mocks.read.mockImplementationOnce(() => new Promise(resolve => {release = resolve;}));
   const first = liveReader.saveProgress(book, {...earlier, seconds: 17});
   const key = 'lemma.reader.progress.owner.book';
-  const duplicate = sessionStorage.getItem(key)!;
+  const duplicate = JSON.stringify(readPendingProgress('owner', book));
   const [intent] = readPendingProgress('owner', book);
   expect(intent.operationId).toMatch(/^[0-9a-f-]{36}$/);
   expect(intent.issued).toBeUndefined();
@@ -218,7 +219,7 @@ it('gives copied intents the same successor after a stored version conflict', as
   mocks.read.mockResolvedValueOnce({data: null, error: null});
   const first = liveReader.saveProgress(book, {...earlier, seconds: 17});
   const key = 'lemma.reader.progress.owner.book';
-  const duplicate = sessionStorage.getItem(key)!;
+  const duplicate = JSON.stringify(readPendingProgress('owner', book));
   await first;
   const [initial, successor] = mocks.command.mock.calls.map(([command]) => command.operationId);
   expect(initial).not.toBe(successor);
@@ -231,4 +232,77 @@ it('gives copied intents the same successor after a stored version conflict', as
   expect(rows.get('owner/earlier/original')).toMatchObject({seconds_read: 22, version: 2});
   expect(publish).toHaveBeenCalledExactlyOnceWith({...finished, seconds: 22});
   expect(mocks.command.mock.calls.map(([command]) => command.operationId)).toEqual([initial, successor, initial, successor]);
+});
+
+it('recovers completion and elapsed time in a new tab when the first progress read never returned', async () => {
+  const {liveReader} = await import('../../../src/features/reader/shared/liveReader');
+  const {rows} = progressServer();
+  mocks.read.mockImplementationOnce(() => new Promise(() => {}));
+  void liveReader.saveProgress(book, earlier);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mocks.command).not.toHaveBeenCalled();
+  expect(readPendingProgress('owner', book)).toMatchObject([{change: earlier}]);
+
+  // Closing a tab loses sessionStorage and the JS runtime, but not localStorage.
+  sessionStorage.clear();
+  vi.resetModules();
+  const reopened = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  const publish = vi.fn();
+  await reopened.resumeProgress(book, publish);
+  await reopened.resumeProgress(book, publish);
+  expect(publish).toHaveBeenCalledExactlyOnceWith(finished);
+  expect(rows.get('owner/earlier/original')).toMatchObject({status: 'done', seconds_read: 7, version: 1});
+  expect(readPendingProgress('owner', book)).toEqual([]);
+});
+
+it('preserves independent tab intents when one tab stages and acknowledges an older queue', async () => {
+  const first = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  vi.resetModules();
+  const second = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  const {rows, deliver} = progressServer();
+  let release!: (value: {data: null; error: null}) => void;
+  mocks.read.mockImplementationOnce(() => new Promise(resolve => {release = resolve;}));
+  const oldWrite = first.saveProgress(book, earlier);
+  await vi.advanceTimersByTimeAsync(0);
+  deliver.mockImplementationOnce(async () => new Promise(() => {}));
+  void second.saveProgress(book, next);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(readPendingProgress('owner', book)).toHaveLength(2);
+
+  release({data: null, error: null});
+  await oldWrite;
+  // Only the acknowledged intent disappears; the other tab's issued one stays.
+  expect(readPendingProgress('owner', book)).toMatchObject([{change: next, issued: {seconds: 3}}]);
+  sessionStorage.clear();
+  // An already loaded module must discover durable work created by another tab.
+  const publish = vi.fn();
+  await first.resumeProgress(book, publish);
+  expect(rows.get('owner/earlier/original')).toMatchObject({seconds_read: 7, version: 1});
+  expect(rows.get('owner/next/explained')).toMatchObject({seconds_read: 3, version: 1});
+  expect(readPendingProgress('owner', book)).toEqual([]);
+});
+
+it('prefers a durable retry envelope to an older legacy tab copy of the same intent', async () => {
+  const {liveReader} = await import('../../../src/features/reader/shared/liveReader');
+  const {rows, deliver} = progressServer();
+  rows.set('owner/earlier/original', {id: 'earlier', source_id: book, section_id: 'earlier', layer: 'original',
+    status: 'reading', seconds_read: 5, version: 1});
+  mocks.read.mockResolvedValueOnce({data: null, error: null});
+  const key = 'lemma.reader.progress.owner.book';
+  deliver.mockImplementationOnce(async (_command, commit) => commit())
+    .mockImplementationOnce(async (_command, commit) => {commit(); return new Promise(() => {});});
+  void liveReader.saveProgress(book, {...earlier, seconds: 17});
+  const legacy = JSON.stringify(readPendingProgress('owner', book).map(({intentId: _intent, ...write}) => write));
+  await vi.waitFor(() => expect(mocks.command).toHaveBeenCalledTimes(2));
+  const [initial, successor] = mocks.command.mock.calls.map(([command]) => command.operationId);
+  expect(readPendingProgress('owner', book)[0]).toMatchObject({intentId: initial, operationId: successor, issued: {operationId: successor}});
+
+  sessionStorage.setItem(key, legacy);
+  vi.resetModules();
+  const reopened = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  await reopened.resumeProgress(book, vi.fn());
+  expect(sessionStorage.getItem(key)).toBeNull();
+  expect(mocks.command.mock.calls.map(([command]) => command.operationId)).toEqual([initial, successor, successor]);
+  expect(rows.get('owner/earlier/original')).toMatchObject({seconds_read: 22, version: 2});
+  expect(readPendingProgress('owner', book)).toEqual([]);
 });

@@ -10,15 +10,15 @@ import {
 import {parseReaderDocument, parseReaderPdf, type ReaderDocument} from '../../../reader/doc';
 import type {OutlineItem, IngestedPage} from '../../../pdf/parse';
 import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
-import {bookReferences, documentBlocks, indexOriginal, localDocumentReferences} from './documentModel';
+import {bookReferences, documentBlocks, indexOriginal, localDocumentReferences, textPageTargets} from './documentModel';
 import {
-  acknowledgePosition, cachePendingPosition, cachePendingProgress, pendingReadingPosition, readingWriteQueue,
-  readPendingProgress, progressRetryId, positionOperationId, positionObservationTime, positionPdfOffset, type PendingProgressWrite,
+  acknowledgePosition, acknowledgeProgress, cachePendingPosition, cachePendingProgress, pendingReadingPosition, readingWriteQueue,
+  readPendingProgress, progressIntentId, progressRetryId, positionOperationId, positionObservationTime, positionPdfOffset, type PendingProgressWrite,
 } from './positionCache';
 import {placeFigures, type ReadingBlocksContent, type SectionContent, type WrittenLayer} from './readingContent';
 import {PROGRESS_FLUSH_MS} from './readingPosition';
 import {
-  applyProgress, readingProgressKey, type ReaderBook, type ReadingProgress, type ReadingPosition, type ReadingSection, type ProgressChange,
+  applyProgress, readingProgressKey, type ReaderBook, type ReadingProgress, type ReadingPosition, type ReadingSection, type ReadingTarget, type ProgressChange,
 } from './readingModel';
 
 type SourceFile = {
@@ -27,7 +27,8 @@ type SourceFile = {
 };
 
 export type LiveReadingBook = ReaderBook & {ownerId: string; source: SourceFile};
-const indexedBooks = new Map<string, Promise<ReturnType<typeof indexOriginal> | null>>();
+type OriginalIndex = ReturnType<typeof indexOriginal> & {pageTargets: ReadonlyMap<number, ReadingTarget>};
+const indexedBooks = new Map<string, Promise<OriginalIndex | null>>();
 const enqueue = readingWriteQueue();
 const batchSize = 250;
 type ProgressQueue = {jobs: PendingProgressWrite[]; flushing?: Promise<ReadingProgress>};
@@ -140,7 +141,9 @@ async function storedPosition(owner: string, record: ReaderPosition | null): Pro
   return record ? (await storedPositionRecord(owner, record)).position : null;
 }
 
-async function getDocument(book: LiveReadingBook, owner: string): Promise<ReaderDocument | null> {
+async function getDocument(book: LiveReadingBook, owner: string): Promise<{
+  document: ReaderDocument; pages?: {page: number; document: ReaderDocument}[];
+} | null> {
   if (book.pdf || !book.source.storage_path) {
     const pages: IngestedPage[] = [];
     for (let offset = 0; ; offset += batchSize) {
@@ -150,10 +153,10 @@ async function getDocument(book: LiveReadingBook, owner: string): Promise<Reader
       if (rows.length < batchSize) break;
     }
     if (!pages.length) return null;
-    if (book.pdf) return parseReaderPdf({
+    if (book.pdf) return {document: await parseReaderPdf({
         pages, pageCount: book.pageCount ?? pages.at(-1)!.page, outline: book.source.outline ?? [],
         hasText: book.source.has_text,
-      });
+      })};
     // The normal text importer keeps its source in source_pages, without a
     // storage object. Feed that source to the same typed document parser.
     const body = pages.map(page => page.body).join('\n\n');
@@ -163,8 +166,11 @@ async function getDocument(book: LiveReadingBook, owner: string): Promise<Reader
       ? headings.some(heading => /^\\(?:chapter|section)\b/.test(heading))
       : /^\s*\\(?:documentclass|chapter|section|subsection|begin\s*\{(?:document|theorem|proof|equation|align)\})/m.test(body);
     const kind = textKind({name: book.source.filename ?? '', type: ''}) ?? (tex ? 'tex' : 'md');
-    return parseReaderDocument(new File([body], book.source.filename || 'source.' + kind,
+    const parse = (text: string) => parseReaderDocument(new File([text], book.source.filename || 'source.' + kind,
       {type: kind === 'tex' ? 'application/x-tex' : 'text/markdown'}));
+    const document = await parse(body);
+    const fragments = await Promise.all(pages.map(async page => ({page: page.page, document: await parse(page.body)})));
+    return {document, pages: fragments};
   }
   const url = await getApi().getSourcePdfUrl(book.id);
   if (!url) return null;
@@ -173,14 +179,18 @@ async function getDocument(book: LiveReadingBook, owner: string): Promise<Reader
   if (Number(response.headers.get('content-length')) > MAX_SOURCE_FILE_BYTES) return null;
   const blob = await response.blob();
   if (blob.size > MAX_SOURCE_FILE_BYTES) return null;
-  return parseReaderDocument(new File([blob], book.source.filename, {type: blob.type}));
+  return {document: await parseReaderDocument(new File([blob], book.source.filename, {type: blob.type}))};
 }
 
 function originalIndex(book: LiveReadingBook, owner: string) {
   const key = JSON.stringify([owner, book.id, book.structureVersion]);
   const cached = indexedBooks.get(key);
   if (cached) return cached;
-  const task = getDocument(book, owner).then(doc => doc ? indexOriginal(doc, book.sections) : null);
+  const task = getDocument(book, owner).then(source => {
+    if (!source) return null;
+    const indexed = indexOriginal(source.document, book.sections);
+    return {...indexed, pageTargets: source.pages ? textPageTargets(indexed, source.pages, book.source.outline ?? []) : new Map<number, ReadingTarget>()};
+  });
   indexedBooks.set(key, task);
   if (indexedBooks.size > 2) indexedBooks.delete(indexedBooks.keys().next().value!);
   void task.catch(() => { if (indexedBooks.get(key) === task) indexedBooks.delete(key); });
@@ -191,7 +201,11 @@ async function markdown(body: string) {
   return parseReaderDocument(new File([body], 'section.md', {type: 'text/markdown'}));
 }
 
-function pdfCitation(page: number, section: ReadingSection, book: ReaderBook) {
+function pageCitation(page: number, section: ReadingSection, book: ReaderBook, pageTargets: ReadonlyMap<number, ReadingTarget>) {
+  if (!book.pdf) {
+    const target = pageTargets.get(page);
+    return target ? {...target, label: 'p. ' + page} : null;
+  }
   // Overlapping ranges are common: prefer the narrowest section on the cited page.
   const containing = book.sections.filter(row => row.pageFrom && row.pageTo && row.pageFrom <= page && page <= row.pageTo)
     .sort((a, b) => (a.pageTo! - a.pageFrom!) - (b.pageTo! - b.pageFrom!) || b.ord - a.ord);
@@ -206,6 +220,7 @@ function sectionCitation(id: string, book: ReaderBook) {
 async function writtenLayer(
   row: ReaderLayerRecord, book: LiveReadingBook, section: ReadingSection, owner: string,
   original: ReadingBlocksContent, figures: Parameters<typeof placeFigures>[1],
+  pageTargets: ReadonlyMap<number, ReadingTarget>,
 ): Promise<WrittenLayer> {
   const [doc, writtenAt] = await Promise.all([
     markdown(row.body),
@@ -216,7 +231,7 @@ async function writtenLayer(
   return {
     blocks, macros: original.macros, assets: original.assets, localReferences, claude: row.author === 'claude', writtenAt, stale: row.stale,
     citations: row.refs.flatMap(ref => {
-      const citation = ref.kind === 'page' ? pdfCitation(ref.page, section, book) : sectionCitation(ref.section_id, book);
+      const citation = ref.kind === 'page' ? pageCitation(ref.page, section, book, pageTargets) : sectionCitation(ref.section_id, book);
       return citation ? [citation] : [];
     }),
     ...placeFigures(blocks, figures, localReferences.names, section.id, false),
@@ -232,10 +247,10 @@ async function readProgress(owner: string, book: string, change: ProgressChange)
 
 function progressQueues(owner: string, book: string) {
   const key = JSON.stringify([owner, book]);
-  const cached = pendingProgress.get(key);
-  if (cached) return cached;
-  const queues: ProgressQueues = new Map();
+  const queues: ProgressQueues = pendingProgress.get(key) ?? new Map();
+  const loaded = new Set([...queues.values()].flatMap(queue => queue.jobs.map(progressIntentId)));
   for (const job of readPendingProgress(owner, book)) {
+    if (loaded.has(progressIntentId(job))) continue;
     const queueKey = readingProgressKey(job.change.sectionId, job.change.layer);
     const queue: ProgressQueue = queues.get(queueKey) ?? {jobs: []};
     queue.jobs.push(job);
@@ -243,10 +258,6 @@ function progressQueues(owner: string, book: string) {
   }
   pendingProgress.set(key, queues);
   return queues;
-}
-
-function stageProgress(owner: string, book: string, queues: ProgressQueues) {
-  cachePendingProgress(owner, book, [...queues.values()].flatMap(queue => queue.jobs));
 }
 
 async function send(command: ReaderCommand, verify: () => void) {
@@ -336,14 +347,14 @@ async function writeProgress(identity: ReturnType<typeof account>, book: string,
 
 function flushProgress(identity: ReturnType<typeof account>, book: string, queues: ProgressQueues, key: string, queue: ProgressQueue) {
   queue.flushing ??= enqueue(JSON.stringify([identity.owner, book, key]), async () => {
-    const stage = () => stageProgress(identity.owner, book, queues);
     try {
       let saved: ReadingProgress;
       do {
-        saved = await writeProgress(identity, book, queue.jobs[0], stage);
+        const job = queue.jobs[0];
+        saved = await writeProgress(identity, book, job, () => cachePendingProgress(identity.owner, book, job));
         identity.verify();
+        acknowledgeProgress(identity.owner, book, job);
         queue.jobs.shift();
-        stage();
       } while (queue.jobs.length);
       return saved;
     } finally {
@@ -447,7 +458,7 @@ export const liveReader = {
       ...placeFigures(blocks, figures, localReferences?.names ?? references.names, section.id, true),
     };
     const written = await Promise.all(layers.filter(layer => !layer.cleared).map(async row =>
-      [row.layer, await writtenLayer(row, book, section, identity.owner, original, figures)] as const));
+      [row.layer, await writtenLayer(row, book, section, identity.owner, original, figures, indexed?.pageTargets ?? new Map())] as const));
     identity.verify();
     return {original, references, ...Object.fromEntries(written)};
   },
@@ -479,11 +490,13 @@ export const liveReader = {
     const key = readingProgressKey(change.sectionId, change.layer);
     const queue: ProgressQueue = queues.get(key) ?? {jobs: []};
     if (change.seconds || change.finished) {
-      // Assign identity before the first await, while the intent is still
-      // unissued. Browsers copy session storage when duplicating a tab.
-      queue.jobs.push({change: {...change}, operationId: crypto.randomUUID()});
+      // Persist the immutable intent before its first read, so closing this
+      // tab while offline cannot discard elapsed time or a completed section.
+      const operationId = crypto.randomUUID();
+      const job = {change: {...change}, intentId: operationId, operationId};
+      queue.jobs.push(job);
       queues.set(key, queue);
-      stageProgress(identity.owner, book, queues);
+      cachePendingProgress(identity.owner, book, job);
     }
     if (!queue.jobs.length) {
       identity.verify();

@@ -63,6 +63,8 @@ export function acknowledgePosition(owner: string, book: string, position: Readi
 
 export type PendingProgressWrite = {
   change: ProgressChange;
+  /** Stable across the deterministic operation IDs used after conflicts. */
+  intentId?: string;
   operationId: string;
   issued?: {operationId: string; expectedVersion: number; state: ProgressState; seconds: number};
 };
@@ -74,8 +76,9 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function validProgressWrite(value: unknown): value is PendingProgressWrite {
   if (!value || typeof value !== 'object') return false;
-  const {change, operationId, issued} = value as PendingProgressWrite;
+  const {change, intentId, operationId, issued} = value as PendingProgressWrite;
   return typeof operationId === 'string' && uuid.test(operationId) &&
+    (intentId === undefined || (typeof intentId === 'string' && uuid.test(intentId))) &&
     !!change && typeof change.sectionId === 'string' && READER_LAYERS.includes(change.layer) &&
     typeof change.finished === 'boolean' && nonnegativeInteger(change.seconds) &&
     (issued === undefined || (!!issued && issued.operationId === operationId &&
@@ -93,19 +96,48 @@ export async function progressRetryId(previous: string) {
 }
 
 export function readPendingProgress(owner: string, book: string): PendingProgressWrite[] {
+  const key = progressStorageKey(owner, book);
+  let legacy: PendingProgressWrite[] = [];
   try {
-    const saved: unknown = JSON.parse(sessionStorage.getItem(progressStorageKey(owner, book)) ?? 'null');
-    if (Array.isArray(saved)) return saved.filter(validProgressWrite);
+    const saved: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    if (Array.isArray(saved)) legacy = saved.filter(validProgressWrite).map(write => ({...write, intentId: progressIntentId(write)}));
+  } catch { /* An older tab may not have any session storage. */ }
+  try {
+    // Upgrade old tab-local queues without replacing a newer durable envelope.
+    for (const write of legacy) {
+      const intentKey = key + '.' + progressIntentId(write);
+      if (localStorage.getItem(intentKey) === null) localStorage.setItem(intentKey, JSON.stringify(write));
+    }
+    if (legacy.length) sessionStorage.removeItem(key);
+    const writes: PendingProgressWrite[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const intentKey = localStorage.key(i);
+      if (!intentKey?.startsWith(key + '.')) continue;
+      try {
+        const write: unknown = JSON.parse(localStorage.getItem(intentKey) ?? 'null');
+        if (validProgressWrite(write) && intentKey === key + '.' + progressIntentId(write)) {
+          writes.push({...write, intentId: progressIntentId(write)});
+        }
+      } catch { /* One damaged local entry must not hide the other intents. */ }
+    }
+    // An issued write may already be committed. Replay it before newer deltas.
+    return writes.sort((a, b) => Number(!!b.issued) - Number(!!a.issued));
   } catch { /* The reading view can still sync while this tab is open. */ }
-  return [];
+  return legacy;
 }
 
-export function cachePendingProgress(owner: string, book: string, writes: PendingProgressWrite[]) {
+export const progressIntentId = (write: PendingProgressWrite) => write.intentId ?? write.operationId;
+
+/** Separate keys prevent one tab's queue from overwriting another tab's work. */
+export function cachePendingProgress(owner: string, book: string, write: PendingProgressWrite) {
   try {
-    const key = progressStorageKey(owner, book);
-    if (writes.length) sessionStorage.setItem(key, JSON.stringify(writes));
-    else sessionStorage.removeItem(key);
+    localStorage.setItem(progressStorageKey(owner, book) + '.' + progressIntentId(write), JSON.stringify(write));
   } catch { /* The reading view can still sync while this tab is open. */ }
+}
+
+export function acknowledgeProgress(owner: string, book: string, write: PendingProgressWrite) {
+  try { localStorage.removeItem(progressStorageKey(owner, book) + '.' + progressIntentId(write)); }
+  catch { /* Its immutable receipt makes a later replay safe. */ }
 }
 
 /** Preserve invocation order even when writes from the previous section are still in flight. */

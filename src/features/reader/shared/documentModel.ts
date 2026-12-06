@@ -1,5 +1,5 @@
 import type {ReaderDocument, ReaderSection} from '../../../reader/doc';
-import {locationTarget, type ReadingReferences} from './readingContent';
+import {locationTarget, textParts, type ReadingReferences} from './readingContent';
 import {indexAnchors, type ReadingSection, type ReadingTarget} from './readingModel';
 
 function flatten(sections: ReaderSection[]) {
@@ -83,6 +83,66 @@ export function bookReferences(stored: ReadingSection[], indexed: ReturnType<typ
 
 export function documentBlocks(doc: ReaderDocument) {
   return flatten(doc.sections).flatMap(({section}) => section.blocks);
+}
+
+/** Virtual text pages retain whole-document IDs and section ownership. */
+export function textPageTargets(
+  indexed: ReturnType<typeof indexOriginal>, pages: {page: number; document: ReaderDocument}[], outline: readonly {page: number}[],
+) {
+  const entries = flatten(indexed.document.sections).flatMap(({section}) => {
+    const sectionId = indexed.sections.get(section.id);
+    return sectionId ? [...textParts(section.blocks)].map(({block, text}) => ({block, text: key(text), sectionId})) : [];
+  }).filter(entry => entry.text);
+  const targets = new Map<number, ReadingTarget>();
+  if (!entries.length) return targets;
+  const starts = new Set(outline.map(item => item.page));
+  const fragments = pages.map(page => ({
+    page: page.page, parts: [...textParts(documentBlocks(page.document))].map(part => ({...part, text: key(part.text)})).filter(part => part.text),
+  }));
+  const runs = [{page: 0, start: 0}];
+  let nextHeading = 0;
+  for (const fragment of fragments) {
+    if (!starts.has(fragment.page)) continue;
+    const heading = fragment.parts.find(part => part.block.type === 'heading');
+    if (!heading || heading.block.type !== 'heading') continue;
+    const level = heading.block.level;
+    const start = entries.findIndex((entry, index) => index >= nextHeading && entry.block.type === 'heading' &&
+      entry.block.level === level && entry.text === heading.text);
+    if (start < 0) continue;
+    runs.push({page: fragment.page, start});
+    nextHeading = start + 1;
+  }
+  let runIndex = -1, cursor = 0;
+  let spans: {start: number; end: number; target: ReadingTarget}[] = [];
+  let source = '';
+  for (const fragment of fragments) {
+    let current = 0;
+    while (current + 1 < runs.length && runs[current + 1].page <= fragment.page) current++;
+    if (current !== runIndex) {
+      runIndex = current;
+      cursor = 0;
+      let offset = 0;
+      const run = entries.slice(runs[current].start, runs[current + 1]?.start);
+      spans = run.map(entry => {
+        const start = offset;
+        offset += entry.text.length + 1;
+        return {start, end: offset - 1, target: {sectionId: entry.sectionId, anchor: entry.block.id}};
+      });
+      source = run.map(entry => entry.text).join(' ');
+    }
+    let target: ReadingTarget | undefined;
+    for (const part of fragment.parts) {
+      const at = source.indexOf(part.text, cursor);
+      if (at < 0) continue;
+      target ??= spans.find(span => span.start <= at && at < span.end)?.target;
+      cursor = at + part.text.length;
+    }
+    // A chunk can cut a code fence or TeX environment. Its run's heading is
+    // still a valid Original anchor when the standalone fragment cannot match.
+    const fallback = spans[0]?.target;
+    if (target ?? fallback) targets.set(fragment.page, (target ?? fallback)!);
+  }
+  return targets;
 }
 
 export function localDocumentReferences(document: ReaderDocument, sectionId: string): ReadingReferences {

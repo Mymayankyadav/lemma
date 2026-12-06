@@ -52,6 +52,7 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
   const winding = sections.find(row => row.anchor === 'sec:winding')!;
   const example = sections.find(row => row.title === 'Reading the example')!;
   const cauchy = sections.find(row => row.anchor === 'sec:cauchy')!;
+  const textCitationPage = storedSource.outline.find(item => item.title === "Cauchy's theorem")!.page;
   const pdfSection = {
     ...winding, source_id: sourceId.pdf, id: uuid(50), parent_id: null, ord: 1, label: '2', anchor: 'compactness',
     title: 'Compactness', body: '', page_from: tallScan ? 1 : 2, page_to: tallScan ? 1 : 3, minutes: {original: 1, explained: 1, crash: 1},
@@ -89,7 +90,7 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
       ] : []),
       '[^intuition]: This explanation uses the continuous choice of an angle along the curve.',
     ].join('\n\n'),
-    refs: [{kind: 'section', section_id: cauchy.id}], author: 'claude', handoff_id: uuid(62),
+    refs: [{kind: 'section', section_id: cauchy.id}, ...(storedText ? [{kind: 'page', page: textCitationPage}] : [])], author: 'claude', handoff_id: uuid(62),
     stale: false, cleared: false, version: 1,
   };
   const figure = {
@@ -227,7 +228,7 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
     });
   }
 
-  return {ids: sourceId, winding, cauchy, example, pdfSection, originalEquationBlock, positions, positionOperations, progress, install};
+  return {ids: sourceId, winding, cauchy, example, pdfSection, originalEquationBlock, textCitationPage, positions, positionOperations, progress, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {

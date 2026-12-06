@@ -93,6 +93,12 @@ for (const mode of modes) test.describe(mode.name, () => {
     await expect(layer(page, 'Explained')).toHaveAttribute('aria-pressed', 'true');
     await expect(section(page).getByRole('note', {name: 'Footnote 1'}))
       .toContainText('This explanation uses the continuous choice of an angle along the curve.');
+    await click(page.getByRole('navigation', {name: 'Original citations'}).getByRole('link', {name: 'p. ' + fixture.textCitationPage, exact: true}));
+    await expect(layer(page, 'Original')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('heading', {level: 1, name: "Cauchy's theorem"})).toBeVisible();
+    await expect(section(page).locator('[data-reader-anchor]:focus')).toContainText("Cauchy's theorem");
+    await page.keyboard.press('ArrowRight');
+    await click(layer(page, 'Explained'));
     await click(page.getByRole('navigation', {name: 'Original citations'}).getByRole('link', {name: /Cauchy's theorem/}));
     await expect(layer(page, 'Original')).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('/');
