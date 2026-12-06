@@ -164,6 +164,29 @@ describe('Life source fixtures', () => {
   });
 
   it.each([
+    'log in', 'log into your account', 'sign into your account', 'log in to your account', 'sign in to your account',
+    'finish logging into your account', 'complete signing in to your account',
+    'log into your work account', 'sign in to the Google account', 'log into the dashboard',
+  ])('suppresses the complete authentication purpose in every instruction position: %s', purpose => {
+    const snippetCases = [
+      'Use 654321 to ' + purpose + '.',
+      'To ' + purpose + ', please enter 654321.',
+      'Your code to ' + purpose + ' is 654321.',
+      'Please ' + purpose + ' with 654321.',
+    ];
+    const message = {id: 'fixture-login-purpose', internalDate: String(fixedNow.getTime()), labelIds: ['INBOX', 'IMPORTANT']};
+    for (const snippet of snippetCases) {
+      const item = indexGmail({...message, snippet, payload: {headers: [{name: 'Subject', value: 'Your message'}]}}, fixedNow);
+      expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '', mail: {important: false}});
+      expect(JSON.stringify(item)).not.toContain('654321');
+      expect(redactMail(snippet)).toBe('[security code]');
+    }
+    expect(indexGmail({...message, snippet: 'Enter A7B.2C9. It expires in ten minutes.',
+      payload: {headers: [{name: 'Subject', value: purpose + ' required'}]}}, fixedNow))
+      .toMatchObject({kind: 'mail', title: 'Account security message', summary: '', mail: {important: false}});
+  });
+
+  it.each([
     ['Application deadline 2026-12-09 at 17:00. Sign in to submit.', 'deadline', '2026-12-09', '17:00'],
     ['Seminar December 8, 2026 at 4 pm. Sign in to RSVP.', 'seminar', '2026-12-08', '16:00'],
     ['Application deadline 2026-12-09 at 17:00. Use MATH621 to find your course. Sign in to submit.', 'deadline', '2026-12-09', '17:00'],
@@ -177,6 +200,7 @@ describe('Life source fixtures', () => {
     ['Finish signing in to RSVP. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
     ['Take Route 24 to campus. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
     ['Take Route 24 to the seminar on December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Use MATH621 to find your course. Seminar December 8, 2026 at 4 pm. Log into your account to RSVP.', 'seminar', '2026-12-08', '16:00'],
   ])('preserves dated reminders with ordinary sign-in instructions: %s', (snippet, kind, date, time) => {
     const item = indexGmail({id: 'fixture-reminder', internalDate: String(fixedNow.getTime()),
       labelIds: ['INBOX', 'IMPORTANT'], snippet,

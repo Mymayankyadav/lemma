@@ -70,7 +70,9 @@ const challengeToken = String.raw`((?:\p{Nd}[ \p{Pd}−]?){4,9}\p{Nd}|[\p{L}\p{N
 const codePunctuation = String.raw`[\s:=#\p{Pd}−"'“”‘’«»‹›]*`;
 const codeConnector = codePunctuation + String.raw`(?:(?:is|are|as)\b` + codePunctuation + ')?';
 const authenticationTarget = String.raw`(?:account|identity|e-?mail(?:\s+address)?|phone(?:\s+number)?|mobile(?:\s+number)?)`;
-const authenticationAction = String.raw`(?:sign(?:ing)?[- ]?in|log(?:ging)?[- ]?in|authenticat(?:e|ing)|(?:verif(?:y|ying)|confirm(?:ing)?|validat(?:e|ing))\s+(?:(?:your|the|this)\s+)?${authenticationTarget}|(?:access(?:ing)?|activat(?:e|ing)|recover(?:ing)?|unlock(?:ing)?)\s+(?:(?:your|the|this)\s+)?account|${authenticationTarget}\s+(?:verification|confirmation|authentication|access|activation|recovery))`;
+const authenticationDestination = String.raw`(?:(?:your|the|this|my|our|an?)\s+)?(?:\p{L}[\p{L}\p{Nd}.'’-]{0,24}\s+){0,2}(?:account|app|dashboard|portal|profile|site|website|workspace)\b`;
+const authenticationLogin = String.raw`(?:sign(?:ing)?|log(?:ging)?)[- ]?in(?:\s*to\b(?:\s+${authenticationDestination})?)?`;
+const authenticationAction = String.raw`(?:${authenticationLogin}|authenticat(?:e|ing)|(?:verif(?:y|ying)|confirm(?:ing)?|validat(?:e|ing))\s+(?:(?:your|the|this)\s+)?${authenticationTarget}|(?:access(?:ing)?|activat(?:e|ing)|recover(?:ing)?|unlock(?:ing)?)\s+(?:(?:your|the|this)\s+)?account|${authenticationTarget}\s+(?:verification|confirmation|authentication|access|activation|recovery))`;
 const authenticationPurpose = String.raw`(?:(?:finish|complete|continue|resume)\s+(?:(?:your|the|this)\s+)?)?${authenticationAction}`;
 const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+(?:(?:the|your|this)\s+)?(?:following\s+)?(?:code\b)?` + codeConnector;
 const instructedChallenge = new RegExp(String.raw`\b` + challengeInstruction +
