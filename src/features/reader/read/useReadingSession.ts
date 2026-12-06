@@ -41,7 +41,6 @@ export function useReadingSession(options: Options) {
     let positionTimer: number | undefined;
     let lastPosition: string | undefined;
     let observedAt = Date.now();
-    let retryProgress = false;
     let finished = false;
     let completionSaved = false;
 
@@ -61,15 +60,11 @@ export function useReadingSession(options: Options) {
     function saveProgress() {
       const seconds = clock.take(now());
       const mark = finished && !completionSaved;
-      if (!seconds && !mark && !retryProgress) return;
-      retryProgress = false;
+      if (!seconds && !mark) return;
       completionSaved ||= mark;
       const current = latest.current;
       void current.saveProgress({sectionId: current.sectionId, layer: current.layer, seconds, finished: mark})
-        .catch(() => {
-          retryProgress = true;
-          current.reportError();
-        });
+        .catch(current.reportError);
     }
 
     function changed() {

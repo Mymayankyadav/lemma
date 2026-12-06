@@ -58,6 +58,9 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
   const receipts = new Map<string, unknown>();
   const figureHeading = 'Moving the origin between the loops';
   const originalEquationBlock = parsed.references['eq:winding'].blockId;
+  const columns = Array.from({length: 32}, (_, index) => String(index + 1));
+  const wideTable = [columns, columns.map(() => '---'), columns]
+    .map(row => '| ' + row.join(' | ') + ' |').join('\n');
   const explained = {
     id: uuid(61), source_id: sourceId.latex, section_id: winding.id, layer: 'explained',
     body: [
@@ -72,6 +75,8 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
         'Tracing a curve twice doubles the winding number.',
         'A curve that retraces its path has net winding number zero.',
         'Moving the marked point can change which region contains it.',
+        wideTable,
+        '```text\nwinding = ' + 'angleDifference + '.repeat(30) + 'closingAngle\n```',
       ] : []),
       '[^intuition]: This explanation uses the continuous choice of an angle along the curve.',
     ].join('\n\n'),
