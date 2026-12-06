@@ -74,6 +74,8 @@ describe('Life source fixtures', () => {
     ['Seminar at 42 Example Walk on 2026-12-08 at 16:00.', '42 Example Walk'],
     ['Your parcel was delivered to Flat 4B,\n12 Example Walk,\nSampletown, XX1 1XX.', 'Flat 4B'],
     ['Seminar at 42 Example Road, 2026-12-08 at 16:00.', '42 Example Road'],
+    ['Meet at 5 Rue des Exemples, 99999 Ville-exemple. Seminar on 2026-12-08.', '5 Rue des Exemples'],
+    ['Seminar at 12 Calle Ejemplo, Ciudad Modelo 99999 on 2026-12-08.', '12 Calle Ejemplo'],
   ])('redacts ordinary address and phone wording before indexing: %s', (snippet, privateText) => {
     const item = indexGmail({id: 'fixture-contact', internalDate: String(fixedNow.getTime()),
       snippet, payload: {headers: [{name: 'Subject', value: 'Seminar office'}]}}, fixedNow);
@@ -82,7 +84,7 @@ describe('Life source fixtures', () => {
     expect(JSON.stringify(item)).not.toContain('62701');
     expect(redactMail(snippet)).not.toContain(privateText);
     if (snippet.includes('2026-12-08')) expect(item?.summary).toContain('2026-12-08');
-    expect(JSON.stringify(item)).not.toMatch(/Sampletown|Example Towers|Sample Layout|999999|XX1 1XX/);
+    expect(JSON.stringify(item)).not.toMatch(/Sampletown|Example Towers|Sample Layout|99999|XX1 1XX|Ville-exemple|Ciudad Modelo/);
   });
 
   it.each([
@@ -101,6 +103,9 @@ describe('Life source fixtures', () => {
     ['Access alert', 'Use A7B.2C9 to log in.', 'A7B.2C9'],
     ['Access alert', 'Sign in with 684253.', '684253'],
     ['Sign-in required', 'Enter 684253.', '684253'],
+    ['New sign-in notification', 'Use 123 456 to sign in.', '123 456'],
+    ['Sign-in required', 'Enter the following code: 121212.', '121212'],
+    ['Access alert', 'Use １２３ ４５６ to verify your email address.', '１２３ ４５６'],
   ])('keeps credentials out of indexed %s mail', (subject, snippet, credential) => {
     const item = indexGmail({id: 'fixture-sign-in', internalDate: String(fixedNow.getTime()),
       labelIds: ['INBOX', 'IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
@@ -130,6 +135,20 @@ describe('Life source fixtures', () => {
     expect(indexGmail({...message, snippet: 'December 8, 2026 at 16:00.',
       payload: {headers: [{name: 'Subject', value: 'Code4Math seminar'}]}}, fixedNow))
       .toMatchObject({kind: 'seminar', title: 'Code4Math seminar', event: {date: '2026-12-08', time: '16:00'}, mail: {important: true}});
+  });
+
+  it.each([
+    'Applications are due December 9, 2026 at 5 p.m.',
+    'Please submit your essay by 2026-12-09 at 17:00.',
+  ])('extracts an ordinary deadline without a deadline label: %s', snippet => {
+    expect(indexGmail({id: 'fixture-due', internalDate: String(fixedNow.getTime()), snippet,
+      payload: {headers: [{name: 'Subject', value: 'Application reminder'}]}}, fixedNow))
+      .toMatchObject({kind: 'deadline', summary: snippet, event: {date: '2026-12-09', time: '17:00'}});
+  });
+
+  it('does not turn causal due-to wording into a deadline', () => {
+    expect(calendarFinding('Application reminder', 'The office is closed due to maintenance on December 9, 2026.', fixedNow))
+      .toEqual({kind: 'mail'});
   });
 
   it('associates dates in the same clause and preserves explicit calendar offsets', () => {

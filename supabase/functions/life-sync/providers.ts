@@ -66,9 +66,9 @@ const credentialLabel = String.raw`\b(?:passwords?|otps?|pins?|passcodes?|cvv|cv
 const credentialReference = new RegExp(credentialLabel, 'i');
 const labelledCredential = new RegExp(credentialLabel +
   String.raw`(?:[\s:=#-]+(?:code|is|number)\b){0,2}[\s:=#-]*\p{Nd}{3,10}(?!\p{Nd})`, 'giu');
-const challengeToken = String.raw`([\p{L}\p{Nd}._+-]{3,128})(?![\p{L}\p{Nd}])`;
+const challengeToken = String.raw`((?:\p{Nd}[ \p{Pd}−]?){4,9}\p{Nd}|[\p{L}\p{Nd}._+-]{3,128})(?![\p{L}\p{Nd}])`;
 const authenticationPurpose = String.raw`(?:sign(?:ing)?[- ]?in|log(?:ging)?[- ]?in|authenticate|(?:verify|confirm|validate)\s+(?:(?:your|the|this)\s+)?(?:account|identity|e-?mail(?:\s+address)?|phone(?:\s+number)?|mobile(?:\s+number)?)|(?:access|activate|recover|unlock)\s+(?:your\s+)?account)`;
-const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+(?:(?:the|your|this)\s+)?(?:code\s+)?`;
+const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+(?:(?:the|your|this)\s+)?(?:following\s+)?(?:code\b\s*(?:[:=#]\s*)?)?`;
 const instructedChallenge = new RegExp(String.raw`\b` + challengeInstruction +
   challengeToken + String.raw`\s+(?:to|for)\s+` + authenticationPurpose + String.raw`\b`, 'giu');
 const purposeThenChallenge = new RegExp(String.raw`\b` + authenticationPurpose +
@@ -93,9 +93,10 @@ const addressEnd = String.raw`(?=$|;|\n\s*\n|[.!?]\s*${calendarLabel}|\n\s*${cal
 const addressLabel = String.raw`\b(?:(?:(?:shipping|delivery|billing|mailing|postal|street) )?address|ship(?:ping)? to|deliver(?:y)? to)\s*(?::|=|\bis\b)\s*`;
 const unitAddress = String.raw`\b(?:flat|apartment|apt|suite|unit|room|floor|house|plot|building|bldg|block)(?!\p{L})\.?\s*(?:no\.?\s*|[#:-]\s*)?(?=[\p{L}\p{Nd}/-]*\p{Nd})[\p{L}\p{Nd}/-]{1,16}\b`;
 const streetAddress = String.raw`(?<![\p{L}\p{Nd}])\p{Nd}{1,6}(?:[/-]\p{Nd}{1,6})?[\s,]+(?:[\p{L}\p{Nd}][\p{L}\p{Nd}.'’-]*\s+){1,6}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl|Square|Sq|Close|Crescent|Cres|Parkway|Pkwy|Terrace|Ter|Walk|Cross|Circle|Alley|Mews|Quay|Row|Highway)\b\.?`;
+const prefixedStreet = String.raw`(?<![\p{L}\p{Nd}])\p{Nd}{1,6}(?:[/-]\p{Nd}{1,6})?[\s,]+(?:Rue|Avenue|Boulevard|Chemin|Route|Allée|Ruelle|Calle|Avenida|Camino|Rua|Estrada|Via|Viale|Piazza|Ulica)\s+(?=\p{L})`;
 const postBox = String.raw`\b(?:P\.?\s*O\.?|Post\s+Office)\s+Box\s+[\p{L}\p{Nd}-]+\b`;
 const deliveryAddress = String.raw`\b(?:deliver(?:ed|y)?|ship(?:ped|ping)?|sent|mailed|returned)\s+to\s*(?::|=)?\s*(?=${unitAddress}|${postBox}|\p{Nd}{1,6}[\s,]+\p{L})`;
-const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, unitAddress, streetAddress, postBox].join('|') +
+const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, unitAddress, streetAddress, prefixedStreet, postBox].join('|') +
   ')[^;]*?' + addressEnd, 'giu');
 
 function redactPhones(text: string) {
@@ -135,7 +136,7 @@ function calendarTime(hours?: string, minutes?: string, meridiem?: string): stri
     String(meridiem ? h % 12 + (meridiem[0].toLowerCase() === 'p' ? 12 : 0) : h).padStart(2, '0') + ':' + (minutes ?? '00') : null;
 }
 
-const deadlinePattern = String.raw`\b(?:deadlines?|due(?= *:|\s+(?:date\b|on\b|by\b|before\b|at\b|\d))|submit\s+by)\b`;
+const deadlinePattern = String.raw`\b(?:deadlines?|due(?= *:|\s+(?:date\b|on\b|by\b|before\b|at\b|\d|(?:${monthPattern})\b))|submit(?:\s+(?!by\b)[a-z][a-z'’-]*){0,6}\s+by)\b`;
 const seminarPattern = String.raw`\b(?:seminar|colloquium|guest lecture)\b`;
 const otherDate = /\b(?:opens?|starts? (?:taking|accepting)|dated|posted|published|issued|announced|sent|updated)\b/i;
 const clauseBoundary = /[.!?;\n]/;
