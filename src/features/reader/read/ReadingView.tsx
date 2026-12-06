@@ -1,4 +1,4 @@
-import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router';
 import {Bookmark, ChevronLeft, ChevronRight, List, Search, SquarePen} from 'lucide-react';
 import {
@@ -65,6 +65,7 @@ export default function ReadingView(props: Props) {
   const [openSheet, setSheet] = useState<Sheet | null>(() => !wide && book.pdf && props.openPdf ? 'original' : null);
   const sheet = wide && (openSheet === 'original' || openSheet === 'contents') ? null : openSheet;
   const [page, setPage] = useState(props.page ?? restore?.page ?? section.pageFrom ?? (book.pdf ? 1 : undefined));
+  const [pdfReady, setPdfReady] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const layerRef = useRef<HTMLButtonElement>(null);
@@ -76,15 +77,24 @@ export default function ReadingView(props: Props) {
   const written = layer === 'original' ? undefined : content?.[layer];
   const heading = content?.original.blocks[0]?.type === 'heading' ? content.original.blocks[0] : undefined;
   const hasOriginalText = !!content?.original.blocks.some(block => block.type !== 'heading');
-  const canRead = layer === 'original' ? hasOriginalText || book.pdf : !!written;
+  const originalReady = hasOriginalText || pdfReady;
+  const canRead = layer === 'original' ? originalReady : !!written;
+  const readingVisible = sheet === 'original' ? pdfReady : !sheet && (canRead || (wide && originalReady));
   const sectionRead = book.progress.some(row => row.sectionId === section.id && row.layer === layer && row.state === 'done');
   const inlinePdf = book.pdf && layer === 'original' && !wide && !hasOriginalText;
   const resumedPdf = useRef(false);
   const session = useReadingSession({
     sectionId: section.id, layer, restore, target, page, ready: !!content && !error,
-    trackTime: canRead, timePaused: !!sheet && sheet !== 'original', knownPositionTime: book.position?.updatedAt,
+    trackTime: !!written || layer === 'original' || wide || book.pdf, timeLayer: written ? layer : 'original',
+    timePaused: !readingVisible, knownPositionTime: book.position?.updatedAt,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
+  const {trackPdf} = session;
+  const trackOriginal = useCallback((frame: HTMLElement, number: number) => {
+    const cleanup = trackPdf(frame, number);
+    setPdfReady(true);
+    return () => { cleanup?.(); setPdfReady(false); };
+  }, [trackPdf]);
 
   useEffect(() => {
     if (!content || resumedPdf.current) return;
@@ -127,13 +137,13 @@ export default function ReadingView(props: Props) {
         void navigate(sectionPath(book.id, {sectionId: previous.id}, layer), {state: {readerFocus: 'heading'}});
       } else if (key === 'arrowright' && next) {
         event.preventDefault();
-        if (content) session.finish();
+        if (canRead) session.finish();
         void navigate(sectionPath(book.id, {sectionId: next.id}, layer), {state: {readerFocus: 'heading'}});
       }
     }
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
-  }, [book.id, content, layer, navigate, next, page, previous, section.id, session, sheet]);
+  }, [book.id, canRead, layer, navigate, next, page, previous, section.id, session, sheet]);
 
   function changePage(number: number) {
     setPage(number);
@@ -142,7 +152,7 @@ export default function ReadingView(props: Props) {
 
   const original = book.pdf
     ? <Suspense fallback={<p className="reader-support" role="status">Opening original PDF…</p>}>
-      <PdfOriginal loadUrl={loadPdf} page={page ?? 1} onPage={changePage} onReady={session.trackPdf}/>
+      <PdfOriginal loadUrl={loadPdf} page={page ?? 1} onPage={changePage} onReady={trackOriginal}/>
     </Suspense>
     : content ? <ReadingBlocks book={book.id} content={content.original} references={content.references} primary={false}/> : null;
   const minutes = section.minutes[layer];
@@ -170,7 +180,7 @@ export default function ReadingView(props: Props) {
           aria-label={'Previous section, ' + previous.title} aria-keyshortcuts="ArrowLeft"><ChevronLeft size={16} aria-hidden="true"/>{previous.label ?? 'Previous'}</Link> : <span/>}
         {wide && <span className="reader-keys" aria-hidden="true"><kbd>←</kbd><kbd>→</kbd> section <kbd>/</kbd> search <kbd>L</kbd> layer</span>}
         {next ? <Link to={sectionPath(book.id, {sectionId: next.id}, layer)} state={{readerFocus: 'heading'}}
-          aria-label={'Next section, ' + next.title} aria-keyshortcuts="ArrowRight" onClick={() => {if (content) session.finish();}}>
+          aria-label={'Next section, ' + next.title} aria-keyshortcuts="ArrowRight" onClick={() => {if (canRead) session.finish();}}>
           {next.label ?? 'Next'}<ChevronRight size={16} aria-hidden="true"/>
         </Link> : content && !error && canRead ? <button type="button" className="reader-text-button"
           aria-disabled={sectionRead || undefined} onClick={() => {if (!sectionRead) session.finish();}}>

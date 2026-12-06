@@ -57,6 +57,9 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
   const example = sections.find(row => row.title === 'Reading the example')!;
   const cauchy = sections.find(row => row.anchor === 'sec:cauchy')!;
   const nativeOutline = sections.map(row => ({title: row.title.slice(0, 200), page: row.ord, level: row.parent_id ? 1 : 0}));
+  const theorem = {...cauchy, id: uuid(49), parent_id: cauchy.id, kind: 'theorem', ord: 0,
+    anchor: 'thm:cauchy', title: 'Theorem 1.1 Integrals around a small loop', body: 'The integrals vanish.'};
+  if (pdfFigure) sections.push(theorem);
   const textCitationPage = pdfFigure ? cauchy.ord : storedSource.outline.find(item => item.title === "Cauchy's theorem")!.page;
   const pdfSection = {
     ...winding, source_id: sourceId.pdf, id: uuid(50), parent_id: null, ord: 1, label: '2', anchor: 'compactness',
@@ -234,7 +237,7 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
     });
   }
 
-  return {ids: sourceId, winding, cauchy, example, pdfSection, originalEquationBlock, textCitationPage, positions, positionOperations, progress, install};
+  return {ids: sourceId, winding, cauchy, example, theorem, pdfSection, originalEquationBlock, textCitationPage, positions, positionOperations, progress, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {

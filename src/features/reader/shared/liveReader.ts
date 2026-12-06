@@ -11,7 +11,7 @@ import {parseReaderDocument, parseReaderPdf, type ReaderDocument} from '../../..
 import type {OutlineItem, IngestedPage} from '../../../pdf/parse';
 import {MAX_PAGE_CHARS} from '../../../pdf/text-source';
 import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
-import {bookReferences, documentBlocks, indexOriginal, localDocumentReferences, nativePageTarget, textPageTargets} from './documentModel';
+import {bookReferences, documentBlocks, indexedSectionBlocks, indexOriginal, localDocumentReferences, nativePageTarget, textPageTargets} from './documentModel';
 import {readReaderAttachment, readerAttachmentFormat} from './readerAttachment';
 import {
   acknowledgePosition, acknowledgeProgress, cachePendingPosition, cachePendingProgress, pendingReadingPosition, readingWriteQueue,
@@ -172,18 +172,32 @@ function inspectNativeOriginal(id: string, source: SourceFile, identity: ReturnT
   return task;
 }
 
+async function sourcePages(book: string, owner: string) {
+  const pages: IngestedPage[] = [];
+  for (let offset = 0; ; offset += batchSize) {
+    const rows = checked(await liveClient().from('source_pages').select('page,label,body')
+      .eq('user_id', owner).eq('source_id', book).order('page').range(offset, offset + batchSize - 1)) as IngestedPage[];
+    pages.push(...rows.map(row => ({...row, label: row.label ?? String(row.page)})));
+    if (rows.length < batchSize) return pages;
+  }
+}
+
 async function getDocument(book: LiveReadingBook, owner: string): Promise<{
   document: ReaderDocument; pages?: {page: number; document: ReaderDocument}[];
 } | null> {
-  if (book.nativeOriginal) return {document: book.nativeOriginal};
+  if (book.nativeOriginal) {
+    const pages = await sourcePages(book.id, owner).catch(() => []);
+    const starts = new Set((book.source.outline ?? []).map(item => item.page));
+    // Fresh native imports store Markdown pages. Earlier text indexes can
+    // retain raw TeX when their Original is later restored from the file.
+    const legacyTex = book.nativeOriginal.format === 'latex' && pages.some(page =>
+      starts.has(page.page) && /^\s*\\(?:chapter|section)\b/.test(page.body));
+    return {document: book.nativeOriginal, pages: await Promise.all(pages.map(async ({page, body}) => ({
+      page, document: await (legacyTex ? parseReaderDocument(new File([body], 'source.tex')) : markdown(body)),
+    })))};
+  }
   if (book.pdf || !book.source.storage_path) {
-    const pages: IngestedPage[] = [];
-    for (let offset = 0; ; offset += batchSize) {
-      const rows = checked(await liveClient().from('source_pages').select('page,label,body')
-        .eq('user_id', owner).eq('source_id', book.id).order('page').range(offset, offset + batchSize - 1)) as IngestedPage[];
-      pages.push(...rows.map(row => ({...row, label: row.label ?? String(row.page)})));
-      if (rows.length < batchSize) break;
-    }
+    const pages = await sourcePages(book.id, owner);
     if (!pages.length) return null;
     if (book.pdf) return {document: await parseReaderPdf({
         pages, pageCount: book.pageCount ?? pages.at(-1)!.page, outline: book.source.outline ?? [],
@@ -226,11 +240,12 @@ function originalIndex(book: LiveReadingBook, owner: string): Promise<OriginalIn
     if (!source) return null;
     const indexed = indexOriginal(source.document, book.sections);
     const outline = book.source.outline ?? [];
+    const outlineTarget = book.nativeOriginal ? nativePageTarget(indexed, outline) : undefined;
     if (source.pages) {
-      const targets = textPageTargets(indexed, source.pages, outline);
-      return {...indexed, pageTarget: (page: number) => targets.get(page)};
+      const targets = textPageTargets(indexed, source.pages, outline, outlineTarget);
+      return {...indexed, pageTarget: (page: number) => targets.get(page) ?? outlineTarget?.(page)};
     }
-    return book.nativeOriginal ? {...indexed, pageTarget: nativePageTarget(indexed, outline)} : indexed;
+    return indexed;
   });
   indexedBooks.set(key, task);
   if (indexedBooks.size > 2) indexedBooks.delete(indexedBooks.keys().next().value!);
@@ -493,8 +508,9 @@ export const liveReader = {
       all(request => reader.listLayers(book.id, section.id, request)),
       all(request => reader.listFigures(book.id, section.id, request)),
     ]);
-    const fallback = !indexed?.originals.has(section.id) && row?.body ? await markdown(row.body) : null;
-    const blocks = indexed?.originals.get(section.id)?.blocks ?? (fallback ? documentBlocks(fallback) : []);
+    const typed = indexed && indexedSectionBlocks(indexed, section);
+    const fallback = !typed && row?.body ? await markdown(row.body) : null;
+    const blocks = typed ?? (fallback ? documentBlocks(fallback) : []);
     const references = bookReferences(book.sections, indexed);
     const localReferences = fallback ? localDocumentReferences(fallback, section.id) : undefined;
     const original: ReadingBlocksContent = {

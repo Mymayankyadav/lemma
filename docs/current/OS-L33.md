@@ -74,3 +74,5 @@ Reader restores the native EPUB and LaTeX file from the Library's PDF attachment
 Reading time pauses while a search, contents, bookmark or Ask dialog prevents reading and resumes when the dialog closes. The session test covers both transitions without restarting position tracking.
 
 The modal uses the browser's top layer for positioning, and the sticky headers use the v7 stacking token. Both design lint checks cover the stylesheet.
+
+Library theorem links keep their typed blocks. Native page citations match saved page text to the cited passage, including continuations. Reloading a followed PDF citation restores the extracted text if that is where reading continued. The clock waits for PDF pages to paint and records Original time when the wide pane is readable beside an unwritten layer.

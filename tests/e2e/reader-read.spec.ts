@@ -243,6 +243,50 @@ for (const mode of modes) test.describe(mode.name, () => {
     await page.getByRole('link', {name: 'p. ' + fixture.textCitationPage, exact: true}).click();
     await expect(layer(page, 'Original')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('heading', {name: "Cauchy's theorem", level: 1})).toBeVisible();
+    await page.goto(readerUrl(fixture.ids.latex, fixture.theorem.id));
+    await expect(page.locator('.reader-section .reader-theorem-label')).toContainText('Integrals around a small loop');
+  });
+
+  test('counts PDF reading time after the page can be read', async ({page}) => {
+    const fixture = await readerFixture({tallScan: true});
+    let available = false;
+    await page.clock.install();
+    await fixture.install(page);
+    await page.route('**/storage/v1/**', route => !available && route.request().method() === 'GET'
+      ? route.fulfill({status: 404, headers: {'access-control-allow-origin': '*'}}) : route.fallback());
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, mode.layout === 'wide' ? '?layer=crash' : ''));
+    await expect(page.getByText('The original PDF could not be opened.')).toBeVisible();
+    await expect(page.getByRole('button', {name: 'Finish section'})).toHaveCount(0);
+    await page.clock.runFor(20_000);
+    available = true;
+    await page.getByRole('button', {name: 'Try again'}).click();
+    await expect(originalPdfFrame(page)).toBeVisible();
+    await page.clock.runFor(10_000);
+    const seconds = () => [...fixture.progress.values()].find(row => row.layer === 'original')?.seconds_read ?? 0;
+    await expect.poll(seconds).toBeGreaterThan(0);
+    expect(seconds()).toBeLessThanOrEqual(12);
+    expect([...fixture.progress.values()].some(row => row.layer === 'crash')).toBe(false);
+  });
+
+  if (mode.layout === 'phone') test('resumes extracted text after closing the cited PDF page', async ({page}) => {
+    const fixture = await readerFixture();
+    fixture.pdfSection.body = Array.from({length: 40}, (_, index) => 'Extracted paragraph ' + (index + 1) +
+      '. The finite subcover is an important construction in this section of the compactness notes.').join('\n\n');
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, '?layer=original&page=2'));
+    await expect(page.getByRole('img', {name: 'Original PDF page 2'})).toBeVisible();
+    await page.getByRole('button', {name: 'Close original page'}).click();
+    const scroller = section(page);
+    await scroller.getByText(/Extracted paragraph 12\./).evaluate(paragraph => {
+      const pane = paragraph.closest<HTMLElement>('[data-reader-scroll]')!;
+      pane.scrollTop = paragraph.getBoundingClientRect().top - pane.getBoundingClientRect().top + 8;
+    });
+    await expect.poll(() => fixture.positions.get(fixture.ids.pdf)?.anchor?.exact).toBeTruthy();
+    const before = await scroller.evaluate(pane => pane.scrollTop);
+    await page.reload();
+    await expect(scroller.getByText(/Extracted paragraph 12\./)).toBeInViewport();
+    await expect(page.getByRole('dialog', {name: 'Original page'})).toHaveCount(0);
+    expect(Math.abs(await scroller.evaluate(pane => pane.scrollTop) - before)).toBeLessThan(16);
   });
 
   test('keeps search and layer shortcuts available from the original PDF controls', async ({page}) => {

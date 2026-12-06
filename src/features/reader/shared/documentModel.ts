@@ -62,6 +62,26 @@ export function indexOriginal(document: ReaderDocument, stored: ReadingSection[]
   return {document, sections, originals};
 }
 
+export function indexedSectionBlocks(indexed: ReturnType<typeof indexOriginal>, row: ReadingSection) {
+  const direct = indexed.originals.get(row.id);
+  if (direct || !row.parentId) return direct?.blocks;
+  const parent = indexed.originals.get(row.parentId);
+  if (!parent) return undefined;
+  // The Library stores theorem children as their own rows. Their typed blocks
+  // still belong to the parent in the parsed document.
+  const blockId = row.anchor && (indexed.document.references[row.anchor]?.blockId ?? row.anchor);
+  const theorems = [...textParts(parent.blocks)].flatMap(({block}) =>
+    block.type === 'theorem' && block.kind === row.kind ? [block] : []);
+  const anchored = theorems.find(block => block.id === blockId);
+  if (anchored) return [anchored];
+  const matches = theorems.filter(block => {
+    const name = block.name ?? block.kind[0].toUpperCase() + block.kind.slice(1);
+    const title = [name, block.number, block.title].filter(Boolean).join(' ');
+    return block.page === (row.pageFrom ?? undefined) && key(title) === key(row.title);
+  });
+  return matches.length === 1 ? matches : undefined;
+}
+
 export function bookReferences(stored: ReadingSection[], indexed: ReturnType<typeof indexOriginal> | null): ReadingReferences {
   const names = new Map<string, ReadingTarget>();
   const anchors = indexAnchors(stored, section => section.anchor);
@@ -111,6 +131,7 @@ function pagePartKey({block, text}: {block: ReaderBlock; text: string}) {
 /** Virtual text pages retain whole-document IDs and section ownership. */
 export function textPageTargets(
   indexed: ReturnType<typeof indexOriginal>, pages: {page: number; document: ReaderDocument}[], outline: readonly {page: number}[],
+  outlineTarget?: (page: number) => ReadingTarget | undefined,
 ) {
   const entries = flatten(indexed.document.sections).flatMap(({section}) => {
     const sectionId = indexed.sections.get(section.id);
@@ -162,7 +183,7 @@ export function textPageTargets(
     }
     // A chunk can cut a code fence or TeX environment. Its run's heading is
     // still a valid Original anchor when the standalone fragment cannot match.
-    const fallback = spans[0]?.target;
+    const fallback = outlineTarget?.(fragment.page) ?? spans[0]?.target;
     if (target ?? fallback) targets.set(fragment.page, (target ?? fallback)!);
   }
   return targets;

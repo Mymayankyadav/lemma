@@ -42,9 +42,12 @@ vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({from: (tabl
   return query;
 }})}));
 
-async function openSource(id: string, text: string, kind: TextKind = 'md') {
+type NativeIndex = Pick<ReturnType<typeof splitTextSource>, 'outline' | 'pages'>;
+
+async function openSource(id: string, text: string, kind: TextKind = 'md', nativeIndex?: NativeIndex) {
   fixture.filename = 'source.' + kind;
   fixture.source = splitTextSource(text, kind);
+  if (nativeIndex) fixture.source = {...fixture.source, ...nativeIndex, pageCount: nativeIndex.pages.length};
   const document = await parseReaderDocument(new File([text], fixture.filename));
   fixture.sections = [];
   const walk = (sections: ReaderSection[], parent: string | null) => {
@@ -59,6 +62,7 @@ async function openSource(id: string, text: string, kind: TextKind = 'md') {
   walk(document.sections, null);
   const {liveReader} = await import('../../../src/features/reader/shared/liveReader');
   const book = (await liveReader.book(id))!;
+  if (nativeIndex) book.nativeOriginal = document;
   const layer = (await liveReader.section(book, book.sections[0])).explained!;
   return {book, layer, liveReader};
 }
@@ -107,6 +111,26 @@ it('maps a LaTeX continuation inside a subsection to that subsection’s full-do
   const original = (await liveReader.section(book, inside)).original;
   expect([...textParts(original.blocks)].find(part => part.block.id === citation.anchor)?.text.trim())
     .toBe(continuation.body.split('\n\n')[0].trim());
+});
+
+it('opens the cited passage of a native LaTeX section with several Library pages', async () => {
+  const title = 'One long section';
+  const paragraphs = Array.from({length: 24}, (_, index) => 'Passage ' + (index + 1) + '. ' +
+    'A complex number is a point in a plane. '.repeat(19).trim());
+  const pages = [0, 10, 20].map((start, index) => ({page: index + 1, label: String(index + 1),
+    body: (start ? '' : '## ' + title + '\n\n') + paragraphs.slice(start, start + 10).join('\n\n')}));
+  const {book, layer, liveReader} = await openSource('native-pages', '\\section{' + title + '}\n\n' + paragraphs.join('\n\n'),
+    'tex', {pages, outline: [{title, page: 1, level: 0}]});
+  const parts = [...textParts((await liveReader.section(book, book.sections[0])).original.blocks)];
+  expect(layer.citations.map(citation => parts.find(part => part.block.id === citation.anchor)?.text))
+    .toEqual([title, paragraphs[10], paragraphs[20]]);
+});
+
+it('matches styled headings when a native upload retains its legacy raw TeX pages', async () => {
+  const text = '\\section{A \\emph{styled} heading}\n\nFirst passage.\n\n\\section{Next}\n\nSecond passage.';
+  const {book, layer} = await openSource('native-legacy-tex', text, 'tex', splitTextSource(text, 'tex'));
+  expect(layer.citations.map(citation => [citation.label, citation.sectionId])).toEqual(
+    book.sections.map((section, index) => ['p. ' + (index + 1), section.id]));
 });
 
 const image = '![](https://example.invalid/diagram.png)';

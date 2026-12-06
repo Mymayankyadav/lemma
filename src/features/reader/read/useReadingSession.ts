@@ -14,6 +14,7 @@ type Options = {
   knownPositionTime?: number;
   ready: boolean;
   trackTime: boolean;
+  timeLayer?: ReadingLayer;
   timePaused?: boolean;
   savePosition: (position: ReadingPosition) => Promise<void>;
   saveProgress: (change: ProgressChange) => Promise<void>;
@@ -87,7 +88,7 @@ export function useReadingSession(options: Options) {
       if (!seconds && !mark) return;
       completionSaved ||= mark;
       const current = latest.current;
-      void current.saveProgress({sectionId: current.sectionId, layer: current.layer, seconds, finished: mark})
+      void current.saveProgress({sectionId: current.sectionId, layer: options.timeLayer ?? options.layer, seconds, finished: mark})
         .catch(current.reportError);
     }
 
@@ -144,7 +145,7 @@ export function useReadingSession(options: Options) {
     }
     function visibility() { if (!syncTime()) flush(); }
     function finish() {
-      if (options.trackTime) finished = true;
+      if (options.trackTime && (options.timeLayer ?? options.layer) === options.layer) finished = true;
       flush();
     }
 
@@ -195,14 +196,14 @@ export function useReadingSession(options: Options) {
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [options.ready, options.sectionId, options.layer, options.trackTime]);
+  }, [options.ready, options.sectionId, options.layer, options.trackTime, options.timeLayer]);
 
   useLayoutEffect(() => { session.current?.syncTime(); }, [options.timePaused]);
 
   // A PDF can paint before its section is ready. Changing this callback when
   // the session starts makes the painted frame register with that session too.
   const trackPdf = useCallback((frame: HTMLElement, page: number) => session.current?.trackPdf(frame, page),
-    [options.ready, options.sectionId, options.layer, options.trackTime]);
+    [options.ready, options.sectionId, options.layer, options.trackTime, options.timeLayer]);
 
   return {
     root, scroller, trackPdf,
