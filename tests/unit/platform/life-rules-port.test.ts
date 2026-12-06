@@ -1,6 +1,24 @@
 // @vitest-environment-options {"url":"https://localhost/lemma/"}
 import {expect,it,vi} from 'vitest';
 
+it('reads the exact native rule target from the advertised LemmaLife rulesGet method', async () => {
+  const result = {ok:true,rules:[{target:'example.invalid:8443',actionClass:'read',decision:'blocked',source:'site',signedHere:false}]};
+  const nativePromise = vi.fn(async () => result);
+  vi.stubGlobal('androidBridge',{postMessage:vi.fn()});
+  vi.stubGlobal('Capacitor',{
+    getPlatform:() => 'android',isNativePlatform:() => true,nativePromise,Plugins:{},
+    PluginHeaders:[{name:'LemmaLife',methods:[{name:'rulesGet',rtype:'promise'}]}],
+  });
+  try {
+    const {platformPort: {life}} = await import('../../../src/platform/port');
+    expect(life.supports('rulesGet')).toBe(true);
+    await expect(life.rulesGet()).resolves.toEqual(result);
+    expect(nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife','rulesGet',{});
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('dispatches rulesSet only through an advertised LemmaLife promise method',async () => {
   const request = {changes:[{target:'https://example.invalid',actionClass:'read',decision:'allow',scope:'all'}]} as const;
   const result = {ok:false,error:'authentication_failed'};

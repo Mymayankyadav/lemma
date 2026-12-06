@@ -8,16 +8,18 @@ import {Button, Skeleton} from '../../../ui/v7/components';
 import {securityRpc} from '../data';
 import {decisions, decisionName, fixedActions, loosens, ruleActions,
   type RuleAction, type RuleChange, type RuleChoice, type RuleDecision, type RuleSnapshot} from './model';
-import {phoneRules} from './phone';
+import {phoneDecisionUnavailable, phoneRules} from './phone';
+import {ruleRevisionFor, saveSignedRule} from './save';
 
 const example: RuleSnapshot = {revision: '', defaultsRevision: null, sessionId: null, sessionRevision: null, targets: []};
 
 export function SiteRules({generation, demo, back}: {generation: number; demo: boolean; back: string}) {
   const cache = useQueryClient();
   const queryKey = ['life-site-rules', generation, demo] as const;
+  const queryFn = ({signal}: {signal: AbortSignal}) => demo ? example : securityRpc<RuleSnapshot>('life_site_rules_snapshot', {}, signal);
   const {data, isPending, isError, refetch} = useQuery({
     queryKey,
-    queryFn: ({signal}) => demo ? example : securityRpc<RuleSnapshot>('life_site_rules_snapshot', {}, signal),
+    queryFn,
   });
   const [target, selectTarget] = useState('');
   const [view, setView] = useState<'permanent' | 'session'>('permanent');
@@ -27,7 +29,7 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
   const revision = view === 'session' ? data?.sessionRevision : data?.revision;
   const editable = !demo && !isPending && !!revision && (view === 'permanent' || !!liveSession);
   const changeRule = useMutation({
-    async mutationFn({change, prior}: {change: RuleChange; prior: RuleDecision}) {
+    async mutationFn({change, prior}: {change: RuleChange; prior: RuleDecision | null}) {
       const owner = authOwner();
       if (generation !== authGeneration() || !owner) throw new Error('The signed-in account changed.');
       if (!loosens(prior, change.decision)) {
@@ -35,16 +37,20 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
         if (!result.applied) throw new Error('This rule changed. Check its current decision.');
         return result;
       }
-      const proof = await phone.authorize(change);
-      if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
-      const {data: receipt, error} = await liveClient().functions.invoke('mcp/life/rules', {
-        body: {expectedOwner: owner, change, proof},
+      await saveSignedRule({owner, generation, change, authorize: phone.authorize,
+        async upload(proof) {
+          const {data: receipt, error} = await liveClient().functions.invoke('mcp/life/rules', {
+            body: {expectedOwner: owner, change, proof},
+          });
+          return !error && receipt?.applied === true;
+        },
+        refresh: () => cache.fetchQuery({queryKey, queryFn, staleTime: 0}),
       });
-      if (error || receipt?.applied !== true) throw new Error('The rule change could not be verified.');
-      return receipt;
     },
     async onSettled() { await cache.invalidateQueries({queryKey}); },
   });
+  const lastEdit = changeRule.variables;
+  const retry = lastEdit && data && ruleRevisionFor(data, lastEdit.change) === lastEdit.change.revision ? lastEdit : null;
 
   return <div className="v7-settings-body life-security">
     <Link to={back}>Connections and security</Link>
@@ -69,17 +75,19 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
         </label></div>
         {selected.inheritedGroup && <p>Group · {selected.inheritedGroup}</p>}
         {!phone.available() && <p>Change looser rules on your phone.</p>}
-        {changeRule.isError && <p role="alert">Could not save the rule. Review the current choice and try again.</p>}
+        {changeRule.isError && <p role="alert">{changeRule.error?.message === phoneDecisionUnavailable ? phoneDecisionUnavailable :
+          <>Could not save the rule. {retry ? <Button onClick={() => changeRule.mutate(retry)}>Retry save</Button> :
+            'Review the current choice and try again.'}</>}</p>}
         <ul className="life-site-rule-list">
           {(Object.entries(ruleActions) as [RuleAction, string][]).map(([action, label]) => {
             const row: RuleChoice | undefined = selected[view].find(choice => choice.action === action) ??
               selected.permanent.find(choice => choice.action === action);
-            const prior = row?.decision ?? 'blocked';
+            const prior = row?.decision ?? null;
             return <li key={action}>
               {fixedActions.has(action) ? <div className="life-site-rule-fixed">
                 <Lock aria-hidden="true"/><strong>{label}</strong><span>Blocked</span>
               </div> : <fieldset disabled={!editable || changeRule.isPending}>
-                <legend>{label}{row?.unsigned && <small>Unsigned on this device</small>}</legend>
+                <legend>{label}{prior === null && <small>Phone default</small>}{row?.unsigned && <small>Unsigned on this device</small>}</legend>
                 <div className="life-site-rule-choices">
                   {decisions.map(decision => {
                     const tooLoose = loosens(prior, decision) && (!phone.available() || !data.defaultsRevision);

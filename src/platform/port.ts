@@ -1,4 +1,4 @@
-import {lemmaNative, type LemmaLifePlugin, type LemmaNativePlugin, type NativeRulesSetResult} from './bridge';
+import {lemmaNative, type LemmaLifePlugin, type LemmaNativePlugin, type NativeRulesGetResult, type NativeRulesSetResult} from './bridge';
 import {isNative} from './native';
 
 // Keep this closed to the existing typed bridge surface. Capacitor also exports
@@ -147,6 +147,13 @@ const confirmAppLock: LemmaLifePlugin['confirmAppLock'] = async () => {
   return {authenticated: result?.authenticated === true};
 };
 
+const rulesGet: LemmaLifePlugin['rulesGet'] = async () => {
+  const result = await callLife('rulesGet', {}).catch(() => null);
+  if (result?.ok === true && Array.isArray(result.rules)) return result as NativeRulesGetResult;
+  if (result?.ok === false && typeof result.error === 'string') return {ok: false, error: result.error};
+  return {ok: false, error: 'unavailable'};
+};
+
 const rulesSet: LemmaLifePlugin['rulesSet'] = async options => {
   const result = await callLife('rulesSet', options).catch(() => null);
   if (result?.ok === true && typeof result.applied === 'number' && Array.isArray(result.changes)) return result as NativeRulesSetResult;
@@ -189,5 +196,5 @@ export const platformPort: PlatformPort = {
   version: 1,
   discover,
   native: () => lemmaNative(bindNative),
-  life: {supports: method => lifeTransport(method) !== undefined, browserOpen, setSecureWindow, confirmAppLock, rulesSet},
+  life: {supports: method => lifeTransport(method) !== undefined, browserOpen, setSecureWindow, confirmAppLock, rulesGet, rulesSet},
 };
