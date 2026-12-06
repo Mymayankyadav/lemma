@@ -153,8 +153,8 @@ it('checks the opening owner before returning a cached section and after an awai
     expect(mocks.view).toHaveBeenCalled();
   });
   const props = mocks.view.mock.lastCall![1];
-  const cached = {source: 'owner-only cached section'};
-  client.setQueryData(['reader-book', 'owner', 'book', 'section', 'laptop', 1, 1], cached);
+  const cached = client.setQueryData(['reader-book', 'owner', 'book', 'section', 'laptop', 1, 1],
+    {source: 'owner-only cached section'});
   expect(await props.loadSection('laptop')).toBe(cached);
   let finish!: (value: unknown) => void;
   mocks.section.mockImplementation(() => new Promise(resolve => {finish = resolve;}));

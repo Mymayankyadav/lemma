@@ -24,8 +24,9 @@ export async function collectPdfMarkEvidence(
   pdf: Pick<PDFDocumentProxy, 'numPages' | 'fingerprints' | 'getPage'>, requested: readonly number[], signal: AbortSignal,
   cached?: PdfMarkEvidence,
 ): Promise<PdfMarkEvidence> {
-  const documentId = pdf.fingerprints[0];
-  const pages = new Map(cached?.documentId === documentId && cached.pageCount === pdf.numPages ? cached.pages : undefined);
+  const documentId = pdf.fingerprints[0] ?? undefined;
+  const pages = new Map(documentId && cached?.documentId === documentId && cached.pageCount === pdf.numPages
+    ? cached.pages : undefined);
   for (const number of requested) {
     signal.throwIfAborted();
     if (pages.has(number)) continue;

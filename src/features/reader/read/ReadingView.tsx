@@ -16,8 +16,8 @@ import ReaderSearch from '../tools/ReaderSearch';
 import {ReaderSearchPassage, useReaderSearchHighlight} from '../tools/ReaderSearchHighlight';
 import type {ReaderSearchFocus, ReaderSearchHit} from '../tools/search';
 import {MarkToolbar, MarksPanel, ReaderMarkPassage, useReaderMarks} from '../tools/ReaderMarks';
-import {ReaderReferencePeek, useReaderPeek, type OpenReaderPeek} from '../tools/ReaderReferencePeek';
-import ReaderReferenceLink from '../tools/ReaderReferenceLink';
+import {ReaderReferencePeek, useReaderPeek} from '../tools/ReaderReferencePeek';
+import {OriginalCitations} from '../tools/ReaderReferenceLink';
 import '../tools/readerToolPlacement.css';
 
 const PdfOriginal = lazy(() => import('./PdfOriginal'));
@@ -46,16 +46,6 @@ type Props = {
   savePosition: (position: ReadingPosition) => Promise<void>;
   saveProgress: (change: ProgressChange) => Promise<void>;
 };
-
-function CitationList({book, written, onReference}: {book: ReaderBook; written: WrittenLayer; onReference: OpenReaderPeek}) {
-  if (!written.citations.length) return null;
-  return <nav className="reader-citations" aria-label="Original citations">
-    {written.citations.map((citation, index) => <ReaderReferenceLink key={index}
-      book={book.id} target={citation} layer="original" onReference={onReference}>
-      {citation.label}
-    </ReaderReferenceLink>)}
-  </nav>;
-}
 
 function Attribution({written}: {written: WrittenLayer}) {
   if (!written.claude) return null;
@@ -284,7 +274,7 @@ export default function ReadingView(props: Props) {
             {written.stale && <p className="reader-support">The original changed after this layer was written.</p>}
             <div data-reader-mark-layer={layer}><ReadingBlocks book={book.id} content={written}
               references={content.references} layer={layer} onReference={openReference}/></div>
-            <CitationList book={book} written={written} onReference={openReference}/>
+            <OriginalCitations book={book.id} written={written} onReference={openReference}/>
           </> : <div className="reader-message">
             <p>{LAYER_TITLE[layer]} hasn’t been written for this section yet.</p>
             <button type="button" className="reader-control" onClick={ask} aria-haspopup="dialog">Ask Claude</button>

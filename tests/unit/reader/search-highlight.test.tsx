@@ -98,6 +98,36 @@ it('highlights virtual text-source page hits without requiring physical PDF meta
   expect(findReaderSearchMatch(root, focus, undefined, true)).toBeUndefined();
 });
 
+it('highlights the anchored virtual-page match across paragraphs before a later duplicate', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><h1>Functions</h1>' +
+    '<div class="reader-mark-blocks"><div data-reader-anchor="block-3"><p>A function becomes</p></div>' +
+    '<div data-reader-anchor="block-4"><p>continuous for bounded values.</p></div>' +
+    '<div data-reader-anchor="block-6"><p>This example also becomes continuous for bounded values.</p></div></div></article>';
+  const focus = {hit: {...hit, kind: 'page' as const, layer: 'original' as const, page: 3, anchor: 'block-3',
+    quote: 'becomes\n\ncontinuous'}, query: 'becomes continuous'};
+  const found = findReaderSearchMatch(root, focus)!;
+  const start = root.querySelector('[data-reader-anchor="block-3"]')!;
+  const end = root.querySelector('[data-reader-anchor="block-4"] p')!;
+  expect(found.element).toBe(start);
+  expect(found.ranges).toHaveLength(1);
+  expect(found.ranges[0].startContainer).toBe(start.querySelector('p')!.firstChild);
+  expect(found.ranges[0].startOffset).toBe('A function '.length);
+  expect(found.ranges[0].endContainer).toBe(end.firstChild);
+  expect(found.ranges[0].endOffset).toBe('continuous'.length);
+
+  start.insertAdjacentHTML('beforebegin',
+    '<div data-reader-anchor="block-2" data-reader-mark-page="2"><p>An earlier example becomes continuous too.</p></div>');
+  const repeated = findReaderSearchMatch(root, focus)!;
+  expect(repeated.element).toBe(start);
+  expect(repeated.ranges[0].startContainer).toBe(found.ranges[0].startContainer);
+
+  start.setAttribute('data-reader-mark-page', '3');
+  end.parentElement!.setAttribute('data-reader-mark-page', '4');
+  root.querySelector('[data-reader-anchor="block-6"]')!.setAttribute('data-reader-mark-page', '5');
+  expect(findReaderSearchMatch(root, focus, undefined, true)).toBeUndefined();
+});
+
 it('reveals a native PDF label declaration instead of the section heading or a same-page prose mention', () => {
   const root = document.createElement('div');
   root.innerHTML = '<article class="reader-section"><h1>Compactness</h1></article>' +

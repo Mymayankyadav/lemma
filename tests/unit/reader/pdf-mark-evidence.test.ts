@@ -40,6 +40,20 @@ it('checks PDF identity and preserves native line breaks while collecting quote 
   expect(read).toEqual([2]);
 });
 
+it('does not reuse unidentified PDF evidence when the document has no fingerprint', async () => {
+  const read: number[] = [];
+  const pdf = {numPages: 3, fingerprints: [null, null], getPage: async (page: number) => {
+    read.push(page);
+    return {getTextContent: async () => ({items: [{str: 'Current page', hasEOL: false}]}), cleanup: () => {}};
+  }} as unknown as Parameters<typeof collectPdfMarkEvidence>[0];
+  const cached = {pageCount: 3, pages: new Map([[2, 'Unidentified old text']])};
+  const result = await collectPdfMarkEvidence(pdf, [2], new AbortController().signal, cached);
+  expect(result.documentId).toBeUndefined();
+  expect(result.pages.get(2)).toBe('Current page');
+  await collectPdfMarkEvidence(pdf, [2], new AbortController().signal);
+  expect(read).toEqual([2, 2]);
+});
+
 it('cleans up and stops collecting native pages when verification is cancelled', async () => {
   const controller = new AbortController();
   const read: number[] = [], cleaned: number[] = [];
@@ -47,9 +61,11 @@ it('cleans up and stops collecting native pages when verification is cancelled',
     read.push(page);
     return {getTextContent: async () => {controller.abort(); return {items: []};}, cleanup: () => cleaned.push(page)};
   }} as unknown as Parameters<typeof collectPdfMarkEvidence>[0];
-  let aborted = false;
+  let aborted: unknown;
   try {await collectPdfMarkEvidence(pdf, [2, 3], controller.signal);}
-  catch (error) {aborted = error instanceof DOMException && error.name === 'AbortError';}
-  expect(aborted).toBe(true);
+  catch (error) {aborted = error;}
+  expect(controller.signal.aborted).toBe(true);
+  expect(controller.signal.reason.name).toBe('AbortError');
+  expect(aborted).toBe(controller.signal.reason);
   expect(read).toEqual([2]); expect(cleaned).toEqual([2]);
 });

@@ -8,9 +8,9 @@ import {liveClient} from '../../../data/live/client';
 import {reader} from '../../../data/reader';
 import {MAX_PAGE_CHARS} from '../../../pdf/text-source';
 import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
-import {parseReaderDocument} from '../../../reader/doc';
+import {parseReaderDocument, type ReaderBlock} from '../../../reader/doc';
+import {indexedSectionBlocks, indexOriginal, nativePageTarget} from '../shared/documentModel';
 import {liveReader} from '../shared/liveReader';
-import type {ReadingBlocksContent} from '../shared/readingContent';
 import {indexSections, type ReadingLayer} from '../shared/readingModel';
 import {originalDocumentSearchHits, originalPageMatcher} from './originalSearch';
 import {searchPdfDocument, searchPdfLabels} from './pdfSearch';
@@ -95,11 +95,14 @@ async function refineVirtualPageHits(
     try {
       const book = await liveReader.book(id);
       verify();
-      if (!book || book.ownerId !== owner || book.pdf || book.nativeOriginal || book.source.storage_path) continue;
+      if (!book || book.ownerId !== owner || book.pdf || (book.source.storage_path && !book.nativeOriginal)) continue;
       const outline = book.source.outline ?? [];
       const starts = new Set(outline.map(item => item.page));
       const filename = book.source.filename ?? '';
-      const namedKind = textKind({name: filename, type: ''});
+      const native = book.nativeOriginal;
+      // Native attachments store Markdown pages except when they retain an
+      // earlier raw TeX index. Inspect the saved heading starts in that case.
+      const namedKind = native ? native.format === 'latex' ? null : 'md' : textKind({name: filename, type: ''});
       const recentStarts = namedKind ? [] : [...starts].reverse();
       const requested = new Set<number>();
       if (!namedKind) requested.add(outline[0]?.page ?? 1);
@@ -115,18 +118,22 @@ async function refineVirtualPageHits(
       if (error) continue;
       const rows: {page: number; body: string}[] = data ?? [];
       const bodies = new Map(rows.map(({page, body}) => [page, body]));
-      const tex = namedKind === 'tex' || !namedKind && rows.some(({page, body}) => outline.length
+      const tex = namedKind === 'tex' || !namedKind && rows.some(({page, body}) => native || outline.length
         ? starts.has(page) && /^\s*\\(?:chapter|section)\b/.test(body)
         : /^\s*\\(?:documentclass|chapter|section|subsection|begin\s*\{(?:document|theorem|proof|equation|align)\})/m.test(body));
+      const pageFilename = (!native && filename) || (tex ? 'source.tex' : 'source.md');
       const {ordered} = indexSections(book.sections);
-      const originals = new Map<string, ReadingBlocksContent>();
-      // The outline omits nested headings. The page's parsed text identifies
-      // the passage, and the full Original supplies its stable block ID.
+      const indexed = native && indexOriginal(native, book.sections);
+      const outlineTarget = indexed && nativePageTarget(indexed, outline);
+      const originals = new Map<string, ReaderBlock[]>();
+      // The RPC can route to a broader heading. The page supplies the passage
+      // evidence, and the full Original supplies its stable block ID.
       pageHit: for (const {hit, page, quote} of pages) {
-        const start = ordered.findIndex(({section}) => section.id === hit.sectionId);
+        const scope = outlineTarget?.(page)?.sectionId ?? hit.sectionId;
+        const start = ordered.findIndex(({section}) => section.id === scope);
         const body = bodies.get(page);
         if (start < 0 || !body) continue;
-        const document = await parseReaderDocument(new File([body], filename || (tex ? 'source.tex' : 'source.md'),
+        const document = await parseReaderDocument(new File([body], pageFilename,
           {type: tex ? 'application/x-tex' : 'text/markdown'}));
         verify();
         const cutBefore = !starts.has(page) && continuesParagraph(bodies.get(page - 1), body);
@@ -135,14 +142,14 @@ async function refineVirtualPageHits(
         if (!match) continue;
         let target: Pick<ReaderSearchHit, 'sectionId' | 'sectionTitle' | 'anchor'> | undefined;
         for (const {section, depth} of ordered.slice(start)) {
-          if (section.id !== hit.sectionId && depth <= ordered[start].depth) break;
-          let original = originals.get(section.id);
-          if (!original) {
-            ({original} = await liveReader.section(book, section));
+          if (section.id !== scope && depth <= ordered[start].depth) break;
+          let blocks = indexed ? indexedSectionBlocks(indexed, section) ?? [] : originals.get(section.id);
+          if (!blocks) {
+            blocks = (await liveReader.section(book, section)).original.blocks;
             verify();
-            originals.set(section.id, original);
+            originals.set(section.id, blocks);
           }
-          for (const anchor of match(original.blocks)) {
+          for (const anchor of match(blocks)) {
             if (target) continue pageHit;
             target = {sectionId: section.id, sectionTitle: section.title, anchor};
           }

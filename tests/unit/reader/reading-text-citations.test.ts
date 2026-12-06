@@ -1,6 +1,7 @@
-import {createElement} from 'react';
+import {act, createElement} from 'react';
+import {createRoot} from 'react-dom/client';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {MemoryRouter} from 'react-router';
+import {createMemoryRouter, MemoryRouter, RouterProvider} from 'react-router';
 import {expect, it, vi} from 'vitest';
 import type {ReaderSection as StoredSection} from '../../../src/data/reader';
 import {parseReaderDocument, type ReaderSection} from '../../../src/reader/doc';
@@ -9,6 +10,8 @@ import {ReadingBlocks} from '../../../src/features/reader/read/ReadingBlocks';
 import {textParts} from '../../../src/features/reader/shared/readingContent';
 import {indexSections, resolveReadingVisit, sectionPath} from '../../../src/features/reader/shared/readingModel';
 import {scrollToReadingTarget} from '../../../src/features/reader/shared/readingPosition';
+import {OriginalCitations} from '../../../src/features/reader/tools/ReaderReferenceLink';
+import {useReaderPeek} from '../../../src/features/reader/tools/ReaderReferencePeek';
 
 const fixture = vi.hoisted(() => ({
   filename: '', source: {} as ReturnType<typeof splitTextSource>, sections: [] as StoredSection[],
@@ -145,7 +148,8 @@ it.each([
   expect(page).toBeDefined();
   expect(page?.page === 1).toBe(firstPage);
   const current = book.sections[0];
-  const {original, references} = await liveReader.section(book, current);
+  const content = await liveReader.section(book, current);
+  const {original, references} = content;
   const figure = original.blocks.find(block => block.type === 'figure');
   expect(figure).toBeDefined();
   const citation = layer.citations.find(citation => citation.label === 'p. ' + page?.page);
@@ -153,6 +157,32 @@ it.each([
   const url = new URL(sectionPath(book.id, citation!, 'original'), 'https://example.invalid');
   const visit = resolveReadingVisit(indexSections(book.sections), null, current.id, url.searchParams);
   expect(visit.layer).toBe('original');
+
+  function CitationVisit() {
+    const {open, peek} = useReaderPeek({book, section: current, content, loadSection: async () => content});
+    return createElement('div', {'data-reference-peek': peek?.status},
+      createElement(OriginalCitations, {book: book.id, written: layer, onReference: open}));
+  }
+  const router = createMemoryRouter([{path: '/read/:book/:section', element: createElement(CitationVisit)}], {
+    initialEntries: [sectionPath(book.id, {sectionId: current.id}, 'explained')],
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  try {
+    await act(async () => root.render(createElement(RouterProvider, {router})));
+    const link = [...host.querySelectorAll('a')].find(item => item.textContent === citation?.label);
+    expect(link).toBeDefined();
+    await act(async () => link!.click());
+    expect(router.state.location).toMatchObject({pathname: url.pathname, search: url.search});
+    expect(host.querySelector('[data-reference-peek]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    router.dispose();
+    host.remove();
+    vi.unstubAllGlobals();
+  }
 
   const scroller = document.createElement('div');
   scroller.innerHTML = renderToStaticMarkup(createElement(MemoryRouter, null,

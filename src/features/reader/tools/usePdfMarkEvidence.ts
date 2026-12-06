@@ -46,7 +46,8 @@ export function usePdfMarkEvidence({owner, book, index, marks, documentKey, evid
         const latest = queryClient.getQueryData<PdfMarkEvidence>(key);
         // A newly mounted source can replace its fingerprint while this scan runs.
         if (latest && latest !== started && latest.documentId !== result.documentId) return latest;
-        const merged = latest?.documentId === result.documentId ? {...result, pages: new Map([...latest.pages, ...result.pages])} : result;
+        const merged = latest && result.documentId && latest.documentId === result.documentId
+          ? {...result, pages: new Map([...latest.pages, ...result.pages])} : result;
         queryClient.setQueryData(key, merged);
         return merged;
       } finally {

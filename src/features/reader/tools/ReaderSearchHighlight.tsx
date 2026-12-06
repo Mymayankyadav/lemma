@@ -30,7 +30,10 @@ export function ReaderSearchPassage({focus, fallback = false}: {focus?: ReaderSe
 
 type Match = {element: HTMLElement; ranges: Range[]; inline?: boolean};
 
-function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: number, wholeWords = false, joinedPdf = false, wholeLine = false): Match | undefined {
+function textMatch(
+  element: HTMLElement, query: string, pdf: boolean, page?: number, wholeWords = false,
+  joinedPdf = false, wholeLine = false, startWithin?: HTMLElement,
+): Match | undefined {
   const originalArticle = element.matches('.reader-section[data-reader-mark-layer="original"]');
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(node) {
@@ -69,8 +72,11 @@ function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: num
     previousBlock = block;
     previousDisplay = display;
   }
+  const offset = startWithin ? runs.find(run => startWithin.contains(run.node))?.start : 0;
+  if (offset === undefined) return;
   let formula: HTMLElement | undefined;
-  const ranges = searchSpans(value, query).flatMap(({start, end}: SearchSpan) => {
+  const ranges = searchSpans(value.slice(offset), query).flatMap((span: SearchSpan) => {
+    const start = span.start + offset, end = span.end + offset;
     if (wholeLine) {
       const from = value.lastIndexOf('\n', start - 1) + 1;
       const next = value.indexOf('\n', end);
@@ -86,7 +92,7 @@ function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: num
     }
     const first = runs.find(run => start >= run.start && start < run.end);
     const last = runs.find(run => end > run.start && end <= run.end);
-    if (!first || !last) return [];
+    if (!first || !last || startWithin && !startWithin.contains(first.node)) return [];
     if (first === last && first.atomic) {formula ??= first.node as HTMLElement; return [];}
     const range = document.createRange();
     if (first.atomic) range.setStartBefore(first.node); else range.setStart(first.node, start - first.start);
@@ -94,9 +100,9 @@ function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: num
     return [range];
   });
   if (!ranges.length) return formula ? {element: formula, ranges: []} : pdf && !joinedPdf
-    ? textMatch(element, query, true, page, wholeWords, true, wholeLine) : undefined;
+    ? textMatch(element, query, true, page, wholeWords, true, wholeLine, startWithin) : undefined;
   const passage = ranges[0].startContainer.parentElement?.closest<HTMLElement>('[data-reader-anchor]');
-  return {element: passage ?? element, ranges};
+  return {element: startWithin ?? passage ?? element, ranges};
 }
 
 export function findReaderSearchMatch(
@@ -135,7 +141,7 @@ export function findReaderSearchMatch(
   const blocks = [...(section?.querySelectorAll<HTMLElement>('[data-reader-anchor]') ?? [])];
   const anchored = hit.anchor && [hit.layer === 'original' ? heading : null, ...blocks]
     .find(element => element?.dataset.readerAnchor === hit.anchor);
-  const candidates = [anchored, hit.kind === 'section' && !hit.anchor && heading, ...blocks, section];
+  const candidates = [anchored, hit.kind === 'section' && !hit.anchor && heading, ...blocks.filter(block => block !== anchored), section];
   const terms = [...new Set([query, hit.quote])].filter((term): term is string => !!term);
   if (pdf && nativeLabel && hit.quote) {
     const declaration = textMatch(pdf, hit.quote, true, undefined, false, false, true);
@@ -145,9 +151,9 @@ export function findReaderSearchMatch(
     const match = textMatch(pdf, term, true, undefined, term !== query && !isSearchTex(query));
     if (match) return match;
   }
-  function matchElement(element: HTMLElement, term: string): Match | undefined {
-    const match = textMatch(element, term, false, physicalPage, term !== query && !isSearchTex(query));
-    if (match) return match;
+  function matchElement(element: HTMLElement, term: string, startWithin?: HTMLElement): Match | undefined {
+    const match = textMatch(element, term, false, physicalPage, term !== query && !isSearchTex(query), false, false, startWithin);
+    if (match || startWithin) return match;
     const formula = [...element.querySelectorAll<HTMLElement>('.lemma-math,.reader-mathml')].find(item => {
       if (physicalPage !== undefined && Number(item.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage) !== physicalPage) return false;
       const tex = item.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? item.textContent ?? '';
@@ -175,6 +181,11 @@ export function findReaderSearchMatch(
     if (!element) continue;
     for (const term of terms) {
       const match = matchElement(element, term);
+      if (match) return match;
+    }
+    // A match can start in the selected block and continue into the next one.
+    if (element === anchored && section?.contains(element)) for (const term of terms) {
+      const match = matchElement(section, term, element);
       if (match) return match;
     }
   }

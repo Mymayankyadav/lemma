@@ -1,15 +1,21 @@
+// @vitest-environment node
+import {readFileSync} from 'node:fs';
 import {beforeEach, expect, it, vi} from 'vitest';
 import type {ReaderSection as StoredSection} from '../../../src/data/reader';
 import {MAX_PAGE_CHARS, splitTextSource, type TextKind} from '../../../src/pdf/text-source';
 import {parseReaderDocument, type ReaderSection} from '../../../src/reader/doc';
+import {unzip} from '../../../src/reader/doc/archive';
+import {plainText} from '../../../src/reader/doc/document';
 import {liveReader} from '../../../src/features/reader/shared/liveReader';
+import {readReaderAttachment, readerAttachmentFormat} from '../../../src/features/reader/shared/readerAttachment';
 import {sectionPath} from '../../../src/features/reader/shared/readingModel';
+import {originalDocumentSearchHits} from '../../../src/features/reader/tools/originalSearch';
 import {readerSearchPage} from '../../../src/features/reader/tools/readerSearchApi';
 import {groupSearchHits, SEARCH_PAGE_SIZE} from '../../../src/features/reader/tools/search';
 
 type BookFixture = {filename: string; storagePath: string | null; source: ReturnType<typeof splitTextSource>; sections: StoredSection[]};
-const fixture = vi.hoisted(() => ({books: new Map<string, BookFixture>(), rpc: vi.fn(), readSection: vi.fn()}));
-vi.mock('../../../src/data', () => ({getApi: vi.fn()}));
+const fixture = vi.hoisted(() => ({books: new Map<string, BookFixture>(), rpc: vi.fn(), readSection: vi.fn(), pdfUrl: vi.fn()}));
+vi.mock('../../../src/data', () => ({getApi: () => ({getSourcePdfUrl: fixture.pdfUrl})}));
 vi.mock('../../../src/data/authBoundary', () => ({
   authOwner: () => 'owner', authGeneration: () => 1, authSignedOut: () => false, onAccountChange: () => {},
 }));
@@ -54,25 +60,31 @@ function sourceQuery(table: string) {
 beforeEach(() => {
   fixture.books.clear();
   fixture.rpc.mockReset();
+  fixture.pdfUrl.mockReset();
   fixture.readSection.mockReset().mockImplementation(async (id: string, section: string) =>
     fixture.books.get(id)!.sections.find(row => row.id === section));
 });
 
-async function textBook(id: string, text: string, kind: TextKind) {
-  const filename = 'book.' + kind;
-  const source = splitTextSource(text, kind);
-  const {sections: parsed} = await parseReaderDocument(new File([text], filename));
+function storedSections(id: string, parsed: ReaderSection[]) {
   const sections: StoredSection[] = [];
   function add(entries: ReaderSection[], parent_id: string | null) {
-    for (const section of entries) {
+    for (const [ord, section] of entries.entries()) {
       const key = id + '-' + section.id;
-      sections.push({id: key, source_id: id, parent_id, ord: sections.length, kind: section.kind,
+      sections.push({id: key, source_id: id, parent_id, ord, kind: section.kind,
         title: section.title, anchor: section.label ?? section.id, label: section.number ?? null, body: '',
         page_from: null, page_to: null, words: section.words, minutes: section.minutes, structure_version: 1, active: true});
       add(section.children, key);
     }
   }
   add(parsed, null);
+  return sections;
+}
+
+async function textBook(id: string, text: string, kind: TextKind) {
+  const filename = 'book.' + kind;
+  const source = splitTextSource(text, kind);
+  const {sections: parsed} = await parseReaderDocument(new File([text], filename));
+  const sections = storedSections(id, parsed);
   fixture.books.set(id, {filename, storagePath: null, source, sections});
   return {source, parent: sections.find(section => section.title === 'Parent')!, sections};
 }
@@ -171,3 +183,64 @@ it('preserves physical pages, file-backed pages and other kinds while paginating
   expect(result.nextOffset).toBe(10 + SEARCH_PAGE_SIZE);
   expect(fixture.readSection).not.toHaveBeenCalled();
 });
+
+it.each([false, true].flatMap(legacy => [false, true].map(library => ({legacy, library}))))(
+  'routes a saved native subsection (legacy index=$legacy, library=$library)', async ({legacy, library}) => {
+    const id = `native-${legacy}-${library}`;
+    const quote = 'the tangent points near the top';
+    const archiveName = 'reading-view.zip';
+    const pdf = new Uint8Array(readFileSync(new URL('../../fixtures/reader/reading-native-upload.pdf', import.meta.url)));
+    const archive = new Blob([pdf], {type: 'application/pdf'});
+    const attached = (await readReaderAttachment(archive, archiveName, readerAttachmentFormat(archiveName)!))!;
+    const document = await parseReaderDocument(attached);
+    const {sections: parsed} = document;
+    const sections = storedSections(id, parsed);
+    const parent = sections.find(section => section.title === 'The winding number')!;
+    const child = sections.find(section => section.title === 'Reading the example')!;
+    const example = parsed[0].children.find(section => section.title === parent.title)!.children[0];
+    const paragraph = example.blocks.find(block => block.type === 'paragraph' && plainText(block.content).includes(quote))!;
+    if (paragraph.type !== 'paragraph') throw new Error('Expected a paragraph in the native fixture.');
+
+    let filename = archiveName, carrier = archive;
+    // A fresh import indexes the typed subsection separately as Markdown.
+    let source: ReturnType<typeof splitTextSource> = {hasText: true, pageCount: 5,
+      outline: [{title: 'Complex integrals', page: 1, level: 0}, {title: "Cauchy's theorem", page: 2, level: 1},
+        {title: parent.title, page: 3, level: 1}, {title: child.title, page: 4, level: 2}, {title: "Cauchy's formula", page: 5, level: 1}],
+      pages: [{page: 1, label: '1', body: '# Complex integrals'},
+        {page: 4, label: '4', body: '### ' + child.title + '\n\n' + plainText(paragraph.content)}],
+    };
+    if (legacy) {
+      // Attaching the same standalone TeX to a legacy Source keeps its raw pages.
+      const files = await unzip(new Uint8Array(await attached.arrayBuffer()), () => {});
+      const tex = new Uint8Array(files.get('main.tex')!);
+      filename = 'reading-view.tex';
+      source = splitTextSource(new TextDecoder().decode(tex), 'tex');
+      carrier = new Blob([pdf.slice(0, 15), '% Lemma Reader original v1 tex\n1 0 obj\n<< /Type /EmbeddedFile /Subtype /text#2Fx-tex /Length ' +
+        tex.length + ' >>\nstream\n', tex, '\nendstream\nendobj\n'], {type: 'application/pdf'});
+    }
+    fixture.books.set(id, {filename, storagePath: `owner/${id}.pdf`, source, sections});
+    fixture.pdfUrl.mockResolvedValue(`https://example.invalid/${id}.pdf`);
+    const download = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(carrier));
+    try {
+      const page = legacy ? 3 : 4;
+      expect(source.pages.find(entry => entry.page === page)?.body).toContain(quote);
+      const row = pageRow(parent, page, quote);
+      const rows = [row, ...Array.from({length: SEARCH_PAGE_SIZE}, (_, index) => ({...row, hit_id: 'saved-' + index,
+        kind: 'answer', section_id: child.id, section_title: child.title, page: null}))];
+      fixture.rpc.mockReturnValue({abortSignal: async () => ({data: rows, error: null})});
+      const {hits, nextOffset} = await readerSearchPage('owner', quote, library ? null : id, 10, new AbortController().signal);
+      expect(fixture.rpc).toHaveBeenCalledWith('reader_search', {p_query: quote, p_book: library ? null : id,
+        p_offset: 10, p_limit: SEARCH_PAGE_SIZE + 1});
+      expect(nextOffset).toBe(10 + SEARCH_PAGE_SIZE);
+      expect(hits).toHaveLength(SEARCH_PAGE_SIZE);
+      expect(hits[0]).toEqual({id: String(page), bookId: id, bookTitle: 'Book', sectionId: child.id, sectionTitle: child.title,
+        layer: 'original', kind: 'page', anchor: 'block-17', page, snippet: row.snippet, quote, excerpt: undefined, rank: 62});
+      const book = (await liveReader.book(id))!;
+      expect(book.nativeOriginal?.format).toBe('latex');
+      const mounted = await liveReader.section(book, book.sections.find(section => section.id === child.id)!);
+      expect(mounted.original.blocks.some(block => block.id === hits[0].anchor)).toBe(true);
+      const original = originalDocumentSearchHits(book, book.nativeOriginal!, quote);
+      expect(groupSearchHits([...original, ...hits]).map(group => group.sectionTitle)).toEqual([child.title]);
+    } finally {download.mockRestore();}
+  },
+);

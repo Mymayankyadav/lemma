@@ -68,3 +68,28 @@ it('continues the native scan when a cached saved-page copy has changed context'
   usePdfMarkEvidence({...options, evidence: {pageCount: 3, pages: new Map([[2, sidebar], [3, original]])}});
   expect((harness.options as {enabled: boolean}).enabled).toBe(false);
 });
+
+it('stores a fingerprint-free scan without assuming that cached evidence exists', async () => {
+  harness.cache.clear();
+  const destroy = vi.fn(async () => {});
+  harness.getDocument.mockReturnValue({destroy, promise: Promise.resolve({numPages: 1, fingerprints: [null, null],
+    getPage: async () => ({getTextContent: async () => ({items: [{str: 'Saved quote', hasEOL: false}]}), cleanup: () => {}}),
+  })});
+  const book: ReaderBook = {id: 'no-fingerprint', title: 'Book', returnTo: '/', pdf: true, structureVersion: 1,
+    pageCount: 1, position: null, progress: [], sections: [
+      {id: 's', parentId: null, ord: 0, kind: 'section', title: 'Proof', minutes: {}, pageFrom: 1, pageTo: 1},
+    ]};
+  const documentKey = 'fingerprint-free-document';
+  usePdfMarkEvidence({owner: 'owner', book, index: indexSections(book.sections), documentKey,
+    loadPdf: async () => 'https://example.invalid/document.pdf', marks: [
+      {id: 'm', source_id: book.id, section_id: 's', layer: 'original', kind: 'highlight', colour: 'blue',
+        note: null, version: 1, anchor: {exact: 'Saved quote', prefix: '', suffix: '', page: 1}},
+    ]});
+  const result = await (harness.options as {queryFn: (context: {signal: AbortSignal}) => Promise<{
+    documentId?: string; pages: Map<number, string>;
+  }>}).queryFn({signal: new AbortController().signal});
+  expect(result.documentId).toBeUndefined();
+  expect(result.pages.get(1)).toBe('Saved quote');
+  expect(harness.cache.get(JSON.stringify(pdfMarkEvidenceKey(documentKey)))).toBe(result);
+  expect(destroy).toHaveBeenCalledTimes(1);
+});
