@@ -1,5 +1,6 @@
 begin;
 create temp table lookup_test as select *,null::uuid as approval,null::uuid as task,null::uuid as site_id,gen_random_uuid() as revoked_session,
+  gen_random_uuid() as other_phone,
   '99000000-0000-4000-8000-000000000001'::uuid as phone from life_test.security_chat;
 grant select,update on lookup_test to service_role,authenticated;
 set local role authenticated;
@@ -76,6 +77,30 @@ update lookup_test set approval = (public.life_mcp_request_access(owner,(chat->>
   '{"op":"request","kind":"lookup","sources":["sample-shop"],"minutes":15,"purpose":"Lookup test"}')#>>'{value,requestId}')::uuid;
 select life_test.ok(public.life_push_request(owner,approval)->>'kind' = 'access_request','lookup requests send the approval kind')
   from lookup_test;
+savepoint lookup_phone_routing;
+reset role;
+insert into public.app_devices(user_id,id,device_key,platform,label)
+  select owner,other_phone,:'replacement_public_key','android','Second Lookup phone' from lookup_test;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select public.life_register_device_key(other_phone,'device',:'replacement_public_key') from lookup_test;
+select life_test.ok(public.life_lookup_source_register(other_phone,'other-source','search','recipe-fixture','Other source',
+  'https://reference.fixture.invalid'),'the second phone registers a distinct source') from lookup_test;
+select life_test.ok(not (public.life_phone_pending_access(other_phone) @> jsonb_build_array(jsonb_build_object('id',approval)))
+  and public.life_phone_pending_access(phone) @> jsonb_build_array(jsonb_build_object('id',approval)),
+  'only the phone with the requested source sees its pending approval') from lookup_test;
+set local role service_role;
+select public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
+  '{"op":"request","kind":"lookup","sources":["sample-shop","other-source"],"purpose":"Both sources"}')
+    #>>'{value,requestId}' as combined_request from lookup_test \gset
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(not (public.life_phone_pending_access(phone) @> jsonb_build_array(jsonb_build_object('id',:'combined_request')))
+  and not (public.life_phone_pending_access(other_phone) @> jsonb_build_array(jsonb_build_object('id',:'combined_request'))),
+  'a phone must cover every requested source before showing an approval') from lookup_test;
+rollback to savepoint lookup_phone_routing;
+release savepoint lookup_phone_routing;
 set local role authenticated;
 select life_test.claim('security-fixture');
 select life_test.ok(public.life_phone_pending_access(phone) @> jsonb_build_array(jsonb_build_object('id',approval,
@@ -180,12 +205,11 @@ release savepoint lookup_connected_site;
 savepoint lookup_origin_edit;
 set local role authenticated;
 select life_test.claim('security-fixture');
-select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_sites',
-  'operation','save','id',site_id,'patch','{"origin":"https://changed.fixture.invalid"}'::jsonb))->>'status' = 'applied',
-  'the existing owner site editor can change an origin') from lookup_test;
+select life_test.denies($sql$select public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_sites',
+  'operation','save','id',site_id,'patch','{"origin":"https://changed.fixture.invalid"}'::jsonb)) from lookup_test$sql$,'23505');
 set local role service_role;
-select life_test.ok(pg_temp.lookup_begin('sample-shop')#>>'{details,reason}' = 'unknown_recipe',
-  'editing the connection origin removes recipes for the previous origin');
+select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId',
+  'the owner cannot change a connection origin in place; a rejected edit preserves its registered recipe');
 rollback to savepoint lookup_origin_edit;
 release savepoint lookup_origin_edit;
 

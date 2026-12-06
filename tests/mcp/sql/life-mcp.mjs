@@ -2,6 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {securityMigrations} from '../../fixtures/security/migrations.mjs';
 import {runLifeSql} from './fixtures/life/runner.mjs';
+import {verifyLookupForget} from '../life/lookup-concurrency.mjs';
 
 const gatewayTests = [
   'profile.test.mjs',
@@ -25,4 +26,5 @@ await runLifeSql('postgres:17', [
   'tests/mcp/life/rules.sql',
   'tests/mcp/life/browser.sql',
   'tests/mcp/life/lookup.sql',
-]);
+  'tests/mcp/life/lookup-concurrency.sql',
+],verifyLookupForget);
