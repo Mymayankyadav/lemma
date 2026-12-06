@@ -1,4 +1,7 @@
+import {lexer, type Token, type Tokens} from 'marked';
 import type {ReaderPlan, ReaderPlanBlock} from '../../../data/reader';
+import {theoremKind} from '../../../reader/doc/headings';
+import {cleanTex, TexCursor, verbatimEnvs} from '../../../reader/doc/latex-syntax';
 import {indexSections, readingProgressKey, type ReadingLayer, type ReadingProgress, type ReadingSection} from '../shared/readingModel';
 
 export const MAX_PLAN_BLOCKS = 40;
@@ -52,10 +55,70 @@ export function planReadingLayer(section: PlanSection) {
   return null;
 }
 
+function withoutFencedCode(tokens: readonly Token[]): string {
+  return tokens.map(token => {
+    if (token.type === 'code' && token.codeBlockStyle !== 'indented') return '\n';
+    if (token.type === 'blockquote') return '\n' + withoutFencedCode((token as Tokens.Blockquote).tokens) + '\n';
+    if (token.type === 'list') {
+      return '\n' + (token as Tokens.List).items.map(item => withoutFencedCode(item.tokens)).join('\n') + '\n';
+    }
+    return token.raw;
+  }).join('');
+}
+
 /** Fallback for saved bodies that lack structured theorem children. */
 export function countSectionTheorems(body: string) {
   const label = /^[\t ]*(?:>[\t ]*)*(?:[-+*][\t ]+|\d+\.[\t ]+)?(?:#{1,6}[\t ]+)?(?:\*\*|__)?(?:theorem|lemma|proposition|corollary)(?=[\t ]+(?:\d|\()|[\t ]*(?:[:.]|\*\*|__|$))/gim;
-  return [...body.matchAll(label)].length;
+  const source = /`{3}|~{3}/.test(body) ? withoutFencedCode(lexer(body, {gfm: true})) : body;
+  if (!/\\(?:begin|verb\*?)(?![A-Za-z@])/.test(source)) return [...source.matchAll(label)].length;
+
+  const tex = new TexCursor(cleanTex(source));
+  const visible: string[] = [];
+  const theorems: string[] = [];
+  let start = 0;
+  let environments = 0;
+  let theoremStart = 0;
+
+  function hide(from: number, to: number) {
+    visible.push(tex.source.slice(start, from), tex.source.slice(from, to).replace(/[^\n]/g, ' '));
+    start = to;
+  }
+
+  for (let slash = tex.source.indexOf('\\'); slash >= 0; slash = tex.source.indexOf('\\', tex.index)) {
+    tex.index = slash;
+    const command = tex.command();
+    if (!command) {
+      tex.index++;
+      continue;
+    }
+    if (command === 'begin' || command === 'end') {
+      const name = tex.argument()?.trim();
+      if (!name) continue;
+      if (command === 'begin' && (verbatimEnvs.has(name) || name === 'comment')) {
+        tex.environment(name, true);
+      } else {
+        const kind = theoremKind(name.replace(/\*$/, ''));
+        if (!kind || !theoremKinds.has(kind)) continue;
+        if (command === 'begin') {
+          if (!theorems.length) theoremStart = slash;
+          theorems.push(name);
+          environments++;
+        } else if (theorems.at(-1) === name) {
+          theorems.pop();
+          if (!theorems.length) hide(theoremStart, tex.index);
+        }
+        continue;
+      }
+    } else if (command === 'verb' || command === 'verb*') tex.verbatim();
+    else if (command === 'url' || command === 'href') tex.argument();
+    else continue;
+
+    if (!theorems.length) hide(slash, tex.index);
+  }
+  if (theorems.length) hide(theoremStart, tex.source.length);
+  visible.push(tex.source.slice(start));
+  // Labels within an environment are part of the already counted result.
+  return environments + [...visible.join('').matchAll(label)].length;
 }
 
 function indexProgress(progress: readonly PlanReadingProgress[], blockId?: string) {

@@ -10,7 +10,7 @@ vi.mock('../../../../src/data/authBoundary', () => ({
   onAccountChange: () => () => {},
 }));
 vi.mock('../../../../src/data/deviceSession', () => ({
-  readDeviceSession: () => holder.current ? {ownerId: holder.current.ownerId, sessionId: 'fixture-session'} : null,
+  readDeviceSession: () => holder.current ? {ownerId: holder.current.ownerId, sessionId: holder.current.sessionId} : null,
 }));
 vi.mock('../../../../src/data/exam/queries', () => ({getExamApi: () => holder.current?.exam}));
 vi.mock('../../../../src/data/reader', () => ({
@@ -29,4 +29,7 @@ registerPlanDataCases(it, planData, (fixture, storage, shared = storage) => {
   holder.current = fixture;
   vi.stubGlobal('sessionStorage', storage);
   vi.stubGlobal('localStorage', shared);
+}, async () => {
+  vi.resetModules();
+  return import('../../../../src/features/reader/plan/planData');
 });

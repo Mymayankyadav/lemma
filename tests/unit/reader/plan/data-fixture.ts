@@ -72,6 +72,7 @@ function fixture() {
   function checkBook(requestedBook: string) {assert.equal(requestedBook, bookId);}
   return {
     ownerId: `plan-data-fixture-owner-${++nextOwner}`,
+    sessionId: 'fixture-session',
     cached,
     state,
     reader: {
@@ -194,7 +195,8 @@ export type PlanDataTestStorage = ReturnType<typeof storage>;
 type PlanData = typeof import('../../../../src/features/reader/plan/planData');
 
 export function registerPlanDataCases(test: (name: string, run: () => Promise<void>) => unknown, data: PlanData,
-  install: (fixture: PlanDataFixture, storage: PlanDataTestStorage, shared?: PlanDataTestStorage) => void) {
+  install: (fixture: PlanDataFixture, storage: PlanDataTestStorage, shared?: PlanDataTestStorage) => void,
+  newDevice: () => Promise<PlanData>) {
   function setup(fault?: 'get' | 'set') {
     const model = fixture();
     const session = storage(fault);
@@ -203,12 +205,12 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     return {model, session, shared};
   }
 
-  async function finish(model: PlanDataFixture, sectionId: string, blockId: string | null, layer: ReadingLayer = 'original') {
+  async function finish(model: PlanDataFixture, sectionId: string, blockId: string | null, layer: ReadingLayer = 'original', adapter = data) {
     const change: ProgressChange = {sectionId, layer, seconds: 15, finished: true};
-    const intent = data.rememberCrashPlanReading(bookId, planId, blockId, change);
+    const intent = adapter.rememberCrashPlanReading(bookId, planId, blockId, change);
     assert.ok(intent);
     await model.liveReader.saveProgress(bookId, change);
-    await data.saveCrashPlanReading(bookId, planId, change, intent);
+    await adapter.saveCrashPlanReading(bookId, planId, change, intent);
   }
 
   test('loads updated book metadata and builds a crash plan from its fresh section rows', async () => {
@@ -246,6 +248,16 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     model.state.sections.push(section(sectionB, 'Second', {structure_version: 2}));
     await assert.rejects(data.loadCrashPlanData(model.cached), /book contents changed while opening the plan/i);
     assert.deepEqual(model.state.refreshes, [bookId]);
+  });
+
+  test('an imported raw LaTeX theorem wins an equal-time plan slot without typed theorem child rows', async () => {
+    const {model} = setup();
+    model.state.sections = [section(sectionA, 'Earlier prose', {minutes: {original: 10}}),
+      section(sectionB, 'Later result', {ord: 2, minutes: {original: 10},
+        body: String.raw`\begin{theorem}A useful fact.\end{theorem}`})];
+    const loaded = await data.loadCrashPlanData(model.cached);
+    assert.deepEqual(loaded.sections.map(row => [row.id, row.theoremCount]), [[sectionA, 0], [sectionB, 1]]);
+    assert.deepEqual(buildPlanBlocks({sections: loaded.sections, minutes: 10}).map(row => row.section_ids), [[sectionB]]);
   });
 
   for (const [fault, error] of [['get', 'SecurityError'], ['set', 'QuotaExceededError']] as const) {
@@ -474,12 +486,13 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     assert.equal(state.plans[0].blocks[0].state, 'doing');
     await finish(model, sectionB, blockA);
     assert.deepEqual(state.plans[0].blocks.map(row => row.state), ['done', 'doing']);
-    assert.equal(state.committed.length, 1);
+    assert.equal(state.committed.length, 2, 'each newly completed group member is saved on the server');
     assert.equal(state.progress.filter(row => row.status === 'done').length, 2);
     // A fresh tab has no session journal; it must see the completion persisted by the reading adapter.
     install(model, storage());
     const otherTab = await data.loadCrashPlanData(model.cached);
-    assert.equal(otherTab.planProgress.length, 0);
+    assert.deepEqual(otherTab.planProgress.map(row => [row.sectionId, row.blockId, row.state]),
+      [[sectionA, blockA, 'done'], [sectionB, blockA, 'done']]);
     assert.deepEqual(otherTab.plans[0].blocks.map(row => row.state), ['done', 'doing']);
   });
 
@@ -586,12 +599,84 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     await finish(model, sectionB, blockA);
     assert.equal(state.progress.filter(row => row.status === 'done').length, 2);
     assert.equal(state.plans[0].blocks[0].state, 'done');
-    assert.equal(state.committed.length, 1);
+    assert.equal(state.committed.length, 2, 'each tab persists its newly completed group member');
     assert.equal(state.progress.reduce((seconds, row) => seconds + row.seconds_read, 0), 30);
 
     install(model, storage(), shared);
     const reopened = await data.loadCrashPlanData(model.cached);
     assert.equal(reopened.plans[0].blocks[0].state, 'done');
+  });
+
+  test('separate devices finish a saved group without crediting lifetime reading or a later review', async () => {
+    const {model} = setup();
+    const {state} = model;
+    state.sections.push(section(sectionB, 'Second', {ord: 2}));
+    state.plans[0].blocks = [{...block(blockA, sectionA, 'doing'), section_ids: [sectionA, sectionB], minutes: 40},
+      block(reviewB, sectionB)];
+    await model.liveReader.saveProgress(bookId, {sectionId: sectionB, layer: 'original', seconds: 300, finished: true});
+    await finish(model, sectionA, blockA);
+    assert.equal(state.plans[0].blocks[0].state, 'doing');
+    assert.equal(state.committed.length, 1, 'partial group completion is durable before switching devices');
+
+    const laptop = {...model, sessionId: 'independent-laptop'};
+    const laptopSession = storage();
+    const laptopLocal = storage();
+    install(laptop, laptopSession, laptopLocal);
+    const laptopData = await newDevice();
+    assert.equal(laptopSession.length, 0);
+    assert.equal(laptopLocal.length, 0);
+    const opened = await laptopData.loadCrashPlanData(model.cached);
+    assert.deepEqual(opened.planProgress.map(row => [row.sectionId, row.blockId, row.state]), [[sectionA, blockA, 'done']]);
+    assert.equal(await laptopData.canFinishCrashPlanSection(bookId, planId, blockA, sectionA), false);
+    assert.equal(await laptopData.canFinishCrashPlanSection(bookId, planId, blockA, sectionB), true);
+    await finish(laptop, sectionB, blockA, 'original', laptopData);
+    assert.deepEqual(state.plans[0].blocks.map(row => row.state), ['done', 'doing']);
+    assert.deepEqual(state.commands.map(command => command.expectedVersion), [7, 8]);
+    assert.equal(state.progress.find(row => row.section_id === sectionB)?.seconds_read, 315);
+
+    install({...model, sessionId: 'third-device'}, storage(), storage());
+    const reopened = await (await newDevice()).loadCrashPlanData(model.cached);
+    assert.deepEqual(reopened.planProgress.map(row => [row.sectionId, row.blockId, row.state]),
+      [[sectionA, blockA, 'done'], [sectionB, blockA, 'done']]);
+    assert.equal(await data.canFinishCrashPlanSection(bookId, planId, reviewB, sectionB), true);
+  });
+
+  test('Undo of a group reading save restores server evidence without reviving local completion', async () => {
+    const {model} = setup();
+    const {state} = model;
+    state.sections.push(section(sectionB, 'Second', {ord: 2}));
+    state.plans[0].blocks = [{...block(blockA, sectionA, 'doing'), section_ids: [sectionA, sectionB], minutes: 40}];
+    await finish(model, sectionA, blockA);
+    const partial = structuredClone(state.plans[0]);
+    await finish(model, sectionB, blockA);
+    assert.equal(state.plans[0].blocks[0].state, 'done');
+    // The database Undo restores the prior plan snapshot; ordinary book progress remains Done.
+    state.plans[0] = partial;
+    const restored = await data.loadCrashPlanData(model.cached);
+    assert.equal(restored.plans[0].blocks[0].state, 'doing');
+    assert.equal(restored.progress.filter(row => row.state === 'done').length, 2);
+    assert.deepEqual(restored.planProgress.filter(row => row.state === 'done').map(row => row.sectionId), [sectionA]);
+    assert.equal(await data.canFinishCrashPlanSection(bookId, planId, blockA, sectionB), true);
+  });
+
+  test('a reload replays a lost reading receipt without repeating a save another device has undone', async () => {
+    const {model, session, shared} = setup();
+    const {state} = model;
+    const previous = structuredClone(state.plans[0]);
+    state.loseNextPlanReply = true;
+    await assert.rejects(finish(model, sectionA, blockA), /HTTP 503 after committing/);
+    const [issued] = state.commands;
+    assert.equal(state.plans[0].blocks[0].state, 'done');
+    // Undo restores this command's prior plan row while its immutable receipt remains.
+    state.plans[0] = previous;
+    install(model, session, shared);
+    const remounted = await newDevice();
+    const reopened = await remounted.loadCrashPlanData(model.cached);
+    assert.deepEqual(state.commands, [issued, issued], 'reload retries the original operation instead of issuing the undone save again');
+    assert.deepEqual(state.committed, [issued.operationId]);
+    assert.deepEqual(reopened.plans[0], previous);
+    assert.ok(reopened.planProgress.every(row => row.state !== 'done'));
+    assert.equal(await remounted.canFinishCrashPlanSection(bookId, planId, blockA, sectionA), true);
   });
 
   test('Replan transfers grouped elapsed reading to its new replacement and accepts an already-open reading finish', async () => {

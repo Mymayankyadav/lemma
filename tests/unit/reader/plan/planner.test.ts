@@ -78,6 +78,67 @@ describe('build crash plan blocks', () => {
     expect(ranked.map(item => item.id)).toEqual(['rich']);
   });
 
+  it('counts numbered and starred LaTeX results using the reader’s environment names', () => {
+    const source = String.raw`\begin{theorem}[Compactness]\label{thm:compact} A result.\end{theorem}
+\begin {lemma*}An intermediate result.\end{lemma*}
+\begin{proposition}A consequence.\end{proposition}
+\% Printed percent before \begin{corollary}The final result.\end{corollary}
+\begin{definition}A definition.\end{definition}`;
+    expect(countSectionTheorems(source)).toBe(4);
+    expect(countSectionTheorems('The success rate was 75%.\n**Theorem 1.** A stated result.')).toBe(1);
+  });
+
+  it('ignores commented and literal LaTeX examples', () => {
+    const examples = String.raw`% \begin{theorem}A commented example.\end{theorem}
+\begin{verbatim}
+\begin{lemma}\end{lemma}
+Theorem 99: A code sample.
+\end{verbatim}
+\begin{lstlisting}
+\begin{corollary}\end{corollary}
+\end{lstlisting}
+\begin{comment}
+\begin{theorem}\end{theorem}
+\end{comment}
+\verb|\begin{proposition}\end{proposition}|
+\url{https://example.invalid/\begin{theorem}}
+\\begin{theorem}`;
+    expect(countSectionTheorems(examples)).toBe(0);
+    expect(countSectionTheorems(examples + '\n' + String.raw`\begin{theorem}A real result.\end{theorem}`)).toBe(1);
+  });
+
+  it('ignores fenced Markdown examples in the body, quotes, and lists', () => {
+    const example = String.raw`\begin{theorem}A code sample.\end{theorem}`;
+    const markdown = [
+      '```latex', example, '```', '',
+      '> ~~~~latex', `> ${example}`, '> ~~~', '> Corollary 7: Still inside the fence.', '> ~~~~', '',
+      '1. A code sample:', '', '   ```latex', `   ${example}`, '   ```', '',
+      '   **Lemma 1.** The actual result.',
+    ].join('\n');
+    expect(countSectionTheorems(markdown)).toBe(1);
+    expect(countSectionTheorems(['~~~text', 'Theorem 99: A literal label.', '~~~'].join('\n'))).toBe(0);
+  });
+
+  it('counts a separate labelled result alongside LaTeX environments without double-counting their labels', () => {
+    const source = String.raw`\begin{theorem}
+Theorem 1: A stated result.
+\begin{lemma}A supporting result.\end{lemma}
+\end{theorem}
+
+Corollary 2: A separate result.`;
+    expect(countSectionTheorems(source)).toBe(3);
+  });
+
+  it('ranks a later imported LaTeX result before earlier plain text with the same time', () => {
+    const sections = [
+      section('earlier prose', 0, {original: 10}),
+      section('later LaTeX', 1, {original: 10}, {
+        theoremCount: countSectionTheorems(String.raw`\begin{theorem}A result.\end{theorem}`),
+      }),
+    ];
+    expect(buildPlanBlocks({sections, minutes: 10})).toEqual([block('later LaTeX', 10)]);
+  });
+
   it('builds a new exam review from a fully read book and schedules the exam section first', () => {
     const sections = [
       section('earlier results', 0, {original: 6}, {theoremCount: 9}),

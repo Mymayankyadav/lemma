@@ -29,8 +29,8 @@ it('matches plural numbered section references and keeps each dotted label whole
 
 it('recognizes Roman chapters and labels saved with a section sign', () => {
   const book = [
-    {...sections[0], title: 'Chapter III', label: 'III'},
-    {...sections[1], title: 'Chapter IV', label: 'IV'},
+    {...sections[0], kind: 'chapter', title: 'Chapter III', label: 'III'},
+    {...sections[1], kind: 'chapter', title: 'Chapter IV', label: 'IV'},
     {...sections[2], title: 'Section 1.2', label: '§1.2'},
   ];
   expect(examReading('Study Chapter IV.', book)).toEqual(['energy']);
@@ -50,9 +50,29 @@ it('follows an explicit section reference and prefers longer matching titles at 
   for (const section of ['Section 2.1', 'Section 2.1.']) {
     expect(examSectionIds(book, [{...explicit[0], section}], 'book')).toEqual(['energy']);
   }
-  expect(examSectionIds(book, [{...explicit[0], section: 'Section 9'}], 'book')).toEqual(['dense']);
+  expect(examSectionIds(book, [{...explicit[0], title: 'Review problems', section: 'Section 9'}], 'book')).toEqual(['dense']);
   expect(examReading('Review Symmetry groups and Matrices.', book)).toEqual(['energy', 'power']);
   expect(examReading('Review Groups, then Symmetry groups.', book)).toEqual(['dense', 'energy']);
   expect(buildPlanBlocks({sections: book, minutes: 10, examSectionIds: examReading('Review Symmetry groups', book)})
     .map(row => row.id)).toEqual(['energy']);
+});
+
+it('uses chapter and section qualifiers ahead of a colliding blueprint key', () => {
+  const book = [
+    {...sections[0], title: 'Groups', label: 'II'},
+    {...sections[1], kind: 'chapter', title: 'Limits', label: 'II'},
+    {...sections[2], kind: 'subsection', title: 'Examples', label: 'II'},
+    {...sections[3], kind: 'subsection', title: 'More examples', label: '2.1'},
+  ];
+  const row = {key: 'groups', title: 'Review Chapter II', marks: 10};
+  const named = examSectionIds(book, [row], 'book');
+  expect(named).toEqual(['energy']);
+  expect(buildPlanBlocks({sections: book, minutes: 10, examSectionIds: named}).map(block => block.id)).toEqual(['energy']);
+  expect(examSectionIds(book, [{...row, title: 'Review problems', note: 'Review Chapter II'}], 'book')).toEqual(['energy']);
+  expect(examSectionIds(book, [{...row, title: 'Review Limits'}], 'book')).toEqual(['energy']);
+  expect(examReading('Review Section II', book)).toEqual(['dense']);
+  expect(examReading('Review Subsection II', book)).toEqual(['power']);
+  expect(examReading('Review Section 2.1', book)).toEqual(['kinetic']);
+  expect(examReading('Review §II', book)).toEqual(['dense', 'power']);
+  expect(examSectionIds(book, [{...row, section: 'II'}], 'book')).toEqual(['dense', 'energy', 'power']);
 });

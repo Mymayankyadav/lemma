@@ -30,7 +30,7 @@ const boundaries = new Map([
   `),
   boundary('../../src/data/deviceSession.ts', `
     export const readDeviceSession = () => holder.current
-      ? {ownerId: holder.current.ownerId, sessionId: 'fixture-session'} : null;
+      ? {ownerId: holder.current.ownerId, sessionId: holder.current.sessionId} : null;
   `),
   boundary('../../src/data/exam/queries.ts', 'export const getExamApi = () => holder.current?.exam;'),
   boundary('../../src/data/reader.ts', `
@@ -59,4 +59,4 @@ registerPlanDataCases(test, planData, (fixture, fakeStorage, shared = fakeStorag
   holder.current = fixture;
   Object.defineProperty(globalThis, 'sessionStorage', {value: fakeStorage, configurable: true});
   Object.defineProperty(globalThis, 'localStorage', {value: shared, configurable: true});
-});
+}, () => import(new URL('../../src/features/reader/plan/planData.ts?device=' + crypto.randomUUID(), import.meta.url).href));

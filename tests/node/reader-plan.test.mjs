@@ -9,13 +9,27 @@ import test from 'node:test';
 // so the same modules can also be checked with existing packages supplied through NODE_PATH.
 const require = createRequire(import.meta.url);
 const markedUrl = pathToFileURL(require.resolve('marked')).href;
+const validationUrl = new URL('../../src/pdf/validate.ts', import.meta.url).href;
+let katexUrl;
+try {katexUrl = pathToFileURL(require.resolve('katex')).href;}
+catch {
+  // These cases exercise reference resolution, not mathematical rendering.
+  katexUrl = 'data:text/javascript,export class ParseError extends Error {} export default {};';
+}
 registerHooks({resolve(specifier, context, nextResolve) {
   if (specifier === 'marked') return nextResolve(markedUrl, context);
+  if (specifier === 'katex') return nextResolve(katexUrl, context);
   if (specifier.startsWith('.') && context.parentURL?.startsWith('file:')) {
     const source = new URL(specifier + '.ts', context.parentURL);
     if (existsSync(source)) return nextResolve(source.href, context);
+    if (source.href === validationUrl) return {url: validationUrl, shortCircuit: true};
   }
   return nextResolve(specifier, context);
+}, load(url, context, nextLoad) {
+  // Read the original tracked module when the constrained checkout is sparse.
+  if (url === validationUrl && !existsSync(new URL(url))) return {format: 'module-typescript', shortCircuit: true,
+    source: execFileSync('git', ['show', 'HEAD:src/pdf/validate.ts'], {encoding: 'utf8'})};
+  return nextLoad(url, context);
 }});
 
 const {buildPlanBlocks, replanBlocks, planBudget, planReadingLayer, planLayerSections, applyPlanProgress, countSectionTheorems, currentPlanBlock, finishPlanReading} =
@@ -28,6 +42,7 @@ const {blockHasQuickCheck, cacheCheckAnswer, canSaveCheckAnswer, checkForPlanBlo
   await import('../../src/features/reader/plan/quickCheckModel.ts');
 const {DocumentBuilder} = await import('../../src/reader/doc/document.ts');
 const {buildMarkdown} = await import('../../src/reader/doc/markdown.ts');
+const {buildLatex} = await import('../../src/reader/doc/latex.ts');
 const {registerPlanNavigationCases} = await import('../unit/reader/plan/navigation-fixture.ts');
 registerPlanNavigationCases(test);
 
@@ -782,8 +797,8 @@ test('blank-exact positional anchors resolve paragraphs beginning at Markdown li
 });
 
 test('exam chapter labels accept Roman punctuation and section-sign labels', () => {
-  const sections = [section(1, {title: 'Dense material', label: 'III', minutes: {original: 10}, theoremCount: 8}),
-    section(2, {title: 'Named chapter', label: 'IV', minutes: {original: 10}}),
+  const sections = [section(1, {kind: 'chapter', title: 'Dense material', label: 'III', minutes: {original: 10}, theoremCount: 8}),
+    section(2, {kind: 'chapter', title: 'Named chapter', label: 'IV', minutes: {original: 10}}),
     section(3, {title: 'Named section', label: '§1.2', minutes: {original: 10}})];
   const named = title => examSectionIds(sections, [{key: 'exercise', title, marks: 10}], id(90));
   assert.deepEqual(named('Study Chapter IV.'), [id(2)]);
@@ -863,4 +878,38 @@ test('a written explicit exam section is resolved before a colliding blueprint k
   const named = examSectionIds(sections, [{key: 'groups', section: 'Section 2.1', title: 'Exercise', marks: 10}], id(90));
   assert.deepEqual(named, [id(2)]);
   assert.deepEqual(buildPlanBlocks({sections, minutes: 8, examSectionIds: named}).map(row => row.id), [id(2)]);
+});
+
+test('exam chapter qualifiers keep a same-label section out of the available budget', () => {
+  const sections = [section(1, {kind: 'section', title: 'Dense section', label: 'II', minutes: {original: 10}, theoremCount: 8}),
+    section(2, {kind: 'chapter', title: 'Named chapter', label: 'II', minutes: {original: 10}})];
+  const named = examSectionIds(sections, [{key: 'exercise', title: 'Review Chapter II', marks: 10}], id(90));
+  assert.deepEqual(named, [id(2)]);
+  assert.deepEqual(buildPlanBlocks({sections, minutes: 10, examSectionIds: named}).map(row => row.id), [id(2)]);
+});
+
+test('raw LaTeX cross-reference quotes resolve the actual Reader paragraphs and reference context', () => {
+  const raw = [String.raw`Compare \autoref{sec:lemma} for the proof.`,
+    String.raw`Compare \ref{sec:lemma} for the proof.`, String.raw`Compare \eqref{eq:energy} for the proof.`];
+  const suffix = String.raw`See \autoref{sec:lemma}.`;
+  const source = [...raw, String.raw`A useful fact. See \autoref{sec:other}.`, 'A useful fact. ' + suffix].join('\n\n');
+  const builder = new DocumentBuilder('latex');
+  buildLatex(builder, String.raw`\begin{document}
+\section{Background}
+\subsection{Lemma}\label{sec:lemma}
+\begin{equation}\label{eq:energy} E=mc^2\end{equation}
+\subsection{Other}\label{sec:other}
+\section{Examples}
+` + source + '\n\\end{document}', 'book.tex');
+  const blocks = builder.finish().sections.find(section => section.title === 'Examples').blocks;
+  const paragraphs = blocks.filter(block => block.type === 'paragraph');
+  assert.equal(paragraphs.length, 5, 'the real LaTeX parser produces distinct target paragraphs');
+  const resolve = makeCheckParagraphLinks(id(90), [{sectionId: id(1), source, blocks}]);
+  const target = index => `/read/${id(90)}/${id(1)}?layer=original&anchor=${paragraphs[index].id}`;
+  for (const [index, exact] of raw.entries()) {
+    const start = [...source.slice(0, source.indexOf(exact))].length;
+    assert.equal(resolve(question('mcq', 'A', {exact, prefix: '', suffix: '', start, end: start + [...exact].length})), target(index));
+  }
+  assert.equal(resolve(question('mcq', 'A', {exact: 'Compare Section 1.1 for the proof.', prefix: '', suffix: ''})), target(0));
+  assert.equal(resolve(question('mcq', 'A', {exact: 'A useful fact.', prefix: '', suffix})), target(4));
 });

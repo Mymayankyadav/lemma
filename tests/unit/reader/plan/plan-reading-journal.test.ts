@@ -248,6 +248,57 @@ describe('crash plan reading journal', () => {
     expect(reopened.elapsed(account, first.bookId)).toEqual([{...unbound, seconds: 60, resolvedBlockId: 'actual block'}]);
   });
 
+  it('restores an exact issued reading update and settles only its operation and intent', () => {
+    const storage = memoryStorage();
+    const journal = createPlanReadingJournal(storage, () => 'older-token');
+    const intent = journal.remember(account, first);
+    const blocks = [{id: first.blockId, section_ids: [first.sectionId], title: 'Eigenvalues', minutes: 10, state: 'done' as const}];
+    const issued = {intent, blockId: first.blockId, operationId: 'older-operation', expectedVersion: 7, blocks};
+    journal.stageReadingUpdate(account, issued);
+    blocks[0].title = 'A changed title';
+
+    const reopened = createPlanReadingJournal(storage, () => 'newer-token');
+    const restored = reopened.readingUpdate(account, first.bookId, first.planId)!;
+    expect(restored).toEqual({...issued, blocks: [{...blocks[0], title: 'Eigenvalues'}]});
+    expect(reopened.readingUpdate('another account', first.bookId, first.planId)).toBeUndefined();
+    expect(reopened.readingUpdate(account, first.bookId, 'another plan')).toBeUndefined();
+    const newer = reopened.remember(account, first);
+    reopened.settleReadingUpdate(account, {...restored, intent: newer}, true);
+    reopened.settleReadingUpdate(account, {...restored, operationId: 'unrelated'}, true);
+    expect(reopened.readingUpdate(account, first.bookId, first.planId)).toEqual(restored);
+
+    reopened.settleReadingUpdate(account, restored, true);
+    expect(reopened.readingUpdate(account, first.bookId, first.planId)).toBeUndefined();
+    expect(reopened.list(account, first.bookId)).toEqual([newer]);
+    expect(reopened.completed(account, first.bookId)).toEqual([]);
+
+    const next = {...restored, intent: newer, expectedVersion: 10, operationId: 'newer-operation'};
+    reopened.stageReadingUpdate(account, next);
+    journal.settleReadingUpdate(account, restored, true);
+    expect(reopened.readingUpdate(account, first.bookId, first.planId)).toEqual(next);
+    reopened.settleReadingUpdate(account, next, true);
+    expect(reopened.list(account, first.bookId)).toEqual([]);
+    expect(reopened.completed(account, first.bookId)).toEqual([{...newer, resolvedBlockId: first.blockId}]);
+  });
+
+  it('retains a reading intent after its exact issued update has a version conflict', () => {
+    const storage = memoryStorage();
+    const journal = createPlanReadingJournal(storage, () => 'finish-token');
+    const intent = journal.remember(account, first);
+    const update = {intent, blockId: first.blockId, operationId: 'attempt', expectedVersion: 7,
+      blocks: [{id: first.blockId, section_ids: [first.sectionId], title: 'Eigenvalues', minutes: 10, state: 'done' as const}]};
+    journal.stageReadingUpdate(account, update);
+    const reopened = createPlanReadingJournal(storage);
+    reopened.settleReadingUpdate(account, update, false);
+    expect(reopened.readingUpdate(account, first.bookId, first.planId)).toBeUndefined();
+    expect(reopened.list(account, first.bookId)).toEqual([intent]);
+    expect(reopened.completed(account, first.bookId)).toEqual([]);
+
+    const rebased = {...update, expectedVersion: 12, operationId: 'rebased-attempt'};
+    reopened.stageReadingUpdate(account, rebased);
+    expect(createPlanReadingJournal(storage).readingUpdate(account, first.bookId, first.planId)).toEqual(rebased);
+  });
+
   it('reports invalid storage data and preserves it for recovery', () => {
     const storage = memoryStorage();
     const journal = createPlanReadingJournal(storage, () => 'finish-one');
@@ -258,7 +309,11 @@ describe('crash plan reading journal', () => {
       JSON.stringify({pending: [], completed: [{...pending, bookId: 'another book'}]}),
       JSON.stringify({pending: [], completed: [{...pending, blockId: ''}]}),
       JSON.stringify({pending: [], completed: [{...pending, resolvedBlockId: ''}]}),
-      JSON.stringify({pending: [], completed: [{...pending, unexpected: 'another key'}]})];
+      JSON.stringify({pending: [], completed: [{...pending, unexpected: 'another key'}]}),
+      JSON.stringify({pending: [pending], completed: [], updates: [{
+        intent: {...pending, bookId: 'another book'}, blockId: first.blockId, operationId: 'attempt', expectedVersion: 7,
+        blocks: [{id: first.blockId, section_ids: [first.sectionId], title: 'Eigenvalues', minutes: 10, state: 'done'}],
+      }]})];
     for (const raw of invalid) {
       storage.setItem(key, raw);
       expect(() => journal.list(account, first.bookId)).toThrow(/saved crash plan reading journal is invalid/);

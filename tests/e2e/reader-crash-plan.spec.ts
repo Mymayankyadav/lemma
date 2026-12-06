@@ -119,6 +119,26 @@ for (const layout of ['phone', 'wide'] as const) {
   });
 }
 
+test('ranks a raw LaTeX theorem above earlier prose with the same reading time', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  // Imported theorem environments can live in the section body without a typed child row.
+  fixture.sections.splice(fixture.sections.findIndex(row => row.id === fixture.theorem.id), 1);
+  for (const row of fixture.sections) {
+    row.minutes = row.id === fixture.cauchy.id || row.id === fixture.winding.id ? {original: 10} : {};
+    if (row.id === fixture.winding.id) row.body = String.raw`\begin{theorem}A saved result.\end{theorem}`;
+  }
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(testTime());
+  await page.goto(readerUrl(fixture.ids.latex, fixture.cauchy.id, '?plan=1'));
+  await page.getByLabel('Hours available').fill('0.17');
+  await page.getByRole('button', {name: 'Build plan'}).click();
+
+  await expect(page.locator('[aria-current="step"]')).toContainText(fixture.winding.title);
+  expect([...fixture.plans.values()]).toEqual([expect.objectContaining({minutes: 10, blocks: [
+    expect.objectContaining({section_ids: [fixture.winding.id], minutes: 10}),
+  ]})]);
+});
+
 test('uses an end time and retries the exact plan after an interrupted response', async ({context}) => {
   const fixture = await crashPlanFixture({failCreateResponse: true});
   const page = await newReaderPage(context, fixture);
@@ -624,35 +644,49 @@ test('finishing the next section uses its first matching block while the previou
   await expect.poll(states).toEqual(['done', 'done', 'doing']);
 });
 
-test('two independent tabs finish the sections of one unchecked group and save Done', async ({context}) => {
-  const fixture = await crashPlanFixture();
-  const started = testTime();
-  const planId = '77777777-7777-4777-8777-000000000916';
-  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
-    minutes: 120, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [{
-      id: 'integrals-group', title: 'Integral techniques', section_ids: [fixture.cauchy.id, fixture.winding.id], minutes: 80, state: 'doing',
-    }]});
-  const page = await newReaderPage(context, fixture);
-  await page.clock.setFixedTime(started);
-  const planUrl = readerUrl(fixture.ids.latex, fixture.cauchy.id, `?plan=1&planId=${planId}`);
-  await page.goto(planUrl);
-  await page.getByRole('link', {name: `${fixture.cauchy.title} · Original`, exact: true}).click();
-  await expect(page.getByRole('region', {name: fixture.cauchy.title, exact: true})
-    .getByText(/If a function is holomorphic on a disk/)).toBeVisible();
-  await page.getByRole('link', {name: `Next section, ${fixture.winding.title}`}).click();
-  await expect.poll(() => fixture.progress.get(`${fixture.cauchy.id}:original`)?.status).toBe('done');
-  expect(fixture.plans.get(planId)?.blocks[0].state).toBe('doing');
-  const separatePage = await newReaderPage(context, fixture);
-  await separatePage.clock.setFixedTime(started);
-  await separatePage.goto(planUrl);
-  const copiedJournal = await separatePage.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('lemma.reader.plan-reading.')));
-  expect(copiedJournal).toBe(false);
-  await separatePage.getByRole('link', {name: `${fixture.winding.title} · Crash`, exact: true}).click();
-  await expect(separatePage.getByText(crashParagraph, {exact: true})).toBeVisible();
-  await separatePage.getByRole('link', {name: `Next section, ${fixture.example.title}`}).click();
-  await expect.poll(() => fixture.progress.get(`${fixture.winding.id}:crash`)?.status).toBe('done');
-  await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('done');
-});
+for (const session of ['independent tabs', 'browser profiles']) {
+  test(`two ${session} finish the sections of one unchecked group and save Done`, async ({browser, context, baseURL}) => {
+    const fixture = await crashPlanFixture();
+    const started = testTime();
+    const planId = '77777777-7777-4777-8777-000000000916';
+    const initialVersion = 3;
+    const separateProfile = session === 'browser profiles';
+    fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: initialVersion,
+      minutes: 120, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [{
+        id: 'integrals-group', title: 'Integral techniques', section_ids: [fixture.cauchy.id, fixture.winding.id], minutes: 80, state: 'doing',
+      }]});
+    const page = await newReaderPage(context, fixture);
+    await page.clock.setFixedTime(started);
+    const planUrl = readerUrl(fixture.ids.latex, fixture.cauchy.id, `?plan=1&planId=${planId}`);
+    await page.goto(planUrl);
+    await page.getByRole('link', {name: `${fixture.cauchy.title} · Original`, exact: true}).click();
+    await expect(page.getByRole('region', {name: fixture.cauchy.title, exact: true})
+      .getByText(/If a function is holomorphic on a disk/)).toBeVisible();
+    await page.getByRole('link', {name: `Next section, ${fixture.winding.title}`}).click();
+    await expect.poll(() => fixture.progress.get(`${fixture.cauchy.id}:original`)?.status).toBe('done');
+    if (separateProfile) {
+      await expect.poll(() => fixture.plans.get(planId)?.version ?? 0).toBeGreaterThan(initialVersion);
+    }
+    expect(fixture.plans.get(planId)?.blocks[0].state).toBe('doing');
+
+    // A separate context shares the fixture's server state and has its own browser storage.
+    const nextContext = separateProfile ? await browser.newContext({baseURL, serviceWorkers: 'block'}) : context;
+    try {
+      const separatePage = await newReaderPage(nextContext, fixture);
+      await separatePage.clock.setFixedTime(started);
+      await separatePage.goto(planUrl);
+      const copiedJournal = await separatePage.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('lemma.reader.plan-reading.')));
+      expect(copiedJournal).toBe(false);
+      await separatePage.getByRole('link', {name: `${fixture.winding.title} · Crash`, exact: true}).click();
+      await expect(separatePage.getByText(crashParagraph, {exact: true})).toBeVisible();
+      await separatePage.getByRole('link', {name: `Next section, ${fixture.example.title}`}).click();
+      await expect.poll(() => fixture.progress.get(`${fixture.winding.id}:crash`)?.status).toBe('done');
+      await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('done');
+    } finally {
+      if (separateProfile) await nextContext.close();
+    }
+  });
+}
 
 test('replanning uses elapsed reading only for the opened block of two reviews of the same section', async ({context}) => {
   const fixture = await crashPlanFixture();

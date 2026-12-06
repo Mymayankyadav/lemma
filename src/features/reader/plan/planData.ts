@@ -17,6 +17,12 @@ export type CrashPlanExam = {id: string; title: string; startsAt: string | null;
 export type CrashPlanProgress = ReadingProgress & {planId: string; blockId: string; state: 'reading' | 'done'};
 export type CrashPlanReplacement = PlanBlockReplacement & {planId: string};
 type ReadingIdentity = PlanIdentity & {owner: string};
+type ReadSection = {section_id: string; layer: ReadingLayer};
+type BlockWithReadSections = ReaderPlanBlock & {read_sections?: ReadSection[]};
+
+function readSections(block: BlockWithReadSections): readonly ReadSection[] {
+  return block.read_sections ?? [];
+}
 
 function account(): ReadingIdentity {
   const session = readDeviceSession();
@@ -121,7 +127,14 @@ export async function loadCrashPlanQuoteSources(bookId: string, sectionId: strin
   return sources;
 }
 
-const commands = createPlanCommands({command: command => reader.command(command), identity: account, newId: () => crypto.randomUUID()});
+const readingJournal = createPlanReadingJournal({
+  getItem: key => sessionStorage.getItem(key),
+  setItem: (key, value) => sessionStorage.setItem(key, value),
+  removeItem: key => sessionStorage.removeItem(key),
+});
+const commands = createPlanCommands({
+  command: command => reader.command(command), identity: account, newId: () => crypto.randomUUID(), readingJournal,
+});
 let commandOwner = authOwner() ?? readDeviceSession()?.ownerId;
 onAccountChange(user => {
   if (user?.id !== commandOwner) commands.clear();
@@ -131,11 +144,6 @@ export const createCrashPlan = commands.create;
 export const saveCrashPlanAnswer = commands.answer;
 export const pendingCrashPlanAnswer = commands.pendingAnswer;
 
-const readingJournal = createPlanReadingJournal({
-  getItem: key => sessionStorage.getItem(key),
-  setItem: (key, value) => sessionStorage.setItem(key, value),
-  removeItem: key => sessionStorage.removeItem(key),
-});
 const sharedReading = createSharedPlanReading({
   getItem: key => localStorage.getItem(key),
   setItem: (key, value) => localStorage.setItem(key, value),
@@ -147,15 +155,11 @@ const readingRestores = new Map<string, Promise<void>>();
 
 type ReadingRecovery = NonNullable<ReturnType<typeof commands.pendingReading>>;
 
-async function recoverReadingUpdate(identity: PlanIdentity, pending: ReadingRecovery) {
+async function recoverReadingUpdate(pending: ReadingRecovery) {
   try {await pending.retry();}
   catch (error) {
-    if (error instanceof PlanSaveConflictError) return;
-    throw error;
+    if (!(error instanceof PlanSaveConflictError)) throw error;
   }
-  identity.verify();
-  const {intent, blockId} = pending.reading;
-  readingJournal.acknowledge(identity.key, intent, blockId);
 }
 
 export async function updateCrashPlan(plan: ReaderPlan, patch: CrashPlanPatch) {
@@ -163,7 +167,7 @@ export async function updateCrashPlan(plan: ReaderPlan, patch: CrashPlanPatch) {
   for (;;) {
     identity.verify();
     const pending = commands.pendingReading(plan.source_id, plan.id);
-    if (pending) {await recoverReadingUpdate(identity, pending); continue;}
+    if (pending) {await recoverReadingUpdate(pending); continue;}
     break;
   }
   const replacements: ReplacementRecord[] = patch.blocks ? replanBlockReplacements(plan.blocks, patch.blocks).map(replacement => ({
@@ -249,12 +253,6 @@ function completionEvidence(identity: ReadingIdentity, bookId: string) {
   return [...local, ...sharedReading.completed(identity.owner, bookId)];
 }
 
-function confirmedForBlock(identity: ReadingIdentity, plan: ReaderPlan, block: ReaderPlanBlock, replacements: readonly CrashPlanReplacement[]) {
-  return completionEvidence(identity, plan.source_id).filter(entry => entry.planId === plan.id &&
-    (replacementId(replacements, plan.id, entry.blockId, entry.sectionId) ?? entry.blockId) === block.id &&
-    block.section_ids.includes(entry.sectionId));
-}
-
 function scopedPlanProgress(identity: ReadingIdentity, bookId: string, plans: ReaderPlan[], replacements: CrashPlanReplacement[], progress: ReaderProgress[]) {
   const plansById = new Map(plans.map(plan => [plan.id, plan]));
   const done = finishedRows(progress);
@@ -275,9 +273,16 @@ function scopedPlanProgress(identity: ReadingIdentity, bookId: string, plans: Re
     if (!resolved.binding) bindReading(identity, entry, resolved.original);
     put(entry, resolved.block.id, entry.seconds, 'reading');
   }
+  for (const plan of plans) for (const block of plan.blocks) for (const {section_id, layer} of readSections(block)) {
+    if (done.has(readingProgressKey(section_id, layer))) put({planId: plan.id, sectionId: section_id, layer}, block.id, 0, 'done');
+  }
+  // Keep the local history of removed reading work for Replan. Live blocks use the
+  // server's evidence so an Undo cannot revive a completion from browser storage.
   for (const entry of completionEvidence(identity, bookId)) {
-    if (plansById.has(entry.planId) && done.has(readingProgressKey(entry.sectionId, entry.layer))) {
-      put(entry, replacementId(replacements, entry.planId, entry.blockId, entry.sectionId) ?? entry.blockId, 0, 'done');
+    const plan = plansById.get(entry.planId);
+    const blockId = replacementId(replacements, entry.planId, entry.blockId, entry.sectionId) ?? entry.blockId;
+    if (plan && !plan.blocks.some(block => block.id === blockId) && done.has(readingProgressKey(entry.sectionId, entry.layer))) {
+      put(entry, blockId, 0, 'done');
     }
   }
   return [...scoped.values()];
@@ -291,7 +296,7 @@ export async function canFinishCrashPlanSection(bookId: string, planId: string, 
   const replacements = plan ? savedReplacements(identity, plan) : [];
   const target = plan && targetForReading(identity, plan, {bookId, planId, blockId: blockId || null, sectionId}, replacements).block;
   if (!plan || !target || !pendingBlock(target)) return false;
-  const readLayers = new Set(confirmedForBlock(identity, plan, target, replacements).filter(entry => entry.sectionId === sectionId).map(entry => entry.layer));
+  const readLayers = new Set(readSections(target).filter(entry => entry.section_id === sectionId).map(entry => entry.layer));
   if (!readLayers.size) return true;
   const progress = await all(identity, request => reader.listProgress(bookId, request));
   return !progress.some(row => row.section_id === sectionId && readLayers.has(row.layer) && row.status === 'done');
@@ -323,6 +328,11 @@ export async function saveCrashPlanReading(bookId: string, planId: string | null
   for (;;) {
     identity.verify();
     if (!readingJournal.hasPending(identity.key, reading)) return;
+    const issued = commands.pendingReading(bookId, planId);
+    if (issued) {
+      await recoverReadingUpdate(issued);
+      continue;
+    }
     const plans = await all(identity, request => reader.listPlans(bookId, request));
     identity.verify();
     const plan = plans.find(row => row.id === planId);
@@ -331,48 +341,43 @@ export async function saveCrashPlanReading(bookId: string, planId: string | null
     const target = resolution?.block;
     const original = resolution?.original;
     if (target && original && readingJournal.hasPending(identity.key, reading)) {
-      // Book reading already finished. Publish it before testing group completion so the
-      // last of two concurrent tab finishes can see both sections without opening the plan.
       bindReading(identity, reading, original);
       sharedReading.finish(identity.owner, bookId, {planId, blockId: original, sectionId: reading.sectionId, layer: reading.layer});
     }
     let completed: Set<string> | undefined;
-    let refreshEvidence = false;
-    if (plan && target && pendingBlock(target) && !target.check_id && target.section_ids.length > 1) {
-      const before = confirmedForBlock(identity, plan, target, replacements);
-      if (target.section_ids.every(id => id === reading.sectionId || before.some(entry => entry.sectionId === id))) {
+    let evidence: ReadSection[] | undefined;
+    if (target && pendingBlock(target)) {
+      const before = readSections(target);
+      if (!before.some(section => section.section_id === reading.sectionId && section.layer === reading.layer)) {
+        evidence = [...before, {section_id: reading.sectionId, layer: reading.layer}];
+      }
+      const observed = evidence ?? before;
+      if (!target.check_id && target.section_ids.length > 1 && target.section_ids.every(id => observed.some(section => section.section_id === id))) {
         const done = finishedRows(await all(identity, request => reader.listProgress(bookId, request)));
         identity.verify();
-        const confirmed = confirmedForBlock(identity, plan, target, replacements);
-        const earlier = new Set(before.map(entry => readingProgressKey(entry.sectionId, entry.layer)));
-        // A sibling can confirm while this progress request is returning an older snapshot.
-        refreshEvidence = confirmed.some(entry => {
-          const key = readingProgressKey(entry.sectionId, entry.layer);
-          return !earlier.has(key) && !done.has(key);
-        });
-        if (done.has(readingProgressKey(reading.sectionId, reading.layer))) completed = new Set(confirmed
-          .filter(entry => done.has(readingProgressKey(entry.sectionId, entry.layer))).map(entry => entry.sectionId));
+        if (done.has(readingProgressKey(reading.sectionId, reading.layer))) completed = new Set(observed
+          .filter(entry => done.has(readingProgressKey(entry.section_id, entry.layer))).map(entry => entry.section_id));
       }
     }
     // The read can already see a committed completion whose reply never arrived. Replay its
     // envelope before acknowledging the intent or treating the plan as ready for another edit.
     const pending = commands.pendingReading(bookId, planId);
     if (pending) {
-      await recoverReadingUpdate(identity, pending);
+      await recoverReadingUpdate(pending);
       continue;
     }
-    if (refreshEvidence) continue;
     if (!plan) return acknowledged();
     if (!target || !original) {
       const originExists = reading.blockId === null || plan.blocks.some(block => block.id === reading.blockId);
       if (originExists && !resolution?.binding && plan.blocks.some(block => pendingBlock(block) && block.section_ids.includes(reading.sectionId))) return;
       return acknowledged();
     }
-    const blocks = finishPlanReading(plan.blocks, change.sectionId, target.id, completed);
+    const finished = finishPlanReading(plan.blocks, change.sectionId, target.id, completed);
+    const blocks = evidence ? finished.map(block => block.id === target.id ? {...block, read_sections: evidence} : block) : finished;
     if (blocks.every((block, index) => block === plan.blocks[index])) return acknowledged(original);
     try {
       await commands.update(plan, {blocks}, {intent: reading, blockId: original});
-      return acknowledged(original);
+      return;
     } catch (error) {
       // A newly attached check or a skipped block must be respected before repeating the state change.
       if (!(error instanceof PlanSaveConflictError) || ++conflicts === 2) throw error;

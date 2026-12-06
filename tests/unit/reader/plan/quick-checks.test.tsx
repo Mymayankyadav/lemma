@@ -9,7 +9,8 @@ import {
   cacheCheckAnswer, canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks, type CheckAnswer,
 } from '../../../../src/features/reader/plan/quickCheckModel';
 import type {ReaderBlock} from '../../../../src/reader/doc';
-import {DocumentBuilder} from '../../../../src/reader/doc/document';
+import {DocumentBuilder, plainText} from '../../../../src/reader/doc/document';
+import {buildLatex} from '../../../../src/reader/doc/latex';
 import {buildMarkdown} from '../../../../src/reader/doc/markdown';
 
 const anchor = {exact: 'the origin', prefix: 'Keep', suffix: 'outside the curve.'};
@@ -128,6 +129,35 @@ it('identifies the Markdown footnote by source key before a fragment can renumbe
   expect(link({...one, anchor: quote})).toBe(target);
   expect(link({...one, anchor: {...quote, start: 0, end: first.length}})).toBe(target);
   expect(link({...one, anchor: {...quote, exact: 'A useful fact.2'}})).toBe(target);
+});
+
+it('links raw LaTeX cross-references and raw quote context to their actual Reader paragraphs', () => {
+  const raw = [String.raw`Compare \autoref{sec:lemma} for the proof.`,
+    String.raw`Compare \ref{sec:lemma} for the proof.`, String.raw`Compare \eqref{eq:energy} for the proof.`];
+  const suffix = String.raw`See \autoref{sec:lemma}.`;
+  const source = [...raw, String.raw`A useful fact. See \autoref{sec:other}.`, 'A useful fact. ' + suffix].join('\n\n');
+  const builder = new DocumentBuilder('latex');
+  buildLatex(builder, String.raw`\begin{document}
+\section{Background}
+\subsection{Lemma}\label{sec:lemma}
+\begin{equation}\label{eq:energy} E=mc^2\end{equation}
+\subsection{Other}\label{sec:other}
+\section{Examples}
+` + source + '\n\\end{document}', 'book.tex');
+  const blocks = builder.finish().sections.find(section => section.title === 'Examples')!.blocks;
+  const paragraphs = blocks.filter(block => block.type === 'paragraph');
+  expect(paragraphs.map(block => plainText(block.content))).toEqual([
+    'Compare Section 1.1 for the proof.', 'Compare 1.1 for the proof.', 'Compare (1) for the proof.',
+    'A useful fact. See Section 1.2.', 'A useful fact. See Section 1.1.',
+  ]);
+  const resolve = makeCheckParagraphLinks('book', [{sectionId: 'examples', source, blocks}]);
+  const path = (index: number) => '/read/book/examples?layer=original&anchor=' + paragraphs[index].id;
+  for (const [index, exact] of raw.entries()) {
+    const start = [...source.slice(0, source.indexOf(exact))].length;
+    expect(resolve({...one, anchor: {exact, prefix: '', suffix: '', start, end: start + [...exact].length}})).toBe(path(index));
+  }
+  expect(resolve({...one, anchor: {exact: 'Compare Section 1.1 for the proof.', prefix: '', suffix: ''}})).toBe(path(0));
+  expect(resolve({...one, anchor: {exact: 'A useful fact.', prefix: '', suffix}})).toBe(path(4));
 });
 
 it('does not replace a newer wrong answer with a correct answer from an older operation receipt', () => {

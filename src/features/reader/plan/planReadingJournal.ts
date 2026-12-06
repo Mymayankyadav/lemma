@@ -1,12 +1,16 @@
 import {READER_LAYERS, type ReadingLayer} from '../shared/readingModel';
+import type {ReaderPlanBlock} from '../../../data/reader';
 import type {PlanBlockReplacement} from './planner';
 
 export type ReadingFinish = {bookId: string; planId: string; blockId: string | null; sectionId: string; layer: ReadingLayer};
 type ReadingVisit = Omit<ReadingFinish, 'layer'>;
 export type Intent = ReadingFinish & {token: string; resolvedBlockId?: string};
+export type ReadingUpdate = {
+  intent: Intent; blockId: string; operationId: string; expectedVersion: number; blocks: ReaderPlanBlock[];
+};
 type ElapsedReading = ReadingFinish & {seconds: number; resolvedBlockId?: string};
 type JournalStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-type BookJournal = {pending: Intent[]; completed: Intent[]; elapsed?: ElapsedReading[]};
+type BookJournal = {pending: Intent[]; completed: Intent[]; elapsed?: ElapsedReading[]; updates?: ReadingUpdate[]};
 type Backup = {raw: string | null; dirty: boolean};
 
 const key = (account: string, bookId: string) => 'lemma.reader.plan-reading.v2.' + JSON.stringify([account, bookId]);
@@ -38,6 +42,18 @@ function isElapsed(value: unknown, bookId: string): value is ElapsedReading {
 
 function isIntentList(value: unknown, bookId: string): value is Intent[] {
   return Array.isArray(value) && value.every(entry => isIntent(entry, bookId));
+}
+
+function isReadingUpdate(value: unknown, bookId: string): value is ReadingUpdate {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 5) return false;
+  const {intent, blockId, operationId, expectedVersion, blocks} = value as Record<string, unknown>;
+  return isIntent(intent, bookId) && isIdentifier(blockId) && isIdentifier(operationId) &&
+    typeof expectedVersion === 'number' && Number.isSafeInteger(expectedVersion) && expectedVersion > 0 &&
+    Array.isArray(blocks) && blocks.length > 0 && blocks.length <= 40 && blocks.every(block =>
+      block && typeof block.id === 'string' && block.id.length > 0 && typeof block.title === 'string' && block.title.length > 0 &&
+      Number.isSafeInteger(block.minutes) && block.minutes > 0 &&
+      ['todo', 'doing', 'done', 'skipped'].includes(block.state) && Array.isArray(block.section_ids) &&
+      block.section_ids.length > 0 && block.section_ids.every(isIdentifier));
 }
 
 function sameVisit(first: ReadingVisit, second: ReadingVisit) {
@@ -73,19 +89,32 @@ function addElapsed(journal: BookJournal, reading: ReadingFinish, seconds: numbe
   return {...journal, elapsed: [...elapsed.filter(entry => entry !== previous), entry]};
 }
 
+function acknowledge(journal: BookJournal, intent: Intent, resolvedBlockId?: string): BookJournal {
+  const confirmed = journal.pending.find(entry => sameIntent(entry, intent));
+  if (!confirmed) return journal;
+  const finished = resolvedBlockId === undefined ? confirmed : {...confirmed, resolvedBlockId};
+  if (!isIntent(finished, intent.bookId) || finished.blockId === null && !finished.resolvedBlockId) {
+    throw new Error('The crash plan reading finish is invalid.');
+  }
+  const pending = journal.pending.filter(entry => !sameIntent(entry, intent));
+  const completed = journal.completed.filter(entry => !sameReading(entry, confirmed));
+  return {...journal, pending, completed: [...completed, finished]};
+}
+
 function decode(raw: string | null, bookId: string): BookJournal {
   if (raw === null) return {pending: [], completed: []};
   let value: unknown;
   try {value = JSON.parse(raw);}
   catch {throw invalidJournal();}
   if (!value || typeof value !== 'object') throw invalidJournal();
-  const {pending, completed, elapsed} = value as Record<string, unknown>;
-  if (Object.keys(value).length !== (Object.hasOwn(value, 'elapsed') ? 3 : 2) ||
+  const {pending, completed, elapsed, updates} = value as Record<string, unknown>;
+  if (Object.keys(value).some(name => !['pending', 'completed', 'elapsed', 'updates'].includes(name)) ||
     !isIntentList(pending, bookId) || !isIntentList(completed, bookId) ||
     completed.some(entry => entry.blockId === null && !entry.resolvedBlockId)) throw invalidJournal();
-  if (elapsed === undefined) return {pending, completed};
-  if (!Array.isArray(elapsed) || !elapsed.every(entry => isElapsed(entry, bookId))) throw invalidJournal();
-  return {pending, completed, elapsed};
+  if (elapsed !== undefined && (!Array.isArray(elapsed) || !elapsed.every(entry => isElapsed(entry, bookId)))) throw invalidJournal();
+  if (updates !== undefined && (!Array.isArray(updates) || !updates.every(entry => isReadingUpdate(entry, bookId)) ||
+    new Set(updates.map(entry => entry.intent.planId)).size !== updates.length)) throw invalidJournal();
+  return {pending, completed, elapsed, updates};
 }
 
 export function createPlanReadingJournal(storage: JournalStorage, newToken: () => string = () => crypto.randomUUID()) {
@@ -122,7 +151,8 @@ export function createPlanReadingJournal(storage: JournalStorage, newToken: () =
   }
 
   function save(accountKey: string, bookId: string, journal: BookJournal) {
-    const raw = journal.pending.length || journal.completed.length || journal.elapsed?.length ? JSON.stringify(journal) : null;
+    const raw = journal.pending.length || journal.completed.length || journal.elapsed?.length || journal.updates?.length
+      ? JSON.stringify(journal) : null;
     persist(key(accountKey, bookId), raw);
   }
 
@@ -162,20 +192,35 @@ export function createPlanReadingJournal(storage: JournalStorage, newToken: () =
     },
     acknowledge(accountKey: string, intent: Intent, resolvedBlockId?: string) {
       const journal = read(accountKey, intent.bookId);
-      const confirmed = journal.pending.find(entry => sameIntent(entry, intent));
-      if (!confirmed) return;
-      const finished = resolvedBlockId === undefined ? confirmed : {...confirmed, resolvedBlockId};
-      if (!isIntent(finished, intent.bookId) || finished.blockId === null && !finished.resolvedBlockId) {
-        throw new Error('The crash plan reading finish is invalid.');
-      }
-      const pending = journal.pending.filter(entry => !sameIntent(entry, intent));
-      const completed = journal.completed.filter(entry => !sameReading(entry, confirmed));
-      save(accountKey, intent.bookId, {...journal, pending, completed: [...completed, finished]});
+      const updated = acknowledge(journal, intent, resolvedBlockId);
+      if (updated !== journal) save(accountKey, intent.bookId, updated);
     },
     discard(accountKey: string, intent: Intent) {
       const journal = read(accountKey, intent.bookId);
       const pending = journal.pending.filter(entry => !sameIntent(entry, intent));
       if (pending.length !== journal.pending.length) save(accountKey, intent.bookId, {...journal, pending});
+    },
+    readingUpdate(accountKey: string, bookId: string, planId: string) {
+      return read(accountKey, bookId).updates?.find(entry => entry.intent.planId === planId);
+    },
+    stageReadingUpdate(accountKey: string, update: ReadingUpdate) {
+      const {intent} = update;
+      const journal = read(accountKey, intent.bookId);
+      if (!isReadingUpdate(update, intent.bookId) || !journal.pending.some(entry => sameIntent(entry, intent))) throw invalidJournal();
+      const updates = journal.updates ?? [];
+      if (updates.some(entry => entry.intent.planId === intent.planId)) {
+        throw new Error('Retry the previous reading save before changing it. Its response has not arrived yet.');
+      }
+      save(accountKey, intent.bookId, {...journal, updates: [...updates, update]});
+    },
+    settleReadingUpdate(accountKey: string, update: ReadingUpdate, confirmed: boolean) {
+      const {intent, operationId, blockId} = update;
+      const journal = read(accountKey, intent.bookId);
+      if (!journal.updates) return;
+      const updates = journal.updates.filter(entry => entry.operationId !== operationId || !sameIntent(entry.intent, intent));
+      if (updates.length === journal.updates.length) return;
+      const latest = confirmed ? acknowledge(journal, intent, blockId) : journal;
+      save(accountKey, intent.bookId, {...latest, updates: updates.length ? updates : undefined});
     },
   };
 }
