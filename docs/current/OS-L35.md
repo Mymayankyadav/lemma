@@ -27,4 +27,4 @@ check (
 )
 ```
 
-The connector round-tripped the original fixture with this check in disposable PGlite and PostgreSQL databases. A 65,536-byte figure also round-tripped with quoted text, a backslash, spaces and a multibyte character. The check rejected 65,537 bytes.
+The regression checks that the connector round-trips both the original fixture and a 65,536-byte figure containing quoted text, a backslash, spaces and a multibyte character. The connector must refuse a 65,537-byte figure before calling the database, and the database must reject the same oversized figure independently. All checks passed with the proposed constraint in disposable PGlite and PostgreSQL databases.
