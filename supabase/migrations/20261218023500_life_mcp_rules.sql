@@ -172,6 +172,7 @@ begin
   select k.installed_defaults_revision into installed_defaults
     from public.life_device_keys k join public.life_device_keys d
       on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
+    join public.app_devices phone on (phone.user_id,phone.id) = (k.user_id,k.app_device_id) and phone.platform = 'android'
     where k.user_id = owner_id and k.purpose = 'rules' and k.algorithm = 'p256' and k.revoked_at is null
       and d.purpose = 'device' and d.revoked_at is null and (session_phone is null or d.app_device_id = session_phone)
     order by k.created_at desc,k.id limit 1;
@@ -247,10 +248,11 @@ begin
     select k.installed_defaults_revision into enrolled_defaults
       from public.life_device_keys k join public.life_device_keys d
         on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
+      join public.app_devices phone on (phone.user_id,phone.id) = (k.user_id,k.app_device_id) and phone.platform = 'android'
       where (k.user_id,k.key_id) = (owner_id,p_key) and k.purpose = 'rules' and k.algorithm = 'p256'
         and k.revoked_at is null and d.purpose = 'device' and d.revoked_at is null
         and k.app_device_id::text = pg_catalog.split_part(p_proof->>'statement',chr(10),4)
-        and (scope = 'permanent' or d.id = current_session.device_key_id) for share of k,d;
+        and (scope = 'permanent' or d.id = current_session.device_key_id) for share of k,d,phone;
     signed := found and enrolled_defaults = pg_catalog.split_part(p_proof->>'statement',chr(10),6)
       and trusted_revision = pg_catalog.split_part(p_proof->>'statement',chr(10),5)
       and prior = pg_catalog.split_part(p_proof->>'statement',chr(10),11)
@@ -296,6 +298,7 @@ begin
     'defaultsRevision',k.installed_defaults_revision,'priorDecision',
     lemma_life.rule_choice(p_owner,p_change->>'targetKind',p_change->>'target',p_change->>'action',(p_change->>'sessionId')::uuid)->>'decision')
   from public.life_device_keys k join public.life_device_keys d on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
+  join public.app_devices phone on (phone.user_id,phone.id) = (k.user_id,k.app_device_id) and phone.platform = 'android'
   left join lemma_life.rule_policy_revisions p on p.user_id = k.user_id
   left join lemma_life.active_rule_session(p_owner) s on s.id = (p_change->>'sessionId')::uuid and s.device_key_id = d.id
   where (p_change->>'scope' = 'permanent' or s.id is not null) and (k.user_id,k.key_id) = (p_owner,p_key)

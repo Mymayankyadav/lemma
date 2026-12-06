@@ -3,6 +3,31 @@ import {createHash, ECDH, generateKeyPairSync, sign} from 'node:crypto';
 import test from 'node:test';
 import fixture from '../../../contracts/v2/device-lookup-command.fixtures.json' with {type:'json'};
 import {validLookupCommand,validLookupDeviceResult,verifyPhoneResult} from '../../../supabase/functions/mcp/life-device-result.ts';
+import {verifyEnrolledP256} from '../../../src/features/security/rules/signature.ts';
+
+test('enrolled compressed points verify on runtimes requiring an uncompressed ECDSA key', async t => {
+  const pair = generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const spki = pair.publicKey.export({format:'der',type:'spki'});
+  const point = ECDH.convertKey(spki.subarray(-65),'prime256v1',undefined,'hex','compressed');
+  const keyId = createHash('sha256').update(spki).digest('hex');
+  const message = new TextEncoder().encode('exact signed phone statement');
+  const signature = sign('sha256',message,pair.privateKey).toString('base64');
+  const compressedKeys = new WeakSet();
+  const importKey = crypto.subtle.importKey.bind(crypto.subtle);
+  const verify = crypto.subtle.verify.bind(crypto.subtle);
+  t.mock.method(crypto.subtle,'importKey',async (...args) => {
+    const key = await importKey(...args);
+    if (args[0] === 'raw' && args[1].byteLength === 33) compressedKeys.add(key);
+    return key;
+  });
+  // Deno's ring verifier rejects a retained compressed SEC1 point even though
+  // import/export accepts it. Keep real ECDSA verification for normalized keys.
+  t.mock.method(crypto.subtle,'verify',async (algorithm,key,...args) =>
+    !compressedKeys.has(key) && verify(algorithm,key,...args));
+  assert.equal(await verifyEnrolledP256(point,keyId,signature,message),true);
+  assert.equal(await verifyEnrolledP256(point,keyId,signature,new TextEncoder().encode('changed statement')),false);
+  assert.equal(await verifyEnrolledP256(point,'0'.repeat(64),signature,message),false);
+});
 
 test('lookup device commands and results conform to the additive v2 contract',() => {
   for (const value of fixture.valid) assert.equal(validLookupCommand(value),true);
