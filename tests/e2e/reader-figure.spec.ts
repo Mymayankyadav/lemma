@@ -108,7 +108,7 @@ test.describe('reader figure kit', () => {
   test('the slider keyboard reaches the next step or endpoint from on- and off-step values', async ({ page }) => {
     await open(page)
     const amount = page.getByRole('slider', { name: 'Amount' })
-    for (const [initial, key, expected, step = '0.5', min = '0'] of [
+    for (const [initial, key, expected, step = '0.5', min = '0', initialText = initial] of [
       ['0.8', 'ArrowRight', '1'],
       ['0.6', 'ArrowLeft', '0.5'],
       ['0.4', 'ArrowUp', '0.5'],
@@ -121,14 +121,55 @@ test.describe('reader figure kit', () => {
       ['0', 'ArrowLeft', '-0.3', '0.3', '-0.9'],
       ['0.47', 'ArrowRight', '0.57', '0.1', '0.17'],
       ['0.28', 'ArrowLeft', '0.13', '0.15', '-0.17'],
+      ['0.1+0.2', 'ArrowLeft', '0.2', '0.1', '0', '0.3'],
+      ['0.7-0.4', 'ArrowRight', '0.4', '0.1', '0', '0.3'],
+      ['0.8-0.5', 'ArrowLeft', '0.2', '0.1', '-0.2', '0.3'],
+      ['0.1+0.2-0.3', 'ArrowLeft', '-0.1', '0.1', '-0.1', '5.5511151e-17'],
+      ['0.299', 'ArrowRight', '0.3', '0.1'],
     ]) {
       await page.evaluate(spec => window.showReaderFigure(spec), {
         ...fixtures.valid[2],
         parameters: [{ id: 'amount', label: 'Amount', min, max: '1', step, initial }],
       })
-      await expect(amount).toHaveAttribute('aria-valuetext', initial)
+      await expect(amount).toHaveAttribute('aria-valuetext', initialText)
       await amount.press(key)
       await expect(amount).toHaveAttribute('aria-valuetext', expected)
+    }
+  })
+
+  test('opposite slider arrows return to the same decimal tick', async ({ page }) => {
+    await open(page)
+    const amount = page.getByRole('slider', { name: 'Amount' })
+    const start = page.getByRole('button', { name: 'Start tick' })
+    const next = page.getByRole('button', { name: 'Next tick' })
+    let seed = 3101
+    function sample(limit: number) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      return Math.floor(seed / 2 ** 32 * limit)
+    }
+    const cases = [[17, 10, 3, 2], ...Array.from({ length: 24 }, () => [
+      sample(401) - 200, sample(99) + 1, sample(11), sample(6) + 1,
+    ])]
+    for (const [minimum, spacing, index, decimals] of cases) {
+      const decimal = (units: number) => (units / 10 ** decimals).toFixed(decimals)
+      const initial = decimal(minimum + index * spacing)
+      const following = decimal(minimum + (index + 1) * spacing)
+      await page.evaluate(spec => window.showReaderFigure(spec), {
+        ...fixtures.valid[2],
+        parameters: [{ id: 'amount', label: 'Amount', min: decimal(minimum), max: decimal(minimum + 12 * spacing),
+          step: decimal(spacing), initial }],
+        chips: [
+          { label: 'Start tick', values: [{ parameter: 'amount', value: initial }] },
+          { label: 'Next tick', values: [{ parameter: 'amount', value: following }] },
+        ],
+      })
+      await expect(start).toHaveAttribute('aria-pressed', 'true')
+      await amount.press('ArrowRight')
+      await expect(amount).toHaveValue(String(index + 1))
+      await expect(next).toHaveAttribute('aria-pressed', 'true')
+      await amount.press('ArrowLeft')
+      await expect(amount).toHaveValue(String(index))
+      await expect(start).toHaveAttribute('aria-pressed', 'true')
     }
   })
 
