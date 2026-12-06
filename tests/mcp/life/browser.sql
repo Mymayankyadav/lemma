@@ -241,6 +241,20 @@ select life_test.ok((notice->'tokens') @> '[{"token":"browser-session-fixture-to
   cross join lateral public.life_push_request(owner,requests.id) as n(notice);
 select life_test.ok(not (public.life_push_request(owner,:'drive_request') ? 'tokens'),
   'an explicit start continues to use owner notification recipients') from relay_test;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(requests @> jsonb_build_array(
+    jsonb_build_object('id',:'drive_request','flow','chat_start','task','Read the sample'),
+    jsonb_build_object('id',:'attach_request','flow','attach','attachSessionId',browser,'task','Read the sample'),
+    jsonb_build_object('id',:'active_request','flow','attach','attachSessionId',:'active_browser','task','Read the sample'))
+  and not exists (select 1 from jsonb_array_elements(requests) p where p ?| array['attachCode','attachRef','attach_ref']
+    or (p->>'id' = :'drive_request' and p ? 'attachSessionId')),
+  'same-task approvals identify the exact attachment flow and exclude attach codes')
+  from relay_test cross join lateral public.life_phone_pending_access(phone) as pending(requests);
+select life_test.ok(not exists (select 1 from jsonb_array_elements(public.life_phone_pending_access(:'other_browser_phone')) p
+    where p->>'id' in (:'attach_request',:'active_request')),
+  'another phone cannot see the exact attach sessions');
+set local role service_role;
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-131"}')#>>'{requestId}' = :'active_request',
   'retrying the same current code reuses its approval');
 
@@ -387,6 +401,46 @@ select life_test.ok(pg_temp.browser_release(call_key)#>>'{value,session}' = brow
 select life_test.ok((select count(*) from public.life_grant_uses a where a.request_key = f.call_key) = 1,
   'successful attach is audited once') from relay_test f;
 select life_test.ok(pg_temp.browser_release(call_key)->>'code' = 'expired','result cannot be released twice') from relay_test;
+savepoint history_result_bounds;
+reset role;
+do $$
+declare
+  fixture relay_test;
+  call_id uuid;
+  item_count integer;
+  payload jsonb;
+  response jsonb;
+begin
+  select * into strict fixture from relay_test;
+  foreach item_count in array array[1,2] loop
+    call_id := gen_random_uuid();
+    payload := jsonb_build_object('kind','history','items',(
+      select jsonb_agg(jsonb_build_object('tab_ref','history-' || n,'title','Public page ' || n))
+        from generate_series(1,item_count) as n
+    ));
+    perform life_test.ok(pg_temp.browser_begin(call_id,'history','{"limit":1}')#>>'{command,args,limit}' = '1',
+      'the queued History command retains the requested entry limit');
+    perform life_test.ok(pg_temp.complete_browser(call_id,payload),
+      'the service fake phone records the History reply for release validation');
+    response := pg_temp.browser_release(call_id);
+    if item_count = 1 then
+      perform life_test.ok(response#>'{value,payload}' = payload,'an in-limit History reply is released');
+    else
+      perform life_test.ok(response = '{"code":"refused"}',
+        'the transaction withholds an oversized stored History reply even with a successful Edge validation flag');
+    end if;
+    perform life_test.ok((select count(*) = 1 from public.life_grant_uses u
+        where (u.user_id,u.request_key) = (fixture.owner,call_id))
+      and exists (select 1 from public.life_grant_uses u join lemma_life.mcp_call_details d using (user_id,request_key)
+        where (u.user_id,u.request_key,d.tool,d.operation) = (fixture.owner,call_id,'browser_read','history')
+          and u.decision = case when item_count = 1 then 'served' else 'denied' end
+          and d.outcome = case when item_count = 1 then 'done' else 'refused' end),
+      'each History result has one committed receipt with its actual release outcome');
+  end loop;
+end
+$$;
+rollback to savepoint history_result_bounds;
+release savepoint history_result_bounds;
 select life_test.ok(pg_temp.browser_begin(history_key,'history','{}') ? 'command',
   'the owner history opt-in authorizes a history command') from relay_test;
 reset role;

@@ -63,6 +63,7 @@ create table browser_calls (
   step_kinds text[] not null default '{}' check (cardinality(step_kinds) <= 5
     and step_kinds <@ array['navigate','click','fill_text','select','scroll']),
   allow_history boolean not null default false,
+  history_limit integer check (history_limit between 1 and 20),
   released_at timestamptz,
   primary key (user_id,request_key),
   foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade,
@@ -411,16 +412,17 @@ begin
     update lemma_life.browser_bindings set snapshot_ref = null,snapshot_targets = '{}'::jsonb
       where (user_id,session_id) = (p_owner,chosen_session);
   end if;
+  if p_op = 'history' then args := jsonb_build_object('limit',coalesce(args->'limit','20'::jsonb)); end if;
   insert into public.life_device_commands(user_id,device_id,generation,session_id,grant_id,correlation_id,
     protocol_version,kind,args,issued_at,expires_at)
     values (p_owner,session.device_id,policy.generation,case when p_op <> 'attach' then chosen_session end,
       checked_grant,p_request_key::text,1,p_op,args,launched_at,command_expires) returning * into command;
   insert into lemma_life.browser_calls(user_id,request_key,command_id,session_id,client_id,calling_session,scope,grant_id,
-    attachment_version,tool,operation,allow_history,step_kinds)
+    attachment_version,tool,operation,allow_history,step_kinds,history_limit)
     values (p_owner,p_request_key,command.id,chosen_session,actor.id,p_auth_session,scope_name,checked_grant,attachment_version,
       p_tool,p_op,coalesce(code.allow_history,false) and session.allow_history,case when p_op = 'act' then array(
         select wire->>'kind' from jsonb_array_elements(args->'steps') with ordinality as step(wire,position) order by position
-      ) else '{}'::text[] end);
+      ) else '{}'::text[] end,case when p_op = 'history' then (args->>'limit')::integer end);
   return jsonb_build_object('command',jsonb_strip_nulls(jsonb_build_object('kind',p_op,'command_id',command.id,
     'device_id',command.device_id,'correlation_id',command.correlation_id,'session_id',command.session_id,
     'issued_at',to_char(command.issued_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
@@ -512,6 +514,11 @@ begin
       and date_trunc('second',r.completed_at) = p_completed_at;
     if not found then
       outcome := case when session.state in ('paused','handed_over') then session.state else 'expired' end;
+    elsif device_result.outcome = 'done' and call.operation = 'history' then
+      -- Keep the requested bound even after expired command arguments are scrubbed.
+      if call.history_limit is null or device_result.payload->>'kind' is distinct from 'history'
+        or jsonb_typeof(device_result.payload->'items') is distinct from 'array' then outcome := 'refused';
+      elsif jsonb_array_length(device_result.payload->'items') > call.history_limit then outcome := 'refused'; end if;
     elsif device_result.outcome = 'done' and call.operation = 'attach' then
       if device_result.payload->>'session_id' is distinct from call.session_id::text then outcome := 'refused';
       elsif exists (select 1 from public.life_browser_sessions s where (s.user_id,s.id) = (p_owner,call.session_id)

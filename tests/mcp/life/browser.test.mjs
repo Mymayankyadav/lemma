@@ -101,6 +101,55 @@ test('select forwards an opaque option reference through the supervised phone re
   assert.deepEqual(result,{code:'stale_ref'});
 });
 
+test('History signatures and the releasing transaction enforce the requested entry limit', async () => {
+  const command = {...attach,kind:'history',session_id:session,args:{limit:1}};
+  assert.equal(validDeviceCommand(command),true);
+  const pair = generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const spki = pair.publicKey.export({format:'der',type:'spki'});
+  const authority = {command,keyId:createHash('sha256').update(spki).digest('hex'),
+    publicKey:ECDH.convertKey(spki.subarray(-65),'prime256v1',undefined,'hex','compressed')};
+  const uuidBytes = id => Buffer.from(id.replaceAll('-',''),'hex');
+  const prefix = Buffer.concat([
+    Buffer.from('lemma.a5.local\0','ascii'),Buffer.of(1,1,0,0,0,120),
+    Buffer.from('lemma.device-result.v1\0','ascii'),uuidBytes(caller.owner),uuidBytes(command.device_id),
+    uuidBytes(command.command_id),Buffer.of(1),uuidBytes(command.session_id),
+  ]);
+  for (const count of [0,1,2]) {
+    const wire = {...results.valid[0],command_id:command.command_id,outcome:'done',payload:{kind:'history',
+      items:Array.from({length:count},(_,index) => ({tab_ref:`history-${index}`,title:`Public page ${index}`}))}};
+    assert.equal(validDeviceResult(wire),true,'each reply fits the shared wire schema');
+    const exact = JSON.stringify(wire);
+    const signature = sign('sha256',Buffer.concat([prefix,createHash('sha256').update(exact).digest()]),pair.privateKey).toString('base64');
+    const verified = await verifyPhoneResult(caller.owner,authority,exact,signature);
+    const accepted = count <= command.args.limit;
+    assert.equal(verified !== null,accepted);
+    if (accepted) assert.deepEqual(verified.payload,wire.payload);
+
+    const requestKey = crypto.randomUUID();
+    const calls = [];
+    const releases = [];
+    const db = {async rpc(name,args) {
+      calls.push(name);
+      if (name === 'life_browser_begin') {
+        assert.deepEqual(args.p_args,{limit:1});
+        return {data:{command},error:null};
+      }
+      if (name === 'life_browser_poll') return {data:{state:'result',result:wire},error:null};
+      assert.equal(name,'life_browser_release');
+      assert.equal(args.p_request_key,requestKey);
+      assert.equal(args.p_valid,accepted);
+      assert.equal(args.p_completed_at,accepted ? wire.completed_at : null);
+      releases.push(args);
+      return {data:accepted ? {value:{status:'done',payload:wire.payload}} : {code:'refused'},error:null};
+    }};
+    const response = await relayBrowser(db,caller,requestKey,'browser_read',{op:'history',session,limit:1},
+      new AbortController().signal,{now:()=>0,wait:async()=>{assert.fail('a completed reply needs no wait');}});
+    assert.deepEqual(calls,['life_browser_begin','life_browser_poll','life_browser_release']);
+    assert.equal(releases.length,1);
+    assert.deepEqual(response,accepted ? {value:{status:'done',payload:wire.payload,untrusted:true}} : {code:'refused'});
+  }
+});
+
 test('phone outcomes are collected and released through the transaction', async () => {
   for (const outcome of ['done','refused','waiting_for_owner','handed_over','paused','stale_ref']) {
     const {db,seen,tick}=dbFixture({outcome});
