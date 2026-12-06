@@ -40,22 +40,26 @@ export function createPlanCommands({command, identity, newId}: Dependencies) {
     }
     const work = previous ?? {input: serialized, command: structuredClone(make())};
     pending.set(scopedKey, work);
+    const settle = () => {
+      // An original request can finish after its retry and a newer command have started.
+      if (pending.get(scopedKey) === work) pending.delete(scopedKey);
+    };
     let receipt: ReaderReceipt;
     try {
       receipt = await command(work.command);
     } catch (error) {
       // A rejected command did not commit. Let the user correct its input.
-      if (!isUncertainPlanSave(error)) pending.delete(scopedKey);
+      if (!isUncertainPlanSave(error)) settle();
       throw error;
     }
     account.verify();
     if (receipt.status === 'conflict') {
-      pending.delete(scopedKey);
+      settle();
       throw new PlanSaveConflictError();
     }
     const changed = receipt.changed.find(row => !row.resource || row.resource === work.command.resource);
     if (!changed) throw new Error('The save could not be confirmed. Refresh the plan before continuing.');
-    pending.delete(scopedKey);
+    settle();
     return changed;
   }
 

@@ -15,7 +15,7 @@ import {
 } from './planData';
 import {isUncertainPlanSave, PlanSaveConflictError} from './planCommands';
 import {QuickCheck} from './QuickCheck';
-import {isCheckAnswerCorrect, makeCheckParagraphLinks} from './quickCheckModel';
+import {cacheCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks} from './quickCheckModel';
 import './plan.css';
 
 type CrashPlanData = Awaited<ReturnType<typeof loadCrashPlanData>>;
@@ -156,6 +156,13 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
   // Reading updates a separate cache. Always load its latest progress on return to the plan.
   const dataQuery = useQuery({queryKey: dataKey, queryFn: () => loadCrashPlanData(book), staleTime: 0, refetchOnMount: 'always'});
   const data = dataQuery.data;
+  const observedBookProgress = useRef(book.progress);
+  useEffect(() => {
+    if (observedBookProgress.current === book.progress) return;
+    observedBookProgress.current = book.progress;
+    // A reader save can finish after navigation and after this screen's first progress read.
+    void queryClient.invalidateQueries({queryKey: dataKey});
+  }, [book.progress, dataKey, queryClient]);
   const [now, setNow] = useState(Date.now);
   const [creating, setCreating] = useState(false);
   const [selection, setSelection] = useState<{planId: string; blockId: string} | null>(null);
@@ -314,9 +321,7 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
     const previous = queryClient.getQueryData<ReaderCheckAnswer[]>(answerKey)?.find(row => row.question_id === questionId);
     try {
       const saved = await saveCrashPlanAnswer(book.id, check.id, questionId, answer, previous);
-      queryClient.setQueryData<ReaderCheckAnswer[]>(answerKey, current => [
-        ...(current ?? []).filter(row => row.question_id !== questionId), saved,
-      ]);
+      queryClient.setQueryData<ReaderCheckAnswer[]>(answerKey, current => cacheCheckAnswer(current, saved));
     } catch (error) {
       if (error instanceof PlanSaveConflictError || (error instanceof LemmaError && error.code === 'conflict')) {
         await queryClient.invalidateQueries({queryKey: answerKey});

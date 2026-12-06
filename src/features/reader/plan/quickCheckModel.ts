@@ -1,10 +1,20 @@
 import type {ReaderCheckAnswer, ReaderQuestion, ReaderQuoteAnchor} from '../../../data/reader';
 import type {ReaderBlock} from '../../../reader/doc';
-import {plainText} from '../../../reader/doc/document';
+import {DocumentBuilder, plainText} from '../../../reader/doc/document';
+import {buildMarkdown} from '../../../reader/doc/markdown';
 import {matchingQuoteOffsets} from '../shared/readingContent';
 import {sectionPath, type ReadingLayer} from '../shared/readingModel';
 
 export type CheckAnswer = ReaderCheckAnswer['answer'];
+
+export function cacheCheckAnswer(previous: ReaderCheckAnswer[] | undefined, saved: ReaderCheckAnswer): ReaderCheckAnswer[] {
+  const sameQuestion = (row: ReaderCheckAnswer) => row.source_id === saved.source_id &&
+    row.check_id === saved.check_id && row.question_id === saved.question_id;
+  const observed = previous?.find(sameQuestion);
+  // An operation replay returns its original receipt, even after another answer was saved.
+  if (observed && observed.version >= saved.version) return previous!;
+  return [...(previous ?? []).filter(row => !sameQuestion(row)), saved];
+}
 
 const normalized = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
 
@@ -122,18 +132,27 @@ function bestHit(hits: Iterable<Hit>, preferredLayer: ReadingLayer, page?: numbe
 
 /** Stored anchors can quote source markup while the reader indexes its rendered inline text. */
 function sourceQuoteText(source: string) {
+  if (!source) return '';
   const literals: string[] = [];
   const protect = (text: string) => `\uE000${literals.push(text) - 1}\uE001`;
-  // Keep math subscripts, case and code punctuation intact while removing prose emphasis.
-  let text = source.replace(/(`+)([\s\S]*?)\1|\$\$([\s\S]+?)\$\$|\$((?:\\.|[^$\n])+)\$|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]/g,
-    (_match, _ticks, code, display, math, paren, bracket) => protect(code ?? display ?? math ?? paren ?? bracket));
-  text = text.replace(/\[([^\]]+)\]\([^\n)]*\)/g, '$1')
-    .replace(/\\(?:textbf|textit|emph|texttt)\{([^{}]*)\}/g, '$1')
-    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2')
-    .replace(/\*(?=\S)([^*]*?\S)\*/g, '$1')
-    .replace(/(^|[^\p{L}\p{N}_])_(?=\S)([^_]*?\S)_(?=$|[^\p{L}\p{N}_])/gu, '$1$2')
-    .replace(/\\([*_`[\]{}])/g, '$1');
-  return text.replace(/\uE000(\d+)\uE001/g, (_match, index) => literals[Number(index)]);
+  // Translate source TeX prose to Markdown, preserving code and math verbatim.
+  const protectedSource = source.replace(/(`+)([\s\S]*?)\1|\$\$([\s\S]+?)\$\$|\$((?:\\.|[^$\n])+)\$|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]/g,
+    (match, _ticks, _code, _display, _math, paren, bracket) => protect(
+      paren !== undefined ? `$${paren}$` : bracket !== undefined ? `$$${bracket}$$` : match));
+  const markdown = protectedSource.replace(/\\(textbf|textit|emph|texttt)\{([^{}]*)\}/g, (_match, kind, value) => {
+    const marker = kind === 'textbf' ? '**' : kind === 'texttt' ? '`' : '*';
+    return marker + value + marker;
+  }).replace(/\uE000(\d+)\uE001/g, (_match, index) => literals[Number(index)]);
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown(markdown, builder);
+  const stack = [...builder.finish().sections].reverse();
+  const blocks: ReaderBlock[] = [];
+  while (stack.length) {
+    const section = stack.pop()!;
+    blocks.push(...section.blocks);
+    stack.push(...[...section.children].reverse());
+  }
+  return indexSection({sectionId: 'quote', blocks}).body;
 }
 
 /** Resolve a stored quote to the same block anchor the ordinary reading view renders. */

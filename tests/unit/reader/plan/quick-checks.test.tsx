@@ -6,7 +6,7 @@ import type {ReaderCheck, ReaderCheckAnswer, ReaderCommand, ReaderQuestion} from
 import {QuickCheck} from '../../../../src/features/reader/plan/QuickCheck';
 import {createPlanCommands} from '../../../../src/features/reader/plan/planCommands';
 import {
-  canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks, type CheckAnswer,
+  cacheCheckAnswer, canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks, type CheckAnswer,
 } from '../../../../src/features/reader/plan/quickCheckModel';
 import type {ReaderBlock} from '../../../../src/reader/doc';
 
@@ -57,6 +57,25 @@ it('resolves source formatting against the exact rendered paragraph and keeps ma
     .toBe('/read/book/section?layer=original&anchor=index');
   expect(link({...one, anchor: {exact: 'The _value_ of **$x_1$** is $A_B$.', prefix: '', suffix: ''}}))
     .toBe('/read/book/section?layer=original&anchor=subscript');
+});
+
+it('uses the reader parser for a connector quote with a parenthesized URL or padded code', () => {
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', blocks: [
+    p('definition', 'See the definition for details.'), p('run', 'Run check.'),
+  ]}]);
+  expect(link({...one, anchor: {exact: 'See [the definition](<https://en.wikipedia.org/wiki/Ring_(mathematics)>) for details.', prefix: '', suffix: ''}}))
+    .toBe('/read/book/section?layer=original&anchor=definition');
+  expect(link({...one, anchor: {exact: 'Run ` check `.', prefix: '', suffix: ''}}))
+    .toBe('/read/book/section?layer=original&anchor=run');
+});
+
+it('does not replace a newer wrong answer with a correct answer from an older operation receipt', () => {
+  const newer: ReaderCheckAnswer = {id: 'answer', source_id: 'book', check_id: 'check', question_id: one.id, version: 9, answer: 'B'};
+  const previous = [newer];
+  const replay = cacheCheckAnswer(previous, {...newer, version: 7, answer: 'A'});
+  expect(replay).toBe(previous);
+  expect(isCheckAnswerCorrect(one, replay[0].answer)).toBe(false);
+  expect(cacheCheckAnswer(previous, {...newer, version: 10, answer: 'A'})[0].answer).toBe('A');
 });
 
 it('uses page and Unicode offset to select the cited paragraph and leaves ambiguous quotes unresolved', () => {

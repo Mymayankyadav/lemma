@@ -162,3 +162,82 @@ test('immediately reflects a section finished in the reading view and preserves 
   await expect(formula).toContainText('Done');
   expect(fixture.plans.get(planId)?.blocks.find(block => block.id === fixture.formula.id)?.state).toBe('done');
 });
+
+test('reflects a reading save that finishes after the plan has already reopened', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000901';
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
+    minutes: 120, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [{
+      id: fixture.formula.id, title: fixture.formula.title, section_ids: [fixture.formula.id], minutes: 45, state: 'doing',
+    }]});
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(started);
+  let release!: () => void;
+  let requested!: () => void;
+  const gate = new Promise<void>(resolve => {release = resolve;});
+  const requestStarted = new Promise<void>(resolve => {requested = resolve;});
+  await page.route('**/rest/v1/rpc/reader_command', async route => {
+    const {p} = route.request().postDataJSON();
+    if (p.resource === 'reader_progress' && p.target.section_id === fixture.formula.id && p.patch.status === 'done') {
+      requested();
+      await gate;
+    }
+    return route.fallback();
+  });
+  await page.goto(readerUrl(fixture.ids.latex, fixture.formula.id, `?plan=1&planId=${planId}`));
+  const block = page.getByRole('region', {name: 'Study blocks'}).getByRole('listitem');
+  await block.getByRole('link', {name: 'Read Original'}).click();
+  await page.getByRole('button', {name: 'Finish section'}).click();
+  await requestStarted;
+  const initialRead = page.waitForResponse(response => response.request().method() === 'GET' &&
+    new URL(response.url()).pathname.endsWith('/reader_progress'));
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  await initialRead;
+  await expect(page.getByRole('button', {name: 'Replan'})).toBeEnabled();
+  await expect(block).toContainText('Current block');
+  release();
+  await expect(block).toContainText('Done');
+  await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('done');
+});
+
+test('replaying an old answer receipt preserves the newer answer and does not finish its block', async ({context}) => {
+  const fixture = await crashPlanFixture({failAnswerResponseFor: 'loop'});
+  const page = await newReaderPage(context, fixture);
+  const started = testTime();
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, '?plan=1'));
+  await page.getByLabel('Link to exam').selectOption(fixture.exam.id);
+  await page.getByRole('button', {name: 'Build plan'}).click();
+  const several = page.getByRole('group', {name: checkPrompts.several});
+  await several.getByRole('checkbox', {name: 'Positive double loop'}).check();
+  await several.getByRole('checkbox', {name: 'Positive loop', exact: true}).check();
+  await several.getByRole('button', {name: 'Check answer'}).click();
+  const short = page.getByRole('group', {name: checkPrompts.short});
+  await short.getByRole('textbox', {name: 'Short answer'}).fill('Winding number');
+  await short.getByRole('button', {name: 'Check answer'}).click();
+  await expect(page.getByText('Correct.', {exact: true})).toHaveCount(2);
+  const one = page.getByRole('group', {name: checkPrompts.one});
+  await one.getByRole('radio', {name: 'Two', exact: true}).check();
+  await one.getByRole('button', {name: 'Check answer'}).click();
+  await expect(one.getByRole('button', {name: 'Retry answer'})).toBeVisible();
+  const key = [...fixture.answers.keys()].find(key => key.endsWith(':loop'))!;
+  const committed = fixture.answers.get(key)!;
+  // A second device saves a later, wrong answer while the first device still awaits its old receipt.
+  fixture.answers.set(key, {...committed, answer: 'One', version: committed.version + 1000});
+  await page.getByRole('link', {name: 'Back to reading'}).click();
+  await page.clock.setFixedTime(started + 31_000);
+  const refreshed = page.waitForResponse(response => response.request().method() === 'GET' &&
+    new URL(response.url()).pathname.endsWith('/reader_check_answers'));
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  expect(await (await refreshed).json()).toContainEqual(expect.objectContaining({question_id: 'loop', answer: 'One'}));
+  await one.getByRole('button', {name: 'Retry answer'}).click();
+  await expect(one.getByRole('radio', {name: 'One', exact: true})).toBeChecked();
+  await expect(page.getByText('Incorrect.', {exact: true})).toBeVisible();
+  await expect(page.getByText('Correct.', {exact: true})).toHaveCount(2);
+  const writes = fixture.writes.filter(write => write.resource === 'reader_check_answers' && write.target.question_id === 'loop');
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toEqual(writes[1]);
+  expect([...fixture.progress.values()].some(row => row.status === 'done')).toBe(false);
+  expect([...fixture.plans.values()][0].blocks.find(block => block.section_ids.includes(fixture.winding.id))?.state).toBe('doing');
+});

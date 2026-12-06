@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
-import {registerHooks} from 'node:module';
+import {createRequire, registerHooks} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import test from 'node:test';
 
 // Node 24 strips the repository's TypeScript. Resolve its bundler-style imports
-// so the same pure modules can also be checked when frontend packages cannot be installed.
+// so the same modules can also be checked with existing packages supplied through NODE_PATH.
+const require = createRequire(import.meta.url);
+const markedUrl = pathToFileURL(require.resolve('marked')).href;
 registerHooks({resolve(specifier, context, nextResolve) {
+  if (specifier === 'marked') return nextResolve(markedUrl, context);
   if (specifier.startsWith('.') && context.parentURL?.startsWith('file:')) {
     const source = new URL(specifier + '.ts', context.parentURL);
     if (existsSync(source)) return nextResolve(source.href, context);
@@ -18,7 +22,7 @@ const {buildPlanBlocks, replanBlocks, planBudget, planReadingLayer, applyPlanPro
 const {createPlanCommands} = await import('../../src/features/reader/plan/planCommands.ts');
 const {LemmaError} = await import('../../src/data/api.ts');
 const {examSectionIds} = await import('../../src/features/reader/plan/examSections.ts');
-const {canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks} =
+const {cacheCheckAnswer, canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks} =
   await import('../../src/features/reader/plan/quickCheckModel.ts');
 
 const id = n => '88888888-8888-4888-8888-' + String(n).padStart(12, '0');
@@ -343,4 +347,54 @@ test('a definitive command rejection permits a corrected plan and answer without
     await fixture.service.answer(id(90), id(500), 'q1', 'B');
     assert.equal(fixture.sent[3].patch.answer, 'B');
   }
+});
+
+test('an old create response cannot clear a newer create awaiting confirmation', async () => {
+  let releaseFirst, releaseSecond;
+  const firstReply = new Promise(resolve => {releaseFirst = resolve;});
+  const secondReply = new Promise(resolve => {releaseSecond = resolve;});
+  const fixture = storeFixture(async (command, attempt) => {
+    if (attempt === 1) await firstReply;
+    if (attempt === 3) {
+      await secondReply;
+      throw new Error('Second response lost after commit');
+    }
+    return success(command, attempt === 1 || attempt === 2 ? 11 : 12);
+  });
+  const first = fixture.service.create(id(90), draft());
+  await fixture.service.pendingPlan(id(90)).retry();
+  const nextDraft = {...draft(), minutes: 90};
+  const second = fixture.service.create(id(90), nextDraft);
+  releaseFirst();
+  await first;
+  assert.ok(fixture.service.pendingPlan(id(90)), 'the later envelope must survive the earlier response');
+  releaseSecond();
+  await assert.rejects(second, /Second response lost/);
+  await fixture.service.create(id(90), nextDraft);
+  assert.deepEqual(fixture.sent[2], fixture.sent[3]);
+  assert.equal(new Set(fixture.sent.map(command => command.operationId)).size, 2);
+  assert.equal(new Set(fixture.sent.map(command => command.target.id)).size, 2);
+});
+
+test('an old answer receipt preserves a newer saved answer and its incorrect grading state', () => {
+  const response = {id: id(700), source_id: id(90), check_id: id(500), question_id: 'q1', answer: 'B', version: 7};
+  const newer = {...response, answer: 'A', version: 9};
+  const existing = [newer];
+  const merged = cacheCheckAnswer(existing, response);
+  assert.equal(merged, existing);
+  assert.equal(isCheckAnswerCorrect(question('mcq', 'B'), merged[0].answer), false);
+  assert.equal(cacheCheckAnswer(existing, {...response, version: 10})[0].answer, 'B');
+  assert.equal(cacheCheckAnswer(existing, {...response, version: 9}), existing);
+});
+
+test('connector Markdown links and padded code resolve through the reader parser to exact paragraphs', () => {
+  const link = makeCheckParagraphLinks(id(90), [{sectionId: id(1), blocks: [
+    {id: 'definition', type: 'paragraph', content: [{type: 'text', text: 'See '},
+      {type: 'link', href: 'https://en.wikipedia.org/wiki/Ring_(mathematics)', content: [{type: 'text', text: 'the definition'}]},
+      {type: 'text', text: ' for details.'}]},
+    {id: 'run', type: 'paragraph', content: [{type: 'text', text: 'Run '}, {type: 'code', text: 'check'}, {type: 'text', text: '.'}]},
+  ]}]);
+  const quote = exact => question('mcq', 'A', {exact, prefix: '', suffix: ''});
+  assert.match(link(quote('See [the definition](<https://en.wikipedia.org/wiki/Ring_(mathematics)>) for details.')), /anchor=definition$/);
+  assert.match(link(quote('Run ` check `.')), /anchor=run$/);
 });

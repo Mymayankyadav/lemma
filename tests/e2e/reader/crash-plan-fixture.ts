@@ -15,7 +15,9 @@ function rows(route: Route, data: unknown[]) {
   return route.fulfill({json: single ? data[0] ?? null : data});
 }
 
-export async function crashPlanFixture({failCreateResponse = false}: {failCreateResponse?: boolean} = {}) {
+export async function crashPlanFixture({failCreateResponse = false, failAnswerResponseFor = ''}: {
+  failCreateResponse?: boolean; failAnswerResponseFor?: string;
+} = {}) {
   const book = await readerFixture();
   const formula = book.sections.find(section => section.anchor === 'sec:formula')!;
   const minutes = new Map([
@@ -32,6 +34,7 @@ export async function crashPlanFixture({failCreateResponse = false}: {failCreate
   const receipts = new Map<string, ReaderReceipt>();
   let nextVersion = 10;
   let missingReply = failCreateResponse;
+  let missingAnswerReply = failAnswerResponseFor;
   const quote = {exact: crashParagraph, prefix: '', suffix: ''};
   const exam = {id: id(1), title: 'Complex Analysis final', status: 'planned', starts_at: '2027-02-01T10:00:00.000Z',
     blueprint: [{key: 'winding', section: 'sec:winding', title: 'The winding number', marks: 10}]};
@@ -102,6 +105,10 @@ export async function crashPlanFixture({failCreateResponse = false}: {failCreate
         if (missingReply && p.resource === 'reader_plans' && p.operation === 'create') {
           missingReply = false;
           return route.fulfill({status: 503, json: {message: 'Connection interrupted while saving'}});
+        }
+        if (p.resource === 'reader_check_answers' && p.target.question_id === missingAnswerReply) {
+          missingAnswerReply = '';
+          return route.fulfill({status: 503, json: {message: 'Connection interrupted while saving the answer'}});
         }
         return route.fulfill({json: receipt});
       }
