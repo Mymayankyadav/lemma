@@ -1,6 +1,6 @@
 import type {ReaderBlock, ReaderDocument, ReaderInline} from '../../../reader/doc';
 import {plainText} from '../../../reader/doc/document';
-import {bookReferences, indexedSectionBlocks, indexOriginal} from '../shared/documentModel';
+import {bookReferences, documentBlocks, indexedSectionBlocks, indexOriginal} from '../shared/documentModel';
 import type {ReadingBlocksContent} from '../shared/readingContent';
 import {indexSections, type ReaderBook} from '../shared/readingModel';
 import {isSearchTex, localSearchLabels, numberedHeadingAnchor, searchSpans, taggedEquationAnchor, type ReaderSearchHit, type SearchSpan} from './search';
@@ -21,6 +21,8 @@ export function originalDocumentSearchHits(book: ReaderBook, document: ReaderDoc
 }
 
 type MathEdges = {firstMath?: boolean; lastMath?: boolean};
+type SearchPart = {block: ReaderBlock; text: string; tex?: boolean; fragment?: boolean} & MathEdges;
+type SearchCorpus = {text: string; parts: (SearchPart & SearchSpan)[]};
 
 function inlineText(inlines: ReaderInline[], boundaries: boolean, edges: MathEdges = {}): string {
   if (!boundaries) return plainText(inlines);
@@ -64,7 +66,7 @@ function inlineMath(inlines: ReaderInline[]): string[] {
   });
 }
 
-function* searchableBlocks(blocks: ReaderBlock[], boundaries: boolean): Generator<{block: ReaderBlock; text: string; tex?: boolean; fragment?: boolean} & MathEdges> {
+function* searchableBlocks(blocks: ReaderBlock[], boundaries: boolean): Generator<SearchPart> {
   for (const block of blocks) {
     const edges: MathEdges = {};
     const text = ownText(block, boundaries, edges);
@@ -86,6 +88,52 @@ function* searchableBlocks(blocks: ReaderBlock[], boundaries: boolean): Generato
   }
 }
 
+function appendSearchPart(corpus: SearchCorpus, part: SearchPart, boundaries: boolean) {
+  if (part.fragment || !part.text) return;
+  const last = corpus.parts.at(-1);
+  if (last) corpus.text += boundaries && (part.block.type === 'equation' || last.block.type === 'equation' ||
+    part.firstMath && last.lastMath) ? '\0' : ' ';
+  const start = corpus.text.length;
+  corpus.text += part.text;
+  corpus.parts.push({...part, start, end: corpus.text.length});
+}
+
+/** Match the visible context of a page quote to a block from the full Original. */
+export function originalPageMatcher(page: ReaderDocument, quote: string, cutBefore: boolean, cutAfter: boolean) {
+  const boundaries = isSearchTex(quote);
+  const corpus: SearchCorpus = {text: '', parts: []};
+  for (const part of searchableBlocks(documentBlocks(page), boundaries)) appendSearchPart(corpus, part, boundaries);
+  const matches = corpus.parts.filter(({text, tex}) => searchSpans(text, quote, undefined, tex, 1).length);
+  if (matches.length > 1) return;
+  let first = corpus.parts.indexOf(matches[0]), last = first;
+  if (first < 0) {
+    const [span, duplicate] = searchSpans(corpus.text, quote, undefined, boundaries, 2);
+    if (!span || duplicate) return;
+    first = corpus.parts.findIndex(({start, end}) => start <= span.start && span.start < end);
+    last = corpus.parts.findIndex(({start, end}) => start < span.end && span.end <= end);
+    if (first < 0 || last < first) return;
+  }
+  const normalize = (text: string) => text.normalize('NFC').trim().replace(/\s+/gu, ' ');
+  const evidence = corpus.parts.slice(first, last + 1).map(({block, text}) => ({type: block.type, text: normalize(text)}));
+  return function* (blocks: ReaderBlock[]) {
+    const parts = [...searchableBlocks(blocks, boundaries)].filter(({text, fragment}) => text && !fragment);
+    for (let start = 0; start + evidence.length <= parts.length; start++) {
+      const matched = evidence.every(({type, text}, index) => {
+        const part = parts[start + index];
+        if (part.block.type !== type) return false;
+        const actual = normalize(part.text);
+        const before = cutBefore && first + index === 0;
+        const after = cutAfter && first + index === corpus.parts.length - 1;
+        if (before && after) return actual.includes(text);
+        if (before) return actual.endsWith(text);
+        if (after) return actual.startsWith(text);
+        return actual === text;
+      });
+      if (matched) yield parts[start].block.id;
+    }
+  };
+}
+
 /** Search the same parsed originals that the reading surface displays. */
 export function originalSearchHits(
   book: ReaderBook, originals: ReadonlyMap<string, Pick<ReadingBlocksContent, 'blocks'>>, query: string,
@@ -102,24 +150,18 @@ export function originalSearchHits(
         anchor: tag, snippet: query, quote: query, rank: 121});
       continue;
     }
-    let corpus = '';
-    const parts: {block: ReaderBlock; start: number; end: number; lastMath?: boolean}[] = [];
+    const corpus: SearchCorpus = {text: '', parts: []};
     let found: {block: ReaderBlock; text: string; match: SearchSpan} | undefined;
-    for (const {block, text, tex, fragment, firstMath, lastMath} of searchableBlocks(original.blocks, boundaries)) {
+    for (const part of searchableBlocks(original.blocks, boundaries)) {
+      const {block, text, tex} = part;
       const match = searchSpans(text, query, undefined, tex, 1)[0];
       if (match) {found = {block, text, match}; break;}
-      if (!fragment && text) {
-        if (corpus) corpus += boundaries && (block.type === 'equation' || parts.at(-1)?.block.type === 'equation' ||
-          firstMath && parts.at(-1)?.lastMath) ? '\0' : ' ';
-        const start = corpus.length;
-        corpus += text;
-        parts.push({block, start, end: corpus.length, lastMath});
-      }
+      appendSearchPart(corpus, part, boundaries);
     }
     if (!found) {
-      const match = searchSpans(corpus, query, undefined, undefined, 1)[0];
-      const block = match && parts.find(part => part.start <= match.start && part.end > match.start)?.block;
-      if (match && block) found = {block, text: corpus, match};
+      const match = searchSpans(corpus.text, query, undefined, boundaries, 1)[0];
+      const block = match && corpus.parts.find(part => part.start <= match.start && part.end > match.start)?.block;
+      if (match && block) found = {block, text: corpus.text, match};
     }
     if (!found) continue;
     const {block, text, match} = found;

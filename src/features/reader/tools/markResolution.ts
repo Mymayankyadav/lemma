@@ -103,11 +103,13 @@ export function resolveMarkSurfaces(
       results.set(mark.id, {status: ranges.length ? 'found' : 'unverified', ranges, page});
       continue;
     }
+    let bestContext = 0, transcriptionMounted = false;
     for (const surface of surfaces) {
       if (surface.layer !== mark.layer || !surface.text || (surface.page && page && surface.page !== page)) continue;
       const physical = originalPdf && mark.anchor.page !== undefined ? page : undefined;
       const bounds = physical === undefined ? undefined : surfacePageBounds(surface, physical);
       if (physical !== undefined && !bounds) continue;
+      if (bounds && surface.page === undefined) transcriptionMounted = true;
       // Physical anchors use page-local offsets and cannot be confirmed by an
       // unpaged heading or a stronger-context copy on another displayed page.
       const offset = bounds?.from ?? 0;
@@ -116,11 +118,22 @@ export function resolveMarkSurfaces(
         ? {...mark.anchor, start: undefined, end: undefined} : mark.anchor;
       const hit = findMarkQuote(text, anchor);
       if (hit.status === 'found') {
+        const score = physical === undefined ? 0 : markContextScore(text, anchor, hit.from, hit.to);
+        if (score < bestContext) continue;
         const range = surfaceQuoteRange(surface, hit.from + offset, hit.to + offset, physical);
-        if (range) {ranges.push(range); page ??= surface.page;}
+        if (range) {
+          if (score > bestContext) ranges.length = 0;
+          bestContext = score;
+          ranges.push(range);
+          page ??= surface.page;
+        }
       } else if (!(pdf && mark.layer === 'original' && hit.status === 'missing') &&
           (hit.status === 'ambiguous' || status === 'unverified')) status = hit.status;
     }
+    // A stronger transcription can identify the saved passage even when only
+    // the native page is mounted. Do not paint its weaker native duplicate.
+    if (originalPdf && mark.anchor.page !== undefined && page !== undefined && ranges.length && !transcriptionMounted &&
+        transcribedMarkContextScore(mark, content, page) > bestContext) ranges.length = 0;
     results.set(mark.id, {status: ranges.length ? 'found' : status, ranges, page});
   }
   return results;

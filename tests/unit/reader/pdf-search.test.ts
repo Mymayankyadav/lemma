@@ -164,6 +164,22 @@ it('verifies OCR equation aliases instead of the parser’s first algebraic pros
   }
 });
 
+it('requires adjacent mathematics before promoting an equation number on its own PDF line', async () => {
+  for (const declaration of ['x^2 + y^2 = 1 (4.12)', 'x^2 + y^2 = 1\n(4.12)', '(4.12)\nx^2 + y^2 = 1']) {
+    const pages = [{page: 1, body: 'Recall the estimate from\n(4.12)'}, {page: 2, body: declaration}];
+    for (const query of ['(4.12)', 'Eq. 4.12']) {
+      expect(searchPdfLabels(book, query, pages).map(hit => [hit.page, hit.quote])).toEqual([[2, declaration]]);
+      const native = fixture(pages.map(page => page.body.split('\n').map(str => ({str, hasEOL: true}))));
+      const hits = rankedSearchHits(await searchPdfDocument(book, query, native.task, new AbortController().signal, noop));
+      expect(hits[0].kind).toBe('label');
+      expect(hits[0].page).toBe(2);
+      expect(hits[0].quote).toBe(declaration);
+      expect(hits.filter(hit => hit.kind === 'label')).toHaveLength(1);
+    }
+  }
+  expect(searchPdfLabels(book, '(4.12)', [{page: 1, body: '(4.12)'}])).toEqual([]);
+});
+
 it('ranks native figure captions ahead of sentence-opening mentions and preserves panel captions', async () => {
   for (const query of ['Figure 2.3', 'Fig. 2.3', 'Fig 2.3']) {
     const {task} = fixture([

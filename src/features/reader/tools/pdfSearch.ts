@@ -33,26 +33,48 @@ function declarationHeading(line: string, label: string, title?: string, panel =
   return !rest || /^(?:[.:]|[-–—](?!\s*\d))/u.test(rest) || /^\s+\p{Lu}/u.test(remainder);
 }
 
+const equationProse = /^(?:with|we|from|using|since|when|because|then|thus|hence|therefore|let|put|take|see|note|assume|suppose|choose|choosing|setting|substituting|equation|eq[.]?)\s+(?=[\p{L}\p{N}])/iu;
+
 function pdfLabel(texts: readonly string[], query: string, page: number, pageCount: number) {
   if (!isReaderLabelQuery(query)) return;
   const number = query.match(/[\p{L}]?\d+(?:\.\d+)*[\p{L}]?/u)?.[0];
-  for (const text of texts) for (const line of text.split('\n')) {
-    if (number && !line.includes(number)) continue;
-    const builder = new DocumentBuilder('pdf');
-    buildPdf({pages: [{page, label: String(page), body: line}], pageCount, outline: [], hasText: true}, builder);
-    const keys = Object.keys(builder.document.references);
-    const names = new Map(keys.map(name => [name, {sectionId: '', page}]));
-    if (!labelTarget(names, query)) continue;
-    const block = builder.document.sections[0]?.blocks[0];
-    if (block?.type === 'theorem' && !declarationHeading(line.trim(), keys[0] ?? '', block.title)) continue;
-    // A sentence may contain algebra and finish with an equation reference.
-    // Its prose introduction must not outrank the actual numbered display.
-    if (block?.type === 'equation' && /^(?:with|we|from|using|since|when|because|then|thus|hence|therefore|let|put|take|see|note|assume|suppose|choose|choosing|setting|substituting|equation|eq[.]?)\s+(?=[\p{L}\p{N}])/iu.test(block.text ?? '')) continue;
-    if (block?.type === 'figure') {
-      const printed = line.trim().match(/^(?:figure|fig\.?)\s+(\d+(?:\.\d+)*)/i);
-      if (!printed || printed[1] !== block.number || !declarationHeading(line.trim(), printed[0], undefined, true)) continue;
+  for (const text of texts) {
+    const lines = text.split('\n');
+    for (const [lineIndex, line] of lines.entries()) {
+      if (number && !line.includes(number)) continue;
+      const builder = new DocumentBuilder('pdf');
+      buildPdf({pages: [{page, label: String(page), body: line}], pageCount, outline: [], hasText: true}, builder);
+      const keys = Object.keys(builder.document.references);
+      const names = new Map(keys.map(name => [name, {sectionId: '', page}]));
+      if (!labelTarget(names, query)) continue;
+      let block = builder.document.sections[0]?.blocks[0];
+      let quote = line.trim();
+      if (block?.type === 'equation' && !block.text?.trim() && !block.tex?.trim()) {
+        // A right-margin number may extract on its own line, as may a wrapped
+        // prose reference. Only adjacent mathematics establishes a declaration.
+        const adjacent = [lineIndex - 1, lineIndex + 1].find(index => {
+          const math = lines[index]?.trim();
+          if (!math || /\(\d+(?:\.\d+)*[a-z]?\)\s*$/iu.test(math)) return false;
+          const joined = new DocumentBuilder('pdf');
+          buildPdf({pages: [{page, label: String(page), body: math + ' ' + line.trim()}], pageCount, outline: [], hasText: true}, joined);
+          const candidate = joined.document.sections[0]?.blocks[0];
+          if (candidate?.type !== 'equation' || !candidate.text?.trim() || equationProse.test(candidate.text)) return false;
+          block = candidate;
+          quote = index < lineIndex ? math + '\n' + line.trim() : line.trim() + '\n' + math;
+          return true;
+        });
+        if (adjacent === undefined) continue;
+      }
+      if (block?.type === 'theorem' && !declarationHeading(line.trim(), keys[0] ?? '', block.title)) continue;
+      // A sentence may contain algebra and finish with an equation reference.
+      // Its prose introduction must not outrank the actual numbered display.
+      if (block?.type === 'equation' && equationProse.test(block.text ?? '')) continue;
+      if (block?.type === 'figure') {
+        const printed = line.trim().match(/^(?:figure|fig\.?)\s+(\d+(?:\.\d+)*)/i);
+        if (!printed || printed[1] !== block.number || !declarationHeading(line.trim(), printed[0], undefined, true)) continue;
+      }
+      return quote;
     }
-    return line.trim();
   }
 }
 

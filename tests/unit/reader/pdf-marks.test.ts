@@ -2,7 +2,7 @@ import {expect, it} from 'vitest';
 import type {ReaderMark} from '../../../src/data/reader';
 import type {SectionContent} from '../../../src/features/reader/shared/readingContent';
 import type {ReadingSection} from '../../../src/features/reader/shared/readingModel';
-import {quoteAnchor} from '../../../src/features/reader/tools/markAnchors';
+import {markContextScore, quoteAnchor} from '../../../src/features/reader/tools/markAnchors';
 import {resolveLayerMark} from '../../../src/features/reader/tools/markModel';
 import {resolveMarkLocation, resolveMarkSurfaces, resolvePdfMark} from '../../../src/features/reader/tools/markResolution';
 import {currentMarkLocation, indexMarkSurface, selectedMark} from '../../../src/features/reader/tools/markSurfaces';
@@ -156,6 +156,39 @@ it('paints the unchanged OCR passage while an unrelated native copy is mounted o
   expect(found.ranges).toHaveLength(1);
   expect(found.ranges[0].startContainer).toBe(element.querySelector('p')!.firstChild);
   expect(found.ranges[0].toString()).toBe(quote);
+});
+
+it('paints the strongest matching context for same-page OCR and native copies', () => {
+  const quote = 'A continuous function is bounded.';
+  const statement = 'Statement. ' + quote + ' This is our hypothesis.';
+  const exercise = 'Exercise. ' + quote + ' Find a counterexample.';
+  const at = statement.indexOf(quote);
+  const anchor = quoteAnchor(statement, at, at + quote.length, 2);
+  const selected = {...mark, anchor};
+  const score = (text: string) => markContextScore(text, anchor, text.indexOf(quote), text.indexOf(quote) + quote.length);
+  expect([score(statement), score(exercise)]).toEqual([33, 1]);
+
+  function resolve(ocr: string, paper: string, expected: 'ocr' | 'native') {
+    const element = document.createElement('div');
+    element.innerHTML = '<p data-reader-mark-page="2">' + ocr + '</p>';
+    const transcript = indexMarkSurface(element, 'original');
+    const native = nativePage(2, paper);
+    const evidence = {pageCount: 2, pages: new Map([[1, ''], [2, paper]])};
+    const parsed = content([[2, ocr]]);
+    const bestNode = expected === 'ocr' ? element.querySelector('p')!.firstChild : native.element.firstChild;
+    for (const surfaces of [[transcript, native], [native, transcript]]) {
+      const found = resolveMarkSurfaces([selected], 'section', surfaces, parsed, true, {evidence}).get(mark.id)!;
+      expect(found.page).toBe(2);
+      expect(found.ranges).toHaveLength(1);
+      expect(found.ranges[0].startContainer).toBe(bestNode);
+      expect(found.ranges[0].toString()).toBe(quote);
+    }
+    const nativeOnly = resolveMarkSurfaces([selected], 'section', [native], parsed, true, {evidence}).get(mark.id)!;
+    expect(nativeOnly.ranges.map(range => range.startContainer)).toEqual(expected === 'native' ? [bestNode] : []);
+  }
+
+  resolve(statement, exercise, 'ocr');
+  resolve(exercise, statement, 'native');
 });
 
 it('preserves verified physical fragments when a quote crosses a new page break', () => {

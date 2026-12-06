@@ -15,7 +15,7 @@ import {useReadingSession} from './useReadingSession';
 import ReaderSearch from '../tools/ReaderSearch';
 import {ReaderSearchPassage, useReaderSearchHighlight} from '../tools/ReaderSearchHighlight';
 import type {ReaderSearchFocus, ReaderSearchHit} from '../tools/search';
-import {MarkToolbar, MarksPanel, useReaderMarks} from '../tools/ReaderMarks';
+import {MarkToolbar, MarksPanel, ReaderMarkPassage, useReaderMarks} from '../tools/ReaderMarks';
 import {ReaderReferencePeek, useReaderPeek, type OpenReaderPeek} from '../tools/ReaderReferencePeek';
 import ReaderReferenceLink from '../tools/ReaderReferenceLink';
 import '../tools/readerToolPlacement.css';
@@ -77,7 +77,8 @@ export default function ReadingView(props: Props) {
   const [openSheet, setSheet] = useState<Sheet | null>(() => !wide && book.pdf && props.openPdf ? 'original' : null);
   const sheet = wide && (openSheet === 'original' || openSheet === 'contents') ? null : openSheet;
   const [page, setPage] = useState(props.page ?? restore?.page ?? section.pageFrom ?? (book.pdf ? 1 : undefined));
-  const [pdfReady, setPdfReady] = useState(false);
+  const [renderedPdfPage, setRenderedPdfPage] = useState<number>();
+  const pdfReady = renderedPdfPage !== undefined;
   const [saveError, setSaveError] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const layerRef = useRef<HTMLButtonElement>(null);
@@ -114,8 +115,8 @@ export default function ReadingView(props: Props) {
   const {trackPdf} = session;
   const trackOriginal = useCallback((frame: HTMLElement, number: number) => {
     const cleanup = trackPdf(frame, number);
-    setPdfReady(true);
-    return () => { cleanup?.(); setPdfReady(false); };
+    setRenderedPdfPage(number);
+    return () => { cleanup?.(); setRenderedPdfPage(undefined); };
   }, [trackPdf]);
 
   useEffect(() => {
@@ -313,6 +314,8 @@ export default function ReadingView(props: Props) {
     {sheet && <ReaderDialog key={sheet} title={{contents: 'Contents', search: 'Search book', marks: 'Marks', ask: 'Ask Claude', original: 'Original page'}[sheet]}
       onClose={() => setSheet(null)}>
       {sheet === 'contents' ? contents : sheet === 'original' ? <>
+        {marks.targetPassage && marks.targetPassage.page === page && page === renderedPdfPage &&
+          <ReaderMarkPassage passage={marks.targetPassage}/>}
         {props.searchFocus && ['page', 'label'].includes(props.searchFocus.hit.kind) && props.searchFocus.hit.layer === 'original' &&
           props.searchFocus.hit.page === page && <ReaderSearchPassage focus={props.searchFocus} fallback/>}
         {original}

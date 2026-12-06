@@ -5,6 +5,9 @@ create function public.reader_search_heading(p_body text, p_query text)
 returns text language plpgsql immutable strict security invoker set search_path = '' as $heading$
 declare
   syntax constant text := $label$(?:(?:(?:equation|eq[.]?)[[:space:]]+)?\([[:space:]]*([[:alnum:].]+)[[:space:]]*\)|(?:(§)[[:space:]]*|([[:alpha:]][[:alpha:] .-]*)[[:space:]]+)([[:alpha:]]?[0-9]+(?:[.][0-9]+)*[[:alpha:]]?))$label$;
+  quote_prefix constant text := '^ {0,3}> ?(.*)$';
+  list_prefix constant text := '^( {0,3}(?:[-+*]|([0-9]{1,9})[.)]) {1,4})([^ \t].*)$';
+  thematic_break constant text := '^ {0,3}(?:([*][ \t]*){3,}|([-][ \t]*){3,}|(_[ \t]*){3,})$';
   wanted text[];
   parts text[];
   wanted_kind text;
@@ -14,9 +17,12 @@ declare
   title text;
   source_quote text;
   paragraph text;
+  paragraph_source text;
   fence text;
-  fence_indent integer := 0;
   html_end text;
+  containers integer[] := '{}';
+  container integer;
+  continued integer;
 begin
   wanted := regexp_match(lower(regexp_replace(btrim(p_query), '[[:space:]]+', ' ', 'g')), '^#?' || syntax || '$');
   if wanted is null or coalesce(wanted[1], wanted[4]) !~ '[0-9]' then return null; end if;
@@ -27,24 +33,56 @@ begin
     line := rtrim(raw, E'\r');
     title := null;
     source_quote := raw;
+    -- A quote consumes its marker. A list item consumes its content indent.
+    continued := 0;
+    foreach container in array containers loop
+      if container = 0 then
+        parts := regexp_match(line, quote_prefix);
+        exit when parts is null;
+        line := parts[1];
+      elsif line ~ '^[[:space:]]*$' then
+        line := '';
+      elsif left(line, container) = repeat(' ', container) then
+        line := substr(line, container + 1);
+      else
+        exit;
+      end if;
+      continued := continued + 1;
+    end loop;
+    if continued < cardinality(containers) then
+      containers := containers[1:continued];
+      fence := null;
+      html_end := null;
+      paragraph := null;
+    end if;
     if html_end is not null then
       if html_end = 'blank' and line ~ '^[[:space:]]*$' or html_end <> 'blank' and line ~* html_end then html_end := null; end if;
       continue;
     end if;
     if fence is not null then
-      if fence_indent > 0 and line !~ '^[[:space:]]*$' and line !~ ('^ {' || fence_indent || '}') then
-        fence := null;
-      else
-        parts := regexp_match(line, '^ {' || fence_indent || ',' || (fence_indent + 3) || '}(`{3,}|~{3,})([ \t]*)$');
-        if parts is not null and left(parts[1], 1) = left(fence, 1) and char_length(parts[1]) >= char_length(fence) then fence := null; end if;
-        continue;
-      end if;
+      parts := regexp_match(line, '^ {0,3}(`{3,}|~{3,})[ \t]*$');
+      if parts is not null and left(parts[1], 1) = left(fence, 1) and char_length(parts[1]) >= char_length(fence) then fence := null; end if;
+      continue;
     end if;
-    parts := regexp_match(line, '^ {0,3}(?:(?:[-+*]|[0-9]+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$');
+    -- Markers inside a fence or HTML block are literal. Open new containers
+    -- only after checking those blocks in the existing container scope.
+    loop
+      parts := regexp_match(line, quote_prefix);
+      if parts is not null then
+        containers := array_append(containers, 0);
+        line := parts[1];
+      else
+        exit when line ~ thematic_break;
+        parts := regexp_match(line, list_prefix);
+        exit when parts is null or (paragraph is not null and parts[2] is not null and parts[2]::integer <> 1);
+        containers := array_append(containers, char_length(parts[1]));
+        line := parts[3];
+      end if;
+      paragraph := null;
+    end loop;
+    parts := regexp_match(line, '^ {0,3}(`{3,}|~{3,})(.*)$');
     if parts is not null and (left(parts[1], 1) <> '`' or strpos(parts[2], '`') = 0) then
-      fence := parts[1];
-      fence_indent := coalesce(char_length((regexp_match(line, '^( {0,3}(?:[-+*]|[0-9]+[.)])[ \t]+)'))[1]), 0);
-      paragraph := null; continue;
+      fence := parts[1]; paragraph := null; continue;
     end if;
     parts := regexp_match(line, '^ {0,3}<(script|pre|style|textarea)(?:[[:space:]>]|$)', 'i');
     if parts is not null then
@@ -64,11 +102,16 @@ begin
     if parts is not null then
       title := parts[1]; paragraph := null;
     elsif paragraph is not null and line ~ '^ {0,3}(=+|-+)[ \t]*$' then
-      title := paragraph; source_quote := paragraph || E'\n' || raw; paragraph := null;
-    elsif line ~ '^[[:space:]]*$|^( {4}|\t)|^ {0,3}(>|[-+*][ \t]+|[0-9]+[.)][ \t]+)|^ {0,3}[#]{1,6}[ \t]*$|^ {0,3}(?:([*][ \t]*){3,}|([-][ \t]*){3,}|(_[ \t]*){3,})$' then
+      title := paragraph; source_quote := paragraph_source || E'\n' || raw; paragraph := null;
+    elsif line ~ '^[[:space:]]*$|^( {4}|\t)|^ {0,3}(>|[-+*][ \t]+|[0-9]+[.)][ \t]+)|^ {0,3}[#]{1,6}[ \t]*$'
+      or line ~ thematic_break then
       paragraph := null;
+    elsif paragraph is null then
+      paragraph := line;
+      paragraph_source := raw;
     else
-      paragraph := case when paragraph is null then raw else paragraph || E'\n' || raw end;
+      paragraph := paragraph || E'\n' || line;
+      paragraph_source := paragraph_source || E'\n' || raw;
     end if;
     if title is null then continue; end if;
     title := regexp_replace(regexp_replace(title, $link$\[([^]]*)\]\([^)]*\)$link$, '\1', 'g'), '<[^>]*>', '', 'g');

@@ -516,6 +516,35 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await expect(page.getByRole('img', {name: 'Original PDF page 3'})).toBeVisible();
   });
 
+  if (layout.touch) test('reveals a marked OCR passage inside the phone Original dialog', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true});
+    const id = '88888888-8888-4888-8888-000000000391';
+    const quote = 'compact set';
+    fixture.marks.set(id, {id, source_id: fixture.ids.pdf, section_id: fixture.pdfSection.id,
+      layer: 'original', kind: 'highlight', colour: 'blue', note: null, version: 1,
+      anchor: {exact: quote, prefix: 'A ', suffix: ' admits a finite subcover.', page: 2}});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
+    await expect(reading(page).getByText('A compact set admits a finite subcover.', {exact: true})).toBeVisible();
+    await press(page.getByRole('button', {name: 'Marks', exact: true}));
+    const marks = page.getByRole('dialog', {name: 'Marks'});
+    const link = marks.getByRole('link', {name: quote, exact: true});
+    await expect(link.locator('..')).toHaveAttribute('data-reader-mark-status', 'found');
+    await press(link);
+
+    const original = page.getByRole('dialog', {name: 'Original page', exact: true});
+    await expect(original.getByRole('img', {name: 'Original PDF page 2', exact: true})).toBeVisible();
+    await expect(original.getByRole('region', {name: 'Selectable text for PDF page 2'})).not.toContainText(quote);
+    const passage = original.locator('[data-reader-mark-passage] mark');
+    await expect(passage).toHaveText(quote);
+    await expect(passage).toBeInViewport({ratio: 1});
+    expect(await passage.evaluate(element => !!element.closest('[data-reader-mark-layer]'))).toBe(false);
+
+    await press(original.getByRole('button', {name: 'Next page', exact: true}));
+    await expect(original.getByRole('img', {name: 'Original PDF page 3', exact: true})).toBeVisible();
+    await expect(passage).toHaveCount(0);
+  });
+
   test('flags a removed PDF quote without visiting every page in its section', async ({page}) => {
     const fixture = await readerFixture({textbookTools: true});
     const id = '88888888-8888-4888-8888-000000000380';
@@ -577,8 +606,9 @@ for (const layout of layouts) test.describe(layout.name, () => {
     const marks = page.getByRole('dialog', {name: 'Marks'});
     await expect(marks.locator('.reader-mark-list li')).toHaveAttribute('data-reader-mark-status', 'found');
     await press(marks.getByRole('link', {name: 'continuous function', exact: true}));
-    if (layout.touch) await press(reading(page).getByRole('button', {name: 'Original page', exact: true}));
     const pane = layout.touch ? page.getByRole('dialog', {name: 'Original page', exact: true}) : page;
+    if (layout.touch) await expect(pane).toBeVisible();
+    await expect(pane.getByRole('img', {name: 'Original PDF page 2', exact: true})).toBeVisible();
     for (const [number, text] of [[2, 'continuous'], [3, 'function']] as const) {
       const native = pane.getByRole('region', {name: 'Selectable text for PDF page ' + number});
       await expect(native).toBeVisible();

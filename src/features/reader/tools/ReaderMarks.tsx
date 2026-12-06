@@ -20,6 +20,12 @@ import './readerMarks.css';
 const noMarks: ReaderMark[] = [];
 const highlightNames = [...markColours.map(colour => 'reader-mark-' + colour), 'reader-mark-note'];
 
+function markPdfPane(range: Range) {
+  const start = range.startContainer;
+  const element = start instanceof Element ? start : start.parentElement;
+  return element?.closest('[data-reader-mark-pdf]');
+}
+
 type Options = {
   book: ReaderBook;
   ownerId?: string;
@@ -126,7 +132,7 @@ export function usePaintMarks(marks: ReaderMark[], positions: ReturnType<typeof 
       for (const [name, ranges] of byColour) registry.set(name, new Highlight(...ranges));
     }
     const position = target ? positions.get(target) : undefined;
-    const range = position?.ranges[0];
+    const range = position?.ranges.find(item => markPdfPane(item)?.closest('dialog[open]')) ?? position?.ranges[0];
     const before = revealed.current;
     if (!target) revealed.current = undefined;
     if (target && range && (before?.target !== target || before?.page !== position?.page ||
@@ -251,15 +257,34 @@ export function useReaderMarks(options: Options) {
     void navigate('/proposals?tab=cards&card=' + encodeURIComponent(id));
   }
 
-  const target = rows.find(row => row.id === targetMark);
+  const target = rows.find(row => row.id === targetMark && row.section_id === section?.id && row.layer === layer);
+  const targetStatus = target && statusFor(target);
+  const targetPage = book.pdf && target?.layer === 'original' ? pageFor(target) : undefined;
+  const nativeRange = target && resolved.get(target.id)?.ranges.some(range => markPdfPane(range));
+  const targetPassage = target?.anchor.exact.trim() && targetPage && targetStatus === 'found' &&
+    (!nativeRange || !globalThis.CSS?.highlights || typeof Highlight !== 'function')
+    ? {page: targetPage, text: target.anchor.exact, colour: target.colour} : undefined;
   return {...options, owner, rows, query, nativeQuery, working, notice, selection, location, statusFor, pageFor, create, remove, makeCard,
-    targetStatus: target && statusFor(target), targetPage: book.pdf && target?.layer === 'original' ? pageFor(target) : undefined};
+    targetStatus, targetPage, targetPassage};
 }
 
 type Marks = ReturnType<typeof useReaderMarks>;
 
 function MarkNotice({notice}: {notice: Notice | null}) {
   return notice ? <p className="reader-support" role={notice.error ? 'alert' : 'status'}>{notice.message}</p> : null;
+}
+
+export function ReaderMarkPassage({passage}: {passage: NonNullable<Marks['targetPassage']>}) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    // A relocated page can restore its PDF offset before the fallback appears.
+    const dialog = ref.current?.closest('dialog');
+    if (dialog) dialog.scrollTop = 0;
+  }, [passage.page, passage.text]);
+  return <aside ref={ref} className="reader-mark-passage" data-reader-mark-passage="" data-reader-mark-ignore="">
+    <h2>Marked passage</h2>
+    <p dir="auto"><mark data-mark-colour={passage.colour ?? undefined}>{passage.text}</mark></p>
+  </aside>;
 }
 
 export function MarkToolbar({marks, onOpenMarks}: {marks: Marks; onOpenMarks: () => void}) {

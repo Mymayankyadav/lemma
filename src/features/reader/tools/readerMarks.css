@@ -140,3 +140,29 @@ dialog .reader-mark-selection {
   color: var(--reader-muted);
   overflow-wrap: anywhere;
 }
+
+.reader-mark-passage {
+  margin-block-end: var(--v7-space-3);
+  padding: var(--v7-space-3);
+  border: 1px solid var(--reader-rule);
+  border-radius: var(--v7-radius-2);
+  overflow-wrap: anywhere;
+}
+
+.reader-mark-passage h2 {
+  margin: 0 0 var(--v7-space-1);
+  font-size: 1rem;
+}
+
+.reader-mark-passage p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.reader-frame .reader-mark-passage mark {
+  display: inline;
+  border: 0;
+  border-radius: .2rem;
+  background: color-mix(in srgb, var(--mark-colour, #f2cf57) 36%, var(--reader-card));
+  color: inherit;
+}

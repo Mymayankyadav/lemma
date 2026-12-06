@@ -292,15 +292,20 @@ try {
       refs: [{kind: 'section', section_id: codeSection.id}], structure_version: headingRevision,
     }));
   let headingVersion = 0;
-  for (const [term, heading] of [
+  for (const [term, heading, continuation = ''] of [
     ['Theorem 9.7', '## **Theorem 9.7**: Compactness'],
     ['Theorem 9.7', '## Theorem  9.7: Compactness'],
     ['Theorem 9.7', 'Theorem 9.7: Compactness\n-----------------------'],
     ['eq. (8.21)', '## Equation (8.21): Identity'],
+    ['eq. (8.21)', '> ## Equation 8.21: Identity', '\n>\n> $$ x+y=z $$'],
+    ['eq. (8.21)', '- ## Equation 8.21: Identity', '\n  \n  $$ x+y=z $$'],
+    ['eq. (8.21)', '3. ## Equation 8.21: Identity'],
+    ['eq. (8.21)', '> - ## Equation 8.21: Identity'],
+    ['eq. (8.21)', '- > ## Equation 8.21: Identity'],
     ['Fig. 2.3', '## Figure 2.3 — Boundary'],
     ['§ 3.2', '## § 3.2: Normalization'],
   ]) {
-    const body = 'We will apply ' + term + ' below.\n\n' + heading + '\n\nEvery compact metric space is complete.';
+    const body = 'We will apply ' + term + ' below.\n\n' + heading + continuation + '\n\nEvery compact metric space is complete.';
     headingVersion = readerVersion(await f.call(owner.owner, readerCommand('reader_layers', 'set', headingBook, headingVersion,
       {section_id: declaration.id, layer: 'explained'}, {
         body, refs: [{kind: 'section', section_id: declaration.id}], structure_version: headingRevision,
@@ -332,6 +337,13 @@ try {
     '- ' + fence + '\n  ## Theorem 9.7\n  ' + fence,
     '<!--\n## Theorem 9.7\n-->', '<pre>\n## Theorem 9.7\n</pre>',
     '<div>\n## Theorem 9.7\n</div>', '<custom-tag>\n## Theorem 9.7\n</custom-tag>', 'An earlier paragraph.\nTheorem 9.7\n---',
+    '>     ## Theorem 9.7', '-     ## Theorem 9.7', 'An earlier paragraph.\n2. ## Theorem 9.7',
+    fence + '\n> ## Theorem 9.7\n' + fence,
+    '> ' + fence + '\n> ## Theorem 9.7\n> ' + fence,
+    '> ' + fence + '\n>> ' + fence + '\n> ## Theorem 9.7\n> ' + fence,
+    '> ' + fence + '\n>     ' + fence + '\n> ## Theorem 9.7\n> ' + fence,
+    '> - ' + fence + '\n>   ## Theorem 9.7\n>   ' + fence,
+    '> <pre>\n> ## Theorem 9.7\n> </pre>', '- <div>\n  ## Theorem 9.7\n  </div>',
   ]) {
     const [row] = await f.as(owner.owner, () => f.q('select public.reader_search_heading($1,$2) as heading', [body, 'Theorem 9.7']));
     assert.equal(row.heading, null, body);
@@ -343,6 +355,11 @@ try {
     ['##\nTheorem 9.7\n---', 'Theorem 9.7\n---'],
     [fence + '\n## Theorem 9.7\n' + fence + '`\n\n## Theorem 9.7: Actual', '## Theorem 9.7: Actual'],
     ['- ' + fence + '\n  ## Theorem 9.7\n## Theorem 9.7: Actual', '## Theorem 9.7: Actual'],
+    ['- Introduction\n    ## Theorem 9.7: Actual', '    ## Theorem 9.7: Actual'],
+    ['> Theorem 9.7\n> ---', '> Theorem 9.7\n> ---'],
+    ['- Theorem 9.7\n  ---', '- Theorem 9.7\n  ---'],
+    ['> ' + fence + '\n> ## Theorem 9.7\n## Theorem 9.7: Actual', '## Theorem 9.7: Actual'],
+    ['- <pre>\n  ## Theorem 9.7\n## Theorem 9.7: Actual', '## Theorem 9.7: Actual'],
   ]) {
     const [row] = await f.as(owner.owner, () => f.q('select public.reader_search_heading($1,$2) as heading', [body, 'Theorem 9.7']));
     assert.equal(row.heading, expected, body);

@@ -6,11 +6,13 @@ import {deviceSessionId, readDeviceSession} from '../../../data/deviceSession';
 import {supabasePublishableKey, supabaseUrl} from '../../../data/env';
 import {liveClient} from '../../../data/live/client';
 import {reader} from '../../../data/reader';
-import {MAX_SOURCE_FILE_BYTES} from '../../../pdf/validate';
+import {MAX_PAGE_CHARS} from '../../../pdf/text-source';
+import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
 import {parseReaderDocument} from '../../../reader/doc';
 import {liveReader} from '../shared/liveReader';
+import type {ReadingBlocksContent} from '../shared/readingContent';
 import {indexSections, type ReadingLayer} from '../shared/readingModel';
-import {originalDocumentSearchHits} from './originalSearch';
+import {originalDocumentSearchHits, originalPageMatcher} from './originalSearch';
 import {searchPdfDocument, searchPdfLabels} from './pdfSearch';
 import {isPdfDeclarationLabelQuery, isReaderLabelQuery, localSearchLabels, SEARCH_PAGE_SIZE, type ReaderSearchHit, type SearchKind} from './search';
 
@@ -72,6 +74,85 @@ async function readerSearchClient(owner: string, signal: AbortSignal) {
   return {db, verify};
 }
 
+function continuesParagraph(previous: string | undefined, next: string | undefined) {
+  return !!previous && !!next && !previous.includes('\n\n') && !next.includes('\n\n') &&
+    (previous.length === MAX_PAGE_CHARS || previous.length === MAX_PAGE_CHARS - 1 && (next.codePointAt(0) ?? 0) > 0xffff);
+}
+
+async function refineVirtualPageHits(
+  db: Awaited<ReturnType<typeof readerSearchClient>>['db'], hits: ReaderSearchHit[], owner: string, signal: AbortSignal, verify: () => void,
+) {
+  const byBook = new Map<string, {hit: ReaderSearchHit; page: number; quote: string}[]>();
+  for (const hit of hits) {
+    const {page, quote} = hit;
+    if (hit.kind !== 'page' || hit.layer !== 'original' || hit.anchor || !page || !quote) continue;
+    const pages = byBook.get(hit.bookId) ?? [];
+    pages.push({hit, page, quote});
+    byBook.set(hit.bookId, pages);
+  }
+  for (const [id, pages] of byBook) {
+    verify();
+    try {
+      const book = await liveReader.book(id);
+      verify();
+      if (!book || book.ownerId !== owner || book.pdf || book.nativeOriginal || book.source.storage_path) continue;
+      const outline = book.source.outline ?? [];
+      const starts = new Set(outline.map(item => item.page));
+      const filename = book.source.filename ?? '';
+      const namedKind = textKind({name: filename, type: ''});
+      const recentStarts = namedKind ? [] : [...starts].reverse();
+      const requested = new Set<number>();
+      if (!namedKind) requested.add(outline[0]?.page ?? 1);
+      for (const {page} of pages) {
+        requested.add(page);
+        if (page > 1 && !starts.has(page)) requested.add(page - 1);
+        if (!starts.has(page + 1)) requested.add(page + 1);
+        if (!namedKind) requested.add(recentStarts.find(start => start <= page) ?? 1);
+      }
+      const {data, error} = await db.from('source_pages').select('page,body')
+        .eq('user_id', owner).eq('source_id', id).in('page', [...requested]).abortSignal(signal);
+      verify();
+      if (error) continue;
+      const rows: {page: number; body: string}[] = data ?? [];
+      const bodies = new Map(rows.map(({page, body}) => [page, body]));
+      const tex = namedKind === 'tex' || !namedKind && rows.some(({page, body}) => outline.length
+        ? starts.has(page) && /^\s*\\(?:chapter|section)\b/.test(body)
+        : /^\s*\\(?:documentclass|chapter|section|subsection|begin\s*\{(?:document|theorem|proof|equation|align)\})/m.test(body));
+      const {ordered} = indexSections(book.sections);
+      const originals = new Map<string, ReadingBlocksContent>();
+      // The outline omits nested headings. The page's parsed text identifies
+      // the passage, and the full Original supplies its stable block ID.
+      pageHit: for (const {hit, page, quote} of pages) {
+        const start = ordered.findIndex(({section}) => section.id === hit.sectionId);
+        const body = bodies.get(page);
+        if (start < 0 || !body) continue;
+        const document = await parseReaderDocument(new File([body], filename || (tex ? 'source.tex' : 'source.md'),
+          {type: tex ? 'application/x-tex' : 'text/markdown'}));
+        verify();
+        const cutBefore = !starts.has(page) && continuesParagraph(bodies.get(page - 1), body);
+        const cutAfter = !starts.has(page + 1) && continuesParagraph(body, bodies.get(page + 1));
+        const match = originalPageMatcher(document, quote, cutBefore, cutAfter);
+        if (!match) continue;
+        let target: Pick<ReaderSearchHit, 'sectionId' | 'sectionTitle' | 'anchor'> | undefined;
+        for (const {section, depth} of ordered.slice(start)) {
+          if (section.id !== hit.sectionId && depth <= ordered[start].depth) break;
+          let original = originals.get(section.id);
+          if (!original) {
+            ({original} = await liveReader.section(book, section));
+            verify();
+            originals.set(section.id, original);
+          }
+          for (const anchor of match(original.blocks)) {
+            if (target) continue pageHit;
+            target = {sectionId: section.id, sectionTitle: section.title, anchor};
+          }
+        }
+        if (target) Object.assign(hit, target);
+      }
+    } catch {verify();}
+  }
+}
+
 export async function readerSearchPage(
   owner: string, query: string, book: string | null, offset: number, signal: AbortSignal,
 ) {
@@ -88,6 +169,8 @@ export async function readerSearchPage(
     page: row.page ?? undefined, snippet: row.snippet, excerpt: row.excerpt ?? undefined,
     quote: row.quote ?? undefined, rank: row.rank,
   }));
+  await refineVirtualPageHits(db, hits, owner, signal, verify);
+  verify();
   return {hits, nextOffset: rows.length > SEARCH_PAGE_SIZE ? offset + SEARCH_PAGE_SIZE : null};
 }
 
