@@ -185,6 +185,10 @@ Text $\field,\field[C],\unknownmath{x}$.
 \begin{tabular}{l}Unnumbered\end{tabular}
 \end{table}
 \begin{table}
+\verb|\caption{literal text}|
+\begin{verbatim}
+\caption{literal block}
+\end{verbatim}
 \caption[Short]{First caption\label{tab:inside}}\label{tab:first}
 \begin{tabular}{l}First\end{tabular}
 \caption{Second caption}\label{tab:second}
@@ -213,6 +217,10 @@ See \autoref{tab:first}, \autoref{tab:second}, and \autoref{tab:third}.
     expect(doc.references['Table 4']).toBeUndefined()
     const refs = allInlines(doc).filter((item) => item.type === 'reference')
     expect(refs.map((item) => item.text)).toEqual(['Table 1', 'Table 2', 'Table 3'])
+    expect(allInlines(doc)).toContainEqual({ type: 'code', text: '\\caption{literal text}' })
+    expect(allBlocks(doc)).toContainEqual(
+      expect.objectContaining({ type: 'code', text: '\\caption{literal block}' }),
+    )
     expect(doc.warnings).toEqual([])
   })
 

@@ -908,8 +908,21 @@ class LatexReader {
     const leadingLabels: string[] = []
     let labels = leadingLabels
     for (let token = tokens.exec(raw); token; token = tokens.exec(raw)) {
-      if (!['caption', 'caption*', 'label'].includes(token[1])) continue
       cursor.index = tokens.lastIndex
+      if (token[1] === 'verb' || token[1] === 'verb*') {
+        cursor.verbatim()
+        tokens.lastIndex = cursor.index
+        continue
+      }
+      if (token[1] === 'begin') {
+        const name = cursor.argument()
+        if (name && verbatimEnvs.has(name)) {
+          cursor.environment(name, true)
+          tokens.lastIndex = cursor.index
+        }
+        continue
+      }
+      if (!['caption', 'caption*', 'label'].includes(token[1])) continue
       if (token[1] !== 'label') cursor.argument('[')
       const argument = cursor.argument()
       if (argument === undefined) continue
