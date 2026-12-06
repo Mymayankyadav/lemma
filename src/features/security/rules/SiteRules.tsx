@@ -40,7 +40,7 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
   const cache = useQueryClient();
   const queryKey = ['life-site-rules', generation, demo] as const;
   const queryFn = ({signal}: {signal: AbortSignal}) => demo ? example : securityRpc<RuleSnapshot>('life_site_rules_snapshot', {}, signal);
-  const {data, isPending, isError, refetch} = useQuery({
+  const {data, isPending, isError, fetchStatus, refetch} = useQuery({
     queryKey,
     queryFn,
   });
@@ -52,7 +52,9 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
   const selected = data?.targets.find(row => row.kind + ':' + row.target === target) ?? data?.targets[0];
   const liveSession = view === 'session' ? data?.sessionId : null;
   const revision = view === 'session' ? data?.sessionRevision : data?.revision;
-  const editable = !demo && !isPending && !!revision && (view === 'permanent' || !!liveSession);
+  const checkingSession = view === 'session' && fetchStatus !== 'idle';
+  const sessionReady = fetchStatus === 'idle' && !isError;
+  const editable = !demo && !isPending && !!revision && (view === 'permanent' || (!!liveSession && sessionReady));
   const scope = demo ? null : phoneEditScope(generation, data);
   useEffect(() => {
     setPhoneEdits(current => {
@@ -103,7 +105,8 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
     },
   });
   const lastEdit = changeRule.variables;
-  const retry = lastEdit && data && ruleRevisionFor(data, lastEdit.change) === lastEdit.change.revision ? lastEdit : null;
+  const retry = lastEdit && data && (lastEdit.change.scope === 'permanent' || sessionReady) &&
+    ruleRevisionFor(data, lastEdit.change) === lastEdit.change.revision ? lastEdit : null;
   const errorMessage = changeRule.error?.message;
 
   return <div className="v7-settings-body life-security">
@@ -112,13 +115,16 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
       <h2 id="life-site-rule-title">Site rules</h2>
       <div className="life-security-actions">
         <Button aria-pressed={view === 'permanent'} onClick={() => setView('permanent')}>Saved rules</Button>
-        <Button aria-pressed={view === 'session'} onClick={() => setView('session')}>Rules for this session</Button>
+        <Button aria-pressed={view === 'session'} disabled={isPending} onClick={() => {
+          setView('session');
+          if (!demo) void refetch();
+        }}>Rules for this session</Button>
       </div>
-      {isPending && <Skeleton/>}
+      {(isPending || checkingSession) && <Skeleton/>}
       {isError && <p role="alert">Could not load site rules. <Button onClick={() => void refetch()}>Retry</Button></p>}
-      {data && !selected && <p>No sites or groups are configured.</p>}
-      {data && view === 'session' && !liveSession && <p>No browser session is active.</p>}
-      {selected && data && (view === 'permanent' || liveSession) && <>
+      {data && !selected && !checkingSession && <p>No sites or groups are configured.</p>}
+      {data && view === 'session' && sessionReady && !liveSession && <p>No browser session is active.</p>}
+      {selected && data && (view === 'permanent' || (liveSession && !isError)) && <>
         <div className="life-security-filters"><label>Group or site
           <select value={selected.kind + ':' + selected.target} onChange={event => selectTarget(event.target.value)}>
             {(['group', 'site'] as const).map(kind => <optgroup key={kind} label={kind === 'group' ? 'Groups' : 'Sites'}>

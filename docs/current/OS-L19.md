@@ -18,6 +18,8 @@ The rules SQL fixture checks that tightening a saved site rule preserves an inhe
 
 Core now uses one active policy revision for saved and session edits. Opening a Watch or Drive session advances the underlying revision, so returning to an older session cannot revive its pending proof. The SQL fixture checks both scopes from one loaded context and an A-to-B-to-A session transition. The real P-256 regressions check both scopes, scope substitution, rejection after a session switch and refusal when the native successor revision differs from Core’s.
 
+Entering Rules for this session refreshes the owner snapshot, including when a Drive session started on the phone while Saved rules was open on another device. Session edits wait for the fresh snapshot and use its session ID and revision. If the session has ended, the editor displays “No browser session is active.” The mounted iPad regression covers the new session, its tightening, and an expired session during re-entry.
+
 Before a native session edit, the adapter reads `browserSessions` after `rulesGet` and requires exactly one live, unexpired session matching the Core selection. Missing, unsupported, malformed or mismatched session replies cause refusal before `rulesSet`. Account identity is checked again after the read. Permanent edits retain the fixed request shape. Adapter and PlatformPort regressions cover these cases. Phone-only acknowledgments are retained separately by owner, revision, target, action and scope; the mounted regression checks that editing Download preserves Read and that a Core override, new revision, new session or account change clears stale acknowledgments.
 
 ### Spec question: atomic session identity

@@ -83,6 +83,71 @@ test('web can explicitly block a new site action that still follows the phone de
   });
 });
 
+test('the iPad editor refreshes when entering session rules and stops offering expired choices', async () => {
+  const sessionId = '99000000-0000-4000-8000-000000000001';
+  const liveRevision = 'c'.repeat(64);
+  const target: RuleSnapshot['targets'][number] = {kind: 'site', target: origin, label: 'New site', session: [],
+    permanent: [{action: 'read', decision: 'allow', unsigned: false}]};
+  const idle: RuleSnapshot = {revision, defaultsRevision: 'd'.repeat(64), sessionId: null, sessionRevision: null, targets: [target]};
+  let snapshot = idle;
+  let pendingSnapshot: Promise<RuleSnapshot> | undefined;
+  rpc.mockImplementation(async (name: string) => {
+    if (name === 'life_site_rules_snapshot') return pendingSnapshot ?? snapshot;
+    if (name !== 'life_site_rule_tighten') throw new Error('Unexpected Life RPC');
+    const nextRevision = 'e'.repeat(64);
+    snapshot = {...snapshot, revision: nextRevision, sessionRevision: nextRevision,
+      targets: [{...target, session: [{action: 'read', decision: 'blocked', unsigned: true}]}]};
+    return {applied: true};
+  });
+  vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'ios'});
+  try {
+    await withEditor(async (host, cache) => {
+      const buttons = Array.from(host.querySelectorAll('button'));
+      const saved = buttons.find(button => button.textContent === 'Saved rules')!;
+      const session = buttons.find(button => button.textContent === 'Rules for this session')!;
+      expect(readRow(host)?.querySelectorAll('input')[3].checked).toBe(true);
+      expect(rpc).toHaveBeenCalledOnce();
+
+      snapshot = {...idle, revision: liveRevision, sessionId, sessionRevision: liveRevision,
+        targets: [{...target, session: [{action: 'read', decision: 'ask-every-time', unsigned: false}]}]};
+      await act(async () => {
+        session.click();
+        await vi.waitFor(() => expect(cache.isFetching()).toBe(0));
+      });
+      expect(rpc).toHaveBeenCalledTimes(2);
+      const options = Array.from(readRow(host)!.querySelectorAll('input'));
+      expect(options[1].checked).toBe(true);
+      expect(options[2].disabled && options[3].disabled).toBe(true);
+      await act(async () => {
+        options[0].click();
+        await vi.waitFor(() => expect(cache.getMutationCache().getAll()[0]?.state.status).toBe('success'));
+      });
+      expect(rpc).toHaveBeenCalledWith('life_site_rule_tighten', {p_change: {
+        targetKind: 'site', target: origin, action: 'read', scope: 'session', decision: 'blocked', revision: liveRevision, sessionId,
+      }});
+
+      await act(async () => saved.click());
+      let finishSnapshot!: (value: RuleSnapshot) => void;
+      pendingSnapshot = new Promise(resolve => {finishSnapshot = resolve;});
+      await act(async () => session.click());
+      expect(readRow(host)?.disabled).toBe(true);
+      expect(host.textContent).not.toContain('No browser session is active.');
+      await act(async () => {
+        snapshot = {...idle, revision: 'f'.repeat(64)};
+        pendingSnapshot = undefined;
+        finishSnapshot(snapshot);
+        await vi.waitFor(() => expect(cache.isFetching()).toBe(0));
+      });
+      expect(host.textContent).toContain('No browser session is active.');
+      expect(readRow(host)).toBeUndefined();
+      expect(rpc.mock.calls.filter(([name]) => name === 'life_site_rule_tighten')).toHaveLength(1);
+      expect(invoke).not.toHaveBeenCalled();
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test('the reopened Android editor can confirm an existing phone choice without committing it again', async () => {
   let nativeDecision: RuleDecision = 'ask-every-time';
   const commit = vi.fn((decision: RuleDecision) => {nativeDecision = decision;});
