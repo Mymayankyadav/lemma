@@ -44,6 +44,21 @@ create index reader_connector_moves_handoff on public.reader_connector_moves(use
 alter table public.reader_turns
   add column requested_at timestamptz not null default statement_timestamp(),
   add column request_kind text not null default 'question' check (request_kind in ('question','explain','example','visualise','quiz'));
+
+-- Undo restores every current column from a journal snapshot. Snapshots written
+-- before this migration lack these fields, so their explicit NULLs need the
+-- same defaults as a new app question. Preserve metadata already in a snapshot.
+create function public.reader_turn_restore_defaults() returns trigger
+language plpgsql set search_path='' as $restore$
+begin
+  new.requested_at:=coalesce(new.requested_at,statement_timestamp());
+  new.request_kind:=coalesce(new.request_kind,'question');
+  return new;
+end
+$restore$;
+create trigger reader_turn_restore_defaults before insert on public.reader_turns
+  for each row execute function public.reader_turn_restore_defaults();
+
 create index reader_turns_pending_order on public.reader_turns(user_id,source_id,requested_at,id)
   where state in ('waiting','claimed');
 
@@ -241,6 +256,6 @@ create trigger reader_connector_move after insert or update on public.reader_pos
 revoke all on function public.reader_handoff_code(text,uuid),public.reader_handoff_verifier(text,text),
   public.reader_connector_enabled(uuid),public.reader_handoff_lock(uuid),public.reader_connector_secret(uuid,text,boolean),
   public.reader_active_handoff(uuid,text,text),public.reader_handoff_state(public.reader_handoffs),
-  public.reader_connector_record_move() from public,anon,authenticated,service_role;
+  public.reader_connector_record_move(),public.reader_turn_restore_defaults() from public,anon,authenticated,service_role;
 revoke all on function public.reader_handoff_command(jsonb) from public,anon,service_role;
 grant execute on function public.reader_handoff_command(jsonb) to authenticated;

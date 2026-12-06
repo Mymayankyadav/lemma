@@ -152,6 +152,9 @@ try {
   const exact=askCommand('Explain: why this vector?');
   const askedAsQuestion=await ask('question',exact);
   const ordinary=(await next()).event;
+  const listeningExpires=(await appHandoff({operation:'status',id:handoff.id})).expiresAt;
+  assert.equal(await f.value('select extract(epoch from expires_at-connected_at)::int as value from public.reader_handoffs where id=$1',
+    [handoff.id]),600,'listening lasts ten minutes from the first connection');
   assert.deepEqual([ordinary.id,ordinary.kind,ordinary.question,ordinary.version],
     [askedAsQuestion.changed[0].id,'question',exact.patch.question,askedAsQuestion.changed[0].version]);
   assert.deepEqual(await ask('question',exact),askedAsQuestion);
@@ -173,6 +176,7 @@ try {
   await app('reader_positions','set',initialPosition.changed[0].version,{}, {...passage,section_id:second.id});
   const moved=await next();
   assert.deepEqual(moved.event,{kind:'move',sectionId:second.id,layer:'original'});
+  assert.equal(moved.expiresAt,listeningExpires,'moving sections must not restart the listening window');
   assert.equal((await sqlConnector(handoff.code,{operation:'next',cursor:moved.cursor})).event,null);
   const idleExpires=(await appHandoff({operation:'status',id:handoff.id})).expiresAt;
   await sqlConnector(handoff.code,{operation:'next',cursor:moved.cursor});
@@ -223,6 +227,8 @@ try {
     assert.equal((await sqlConnector(handoff.code,turnCommand('claim',pending.version))).status,'conflict');
   }
   assert.equal(claimed.status,'claimed');
+  assert.equal((await appHandoff({operation:'status',id:handoff.id})).expiresAt,listeningExpires,
+    'claiming must not restart the listening window');
   assert.deepEqual(await sqlConnector(handoff.code,claimCommand),claimed);
   assert.equal((await sqlConnector(handoff.code,{...claimCommand,expectedVersion:claimed.version})).status,'conflict');
   const lease=claim=>({claimId:claim.claimId,generation:claim.generation});
@@ -232,6 +238,8 @@ try {
   assert.equal(recordedConflict.status,'conflict');
   assert.equal((await toolWrite({...future,expectedVersion:claimed.version})).status,'conflict');
   const renewed=await toolWrite(turnCommand('renew',claimed.version,lease(claimed)));
+  assert.equal((await appHandoff({operation:'status',id:handoff.id})).expiresAt,listeningExpires,
+    'renewing a claim must not restart the listening window');
   assert.equal(renewed.version,future.expectedVersion);
   assert.deepEqual(await toolWrite(future),recordedConflict);
   await f.q("update public.reader_connector_claims set expires_at=clock_timestamp()-interval '1 second' where turn_id=$1",[turnId]);
@@ -248,6 +256,8 @@ try {
   const replyCommand=turnCommand('reply',reclaimed.version,replyData);
   const answered=await toolWrite(replyCommand);
   assert.equal(answered.status,'answered');
+  assert.equal((await appHandoff({operation:'status',id:handoff.id})).expiresAt,listeningExpires,
+    'replying must not restart the listening window');
   assert.deepEqual(await toolWrite(replyCommand),answered);
   const appRead=(owner)=>f.as(owner,()=>f.q(`select id,section_id,layer,anchor,question,state,answer,answer_refs,figure_id,check_id,version
     from public.reader_turns where source_id=$1 and section_id=$2 and id=$3`,[book,first.id,turnId]));
@@ -264,6 +274,9 @@ try {
   await f.undo(alice.owner,undone.as);
   assert.equal((await appRead(alice.owner))[0].answer,replyData.answer);
 
+  await f.q("update public.reader_handoffs set expires_at=clock_timestamp()-interval '1 second' where id=$1",[handoff.id]);
+  await assert.rejects(sqlConnector(handoff.code,{operation:'next'}),{code:'42501'});
+  await assert.rejects(toolWrite({...replyCommand,operationId:randomUUID()}),/unavailable/);
   const ended=await appHandoff({operation:'stop',id:handoff.id,operationId:randomUUID()});
   assert.equal(ended.state,'stopped');
   await assert.rejects(sqlConnector(handoff.code,{operation:'next'}),{code:'42501'});

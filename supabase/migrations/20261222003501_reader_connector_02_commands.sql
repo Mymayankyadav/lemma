@@ -124,7 +124,8 @@ begin
       end if;
     end if;
     if handoff.connected_at is null or (move.no is not null and move.no>handoff.last_move_no) then
-      update public.reader_handoffs h set connected_at=coalesce(h.connected_at,stamp),expires_at=stamp+interval '10 minutes',
+      update public.reader_handoffs h set connected_at=coalesce(h.connected_at,stamp),
+        expires_at=case when h.connected_at is null then stamp+interval '10 minutes' else h.expires_at end,
         section_id=coalesce(move.section_id,turn.section_id,h.section_id),last_move_no=greatest(h.last_move_no,coalesce(move.no,0))
         where h.id=handoff.id returning * into handoff;
       if not found then raise exception 'Reader handoff unavailable' using errcode='42501'; end if;
@@ -232,7 +233,8 @@ begin
     update public.reader_turns t set state='claimed'
       where t.user_id=p_owner and t.id=turn.id returning * into turn;
   end if;
-  update public.reader_handoffs h set expires_at=stamp+interval '10 minutes',
+  update public.reader_handoffs h set
+    expires_at=case when h.connected_at is null then stamp+interval '10 minutes' else h.expires_at end,
     connected_at=coalesce(h.connected_at,stamp),section_id=turn.section_id where h.id=handoff.id;
   perform public.reader_connector_secret(p_owner,p_connector_hash,true);
   select a.no into action_no from public.actions a where a.user_id=p_owner and a.txid=txid_current();

@@ -47,8 +47,6 @@ export function buildServer(c:Context,tutor?:TutorConnector,reader?:ReaderConnec
             ? await reader.next(a.id,a.cursor,toolContext.mcpReq.signal) : await reader.read(a);
           return {content:[{type:'text' as const,text:result}]};
         }
-        if(n==='get'&&a.what==='resources'&&reader)
-          return {content:[{type:'text' as const,text:await registeredResources(c,true)}]};
         if(n==='read_pages'&&a.images){
           if(!reader)throw Error('Reader is unavailable.');
           await reader.authorize();
@@ -127,7 +125,7 @@ export function buildServer(c:Context,tutor?:TutorConnector,reader?:ReaderConnec
     start:S().optional(),end:S().optional(),cursor:S().optional(),status:S().optional(),
     depth:z.enum(['card','digest','raw']).optional(),trail:z.boolean().optional(),
     layer:z.enum(['original','explained','crash']).optional()
-  }),true,(a,ctx)=>get(ctx,a));
+  }),true,(a,ctx)=>a.what==='resources'&&reader?registeredResources(ctx,true):get(ctx,a));
   register('read_pages',"PDF pages.",z.object({
     project:optProject,source:S().optional(),from:S().min(1).max(MAX_PAGE_LABEL_LENGTH),
     to:S().max(MAX_PAGE_LABEL_LENGTH).optional(),pdf:z.boolean().optional(),images:z.boolean().optional()

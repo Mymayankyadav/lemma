@@ -21,7 +21,7 @@ export const readerRegistry = Object.entries(readerResources).map(([resource,sch
 
 export const migrations = new URL('../../../../supabase/migrations/', import.meta.url);
 
-export async function openReaderDb(databaseUrl, {connector = false} = {}) {
+export async function openReaderDb(databaseUrl, {connector = false, deferConnector = false} = {}) {
   const db = databaseUrl ? await openN191Postgres(databaseUrl) : new (await import(process.env.PGLITE_MODULE || '@electric-sql/pglite')).PGlite({
     extensions: connector ? await import('@electric-sql/pglite/contrib/pgcrypto') : {},
   });
@@ -70,6 +70,7 @@ export async function openReaderDb(databaseUrl, {connector = false} = {}) {
       as $bytes$ select decode(repeat('00',n),'hex') $bytes$`);
     await db.exec(oauthProviderSchemaSql);
     for (const name of (await readdir(migrations)).filter(n => n.endsWith('.sql') && !n.includes('_storage')).sort()) {
+      if (deferConnector && name.includes('_reader_connector_')) continue;
       await db.exec(await readFile(new URL(name, migrations), 'utf8'));
     }
   } catch (error) {

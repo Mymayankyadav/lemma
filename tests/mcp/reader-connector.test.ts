@@ -49,6 +49,10 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
     },
     async rpc(name, p) {
       calls.push(name)
+      if (name === 'mcp_seen') {
+        assert.equal(p?.p_user, owner)
+        return { data: null, error: null }
+      }
       assert.equal(p?.p_owner, owner)
       if (name === 'reader_connector_read') {
         return { data: { ...(p.p_what === 'reader_books' ? { books: [{ id: book }] } : { id: p.p_id, layer: p.p_layer }),
@@ -95,7 +99,7 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
   assert.equal(result(await on.tool('study', study('reader_turns','reply',2,{ handoff: code, claimId: randomUUID(),
     generation: 1, answer: '$Av=\\lambda v$', refs: [{ kind: 'page', page: 1 }], check },turn))).status, 'answered')
   assert.equal(result(await on.tool('study', study('reader_plans','create',0,{ source_id: book }))).actionNo, 7)
-  assert.deepEqual(calls, ['reader_connector_read','reader_connector_command','reader_connector_command',
+  assert.deepEqual(calls, ['mcp_seen','reader_connector_read','reader_connector_command','reader_connector_command',
     'reader_connector_command','reader_connector_write'])
   assert.equal((await readerSelftest(c, readerConnector(c, secret))).ok, true)
   assert.equal((await readerSelftest(c)).ok, true)
