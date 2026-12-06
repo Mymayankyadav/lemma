@@ -96,9 +96,10 @@ export async function liveLibrary(): Promise<LibraryData> {
       db.from('reader_progress').select('id,source_id,section_id,layer,status').eq('user_id', userId).order('id').range(first, last)),
   ]);
   const visible = new Set(sources.map(source => source.id as string));
-  const visibleSections = new Set(sections.filter(section => visible.has(section.source_id)).map(section => section.id));
   const visiblePositions = positions.filter(position => visible.has(position.source_id));
-  const visibleProgress = progress.filter(row => visibleSections.has(row.section_id));
+  // OS-L29 retains progress on retired sections. It still records when this book
+  // was read; only completion percentages depend on the active outline.
+  const visibleProgress = progress.filter(row => visible.has(row.source_id));
   const queries: ReadQuery[] = visiblePositions.map(({ id }) => ({ table: 'reader_positions', ids: [id] }));
   const progressBySource = new Map<string, string[]>();
   for (const { id, source_id, status } of visibleProgress) {
@@ -131,7 +132,7 @@ export async function liveLibrary(): Promise<LibraryData> {
     sections: sections.map(row => ({ id: row.id, sourceId: row.source_id, parentId: row.parent_id, kind: row.kind, ord: row.ord, title: row.title, anchor: row.anchor })),
     layers: layers.map(row => ({ sectionId: row.section_id, layer: row.layer, author: row.author, stale: row.stale })),
     positions: readPositions,
-    progress: visibleProgress.map(row => ({ sectionId: row.section_id, layer: row.layer, state: row.status,
+    progress: visibleProgress.map(row => ({ sourceId: row.source_id, sectionId: row.section_id, layer: row.layer, state: row.status,
       readAt: times.reader_progress.get(row.id) })),
   };
 }

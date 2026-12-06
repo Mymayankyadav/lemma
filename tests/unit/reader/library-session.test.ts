@@ -72,7 +72,7 @@ it('accepts a Library response when another tab refreshes the same session', asy
   await expect(liveSource(sourceId)).resolves.toMatchObject({ id: sourceId, title: source.title });
 });
 
-it.each(['position', 'progress'])('keeps the original last-read date and Continue order after a deleted book’s %s is restored', async reading => {
+it.each(['position', 'progress', 'retired progress'])('keeps the original last-read date and Continue order after a deleted book’s %s is restored', async reading => {
   const oldRead = '2026-12-02T00:00:00Z', newerRead = '2026-12-03T00:00:00Z', restored = '2026-12-05T00:00:00Z';
   const newerId = '55555555-5555-4555-8555-555555555555';
   const sources = [
@@ -81,8 +81,8 @@ it.each(['position', 'progress'])('keeps the original last-read date and Continu
   ];
   const positions = [{ id: 'newer-position', source_id: newerId, layer: 'original' },
     ...(reading === 'position' ? [{ id: 'older-position', source_id: sourceId, layer: 'original' }] : [])];
-  const progress = reading === 'progress' ? ['first', 'second'].map(id => ({
-    id: `${id}-progress`, source_id: sourceId, section_id: id, layer: 'original', status: 'done',
+  const progress = reading !== 'position' ? ['first', 'second'].map(id => ({
+    id: `${id}-progress`, source_id: sourceId, section_id: reading === 'retired progress' ? `${id}-retired` : id, layer: 'original', status: 'done',
   })) : [];
   const sections = ['first', 'second'].map((id, ord) => ({ id, source_id: sourceId, parent_id: null, ord, kind: 'section', title: id }));
   const records = [...positions.map(row => ({ ...row, table: 'reader_positions' })), ...progress.map(row => ({ ...row, table: 'reader_progress' }))];

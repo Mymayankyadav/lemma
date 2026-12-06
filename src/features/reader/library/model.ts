@@ -36,7 +36,7 @@ export interface SectionSummary {
   anchor?: string | null;
 }
 export interface LayerSummary { sectionId: string; layer: WrittenLayer; author: string; stale: boolean }
-export interface ProgressSummary { sectionId: string; layer: Layer; state: string; readAt?: string | null }
+export interface ProgressSummary { sourceId?: string; sectionId: string; layer: Layer; state: string; readAt?: string | null }
 export interface PositionSummary { sourceId: string; layer: Layer; readAt: string }
 
 export interface LibraryData {
@@ -144,6 +144,8 @@ function savedBooks(data: LibraryData): LibraryBook[] {
   const positions = new Map(data.positions.map(position => [position.sourceId, position]));
   const layers = byKey(data.layers.filter(layer => !layer.stale), layer => layer.sectionId);
   const progress = byKey(data.progress, read => read.sectionId);
+  const sectionSources = new Map(data.sections.map(section => [section.id, section.sourceId]));
+  const readingHistory = byKey(data.progress, read => read.sourceId ?? sectionSources.get(read.sectionId) ?? '');
   return data.sources.map(source => {
     const kind = bookKind(source);
     const sections = sectionOrder(bySource.get(source.id) ?? []);
@@ -158,7 +160,7 @@ function savedBooks(data: LibraryData): LibraryBook[] {
     if (!numberedChapters.length) for (const section of chapters) chapterIds.add(section.id);
     const position = positions.get(source.id);
     const progressRows = sections.flatMap(section => progress.get(section.id) ?? []);
-    const latest = progressRows.filter(row => row.readAt && row.state !== 'unread' && row.state !== 'skipped')
+    const latest = (readingHistory.get(source.id) ?? []).filter(row => row.readAt && row.state !== 'unread' && row.state !== 'skipped')
       .sort((a, b) => (a.readAt ?? '').localeCompare(b.readAt ?? '')).at(-1);
     const lastRead = [position?.readAt, latest?.readAt].flatMap(value => value ? [value] : []).sort().at(-1) ?? null;
     const currentLayer = position?.layer ?? latest?.layer ?? 'original';

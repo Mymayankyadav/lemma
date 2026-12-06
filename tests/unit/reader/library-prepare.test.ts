@@ -131,11 +131,14 @@ it.each(['during extraction', 'after the metadata snapshot'])('preserves a concu
   expect(scannedPageCount(writtenSections().map(section => section.anchor))).toBe(1);
 });
 
-it.each(['during indexing', 'during structure preparation'])('rejects a same-page transcription correction %s before first replacement', async timing => {
+it.each([['connector', 'during indexing'], ['connector', 'during structure preparation'], ['browser', 'during structure preparation'],
+  ['transcription', 'during structure preparation']])(
+  'rejects a %s source’s same-page transcription correction %s before first replacement', async (upload, timing) => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
-  const source: LibrarySource = { id: 'corrected-scan', projectId: path.id, path, filename: 'scan.pdf', storedName: 'corrected-scan.pdf',
-    title: 'Corrected scan', short: 'scan', pageCount: 1, hasText: true, status: 'ready', sha256: null,
+  const source: LibrarySource = { id: 'corrected-scan', projectId: path.id, path,
+    filename: upload === 'transcription' ? '' : 'scan.pdf', storedName: upload === 'transcription' ? undefined : 'corrected-scan.pdf',
+    title: 'Corrected scan', short: 'scan', pageCount: 1, hasText: true, status: 'ready', sha256: upload === 'browser' ? 'a'.repeat(64) : null,
     outline: [], createdAt: '2026-12-05T00:00:00Z' };
   let body = 'Chapter 1 Foundations\n\nA finite set has infinitely many elements.';
   const correction = 'Chapter 1 Foundations\n\nA finite set has finitely many elements.';
@@ -162,6 +165,7 @@ it.each(['during indexing', 'during structure preparation'])('rejects a same-pag
   await expect(prepareExisting(source, vi.fn())).resolves.toMatchObject({ sourceId: source.id });
   expect(writtenSections()[0].body).toContain('has finitely many elements');
   expect(writtenSections()[0].body).not.toContain('has infinitely many elements');
+  if (upload !== 'connector') expect(mock.original).not.toHaveBeenCalled();
 });
 
 it.each(['first Read', 'new upload'])('recovers dense PDF text beyond the legacy page index on %s', async entry => {
@@ -227,7 +231,7 @@ it('prepares a connector PDF with saved transcription even while its source rema
 
   await expect(prepareExisting(source, vi.fn())).resolves.toMatchObject({ sourceId: source.id, transcription: false });
   expect(mock.liveSource).toHaveBeenCalledWith(source.id);
-  expect(mock.pages).toHaveBeenCalledOnce();
+  expect(mock.pages).toHaveBeenCalledWith(source);
   expect(mock.original).not.toHaveBeenCalled();
   expect(mock.command).toHaveBeenCalledWith(expect.objectContaining({
     resource: 'reader_sections', operation: 'replace', target: { source_id: source.id },
@@ -260,13 +264,13 @@ it('refreshes an arXiv scan from multiple batches of saved transcription', async
   };
   const first = { page: 1, label: '1', body: 'Transcribed text from the first scanned page.' };
   const second = { page: 2, label: '2', body: 'Added by the second transcription batch.' };
-  mock.pages.mockResolvedValueOnce({ pageCount: 2, hasText: true, transcribedPages: [1], outline: [], pages: [first, { ...second, body: '' }] })
-    .mockResolvedValueOnce({ pageCount: 2, hasText: true, transcribedPages: [1, 2], outline: [], pages: [first, second] });
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, transcribedPages: [1], outline: [], pages: [first, { ...second, body: '' }] });
   mock.readBook.mockResolvedValueOnce({ structure_version: 1 }).mockResolvedValueOnce({ structure_version: 2 });
   mock.sectionAnchors.mockResolvedValueOnce([SCANNED_STRUCTURE_ANCHOR]);
   mock.command.mockResolvedValue({ status: 'ok' });
   await expect(prepareExisting(scan, vi.fn())).resolves.toMatchObject({ sourceId: scan.id });
   mock.sectionAnchors.mockResolvedValueOnce(writtenSections().map(row => row.anchor));
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, transcribedPages: [1, 2], outline: [], pages: [first, second] });
   await expect(prepareExisting(scan, vi.fn())).resolves.toMatchObject({ sourceId: scan.id });
   expect(mock.original).not.toHaveBeenCalled();
   expect(mock.command).toHaveBeenNthCalledWith(1, expect.objectContaining({
@@ -294,8 +298,7 @@ it('prepares a Sources scan with selectable page numbers and refreshes it after 
   };
   const first = { page: 1, label: '1', body: '1' };
   const second = { page: 2, label: '2', body: 'This page was saved by the transcription flow.' };
-  mock.pages.mockResolvedValueOnce({ pageCount: 2, hasText: true, transcribedPages: [], outline: [], pages: [first, { ...second, body: '' }] })
-    .mockResolvedValueOnce({ pageCount: 2, hasText: true, transcribedPages: [2], outline: [], pages: [first, second] });
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, transcribedPages: [], outline: [], pages: [first, { ...second, body: '' }] });
   mock.readBook.mockResolvedValueOnce(null).mockResolvedValueOnce({ structure_version: 1 });
   mock.command.mockResolvedValue({ status: 'ok' });
 
@@ -305,6 +308,7 @@ it('prepares a Sources scan with selectable page numbers and refreshes it after 
   expect(scannedPageCount(original.map(row => row.anchor))).toBe(0);
 
   mock.sectionAnchors.mockResolvedValueOnce(original.map(row => row.anchor));
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, transcribedPages: [2], outline: [], pages: [first, second] });
   await expect(prepareExisting({ ...scan, hasText: true }, vi.fn())).resolves.toMatchObject({ transcription: false });
   const updated = writtenSections();
   expect(updated[0]).toMatchObject({ id: original[0].id, body: `1\n\n${second.body}` });
@@ -358,14 +362,14 @@ it('keeps an unchanged chapter identical when another scan chapter gets transcri
   };
   const first = { page: 1, label: '1', body: 'Earlier transcription.' };
   const second = { page: 2, label: '2', body: 'Later transcription.' };
-  mock.pages.mockResolvedValueOnce({ pageCount: 2, hasText: true, transcribedPages: [1], outline, pages: [first, { ...second, body: '' }] })
-    .mockResolvedValueOnce({ pageCount: 2, hasText: true, transcribedPages: [1, 2], outline, pages: [first, second] });
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, transcribedPages: [1], outline, pages: [first, { ...second, body: '' }] });
   mock.readBook.mockResolvedValueOnce(null).mockResolvedValueOnce({ structure_version: 1 });
   mock.command.mockResolvedValue({ status: 'ok' });
 
   await prepareExisting(scan, vi.fn());
   const before = writtenSections();
   mock.sectionAnchors.mockResolvedValueOnce(before.map(row => row.anchor));
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, transcribedPages: [1, 2], outline, pages: [first, second] });
   await prepareExisting(scan, vi.fn());
   const after = writtenSections();
 
@@ -384,14 +388,14 @@ it('preserves an existing chapter and its reading state when an earlier page rev
   };
   const first = { page: 1, label: '1', body: 'Chapter 1 Foundations\n\nAdded later.' };
   const second = { page: 2, label: '2', body: 'Chapter 2 Applications\n\nPreviously saved.' };
-  mock.pages.mockResolvedValueOnce({ pageCount: 2, hasText: true, transcribedPages: [2], outline: [], pages: [{ ...first, body: '' }, second] })
-    .mockResolvedValueOnce({ pageCount: 2, hasText: true, transcribedPages: [1, 2], outline: [], pages: [first, second] });
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, transcribedPages: [2], outline: [], pages: [{ ...first, body: '' }, second] });
   mock.readBook.mockResolvedValueOnce(null).mockResolvedValueOnce({ structure_version: 1 });
   mock.command.mockResolvedValue({ status: 'ok' });
 
   await prepareExisting(scan, vi.fn());
   const [applications] = writtenSections();
   mock.sectionAnchors.mockResolvedValueOnce([applications.anchor]);
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, transcribedPages: [1, 2], outline: [], pages: [first, second] });
   await prepareExisting(scan, vi.fn());
   const [foundations, retained] = writtenSections();
 

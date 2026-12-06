@@ -80,6 +80,20 @@ describe('Library model', () => {
     expect(recent).toEqual([book]);
   });
 
+  it('keeps retired-section reading history for Continue while counting only active progress', () => {
+    const readAt = '2026-12-05T10:00:00Z';
+    const { books, recent } = libraryBooks({ sources: [source('book', 'book.pdf'), source('older', 'older.pdf')],
+      sections: ['first', 'second'].map((id, ord) => ({ id, sourceId: 'book', parentId: null, ord, kind: 'section', title: id })),
+      positions: [{ sourceId: 'older', layer: 'original', readAt: '2026-12-04T10:00:00Z' }], layers: [], progress: [
+        { sourceId: 'book', sectionId: 'first', layer: 'explained', state: 'done', readAt: '2026-12-03T10:00:00Z' },
+        { sourceId: 'book', sectionId: 'retired', layer: 'explained', state: 'done', readAt },
+      ],
+    });
+    expect(books[0].lastRead).toBe(readAt);
+    expect(books[0].progress).toBe(50);
+    expect(recent.map(book => book.source.id)).toEqual(['book', 'older']);
+  });
+
   it('chooses the last available Path and validates files before parsing', () => {
     const alternate = { id: 'q', slug: 'logic', title: 'Logic' };
     expect(defaultPath([path, alternate], 'q')).toBe('q');
