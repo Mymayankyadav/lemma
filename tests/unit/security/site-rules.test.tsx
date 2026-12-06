@@ -73,6 +73,70 @@ test('web can explicitly block a new site action that still follows the phone de
   });
 });
 
+test('the Android editor tightens a phone default and shows it only in the matching session', async () => {
+  let sessionId = '99000000-0000-4000-8000-000000000001';
+  const sessionRevision = 'e'.repeat(64);
+  let nativeDecision: RuleDecision = 'session-only';
+  rpc.mockImplementation(async (name: string): Promise<RuleSnapshot> => {
+    if (name !== 'life_site_rules_snapshot') throw new Error('Unexpected Life RPC');
+    const choice = {action: 'read', decision: null, unsigned: false} as const;
+    return {revision, defaultsRevision: 'd'.repeat(64), sessionId, sessionRevision,
+      targets: [{kind: 'site', target: origin, label: 'New site', session: [choice], permanent: [choice]}]};
+  });
+  vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+  const supports = vi.spyOn(platformPort.life, 'supports').mockReturnValue(true);
+  const rulesGet = vi.spyOn(platformPort.life, 'rulesGet').mockImplementation(async () => ({ok: true, rules: [
+    {target: 'new-site.invalid', actionClass: 'read', decision: nativeDecision, source: 'session', signedHere: true},
+    {target: 'new-site.invalid', actionClass: 'read', decision: 'blocked', source: 'site', signedHere: false},
+  ]}));
+  const rulesSet = vi.spyOn(platformPort.life, 'rulesSet').mockImplementation(async ({changes: [edit]}) => {
+    if (edit.scope !== 'session' || edit.decision !== 'ask-every-time' || nativeDecision !== 'session-only') {
+      return {ok: false, error: 'unexpected edit'};
+    }
+    nativeDecision = edit.decision;
+    return {ok: true, applied: 1, changes: [edit]};
+  });
+  try {
+    await withEditor(async (host, cache) => {
+      const buttons = Array.from(host.querySelectorAll('button'));
+      const saved = buttons.find(button => button.textContent === 'Saved rules')!;
+      const session = buttons.find(button => button.textContent === 'Rules for this session')!;
+      await act(async () => session.click());
+      expect(readRow(host)?.textContent).toContain('Phone default');
+      const ask = readRow(host)!.querySelectorAll('input')[1];
+      expect(ask.disabled).toBe(false);
+      await act(async () => {
+        ask.click();
+        await vi.waitFor(() => expect(cache.getMutationCache().getAll()[0]?.state.status).toBe('success'));
+      });
+      expect(rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
+        {target: 'new-site.invalid', actionClass: 'read', decision: 'ask-every-time', scope: 'session'},
+      ]});
+      expect(nativeDecision).toBe('ask-every-time');
+      expect(readRow(host)?.querySelector('input:checked')).toBe(ask);
+      expect(readRow(host)?.textContent).toContain('On this phone');
+
+      await act(async () => saved.click());
+      expect(readRow(host)?.querySelector('input:checked')).toBeNull();
+      expect(readRow(host)?.textContent).toContain('Phone default');
+      await act(async () => session.click());
+      expect(readRow(host)?.querySelector('input:checked')).toBe(ask);
+
+      sessionId = '99000000-0000-4000-8000-000000000002';
+      await act(async () => cache.invalidateQueries({queryKey: ['life-site-rules', authGeneration(), false]}));
+      expect(readRow(host)?.querySelector('input:checked')).toBeNull();
+      expect(readRow(host)?.textContent).toContain('Phone default');
+      expect(rpc.mock.calls.every(([name]) => name === 'life_site_rules_snapshot')).toBe(true);
+      expect(invoke).not.toHaveBeenCalled();
+    });
+  } finally {
+    rulesSet.mockRestore();
+    rulesGet.mockRestore();
+    supports.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 test('the Android editor restores a saved rule and retries its proof after a transport failure', async () => {
   const issued = Math.floor(Date.now() / 1000);
   const defaultsRevision = 'd'.repeat(64);

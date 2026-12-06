@@ -1,7 +1,7 @@
 import {authGeneration, authOwner, onAccountChange} from '../../../data/authBoundary.ts';
 import type {RuleChange, RuleProof, RuleSnapshot} from './model.ts';
 
-const pending = new Map<string, {proof: RuleProof; expiresAt: number}>();
+const pending = new Map<string, {proof: RuleProof; expiresAt: number; decision: RuleChange['decision']; revision: string}>();
 onAccountChange(() => pending.clear());
 
 export function ruleRevisionFor(snapshot: RuleSnapshot, change: RuleChange) {
@@ -13,7 +13,7 @@ type RuleSave = {
   owner: string;
   generation: number;
   change: RuleChange;
-  authorize(change: RuleChange): Promise<RuleProof>;
+  authorize(change: RuleChange): Promise<RuleProof | null>;
   upload(proof: RuleProof): Promise<boolean>;
   refresh(): Promise<RuleSnapshot>;
 };
@@ -24,17 +24,21 @@ export async function saveSignedRule({owner, generation, change, authorize, uplo
   };
   assertAccount();
   const {targetKind, target, action, scope, decision, revision, sessionId} = change;
-  const key = JSON.stringify([owner, generation, targetKind, target, action, scope, decision, revision, sessionId]);
+  const key = JSON.stringify([owner, generation, targetKind, target, action, scope, sessionId]);
   for (const [entryKey, entry] of pending) {
     if (entry.expiresAt <= Date.now()) pending.delete(entryKey);
   }
-  let retained = pending.get(key);
+  const cached = pending.get(key);
+  let retained = cached?.decision === decision && cached.revision === revision ? cached : undefined;
   if (!retained) {
     const proof = await authorize(change);
     assertAccount();
+    // Each scoped rule can retain the proof for its latest native commit.
+    pending.delete(key);
+    if (proof === null) return 'phone' as const;
     const expiresAt = Number(proof.statement.split('\n')[13]) * 1000;
     if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) throw new Error('The phone approval expired.');
-    retained = {proof, expiresAt};
+    retained = {proof, expiresAt, decision, revision};
     pending.set(key, retained);
   }
 
@@ -42,7 +46,7 @@ export async function saveSignedRule({owner, generation, change, authorize, uplo
   const saved = await upload(proof).catch(() => false);
   assertAccount();
   if (saved) {
-    pending.delete(key);
+    if (pending.get(key) === retained) pending.delete(key);
     return;
   }
 
@@ -55,7 +59,7 @@ export async function saveSignedRule({owner, generation, change, authorize, uplo
     const accepted = (scope === 'permanent' || snapshot.sessionId === sessionId) &&
       row?.[scope].some(choice => choice.action === action && choice.decision === decision && !choice.unsigned &&
         choice.policyEdit?.statement === proof.statement && choice.policyEdit.signatureBase64 === proof.signature);
-    if (accepted || ruleRevisionFor(snapshot, change) !== revision) pending.delete(key);
+    if ((accepted || ruleRevisionFor(snapshot, change) !== revision) && pending.get(key) === retained) pending.delete(key);
     if (accepted) return;
   }
   throw new Error('The rule change could not be verified.');

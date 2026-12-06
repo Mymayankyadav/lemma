@@ -10,7 +10,7 @@ export function phoneRules(port: PlatformPort = platformPort, android = isNative
   const available = () => android && port.life.supports('rulesGet') && port.life.supports('rulesSet');
   return {
     available,
-    async authorize(change: RuleChange, scopedPrior: RuleDecision | null = null): Promise<RuleProof> {
+    async authorize(change: RuleChange, scopedPrior: RuleDecision | null = null): Promise<RuleProof | null> {
       if (!available()) throw new Error('Change this on your phone.');
       const generation = authGeneration();
       const {action, scope, decision} = change;
@@ -23,29 +23,32 @@ export function phoneRules(port: PlatformPort = platformPort, android = isNative
       const targets = new Set(matching.map(row => row.target));
       const [target] = targets;
       if (targets.size !== 1 || !target) throw new Error('The phone could not match this rule.');
-      // A9's group source covers both scopes. Use Core's scoped prior when
-      // present, and require matching phone rows to agree otherwise.
-      let relevant = matching;
-      if (change.targetKind === 'group') {
-        if (scopedPrior !== null) relevant = [];
-        else if (!matching.every(row => row.decision === matching[0].decision)) throw new Error(phoneDecisionUnavailable);
-      } else if (scope === 'permanent') {
-        relevant = matching.filter(row => row.source !== 'session');
-      } else {
-        const session = matching.filter(row => row.source === 'session');
-        if (session.length > 0) relevant = session;
+      // A9 classifies edits to an unset Core rule against its exact scoped
+      // policy. The rulesGet view can combine saved and session rows.
+      if (scopedPrior !== null) {
+        let relevant = change.targetKind === 'group' ? [] : matching;
+        if (scope === 'permanent') {
+          relevant = relevant.filter(row => row.source !== 'session');
+        } else {
+          const session = relevant.filter(row => row.source === 'session');
+          if (session.length > 0) relevant = session;
+        }
+        const looser = relevant.length > 0 ? relevant.every(row => decisions.includes(row.decision) && loosens(row.decision, decision)) :
+          loosens(scopedPrior, decision);
+        if (!looser) throw new Error(phoneDecisionUnavailable);
       }
-      const looser = relevant.length > 0 ? relevant.every(row => decisions.includes(row.decision) && loosens(row.decision, decision)) :
-        scopedPrior !== null && loosens(scopedPrior, decision);
-      if (!looser) throw new Error(phoneDecisionUnavailable);
       const request: NativeRuleChange = {target, actionClass: action, scope: scope === 'session' ? 'session' : 'all', decision};
       const result = await port.life.rulesSet({changes:[request]});
       if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
       const applied = result?.ok === true && result.applied === 1 && Array.isArray(result.changes) && result.changes.length === 1 ?
         result.changes[0] : null;
-      const proof = applied?.policyEdit;
       if (!applied || applied.target !== target || applied.actionClass !== action || applied.scope !== request.scope ||
-          applied.decision !== decision || typeof proof?.statement !== 'string' || typeof proof.signatureBase64 !== 'string') {
+          applied.decision !== decision) {
+        throw new Error('The phone did not authorize this change.');
+      }
+      if (scopedPrior === null && !Object.hasOwn(applied, 'policyEdit') && !Object.hasOwn(applied, 'sessionException')) return null;
+      const proof = applied.policyEdit;
+      if (typeof proof?.statement !== 'string' || !proof.statement || typeof proof.signatureBase64 !== 'string' || !proof.signatureBase64) {
         throw new Error('The phone did not authorize this change.');
       }
       return {statement: proof.statement, signature: proof.signatureBase64};

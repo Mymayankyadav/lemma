@@ -30,16 +30,16 @@ function proof(target = change, from = now, to = now + 300, prior: RuleDecision 
   return {statement, signature};
 }
 
-function mockPhone(targets: string[], action: RuleChange['action'], signed: RuleProof, initial: RuleDecision = 'blocked') {
+function mockPhone(targets: string[], action: RuleChange['action'], signed: RuleProof | null, initial: RuleDecision = 'blocked') {
   let decision = initial;
   const rulesGet = vi.fn(async () => ({ok: true, rules: targets.map(target =>
     ({target, actionClass: action, decision, source: 'site', signedHere: decision !== 'blocked'}))}));
   const rulesSet = vi.fn(async ({changes: [edit]}: {changes: NativeRuleChange[]}) => {
     if (edit.decision === decision) return {ok: true, applied: 0, changes: []};
     decision = edit.decision;
-    return {ok: true, applied: 1, changes: [{...edit, policyEdit: {
+    return {ok: true, applied: 1, changes: [{...edit, ...(signed ? {policyEdit: {
       statement: signed.statement, signatureBase64: signed.signature,
-    }}]};
+    }} : {})}]};
   });
   const port = {life: {supports: () => true, rulesGet, rulesSet}} as unknown as PlatformPort;
   return {port, rulesGet, rulesSet};
@@ -98,12 +98,7 @@ describe('Android rule submission', () => {
     native.rulesGet.mockResolvedValue({ok: true, rules: [
       {...saved, decision: 'session-only', source: 'session'}, ...(visible ? [saved] : []),
     ]});
-    const rules = phoneRules(native.port, true);
-    if (!visible) {
-      await expect(rules.authorize(edit)).rejects.toThrow(phoneDecisionUnavailable);
-      expect(native.rulesSet).not.toHaveBeenCalled();
-    }
-    await expect(rules.authorize(edit, 'blocked')).resolves.toEqual(signed);
+    await expect(phoneRules(native.port, true).authorize(edit, 'blocked')).resolves.toEqual(signed);
     expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
       {target: 'example.invalid', actionClass: 'read', scope: 'all', decision: 'session-only'},
     ]});
@@ -116,7 +111,7 @@ describe('Android rule submission', () => {
     const native = mockPhone(['example.invalid'], edit.action, signed);
     const session = {target: 'example.invalid', actionClass: 'read', decision: 'blocked' as const, source: 'session', signedHere: false};
     native.rulesGet.mockResolvedValue({ok: true, rules: [session, {...session, decision: 'allow', source: 'site'}]});
-    await expect(phoneRules(native.port, true).authorize(edit)).resolves.toEqual(signed);
+    await expect(phoneRules(native.port, true).authorize(edit, 'blocked')).resolves.toEqual(signed);
     expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
       {target: 'example.invalid', actionClass: 'read', scope: 'session', decision: 'session-only'},
     ]});
@@ -141,15 +136,17 @@ describe('Android rule submission', () => {
   });
 
   it.each([
-    {scope: 'permanent', nativeScope: 'all', views: 1},
-    {scope: 'session', nativeScope: 'session', views: 2},
-  ] as const)('uses an agreed native prior for an unset $scope group rule', async ({scope, nativeScope, views}) => {
+    {scope: 'permanent', nativeScope: 'all'},
+    {scope: 'session', nativeScope: 'session'},
+  ] as const)('accepts an exact A9 proof for an unset $scope group through conflicting display rows', async ({scope, nativeScope}) => {
     const edit: RuleChange = {...change, targetKind: 'group', target: '_commerce', action: 'read', scope,
       sessionId: scope === 'session' ? phone : null};
     const signed = proof(edit);
     const native = mockPhone(['_commerce'], edit.action, signed);
-    native.rulesGet.mockResolvedValue({ok: true, rules: Array.from({length: views}, (_, index) =>
-      ({target: '_commerce', actionClass: 'read', decision: 'blocked' as const, source: 'group', signedHere: index > 0}))});
+    native.rulesGet.mockResolvedValue({ok: true, rules: [
+      {target: '_commerce', actionClass: 'read', decision: 'blocked', source: 'group', signedHere: false},
+      {target: '_commerce', actionClass: 'read', decision: 'allow', source: 'group', signedHere: true},
+    ]});
     await expect(phoneRules(native.port, true).authorize(edit, null)).resolves.toEqual(signed);
     expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
       {target: '_commerce', actionClass: 'read', scope: nativeScope, decision: 'allow'},
@@ -157,16 +154,9 @@ describe('Android rule submission', () => {
     await expect(verifyRuleEdit(signed, edit, {...authority, priorDecision: null}, now)).resolves.toBe(true);
   });
 
-  it.each([
-    {label: 'conflicting decisions', nativeDecisions: ['blocked', 'ask-every-time']},
-    {label: 'an invalid decision', nativeDecisions: ['unknown']},
-    {label: 'an equal decision', nativeDecisions: ['allow']},
-  ])('refuses $label for an unset group rule before any native write', async ({nativeDecisions}) => {
-    const edit: RuleChange = {...change, targetKind: 'group', target: '_commerce', action: 'read'};
-    const native = mockPhone(['_commerce'], edit.action, proof(edit));
-    native.rulesGet.mockResolvedValue({ok: true, rules: nativeDecisions.map(decision =>
-      ({target: '_commerce', actionClass: 'read', decision: decision as RuleDecision, source: 'group', signedHere: false}))});
-    await expect(phoneRules(native.port, true).authorize(edit, null)).rejects.toThrow(phoneDecisionUnavailable);
+  it('refuses a known-Core loosening when the phone already shows the requested scoped decision', async () => {
+    const native = mockPhone(['catalogue.invalid'], change.action, proof(), 'allow');
+    await expect(phoneRules(native.port, true).authorize(change, 'blocked')).rejects.toThrow(phoneDecisionUnavailable);
     expect(native.rulesSet).not.toHaveBeenCalled();
   });
 
@@ -192,11 +182,61 @@ describe('Android rule submission', () => {
     },
   );
 
-  it('leaves a native default untouched when the selected choice would tighten it without a proof', async () => {
+  it('tightens an unset Core rule on the phone without attempting any Core write', async () => {
+    publishAuth({id: owner});
+    const edit: RuleChange = {...change, target: 'https://example.invalid', action: 'read', scope: 'session',
+      sessionId: phone, decision: 'ask-every-time'};
+    const native = mockPhone(['example.invalid'], edit.action, null, 'session-only');
+    native.rulesGet.mockResolvedValue({ok: true, rules: [
+      {target: 'example.invalid', actionClass: 'read', decision: 'session-only', source: 'session', signedHere: false},
+    ]});
+    const upload = vi.fn(async () => true);
+    const refresh = vi.fn<() => Promise<RuleSnapshot>>();
+    await expect(saveSignedRule({owner, generation: authGeneration(), change: edit,
+      authorize: phoneRules(native.port, true).authorize, upload, refresh})).resolves.toBe('phone');
+    expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
+      {target: 'example.invalid', actionClass: 'read', scope: 'session', decision: 'ask-every-time'},
+    ]});
+    expect(upload).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('requires a proof for a loosening against an explicit Core prior', async () => {
+    const native = mockPhone(['catalogue.invalid'], change.action, null);
+    await expect(phoneRules(native.port, true).authorize(change, 'blocked')).rejects.toThrow('The phone did not authorize this change.');
+    expect(native.rulesSet).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    {label: 'another scope', edit: {scope: 'session'}},
+    {label: 'another target', edit: {target: 'other.invalid'}},
+    {label: 'another action', edit: {actionClass: 'read'}},
+    {label: 'another decision', edit: {decision: 'blocked'}},
+    {label: 'an empty proof', edit: {policyEdit: {statement: '', signatureBase64: ''}}},
+    {label: 'a session exception without its proof', edit: {sessionException: {expiresAt: now + 300}}},
+  ] as const)('refuses a phone-only receipt with $label', async ({edit}) => {
+    const native = mockPhone(['catalogue.invalid'], change.action, null);
+    native.rulesSet.mockImplementationOnce(async ({changes: [requested]}) => ({ok: true, applied: 1,
+      changes: [{...requested, ...edit}]}));
+    await expect(phoneRules(native.port, true).authorize(change)).rejects.toThrow('The phone did not authorize this change.');
+  });
+
+  it('requires one exact applied native edit for a phone-only receipt', async () => {
+    const native = mockPhone(['catalogue.invalid'], change.action, null, 'allow');
+    await expect(phoneRules(native.port, true).authorize(change)).rejects.toThrow('The phone did not authorize this change.');
+    expect(native.rulesSet).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a phone-only receipt after the signed-in account changes', async () => {
+    publishAuth({id: owner});
     const edit: RuleChange = {...change, decision: 'ask-every-time'};
-    const native = mockPhone(['catalogue.invalid'], edit.action, proof(edit), 'session-only');
-    await expect(phoneRules(native.port, true).authorize(edit)).rejects.toThrow(phoneDecisionUnavailable);
-    expect(native.rulesSet).not.toHaveBeenCalled();
+    const native = mockPhone(['catalogue.invalid'], edit.action, null, 'session-only');
+    native.rulesSet.mockImplementationOnce(async ({changes}) => {
+      publishAuth({id: 'different-owner'});
+      return {ok: true, applied: 1, changes};
+    });
+    await expect(phoneRules(native.port, true).authorize(edit)).rejects.toThrow('The signed-in account changed.');
+    expect(native.rulesSet).toHaveBeenCalledOnce();
   });
 
   it('retries delivery of the exact proof after the native rule was committed', async () => {
@@ -213,6 +253,39 @@ describe('Android rule submission', () => {
     await expect(saveSignedRule(attempt)).resolves.toBeUndefined();
     expect(native.rulesSet).toHaveBeenCalledOnce();
     expect(upload.mock.calls).toEqual([[signed], [signed]]);
+  });
+
+  it('requires a new phone approval after a tightening supersedes a retained Allow proof', async () => {
+    publishAuth({id: owner});
+    const issued = Math.floor(Date.now() / 1000);
+    const first = proof(change, issued, issued + 300);
+    const fresh = proof(change, issued, issued + 300, 'ask-every-time');
+    const native = mockPhone(['catalogue.invalid'], change.action, null);
+    let nativeDecision: RuleDecision = 'blocked';
+    native.rulesGet.mockImplementation(async () => ({ok: true, rules: [
+      {target: 'catalogue.invalid', actionClass: change.action, decision: nativeDecision, source: 'site', signedHere: true},
+    ]}));
+    native.rulesSet.mockImplementation(async ({changes: [edit]}) => {
+      const prior = nativeDecision;
+      if (edit.decision === prior) return {ok: true, applied: 0, changes: []};
+      nativeDecision = edit.decision;
+      if (edit.decision === 'ask-every-time') return {ok: true, applied: 1, changes: [edit]};
+      const signed = prior === 'blocked' ? first : fresh;
+      return {ok: true, applied: 1, changes: [{...edit, policyEdit: {
+        statement: signed.statement, signatureBase64: signed.signature,
+      }}]};
+    });
+    const upload = vi.fn().mockRejectedValueOnce(new Error('HTTP connection was lost')).mockResolvedValueOnce(true);
+    const refresh = async (): Promise<RuleSnapshot> => ({
+      revision, defaultsRevision: authority.defaultsRevision, sessionId: null, sessionRevision: null, targets: [],
+    });
+    const attempt = {owner, generation: authGeneration(), change, authorize: phoneRules(native.port, true).authorize, upload, refresh};
+    await expect(saveSignedRule(attempt)).rejects.toThrow('The rule change could not be verified.');
+    await expect(saveSignedRule({...attempt, change: {...change, decision: 'ask-every-time'}})).resolves.toBe('phone');
+    expect(upload).toHaveBeenCalledExactlyOnceWith(first);
+    await expect(saveSignedRule(attempt)).resolves.toBeUndefined();
+    expect(native.rulesSet.mock.calls.map(([{changes: [edit]}]) => edit.decision)).toEqual(['allow', 'ask-every-time', 'allow']);
+    expect(upload.mock.calls).toEqual([[first], [fresh]]);
   });
 
   it('reconciles a lost success only with the exact proof in the refreshed rule', async () => {
@@ -248,7 +321,8 @@ describe('Android rule submission', () => {
     publishAuth({id: 'different-owner'});
     await expect(saveSignedRule(attempt)).rejects.toThrow('The signed-in account changed.');
     publishAuth({id: owner});
-    await expect(saveSignedRule({...attempt, generation: authGeneration()})).rejects.toThrow(phoneDecisionUnavailable);
+    await expect(saveSignedRule({...attempt, generation: authGeneration()})).rejects.toThrow('The phone did not authorize this change.');
+    expect(native.rulesSet).toHaveBeenCalledTimes(2);
     expect(upload).toHaveBeenCalledExactlyOnceWith(signed);
   });
 });

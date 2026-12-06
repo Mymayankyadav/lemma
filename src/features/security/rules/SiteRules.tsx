@@ -35,9 +35,9 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
       if (!loosens(prior, change.decision)) {
         const result = await securityRpc<{applied: boolean}>('life_site_rule_tighten', {p_change: change});
         if (!result.applied) throw new Error('This rule changed. Check its current decision.');
-        return result;
+        return null;
       }
-      await saveSignedRule({owner, generation, change, authorize: candidate => phone.authorize(candidate, prior),
+      const result = await saveSignedRule({owner, generation, change, authorize: candidate => phone.authorize(candidate, prior),
         async upload(proof) {
           const {data: receipt, error} = await liveClient().functions.invoke('mcp/life/rules', {
             body: {expectedOwner: owner, change, proof},
@@ -46,11 +46,16 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
         },
         refresh: () => cache.fetchQuery({queryKey, queryFn, staleTime: 0}),
       });
+      return result === 'phone' ? {owner, generation, change} : null;
     },
     async onSettled() { await cache.invalidateQueries({queryKey}); },
   });
   const lastEdit = changeRule.variables;
   const retry = lastEdit && data && ruleRevisionFor(data, lastEdit.change) === lastEdit.change.revision ? lastEdit : null;
+  const receipt = changeRule.data;
+  const phoneChange = selected && receipt && receipt.owner === authOwner() && receipt.generation === generation && generation === authGeneration() &&
+    receipt.change.targetKind === selected.kind && receipt.change.target === selected.target && receipt.change.scope === view &&
+    receipt.change.sessionId === (liveSession ?? null) && receipt.change.revision === revision ? receipt.change : null;
 
   return <div className="v7-settings-body life-security">
     <Link to={back}>Connections and security</Link>
@@ -83,16 +88,18 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
             const row: RuleChoice | undefined = selected[view].find(choice => choice.action === action) ??
               selected.permanent.find(choice => choice.action === action);
             const prior = row?.decision ?? null;
+            const local = prior === null && phoneChange?.action === action ? phoneChange.decision : null;
             return <li key={action}>
               {fixedActions.has(action) ? <div className="life-site-rule-fixed">
                 <Lock aria-hidden="true"/><strong>{label}</strong><span>Blocked</span>
               </div> : <fieldset disabled={!editable || changeRule.isPending}>
-                <legend>{label}{prior === null && <small>Phone default</small>}{row?.unsigned && <small>Unsigned on this device</small>}</legend>
+                <legend>{label}{prior === null && <small>{local ? 'On this phone' : 'Phone default'}</small>}
+                  {row?.unsigned && <small>Unsigned on this device</small>}</legend>
                 <div className="life-site-rule-choices">
                   {decisions.map(decision => {
                     const tooLoose = loosens(prior, decision) && (!phone.available() || !data.defaultsRevision);
                     return <label key={decision}>
-                      <input type="radio" name={action} checked={decision === prior} disabled={tooLoose}
+                      <input type="radio" name={action} checked={decision === (local ?? prior)} disabled={tooLoose}
                         onChange={() => revision && changeRule.mutate({prior, change: {
                           targetKind: selected.kind, target: selected.target, action, scope: view,
                           decision, revision, sessionId: liveSession ?? null,
