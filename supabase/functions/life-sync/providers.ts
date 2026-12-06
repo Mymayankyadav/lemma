@@ -69,14 +69,19 @@ const labelledCredential = new RegExp(credentialLabel +
 const challengeToken = String.raw`((?:\p{Nd}[ \p{Pd}−]?){4,9}\p{Nd}|[\p{L}\p{Nd}._+-]{3,128})(?![\p{L}\p{Nd}])["'“”‘’«»‹›]*`;
 const codePunctuation = String.raw`[\s:=#\p{Pd}−"'“”‘’«»‹›]*`;
 const codeConnector = codePunctuation + String.raw`(?:(?:is|are|as)\b` + codePunctuation + ')?';
-const authenticationPurpose = String.raw`(?:sign(?:ing)?[- ]?in|log(?:ging)?[- ]?in|authenticate|(?:verify|confirm|validate)\s+(?:(?:your|the|this)\s+)?(?:account|identity|e-?mail(?:\s+address)?|phone(?:\s+number)?|mobile(?:\s+number)?)|(?:access|activate|recover|unlock)\s+(?:your\s+)?account)`;
+const authenticationTarget = String.raw`(?:account|identity|e-?mail(?:\s+address)?|phone(?:\s+number)?|mobile(?:\s+number)?)`;
+const authenticationAction = String.raw`(?:sign(?:ing)?[- ]?in|log(?:ging)?[- ]?in|authenticat(?:e|ing)|(?:verif(?:y|ying)|confirm(?:ing)?|validat(?:e|ing))\s+(?:(?:your|the|this)\s+)?${authenticationTarget}|(?:access(?:ing)?|activat(?:e|ing)|recover(?:ing)?|unlock(?:ing)?)\s+(?:(?:your|the|this)\s+)?account|${authenticationTarget}\s+(?:verification|confirmation|authentication|access|activation|recovery))`;
+const authenticationPurpose = String.raw`(?:(?:finish|complete|continue|resume)\s+(?:(?:your|the|this)\s+)?)?${authenticationAction}`;
 const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+(?:(?:the|your|this)\s+)?(?:following\s+)?(?:code\b)?` + codeConnector;
 const instructedChallenge = new RegExp(String.raw`\b` + challengeInstruction +
   challengeToken + String.raw`\s+(?:to|for)\s+` + authenticationPurpose + String.raw`\b`, 'giu');
 const purposeThenChallenge = new RegExp(String.raw`\b` + authenticationPurpose +
   String.raw`(?:\s*[:,]\s*|\s+)(?:(?:by|please)\s+)?` + challengeInstruction + challengeToken, 'giu');
 const challengeWith = new RegExp(String.raw`\b` + authenticationPurpose + String.raw`\s+with\s+` + challengeToken, 'giu');
-const genericCode = new RegExp(String.raw`(?:^|[.!?;\n]\s*|\byour\s+)code\b` + codeConnector + challengeToken, 'giu');
+const codeHead = String.raw`(?:^|[.!?;\n]\s*|\byour\s+|\b(?:enter|use|type|provide|input)\s+(?:(?:the|your|this)\s+)?(?:following\s+)?)`;
+const codeNoun = String.raw`(?:(?:temporary|single[- ]use|one[- ]time)\s+)?(?:(?:account\s+(?:access|recovery|activation)|sign[- ]?in|log[- ]?in)\s+)?code\b`;
+const qualifiedCode = String.raw`(?:\s+(?:to|for)\s+${authenticationPurpose}\b)?`;
+const genericCode = new RegExp(codeHead + codeNoun + qualifiedCode + codeConnector + challengeToken, 'giu');
 const codeBeforeLabel = new RegExp(challengeToken + codeConnector + String.raw`(?:your|the|this)\s+code\b`, 'giu');
 const leadingChallenge = new RegExp(String.raw`^\s*(?:please\s+)?` + challengeInstruction + challengeToken, 'iu');
 const authenticationSubject = new RegExp(String.raw`^(?:please\s+)?` + authenticationPurpose +
@@ -98,11 +103,21 @@ const addressEnd = String.raw`(?=$|;|\n\s*\n|[.!?]\s*${calendarLabel}|\n\s*${cal
 const addressLabel = String.raw`\b(?:(?:(?:shipping|delivery|billing|mailing|postal|street) )?address|ship(?:ping)? to|deliver(?:y)? to)\s*(?::|=|\bis\b)\s*`;
 const unitAddress = String.raw`\b(?:flat|apartment|apt|suite|unit|room|floor|house|plot|building|bldg|block)(?!\p{L})\.?\s*(?:no\.?\s*|[#:-]\s*)?(?=[\p{L}\p{Nd}/-]*\p{Nd})[\p{L}\p{Nd}/-]{1,16}\b`;
 const civicNumber = String.raw`\p{Nd}{1,6}\p{L}?(?:[/\p{Pd}−]\p{Nd}{1,6}\p{L}?)?`;
-const streetAddress = String.raw`(?<![\p{L}\p{Nd}])${civicNumber}[\s,]+(?:[\p{L}\p{Nd}][\p{L}\p{Nd}.'’-]*\s+){1,6}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl|Square|Sq|Close|Crescent|Cres|Parkway|Pkwy|Terrace|Ter|Walk|Cross|Circle|Alley|Mews|Quay|Row|Highway)\b\.?`;
-const prefixedStreet = String.raw`(?<![\p{L}\p{Nd}])${civicNumber}[\s,]+(?:Rue|Avenue|Boulevard|Chemin|Route|Allée|Ruelle|Calle|Avenida|Camino|Rua|Estrada|Via|Viale|Piazza|Ulica)\s+(?=\p{L})`;
+const streetSuffix = String.raw`(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl|Square|Sq|Close|Crescent|Cres|Parkway|Pkwy|Terrace|Ter|Walk|Cross|Circle|Alley|Mews|Quay|Row|Highway)`;
+const streetPrefix = String.raw`(?:Rue|Avenue|Boulevard|Chemin|Route|Allée|Ruelle|Calle|Avenida|Camino|Rua|Estrada|Via|Viale|Piazza|Ulica)`;
+const streetAddress = String.raw`(?<![\p{L}\p{Nd}])${civicNumber}[\s,]+(?:[\p{L}\p{Nd}][\p{L}\p{Nd}.'’-]*\s+){1,6}${streetSuffix}\b\.?`;
+const prefixedStreet = String.raw`(?<![\p{L}\p{Nd}])${civicNumber}[\s,]+${streetPrefix}\s+(?=\p{L})`;
+// Street-first forms must not cross a sentence or consume a seminar date
+// as the civic number in an ordinary instruction such as "Take Route 24".
+const namedStreetWord = String.raw`(?!(?:${isoPattern}|${writtenPattern}))\p{L}[\p{L}\p{M}\p{Nd}'’-]*`;
+const streetName = String.raw`(?:${namedStreetWord}[ \t]+){1,6}`;
+const prefixStreetName = String.raw`${streetPrefix}[ \t]+${streetName}`;
+const suffixStreetName = String.raw`${streetName}${streetSuffix}\b\.?[ \t]+`;
+const attachedStreetName = String.raw`\p{L}[\p{L}\p{M}.'’-]*(?:straße|strasse|gasse|weg|platz|allee)\b[ \t]+`;
+const numberAfterStreet = String.raw`(?<![\p{L}\p{Nd}])(?:${prefixStreetName}|${suffixStreetName}|${attachedStreetName})(?:n(?:o\.?|[º°])\s*|#\s*)?${civicNumber}(?![\p{L}\p{Nd}/\p{Pd}−])(?=[ \t]*(?:[,;\n]|[.!?](?:\s|$)|$)|${calendarTransition})`;
 const postBox = String.raw`\b(?:P\.?\s*O\.?|Post\s+Office)\s+Box\s+[\p{L}\p{Nd}-]+\b`;
 const deliveryAddress = String.raw`\b(?:deliver(?:ed|y)?|ship(?:ped|ping)?|sent|mailed|returned)\s+to\s*(?::|=)?\s*(?=${unitAddress}|${postBox}|${civicNumber}[\s,]+\p{L})`;
-const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, unitAddress, streetAddress, prefixedStreet, postBox].join('|') +
+const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, unitAddress, streetAddress, prefixedStreet, numberAfterStreet, postBox].join('|') +
   ')[^;]*?' + addressEnd, 'giu');
 
 function redactPhones(text: string) {

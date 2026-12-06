@@ -92,6 +92,33 @@ describe('Life source fixtures', () => {
   });
 
   it.each([
+    'Calle Ejemplo 24, Ciudad Modelo 28000',
+    'Calle Ejemplo 24, 28000 Ciudad Modelo',
+    'Rue des Exemples 17B, 75000 Ville-exemple',
+    'Beispielstraße 24B, 12345 Musterstadt',
+    'Willow Lane 24B, Exampletown AB1 2CD',
+    'Willow Lane 24A–26B, Exampletown AB1 2CD',
+    'Calle Ejemplo nº 24, Ciudad Modelo 28000',
+  ])('removes street-first postal components while retaining the adjacent event: %s', address => {
+    const snippet = 'Seminar at ' + address + ' on 2026-12-08 at 16:00.';
+    const item = indexGmail({id: 'fixture-street-first', internalDate: String(fixedNow.getTime()),
+      snippet, payload: {headers: [{name: 'Subject', value: 'Office notice'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
+    expect(item?.summary).toMatch(/\[address\].*2026-12-08 at 16:00/);
+    expect(JSON.stringify(item)).not.toMatch(/Calle Ejemplo|Ciudad Modelo|28000|Rue des Exemples|Ville-exemple|75000|Beispielstraße|Musterstadt|12345|Willow Lane|Exampletown|AB1 2CD/);
+    expect(redactMail(snippet)).toBe(item?.summary);
+  });
+
+  it('redacts a street-first delivery address and a street number at the end of a sentence', () => {
+    const snippet = 'The package was delivered at Calle Ejemplo 24, Ciudad Modelo 28000.';
+    const item = indexGmail({id: 'fixture-delivery', internalDate: String(fixedNow.getTime()),
+      snippet, payload: {headers: [{name: 'Subject', value: 'Workspace notice'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'mail', summary: 'The package was delivered at [address]'});
+    expect(redactMail('Meet at Calle Ejemplo 24. Seminar on 2026-12-08.'))
+      .toBe('Meet at [address]. Seminar on 2026-12-08.');
+  });
+
+  it.each([
     ['Sign-in challenge', 'Your PIN is 654321.', '654321'],
     ['Access alert', 'Your security code is 748205.', '748205'],
     ['Account notification', 'Your 2FA code is 917846.', '917846'],
@@ -118,6 +145,16 @@ describe('Life source fixtures', () => {
     ['Access alert', 'Your code is — 123 456.', '123 456'],
     ['Access alert', 'Your code is: “123456”.', '123456'],
     ['Access alert', 'To sign in, enter the following code — 123456.', '123456'],
+    ['Workspace notice', 'Your code to sign in is 684253.', '684253'],
+    ['Workspace notice', 'Your code to finish signing in is: “684253”.', '684253'],
+    ['Workspace notice', 'Your code for email verification is 684253.', '684253'],
+    ['Workspace notice', 'Use the following code to confirm your email address: 684253.', '684253'],
+    ['Workspace notice', 'Use 684253 to finish signing in. This number expires in 10 minutes.', '684253'],
+    ['Workspace notice', 'Enter 684253 to complete your sign-in.', '684253'],
+    ['Workspace notice', 'Use A7B.2C9 to resume logging in.', 'A7B.2C9'],
+    ['Workspace notice', 'Finish signing in by entering 684253.', '684253'],
+    ['Workspace notice', 'Your temporary account access code is ABCDEF.', 'ABCDEF'],
+    ['Workspace notice', 'Your single-use code is 684253.', '684253'],
   ])('keeps credentials out of indexed %s mail', (subject, snippet, credential) => {
     const item = indexGmail({id: 'fixture-sign-in', internalDate: String(fixedNow.getTime()),
       labelIds: ['INBOX', 'IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
@@ -134,6 +171,12 @@ describe('Life source fixtures', () => {
     ['Sent to participants. The deadline is December 9, 2026 at 17:00.', 'deadline', '2026-12-09', '17:00'],
     ['MATH621 is your course code. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
     ['Enter 123456 into the library catalogue to find the paper. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Your temporary course code is MATH621. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Your code for the seminar is MATH621. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Use MATH621 to finish registering for the seminar. Seminar December 8, 2026 at 4 pm. Sign in to RSVP.', 'seminar', '2026-12-08', '16:00'],
+    ['Finish signing in to RSVP. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Take Route 24 to campus. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Take Route 24 to the seminar on December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
   ])('preserves dated reminders with ordinary sign-in instructions: %s', (snippet, kind, date, time) => {
     const item = indexGmail({id: 'fixture-reminder', internalDate: String(fixedNow.getTime()),
       labelIds: ['INBOX', 'IMPORTANT'], snippet,
