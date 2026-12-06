@@ -64,6 +64,52 @@ export async function verifyLifeSync(db, owner, other, authenticate) {
   assert.deepEqual((await db.query('select * from public.life_mail_index_v')).rows, []);
 
   await service();
+  await db.exec('reset role');
+  const westDay = await one("select (((statement_timestamp()+interval '1 minute') at time zone 'Pacific/Honolulu')::date)::text as value");
+  const eastYesterday = await one("select (((statement_timestamp() at time zone 'Pacific/Kiritimati')::date)-1)::text as value");
+  const ingest = async item => {
+    await db.exec('reset role');
+    await db.query("update lemma_life.sync_connections set next_sync_at=statement_timestamp() where user_id=$1 and provider='gmail'", [owner]);
+    await service();
+    const job = (await claim()).find(row => row.provider === 'gmail');
+    assert.ok(job);
+    assert.equal(await finish(job, {status: 'ready', items: [{...item,
+      mail: {received: new Date().toISOString(), important: true}}]}), true);
+  };
+  const setup = zone => one('select to_jsonb(public.life_workspace_setup($1)) as value', [zone]);
+  const home = () => one('select public.life_workspace_home(false,false) as value');
+  await authenticate();
+  await setup('UTC');
+  await ingest({key: 'travel-west', kind: 'seminar', title: 'Travel seminar', event: {date: westDay}});
+  await authenticate();
+  assert.equal((await setup('Pacific/Honolulu')).time_zone, 'Pacific/Honolulu');
+  const west = await home();
+  const westActivity = await one('select to_jsonb(i) as value from public.life_activity_index_v i where title=$1', ['Travel seminar']);
+  const westMail = await one('select to_jsonb(i) as value from public.life_mail_index_v i where subject=$1', ['Travel seminar']);
+  const westInstantDay = await one("select ((occurred_at at time zone 'Pacific/Honolulu')::date)::text as value from public.life_activity_items where title=$1", ['Travel seminar']);
+  assert.notEqual(westInstantDay, westDay, 'the UTC placeholder falls on the previous Honolulu date');
+  assert.ok(west.life.rows.some(row => row.title === 'Travel seminar' && row.schedule_date === westDay));
+  assert.equal(westActivity.schedule_date, westDay);
+  assert.equal(westMail.schedule_date, westDay);
+  await setup('UTC');
+  // A later confirmed time clears the civil-date metadata instead of keeping
+  // a stale date attached to an exact event. Move it out of the next assertion.
+  await ingest({key: 'travel-west', kind: 'seminar', title: 'Travel seminar',
+    at: new Date(Date.now() + 2 * 86_400_000).toISOString()});
+  await authenticate();
+  assert.equal(await one("select schedule_date as value from public.life_activity_index_v where title='Travel seminar'"), null);
+  await ingest({key: 'travel-east', kind: 'deadline', title: 'Travel deadline', event: {date: eastYesterday}});
+  await authenticate();
+  assert.equal((await setup('Pacific/Kiritimati')).time_zone, 'Pacific/Kiritimati');
+  const east = await home();
+  const eastActivity = await one('select to_jsonb(i) as value from public.life_activity_index_v i where title=$1', ['Travel deadline']);
+  const eastInstantDay = await one("select ((occurred_at at time zone 'Pacific/Kiritimati')::date)::text as value from public.life_activity_items where title=$1", ['Travel deadline']);
+  assert.notEqual(eastInstantDay, eastYesterday, 'the UTC deadline placeholder falls on the next Kiritimati date');
+  assert.equal(eastActivity.schedule_date, eastYesterday);
+  assert.equal(east.life.rows.some(row => row.title === 'Travel deadline'), false, 'yesterday stays outside Today after eastward travel');
+  await setup('UTC');
+  await service();
+  console.log('PASS Gmail date-only events retain their civil dates across time-zone changes and later time confirmation.');
   assert.equal((await control('gmail', 'disconnect')).revoke, 'fixture-rotated');
   await control('gmail', 'start', start);
   await stage();

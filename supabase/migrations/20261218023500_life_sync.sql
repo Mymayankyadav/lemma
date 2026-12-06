@@ -3,7 +3,7 @@ create index life_activity_source_kind_recent on public.life_activity_items(user
 
 create view public.life_activity_index_v with (security_invoker=true) as
   select a.id,a.kind,a.title,a.summary,a.occurred_at,a.dismissed,
-    s.label as source_label,s.kind as source_kind,am.external_url,am.schedule_precision
+    s.label as source_label,s.kind as source_kind,am.external_url,am.schedule_precision,am.schedule_date
   from public.life_activity_items a
   left join public.life_sources s on (s.user_id,s.id) = (a.user_id,a.source_id)
   left join lemma_life.sync_activity_metadata am on (am.user_id,am.activity_id) = (a.user_id,a.id);
@@ -13,7 +13,7 @@ create view public.life_mail_index_v with (security_invoker=true) as
   select m.id,m.subject,m.snippet,mm.sender,m.received_at,coalesce(mm.important,false) as important,
     s.label as source_label,s.kind as source_kind,
     a.id as activity_id,a.kind as activity_kind,a.title as activity_title,a.summary as activity_summary,a.occurred_at as activity_at,
-    am.schedule_precision
+    am.schedule_precision,am.schedule_date
   from public.life_mail_messages m
   left join public.life_activity_items a on (a.user_id,a.dedupe_key) = (m.user_id,m.dedupe_key)
   left join public.life_sources s on (s.user_id,s.id) = (m.user_id,m.source_id)
@@ -319,10 +319,11 @@ begin
         where life_activity_items.source_id = excluded.source_id
       returning id into saved_activity;
       if saved_activity is null then continue; end if;
-      insert into lemma_life.sync_activity_metadata(user_id,activity_id,external_url,schedule_precision)
-        values (p_owner,saved_activity,external_url,precision)
+      insert into lemma_life.sync_activity_metadata(user_id,activity_id,external_url,schedule_precision,schedule_date)
+        values (p_owner,saved_activity,external_url,precision,
+          case when precision = 'date' then (row->'event'->>'date')::date end)
         on conflict (user_id,activity_id) do update set external_url = excluded.external_url,
-          schedule_precision = excluded.schedule_precision;
+          schedule_precision = excluded.schedule_precision,schedule_date = excluded.schedule_date;
       if p_provider = 'gmail' and received is not null then
         insert into public.life_mail_messages(user_id,source_id,message_key,dedupe_key,subject,snippet,received_at,expires_at)
           values (p_owner,connection.source_id,item_key,item_key,left(btrim(row->>'title'),240),
