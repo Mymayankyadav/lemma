@@ -53,21 +53,21 @@ function inlineText(inlines: ReaderInline[]): string {
   }).join('');
 }
 
-export function flattenBlocks(blocks: ReaderBlock[]): ReaderBlock[] {
-  const ordered: ReaderBlock[] = [];
-  const stack = blocks.slice().reverse();
+function* textParts(blocks: ReaderBlock[]) {
+  const stack: {block: ReaderBlock; caption?: string}[] = blocks.map(block => ({block})).reverse();
   while (stack.length) {
-    const block = stack.pop()!;
-    ordered.push(block);
+    const {block, caption} = stack.pop()!;
+    yield {block, text: caption ?? blockQuote(block)};
+    if (caption !== undefined) continue;
+    if (block.type === 'figure' && block.caption.length) stack.push({block, caption: inlineText(block.caption)});
     const children = block.type === 'list' ? block.items.flat() : 'blocks' in block ? block.blocks ?? [] : [];
-    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+    for (let i = children.length - 1; i >= 0; i--) stack.push({block: children[i]});
   }
-  return ordered;
 }
 
 function blockQuote(block: ReaderBlock) {
   if ('content' in block) return inlineText(block.content);
-  if (block.type === 'figure') return inlineText(block.caption);
+  if (block.type === 'figure') return inlineText(block.body ?? []);
   if (block.type === 'table') return block.rows.map(row => row.map(inlineText).join(' ')).join(' ');
   if (block.type === 'equation') return block.text ?? block.tex ?? '';
   if (block.type === 'code') return block.text;
@@ -103,13 +103,13 @@ export function placeFigures(
   const anchored = new Map<string, ReaderFigure[]>();
   const unplacedFigures: ReaderFigure[] = [];
   if (!figures.length) return {figures: anchored, unplacedFigures};
-  const ordered = flattenBlocks(blocks);
-  const byId = new Map(ordered.map(block => [block.id, block]));
+  const parts = [...textParts(blocks)];
+  const byId = new Map(parts.map(({block}) => [block.id, block]));
   let position = 0, index = 0;
   // As for saved reading positions, count Unicode characters in section order
   // with a space between normalized blocks. String searches use UTF-16 indices.
-  const spans = ordered.flatMap(block => {
-    const text = normalized(blockQuote(block));
+  const spans = parts.flatMap(({block, text: part}) => {
+    const text = normalized(part);
     if (!text) return [];
     const start = position;
     const end = start + Array.from(text).length;
@@ -145,7 +145,7 @@ export function placeFigures(
     const match = findMatch(quote) ?? ((quote.prefix || quote.suffix)
       ? findMatch({exact: quote.exact, prefix: '', suffix: ''}) : undefined);
     const byOffset = !quote.exact || match === atOffset ? atOffset?.block.id : undefined;
-    const byPage = includeUnplaced && page ? ordered.find(block => block.page === page)?.id : undefined;
+    const byPage = includeUnplaced && page ? parts.find(({block}) => block.page === page)?.block.id : undefined;
     const key = byOffset ?? byLabel ?? match?.block.id ?? byPage;
     if (key) {
       const list = anchored.get(key) ?? [];

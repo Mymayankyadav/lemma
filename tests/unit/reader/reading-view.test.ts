@@ -164,6 +164,35 @@ describe('reading progress and position writes', () => {
     const quoteOnly = {...figure, anchor: quote};
     expect([...placeFigures(blocks, [quoteOnly], new Map(), 'first', false).figures]).toEqual([['target', [quoteOnly]]]);
   });
+
+  it('includes LaTeX figure prose when matching quotes and indexing later offsets', () => {
+    const blocks: ReaderBlock[] = [
+      {id: 'source-figure', type: 'figure', body: [{type: 'text', text: 'A visible figure body.'}],
+        caption: [{type: 'text', text: 'Diagram'}]},
+      {id: 'after', type: 'paragraph', content: [{type: 'text', text: 'The next example.'}]},
+    ];
+    const figure = {
+      id: 'plot', source_id: 'book', section_id: 'first', version: 1, author: 'claude' as const,
+      spec: {}, caption: '', anchor: {exact: 'visible figure body', prefix: '', suffix: ''},
+    };
+    const start = 'A visible figure body. Diagram '.length;
+    const after = {...figure, id: 'after-plot', anchor: {exact: '', prefix: '', suffix: '', start, end: start + 3}};
+    expect([...placeFigures(blocks, [figure, after], new Map(), 'first', true).figures]).toEqual([
+      ['source-figure', [figure]], ['after', [after]],
+    ]);
+  });
+
+  it('matches a quote from an EPUB figure child into its caption in reading order', () => {
+    const blocks: ReaderBlock[] = [{
+      id: 'source-figure', type: 'figure', caption: [{type: 'text', text: 'Diagram'}],
+      blocks: [{id: 'explanation', type: 'paragraph', content: [{type: 'text', text: 'A short proof'}]}],
+    }];
+    const figure = {
+      id: 'plot', source_id: 'book', section_id: 'first', version: 1, author: 'claude' as const,
+      spec: {}, caption: '', anchor: {exact: 'proof Diagram', prefix: 'short', suffix: ''},
+    };
+    expect([...placeFigures(blocks, [figure], new Map(), 'first', true).figures]).toEqual([['explanation', [figure]]]);
+  });
 });
 
 it('removes active and externally referenced content from an archived SVG', () => {
