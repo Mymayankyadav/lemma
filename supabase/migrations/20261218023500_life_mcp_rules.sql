@@ -245,14 +245,18 @@ begin
   end if;
   prior := lemma_life.rule_choice(owner_id,kind,target_ref,action_wire,session_ref)->>'decision';
   if p_key is not null then
-    select k.installed_defaults_revision into enrolled_defaults
-      from public.life_device_keys k join public.life_device_keys d
-        on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
-      join public.app_devices phone on (phone.user_id,phone.id) = (k.user_id,k.app_device_id) and phone.platform = 'android'
-      where (k.user_id,k.key_id) = (owner_id,p_key) and k.purpose = 'rules' and k.algorithm = 'p256'
-        and k.revoked_at is null and d.purpose = 'device' and d.revoked_at is null
-        and k.app_device_id::text = pg_catalog.split_part(p_proof->>'statement',chr(10),4)
-        and (scope = 'permanent' or d.id = current_session.device_key_id) for share of k,d,phone;
+    -- Enrollment and revocation lock the inventory row before its keys.
+    perform 1 from public.app_devices phone where phone.user_id = owner_id and phone.platform = 'android'
+      and phone.id::text = pg_catalog.split_part(p_proof->>'statement',chr(10),4) for share;
+    if found then
+      select k.installed_defaults_revision into enrolled_defaults
+        from public.life_device_keys k join public.life_device_keys d
+          on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
+        where (k.user_id,k.key_id) = (owner_id,p_key) and k.purpose = 'rules' and k.algorithm = 'p256'
+          and k.revoked_at is null and d.purpose = 'device' and d.revoked_at is null
+          and k.app_device_id::text = pg_catalog.split_part(p_proof->>'statement',chr(10),4)
+          and (scope = 'permanent' or d.id = current_session.device_key_id) for share of k,d;
+    end if;
     signed := found and enrolled_defaults = pg_catalog.split_part(p_proof->>'statement',chr(10),6)
       and trusted_revision = pg_catalog.split_part(p_proof->>'statement',chr(10),5)
       and prior = pg_catalog.split_part(p_proof->>'statement',chr(10),11)
