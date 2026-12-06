@@ -240,17 +240,17 @@ function newCandidates({contents, ratings}: ReturnType<typeof rateSections>, pro
   });
 }
 
-function schedule(candidates: Candidate[], minutes: number, slots: number) {
+function schedule(candidates: Candidate[], minutes: number, slots: number, reserved = new Set<string>()) {
   candidates.sort((a, b) => Number(b.exam) - Number(a.exam) || b.theorems - a.theorems || a.order - b.order);
   const chosen: ReaderPlanBlock[] = [];
   const covered = new Set<string>();
   const ids = new Set<string>();
   for (const {block, existing} of candidates) {
-    // A checked block has a reserved slot so it can keep its check if it leaves the schedule.
-    if ((!block.check_id && slots <= 0) || block.minutes > minutes || ids.has(block.id) ||
+    const usesSlot = !reserved.has(block.id);
+    if ((usesSlot && slots <= 0) || block.minutes > minutes || ids.has(block.id) ||
       (!existing && block.section_ids.some(id => covered.has(id)))) continue;
     minutes -= block.minutes;
-    if (!block.check_id) slots--;
+    if (usesSlot) slots--;
     block.section_ids.forEach(id => covered.add(id));
     ids.add(block.id);
     chosen.push(block);
@@ -294,6 +294,13 @@ function splitOrigins(blocks: readonly ReaderPlanBlock[]) {
   return origins;
 }
 
+function allocateBlockId(base: string, occupied: Set<string>) {
+  let id = base;
+  for (let copy = 1; occupied.has(id); copy++) id = `${base}:${copy}`;
+  occupied.add(id);
+  return id;
+}
+
 /** Only a genuinely added singleton can replace part of a dropped, unambiguous group. */
 export function replanBlockReplacements(before: readonly ReaderPlanBlock[], after: readonly ReaderPlanBlock[]): PlanBlockReplacement[] {
   const previous = new Set(before.map(block => block.id));
@@ -319,6 +326,18 @@ export function replanBlocks({sections, plan, nowMs, examSectionIds = [], progre
   const history = blocks.filter(terminal);
   const checked = blocks.filter(block => !terminal(block) && block.check_id);
   const rated = rateSections(sections, examSectionIds);
+  const titles = new Map(sections.map(section => [section.id, section.title]));
+  const readParts = new Map<string, ReaderPlanBlock>();
+  for (const {block, reading} of indexed) {
+    if (terminal(block) || block.check_id) continue;
+    const evidence = block.read_sections?.filter(entry => reading.done.has(entry.section_id));
+    if (!evidence?.length) continue;
+    const sectionIds = [...new Set(evidence.map(entry => entry.section_id))];
+    const minutes = sectionIds.reduce((sum, id) => sum + (rated.ratings.get(id)?.reading?.minutes ?? 0), 0);
+    readParts.set(block.id, {...block, state: 'done', section_ids: sectionIds, read_sections: evidence,
+      title: sectionIds.map(id => titles.get(id)).filter(Boolean).join(', ') || block.title,
+      minutes: minutes ? Math.min(block.minutes, Math.ceil(minutes)) : block.minutes});
+  }
   const existing = indexed.flatMap(({block, reading}) => {
     if (terminal(block)) return [];
     const candidate = rateExistingBlock(block, rated.ratings, reading);
@@ -339,20 +358,22 @@ export function replanBlocks({sections, plan, nowMs, examSectionIds = [], progre
     const origin = origins.get(section.id);
     if (unavailable.has(section.id) || (!origin && !occupied.has(section.id))) continue;
     const base = 'replan:' + JSON.stringify([section.id, origin ?? null, nowMs]);
-    let id = base;
-    for (let copy = 1; occupied.has(id); copy++) id = `${base}:${copy}`;
-    occupied.add(id);
+    const id = allocateBlockId(base, occupied);
     alternatives.set(section.id, {id, progress: origin ? originals.get(origin) ?? common : common});
   }
   const fresh = newCandidates(rated, common, alternatives).filter(({block}) =>
     !ids.has(block.id) && !unavailable.has(block.section_ids[0]));
   // Completed work is already removed from the workload. The deadline is the clock budget.
   const minutes = Math.min(plan.minutes, remainingPlanMinutes(plan.ends_at, nowMs));
-  const active = schedule([...existing, ...fresh], minutes, MAX_PLAN_BLOCKS - history.length - checked.length);
+  // A displaced group needs one history slot for members already finished on another device.
+  const reserved = new Set([...checked.map(block => block.id), ...readParts.keys()]);
+  const active = schedule([...existing, ...fresh], minutes, MAX_PLAN_BLOCKS - history.length - reserved.size, reserved);
   const skipped = (block: ReaderPlanBlock): ReaderPlanBlock => ({...block, state: 'skipped'});
   // When nothing fits, keep the plan's history and mark the remaining blocks skipped.
   if (!active.length) return blocks.map(block => terminal(block) ? block : skipped(block));
   const activeIds = new Set(active.map(block => block.id));
+  const completed = [...readParts.values()].filter(block => !activeIds.has(block.id))
+    .map(block => ({...block, id: allocateBlockId('replan-read:' + block.id, occupied)}));
   const displaced = checked.filter(block => !activeIds.has(block.id));
-  return [...history, ...active, ...displaced.map(skipped)];
+  return [...history, ...completed, ...active, ...displaced.map(skipped)];
 }

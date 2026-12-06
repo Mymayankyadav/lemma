@@ -25,14 +25,17 @@ function Empty({message, onRetry}: {message: string; onRetry?: () => void}) {
 }
 
 export default function Page() {
-  const location = useLocation();
-  return <ReadingPage key={location.key}/>;
-}
-
-function ReadingPage() {
   const {book: bookId = '', section: sectionId} = useParams();
   const location = useLocation();
   const planRedirect = useCrashPlanNavigation(bookId);
+  const onPlan = new URLSearchParams(location.search).get('plan') === '1';
+  return planRedirect
+    ? <ReaderFrame><Navigate to={planRedirect} state={location.state} replace/></ReaderFrame>
+    : <ReadingPage key={onPlan ? `plan:${location.pathname}` : location.key} bookId={bookId} sectionId={sectionId}/>;
+}
+
+function ReadingPage({bookId, sectionId}: {bookId: string; sectionId?: string}) {
+  const location = useLocation();
   const demo = getMode() === 'demo';
   const queryClient = useQueryClient();
   const owner = authOwner() ?? readDeviceSession()?.ownerId ?? null;
@@ -78,8 +81,7 @@ function ReadingPage() {
     };
   }, [demo, openedBook, openedOwner, hasOpened, bookKey, queryClient]);
   // A saved position should choose the initial bare-route visit only. Autosaving must not move the reader.
-  return <ReaderFrame>{planRedirect ? <Navigate to={planRedirect} state={location.state} replace/> :
-    demo ? <Empty message="Open your signed-in library to read a book."/> :
+  return <ReaderFrame>{demo ? <Empty message="Open your signed-in library to read a book."/> :
     !hasOpened && bookQuery.isError ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
     !hasOpened ? <Empty message="Opening book…"/> :
     !book ? <Empty message="Book unavailable."/> :

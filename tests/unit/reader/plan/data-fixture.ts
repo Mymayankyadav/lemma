@@ -497,6 +497,32 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     assert.deepEqual(otherTab.plans[0].blocks.map(row => row.state), ['done', 'doing']);
   });
 
+  test('keeps finished group members through repeated Replan on independent devices', async () => {
+    const {model} = setup();
+    const {state} = model;
+    const sectionC = id(3);
+    state.sections[0].minutes = {original: 10};
+    state.sections.push(section(sectionB, 'Second', {ord: 2, minutes: {original: 60}}),
+      section(sectionC, 'Third', {ord: 3, minutes: {original: 5}}));
+    state.plans[0].blocks = [{...block(blockA, sectionA, 'doing'), section_ids: [sectionA, sectionB], minutes: 70}];
+    await finish(model, sectionA, blockA);
+    const nowMs = Date.parse('2026-12-31T11:40:00Z');
+
+    install(model, storage(), storage());
+    const firstDevice = await data.loadCrashPlanData(model.cached);
+    const first = replanBlocks({sections: firstDevice.sections, plan: firstDevice.plans[0],
+      progress: firstDevice.planProgress, nowMs});
+    await data.updateCrashPlan(firstDevice.plans[0], {blocks: first});
+
+    install(model, storage(), storage());
+    const secondDevice = await data.loadCrashPlanData(model.cached);
+    const second = replanBlocks({sections: secondDevice.sections, plan: secondDevice.plans[0],
+      progress: secondDevice.planProgress, nowMs});
+    assert.deepEqual(second, first);
+    assert.deepEqual(first.map(row => [row.section_ids, row.state]), [[[sectionA], 'done'], [[sectionC], 'todo']]);
+    assert.deepEqual(first[0].read_sections, [{section_id: sectionA, layer: 'original'}]);
+  });
+
   test('Next can finish the first repeated section before the previous block reply arrives', async () => {
     const {model} = setup();
     const {state} = model;
