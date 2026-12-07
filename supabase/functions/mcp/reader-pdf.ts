@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import * as workerModule from '../_shared/vendor/pdfjs-6.4.299/pdf.worker.min.mjs'
 import { readBoundedBytes } from '../_shared/money/edge-input.ts'
 import type { Context } from './db.ts'
 import { project, source } from './resolve.ts'
@@ -92,7 +93,9 @@ export async function readerPageImages(
   let task
   try {
     installPdfGeometry()
-    const { getDocument, AnnotationMode, PDFDataRangeTransport } = await import('npm:pdfjs-dist@6.4.299/legacy/build/pdf.mjs')
+    const { getDocument, AnnotationMode, PDFDataRangeTransport } = await import('../_shared/vendor/pdfjs-6.4.299/pdf.min.mjs')
+    // Include only the runtime worker in the Edge bundle and run it in-thread.
+    ;(globalThis as typeof globalThis & { pdfjsWorker: typeof workerModule }).pdfjsWorker = workerModule
     const initial = await storagePdfBytes(signedUrl, 0, PDF_RANGE_BYTES, download.signal)
     class StoragePdfRange extends PDFDataRangeTransport {
       override requestDataRange(begin: number, end: number) {
