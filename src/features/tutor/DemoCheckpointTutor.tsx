@@ -9,8 +9,8 @@ import {useTutorInk} from './TutorInk';
 import {TutorAnswer,tutorAnswerText} from './TutorAnswer';
 import {referencedImageIds, type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer';
 import {rasterizeInk} from '../../ui/v7/ink/images';
-import {assertTutorInkScope,cleanSubmittedInk,emptyInk,inkIssueText,tutorInkIssue,updateInkDraft,uploadTutorImage,visibleInkDraft,type InkDraft,type TutorInkScope} from '../../data/tutor/ink-storage';
-import {IMAGE_ONLY_ANSWER,removeTutorImageReferences,type TutorImageDraft} from '../../data/tutor/attachment-types';
+import {assertTutorInkScope,cleanSubmittedInk,emptyInk,inkIssueText,localTutorAnswer,readInkDraft,remapTutorImageReferences,submitTutorImages,tutorInkIssue,updateInkDraft,visibleInkDraft,type InkDraft,type TutorInkScope} from '../../data/tutor/ink-storage';
+import {IMAGE_ONLY_ANSWER,removeTutorImageReferences,TutorImageUnavailableError,type TutorImageDraft} from '../../data/tutor/attachment-types';
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
 import {Link} from 'react-router'
 import {usePlanRelease} from '../../data/usePlanRelease'
@@ -454,8 +454,14 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   const activeApi=session?.api
   async function clearReconciledStart(item:{operationId:string;text:string;acceptedSpans?:readonly TutorAcceptedSpan[];localExcerpt?:string;source?:TutorContextSelection;attachments?:readonly {id:string}[]}) {
     const keepEditor=live&&!finishSubmission(item.operationId)
+    let answer={question:item.text,acceptedSpans:item.acceptedSpans,attachments:item.attachments}
+    if(live&&item.attachments?.length){
+      // The receipt may arrive before the composer finishes restoring IndexedDB.
+      // Read the durable aliases, rather than relying on the current React view.
+      try {answer=localTutorAnswer(await readInkDraft(inkScope),answer)}catch {/* A nonmatching draft is kept. */}
+    }
     await Promise.all([
-      question.clearIfUnchanged(item.text,item.acceptedSpans??[],{keepEditor,submittedImages:item.attachments?.map(image=>image.id)}),
+      question.clearIfUnchanged(answer.question,answer.acceptedSpans??[],{keepEditor,submittedImages:answer.attachments?.map(image=>image.id)}),
       item.localExcerpt&&attachedLocal.clearIfUnchanged(item.localExcerpt,undefined,{keepEditor}),
       item.source&&sourceDraft.clearIfUnchanged(JSON.stringify(item.source),undefined,{keepEditor}),
     ])
@@ -563,8 +569,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       }
       const assertCurrent=()=>assertTutorInkScope(inkScope);
       assertCurrent();
-      const attachments=hasImages?await Promise.all(images.map(file=>uploadTutorImage(ownerId??'',file,assertCurrent))):[];
-      assertCurrent();
+      const attachments=images.map(({id,kind,mimeType})=>({id,kind,mimeType}));
       const draft:TutorComposerDraft={
         question:text.trim()?text:IMAGE_ONLY_ANSWER,
         ...(acceptedSpans.length&&{acceptedSpans}),
@@ -574,11 +579,27 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         selectedContext:[...(!scope.sittingId && includeObjective && excerpt ? [{kind:'checkpoint' as const,refId:checkpointId,version:'demo',excerpt}] : []),
           ...(!scope.sittingId && !options.keepDraft && attachedSource?[attachedSource]:[])],
       }
-      const id=crypto.randomUUID(),sequence=session.thread.head.lastSequence
-      if(live&&!options.keepDraft)rememberSubmission(id)
-      const result=session.thread.canConnect && connectorUrl && session.api.submitToConnector
-        ? await session.api.submitToConnector(id,draft,sequence,connectorUrl)
-        : await session.api.submit(id,draft,sequence)
+      let id:string|undefined
+      const sequence=session.thread.head.lastSequence
+      const result=await submitTutorImages(ownerId??'',images,ink.snapshot().draft.uploadAliases??{},assertCurrent,
+        aliases=>ink.update(current=>{
+          if(Object.values(aliases).some(id=>!current.photos.some(image=>image.id===id)&&current.drawingId!==id))
+            throw new Error('The saved images changed. Reopen your draft and try again.');
+          return {...current,uploadAliases:{...current.uploadAliases,...aliases}};
+        },{latestStored:true}),
+        async (uploaded,ids)=>{
+          const wireDraft={...draft,question:remapTutorImageReferences(draft.question,ids),...(uploaded.length&&{attachments:uploaded})}
+          const operationId=crypto.randomUUID();id=operationId
+          if(live&&!options.keepDraft)rememberSubmission(operationId)
+          try {
+            return session.thread.canConnect && connectorUrl && session.api.submitToConnector
+              ? await session.api.submitToConnector(operationId,wireDraft,sequence,connectorUrl)
+              : await session.api.submit(operationId,wireDraft,sequence)
+          } catch(error) {
+            if(live&&!options.keepDraft&&error instanceof TutorImageUnavailableError)finishSubmission(operationId)
+            throw error
+          }
+        })
       if(result.kind==='submitted' && !options.keepDraft) {
         await Promise.all([
           question.clearIfUnchanged(text,draft.acceptedSpans??[],{submittedImages:attachments.map(image=>image.id)}),
@@ -586,7 +607,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         ])
         if(hasImages)await cleanupSubmittedInk([draft]).catch(()=>{})
       }
-      if(live&&!options.keepDraft)finishSubmission(id)
+      if(live&&!options.keepDraft&&id)finishSubmission(id)
       await refresh(session.api).catch(()=>setError('Question confirmed. Reconnect to refresh the conversation.'))
       if(result.kind!=='submitted')setError('The question was not saved. Your draft was kept.')
     } catch (err) {

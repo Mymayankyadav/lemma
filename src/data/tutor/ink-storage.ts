@@ -1,6 +1,6 @@
 import type {PadStrokes} from '../../ui/v7/ink/ink';
-import {readTutorAcceptedSpans, referencedImageIds, type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer';
-import {IMAGE_ONLY_ANSWER,TUTOR_ATTACHMENT_COUNT,unresolvedTutorImageIds,type TutorAttachment,type TutorDrawingInk,type TutorImageDraft} from './attachment-types';
+import {imageReference, readTutorAcceptedSpans, referencedImageIds, type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer';
+import {IMAGE_ONLY_ANSWER,TUTOR_ATTACHMENT_COUNT,TutorImageUnavailableError,unresolvedTutorImageIds,type TutorAttachment,type TutorDrawingInk,type TutorImageDraft} from './attachment-types';
 import {authGeneration,onAccountChange} from '../authBoundary';
 import {getDemoProfile,getMode,type DemoProfile} from '../mode';
 import {readTutorDraftImageHolds,subscribeTutorLocalCleanup,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner} from './local-storage';
@@ -14,6 +14,8 @@ export type InkDraft={
   stagedDrawing?:{id:string;replacesId?:string};
   /** Encoded attachments, including finished drawings. Keep the key used by older device drafts. */
   photos:TutorImageDraft[];
+  /** Fresh immutable upload ID -> local image ID. Keep editor references and Blob identity stable across retries. */
+  uploadAliases?:Record<string,string>;
   /** Confirmed images awaiting the release of another composer or a newer saved answer. */
   submittedImageIds?:string[];
 };
@@ -111,11 +113,35 @@ function retainedInkImages(scope:TutorInkScope,draft:InkDraft):Set<string> {
 
 type SubmittedAnswer={question:string;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:readonly {id:string}[]};
 
+/** UUIDs have equal lengths, so accepted-span offsets and surrounding prose stay intact. */
+export function remapTutorImageReferences(text:string,ids:ReadonlyMap<string,string>):string {
+  return text.replace(/\[\[lemma-image:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\]\]/gi,(reference,id:string)=>{
+    const replacement=ids.get(id.toLowerCase());
+    return replacement&&replacement.toLowerCase()!==id.toLowerCase()?imageReference(replacement):reference;
+  });
+}
+
+/** Translate a confirmed server answer back to the local draft before retiring its text or images. */
+export function localTutorAnswer<T extends SubmittedAnswer>(draft:InkDraft,answer:T):T {
+  const aliases=new Map(Object.entries(draft.uploadAliases??{}));
+  if(!answer.attachments?.some(image=>aliases.has(image.id)))return answer;
+  return {...answer,question:remapTutorImageReferences(answer.question,aliases),
+    attachments:answer.attachments.map(image=>({...image,id:aliases.get(image.id)??image.id}))};
+}
+
+function pruneUploadAliases(draft:InkDraft):InkDraft {
+  if(!draft.uploadAliases)return draft;
+  const present=new Set([...draft.photos.map(photo=>photo.id),draft.drawingId]);
+  const entries=Object.entries(draft.uploadAliases),kept=entries.filter(([,id])=>present.has(id));
+  return kept.length===entries.length?draft:{...draft,uploadAliases:kept.length?Object.fromEntries(kept):undefined};
+}
+
 export function cleanSubmittedInk(scope:TutorInkScope,draft:InkDraft,answers:readonly SubmittedAnswer[]=[],pendingImageIds:readonly string[]=[]):InkDraft {
   if(!answers.length&&!draft.submittedImageIds?.length)return draft;
   const ids=new Set(draft.submittedImageIds),retained=[...retainedInkImages(scope,draft),...pendingImageIds];
   let next=draft;
-  for(const answer of answers){
+  for(const saved of answers){
+    const answer=localTutorAnswer(draft,saved);
     if(!answer.attachments?.length)continue;
     const submitted=new Set(answer.attachments.map(image=>image.id));
     for(const id of submitted)ids.add(id);
@@ -126,8 +152,8 @@ export function cleanSubmittedInk(scope:TutorInkScope,draft:InkDraft,answers:rea
   const present=new Set([...next.photos.map(photo=>photo.id),next.drawingId]);
   const pending=[...ids].filter(id=>present.has(id));
   const prior=draft.submittedImageIds??[];
-  if(pending.length===prior.length&&pending.every((id,index)=>id===prior[index]))return next;
-  return {...next,submittedImageIds:pending.length?pending:undefined};
+  if(pending.length===prior.length&&pending.every((id,index)=>id===prior[index]))return pruneUploadAliases(next);
+  return pruneUploadAliases({...next,submittedImageIds:pending.length?pending:undefined});
 }
 
 /** Keep deferred copies in storage without offering them for legacy insertion in a new answer. */
@@ -255,10 +281,10 @@ export function updateInkDraft(scope:TutorInkScope,change:(draft:InkDraft)=>InkD
 /** Rebase an edit from an open composer without replacing attachments from another tab. */
 export function writeInkEdit(scope:TutorInkScope,before:InkDraft,edited:InkDraft):Promise<InkDraft> {
   const fields=(Object.keys({...before,...edited}) as Array<keyof InkDraft>)
-    .filter(key=>key!=='photos'&&key!=='submittedImageIds'&&before[key]!==edited[key]);
+    .filter(key=>key!=='photos'&&key!=='submittedImageIds'&&key!=='uploadAliases'&&before[key]!==edited[key]);
   return updateInkDraft(scope,stored=>{
     const next:InkDraft={...stored,...Object.fromEntries(fields.map(key=>[key,edited[key]]))};
-    if(before.photos===edited.photos)return next;
+    if(before.photos===edited.photos)return pruneUploadAliases(next);
     const previous=new Map(before.photos.map(photo=>[photo.id,photo]));
     const editedIds=new Set(edited.photos.map(photo=>photo.id));
     const additions=edited.photos.filter(photo=>previous.get(photo.id)!==photo);
@@ -270,7 +296,7 @@ export function writeInkEdit(scope:TutorInkScope,before:InkDraft,edited:InkDraft
     const surviving=stored.photos.filter(photo=>!addedIds.has(photo.id)&&
       (!previous.has(photo.id)||editedIds.has(photo.id)||keep.has(photo.id)));
     next.photos=pruneDraftImages([...surviving,...additions],new Set([...keep,...addedIds]));
-    return next;
+    return pruneUploadAliases(next);
   });
 }
 export function imageData(blob:Blob) {
@@ -294,9 +320,49 @@ export async function uploadTutorImage(owner:string,file:TutorImageDraft,assertC
   if(error){
     const existing=await bucket.info(path);
     assertCurrent();
-    if(existing.error||existing.data?.size!==blob.size)throw error;
+    if(existing.error||!existing.data)throw error;
+    const metadata=existing.data as {size?:number;createdAt?:string;created_at?:string};
+    const created=Date.parse(metadata.createdAt??metadata.created_at??'');
+    // The server uses a strict 24-hour cutoff. Unknown metadata or clock skew is
+    // handled by the authoritative binding rejection in submitTutorImages.
+    if(metadata.size!==blob.size||Number.isFinite(created)&&created<=Date.now()-24*60*60*1000)
+      throw new TutorImageUnavailableError();
   }
   return attachment;
+}
+
+/**
+ * Retry preparation/submission only on a definitive image rejection, once.
+ * Persist the alias before any fresh upload so even a lost receipt can be replayed
+ * verbatim and later matched to the original local answer.
+ */
+export async function submitTutorImages<T>(owner:string,images:readonly TutorImageDraft[],aliases:Readonly<Record<string,string>>,
+  assertCurrent:()=>void,rememberAliases:(aliases:Record<string,string>)=>Promise<unknown>,
+  submit:(attachments:TutorAttachment[],ids:ReadonlyMap<string,string>)=>Promise<T>):Promise<T> {
+  const previous=new Map(Object.entries(aliases).map(([remote,local])=>[local,remote]));
+  async function attempt(files:readonly TutorImageDraft[]):Promise<T> {
+    assertCurrent();
+    const results=await Promise.allSettled(files.map(file=>uploadTutorImage(owner,file,assertCurrent)));
+    assertCurrent();
+    // If a transport/account failure accompanied an invalid image, preserve that
+    // failure rather than treating it as permission to submit a different payload.
+    for(const result of results)if(result.status==='rejected'&&!(result.reason instanceof TutorImageUnavailableError))throw result.reason;
+    const attachments=results.map(result=>{if(result.status==='rejected')throw result.reason;return result.value;});
+    const ids=new Map(images.map((image,index)=>[image.id.toLowerCase(),attachments[index].id]));
+    return submit(attachments,ids);
+  }
+  try {
+    return await attempt(images.map(image=>({...image,id:previous.get(image.id)??image.id})));
+  } catch(error) {
+    if(!(error instanceof TutorImageUnavailableError)||!images.length)throw error;
+    assertCurrent();
+    // The binding RPC does not identify which image is unusable. Renew the entire
+    // bounded set together; never overwrite an object or omit an attachment.
+    const fresh=images.map(image=>({...image,id:crypto.randomUUID()}));
+    await rememberAliases(Object.fromEntries(fresh.map((file,index)=>[file.id,images[index].id])));
+    assertCurrent();
+    return attempt(fresh);
+  }
 }
 
 export async function readTutorImage(owner:string,attachment:TutorAttachment) {

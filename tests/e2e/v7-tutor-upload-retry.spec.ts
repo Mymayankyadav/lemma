@@ -16,7 +16,10 @@ for(const scenario of ['expired-metadata','server-rejection','lost-receipt','fre
   let thread:TutorThreadView={head:{threadId:null,lastSequence:0,pendingTurnId:null},turns:[],recoveredDrafts:[],canSubmit:true,canConnect:false}
   await page.route('**/storage/v1/**',async route=>{
    const request=route.request(),path=new URL(request.url()).pathname,id=path.split('/').at(-1)!
-   if(path.includes('/object/info/'))return route.fulfill({json:{size:bytes.length,created_at:scenario==='expired-metadata'?'2020-01-01T00:00:00Z':new Date().toISOString()}})
+   if(path.includes('/object/info/')){
+    if(id!==old)return route.fulfill({status:404,json:{message:'Object not found'}})
+    return route.fulfill({json:{size:bytes.length,created_at:scenario==='expired-metadata'?'2020-01-01T00:00:00Z':new Date().toISOString()}})
+   }
    if(request.method()==='POST'&&path.includes('/object/tutor-ink/')){
     uploads.push(id)
     expect(request.postDataBuffer()?.includes(Buffer.from(bytes))).toBe(true)

@@ -1,7 +1,7 @@
 import {liveClient} from '../live/client'
 import {supabaseUrl} from '../env'
 import {tutorConnectorGrantHash} from '../../../supabase/functions/_shared/tutor-connector'
-import {unresolvedTutorImageIds,type TutorAttachment} from './attachment-types'
+import {TutorImageUnavailableError,unresolvedTutorImageIds,type TutorAttachment} from './attachment-types'
 import {tutorLocalScopeActive,writeTutorLocal} from './local-storage'
 import type {TutorComposerDraft,TutorContextSelection} from './turn-model'
 import {tutorMessageKey,withTutorMessageDeletions,type ConnectorDelivery,type ManualTutor,type QuestionnaireSave,type TutorFollowUp,type TutorThreadView} from './manual-api'
@@ -146,6 +146,8 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
   if(error){
    // Database rejection has no partial effect. Keep unknown transport outcomes retriable.
    if(persist&&['40001','22023','42501','23505','55000','P0001'].includes(error.code))localStorage.removeItem(prefix+command.operationId)
+   if(persist&&command.operation==='start'&&command.attachments?.length&&error.code==='22023'&&error.message==='Tutor image is unavailable')
+    throw new TutorImageUnavailableError()
    throw new TutorRpcError(error.code,error.code==='40001'?'The turn changed. Reopen it to review the latest version.':
     error.code==='55000'?'This tutor capability is unavailable. Your draft was kept.':'Could not confirm this tutor operation.')
   }
