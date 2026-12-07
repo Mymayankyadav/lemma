@@ -932,8 +932,15 @@ export function TutorComposer(props: Props) {
     if (slot) change(slot, true);
   }
   function undo(redo = false) {
-    if (!redo && acceptedSuggestion.current?.after.text === history.current.present.text) writing.feedback('undo', acceptedSuggestion.current.proposal);
-    commit(redo ? redoPadText(history.current) : undoPadText(history.current), true);
+    const before = history.current, last = inkInsert.current;
+    const next = redo ? redoPadText(before) : undoPadText(before);
+    const undoesInk = !redo && next !== before && last && last.after.text === before.present.text
+      && last.after.start === before.present.start && last.after.end === before.present.end && next.present.text === last.before.text;
+    if (!redo && acceptedSuggestion.current?.after.text === before.present.text) writing.feedback('undo', acceptedSuggestion.current.proposal);
+    commit(next, true, true, false, false, () => {
+      // Report only a successful Undo of this insertion, before the cursor effect discards its correction state.
+      if (undoesInk) {forgetInkInsert('undo'); inkInsert.current = null;}
+    });
   }
   function changeView(next: string) {
     revision.current.modeRevision++;

@@ -63,7 +63,8 @@ function Harness({initial}: {initial: string}) {
 const button = (name: string) => [...host.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') ?? node.textContent) === name)!;
 const rows = () => host.querySelector<HTMLElement>('.kb .rows')!;
 function pointer(type: string, target: Element, x: number, y: number) {
-  const event = new MouseEvent(type, {bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0});
+  const event = new MouseEvent(type, {bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0,
+    buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1});
   Object.defineProperties(event, {pointerId: {value: 7}, isPrimary: {value: true}, pointerType: {value: 'touch'}});
   target.dispatchEvent(event);
 }

@@ -114,17 +114,27 @@ export function useKeyInk(enabled: boolean, handlers: KeyInkHandlers) {
       rejected.current.clear(); strokeClick.current = null;
       return;
     }
-    // A refused pointer may lift or be cancelled anywhere, not only over the keys.
+    // Uncaptured presses and refused contacts may end anywhere. Events delivered to the rows (including a captured
+    // stroke lifted outside their rectangle) still belong to the React handlers, so a lift is completed only once.
+    const outsideRows = (event: globalThis.PointerEvent) => !(event.target instanceof Node && area.current?.contains(event.target));
     const lifted = (event: globalThis.PointerEvent) => {
-      const entry = rejected.current.get(event.pointerId);
-      if (entry) {entry.released = true; entry.at = Date.now();}
+      if (outsideRows(event)) onPointerUpCapture(event);
     };
-    const cancelled = (event: globalThis.PointerEvent) => {rejected.current.delete(event.pointerId);};
+    const cancelled = (event: globalThis.PointerEvent) => {
+      if (outsideRows(event)) onPointerCancelCapture(event);
+    };
+    const lostCapture = (event: globalThis.PointerEvent) => {
+      // Moving implicit capture from a key to the rows keeps drawing. A lifted refused contact still needs its
+      // click suppressed; capture loss only cancels the owner, never another contact's record.
+      if (pointer.current?.id === event.pointerId && !area.current?.hasPointerCapture?.(event.pointerId)) onPointerCancelCapture(event);
+    };
     document.addEventListener('pointerup', lifted, true);
     document.addEventListener('pointercancel', cancelled, true);
+    document.addEventListener('lostpointercapture', lostCapture, true);
     return () => {
       document.removeEventListener('pointerup', lifted, true);
       document.removeEventListener('pointercancel', cancelled, true);
+      document.removeEventListener('lostpointercapture', lostCapture, true);
     };
   }, [enabled]);
 
@@ -374,7 +384,8 @@ export function useKeyInk(enabled: boolean, handlers: KeyInkHandlers) {
 
   function onPointerMoveCapture(event: PointerEvent<HTMLElement>) {
     const active = pointer.current;
-    if (!active || active.id !== event.pointerId) return;
+    // Hover is never ink, even if a browser did not deliver the preceding contact's terminal event.
+    if (!active || active.id !== event.pointerId || event.buttons === 0) return;
     const next = point(event);
     if (!active.drawing) {
       const dx = next.x - active.start.x, dy = next.y - active.start.y;
@@ -394,7 +405,7 @@ export function useKeyInk(enabled: boolean, handlers: KeyInkHandlers) {
     paint();
   }
 
-  function onPointerUpCapture(event: PointerEvent<HTMLElement>) {
+  function onPointerUpCapture(event: Pick<globalThis.PointerEvent, 'pointerId' | 'stopPropagation'>) {
     const refused = rejected.current.get(event.pointerId);
     if (refused) {refused.released = true; refused.at = Date.now(); return;}
     const active = pointer.current;
@@ -414,7 +425,7 @@ export function useKeyInk(enabled: boolean, handlers: KeyInkHandlers) {
     recognise(current);
   }
 
-  function onPointerCancelCapture(event: PointerEvent<HTMLElement>) {
+  function onPointerCancelCapture(event: Pick<globalThis.PointerEvent, 'pointerId'>) {
     // The keys' own cancel to the key a stroke began on is not a cancellation of the pointer.
     if (cancellingKey.current) return;
     rejected.current.delete(event.pointerId);
@@ -515,9 +526,10 @@ export function useKeyInk(enabled: boolean, handlers: KeyInkHandlers) {
     setView({kind: 'inserted', symbol: choice.symbol, alternatives});
   }
 
-  /** Something else changed the answer (typing in the field, a suggestion): the symbol can no longer be replaced. */
-  const forgetInsert = useCallback(() => {
+  /** The symbol can no longer be replaced. Undo of its current automatic insertion is a correction before forgetting it. */
+  const forgetInsert = useCallback((reason?: 'undo') => {
     if (!inserted.current) return;
+    if (reason === 'undo' && inserted.current.auto) saveRecord({corrected: 1});
     inserted.current = null;
     setView(current => current.kind === 'inserted' ? {kind: 'idle'} : current);
   }, []);

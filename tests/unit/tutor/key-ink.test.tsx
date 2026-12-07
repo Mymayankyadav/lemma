@@ -87,7 +87,8 @@ function tapClick(target: Element, id?: number) {
   target.dispatchEvent(event);
 }
 function pointer(type: string, target: Element, x: number, y: number, id = 7, kind = 'touch') {
-  const event = new MouseEvent(type, {bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0});
+  const event = new MouseEvent(type, {bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0,
+    buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1});
   Object.defineProperties(event, {pointerId: {value: id}, isPrimary: {value: true}, pointerType: {value: kind}});
   target.dispatchEvent(event);
 }
