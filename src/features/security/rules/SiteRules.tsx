@@ -10,6 +10,7 @@ import {decisions, decisionName, fixedActions, loosens, ruleActions,
   type RuleAction, type RuleChange, type RuleChoice, type RuleDecision, type RuleSnapshot} from './model';
 import {phoneDecisionUnavailable, phoneRules, phoneSessionUnavailable} from './phone';
 import {ruleRevisionFor, saveSignedRule} from './save';
+import {SiteAccess} from './SiteAccess';
 
 const example: RuleSnapshot = {revision: '', defaultsRevision: null, sessionId: null, sessionRevision: null, targets: []};
 
@@ -41,15 +42,18 @@ function activePhoneEdit(edit: PhoneEdit, scope: string | null, snapshot?: RuleS
 }
 
 export function SiteRules({generation, demo, back}: {generation: number; demo: boolean; back: string}) {
+  const [pane, setPane] = useState<'permanent' | 'session' | 'access'>('permanent');
+  const showAccess = pane === 'access';
+  const view = pane === 'session' ? 'session' : 'permanent';
   const cache = useQueryClient();
   const queryKey = ['life-site-rules', generation, demo] as const;
   const queryFn = ({signal}: {signal: AbortSignal}) => demo ? example : securityRpc<RuleSnapshot>('life_site_rules_snapshot', {}, signal);
   const {data, isPending, isError, fetchStatus, refetch} = useQuery({
     queryKey,
     queryFn,
+    enabled: !showAccess,
   });
   const [target, selectTarget] = useState('');
-  const [view, setView] = useState<'permanent' | 'session'>('permanent');
   const [phoneEdits, setPhoneEdits] = useState(() => new Map<string, PhoneEdit>());
   const phone = phoneRules();
   const phoneAvailable = phone.available(view);
@@ -125,20 +129,22 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
     <section className="life-security-panel" aria-labelledby="life-site-rule-title">
       <h2 id="life-site-rule-title">Site rules</h2>
       <div className="life-security-actions">
-        <Button aria-pressed={view === 'permanent'} onClick={() => setView('permanent')}>Saved rules</Button>
-        <Button aria-pressed={view === 'session'} disabled={isPending} onClick={() => {
-          setView('session');
+        <Button aria-pressed={pane === 'permanent'} onClick={() => setPane('permanent')}>Saved rules</Button>
+        <Button aria-pressed={pane === 'session'} disabled={isPending} onClick={() => {
+          setPane('session');
           if (!demo) void refetch();
         }}>Rules for this session</Button>
+        <Button aria-pressed={showAccess} onClick={() => setPane('access')}>Site access</Button>
       </div>
-      {(isPending || checkingSession) && <Skeleton/>}
-      {isError && <p role="alert">Could not load site rules. <Button onClick={() => void refetch()}>Retry</Button></p>}
-      {data && !selected && !checkingSession && <p>No sites or groups are configured.</p>}
-      {data && view === 'session' && sessionReady && !liveSession && <p>No browser session is active.</p>}
-      {changeRule.isError && <p role="alert">{errorMessage === phoneDecisionUnavailable || errorMessage === phoneSessionUnavailable ? errorMessage :
-        <>Could not save the rule. {retry ? <Button onClick={() => changeRule.mutate(retry)}>Retry save</Button> :
-          'Review the current choice and try again.'}</>}</p>}
-      {selected && data && (view === 'permanent' || (liveSession && !isError)) && <>
+      {!showAccess && <>
+        {(isPending || checkingSession) && <Skeleton/>}
+        {isError && <p role="alert">Could not load site rules. <Button onClick={() => void refetch()}>Retry</Button></p>}
+        {data && !selected && !checkingSession && <p>No sites or groups are configured.</p>}
+        {data && view === 'session' && sessionReady && !liveSession && <p>No browser session is active.</p>}
+        {changeRule.isError && <p role="alert">{errorMessage === phoneDecisionUnavailable || errorMessage === phoneSessionUnavailable ? errorMessage :
+          <>Could not save the rule. {retry ? <Button onClick={() => changeRule.mutate(retry)}>Retry save</Button> :
+            'Review the current choice and try again.'}</>}</p>}
+        {selected && data && (view === 'permanent' || (liveSession && !isError)) && <>
         <div className="life-security-filters"><label>Group or site
           <select value={selected.kind + ':' + selected.target} onChange={event => selectTarget(event.target.value)}>
             {(['group', 'site'] as const).map(kind => <optgroup key={kind} label={kind === 'group' ? 'Groups' : 'Sites'}>
@@ -177,7 +183,9 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
             </li>;
           })}
         </ul>
+        </>}
       </>}
     </section>
+    {showAccess && <SiteAccess generation={generation} demo={demo}/>}
   </div>;
 }

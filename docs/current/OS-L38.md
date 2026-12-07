@@ -2,29 +2,134 @@
 
 Agent: chat-731846#p9m2
 
-Continuing PR #2033 on `task/OS-L38-site-access`. Merged `origin/main`
-at `32464459fb72d13ca19b1fb577f73ef7c11faf19`, including OS-F3 #1991,
-without rebase or force push. Built against lemma-browser B27 PR #24 at
-`e66e81b4f2a2fc8a33f7c56556b9437b6a409561`.
+Continues PR #2033 on `task/OS-L38-site-access`. Before implementation,
+`git fetch origin main && git merge origin/main` incorporated main
+`32464459fb72d13ca19b1fb577f73ef7c11faf19`, including merged OS-F3 #1991.
+No rebase or force push was used.
 
-### Scope
+### Interfaces and feature gates
 
-- Generated v2 site-access request, revoke and list contracts with fixtures.
-- Life MCP request relay, durable idempotency, answer delivery and a small B27 adapter.
-- An owner-only signed grant mirror and tightening-only, audited revoke commands.
-- Site access inside the existing rules editor, with confirmation and phone acknowledgment on web, iPad and Android.
-- Contract, SQL, MCP, mounted UI, Android bridge and web end-to-end coverage.
+Built against lemma-browser B27 PR #24 at
+`e66e81b4f2a2fc8a33f7c56556b9437b6a409561`, `specs/B27.md`, and its published
+canonical vectors. `supabase/functions/mcp/browser-site-grant.ts` is the one
+B27 adapter. It maps the eleven LF-terminated ASCII lines and the separate
+approval domain to the enrolled rules and approval keys. Both signatures
+must verify, and the grant must match the queued owner, phone, origin,
+session, lifetime and installed defaults revision.
 
-### Verification
+The screen remains inside OS-L19's existing default-off `life` feature
+(`life` is already enabled by the beta defaults). The MCP tool uses the
+existing default-off `LIFE_MCP_ENABLED` profile. This task adds no feature
+flag, dependency, engine, phone approval sheet or web grant control.
 
-- Contracts generate TypeScript and Kotlin, and the generated TypeScript drift check passes.
-- All 82 request, revoke, list and device-message fixture cases pass Draft 2020-12 validation.
-- The four existing Life MCP suites plus `site-access.test.mjs` pass all 51 tests, including real P-256 verification of both grant signatures and the signed device result.
-- Database and shared-screen implementation and tests are in progress. Fresh independent review follows integration.
-- Local `npm run typecheck` and Vitest cannot start: the checkout has no installed TypeScript/Vitest dependencies and the disk is nearly full. Available dependency-free checks are being run; CI will run the remaining suites.
+A20's named bridge methods are isolated in
+`src/features/security/rules/siteAccessPhone.ts`. Because A20's specification
+names the methods without a payload shape, this PR declares these minimum
+interfaces for its host adapter:
 
-### Dependencies
+- `siteAccessList({expected_owner})` returns `{ok: true, owner_id, sites}`.
+- `siteAccessRevoke({expected_owner, operation_id, target, revoked_from: 'phone'})`
+  returns `{ok: true, owner_id}` after local handling. `target` is the generated
+  grant-ID or installed-origin union.
 
-OS-F3 is merged. Control permits building against the unmerged B27 PR above;
-its canonical grant and approval signing formats are isolated in
-`supabase/functions/mcp/browser-site-grant.ts`.
+The response owner must match. A local success does not clear Core's pending
+revocation; the signed device result does. Android reads the Core mirror
+before the native list, preserves Core's pending rows, and fences reads and
+writes by the current authentication generation.
+
+### What changed
+
+The three v2 site-access schemas and their fixtures are registered in the
+existing manifest. The existing generator produces TypeScript and Kotlin.
+Public answers contain only the request ID, status, and the specified
+result fields. Device results carry the signed grant proof separately and
+cannot complete a request with `pending`. Exact origins exclude paths,
+credentials, wildcards, noncanonical default ports and trailing newlines.
+The reason limit is 280 Unicode code points.
+
+`browser_request_site` uses OS-L18's command queue and returns `pending`
+immediately. The same request ID is durable and idempotent; changed request
+arguments are refused. Every invocation has an audit receipt. A terminal
+answer can be read by repeating the request or through the session's next
+`browser_read`, which keeps its normal browser response and appends the
+public answer. The tool text tells the AI to ask only after “not on your
+site list” and to use the owner's own words for the reason.
+
+Six additive migrations add the owner-only grant mirror, private request,
+revocation and audit records, and their command functions. Browser roles
+have no direct insert, update, delete or truncate privileges on
+`life_site_grants`. Only the service gateway's verified phone-result
+transaction can create its grant rows. The transaction rechecks the pinned
+enrollment and signed claims before recording the answer and audit.
+
+A browser revocation resets untrusted provenance settings to `app`, its own
+tool name and summary. It only tightens: the matching grants get their
+revocation time, or the installed origin gets site-level Block rules. The
+phone receives a v2 `site-access-revoke` command through the existing queue.
+For one origin with multiple active grant IDs, all are revoked and each
+phone command must be acknowledged. Retries retain operation IDs and pending
+state; expired transport attempts can be renewed without loosening anything.
+
+The list has one row per site. Installed rows use the existing Core site and
+group inventory; recognized `reference`, `general` and `transaction` group
+labels map to Read only, Everyday and Transactions, with Read only for an
+ungrouped inventory row. Android also reads its native inventory. A native
+installed origin can be revoked even before a Core site row exists. A granted
+site is tied to its verified signed mirror and signing phone.
+
+Settings → Connections and security → Site rules → Site access displays
+origin, installed/granted source, level, duration, since and grant ID where
+applicable. Revoke opens a confirmation sheet on web, iPad and Android. A
+pending row shows “Revoking…” across reloads and remains until the signed
+phone acknowledgment. There is no grant button. Site request, grant,
+refusal and revocation events are included in the existing owner-only
+What it saw projection without copying the request's reason text.
+
+### Done-line evidence
+
+| Requirement | Evidence |
+| --- | --- |
+| Request, revoke and list schemas, fixtures and generation | `tests/unit/contracts/osl1-contracts.test.ts` validates every manifest entry; `tests/unit/contracts/site-access.test.ts` validates device-message definitions and case coverage; `tests/mcp/life/site-access-contract.test.mjs` checks gateway/schema fixture parity and both generated languages. All 82 site-access fixture cases also passed the available Python Draft 2020-12 validator. |
+| Request relay, per-ID idempotency and answer delivery | `tests/mcp/life/site-access.test.mjs` exercises the real Life MCP profile and relay; `tests/mcp/life/site-access.sql` checks durable duplicate requests, mismatched arguments, scoped delivery and timeout. |
+| Never-ask refusal | The signed never-ask test verifies the phone result and returns `refused` through the next browser read and the repeated request. |
+| Phone-only signed grants | The MCP tests use real P-256 signatures for the device frame and both B27 domains, exercise both grant durations and levels, and reject tampered claims, missing or swapped signatures, wrong enrollment, duplicate nested JSON members and leaked proof fields. The SQL fixture tests the mirror's enrollment checks and RLS. |
+| RLS and direct-write denial | `tests/mcp/life/site-access.sql` checks the owner/other-owner/OAuth/anon boundaries and denied table and function privileges. |
+| Provenance, tightening and confirmed revocation | The SQL fixture checks spoofed settings, immutable repeated revocations, installed Block rules, grant lifetime, multi-grant revocation and partial/final signed acknowledgments. |
+| Web and iPad list/revoke | `tests/e2e/life-site-access.spec.ts` checks displayed metadata, cancellation, the exact grant/origin targets, web/iPad provenance, reload persistence and removal only after phone confirmation. |
+| Shared Android screen and bridge | `tests/unit/security/site-access.test.tsx` mounts the same editor with the real platform port and mocked native transport. It checks both bridge methods, confirmation, owner mismatch, stable-ID retry, pending state and delayed replies after an account change. |
+| Existing behavior and default-off gates | The existing Life MCP profile, browser, device-result and Lookup suites pass alongside the new tests. Existing UI and gateway flag boundaries remain in place. |
+
+### Validation in this workspace
+
+Passed:
+
+- `node --test tests/mcp/life/profile.test.mjs tests/mcp/life/device-result.test.mjs tests/mcp/life/browser.test.mjs tests/mcp/life/lookup.test.mjs tests/mcp/life/site-access.test.mjs tests/mcp/life/site-access-contract.test.mjs`: 55 tests.
+- `node contracts/generate.mjs` and `node contracts/generate.mjs --check`.
+- All 82 site-access fixtures with Python's Draft 2020-12 JSON Schema validator,
+  including public results and both device command/result definitions.
+- Available bundled Babel parser for the changed UI and UI test paths; an
+  executable Node check of the real Android platform port and site-access
+  adapter with synthetic native transport, owner mismatch and host rejection.
+- The repository additive-migration guard with the five declared compatible
+  function replacements; unique migration versions; Git whitespace checks.
+
+Unavailable locally; CI's fast-gate runs these on the published head:
+
+- `npm run typecheck`: `tsc` is not installed.
+- Vitest contract, security screen and platform suites: `vitest` is not installed.
+- `npm run e2e -- tests/e2e/life-site-access.spec.ts`: project Playwright/Vite
+  dependencies are absent; the available standalone CLI has no test runner.
+- `node tests/mcp/sql/life-mcp.mjs`: `tsx` is absent, as are Docker/PostgreSQL
+  for the disposable SQL fixture and real OAuth integration.
+- Full repository lint needs assets and workflow paths omitted from the sparse
+  checkout. The available changed-file and migration checks pass.
+
+The disk was nearly full when this continuation began. No dependency-install
+retry was attempted, and no test was deleted, skipped or weakened to accommodate
+this environment. SQL and mounted browser/device suites are included in the PR
+but their local execution is not claimed.
+
+### Completion
+
+Nothing left to implement. Fresh independent self-review results and final
+head validation are recorded in the PR body before the Ready signal.
