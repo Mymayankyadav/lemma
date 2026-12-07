@@ -48,15 +48,22 @@ begin
       a.operation,a.outcome,a.session_id,jsonb_build_object('site_access',jsonb_strip_nulls(jsonb_build_object(
         'origin',a.origin,'level',a.level,'duration',a.duration,'source',coalesce(a.revoked_from,a.source))))
     from lemma_life.site_access_audit a where a.user_id = owner_id
+  ), with_safety as (
+    select a.*,null::text as event,null::text as origin from activity a
+    union all
+    select r.id,coalesce(r.performed_at,r.created_at),r.client_id,'browser_act',r.step_kind,r.outcome,r.session_id,'{}'::jsonb,r.event,r.origin
+      from lemma_life.mcp_browser_safety_receipts r where r.user_id = owner_id
   ), filtered as (
-    select a.* from activity a
+    select a.* from with_safety a
     where a.at between day_start and day_end
       and (p_day is null or (a.at at time zone p_time_zone)::date = p_day)
       and (p_client is null or p_client = a.client) and (p_kind is null or a.tool = any(matching_tools))
       and (p_before_at is null or a.at < p_before_at or (a.at = p_before_at and a.id > p_before_id))
     order by a.at desc,a.id limit 100
   )
-  select coalesce(jsonb_agg((to_jsonb(f) - 'site_access') || f.site_access order by f.at desc,f.id),'[]'::jsonb) into lines from filtered f;
+  select coalesce(jsonb_agg(
+    (to_jsonb(f) - 'site_access' - case when f.event is null then array['event','origin'] else '{}'::text[] end)
+      || f.site_access order by f.at desc,f.id),'[]'::jsonb) into lines from filtered f;
   return lines;
 end
 $$;

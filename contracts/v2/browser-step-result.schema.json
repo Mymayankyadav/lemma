@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/browser-step-result.schema.json",
+  "title": "BrowserSafetyStepResultV2",
+  "description": "An indexed status in the existing act result envelope's payload.results. The connector exposes only the status and its position.",
+  "type": "object",
+  "properties": {
+    "outcome": {
+      "$ref": "#/$defs/Outcome"
+    },
+    "step_index": {
+      "$ref": "#/$defs/StepIndex"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "outcome",
+    "step_index"
+  ],
+  "$defs": {
+    "StepIndex": {
+      "title": "BrowserSafetyStepIndexV2",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4
+    },
+    "Outcome": {
+      "title": "BrowserSafetyStepOutcomeV2",
+      "type": "string",
+      "enum": [
+        "passkey_required",
+        "code_waiting",
+        "your_turn_payment",
+        "filled",
+        "declined",
+        "expired"
+      ]
+    },
+    "WaitingReason": {
+      "title": "BrowserSafetyWaitingReasonV2",
+      "type": "string",
+      "enum": [
+        "passkey_required",
+        "code_waiting",
+        "your_turn_payment"
+      ]
+    },
+    "PaymentHandover": {
+      "title": "BrowserPaymentHandoverV2",
+      "description": "Private metadata in payload.payment of an A5-signed act result. Its index identifies the final your_turn_payment step. The connector returns only that step's status and index.",
+      "type": "object",
+      "properties": {
+        "step_index": {
+          "$ref": "#/$defs/StepIndex"
+        },
+        "origin": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ExactOrigin"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["step_index", "origin"]
+    },
+    "PaymentCompletion": {
+      "title": "DeviceBrowserPaymentCompletionV2",
+      "description": "A separate A5-signed owner confirmation using the original Drive command ID and the same device and session. It settles the hand-over in the owner's activity and cannot complete an action in chat.",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "outcome": {
+          "const": "done"
+        },
+        "payload": {
+          "title": "DeviceBrowserPaymentCompletionPayloadV2",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "payment_completion"
+            },
+            "step_index": {
+              "$ref": "#/$defs/StepIndex"
+            },
+            "outcome": {
+              "title": "BrowserPaymentOwnerOutcomeV2",
+              "description": "Use paid when the owner confirms they paid in their UPI app. Use cancelled when they cancel the hand-over.",
+              "type": "string",
+              "enum": ["paid", "cancelled"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "step_index", "outcome"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["protocol_version", "command_id", "completed_at", "outcome", "payload"]
+    },
+    "Audit": {
+      "title": "BrowserSafetyAuditRecordV2",
+      "description": "An owner-only event bound to an indexed step. A passkey event retains the separate per-use signature; every completed fill also requires that event.",
+      "oneOf": [
+        {
+          "title": "BrowserSafetyEventRecordV2",
+          "type": "object",
+          "properties": {
+            "step_index": {
+              "$ref": "#/$defs/StepIndex"
+            },
+            "origin": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ExactOrigin"
+            },
+            "event": {
+              "title": "BrowserSafetyAuditEventV2",
+              "type": "string",
+              "enum": [
+                "code_filled",
+                "password_filled"
+              ]
+            },
+            "performed_at": {
+              "$ref": "#/$defs/PerformedAt"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "step_index",
+            "event",
+            "origin"
+          ]
+        },
+        {
+          "title": "BrowserPasskeyAuditRecordV2",
+          "type": "object",
+          "properties": {
+            "step_index": {
+              "$ref": "#/$defs/StepIndex"
+            },
+            "origin": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ExactOrigin"
+            },
+            "event": {
+              "const": "approved_with_passkey"
+            },
+            "approval": {
+              "$ref": "#/$defs/ApprovalProof"
+            },
+            "performed_at": {
+              "$ref": "#/$defs/PerformedAt"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "step_index",
+            "event",
+            "origin",
+            "approval"
+          ]
+        }
+      ]
+    },
+    "AuditRecords": {
+      "title": "BrowserSafetyAuditRecordsV2",
+      "description": "Optional audit metadata in the signed act result envelope's payload.audit. Each of the five steps can record an approval and a fill.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Audit"
+      },
+      "minItems": 1,
+      "maxItems": 10
+    },
+    "ApprovalProof": {
+      "title": "BrowserStepApprovalProofV2",
+      "description": "Exact B23 secure-fill or B25 review frame, signed with the phone's enrolled A18 per-use P-256 key. Core checks the queued session and target before storing redacted proof evidence.",
+      "type": "object",
+      "properties": {
+        "enrollment_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "key_id": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "frame_json": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144
+        },
+        "signature_der_base64": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 96,
+          "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enrollment_id",
+        "key_id",
+        "frame_json",
+        "signature_der_base64"
+      ]
+    },
+    "PerformedAt": {
+      "title": "BrowserSafetyPerformedAtV2",
+      "description": "Optional UTC time of the indexed step, covered by the A5 result signature. Use the same timestamp on each event for that step.",
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 24,
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+    }
+  }
+}

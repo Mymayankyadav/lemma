@@ -14,6 +14,10 @@ on:
   workflow_run:
     workflows: ['PR gate', 'scope']
     types: [completed]
+  # v4.3 (Mayank, 7 Dec 2026): backstop sweep of every waiting PR (`ready` or `needs-review`). Incidents that CI closes
+  # with GITHUB_TOKEN (signature reconcile, deploy recovery) start no workflow, so an approved PR could stay frozen.
+  schedule:
+    - cron: '7,27,47 * * * *'
   workflow_dispatch:
     inputs:
       pr:
@@ -26,7 +30,7 @@ permissions:
   checks: read
   actions: read
 concurrency:
-  group: review-merge-${{ github.event.issue.number || inputs.pr || github.event.workflow_run.head_sha }}
+  group: review-merge-${{ github.event.issue.number || inputs.pr || github.event.workflow_run.head_sha || 'sweep' }}
   cancel-in-progress: false
 jobs:
   review-merge:
@@ -37,7 +41,7 @@ jobs:
        (startsWith(github.event.comment.body, 'Approve') || startsWith(github.event.comment.body, 'Changes requested') || startsWith(github.event.comment.body, 'Ready') ||
         startsWith(github.event.comment.body, 'Rework') || startsWith(github.event.comment.body, 'Spec question') || startsWith(github.event.comment.body, 'Fixed')))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10   # v4.3: a sweep evaluates every waiting PR
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,4 +52,5 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
           PR_NUMBER: ${{ inputs.pr }}
+          ALL_OPEN: ${{ github.event_name == 'schedule' && '1' || '' }}
         run: node scripts/ci/approve.mjs

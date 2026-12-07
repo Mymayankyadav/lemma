@@ -102,6 +102,14 @@
         {
           "schema": "v2/site-access-list.schema.json",
           "fixtures": "v2/site-access-list.fixtures.json"
+        },
+        {
+          "schema": "v2/browser-step.schema.json",
+          "fixtures": "v2/browser-step.fixtures.json"
+        },
+        {
+          "schema": "v2/browser-step-result.schema.json",
+          "fixtures": "v2/browser-step-result.fixtures.json"
         }
       ]
     }

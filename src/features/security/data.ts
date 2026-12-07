@@ -10,6 +10,7 @@ export type Connection = {
 };
 export type Phone = {id: string; label: string; createdAt: string; revokedAt: string | null; reachable: boolean};
 export type LiveSession = {id: string; mode: 'drive' | 'watch' | 'lookup'; expiresAt: string; deviceId: string; device: string};
+export type BrowserAuditEvent = 'code_filled' | 'password_filled' | 'approved_with_passkey' | 'paid_in_upi_app';
 export type AuditLine = {
   id: string;
   at: string;
@@ -18,6 +19,8 @@ export type AuditLine = {
   operation: string | null;
   outcome: string;
   session: string | null;
+  event?: BrowserAuditEvent;
+  origin?: string;
 };
 export type SecuritySnapshot = {
   stopped: boolean;

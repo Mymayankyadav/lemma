@@ -1,4 +1,6 @@
-import {decisions, fixedActions, loosens, ruleActions, type RuleAction, type RuleChange, type RuleDecision, type RuleProof} from './model.ts';
+import {browserSafetyTarget, decisionsFor, isBrowserSafetyAction, loosens, ruleActions,
+  type RuleAction, type RuleChange, type RuleDecision, type RuleProof} from './model.ts';
+import {exactOrigin} from '../origin.ts';
 
 const domain = 'org.lemma.browser.rules/policy-edit/v1';
 const id = /^[a-z0-9_-]{1,64}$/;
@@ -24,17 +26,6 @@ function decode(value: string): Uint8Array<ArrayBuffer> | null {
   if (value.length > 128 || !base64.test(value)) return null;
   const decoded = atob(value);
   return btoa(decoded) === value ? Uint8Array.from(decoded, byte => byte.charCodeAt(0)) : null;
-}
-
-function exactOrigin(value: string) {
-  if (!/^https:\/\/[a-z0-9.-]+(?::[1-9][0-9]{0,4})?$/.test(value)) return false;
-  try {
-    const url = new URL(value);
-    const labels = url.hostname.split('.');
-    return url.origin === value && url.hostname.length <= 253 && labels.length >= 2 &&
-      labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) &&
-      /^[a-z]/.test(labels.at(-1) ?? '');
-  } catch { return false; }
 }
 
 // Web Crypto accepts the two fixed-width scalars. Decode only minimal DER.
@@ -87,14 +78,16 @@ export async function verifyRuleEdit(proof: RuleProof, change: RuleChange, autho
       !digest.test(revision) || !digest.test(defaults) || !epoch.test(issued) || !epoch.test(expires)) return false;
   if (kind !== change.targetKind || target !== change.target || action !== change.action || scope !== change.scope ||
       (kind === 'site' ? !exactOrigin(target) : kind !== 'group' || !id.test(target)) ||
-      !Object.hasOwn(ruleActions, action) || fixedActions.has(action as RuleAction) ||
+      !Object.hasOwn(ruleActions, action) ||
       (scope !== 'permanent' && scope !== 'session') || (scope === 'session') !== Boolean(change.sessionId)) return false;
+  const choices = decisionsFor(change.action);
+  if (target === browserSafetyTarget && (kind !== 'group' || scope !== 'permanent' || !isBrowserSafetyAction(change.action))) return false;
   if (key !== authority.keyId || owner !== authority.ownerId || phone !== authority.phoneId ||
       change.revision !== authority.editRevision || defaults !== authority.defaultsRevision ||
       authority.phoneRevisionAccepted !== false ||
       (authority.priorDecision !== null && previous !== authority.priorDecision) ||
-      requested !== change.decision || !decisions.includes(requested as RuleDecision) ||
-      !decisions.includes(previous as RuleDecision) || !loosens(previous as RuleDecision, requested as RuleDecision)) return false;
+      requested !== change.decision || !choices.includes(requested as RuleDecision) ||
+      !choices.includes(previous as RuleDecision) || !loosens(previous as RuleDecision, requested as RuleDecision)) return false;
   const from = Number(issued), until = Number(expires);
   if (from < authority.proofNotBefore || from > now || now >= until || until - from > 300) return false;
 

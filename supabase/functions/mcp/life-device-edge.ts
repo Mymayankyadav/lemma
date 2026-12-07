@@ -1,9 +1,9 @@
 import {adminClient} from './db.ts';
+import {storeSignedPhoneResult} from './browser-result-store.ts';
 import {mcpCorsHeaders} from './http-cors.ts';
-import {verifyPhoneResult} from './life-device-result.ts';
 import {lifeOwner} from './life-owner.ts';
 import {readLifeRequest} from './life-profile.ts';
-import {isObject,uuid} from './life-schema.ts';
+import {isObject} from './life-schema.ts';
 
 export async function serveLifeDeviceResult(req: Request) {
   const headers = {...mcpCorsHeaders,'Cache-Control':'no-store'};
@@ -18,19 +18,5 @@ export async function serveLifeDeviceResult(req: Request) {
   const envelope = await readLifeRequest(req.body,2*1024*1024).catch(() => null);
   if (!isObject(envelope) || Object.keys(envelope).length !== 2 ||
       typeof envelope.result_json !== 'string' || typeof envelope.signature_der_base64 !== 'string') return reply(400);
-  let body: unknown;
-  try {body = JSON.parse(envelope.result_json);} catch {return reply(400);}
-  if (!isObject(body) || typeof body.command_id !== 'string' || !uuid.test(body.command_id)) return reply(400);
-  const args = {...caller,p_command:body.command_id};
-  const authority = await db.rpc('life_phone_result_authority',args).abortSignal(req.signal);
-  if (authority.error) return reply(503);
-  if (!isObject(authority.data) || typeof authority.data.version !== 'number' ||
-      !Number.isSafeInteger(authority.data.version)) return reply(409);
-  const verified = await verifyPhoneResult(caller.p_owner,authority.data,envelope.result_json,envelope.signature_der_base64);
-  if (!verified) return reply(400);
-  const saved = await db.rpc('life_record_phone_result',{
-    ...args,p_key:verified.key,p_completed_at:verified.completedAt,p_outcome:verified.outcome,p_payload:verified.payload,
-    p_version:authority.data.version,p_result_sha256:verified.resultDigest,p_signature:verified.signature,
-  }).abortSignal(req.signal);
-  return reply(saved.error ? 503 : saved.data === true ? 204 : 409);
+  return reply(await storeSignedPhoneResult(db,caller,envelope.result_json,envelope.signature_der_base64,req.signal));
 }

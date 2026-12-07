@@ -1,0 +1,29 @@
+{
+  "valid": [
+    { "secure_fill": { "ref": "e7", "kind": "code" } },
+    { "secure_fill": { "ref": "e8", "kind": "password" } }
+  ],
+  "invalid": [
+    { "secure_fill": { "ref": "e7", "kind": "code", "value": "fixture-secret" } },
+    { "secure_fill": { "ref": "e8", "kind": "password", "text": "fixture-secret" } },
+    { "secure_fill": { "ref": "e7", "kind": "pin" } },
+    { "secure_fill": { "ref": "e7", "kind": "card" } },
+    { "secure_fill": { "ref": "fixture-field", "kind": "code" } },
+    { "secure_fill": { "ref": "e100000", "kind": "code" } },
+    { "secure_fill": { "kind": "code" } },
+    { "secure_fill": { "ref": "e7" } },
+    { "secure_fill": { "ref": "e7", "kind": "code" }, "click": "e7" }
+  ],
+  "validPhoneSteps": [
+    { "kind": "secure_fill", "target_ref": "fixture-code-field", "fill_kind": "code" },
+    { "kind": "secure_fill", "target_ref": "fixture-password-field", "fill_kind": "password" }
+  ],
+  "invalidPhoneSteps": [
+    { "kind": "secure_fill", "target_ref": "fixture-code-field", "fill_kind": "code", "value": "fixture-secret" },
+    { "kind": "secure_fill", "target_ref": "fixture-password-field", "fill_kind": "password", "text": "fixture-secret" },
+    { "kind": "secure_fill", "target_ref": "fixture-password-field", "fill_kind": "pin" },
+    { "kind": "secure_fill", "target_ref": "https://example.invalid", "fill_kind": "code" },
+    { "kind": "secure_fill", "fill_kind": "password" },
+    { "kind": "secure_fill", "target_ref": "fixture-password-field" }
+  ]
+}

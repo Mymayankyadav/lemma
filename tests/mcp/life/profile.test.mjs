@@ -156,7 +156,7 @@ test('only a task-capable modern client receives an MCP task and can poll it', a
   assert.equal(declined.result.result.structuredContent.code,'refused');
 });
 
-test('browser tools accept only the operations carried by v1',async () => {
+test('browser tools continue to reject unrepresented operations and fields',async () => {
   const seen = [];
   const p = profile({call:async (_caller,_key,tool,args) => {
     seen.push({tool,args});
@@ -177,6 +177,35 @@ test('browser tools accept only the operations carried by v1',async () => {
     assertInvalidArguments(await response.json(),tool);
   }
   assert.equal(seen.length,2);
+});
+
+test('browser act discovers the seven Drive safety terms and accepts only a field reference and fill kind', async () => {
+  const seen = [];
+  const p = profile({call:async (_caller,_key,tool,args) => {
+    seen.push({tool,args});
+    return {code:'waiting_for_owner',details:{payload:{kind:'steps',results:[{step_index:0,outcome:'passkey_required'}]}}};
+  }});
+  const list = await (await serveLife(request('tools/list'),p)).json();
+  const description = list.result.tools.find(tool => tool.name === 'browser_act').description;
+  for (const term of ['secure_fill','passkey_required','code_waiting','your_turn_payment','filled','declined','expired']) {
+    assert.match(description,new RegExp(`(?:^|\\. )${term}\\b[^.]+\\.`));
+  }
+  assert.match(description,/supervised Drive/);
+  const secure_fill = {ref:'e1',kind:'code'};
+  const args = {session,steps:[{secure_fill}]};
+  const accepted = await (await serveLife(call('browser_act',args),p)).json();
+  assert.equal(accepted.result.structuredContent.payload.results[0].outcome,'passkey_required');
+  assert.deepEqual(seen,[{tool:'browser_act',args}]);
+  for (const step of [
+    {secure_fill:{...secure_fill,value:'fixture-only'}},
+    {secure_fill:{...secure_fill,kind:'pin'}},
+    {secure_fill:{...secure_fill,ref:'https://example.invalid'}},
+    {secure_fill,click:'e1'},
+  ]) {
+    const rejected = await (await serveLife(call('browser_act',{session,steps:[step]}),p)).json();
+    assertInvalidArguments(rejected,'browser_act');
+  }
+  assert.equal(seen.length,1);
 });
 
 test('negotiates legacy initialization, acknowledges its notification, and accepts a later tool call', async () => {

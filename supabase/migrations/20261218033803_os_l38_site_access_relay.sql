@@ -4,6 +4,7 @@ returns public.life_device_commands language plpgsql set search_path = '' as $$
 declare
   command public.life_device_commands;
   binding record;
+  after_release boolean := false;
   session public.life_browser_sessions;
   site_request lemma_life.site_access_requests;
   revocation lemma_life.site_access_revocations;
@@ -74,17 +75,28 @@ begin
     return command;
   end if;
 
+  -- The result can arrive between the last poll and HTTP release. Once
+  -- its claim deadline has passed, only the signed owner-settlement path is live.
+  if p_for_result and command.kind = 'act' and command.status = 'claimed' then
+    update lemma_life.browser_owner_waits w set waiting = true from lemma_life.browser_calls b
+      where (b.user_id,b.command_id) = (p_owner,p_command) and (w.user_id,w.request_key) = (b.user_id,b.request_key)
+        and b.released_at is null and not w.waiting and w.claim_until <= clock_timestamp();
+  end if;
   if command.kind = 'lookup' then
     select t.client_id,t.grant_id,t.calling_session,t.id as session_id,'life.lookup' as scope
       into binding from lemma_life.lookup_tasks t where (t.user_id,t.id) = (p_owner,p_command)
         and t.cancelled_at is null and t.recipe_ref = command.args->>'recipe_id'
         and lemma_life.lookup_recipe_current(t);
   else
-    select b.client_id,b.grant_id,b.calling_session,b.session_id,b.scope
+    select b.client_id,b.grant_id,b.calling_session,b.session_id,b.scope,b.released_at
       into binding from lemma_life.browser_calls b
         join lemma_life.browser_attachment_versions v on (v.user_id,v.session_id,v.version) =
           (b.user_id,b.session_id,b.attachment_version)
-      where (b.user_id,b.command_id) = (p_owner,p_command) and b.released_at is null;
+        left join lemma_life.browser_owner_waits w on (w.user_id,w.request_key) = (b.user_id,b.request_key)
+      where (b.user_id,b.command_id) = (p_owner,p_command) and (
+        (b.released_at is null and (w.request_key is null or w.claim_until > clock_timestamp())) or
+        (p_for_result and w.waiting and command.status in ('claimed','done')));
+    if found then after_release := binding.released_at is not null; end if;
   end if;
   if not found or command.grant_id is distinct from binding.grant_id then return null; end if;
   select s.* into session from public.life_browser_sessions s
@@ -92,7 +104,7 @@ begin
       (p_owner,binding.session_id,command.device_id,command.device_key_id,command.generation)
       and (s.client_id = binding.client_id or (command.kind = 'attach' and s.client_id is null))
       and (command.kind <> 'lookup' or (s.mode = 'lookup' and s.state = 'active'))
-      and s.ended_at is null and s.expires_at > clock_timestamp() for share;
+      and (not after_release or s.state = 'active') and s.ended_at is null and s.expires_at > clock_timestamp() for share;
   if not found then return null; end if;
   if command.kind = 'act' and command.status in ('claimed','done') and session.state in ('paused','handed_over') then
     -- A takeover can interrupt a batch after a step has run. Preserve the

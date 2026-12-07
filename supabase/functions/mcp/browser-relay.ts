@@ -1,7 +1,8 @@
 import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-gateway.ts';
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
-import {phoneBrowserArgs, resultForBrowserCommand, validDeviceCommand, validSiteAccessResult} from './browser-wire.ts';
+import {isBrowserOwnerStepProjection, isBrowserStepProjection, isSecureFillStep, isStoredBrowserSafetyResult, phoneBrowserArgs,
+  storedResultForBrowserCommand, validDeviceCommand, validSiteAccessResult} from './browser-wire.ts';
 
 export type RelayTiming = {now(): number; wait(ms: number, signal: AbortSignal): Promise<void>};
 const timing: RelayTiming = {
@@ -88,22 +89,87 @@ export async function readBrowserWithSiteAccess(db: LifeDatabase, caller: OAuthC
     {...browser,details:{...browser.details,site_access:answers}};
 }
 
+function browserCode(outcome: LifeCallResult): LifeCallResult {
+  return {code:'code' in outcome ? outcome.code : 'refused'};
+}
+
+type SafetyReceipt = {payload:{results?:{step_index:number;outcome:string}[];site_refusal?:JsonObject}};
+
+function safetyReceipt(command: JsonObject, wire: unknown): SafetyReceipt | null {
+  if (!storedResultForBrowserCommand(command,wire)) return null;
+  if (isStoredBrowserSafetyResult(wire,true)) return wire;
+  const steps = isObject(command.args) ? command.args.steps : undefined;
+  if (!Array.isArray(steps) || !steps.some(isSecureFillStep) || !isObject(wire.payload)) return null;
+  const {results,site_refusal} = wire.payload;
+  const refusal = isObject(site_refusal) ? site_refusal : undefined;
+  if (!Array.isArray(results) && !refusal) return null;
+  // The v1 envelope and its indexed prefix were already validated above. Its
+  // final step status need not equal the outer interruption, so do not reinterpret
+  // it as v2. Project only the same value-free fields from either receipt format.
+  return {payload:{site_refusal:refusal,
+    results:Array.isArray(results) ? results.map(step => ({step_index:step.step_index,outcome:step.outcome})) : undefined}};
+}
+
+function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, observed: JsonObject): LifeCallResult {
+  const receipt = safetyReceipt(command,observed);
+  if (!receipt) return browserCode(outcome);
+  const release = 'value' in outcome ? outcome.value : outcome.details;
+  const releasedStatus = 'value' in outcome ? outcome.value.status : outcome.code;
+  if (!release || release.session !== command.session_id || releasedStatus !== observed.outcome) return browserCode(outcome);
+  const released: SafetyReceipt | null = isBrowserStepProjection(release.payload) ? {payload:release.payload}
+    : safetyReceipt(command,{...observed,payload:release.payload});
+  if (!released) return browserCode(outcome);
+  const {results,site_refusal} = receipt.payload;
+  const {results:releasedResults,site_refusal:releasedRefusal} = released.payload;
+  if (site_refusal?.origin !== releasedRefusal?.origin || site_refusal?.reason !== releasedRefusal?.reason ||
+    results?.length !== releasedResults?.length || results?.some((step,index) =>
+      step.outcome !== releasedResults?.[index].outcome || step.step_index !== releasedResults?.[index].step_index)) {
+    return browserCode(outcome);
+  }
+  const statuses = results?.map(({step_index,outcome}) => ({step_index,outcome}));
+  const payload = site_refusal ? {code:'denied',site_refusal,...(statuses && {results:statuses})} : {kind:'steps',results:statuses};
+  const details = {session:command.session_id,payload,untrusted:true};
+  return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
+}
+
+function releasedOwnerResult(outcome: LifeCallResult, session: string | null): LifeCallResult {
+  const reply = 'value' in outcome ? outcome.value : outcome.details;
+  if (!reply || !isObject(reply.payload) || reply.payload.kind !== 'steps') return outcome;
+  if (reply.session !== session || !isBrowserOwnerStepProjection(reply.payload) ||
+      !reply.payload.results.every((step,index) => step.step_index === index)) return {code:'refused'};
+  const results = reply.payload.results.map(({step_index,outcome}) => ({step_index,outcome}));
+  const details = {session,payload:{kind:'steps',results},untrusted:true};
+  return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
+}
+
 export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: string, tool: 'browser_read' | 'browser_act',
   args: JsonObject, signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
   const op = tool === 'browser_act' ? 'act' : String(args.op);
   const phoneArgs = phoneBrowserArgs(op,args);
+  const requestedSteps = phoneArgs?.steps;
+  const secure = Array.isArray(requestedSteps) && requestedSteps.some(isSecureFillStep);
+  const requestedSession = typeof args.session === 'string' ? args.session.toLowerCase() : null;
   const wait = op === 'next' && typeof args.waitSec === 'number' ? args.waitSec * 1000 : op === 'next' ? 25_000 : 20_000;
   const rpc = {...lifeCallerArgs(caller),p_request_key:key};
   try {
     const begin = await lifeRpc(db,'life_browser_begin',{...rpc,p_tool:tool,p_op:op,
-      p_session:args.session ?? null,p_args:phoneArgs,p_wait_ms:wait},signal);
+      p_session:requestedSession,p_args:phoneArgs,p_wait_ms:wait},signal);
     if (begin.code === 'waiting_for_owner' && typeof begin.requestId === 'string' && uuid.test(begin.requestId)) {
       await notify?.(caller.owner,begin.requestId,signal).catch(() => {});
     }
-    if (!isObject(begin.command)) return lifeOutcome(begin);
+    if (!isObject(begin.command)) {
+      const outcome = lifeOutcome(begin);
+      if (op === 'next') return releasedOwnerResult(outcome,requestedSession);
+      return tool === 'browser_act' ? browserCode(outcome) : outcome;
+    }
     const command = begin.command;
-    if (!validDeviceCommand(command)) {
-      return lifeOutcome(await lifeRpc(db,'life_browser_release',{...rpc,p_completed_at:null,p_valid:false},signal));
+    const queuedSteps = isObject(command.args) ? command.args.steps : undefined;
+    if (command.kind !== op || !validDeviceCommand(command) || (secure && (command.session_id !== requestedSession ||
+        command.correlation_id !== key || !Array.isArray(queuedSteps) || queuedSteps.length !== requestedSteps.length ||
+        requestedSteps.some((step,index) => isSecureFillStep(step) &&
+          (!isSecureFillStep(queuedSteps[index]) || queuedSteps[index].fill_kind !== step.fill_kind))))) {
+      const refused = lifeOutcome(await lifeRpc(db,'life_browser_release',{...rpc,p_completed_at:null,p_valid:false},signal));
+      return secure ? browserCode(refused) : refused;
     }
     const poll = async (observation: AbortSignal) => {
       const next = await lifeRpc(db,'life_browser_poll',{p_owner:caller.owner,p_request_key:key},observation);
@@ -111,8 +177,8 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     };
     let result = await waitForPhone(poll,wait,signal,clock);
     if (result === undefined) {
-      // Sample the committed queue once at cutoff. The phone's command deadline
-      // is fixed in SQL, so this read does not extend the window to submit work.
+      // Sample the committed queue once at cutoff. SQL ends the claim window
+      // and keeps an existing owner decision bound to the original command.
       const cutoffRead = AbortSignal.timeout(500);
       result = await poll(AbortSignal.any([signal,cutoffRead])).catch(error => {
         signal.throwIfAborted();
@@ -120,13 +186,15 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
         return undefined;
       });
     }
-    const observed = result?.result;
-    const verified = resultForBrowserCommand(command,observed);
+    const observed = result?.state === 'result' ? result.result : undefined;
+    const verified = storedResultForBrowserCommand(command,observed);
     const final = await lifeRpc(db,'life_browser_release',{...rpc,
       p_completed_at:verified ? observed.completed_at : null,
       p_valid:result === undefined || result.state === 'closed' || verified,
     },signal);
     const outcome = lifeOutcome(final);
+    if (verified && (secure || isStoredBrowserSafetyResult(observed))) return releaseSafetyResult(outcome,command,observed);
+    if (secure || (tool === 'browser_act' && !verified)) return browserCode(outcome);
     return 'value' in outcome ? {value:{...outcome.value,untrusted:true}} : outcome;
   } catch (error) {
     // A disconnect or RPC transport error can happen after the enqueue commits.

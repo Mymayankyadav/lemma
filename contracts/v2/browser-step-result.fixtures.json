@@ -1,0 +1,372 @@
+{
+  "valid": [
+    {
+      "outcome": "passkey_required",
+      "step_index": 0
+    },
+    {
+      "outcome": "code_waiting",
+      "step_index": 0
+    },
+    {
+      "outcome": "your_turn_payment",
+      "step_index": 4
+    },
+    {
+      "outcome": "filled",
+      "step_index": 0
+    },
+    {
+      "outcome": "declined",
+      "step_index": 0
+    },
+    {
+      "outcome": "expired",
+      "step_index": 0
+    }
+  ],
+  "invalid": [
+    {
+      "outcome": "filled",
+      "step_index": 0,
+      "value": "fixture-secret"
+    },
+    {
+      "outcome": "code_waiting",
+      "step_index": 0,
+      "code": "fixture-secret"
+    },
+    {
+      "outcome": "passkey_required",
+      "step_index": 0,
+      "request_ref": "fixture-secret"
+    },
+    {
+      "outcome": "your_turn_payment",
+      "step_index": 0,
+      "payment": {
+        "pin": "fixture-secret"
+      }
+    },
+    {
+      "outcome": "declined",
+      "step_index": 0,
+      "reason": "fixture-secret"
+    },
+    {
+      "outcome": "expired",
+      "step_index": 0,
+      "text": "fixture-secret"
+    },
+    {
+      "outcome": "paid",
+      "step_index": 0
+    },
+    {
+      "outcome": "filled"
+    },
+    {
+      "outcome": "filled",
+      "step_index": -1
+    },
+    {
+      "outcome": "filled",
+      "step_index": 5
+    }
+  ],
+  "validAudit": [
+    {
+      "step_index": 0,
+      "event": "code_filled",
+      "origin": "https://signin.example.invalid",
+      "performed_at": "2026-12-03T10:00:00Z"
+    },
+    {
+      "step_index": 0,
+      "event": "password_filled",
+      "origin": "https://signin.example.invalid",
+      "performed_at": "2026-12-03T10:00:00.250Z"
+    },
+    {
+      "step_index": 2,
+      "event": "approved_with_passkey",
+      "origin": "https://shop.example.invalid",
+      "approval": {
+        "enrollment_id": "20000000-0000-4000-8000-000000000001",
+        "key_id": "a2dd1e71a38157351446bbfc12703ebf5600e20eead7955a0479f9d616394b15",
+        "frame_json": "{\"expiresAtMs\":1796292119500,\"issuedAtMs\":1796292059500,\"nonce\":\"00000000000000000000000000000003\",\"summary\":{\"action\":\"order\",\"details\":{\"deliveryLabel\":\"Fixture\",\"items\":[\"Fixture item\"],\"paymentLabel\":\"UPI\",\"total\":\"₹1.00\"},\"element\":{\"ref\":\"e3\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://shop.example.invalid\",\"sessionId\":\"fixture-native-session\",\"stepId\":\"fixture-step-2\",\"tabId\":\"t1\"},\"summarySha256\":\"dba0e4f0200bf4b18f10cb1683ba28ec08226264de8cad3813edf7a8cce6f5ca\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
+        "signature_der_base64": "MEUCIQC4R2LVXuJdeiZYZ4zyORY3gpp++hHnILk177kE+kA9QQIgY40Lf+5vHrOvuWIxpY4y/WJQLmEgznH/MGxLEoUbYps="
+      },
+      "performed_at": "2026-12-03T10:00:00Z"
+    }
+  ],
+  "validFullAuditBatch": [
+    {
+      "step_index": 0,
+      "event": "approved_with_passkey",
+      "origin": "https://signin.example.invalid",
+      "approval": {
+        "enrollment_id": "20000000-0000-4000-8000-000000000001",
+        "key_id": "f0a214fdbc1069baedc914f354ca647ed7d6ecb4f9a4609f9ea94d247102ba60",
+        "frame_json": "{\"action\":\"secret.fill.code\",\"arrivalMillis\":1796291998500,\"expiresAtMillis\":1796292059500,\"field\":\"e1\",\"kind\":\"code\",\"origin\":\"https://signin.example.invalid\",\"sender\":\"VM-FIXTURE\",\"session\":\"33333333-3333-4333-8333-333333333333\",\"snapshot\":\"123-456-789:4\",\"step\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa0\",\"tab\":\"t1\",\"target\":\"12/34/5\",\"version\":1}",
+        "signature_der_base64": "MEQCIEwn4L6fYU+ZHDwaJIyn8QVu+2ysHTPPRJ9MWaYPmU+6AiA6rP3Cn9m5U9BcPDy7CabrKxwBUMKgW7XKZAyEaLcJ6g=="
+      }
+    },
+    {
+      "step_index": 0,
+      "event": "code_filled",
+      "origin": "https://signin.example.invalid"
+    },
+    {
+      "step_index": 1,
+      "event": "approved_with_passkey",
+      "origin": "https://signin.example.invalid",
+      "approval": {
+        "enrollment_id": "20000000-0000-4000-8000-000000000001",
+        "key_id": "f0a214fdbc1069baedc914f354ca647ed7d6ecb4f9a4609f9ea94d247102ba60",
+        "frame_json": "{\"action\":\"secret.fill.password\",\"arrivalMillis\":null,\"expiresAtMillis\":1796292059500,\"field\":\"e2\",\"kind\":\"password\",\"origin\":\"https://signin.example.invalid\",\"sender\":null,\"session\":\"33333333-3333-4333-8333-333333333333\",\"snapshot\":\"123-456-789:4\",\"step\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\"tab\":\"t1\",\"target\":\"12/34/5\",\"version\":1}",
+        "signature_der_base64": "MEUCIQDKPQrT/k5kM3pJq2i+D1xeGWML+7my5kaSEo5Deix8pwIgQClwuAa5tBa2k3njvRFwdSyMpZM2Vw0gUT4o/cqGIDE="
+      }
+    },
+    {
+      "step_index": 1,
+      "event": "password_filled",
+      "origin": "https://signin.example.invalid"
+    },
+    {
+      "step_index": 2,
+      "event": "approved_with_passkey",
+      "origin": "https://signin.example.invalid",
+      "approval": {
+        "enrollment_id": "20000000-0000-4000-8000-000000000001",
+        "key_id": "f0a214fdbc1069baedc914f354ca647ed7d6ecb4f9a4609f9ea94d247102ba60",
+        "frame_json": "{\"expiresAtMs\":1796292059500,\"issuedAtMs\":1796291999500,\"nonce\":\"00000000000000000000000000000003\",\"summary\":{\"action\":\"secret.fill.code\",\"details\":{\"receivedAtMs\":1796291998500,\"sender\":\"VM-FIXTURE\"},\"element\":{\"ref\":\"e3\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://signin.example.invalid\",\"sessionId\":\"33333333-3333-4333-8333-333333333333\",\"stepId\":\"fixture-step-2\",\"tabId\":\"t1\"},\"summarySha256\":\"bf23925f162a750967e3df1ad14474347e02305b30e6018bd9d0c7e2303e388e\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
+        "signature_der_base64": "MEUCIFHIikkJsyprmMD774mDQClaUtTSPe37jveKa8XVmhDXAiEAiZVyk/85NduEkN535JlzL7XsYweAx0dclTyBz2jO4oU="
+      }
+    },
+    {
+      "step_index": 2,
+      "event": "code_filled",
+      "origin": "https://signin.example.invalid"
+    },
+    {
+      "step_index": 3,
+      "event": "approved_with_passkey",
+      "origin": "https://signin.example.invalid",
+      "approval": {
+        "enrollment_id": "20000000-0000-4000-8000-000000000001",
+        "key_id": "f0a214fdbc1069baedc914f354ca647ed7d6ecb4f9a4609f9ea94d247102ba60",
+        "frame_json": "{\"expiresAtMs\":1796292059500,\"issuedAtMs\":1796291999500,\"nonce\":\"00000000000000000000000000000004\",\"summary\":{\"action\":\"secret.fill.password\",\"details\":{},\"element\":{\"ref\":\"e4\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://signin.example.invalid\",\"sessionId\":\"33333333-3333-4333-8333-333333333333\",\"stepId\":\"fixture-step-3\",\"tabId\":\"t1\"},\"summarySha256\":\"71e9307826b504daf5bdbed7bef4030ae9fa62da51529c3b7519df6b388a159c\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
+        "signature_der_base64": "MEYCIQDoh4J4eNxrvLusgxOr+r+GvVdPWpv0SEGQ2j+/roaE8QIhAOEP7lC9sj3u+rSkaAnj9LnRd2z0xhJW5m2dgXeRNUYS"
+      }
+    },
+    {
+      "step_index": 3,
+      "event": "password_filled",
+      "origin": "https://signin.example.invalid"
+    },
+    {
+      "step_index": 4,
+      "event": "approved_with_passkey",
+      "origin": "https://signin.example.invalid",
+      "approval": {
+        "enrollment_id": "20000000-0000-4000-8000-000000000001",
+        "key_id": "f0a214fdbc1069baedc914f354ca647ed7d6ecb4f9a4609f9ea94d247102ba60",
+        "frame_json": "{\"expiresAtMs\":1796292059500,\"issuedAtMs\":1796291999500,\"nonce\":\"00000000000000000000000000000005\",\"summary\":{\"action\":\"secret.fill.code\",\"details\":{\"receivedAtMs\":1796291998500,\"sender\":\"VM-FIXTURE\"},\"element\":{\"ref\":\"e5\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://signin.example.invalid\",\"sessionId\":\"33333333-3333-4333-8333-333333333333\",\"stepId\":\"fixture-step-4\",\"tabId\":\"t1\"},\"summarySha256\":\"4988860fc9d9ab187d7e09d7f628fa4dd23a57213294a1ab16e1c12872fbe221\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
+        "signature_der_base64": "MEYCIQDoenBFjrxJLF8Fls4pWoPLYpJv7kJ29VINAQfPD29qhwIhALzYaIq2+RLtE+YLqZv7DJDChABJJ5ZkEfXdhCYD9dXj"
+      }
+    },
+    {
+      "step_index": 4,
+      "event": "code_filled",
+      "origin": "https://signin.example.invalid"
+    }
+  ],
+  "invalidAudit": [
+    {
+      "step_index": 0,
+      "event": "code_filled",
+      "origin": "https://signin.example.invalid",
+      "code": "fixture-secret"
+    },
+    {
+      "step_index": 0,
+      "event": "password_filled",
+      "origin": "https://signin.example.invalid?value=fixture-secret"
+    },
+    {
+      "step_index": 0,
+      "event": "password_filled",
+      "origin": "https://signin.example.invalid/fixture-secret"
+    },
+    {
+      "step_index": 0,
+      "event": "password_filled",
+      "origin": "https://signin.example.invalid#fixture-secret"
+    },
+    {
+      "step_index": 0,
+      "event": "password_filled",
+      "origin": "https://fixture-secret@signin.example.invalid"
+    },
+    {
+      "step_index": 0,
+      "event": "password_filled",
+      "origin": "https://signin.example.invalid:443"
+    },
+    {
+      "step_index": 0,
+      "event": "password_filled",
+      "origin": "http://signin.example.invalid"
+    },
+    {
+      "step_index": 0,
+      "event": "fixture-secret",
+      "origin": "https://signin.example.invalid"
+    },
+    {
+      "step_index": 5,
+      "event": "approved_with_passkey",
+      "origin": "https://shop.example.invalid"
+    },
+    {
+      "step_index": 0,
+      "event": "paid_in_upi_app"
+    },
+    {
+      "step_index": 2,
+      "event": "approved_with_passkey",
+      "origin": "https://shop.example.invalid"
+    },
+    {
+      "step_index": 0,
+      "event": "code_filled",
+      "origin": "https://signin.example.invalid",
+      "approval": {
+        "enrollment_id": "20000000-0000-4000-8000-000000000001",
+        "key_id": "a2dd1e71a38157351446bbfc12703ebf5600e20eead7955a0479f9d616394b15",
+        "frame_json": "{\"expiresAtMs\":1796292119500,\"issuedAtMs\":1796292059500,\"nonce\":\"00000000000000000000000000000003\",\"summary\":{\"action\":\"order\",\"details\":{\"deliveryLabel\":\"Fixture\",\"items\":[\"Fixture item\"],\"paymentLabel\":\"UPI\",\"total\":\"₹1.00\"},\"element\":{\"ref\":\"e3\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://shop.example.invalid\",\"sessionId\":\"fixture-native-session\",\"stepId\":\"fixture-step-2\",\"tabId\":\"t1\"},\"summarySha256\":\"dba0e4f0200bf4b18f10cb1683ba28ec08226264de8cad3813edf7a8cce6f5ca\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
+        "signature_der_base64": "MEUCIQC4R2LVXuJdeiZYZ4zyORY3gpp++hHnILk177kE+kA9QQIgY40Lf+5vHrOvuWIxpY4y/WJQLmEgznH/MGxLEoUbYps="
+      }
+    },
+    {
+      "step_index": 2,
+      "event": "approved_with_passkey",
+      "origin": "https://shop.example.invalid",
+      "approval": {
+        "enrollment_id": "20000000-0000-4000-8000-000000000001",
+        "key_id": "a2dd1e71a38157351446bbfc12703ebf5600e20eead7955a0479f9d616394b15",
+        "frame_json": "{\"expiresAtMs\":1796292119500,\"issuedAtMs\":1796292059500,\"nonce\":\"00000000000000000000000000000003\",\"summary\":{\"action\":\"order\",\"details\":{\"deliveryLabel\":\"Fixture\",\"items\":[\"Fixture item\"],\"paymentLabel\":\"UPI\",\"total\":\"₹1.00\"},\"element\":{\"ref\":\"e3\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://shop.example.invalid\",\"sessionId\":\"fixture-native-session\",\"stepId\":\"fixture-step-2\",\"tabId\":\"t1\"},\"summarySha256\":\"dba0e4f0200bf4b18f10cb1683ba28ec08226264de8cad3813edf7a8cce6f5ca\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
+        "signature_der_base64": "MEUCIQC4R2LVXuJdeiZYZ4zyORY3gpp++hHnILk177kE+kA9QQIgY40Lf+5vHrOvuWIxpY4y/WJQLmEgznH/MGxLEoUbYps=",
+        "value": "fixture-secret"
+      }
+    },
+    {
+      "step_index": 2,
+      "event": "approved_with_passkey",
+      "origin": "https://shop.example.invalid",
+      "approval": {
+        "enrollment_id": "20000000-0000-4000-8000-000000000001",
+        "key_id": "a2dd1e71a38157351446bbfc12703ebf5600e20eead7955a0479f9d616394b15",
+        "frame_json": "{\"expiresAtMs\":1796292119500,\"issuedAtMs\":1796292059500,\"nonce\":\"00000000000000000000000000000003\",\"summary\":{\"action\":\"order\",\"details\":{\"deliveryLabel\":\"Fixture\",\"items\":[\"Fixture item\"],\"paymentLabel\":\"UPI\",\"total\":\"₹1.00\"},\"element\":{\"ref\":\"e3\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://shop.example.invalid\",\"sessionId\":\"fixture-native-session\",\"stepId\":\"fixture-step-2\",\"tabId\":\"t1\"},\"summarySha256\":\"dba0e4f0200bf4b18f10cb1683ba28ec08226264de8cad3813edf7a8cce6f5ca\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
+        "signature_der_base64": ""
+      }
+    },
+    {
+      "step_index": 0,
+      "event": "code_filled",
+      "origin": "https://example.invalid",
+      "performed_at": false
+    },
+    {
+      "step_index": 0,
+      "event": "code_filled",
+      "origin": "https://example.invalid",
+      "performed_at": "2026-12-03T10:00:00+00:00"
+    },
+    {
+      "step_index": 0,
+      "event": "code_filled",
+      "origin": "https://example.invalid",
+      "performed_at": "2026-12-03T10:00:00.1234Z"
+    },
+    {
+      "step_index": 3,
+      "event": "paid_in_upi_app",
+      "origin": "https://shop.example.invalid",
+      "performed_at": "2026-12-03T10:00:00.500Z"
+    }
+  ],
+  "approvalAuthority": {
+    "enrollment_id": "20000000-0000-4000-8000-000000000001",
+    "approval_key": "p256v1:A0cuvYQQxC7URoxPvbVr11Y88EOc17LFazCDK7lOXFz8",
+    "created_at": "2026-12-01T00:00:00Z",
+    "retired_at": null
+  },
+  "validPaymentHandovers": [
+    {
+      "step_index": 1,
+      "origin": "https://shop.example.invalid"
+    }
+  ],
+  "invalidPaymentHandovers": [
+    {
+      "step_index": 1,
+      "origin": "https://shop.example.invalid",
+      "amount": "fixture-only"
+    },
+    {
+      "step_index": 1,
+      "origin": "https://shop.example.invalid/?upi=fixture-only"
+    }
+  ],
+  "validPaymentCompletions": [
+    {
+      "protocol_version": 1,
+      "command_id": "10000000-0000-4000-8000-000000000001",
+      "completed_at": "2026-12-03T10:01:00Z",
+      "outcome": "done",
+      "payload": {
+        "kind": "payment_completion",
+        "step_index": 1,
+        "outcome": "paid"
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "10000000-0000-4000-8000-000000000001",
+      "completed_at": "2026-12-03T10:01:00Z",
+      "outcome": "done",
+      "payload": {
+        "kind": "payment_completion",
+        "step_index": 1,
+        "outcome": "cancelled"
+      }
+    }
+  ],
+  "invalidPaymentCompletions": [
+    {
+      "protocol_version": 1,
+      "command_id": "10000000-0000-4000-8000-000000000001",
+      "completed_at": "2026-12-03T10:01:00Z",
+      "outcome": "done",
+      "payload": {
+        "kind": "payment_completion",
+        "step_index": 1,
+        "outcome": "paid",
+        "pin": "fixture-only"
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "10000000-0000-4000-8000-000000000001",
+      "completed_at": "2026-12-03T10:01:00Z",
+      "outcome": "done",
+      "payload": {
+        "kind": "payment_completion",
+        "step_index": 1,
+        "outcome": "your_turn_payment"
+      }
+    }
+  ]
+}
