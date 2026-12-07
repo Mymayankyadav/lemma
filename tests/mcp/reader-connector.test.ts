@@ -120,7 +120,8 @@ function pdfFixture() {
     ...shapes.map(shape => `<< /Length ${shape.length} >>\nstream\n${shape}\nendstream`),
     '<< /Type /Font /Subtype /Type3 /FontBBox [0 0 600 700] /FontMatrix [.001 0 0 .001 0 0] /CharProcs << /A 8 0 R >> /Encoding << /Type /Encoding /Differences [65 /A] >> /FirstChar 65 /LastChar 65 /Widths [600] /Resources <<>> >>',
     `<< /Length ${glyph.length} >>\nstream\n${glyph}\nendstream`, '<< /Type /ExtGState /BM /Hue >>']
-  let pdf = '%PDF-1.4\n'
+  // Keep the page objects past the first range so the Storage path must fetch more bytes.
+  let pdf = '%PDF-1.4\n' + ('% PDF storage padding\n'.repeat(4000))
   const offsets = objects.map((object, i) => {
     const position = pdf.length
     pdf += `${i + 1} 0 obj\n${object}\nendobj\n`
@@ -151,11 +152,34 @@ async function decodePdfPng(encoded: string) {
   } }
 }
 
-Deno.test('read_pages renders physical pages beyond a partial transcription index without native bindings', async () => {
+for (const supportsRanges of [false, true]) Deno.test(`read_pages renders physical pages with split HTTP chunks (${supportsRanges ? 'ranges' : 'full response'})`, async () => {
   const pdf = pdfFixture()
+  const bytes = new TextEncoder().encode(pdf)
+  const splitAt = pdf.indexOf('50 60 re f') + 1
+  const ranges: string[] = []
+  let unavailableRange = false
   const controller = new AbortController()
   const server = Deno.serve({ hostname: '127.0.0.1', port: 0, signal: controller.signal, onListen: () => {} },
-    () => new Response(pdf, { headers: { 'Content-Type': 'application/pdf', 'Content-Length': String(pdf.length), 'Accept-Ranges': 'bytes' } }))
+    (request) => {
+      const range = supportsRanges && /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('Range') ?? '')
+      const start = range ? Number(range[1]) : 0
+      const end = range ? Math.min(Number(range[2]) + 1, bytes.length) : bytes.length
+      if (unavailableRange && start > 0) return new Response(null, { status: 503 })
+      const cut = Math.min(end - 1, Math.max(start + 1, splitAt))
+      const body = new ReadableStream<Uint8Array>({
+        async start(stream) {
+          stream.enqueue(bytes.slice(start, cut))
+          await new Promise(resolve => setTimeout(resolve, 10))
+          stream.enqueue(bytes.slice(cut, end))
+          stream.close()
+        },
+      })
+      if (range) ranges.push(`${start}-${end - 1}`)
+      return new Response(body, { status: range ? 206 : 200, headers: {
+        'Content-Type': 'application/pdf',
+        ...(range ? { 'Content-Length': String(end - start), 'Content-Range': `bytes ${start}-${end - 1}/${bytes.length}` } : {}),
+      } })
+    })
   let signed = 0
   const project = randomUUID()
   const path = `${owner}/${book}.pdf`
@@ -208,6 +232,7 @@ Deno.test('read_pages renders physical pages beyond a partial transcription inde
     assert.deepEqual(png.pixel(130, 160), [0, 0, 0, 255]) // Round cap of a zero-length on-dash.
     assert.deepEqual(png.pixel(135, 160), [255, 255, 255, 255]) // Gap between dots.
     assert.ok(!JSON.stringify(page).includes('/private'))
+    if (supportsRanges) assert.deepEqual(ranges, ['0-65535', `65536-${bytes.length - 1}`])
     assert.equal((await on.tool('read_pages', { ...args, from: '3' })).isError, true)
 
     const unsupported = await on.tool('read_pages', { ...args, from: '1' })
@@ -215,6 +240,12 @@ Deno.test('read_pages renders physical pages beyond a partial transcription inde
     assert.ok(unsupported.content.every((block: { type: string }) => block.type === 'text'))
     assert.ok(JSON.stringify(unsupported).includes('attach the pages to the chat'))
     assert.ok(!JSON.stringify(unsupported).includes('/private'))
+    if (supportsRanges) {
+      unavailableRange = true
+      const failed = await on.tool('read_pages', args)
+      assert.equal(failed.isError, true)
+      assert.ok(failed.content[0].text.includes('attach the pages to the chat'))
+    }
   } finally { controller.abort(); await server.finished }
 })
 

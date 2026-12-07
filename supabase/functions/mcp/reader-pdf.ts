@@ -1,7 +1,8 @@
 import { Buffer } from 'node:buffer'
+import { readBoundedBytes } from '../_shared/money/edge-input.ts'
 import type { Context } from './db.ts'
 import { project, source } from './resolve.ts'
-import { SOURCE_BUCKET, sourcePath } from './tools/source-upload.ts'
+import { MAX_SOURCE_BYTES, SOURCE_BUCKET, sourcePath } from './tools/source-upload.ts'
 import { validPdfPageIndex } from './text.ts'
 import { installPdfGeometry, PdfCanvasFactory } from './reader-pdf-canvas.ts'
 import type { PdfCanvas } from './reader-pdf-canvas.ts'
@@ -12,6 +13,41 @@ type PdfBlock =
   | { type: 'text'; text: string }
   | { type: 'image'; mimeType: 'image/png'; data: string }
 const MAX_MEDIA_BYTES = 2 * 1024 * 1024
+const PDF_RANGE_BYTES = 65_536
+
+async function storagePdfBytes(url: string, begin: number, end: number, signal: AbortSignal, total?: number) {
+  const response = await fetch(url, {
+    headers: { Range: `bytes=${begin}-${end - 1}`, 'Accept-Encoding': 'identity' },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+  })
+  // Deno's HTTP chunks can be views into larger buffers. PDF.js's URL
+  // reader takes the whole backing buffer, so supply only the actual bytes.
+  if (total === undefined && response.status === 200) {
+    const length = response.headers.get('Content-Length')
+    const limit = length === null ? MAX_SOURCE_BYTES : Number(length)
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SOURCE_BYTES) {
+      await response.body?.cancel()
+      throw Error('The stored PDF response has invalid byte bounds.')
+    }
+    const bytes = await readBoundedBytes(response.body, limit)
+    if (bytes.length === 0 || (length !== null && bytes.length !== limit)) throw Error('The stored PDF response ended early.')
+    return { bytes, size: bytes.length }
+  }
+
+  const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('Content-Range') ?? '')
+  const size = Number(range?.[3])
+  const last = Number(range?.[2])
+  if (response.status !== 206 || Number(range?.[1]) !== begin || !Number.isSafeInteger(size) ||
+      size <= begin || size > MAX_SOURCE_BYTES || last !== Math.min(end, size) - 1 ||
+      (total !== undefined && size !== total)) {
+    await response.body?.cancel()
+    throw Error('The stored PDF response has invalid byte bounds.')
+  }
+  const length = last - begin + 1
+  const bytes = await readBoundedBytes(response.body, length)
+  if (bytes.length !== length) throw Error('The stored PDF response ended early.')
+  return { bytes, size }
+}
 
 export async function readerPageImages(
   c: Context,
@@ -49,12 +85,28 @@ export async function readerPageImages(
     | undefined
   const signed = await storage?.createSignedUrl(book.storage_path, 60)
   if (!signed?.data || signed.error) throw Error('The original PDF is unavailable.')
+  const { signedUrl } = signed.data
+  const download = new AbortController()
+  const rangeFailure = Promise.withResolvers<never>()
+  const readOrFail = <T>(value: Promise<T>) => Promise.race([value, rangeFailure.promise])
   let task
   try {
     installPdfGeometry()
-    const { getDocument, AnnotationMode } = await import('npm:pdfjs-dist@6.4.299/legacy/build/pdf.mjs')
+    const { getDocument, AnnotationMode, PDFDataRangeTransport } = await import('npm:pdfjs-dist@6.4.299/legacy/build/pdf.mjs')
+    const initial = await storagePdfBytes(signedUrl, 0, PDF_RANGE_BYTES, download.signal)
+    class StoragePdfRange extends PDFDataRangeTransport {
+      override requestDataRange(begin: number, end: number) {
+        void storagePdfBytes(signedUrl, begin, end, download.signal, initial.size).then(({ bytes }) => {
+          if (!download.signal.aborted) this.onDataRange(begin, bytes)
+        }).catch(rangeFailure.reject)
+      }
+    }
+    const documentBytes = initial.bytes.length === initial.size
+      ? { data: initial.bytes }
+      : { range: new StoragePdfRange(initial.size, initial.bytes, true) }
     task = getDocument({
-      url: signed.data.signedUrl,
+      ...documentBytes,
+      rangeChunkSize: PDF_RANGE_BYTES,
       disableStream: true,
       disableAutoFetch: true,
       disableFontFace: true,
@@ -69,7 +121,7 @@ export async function readerPageImages(
       stopAtErrors: true,
       verbosity: 0,
     })
-    const pdf = await task.promise
+    const pdf = await readOrFail(task.promise)
     if (last > pdf.numPages) throw Error('PDF page indexes exceed the stored document.')
     const blocks: PdfBlock[] = []
     const factory = pdf.canvasFactory as {
@@ -79,18 +131,18 @@ export async function readerPageImages(
     let remaining = MAX_MEDIA_BYTES
     for (let number = first; number <= last; number++) {
       blocks.push({ type: 'text', text: `${book.title} · PDF page ${number}` })
-      const page = await pdf.getPage(number)
+      const page = await readOrFail(pdf.getPage(number))
       const natural = page.getViewport({ scale: 1 })
       const viewport = page.getViewport({ scale: Math.min(2, 1400 / Math.max(natural.width, natural.height)) })
       const canvas = factory.create(Math.ceil(viewport.width), Math.ceil(viewport.height))
       try {
         type RenderInput = Parameters<typeof page.render>[0]
-        await page.render({
+        await readOrFail(page.render({
           canvas: canvas.canvas as unknown as RenderInput['canvas'],
           canvasContext: canvas.context as RenderInput['canvasContext'],
           viewport,
           annotationMode: AnnotationMode.DISABLE,
-        }).promise
+        }).promise)
         const bytes = await pdfPng(canvas.canvas)
         if (bytes.byteLength > remaining) throw Error('Page image exceeds media budget.')
         remaining -= bytes.byteLength
@@ -106,6 +158,7 @@ export async function readerPageImages(
     // PDF. Refuse failed rasterization without returning any original bytes.
     throw Error('The PDF pages could not be rendered. Open the original in Lemma or attach the pages to the chat.')
   } finally {
+    download.abort()
     await task?.destroy().catch(() => undefined)
   }
 }

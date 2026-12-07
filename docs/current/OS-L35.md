@@ -58,6 +58,10 @@ Round three found that PDF.js's single-page extraction fallback copied unrelated
 
 The third reviewer independently confirmed both replacement functions preserve their OIDs, argument names and types, return types, volatility, security modes, search paths and execution grants, with the intended owner/book-scoped behavior changes. Three fresh GPT-6.2 Sol Max review rounds found 1, 2 and 1 blocking findings respectively; all four were fixed with regressions. Review stopped at the required three-round cap. No finding remains open.
 
+### PDF transport repair in review
+
+A standard LaTeX PDF lost letters and math symbols when PDF.js read the original through a signed URL in Deno. Deno delivered HTTP chunks as views into larger buffers, and the URL reader used the entire backing buffers as PDF data. The connector now supplies exact bytes through PDF.js's range transport and bounds any full response by the source upload limit. The Deno regression splits the HTTP response inside page content and checks rendered pixels and glyphs with both full and ranged responses. It also checks that an unavailable range returns the existing render error.
+
 ### Suites unavailable in this environment
 
 - Chromium E2E (affected, smoke and figure specs): no installed browser; the locked Playwright installer returned HTTP 403 from `cdn.playwright.dev`.
