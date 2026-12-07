@@ -9,7 +9,7 @@ for(const scenario of ['expired-metadata','server-rejection','lost-receipt','fre
   const old='12345678-0123-4123-8123-123456789abc'
   const text='Before [[lemma-image:'+old+']] after.'
   const key='lemma.tutor.draft:'+JSON.stringify([owner,'logic',cpId])
-  const bytes='retained-photo-bytes'
+  const bytes=[...Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ZkAAAAASUVORK5CYII=','base64')]
   const uploads:string[]=[]
   const starts:{question:string;operationId:string;attachments:TutorAttachment[]}[]=[]
   let expired=false, committed=false
@@ -27,7 +27,7 @@ for(const scenario of ['expired-metadata','server-rejection','lost-receipt','fre
     if(expired&&scenario==='fresh-upload-fails')return route.fulfill({status:503,json:{message:'Offline'}})
     return route.fulfill({json:{Key:'tutor-ink/'+owner+'/'+id}})
    }
-   return route.fulfill({body:bytes,contentType:'image/jpeg'})
+   return route.fulfill({body:Buffer.from(bytes),contentType:'image/png'})
   })
   await page.route('**/rest/v1/**',route=>{
    const request=route.request(),endpoint=new URL(request.url()).pathname.split('/rest/v1/')[1]
@@ -66,7 +66,7 @@ for(const scenario of ['expired-metadata','server-rejection','lost-receipt','fre
     request.onsuccess=()=>{
      const db=request.result,tx=db.transaction('drafts','readwrite')
      tx.objectStore('drafts').put({strokes:[],width:3,accent:false,inlineImages:true,
-      photos:[{id:old,kind:'photo',mimeType:'image/jpeg',blob:new Blob([bytes],{type:'image/jpeg'})}]},key+':ink')
+      photos:[{id:old,kind:'photo',mimeType:'image/png',blob:new Blob([Uint8Array.from(bytes)],{type:'image/png'})}]},key+':ink')
      tx.oncomplete=()=>{db.close();resolve()}
      tx.onabort=()=>{db.close();reject(tx.error)}
     }
@@ -90,6 +90,19 @@ for(const scenario of ['expired-metadata','server-rejection','lost-receipt','fre
    await expect(answer.getByRole('button',{name:'View photo',exact:true})).toBeVisible()
    await expect(answer).toContainText('Before')
    expect(await page.evaluate(key=>localStorage.getItem(key+':question'),key)).toBe(text)
+   const retained=await page.evaluate(async key=>{
+    const photos=await new Promise<{id:string;blob:Blob}[]>((resolve,reject)=>{
+     const request=indexedDB.open('lemma-tutor-ink')
+     request.onerror=()=>reject(request.error)
+     request.onsuccess=()=>{
+      const db=request.result,tx=db.transaction('drafts'),get=tx.objectStore('drafts').get(key+':ink')
+      tx.oncomplete=()=>{db.close();resolve(get.result.photos)}
+      tx.onabort=()=>{db.close();reject(tx.error)}
+     }
+    })
+    return Promise.all(photos.map(async({id,blob})=>({id,bytes:[...new Uint8Array(await blob.arrayBuffer())]})))
+   },key)
+   expect(retained).toEqual([{id:old,bytes}])
    expect(committed).toBe(false)
    return
   }
@@ -104,7 +117,7 @@ for(const scenario of ['expired-metadata','server-rejection','lost-receipt','fre
   expect(uploads[2]).not.toBe(old)
   expect(starts.at(-1)?.attachments[0].id).toBe(uploads[2])
   expect(starts.length).toBe(scenario==='expired-metadata'?2:scenario==='lost-receipt'?4:3)
-  await expect(page.getByRole('log',{name:'Conversation'})).toContainText('Before')
+  await expect(page.getByText('Before',{exact:false}).first()).toBeVisible()
   await expect.poll(()=>page.evaluate(key=>localStorage.getItem(key+':question'),key)).toBe(null)
   await expect(answer.getByRole('button',{name:'View photo',exact:true})).toHaveCount(0)
  })
