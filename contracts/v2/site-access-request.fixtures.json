@@ -451,6 +451,73 @@
           "reason": "grantInvalid"
         }
       }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        },
+        "results": [
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 1,
+            "outcome": "refused",
+            "code": "denied"
+          }
+        ]
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        },
+        "results": [
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          }
+        ]
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "done",
+      "payload": {
+        "kind": "steps",
+        "results": [
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 1,
+            "outcome": "refused",
+            "code": "denied"
+          }
+        ],
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        }
+      }
     }
   ],
   "invalidBrowserRefusals": [
@@ -492,6 +559,79 @@
           "reason": "notListed"
         },
         "message": "unbounded phone text"
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        },
+        "results": [
+          {
+            "step_index": 0,
+            "outcome": "applied",
+            "page_text": "secret"
+          }
+        ]
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        },
+        "results": [
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          }
+        ]
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "done",
+      "payload": {
+        "kind": "steps",
+        "results": [],
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        }
       }
     }
   ]

@@ -148,6 +148,33 @@ select life_test.ok((select r.answer = jsonb_build_object('request_id',f.never_a
   'regression: a signed refusal commits its terminal answer without PL/pgSQL name ambiguity');
 grant select on site_access_authority to service_role;
 
+savepoint site_answer_paused;
+update public.life_browser_sessions s set state = 'paused' from site_access_test f where (s.user_id,s.id) = (f.owner,f.browser);
+set local role service_role;
+select life_test.ok(pg_temp.site_request(never_ask_request,'https://wallet.invalid')#>>'{value,reason}' = 'never-ask',
+  'a still-bound paused session can repeat its completed site request') from site_access_test;
+select life_test.ok(pg_temp.site_answers()->'answers' @> jsonb_build_array(jsonb_build_object(
+  'request_id',never_ask_request,'status','refused','reason','never-ask')),
+  'the next read can collect the existing answer while paused') from site_access_test;
+select life_test.ok(pg_temp.site_request(gen_random_uuid(),'https://new-request.invalid')->>'code' = 'paused',
+  'a paused session cannot queue a new phone approval');
+reset role;
+rollback to site_answer_paused;
+release savepoint site_answer_paused;
+savepoint site_answer_handed_over;
+update public.life_browser_sessions s set state = 'handed_over' from site_access_test f where (s.user_id,s.id) = (f.owner,f.browser);
+set local role service_role;
+select life_test.ok(pg_temp.site_request(never_ask_request,'https://wallet.invalid')#>>'{value,reason}' = 'never-ask',
+  'a still-bound handed_over session can repeat its completed site request') from site_access_test;
+select life_test.ok(pg_temp.site_answers()->'answers' @> jsonb_build_array(jsonb_build_object(
+  'request_id',never_ask_request,'status','refused','reason','never-ask')),
+  'the next read can collect the existing answer while handed_over') from site_access_test;
+select life_test.ok(pg_temp.site_request(gen_random_uuid(),'https://new-request.invalid')->>'code' = 'handed_over',
+  'a handed_over session cannot queue a new phone approval');
+reset role;
+rollback to site_answer_handed_over;
+release savepoint site_answer_handed_over;
+
 create temp table site_access_signed_result as
   select r.command_id,r.request_id,grant_ref, jsonb_build_object('request_id',r.request_id,'status','granted','level','read-only',
     'duration','until-revoked','grant_id',grant_ref,'proof',jsonb_build_object('statement',concat_ws(chr(10),
@@ -208,6 +235,39 @@ select life_test.ok(public.life_record_phone_result(owner,phone_session,:'fresh_
     (g.body - array['request_id','status']) || '{"origin":"https://reading.invalid"}'::jsonb) from site_access_signed_result g)),
   2,decode(repeat('c2',32),'hex'),decode('3006020101020102','hex')),
   'the next signed inventory can still mirror the same grant IDs after the stale inventory') from local_site_snapshot;
+-- A site refusal must not erase applied actions from OS-L18's step audit.
+reset role;
+savepoint site_access_batch_audit;
+update lemma_life.browser_bindings b set snapshot_ref = 'site-access-batch-fixture'
+  from site_access_test f where (b.user_id,b.session_id) = (f.owner,f.browser);
+select gen_random_uuid() as batch_site_key \gset
+set local role service_role;
+select public.life_browser_begin(owner,oauth_id,oauth_session,extract(epoch from clock_timestamp()+interval '5 minutes')::bigint,
+  :'batch_site_key','browser_act','act',browser,'{"steps":[{"kind":"scroll","direction":"down","viewport_steps":1},
+  {"kind":"scroll","direction":"up","viewport_steps":1}]}',20000)#>>'{command,command_id}' as batch_site_command
+  from site_access_test \gset
+set local role authenticated;
+select life_test.ok(public.life_phone_command(phone,:'batch_site_command',1)->>'kind' = 'act',
+  'the partial-action fixture uses the ordinary browser command') from site_access_test;
+select date_trunc('second',clock_timestamp())::text as batch_site_completed \gset
+set local role service_role;
+select life_test.ok(public.life_record_phone_result(f.owner,f.phone_session,:'batch_site_command',a.result->>'keyId',
+  :'batch_site_completed','done','{"kind":"steps","results":[{"step_index":0,"outcome":"applied"},
+    {"step_index":1,"outcome":"refused","code":"denied"}],
+    "site_refusal":{"origin":"https://reading.invalid","reason":"notListed"}}',
+  2,decode(repeat('c3',32),'hex'),decode('3006020101020102','hex')),
+  'stores the gateway-verified batch with both step outcomes and the site refusal')
+  from site_access_test f cross join site_access_authority a;
+select life_test.ok(public.life_browser_release(owner,oauth_id,oauth_session,
+  extract(epoch from clock_timestamp()+interval '5 minutes')::bigint,:'batch_site_key',:'batch_site_completed',true)
+  #>>'{value,payload,site_refusal,reason}' = 'notListed','releases the refusal metadata with the normal batch result') from site_access_test;
+reset role;
+select life_test.ok((select array_agg(r.outcome order by r.position) from lemma_life.mcp_browser_step_receipts r
+  where r.request_key=:'batch_site_key') = array['applied','refused'],
+  'regression: site refusal keeps the applied action in the existing per-step audit');
+rollback to site_access_batch_audit;
+release savepoint site_access_batch_audit;
+set local role service_role;
 select life_test.ok(pg_temp.site_request(first_request,'https://reading.invalid')#>'{value}' =
   jsonb_build_object('request_id',first_request,'status','granted','level','read-only','duration','until-revoked','grant_id','signed-first'),
   'the repeat returns the approved level and ID without proof material') from site_access_test;
@@ -258,6 +318,16 @@ select life_test.ok((public.life_site_access_list(owner)->'sites') @> '[{"origin
   'the owner list includes the installed level and source') from site_access_test;
 select life_test.ok((select count(*) from jsonb_array_elements(public.life_site_access_list(owner)->'sites') s
   where s->>'origin' = 'https://reading.invalid') = 1,'the list has one row per granted origin') from site_access_test;
+
+-- Retirement can also precede the first revoke, leaving no delivery to settle.
+savepoint site_phone_retired_before_revoke;
+select public.life_revoke_device_keys(phone) from site_access_test;
+select life_test.ok(public.life_site_access_revoke(owner,'{"kind":"grant","grant_id":"signed-first"}','web')->>'status' = 'revoked',
+  'a grant whose sole phone is already retired settles without an impossible delivery') from site_access_test;
+select life_test.ok(not public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://reading.invalid"}]',
+  'regression: revoking after retirement cannot leave the site at Revoking forever') from site_access_test;
+rollback to site_phone_retired_before_revoke;
+release savepoint site_phone_retired_before_revoke;
 
 -- Queue a normal read before the revoke to test wake reordering.
 set local role service_role;

@@ -69,7 +69,7 @@ begin
   perform 1 from public.life_policy where user_id = p_owner for update;
   actor := lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at);
   if actor.status is distinct from 'active' then return '{"code":"denied"}'; end if;
-  binding := lemma_life.site_access_binding(p_owner,actor.id,p_oauth_client,p_auth_session,p_session);
+  binding := lemma_life.site_access_binding(p_owner,actor.id,p_oauth_client,p_auth_session,p_session,true);
   if binding.session_id is null then return '{"code":"denied"}'; end if;
   if p_request_id is null or p_request_key is null then raise exception 'Site access request IDs required' using errcode = '22023'; end if;
   if jsonb_typeof(p_args) is distinct from 'object'
@@ -98,6 +98,11 @@ begin
   end if;
 
   select s.* into strict session from public.life_browser_sessions s where (s.user_id,s.id) = (p_owner,p_session);
+  -- Reading an existing answer is safe while paused; queuing new work is not.
+  if session.state <> 'active' then
+    perform lemma_life.mcp_receipt(actor,p_request_key,binding.scope,binding.grant_id,'browser_request_site','request',session.state);
+    return jsonb_build_object('code',session.state);
+  end if;
   now_at := clock_timestamp();
   select least(session.expires_at,g.expires_at,to_timestamp(p_expires_at),now_at + interval '2 minutes') into deadline
     from public.life_grants g where (g.user_id,g.id) = (p_owner,binding.grant_id);
@@ -133,7 +138,7 @@ begin
   perform 1 from public.life_policy where user_id = p_owner for update;
   actor := lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at);
   if actor.status is distinct from 'active' then return '{"answers":[]}'; end if;
-  binding := lemma_life.site_access_binding(p_owner,actor.id,p_oauth_client,p_auth_session,p_session);
+  binding := lemma_life.site_access_binding(p_owner,actor.id,p_oauth_client,p_auth_session,p_session,true);
   if binding.session_id is null then return '{"answers":[]}'; end if;
   perform lemma_life.expire_site_access_requests(p_owner);
   with next_answers as (

@@ -861,6 +861,7 @@ export interface SiteAccessBrowserRefusal {
 export interface SiteAccessBrowserRefusalPayload {
   readonly code: "denied"
   readonly site_refusal: SiteAccessBrowserRefusal
+  readonly results?: BrowserInterruptedStepResults
 }
 
 export interface SiteAccessBrowserRefused {
@@ -869,6 +870,22 @@ export interface SiteAccessBrowserRefused {
   readonly completed_at: UtcTimestamp
   readonly outcome: "refused"
   readonly payload: SiteAccessBrowserRefusalPayload
+}
+
+export type SiteAccessBrowserSiteResult = SiteAccessBrowserRefused | SiteAccessBrowserStepResult
+
+export interface SiteAccessBrowserStepPayload {
+  readonly kind: "steps"
+  readonly results: ReadonlyArray<BrowserStepOutcome>
+  readonly site_refusal: SiteAccessBrowserRefusal
+}
+
+export interface SiteAccessBrowserStepResult {
+  readonly protocol_version: 1
+  readonly command_id: WireUuid
+  readonly completed_at: UtcTimestamp
+  readonly outcome: "done"
+  readonly payload: SiteAccessBrowserStepPayload
 }
 
 export type SiteAccessDuration = "session" | "until-revoked"

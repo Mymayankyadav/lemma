@@ -35,6 +35,13 @@ begin
     update lemma_life.site_access_revocations r set confirmed_at = (select max(greatest(d.confirmed_at,d.retired_at))
       from lemma_life.site_access_revoke_deliveries d where (d.user_id,d.operation_id) = (p_owner,p_id))
       where (r.user_id,r.id) = (p_owner,p_id);
+  elsif revocation.grant_id is not null and not exists (
+    select 1 from public.life_device_keys k join public.app_devices d on (d.user_id,d.id) = (k.user_id,k.app_device_id)
+    where (k.user_id,k.app_device_id,k.purpose) = (p_owner,revocation.phone_id,'device')
+      and k.revoked_at is null and d.platform = 'android') then
+    -- The grant's sole phone was retired before any delivery could be created.
+    -- The mirror is already tightened and that enrollment cannot claim work.
+    update lemma_life.site_access_revocations set confirmed_at = clock_timestamp() where (user_id,id) = (p_owner,p_id);
   end if;
   target := case when revocation.grant_id is not null then jsonb_build_object('kind','grant','grant_id',revocation.grant_id)
     else jsonb_build_object('kind','installed','origin',revocation.origin) end;

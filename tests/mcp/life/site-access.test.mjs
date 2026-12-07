@@ -298,3 +298,44 @@ test('a signed phone inventory mirrors installed sites and older local approvals
   assert.equal(await verify(snapshot,{...authority,siteInventory:null}),null);
   assert.equal(await verify(snapshot,authority,rules),null);
 });
+
+test('site refusals preserve signed ordered step outcomes through both complete and interrupted batch replies', async () => {
+  const phone = phoneKey();
+  const command = {...siteCommand,protocol_version:1,kind:'act',args:{snapshot_ref:'batch-fixture',steps:[
+    {kind:'scroll',direction:'down',viewport_steps:1},{kind:'scroll',direction:'up',viewport_steps:1}]}};
+  const results = [{step_index:0,outcome:'applied'},{step_index:1,outcome:'refused',code:'denied'}];
+  const site_refusal = {origin:args.origin,reason:'notListed'};
+  const check = async (outcome,payload,commands = command) => {
+    const body = {protocol_version:1,command_id:commandId,completed_at:timestamp(now),outcome,payload};
+    const exact = JSON.stringify(body);
+    return verifyPhoneResult(owner,{...phone,command:commands},exact,signResult(commands,phone,exact));
+  };
+  for (const [outcome,payload] of [
+    ['done',{kind:'steps',results,site_refusal}],
+    ['refused',{code:'denied',results,site_refusal}],
+    ['refused',{code:'denied',results:results.slice(0,1),site_refusal}],
+  ]) {
+    const verified = await check(outcome,payload);
+    assert.equal(verified?.outcome,outcome);
+    assert.deepEqual(verified.payload.results,payload.results);
+    const body = {protocol_version:1,command_id:commandId,completed_at:timestamp(now),outcome,payload};
+    const db = {async rpc(name,rpcArgs) {
+      if (name === 'life_browser_begin') return {data:{command},error:null};
+      if (name === 'life_browser_poll') return {data:{state:'result',result:body},error:null};
+      assert.equal(name,'life_browser_release');
+      assert.equal(rpcArgs.p_valid,true);
+      return {data:outcome === 'done' ? {value:{status:outcome,payload:verified.payload}} :
+        {code:outcome,details:{payload:verified.payload}},error:null};
+    }};
+    const response = await relayBrowser(db,{owner,client,session:authSession,expiresAt:now+300},request_id,'browser_act',
+      {session,steps:[{scroll:'down'},{scroll:'up'}]},new AbortController().signal);
+    const forwarded = 'value' in response ? response.value.payload : response.details.payload;
+    assert.deepEqual(forwarded.results,payload.results);
+    assert.deepEqual(forwarded.site_refusal,site_refusal);
+  }
+  for (const invalid of [results.toReversed(),[results[0],results[0]],results.concat({step_index:2,outcome:'applied'})]) {
+    assert.equal(await check('refused',{code:'denied',results:invalid,site_refusal}),null);
+  }
+  assert.equal(await check('done',{kind:'steps',results:results.slice(0,1),site_refusal}),null);
+  assert.equal(await check('refused',{code:'denied',results,site_refusal},{...command,kind:'next',args:{}}),null);
+});
