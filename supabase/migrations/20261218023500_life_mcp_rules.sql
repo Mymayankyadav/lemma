@@ -7,12 +7,13 @@ create table rule_policy_revisions (
 create table rule_phone_revisions (
   user_id uuid not null,
   rules_key_id uuid not null,
-  signed_revision text check (signed_revision ~ '^[0-9a-f]{64}$'),
+  revision text not null check (revision ~ '^[0-9a-f]{64}$'),
   accepted_at timestamptz,
-  reported_revision text check (reported_revision ~ '^[0-9a-f]{64}$'),
-  primary key (user_id,rules_key_id),
+  primary key (user_id,rules_key_id,revision),
   foreign key (user_id,rules_key_id) references public.life_device_keys(user_id,id) on delete cascade
 );
+create index life_rule_phone_acceptance on rule_phone_revisions(user_id,accepted_at desc)
+  where accepted_at is not null;
 create table policy_edits (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null default gen_random_uuid(),
@@ -58,13 +59,14 @@ $$;
 revoke all on function lemma_life.advance_rule_edit_revision(uuid,boolean) from public, anon, authenticated, service_role;
 
 -- A proof signed before a Core-only change or a change from another phone
--- cannot be replayed with a freshly loaded editor token. The signing phone's
--- own order is enforced by its native revision, including edits in one second.
+-- cannot be replayed with a freshly loaded editor token. The receipt table
+-- enforces single use of each revision, including edits in one second.
 create function lemma_life.rule_proof_not_before(p_owner uuid,p_key uuid,p_started_at timestamptz)
 returns bigint language sql stable set search_path = '' as $$
   select coalesce(ceil(extract(epoch from greatest(p_started_at,
     (select invalidated_at from lemma_life.rule_policy_revisions where user_id = p_owner),
-    (select max(accepted_at) from lemma_life.rule_phone_revisions where user_id = p_owner and rules_key_id <> p_key)
+    (select max(accepted_at) from lemma_life.rule_phone_revisions
+      where user_id = p_owner and rules_key_id <> p_key and accepted_at is not null)
   ))),0)::bigint
 $$;
 revoke all on function lemma_life.rule_proof_not_before(uuid,uuid,timestamptz) from public, anon, authenticated, service_role;
@@ -292,7 +294,6 @@ declare
   current_session public.life_browser_sessions;
   trusted_revision text;
   phone_revision text;
-  phone_state lemma_life.rule_phone_revisions;
   enrolled_defaults text;
   enrolled_device_key uuid;
   enrolled_rules_key uuid;
@@ -339,11 +340,6 @@ begin
   effective_prior := lemma_life.rule_choice(owner_id,kind,target_ref,action_wire,session_ref)->>'decision';
   if enrolled_device_key is not null then
     phone_revision := pg_catalog.split_part(p_proof->>'statement',chr(10),5);
-    select * into phone_state from lemma_life.rule_phone_revisions r
-      where (r.user_id,r.rules_key_id) = (owner_id,enrolled_rules_key) for update;
-    if phone_revision ~ '^[0-9a-f]{64}$' and (
-      phone_revision collate "C" <= phone_state.signed_revision or phone_revision collate "C" < phone_state.reported_revision
-    ) then return '{"applied":false,"stale":true}'::jsonb; end if;
     -- The phone signs the prior decision for the exact target and scope.
     scoped_prior := lemma_life.rule_override(owner_id,kind,target_ref,action_wire,session_ref,p_exact_scope => true)->>'decision';
     signed := (scope = 'permanent' or enrolled_device_key = current_session.device_key_id)
@@ -355,17 +351,21 @@ begin
         floor(extract(epoch from pg_catalog.clock_timestamp()))
       and extract(epoch from pg_catalog.clock_timestamp()) < pg_catalog.split_part(p_proof->>'statement',chr(10),14)::bigint;
   end if;
+  if signed then
+    -- The statement binds the phone's prior revision. A tightening may have
+    -- already reported it, but only one verified write can consume it.
+    insert into lemma_life.rule_phone_revisions as r(user_id,rules_key_id,revision,accepted_at)
+      values (owner_id,enrolled_rules_key,phone_revision,clock_timestamp())
+    on conflict (user_id,rules_key_id,revision) do update set accepted_at = excluded.accepted_at
+      where r.accepted_at is null;
+    if not found then return '{"applied":false,"stale":true}'::jsonb; end if;
+  end if;
   -- A failed phone proof cannot be retried as an unsigned tightening.
   allowed := case when p_proof is not null then coalesce(signed,false)
     else lemma_life.rule_decision_rank(requested) <= lemma_life.rule_decision_rank(coalesce(effective_prior,'blocked')) end;
   insert into lemma_life.policy_edits(user_id,target_kind,target,action_class,decision,session_id,statement,signature,request_revision,unsigned,applied)
     values (owner_id,kind,target_ref,action_wire,requested,session_ref,left(p_proof->>'statement',1024),left(p_proof->>'signature',128),
       trusted_revision,not coalesce(signed,false),allowed);
-  if signed then
-    insert into lemma_life.rule_phone_revisions(user_id,rules_key_id,signed_revision,accepted_at)
-      values (owner_id,enrolled_rules_key,phone_revision,clock_timestamp())
-    on conflict (user_id,rules_key_id) do update set signed_revision = excluded.signed_revision, accepted_at = excluded.accepted_at;
-  end if;
   -- Advance the editor's optimistic-lock token independently of the phone's
   -- authorization revision, which comes from the verified statement.
   if allowed then perform lemma_life.advance_rule_edit_revision(owner_id,not signed); end if;
@@ -403,10 +403,9 @@ begin
   if not found then return false; end if;
   -- A phone-only tightening reports its current revision. It grants no rule
   -- and never consumes the next statement signed at that revision.
-  insert into lemma_life.rule_phone_revisions as r(user_id,rules_key_id,reported_revision)
+  insert into lemma_life.rule_phone_revisions(user_id,rules_key_id,revision)
     values (owner_id,enrolled_rules_key,p_revision)
-  on conflict (user_id,rules_key_id) do update
-    set reported_revision = greatest(r.reported_revision collate "C",excluded.reported_revision);
+  on conflict (user_id,rules_key_id,revision) do nothing;
   return true;
 end
 $$;
@@ -422,13 +421,13 @@ end
 $$;
 revoke all on function lemma_life.rule_session(uuid,uuid) from public, anon, authenticated, service_role;
 
-create function public.life_rule_authority(p_owner uuid,p_auth_session uuid,p_key text,p_change jsonb)
+create function public.life_rule_authority(p_owner uuid,p_auth_session uuid,p_key text,p_change jsonb,p_phone_revision text default null)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin
   return (select jsonb_build_object('ownerId',p_owner,'phoneId',k.app_device_id,'keyId',k.key_id,
     'publicKey',encode(k.public_key,'hex'),
     'editRevision',lemma_life.active_rule_revision(coalesce(p.revision,lemma_life.initial_rule_revision(p_owner)),s.id,s.device_id),
-    'lastSignedPhoneRevision',r.signed_revision,'reportedPhoneRevision',r.reported_revision,
+    'phoneRevisionAccepted',r.accepted_at is not null,
     'proofNotBefore',lemma_life.rule_proof_not_before(p_owner,k.id,s.started_at),
     'defaultsRevision',k.installed_defaults_revision,'priorDecision',
     lemma_life.rule_override(p_owner,p_change->>'targetKind',p_change->>'target',p_change->>'action',
@@ -436,7 +435,7 @@ begin
   from public.life_device_keys k join public.life_device_keys d on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
   join public.app_devices phone on (phone.user_id,phone.id) = (k.user_id,k.app_device_id) and phone.platform = 'android'
   left join lemma_life.rule_policy_revisions p on p.user_id = k.user_id
-  left join lemma_life.rule_phone_revisions r on (r.user_id,r.rules_key_id) = (k.user_id,k.id)
+  left join lemma_life.rule_phone_revisions r on (r.user_id,r.rules_key_id,r.revision) = (k.user_id,k.id,p_phone_revision)
   left join lemma_life.active_rule_session(p_owner) s on true
   where ((p_change->>'scope' = 'permanent' and p_change->>'sessionId' is null) or
     (p_change->>'scope' = 'session' and s.id = (p_change->>'sessionId')::uuid and s.device_key_id = d.id))
@@ -445,8 +444,8 @@ begin
     and k.revoked_at is null and d.purpose = 'device' and d.revoked_at is null and lemma_life.rule_session(p_owner,p_auth_session));
 end
 $$;
-revoke all on function public.life_rule_authority(uuid,uuid,text,jsonb) from public, anon, authenticated, service_role;
-grant execute on function public.life_rule_authority(uuid,uuid,text,jsonb) to service_role;
+revoke all on function public.life_rule_authority(uuid,uuid,text,jsonb,text) from public, anon, authenticated, service_role;
+grant execute on function public.life_rule_authority(uuid,uuid,text,jsonb,text) to service_role;
 
 create function public.life_rule_record(p_owner uuid,p_auth_session uuid,p_key text,p_change jsonb,p_proof jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$

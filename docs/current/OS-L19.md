@@ -24,7 +24,7 @@ Before a native session edit, the adapter reads `browserSessions` after `rulesGe
 
 ### Phone revisions and replay protection
 
-Core tracks the last consumed signed revision per enrolled rules key. The next proof must carry a greater native revision and meet any minimum revision reported by a phone-only tightening. A reported revision can authorize the next signed statement at that revision once. The saving transaction rechecks both bounds and records the exact signed revision with the edit. The P-256 and PostgreSQL tests cover tightening followed by two signed loosening edits, an older proof replayed with a fresh editor token, and an unverified proof refused as an unsigned edit.
+Core records each native revision against its enrolled rules key. A9 revisions are opaque, and the saving transaction uses a unique key-and-revision receipt to consume a verified revision once. A phone-only tightening can record the revision that the next signed statement will consume. The P-256 and PostgreSQL tests accept the pinned A9 sequence of `aaaa…` followed by `0000…0005`, refuse either proof on replay, and exercise a phone-only tightening between the two signed edits. The SQL fixture also checks that reporting a consumed revision again leaves its receipt unchanged. [Pinned A9 fixture](https://github.com/Mymayankyadav/lemma-android/blob/e65c96311803528c3b34b2b8afbc99ca68c7ef67/bridge/native/src/test/java/io/github/mymayankyadav/lemma/bridge/RulesBridgeTest.java#L165-L205)
 
 An intervening Core rule, group membership or session change sets the earliest valid signing time. The cutoff also accounts for edits accepted from other phones. Core checks it during signature verification and again under the saving lock. The regression confirms that a pending group approval cannot extend to a site added after signing, even with a refreshed editor token.
 
@@ -33,3 +33,5 @@ The pinned A9 success envelope leaves the revision in the native store after an 
 ### Known gaps (Harden)
 
 The beta retains `rulesSet({changes})`. The phone may commit after changing sessions between Core’s first read and the native snapshot. The postflight check can withhold Core’s acknowledgment and proof upload after the native write. Contracts 1.1 will carry a versioned `expectedSessionId` so the native handler can reject a mismatch before planning and at commit. [Control’s beta decision](https://github.com/Mymayankyadav/lemma-control/blob/main/specs/OS-F3.md) · [Native snapshot](https://github.com/Mymayankyadav/lemma-android/blob/e65c96311803528c3b34b2b8afbc99ca68c7ef67/bridge/native/src/main/java/io/github/mymayankyadav/lemma/bridge/RulesBridge.java#L197-L231)
+
+Monotonic native revisions are a contracts 1.1 follow-up. The beta uses the existing A9 and AF1 contracts with single-use Core receipts. [Control’s Dec 7 decision](https://github.com/Mymayankyadav/lemma-control/blob/main/specs/OS-F3.md)

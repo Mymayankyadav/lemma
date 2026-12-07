@@ -14,8 +14,7 @@ export type RulesAuthority = {
   phoneId: string;
   publicKey: string;
   editRevision: string;
-  lastSignedPhoneRevision: string | null;
-  reportedPhoneRevision: string | null;
+  phoneRevisionAccepted: boolean;
   proofNotBefore: number;
   defaultsRevision: string;
   priorDecision: RuleDecision | null;
@@ -92,8 +91,7 @@ export async function verifyRuleEdit(proof: RuleProof, change: RuleChange, autho
       (scope !== 'permanent' && scope !== 'session') || (scope === 'session') !== Boolean(change.sessionId)) return false;
   if (key !== authority.keyId || owner !== authority.ownerId || phone !== authority.phoneId ||
       change.revision !== authority.editRevision || defaults !== authority.defaultsRevision ||
-      (authority.lastSignedPhoneRevision !== null && revision <= authority.lastSignedPhoneRevision) ||
-      (authority.reportedPhoneRevision !== null && revision < authority.reportedPhoneRevision) ||
+      authority.phoneRevisionAccepted !== false ||
       (authority.priorDecision !== null && previous !== authority.priorDecision) ||
       requested !== change.decision || !decisions.includes(requested as RuleDecision) ||
       !decisions.includes(previous as RuleDecision) || !loosens(previous as RuleDecision, requested as RuleDecision)) return false;

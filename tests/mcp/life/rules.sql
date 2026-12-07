@@ -133,59 +133,82 @@ returns jsonb language sql as $$
     ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),'signature','fixture verified scoped-prior proof')
 $$;
 
-savepoint phone_revisions;
-set local role authenticated;
-select life_test.claim('security-fixture');
-select life_test.ok(public.life_site_rule_phone_revision(owner,other_phone,other_session,lpad('2',64,'0')),
-  'a phone-only tightening can report its native revision') from rule_session_fixture;
-select life_test.ok(public.life_site_rule_phone_revision(owner,other_phone,other_session,lpad('1',64,'0'))
-  and not public.life_site_rule_phone_revision(owner,original_phone,other_session,lpad('3',64,'0')),
-  'out-of-order metadata cannot roll back the phone revision and a different phone cannot report it for this session') from rule_session_fixture;
-reset role;
-do $$
+create function pg_temp.check_unordered_phone_revisions(p_report_tightening boolean)
+returns void language plpgsql as $$
 declare
   fixture rule_session_fixture;
   app_session uuid;
+  rules_key_row uuid;
   rules_key text;
   defaults_revision text;
+  first_revision text := repeat('a',64);
+  second_revision text := lpad('5',64,'0');
   first_change jsonb;
   second_change jsonb;
+  duplicate_change jsonb;
   first_proof jsonb;
   second_proof jsonb;
   current_revision text;
 begin
   select * into strict fixture from rule_session_fixture;
   select session_id into strict app_session from life_test.owners where id = fixture.owner;
-  select key_id,installed_defaults_revision into strict rules_key,defaults_revision from public.life_device_keys
+  select id,key_id,installed_defaults_revision into strict rules_key_row,rules_key,defaults_revision from public.life_device_keys
     where (user_id,app_device_id,purpose) = (fixture.owner,fixture.other_phone,'rules') and revoked_at is null;
   first_change := jsonb_build_object('targetKind','site','target','https://catalogue.invalid','action','read','scope','session',
     'sessionId',fixture.other_session,'revision',public.life_site_rules_snapshot(fixture.owner)->>'sessionRevision',
     'decision','ask-every-time');
-  perform life_test.ok(public.life_rule_authority(fixture.owner,app_session,rules_key,first_change)
-    @> jsonb_build_object('lastSignedPhoneRevision',null::text,'reportedPhoneRevision',lpad('2',64,'0'),'priorDecision',null::text),
-    'phone-only metadata advances the reported revision and leaves the rule unmodified');
   first_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,
-    first_change,'blocked',lpad('2',64,'0'));
+    first_change,'blocked',first_revision);
   perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,first_change,first_proof)
-    @> '{"applied":true,"unsigned":false}','the next signed loosening uses the phone-only revision');
-  second_change := first_change || jsonb_build_object('revision',public.life_site_rules_snapshot(fixture.owner)->>'sessionRevision',
-    'decision','allow');
+    @> '{"applied":true,"unsigned":false}','the first A9 loosening succeeds at the aaa revision');
+
+  second_change := first_change || jsonb_build_object('action','download','decision','allow',
+    'revision',public.life_site_rules_snapshot(fixture.owner)->>'sessionRevision');
+  if p_report_tightening then
+    perform life_test.ok(public.life_site_rule_phone_revision(fixture.owner,fixture.other_phone,fixture.other_session,second_revision),
+      'a phone-only tightening can report its native revision');
+    perform life_test.ok(exists (select 1 from lemma_life.rule_phone_revisions r
+      where (r.user_id,r.rules_key_id,r.revision) = (fixture.owner,rules_key_row,second_revision) and r.accepted_at is null),
+      'the tightening is recorded with the key and leaves the next proof available');
+  end if;
+  perform life_test.ok(public.life_rule_authority(fixture.owner,app_session,rules_key,second_change,second_revision)
+    @> '{"phoneRevisionAccepted":false,"priorDecision":null}', 'Core authorizes a fresh unordered revision for the next rule');
   second_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,
-    second_change,'ask-every-time',lpad('3',64,'0'));
+    second_change,case when p_report_tightening then 'ask-every-time' else 'blocked' end,second_revision);
   perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,second_change,second_proof)
-    @> '{"applied":true,"unsigned":false}','the second signed loosening uses its own native revision');
+    @> '{"applied":true,"unsigned":false}','the second A9 loosening succeeds at 0005');
+  perform life_test.ok(public.life_site_rule_phone_revision(fixture.owner,fixture.other_phone,fixture.other_session,first_revision)
+    and not public.life_site_rule_phone_revision(fixture.owner,fixture.original_phone,fixture.other_session,second_revision),
+    'a repeated report is idempotent and a different phone cannot report for the active session');
+  perform life_test.ok((select count(*) = 2 from lemma_life.rule_phone_revisions r
+    where (r.user_id,r.rules_key_id) = (fixture.owner,rules_key_row)
+      and r.revision in (first_revision,second_revision) and r.accepted_at is not null),
+    'Core retains both exact accepted revisions after a repeated report');
+  perform life_test.ok(public.life_rule_authority(fixture.owner,app_session,rules_key,first_change,first_revision)
+    @> '{"phoneRevisionAccepted":true}' and public.life_rule_authority(fixture.owner,app_session,rules_key,second_change,second_revision)
+    @> '{"phoneRevisionAccepted":true}', 'both revisions are recognized as consumed');
+
   current_revision := public.life_site_rules_snapshot(fixture.owner)->>'sessionRevision';
-  perform life_test.ok(public.life_rule_authority(fixture.owner,app_session,rules_key,second_change)
-    @> jsonb_build_object('lastSignedPhoneRevision',lpad('3',64,'0'),'reportedPhoneRevision',lpad('2',64,'0')),
-    'Core stores the consumed native revision and retains the reported revision');
+  first_change := first_change || jsonb_build_object('revision',current_revision);
+  second_change := second_change || jsonb_build_object('revision',current_revision);
+  perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,first_change,first_proof) @> '{"applied":false}'
+    and public.life_rule_record(fixture.owner,app_session,rules_key,second_change,second_proof) @> '{"applied":false}',
+    'neither accepted statement can write again with a fresh editor token');
+  duplicate_change := second_change || '{"action":"navigate"}';
   perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,
-    first_change || jsonb_build_object('revision',current_revision),first_proof) @> '{"applied":false,"stale":true}',
-    'replaying an older statement with a fresh editor token cannot write');
-  perform life_test.ok(public.life_rule_record(fixture.owner,app_session,null,
-    first_change || jsonb_build_object('revision',current_revision),first_proof) @> '{"applied":false,"unsigned":true}',
+    duplicate_change,pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,
+      duplicate_change,'blocked',first_revision)) @> '{"applied":false,"stale":true}',
+    'the transaction refuses a consumed revision even for a new rule with a current prior');
+  perform life_test.ok(public.life_rule_record(fixture.owner,app_session,null,first_change,first_proof) @> '{"applied":false,"unsigned":true}',
     'an unverified old proof cannot be applied as an unsigned tightening');
 end
 $$;
+savepoint phone_revisions;
+select life_test.claim('security-fixture');
+select pg_temp.check_unordered_phone_revisions(false);
+rollback to phone_revisions;
+select life_test.claim('security-fixture');
+select pg_temp.check_unordered_phone_revisions(true);
 rollback to phone_revisions;
 release savepoint phone_revisions;
 

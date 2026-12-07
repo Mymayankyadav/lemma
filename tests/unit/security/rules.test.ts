@@ -22,7 +22,7 @@ const point = (key: KeyObject) =>
   ECDH.convertKey(key.export({type:'spki',format:'der'}).subarray(-65),'prime256v1',undefined,'hex','compressed');
 const authority: RulesAuthority = {ownerId: owner, phoneId: phone, editRevision: revision, priorDecision: 'blocked',
   defaultsRevision: 'b'.repeat(64), keyId: createHash('sha256').update(spki).digest('hex'), publicKey: point(pair.publicKey),
-  lastSignedPhoneRevision: null, reportedPhoneRevision: null, proofNotBefore: 0};
+  phoneRevisionAccepted: false, proofNotBefore: 0};
 
 function proof(target = change, from = now, to = now + 300, prior: RuleDecision = 'blocked', phoneRevision = target.revision) {
   const statement = ['org.lemma.browser.rules/policy-edit/v1', authority.keyId, authority.ownerId, authority.phoneId,
@@ -83,21 +83,18 @@ describe('Life rule authority', () => {
     await expect(verifyRuleEdit(signed, change, authority, now)).resolves.toBe(false);
   });
 
-  it('accepts successive signed phone revisions after a phone-only tightening and refuses older proofs', async () => {
-    const firstRevision = '2'.padStart(64, '0');
-    const secondRevision = '3'.padStart(64, '0');
+  it('accepts the two unordered A9 revisions and refuses both once consumed', async () => {
     const first: RuleChange = {...change, decision: 'session-only'};
-    const signed = proof(first, now, now + 300, 'ask-every-time', firstRevision);
-    const core = {...authority, priorDecision: null, reportedPhoneRevision: firstRevision};
-    await expect(verifyRuleEdit(signed, first, core, now)).resolves.toBe(true);
-    const next = {...change, revision: 'c'.repeat(64)};
-    await expect(verifyRuleEdit(signed, {...first, revision: next.revision}, core, now)).resolves.toBe(false);
-    const nextAuthority = {...core, editRevision: next.revision, priorDecision: 'session-only' as const,
-      lastSignedPhoneRevision: firstRevision};
-    await expect(verifyRuleEdit(proof(next, now, now + 300, 'session-only', secondRevision), next, nextAuthority, now)).resolves.toBe(true);
-    await expect(verifyRuleEdit(signed, {...first, revision: next.revision}, {...nextAuthority, priorDecision: null}, now)).resolves.toBe(false);
-    await expect(verifyRuleEdit(proof(next, now, now + 300, 'session-only', '1'.padStart(64, '0')),
-      next, nextAuthority, now)).resolves.toBe(false);
+    const second: RuleChange = {...change, action: 'read', revision: 'c'.repeat(64)};
+    const firstProof = proof(first, now, now + 300, 'blocked', 'a'.repeat(64));
+    const secondProof = proof(second, now, now + 300, 'blocked', '5'.padStart(64, '0'));
+    await expect(verifyRuleEdit(firstProof, first, authority, now)).resolves.toBe(true);
+    await expect(verifyRuleEdit(secondProof, second, {...authority, editRevision: second.revision}, now)).resolves.toBe(true);
+
+    const editRevision = 'd'.repeat(64);
+    const consumed = {...authority, editRevision, phoneRevisionAccepted: true};
+    await expect(verifyRuleEdit(firstProof, {...first, revision: editRevision}, consumed, now)).resolves.toBe(false);
+    await expect(verifyRuleEdit(secondProof, {...second, revision: editRevision}, consumed, now)).resolves.toBe(false);
   });
 
   it('verifies saved and session proofs signed from the same active phone context', async () => {
