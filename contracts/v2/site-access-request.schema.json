@@ -1,0 +1,476 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json",
+  "title": "SiteAccessRequestInput",
+  "type": "object",
+  "properties": {
+    "session": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+    },
+    "request_id": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+    },
+    "origin": {
+      "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+    },
+    "level": {
+      "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Level"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 280
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "session",
+    "request_id",
+    "origin",
+    "level",
+    "reason"
+  ],
+  "$defs": {
+    "ExactOrigin": {
+      "title": "SiteAccessExactOrigin",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 267,
+      "pattern": "^https://(?=[a-z0-9.-]{1,253}(?::|(?![\\s\\S])))(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?![\\s\\S])",
+      "not": {
+        "pattern": ":443$"
+      }
+    },
+    "GrantId": {
+      "title": "SiteAccessGrantId",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9_-]{1,64}(?![\\s\\S])"
+    },
+    "Level": {
+      "title": "SiteAccessLevel",
+      "type": "string",
+      "enum": [
+        "read-only",
+        "everyday"
+      ]
+    },
+    "Duration": {
+      "title": "SiteAccessDuration",
+      "type": "string",
+      "enum": [
+        "session",
+        "until-revoked"
+      ]
+    },
+    "Refusal": {
+      "title": "SiteAccessRefusal",
+      "type": "string",
+      "enum": [
+        "declined",
+        "timeout",
+        "never-ask",
+        "invalid"
+      ]
+    },
+    "Signature": {
+      "title": "SiteAccessSignature",
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 104,
+      "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![\\s\\S])"
+    },
+    "Proof": {
+      "title": "SiteAccessGrantProof",
+      "type": "object",
+      "properties": {
+        "statement": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "^org\\.lemma\\.browser\\.rules/site-grant/v1\\n(?:[\\x20-\\x7e]*\\n){10}(?![\\s\\S])"
+        },
+        "signature_base64": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Signature"
+        },
+        "passkey_signature_base64": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Signature"
+        },
+        "approval_key_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "statement",
+        "signature_base64",
+        "passkey_signature_base64",
+        "approval_key_id"
+      ]
+    },
+    "Args": {
+      "title": "SiteAccessRequestArguments",
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "origin": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+        },
+        "level": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Level"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "request_id",
+        "origin",
+        "level",
+        "reason"
+      ]
+    },
+    "Result": {
+      "title": "SiteAccessRequestResult",
+      "oneOf": [
+        {
+          "title": "SiteAccessPending",
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "status": {
+              "const": "pending"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "request_id",
+            "status"
+          ]
+        },
+        {
+          "title": "SiteAccessGranted",
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "status": {
+              "const": "granted"
+            },
+            "level": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Level"
+            },
+            "duration": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Duration"
+            },
+            "grant_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/GrantId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "request_id",
+            "status",
+            "level",
+            "duration",
+            "grant_id"
+          ]
+        },
+        {
+          "title": "SiteAccessRefused",
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "status": {
+              "const": "refused"
+            },
+            "reason": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Refusal"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "request_id",
+            "status",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "PhoneResult": {
+      "title": "SiteAccessRequestPhoneResult",
+      "oneOf": [
+        {
+          "title": "SiteAccessPhoneGranted",
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "status": {
+              "const": "granted"
+            },
+            "level": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Level"
+            },
+            "duration": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Duration"
+            },
+            "grant_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/GrantId"
+            },
+            "proof": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Proof"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "request_id",
+            "status",
+            "level",
+            "duration",
+            "grant_id",
+            "proof"
+          ]
+        },
+        {
+          "title": "SiteAccessPhoneRefused",
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "status": {
+              "const": "refused"
+            },
+            "reason": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Refusal"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "request_id",
+            "status",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "DeviceCommand": {
+      "title": "SiteAccessRequestDeviceCommand",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "site-access-request"
+        },
+        "protocol_version": {
+          "const": 2
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "issued_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "expires_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "correlation_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "args": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Args"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "protocol_version",
+        "command_id",
+        "device_id",
+        "issued_at",
+        "expires_at",
+        "correlation_id",
+        "session_id",
+        "args"
+      ]
+    },
+    "DeviceResult": {
+      "title": "SiteAccessRequestDeviceResult",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "result": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/PhoneResult"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "command_id",
+        "completed_at",
+        "result"
+      ]
+    },
+    "BrowserRefused": {
+      "title": "SiteAccessBrowserSiteResult",
+      "oneOf": [
+        {
+          "title": "SiteAccessBrowserRefused",
+          "type": "object",
+          "properties": {
+            "protocol_version": {
+              "const": 1
+            },
+            "command_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "completed_at": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+            },
+            "outcome": {
+              "const": "refused"
+            },
+            "payload": {
+              "title": "SiteAccessBrowserRefusalPayload",
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "denied"
+                },
+                "site_refusal": {
+                  "title": "SiteAccessBrowserRefusal",
+                  "type": "object",
+                  "properties": {
+                    "origin": {
+                      "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+                    },
+                    "reason": {
+                      "title": "SiteAccessBlockedReason",
+                      "type": "string",
+                      "pattern": "^(?:notListed|neverAsk|grantInvalid)(?![\\s\\S])"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "origin",
+                    "reason"
+                  ]
+                },
+                "results": {
+                  "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserInterruptedStepResults"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "site_refusal"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "protocol_version",
+            "command_id",
+            "completed_at",
+            "outcome",
+            "payload"
+          ]
+        },
+        {
+          "title": "SiteAccessBrowserStepResult",
+          "type": "object",
+          "properties": {
+            "protocol_version": {
+              "const": 1
+            },
+            "command_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "completed_at": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+            },
+            "outcome": {
+              "const": "done"
+            },
+            "payload": {
+              "title": "SiteAccessBrowserStepPayload",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "steps"
+                },
+                "results": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
+                  },
+                  "minItems": 1,
+                  "maxItems": 5
+                },
+                "site_refusal": {
+                  "title": "SiteAccessBrowserRefusal",
+                  "type": "object",
+                  "properties": {
+                    "origin": {
+                      "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+                    },
+                    "reason": {
+                      "title": "SiteAccessBlockedReason",
+                      "type": "string",
+                      "pattern": "^(?:notListed|neverAsk|grantInvalid)(?![\\s\\S])"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "origin",
+                    "reason"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "results",
+                "site_refusal"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "protocol_version",
+            "command_id",
+            "completed_at",
+            "outcome",
+            "payload"
+          ]
+        }
+      ]
+    }
+  }
+}

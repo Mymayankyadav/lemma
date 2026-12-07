@@ -1,7 +1,9 @@
 import lookupCommand from '../../../contracts/v2/device-lookup-command.schema.json' with {type:'json'};
 import {verifyEnrolledP256} from '../../../src/features/security/rules/signature.ts';
-import {phonePayload,resultForBrowserCommand,validDeviceCommand} from './browser-wire.ts';
-import {isObject,uuid} from './life-schema.ts';
+import {verifySiteGrant} from './browser-site-grant.ts';
+import {verifySiteSnapshot} from './browser-site-sync.ts';
+import {isSiteAccessKind,phonePayload,resultForBrowserCommand,resultForSiteAccessCommand,validDeviceCommand} from './browser-wire.ts';
+import {isObject,uuid,type JsonObject} from './life-schema.ts';
 
 export const validLookupCommand = phonePayload(lookupCommand,lookupCommand.$id);
 export const validLookupDeviceResult = phonePayload(lookupCommand.$defs.Result,lookupCommand.$id);
@@ -36,19 +38,20 @@ function postgresBytes(bytes: Uint8Array): string {
   return '\\x' + Array.from(bytes,byte => byte.toString(16).padStart(2,'0')).join('');
 }
 
-// The JSON is already valid. Scan its strings to catch duplicate root member
-// names, including differently escaped spellings, before using the parsed object.
-function hasUniqueResultMembers(json: string): boolean {
-  const names = new Set<string>();
-  let depth = 0;
+// Check the signed JSON before using its parsed projection. Site access also
+// rejects duplicate members inside its nested answer and grant proof.
+function hasUniqueResultMembers(json: string, nested: boolean): boolean {
+  const objects: (Set<string> | null)[] = [];
   for (let index = 0; index < json.length; index++) {
     const token = json[index];
-    if (token === '{' || token === '[') depth++;
-    else if (token === '}' || token === ']') depth--;
+    if (token === '{') objects.push(nested || objects.length === 0 ? new Set() : null);
+    else if (token === '[') objects.push(null);
+    else if (token === '}' || token === ']') objects.pop();
     else if (token === '"') {
       let end = index + 1;
       while (json[end] !== '"') end += json[end] === '\\' ? 2 : 1;
-      if (depth === 1) {
+      const names = objects.at(-1);
+      if (names) {
         let next = end + 1;
         while (/\s/.test(json[next] ?? '')) next++;
         if (json[next] === ':') {
@@ -71,13 +74,18 @@ export async function verifyPhoneResult(owner: string, authority: unknown, exact
   if (exact.length > 1024*1024) return null;
   let body: unknown;
   try {body = JSON.parse(exactJson);} catch {return null;}
-  if (!isObject(body) || !hasUniqueResultMembers(exactJson)) return null;
   const command = authority.command;
-  if (typeof command.device_id !== 'string' || typeof command.command_id !== 'string' || !uuid.test(owner) ||
+  const siteAccess = isSiteAccessKind(command.kind);
+  if (!isObject(body) || typeof command.device_id !== 'string' || typeof command.command_id !== 'string' || !uuid.test(owner) ||
       body.command_id !== command.command_id || body.protocol_version !== command.protocol_version ||
       typeof body.completed_at !== 'string') return null;
   let outcome: unknown, payload: unknown;
-  if (command.protocol_version === 2) {
+  if (siteAccess) {
+    const siteResult = resultForSiteAccessCommand(command,body);
+    if (!siteResult) return null;
+    outcome = siteResult.status === 'refused' ? 'refused' : 'done';
+    payload = siteResult;
+  } else if (command.protocol_version === 2) {
     if (!validLookupCommand(command) || !validLookupDeviceResult(body) || !isObject(body.result)) return null;
     outcome = body.result.outcome;
     payload = body.result;
@@ -86,12 +94,22 @@ export async function verifyPhoneResult(owner: string, authority: unknown, exact
     outcome = body.outcome;
     payload = body.payload;
   }
-  if (typeof outcome !== 'string' || !isObject(payload)) return null;
+  if (typeof outcome !== 'string' || !isObject(payload) || !hasUniqueResultMembers(exactJson,siteAccess || 'site_refusal' in payload)) return null;
   const session = typeof command.session_id === 'string' ? command.session_id : null;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',exact));
   const frame = resultFrame(owner,command.device_id,command.command_id,session,digest);
   if (!await verifyEnrolledP256(authority.publicKey,authority.keyId,signature,frame)) return null;
+  let storedPayload: JsonObject = payload;
+  if (command.kind === 'site-access-request' && payload.status === 'granted') {
+    const pin = await verifySiteGrant(owner,command,payload,body.completed_at,authority.siteGrant);
+    if (!pin) return null;
+    storedPayload = {...payload,_site_grant_authority:pin};
+  } else if (command.kind === 'site-access-list') {
+    const snapshot = await verifySiteSnapshot(owner,authority,payload,body.completed_at);
+    if (!snapshot) return null;
+    storedPayload = snapshot;
+  }
   const der = Uint8Array.from(atob(signature),byte => byte.charCodeAt(0));
-  return {outcome,payload,completedAt:body.completed_at,key:authority.keyId,
+  return {outcome,payload:storedPayload,completedAt:body.completed_at,key:authority.keyId,
     resultDigest:postgresBytes(digest),signature:postgresBytes(der)};
 }

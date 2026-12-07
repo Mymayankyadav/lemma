@@ -90,6 +90,20 @@
           "result": "#/$defs/Result"
         },
         {
+          "schema": "v2/site-access-request.schema.json",
+          "fixtures": "v2/site-access-request.fixtures.json",
+          "result": "#/$defs/Result"
+        },
+        {
+          "schema": "v2/site-access-revoke.schema.json",
+          "fixtures": "v2/site-access-revoke.fixtures.json",
+          "result": "#/$defs/Result"
+        },
+        {
+          "schema": "v2/site-access-list.schema.json",
+          "fixtures": "v2/site-access-list.fixtures.json"
+        },
+        {
           "schema": "v2/browser-step.schema.json",
           "fixtures": "v2/browser-step.fixtures.json"
         },

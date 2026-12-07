@@ -2,7 +2,7 @@ import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-ga
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
 import {isBrowserOwnerStepProjection, isBrowserStepProjection, isSecureFillStep, isStoredBrowserSafetyResult, phoneBrowserArgs,
-  storedResultForBrowserCommand, validDeviceCommand} from './browser-wire.ts';
+  storedResultForBrowserCommand, validDeviceCommand, validSiteAccessResult} from './browser-wire.ts';
 
 export type RelayTiming = {now(): number; wait(ms: number, signal: AbortSignal): Promise<void>};
 const timing: RelayTiming = {
@@ -60,19 +60,54 @@ export async function requestLifeAccess(db: LifeDatabase, notify: NotifyLifeAcce
   return response;
 }
 
+export async function requestBrowserSite(db: LifeDatabase, caller: OAuthCaller, key: string, args: JsonObject,
+  signal: AbortSignal): Promise<LifeCallResult> {
+  const {session,request_id,origin,level,reason} = args;
+  const outcome = lifeOutcome(await lifeRpc(db,'life_site_access_request',{
+    ...lifeCallerArgs(caller),p_request_key:key,p_session:session,p_request_id:request_id,p_args:{origin,level,reason},
+  },signal));
+  if ('value' in outcome && (outcome.value.request_id !== request_id || !validSiteAccessResult(outcome.value))) {
+    throw new Error('Invalid site access receipt');
+  }
+  return outcome;
+}
+
+export async function readBrowserWithSiteAccess(db: LifeDatabase, caller: OAuthCaller, key: string, args: JsonObject,
+  signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
+  const browser = await relayBrowser(db,caller,key,'browser_read',args,signal,clock,notify);
+  if (typeof args.session !== 'string' || ('code' in browser && (browser.code === 'denied' || browser.code === 'expired'))) return browser;
+  const receipt = await lifeRpc(db,'life_site_access_answers',{
+    ...lifeCallerArgs(caller),p_session:args.session,
+  },signal).catch(() => null);
+  signal.throwIfAborted();
+  const answers = receipt?.answers;
+  // Preserve the browser reply if a site receipt cannot be collected. The same
+  // request ID can still retrieve its answer without queueing another command.
+  if (!Array.isArray(answers) || !answers.length ||
+      !answers.every(answer => isObject(answer) && answer.status !== 'pending' && validSiteAccessResult(answer))) return browser;
+  return 'value' in browser ? {value:{...browser.value,site_access:answers}} :
+    {...browser,details:{...browser.details,site_access:answers}};
+}
+
 function browserCode(outcome: LifeCallResult): LifeCallResult {
   return {code:'code' in outcome ? outcome.code : 'refused'};
 }
 
-function safetyReceipt(command: JsonObject, wire: unknown): {payload:{results:{step_index:number;outcome:string}[]}} | null {
+type SafetyReceipt = {payload:{results?:{step_index:number;outcome:string}[];site_refusal?:JsonObject}};
+
+function safetyReceipt(command: JsonObject, wire: unknown): SafetyReceipt | null {
   if (!storedResultForBrowserCommand(command,wire)) return null;
   if (isStoredBrowserSafetyResult(wire,true)) return wire;
   const steps = isObject(command.args) ? command.args.steps : undefined;
-  if (!Array.isArray(steps) || !steps.some(isSecureFillStep) || !isObject(wire.payload) || !Array.isArray(wire.payload.results)) return null;
+  if (!Array.isArray(steps) || !steps.some(isSecureFillStep) || !isObject(wire.payload)) return null;
+  const {results,site_refusal} = wire.payload;
+  const refusal = isObject(site_refusal) ? site_refusal : undefined;
+  if (!Array.isArray(results) && !refusal) return null;
   // The v1 envelope and its indexed prefix were already validated above. Its
   // final step status need not equal the outer interruption, so do not reinterpret
   // it as v2. Project only the same value-free fields from either receipt format.
-  return {payload:{results:wire.payload.results.map(step => ({step_index:step.step_index,outcome:step.outcome}))}};
+  return {payload:{site_refusal:refusal,
+    results:Array.isArray(results) ? results.map(step => ({step_index:step.step_index,outcome:step.outcome})) : undefined}};
 }
 
 function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, observed: JsonObject): LifeCallResult {
@@ -81,16 +116,19 @@ function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, obser
   const release = 'value' in outcome ? outcome.value : outcome.details;
   const releasedStatus = 'value' in outcome ? outcome.value.status : outcome.code;
   if (!release || release.session !== command.session_id || releasedStatus !== observed.outcome) return browserCode(outcome);
-  const released = isBrowserStepProjection(release.payload) ? {payload:release.payload}
+  const released: SafetyReceipt | null = isBrowserStepProjection(release.payload) ? {payload:release.payload}
     : safetyReceipt(command,{...observed,payload:release.payload});
   if (!released) return browserCode(outcome);
-  const {results} = receipt.payload;
-  if (results.length !== released.payload.results.length || results.some((step,index) =>
-    step.outcome !== released.payload.results[index].outcome || step.step_index !== released.payload.results[index].step_index)) {
+  const {results,site_refusal} = receipt.payload;
+  const {results:releasedResults,site_refusal:releasedRefusal} = released.payload;
+  if (site_refusal?.origin !== releasedRefusal?.origin || site_refusal?.reason !== releasedRefusal?.reason ||
+    results?.length !== releasedResults?.length || results?.some((step,index) =>
+      step.outcome !== releasedResults?.[index].outcome || step.step_index !== releasedResults?.[index].step_index)) {
     return browserCode(outcome);
   }
-  const details = {session:command.session_id,payload:{kind:'steps',results:results.map(({step_index,outcome}) => ({step_index,outcome}))},
-    untrusted:true};
+  const statuses = results?.map(({step_index,outcome}) => ({step_index,outcome}));
+  const payload = site_refusal ? {code:'denied',site_refusal,...(statuses && {results:statuses})} : {kind:'steps',results:statuses};
+  const details = {session:command.session_id,payload,untrusted:true};
   return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
 }
 

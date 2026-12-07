@@ -12,6 +12,8 @@ const gatewayTests = [
   'browser-safety-policy.test.mjs',
   'browser-safety-audit.test.mjs',
   'device-result.test.mjs',
+  'site-access-contract.test.mjs',
+  'site-access.test.mjs',
   'lookup.test.mjs',
   'oauth.integration.mjs',
 ].map(name => fileURLToPath(new URL(`../life/${name}`, import.meta.url)));
@@ -21,6 +23,12 @@ execFileSync(process.execPath, ['--import', 'tsx', '--test', ...gatewayTests], {
 await runLifeSql('postgres:17', [
   ...securityMigrations,
   ...browserSafetyMigrations,
+  'supabase/migrations/20261218033800_os_l38_site_access.sql',
+  'supabase/migrations/20261218033801_os_l38_site_access_requests.sql',
+  'supabase/migrations/20261218033802_os_l38_site_access_owner.sql',
+  'supabase/migrations/20261218033803_os_l38_site_access_relay.sql',
+  'supabase/migrations/20261218033804_os_l38_site_access_results.sql',
+  'supabase/migrations/20261218033805_os_l38_site_access_audit.sql',
   'tests/mcp/life/profile.sql',
   'tests/fixtures/security/settings.sql',
   'tests/mcp/life/security.sql',
@@ -31,4 +39,5 @@ await runLifeSql('postgres:17', [
   'tests/mcp/life/lookup-concurrency.sql',
   'tests/mcp/sql/os-l28-browser-safety-rules.sql',
   'tests/mcp/sql/os-l28-browser-safety.sql',
+  'tests/mcp/life/site-access.sql',
 ],verifyLookupForget);

@@ -1,0 +1,289 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/site-access-list.schema.json",
+  "title": "SiteAccessList",
+  "type": "object",
+  "properties": {
+    "sites": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.lemma.invalid/life/v2/site-access-list.schema.json#/$defs/Entry"
+      },
+      "minItems": 0,
+      "maxItems": 1000
+    },
+    "syncing": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "sites"
+  ],
+  "$defs": {
+    "Entry": {
+      "title": "SiteAccessEntry",
+      "oneOf": [
+        {
+          "title": "SiteAccessInstalledEntry",
+          "type": "object",
+          "properties": {
+            "origin": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+            },
+            "source": {
+              "const": "installed"
+            },
+            "level": {
+              "title": "SiteAccessListedLevel",
+              "type": "string",
+              "enum": [
+                "read-only",
+                "everyday",
+                "transaction"
+              ]
+            },
+            "duration": {
+              "const": "installed"
+            },
+            "since": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+            },
+            "grant_id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Must be null; checked by the shared list validator."
+            },
+            "status": {
+              "title": "SiteAccessState",
+              "type": "string",
+              "enum": [
+                "active",
+                "revoking"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "origin",
+            "source",
+            "level",
+            "duration",
+            "since",
+            "grant_id",
+            "status"
+          ]
+        },
+        {
+          "title": "SiteAccessGrantedEntry",
+          "type": "object",
+          "properties": {
+            "origin": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+            },
+            "source": {
+              "const": "granted"
+            },
+            "level": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Level"
+            },
+            "duration": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Duration"
+            },
+            "since": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+            },
+            "grant_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/GrantId"
+            },
+            "status": {
+              "title": "SiteAccessState",
+              "type": "string",
+              "enum": [
+                "active",
+                "revoking"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "origin",
+            "source",
+            "level",
+            "duration",
+            "since",
+            "grant_id",
+            "status"
+          ]
+        }
+      ]
+    },
+    "InstalledSite": {
+      "title": "SiteAccessInstalledSite",
+      "type": "object",
+      "properties": {
+        "origin": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+        },
+        "level": {
+          "title": "SiteAccessListedLevel",
+          "type": "string",
+          "enum": [
+            "read-only",
+            "everyday",
+            "transaction"
+          ]
+        },
+        "since": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "origin",
+        "level",
+        "since"
+      ]
+    },
+    "SignedGrant": {
+      "title": "SiteAccessSignedGrant",
+      "type": "object",
+      "properties": {
+        "origin": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+        },
+        "grant_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/GrantId"
+        },
+        "level": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Level"
+        },
+        "duration": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Duration"
+        },
+        "proof": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Proof"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "origin",
+        "grant_id",
+        "level",
+        "duration",
+        "proof"
+      ]
+    },
+    "Snapshot": {
+      "title": "SiteAccessPhoneSnapshot",
+      "type": "object",
+      "properties": {
+        "defaults_revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+        },
+        "installed": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.lemma.invalid/life/v2/site-access-list.schema.json#/$defs/InstalledSite"
+          },
+          "minItems": 0,
+          "maxItems": 500
+        },
+        "grants": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.lemma.invalid/life/v2/site-access-list.schema.json#/$defs/SignedGrant"
+          },
+          "minItems": 0,
+          "maxItems": 100
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "defaults_revision",
+        "installed",
+        "grants"
+      ]
+    },
+    "DeviceCommand": {
+      "title": "SiteAccessListDeviceCommand",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "site-access-list"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "correlation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "issued_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "expires_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "args": {
+          "title": "SiteAccessListArguments",
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false,
+          "required": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "protocol_version",
+        "command_id",
+        "device_id",
+        "correlation_id",
+        "issued_at",
+        "expires_at",
+        "args"
+      ]
+    },
+    "DeviceResult": {
+      "title": "SiteAccessListDeviceResult",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "outcome": {
+          "const": "done"
+        },
+        "payload": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-list.schema.json#/$defs/Snapshot"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "command_id",
+        "completed_at",
+        "outcome",
+        "payload"
+      ]
+    }
+  },
+  "description": "One entry per exact origin. Consumers MUST apply site-access-list.validate.ts after schema validation: origin uniqueness and installed grant_id=null are semantic invariants of this wire contract."
+}

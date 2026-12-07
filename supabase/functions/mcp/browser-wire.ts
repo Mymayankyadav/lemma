@@ -5,15 +5,20 @@ import common from '../../../contracts/v1/common.schema.json' with {type: 'json'
 import lookup from '../../../contracts/v1/lookup.schema.json' with {type:'json'};
 import secureFill from '../../../contracts/v2/browser-step.schema.json' with {type:'json'};
 import safetyStepResult from '../../../contracts/v2/browser-step-result.schema.json' with {type:'json'};
+import siteAccessRequest from '../../../contracts/v2/site-access-request.schema.json' with {type:'json'};
+import siteAccessRevoke from '../../../contracts/v2/site-access-revoke.schema.json' with {type:'json'};
+import siteAccessList from '../../../contracts/v2/site-access-list.schema.json' with {type:'json'};
+import {siteAccessListSemantics,siteAccessSnapshotSemantics} from '../../../contracts/v2/site-access-list.validate.ts';
 import type {BrowserPaymentHandoverV2,DeviceBrowserPaymentCompletionV2} from '../../../src/contracts/index.ts';
 import {queuedApprovalFrame,browserPerformedAt,type BrowserApproval,type StoredBrowserApproval} from './browser-approval.ts';
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 
 type Contract = InputSchema & {$id: string};
-const documents = new Map<string, Contract>([command,result,steps,common,lookup,secureFill,safetyStepResult]
+const documents = new Map<string, Contract>([command,result,steps,common,lookup,secureFill,safetyStepResult,
+  siteAccessRequest,siteAccessRevoke,siteAccessList]
   .map(doc => [doc.$id,doc as unknown as Contract]));
 
-function inline(schema: InputSchema, uri: string): InputSchema {
+function inline(schema: InputSchema & {$id?: string; $schema?: string; title?: string}, uri: string): InputSchema {
   if (schema.$ref) {
     const link = new URL(schema.$ref, uri);
     const pointer = link.hash.replace('#/$defs/','');
@@ -23,7 +28,8 @@ function inline(schema: InputSchema, uri: string): InputSchema {
     if (!target) throw new Error('Unknown Life wire schema');
     return inline(target, link.href);
   }
-  const {properties, items, oneOf, not, $defs: _defs, ...rest} = schema;
+  // The tool list uses these inlined schemas and needs no standalone document metadata.
+  const {properties, items, oneOf, not, $defs: _defs, $id: _id, $schema: _schema, title: _title, ...rest} = schema;
   return {...rest,
     ...(properties && {properties: Object.fromEntries(Object.entries(properties).map(([key, value]) => [key,inline(value,uri)]))}),
     ...(items && {items:inline(items,uri)}), ...(oneOf && {oneOf:oneOf.map(item => inline(item,uri))}),
@@ -111,12 +117,48 @@ const storedSafetyResultSchema = safetySchema(storedAudit);
 
 export function phonePayload(schema: unknown, document: string) {
   const projection = inline(schema as InputSchema,document);
-  return (wire: unknown) => matchesInput(projection,wire);
+  return (wire: unknown) => matchesInput(projection,wire) && (document !== siteAccessList.$id ||
+    !isObject(wire) || ('sites' in wire ? siteAccessListSemantics(wire) :
+      'payload' in wire ? siteAccessSnapshotSemantics(wire.payload) :
+        'installed' in wire ? siteAccessSnapshotSemantics(wire) : true));
 }
 export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire) ||
   matchesInput(extendedActSchema,wire) || matchesInput(paymentAuthoritySchema,wire);
-export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire) || isBrowserSafetyResult(wire) ||
-  isBrowserPaymentCompletion(wire);
+const validSiteRefusal = phonePayload(siteAccessRequest.$defs.BrowserRefused,siteAccessRequest.$id);
+export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire) || validSiteRefusal(wire) ||
+  isBrowserSafetyResult(wire) || isBrowserPaymentCompletion(wire);
+export const siteAccessRequestInput = inline(siteAccessRequest as unknown as Contract,siteAccessRequest.$id);
+export const validSiteAccessResult = phonePayload(siteAccessRequest.$defs.Result,siteAccessRequest.$id);
+
+const siteAccessWire = {
+  'site-access-request': {
+    validCommand:phonePayload(siteAccessRequest.$defs.DeviceCommand,siteAccessRequest.$id),
+    validResult:phonePayload(siteAccessRequest.$defs.DeviceResult,siteAccessRequest.$id),
+    id:'request_id',
+  },
+  'site-access-revoke': {
+    validCommand:phonePayload(siteAccessRevoke.$defs.DeviceCommand,siteAccessRevoke.$id),
+    validResult:phonePayload(siteAccessRevoke.$defs.DeviceResult,siteAccessRevoke.$id),
+    id:'operation_id',
+  },
+  'site-access-list': {
+    validCommand:phonePayload(siteAccessList.$defs.DeviceCommand,siteAccessList.$id),
+    validResult:phonePayload(siteAccessList.$defs.DeviceResult,siteAccessList.$id),
+    id:null,
+  },
+};
+
+export const isSiteAccessKind = (kind: unknown): kind is keyof typeof siteAccessWire =>
+  kind === 'site-access-request' || kind === 'site-access-revoke' || kind === 'site-access-list';
+
+export function resultForSiteAccessCommand(command: JsonObject, wire: JsonObject): JsonObject | null {
+  if (!isSiteAccessKind(command.kind) || !isObject(command.args)) return null;
+  const {validCommand,validResult,id} = siteAccessWire[command.kind];
+  const result = command.kind === 'site-access-request' ? wire.result : wire.payload;
+  if (!isObject(result) || wire.command_id !== command.command_id || (id !== null && result[id] !== command.args[id]) ||
+      !validCommand(command) || !validResult(wire)) return null;
+  return result;
+}
 
 export const isBrowserPaymentCompletion = (wire: unknown): wire is DeviceBrowserPaymentCompletionV2 =>
   matchesInput(paymentCompletionSchema,wire);
@@ -223,8 +265,9 @@ function resultForCommand(command: JsonObject, wire: unknown, stored: boolean): 
   const secure = Array.isArray(steps) && steps.some(isSecureFillStep);
   const validateSafety = stored ? isStoredBrowserSafetyResult : isBrowserSafetyResult;
   if (validateSafety(wire,secure)) return command.kind === 'act' && Array.isArray(steps) && validSafetySteps(command,steps,wire);
-  if (!matchesInput(resultSchema,wire) || (secure && wire.outcome === 'done')) return false;
+  if ((!matchesInput(resultSchema,wire) && !validSiteRefusal(wire)) || (secure && wire.outcome === 'done')) return false;
   const payload = wire.payload;
+  if ('site_refusal' in payload && command.kind !== 'act' && command.kind !== 'next') return false;
   if (wire.outcome === 'done' && (typeof payload.kind !== 'string' || !outputKinds[command.kind]?.includes(payload.kind))) return false;
   if (payload.kind === 'snapshot' && (!isObject(payload.document) || payload.document.session_id !== command.session_id)) return false;
   if (payload.kind === 'history') {

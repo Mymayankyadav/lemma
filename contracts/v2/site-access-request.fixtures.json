@@ -1,0 +1,638 @@
+{
+  "valid": [
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid",
+      "level": "read-only",
+      "reason": "Read the reference you asked me to check."
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid:8443",
+      "level": "everyday",
+      "reason": "Read the reference you asked me to check."
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid",
+      "level": "read-only",
+      "reason": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid",
+      "level": "read-only",
+      "reason": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+    }
+  ],
+  "invalid": [
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid",
+      "level": "read-only",
+      "reason": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid",
+      "level": "read-only",
+      "reason": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid",
+      "level": "read-only",
+      "reason": ""
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "origin": "https://reading.fixture.invalid",
+      "level": "read-only",
+      "reason": "Read the reference you asked me to check."
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid",
+      "level": "transaction",
+      "reason": "Read the reference you asked me to check."
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid/path",
+      "level": "read-only",
+      "reason": "Read the reference you asked me to check."
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid\n",
+      "level": "read-only",
+      "reason": "Read the reference you asked me to check."
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid:443",
+      "level": "read-only",
+      "reason": "Read the reference you asked me to check."
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "http://reading.fixture.invalid",
+      "level": "read-only",
+      "reason": "Read the reference you asked me to check."
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://*.fixture.invalid",
+      "level": "read-only",
+      "reason": "Read the reference you asked me to check."
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://user:password@reading.fixture.invalid",
+      "level": "read-only",
+      "reason": "Read the reference you asked me to check."
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://READING.fixture.invalid",
+      "level": "read-only",
+      "reason": "Read the reference you asked me to check."
+    },
+    {
+      "session": "00000000-0000-4000-8000-000000000101",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "origin": "https://reading.fixture.invalid",
+      "level": "read-only",
+      "reason": "Read the reference you asked me to check.",
+      "duration": "until-revoked"
+    }
+  ],
+  "validResults": [
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "pending"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "granted",
+      "level": "read-only",
+      "duration": "session",
+      "grant_id": "grant-read-only-session"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "granted",
+      "level": "read-only",
+      "duration": "until-revoked",
+      "grant_id": "grant-read-only-until-revoked"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "granted",
+      "level": "everyday",
+      "duration": "session",
+      "grant_id": "grant-everyday-session"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "granted",
+      "level": "everyday",
+      "duration": "until-revoked",
+      "grant_id": "grant-everyday-until-revoked"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "refused",
+      "reason": "declined"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "refused",
+      "reason": "timeout"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "refused",
+      "reason": "never-ask"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "refused",
+      "reason": "invalid"
+    }
+  ],
+  "invalidResults": [
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "granted"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "granted",
+      "level": "read-only",
+      "duration": "session",
+      "grant_id": "UPPER"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "granted",
+      "level": "transaction",
+      "duration": "session",
+      "grant_id": "grant-read-only-session"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "granted",
+      "level": "read-only",
+      "duration": "permanent",
+      "grant_id": "grant-read-only-session"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "refused",
+      "reason": "other"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "pending",
+      "grant_id": "unexpected"
+    },
+    {
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "status": "granted",
+      "level": "read-only",
+      "duration": "session",
+      "grant_id": "grant-read-only-session",
+      "proof": {
+        "statement": "org.lemma.browser.rules/site-grant/v1\ngrant-session-01\nowner-b27-fixture\nphone-b27-fixture\nhttps://reading.fixture.invalid:8443\nreference\nsession\nsession-b27-fixture\n1700000000\n1700086400\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+        "signature_base64": "MEUCIEArnB9M/z3RmUVBD82WraN1a823KGzdta/RJyX3Si/ZAiEAvvyqUzak3QZT+r/2cxfeayhRHICxYjkhxvDWESsgwWQ=",
+        "passkey_signature_base64": "MEUCIDSpFOCw1QnR4RrdQrKbduJVK8y0NCwZb0bBoA7NJzFhAiEAi/giG7UDTGmVtSg4FmobZLhr+n8zewLxMVom7AkN+Tc=",
+        "approval_key_id": "approval-b27-vector"
+      }
+    }
+  ],
+  "validCommands": [
+    {
+      "kind": "site-access-request",
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "device_id": "00000000-0000-4000-8000-000000000104",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "correlation_id": "fixture-request",
+      "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "origin": "https://reading.fixture.invalid",
+        "level": "read-only",
+        "reason": "Read the reference you asked me to check."
+      }
+    }
+  ],
+  "invalidCommands": [
+    {
+      "kind": "site-access-request",
+      "protocol_version": 1,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "device_id": "00000000-0000-4000-8000-000000000104",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "correlation_id": "fixture-request",
+      "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "origin": "https://reading.fixture.invalid",
+        "level": "read-only",
+        "reason": "Read the reference you asked me to check."
+      }
+    },
+    {
+      "kind": "site-access-request",
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "device_id": "00000000-0000-4000-8000-000000000104",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "correlation_id": "fixture-request",
+      "args": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "origin": "https://reading.fixture.invalid",
+        "level": "read-only",
+        "reason": "Read the reference you asked me to check."
+      }
+    },
+    {
+      "kind": "site-access-request",
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "device_id": "00000000-0000-4000-8000-000000000104",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "correlation_id": "fixture-request",
+      "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "origin": "https://reading.fixture.invalid",
+        "level": "read-only",
+        "reason": "Read the reference you asked me to check.",
+        "duration": "until-revoked"
+      }
+    }
+  ],
+  "validDeviceResults": [
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "status": "granted",
+        "level": "read-only",
+        "duration": "session",
+        "grant_id": "grant-read-only-session",
+        "proof": {
+          "statement": "org.lemma.browser.rules/site-grant/v1\ngrant-session-01\nowner-b27-fixture\nphone-b27-fixture\nhttps://reading.fixture.invalid:8443\nreference\nsession\nsession-b27-fixture\n1700000000\n1700086400\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+          "signature_base64": "MEUCIEArnB9M/z3RmUVBD82WraN1a823KGzdta/RJyX3Si/ZAiEAvvyqUzak3QZT+r/2cxfeayhRHICxYjkhxvDWESsgwWQ=",
+          "passkey_signature_base64": "MEUCIDSpFOCw1QnR4RrdQrKbduJVK8y0NCwZb0bBoA7NJzFhAiEAi/giG7UDTGmVtSg4FmobZLhr+n8zewLxMVom7AkN+Tc=",
+          "approval_key_id": "approval-b27-vector"
+        }
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "status": "refused",
+        "reason": "declined"
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "status": "refused",
+        "reason": "timeout"
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "status": "refused",
+        "reason": "never-ask"
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "status": "refused",
+        "reason": "invalid"
+      }
+    }
+  ],
+  "invalidDeviceResults": [
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "status": "pending"
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "status": "granted",
+        "level": "read-only",
+        "duration": "session",
+        "grant_id": "grant-read-only-session"
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "status": "granted",
+        "level": "read-only",
+        "duration": "session",
+        "grant_id": "grant-read-only-session",
+        "proof": {
+          "statement": "org.lemma.browser.rules/site-grant/v1\ngrant-session-01\nowner-b27-fixture\nphone-b27-fixture\nhttps://reading.fixture.invalid:8443\nreference\nsession\nsession-b27-fixture\n1700000000\n1700086400\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+          "signature_base64": "MEUCIEArnB9M/z3RmUVBD82WraN1a823KGzdta/RJyX3Si/ZAiEAvvyqUzak3QZT+r/2cxfeayhRHICxYjkhxvDWESsgwWQ=",
+          "approval_key_id": "approval-b27-vector"
+        }
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "request_id": "00000000-0000-4000-8000-000000000102",
+        "status": "granted",
+        "level": "read-only",
+        "duration": "session",
+        "grant_id": "grant-read-only-session",
+        "proof": {
+          "statement": "org.lemma.browser.rules/site-grant/v1\ngrant-session-01\nowner-b27-fixture\nphone-b27-fixture\nhttps://reading.fixture.invalid:8443\nreference\nsession\nsession-b27-fixture\n1700000000\n1700086400\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "signature_base64": "MEUCIEArnB9M/z3RmUVBD82WraN1a823KGzdta/RJyX3Si/ZAiEAvvyqUzak3QZT+r/2cxfeayhRHICxYjkhxvDWESsgwWQ=",
+          "passkey_signature_base64": "MEUCIDSpFOCw1QnR4RrdQrKbduJVK8y0NCwZb0bBoA7NJzFhAiEAi/giG7UDTGmVtSg4FmobZLhr+n8zewLxMVom7AkN+Tc=",
+          "approval_key_id": "approval-b27-vector"
+        }
+      }
+    }
+  ],
+  "validBrowserRefusals": [
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        }
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "neverAsk"
+        }
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "grantInvalid"
+        }
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        },
+        "results": [
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 1,
+            "outcome": "refused",
+            "code": "denied"
+          }
+        ]
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        },
+        "results": [
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          }
+        ]
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "done",
+      "payload": {
+        "kind": "steps",
+        "results": [
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 1,
+            "outcome": "refused",
+            "code": "denied"
+          }
+        ],
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        }
+      }
+    }
+  ],
+  "invalidBrowserRefusals": [
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "done",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        }
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "other"
+        }
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        },
+        "message": "unbounded phone text"
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        },
+        "results": [
+          {
+            "step_index": 0,
+            "outcome": "applied",
+            "page_text": "secret"
+          }
+        ]
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "refused",
+      "payload": {
+        "code": "denied",
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        },
+        "results": [
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          },
+          {
+            "step_index": 0,
+            "outcome": "applied"
+          }
+        ]
+      }
+    },
+    {
+      "protocol_version": 1,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "outcome": "done",
+      "payload": {
+        "kind": "steps",
+        "results": [],
+        "site_refusal": {
+          "origin": "https://reading.fixture.invalid",
+          "reason": "notListed"
+        }
+      }
+    }
+  ]
+}

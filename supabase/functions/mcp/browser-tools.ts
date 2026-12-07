@@ -1,5 +1,6 @@
 import {browserSecureFillInput} from './browser-wire.ts';
 import type {InputSchema} from './life-schema.ts';
+import {siteAccessRequestInput} from './browser-wire.ts';
 
 const session: InputSchema = {type:'string',format:'uuid'};
 const target: InputSchema = {type:'string',pattern:'^e[0-9]{1,5}$'};
@@ -39,4 +40,9 @@ export const browserTools = {
       browserSecureFillInput,
     ]}}}),
     annotations: {openWorldHint:true,destructiveHint:true}},
+  browser_request_site: {
+    description:'Request access only after a step was refused as "not on your site list" (site_refusal.reason: notListed). Give the reason in the user’s own words. The owner decides on the phone. Read the session or repeat the same call with the same request ID for the answer.',
+    inputSchema:siteAccessRequestInput,
+    annotations:{destructiveHint:false,idempotentHint:true},
+  },
 };
