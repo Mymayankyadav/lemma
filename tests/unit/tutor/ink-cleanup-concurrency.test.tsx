@@ -3,8 +3,8 @@ import {createRoot,type Root} from 'react-dom/client';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {useTutorInk} from '../../../src/features/tutor/TutorInk';
 import {authGeneration,publishAuth} from '../../../src/data/authBoundary';
-import {cleanSubmittedInk,emptyInk,imageData,keepDraftImage,readInkDraft,removeSubmittedInk,visibleInkDraft,writeInkDraft,type InkDraft,type TutorInkScope} from '../../../src/data/tutor/ink-storage';
-import {holdTutorDraftImages} from '../../../src/data/tutor/local-storage';
+import {cleanSubmittedInk,emptyInk,imageData,keepDraftImage,readInkDraft,removeSubmittedInk,tutorInkIssue,updateInkDraft,visibleInkDraft,writeInkDraft,writeInkEdit,type InkDraft,type TutorInkScope} from '../../../src/data/tutor/ink-storage';
+import {holdTutorDraftImages,readTutorDraft,writeTutorLocal} from '../../../src/data/tutor/local-storage';
 import {imageReference} from '../../../supabase/functions/_shared/tutor-answer';
 
 // A transaction-shaped store: reads see the last completed write, and each
@@ -47,6 +47,52 @@ beforeEach(()=>{
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();publishAuth(null);vi.unstubAllGlobals();});
 
 describe('submitted-image cleanup (#1751)',()=>{
+ it('keeps a peer’s unsent question and image bytes after a late receipt and its replay',async()=>{
+  const first='11111111-1111-4111-8111-111111111111',second='22222222-2222-4222-8222-222222222222';
+  const key='lemma.tutor.draft:'+JSON.stringify(['ink-owner','p','cp'])+':question';
+  const owner={ownerId:'ink-owner',generation:authGeneration()};
+  const original='Submitted '+imageReference(first),newer='Unsent '+imageReference(second);
+  await writeInkDraft(scope,{...emptyInk,inlineImages:true,photos:[photo(first)]});
+  writeTutorLocal(owner,key,original);
+  // Separate composer snapshots of the same durable row, before the receipt.
+  const [sender,peer]=await Promise.all([readInkDraft(scope),readInkDraft(scope)]);
+  const receipt={question:original,attachments:[{id:first}]};
+  await writeInkEdit(scope,peer,{...peer,photos:[...peer.photos,photo(second)]});
+  writeTutorLocal(owner,key,newer);
+  expect(sender.photos.map(item=>item.id)).toEqual([first]);
+  expect((await readInkDraft(scope)).photos.map(item=>item.id)).toEqual([first,second]);
+  await updateInkDraft(scope,current=>cleanSubmittedInk(scope,current,[receipt]));
+  // Transcript reconciliation can deliver the same confirmation again.
+  await updateInkDraft(scope,current=>cleanSubmittedInk(scope,current,[receipt]));
+  const recovered=await readInkDraft(scope);
+  expect(readTutorDraft(key)).toBe(newer);
+  expect(recovered.photos.map(item=>item.id)).toEqual([second]);
+  expect(await imageData(recovered.photos[0].blob)).toBe(await imageData(photo(second).blob));
+  expect(tutorInkIssue(newer,{draft:recovered,status:'ready'})).toBeUndefined();
+ });
+ it('applies receipt cleanup through a stale composer and restores the peer image in a reopened composer',async()=>{
+  const first='11111111-1111-4111-8111-111111111111',second='22222222-2222-4222-8222-222222222222';
+  const key='lemma.tutor.draft:'+JSON.stringify(['ink-owner','p','cp'])+':question';
+  const owner={ownerId:'ink-owner',generation:authGeneration()};
+  const original='Submitted '+imageReference(first),newer='Unsent '+imageReference(second);
+  await writeInkDraft(scope,{...emptyInk,inlineImages:true,photos:[photo(first)]});
+  writeTutorLocal(owner,key,original);
+  await act(async()=>root.render(<><Tab index={0}/><Tab index={1}/></>));
+  await vi.waitFor(()=>expect(tabs.every(tab=>tab.ready)).toBe(true));
+  const receipt={question:original,attachments:[{id:first}]};
+  await act(async()=>{await tabs[1].update(current=>({...current,photos:[...current.photos,photo(second)]}));});
+  writeTutorLocal(owner,key,newer);
+  expect(tabs[0].draft.photos.map(item=>item.id)).toEqual([first]);
+  expect((await readInkDraft(scope)).photos.map(item=>item.id)).toEqual([first,second]);
+  await act(async()=>{await tabs[0].update(current=>cleanSubmittedInk(scope,current,[receipt]),{latestStored:true});});
+  expect(tabs[0].draft.photos.map(item=>item.id)).toEqual([second]);
+  await act(async()=>root.render(<Tab key="reopened" index={2}/>));
+  await vi.waitFor(()=>expect(tabs[2]?.ready).toBe(true));
+  expect(readTutorDraft(key)).toBe(newer);
+  expect(tabs[2].draft.photos.map(item=>item.id)).toEqual([second]);
+  expect(await imageData(tabs[2].draft.photos[0].blob)).toBe(await imageData(photo(second).blob));
+  expect(tutorInkIssue(newer,tabs[2].snapshot())).toBeUndefined();
+ });
  it('preserves photos written by another tab during an ordinary scratch edit',async()=>{
   await writeInkDraft(scope,{...emptyInk,photos:[photo('A')]});
   await act(async()=>root.render(<><Tab index={0}/><Tab index={1}/></>));
