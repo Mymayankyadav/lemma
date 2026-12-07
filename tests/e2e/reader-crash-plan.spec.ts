@@ -139,33 +139,69 @@ test('ranks a raw LaTeX theorem above earlier prose with the same reading time',
   ]})]);
 });
 
-test('uses an end time and retries the exact plan after an interrupted response', async ({context}) => {
-  const fixture = await crashPlanFixture({failCreateResponse: true});
-  const page = await newReaderPage(context, fixture);
-  const started = testTime();
-  const deadline = new Date(started + 120 * 60_000);
-  const localValue = new Date(deadline.getTime() - deadline.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  await page.clock.setFixedTime(started);
-  await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, '?plan=1'));
-  await page.getByRole('radio', {name: 'End time'}).check();
-  await page.getByLabel('Finish by').fill(localValue);
-  await page.getByRole('button', {name: 'Build plan'}).click();
-  const retry = page.getByRole('button', {name: 'Retry save'});
-  await expect(retry).toBeVisible();
-  // A route remount must recover the command, rather than rebuild its time-dependent draft.
-  await page.getByRole('link', {name: 'Back to reading'}).click();
-  await page.clock.setFixedTime(started + 10 * 60_000);
-  await page.getByRole('link', {name: 'Crash plan'}).click();
-  await expect(retry).toBeVisible();
-  await expect(page.getByRole('button', {name: 'New plan'})).toBeDisabled();
-  await retry.click();
-  await expect(page.getByRole('region', {name: 'Study blocks'})).toBeVisible();
-  await expect(retry).toHaveCount(0);
-  const writes = fixture.writes.filter(write => write.resource === 'reader_plans' && write.operation === 'create');
-  expect(writes).toHaveLength(2);
-  expect(writes[0]).toEqual(writes[1]);
-  expect([...fixture.plans.values()]).toEqual([expect.objectContaining({minutes: 120, exam_id: null, ends_at: deadline.toISOString()})]);
-});
+for (const {name, delayReplay} of [
+  {name: 'uses an end time and retries the exact plan after an interrupted response', delayReplay: false},
+  {name: 'keeps New plan disabled until a delayed create retry completes', delayReplay: true},
+]) {
+  test(name, async ({context}) => {
+    const fixture = await crashPlanFixture({failCreateResponse: true});
+    const page = await newReaderPage(context, fixture);
+    const started = testTime();
+    const deadline = new Date(started + 120 * 60_000);
+    const localValue = new Date(deadline.getTime() - deadline.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    await page.clock.setFixedTime(started);
+    await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, '?plan=1'));
+    await page.getByRole('radio', {name: 'End time'}).check();
+    await page.getByLabel('Finish by').fill(localValue);
+    await page.getByRole('button', {name: 'Build plan'}).click();
+    const retry = page.getByRole('button', {name: 'Retry save'});
+    await expect(retry).toBeVisible();
+    // A route remount recovers the command with its original time budget.
+    await page.getByRole('link', {name: 'Back to reading'}).click();
+    await page.clock.setFixedTime(started + 10 * 60_000);
+    await page.getByRole('link', {name: 'Crash plan'}).click();
+    const newPlan = page.getByRole('button', {name: 'New plan'});
+    const studyBlocks = page.getByRole('region', {name: 'Study blocks'});
+    await expect(retry).toBeVisible();
+    await expect(newPlan).toBeDisabled();
+    const createWrites = () => fixture.writes.filter(write => write.resource === 'reader_plans' && write.operation === 'create');
+
+    if (delayReplay) {
+      const replayStarted = Promise.withResolvers<void>();
+      const releaseReplay = Promise.withResolvers<void>();
+      await page.route('**/rest/v1/rpc/reader_command', async route => {
+        const {p} = route.request().postDataJSON();
+        if (p.resource === 'reader_plans' && p.operation === 'create') {
+          replayStarted.resolve();
+          await releaseReplay.promise;
+        }
+        return route.fallback();
+      });
+      try {
+        await retry.click();
+        await replayStarted.promise;
+        // The first create committed, and clicking Retry save has already hidden the notice.
+        await expect(studyBlocks).toBeVisible();
+        await expect(retry).toHaveCount(0);
+        await expect(newPlan).toBeDisabled();
+        expect(createWrites()).toHaveLength(1);
+      } finally {
+        releaseReplay.resolve();
+      }
+    } else {
+      await retry.click();
+    }
+
+    // New plan becomes available after the replay is confirmed and the plan is refreshed.
+    await expect(newPlan).toBeEnabled();
+    const writes = createWrites();
+    expect(writes).toHaveLength(2);
+    expect(writes[0]).toEqual(writes[1]);
+    await expect(studyBlocks).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    expect([...fixture.plans.values()]).toEqual([expect.objectContaining({minutes: 120, exam_id: null, ends_at: deadline.toISOString()})]);
+  });
+}
 
 test('immediately reflects a section finished in the reading view and preserves it when replanning', async ({context}) => {
   const fixture = await crashPlanFixture();
