@@ -446,6 +446,7 @@ $$;
 create or replace function public.life_browser_begin(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
   p_request_key uuid,p_tool text,p_op text,p_session uuid,p_args jsonb,p_wait_ms integer)
 returns jsonb language plpgsql security definer set search_path = '' as $$
+<<browser_begin>>
 declare
   actor public.life_clients;
   policy public.life_policy;
@@ -599,8 +600,9 @@ begin
       end if;
     end if;
   end if;
-  -- Collect the pending decision without dispatching another command.
-  if outcome is null and p_op = 'next' then
+  -- Collect the pending decision without dispatching another command. A
+  -- signed payment handover is still deliverable while the owner has control.
+  if p_op = 'next' and (outcome is null or outcome in ('paused','handed_over')) then
     select w.request_key,case when c.status = 'done' then 'done' when w.owner_until <= clock_timestamp()
         then 'expired' else c.status end as status,r.outcome,r.payload,w.progress_payload into waiting_result
       from lemma_life.browser_owner_waits w join lemma_life.browser_calls b using (user_id,request_key)
@@ -608,7 +610,8 @@ begin
       left join public.life_device_results r on (r.user_id,r.command_id) = (c.user_id,c.id)
       where (b.user_id,b.session_id,b.client_id,b.grant_id,b.attachment_version) =
         (p_owner,chosen_session,actor.id,checked_grant,call_attachment_version)
-        and w.waiting and w.delivered_at is null and
+        and w.delivered_at is null and
+        ((browser_begin.outcome is null and w.waiting) or (r.outcome = 'handed_over' and r.payload ? 'payment')) and
         ((c.status = 'claimed' and c.expires_at > clock_timestamp()) or
          (b.released_at is not null and c.status = 'done' and r.result_sha256 is not null) or
          (b.released_at is not null and w.owner_until <= clock_timestamp() and (c.id is null or c.status in ('claimed','expired'))))
@@ -839,6 +842,7 @@ declare
   prior jsonb := w.progress_payload->'results';
   position integer;
   marker jsonb;
+  payment boolean := p_outcome = 'handed_over' and p_payload ? 'payment';
 begin
   if not coalesce(w.waiting,false) then return true; end if;
   if p_payload->>'kind' is distinct from 'steps' or jsonb_typeof(results) is distinct from 'array' or
@@ -850,10 +854,11 @@ begin
         coalesce(w.progress_payload->'audit','[]')) then return false; end if;
     marker := results->position;
     return marker->>'outcome' in ('filled','declined','expired','passkey_required','code_waiting','paused','refused','stale_ref') or
+      (payment and marker->>'outcome' = 'your_turn_payment') or
       (marker->>'outcome' = 'applied' and exists (select 1 from jsonb_array_elements(p_payload->'audit') a
         where a->>'event' = 'approved_with_passkey' and a->'step_index' = to_jsonb(position)));
   end if;
-  return exists (select 1 from jsonb_array_elements(results) a where a->>'outcome' in
+  return payment or exists (select 1 from jsonb_array_elements(results) a where a->>'outcome' in
     ('filled','declined','expired','passkey_required','code_waiting')) or exists (
       select 1 from jsonb_array_elements(p_payload->'audit') a where a->>'event' = 'approved_with_passkey');
 end

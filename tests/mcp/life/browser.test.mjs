@@ -206,6 +206,13 @@ test('next releases a late owner decision once using only its original session a
     }};
     assert.deepEqual(await relayBrowser(db,caller,key,'browser_read',{op:'next',session},new AbortController().signal),expected);
   }
+  const payment = {kind:'steps',results:[{step_index:0,outcome:'your_turn_payment'}]};
+  const db = {async rpc(name) {
+    assert.equal(name,'life_browser_begin');
+    return {data:{code:'handed_over',details:{session,payload:payment}},error:null};
+  }};
+  assert.deepEqual(await relayBrowser(db,caller,key,'browser_read',{op:'next',session},new AbortController().signal),
+    {code:'handed_over',details:{session,untrusted:true,payload:payment}});
 });
 
 test('secure fill uses a snapshot field and refuses Watch and Lookup sessions before polling', async () => {

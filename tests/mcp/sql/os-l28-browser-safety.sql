@@ -470,6 +470,70 @@ begin
 end
 $$;
 
+-- A payment handover can finish the batch after the chat has returned a wait.
+do $$
+declare
+  f record;
+  request uuid := gen_random_uuid();
+  progress jsonb := '{"kind":"steps","results":[{"step_index":0,"outcome":"passkey_required"}]}';
+  result jsonb := '{"kind":"steps","results":[{"step_index":0,"outcome":"applied"},
+    {"step_index":1,"outcome":"your_turn_payment"}],"payment":{"step_index":1,"origin":"https://catalogue.invalid"}}';
+begin
+  select * into strict f from safety_sessions where mode = 'drive';
+  perform pg_temp.safety_snapshot();
+  perform life_test.ok(public.life_browser_begin(f.owner,(f.chat->>'oauth')::uuid,(f.chat->>'session')::uuid,
+    extract(epoch from now()+interval '2 minutes')::bigint,request,'browser_act','act',f.browser,
+    '{"steps":[{"kind":"click","target_ref":"e1"},{"kind":"click","target_ref":"e1"}]}',20000) ? 'command',
+    'queue a Drive batch that needs owner approval before payment');
+  perform life_test.ok(pg_temp.complete_safety(request,'waiting_for_owner',progress),'store the signed passkey wait');
+  perform life_test.ok(pg_temp.safety_release(request)#>'{details,payload}' = progress,'the original call reports the wait');
+  result := result || jsonb_build_object('audit',jsonb_build_array(pg_temp.safety_approval_marker(null)));
+  perform life_test.ok(pg_temp.complete_safety(request,'handed_over',result),'store the later signed payment handover');
+  perform life_test.ok(pg_temp.safety_next() = jsonb_build_object('code','handed_over','details',
+    jsonb_build_object('session',f.browser,'payload',result-array['audit','payment'],'untrusted',true)),
+    'next delivers the indexed payment handover after a passkey wait');
+  perform life_test.ok(pg_temp.safety_next() = '{"code":"handed_over"}',
+    'a second call reports owner control without replaying the statuses or queueing work');
+  delete from lemma_life.browser_payment_handovers where request_key = request;
+  update public.life_browser_sessions set state = 'active',pause_reason = null where id = f.browser;
+end
+$$;
+
+-- A phone can publish the handover on either side of the final poll and release.
+do $$
+declare
+  f record;
+  request uuid;
+  command uuid;
+  receipt_before_release boolean;
+  result jsonb := '{"kind":"steps","results":[{"step_index":0,"outcome":"your_turn_payment"}],
+    "payment":{"step_index":0,"origin":"https://catalogue.invalid"}}';
+begin
+  select * into strict f from safety_sessions where mode = 'drive';
+  foreach receipt_before_release in array array[true,false] loop
+    request := gen_random_uuid();
+    perform pg_temp.safety_snapshot();
+    command := (pg_temp.safety_begin('drive',request,'{"kind":"click","target_ref":"e1"}')#>>'{command,command_id}')::uuid;
+    perform life_test.claim('security-fixture');
+    perform life_test.ok(public.life_phone_command(f.phone,command,1) is not null,'claim the payment step');
+    if receipt_before_release then
+      perform life_test.ok(pg_temp.complete_safety(request,'handed_over',result),'record payment after the final poll');
+    end if;
+    perform public.life_browser_release(f.owner,(f.chat->>'oauth')::uuid,(f.chat->>'session')::uuid,
+      extract(epoch from now()+interval '2 minutes')::bigint,request,null,true);
+    if not receipt_before_release then
+      perform life_test.ok(pg_temp.complete_safety(request,'handed_over',result),'record payment after the chat deadline');
+    end if;
+    perform life_test.ok(pg_temp.safety_next()#>'{details,payload}' = result-'payment',
+      'next picks up a signed payment handover missed at the final poll');
+    perform life_test.ok(pg_temp.safety_next() = '{"code":"handed_over"}',
+      'reading the payment status keeps Drive handed over');
+    delete from lemma_life.browser_payment_handovers where request_key = request;
+    update public.life_browser_sessions set state = 'active',pause_reason = null where id = f.browser;
+  end loop;
+end
+$$;
+
 -- Claim and release recheck global settings if the owner tightens after enqueue.
 select pg_temp.safety_snapshot();
 select life_test.ok(pg_temp.safety_begin('drive',:'code_key',

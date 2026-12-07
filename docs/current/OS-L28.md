@@ -20,7 +20,7 @@ Core checks the flat B23 secure-fill frame and the B25 review frame against the 
 
 A signed `code_waiting` or `passkey_required` records progress on the phone's existing claim. The chat stops polling after 20 seconds. A claimed action can still receive a signed owner decision within its remaining authority, up to two minutes for a passkey or five minutes for SMS. `browser_read next` returns the original step statuses once. The phone cannot claim that action again. Stop, session expiry, grant revocation and device replacement close the window.
 
-The initial signed `your_turn_payment` status identifies the handover. A second signed receipt can settle it after the chat call finishes. The original owner, phone key, live Drive attachment, command and step must still match. Retries cannot duplicate the paid entry or change a cancellation into a payment.
+The initial signed `your_turn_payment` status identifies the handover. If it arrives after the chat call finishes, `browser_read next` can return it once while the owner has control. A second signed receipt can settle the handover. The original owner, phone key, live Drive attachment, command and step must still match. Retries cannot duplicate the paid entry or change a cancellation into a payment.
 
 ### Verification
 
