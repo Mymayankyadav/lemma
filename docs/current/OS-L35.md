@@ -30,7 +30,7 @@ The existing `reader_figures_spec_check` stays in place. No Owner migration is n
 | OS-L31 figure schema, fixtures, field-specific refusals and the clarified storage boundary | Shared generated validator parity, the figure fixtures in `reader-tools.test.ts`, and `reader-figure-storage-limit.mjs` for direct creation, update and read-along reply at 65,536/65,537 stored bytes. |
 | Hashed handoff grant, next event, claim/renew/reply, 25-second wait and fixed 10-minute window | `reader-connector.ts` and the connector RPCs; unit polling tests and SQL grants, wrong-owner/wrong-grant, lease expiry, reclaim and fixed-deadline cases. Native-only SQL cases additionally exercise competing claims, deletion and credential rotation. |
 | App ask → connector next/claim/reply → answer visible to the app, with optional figure/check and citations | `reader-connector.mjs` verifies app reads and action provenance, attachment undo/redo, owner-only prose and TeX search, disappearance on Undo and restoration on Redo. |
-| Additive migrations, owner isolation and provenance | Four new connector migrations; SQL authorization checks, action attribution and `reader-connector-upgrade.mjs` verify pre-connector journal snapshots, source restoration and read-along delivery after upgrade. |
+| Additive migrations, owner isolation and provenance | Five new connector migrations; SQL authorization checks, action attribution and `reader-connector-upgrade.mjs` verify pre-connector journal snapshots, source restoration and read-along delivery after upgrade. |
 | Study profile only, default-off reader flag, short factual instructions, selftest/smoke and existing budgets | Existing `reader` flag and beta defaults; Reader resource-discovery tests; `READER_RULES`, `reader-selftest.ts`, `reader-connector.test.ts` and `smoke.mjs` cover discovery, dispatch, the 24-tool/15,000-character limit and the unchanged life profile. No paid AI call or new dependency is introduced. |
 
 ### Integration and local verification
@@ -39,16 +39,20 @@ Continued PR #2006 under `chat-337672#ht2k` and merged `origin/main` at `454ec98
 
 - All 52 focused Reader MCP unit tests passed, including real PDF.js parsing and PNG rendering in Node. Byte-count differential checks matched PGlite for 302 nested/scalar inputs covering escaping, UTF-8 and numeric exponents.
 - On the merged branch, PGlite 0.5.13 passed `reader-figure-storage-limit.mjs`, `reader-connector.mjs`, `reader-connector-upgrade.mjs`, `reader-search.mjs` and `reader-plan-reading.mjs` (all in `tests/mcp/sql/`).
-- `npm run build` passed TypeScript, Vite, PWA artifact verification and asset lint on the merged tree.
+- `npm run build` passed TypeScript, Vite, PWA artifact verification and asset lint on the merged tree and again after the self-review repair. `npm run typecheck` also passed after that repair.
 - The related `reader-access`, `reader-commands`, `reader-history`, `reader-limits`, `reader-structure`, `command-manifest-mirror` and `parity` SQL suites also passed. Parity covers 42 resource families with real command lifecycles, receipts and undo.
-- Figure bundle parity, contract generation checks, lint, v7 kit checks, task-scope/protected-path checks, additive migration checks and diff whitespace checks passed. The diff changes 34 in-scope files, introduces four additive connector migrations and adds no dependency.
-- The first full affected unit run passed 6,260 tests with one existing skip and one environment failure: `editor-data.test.tsx` asserts that its runtime timezone is UTC. Both tests in that unchanged file passed with `TZ=UTC`. A final full run with that environment is in progress.
+- Figure bundle parity, contract generation checks, lint (3,090 files), v7 kit checks, task-scope/protected-path checks, additive migration checks and diff whitespace checks passed. The diff changes 36 in-scope files, introduces five additive connector migrations and adds no dependency.
+- `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot` passed all 748 test files: 6,266 tests passed and one existing test was skipped. The initial run in the host timezone reached one unchanged audit test that requires UTC; its focused retry and this complete UTC run passed without any application change for that environment requirement.
 
 ### Independent self-review repair
 
 Round one found that PDF image reads rejected physical pages beyond `sources.page_count`, even when that value represented only a partial transcription or logical index. The owner-bound Storage path check remains in place; physical bounds now come from the stored document's `pdf.numPages`.
 
 The new `tests/unit/mcp/reader-pdf.test.ts` regression failed on the previous code for transcription counts `1`, `0` and `null`, then passed after the fix using the actual PDF.js parser, Reader canvas and PNG encoder. It verifies the dimensions of physical page 2, rejects an absent physical page even when the metadata count is larger, and rejects an unrelated Storage path before signing. The Deno protocol fixture also requests physical page 2 while its transcription count is 1. The focused post-fix run passed 54 tests across these Reader tests and the UTC-dependent audit file.
+
+Round two found that citations could not use a section's recorded physical pages when the transcription was partial, and that listing books omitted retained books after all sections retired. A new additive migration replaces `reader_check_refs(uuid,uuid,jsonb)` and `reader_connector_read(uuid,text,text,uuid,text,integer,integer)` compatibly, retaining their signatures, execution grants, security modes and owner/source filters. Page references now also recognize stored section page ranges in the same book. Book discovery follows the app's criterion of any persisted section, while active counts and coverage remain zero for fully retired outlines.
+
+Both cases in `tests/mcp/sql/reader-connector-metadata.mjs` failed before this migration and passed afterward. The first covers Explained and Crash writes and an ask/next/claim/reply with a page beyond the partial transcription; pages recorded only in another book or another owner's outline remain invalid. The second retires every section through the normal command, then checks the retained book, zero active coverage, saved note and owner isolation. Existing migrations and the figure storage constraint are unchanged.
 
 ### Suites unavailable in this environment
 
@@ -58,4 +62,4 @@ The new `tests/unit/mcp/reader-pdf.test.ts` regression failed on the previous co
 - Hosted `node tests/mcp/smoke.mjs`: requires deployment of this head and `MCP_URL`.
 - Device tests not runnable here (no KVM).
 
-Implementation complete. Final validation and independent self-review are in progress.
+Implementation and local validation are complete. The third and final fresh independent self-review is next.
