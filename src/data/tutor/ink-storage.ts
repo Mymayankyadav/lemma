@@ -308,7 +308,7 @@ export function imageData(blob:Blob) {
   });
 }
 
-export async function uploadTutorImage(owner:string,file:TutorImageDraft,assertCurrent:()=>void):Promise<TutorAttachment> {
+export async function uploadTutorImage(owner:string,file:TutorImageDraft,assertCurrent:()=>void,serverReadAt?:string):Promise<TutorAttachment> {
   const {blob,id,kind,mimeType}=file;
   const attachment={id,kind,mimeType};
   if(getMode()==='demo') return {...attachment,localData:await imageData(blob)};
@@ -323,9 +323,10 @@ export async function uploadTutorImage(owner:string,file:TutorImageDraft,assertC
     if(existing.error||!existing.data)throw error;
     const metadata=existing.data as {size?:number;createdAt?:string;created_at?:string};
     const created=Date.parse(metadata.createdAt??metadata.created_at??'');
-    // The server uses a strict 24-hour cutoff. Unknown metadata or clock skew is
-    // handled by the authoritative binding rejection in submitTutorImages.
-    if(metadata.size!==blob.size||Number.isFinite(created)&&created<=Date.now()-24*60*60*1000)
+    const serverCutoff=Date.parse(serverReadAt??'')-24*60*60*1000;
+    // The thread read gives a lower bound on server time. Let the binding RPC
+    // decide when the timestamps are unavailable or too close to the cutoff.
+    if(metadata.size!==blob.size||created<serverCutoff)
       throw new TutorImageUnavailableError();
   }
   return attachment;
@@ -338,16 +339,20 @@ export async function uploadTutorImage(owner:string,file:TutorImageDraft,assertC
  */
 export async function submitTutorImages<T>(owner:string,images:readonly TutorImageDraft[],aliases:Readonly<Record<string,string>>,
   assertCurrent:()=>void,rememberAliases:(aliases:Record<string,string>)=>Promise<unknown>,
-  submit:(attachments:TutorAttachment[],ids:ReadonlyMap<string,string>)=>Promise<T>):Promise<T> {
+  submit:(attachments:TutorAttachment[],ids:ReadonlyMap<string,string>)=>Promise<T>,serverReadAt?:string):Promise<T> {
   const previous=new Map(Object.entries(aliases).map(([remote,local])=>[local,remote]));
   async function attempt(files:readonly TutorImageDraft[]):Promise<T> {
     assertCurrent();
-    const results=await Promise.allSettled(files.map(file=>uploadTutorImage(owner,file,assertCurrent)));
+    const results=await Promise.all(files.map(file=>uploadTutorImage(owner,file,assertCurrent,serverReadAt).catch((error:unknown)=>{
+      // Wait for sibling uploads before renewing. Report other failures immediately.
+      if(error instanceof TutorImageUnavailableError)return error;
+      throw error;
+    })));
     assertCurrent();
-    // If a transport/account failure accompanied an invalid image, preserve that
-    // failure rather than treating it as permission to submit a different payload.
-    for(const result of results)if(result.status==='rejected'&&!(result.reason instanceof TutorImageUnavailableError))throw result.reason;
-    const attachments=results.map(result=>{if(result.status==='rejected')throw result.reason;return result.value;});
+    const attachments=results.map(result=>{
+      if(result instanceof TutorImageUnavailableError)throw result;
+      return result;
+    });
     const ids=new Map(images.map((image,index)=>[image.id.toLowerCase(),attachments[index].id]));
     return submit(attachments,ids);
   }

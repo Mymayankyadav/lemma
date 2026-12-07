@@ -599,7 +599,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
             if(live&&!options.keepDraft&&error instanceof TutorImageUnavailableError)finishSubmission(operationId)
             throw error
           }
-        })
+        },session.thread.readAt)
       if(result.kind==='submitted' && !options.keepDraft) {
         await Promise.all([
           question.clearIfUnchanged(text,draft.acceptedSpans??[],{submittedImages:attachments.map(image=>image.id)}),

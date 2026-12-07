@@ -1,29 +1,43 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import {localTutorAnswer,remapTutorImageReferences,submitTutorImages,uploadTutorImage} from '../../../src/data/tutor/ink-storage'
-
 import {TutorImageUnavailableError} from '../../../src/data/tutor/attachment-types'
 
 const {upload,info}=vi.hoisted(()=>({upload:vi.fn(),info:vi.fn()}))
 vi.mock('../../../src/data/mode',()=>({getMode:()=> 'live',getDemoProfile:()=> 'default'}))
-vi.mock('../../../src/data/live/client',()=>({liveClient:()=>({storage:{from:()=>({upload,info})}})}))
+vi.mock('../../../src/data/env',()=>({supabaseUrl:'https://tutor-test.invalid',supabasePublishableKey:'test-key'}))
+vi.mock('@supabase/supabase-js',()=>({
+ createClient:()=>({auth:{onAuthStateChange:()=>{}},storage:{from:()=>({upload,info})}}),
+}))
 const image={id:'12345678-0123-4123-8123-123456789abc',kind:'photo' as const,mimeType:'image/jpeg' as const,blob:new Blob(['photo bytes'])}
 const duplicate=new Error('The resource already exists')
+const serverReadAt='2026-12-07T12:00:00Z'
 
-beforeEach(()=>{upload.mockReset();info.mockReset();vi.useFakeTimers();vi.setSystemTime(new Date('2026-12-07T12:00:00Z'))})
+beforeEach(()=>{upload.mockReset();info.mockReset();vi.useFakeTimers();vi.setSystemTime(new Date(serverReadAt))})
 afterEach(()=>vi.useRealTimers())
 
 describe('tutor duplicate image upload',()=>{
  it('does not accept a same-size object beyond the 24-hour binding window as ready',async()=>{
   upload.mockResolvedValue({error:duplicate})
   info.mockResolvedValue({error:null,data:{size:image.blob.size,createdAt:'2026-12-06T11:59:59Z'}})
-  await expect(uploadTutorImage('owner',image,()=>{})).rejects.toThrow(/image upload is unavailable/i)
+  await expect(uploadTutorImage('owner',image,()=>{},serverReadAt)).rejects.toThrow(/image upload is unavailable/i)
   expect(upload).toHaveBeenCalledWith('owner/'+image.id,image.blob,{contentType:image.mimeType,upsert:false})
  })
  it('accepts a recent matching immutable object',async()=>{
   upload.mockResolvedValue({error:duplicate})
   info.mockResolvedValue({error:null,data:{size:image.blob.size,createdAt:'2026-12-06T12:00:01Z'}})
-  await expect(uploadTutorImage('owner',image,()=>{})).resolves.toEqual({id:image.id,kind:image.kind,mimeType:image.mimeType})
+  await expect(uploadTutorImage('owner',image,()=>{},serverReadAt)).resolves.toEqual({id:image.id,kind:image.kind,mimeType:image.mimeType})
   expect(upload).toHaveBeenCalledTimes(1)
+ })
+
+ it('keeps an eligible upload when the browser clock runs ahead of the server',async()=>{
+  vi.setSystemTime(new Date('2026-12-07T12:02:00Z'))
+  upload.mockResolvedValue({error:duplicate})
+  info.mockResolvedValue({error:null,data:{size:image.blob.size,createdAt:'2026-12-06T12:01:00Z'}})
+  const remember=vi.fn()
+  const result=await submitTutorImages('owner',[image],{},()=>{},remember,async attachments=>attachments,serverReadAt)
+  expect(result[0].id).toBe(image.id)
+  expect(upload).toHaveBeenCalledTimes(1)
+  expect(remember).not.toHaveBeenCalled()
  })
 })
 
@@ -39,7 +53,7 @@ describe('bounded image upload recovery',()=>{
   })
   info.mockResolvedValue({error:null,data:{size:image.blob.size,createdAt:'2026-12-06T11:59:59Z'}})
   const remember=vi.fn(async(value:Record<string,string>)=>{aliases=value})
-  const result=await submitTutorImages('owner',[image],{},()=>{},remember,async(attachments,ids)=>({attachments,ids}))
+  const result=await submitTutorImages('owner',[image],{},()=>{},remember,async(attachments,ids)=>({attachments,ids}),serverReadAt)
   expect(remember).toHaveBeenCalledTimes(1)
   expect(upload).toHaveBeenCalledTimes(2)
   expect(result.attachments[0].id).not.toBe(image.id)
@@ -78,6 +92,19 @@ describe('bounded image upload recovery',()=>{
   expect(result[0].id).toBe(Object.keys(aliases)[0])
   expect(upload.mock.calls[2][0]).toBe(upload.mock.calls[1][0])
   expect(remember).toHaveBeenCalledTimes(1)
+ })
+
+ it('reports an upload failure while another upload is stalled',async()=>{
+  const second={...image,id:'12345678-0123-4123-8123-123456789abd'}
+  const offline=new Error('Storage is unavailable')
+  const stalled=new Promise<never>(()=>{})
+  upload.mockImplementation((path:string)=>path.endsWith(image.id)?Promise.resolve({error:offline}):stalled)
+  info.mockResolvedValue({error:new Error('Object not found')})
+  const remember=vi.fn(),submit=vi.fn()
+  await expect(submitTutorImages('owner',[image,second],{},()=>{},remember,submit)).rejects.toBe(offline)
+  expect(upload).toHaveBeenCalledTimes(2)
+  expect(remember).not.toHaveBeenCalled()
+  expect(submit).not.toHaveBeenCalled()
  })
 
  it('does not retry an ambiguous submission failure or upload if alias persistence fails',async()=>{
