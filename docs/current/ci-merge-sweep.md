@@ -12,3 +12,11 @@ Now (scripts/ci/approve.mjs, .github/workflows/review-merge.yml):
   (signature reconcile, deploy recovery). It merges only what every merge rule already allows.
 
 Tests: tests/unit/ci/guard-v43.test.ts.
+
+### The label-dispatched PR gate hands back to review-merge
+
+The `ready` label starts the PR gate by workflow_dispatch with GITHUB_TOKEN, and that run's completion starts no
+workflow_run. When the approvals arrived before fast-gate finished, review-merge never saw the green gate (OS-L38 #2033
+waited until Control re-dispatched it). The PR gate's new `remerge` job (after a green fast-gate on workflow_dispatch)
+dispatches review-merge for that PR. GitHub runs this repository's schedules irregularly, so the scheduled sweep is only a
+backstop. Test: tests/unit/ci/guard-v43-gate.test.ts.
