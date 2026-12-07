@@ -1,0 +1,117 @@
+.reader-frame {
+  --reader-search-highlight: #eabd486e;
+}
+
+::highlight(reader-search-result) {
+  background-color: #eabd486e;
+}
+
+.reader-frame [data-reader-search-match="block"],
+.reader-frame .reader-search-tools mark,
+.reader-frame .reader-search-answer mark {
+  border-radius: .2rem;
+  background: var(--reader-search-highlight);
+  color: inherit;
+}
+
+.reader-search-tools {
+  display: grid;
+  gap: .8rem;
+}
+
+.reader-search-form,
+.reader-search-results {
+  display: grid;
+  gap: .5rem;
+}
+
+.reader-search-form > div,
+.reader-search-scopes {
+  display: flex;
+  gap: .5rem;
+}
+
+.reader-search-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: .5rem .65rem;
+  border: 1px solid currentColor;
+  border-radius: .45rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.reader-search-scopes [aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.reader-search-results section {
+  padding-block: .6rem;
+  border-top: 1px solid var(--reader-rule);
+}
+
+.reader-search-results h3,
+.reader-search-results p {
+  margin: .25rem 0;
+}
+
+.reader-search-results ul {
+  display: grid;
+  gap: .35rem;
+  margin: .6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reader-search-results button {
+  display: grid;
+  gap: .2rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .5rem;
+  border: 0;
+  border-radius: .35rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.reader-search-results button:focus-visible {
+  background: var(--reader-search-highlight);
+}
+
+@media (hover: hover) {
+  .reader-search-results button:hover {
+    background: var(--reader-search-highlight);
+  }
+}
+
+.reader-search-source {
+  font-size: .8rem;
+  font-weight: 600;
+}
+
+.reader-search-answer {
+  margin-block: 1rem;
+  padding: .7rem 1rem;
+  border: 1px solid var(--reader-rule);
+  border-radius: .55rem;
+  overflow-wrap: anywhere;
+}
+
+.reader-search-answer > h2 {
+  margin: 0 0 .35rem;
+  font-size: 1rem;
+}
+
+.reader-search-answer > p {
+  margin: 0;
+  white-space: pre-wrap;
+}

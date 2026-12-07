@@ -259,7 +259,7 @@ export interface CardSearchFilters {
 }
 export interface CardSearchPage { rows: CardRow[]; nextOffset: number | null }
 export interface CardDetail {
- note: {noteId: string; noteNo: number; front: string; back: string; type: NoteType; kind: NoteKind; tags: string[]
+ note: {noteId: string; noteNo: number; version?:number; front: string; back: string; type: NoteType; kind: NoteKind; tags: string[]
  status: NoteStatus; origin: 'user' | Client; projectSlug: string; checkpointCode: string | null
  sessionNumber: number | null; sourceShort: string | null; pageLabel: string | null}
  cards: {ord: number; state: CardState; cardId?: string}[]
@@ -302,6 +302,8 @@ export interface InsightData {
  projects: {id: string; title: string; subject: Subject}[]; misconceptions: {label: string; times: number; conceptName: string | null}[]
 }
 export interface HomeSummary {
+ todayWorkspace?:import('../features/home/v7/readLifeTodayDay').LifeTodayWorkspace|null
+ life?:import('./life/today').LifeTodaySummary|null
  money?:import('./money/contract').MoneyTodayCard
  exam?:{sittings:import('./exam/contract').ExamHomeSitting[]}
  resume: {projectSlug: string; projectTitle: string; glyph: Glyph; checkpointCode: string | null; checkpointTitle: string | null

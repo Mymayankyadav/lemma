@@ -4,7 +4,7 @@ import {FirstUseHint} from '../../ui/v7/FirstUseHint';
 import FirstCardPanel from '../../features/cards/v7/FirstCardPanel';
 import {CardEditorSheet} from '../../features/cards/v7/CardEditorSheet';
 import type {EditorValue} from '../../features/cards/Editor';
-import {createContext,useContext,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {createContext,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {useNavigate} from 'react-router';
 import {Clock3,IndianRupee,MessageSquareText,Mic,Package,Split,X} from 'lucide-react';
 import {MEANING_ICON} from '../../ui/v7/meanings';
@@ -23,10 +23,11 @@ import {taskInput,type CapturedTaskDraft} from '../../features/tasks/taskDraft';
 import {Button} from '../../ui/v7/Controls';
 import {Segmented} from '../../ui/v7/components';
 import {useToast} from '../../ui/Toast';
+import {recentSession,recentSessionForMountedView} from '../../ui/v7/recentScope';
 import {useActiveFocus} from './focus';
 import {addLabel,captureKinds,captureTaskDraft,defaultStart,kindLabel,parseCapture,type CaptureKind} from './captureModel';
 import {captureMenuTitle} from './captureMenuModel';
-import {takeCaptureText} from '../../platform/share';
+import {acknowledgeCaptureText,peekCaptureText} from '../../platform/share';
 import {useNativeVoice} from '../../platform/voice';
 import {OverlayFrame} from './LazyOverlay';
 import type {SheetProps} from '../../ui/v7/Sheet';
@@ -41,6 +42,7 @@ import {useBaseSurfaceMotion,useSurfaceBeta} from '../surfaceBeta';
 type Details={type:'task';draft:CapturedTaskDraft}|{type:'block';draft:CalendarBlockDraft}|{type:'card'|'first-card'|'thought'};
 
 const CaptureStep=createContext<{onBack:()=>void;dirty:boolean}|null>(null);
+const cardSessionChanged='The account changed. Reopen Capture to save the card.';
 
 function CaptureDetailFrame({title,children,eyebrow,footer,dirty,full}:SheetProps){
  const uiBeta=useSurfaceBeta();
@@ -63,10 +65,17 @@ export function instantAt(date:string,time:string,zone:string):string{
 export default function CaptureSheet({onClose,initialKind=null,picker=false,moneyFirst=false,focused=false}:{onClose:()=>void;initialKind?:CaptureKind|null;picker?:boolean;moneyFirst?:boolean;focused?:boolean}){
  const calendar=useCalendarRangeCache(useCalendarIdentity()),cache=useQueryClient();
  const panelMotion=useBaseSurfaceMotion()?'':undefined;
- const refreshBlocks=()=>{void calendar.refresh();void cache.invalidateQueries({queryKey:['home','today-day']});};
+ const refreshBlocks=()=>{
+  void calendar.refresh();
+  void cache.invalidateQueries({queryKey:['home','today-day']});
+  void cache.invalidateQueries({queryKey:['home','workspace']});
+ };
  const home=useHome(),settings=useSettings(),{entry}=useActiveFocus(),navigate=useNavigate(),notify=useToast();
  const zone=settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
- const [text,setText]=useState(()=>takeCaptureText()??''),voice=useNativeVoice(),[chosen,setChosen]=useState<CaptureKind|null>(initialKind),[ignored,setIgnored]=useState<ReadonlySet<string>>(new Set());
+ const [captureSession]=useState(recentSessionForMountedView);
+ const [shared]=useState(peekCaptureText);
+ const [text,setText]=useState(shared?.text??''),voice=useNativeVoice(),[chosen,setChosen]=useState<CaptureKind|null>(initialKind),[ignored,setIgnored]=useState<ReadonlySet<string>>(new Set());
+ useEffect(()=>{if(shared)acknowledgeCaptureText(shared.id);},[shared]);
  const [defaultKind]=useState<CaptureKind>(()=>entry?'thought':'task');
  const [card,setCard]=useState<{front:string;back:string}|null>(null);
  const chooseType=picker&&!text&&!chosen;
@@ -115,16 +124,28 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false,mone
  function rememberCaret(){
   if(field.current)caret.current=[field.current.selectionStart,field.current.selectionEnd,field.current.selectionDirection??'none'];
  }
- async function emptyLibrary(){
-  const page=await getApi().searchCardsPage({query:'',offset:0});
+ const cardSessionCurrent=()=>captureSession===recentSession();
+ function checkCardSession(){
+  if(!cardSessionCurrent())throw Error(cardSessionChanged);
+ }
+ function undoCard(api:ReturnType<typeof getApi>,noteNo:number){
+  if(!cardSessionCurrent())return;
+  void api.setNoteStatus(noteNo,'deleted').catch(()=>{
+   if(cardSessionCurrent())notify('Could not undo the card.',{tone:'danger'});
+  });
+ }
+ async function emptyLibrary(api:ReturnType<typeof getApi>){
+  const page=await api.searchCardsPage({query:'',offset:0});
   return page.rows.length===0&&page.nextOffset===null;
  }
  async function fullCard(value:EditorValue){
   if(saving.current)return;
   saving.current=true;setBusy(true);setError('');
   try{
+   checkCardSession();
    const api=getApi(),made=await api.createNote(value);
-   notify('Card added',{tone:'success',action:{label:'Undo',onClick:()=>{void api.setNoteStatus(made.noteNo,'deleted');}}});
+   if(!cardSessionCurrent())return;
+   notify('Card added',{tone:'success',action:{label:'Undo',onClick:()=>undoCard(api,made.noteNo)}});
    close();
   }catch(failure){setError(failure instanceof Error?failure.message:'Could not save the card.');}
   finally{saving.current=false;setBusy(false);}
@@ -147,11 +168,18 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false,mone
       .catch(()=>notify('Could not undo the time block.',{tone:'danger'}));
     }}});
    }else if(kind==='card'){
-    if(firstCardEnabled&&await emptyLibrary()){rememberCaret();showDetails({type:'first-card'});return;}
+    checkCardSession();
+    const api=getApi();
+    if(firstCardEnabled){
+     const empty=await emptyLibrary(api);
+     checkCardSession();
+     if(empty){rememberCaret();showDetails({type:'first-card'});return;}
+    }
     const target=project??home.data?.projects.find(item=>!item.system);
     if(!target)throw Error('Add a path before adding cards.');
-    const api=getApi(),made=await api.createNote({projectSlug:target.slug,front,back:cardBack,type:'basic',kind:'other'});
-    notify('Card added to '+target.title,{tone:'success',action:{label:'Undo',onClick:()=>{void api.setNoteStatus(made.noteNo,'deleted');}}});
+    const made=await api.createNote({projectSlug:target.slug,front,back:cardBack,type:'basic',kind:'other'});
+    if(!cardSessionCurrent())return;
+    notify('Card added to '+target.title,{tone:'success',action:{label:'Undo',onClick:()=>undoCard(api,made.noteNo)}});
    }else{
     await parkThought(parse.title||text.trim());
    }
@@ -173,9 +201,13 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false,mone
  function more(){
   if(saving.current||waitingToExpand)return;
   rememberCaret();setError('');
+  if(kind==='card'&&!cardSessionCurrent()){setError(cardSessionChanged);return;}
   if(kind==='card'&&firstCardEnabled){
    saving.current=true;setBusy(true);
-   void emptyLibrary().then(empty=>showDetails({type:empty?'first-card':'card'}))
+   void emptyLibrary(getApi()).then(empty=>{
+    checkCardSession();
+    showDetails({type:empty?'first-card':'card'});
+   })
     .catch(failure=>setError(failure instanceof Error?failure.message:'Could not load the card library.'))
     .finally(()=>{saving.current=false;setBusy(false);});
    return;

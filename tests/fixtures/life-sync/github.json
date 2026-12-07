@@ -1,0 +1,4 @@
+[
+  {"id":"10001","type":"PullRequestEvent","public":true,"repo":{"name":"example/logic"},"created_at":"2026-12-04T10:00:00Z","payload":{"action":"opened"}},
+  {"id":"10002","type":"PushEvent","public":false,"repo":{"name":"example/private"},"created_at":"2026-12-04T11:00:00Z"}
+]

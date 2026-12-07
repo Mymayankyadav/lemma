@@ -1,0 +1,17 @@
+## OS-L10 Life hub
+
+The demo adapter supplies a broken reading-list recipe under Needs you. The hub regression verifies its title and failure reason in that group. The release audit boots the shipped Beta shell at 320 px and 200% text, asserts the day or night v7 ink token, checks hub reflow and contrast, and follows Money into the original overview for its contrast check.
+
+Activity groups items that need a decision, deliveries, suggested collections and the week ahead. Mail reads the owner’s index and lets them review a calendar draft for a seminar or deadline. Money opens the existing Money screen. Web and Memory retain the collection and category controls, with a review panel for memory proposals. The decision RPC keeps the memory and proposal disposition in one transaction. Source labels on memories are visible beside their contents.
+
+The live adapter reads owner-scoped data. The Mail index follows each message’s retention and offers a calendar action when its linked seminar or deadline is available. The example adapter serves fictional records independently of provider credentials. The `life` flag defaults off and is on for Beta testing.
+
+`life-feed.test.ts` checks example and live adapter filtering and paging. `life-hub.spec.ts` checks all five tabs, memory edits, the calendar draft, independently retained mail, the flag gate and contrast and layout at 320 px with 200% text in both themes. `life-today.mjs` checks that the Mail view still returns a message after deleting the linked activity.
+
+Activity gives suggested collections and memory proposals independent ten-item pending queues. A busy group cannot hide the other group's waiting decisions behind a false empty state. The feed regression cases exercise both directions with ten newer proposals and one older proposal in the other group; the production-adapter Node check passes both cases.
+
+On the way and This week also have independent bounded pages. Each live query filters its kinds before sorting and paging, reads 31 rows and renders 30; the one extra row controls that group's next-page state. Both retain the owner-scoped view, dismissal and civil-date filters and timestamp/id ordering. The shared Load more button advances only groups with more rows, and retry targets each failed query. Unit fixtures cover both directions with 31 newer rows in the busy group, while the live browser regression requires an older delivery on the first render and the 31st web row only after Load more. A production-adapter and Query Core check passes those cases, tied timestamps, dismissed rows and the Honolulu civil-date boundary.
+
+Activity and Mail retain a date-only event's original `schedule_date`. Activity applies the owner's civil-date window before paging, independently of the stored placeholder instant, and changes its cache key with the owner's time zone. The calendar draft shows the announced date after travel. Adapter, SQL and browser regressions cover the preserved value and calendar handoff.
+
+The 6 December continuation updates the shared daily adapter to the merged capture contract (`dimension` and `key`). It reads complete five-day windows within the 1,000-row API cap, uses category totals with an app-only fallback, and keeps recorded zero distinct from missing data. `life-daily.test.ts` covers mixed dimensions, both single-dimension cases, zero, missing days and a full 1,400-row week. Direct production-adapter checks passed locally; the Vitest suite requires the dependencies listed in `OS-F2.md`.

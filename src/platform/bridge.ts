@@ -65,7 +65,8 @@ export interface NativeReminderPlan {
 
 export interface DeviceCalendarEvent {key: string; title: string; start: number; end: number; description: string; timeZone: string}
 export interface DeviceCalendar {id: string; name: string; account: string; colour: number}
-export interface SharedItem {kind: 'text' | 'file'; text?: string; subject?: string; files?: {path: string; name: string; mime: string; size: number}[]}
+export interface SharedItem {id?: string; kind: 'text' | 'file'; text?: string; subject?: string; files?: {path: string; name: string; mime: string; size: number}[]}
+export interface ShareTakeOptions {session: string}
 
 export type PermissionWord = 'granted' | 'denied' | 'prompt';
 export interface NativeMoneyObservation {
@@ -109,8 +110,8 @@ export interface LemmaNativePlugin {
   calendarRemoveAll(): Promise<{deleted: number}>;
   calendarBusy(options: {from: number; to: number; calendarIds: string[]}): Promise<{busy: {start: number; end: number}[]}>;
 
-  shareAck(options:{paths:string[]}):Promise<void>;
-  shareTake(): Promise<{items: SharedItem[]}>;
+  shareAck(options: {paths: string[]} | {id: string; session: string; paths?: string[]}): Promise<void>;
+  shareTake(options?: ShareTakeOptions): Promise<{items: SharedItem[]}>;
   voiceAvailable(): Promise<{available: boolean}>;
   voiceRecognise(options: {prompt: string}): Promise<{text: string | null}>;
   shortcutsSet(options: {items: {id: string; label: string; route: string}[]}): Promise<void>;

@@ -22,8 +22,9 @@ export function colourMap(ui:UiPreferences|null|undefined,rows:readonly {id:stri
  return out;
 }
 /** Keeps the colour registry in step with settings; returns a version that changes when a colour changes. */
-export function useSubjectColours():number{
- const settings=useSettings(),list=useSubjects();
- useEffect(()=>{if(settings.data&&list.data)setChosenSubjects(colourMap(settings.data.ui,list.data));},[settings.data,list.data]);
+export function useSubjectColours(snapshot?:readonly {id:string;name:string}[]):number{
+ const settings=useSettings(),list=useSubjects(!snapshot);
+ const rows=snapshot??list.data;
+ useEffect(()=>{if(settings.data&&rows)setChosenSubjects(colourMap(settings.data.ui,rows));},[settings.data,rows]);
  return useSyncExternalStore(subscribeChosenSubjects,chosenSubjectsVersion,chosenSubjectsVersion);
 }

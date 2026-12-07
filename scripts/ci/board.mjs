@@ -3,7 +3,7 @@
 // (`pr`, for PRs opened before v4 under an N-id title), Scope globs parsed from the spec, Scope phrases it could not
 // parse, and named dependencies. Reviewer orders are issues labelled
 // order-reviewer there, titled `R-<task>-<head7>-<n> · reviewer · <task>`.
-import { matchesAny } from './lib.mjs';
+import { matchesAny, orderSigned } from './lib.mjs';
 
 export const CONTROL_REPO = process.env.CONTROL_REPO || 'Mymayankyadav/lemma-control';
 export const BOARD_URL = `https://raw.githubusercontent.com/${CONTROL_REPO}/main/board/tasks.json`;
@@ -77,13 +77,13 @@ export function commitTrailers(commits) {
 }
 
 /** Pure: approvals that count for a board task on `head` (RULES 7–9): order-signed, naming the head, from an
- *  order-reviewer issue that exists, signed `codex-<that order>`, by an agent with no commit in the PR, one per order. */
+ *  order-reviewer issue that exists, signed `codex-<that order>` or `claude-<that order>`, by an agent with no commit in the PR, one per order. */
 export function orderApprovals({ standing, head, orders, trailers }) {
   const seen = new Set();
   const ok = [];
   for (const v of standing) {
     if (v.kind !== 'approve' || v.format !== 'order' || v.head !== head) continue;
-    if (v.agent !== `codex-${v.order}`) continue;
+    if (!orderSigned(v.agent, v.order)) continue;
     if (!orders?.has(v.order) || trailers?.has(v.agent) || seen.has(v.order)) continue;
     seen.add(v.order);
     ok.push(v);

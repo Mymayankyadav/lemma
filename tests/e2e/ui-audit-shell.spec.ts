@@ -25,20 +25,20 @@ test('reading focus is available without a ring on initial, keyboard and Back na
  await expect(page.locator('html')).toHaveAttribute('data-v7-beta','');
  await expect(page.locator('html[data-v7-beta]')).toHaveCount(1);
  await page.keyboard.press('2');
- await expect(page).toHaveURL(/#\/projects$/);
+ await expect(page).toHaveURL(/#\/review$/);
  await expectReadingFocus(page);
  await page.keyboard.press('4');
- await expect(page).toHaveURL(/#\/calendar$/);
+ await expect(page).toHaveURL(/#\/life$/);
  await expectReadingFocus(page);
  await page.goBack();
- await expect(page).toHaveURL(/#\/projects$/);
+ await expect(page).toHaveURL(/#\/review$/);
  await expectReadingFocus(page);
- const link=tabs(page).getByRole('link',{name:'Paths',exact:true});
+ const link=tabs(page).getByRole('link',{name:'Study',exact:true});
  await link.focus();
  await page.keyboard.press('Tab');
- const review=tabs(page).getByRole('link',{name:'Review'});
- await expect(review).toBeFocused();
- expect(await review.evaluate(node=>node.matches(':focus-visible')&&getComputedStyle(node).outlineStyle==='solid')).toBe(true);
+ const calendar=tabs(page).getByRole('link',{name:'Calendar',exact:true});
+ await expect(calendar).toBeFocused();
+ expect(await calendar.evaluate(node=>node.matches(':focus-visible')&&getComputedStyle(node).outlineStyle==='solid')).toBe(true);
 });
 
 for(const size of [{width:1180,height:788},{width:1133,height:712}])test(`the iPad Library clears Settings at ${size.width} × ${size.height}`,async({page})=>{
@@ -53,7 +53,7 @@ for(const size of [{width:1180,height:788},{width:1133,height:712}])test(`the iP
  const library=page.getByRole('navigation',{name:'Library'});
  const links=library.getByRole('link');
  const more=page.getByRole('button',{name:'More',exact:true});
- await expect(links).toHaveCount(7);
+ await expect(links).toHaveCount(12);
  await expect(library.getByRole('link',{name:'Money',exact:true})).toBeAttached();
  const clipped=await links.last().evaluate(node=>node.getBoundingClientRect().bottom>node.parentElement!.getBoundingClientRect().bottom+1);
  if(clipped){
@@ -62,7 +62,7 @@ for(const size of [{width:1180,height:788},{width:1133,height:712}])test(`the iP
   await expect(library.locator('a:focus')).toHaveCount(1);
  }
  await page.getByRole('button',{name:'Capture',exact:true}).focus();
- for(let index=0;index<7;index++){
+ for(let index=0;index<12;index++){
   await page.keyboard.press('Tab');
   const link=links.nth(index);
   await expect(link).toBeFocused();
@@ -187,15 +187,15 @@ test('cold Paths and Path clicks paint an immediate destination skeleton under t
  await page.route(routeChunk('PathsV7'),async route=>{await paths.promise;await route.continue();});
  await page.route(routeChunk('V7Path'),async route=>{await path.promise;await route.continue();});
  const cdp=await page.context().newCDPSession(page);
- await page.goto(visit('/'));
- await expect(page.getByRole('main',{name:'Today'})).toBeVisible();
+ await page.goto(visit('/review'));
+ await expect(page.getByRole('heading',{name:'Review',exact:true})).toBeVisible();
  await cdp.send('Network.enable');
  await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
  await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:60,downloadThroughput:200_000,uploadThroughput:100_000});
  const skeleton=page.locator('[data-loading-surface="route-skeleton"][data-immediate]');
  try{
   await recordFirstRouteFrame(page);
-  await tabs(page).getByRole('link',{name:'Paths',exact:true}).click();
+  await page.getByRole('navigation',{name:'Study sections'}).getByRole('link',{name:'Paths',exact:true}).click();
   await expectFirstRouteFrame(page,'cards');
   await expect(skeleton.locator('[data-shape="cards"]')).toBeVisible();
   paths.resolve();
@@ -226,7 +226,8 @@ for(const reduced of [false,true])test(`route and task motion with ${reduced?'re
    if(event.animationName.startsWith('v7-route-fade'))document.documentElement.dataset.testRouteFade=event.animationName;
   });
  });
- await tabs(page).getByRole('link',{name:'Paths',exact:true}).click();
+ await tabs(page).getByRole('link',{name:'Study',exact:true}).click();
+ await expect(page).toHaveURL(/#\/review$/);
  await expect(page.locator('html')).toHaveAttribute('data-test-route-fade',/^v7-route-fade/);
  await page.goto(visit('/tasks'));
  const task=page.getByRole('checkbox',{name:/^Complete /}).first();

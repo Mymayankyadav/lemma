@@ -9,9 +9,9 @@ import {useTutorInk} from './TutorInk';
 import {TutorAnswer,tutorAnswerText} from './TutorAnswer';
 import {referencedImageIds, type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer';
 import {rasterizeInk} from '../../ui/v7/ink/images';
-import {assertTutorInkScope,emptyInk,inkIssueText,removeSubmittedInk,tutorInkIssue,uploadTutorImage,type TutorInkScope} from '../../data/tutor/ink-storage';
+import {assertTutorInkScope,cleanSubmittedInk,emptyInk,inkIssueText,tutorInkIssue,updateInkDraft,uploadTutorImage,visibleInkDraft,type InkDraft,type TutorInkScope} from '../../data/tutor/ink-storage';
 import {IMAGE_ONLY_ANSWER,removeTutorImageReferences,type TutorImageDraft} from '../../data/tutor/attachment-types';
-import {useCallback,useEffect,useId,useMemo,useRef,useState,useSyncExternalStore} from 'react'
+import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
 import {Link} from 'react-router'
 import {usePlanRelease} from '../../data/usePlanRelease'
 import {authGeneration,authOwner,onAccountChange} from '../../data/authBoundary'
@@ -20,7 +20,7 @@ import {tutorMessageKey,withTutorMessageDeletions,type ManualTutor,type SavedTut
 import {getDemoProfile,getMode} from '../../data/mode'
 import {addLocalTutorExcerpt,LOCAL_TUTOR_EXCERPT_LIMIT,previewLocalTutorExcerpt} from '../../data/tutor/local-excerpt'
 import {openDemoManualTutor} from '../../data/tutor/demo-manual'
-import {subscribeTutorLocalCleanup,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner,writeTutorLocal} from '../../data/tutor/local-storage'
+import {canApplyTutorDraftWrite,holdTutorDraftImages,readTutorDraft,recoverTutorDraftWrite,rememberTutorDraftWrite,removeConfirmedTutorDraftWrites,removeTutorDraftIf,retireClosedTutorImageHolds,subscribeTutorLocalCleanup,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner,withTutorDraftLock,writeTutorLocal} from '../../data/tutor/local-storage'
 import {isFlagOn} from '../../flags'
 import {Button,IconButton,Sheet} from '../../ui/v7/components'
 import {SquarePlus} from 'lucide-react'
@@ -46,73 +46,209 @@ const subscribe=(refresh:()=>void)=>{
   return ()=>{account();cleanup()}
 }
 const authKey=()=>JSON.stringify([authOwner(),authGeneration(),Boolean(authOwner()&&tutorOwnerDeleted(authOwner()!))])
+const startedSubmissions=new Set<string>()
+const submissionKey=(id:string)=>'lemma.tutor.started.v1:'+id
+function rememberSubmission(id:string) {
+  startedSubmissions.add(id)
+  try {sessionStorage.setItem(submissionKey(id),'1')}catch{/* The current document can still recognize its own receipt. */}
+}
+function finishSubmission(id:string):boolean {
+  const startedHere=startedSubmissions.delete(id)
+  try {
+    const key=submissionKey(id)
+    // A new tab can inherit an opener's sessionStorage, but it did not send the draft.
+    const navigation=performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming|undefined
+    const restored=navigation?.type==='reload'&&sessionStorage.getItem(key)==='1'
+    sessionStorage.removeItem(key)
+    return startedHere||restored
+  }catch{return startedHere}
+}
 
-function useDraft(key:string,live=false,authorship=false) {
+function useDraft(key:string,live=false,authorship=false,imageScope?:TutorInkScope,restoreInk=false) {
   const storage=()=>live?localStorage:sessionStorage
+  const readStored=()=>live?readTutorDraft(key):storage().getItem(key)
   const captured=useRef({key,ownerId:live?tutorStorageOwner(key):null,generation:authGeneration()}).current
-  const active=()=>!live||(captured.key===key&&captured.ownerId!==null&&tutorLocalScopeActive({ownerId:captured.ownerId,generation:captured.generation}))
+  const localScope={ownerId:captured.ownerId!,generation:captured.generation}
+  const active=()=>!live||(captured.key===key&&captured.ownerId!==null&&tutorLocalScopeActive(localScope))
   const unpack=(raw:string)=>authorship?decodeAuthoredDraft(raw):{text:raw,spans:[] as TutorAcceptedSpan[]}
-  const [draft,setDraft] = useState(() => {
-    let text=''
-    try { if(active())text=storage().getItem(key) ?? '' } catch {/* No stored draft is available. */}
-    return {...unpack(text),unsaved:false}
+  const [initialSaved] = useState(() => {
+    try {return active()?readStored():null} catch {return null}
   })
-  function persist(text: string, spans?: readonly TutorAcceptedSpan[]) {
-    const value=authorship?encodeAuthoredDraft(text,spans):text
-    try {
-      if (value&&live)writeTutorLocal({ownerId:captured.ownerId!,generation:captured.generation},key,value)
+  const lastSaved=useRef(initialSaved)
+  const lastWrite=useRef({value:initialSaved})
+  const pendingWrite=useRef<{saving:Promise<boolean>;protect:()=>void}|undefined>(undefined)
+  type Baseline={value:string|null;write:typeof lastWrite.current}
+  const [draft,setDraft] = useState(()=>({...unpack(initialSaved??''),unsaved:false}))
+  const visible=useRef(draft);visible.current=draft
+  function publish(next:typeof draft) {visible.current=next;setDraft(next)}
+  const imageHold=useRef<ReturnType<typeof holdTutorDraftImages>|null>(null)
+  const heldIds=useRef(new Set<string>()),restoringInk=useRef(restoreInk)
+  function retainImages(ids:readonly string[]) {
+    if(!imageHold.current)return
+    for(const id of ids)heldIds.current.add(id)
+    if(!restoringInk.current)imageHold.current.keep([...heldIds.current])
+  }
+  function finishRestoringImages(ink:InkDraft) {
+    // Unidentified legacy strokes may receive their upload ID in another tab.
+    if(!ink.inlineImages&&ink.strokes.length&&!ink.drawingId){
+      restoringInk.current=true
+      imageHold.current?.keep(null)
+      return
+    }
+    restoringInk.current=false
+    const legacy=ink.inlineImages?[]:[...ink.photos.map(photo=>photo.id),...(ink.drawingId?[ink.drawingId]:[])]
+    retainImages([...legacy,...referencedImageIds(ink.queuedText??'')])
+  }
+  const visibleInk=(ink:InkDraft)=>visibleInkDraft(ink,heldIds.current)
+  function releaseImages(hold:ReturnType<typeof holdTutorDraftImages>) {
+    hold.close()
+    if(imageScope&&active())void retireClosedTutorImageHolds(key).catch(()=>{}).then(()=>
+      updateInkDraft(imageScope,ink=>cleanSubmittedInk(imageScope,ink))).catch(()=>{})
+  }
+  function persist(text: string, spans: readonly TutorAcceptedSpan[], baseline?:Baseline,preserve=false) {
+    const value=(authorship?encodeAuthoredDraft(text,spans):text)||null
+    let journalKey:string|undefined,committed=false
+    // An earlier write from this composer can finish while this edit is debouncing.
+    const expected=()=>baseline?(baseline.write===lastWrite.current?baseline.value:lastWrite.current.value):storage().getItem(key)
+    const protect=()=>{
+      if(!live||!active()||committed||journalKey||!navigator.locks)return
+      try {
+        const base=expected(),stored=storage().getItem(key)
+        // A restored edit may be visible before its locked promotion finishes.
+        const recoverableBase=stored!==base&&readStored()===base?stored:base
+        journalKey=rememberTutorDraftWrite(localScope,key,recoverableBase,value)
+      } catch {/* Still attempt the ordinary save. */}
+    }
+    if(preserve)protect()
+    const save=()=>{
+      if(!active())return false
+      if(live&&baseline&&!canApplyTutorDraftWrite(storage().getItem(key),expected(),value))return false
+      if (value&&live)writeTutorLocal(localScope,key,value)
       else if (value) storage().setItem(key,value)
       else storage().removeItem(key)
+      committed=true
+      lastSaved.current=value
+      lastWrite.current={value:lastSaved.current}
+      if(journalKey)try {localStorage.removeItem(journalKey)} catch {/* The committed value already matches this revision. */}
       return true
-    } catch {return false}
+    }
+    let saving:Promise<boolean>
+    try {saving=live?withTutorDraftLock(localScope,key,save).catch(()=>false):Promise.resolve(save())}
+    catch {saving=Promise.resolve(false)}
+    pendingWrite.current={saving,protect}
+    void saving.then(()=>{if(pendingWrite.current?.saving===saving)pendingWrite.current=undefined})
+    return saving
   }
   /** N232: a keystroke's draft is saved when typing pauses (and when the page is hidden or the tutor closes), not on every tap. */
-  const waiting=useRef<{value:string;spans:readonly TutorAcceptedSpan[];timer:number}|null>(null)
-  function flush() {
+  const waiting=useRef<{text:string;spans:readonly TutorAcceptedSpan[];baseline:Baseline;timer:number}|null>(null)
+  function cancelPending() {
     const held=waiting.current
     if(!held)return
     window.clearTimeout(held.timer)
     waiting.current=null
-    if(active()&&!persist(held.value,held.spans))setDraft(current=>current.text===held.value?{...current,unsaved:true}:current)
+    return held
+  }
+  function flush(preserve=false) {
+    const held=cancelPending()
+    if(!held||!active()){
+      if(preserve)pendingWrite.current?.protect()
+      return pendingWrite.current?.saving
+    }
+    const snapshot=visible.current
+    const saving=persist(held.text,held.spans,held.baseline,preserve)
+    void saving.then(saved=>{if(!saved)setDraft(current=>current===snapshot?{...current,unsaved:true}:current)})
+    return saving
   }
   const flushRef=useRef(flush);flushRef.current=flush
-  useEffect(()=>{
-    const hide=()=>{if(document.visibilityState==='hidden')flushRef.current()}
-    const leave=()=>flushRef.current()
+  useLayoutEffect(()=>{
+    if(live&&imageScope&&active())try {
+      imageHold.current=holdTutorDraftImages({ownerId:captured.ownerId!,generation:captured.generation},key)
+      // Register before accepting the snapshot. A receipt may have retired the
+      // saved answer between React's initial render and this committed mount.
+      const saved=readStored()
+      if(saved!==lastSaved.current){lastSaved.current=saved;publish({...unpack(saved??''),unsaved:false})}
+      retainImages(referencedImageIds(visible.current.text))
+      void retireClosedTutorImageHolds(key).catch(()=>{})
+    }catch{/* Storage failures are reported by the image loader and draft save. */}
+    if(live&&active()&&navigator.locks){
+      const opening=visible.current
+      void recoverTutorDraftWrite(localScope,key).then(saved=>{
+        if(!active()||visible.current!==opening||saved===lastSaved.current)return
+        lastSaved.current=saved
+        const restored=unpack(saved??'')
+        retainImages(referencedImageIds(restored.text))
+        publish({...restored,unsaved:false})
+      }).catch(()=>{})
+    }
+    const hide=()=>{if(document.visibilityState==='hidden')flushRef.current(true)}
+    const flushAndRelease=()=>{
+      const saving=flushRef.current(true),hold=imageHold.current
+      if(!hold)return
+      imageHold.current=null
+      if(saving)void saving.then(()=>releaseImages(hold))
+      else releaseImages(hold)
+    }
+    const leave=(event:PageTransitionEvent)=>{if(event.persisted)flushRef.current(true);else flushAndRelease()}
     document.addEventListener('visibilitychange',hide)
     window.addEventListener('pagehide',leave)
-    return ()=>{document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',leave);flushRef.current()}
+    return ()=>{document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',leave);flushAndRelease()}
   },[])
   /** `change` saves at once (the result says whether it was saved); `typed` is for keystrokes and saves after a short pause. */
-  function change(value: string, typed=false, spans:readonly TutorAcceptedSpan[]=[]) {
+  async function change(value: string, typed=false, spans:readonly TutorAcceptedSpan[]=[]) {
     if(!active())return false
+    if(imageHold.current)retainImages(referencedImageIds(value))
     if(typed){
-      setDraft({text:value,spans:[...spans],unsaved:false})
-      if(waiting.current)window.clearTimeout(waiting.current.timer)
-      waiting.current={value,spans,timer:window.setTimeout(()=>flushRef.current(),600)}
+      const previous=cancelPending()
+      let baseline=previous?.baseline??{value:lastSaved.current,write:lastWrite.current}
+      if(live&&!previous){
+        try {
+          const stored=storage().getItem(key),last=lastSaved.current
+          baseline={...baseline,value:stored!==last&&readStored()===last?last:stored}
+        } catch {/* Keep the value this composer last read or saved. */}
+      }
+      waiting.current={text:value,spans,baseline,timer:window.setTimeout(()=>flushRef.current(),600)}
+      publish({text:value,spans:[...spans],unsaved:false})
       return true
     }
-    if(waiting.current){window.clearTimeout(waiting.current.timer);waiting.current=null}
-    const saved=persist(value,spans)
-    setDraft({text:value,spans:[...spans],unsaved:!saved})
+    cancelPending()
+    const next={text:value,spans:[...spans],unsaved:false}
+    publish(next)
+    const saved=await persist(value,spans)
+    if(!saved)setDraft(current=>current===next?{...current,unsaved:true}:current)
     return saved
   }
-  function clearIfUnchanged(expected: string) {
+  const readPending=()=>active()?waiting.current?.text:undefined
+  async function clearIfUnchanged(expected: string,expectedSpans?:readonly TutorAcceptedSpan[],options:{keepEditor?:boolean;submittedImages?:readonly string[]}={}) {
     if(!active())return
-    flush()
-    let cleared=false,failed=false
+    const matchesExpected=(saved:{text:string;spans:readonly TutorAcceptedSpan[]})=>saved.text===expected&&
+      (expectedSpans===undefined||encodeAuthoredDraft(saved.text,saved.spans)===encodeAuthoredDraft(expected,expectedSpans))
+    const submittedPending=!options.keepEditor&&waiting.current&&matchesExpected(waiting.current)?cancelPending():undefined
+    const clear=()=>{
+      const raw=storage().getItem(key)
+      // A confirmed pending edit can retire the stored draft that it continued in this tab.
+      if(raw!==null&&(matchesExpected(unpack(raw))||(raw===lastSaved.current&&raw===submittedPending?.baseline.value))){
+        storage().removeItem(key)
+        lastSaved.current=null
+      }
+    }
+    let failed=false
     try {
-      const saved=storage().getItem(key)
-      const matches=saved!==null&&unpack(saved).text===expected
-      if(matches)storage().removeItem(key)
-      cleared=saved===null||matches
+      if(live)await withTutorDraftLock(localScope,key,locked=>{
+        if(!locked)return
+        clear()
+        removeConfirmedTutorDraftWrites(key,saved=>matchesExpected(unpack(saved)))
+      })
+      else clear()
     } catch {failed=true}
-    setDraft(current=>{
-      if(current.text!==expected)return current
-      return {text:'',spans:[],unsaved:failed||(!cleared&&current.unsaved)}
-    })
+    if(options.keepEditor||!active())return
+    const matchesVisible=matchesExpected(visible.current)
+    if(matchesVisible||!visible.current.text){
+      for(const id of [...referencedImageIds(expected),...(options.submittedImages??[])])heldIds.current.delete(id)
+      if(!restoringInk.current)imageHold.current?.keep([...heldIds.current])
+      if(matchesVisible)publish({text:'',spans:[],unsaved:failed})
+    }
   }
-  return {...draft,change,clearIfUnchanged,flush}
+  return {...draft,change,clearIfUnchanged,flush,readPending,retainImages,finishRestoringImages,visibleInk}
 }
 
 /** N234: the demo tutor's sample answer aids (a real tutor sets its own over MCP; see docs/current/N234.md). */
@@ -160,11 +296,16 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   const scratchEnabled=Boolean(page&&isFlagOn('tutorScratch'));
   const inkScope=useMemo<TutorInkScope>(()=>({pathId,checkpointId,...(live?{ownerId:ownerId!,generation:generation!}:{profile:profile!})}),
     [live,ownerId,generation,profile,pathId,checkpointId]);
-  const ink=useTutorInk(inkScope,scratchEnabled);
-  const question=useDraft(draftKey+':question',live,true), context=useDraft(draftKey+':context',live)
+  const question=useDraft(draftKey+':question',live,true,inkScope,scratchEnabled), context=useDraft(draftKey+':context',live)
+  const ink=useTutorInk(inkScope,scratchEnabled,{keep:question.retainImages,visible:question.visibleInk});
+  useLayoutEffect(()=>{if(ink.ready)question.finishRestoringImages(ink.draft)},[ink.ready,ink.draft])
+  async function cleanupSubmittedInk(snapshots:readonly TutorComposerDraft[]) {
+    if(live)await retireClosedTutorImageHolds(draftKey+':question').catch(()=>{})
+    return ink.update(current=>cleanSubmittedInk(inkScope,current,snapshots,referencedImageIds(question.readPending()??'')),{latestStored:true});
+  }
   const followupDraft=useDraft(draftKey+':followup',live)
   function editQuestion(text:string,spans?:readonly TutorAcceptedSpan[],persistImmediately=false) {
-    if(followupDraft.text&&text.trim()!==question.text.trim())followupDraft.clearIfUnchanged(followupDraft.text)
+    if(followupDraft.text&&text.trim()!==question.text.trim())void followupDraft.clearIfUnchanged(followupDraft.text)
     return question.change(text,Boolean(page)&&!persistImmediately,spans)
   }
   const capturedQuestion=useRef(false);
@@ -311,6 +452,14 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     return ()=>{active=false;readVersion.current++;api?.close()}
   },[pathId,checkpointId,live,readOnly,ownerId,generation,refresh,connectionVersion])
   const activeApi=session?.api
+  async function clearReconciledStart(item:{operationId:string;text:string;acceptedSpans?:readonly TutorAcceptedSpan[];localExcerpt?:string;source?:TutorContextSelection;attachments?:readonly {id:string}[]}) {
+    const keepEditor=live&&!finishSubmission(item.operationId)
+    await Promise.all([
+      question.clearIfUnchanged(item.text,item.acceptedSpans??[],{keepEditor,submittedImages:item.attachments?.map(image=>image.id)}),
+      item.localExcerpt&&attachedLocal.clearIfUnchanged(item.localExcerpt,undefined,{keepEditor}),
+      item.source&&sourceDraft.clearIfUnchanged(JSON.stringify(item.source),undefined,{keepEditor}),
+    ])
+  }
   const processed=useRef<TutorThreadView|undefined>(undefined)
   useEffect(()=>{
     const thread=session?.thread
@@ -318,14 +467,10 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     if(live&&(!ownerId||generation===undefined||!tutorLocalScopeActive({ownerId,generation})))return
     processed.current=thread
     for(const item of thread.reconciled){
-      if(item.operation==='start'&&item.status==='submitted'){
-        question.clearIfUnchanged(item.text)
-        if(item.localExcerpt)attachedLocal.clearIfUnchanged(item.localExcerpt)
-        if(item.source)sourceDraft.clearIfUnchanged(JSON.stringify(item.source))
-      }
-      if(item.operation==='manual'&&['completed','already-completed'].includes(item.status)){
+      if(item.operation==='start'&&item.status==='submitted')void clearReconciledStart(item)
+      if(live&&item.operation==='manual'&&['completed','already-completed'].includes(item.status)){
         const key=draftKey+':reply:'+item.turnId
-        try {if(localStorage.getItem(key)===item.text)localStorage.removeItem(key)} catch {/* Keep the existing draft on failure. */}
+        void removeTutorDraftIf({ownerId:ownerId!,generation:generation!},key,saved=>saved===item.text).catch(()=>{})
       }
       if(item.status==='conflict'||item.status==='turn-pending')setError('A saved submission conflicted. Your draft was kept.')
     }
@@ -334,8 +479,8 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   useEffect(()=>{setGrant(undefined)},[pendingId])
   useEffect(()=>{
     if(!scratchEnabled||!ink.ready||!session)return;
-    const submitted=new Set(session.thread.turns.flatMap(turn=>turn.snapshot.attachments?.map(image=>image.id)??[]));
-    if(submitted.size)void ink.update(current=>removeSubmittedInk(current,submitted)).catch(()=>{});
+    const submitted=session.thread.turns.map(turn=>turn.snapshot).filter(snapshot=>snapshot.attachments?.length);
+    if(submitted.length)void cleanupSubmittedInk(submitted).catch(()=>{});
   },[scratchEnabled,session,ink.ready,ink.draft]);
   useEffect(()=>{
     if(!live||!activeApi)return
@@ -371,6 +516,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       return;
     }
     const body=text.trim()
+    const acceptedSpans=options.acceptedSpans??(text===question.text?question.spans:[])
     let retry:FollowupDraft|undefined
     try {
       const stored:FollowupDraft|null=JSON.parse(followupDraft.text||'null')
@@ -384,18 +530,17 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       if (!body || text.length>2000 || text.includes('□')) return
       const attempt=retry??{id:crypto.randomUUID(),turnId:waiting,body}
       const stored=JSON.stringify(attempt)
-      // A failed write still leaves the ID in memory. Require a durable ID before every send.
-      if(!followupDraft.change(stored)){setError('');return}
-      setSending({text:body,followupId:attempt.id,after:session.thread.head.lastSequence})
       setBusy(true);setError('')
       try {
+        // A failed write still leaves the ID in memory. Require a durable ID before every send.
+        if(!await followupDraft.change(stored))return
+        setSending({text:body,followupId:attempt.id,after:session.thread.head.lastSequence})
         const saved=await followupApi.add(attempt.turnId,attempt.id,attempt.body)
         ++followupRead.current
         setFollowups(list=>list.some(item=>item.id===saved.id)?list:[...list,saved])
-        question.clearIfUnchanged(text)
-        followupDraft.clearIfUnchanged(stored)
+        await Promise.all([question.clearIfUnchanged(text,acceptedSpans),followupDraft.clearIfUnchanged(stored)])
       } catch (err) {
-        if(err instanceof Error&&'code' in err&&err.code==='40001')followupDraft.clearIfUnchanged(stored)
+        if(err instanceof Error&&'code' in err&&err.code==='40001')await followupDraft.clearIfUnchanged(stored)
         setSending(undefined)
         await refresh(session.api).catch(()=>{})
         setError(err instanceof Error?err.message:'Your message was not saved. It is still in the box.')
@@ -422,8 +567,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       assertCurrent();
       const draft:TutorComposerDraft={
         question:text.trim()?text:IMAGE_ONLY_ANSWER,
-        ...((options.acceptedSpans ?? (text===question.text?question.spans:undefined))?.length &&
-          {acceptedSpans:options.acceptedSpans ?? question.spans}),
+        ...(acceptedSpans.length&&{acceptedSpans}),
         ...(!options.keepDraft&&timer?{answerMeta:timer.answer()}:{}),
         ...(attachments.length&&{attachments}),
         ...(local?.kind==='preview' ? {localExcerpt:addLocalTutorExcerpt(local)} : {}),
@@ -431,13 +575,18 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
           ...(!scope.sittingId && !options.keepDraft && attachedSource?[attachedSource]:[])],
       }
       const id=crypto.randomUUID(),sequence=session.thread.head.lastSequence
+      if(live&&!options.keepDraft)rememberSubmission(id)
       const result=session.thread.canConnect && connectorUrl && session.api.submitToConnector
         ? await session.api.submitToConnector(id,draft,sequence,connectorUrl)
         : await session.api.submit(id,draft,sequence)
       if(result.kind==='submitted' && !options.keepDraft) {
-        question.clearIfUnchanged(text);attachedLocal.clearIfUnchanged(attachedLocal.text);sourceDraft.clearIfUnchanged(sourceDraft.text)
-        if(hasImages)await ink.update(current=>removeSubmittedInk(current,new Set(attachments.map(image=>image.id)))).catch(()=>{})
+        await Promise.all([
+          question.clearIfUnchanged(text,draft.acceptedSpans??[],{submittedImages:attachments.map(image=>image.id)}),
+          attachedLocal.clearIfUnchanged(attachedLocal.text),sourceDraft.clearIfUnchanged(sourceDraft.text),
+        ])
+        if(hasImages)await cleanupSubmittedInk([draft]).catch(()=>{})
       }
+      if(live&&!options.keepDraft)finishSubmission(id)
       await refresh(session.api).catch(()=>setError('Question confirmed. Reconnect to refresh the conversation.'))
       if(result.kind!=='submitted')setError('The question was not saved. Your draft was kept.')
     } catch (err) {
@@ -564,7 +713,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   const contextControls=<div className="tutor-context">
       {excerpt&&<label className="tutor-context-check">
         <input type="checkbox" checked={Boolean(context.text)} disabled={busy}
-          onChange={e=>{question.flush();context.change(e.currentTarget.checked?'yes':'')}}/> Include this checkpoint’s objective
+          onChange={async e=>{const checked=e.currentTarget.checked;await question.flush();await context.change(checked?'yes':'')}}/> Include this checkpoint’s objective
       </label>}
       {Boolean(context.text)&&excerpt&&<p>{excerpt}</p>}
       {scope.sourceShort&&session?.api.previewSource&&<Disclosure label={'Add a page from '+scope.sourceShort}>
@@ -575,7 +724,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
             onClick={()=>void action(async()=>setSourcePreview(await session?.api.previewSource!(Number(sourcePage))))}>Preview page</Button>
         </div>
         {sourcePreview&&<section aria-label="Source excerpt preview"><p style={{whiteSpace:'pre-wrap'}}>{sourcePreview.excerpt}</p>
-          <Button disabled={busy} onClick={()=>{question.flush();sourceDraft.change(JSON.stringify(sourcePreview));setSourcePreview(undefined)}}>Add source excerpt</Button>
+          <Button disabled={busy} onClick={async()=>{await question.flush();await sourceDraft.change(JSON.stringify(sourcePreview));setSourcePreview(undefined)}}>Add source excerpt</Button>
         </section>}
       </Disclosure>}
       {attachedSource&&<section aria-label="Attached source excerpt"><p>{scope.sourceShort}, page {attachedSource.page}</p>
@@ -592,9 +741,9 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         {preview?.kind==='preview'&&<section aria-label="Local excerpt preview">
           <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{preview.text}</p>
           <Button disabled={busy} onClick={()=>setPreview(undefined)}>Cancel excerpt preview</Button>
-          <Button disabled={busy} onClick={()=>{
-            question.flush()
-            attachedLocal.change(addLocalTutorExcerpt(preview).text)
+          <Button disabled={busy} onClick={async()=>{
+            await question.flush()
+            await attachedLocal.change(addLocalTutorExcerpt(preview).text)
             setSelectedLocal('');setPreview(undefined)
           }}>Add local excerpt</Button>
         </section>}
@@ -614,11 +763,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       <p>A saved submission is waiting for confirmation.</p><p style={{whiteSpace:'pre-wrap'}}>{item.text}</p>
       <Button disabled={busy||Boolean(thread?.offline)} onClick={()=>void action(async()=>{
         const status=await session.api.retry?.(item.operationId)
-        if(status==='submitted'){
-          question.clearIfUnchanged(item.text)
-          if(item.localExcerpt)attachedLocal.clearIfUnchanged(item.localExcerpt)
-          if(item.source)sourceDraft.clearIfUnchanged(JSON.stringify(item.source))
-        }
+        if(status==='submitted'&&item.operation==='start')await clearReconciledStart(item)
         if(status==='unconfirmed')throw new Error('No saved receipt was found. Your submission is still kept on this device.')
         if(status==='conflict'||status==='turn-pending')throw new Error('The submission conflicted. Your draft was kept.')
       })}>{readOnly?'Check saved receipt':'Check and retry submission'}</Button>
@@ -757,9 +902,9 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     pendingStatus={!session&&savedThread?'Refreshing saved conversation…':recoveryOnly?'Offline · Saved conversation':!live?'Demo: import a reply to continue':claimed?'Replying…':'Waiting for '+clientName}
     status={<>{queueSaving?<p role="status">Saving queued answer…</p>:ink.draft.queuedText!==undefined&&<p role="status">{tutorInkIssue(ink.draft.queuedText,ink)?'Queued answer needs its images.':
       pending?'Answer queued. It will send after the tutor replies.':thread?.offline?'Answer queued. It will send when you reconnect.':'Answer queued.'}
-      <Button small disabled={readOnly||busy||!ink.ready} onClick={()=>{
+      <Button small disabled={readOnly||busy||!ink.ready} onClick={async()=>{
         const queued=ink.snapshot().draft.queuedText;
-        if(queued===undefined||!question.change(queued,false,ink.snapshot().draft.queuedAcceptedSpans))return;
+        if(queued===undefined||!await question.change(queued,false,ink.snapshot().draft.queuedAcceptedSpans))return;
         void ink.update(current=>({...current,queuedText:undefined,queuedAcceptedSpans:undefined})).catch(()=>{});
       }}>Keep as draft</Button>
     </p>}{statusControls}{session&&thread?.canSubmit===false&&!thread.offline&&!readOnly&&<p role="status">New tutor questions are currently paused.</p>}
@@ -840,8 +985,8 @@ function ReplyEditor({draftKey,live,busy,completed,readOnly=false,onConfirm}:{
       <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{preview.body}</p>
       <Button disabled={busy} onClick={()=>setPreview(undefined)}>Cancel import</Button>
       <Button disabled={busy||completed||readOnly} onClick={()=>{
-        void onConfirm(preview.body,preview.id).then(saved=>{
-          if(saved){draft.clearIfUnchanged(preview.body);setPreview(undefined)}
+        void onConfirm(preview.body,preview.id).then(async saved=>{
+          if(saved){await draft.clearIfUnchanged(preview.body);setPreview(undefined)}
         })
       }}>Confirm import</Button>
     </section>}

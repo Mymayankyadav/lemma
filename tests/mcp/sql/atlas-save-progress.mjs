@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
 import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
-const {fingerprint,legacyFingerprint}=await tsImport('../../../supabase/functions/_shared/adaptive/items.ts',import.meta.url);
+const {pairFingerprint,legacyFingerprint,fingerprint:strongFingerprint}=await tsImport('../../../supabase/functions/_shared/adaptive/items.ts',import.meta.url);
 const itemCases=JSON.parse(await readFile(new URL('../../fixtures/bug1812-item-fingerprints.json',import.meta.url),'utf8'));
 const owner='11111111-1111-1111-1111-111111111111',U=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [subject,project,cp,sess,cA,cB,otherSubject,cOther]=[1,2,3,4,5,6,7,8].map(U);
@@ -31,7 +31,8 @@ async function build(names){
  return {db,q};
 }
 const itemMigration='20261218022530_bug1812_item_fingerprints.sql';
-const before=all.filter(n=>n<'20261218'),A=await build(before),B=await build(all.filter(n=>n!==itemMigration));
+const identityMigration='20261218031239_n239_item_identity.sql';
+const before=all.filter(n=>n<'20261218'),A=await build(before),B=await build(all.filter(n=>n!==itemMigration&&n!==identityMigration));
 const call=async({q},payload)=>{await q('begin');try{const r=(await q('select public.save_progress($1,$2,$3,$4::jsonb) r',[owner,project,sess,JSON.stringify(payload)]))[0].r;
  const state={r,events:await q("select kind,body,outcome,hint_level from public.session_events order by id"),
   evidence:await q("select e.level,e.role,e.outcome,e.hint_level,e.novelty,e.kind,e.origin,e.confidence,c.slug,c.subject_id=$1 own_subject from public.evidence e left join public.concepts c on c.id=e.concept_id order by e.id",[subject]),
@@ -66,6 +67,7 @@ assert.equal(seeded.size,itemCases.length,'each shared case has its own legacy i
 assert.deepEqual(originalAttempts.map(e=>e.item_id),[seeded.get(originalKey).id,seeded.get(originalKey).id],
  'the pre-migration RPC reproduces the conflated item in issue #1812');
 await B.db.exec(await readFile(new URL(itemMigration,dir),'utf8'));
+await B.db.exec(await readFile(new URL(identityMigration,dir),'utf8'));
 assert.deepEqual(await itemHistory(B),legacyHistory,'applying the migration preserves the full item and evidence history');
 
 const events=[];
@@ -113,8 +115,8 @@ for(const [caseIndex,{name,groups,legacy,legacyGroup,baseKey,shapes}] of itemCas
  if(baseKey) assert.equal(key,baseKey,name);
  assert.ok(prompts.every(prompt=>legacyFingerprint(prompt)===key),name+' shares one base key');
 
- const writers=caseIndex%2===0 ? [fingerprint,legacyFingerprint] : [legacyFingerprint,fingerprint];
- for(const writer of writers) await savePrompts(B,prompts,writer);
+ const compatibilityWriters=caseIndex%2===0 ? [pairFingerprint,legacyFingerprint] : [legacyFingerprint,pairFingerprint];
+ for(const writer of compatibilityWriters) await savePrompts(B,prompts,writer);
  const evidence=await B.q(`
   select e.ctx->>'item' prompt,e.ctx->>'fp' fp,i.id,i.user_id,i.fingerprint,
    public.lemma_item_delimiter_shape(e.ctx->>'item') shape
@@ -152,6 +154,78 @@ const allWrites=async()=>({
 });
 const beforeRejectedSave=await allWrites();
 const rolledBackItem='Is zero in [0,10)?';
-await assert.rejects(saveItemEvents(B,[ev({item:rolledBackItem,fp:fingerprint(rolledBackItem)}),ev({kind:'bogus'})],{step:2}),/Invalid event kind/);
+await assert.rejects(saveItemEvents(B,[ev({item:rolledBackItem,fp:pairFingerprint(rolledBackItem)}),ev({kind:'bogus'})],{step:2}),/Invalid event kind/);
 assert.deepEqual(await allWrites(),beforeRejectedSave,'a later invalid event rolls back the item and linked writes');
 console.log('PASS BUG1812 shared item fingerprints across '+itemCases.length+' cases, including migration history, mixed writers, owner isolation, and rollback');
+
+// The current MCP writer carries both keys. SQL independently checks the digest,
+// preserving exact old identities without accepting a 32-bit/case-folded alias.
+for(const {groups} of itemCases){
+ for(const prompt of groups.flat()){
+  const [{fp}]=await B.q('select public.n239_item_identity($1) fp',[prompt]);
+  assert.equal(fp,await strongFingerprint(prompt),'JS/SQL strong identity: '+prompt);
+ }
+}
+const exactPrompt='Prove that $f$ is continuous.';
+const casePrompt='Prove that $F$ is continuous.';
+await savePrompts(B,[exactPrompt],legacyFingerprint);
+const [{id:originalId}]=await B.q('select id from public.items where user_id=$1 and fingerprint=$2',[owner,legacyFingerprint(exactPrompt)]);
+const currentEvent=async item=>ev({item,fp:pairFingerprint(item),item_identity:await strongFingerprint(item)});
+const [{last}]=await B.q('select max(session_event_id) last from public.evidence');
+for(const prompt of [exactPrompt,casePrompt,exactPrompt.replace('that ','that  '),casePrompt]){
+ await saveItemEvents(B,[await currentEvent(prompt)]);
+}
+const identityEvidence=await B.q('select item_id from public.evidence where user_id=$1 and session_event_id>$2 order by session_event_id',[owner,last]);
+assert.equal(identityEvidence[0].item_id,originalId,'a verified old item keeps its identity');
+assert.equal(identityEvidence[2].item_id,originalId,'a whitespace retry keeps that identity');
+assert.notEqual(identityEvidence[1].item_id,originalId,'a case-folded legacy key cannot alias a different question');
+assert.equal(identityEvidence[1].item_id,identityEvidence[3].item_id,'a current retry reuses its own strong identity');
+await savePrompts(B,[casePrompt],legacyFingerprint);
+const [{item_id:oldWriterId}]=await B.q('select item_id from public.evidence where user_id=$1 order by session_event_id desc limit 1',[owner]);
+assert.equal(oldWriterId,identityEvidence[1].item_id,'the old writer can find a current strong identity');
+const beforeBadIdentity=await allWrites();
+await assert.rejects(saveItemEvents(B,[{...await currentEvent(casePrompt),item_identity:await strongFingerprint(exactPrompt)}]),/Item identity does not match/);
+assert.deepEqual(await allWrites(),beforeBadIdentity,'a forged or mismatched digest rolls back all writes');
+console.log('PASS N239 strong identity parity, exact legacy reuse, case separation, mixed writers, and digest validation');
+
+for(const pair of [
+ [String.raw`Prove $A \leftarrow B$.`,String.raw`Prove $A \rightarrow B$.`],
+ [String.raw`Evaluate \quadruple x.`, 'Evaluate ruple x.'],
+]){
+ const keys=[];
+ for(const prompt of pair){
+  const [{fp}]=await B.q('select public.n239_item_identity($1) fp',[prompt]);
+  assert.equal(fp,await strongFingerprint(prompt),'JS/SQL TeX operator identity');
+  keys.push(fp);
+  await saveItemEvents(B,[await currentEvent(prompt)]);
+ }
+ assert.notEqual(keys[0],keys[1],'layout commands cannot erase a mathematical operator prefix');
+ const rows=await B.q('select item_id from public.evidence where user_id=$1 order by session_event_id desc limit 2',[owner]);
+ assert.notEqual(rows[0].item_id,rows[1].item_id,'different TeX operators retain their own attempt history');
+}
+console.log('PASS N239 TeX command boundaries through SQL item/evidence identity');
+
+// Exercise the current payload through the same deployed RPC, alongside both
+// prior wire versions. Mathematical case/punctuation stay conservative; the
+// explicit written-pair shapes and vector override still have one shared rule.
+const intervalIds=[];
+for(const form of ['[0,1]','(0,1)','[0,1)','(0,1]']){
+ const plain='Is zero in '+form+'?';
+ const layout=String.raw`Is zero in $\left${form[0]} 0,\,1\right${form.at(-1)}$?`;
+ for(const event of [await currentEvent(plain),await currentEvent(layout),ev({item:plain,fp:legacyFingerprint(plain)}),ev({item:plain,fp:pairFingerprint(plain)})]){
+  await saveItemEvents(B,[event]);
+ }
+ const ids=(await B.q('select item_id from public.evidence where user_id=$1 order by session_event_id desc limit 4',[owner])).map(row=>row.item_id);
+ assert.equal(new Set(ids).size,1,'current/legacy/pair writers reuse the same written interval '+form);
+ intervalIds.push(ids[0]);
+}
+assert.equal(new Set(intervalIds).size,4,'the current writer keeps all four written interval shapes distinct');
+assert.equal(intervalIds[0],seeded.get(originalKey).id,'the original closed interval retains its pre-migration identity');
+const vectorIds=[];
+for(const prompt of ['Find the magnitude of the vector [3,4].','Find the magnitude of the vector (3,4).']){
+ await saveItemEvents(B,[await currentEvent(prompt)]);
+ vectorIds.push((await B.q('select item_id from public.evidence where user_id=$1 order by session_event_id desc limit 1',[owner]))[0].item_id);
+}
+assert.equal(vectorIds[0],vectorIds[1],'the current writer retains the prompt-wide vector override');
+assert.equal(vectorIds[0],seeded.get(vectorKey).id,'the vector override reuses the seeded item');
+console.log('PASS current N239 payload with all written pair shapes, vector override, mixed writers, and seeded IDs');
