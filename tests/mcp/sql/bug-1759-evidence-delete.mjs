@@ -98,7 +98,22 @@ try{
   await db.exec("grant usage on schema auth to authenticated,service_role; grant execute on function auth.uid() to authenticated,service_role");
   const dir=new URL('../../../supabase/migrations/',import.meta.url);
   const names=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
-  for(const n of names)await db.exec(await readFile(new URL(n,dir),'utf8'));
+  // Replacement functions must retain exactly the existing callable contract.
+  const contracts=()=>q("select p.proname,pg_catalog.pg_get_function_identity_arguments(p.oid) args,pg_catalog.pg_get_function_result(p.oid) result,p.proacl::text acl,p.prosecdef,p.provolatile,p.proconfig,p.proowner from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('evidence_append_only','atlas_attempt_append_only','atlas_freeze_evidence','undo_action') order by p.proname");
+  for(const n of names){
+    const replacement=n==='20261222061760_bug1759_evidence_undo.sql';
+    const prior=replacement?await contracts():null;
+    await db.exec(await readFile(new URL(n,dir),'utf8'));
+    if(replacement){
+      assert.equal(prior.length,4);
+      assert.deepEqual(await contracts(),prior,'replacement signature, owner, grants and security configuration are unchanged');
+      for(const role of ['anon','authenticated','service_role']){
+        for(const fn of ['public.bug1759_link_delta(text,jsonb,jsonb)','public.bug1759_journal_link_inverse(text,jsonb,jsonb)']){
+          assert.equal((await one("select has_function_privilege($1,$2,'EXECUTE') ok",[role,fn])).ok,false,'private proof helper');
+        }
+      }
+    }
+  }
 
   const mine=await seed('a'),other=await seed('b');
   const before=await fact(mine.evidence),otherBefore=await fact(other.evidence);
@@ -127,10 +142,30 @@ try{
 
   // N239 intentionally protects concepts that still have learning evidence.
   await assert.rejects(preview(mine.owner,'concepts',mine.concept),/learning evidence or semantic links/);
-  await remove(mine.owner,'checkpoints',mine.checkpoint);
-  assert.deepEqual(await fact(mine.evidence),{...before,session_id:null,session_event_id:null,checkpoint_id:null});
+  // The analogous new checkpoint/item unlink paths must also remain reversible.
+  const sessionDetached={...before,session_id:null,session_event_id:null};
+  const checkpointBefore=await snapshot('checkpoints',mine.checkpoint);
+  const cpDelete=await remove(mine.owner,'checkpoints',mine.checkpoint);
+  const checkpointDetached={...sessionDetached,checkpoint_id:null};
+  assert.deepEqual(await fact(mine.evidence),checkpointDetached);
+  const cpUndo=await reverse(mine.owner,cpDelete.action);
+  assert.deepEqual(await snapshot('checkpoints',mine.checkpoint),checkpointBefore);
+  assert.deepEqual(await fact(mine.evidence),sessionDetached);
+  await reverse(mine.owner,cpUndo.action);
+  assert.equal(await snapshot('checkpoints',mine.checkpoint),undefined);
+  assert.deepEqual(await fact(mine.evidence),checkpointDetached);
+
+  const itemBefore=await snapshot('items',mine.item);
   await q('delete from public.items where user_id=$1 and id=$2',[mine.owner,mine.item]);
-  assert.deepEqual(await fact(mine.evidence),{...before,session_id:null,session_event_id:null,checkpoint_id:null,item_id:null});
+  const itemAction=Number((await one("select max(j.action_no) no from public.action_changes j join public.actions a on a.no=j.action_no where a.user_id=$1 and j.table_name='items' and j.op='delete' and j.row_pk->>'id'=$2",[mine.owner,mine.item])).no);
+  const itemDetached={...checkpointDetached,item_id:null};
+  assert.deepEqual(await fact(mine.evidence),itemDetached);
+  const itemUndo=await reverse(mine.owner,itemAction);
+  assert.deepEqual(await snapshot('items',mine.item),itemBefore);
+  assert.deepEqual(await fact(mine.evidence),checkpointDetached);
+  await reverse(mine.owner,itemUndo.action);
+  assert.equal(await snapshot('items',mine.item),undefined);
+  assert.deepEqual(await fact(mine.evidence),itemDetached);
 
   // Preserve the old no-evidence Undo/Redo path, including its event.
   const controlEvent=(await one("insert into public.session_events(user_id,session_id,kind,body) values($1,$2,'note','No evidence') returning id",[mine.owner,mine.sibling])).id;
@@ -151,6 +186,8 @@ try{
   await sessionCycle(other,attemptId,mine.owner);
   assert.deepEqual(await fact(other.evidence),{...otherBefore,session_id:null,session_event_id:null});
   await assert.rejects(q("update public.evidence set outcome='fail' where id=$1",[other.evidence]),/append-only|frozen/);
+  const cutoverControlEvent=(await one("insert into public.session_events(user_id,session_id,kind,body) values($1,$2,'note','No evidence after cutover') returning id",[other.owner,other.sibling])).id;
+  await sessionCycle({owner:other.owner,session:other.sibling,event:cutoverControlEvent},null,mine.owner);
 
   // Owner visibility and direct browser mutation restrictions remain unchanged.
   await q("select set_config('test.uid',$1,false)",[mine.owner]);
