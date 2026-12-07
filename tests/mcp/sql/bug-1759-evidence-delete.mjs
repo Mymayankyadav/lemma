@@ -21,9 +21,59 @@ const remove=async(owner,table,id)=>{
     "select public.mcp_commit($1,'delete','other','Delete with evidence',$2::jsonb) r",
     [owner,JSON.stringify([{op:'delete',table,where:{id},expectedScope:scope.token}])])).r);
 };
-const fact=async id=>(await one(
-  "select to_jsonb(e)-array['version','updated_at','updated_source'] r from public.evidence e where id=$1",
+const snapshot=async(table,id)=>(await one(
+  "select to_jsonb(e)-array['version','updated_at','updated_source'] r from public."+table+" e where id=$1",
   [id]))?.r;
+const fact=id=>snapshot('evidence',id);
+// The MCP Undo command invokes this RPC in mcp_commit; Redo undoes its inverse.
+const reverse=(owner,action)=>service(async()=>(await one(
+  "select public.mcp_commit($1,'undo','other','Undo with evidence',$2::jsonb) r",
+  [owner,JSON.stringify([{op:'rpc',fn:'undo_action',args:{p_no:action,p_force:false}}])])).r);
+const actionLink=async action=>(await one('select undone_by from public.actions where no=$1',[action])).undone_by;
+
+async function sessionCycle(fixture,attemptId,foreignOwner){
+  const {owner,session,event,evidence}=fixture;
+  const originalSession=await snapshot('sessions',session);
+  const originalEvent=await snapshot('session_events',event);
+  const originalEvidence=evidence?await fact(evidence):undefined;
+  const originalAttempt=attemptId?await snapshot('attempts',attemptId):undefined;
+  assert.ok(originalSession&&originalEvent);
+  const detached=async()=>{
+    assert.equal(await snapshot('sessions',session),undefined,'session deleted');
+    assert.equal(await snapshot('session_events',event),undefined,'event cascaded');
+    if(evidence)assert.deepEqual(await fact(evidence),{...originalEvidence,session_id:null,session_event_id:null});
+    // Atlas keeps the event identity without an event FK, but clears the session FK.
+    if(attemptId)assert.deepEqual(await snapshot('attempts',attemptId),{...originalAttempt,session_id:null});
+  };
+  const deletion=await remove(owner,'sessions',session);
+  assert.ok(deletion.action,'delete is journalled');
+  await detached();
+  if(foreignOwner)await assert.rejects(reverse(foreignOwner,deletion.action),/not yours/i);
+  const undone=await reverse(owner,deletion.action);
+  assert.ok(undone.action,'Undo is journalled');
+  assert.equal(String(await actionLink(deletion.action)),String(undone.action));
+  assert.deepEqual(await snapshot('sessions',session),originalSession,'Undo restores exact session');
+  assert.deepEqual(await snapshot('session_events',event),originalEvent,'Undo restores exact event');
+  if(evidence)assert.deepEqual(await fact(evidence),originalEvidence,'Undo restores both evidence links, not its content');
+  if(attemptId)assert.deepEqual(await snapshot('attempts',attemptId),originalAttempt,'Undo restores exact Atlas attempt');
+  // A caller can set lemma.tool, but cannot fabricate the in-flight journal link.
+  await q("select set_config('lemma.tool','undo',false)");
+  try{
+    if(evidence){
+      await assert.rejects(q('update public.evidence set session_id=null where id=$1',[evidence]),/append-only|frozen/);
+      await assert.rejects(q("update public.evidence set outcome='fail' where id=$1",[evidence]),/append-only|frozen/);
+    }
+    if(attemptId){
+      await assert.rejects(q('update public.attempts set session_id=null where id=$1',[attemptId]),/append-only/);
+      await assert.rejects(q("update public.attempts set legacy_outcome='fail' where id=$1",[attemptId]),/append-only/);
+    }
+  }finally{await q("select set_config('lemma.tool','',false)");}
+  const redo=await reverse(owner,undone.action);
+  assert.ok(redo.action,'Redo is journalled');
+  assert.equal(await actionLink(deletion.action),null);
+  assert.equal(String(await actionLink(undone.action)),String(redo.action));
+  await detached();
+}
 
 async function seed(secret){
   const [owner,subject,project,checkpoint,concept,item,session,sibling]=Array.from({length:8},randomUUID);
@@ -68,10 +118,7 @@ try{
 
   // The current public MCP path uses an owner-bound preview token before deletion.
   await assert.rejects(preview(mine.owner,'sessions',other.session),/changed or not found/);
-  const receipt=await remove(mine.owner,'sessions',mine.session);
-  assert.ok(receipt.action,'the deletion is journalled');
-  assert.equal((await q('select id from public.sessions where id=$1',[mine.session])).length,0);
-  assert.equal((await q('select id from public.session_events where id=$1',[mine.event])).length,0);
+  await sessionCycle(mine,null,other.owner);
   assert.equal((await q('select id from public.sessions where id=$1',[mine.sibling])).length,1);
   assert.deepEqual(await fact(mine.evidence),{...before,session_id:null,session_event_id:null},'the observation survives, only its deleted links clear');
   assert.deepEqual(await fact(other.evidence),otherBefore,'another owner is untouched');
@@ -85,9 +132,23 @@ try{
   await q('delete from public.items where user_id=$1 and id=$2',[mine.owner,mine.item]);
   assert.deepEqual(await fact(mine.evidence),{...before,session_id:null,session_event_id:null,checkpoint_id:null,item_id:null});
 
-  // Legacy observations can remain after Atlas cutover, and must still detach.
+  // Preserve the old no-evidence Undo/Redo path, including its event.
+  const controlEvent=(await one("insert into public.session_events(user_id,session_id,kind,body) values($1,$2,'note','No evidence') returning id",[mine.owner,mine.sibling])).id;
+  await sessionCycle({owner:mine.owner,session:mine.sibling,event:controlEvent},null,other.owner);
+
+  // Migrate real legacy evidence into Atlas attempts; keep the historical row.
+  await service(()=>q('select public.atlas_v2_migrate($1::jsonb)',[JSON.stringify({owner:other.owner,dry_run:false})]));
+  const attemptId=(await one('select id from public.attempts where user_id=$1 and source_evidence_id=$2',[other.owner,other.evidence])).id;
   await q('update public.settings set atlas_migrated_at=now() where user_id=$1',[other.owner]);
-  await remove(other.owner,'sessions',other.session);
+  const attemptBefore=await snapshot('attempts',attemptId);
+  assert.equal(attemptBefore.session_id,other.session);
+  // The old nested-trigger blanket bypass on attempts must not permit arbitrary edits.
+  await db.exec("create temp table bug1759_attempt_probe(attempt_id bigint,edit_content boolean)");
+  await db.exec("create function pg_temp.bug1759_attempt_probe_edit() returns trigger language plpgsql as $probe$ begin if new.edit_content then update public.attempts set legacy_outcome='fail' where id=new.attempt_id; else update public.attempts set session_id=null where id=new.attempt_id; end if; return new; end $probe$");
+  await db.exec("create trigger bug1759_attempt_probe_edit before insert on bug1759_attempt_probe for each row execute function pg_temp.bug1759_attempt_probe_edit()");
+  for(const edit of [true,false])await assert.rejects(q('insert into bug1759_attempt_probe values($1,$2)',[attemptId,edit]),/append-only/);
+  assert.deepEqual(await snapshot('attempts',attemptId),attemptBefore);
+  await sessionCycle(other,attemptId,mine.owner);
   assert.deepEqual(await fact(other.evidence),{...otherBefore,session_id:null,session_event_id:null});
   await assert.rejects(q("update public.evidence set outcome='fail' where id=$1",[other.evidence]),/append-only|frozen/);
 
@@ -98,5 +159,5 @@ try{
     assert.deepEqual((await q('select id from public.evidence order by id')).map(r=>String(r.id)),[String(mine.evidence)]);
     assert.deepEqual(await one("select has_table_privilege('authenticated','public.evidence','UPDATE') u,has_table_privilege('authenticated','public.evidence','DELETE') d"),{u:false,d:false});
   }finally{await db.exec('reset role');}
-  console.log('PASS BUG1759: session/event, checkpoint and item cleanup; immutable owner evidence');
+  console.log('PASS BUG1759: session/event delete, Undo, Redo before/after Atlas, no-evidence control; immutable owner evidence');
 }finally{await db.close();}
