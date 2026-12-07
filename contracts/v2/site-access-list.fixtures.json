@@ -1,0 +1,148 @@
+{
+  "valid": [
+    {
+      "sites": []
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://reading.fixture.invalid",
+          "source": "installed",
+          "level": "read-only",
+          "duration": "installed",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": null,
+          "status": "active"
+        },
+        {
+          "origin": "https://everyday.fixture.invalid",
+          "source": "granted",
+          "level": "everyday",
+          "duration": "until-revoked",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": "grant-fixture",
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://reading.fixture.invalid",
+          "source": "installed",
+          "level": "transaction",
+          "duration": "installed",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": null,
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://everyday.fixture.invalid",
+          "source": "granted",
+          "level": "read-only",
+          "duration": "session",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": "grant-fixture",
+          "status": "revoking"
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "sites": [
+        {
+          "origin": "https://reading.fixture.invalid",
+          "source": "installed",
+          "level": "read-only",
+          "duration": "installed",
+          "grant_id": null,
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://everyday.fixture.invalid",
+          "source": "granted",
+          "level": "allow-all",
+          "duration": "until-revoked",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": "grant-fixture",
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://reading.fixture.invalid",
+          "source": "chat",
+          "level": "read-only",
+          "duration": "installed",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": null,
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://reading.fixture.invalid",
+          "source": "installed",
+          "level": "read-only",
+          "duration": "installed",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": null,
+          "status": "revoked"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://reading.fixture.invalid",
+          "source": "installed",
+          "level": "read-only",
+          "duration": "installed",
+          "since": "yesterday",
+          "grant_id": null,
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://reading.fixture.invalid?query=1",
+          "source": "installed",
+          "level": "read-only",
+          "duration": "installed",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": null,
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://reading.fixture.invalid",
+          "source": "installed",
+          "level": "read-only",
+          "duration": "installed",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": null,
+          "status": "active",
+          "approve": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/site-access-revoke.schema.json",
+  "title": "SiteAccessRevokeInput",
+  "type": "object",
+  "properties": {
+    "target": {
+      "$ref": "https://schemas.lemma.invalid/life/v2/site-access-revoke.schema.json#/$defs/Target"
+    },
+    "revoked_from": {
+      "$ref": "https://schemas.lemma.invalid/life/v2/site-access-revoke.schema.json#/$defs/RevokedFrom"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "target",
+    "revoked_from"
+  ],
+  "$defs": {
+    "Target": {
+      "title": "SiteAccessRevokeTarget",
+      "oneOf": [
+        {
+          "title": "SiteAccessGrantTarget",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "grant"
+            },
+            "grant_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/GrantId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "grant_id"
+          ]
+        },
+        {
+          "title": "SiteAccessInstalledTarget",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "installed"
+            },
+            "origin": {
+              "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "origin"
+          ]
+        }
+      ]
+    },
+    "RevokedFrom": {
+      "title": "SiteAccessRevokedFrom",
+      "type": "string",
+      "enum": [
+        "phone",
+        "web",
+        "ipad"
+      ]
+    },
+    "Args": {
+      "title": "SiteAccessRevokeArguments",
+      "type": "object",
+      "properties": {
+        "operation_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "target": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-revoke.schema.json#/$defs/Target"
+        },
+        "revoked_from": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-revoke.schema.json#/$defs/RevokedFrom"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "target",
+        "revoked_from"
+      ]
+    },
+    "Result": {
+      "title": "SiteAccessRevokeResult",
+      "type": "object",
+      "properties": {
+        "operation_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "status": {
+          "title": "SiteAccessRevokeStatus",
+          "type": "string",
+          "enum": [
+            "revoking",
+            "revoked"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "status"
+      ]
+    },
+    "DeviceCommand": {
+      "title": "SiteAccessRevokeDeviceCommand",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "site-access-revoke"
+        },
+        "protocol_version": {
+          "const": 2
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "issued_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "expires_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "correlation_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "args": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-revoke.schema.json#/$defs/Args"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "protocol_version",
+        "command_id",
+        "device_id",
+        "issued_at",
+        "expires_at",
+        "correlation_id",
+        "args"
+      ]
+    },
+    "DeviceResult": {
+      "title": "SiteAccessRevokeDeviceResult",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "result": {
+          "title": "SiteAccessRevokeAcknowledgment",
+          "type": "object",
+          "properties": {
+            "operation_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "status": {
+              "const": "revoked"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation_id",
+            "status"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "command_id",
+        "completed_at",
+        "result"
+      ]
+    }
+  }
+}

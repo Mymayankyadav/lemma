@@ -1,0 +1,239 @@
+{
+  "valid": [
+    {
+      "target": {
+        "kind": "grant",
+        "grant_id": "grant-fixture"
+      },
+      "revoked_from": "phone"
+    },
+    {
+      "target": {
+        "kind": "grant",
+        "grant_id": "grant-fixture"
+      },
+      "revoked_from": "web"
+    },
+    {
+      "target": {
+        "kind": "grant",
+        "grant_id": "grant-fixture"
+      },
+      "revoked_from": "ipad"
+    },
+    {
+      "target": {
+        "kind": "installed",
+        "origin": "https://reading.fixture.invalid"
+      },
+      "revoked_from": "phone"
+    },
+    {
+      "target": {
+        "kind": "installed",
+        "origin": "https://reading.fixture.invalid"
+      },
+      "revoked_from": "web"
+    },
+    {
+      "target": {
+        "kind": "installed",
+        "origin": "https://reading.fixture.invalid"
+      },
+      "revoked_from": "ipad"
+    }
+  ],
+  "invalid": [
+    {
+      "target": {
+        "kind": "grant",
+        "grant_id": "Upper"
+      },
+      "revoked_from": "web"
+    },
+    {
+      "target": {
+        "kind": "grant",
+        "grant_id": "grant-fixture",
+        "origin": "https://reading.fixture.invalid"
+      },
+      "revoked_from": "web"
+    },
+    {
+      "target": {
+        "kind": "installed",
+        "origin": "https://reading.fixture.invalid\n"
+      },
+      "revoked_from": "web"
+    },
+    {
+      "target": {
+        "kind": "grant"
+      },
+      "revoked_from": "web"
+    },
+    {
+      "target": {
+        "kind": "grant",
+        "grant_id": "grant-fixture"
+      },
+      "revoked_from": "chat"
+    },
+    {
+      "target": {
+        "kind": "grant",
+        "grant_id": "grant-fixture"
+      },
+      "revoked_from": "web",
+      "level": "everyday"
+    }
+  ],
+  "validResults": [
+    {
+      "operation_id": "00000000-0000-4000-8000-000000000105",
+      "status": "revoking"
+    },
+    {
+      "operation_id": "00000000-0000-4000-8000-000000000105",
+      "status": "revoked"
+    }
+  ],
+  "invalidResults": [
+    {
+      "operation_id": "00000000-0000-4000-8000-000000000105",
+      "status": "granted"
+    },
+    {
+      "status": "revoked"
+    }
+  ],
+  "validCommands": [
+    {
+      "kind": "site-access-revoke",
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "device_id": "00000000-0000-4000-8000-000000000104",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "correlation_id": "fixture-revoke",
+      "args": {
+        "operation_id": "00000000-0000-4000-8000-000000000105",
+        "target": {
+          "kind": "grant",
+          "grant_id": "grant-fixture"
+        },
+        "revoked_from": "web"
+      }
+    },
+    {
+      "kind": "site-access-revoke",
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "device_id": "00000000-0000-4000-8000-000000000104",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "correlation_id": "fixture-revoke",
+      "args": {
+        "operation_id": "00000000-0000-4000-8000-000000000105",
+        "target": {
+          "kind": "installed",
+          "origin": "https://reading.fixture.invalid"
+        },
+        "revoked_from": "ipad"
+      }
+    }
+  ],
+  "invalidCommands": [
+    {
+      "kind": "site-access-revoke",
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "device_id": "00000000-0000-4000-8000-000000000104",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "correlation_id": "fixture-revoke",
+      "args": {
+        "operation_id": "00000000-0000-4000-8000-000000000105",
+        "target": {
+          "kind": "grant",
+          "grant_id": "grant-fixture"
+        },
+        "revoked_from": "web"
+      },
+      "session_id": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "kind": "site-access-revoke",
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "device_id": "00000000-0000-4000-8000-000000000104",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "correlation_id": "fixture-revoke",
+      "args": {
+        "target": {
+          "kind": "grant",
+          "grant_id": "grant-fixture"
+        },
+        "revoked_from": "web"
+      }
+    },
+    {
+      "kind": "site-access-request",
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "device_id": "00000000-0000-4000-8000-000000000104",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "correlation_id": "fixture-revoke",
+      "args": {
+        "operation_id": "00000000-0000-4000-8000-000000000105",
+        "target": {
+          "kind": "grant",
+          "grant_id": "grant-fixture"
+        },
+        "revoked_from": "web"
+      }
+    }
+  ],
+  "validDeviceResults": [
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "operation_id": "00000000-0000-4000-8000-000000000105",
+        "status": "revoked"
+      }
+    }
+  ],
+  "invalidDeviceResults": [
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "operation_id": "00000000-0000-4000-8000-000000000105",
+        "status": "revoking"
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "status": "revoked"
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "00000000-0000-4000-8000-000000000103",
+      "completed_at": "2026-12-07T00:00:05Z",
+      "result": {
+        "operation_id": "00000000-0000-4000-8000-000000000105",
+        "status": "revoked",
+        "grant_id": "other"
+      }
+    }
+  ]
+}

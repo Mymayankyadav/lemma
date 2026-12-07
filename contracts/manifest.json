@@ -88,6 +88,20 @@
           "schema": "v2/device-lookup-command.schema.json",
           "fixtures": "v2/device-lookup-command.fixtures.json",
           "result": "#/$defs/Result"
+        },
+        {
+          "schema": "v2/site-access-request.schema.json",
+          "fixtures": "v2/site-access-request.fixtures.json",
+          "result": "#/$defs/Result"
+        },
+        {
+          "schema": "v2/site-access-revoke.schema.json",
+          "fixtures": "v2/site-access-revoke.fixtures.json",
+          "result": "#/$defs/Result"
+        },
+        {
+          "schema": "v2/site-access-list.schema.json",
+          "fixtures": "v2/site-access-list.fixtures.json"
         }
       ]
     }

@@ -851,6 +851,174 @@ export type ShortLabel = string
 
 export type ShortSummary = string
 
+export type SiteAccessDuration = "session" | "until-revoked"
+
+export interface SiteAccessEntry {
+  readonly origin: SiteAccessExactOrigin
+  readonly source: SiteAccessSource
+  readonly level: SiteAccessListedLevel
+  readonly duration: SiteAccessListedDuration
+  readonly since: UtcTimestamp
+  readonly grant_id: string | null
+  readonly status: SiteAccessState
+}
+
+export type SiteAccessExactOrigin = string
+
+export type SiteAccessGrantId = string
+
+export interface SiteAccessGrantProof {
+  readonly statement: string
+  readonly signature_base64: SiteAccessSignature
+  readonly passkey_signature_base64: SiteAccessSignature
+  readonly approval_key_id: OpaqueRef
+}
+
+export interface SiteAccessGrantTarget {
+  readonly kind: "grant"
+  readonly grant_id: SiteAccessGrantId
+}
+
+export interface SiteAccessGranted {
+  readonly request_id: WireUuid
+  readonly status: "granted"
+  readonly level: SiteAccessLevel
+  readonly duration: SiteAccessDuration
+  readonly grant_id: SiteAccessGrantId
+}
+
+export interface SiteAccessInstalledTarget {
+  readonly kind: "installed"
+  readonly origin: SiteAccessExactOrigin
+}
+
+export type SiteAccessLevel = "read-only" | "everyday"
+
+export interface SiteAccessList {
+  readonly sites: ReadonlyArray<SiteAccessEntry>
+}
+
+export type SiteAccessListedDuration = "installed" | "session" | "until-revoked"
+
+export type SiteAccessListedLevel = "read-only" | "everyday" | "transaction"
+
+export interface SiteAccessPending {
+  readonly request_id: WireUuid
+  readonly status: "pending"
+}
+
+export interface SiteAccessPhoneGranted {
+  readonly request_id: WireUuid
+  readonly status: "granted"
+  readonly level: SiteAccessLevel
+  readonly duration: SiteAccessDuration
+  readonly grant_id: SiteAccessGrantId
+  readonly proof: SiteAccessGrantProof
+}
+
+export interface SiteAccessPhoneRefused {
+  readonly request_id: WireUuid
+  readonly status: "refused"
+  readonly reason: SiteAccessRefusal
+}
+
+export type SiteAccessRefusal = "declined" | "timeout" | "never-ask" | "invalid"
+
+export interface SiteAccessRefused {
+  readonly request_id: WireUuid
+  readonly status: "refused"
+  readonly reason: SiteAccessRefusal
+}
+
+export interface SiteAccessRequestArguments {
+  readonly request_id: WireUuid
+  readonly origin: SiteAccessExactOrigin
+  readonly level: SiteAccessLevel
+  readonly reason: string
+}
+
+export interface SiteAccessRequestDeviceCommand {
+  readonly kind: "site-access-request"
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly device_id: WireUuid
+  readonly issued_at: UtcTimestamp
+  readonly expires_at: UtcTimestamp
+  readonly correlation_id: OpaqueRef
+  readonly session_id: WireUuid
+  readonly args: SiteAccessRequestArguments
+}
+
+export interface SiteAccessRequestDeviceResult {
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly completed_at: UtcTimestamp
+  readonly result: SiteAccessRequestPhoneResult
+}
+
+export interface SiteAccessRequestInput {
+  readonly session: WireUuid
+  readonly request_id: WireUuid
+  readonly origin: SiteAccessExactOrigin
+  readonly level: SiteAccessLevel
+  readonly reason: string
+}
+
+export type SiteAccessRequestPhoneResult = SiteAccessPhoneGranted | SiteAccessPhoneRefused
+
+export type SiteAccessRequestResult = SiteAccessPending | SiteAccessGranted | SiteAccessRefused
+
+export interface SiteAccessRevokeAcknowledgment {
+  readonly operation_id: WireUuid
+  readonly status: "revoked"
+}
+
+export interface SiteAccessRevokeArguments {
+  readonly operation_id: WireUuid
+  readonly target: SiteAccessRevokeTarget
+  readonly revoked_from: SiteAccessRevokedFrom
+}
+
+export interface SiteAccessRevokeDeviceCommand {
+  readonly kind: "site-access-revoke"
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly device_id: WireUuid
+  readonly issued_at: UtcTimestamp
+  readonly expires_at: UtcTimestamp
+  readonly correlation_id: OpaqueRef
+  readonly args: SiteAccessRevokeArguments
+}
+
+export interface SiteAccessRevokeDeviceResult {
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly completed_at: UtcTimestamp
+  readonly result: SiteAccessRevokeAcknowledgment
+}
+
+export interface SiteAccessRevokeInput {
+  readonly target: SiteAccessRevokeTarget
+  readonly revoked_from: SiteAccessRevokedFrom
+}
+
+export interface SiteAccessRevokeResult {
+  readonly operation_id: WireUuid
+  readonly status: SiteAccessRevokeStatus
+}
+
+export type SiteAccessRevokeStatus = "revoking" | "revoked"
+
+export type SiteAccessRevokeTarget = SiteAccessGrantTarget | SiteAccessInstalledTarget
+
+export type SiteAccessRevokedFrom = "phone" | "web" | "ipad"
+
+export type SiteAccessSignature = string
+
+export type SiteAccessSource = "installed" | "granted"
+
+export type SiteAccessState = "active" | "revoking"
+
 export interface SiteRecipe {
   readonly recipe_id: OpaqueRef
   readonly version: number
