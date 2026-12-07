@@ -8,6 +8,22 @@
 | [OS-L18](OS-L18.md) | Browser command relay, snapshot references, Drive push, attach expiry and signed partial-action receipts during handover |
 | [OS-L21](OS-L21.md) | Source-bound approval windows, bounded tasks, budget, safe concurrent Forget and untrusted result projection |
 
+### Main merge after BUG2028 · 7 December 2026
+
+Continued PR #1991 from `43f1291a7de39281cf7c493a85c843f06a858a0d` and merged `origin/main` at `4786de60308177cfa45e282560ae340432d526a5`. This includes the [BUG2028 fix in PR #2029](https://github.com/Mymayankyadav/lemma/pull/2029), the merged Reader connector in #2006 and main's CI rule updates. The merge completed without conflicts; the shared MCP entry point preserves both the Life routes and the Reader connector. The incoming Crash Plan test matches main, and the OS-L19 fixed-shape tightening and signed replay regression remains included.
+
+Checks on the merged tree:
+
+- `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=3` passed all 753 files: 6,341 tests passed and one existing test was skipped. This includes Security, Site rules, A9 signature/replay, Reader plans, Reader MCP discovery/tools/PDF, CI guards and migration-version checks.
+- The complete `tests/e2e/reader-crash-plan.spec.ts` passed all 39 cases with one worker and retries disabled, including both BUG2028 create-retry scenarios and both old-answer-receipt variants. The scratch Playwright configuration imports the repository configuration, preserves the assertions and standard timeouts, and serves the completed production build with Chromium 153.0.8010.0. The first attempt exposed the isolated runtime's `--single-process` context-closure failure; removing that launcher flag fixed three sequential context checks and the full unchanged spec.
+- `node --test tests/mcp/life/{profile,browser,device-result,lookup}.test.mjs` passed 47 tests. `node --experimental-transform-types --test tests/node/reader-plan.test.mjs tests/node/reader-plan-data.test.mjs` passed 98 tests.
+- The Reader SQL suites `reader-connector.mjs`, `reader-connector-metadata.mjs`, `reader-connector-upgrade.mjs` and `reader-figure-storage-limit.mjs` passed using a scratch installation of PGlite 0.5.13. They replay the merged migration history and cover grants, metadata, upgrade/undo and figure-size boundaries.
+- The normal production build with the repository's E2E flag overrides passed, including typecheck, PWA verification and asset lint. `node scripts/ci/lint.mjs` passed for 3,150 files; `node tests/mcp/reader-figure-bundle.mjs`, `npm run contracts:gen -- --check` and both whitespace checks passed. The browser and SQL runtimes were installed outside the application; its dependency manifests are unchanged.
+
+The Docker-backed GoTrue/PostgreSQL Life suites and Deno Reader wire suite were not run locally because those runtimes are unavailable. The existing CI gates remain in place.
+
+Self-review: 1 round; findings fixed per round: 0; last round: no blocking finding under H1–H4. The fresh review checked the full diff against main, the combined entry point, exact parity for main's incoming files and all 291 unique migration versions. Nothing left for this merge continuation.
+
 ### CI continuation · 7 December 2026
 
 Continued PR #1991 from `643d936e37434a974fd1432a83b93788495bd386` and merged `origin/main` at `80d025e06b0b0b5e39c9139718e1526d96916c95` in merge commit `c12fcf4a5ae52d57b5c2900f3cd2aec5288c6b67`. This takes the already-merged [incident #2023 fix, PR #2024](https://github.com/Mymayankyadav/lemma/pull/2024). The incoming Reader implementation and regression test match main byte for byte. The existing fixed-position design-lint assertion is unchanged.

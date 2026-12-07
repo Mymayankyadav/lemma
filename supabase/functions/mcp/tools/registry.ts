@@ -2,6 +2,9 @@
 // All table identifiers come from service-only lemma_command_resources, never
 // from caller-supplied table/function names. Context.userId comes from auth.
 import type {Context} from '../db.ts';
+import {isReaderResource,READER_OPERATIONS} from '../../_shared/reader-connector.ts';
+import {READER_READS} from '../reader-read.ts';
+import {readerFigureSchema} from '../../_shared/reader-figure.generated.ts';
 
 const RESOURCE=/^[a-z][a-z0-9_]{0,60}$/;
 // Incident #1402: registered write-fields are command payload keys, and two registered commands use camelCase
@@ -85,7 +88,7 @@ async function metadata(c:Context,resource:string):Promise<Meta>{
  if(!data)throw Error('Unknown or disabled registered resource');
  return readSchema(data as RecordMap);
 }
-export async function registeredResources(c:Context):Promise<string>{
+export async function registeredResources(c:Context,reader=false):Promise<string>{
  if(!c.userId)throw Error('Authenticated owner required');
  const {data,error}=await c.db.from('lemma_command_resources')
   .select('resource,mcp_ok,schema').eq('mcp_ok',true)
@@ -98,6 +101,7 @@ export async function registeredResources(c:Context):Promise<string>{
  // One malformed registry row must not fail the whole listing: list the good rows and name the bad ones.
  const resources:Meta[]=[];const skipped:{resource:string;reason:string}[]=[];
  for(const x of data as RecordMap[]){
+  if(typeof x.resource==='string'&&isReaderResource(x.resource))continue;
   try{
    const meta=readSchema(x);
    const extra=SAVED_TIME_OPERATIONS[meta.resource];
@@ -108,7 +112,23 @@ export async function registeredResources(c:Context):Promise<string>{
  }
  // Nothing valid to list is still an error (a lone malformed row is not hidden); otherwise the good rows are listed.
  if(!resources.length&&skipped.length)throw Error(skipped[0].reason);
- return JSON.stringify(skipped.length?{resources,skipped}:{resources});
+ return JSON.stringify({resources,...(skipped.length?{skipped}:{}),...(reader?{
+  reader:{reads:[...READER_READS,'reader_next'],commands:READER_OPERATIONS,
+   patchFields:{
+    reader_layers:['source_id','layer','body','structure_version','refs','handoff'],
+    reader_figures:['source_id','section_id','anchor','spec','caption'],
+    reader_checks:['source_id','section_id or plan_id and block_id','questions'],
+    reader_plans:['source_id','goal','ends_at','minutes','blocks','exam_id'],
+    reader_turns:['handoff','claimId','generation','answer','refs','figure','check']
+   },
+   anchor:{exact:'quote or empty with page or offsets',prefix:'up to 64 characters',suffix:'up to 64 characters',page:'optional'},
+   question:{id:'string',kind:'mcq|msq|short',prompt:'string',options:'2–8 distinct nonempty strings for every kind',
+    answer:'one option for mcq, distinct options for msq, or free text for short',explanation:'string',anchor:'quote anchor'},
+   planBlock:{id:'string',title:'string',section_ids:'UUIDs',minutes:'positive integer',
+    state:'todo|doing|done|skipped',check_id:'optional UUID'},
+   figureLimit:{bytes:65536,measure:'UTF-8 bytes of PostgreSQL jsonb::text, including separator spaces',appliesTo:['spec','figure']},
+   figureV1:readerFigureSchema}
+ }: {})});
 }
 const safeLike=(s:string)=>s.replace(/[\\%_]/g,'\\$&');
 function pageLimit(raw:unknown,mode:GenericMode):number{
@@ -185,6 +205,7 @@ export async function readRegisteredResource(c:Context,args:GenericReadArgs,mode
  if(['owner','ownerId','user_id','userId'].some(k=>k in raw))
   throw Error('Registered reads use authenticated owner; omit owner arguments');
  const resource=(mode==='get'?args.what:args.resource)??'';
+ if(isReaderResource(resource))throw Error('Use the reader selectors listed by get(what=resources).');
  const info=await metadata(c,resource);
  // review_corrections names a command, not a table. Its exact read has a
  // dedicated owner-bound snapshot so schedule and version cannot drift apart.
