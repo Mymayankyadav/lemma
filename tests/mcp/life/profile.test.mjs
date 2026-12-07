@@ -105,7 +105,10 @@ test('discovers stateless MCP and returns a private, sorted tool list within 8,0
   const {result: listed} = JSON.parse(body);
   const names = listed.tools.map(tool => tool.name);
   assert.deepEqual(names, names.toSorted());
-  assert.deepEqual(names,['access','browser_act','browser_read','life_context','life_get','life_search','lookup','propose']);
+  assert.deepEqual(names,['access','browser_act','browser_read','browser_request_site','life_context','life_get','life_search','lookup','propose']);
+  const siteTool = listed.tools.find(tool => tool.name === 'browser_request_site');
+  assert.match(siteTool.description,/only after a step was refused as "not on your site list"/);
+  assert.match(siteTool.description,/reason in the user’s own words/);
   assert.equal(listed.cacheScope, 'private');
   assert.equal(listed.ttlMs, 86_400_000);
   assert.equal(listed.resultType, 'complete');

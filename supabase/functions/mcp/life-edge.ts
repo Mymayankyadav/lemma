@@ -1,7 +1,7 @@
 import {adminClient} from './db.ts';
 import {admitLife, callLife, recordLifeDenial, registeredLifeClient} from './life-gateway.ts';
 import {serveLife} from './life-profile.ts';
-import {relayBrowser, requestLifeAccess, type NotifyLifeAccess} from './browser-relay.ts';
+import {readBrowserWithSiteAccess, relayBrowser, requestBrowserSite, requestLifeAccess, type NotifyLifeAccess} from './browser-relay.ts';
 import {lookup, lookupStatus, lookupCancel, accessWithSources} from './lookup.ts';
 
 const notifyLifeAccess: NotifyLifeAccess = async (owner,requestId,signal) => {
@@ -41,7 +41,9 @@ export function serveLifeEdge(req: Request): Response | Promise<Response> {
         return typeof args.handle === 'string' ? lookupStatus(db,caller,key,args.handle,signal) :
           accessWithSources(db,caller,key,signal);
       }
-      if (tool === 'browser_read' || tool === 'browser_act') return relayBrowser(db,caller,key,tool,args,signal,undefined,notifyLifeAccess);
+      if (tool === 'browser_read') return readBrowserWithSiteAccess(db,caller,key,args,signal,undefined,notifyLifeAccess);
+      if (tool === 'browser_act') return relayBrowser(db,caller,key,tool,args,signal,undefined,notifyLifeAccess);
+      if (tool === 'browser_request_site') return requestBrowserSite(db,caller,key,args,signal);
       if (tool === 'access' && args.op === 'request') return requestLifeAccess(db,notifyLifeAccess,caller,key,args,signal);
       return callLife(db,caller,key,tool,args,signal);
     },

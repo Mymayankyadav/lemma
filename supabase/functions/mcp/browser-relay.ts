@@ -1,7 +1,7 @@
 import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-gateway.ts';
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
-import {phoneBrowserArgs, resultForBrowserCommand, validDeviceCommand} from './browser-wire.ts';
+import {phoneBrowserArgs, resultForBrowserCommand, validDeviceCommand, validSiteAccessResult} from './browser-wire.ts';
 
 export type RelayTiming = {now(): number; wait(ms: number, signal: AbortSignal): Promise<void>};
 const timing: RelayTiming = {
@@ -57,6 +57,35 @@ export async function requestLifeAccess(db: LifeDatabase, notify: NotifyLifeAcce
     await notify(caller.owner,response.value.requestId,signal).catch(() => {});
   }
   return response;
+}
+
+export async function requestBrowserSite(db: LifeDatabase, caller: OAuthCaller, key: string, args: JsonObject,
+  signal: AbortSignal): Promise<LifeCallResult> {
+  const {session,request_id,origin,level,reason} = args;
+  const outcome = lifeOutcome(await lifeRpc(db,'life_site_access_request',{
+    ...lifeCallerArgs(caller),p_request_key:key,p_session:session,p_request_id:request_id,p_args:{origin,level,reason},
+  },signal));
+  if ('value' in outcome && (outcome.value.request_id !== request_id || !validSiteAccessResult(outcome.value))) {
+    throw new Error('Invalid site access receipt');
+  }
+  return outcome;
+}
+
+export async function readBrowserWithSiteAccess(db: LifeDatabase, caller: OAuthCaller, key: string, args: JsonObject,
+  signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
+  const browser = await relayBrowser(db,caller,key,'browser_read',args,signal,clock,notify);
+  if (typeof args.session !== 'string' || ('code' in browser && (browser.code === 'denied' || browser.code === 'expired'))) return browser;
+  const receipt = await lifeRpc(db,'life_site_access_answers',{
+    ...lifeCallerArgs(caller),p_session:args.session,
+  },signal).catch(() => null);
+  signal.throwIfAborted();
+  const answers = receipt?.answers;
+  // Preserve the browser reply if a site receipt cannot be collected. The same
+  // request ID can still retrieve its answer without queueing another command.
+  if (!Array.isArray(answers) || !answers.length ||
+      !answers.every(answer => isObject(answer) && answer.status !== 'pending' && validSiteAccessResult(answer))) return browser;
+  return 'value' in browser ? {value:{...browser.value,site_access:answers}} :
+    {...browser,details:{...browser.details,site_access:answers}};
 }
 
 export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: string, tool: 'browser_read' | 'browser_act',

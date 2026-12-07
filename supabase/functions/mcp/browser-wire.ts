@@ -3,10 +3,13 @@ import result from '../../../contracts/v1/device-result.schema.json' with {type:
 import steps from '../../../contracts/v1/browser-step.schema.json' with {type: 'json'};
 import common from '../../../contracts/v1/common.schema.json' with {type: 'json'};
 import lookup from '../../../contracts/v1/lookup.schema.json' with {type:'json'};
+import siteAccessRequest from '../../../contracts/v2/site-access-request.schema.json' with {type:'json'};
+import siteAccessRevoke from '../../../contracts/v2/site-access-revoke.schema.json' with {type:'json'};
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 
 type Contract = InputSchema & {$id: string};
-const documents = new Map<string, Contract>([command,result,steps,common,lookup].map(doc => [doc.$id,doc as unknown as Contract]));
+const documents = new Map<string, Contract>([command,result,steps,common,lookup,siteAccessRequest,siteAccessRevoke]
+  .map(doc => [doc.$id,doc as unknown as Contract]));
 
 function inline(schema: InputSchema, uri: string): InputSchema {
   if (schema.$ref) {
@@ -35,6 +38,31 @@ export function phonePayload(schema: unknown, document: string) {
 }
 export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire);
 export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire);
+export const siteAccessRequestInput = inline(siteAccessRequest as unknown as Contract,siteAccessRequest.$id);
+export const validSiteAccessResult = phonePayload(siteAccessRequest.$defs.Result,siteAccessRequest.$id);
+
+const siteAccessWire = {
+  'site-access-request': {
+    validCommand:phonePayload(siteAccessRequest.$defs.DeviceCommand,siteAccessRequest.$id),
+    validResult:phonePayload(siteAccessRequest.$defs.DeviceResult,siteAccessRequest.$id),
+    id:'request_id',
+  },
+  'site-access-revoke': {
+    validCommand:phonePayload(siteAccessRevoke.$defs.DeviceCommand,siteAccessRevoke.$id),
+    validResult:phonePayload(siteAccessRevoke.$defs.DeviceResult,siteAccessRevoke.$id),
+    id:'operation_id',
+  },
+};
+
+export const isSiteAccessKind = (kind: unknown): kind is keyof typeof siteAccessWire =>
+  kind === 'site-access-request' || kind === 'site-access-revoke';
+
+export function resultForSiteAccessCommand(command: JsonObject, wire: JsonObject): wire is JsonObject & {result: JsonObject} {
+  if (!isSiteAccessKind(command.kind) || !isObject(command.args) || !isObject(wire.result)) return false;
+  const {validCommand,validResult,id} = siteAccessWire[command.kind];
+  return wire.command_id === command.command_id && wire.result[id] === command.args[id] &&
+    validCommand(command) && validResult(wire);
+}
 
 const outputKinds: Record<string, readonly string[]> = {
   attach:['session'],next:['ack','snapshot'],snapshot:['snapshot'],tabs:['tabs'],history:['history'],act:['steps'],
