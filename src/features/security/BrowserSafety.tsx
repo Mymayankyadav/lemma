@@ -3,7 +3,7 @@ import {Link} from 'react-router';
 import {Button, Skeleton, Switch} from '../../ui/v7/components';
 import {exactOrigin} from './origin';
 import {browserSafetyActions, browserSafetyTarget, type BrowserSafetySetting, type RuleChange, type RuleDecision} from './rules/model';
-import {phoneDecisionUnavailable} from './rules/phone';
+import {browserRulesUpdate, phoneDecisionUnavailable} from './rules/phone';
 import {ruleChoiceFor, useRulesPolicy} from './rules/policy';
 
 const fillSettings: {setting: BrowserSafetySetting; label: string; description: string}[] = [
@@ -75,7 +75,7 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
         </details>
         {!demo && <p>Use your passkey on your Android phone to turn a setting back on.</p>}
       </>}
-      {changeRule.isError && <p role="alert">{changeRule.error?.message === phoneDecisionUnavailable ? phoneDecisionUnavailable :
+      {changeRule.isError && <p role="alert">{[browserRulesUpdate, phoneDecisionUnavailable].includes(changeRule.error?.message) ? changeRule.error.message :
         <>Could not save the setting. {retry ? <Button onClick={() => changeRule.mutate(retry)}>Retry save</Button> :
           'Check its current state and try again.'}</>}</p>}
     </section>

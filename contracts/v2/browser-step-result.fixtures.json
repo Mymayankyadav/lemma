@@ -107,9 +107,9 @@
       "origin": "https://signin.example.invalid",
       "approval": {
         "enrollment_id": "20000000-0000-4000-8000-000000000001",
-        "key_id": "a2dd1e71a38157351446bbfc12703ebf5600e20eead7955a0479f9d616394b15",
-        "frame_json": "{\"expiresAtMs\":1796292059500,\"issuedAtMs\":1796291999500,\"nonce\":\"00000000000000000000000000000001\",\"summary\":{\"action\":\"secret.fill.code\",\"details\":{\"receivedAtMs\":1796291998500,\"sender\":\"VM-FIXTURE\"},\"element\":{\"ref\":\"e1\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://signin.example.invalid\",\"sessionId\":\"fixture-native-session\",\"stepId\":\"fixture-step-0\",\"tabId\":\"t1\"},\"summarySha256\":\"ef039d2d2137e071c455130239644535e3bae3922a3f37356fbeeaf3afcf7165\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
-        "signature_der_base64": "MEYCIQC+NY+U6r2m0BlgzKNdMVGujUvuMEIAyNCEWK9LdZEUfAIhAMiv/UG93X9yPQ6Rmi2JSKnm8tzv6tGNX9mc3MOJwX/h"
+        "key_id": "f0a214fdbc1069baedc914f354ca647ed7d6ecb4f9a4609f9ea94d247102ba60",
+        "frame_json": "{\"action\":\"secret.fill.code\",\"arrivalMillis\":1796291998500,\"expiresAtMillis\":1796292059500,\"field\":\"e1\",\"kind\":\"code\",\"origin\":\"https://signin.example.invalid\",\"sender\":\"VM-FIXTURE\",\"session\":\"33333333-3333-4333-8333-333333333333\",\"snapshot\":\"123-456-789:4\",\"step\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa0\",\"tab\":\"t1\",\"target\":\"12/34/5\",\"version\":1}",
+        "signature_der_base64": "MEQCIEwn4L6fYU+ZHDwaJIyn8QVu+2ysHTPPRJ9MWaYPmU+6AiA6rP3Cn9m5U9BcPDy7CabrKxwBUMKgW7XKZAyEaLcJ6g=="
       }
     },
     {
@@ -123,9 +123,9 @@
       "origin": "https://signin.example.invalid",
       "approval": {
         "enrollment_id": "20000000-0000-4000-8000-000000000001",
-        "key_id": "a2dd1e71a38157351446bbfc12703ebf5600e20eead7955a0479f9d616394b15",
-        "frame_json": "{\"expiresAtMs\":1796292059500,\"issuedAtMs\":1796291999500,\"nonce\":\"00000000000000000000000000000002\",\"summary\":{\"action\":\"secret.fill.password\",\"details\":{},\"element\":{\"ref\":\"e2\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://signin.example.invalid\",\"sessionId\":\"fixture-native-session\",\"stepId\":\"fixture-step-1\",\"tabId\":\"t1\"},\"summarySha256\":\"33814c29839d2c9775dd03080ae091c0a563a2731c0195a858115c95d2a54252\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
-        "signature_der_base64": "MEUCIEOgW0YvmDHVXTkLj0CIoISN404gQ2e5aY0UANaw0Hf6AiEA2uJEmMe/OWNuL+PUJtiR2DCeJDvyVPcLih+2X35sWn8="
+        "key_id": "f0a214fdbc1069baedc914f354ca647ed7d6ecb4f9a4609f9ea94d247102ba60",
+        "frame_json": "{\"action\":\"secret.fill.password\",\"arrivalMillis\":null,\"expiresAtMillis\":1796292059500,\"field\":\"e2\",\"kind\":\"password\",\"origin\":\"https://signin.example.invalid\",\"sender\":null,\"session\":\"33333333-3333-4333-8333-333333333333\",\"snapshot\":\"123-456-789:4\",\"step\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\"tab\":\"t1\",\"target\":\"12/34/5\",\"version\":1}",
+        "signature_der_base64": "MEUCIQDKPQrT/k5kM3pJq2i+D1xeGWML+7my5kaSEo5Deix8pwIgQClwuAa5tBa2k3njvRFwdSyMpZM2Vw0gUT4o/cqGIDE="
       }
     },
     {
@@ -139,9 +139,9 @@
       "origin": "https://signin.example.invalid",
       "approval": {
         "enrollment_id": "20000000-0000-4000-8000-000000000001",
-        "key_id": "a2dd1e71a38157351446bbfc12703ebf5600e20eead7955a0479f9d616394b15",
-        "frame_json": "{\"expiresAtMs\":1796292059500,\"issuedAtMs\":1796291999500,\"nonce\":\"00000000000000000000000000000003\",\"summary\":{\"action\":\"secret.fill.code\",\"details\":{\"receivedAtMs\":1796291998500,\"sender\":\"VM-FIXTURE\"},\"element\":{\"ref\":\"e3\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://signin.example.invalid\",\"sessionId\":\"fixture-native-session\",\"stepId\":\"fixture-step-2\",\"tabId\":\"t1\"},\"summarySha256\":\"dca16dd953bf9d32ec15f473ae5f6745ec945ecead08f7453e7874a5bc58d052\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
-        "signature_der_base64": "MEUCIE2O0pZb2BzmB7rA4Cjp0J0/6Lsj/6wOqVFb/gTQLiYqAiEAloCv6Gt6IRgiuWJj6yUU3pDrMJbL+sikwnhl2qu9SJ0="
+        "key_id": "f0a214fdbc1069baedc914f354ca647ed7d6ecb4f9a4609f9ea94d247102ba60",
+        "frame_json": "{\"expiresAtMs\":1796292059500,\"issuedAtMs\":1796291999500,\"nonce\":\"00000000000000000000000000000003\",\"summary\":{\"action\":\"secret.fill.code\",\"details\":{\"receivedAtMs\":1796291998500,\"sender\":\"VM-FIXTURE\"},\"element\":{\"ref\":\"e3\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://signin.example.invalid\",\"sessionId\":\"33333333-3333-4333-8333-333333333333\",\"stepId\":\"fixture-step-2\",\"tabId\":\"t1\"},\"summarySha256\":\"bf23925f162a750967e3df1ad14474347e02305b30e6018bd9d0c7e2303e388e\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
+        "signature_der_base64": "MEUCIFHIikkJsyprmMD774mDQClaUtTSPe37jveKa8XVmhDXAiEAiZVyk/85NduEkN535JlzL7XsYweAx0dclTyBz2jO4oU="
       }
     },
     {
@@ -155,9 +155,9 @@
       "origin": "https://signin.example.invalid",
       "approval": {
         "enrollment_id": "20000000-0000-4000-8000-000000000001",
-        "key_id": "a2dd1e71a38157351446bbfc12703ebf5600e20eead7955a0479f9d616394b15",
-        "frame_json": "{\"expiresAtMs\":1796292059500,\"issuedAtMs\":1796291999500,\"nonce\":\"00000000000000000000000000000004\",\"summary\":{\"action\":\"secret.fill.password\",\"details\":{},\"element\":{\"ref\":\"e4\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://signin.example.invalid\",\"sessionId\":\"fixture-native-session\",\"stepId\":\"fixture-step-3\",\"tabId\":\"t1\"},\"summarySha256\":\"7be37a7dffde6742eae8ecc2af679ccf12229ed062601afe9a576508faf32ce2\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
-        "signature_der_base64": "MEUCIQCBfbjts7HvZeSfEYq7IsXnXZb8Ln52h03TTRpy2jg5LQIgUGxP7FFIniI8dHDw6NC8oYdgaIlb0WrNb+liartbGA0="
+        "key_id": "f0a214fdbc1069baedc914f354ca647ed7d6ecb4f9a4609f9ea94d247102ba60",
+        "frame_json": "{\"expiresAtMs\":1796292059500,\"issuedAtMs\":1796291999500,\"nonce\":\"00000000000000000000000000000004\",\"summary\":{\"action\":\"secret.fill.password\",\"details\":{},\"element\":{\"ref\":\"e4\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://signin.example.invalid\",\"sessionId\":\"33333333-3333-4333-8333-333333333333\",\"stepId\":\"fixture-step-3\",\"tabId\":\"t1\"},\"summarySha256\":\"71e9307826b504daf5bdbed7bef4030ae9fa62da51529c3b7519df6b388a159c\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
+        "signature_der_base64": "MEYCIQDoh4J4eNxrvLusgxOr+r+GvVdPWpv0SEGQ2j+/roaE8QIhAOEP7lC9sj3u+rSkaAnj9LnRd2z0xhJW5m2dgXeRNUYS"
       }
     },
     {
@@ -171,9 +171,9 @@
       "origin": "https://signin.example.invalid",
       "approval": {
         "enrollment_id": "20000000-0000-4000-8000-000000000001",
-        "key_id": "a2dd1e71a38157351446bbfc12703ebf5600e20eead7955a0479f9d616394b15",
-        "frame_json": "{\"expiresAtMs\":1796292059500,\"issuedAtMs\":1796291999500,\"nonce\":\"00000000000000000000000000000005\",\"summary\":{\"action\":\"secret.fill.code\",\"details\":{\"receivedAtMs\":1796291998500,\"sender\":\"VM-FIXTURE\"},\"element\":{\"ref\":\"e5\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://signin.example.invalid\",\"sessionId\":\"fixture-native-session\",\"stepId\":\"fixture-step-4\",\"tabId\":\"t1\"},\"summarySha256\":\"334e45d29755115a25c9bf5618de2bb722cf3eb397fda63996ed9cb0ca6069c3\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
-        "signature_der_base64": "MEYCIQC4hsIYengRK+ZsjYIlOp/pz0xhspPAbnFQi2aBJqUnIQIhAK8f/Sw6xG5Z/4uEZNOpZihVNrpgfPTZLpPMhTPGUFPv"
+        "key_id": "f0a214fdbc1069baedc914f354ca647ed7d6ecb4f9a4609f9ea94d247102ba60",
+        "frame_json": "{\"expiresAtMs\":1796292059500,\"issuedAtMs\":1796291999500,\"nonce\":\"00000000000000000000000000000005\",\"summary\":{\"action\":\"secret.fill.code\",\"details\":{\"receivedAtMs\":1796291998500,\"sender\":\"VM-FIXTURE\"},\"element\":{\"ref\":\"e5\",\"snapshotId\":\"123-456-789:4\"},\"origin\":\"https://signin.example.invalid\",\"sessionId\":\"33333333-3333-4333-8333-333333333333\",\"stepId\":\"fixture-step-4\",\"tabId\":\"t1\"},\"summarySha256\":\"4988860fc9d9ab187d7e09d7f628fa4dd23a57213294a1ab16e1c12872fbe221\",\"type\":\"lemma.browser.step-approval\",\"version\":1}",
+        "signature_der_base64": "MEYCIQDoenBFjrxJLF8Fls4pWoPLYpJv7kJ29VINAQfPD29qhwIhALzYaIq2+RLtE+YLqZv7DJDChABJJ5ZkEfXdhCYD9dXj"
       }
     },
     {

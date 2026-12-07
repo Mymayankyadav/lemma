@@ -39,6 +39,7 @@ export type RuleChoice = {
   action: RuleAction;
   decision: RuleDecision | null;
   scopedDecision?: RuleDecision | null;
+  browserScopedDecision?: RuleDecision | null;
   unsigned: boolean;
   policyEdit?: {statement: string; signatureBase64: string};
 };

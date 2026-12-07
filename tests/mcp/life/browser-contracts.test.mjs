@@ -101,12 +101,12 @@ test('signed payment confirmation uses a result-only authority and never carries
 test('a full act receipt can carry a fill and a passkey approval for each step', () => {
   const act = legacyCommand.valid.find(command => command.kind === 'act');
   const steps = Array.from({length:5}, (_, index) => ({
-    ...secureFillFixtures.validPhoneSteps[index % 2],target_ref:`fixture-field-${index}`,
+    ...secureFillFixtures.validPhoneSteps[index % 2],target_ref:`e${index+1}`,
   }));
-  const command = {...act,args:{...act.args,steps}};
+  const command = {...act,issued_at:'2026-12-03T09:59:58Z',args:{...act.args,steps}};
   const receipt = {
     outcome:'done',protocol_version:command.protocol_version,command_id:command.command_id,
-    completed_at:command.issued_at,
+    completed_at:act.issued_at,
     payload:{kind:'steps',results:steps.map((_, step_index) => ({step_index,outcome:'filled'}))},
   };
   const withAudit = audit => ({...receipt,payload:{...receipt.payload,audit}});

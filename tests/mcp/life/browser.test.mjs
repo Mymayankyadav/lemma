@@ -173,7 +173,7 @@ const signedReply = (outcome,results,audit) => ({protocol_version:1, command_id:
 function safetyFixture(steps,reply,{mode = 'drive',release,commandPatch,commandOverride,raw = false} = {}) {
   const seen = [];
   const command = commandOverride ?? {...phoneAct,session_id:session,correlation_id:key,args:{snapshot_ref:'snapshot-fixture',
-    steps:phoneBrowserArgs('act',{steps}).steps.map(step => step.target_ref ? {...step,target_ref:'resolved-field'} : step)},
+    steps:phoneBrowserArgs('act',{steps}).steps.map((step,index) => step.target_ref ? {...step,target_ref:`e${index+1}`} : step)},
     ...commandPatch};
   const observed = !raw && reply?.payload.audit
     ? {...reply,payload:{...reply.payload,audit:reply.payload.audit.map(storedApprovalAudit)}} : reply;
@@ -190,6 +190,23 @@ function safetyFixture(steps,reply,{mode = 'drive',release,commandPatch,commandO
   }};
   return {db,seen,command};
 }
+
+test('next releases a late owner decision once using only its original session and closed step statuses', async () => {
+  const results = [{step_index:0,outcome:'filled'}];
+  for (const [value,expected] of [
+    [{status:'done',session,extra:'private',payload:{kind:'steps',results}},
+      {value:{status:'done',session,untrusted:true,payload:{kind:'steps',results}}}],
+    [{status:'done',session:key,payload:{kind:'steps',results}},{code:'refused'}],
+    [{status:'done',session,payload:{kind:'steps',results:[{step_index:0,outcome:'private'}]}},{code:'refused'}],
+    [{status:'done',session,payload:{kind:'steps',results:[{step_index:1,outcome:'filled'}]}},{code:'refused'}],
+  ]) {
+    const db = {async rpc(name) {
+      assert.equal(name,'life_browser_begin');
+      return {data:{value},error:null};
+    }};
+    assert.deepEqual(await relayBrowser(db,caller,key,'browser_read',{op:'next',session},new AbortController().signal),expected);
+  }
+});
 
 test('secure fill uses a snapshot field and refuses Watch and Lookup sessions before polling', async () => {
   const reply = signedReply('done',[{step_index:0,outcome:'filled'}]);

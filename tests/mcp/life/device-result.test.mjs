@@ -90,11 +90,11 @@ test('v1 completed action receipts retain their indexed refusal, pause and stale
 
 test('the signed browser ingress only accepts the closed secure fill result and matching audit event', async () => {
   const act = browserCommands.valid.find(command => command.kind === 'act');
-  const command = {...act,args:{...act.args,steps:[{kind:'secure_fill',target_ref:'field-fixture',fill_kind:'code'}]}};
+  const command = {...act,args:{...act.args,steps:[{kind:'secure_fill',target_ref:'e1',fill_kind:'code'}]}};
   const {authority,signResult} = resultSigner(command);
   const result = {step_index:0,outcome:'filled'};
   const audit = {event:'code_filled',step_index:0,origin:'https://example.invalid'};
-  const approval = approvalAudit();
+  const approval = approvalAudit({summaryPatch:{sessionId:command.session_id}});
   const payload = {kind:'steps',results:[result],audit:[audit,approval]};
   const reply = {protocol_version:1,command_id:command.command_id,completed_at:'2026-12-03T10:01:00Z',outcome:'done',payload};
   const exact = JSON.stringify(reply);
@@ -111,6 +111,6 @@ test('the signed browser ingress only accepts the closed secure fill result and 
     const input = JSON.stringify({...reply,payload:altered});
     assert.equal(await verifyPhoneResult(owner,authority,input,signResult(input)),null);
   }
-  const changedCommand = {...act,args:{...act.args,steps:[{kind:'secure_fill',target_ref:'field-fixture',fill_kind:'password'}]}};
+  const changedCommand = {...act,args:{...act.args,steps:[{kind:'secure_fill',target_ref:'e1',fill_kind:'password'}]}};
   assert.equal(await verifyPhoneResult(owner,{...authority,command:changedCommand},exact,signResult(exact)),null);
 });

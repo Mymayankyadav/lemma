@@ -16,7 +16,7 @@ insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,cl
 insert into lemma_life.browser_attachment_versions(user_id,session_id,version)
   select owner,browser,1 from safety_sessions;
 insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version,snapshot_ref,snapshot_targets)
-  select owner,browser,(chat->>'client')::uuid,scope,access_grant,1,'fixture-snapshot','{"e1":"field-fixture"}'
+  select owner,browser,(chat->>'client')::uuid,scope,access_grant,1,'fixture-snapshot','{"e1":"e42"}'
   from safety_sessions;
 
 -- OS-L40 is applied by the suite before the OS-L28 fixtures. Register a real
@@ -69,12 +69,18 @@ returns jsonb language sql as $$
     (public.life_browser_poll(owner,p_key)#>>'{result,completed_at}')::timestamptz,true)
   from safety_sessions where mode = 'drive'
 $$;
+create function pg_temp.safety_next()
+returns jsonb language sql as $$
+  select public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+    extract(epoch from now()+interval '8 minutes')::bigint,gen_random_uuid(),'browser_read','next',browser,'{}',20000)
+  from safety_sessions where mode = 'drive'
+$$;
 create function pg_temp.safety_snapshot()
 returns void language sql as $$
-  update lemma_life.browser_bindings b set snapshot_ref = 'fixture-snapshot',snapshot_targets = '{"e1":"field-fixture"}'
+  update lemma_life.browser_bindings b set snapshot_ref = 'fixture-snapshot',snapshot_targets = '{"e1":"e42"}'
     from safety_sessions f where f.mode = 'drive' and (b.user_id,b.session_id) = (f.owner,f.browser)
 $$;
-create function pg_temp.complete_safety(p_key uuid,p_status text,p_payload jsonb,p_use_legacy boolean default false)
+create function pg_temp.complete_safety(p_key uuid,p_status text,p_payload jsonb,p_use_legacy boolean default false,p_signed_at timestamptz default null)
 returns boolean language plpgsql as $$
 declare
   fixture record;
@@ -88,13 +94,14 @@ begin
   perform life_test.claim('security-fixture');
   if fixture.status = 'queued' and public.life_phone_command(fixture.phone,fixture.command_id,1) is null then return false; end if;
   if fixture.status not in ('queued','claimed','done') then return false; end if;
-  if not p_use_legacy and p_payload ?| array['audit','payment'] then
+  if not p_use_legacy and (p_payload ?| array['audit','payment'] or p_payload->'results'->-1->>'outcome' in
+    ('code_waiting','passkey_required','filled','declined','expired','your_turn_payment')) then
     return public.life_browser_record_safety_result(fixture.owner,fixture.session_id,fixture.command_id,fixture.key_id,
-      date_trunc('second',clock_timestamp()),p_status,p_payload,2,
+      coalesce(p_signed_at,date_trunc('second',clock_timestamp())),p_status,p_payload,2,
       sha256(convert_to(p_payload::text,'UTF8')),decode('3006020101020102','hex'));
   end if;
   return public.life_record_phone_result(fixture.owner,fixture.session_id,fixture.command_id,fixture.key_id,
-    date_trunc('second',clock_timestamp()),p_status,p_payload,2,
+    coalesce(p_signed_at,date_trunc('second',clock_timestamp())),p_status,p_payload,2,
     sha256(convert_to(p_payload::text,'UTF8')),decode('3006020101020102','hex'));
 end
 $$;
@@ -122,15 +129,15 @@ declare
   payload jsonb := jsonb_build_object('kind','steps','results',jsonb_build_array(jsonb_build_object('step_index',0,'outcome',p_outcome)));
   released jsonb;
 begin
+  perform pg_temp.safety_snapshot();
+  perform life_test.ok(pg_temp.safety_begin('drive',request,step)#>'{command,args,steps,0}' =
+    jsonb_set(step,'{target_ref}','"e42"'),'Drive resolves the field alias and keeps the typed action');
   if p_event is not null then
     payload := payload || jsonb_build_object('audit',case when p_event = 'approved_with_passkey'
       then jsonb_build_array(pg_temp.safety_approval_marker(null)) else jsonb_build_array(jsonb_build_object(
         'step_index',0,'event',p_event,'origin','https://catalogue.invalid')) ||
         case when p_outcome = 'filled' then jsonb_build_array(pg_temp.safety_approval_marker(p_kind)) else '[]'::jsonb end end);
   end if;
-  perform pg_temp.safety_snapshot();
-  perform life_test.ok(pg_temp.safety_begin('drive',request,step)#>'{command,args,steps,0}' =
-    jsonb_set(step,'{target_ref}','"field-fixture"'),'Drive resolves the field alias and keeps the typed action');
   perform life_test.ok(pg_temp.complete_safety(request,p_status,payload),'Drive signed result retains its original batch outcome');
   perform life_test.ok(exists (select 1 from lemma_life.mcp_browser_safety_receipts
     where request_key = request and event is not null) = (p_event is not null),
@@ -164,6 +171,32 @@ begin
     perform life_test.ok(exists (select 1 from lemma_life.mcp_browser_safety_receipts
       where request_key = request and approval_proof is not null),'per-use proof survives short-lived queue cleanup');
   end if;
+  if p_status = 'waiting_for_owner' then
+    perform life_test.ok((select c.status = 'claimed' and not exists (select 1 from public.life_device_results r where r.command_id = c.id)
+      from public.life_device_commands c where c.correlation_id = request::text), 'a signed wait keeps the original claim open');
+    perform life_test.ok(pg_temp.safety_next() = '{"code":"waiting_for_owner"}', 'next can observe a pending owner without consuming it');
+    perform life_test.ok(pg_temp.safety_begin('drive',gen_random_uuid(),step) = '{"code":"waiting_for_owner"}',
+      'another act cannot redo the pending step');
+    update lemma_life.browser_owner_waits set claim_until = clock_timestamp()-interval '90 seconds' where request_key = request;
+    if p_kind = 'code' then
+      payload := '{"kind":"steps","results":[{"step_index":0,"outcome":"filled"}]}'::jsonb || jsonb_build_object('audit',jsonb_build_array(
+        jsonb_build_object('step_index',0,'event','code_filled','origin','https://catalogue.invalid'),pg_temp.safety_approval_marker('code')));
+    else
+      payload := '{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}]}'::jsonb;
+      perform life_test.ok(not pg_temp.complete_safety(request,'done',payload,true),'a wait cannot be settled by an ordinary applied receipt');
+      payload := payload || jsonb_build_object('audit',jsonb_build_array(pg_temp.safety_approval_marker(null)));
+    end if;
+    perform life_test.ok(pg_temp.complete_safety(request,'done',payload),'the original signed claim settles after the chat has returned');
+    perform life_test.ok(pg_temp.complete_safety(request,'done',payload,false,
+      (select date_trunc('second',r.completed_at) from public.life_device_results r join public.life_device_commands c
+        on (r.user_id,r.command_id) = (c.user_id,c.id) where c.correlation_id = request::text)),'an identical terminal retry succeeds');
+    perform life_test.ok(not pg_temp.complete_safety(request,'refused','{"kind":"steps","results":[{"step_index":0,"outcome":"declined"}]}'),
+      'a conflicting terminal cannot replace the first');
+    perform life_test.ok(pg_temp.safety_next()#>'{value,payload}' = payload-'audit','next returns the value-free completion once');
+    perform life_test.ok((select delivered_at is not null from lemma_life.browser_owner_waits where request_key = request)
+      and exists (select 1 from lemma_life.mcp_browser_safety_receipts where request_key = request and event = 'approved_with_passkey'),
+      'a late approval is journalled before the next read');
+  end if;
 end
 $$;
 select pg_temp.safety_roundtrip('waiting_for_owner','passkey_required',null);
@@ -173,6 +206,57 @@ select pg_temp.safety_roundtrip('done','filled','password','password_filled');
 select pg_temp.safety_roundtrip('refused','declined','code');
 select pg_temp.safety_roundtrip('refused','expired','password');
 select pg_temp.safety_roundtrip('done','applied',null,'approved_with_passkey');
+-- If the native timeout races delivery, expiry is visible without inventing an approval or reissuing the click.
+do $$
+declare
+  request uuid := gen_random_uuid();
+  command uuid;
+begin
+  perform pg_temp.safety_snapshot();
+  command := (pg_temp.safety_begin('drive',request,'{"kind":"click","target_ref":"e1"}')#>>'{command,command_id}')::uuid;
+  perform life_test.ok(pg_temp.complete_safety(request,'waiting_for_owner',
+    '{"kind":"steps","results":[{"step_index":0,"outcome":"passkey_required"}]}'),'phone starts the passkey wait');
+  perform life_test.ok(pg_temp.safety_release(request)->>'code' = 'waiting_for_owner','chat receives the signed initial wait');
+  update lemma_life.browser_owner_waits set claim_until = clock_timestamp()-interval '2 minutes',
+    owner_until = clock_timestamp()-interval '1 second' where request_key = request;
+  delete from public.life_device_commands where id = command;
+  perform life_test.ok(pg_temp.safety_next()#>'{details,payload,results}' = '[{"step_index":0,"outcome":"expired"}]',
+    'the passkey wait expires once even after the short-lived command is purged');
+  perform life_test.ok(not exists (select 1 from lemma_life.mcp_browser_safety_receipts
+    where request_key = request and event is not null),'expiry creates no fill or approval');
+end
+$$;
+
+-- When the chat cuts off before the first signed status, a real claimed action can still settle.
+do $$
+declare
+  f record;
+  queued jsonb;
+  request uuid;
+  result jsonb;
+  reason text;
+begin
+  select * into strict f from safety_sessions where mode = 'drive';
+  foreach reason in array array['declined','expired'] loop
+    request := gen_random_uuid();
+    perform pg_temp.safety_snapshot();
+    queued := public.life_browser_begin(f.owner,(f.chat->>'oauth')::uuid,(f.chat->>'session')::uuid,
+      extract(epoch from now()+interval '8 minutes')::bigint,request,'browser_act','act',f.browser,
+      '{"steps":[{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"}]}',20000)->'command';
+    perform life_test.ok((queued->>'expires_at')::timestamptz - (queued->>'issued_at')::timestamptz > interval '4 minutes',
+      'SMS retrieval has its bounded five-minute window');
+    perform life_test.claim('security-fixture');
+    perform life_test.ok(public.life_phone_command(f.phone,(queued->>'command_id')::uuid,1) is not null,'the phone claims the command once');
+    perform life_test.ok(pg_temp.safety_release(request) = '{"code":"waiting_for_owner"}','the chat cutoff preserves a real secure-fill claim');
+    perform life_test.ok(public.life_phone_command(f.phone,(queued->>'command_id')::uuid,1) is null,'released work cannot be claimed again');
+    update lemma_life.browser_owner_waits set claim_until = clock_timestamp()-interval '1 minute' where request_key = request;
+    result := jsonb_build_object('kind','steps','results',jsonb_build_array(jsonb_build_object('step_index',0,'outcome',reason)));
+    perform life_test.ok(pg_temp.complete_safety(request,'refused',result),'a later owner cancellation or expiry closes the claim');
+    perform life_test.ok(pg_temp.safety_next()#>'{details,payload}' = result,'the chat can read the late terminal reason');
+  end loop;
+end
+$$;
+
 
 -- A matching enrollment ID in the receipt must still belong to the queued
 -- device. This case would pass if the device join were accidentally removed.
@@ -187,6 +271,13 @@ begin
   perform pg_temp.safety_snapshot();
   perform life_test.ok(pg_temp.safety_begin('drive',request,
     '{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"}') ? 'command','queue a device-binding regression');
+  perform life_test.ok(not pg_temp.complete_safety(request,'done',
+    jsonb_set(payload,'{audit,1}',jsonb_set(pg_temp.safety_approval_marker('code'),'{approval,issued_at_ms}','0'))),
+    'a per-use signature predating its queued command cannot enter the journal');
+  perform life_test.ok(not pg_temp.complete_safety(request,'done',
+    jsonb_set(jsonb_set(payload,'{audit,1}',pg_temp.safety_approval_marker('code')),
+      '{audit,0,performed_at}','"2001-01-01T00:00:00Z"')),
+    'a signed step time predating the queued command cannot enter the journal');
   perform life_test.ok(not pg_temp.complete_safety(request,'done',payload),'reject a signed wrong-device receipt');
   perform life_test.ok((select public.life_browser_approval_authority(owner,request,other_enrollment) = '{}'::jsonb
     from safety_sessions where mode = 'drive'),'a named enrollment still must belong to the queued device');
@@ -212,15 +303,17 @@ declare
   first_request uuid := gen_random_uuid();
   second_request uuid := gen_random_uuid();
   request uuid;
-  marker jsonb := pg_temp.safety_approval_marker('code');
-  payload jsonb := jsonb_build_object('kind','steps','results','[{"step_index":0,"outcome":"filled"}]'::jsonb,
-    'audit',jsonb_build_array('{"step_index":0,"event":"code_filled","origin":"https://catalogue.invalid"}'::jsonb,marker));
+  marker jsonb;
+  payload jsonb;
 begin
   foreach request in array array[first_request,second_request] loop
     perform pg_temp.safety_snapshot();
     perform life_test.ok(pg_temp.safety_begin('drive',request,
       '{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"}') ? 'command','queue a proof-replay regression');
     if request = first_request then
+      marker := pg_temp.safety_approval_marker('code');
+      payload := jsonb_build_object('kind','steps','results','[{"step_index":0,"outcome":"filled"}]'::jsonb,
+    'audit',jsonb_build_array('{"step_index":0,"event":"code_filled","origin":"https://catalogue.invalid"}'::jsonb,marker));
       perform life_test.ok(pg_temp.complete_safety(request,'done',payload),'store the signed fixture receipt');
       perform life_test.ok(pg_temp.safety_release(request)#>>'{value,status}' = 'done','consume the first per-use proof');
     else
@@ -428,11 +521,11 @@ reset role;
 select pg_temp.safety_snapshot();
 select life_test.ok(pg_temp.safety_begin('drive',:'stopped_key','{"kind":"click","target_ref":"e1"}') ? 'command',
   'queue a passkey-guarded step before Stop');
-select life_test.ok(pg_temp.complete_safety(:'stopped_key','waiting_for_owner',
-  '{"kind":"steps","results":[{"step_index":0,"outcome":"passkey_required"}]}'),'phone posts a safety result before Stop');
 select pg_temp.safety_snapshot();
 select life_test.ok(pg_temp.safety_begin('drive',:'stopped_payment_key','{"kind":"click","target_ref":"e1"}') ? 'command',
   'queue a payment step before Stop');
+select life_test.ok(pg_temp.complete_safety(:'stopped_key','waiting_for_owner',
+  '{"kind":"steps","results":[{"step_index":0,"outcome":"passkey_required"}]}'),'phone posts a safety result before Stop');
 select life_test.ok(pg_temp.complete_safety(:'stopped_payment_key','handed_over',
   '{"kind":"steps","results":[{"step_index":0,"outcome":"your_turn_payment"}],"payment":{"step_index":0,"origin":"https://catalogue.invalid"}}'),
   'the original owner payment handover is still pending');
@@ -442,6 +535,8 @@ select public.life_security_stop(owner) from safety_sessions where mode = 'drive
 reset role;
 select life_test.ok(pg_temp.safety_release(:'stopped_key') = '{"code":"expired"}',
   'Stop prevents release of a safety result that was already posted');
+select life_test.ok(not pg_temp.complete_safety(:'stopped_key','refused','{"kind":"steps","results":[{"step_index":0,"outcome":"declined"}]}'),
+  'Stop invalidates the original waiting claim before a late owner receipt can be stored');
 select life_test.ok(public.life_browser_payment_authority(b.user_id,o.session_id,b.command_id) is null,
   'Stop also ends pending payment confirmation authority')
 from lemma_life.browser_calls b join life_test.owners o on o.id = b.user_id where b.request_key = :'stopped_payment_key';

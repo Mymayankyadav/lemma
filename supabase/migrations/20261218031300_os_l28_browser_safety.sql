@@ -36,6 +36,27 @@ create table browser_call_steps (
   foreign key (user_id,request_key) references browser_calls(user_id,request_key) on delete cascade
 );
 
+-- A claimed action may wait for its owner beyond the chat response deadline.
+-- Progress uses the original signed A5 envelope. Only the terminal result goes
+-- into life_device_results, so a wait never consumes or reissues the command.
+create table browser_owner_waits (
+  user_id uuid not null,
+  request_key uuid not null,
+  claim_until timestamptz not null,
+  owner_until timestamptz not null check (owner_until >= claim_until),
+  waiting boolean not null default false,
+  progress_at timestamptz,
+  progress_payload jsonb,
+  progress_digest bytea,
+  progress_signature bytea,
+  delivered_at timestamptz,
+  primary key (user_id,request_key),
+  foreign key (user_id,request_key) references browser_calls(user_id,request_key) on delete cascade,
+  check ((progress_at is null) = (progress_payload is null) and
+    (progress_at is null) = (progress_digest is null) and (progress_at is null) = (progress_signature is null)),
+  check (progress_digest is null or (waiting and octet_length(progress_digest) = 32 and
+    lemma_life.is_a5_result_signature(progress_signature)))
+);
 -- The owner's durable safety journal. A row is a v2 step status (event is null) or one owner event
 -- for a step. An approval row keeps the frame digest, signature and the public key it was checked with.
 create table mcp_browser_safety_receipts (
@@ -100,9 +121,9 @@ create table browser_payment_handovers (
     and (paid is null) = (signature is null))
 );
 
-revoke all on table browser_v2_policy_edits,browser_call_steps,mcp_browser_safety_receipts,browser_payment_handovers
+revoke all on table browser_v2_policy_edits,browser_call_steps,mcp_browser_safety_receipts,browser_payment_handovers,browser_owner_waits
   from public,anon,authenticated,service_role;
-revoke insert,update,delete,truncate on table browser_v2_policy_edits,browser_call_steps,mcp_browser_safety_receipts,browser_payment_handovers
+revoke insert,update,delete,truncate on table browser_v2_policy_edits,browser_call_steps,mcp_browser_safety_receipts,browser_payment_handovers,browser_owner_waits
   from anon,authenticated;
 reset search_path;
 
@@ -248,6 +269,8 @@ begin
     where k.user_id = owner_id and k.purpose = 'rules' and k.algorithm = 'p256' and k.revoked_at is null
       and d.purpose = 'device' and d.revoked_at is null and (session_phone is null or d.app_device_id = session_phone)
     order by k.created_at desc,k.id limit 1;
+  -- AF1 imports only choices with scopedDecision. Keep new exact edits in a separate
+  -- field for the v2 editor. A19 reads their effective decision from the same row.
   with targets as (
     select 'group' as kind,'_' || id::text as target,label,null::text as inherited_group
       from public.life_site_groups where user_id = owner_id
@@ -260,12 +283,14 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('kind',t.kind,'target',t.target,'label',t.label,
     'inheritedGroup',t.inherited_group,
     'permanent',(select jsonb_agg(lemma_life.rule_choice(owner_id,t.kind,t.target,a.action,null) ||
-      jsonb_build_object('scopedDecision',lemma_life.rule_override(owner_id,t.kind,t.target,a.action,null,p_exact_scope => true)->'decision')
+      jsonb_build_object(case when lemma_life.browser_v2_action(a.action) then 'browserScopedDecision' else 'scopedDecision' end,
+        lemma_life.rule_override(owner_id,t.kind,t.target,a.action,null,p_exact_scope => true)->'decision')
       order by a.action)
       from unnest(lemma_life.browser_rule_actions()) a(action)),
     'session',case when session_ref is null then '[]'::jsonb else
       (select jsonb_agg(lemma_life.rule_choice(owner_id,t.kind,t.target,a.action,session_ref) ||
-        jsonb_build_object('scopedDecision',lemma_life.rule_override(owner_id,t.kind,t.target,a.action,session_ref,p_exact_scope => true)->'decision')
+        jsonb_build_object(case when lemma_life.browser_v2_action(a.action) then 'browserScopedDecision' else 'scopedDecision' end,
+        lemma_life.rule_override(owner_id,t.kind,t.target,a.action,session_ref,p_exact_scope => true)->'decision')
         order by a.action)
       from unnest(lemma_life.browser_rule_actions()) a(action)) end)
     order by t.kind,t.label,t.target),'[]'::jsonb) into listing from targets t;
@@ -446,6 +471,9 @@ declare
   call_generation bigint := 0;
   step_kinds text[];
   fill_kinds text[];
+  owner_window interval;
+  waiting_result record;
+  projected jsonb;
 begin
   if p_op not in ('attach','next','snapshot','tabs','history','act') or p_wait_ms not between 1000 and 25000
     or p_tool is distinct from (case when p_op = 'act' then 'browser_act' else 'browser_read' end) then
@@ -549,6 +577,10 @@ begin
       elsif p_op = 'act' then
         steps := jsonb_array_length(args->'steps');
         if session.mode <> 'drive' then outcome := 'denied';
+        elsif exists (select 1 from lemma_life.browser_owner_waits w join lemma_life.browser_calls b using (user_id,request_key)
+          join public.life_device_commands c on (c.user_id,c.id) = (b.user_id,b.command_id)
+          where (b.user_id,b.session_id,b.client_id,b.attachment_version) = (p_owner,chosen_session,actor.id,call_attachment_version)
+            and w.waiting and c.status = 'claimed' and c.expires_at > clock_timestamp()) then outcome := 'waiting_for_owner';
         elsif binding.snapshot_ref is null then outcome := 'stale_ref';
         elsif steps is null or steps not between 1 and 5 then outcome := 'refused';
         elsif exists (select 1 from jsonb_array_elements(args->'steps') as s(step) where step->>'kind' = 'secure_fill'
@@ -567,6 +599,56 @@ begin
       end if;
     end if;
   end if;
+  -- Collect the pending decision without dispatching another command.
+  if outcome is null and p_op = 'next' then
+    select w.request_key,case when c.status = 'done' then 'done' when w.owner_until <= clock_timestamp()
+        then 'expired' else c.status end as status,r.outcome,r.payload,w.progress_payload into waiting_result
+      from lemma_life.browser_owner_waits w join lemma_life.browser_calls b using (user_id,request_key)
+      left join public.life_device_commands c on (c.user_id,c.id) = (b.user_id,b.command_id)
+      left join public.life_device_results r on (r.user_id,r.command_id) = (c.user_id,c.id)
+      where (b.user_id,b.session_id,b.client_id,b.grant_id,b.attachment_version) =
+        (p_owner,chosen_session,actor.id,checked_grant,call_attachment_version)
+        and w.waiting and w.delivered_at is null and
+        ((c.status = 'claimed' and c.expires_at > clock_timestamp()) or
+         (b.released_at is not null and c.status = 'done' and r.result_sha256 is not null) or
+         (b.released_at is not null and w.owner_until <= clock_timestamp() and (c.id is null or c.status in ('claimed','expired'))))
+      order by w.claim_until limit 1 for update of w;
+    if found and waiting_result.status = 'claimed' then outcome := 'waiting_for_owner';
+    elsif found and waiting_result.status = 'expired' then
+      -- The owner deadline can elapse without another phone receipt. This
+      -- closes the wait without creating evidence of a fill or approval.
+      update lemma_life.browser_owner_waits set delivered_at = clock_timestamp()
+        where (user_id,request_key) = (p_owner,waiting_result.request_key);
+      if waiting_result.progress_payload is null then outcome := 'expired';
+      else
+        select jsonb_build_object('kind','steps','results',jsonb_agg(jsonb_build_object('step_index',n-1,'outcome',
+          case when n = jsonb_array_length(waiting_result.progress_payload->'results') then 'expired' else step->>'outcome' end)
+          order by n)) into projected from jsonb_array_elements(waiting_result.progress_payload->'results') with ordinality as a(step,n);
+        perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,checked_grant,p_tool,p_op,'expired');
+        update lemma_life.mcp_call_details set session_id = chosen_session where (user_id,request_key) = (p_owner,p_request_key);
+        return jsonb_build_object('code','expired','details',jsonb_build_object('session',chosen_session,'untrusted',true,'payload',projected));
+      end if;
+    elsif found then
+      update lemma_life.browser_owner_waits set delivered_at = clock_timestamp()
+        where (user_id,request_key) = (p_owner,waiting_result.request_key);
+      if not lemma_life.browser_safety_recorded(p_owner,waiting_result.request_key,waiting_result.payload) or
+        exists (select 1 from lemma_life.mcp_browser_safety_receipts r
+        where (r.user_id,r.request_key) = (p_owner,waiting_result.request_key) and r.event in ('code_filled','password_filled')
+          and (not lemma_life.browser_secure_fill_enabled(p_owner,split_part(r.event,'_',1)) or
+            lemma_life.rule_choice(p_owner,'site',r.origin,'secret.fill.' || split_part(r.event,'_',1),chosen_session)->>'decision' = 'blocked'))
+      then outcome := 'refused';
+      else
+        select jsonb_build_object('kind','steps','results',jsonb_agg(jsonb_build_object('step_index',n-1,
+          'outcome',step->'outcome') order by n)) into projected
+          from jsonb_array_elements(waiting_result.payload->'results') with ordinality as a(step,n);
+        perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,checked_grant,p_tool,p_op,waiting_result.outcome);
+        update lemma_life.mcp_call_details set session_id = chosen_session where (user_id,request_key) = (p_owner,p_request_key);
+        projected := jsonb_build_object('session',chosen_session,'untrusted',true,'payload',projected);
+        return case when waiting_result.outcome = 'done' then jsonb_build_object('value',projected || '{"status":"done"}'::jsonb)
+          else jsonb_build_object('code',waiting_result.outcome,'details',projected) end;
+      end if;
+    end if;
+  end if;
   if outcome is null and p_op in ('snapshot','next') and exists (
     select 1 from lemma_life.browser_calls b join public.life_device_commands c
       on (c.user_id,c.id) = (b.user_id,b.command_id)
@@ -580,7 +662,11 @@ begin
   end if;
   if outcome is null then
     select expires_at into grant_expires from public.life_grants where (user_id,id) = (p_owner,checked_grant);
-    command_expires := least(session.expires_at,grant_expires,launched_at+p_wait_ms*interval '1 ms',
+    if p_op = 'act' and exists (select 1 from jsonb_array_elements(args->'steps') a(step) where step ? 'target_ref') then
+      owner_window := case when exists (select 1 from jsonb_array_elements(args->'steps') a(step)
+        where step->>'kind' = 'secure_fill' and step->>'fill_kind' = 'code') then interval '5 minutes' else interval '2 minutes' end;
+    end if;
+    command_expires := least(session.expires_at,grant_expires,launched_at+coalesce(owner_window,p_wait_ms*interval '1 ms'),
       to_timestamp(p_expires_at),session.attach_expires_at,code.expires_at);
     if command_expires <= pg_catalog.clock_timestamp() then outcome := 'expired'; end if;
   end if;
@@ -643,6 +729,10 @@ begin
       p_tool,p_op,coalesce(code.allow_history,false) and session.allow_history,
       case when 'secure_fill' = any(step_kinds) then '{}'::text[] else coalesce(step_kinds,'{}'::text[]) end,
       case when p_op = 'history' then (args->>'limit')::integer end);
+  if owner_window is not null then
+    insert into lemma_life.browser_owner_waits(user_id,request_key,claim_until,owner_until) values
+      (p_owner,p_request_key,least(command_expires,launched_at+p_wait_ms*interval '1 ms'),command_expires);
+  end if;
   if 'secure_fill' = any(step_kinds) then
     insert into lemma_life.browser_call_steps(user_id,request_key,step_kinds,fill_kinds)
       values (p_owner,p_request_key,step_kinds,fill_kinds);
@@ -662,6 +752,171 @@ returns table(ordinal integer,kind text,outcome text) language sql immutable set
   cross join lateral (select p_payload->'results'->((step.position-1)::integer)->>'outcome' as value) reported
 $$;
 revoke all on function lemma_life.browser_step_outcomes(text[],jsonb) from public,anon,authenticated,service_role;
+
+create or replace function lemma_life.live_phone_command(p_owner uuid,p_command uuid,p_for_result boolean default false)
+returns public.life_device_commands language plpgsql set search_path = '' as $$
+declare
+  command public.life_device_commands;
+  binding record;
+  after_release boolean := false;
+  session public.life_browser_sessions;
+begin
+  perform 1 from public.life_policy where user_id = p_owner and enabled for share;
+  if not found then return null; end if;
+  select c.* into command from public.life_device_commands c
+    join public.life_policy p on (p.user_id,p.generation) = (c.user_id,c.generation)
+    where (c.user_id,c.id) = (p_owner,p_command) and c.status in ('queued','claimed','done') and c.expires_at > clock_timestamp();
+  if not found then return null; end if;
+  -- Revoking a device locks its key before cancelling its commands.
+  perform 1 from public.life_device_keys d where (d.user_id,d.app_device_id,d.id) =
+    (p_owner,command.device_id,command.device_key_id) and d.purpose = 'device' and d.revoked_at is null for share;
+  if not found then return null; end if;
+  select * into command from public.life_device_commands c
+    where (c.user_id,c.id) = (p_owner,p_command) and c.status in ('queued','claimed','done') and c.expires_at > clock_timestamp()
+    for no key update;
+  if not found then return null; end if;
+
+  -- The result can arrive between the last poll and HTTP release. Once
+  -- its claim deadline has passed, only the signed owner-settlement path is live.
+  if p_for_result and command.kind = 'act' and command.status = 'claimed' then
+    update lemma_life.browser_owner_waits w set waiting = true from lemma_life.browser_calls b
+      where (b.user_id,b.command_id) = (p_owner,p_command) and (w.user_id,w.request_key) = (b.user_id,b.request_key)
+        and b.released_at is null and not w.waiting and w.claim_until <= clock_timestamp();
+  end if;
+  if command.kind = 'lookup' then
+    select t.client_id,t.grant_id,t.calling_session,t.id as session_id,'life.lookup' as scope
+      into binding from lemma_life.lookup_tasks t where (t.user_id,t.id) = (p_owner,p_command)
+        and t.cancelled_at is null and t.recipe_ref = command.args->>'recipe_id'
+        and lemma_life.lookup_recipe_current(t);
+  else
+    select b.client_id,b.grant_id,b.calling_session,b.session_id,b.scope,b.released_at
+      into binding from lemma_life.browser_calls b
+        join lemma_life.browser_attachment_versions v on (v.user_id,v.session_id,v.version) =
+          (b.user_id,b.session_id,b.attachment_version)
+        left join lemma_life.browser_owner_waits w on (w.user_id,w.request_key) = (b.user_id,b.request_key)
+      where (b.user_id,b.command_id) = (p_owner,p_command) and (
+        (b.released_at is null and (w.request_key is null or w.claim_until > clock_timestamp())) or
+        (p_for_result and w.waiting and command.status in ('claimed','done')));
+    if found then after_release := binding.released_at is not null; end if;
+  end if;
+  if not found or command.grant_id is distinct from binding.grant_id then return null; end if;
+  select s.* into session from public.life_browser_sessions s
+    where (s.user_id,s.id,s.device_id,s.device_key_id,s.generation) =
+      (p_owner,binding.session_id,command.device_id,command.device_key_id,command.generation)
+      and (s.client_id = binding.client_id or (command.kind = 'attach' and s.client_id is null))
+      and (command.kind <> 'lookup' or (s.mode = 'lookup' and s.state = 'active'))
+      and (not after_release or s.state = 'active') and s.ended_at is null and s.expires_at > clock_timestamp() for share;
+  if not found then return null; end if;
+  if command.kind = 'act' and command.status in ('claimed','done') and session.state in ('paused','handed_over') then
+    -- A takeover can interrupt a batch after a step has run. Preserve the
+    -- claim for signed step results and return no work on a repeated claim.
+    if not p_for_result then return null; end if;
+  elsif command.kind <> 'lookup' and (
+    session.state in ('paused','handed_over') or (command.kind <> 'attach' and session.state <> 'active')
+    or (command.kind = 'history' and (not session.allow_history or not exists (
+      select 1 from lemma_life.browser_bindings b where (b.user_id,b.session_id,b.client_id) =
+        (p_owner,session.id,binding.client_id) and b.allow_history)))
+  ) then
+    update public.life_device_commands set status = 'cancelled'
+      where (user_id,id) = (p_owner,p_command) and status in ('queued','claimed');
+    return null;
+  end if;
+  if not exists (select 1 from public.life_clients c where (c.user_id,c.id) = (p_owner,binding.client_id)
+    and (lemma_life.mcp_actor(p_owner,c.oauth_client_id,binding.calling_session,ceil(extract(epoch from command.expires_at))::bigint)).status = 'active'
+    and lemma_life.grant_allows(p_owner,c.id,binding.grant_id,binding.scope,c.oauth_client_id,binding.calling_session)) then
+    return null;
+  end if;
+  return command;
+end
+$$;
+
+-- A later receipt must preserve the committed prefix and its redacted proof.
+-- A plain "applied" cannot settle an owner wait without a matching passkey.
+create function lemma_life.browser_wait_permits(w lemma_life.browser_owner_waits,p_payload jsonb,p_outcome text)
+returns boolean language plpgsql immutable set search_path = '' as $$
+declare
+  results jsonb := p_payload->'results';
+  prior jsonb := w.progress_payload->'results';
+  position integer;
+  marker jsonb;
+begin
+  if not coalesce(w.waiting,false) then return true; end if;
+  if p_payload->>'kind' is distinct from 'steps' or jsonb_typeof(results) is distinct from 'array' or
+    p_outcome not in ('done','refused','waiting_for_owner','paused','stale_ref','handed_over') then return false; end if;
+  if prior is not null then
+    position := jsonb_array_length(prior)-1;
+    if jsonb_array_length(results) <= position or exists (select 1 from generate_series(0,position-1) n
+      where prior->n is distinct from results->n) or not (coalesce(p_payload->'audit','[]') @>
+        coalesce(w.progress_payload->'audit','[]')) then return false; end if;
+    marker := results->position;
+    return marker->>'outcome' in ('filled','declined','expired','passkey_required','code_waiting','paused','refused','stale_ref') or
+      (marker->>'outcome' = 'applied' and exists (select 1 from jsonb_array_elements(p_payload->'audit') a
+        where a->>'event' = 'approved_with_passkey' and a->'step_index' = to_jsonb(position)));
+  end if;
+  return exists (select 1 from jsonb_array_elements(results) a where a->>'outcome' in
+    ('filled','declined','expired','passkey_required','code_waiting')) or exists (
+      select 1 from jsonb_array_elements(p_payload->'audit') a where a->>'event' = 'approved_with_passkey');
+end
+$$;
+revoke all on function lemma_life.browser_wait_permits(lemma_life.browser_owner_waits,jsonb,text) from public,anon,authenticated,service_role;
+
+create or replace function public.life_record_phone_result(p_owner uuid,p_auth_session uuid,p_command uuid,p_key text,
+  p_completed_at timestamptz,p_outcome text,p_payload jsonb,p_version bigint,p_result_sha256 bytea,p_signature bytea)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  command public.life_device_commands;
+  completed timestamptz;
+  owner_wait lemma_life.browser_owner_waits;
+begin
+  -- Serialize result writes with Stop, approval changes and device revocation.
+  perform 1 from public.life_policy where user_id = p_owner and enabled for update;
+  if not found then return false; end if;
+  perform 1 from auth.sessions s where (s.user_id,s.id) = (p_owner,p_auth_session)
+    and s.oauth_client_id is null and (s.not_after is null or s.not_after > clock_timestamp()) for share;
+  if not found then return false; end if;
+  command := lemma_life.live_phone_command(p_owner,p_command,true);
+  if command.id is null or command.status not in ('claimed','done') or p_completed_at is null or
+    octet_length(p_result_sha256) is distinct from 32 or p_signature is null or
+    not lemma_life.is_a5_result_signature(p_signature) or
+    p_completed_at not between date_trunc('second',command.claimed_at) and date_trunc('second',clock_timestamp())
+    or not exists (select 1 from public.life_device_keys d
+      where (d.user_id,d.id,d.key_id) = (p_owner,command.device_key_id,p_key) and d.revoked_at is null)
+  then return false; end if;
+  if command.kind = 'act' then
+    select w.* into owner_wait from lemma_life.browser_owner_waits w join lemma_life.browser_calls b using (user_id,request_key)
+      where (b.user_id,b.command_id) = (p_owner,p_command);
+    if not coalesce(lemma_life.browser_wait_permits(owner_wait,p_payload,p_outcome),false) or
+      p_completed_at < date_trunc('second',owner_wait.progress_at) then return false; end if;
+  end if;
+  if command.kind = 'lookup' and (p_outcome is null or p_outcome not in ('pending','done','refused')
+    or p_payload->>'outcome' is distinct from p_outcome) then
+    return false;
+  end if;
+  completed := greatest(command.claimed_at,p_completed_at);
+  if command.status = 'done' then
+    return exists (select 1 from public.life_device_results r where (r.user_id,r.command_id) = (p_owner,p_command)
+      and (r.outcome,r.payload,r.completed_at,r.result_sha256,r.signature) =
+        (p_outcome,p_payload,completed,p_result_sha256,p_signature));
+  end if;
+  if command.version is distinct from p_version then return false; end if;
+  -- A pending Lookup acknowledges progress on the claim. Only a terminal
+  -- result completes the command and is released through the gateway.
+  if command.kind = 'lookup' and p_outcome = 'pending' then
+    perform lemma_life.record_mcp_phone_activity(p_owner,command.device_key_id,completed);
+    return true;
+  end if;
+  if command.expires_at <= clock_timestamp() then return false; end if;
+  insert into public.life_device_results(user_id,command_id,outcome,payload,completed_at,result_sha256,signature)
+    values (p_owner,p_command,p_outcome,p_payload,completed,p_result_sha256,p_signature) on conflict do nothing;
+  if not found then return false; end if;
+  update public.life_device_commands set status = 'done' where (user_id,id) = (p_owner,p_command);
+  if command.kind = 'lookup' then
+    update lemma_life.lookup_tasks set completed_at = completed where (user_id,id) = (p_owner,p_command);
+  end if;
+  perform lemma_life.record_mcp_phone_activity(p_owner,command.device_key_id,completed);
+  return true;
+end
+$$;
 
 -- The queued A5 device is the only authority for its separate approval key.
 create function public.life_browser_approval_authority(p_owner uuid,p_request_key uuid,p_enrollment uuid)
@@ -690,12 +945,16 @@ declare
   enrollment public.app_device_approval_keys;
   issued_at timestamptz;
   completed_at timestamptz;
-  position integer;
+  command_start timestamptz;
+  step_position integer;
   step_outcome text;
   event_type text;
   origin text;
   performed_at timestamptz;
   device uuid;
+  command public.life_device_commands;
+  owner_wait lemma_life.browser_owner_waits;
+  progress boolean := p_outcome = 'waiting_for_owner' and (p_payload->'results'->-1->>'outcome') in ('code_waiting','passkey_required');
   handover jsonb := p_payload->'payment';
   markers jsonb := coalesce(p_payload->'audit','[]'::jsonb);
 begin
@@ -703,20 +962,39 @@ begin
   if p_payload->>'kind' is distinct from 'steps' or
     p_payload - array['kind','results','audit','payment'] <> '{}'::jsonb or
     jsonb_typeof(p_payload->'results') is distinct from 'array' or
-    jsonb_typeof(markers) is distinct from 'array' or (handover is null and markers = '[]'::jsonb) then
+    jsonb_typeof(markers) is distinct from 'array' or jsonb_array_length(p_payload->'results') not between 1 and 5 then
     return false;
   end if;
-  -- Take the same locks as an ordinary signed result. Any error below rolls
-  -- back both the original write and the safety evidence.
-  if not public.life_record_phone_result(p_owner,p_auth_session,p_command,p_key,p_completed_at,p_outcome,p_payload,
-    p_version,p_result_sha256,p_signature) then return false; end if;
+  -- Serialize progress and terminal writes with Stop, key changes and release.
+  perform 1 from public.life_policy where user_id = p_owner and enabled for update;
+  if not found then return false; end if;
   select b.* into call from lemma_life.browser_calls b join public.life_browser_sessions s
     on (s.user_id,s.id) = (b.user_id,b.session_id) and s.mode = 'drive'
     where (b.user_id,b.command_id) = (p_owner,p_command) and b.operation = 'act' and b.scope = 'life.browser';
-  if not found then raise exception using errcode = 'LS001'; end if;
-  select c.device_id,r.completed_at into strict device,completed_at from public.life_device_commands c
-    join public.life_device_results r on (r.user_id,r.command_id) = (c.user_id,c.id)
-    where (c.user_id,c.id) = (p_owner,p_command);
+  if not found then return false; end if;
+  select * into owner_wait from lemma_life.browser_owner_waits w where (w.user_id,w.request_key) = (p_owner,call.request_key) for update;
+  if progress then
+    if owner_wait.request_key is null or not lemma_life.rule_session(p_owner,p_auth_session) or
+      not coalesce(lemma_life.browser_wait_permits(owner_wait,p_payload,p_outcome),false) then return false; end if;
+    command := lemma_life.live_phone_command(p_owner,p_command,true);
+    if command.id is null or command.status <> 'claimed' or command.version is distinct from p_version or
+      p_completed_at is null or p_completed_at not between date_trunc('second',command.claimed_at) and date_trunc('second',clock_timestamp()) or
+      p_completed_at < date_trunc('second',owner_wait.progress_at) or octet_length(p_result_sha256) is distinct from 32 or
+      p_signature is null or not lemma_life.is_a5_result_signature(p_signature) or not exists (
+        select 1 from public.life_device_keys d where (d.user_id,d.id,d.key_id) = (p_owner,command.device_key_id,p_key) and d.revoked_at is null)
+    then return false; end if;
+    if owner_wait.progress_digest = p_result_sha256 then
+      return (owner_wait.progress_payload,owner_wait.progress_signature) = (p_payload,p_signature);
+    end if;
+    device := command.device_id;
+    command_start := date_trunc('second',command.issued_at);
+    completed_at := greatest(command.claimed_at,p_completed_at);
+  else
+    if not public.life_record_phone_result(p_owner,p_auth_session,p_command,p_key,p_completed_at,p_outcome,p_payload,
+      p_version,p_result_sha256,p_signature) then return false; end if;
+    select c.device_id,r.completed_at,date_trunc('second',c.issued_at) into strict device,completed_at,command_start from public.life_device_commands c
+      join public.life_device_results r on (r.user_id,r.command_id) = (c.user_id,c.id) where (c.user_id,c.id) = (p_owner,p_command);
+  end if;
   select * into v2_steps from lemma_life.browser_call_steps s where (s.user_id,s.request_key) = (p_owner,call.request_key);
   kinds := coalesce(v2_steps.step_kinds,call.step_kinds);
 
@@ -727,17 +1005,17 @@ begin
       coalesce(marker->>'origin','') !~ '^https?://[^/?#@[:space:]]+$' then
       raise exception using errcode = 'LS001';
     end if;
-    position := (marker->>'step_index')::integer + 1;
+    step_position := (marker->>'step_index')::integer + 1;
     event_type := marker->>'event';
     origin := marker->>'origin';
-    step_outcome := p_payload->'results'->(position-1)->>'outcome';
-    if position > cardinality(kinds) or char_length(origin) > 300 or event_type is null or
+    step_outcome := p_payload->'results'->(step_position-1)->>'outcome';
+    if step_position > cardinality(kinds) or char_length(origin) > 300 or event_type is null or
       event_type not in ('code_filled','password_filled','approved_with_passkey') or
       (event_type = 'approved_with_passkey') is distinct from (marker ? 'approval') or
       (event_type in ('code_filled','password_filled') and
-        (step_outcome is distinct from 'filled' or event_type is distinct from v2_steps.fill_kinds[position] || '_filled')) or
+        (step_outcome is distinct from 'filled' or event_type is distinct from v2_steps.fill_kinds[step_position] || '_filled')) or
       (event_type = 'approved_with_passkey' and step_outcome is distinct from
-        case when kinds[position] = 'secure_fill' then 'filled' else 'applied' end) then
+        case when kinds[step_position] = 'secure_fill' then 'filled' else 'applied' end) then
       raise exception using errcode = 'LS001';
     end if;
     proof := marker->'approval';
@@ -758,21 +1036,22 @@ begin
       issued_at := to_timestamp((proof->>'issued_at_ms')::numeric/1000);
       select k.* into enrollment from public.app_device_approval_keys k
         where (k.user_id,k.device_id) = (p_owner,device) and k.id::text = lower(proof->>'enrollment_id') for share;
-      if not found or date_trunc('milliseconds',enrollment.created_at) > issued_at or enrollment.retired_at <= issued_at or
+      if not found or issued_at < command_start or date_trunc('milliseconds',enrollment.created_at) > issued_at or enrollment.retired_at <= issued_at or
         issued_at >= completed_at + interval '1 second' or
         proof->>'key_id' is distinct from lemma_life.compressed_p256_key_id(
           decode(translate(substr(enrollment.approval_key,8),'-_','+/'),'base64')) then
         raise exception using errcode = 'LS001';
       end if;
     end if;
-    -- PostgreSQL has no year zero. A receipt with no representable step time
-    -- keeps the signed completion time for its owner audit.
-    performed_at := case when marker->>'performed_at' ~ '^[1-9][0-9]{3}-' then (marker->>'performed_at')::timestamptz
-      else completed_at end;
+    if marker ? 'performed_at' and (marker->>'performed_at') !~ '^[1-9][0-9]{3}-' then raise exception using errcode = 'LS001'; end if;
+    performed_at := coalesce((marker->>'performed_at')::timestamptz,completed_at);
+    if performed_at < command_start or performed_at >= date_trunc('second',completed_at) + interval '1 second' then
+      raise exception using errcode = 'LS001';
+    end if;
     insert into lemma_life.mcp_browser_safety_receipts(
       user_id,request_key,client_id,session_id,position,step_kind,outcome,event,origin,performed_at,
       approval_proof,approval_key_id,approval_nonce_sha256,approval_public_key)
-    values (p_owner,call.request_key,call.client_id,call.session_id,position,kinds[position],step_outcome,event_type,origin,
+    values (p_owner,call.request_key,call.client_id,call.session_id,step_position,kinds[step_position],step_outcome,event_type,origin,
       performed_at,proof - array['nonce_sha256','issued_at_ms'],proof->>'key_id',proof->>'nonce_sha256',enrollment.approval_key)
     on conflict do nothing;
   end loop;
@@ -800,9 +1079,9 @@ begin
       char_length(handover->>'origin') > 300 or p_outcome is distinct from 'handed_over' then
       raise exception using errcode = 'LS001';
     end if;
-    position := (handover->>'step_index')::integer + 1;
-    if position > cardinality(kinds) or position <> jsonb_array_length(p_payload->'results') or
-      p_payload->'results'->(position-1)->>'outcome' is distinct from 'your_turn_payment' or exists (
+    step_position := (handover->>'step_index')::integer + 1;
+    if step_position > cardinality(kinds) or step_position <> jsonb_array_length(p_payload->'results') or
+      p_payload->'results'->(step_position-1)->>'outcome' is distinct from 'your_turn_payment' or exists (
         select 1 from lemma_life.browser_payment_handovers h join lemma_life.browser_calls b using (user_id,request_key)
         where (b.user_id,b.session_id,b.attachment_version) = (p_owner,call.session_id,call.attachment_version)
           and h.completed_at is null and h.command_id <> p_command) then
@@ -812,10 +1091,20 @@ begin
       update public.life_browser_sessions set state = 'handed_over',pause_reason = 'hand_over'
         where (user_id,id) = (p_owner,call.session_id) and state = 'active';
       insert into lemma_life.browser_payment_handovers(user_id,request_key,command_id,position,step_kind,origin,started_at)
-        values (p_owner,call.request_key,p_command,position,kinds[position],handover->>'origin',completed_at);
+        values (p_owner,call.request_key,p_command,step_position,kinds[step_position],handover->>'origin',completed_at);
     end if;
   elsif exists (select 1 from lemma_life.browser_step_outcomes(kinds,p_payload) s where s.outcome = 'your_turn_payment') then
     raise exception using errcode = 'LS001';
+  end if;
+  if progress then
+    update lemma_life.browser_owner_waits set waiting = true,progress_at = completed_at,progress_payload = p_payload,
+      progress_digest = p_result_sha256,progress_signature = p_signature where (user_id,request_key) = (p_owner,call.request_key);
+    perform lemma_life.record_mcp_phone_activity(p_owner,command.device_key_id,completed_at);
+  elsif owner_wait.waiting then
+    insert into lemma_life.mcp_browser_safety_receipts(user_id,request_key,client_id,session_id,position,step_kind,outcome)
+      select p_owner,call.request_key,call.client_id,call.session_id,step.ordinal,step.kind,step.outcome
+      from lemma_life.browser_step_outcomes(kinds,p_payload) step where step.outcome <> 'unreported'
+      on conflict (user_id,request_key,position,(coalesce(event,''))) do update set outcome = excluded.outcome;
   end if;
   return true;
 exception when sqlstate 'LS001' then return false;
@@ -925,6 +1214,30 @@ revoke all on function public.life_browser_record_payment(uuid,uuid,uuid,text,ti
 grant execute on function public.life_browser_record_payment(uuid,uuid,uuid,text,timestamptz,text,jsonb,bigint,bytea,bytea) to service_role;
 
 -- Replaces function: public.life_browser_release. The v1 gates also govern safety results.
+create or replace function public.life_browser_poll(p_owner uuid,p_request_key uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce((
+    select case when r.command_id is not null then
+      jsonb_build_object('state','result','result',jsonb_build_object('outcome',r.outcome,'protocol_version',1,
+        'command_id',r.command_id,'completed_at',to_char(r.completed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),'payload',r.payload))
+      else '{"state":"pending"}'::jsonb end
+    from lemma_life.browser_calls b join public.life_device_commands c on (c.user_id,c.id) = (b.user_id,b.command_id)
+    join public.life_browser_sessions s on (s.user_id,s.id) = (b.user_id,b.session_id)
+    join public.life_policy p on (p.user_id,p.generation) = (c.user_id,c.generation)
+    left join lateral (
+      select c.id as command_id,'waiting_for_owner' as outcome,w.progress_at as completed_at,w.progress_payload as payload,0 as priority
+        from lemma_life.browser_owner_waits w where (w.user_id,w.request_key) = (b.user_id,b.request_key) and w.progress_at is not null
+      union all select d.command_id,d.outcome,d.completed_at,d.payload,1 from public.life_device_results d
+        where (d.user_id,d.command_id) = (c.user_id,c.id) and c.status = 'done' and d.result_sha256 is not null
+      order by priority limit 1
+    ) r on true
+    where (b.user_id,b.request_key) = (p_owner,p_request_key) and p.enabled
+      and b.released_at is null and c.status in ('queued','claimed','done') and s.ended_at is null
+      and (s.state not in ('paused','handed_over') or (c.kind = 'act' and c.status in ('claimed','done')))
+      and (r.command_id is not null or c.expires_at > statement_timestamp())
+  ),'{"state":"closed"}'::jsonb)
+$$;
+
 create or replace function public.life_browser_release(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
   p_request_key uuid,p_completed_at timestamptz,p_valid boolean)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -945,6 +1258,10 @@ declare
   v2_steps lemma_life.browser_call_steps;
   kinds text[];
   suppressed boolean := false;
+  progress_at timestamptz;
+  projected_progress jsonb;
+  progress_receipt boolean := false;
+  keep_claim boolean := false;
 begin
   select * into policy from public.life_policy where user_id = p_owner for update;
   select * into call from lemma_life.browser_calls b
@@ -987,7 +1304,16 @@ begin
       and r.result_sha256 is not null
       and r.completed_at between c.issued_at and c.expires_at
       and date_trunc('second',r.completed_at) = p_completed_at;
-    if not found then
+    select w.progress_at,w.progress_payload into progress_at,projected_progress from lemma_life.browser_owner_waits w
+      where (w.user_id,w.request_key) = (p_owner,p_request_key) and date_trunc('second',w.progress_at) = p_completed_at;
+    if found then
+      device_result.command_id := call.command_id;
+      device_result.outcome := 'waiting_for_owner';
+      device_result.payload := projected_progress;
+      device_result.completed_at := progress_at;
+      progress_receipt := true;
+    end if;
+    if device_result.command_id is null then
       outcome := case when session.state in ('paused','handed_over') then session.state else 'expired' end;
     elsif device_result.outcome = 'done' and call.operation = 'history' then
       -- Keep the requested bound even after expired command arguments are scrubbed.
@@ -1044,7 +1370,7 @@ begin
   select * into v2_steps from lemma_life.browser_call_steps s where (s.user_id,s.request_key) = (p_owner,p_request_key);
   kinds := coalesce(v2_steps.step_kinds,call.step_kinds);
   if outcome is null and device_result.command_id is not null and call.operation = 'act' then
-    if not lemma_life.browser_safety_recorded(p_owner,p_request_key,device_result.payload) then
+    if not progress_receipt and not lemma_life.browser_safety_recorded(p_owner,p_request_key,device_result.payload) then
       device_result.payload := null;
       outcome := 'refused';
       suppressed := true;
@@ -1062,9 +1388,22 @@ begin
       suppressed := true;
     end if;
   end if;
+  if p_completed_at is null and p_valid and outcome = 'needs_phone' then
+    -- An unclaimed command still dies with the HTTP call. Only the original
+    -- device claim can later submit an owner-approved terminal receipt.
+    update lemma_life.browser_owner_waits w set waiting = true from public.life_device_commands c
+      where (w.user_id,w.request_key) = (p_owner,p_request_key) and (c.user_id,c.id) = (p_owner,call.command_id)
+        and c.expires_at > t and (c.status = 'claimed' or (c.status = 'done' and exists (
+          select 1 from public.life_device_results r where (r.user_id,r.command_id) = (c.user_id,c.id) and r.result_sha256 is not null
+            and r.payload->>'kind' = 'steps' and (r.payload ? 'audit' or r.payload->'results'->-1->>'outcome' in ('declined','expired')))));
+    keep_claim := found;
+    if keep_claim and v2_steps.request_key is not null then outcome := 'waiting_for_owner'; end if;
+  elsif device_result.command_id is not null and not progress_receipt then
+    update lemma_life.browser_owner_waits set delivered_at = t where (user_id,request_key) = (p_owner,p_request_key);
+  end if;
   outcome := coalesce(outcome,device_result.outcome,'expired');
   update lemma_life.browser_calls set released_at = t where (user_id,request_key) = (p_owner,p_request_key);
-  if p_completed_at is null or outcome in ('paused','handed_over') then
+  if (p_completed_at is null and not keep_claim) or outcome in ('paused','handed_over') then
     update public.life_device_commands set cancelled_at = t
       where (user_id,id) = (p_owner,call.command_id) and status in ('queued','claimed');
   end if;
@@ -1078,7 +1417,8 @@ begin
     insert into lemma_life.mcp_browser_safety_receipts(user_id,request_key,client_id,session_id,position,step_kind,outcome)
       select p_owner,p_request_key,call.client_id,call.session_id,step.ordinal,step.kind,step.outcome
       from lemma_life.browser_step_outcomes(kinds,device_result.payload) step
-      where step.kind = 'secure_fill' or step.outcome not in ('applied','refused','paused','stale_ref','unreported');
+      where step.kind = 'secure_fill' or step.outcome not in ('applied','refused','paused','stale_ref','unreported')
+      on conflict do nothing;
     device_result.payload := device_result.payload - array['audit','payment'];
   end if;
   if outcome <> 'done' then
@@ -1158,4 +1498,5 @@ create or replace function lemma_life.purge_mcp_step_receipts()
 returns void language sql set search_path = '' as $$
   delete from lemma_life.mcp_browser_step_receipts where created_at <= statement_timestamp() - interval '180 days';
   delete from lemma_life.mcp_browser_safety_receipts where created_at <= statement_timestamp() - interval '180 days';
+  delete from lemma_life.browser_owner_waits where claim_until <= statement_timestamp() - interval '1 day';
 $$;

@@ -29,7 +29,8 @@ function phoneEditKey(scope: string, rule: Omit<RuleChange, 'decision'>) {
 export function ruleChoiceFor(target: RuleSnapshot['targets'][number], scope: RuleChange['scope'], action: RuleAction) {
   const scoped = target[scope].find(choice => choice.action === action);
   const row: RuleChoice | undefined = scoped ?? target.permanent.find(choice => choice.action === action);
-  const scopedPrior = scoped?.scopedDecision === undefined ? scoped?.decision ?? null : scoped.scopedDecision;
+  const exact = scoped && 'browserScopedDecision' in scoped ? scoped.browserScopedDecision : scoped?.scopedDecision;
+  const scopedPrior = exact === undefined ? scoped?.decision ?? null : exact;
   return {row, scopedPrior};
 }
 

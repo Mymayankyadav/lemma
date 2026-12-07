@@ -134,7 +134,7 @@ test('Browser safety shows the four levels and fixed UPI payment, saves both swi
 test('password fill site list saves a per-site block independently of the global switch', async () => {
   const data = snapshot();
   data.targets.push({kind: 'site', target: 'https://grouped.invalid', label: 'Grouped site', session: [], permanent: [
-    {action: 'secret.fill.password', decision: 'blocked', scopedDecision: null, unsigned: true},
+    {action: 'secret.fill.password', decision: 'blocked', browserScopedDecision: null, unsigned: true},
   ]});
   fixture(data);
   await render('browser-safety');
@@ -150,6 +150,26 @@ test('password fill site list saves a per-site block independently of the global
     p_expected_owner: owner, p_change: {targetKind: 'site', target: site, action: 'secret.fill.password',
       decision: 'blocked', scope: 'permanent', sessionId: null, revision: 'a'.repeat(64)},
   });
+});
+
+test('the installed A9 rule reader cannot authorize a v2 edit and the saved block stays in effect', async () => {
+  const data = snapshot();
+  data.browserSafety!.smsCodes = false;
+  fixture(data);
+  vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+  vi.spyOn(platformPort.life, 'supports').mockReturnValue(true);
+  vi.spyOn(platformPort.life, 'setSecureWindow').mockResolvedValue({ok: true});
+  vi.spyOn(platformPort.life, 'rulesGet').mockResolvedValue({ok: true, rules: [
+    {target: 'catalogue.invalid', actionClass: 'read', decision: 'allow', source: 'site', signedHere: false},
+  ]});
+  const set = vi.spyOn(platformPort.life, 'rulesSet');
+  await render('browser-safety');
+  await waitFor(() => expect(input('Codes from SMS').disabled).toBe(false));
+  await act(async () => input('Codes from SMS').click());
+  await waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain('This Android version needs Browser safety signing support'));
+  expect(input('Codes from SMS').checked).toBe(false);
+  expect(set).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
 });
 
 test.each(['signed', 'unsigned'] as const)('the Browser safety switch checks the %s Android reply before re-enabling SMS fill', async reply => {

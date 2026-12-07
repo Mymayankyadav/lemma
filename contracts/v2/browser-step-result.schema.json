@@ -176,7 +176,7 @@
     },
     "ApprovalProof": {
       "title": "BrowserStepApprovalProofV2",
-      "description": "Transient A18/B25 exact signed frame and separate per-use P-256 proof. Core verifies it against the queued owner and device, then retains only the frame digest and signature as approval evidence.",
+      "description": "Exact B23 secure-fill or B25 review frame, signed with the phone's enrolled A18 per-use P-256 key. Core checks the queued session and target before storing redacted proof evidence.",
       "type": "object",
       "properties": {
         "enrollment_id": {

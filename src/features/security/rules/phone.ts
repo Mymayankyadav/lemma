@@ -5,6 +5,7 @@ import {authGeneration} from '../../../data/authBoundary';
 import {decisions, loosens, type RuleChange, type RuleDecision, type RuleProof} from './model';
 
 export const phoneDecisionUnavailable = 'The phone signs looser decisions. You can block this action here.';
+export const browserRulesUpdate = 'This Android version needs Browser safety signing support to enable this rule.';
 export const phoneSessionUnavailable = 'This phone could not verify the selected browser session.';
 
 const phoneId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -30,6 +31,7 @@ export function phoneRules(port: PlatformPort = platformPort, android = isNative
           (change.targetKind === 'site' && 'https://' + row.target === change.target))) : [];
       const targets = new Set(matching.map(row => row.target));
       const [target] = targets;
+      if (current.ok && decision === 'passkey' && !current.rules.some(row => row.actionClass === action)) throw new Error(browserRulesUpdate);
       if (targets.size !== 1 || !target) throw new Error('The phone could not match this rule.');
       // A9 classifies edits to an unset Core rule against its exact scoped
       // policy. The rulesGet view can combine saved and session rows.

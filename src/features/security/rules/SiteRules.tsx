@@ -3,7 +3,7 @@ import {Lock} from 'lucide-react';
 import {Link} from 'react-router';
 import {Button, Skeleton} from '../../../ui/v7/components';
 import {decisionsFor, decisionName, loosens, ruleActions, type RuleAction} from './model';
-import {phoneDecisionUnavailable, phoneSessionUnavailable} from './phone';
+import {browserRulesUpdate, phoneDecisionUnavailable, phoneSessionUnavailable} from './phone';
 import {ruleChoiceFor, useRulesPolicy} from './policy';
 
 const legacyFixedActions: ReadonlySet<RuleAction> = new Set(['send', 'account.create', 'order']);
@@ -37,7 +37,7 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
       {isError && <p role="alert">Could not load site rules. <Button onClick={() => void refetch()}>Retry</Button></p>}
       {data && !selected && !checkingSession && <p>No sites or groups are configured.</p>}
       {data && view === 'session' && sessionReady && !liveSession && <p>No browser session is active.</p>}
-      {changeRule.isError && <p role="alert">{errorMessage === phoneDecisionUnavailable || errorMessage === phoneSessionUnavailable ? errorMessage :
+      {changeRule.isError && <p role="alert">{errorMessage === phoneDecisionUnavailable || errorMessage === phoneSessionUnavailable || errorMessage === browserRulesUpdate ? errorMessage :
         <>Could not save the rule. {retry ? <Button onClick={() => changeRule.mutate(retry)}>Retry save</Button> :
           'Review the current choice and try again.'}</>}</p>}
       {selected && data && (view === 'permanent' || (liveSession && !isError)) && <>

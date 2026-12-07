@@ -1,4 +1,4 @@
-import {browserApprovalFrame,checkedApprovalEvidence} from './browser-approval.ts';
+import {queuedApprovalFrame,checkedApprovalEvidence} from './browser-approval.ts';
 import {isBrowserPaymentCompletion,isBrowserSafetyResult} from './browser-wire.ts';
 import {verifyPhoneResult} from './life-device-result.ts';
 import {lifeRpc,type LifeDatabase} from './life-gateway.ts';
@@ -19,7 +19,7 @@ async function approvalAuditForStorage(db: LifeDatabase, owner: string, command:
     }
     const proof = marker.approval;
     if (!proof) return null;
-    const frame = browserApprovalFrame(proof,marker.origin,command.args.steps[marker.step_index],wire.completed_at,marker.performed_at);
+    const frame = queuedApprovalFrame(proof,marker.origin,command,marker.step_index,wire.completed_at,marker.performed_at);
     if (!frame) return null;
     let authority = authorities.get(proof.enrollment_id);
     if (!authority) {
@@ -35,7 +35,7 @@ async function approvalAuditForStorage(db: LifeDatabase, owner: string, command:
   return audit;
 }
 
-/** Verify the received A5 bytes before redacting any B25 frame or storing the result. */
+/** Verify the received A5 bytes before redacting any B23 or B25 frame or storing the result. */
 export async function storeSignedPhoneResult(db: LifeDatabase, caller: OwnerSession, exactJson: string, signature: string,
   signal: AbortSignal): Promise<204 | 400 | 409 | 503> {
   let wire: unknown;
@@ -60,7 +60,7 @@ export async function storeSignedPhoneResult(db: LifeDatabase, caller: OwnerSess
         if (!audit) return 400;
         payload = {...payload,audit};
       }
-      if (wire.payload.audit || wire.payload.payment) storeRpc = 'life_browser_record_safety_result';
+      storeRpc = 'life_browser_record_safety_result';
     }
     const save = db.rpc(storeRpc,{
       ...args,p_key:verified.key,p_completed_at:verified.completedAt,p_outcome:verified.outcome,p_payload:payload,

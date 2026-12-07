@@ -6,7 +6,7 @@ import lookup from '../../../contracts/v1/lookup.schema.json' with {type:'json'}
 import secureFill from '../../../contracts/v2/browser-step.schema.json' with {type:'json'};
 import safetyStepResult from '../../../contracts/v2/browser-step-result.schema.json' with {type:'json'};
 import type {BrowserPaymentHandoverV2,DeviceBrowserPaymentCompletionV2} from '../../../src/contracts/index.ts';
-import {browserApprovalFrame,browserPerformedAt,type BrowserApproval,type StoredBrowserApproval} from './browser-approval.ts';
+import {queuedApprovalFrame,browserPerformedAt,type BrowserApproval,type StoredBrowserApproval} from './browser-approval.ts';
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 
 type Contract = InputSchema & {$id: string};
@@ -131,7 +131,7 @@ export function isSecureFillStep(step: unknown): step is JsonObject {
   return isObject(step) && step.kind === 'secure_fill';
 }
 
-function validSafetySteps(steps: unknown[], wire: SafetyResult<BrowserApproval | StoredBrowserApproval>): boolean {
+function validSafetySteps(command: JsonObject, steps: unknown[], wire: SafetyResult<BrowserApproval | StoredBrowserApproval>): boolean {
   const {results,audit,payment} = wire.payload;
   if (results.length > steps.length || (wire.outcome === 'done' && results.length !== steps.length)) return false;
   if (!results.every((step,index) => {
@@ -174,7 +174,7 @@ function validSafetySteps(steps: unknown[], wire: SafetyResult<BrowserApproval |
       case 'approved_with_passkey': {
         if (!approval || (outcome !== 'applied' && outcome !== 'filled')) return false;
         const nonce = 'frame_json' in approval
-          ? browserApprovalFrame(approval,origin,action,wire.completed_at,performed_at)?.nonce
+          ? queuedApprovalFrame(approval,origin,command,step_index,wire.completed_at,performed_at)?.nonce
           : approval.nonce_sha256;
         if (!nonce || approvalNonces.has(nonce)) return false;
         approvalNonces.add(nonce);
@@ -207,7 +207,7 @@ function resultForCommand(command: JsonObject, wire: unknown, stored: boolean): 
   const steps = isObject(command.args) ? command.args.steps : undefined;
   const secure = Array.isArray(steps) && steps.some(isSecureFillStep);
   const validateSafety = stored ? isStoredBrowserSafetyResult : isBrowserSafetyResult;
-  if (validateSafety(wire,secure)) return command.kind === 'act' && Array.isArray(steps) && validSafetySteps(steps,wire);
+  if (validateSafety(wire,secure)) return command.kind === 'act' && Array.isArray(steps) && validSafetySteps(command,steps,wire);
   if (!matchesInput(resultSchema,wire) || (secure && wire.outcome === 'done')) return false;
   const payload = wire.payload;
   if (wire.outcome === 'done' && (typeof payload.kind !== 'string' || !outputKinds[command.kind]?.includes(payload.kind))) return false;

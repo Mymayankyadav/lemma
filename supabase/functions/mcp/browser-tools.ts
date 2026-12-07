@@ -30,6 +30,7 @@ export const browserTools = {
     'filled confirms the phone filled the field.',
     'declined means the owner declined the requested step.',
     'expired means the request timed out.',
+    'After an owner wait, use browser_read next on the same session to collect the result.',
   ].join(' '),
     inputSchema: object({session,steps:{type:'array',minItems:1,maxItems:5,items:{oneOf:[
       object({navigate:target}),object({click:target}),

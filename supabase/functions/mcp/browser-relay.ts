@@ -94,6 +94,16 @@ function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, obser
   return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
 }
 
+function releasedOwnerResult(outcome: LifeCallResult, session: string | null): LifeCallResult {
+  const reply = 'value' in outcome ? outcome.value : outcome.details;
+  if (!reply || !isObject(reply.payload) || reply.payload.kind !== 'steps') return outcome;
+  if (reply.session !== session || !isBrowserStepProjection(reply.payload) ||
+      !reply.payload.results.every((step,index) => step.step_index === index)) return {code:'refused'};
+  const results = reply.payload.results.map(({step_index,outcome}) => ({step_index,outcome}));
+  const details = {session,payload:{kind:'steps',results},untrusted:true};
+  return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
+}
+
 export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: string, tool: 'browser_read' | 'browser_act',
   args: JsonObject, signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
   const op = tool === 'browser_act' ? 'act' : String(args.op);
@@ -109,7 +119,11 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     if (begin.code === 'waiting_for_owner' && typeof begin.requestId === 'string' && uuid.test(begin.requestId)) {
       await notify?.(caller.owner,begin.requestId,signal).catch(() => {});
     }
-    if (!isObject(begin.command)) return tool === 'browser_act' ? browserCode(lifeOutcome(begin)) : lifeOutcome(begin);
+    if (!isObject(begin.command)) {
+      const outcome = lifeOutcome(begin);
+      if (op === 'next') return releasedOwnerResult(outcome,requestedSession);
+      return tool === 'browser_act' ? browserCode(outcome) : outcome;
+    }
     const command = begin.command;
     const queuedSteps = isObject(command.args) ? command.args.steps : undefined;
     if (command.kind !== op || !validDeviceCommand(command) || (secure && (command.session_id !== requestedSession ||
@@ -125,8 +139,8 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     };
     let result = await waitForPhone(poll,wait,signal,clock);
     if (result === undefined) {
-      // Sample the committed queue once at cutoff. The phone's command deadline
-      // is fixed in SQL, so this read does not extend the window to submit work.
+      // Sample the committed queue once at cutoff. SQL ends the claim window
+      // and keeps an existing owner decision bound to the original command.
       const cutoffRead = AbortSignal.timeout(500);
       result = await poll(AbortSignal.any([signal,cutoffRead])).catch(error => {
         signal.throwIfAborted();

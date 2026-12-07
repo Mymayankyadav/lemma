@@ -5,7 +5,7 @@ import cmd from '../../../contracts/v1/device-command.fixtures.json' with {type:
 import lookup from '../../../contracts/v2/device-lookup-command.fixtures.json' with {type:'json'};
 import {phoneBrowserArgs} from '../../../supabase/functions/mcp/browser-wire.ts';
 import {storeSignedPhoneResult} from '../../../supabase/functions/mcp/browser-result-store.ts';
-import {approvalAudit,approvalAuthority,signDeviceResults,storedApprovalAudit} from './browser-approval-fixture.mjs';
+import {approvalAudit,approvalAuthority,signApprovalFixture,signDeviceResults,storedApprovalAudit} from './browser-approval-fixture.mjs';
 
 const caller = {p_owner:'90000000-0000-4000-8000-000000000001',p_auth_session:'90000000-0000-4000-8000-000000000003'};
 const session = '90000000-0000-4000-8000-000000000004';
@@ -17,7 +17,7 @@ const click = {click:'e1'};
 
 function command(steps) {
   return {...phoneAct,session_id:session,correlation_id:key,args:{snapshot_ref:'snapshot-fixture',
-    steps:phoneBrowserArgs('act',{steps}).steps.map(step => ({...step,target_ref:'resolved-field'}))}};
+    steps:phoneBrowserArgs('act',{steps}).steps.map((step,index) => ({...step,target_ref:`e${index+1}`}))}};
 }
 
 const reply = (outcome,results,audit) => ({protocol_version:1,command_id:phoneAct.command_id,
@@ -69,6 +69,45 @@ test('the A5 and per-use signatures are verified before the atomic store receive
   assert.equal(JSON.stringify(stored).includes(JSON.parse(wire.payload.audit[1].approval.frame_json).nonce),false);
 });
 
+test('A19 signs B23 flat code and password frames, with one native target and no stored ticket or sender', async () => {
+  const now = Date.parse('2026-12-03T10:01:00Z');
+  for (const kind of ['code','password']) {
+    const frame = {version:1,action:`secret.fill.${kind}`,kind,origin,session,field:'e1',
+      snapshot:'123-456-789:4',step:'13333333-3333-4333-8333-333333333333',tab:'t1',target:'123/456/7',
+      expiresAtMillis:now+47000,sender:kind === 'code' ? 'VM-FIXTURE' : null,arrivalMillis:kind === 'code' ? now-5000 : null};
+    const queued = command([{secure_fill:{ref:'e2',kind}}]);
+    const receipt = (fields,performed_at = '2026-12-03T10:01:00Z') => filled([
+      {step_index:0,event:`${kind}_filled`,origin,performed_at},
+      {step_index:0,event:'approved_with_passkey',origin,performed_at,approval:signApprovalFixture(fields)},
+    ]);
+    const {seen,send} = database(queued);
+    assert.equal(await send(receipt(frame)),204);
+    const saved = seen.at(-1)[1].p_payload.audit[1].approval;
+    assert.equal(saved.nonce_sha256,createHash('sha256').update(frame.step).digest('hex'));
+    assert.deepEqual(Object.keys(saved).sort(),['enrollment_id','frame_sha256','issued_at_ms','key_id','nonce_sha256','signature_der_base64']);
+    for (const change of [{field:'e2'},{session:caller.p_auth_session},{step:'x'},{expiresAtMillis:now},
+      {expiresAtMillis:now+60001},{origin:'https://other.invalid'},{value:'private'}, {target:'ticket'},
+      ...(kind === 'code' ? [{arrivalMillis:now-600000},{arrivalMillis:now+1},{sender:'x'.repeat(81)}] : [{sender:'unexpected'}])]) {
+      assert.equal(await send(receipt({...frame,...change})),400,JSON.stringify(change));
+    }
+  }
+});
+
+test('a valid B25 signature is bound to the queued session, field and command lifetime', async () => {
+  const now = Date.parse('2026-12-03T10:01:00Z');
+  const queued = {...command([codeFill]),issued_at:'2026-12-03T10:00:59Z'};
+  const {send,seen} = database(queued);
+  for (const options of [{summaryPatch:{element:{ref:'e2',snapshotId:'123-456-789:4'}}},
+    {summaryPatch:{sessionId:caller.p_auth_session}},{issuedAtMs:now-1500}]) {
+    assert.equal(await send(filled([{step_index:0,event:'code_filled',origin},approvalAudit(options)])),400);
+  }
+  const earlier = '2026-12-03T10:00:58Z';
+  const forged = filled([{step_index:0,event:'code_filled',origin,performed_at:earlier},
+    {...approvalAudit({issuedAtMs:now-3000}),performed_at:earlier}]);
+  assert.equal(await send(forged),400);
+  assert.equal(seen.some(([name]) => name.includes('record')),false);
+});
+
 test('a signed transport cannot substitute for the per-use key enrolled on the queued phone', async () => {
   const proof = approvalAudit();
   const altered = {...proof,approval:{...proof.approval,signature_der_base64:'MAYCAQECAQI='}};
@@ -86,7 +125,7 @@ test('a signed transport cannot substitute for the per-use key enrolled on the q
   }
 });
 
-test('ordinary browser, unaudited safety and Lookup results keep the legacy signed store', async () => {
+test('ordinary browser and Lookup keep their signed store while a safety wait uses the progress journal', async () => {
   for (const [queued,wire] of [
     [command([click]),reply('done',[{step_index:0,outcome:'applied'}])],
     [command([codeFill]),reply('waiting_for_owner',[{step_index:0,outcome:'code_waiting'}])],
@@ -94,7 +133,7 @@ test('ordinary browser, unaudited safety and Lookup results keep the legacy sign
   ]) {
     const {seen,send} = database(queued);
     assert.equal(await send(wire),204);
-    assert.deepEqual(seen.map(([name]) => name),['life_phone_result_authority','life_record_phone_result']);
+    assert.deepEqual(seen.map(([name]) => name),['life_phone_result_authority',wire.outcome === 'waiting_for_owner' ? 'life_browser_record_safety_result' : 'life_record_phone_result']);
     assert.deepEqual(seen.at(-1)[1].p_payload,wire.payload ?? wire.result);
   }
   const unbound = database(command([codeFill]));

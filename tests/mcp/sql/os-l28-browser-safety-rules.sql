@@ -100,6 +100,19 @@ select life_test.ok(public.life_site_rules_snapshot(:'safety_owner')->'browserSa
     jsonb_array_elements(site->'permanent') choice
   where site->>'target' = 'https://catalogue.invalid' and choice @> '{"action":"secret.fill.password","decision":"blocked"}'
 ), 'the site appears as blocked while global password fill stays on');
+-- AF1 imports rows with a non-null scopedDecision using its closed seven-action enum.
+-- A19 consumes effective v2 decisions and the Core editor also needs the exact scope.
+select life_test.ok(not exists (
+  select 1 from jsonb_array_elements(public.life_site_rules_snapshot(:'safety_owner')->'targets') target,
+    jsonb_array_elements(target->'permanent' || (target->'session')) choice
+  where choice->>'scopedDecision' is not null and choice->>'action' not in
+    ('read','navigate','download','field.edit','form.submit','upload','account.sign_in')
+) and exists (
+  select 1 from jsonb_array_elements(public.life_site_rules_snapshot(:'safety_owner')->'targets') target,
+    jsonb_array_elements(target->'permanent') choice
+  where target->>'target' = 'https://catalogue.invalid'
+    and choice @> '{"action":"secret.fill.password","decision":"blocked","browserScopedDecision":"blocked"}'
+), 'an installed AF1 reader skips the v2 edit while A19 and the editor still receive the site Block');
 select life_test.ok(public.life_site_rule_tighten(:'safety_owner',jsonb_build_object(
   'targetKind','group','target','_browser_safety','action','secret.fill.password','decision','blocked',
   'scope','permanent','sessionId',null,'revision',public.life_site_rules_snapshot(:'safety_owner')->>'revision')) @> '{"applied":true}',

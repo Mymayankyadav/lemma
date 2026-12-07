@@ -22,10 +22,13 @@ export function approvalFixture({origin='https://example.invalid',action='secret
   const details = action === 'secret.fill.code' ? {sender:'VM-FIXTURE',receivedAtMs:issuedAtMs-1000} :
     action === 'secret.fill.password' ? {} : {items:['Fixture item'],total:'₹1.00',paymentLabel:'UPI',deliveryLabel:'Fixture'};
   const summary = {action,details,element:{ref:`e${index+1}`,snapshotId:'123-456-789:4'},origin,
-    sessionId:'fixture-native-session',stepId:`fixture-step-${index}`,tabId:'t1',...summaryPatch};
+    sessionId:'90000000-0000-4000-8000-000000000004',stepId:`fixture-step-${index}`,tabId:'t1',...summaryPatch};
   const frame = {type:'lemma.browser.step-approval',version:1,issuedAtMs,expiresAtMs:issuedAtMs+60000,
     nonce:(index+1).toString(16).padStart(32,'0'),summary,
     summarySha256:createHash('sha256').update(canonicalFixture(summary)).digest('hex'),...framePatch};
+  return signApprovalFixture(frame);
+}
+export function signApprovalFixture(frame) {
   const frame_json = canonicalFixture(frame);
   return {enrollment_id:approvalAuthority.enrollment_id,key_id:keyId,frame_json,
     signature_der_base64:sign('SHA256',Buffer.from(frame_json),privateKey).toString('base64')};
