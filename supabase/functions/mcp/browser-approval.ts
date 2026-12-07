@@ -86,7 +86,7 @@ const nativeField = /^e[1-9][0-9]{0,10}$/;
 const nativeSnapshot = /^[0-9-]{5,40}:[1-9][0-9]{0,10}$/;
 const canonicalUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-/** B23 signs the flat renderer ticket. It has an expiry, but no issue timestamp. */
+/** B23 signs a flat ticket with a fixed 60-second lifetime. */
 function secureFillFrame(frame: JsonObject, origin: string, action: unknown, performed: number, precise: boolean): ApprovalFrame | null {
   if (!keys(frame,['action','arrivalMillis','expiresAtMillis','field','kind','origin','sender','session','snapshot','step','tab','target','version']) ||
       !isObject(action) || action.kind !== 'secure_fill' || !['code','password'].includes(String(frame.kind)) ||
@@ -97,17 +97,15 @@ function secureFillFrame(frame: JsonObject, origin: string, action: unknown, per
       typeof frame.snapshot !== 'string' || !nativeSnapshot.test(frame.snapshot) ||
       typeof frame.target !== 'string' || !/^[0-9]{1,19}\/[0-9]{1,19}\/[0-9]{1,10}$/.test(frame.target) ||
       !integer(frame.expiresAtMillis) || frame.expiresAtMillis <= performed) return null;
-  // Without performed_at the A5 receipt supplies its completion second. Find
-  // the earliest instant in that second permitted by all signed B23 deadlines.
-  let earliest = Math.max(performed,frame.expiresAtMillis-60000);
+  const issuedAtMs = frame.expiresAtMillis-60000;
+  // A whole-second completion may precede the signed issue time by up to 999 ms.
+  const earliest = Math.max(performed,issuedAtMs);
+  if (issuedAtMs < 0 || earliest > performed + (precise ? 0 : 999)) return null;
   if (frame.kind === 'code') {
     if (typeof frame.sender !== 'string' || frame.sender.length === 0 || !text(frame.sender,80,true) ||
-        !integer(frame.arrivalMillis)) return null;
-    earliest = Math.max(earliest,frame.arrivalMillis);
-    if (earliest-frame.arrivalMillis >= 600000) return null;
+        !integer(frame.arrivalMillis) || frame.arrivalMillis > issuedAtMs || earliest-frame.arrivalMillis >= 600000) return null;
   } else if (frame.arrivalMillis !== null || frame.sender !== null) return null;
-  if (earliest > performed + (precise ? 0 : 999) || earliest >= frame.expiresAtMillis) return null;
-  return {issuedAtMs:earliest,nonce:frame.step,field:frame.field,session:frame.session};
+  return {issuedAtMs,nonce:frame.step,field:frame.field,session:frame.session};
 }
 
 export function browserApprovalFrame(proof: BrowserApproval, origin: string, action: unknown,

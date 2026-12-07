@@ -74,7 +74,7 @@ test('A19 signs B23 flat code and password frames, with one native target and no
   for (const kind of ['code','password']) {
     const frame = {version:1,action:`secret.fill.${kind}`,kind,origin,session,field:'e1',
       snapshot:'123-456-789:4',step:'13333333-3333-4333-8333-333333333333',tab:'t1',target:'123/456/7',
-      expiresAtMillis:now+47000,sender:kind === 'code' ? 'VM-FIXTURE' : null,arrivalMillis:kind === 'code' ? now-5000 : null};
+      expiresAtMillis:now+47000,sender:kind === 'code' ? 'VM-FIXTURE' : null,arrivalMillis:kind === 'code' ? now-20000 : null};
     const queued = command([{secure_fill:{ref:'e2',kind}}]);
     const receipt = (fields,performed_at = '2026-12-03T10:01:00Z') => filled([
       {step_index:0,event:`${kind}_filled`,origin,performed_at},
@@ -84,6 +84,7 @@ test('A19 signs B23 flat code and password frames, with one native target and no
     assert.equal(await send(receipt(frame)),204);
     const saved = seen.at(-1)[1].p_payload.audit[1].approval;
     assert.equal(saved.nonce_sha256,createHash('sha256').update(frame.step).digest('hex'));
+    assert.equal(saved.issued_at_ms,now-13000);
     assert.deepEqual(Object.keys(saved).sort(),['enrollment_id','frame_sha256','issued_at_ms','key_id','nonce_sha256','signature_der_base64']);
     for (const change of [{field:'e2'},{session:caller.p_auth_session},{step:'x'},{expiresAtMillis:now},
       {expiresAtMillis:now+60001},{origin:'https://other.invalid'},{value:'private'}, {target:'ticket'},

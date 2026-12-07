@@ -579,9 +579,11 @@ begin
         steps := jsonb_array_length(args->'steps');
         if session.mode <> 'drive' then outcome := 'denied';
         elsif exists (select 1 from lemma_life.browser_owner_waits w join lemma_life.browser_calls b using (user_id,request_key)
+          left join lemma_life.browser_call_steps v2 using (user_id,request_key)
           join public.life_device_commands c on (c.user_id,c.id) = (b.user_id,b.command_id)
           where (b.user_id,b.session_id,b.client_id,b.attachment_version) = (p_owner,chosen_session,actor.id,call_attachment_version)
-            and w.waiting and c.status = 'claimed' and c.expires_at > clock_timestamp()) then outcome := 'waiting_for_owner';
+            and w.waiting and (w.progress_at is not null or v2.request_key is not null)
+            and c.status = 'claimed' and c.expires_at > clock_timestamp()) then outcome := 'waiting_for_owner';
         elsif binding.snapshot_ref is null then outcome := 'stale_ref';
         elsif steps is null or steps not between 1 and 5 then outcome := 'refused';
         elsif exists (select 1 from jsonb_array_elements(args->'steps') as s(step) where step->>'kind' = 'secure_fill'
@@ -606,12 +608,15 @@ begin
     select w.request_key,case when c.status = 'done' then 'done' when w.owner_until <= clock_timestamp()
         then 'expired' else c.status end as status,r.outcome,r.payload,w.progress_payload into waiting_result
       from lemma_life.browser_owner_waits w join lemma_life.browser_calls b using (user_id,request_key)
+      left join lemma_life.browser_call_steps v2 using (user_id,request_key)
       left join public.life_device_commands c on (c.user_id,c.id) = (b.user_id,b.command_id)
       left join public.life_device_results r on (r.user_id,r.command_id) = (c.user_id,c.id)
       where (b.user_id,b.session_id,b.client_id,b.grant_id,b.attachment_version) =
         (p_owner,chosen_session,actor.id,checked_grant,call_attachment_version)
         and w.delivered_at is null and
-        ((browser_begin.outcome is null and w.waiting) or (r.outcome = 'handed_over' and r.payload ? 'payment')) and
+        ((browser_begin.outcome is null and w.waiting and
+          (w.progress_at is not null or v2.request_key is not null or c.status = 'done')) or
+          (r.outcome = 'handed_over' and r.payload ? 'payment')) and
         ((c.status = 'claimed' and c.expires_at > clock_timestamp()) or
          (b.released_at is not null and c.status = 'done' and r.result_sha256 is not null) or
          (b.released_at is not null and w.owner_until <= clock_timestamp() and (c.id is null or c.status in ('claimed','expired'))))
@@ -710,6 +715,14 @@ begin
     update lemma_life.browser_attach_codes set consumed_at = launched_at,client_id = actor.id,grant_id = checked_grant
       where (user_id,digest) = (p_owner,code.digest);
   elsif p_op = 'act' then
+    -- A timed-out ordinary act can still report a signed safety result. A
+    -- replacement act supersedes its claim if no owner wait was reported.
+    update public.life_device_commands c set cancelled_at = launched_at
+      from lemma_life.browser_calls b join lemma_life.browser_owner_waits w using (user_id,request_key)
+      left join lemma_life.browser_call_steps v2 using (user_id,request_key)
+      where (c.user_id,c.id) = (b.user_id,b.command_id) and c.status = 'claimed' and c.expires_at > launched_at
+        and (b.user_id,b.session_id,b.client_id,b.attachment_version) = (p_owner,chosen_session,actor.id,call_attachment_version)
+        and (b.released_at is not null or w.claim_until <= launched_at) and w.progress_at is null and v2.request_key is null;
     update public.life_browser_sessions set steps_used = steps_used + steps where (user_id,id) = (p_owner,chosen_session);
     update lemma_life.browser_bindings set snapshot_ref = null,snapshot_targets = '{}'::jsonb,
       snapshot_generation = call_generation
@@ -732,7 +745,7 @@ begin
       p_tool,p_op,coalesce(code.allow_history,false) and session.allow_history,
       case when 'secure_fill' = any(step_kinds) then '{}'::text[] else coalesce(step_kinds,'{}'::text[]) end,
       case when p_op = 'history' then (args->>'limit')::integer end);
-  if owner_window is not null then
+  if p_op = 'act' then
     insert into lemma_life.browser_owner_waits(user_id,request_key,claim_until,owner_until) values
       (p_owner,p_request_key,least(command_expires,launched_at+p_wait_ms*interval '1 ms'),command_expires);
   end if;

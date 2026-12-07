@@ -1,8 +1,8 @@
 import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-gateway.ts';
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
-import {isBrowserStepProjection, isSecureFillStep, isStoredBrowserSafetyResult, phoneBrowserArgs, storedResultForBrowserCommand,
-  validDeviceCommand} from './browser-wire.ts';
+import {isBrowserOwnerStepProjection, isBrowserStepProjection, isSecureFillStep, isStoredBrowserSafetyResult, phoneBrowserArgs,
+  storedResultForBrowserCommand, validDeviceCommand} from './browser-wire.ts';
 
 export type RelayTiming = {now(): number; wait(ms: number, signal: AbortSignal): Promise<void>};
 const timing: RelayTiming = {
@@ -97,7 +97,7 @@ function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, obser
 function releasedOwnerResult(outcome: LifeCallResult, session: string | null): LifeCallResult {
   const reply = 'value' in outcome ? outcome.value : outcome.details;
   if (!reply || !isObject(reply.payload) || reply.payload.kind !== 'steps') return outcome;
-  if (reply.session !== session || !isBrowserStepProjection(reply.payload) ||
+  if (reply.session !== session || !isBrowserOwnerStepProjection(reply.payload) ||
       !reply.payload.results.every((step,index) => step.step_index === index)) return {code:'refused'};
   const results = reply.payload.results.map(({step_index,outcome}) => ({step_index,outcome}));
   const details = {session,payload:{kind:'steps',results},untrusted:true};

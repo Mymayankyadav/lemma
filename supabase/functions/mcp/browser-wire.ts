@@ -87,6 +87,19 @@ const stepProjection: InputSchema = {type:'object',additionalProperties:false,re
   kind:{const:'steps'},results:indexedSteps,
 }};
 const stepProjectionSchema = inline(stepProjection,safetySchemaId);
+const ownerStepProjectionSchema: InputSchema = {
+  ...stepProjection,
+  properties:{
+    ...stepProjection.properties,
+    results:{...indexedSteps,items:{
+      type:'object',additionalProperties:false,required:['step_index','outcome'],
+      properties:{
+        step_index:{type:'integer',minimum:0,maximum:4},
+        outcome:{enum:['applied',...Object.keys(safetyOutcomes)]},
+      },
+    }},
+  },
+};
 const safetySchema = (audit: InputSchema) => inline({type:'object',additionalProperties:false,
   required:['protocol_version','command_id','completed_at','outcome','payload'],properties:{
     protocol_version:{const:1},command_id:wireUuid,
@@ -109,6 +122,8 @@ export const isBrowserPaymentCompletion = (wire: unknown): wire is DeviceBrowser
   matchesInput(paymentCompletionSchema,wire);
 export const isBrowserStepProjection = (wire: unknown): wire is {kind:'steps';results:SafetyStep[]} =>
   matchesInput(stepProjectionSchema,wire);
+export const isBrowserOwnerStepProjection = (wire: unknown): wire is {kind:'steps';results:SafetyStep[]} =>
+  matchesInput(ownerStepProjectionSchema,wire);
 
 function matchesSafetyReceipt(wire: unknown,schema: InputSchema,allowInterruptedPrefix: boolean): boolean {
   if (!matchesInput(schema,wire)) return false;

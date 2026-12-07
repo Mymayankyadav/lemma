@@ -192,13 +192,14 @@ function safetyFixture(steps,reply,{mode = 'drive',release,commandPatch,commandO
 }
 
 test('next releases a late owner decision once using only its original session and closed step statuses', async () => {
-  const results = [{step_index:0,outcome:'filled'}];
+  const results = [{step_index:0,outcome:'refused'},{step_index:1,outcome:'filled'}];
   for (const [value,expected] of [
     [{status:'done',session,extra:'private',payload:{kind:'steps',results}},
       {value:{status:'done',session,untrusted:true,payload:{kind:'steps',results}}}],
     [{status:'done',session:key,payload:{kind:'steps',results}},{code:'refused'}],
     [{status:'done',session,payload:{kind:'steps',results:[{step_index:0,outcome:'private'}]}},{code:'refused'}],
     [{status:'done',session,payload:{kind:'steps',results:[{step_index:1,outcome:'filled'}]}},{code:'refused'}],
+    [{status:'done',session,payload:{kind:'steps',results:[{step_index:0,outcome:'refused',code:'denied'}]}},{code:'refused'}],
   ]) {
     const db = {async rpc(name) {
       assert.equal(name,'life_browser_begin');

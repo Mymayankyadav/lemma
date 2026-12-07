@@ -257,6 +257,38 @@ begin
 end
 $$;
 
+-- An ordinary timed-out claim may report a safety result until its replacement is queued.
+do $$
+declare
+  f record;
+  request uuid := gen_random_uuid();
+  replacement uuid := gen_random_uuid();
+  command uuid;
+  read_result jsonb;
+  step jsonb := '{"kind":"click","target_ref":"e1"}';
+begin
+  select * into strict f from safety_sessions where mode = 'drive';
+  perform pg_temp.safety_snapshot();
+  command := (pg_temp.safety_begin('drive',request,step)#>>'{command,command_id}')::uuid;
+  perform life_test.claim('security-fixture');
+  perform life_test.ok(public.life_phone_command(f.phone,command,1) is not null,'claim the ordinary click');
+  perform life_test.ok(public.life_browser_release(f.owner,(f.chat->>'oauth')::uuid,(f.chat->>'session')::uuid,
+    extract(epoch from now()+interval '2 minutes')::bigint,request,null,true) = '{"code":"needs_phone"}',
+    'an ordinary click with no signed wait reports the cutoff');
+  perform life_test.ok((select status = 'claimed' from public.life_device_commands where id = command),
+    'the original phone can still report a signed safety result');
+  read_result := pg_temp.safety_next();
+  perform life_test.ok(read_result->>'code' is distinct from 'waiting_for_owner','next does not report an unobserved owner wait');
+  if read_result ? 'command' then perform pg_temp.safety_release((read_result#>>'{command,correlation_id}')::uuid); end if;
+  perform pg_temp.safety_snapshot();
+  perform life_test.ok(pg_temp.safety_begin('drive',replacement,step) ? 'command','a fresh act can replace the timed-out click');
+  perform life_test.ok((select status = 'cancelled' from public.life_device_commands where id = command) and
+    public.life_phone_result_authority(f.owner,(select session_id from life_test.owners where id = f.owner),command) is null,
+    'the replaced claim can no longer report a result');
+  perform pg_temp.safety_release(replacement);
+end
+$$;
+
 
 -- A matching enrollment ID in the receipt must still belong to the queued
 -- device. This case would pass if the device join were accidentally removed.
@@ -506,14 +538,17 @@ declare
   request uuid;
   command uuid;
   receipt_before_release boolean;
+  step_kind text;
   result jsonb := '{"kind":"steps","results":[{"step_index":0,"outcome":"your_turn_payment"}],
     "payment":{"step_index":0,"origin":"https://catalogue.invalid"}}';
 begin
   select * into strict f from safety_sessions where mode = 'drive';
-  foreach receipt_before_release in array array[true,false] loop
+  for receipt_before_release,step_kind in select * from (values (true,'click'),(false,'click'),(true,'scroll')) as timing(first,kind) loop
     request := gen_random_uuid();
     perform pg_temp.safety_snapshot();
-    command := (pg_temp.safety_begin('drive',request,'{"kind":"click","target_ref":"e1"}')#>>'{command,command_id}')::uuid;
+    command := (pg_temp.safety_begin('drive',request,case when step_kind = 'scroll'
+      then '{"kind":"scroll","direction":"down","viewport_steps":1}'::jsonb
+      else '{"kind":"click","target_ref":"e1"}'::jsonb end)#>>'{command,command_id}')::uuid;
     perform life_test.claim('security-fixture');
     perform life_test.ok(public.life_phone_command(f.phone,command,1) is not null,'claim the payment step');
     if receipt_before_release then
