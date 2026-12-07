@@ -972,6 +972,7 @@ test(`replaying an old answer receipt preserves the newer answer after ${refresh
   await several.getByRole('checkbox', {name: 'Positive double loop'}).check();
   await several.getByRole('checkbox', {name: 'Positive loop', exact: true}).check();
   await several.getByRole('button', {name: 'Check answer'}).click();
+  await expect(page.getByText('Correct.', {exact: true})).toHaveCount(1);
   const short = page.getByRole('group', {name: checkPrompts.short});
   await short.getByRole('textbox', {name: 'Short answer'}).fill('Winding number');
   await short.getByRole('button', {name: 'Check answer'}).click();
