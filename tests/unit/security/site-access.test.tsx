@@ -7,6 +7,7 @@ import {expect, test, vi} from 'vitest';
 import type {SiteAccessEntry, SiteAccessRevokeArguments} from '../../../src/contracts';
 import {authGeneration, publishAuth} from '../../../src/data/authBoundary';
 import {SiteRules} from '../../../src/features/security/rules/SiteRules';
+import {readPhoneSiteAccess} from '../../../src/features/security/rules/siteAccessPhone';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/features/security/data', () => ({securityRpc: rpc}));
@@ -26,6 +27,22 @@ function untilRendered(assertion: () => void) {
     assertion();
   });
 }
+
+test('Android Site access rejects a function offered as the Capacitor bridge', async () => {
+  const owner = 'site-access-owner';
+  const nativePromise = vi.fn(async () => ({ok: true, owner_id: owner, sites: [installed]}));
+  vi.stubGlobal('androidBridge', {postMessage: vi.fn()});
+  vi.stubGlobal('Capacitor', Object.assign(() => {}, {
+    isNativePlatform: () => true, getPlatform: () => 'android', nativePromise,
+    PluginHeaders: [{name: 'LemmaLife', methods: [{name: 'siteAccessList', rtype: 'promise'}]}],
+  }));
+  try {
+    await expect(readPhoneSiteAccess(owner)).resolves.toBeNull();
+    expect(nativePromise).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 test('Android Site access binds bridge results to the owner, retries one operation and waits for the signed Core result', async () => {
   const owner = 'site-access-owner';

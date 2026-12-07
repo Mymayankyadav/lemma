@@ -2,14 +2,28 @@
 -- SQL harness supplies the result of that verification as the service role.
 begin;
 create temporary table site_access_test as
-  select f.owner,(f.chat->>'oauth')::uuid as oauth_id,(f.chat->>'client')::uuid as client_id,
-    (f.chat->>'session')::uuid as oauth_session,o.session_id as phone_session,
+  select id as owner,gen_random_uuid() as oauth_id,gen_random_uuid() as client_id,
+    gen_random_uuid() as oauth_session,session_id as phone_session,
     '99000000-0000-4000-8000-000000000001'::uuid as phone,gen_random_uuid() as browser,gen_random_uuid() as other_phone,gen_random_uuid() as other_browser,
     gen_random_uuid() as first_request,gen_random_uuid() as duplicate_site_request,
     gen_random_uuid() as never_ask_request,gen_random_uuid() as timeout_request,
     gen_random_uuid() as repeat_key,gen_random_uuid() as mismatch_key,gen_random_uuid() as admit_key
-  from life_test.security_chat f join life_test.owners o on o.id = f.owner;
+  from life_test.owners where name = 'security-fixture';
 grant select on site_access_test to authenticated,service_role;
+
+-- The Lookup concurrency fixture commits three requests for the shared client.
+-- Give this fixture its own OAuth session, client budget and standing Drive permission.
+insert into auth.oauth_clients(id) select oauth_id from site_access_test;
+insert into auth.sessions(id,user_id,oauth_client_id) select oauth_session,owner,oauth_id from site_access_test;
+insert into public.life_clients(user_id,id,oauth_client_id,label,status)
+  select owner,client_id,oauth_id,'Site access fixture','active' from site_access_test;
+with approved as (
+  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
+    select owner,client_id,'life.browser',900,0,now(),now()+interval '10 minutes','approved',clock_timestamp() from site_access_test
+  returning user_id,id,client_id,scope
+)
+insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
+  select user_id,id,client_id,scope,0,now(),now()+interval '15 minutes' from approved;
 
 insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,expires_at)
   select owner,browser,phone,0,'drive','Site access relay fixture',clock_timestamp()+interval '12 minutes' from site_access_test;

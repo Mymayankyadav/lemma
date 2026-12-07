@@ -15,10 +15,16 @@ function supports(method: AccessMethod) {
   return platformPort.life.supports(method as keyof LemmaLifePlugin);
 }
 
+function isAccessTransport(value: unknown): value is AccessTransport {
+  return typeof value === 'object' && value !== null &&
+    'nativePromise' in value && typeof value.nativePromise === 'function';
+}
+
 async function callPhoneSiteAccess(method: AccessMethod, owner: string, args: PhoneRevoke | Record<string, never>) {
-  const {Capacitor} = window as Window & {Capacitor: AccessTransport};
   try {
-    const result = await Capacitor.nativePromise('LemmaLife', method, {...args, expected_owner: owner});
+    const capacitor: unknown = 'Capacitor' in window ? window.Capacitor : undefined;
+    if (!isAccessTransport(capacitor)) return null;
+    const result = await capacitor.nativePromise('LemmaLife', method, {...args, expected_owner: owner});
     if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
     const reply = result as Record<string, unknown>;
     return reply.ok === true && reply.owner_id === owner ? reply : null;

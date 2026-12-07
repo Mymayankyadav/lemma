@@ -188,3 +188,63 @@ Three fresh independent reviews examined the whole diff. Findings fixed with
 regressions: round 1 — 7; round 2 — 2; round 3 — 3. The last three fixes are
 included and validated above. No fourth self-review was started, respecting
 the requested cap. The PR body records the final validation and Ready head.
+
+### Control-directed review repair · 7 December 2026
+
+Continued the same branch from `e9770bcb5ca5f36bbd5c652887a7dc88ba76a1ad`
+for review order `R-OS-L38-e9770bc-2`, following the Control note added to
+`specs/OS-L38.md` at 14:02 UTC. All three requested repairs stay within the
+updated Scope:
+
+- Added `docs/v6/capability-registry/life_site_grants.json` in the existing N40
+  version-1 format. All 17 columns have a classification and app, MCP, export
+  and deletion policies. The inventory records owner-readable audit proof,
+  its omission from list/MCP projections and portable export, and retention
+  through revocation until account deletion. Migration and registry inventories
+  now both contain 233 tables.
+- Contextually typed the rule draft with `satisfies Omit<RuleChange, 'decision'>`
+  so its scope remains the `permanent | session` union. The phone adapter now
+  narrows an unknown Capacitor value by checking for an object and a callable
+  `nativePromise` before dispatch, retaining the platform and owner checks.
+  The new `site-access.test.tsx` regression refuses a function masquerading as
+  that bridge; the pre-fix adapter accepts it.
+- Gave the SQL fixture its own OAuth client/session and active Life client,
+  with a standing 15-minute `life.browser` grant. It still uses the enrolled
+  security-fixture phone and both real Drive approval steps. All SQL following
+  fixture setup, including every existing assertion, is unchanged. The earlier
+  Lookup fixture's exhausted client budget no longer belongs to this fixture.
+
+Validation for this repair:
+
+- The unchanged N40 migration scanner, inventory loader and all eight coverage
+  cases passed using Node 24 type stripping and Node assertion equivalents for
+  the unavailable Vitest runner. Before the new entry, the same checks reported
+  233 tables versus 232 entries and the missing `life_site_grants` inventory;
+  after it, they verified 233/233 and all 17 columns.
+- The 59 focused Life profile, device-result, browser, Lookup, site-access and
+  site-access contract tests passed with Node's test runner; none were skipped.
+- `node scripts/ci/lint.mjs` passed for 3,202 files after materializing the
+  required test, workflow and asset paths. Contract generation check and Git
+  whitespace checks passed.
+- Direct execution of the real phone adapter and platform port passed valid
+  transport/receiver binding, exact arguments, absent/legacy/malformed bridge,
+  owner mismatch, native rejection and disallowed-origin checks. The malformed
+  function regression fails on the old adapter and passes on the repair.
+- The SQL fixture setup was traced against the preceding Lookup fixture;
+  its post-setup SQL and all assertions remain byte-for-byte unchanged.
+
+The requested normal commands were attempted but cannot complete in this
+workspace: `npm run typecheck` and the Playwright production build stop at
+missing `tsc`; Vitest coverage and mounted UI suites stop at missing `vitest`;
+the whole `node tests/mcp/sql/life-mcp.mjs` suite stops at missing `tsx`, and
+the required Docker/PostgreSQL runtime is absent; the web/iPad
+`tests/e2e/life-site-access.spec.ts` run cannot load `@playwright/test` or the
+project's Vite dependencies. These are not claimed as local passes. The disk
+has less than 200 MB free, so no dependency installation was attempted, in
+accordance with BUILDER.md's environment-limit instruction. CI fast-gate must
+run the unavailable suites on the published head.
+
+Nothing left in the three requested code repairs. The previous three-round
+self-review record is retained; no fourth whole-diff review was started.
+The `ready` label is retained and Ready is reposted for the new head. No main
+merge or S0 #2035 changes were made; the merge freeze belongs to Control.

@@ -1,0 +1,126 @@
+{
+  "table": "life_site_grants",
+  "version": 1,
+  "description": "First-party owner reads through Life RLS include the full grant and its audit proof. The verified phone-result transaction inserts grants. Site access reads a projection through life_site_access_list and tightens access through life_site_access_revoke. Revocation and expiry retain the audit row.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "The verified result binds the grant to the command owner. Life RLS uses this ID to scope first-party reads.",
+      "mcpPath": "The gateway binds the request to its authenticated owner. Grant receipts omit the owner ID.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "grant_id": {
+      "classification": "command-managed",
+      "appPath": "The verified phone result supplies the grant ID. Site access displays it and uses it as a revoke target.",
+      "mcpPath": "A granted browser_request_site receipt includes the ID. A repeat request or browser_read returns the receipt to the bound client.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "origin": {
+      "classification": "command-managed",
+      "appPath": "The signed phone result binds the grant to the exact origin shown in Site access.",
+      "mcpPath": "The browser_request_site caller supplies the exact origin. Its grant receipt omits the stored origin.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "phone_id": {
+      "classification": "derived",
+      "appPath": "The verified result binds this ID to the enrolled Android device that claimed the command. Revocation uses it to address the phone.",
+      "mcpPath": "Grant receipts omit the approving device ID.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "session_id": {
+      "classification": "command-managed",
+      "appPath": "The verified phone result binds a session grant to its signed browser session. Site access checks known Core sessions before listing the grant as active.",
+      "mcpPath": "The request requires a bound browser session. Grant receipts omit the stored session ID.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "level": {
+      "classification": "command-managed",
+      "appPath": "Site access displays the read-only or everyday level from the verified phone approval.",
+      "mcpPath": "A granted browser_request_site receipt includes the approved level. A repeat request or browser_read returns the receipt to the bound client.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "duration": {
+      "classification": "command-managed",
+      "appPath": "Site access displays the duration approved on the phone, session or until revoked.",
+      "mcpPath": "A granted browser_request_site receipt includes the approved duration. A repeat request or browser_read returns the receipt to the bound client.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "granted_at": {
+      "classification": "command-managed",
+      "appPath": "The verified phone statement supplies the grant time. Site access displays it as Since.",
+      "mcpPath": "Grant receipts omit the grant timestamp.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "mirrored_at": {
+      "classification": "derived",
+      "appPath": "The database timestamps the first mirror write so an older signed inventory cannot revoke a grant mirrored later.",
+      "mcpPath": "Grant receipts omit the mirror timestamp.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "expires_at": {
+      "classification": "command-managed",
+      "appPath": "The verified phone statement supplies the expiry. Site access uses it to filter active grants.",
+      "mcpPath": "Grant receipts omit the expiry timestamp.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "revoked_at": {
+      "classification": "derived",
+      "appPath": "The owner revoke command timestamps revocation. A verified full phone inventory can also record that the grant ended.",
+      "mcpPath": "Grant receipts omit the revocation timestamp.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "revoked_from": {
+      "classification": "command-managed",
+      "appPath": "The owner revoke command records phone, web or iPad as the source. A verified inventory that ends a grant records phone.",
+      "mcpPath": "Grant receipts omit the revocation source.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "signed_statement": {
+      "classification": "command-managed",
+      "appPath": "First-party owner table reads include the canonical B27 grant statement retained for audit. The Site access list omits the statement.",
+      "mcpPath": "The phone-result gateway verifies the statement and grant receipts omit it.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "rules_signature": {
+      "classification": "credential",
+      "appPath": "First-party owner table reads include the rules-key signature over the grant statement. The Site access list omits it.",
+      "mcpPath": "The phone-result gateway verifies the signature and grant receipts omit it.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "approval_signature": {
+      "classification": "credential",
+      "appPath": "First-party owner table reads include the passkey approval signature in the separate approval domain. The Site access list omits it.",
+      "mcpPath": "The phone-result gateway verifies the signature and grant receipts omit it.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "rules_key_id": {
+      "classification": "derived",
+      "appPath": "The verified transaction records the enrolled rules-key fingerprint used for the signature check. First-party owner table reads include it for audit.",
+      "mcpPath": "Grant receipts omit the rules-key fingerprint.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "approval_key_id": {
+      "classification": "derived",
+      "appPath": "The verified transaction records the enrolled approval-key fingerprint used for the signature check. First-party owner table reads include it for audit.",
+      "mcpPath": "Grant receipts omit the approval-key fingerprint.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}

@@ -160,7 +160,7 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
             const {row, scopedPrior} = ruleChoiceFor(selected, view, action);
             const prior = row?.decision ?? null;
             const rule = revision && {targetKind: selected.kind, target: selected.target, action, scope: view,
-              revision, sessionId: liveSession ?? null};
+              revision, sessionId: liveSession ?? null} satisfies Omit<RuleChange, 'decision'>;
             const edit = scope && rule ? phoneEdits.get(phoneEditKey(scope, rule)) : undefined;
             const local = prior === null && edit?.acknowledged ? edit.change.decision : null;
             return <li key={action}>
