@@ -171,6 +171,59 @@ describe('Android rule submission', () => {
     expect(recordRevision).toHaveBeenCalledExactlyOnceWith(phone, phoneRevision);
   });
 
+  it('keeps an A9 tightening revision local and accepts the next signed loosening only once', async () => {
+    publishAuth({id: owner});
+    const issued = Math.floor(Date.now() / 1000);
+    const tightening: RuleChange = {...change, decision: 'ask-every-time'};
+    const signed = proof(change, issued, issued + 300, tightening.decision, '5'.padStart(64, '0'));
+    const native = mockPhone(['catalogue.invalid'], change.action, null, 'allow');
+    let nativeDecision: RuleDecision = 'allow';
+    native.rulesGet.mockImplementation(async () => ({ok: true, rules: [
+      {target: 'catalogue.invalid', actionClass: change.action, decision: nativeDecision, source: 'site', signedHere: true},
+    ]}));
+    native.rulesSet.mockImplementation(async ({changes: [edit]}) => {
+      const prior = nativeDecision;
+      nativeDecision = edit.decision;
+      if (!loosens(prior, edit.decision)) return {ok: true, applied: 1, changes: [edit]};
+      return {ok: true, applied: 1, changes: [{...edit, policyEdit: {
+        statement: signed.statement, signatureBase64: signed.signature,
+      }}]};
+    });
+    const accepted = new Set<string>();
+    const upload = vi.fn(async (candidate: RuleProof) => {
+      const [,key,,,phoneRevision] = candidate.statement.split('\n', 5);
+      const receipt = key + ':' + phoneRevision;
+      const verified = await verifyRuleEdit(candidate, change, {...authority, priorDecision: null,
+        phoneRevisionAccepted: accepted.has(receipt)}, issued);
+      if (verified) accepted.add(receipt);
+      return verified;
+    });
+    const recordRevision = vi.fn();
+    const confirm = vi.fn(noReceipt);
+    const refresh = vi.fn<() => Promise<RuleSnapshot>>();
+    const attempt = {owner, generation: authGeneration(), change,
+      authorize: (candidate: RuleChange) => phoneRules(native.port, true).authorize(candidate, null, recordRevision),
+      upload, confirm, refresh};
+
+    await expect(saveSignedRule({...attempt, change: tightening})).resolves.toBe('phone');
+    await expect(native.rulesSet.mock.results[0].value).resolves.toStrictEqual({ok: true, applied: 1, changes: [
+      {target: 'catalogue.invalid', actionClass: change.action, scope: 'all', decision: tightening.decision},
+    ]});
+    expect(nativeDecision).toBe('ask-every-time');
+    expect(recordRevision).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+
+    await expect(saveSignedRule(attempt)).resolves.toBeUndefined();
+    expect(nativeDecision).toBe('allow');
+    expect(native.rulesSet).toHaveBeenCalledTimes(2);
+    expect(upload).toHaveBeenCalledExactlyOnceWith(signed);
+    expect(recordRevision).not.toHaveBeenCalled();
+    await expect(upload(signed)).resolves.toBe(false);
+    expect(accepted.size).toBe(1);
+  });
+
   it.each([
     {label: 'another open session', result: {ok: true, sessions: [browserSession({id: 'other-session'})]}},
     {label: 'multiple open sessions', result: {ok: true, sessions: [browserSession(), browserSession({id: 'other-session'})]}},
