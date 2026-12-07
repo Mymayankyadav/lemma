@@ -8,6 +8,27 @@
 | [OS-L18](OS-L18.md) | Browser command relay, snapshot references, Drive push, attach expiry and signed partial-action receipts during handover |
 | [OS-L21](OS-L21.md) | Source-bound approval windows, bounded tasks, budget, safe concurrent Forget and untrusted result projection |
 
+### CI continuation · 7 December 2026
+
+Continued PR #1991 from `643d936e37434a974fd1432a83b93788495bd386` and merged `origin/main` at `80d025e06b0b0b5e39c9139718e1526d96916c95` in merge commit `c12fcf4a5ae52d57b5c2900f3cd2aec5288c6b67`. This takes the already-merged [incident #2023 fix, PR #2024](https://github.com/Mymayankyadav/lemma/pull/2024). The incoming Reader implementation and regression test match main byte for byte. The existing fixed-position design-lint assertion is unchanged.
+
+Read the complete PR discussion and all member specs, including Control's latest 7 Dec 05:04 UTC note. Its A9 fixed-shape tightening, subsequent signed loosening and replay regression is already in the starting head and remains included. All five members stay together in this PR in the specified order.
+
+Checks on the merged implementation:
+
+- The exact `tests/e2e/v7-design-lint.spec.ts` test, `feature styles use the dock and sheet for fixed positioning`, passed (1 test). A scratch-only Playwright configuration retained the repository settings and disabled the unneeded web server for this filesystem-only assertion; no test code or assertions changed.
+- `npm test -- --maxWorkers=3` completed all 751 files: 6,308 tests passed and one existing test was skipped; the sole failure was the unchanged `tests/unit/audit/editor-data.test.tsx` assertion that the process time zone is UTC, while this host reports `Asia/Calcutta`. `TZ=UTC npm test -- tests/unit/audit/editor-data.test.tsx --maxWorkers=1` then passed both tests. No source, test or configuration change was needed.
+- `npm test -- tests/unit/security tests/unit/platform/life-rules-port.test.ts tests/unit/reader tests/unit/settings tests/unit/migrations --maxWorkers=3` passed 910 tests in 64 files.
+- `node --test tests/mcp/life/{profile,browser,device-result,lookup}.test.mjs` passed all 47 tests.
+- `node tests/mcp/sql/oauth-client-realtime.mjs` passed with `PGLITE_MODULE` pointing to a scratch installation of CI's pinned PGlite 0.5.13, including the private Life command wake, recipient isolation and deletion boundary.
+- `npm run typecheck`, `node scripts/ci/lint.mjs`, `node scripts/v7/check-kit.mjs`, `npm run contracts:gen -- --check` and `git diff origin/main...HEAD --check` passed.
+
+Unavailable locally: `node tests/mcp/sql/life-mcp.mjs` passed the 47 gateway tests, then stopped when the real GoTrue fixture could not start Docker (`spawnSync docker ENOENT`); its PostgreSQL member fixtures and concurrent Lookup checks were not reached. `node tests/mcp/sql/life-embedding.mjs` also requires missing Docker. Rendered Chromium suites (the remainder of the design lint, Reader tools, Life Security, OS navigation and V7 platform audit) cannot run because no browser executable is installed and the Playwright download returns HTTP 403. Device tests are not runnable here (no KVM). CI's gate runs the unavailable suites on the pushed head, as BUILDER.md permits.
+
+Self-review: 1 round; findings fixed per round: 0; last round: no blocking finding. A fresh GPT-6.2 Sol Max subagent reviewed all 81 changed files against main `80d025e06b0b0b5e39c9139718e1526d96916c95` under the H1–H4 hard stop and checked the continuation note. The published merge has the exact reviewed tree. Typecheck and the exact fixed-position Playwright assertion passed again after the review. Nothing left for this CI repair.
+
+### Earlier implementation and integration
+
 The branch includes the routes, PlatformPort adapters, five additive migrations and the v2 Lookup contract authorized by Control. OS-L15 (#1988) and OS-F1 (#1987) are now on `main`. This continuation merged main `276e9e61852c1d5f51ec515a538c3e3651727d1e` into the existing branch in merge commit `504be9d4024bbb9222c8a97b066bca755e38c224`. When OS-L31 merged during verification, the branch also merged main `d82f0a83c2732db4d5fc86bc3520d9284372029b`, preserving both additive contract entries and regenerating the shared contract types. The subsequent N239 merge on main `b440403a0cfcfe77a35e0b397935cdae6ed12f91` was also merged before the next fresh review. No rebase or force-push was used. The existing Life migrations match main byte for byte, including the v2 `tab`/`lookup` constraint and session/grant checks.
 
 The relay uses OS-F1’s exact command grant, versioned claim and stored signature evidence. Site Rules respects OS-F1 group membership and session-scoped decisions. The hosted OAuth boundary is covered by the GoTrue and PostgREST integration test.
