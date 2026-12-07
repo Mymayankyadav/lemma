@@ -47,8 +47,9 @@ for (const layout of layouts) test.describe(layout.name, () => {
 
   test('attaches Claude, pins a SQL reply, makes study material and stops sharing', async ({ page, context }) => {
     test.setTimeout(65_000);
-    const fixture = await readerFixture();
-    const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id, { chapter: fixture.chapter.id });
+    const fixture = await readerFixture({storedText: !layout.hasTouch});
+    const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id,
+      { chapter: fixture.chapter.id, citationPage: layout.hasTouch ? undefined : fixture.textCitationPage });
     await fixture.install(page);
     await connector.install(page);
     await context.route('https://claude.ai/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Claude fixture</title>' }));
@@ -84,10 +85,31 @@ for (const layout of layouts) test.describe(layout.name, () => {
       for (const label of ['Explain', 'Example', 'Visualise', 'Highlight', 'Note', 'Card', 'Quiz me']) {
         await expect(actions(page).getByRole('button', { name: label, exact: true })).toBeVisible();
       }
+      let releaseAsk: (() => void) | undefined;
+      if (!layout.hasTouch) {
+        const held = new Promise<void>(resolve => {releaseAsk = resolve;});
+        let first = true;
+        await page.route('**/rest/v1/rpc/reader_handoff_ask', async route => {
+          if (first) {first = false; await held;}
+          await route.fallback();
+        });
+      }
       await press(actions(page).getByRole('button', { name: 'Explain', exact: true }));
       const ask = page.getByRole(layout.hasTouch ? 'dialog' : 'complementary', { name: 'Ask Claude' });
       const pin = ask.getByRole('group', { name: 'Pinned to this passage' });
       await expect(pin).toContainText(quote);
+      if (releaseAsk) {
+        await expect(ask.getByText('Sending question…', {exact: true})).toBeVisible();
+        await select(section.getByText(quote, {exact: false}).first(), 'leaves the number unchanged.');
+        for (const name of ['Explain', 'Example', 'Visualise', 'Quiz me']) {
+          await expect(actions(page).getByRole('button', {name, exact: true})).toBeDisabled();
+        }
+        await expect(actions(page).getByRole('status')).toContainText('Wait before asking about another passage');
+        await expect(pin).toContainText(quote);
+        expect(connector.turns()).toHaveLength(0);
+        releaseAsk();
+        await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      }
       await expect(ask.getByText('Waiting for Claude…', { exact: true })).toBeVisible();
       const [turn] = connector.turns();
       expect(turn).toMatchObject({ request_kind: 'explain', section_id: fixture.winding.id, layer: layout.hasTouch ? 'original' : 'explained',
@@ -95,6 +117,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
 
       const seenPolls = connector.polls();
       connector.reply(turn.id);
+      connector.independentWrites();
       await expect(ask.getByText('The winding count is locally constant.')).toBeVisible({ timeout: 10_000 });
       expect(connector.polls()).toBeGreaterThan(seenPolls);
       await expect(pin).toContainText(quote);
@@ -128,12 +151,17 @@ for (const layout of layouts) test.describe(layout.name, () => {
       expect(connector.turns()).toContainEqual(expect.objectContaining({ request_kind: 'question', anchor: turn.anchor,
         question: 'What if the point crosses twice?' }));
 
-      await press(ask.getByRole('navigation', { name: 'Answer citations' }).getByRole('link', { name: /Cauchy's theorem/ }));
+      await press(ask.getByRole('navigation', { name: 'Answer citations' }).getByRole('link',
+        { name: layout.hasTouch ? /Cauchy's theorem/ : `p. ${fixture.textCitationPage}` }));
       await expect(page.getByRole('heading', { level: 1, name: "Cauchy's theorem" })).toBeVisible();
       await expect(layer.getByRole('button', { name: 'Original' })).toHaveAttribute('aria-pressed', 'true');
+      if (!layout.hasTouch) await expect(page.locator('[data-reader-anchor]:focus')).toContainText("Cauchy's theorem");
       await press(opening(page));
       await expect(sharing.getByRole('heading', { name: 'Written in this session' })).toBeVisible();
       await expect(sharing.getByText(/Crash ·/)).toBeVisible();
+      await expect(sharing.locator('.reader-session-writes li')).toHaveCount(2);
+      await expect(sharing.getByText('Crash plan', {exact: true})).toHaveCount(0);
+      await expect(sharing.locator('.reader-session-writes li').filter({hasText: 'Quick check'})).toHaveCount(1);
       expect(connector.startCount()).toBe(1);
       if (layout.hasTouch) await press(sharing.getByRole('button', { name: 'Stop sharing', exact: true }));
       else connector.supersedeDuringJournal();
@@ -159,7 +187,8 @@ for (const layout of layouts) test.describe(layout.name, () => {
   });
 
   test('highlights a selected passage and opens the no-chat question in Claude', async ({ page, context }) => {
-    const fixture = await readerFixture();
+    const longPassage = originalQuote + ' ' + 'Following a point around the loop preserves its winding count. '.repeat(10).trim();
+    const fixture = await readerFixture({longPassage});
     const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id);
     await fixture.install(page);
     await connector.install(page);
@@ -167,6 +196,10 @@ for (const layout of layouts) test.describe(layout.name, () => {
     try {
       await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id));
       const paragraph = page.getByRole('region', { name: title, exact: true }).getByText(originalQuote, { exact: false });
+      await select(paragraph, longPassage);
+      await expect(actions(page).getByRole('button', {name: 'Highlight', exact: true})).toBeDisabled();
+      await expect(actions(page).getByRole('status')).toHaveText('Select up to 500 characters to highlight.');
+      expect(connector.marks).toHaveLength(0);
       await select(paragraph, originalQuote);
       await actions(page).getByRole('button', { name: 'Highlight', exact: true }).click();
       await expect(page.getByText('Passage highlighted.')).toBeVisible();

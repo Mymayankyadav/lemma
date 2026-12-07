@@ -29,7 +29,10 @@
   font-size: var(--v7-type-supporting);
 }
 
-.reader-passage-actions button:hover,
+.reader-passage-actions button:disabled { opacity: .5; cursor: default; }
+.reader-passage-action-status { flex-basis: 100%; margin: 0; padding: 4px 10px; font-size: var(--v7-type-supporting); }
+
+.reader-passage-actions button:not(:disabled):hover,
 .reader-thread-list button:hover {
   background: var(--v7-role-state-hover);
 }

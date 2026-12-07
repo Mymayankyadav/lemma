@@ -9,6 +9,7 @@ import type {SectionContent} from '../shared/readingContent';
 import {indexSections, resolveReadingVisit, siblingSections, type ReadingPosition, type ProgressChange, type ReaderBook} from '../shared/readingModel';
 import {getMode} from '../../../data/mode';
 import {useReadAlong, type ReadAlong} from '../ask/useReadAlong';
+import {loadCitationTargets} from '../ask/citations';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import {PROGRESS_FLUSH_MS} from '../shared/readingPosition';
 import ReaderFrame from './ReaderFrame';
@@ -140,6 +141,7 @@ function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKe
   const section = visit.section;
   const planId = query.get('planId'), blockId = query.get('blockId');
   const loadPdf = useCallback(() => liveReader.pdfUrl(book.id, book.ownerId), [book.id, book.ownerId, book.source.version]);
+  const loadPageTargets = useCallback((signal: AbortSignal) => loadCitationTargets(book, loadPdf, signal), [book, loadPdf]);
   const loadSection = useCallback(async (id: string) => {
     const verify = () => {
       if (authSignedOut() || (authOwner() ?? readDeviceSession()?.ownerId) !== book.ownerId) {
@@ -228,7 +230,7 @@ function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKe
       sourceVersion={book.source.version} index={index} section={section} layer={visit.layer} content={sectionContent}
       restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
       searchFocus={visitedTarget ? undefined : searchFocus} mark={visitedTarget ? undefined : query.get('mark') ?? undefined}
-      loadPdf={loadPdf} loadSection={loadSection} error={content.isError && !sectionContent}
+      loadPdf={loadPdf} loadSection={loadSection} loadPageTargets={loadPageTargets} error={content.isError && !sectionContent}
       retry={() => {void content.refetch();}} savePosition={savePosition} saveProgress={saveReaderProgress}/>
   </CrashPlanReading>;
 }

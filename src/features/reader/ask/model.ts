@@ -22,6 +22,11 @@ export const askActions = [
 export const normaliseQuote = (text: string) => text.normalize('NFC').replace(/\s+/gu, ' ').trim();
 export const limitText = (text: string, max: number) => Array.from(text).slice(0, max).join('');
 
+export function canHighlightPassage({text, anchor}: Passage) {
+  const length = Math.max(Array.from(text ?? anchor.exact).length, (anchor.end ?? 0) - (anchor.start ?? 0));
+  return length <= QUOTE_LIMIT;
+}
+
 export function sectionPassage(section: ReadingSection, layer: ReaderLayer, page?: number): Passage {
   return { sectionId: section.id, layer, anchor: {
     exact: limitText(normaliseQuote(section.title) || 'This section', QUOTE_LIMIT),
@@ -69,13 +74,19 @@ export const askClaudeLink = (bookTitle: string, passage: Passage, question: str
 
 export const readAlongLink = (code: string) => chatLink('claude', `Read along with me in Lemma · ${code}`);
 
-export function originalCitation(ref: ReaderRef, index: SectionIndex, current: ReadingSection, pdf: boolean): (ReadingTarget & { label: string }) | null {
+export function originalCitation(ref: ReaderRef, index: SectionIndex, current: ReadingSection, pdf: boolean,
+  pageTargets?: ReadonlyMap<number, ReadingTarget>): (ReadingTarget & { label: string }) | null {
   if (ref.kind === 'section') {
     const section = index.byId.get(ref.section_id);
     return section ? { sectionId: section.id, label: section.label ? `${section.label} · ${section.title}` : section.title } : null;
   }
-  const match = [...index.contents].reverse().find(({ section }) =>
-    section.pageFrom != null && section.pageFrom <= ref.page && (section.pageTo ?? section.pageFrom) >= ref.page);
-  if (!match && !pdf && current.pageFrom !== ref.page) return null;
+  if (!pdf) {
+    const target = pageTargets?.get(ref.page);
+    return target ? {...target, label: `p. ${ref.page}`} : null;
+  }
+  const match = [...index.contents].filter(({section}) =>
+    section.pageFrom != null && section.pageFrom <= ref.page && (section.pageTo ?? section.pageFrom) >= ref.page)
+    .sort((a, b) => ((a.section.pageTo ?? a.section.pageFrom!) - a.section.pageFrom!) -
+      ((b.section.pageTo ?? b.section.pageFrom!) - b.section.pageFrom!) || b.section.ord - a.section.ord)[0];
   return { sectionId: match?.section.id ?? current.id, page: ref.page, label: `p. ${ref.page}` };
 }

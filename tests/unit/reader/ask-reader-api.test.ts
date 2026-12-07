@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { publishAuth } from '../../../src/data/authBoundary';
-import { undoReadAlong, writeReaderCommand } from '../../../src/features/reader/ask/readerApi';
+import { readCitationPages, undoReadAlong, writeReaderCommand } from '../../../src/features/reader/ask/readerApi';
 
 const sdk = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock('../../../src/data/live/client', () => ({ liveClient: () => ({ auth: sdk }) }));
@@ -33,6 +33,7 @@ it.each([
     target: { source_id: 'book', check_id: 'check', question_id: 'question' }, patch: { answer: 'A' },
   })],
   ['read-along undo', () => undoReadAlong(owner, 4)],
+  ['original citation pages', () => readCitationPages(owner, 'book', new AbortController().signal)],
 ] as const)('blocks a pending %s after the device switches sessions for the same owner', async (_label, perform) => {
   publishAuth({ id: owner });
   saveSession('9c000000-0000-4000-8000-000000000002');

@@ -70,9 +70,16 @@ export function usePassageAsk(owner: string, book: string, title: string, sectio
     void send(pinned, command.patch.question, intent);
   }
 
+  function pinAndSend(passage: Passage, question: string, intent: AskIntent) {
+    if (inFlight.current) return false;
+    setPinned(passage);
+    void send(passage, question, intent);
+    return true;
+  }
+
   const selected = pinned ? passageKey(pinned) : null;
   return {
-    pinned, pin: setPinned, threads, send, sending, retry, loading: query.isPending, unavailable: query.isError,
+    pinned, pin: setPinned, threads, send, pinAndSend, sending, retry, loading: query.isPending, unavailable: query.isError,
     fallback: fallback && fallback.key === selected ? fallback.href : null,
     error: error && error.key === selected ? error.message : null,
   };

@@ -15,7 +15,8 @@ function rows(route: Route, values: unknown[]) {
   return route.fulfill({ json: route.request().headers().accept?.includes('vnd.pgrst.object') ? values[0] ?? null : values });
 }
 
-export function fakeReaderConnector(book: string, section: string, citedSection: string, options: { chapter?: string; needsEnable?: boolean } = {}) {
+export function fakeReaderConnector(book: string, section: string, citedSection: string,
+  options: { chapter?: string; needsEnable?: boolean; citationPage?: number } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(`create table reader_turns (
     id text primary key, source_id text not null, section_id text not null, layer text not null, anchor text not null,
@@ -50,9 +51,11 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
   let flagWrites = 0;
   let replaceDuringJournal = false;
   let crashUndone = false;
+  let independent = false;
   const selectedTurns = (source = book, inSection = section) => (select.all(source, inSection) as TurnRow[]).map(turnFromSql);
   function savedReply(turn: string) {
-    return reply.get(answer, JSON.stringify([{ kind: 'section', section_id: citedSection }]), figureId, checkId, turn);
+    return reply.get(answer, JSON.stringify([options.citationPage ? {kind: 'page', page: options.citationPage} :
+      { kind: 'section', section_id: citedSection }]), figureId, checkId, turn);
   }
 
   async function install(page: Page) {
@@ -131,11 +134,15 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
           savedReply(later);
         }
         const written = selectedTurns().filter(turn => turn.state === 'answered');
-        const journal = written.map((turn, i) => ({ action_no: 2 + i, table_name: 'reader_turns', op: 'update', section,
-          turn_state: turn.state, page: turn.anchor.page, actions: { created_at: turn.requested_at } }));
+        const journal = written.flatMap((turn, i) => ['reader_turns', 'reader_figures', 'reader_checks'].map(table_name =>
+          ({ action_no: 2 + i, table_name, op: 'update', section,
+            turn_state: turn.state, page: turn.anchor.page, actions: { created_at: turn.requested_at } })));
         const layers = written.length && !crashUndone ? [{ action_no: 1, table_name: 'reader_layers', op: 'insert', section: options.chapter ?? section,
           handoff: id, layer: 'crash', actions: { created_at: written[0].requested_at } }] : [];
-        return rows(route, [...journal, ...layers]);
+        const unrelated = independent ? ['reader_plans', 'reader_figures', 'reader_checks'].map((table_name, i) =>
+          ({action_no: 90 + i, table_name, op: 'insert', section: citedSection, handoff: null,
+            actions: {created_at: new Date().toISOString()}})) : [];
+        return rows(route, [...journal, ...layers, ...unrelated]);
       }
       if (table === 'reader_layers' && (!eq('source_id') || eq('source_id') === book)) {
         const sectionId = eq('section_id') ?? null;
@@ -156,6 +163,7 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
   return { install, code, answer, crashBody, marks, cards, checkAnswers, turns: selectedTurns, polls: () => polls,
     startCount: () => startCount, state: () => share?.state, settings: () => ({ flags, flagWrites }),
     supersedeDuringJournal() { replaceDuringJournal = true; },
+    independentWrites() { independent = true; },
     attach() { if (share) share.state = 'listening'; },
     reply(turn: string) {
       if (share?.state !== 'listening') throw new Error('No attached chat');

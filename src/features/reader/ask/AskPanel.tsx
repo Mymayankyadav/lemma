@@ -4,7 +4,7 @@ import { ArrowUp } from 'lucide-react';
 import { Link } from 'react-router';
 import { ReaderFigure } from '../../../reader/figures';
 import { MathText } from '../../../ui/MathText';
-import { LAYER_TITLE, sectionPath, type ReadingSection, type SectionIndex } from '../shared/readingModel';
+import { LAYER_TITLE, sectionPath, type ReadingSection, type ReadingTarget, type SectionIndex } from '../shared/readingModel';
 import { originalCitation, passageKey, POLL_MS, QUESTION_LIMIT, type Passage, type PassageTurn } from './model';
 import type { EditPassage } from './PassageEditor';
 import PassageQuickCheck from './QuickCheck';
@@ -12,6 +12,7 @@ import { readAttachment } from './readerApi';
 import type { PassageAsk } from './usePassageAsk';
 
 type AnswerProps = { owner: string; book: string; pdf: boolean; section: ReadingSection; index: SectionIndex;
+  pageTargets?: ReadonlyMap<number, ReadingTarget>;
   turn: PassageTurn; edit: (edit: EditPassage) => void; passage: Passage };
 
 function Attachments({ owner, book, section, turn }: AnswerProps) {
@@ -32,8 +33,8 @@ function Attachments({ owner, book, section, turn }: AnswerProps) {
 }
 
 function Answer(props: AnswerProps) {
-  const { book, pdf, section, index, turn, edit, passage } = props;
-  const citations = turn.answer_refs.flatMap(ref => originalCitation(ref, index, section, pdf) ?? []);
+  const { book, pdf, section, index, turn, edit, passage, pageTargets } = props;
+  const citations = turn.answer_refs.flatMap(ref => originalCitation(ref, index, section, pdf, pageTargets) ?? []);
   return <article className="reader-turn">
     <p className="reader-turn-question">{turn.question}</p>
     {turn.state === 'cancelled' ? <p className="reader-support">Question cancelled</p> : turn.answer === null ?
@@ -54,16 +55,24 @@ function Answer(props: AnswerProps) {
   </article>;
 }
 
-export default function AskPanel({ owner, book, index, section, pdf, ask, attached, edit }: {
+export default function AskPanel({ owner, book, index, section, pdf, ask, attached, edit, structureVersion, sourceVersion, loadPageTargets }: {
   owner: string; book: string; index: SectionIndex; section: ReadingSection; pdf: boolean;
+  structureVersion?: number; sourceVersion?: number;
+  loadPageTargets?: (signal: AbortSignal) => Promise<ReadonlyMap<number, ReadingTarget>>;
   ask: PassageAsk; attached: boolean; edit: (edit: EditPassage) => void;
 }) {
   const inputId = useId();
   const [draft, setDraft] = useState('');
   const passage = ask.pinned;
+  const currentKey = passage ? passageKey(passage) : null;
+  const turns = (currentKey && ask.threads.get(currentKey)?.turns) || [];
+  const needsPages = !pdf && turns.some(turn => turn.answer_refs.some(ref => ref.kind === 'page'));
+  const pages = useQuery({
+    queryKey: ['reader-ask-citations', owner, book, structureVersion, sourceVersion],
+    enabled: needsPages && !!loadPageTargets,
+    queryFn: ({signal}) => loadPageTargets!(signal), staleTime: Infinity,
+  });
   if (!passage) return null;
-  const currentKey = passageKey(passage);
-  const turns = ask.threads.get(currentKey)?.turns ?? [];
   const otherThreads = [...ask.threads].filter(([key]) => key !== currentKey);
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -85,7 +94,10 @@ export default function AskPanel({ owner, book, index, section, pdf, ask, attach
       </details>}
       {ask.unavailable ? <p role="status">Could not refresh this conversation.</p> :
         ask.loading && <p role="status" className="reader-support">Loading questions…</p>}
-      {turns.map(turn => <Answer key={turn.id} {...{ turn, owner, book, pdf, section, index, edit, passage }}/>) }
+      {turns.map(turn => <Answer key={turn.id} {...{ turn, owner, book, pdf, section, index, edit, passage }} pageTargets={pages.data}/>) }
+      {needsPages && pages.isFetching && <p role="status" className="reader-support">Loading citations…</p>}
+      {needsPages && pages.isError && <p role="status">Could not load the original citations. <button type="button"
+        className="reader-text-button" onClick={() => {void pages.refetch();}}>Retry citations</button></p>}
       {ask.sending && <p role="status" className="reader-support">Sending question…</p>}
       {ask.error && <p role="alert">{ask.error} <button type="button" className="reader-text-button"
         onClick={ask.retry} disabled={ask.sending || !attached}>Retry question</button></p>}

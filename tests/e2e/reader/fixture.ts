@@ -55,15 +55,18 @@ function bookRows(sections: ReaderSection[]) {
   return rows;
 }
 
-export async function readerFixture({localFigureAnchor = false, textbookTools = false, textOnly = false, pdfOverride, pdfTranscription,
+export async function readerFixture({localFigureAnchor = false, textbookTools = false, textOnly = false, pdfOverride, pdfTranscription, longPassage,
   storedText = false, extensionlessPdf = false, tallScan = false, pdfFigure = false, nativeNamedPdf = false}: {
   storedText?: boolean; extensionlessPdf?: boolean; tallScan?: boolean; pdfFigure?: boolean; nativeNamedPdf?: boolean;
+  longPassage?: string;
   localFigureAnchor?: boolean; textbookTools?: boolean; textOnly?: boolean; pdfOverride?: Buffer; pdfTranscription?: readonly string[];
 } = {}) {
-  const sourceTex = textbookTools ? latex.replace('\\begin{proof}',
+  const sourceText = longPassage ? latex.replace('The total number of turns is the winding number.', longPassage) : latex;
+  const sourceTex = textbookTools ? sourceText.replace('\\begin{proof}',
     'Compare equation \\eqref{eq:winding} and \\autoref{fig:loops}.\n\n\\begin{proof}')
-    .replace('\\label{sec:cauchy}', '\\label{sec:cauchy}\nSee Theorem 9.7 for details.\n') : latex;
-  const parsed = await (pdfFigure ? figureArticle : storedText ? storedArticle : textbookTools ? parseReaderDocument(new File([sourceTex], 'reading-view.tex')) : article);
+    .replace('\\label{sec:cauchy}', '\\label{sec:cauchy}\nSee Theorem 9.7 for details.\n') : sourceText;
+  const parsed = await (pdfFigure ? figureArticle : storedText ? storedArticle : textbookTools || longPassage
+    ? parseReaderDocument(new File([sourceTex], 'reading-view.tex')) : article);
   const virtual = splitTextSource(sourceTex, 'tex');
   const sections = bookRows(parsed.sections);
   if (textOnly) for (const [index, heading] of virtual.outline.entries()) {

@@ -12,7 +12,7 @@ registerHooks({resolve(specifier, context, nextResolve) {
   return nextResolve(specifier, context);
 }});
 
-const {askActions, askClaudeLink, groupTurns, newAsk, originalCitation, passageKey, readAlongLink} =
+const {askActions, askClaudeLink, canHighlightPassage, groupTurns, newAsk, originalCitation, passageKey, readAlongLink} =
   await import('../../src/features/reader/ask/model.ts');
 const {sessionWrites} = await import('../../src/features/reader/ask/activity.ts');
 const {libraryBooks} = await import('../../src/features/reader/library/model.ts');
@@ -79,18 +79,28 @@ test('answer citation chips target the original section or physical PDF page', (
   assert.equal(originalCitation({kind: 'page', page: 99}, index, section, false), null);
 });
 
-test('session journal groups a reply and its attachments without another handoff layer', () => {
+test('session journal excludes standalone writes from an independent chat while retaining reply attachments', () => {
   const base = {action_no: 22, table_name: 'reader_turns', op: 'update', section: section.id,
     previous_section: null, handoff: null, layer: null, cleared: null, turn_state: 'answered', page: '6',
     actions: {created_at: waiting('1').requested_at}};
-  const rows = [base, {...base, table_name: 'reader_checks'},
+  const rows = [{...base, table_name: 'reader_checks'}, base,
     {...base, action_no: 21, table_name: 'reader_layers', layer: 'crash', handoff: 'current'},
     {...base, action_no: 20, table_name: 'reader_layers', layer: 'explained', handoff: 'other'},
-    {...base, action_no: 19, turn_state: 'claimed'}];
+    {...base, action_no: 19, turn_state: 'claimed'},
+    ...['reader_figures', 'reader_checks', 'reader_plans'].map((table_name, i) =>
+      ({...base, table_name, action_no: 18 - i, op: 'insert'}))];
   assert.deepEqual(sessionWrites(rows, 'current', indexSections([section])), [
-    {action: 22, labels: ['Answer pinned to p. 6', 'Quick check · 1.1'], undoable: true},
+    {action: 22, labels: ['Quick check · 1.1', 'Answer pinned to p. 6'], undoable: true},
     {action: 21, labels: ['Crash · 1.1'], undoable: true},
   ]);
+});
+
+test('a long selection cannot silently save a highlight for just its 500-character excerpt', () => {
+  const text = '🌱'.repeat(648);
+  const long = {...passage, text, anchor: {...passage.anchor, exact: '🌱'.repeat(500), start: 10, end: 658}};
+  assert.equal(canHighlightPassage(long), false);
+  assert.equal(canHighlightPassage({...long, text: undefined}), false);
+  assert.equal(canHighlightPassage({...long, text: '🌱'.repeat(500), anchor: {...long.anchor, end: 510}}), true);
 });
 
 test('Library coverage follows writes and undo across both generated layers', () => {

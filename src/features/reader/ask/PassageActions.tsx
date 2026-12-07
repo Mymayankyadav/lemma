@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Dock } from '../../../ui/v7/Dock';
-import { askActions, type AskIntent, type Passage } from './model';
+import { askActions, canHighlightPassage, type AskIntent, type Passage } from './model';
 import { selectedPassage } from './anchors';
 
 export type PassageEdit = 'highlight' | 'note' | 'card';
 
-export default function PassageActions({ root, section, onAsk, onEdit }: {
-  root: RefObject<HTMLDivElement | null>; section: string;
+export default function PassageActions({ root, section, sending = false, onAsk, onEdit }: {
+  root: RefObject<HTMLDivElement | null>; section: string; sending?: boolean;
   onAsk: (passage: Passage, question: string, intent: AskIntent) => void;
   onEdit: (passage: Passage, action: PassageEdit) => void;
 }) {
@@ -54,9 +54,14 @@ export default function PassageActions({ root, section, onAsk, onEdit }: {
       }
     }}>
     {askActions.map((action, index) => <button key={action.intent} ref={index === 0 ? firstAction : undefined} type="button"
+      disabled={sending}
       onClick={() => choose(chosen => onAsk(chosen, action.question, action.intent))}>{action.label}</button>)}
-    <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'highlight'))}>Highlight</button>
+    <button type="button" disabled={!canHighlightPassage(passage)}
+      onClick={() => choose(chosen => onEdit(chosen, 'highlight'))}>Highlight</button>
     <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'note'))}>Note</button>
     <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'card'))}>Card</button>
+    {(sending || !canHighlightPassage(passage)) && <p className="reader-passage-action-status" role="status">
+      {sending ? 'Sending your question. Wait before asking about another passage.' : 'Select up to 500 characters to highlight.'}
+    </p>}
   </Dock>;
 }

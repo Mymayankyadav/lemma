@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
-import { askActions, askClaudeLink, groupTurns, newAsk, passageKey, readAlongLink,
+import { askActions, askClaudeLink, canHighlightPassage, groupTurns, newAsk, passageKey, readAlongLink,
   type Passage, type PassageTurn } from '../../../src/features/reader/ask/model';
 import { sessionWrites } from '../../../src/features/reader/ask/activity';
 import type { ActivityRow } from '../../../src/features/reader/ask/readerApi';
@@ -49,6 +49,14 @@ describe('Ask the book model', () => {
     expect(new URL(askClaudeLink('Linear Algebra', long, command.patch.question)).searchParams.get('q')).toContain(text);
   });
 
+  it('refuses a truncated highlight before a partial mark can be saved', () => {
+    const text = '🌱'.repeat(648);
+    const long = {...passage, text, anchor: {...passage.anchor, exact: '🌱'.repeat(500), start: 0, end: 648}};
+    expect(canHighlightPassage(long)).toBe(false);
+    expect(canHighlightPassage({...long, text: undefined})).toBe(false);
+    expect(canHighlightPassage({...long, text: '🌱'.repeat(500), anchor: {...long.anchor, end: 500}})).toBe(true);
+  });
+
   it('groups what Claude wrote by journal action and refreshes the Library’s saved layer coverage', async () => {
     const section: ReadingSection = { id: 'section', parentId: null, ord: 1, kind: 'section', title: 'Eigenvectors', minutes: {} };
     const base: ActivityRow = { action_no: 22, table_name: 'reader_turns', op: 'update', section: section.id, previous_section: null,
@@ -57,11 +65,12 @@ describe('Ask the book model', () => {
       { ...base, action_no: 21, table_name: 'reader_layers', layer: 'crash', handoff: 'here' },
       { ...base, action_no: 20, table_name: 'reader_layers', layer: 'explained', handoff: 'another' },
       { ...base, action_no: 19, turn_state: 'claimed' },
-      { ...base, action_no: 18, table_name: 'reader_figures', op: 'insert' }];
+      { ...base, action_no: 18, table_name: 'reader_figures', op: 'insert' },
+      { ...base, action_no: 17, table_name: 'reader_checks', op: 'insert' },
+      { ...base, action_no: 16, table_name: 'reader_plans', op: 'insert' }];
     expect(sessionWrites(rows, 'here', indexSections([section]))).toEqual([
       { action: 22, labels: ['Answer pinned to p. 6', 'Quick check · Eigenvectors'], undoable: true },
       { action: 21, labels: ['Crash · Eigenvectors'], undoable: true },
-      { action: 18, labels: ['Figure · Eigenvectors'], undoable: false },
     ]);
     const client = new QueryClient();
     const key = ['reader-library', 'live', 'owner', 1];

@@ -6,7 +6,11 @@ The existing default-off reader flag gates Ask in Original, Explained and Crash.
 
 Ask opens as a phone sheet or a complementary panel on wide screens. It reloads the selected passage's saved conversation and polls it every three seconds while open. Replies use KaTeX, OS-L31 figures, the merged OS-L37 quick-check component and citation links to Original. Answers can be saved as notes or made into cards. Follow-up questions keep the selected anchor. Without an attached chat, Ask opens Claude with the full selection and the question prefilled.
 
+Virtual-page citations in imported Markdown and LaTeX resolve through the shared Original document matcher, including text pages without stored section page ranges. Selection Ask actions show a waiting state while a request is sending and keep its pin until it can accept the next question. Highlight shows the existing 500-character limit before saving; longer passages remain available for Ask, Note and Card.
+
 Read with Claude starts an OS-L35 reader handoff and opens "Read along with me in Lemma · <code>". Its panel shows Waiting for Claude, the connected state, the section being followed, session writes and Stop sharing. Readers whose account has connector access disabled can explicitly enable it in the sharing dialog. Handoff status and command responses remain bound to the account that opened the book. The session journal supports Undo for attributable writes, including after sharing stops.
+
+The journal attributes layers by handoff and shows figures/checks only when they share the action of a handoff reply. Standalone connector writes from another chat are excluded.
 
 The Library link opens the existing book in the merged Library. Session writes and Undo invalidate that Library's saved Explained and Crash coverage; the Library also polls while open. There is no separate preparation screen or competing coverage calculation.
 
@@ -24,9 +28,9 @@ The tests below remain in the task. Local execution results and environment limi
 
 | Requirement | Implementation and regression evidence |
 | --- | --- |
-| Seven passage actions in every layer; Explain, Example, Visualise and Quiz me create anchored turns | PassageActions, anchors, model and usePassageAsk; ask-anchors.test.ts, ask-model.test.ts and tests/node/reader-ask-model.test.mjs cover layers, Unicode, repeated quotes, full selections, math and stable request identities. |
+| Seven passage actions in every layer; Explain, Example, Visualise and Quiz me create anchored turns | PassageActions, anchors, model and usePassageAsk; ask-anchors.test.ts, ask-model.test.ts, ask-sending.test.tsx and tests/node/reader-ask-model.test.mjs cover layers, Unicode, repeated quotes, full selections, the highlight limit, math, pending requests and stable request identities. |
 | Phone sheet and wide panel with live pinned answers | ReadingView hosts AskPanel; its open conversation polls every three seconds. reader-ask.spec.ts checks both layouts, the waiting turn and the reply written through tests/fixtures/reader/ask-reply.sql. |
-| KaTeX, figures, quick checks, original citations, notes and cards | AskPanel, the shared OS-L37 QuickCheck wrapper and PassageEditor; reader-ask.spec.ts asserts the rendered answer, figure, saved check answer, Original citation, Reader note and atomic card receipt. Native model checks verify citation destinations and preserved full fallback prompts. |
+| KaTeX, figures, quick checks, original citations, notes and cards | AskPanel, the shared OS-L37 QuickCheck wrapper and PassageEditor; reader-ask.spec.ts asserts the rendered answer, figure, saved check answer, Original citation and focus, Reader note and atomic card receipt. ask-citations.test.ts and tests/node/reader-ask-citations.test.mjs share real Markdown/LaTeX import and virtual-page regressions. Native model checks also verify preserved full fallback prompts. |
 | Handoff, exact Claude prompt, waiting/connected status, followed section and session writes | useReadAlong and ReadAlongPanel; phone/wide reader-ask.spec.ts cases cover the exact prompt, connection, journal and section navigation. |
 | Stop sharing and no-chat fallback | The same E2E suite covers stopping, a superseded handoff, Undo after Stop, full passage/question fallback and selection in the phone PDF sheet. reader-beta-opt-in.mjs checks the default refusal and the owner's explicit opt-in using real migrations. |
 | Explained and Crash Library progress from the session | The canonical Library query key is invalidated by session writes and Undo. The E2E starts from the real Library and checks progress after the fake connector writes both layers and after Undo. The native model test checks main's actual libraryBooks calculation, including stale layers. |
@@ -35,8 +39,9 @@ The tests below remain in the task. Local execution results and environment limi
 
 ### Current local verification
 
-- node --test tests/node/reader-ask-model.test.mjs: 6 passed against production modules, without model mocks.
-- NODE_PATH=<preinstalled runtime modules> node --experimental-transform-types --test tests/node/reader-plan.test.mjs tests/node/reader-plan-data.test.mjs: 98 passed. This supplemental run uses the available Marked 17.0.5; the project locks Marked 18.1.2. It does not replace the locked-dependency Vitest or browser suites. The native suites' existing fallback does not render KaTeX.
+- node --experimental-transform-types --test tests/node/reader-ask-model.test.mjs: 7 passed against production modules, without model mocks.
+- NODE_PATH=<preinstalled runtime modules> node --experimental-transform-types --test tests/node/reader-ask-citations.test.mjs: 4 passed against the real import parser and Original page matcher. The same cases are registered with Vitest in ask-citations.test.ts.
+- NODE_PATH=<preinstalled runtime modules> node --experimental-transform-types --test tests/node/reader-plan.test.mjs tests/node/reader-plan-data.test.mjs: 98 passed. The supplemental citation/plan runs use the available Marked 17.0.5; the project locks Marked 18.1.2. They do not replace the locked-dependency Vitest or browser suites. The native suites' fallback does not render KaTeX.
 - The direct Node/SQLite fake-connector smoke passed: waiting-to-connected handoff, anchored waiting turn, SQL-written reply and citations/check, Explained and Crash writes, Stop, Crash Undo with Explained retained, and the atomic card receipt.
 - node contracts/generate.mjs --check, node scripts/ci/lint.mjs, JavaScript/TypeScript syntax checks for the fixture files, task-scope checks and diff whitespace checks passed. The standalone fixed-position predicate from the existing design-lint test passed across 56 feature stylesheets; the full browser design suite was not run.
 

@@ -6,6 +6,7 @@ import { supabasePublishableKey, supabaseUrl } from '../../../data/env';
 import { liveClient } from '../../../data/live/client';
 import type { ReaderCheck, ReaderCheckAnswer, ReaderCommand, ReaderFigure, ReaderReceipt } from '../../../data/reader';
 import type { AskCommand, AskIntent, PassageTurn } from './model';
+import type { CitationPage } from './citations';
 
 export type HandoffState = 'waiting' | 'listening' | 'stopped' | 'expired';
 export type Handoff = { id: string; sourceId: string; state: HandoffState; sectionId: string | null; expiresAt: string; code?: string };
@@ -73,6 +74,18 @@ async function clientFor(owner: string) {
 }
 
 const TURN_FIELDS = 'id,source_id,section_id,version,layer,anchor,question,state,answer,answer_refs,figure_id,check_id,requested_at';
+
+export async function readCitationPages(owner: string, book: string, signal: AbortSignal) {
+  const {db, data} = await clientFor(owner);
+  const pages: CitationPage[] = [];
+  const batch = 250;
+  for (let offset = 0; ; offset += batch) {
+    const rows = data<CitationPage[]>(await db.from('source_pages').select('page,body').eq('user_id', owner)
+      .eq('source_id', book).order('page').range(offset, offset + batch - 1).abortSignal(signal));
+    pages.push(...rows);
+    if (rows.length < batch) return pages;
+  }
+}
 
 export async function readThread(owner: string, book: string, section: string, signal: AbortSignal) {
   const { db, data } = await clientFor(owner);

@@ -12,7 +12,7 @@ import AskPanel from '../ask/AskPanel';
 import PassageActions, {type PassageEdit} from '../ask/PassageActions';
 import PassageEditor, {type EditPassage} from '../ask/PassageEditor';
 import ReadAlongPanel from '../ask/ReadAlongPanel';
-import {sectionPassage, type AskIntent, type Passage} from '../ask/model';
+import {canHighlightPassage, sectionPassage, type AskIntent, type Passage} from '../ask/model';
 import {usePassageAsk} from '../ask/usePassageAsk';
 import type {ReadAlong} from '../ask/useReadAlong';
 import {ReadingBlocks, ReadingHeading} from './ReadingBlocks';
@@ -54,6 +54,7 @@ type Props = {
   mark?: string;
   loadPdf: () => Promise<string | null>;
   loadSection: (sectionId: string) => Promise<SectionContent>;
+  loadPageTargets?: (signal: AbortSignal) => Promise<ReadonlyMap<number, ReadingTarget>>;
   savePosition: (position: ReadingPosition) => Promise<void>;
   saveProgress: (change: ProgressChange) => Promise<void>;
 };
@@ -272,15 +273,17 @@ export default function ReadingView(props: Props) {
   }
   function askPassage(passage: Passage, question: string, intent: AskIntent) {
     const pinned = {...passage, anchor: matchingMarkAnchor(passage)};
-    ask.pin(pinned);
-    showAsk();
-    void ask.send(pinned, question, intent);
+    if (ask.pinAndSend(pinned, question, intent)) showAsk();
   }
   async function editPassage(passage: Passage, kind: PassageEdit) {
     const anchor = matchingMarkAnchor(passage);
     setPassageStatus('');
     if (kind !== 'highlight') {
       setEditor({kind, passage: {...passage, anchor}});
+      return;
+    }
+    if (!canHighlightPassage(passage)) {
+      setPassageStatus('Select up to 500 characters to highlight.');
       return;
     }
     const saved = await marks.create({kind, layer: passage.layer, anchor, colour: 'yellow'});
@@ -306,9 +309,10 @@ export default function ReadingView(props: Props) {
     else visit({sectionId: section.id}, 'original');
   };
   const conversation = <AskPanel owner={ownerId} book={book.id} pdf={book.pdf} section={section} index={index}
+    structureVersion={book.structureVersion} sourceVersion={props.sourceVersion} loadPageTargets={props.loadPageTargets}
     ask={ask} attached={sharing.attached} edit={setEditor}/>;
   const selectionActions = <>
-    <PassageActions root={session.root} section={section.id} onAsk={askPassage}
+    <PassageActions root={session.root} section={section.id} sending={ask.sending} onAsk={askPassage}
       onEdit={(passage, kind) => {void editPassage(passage, kind);}}/>
     <Dock className={passageStatus ? 'reader-passage-notice fixed' : 'sr-only'} role="status">{passageStatus}</Dock>
   </>;
