@@ -12,31 +12,50 @@ The connector uses the default-off `reader` setting (`settings.flags.reader` for
 
 The listening deadline is fixed at the first connection. Writing generated content, moving sections, claiming, renewing and replying keep that cutoff. Resource discovery follows the ordinary successful-read path, so it continues to update the app's connection status. The PDF renderer loads when an authorized `read_pages` request includes `images:true`. A restore trigger supplies the new turn metadata when undo re-inserts a journal snapshot written before this migration; snapshots that already contain the metadata preserve it.
 
-### Verification
-
-- `tests/mcp/sql/reader-connector.mjs` exercises the migrated reads and edits, receipt replay, nonexistent references, wrong grants, owner isolation, lease expiry and reclaim, position events, and app ask → connector next/claim/reply → app read. It checks audit attribution and undoes and redoes the reply and its attachments. Its native PostgreSQL cases exercise competing claims, source deletion and credential rotation while a claim is in flight.
-- `tests/unit/mcp/reader-tools.test.ts` checks every selector and write, request bounds, the polling contract and the OS-L31 figure fixtures. `tests/mcp/reader-connector.test.ts` checks the serialized study profile and instructions, the 24-tool size budget, flag behavior, operation discovery and the selected physical PDF page under Deno without native bindings. It verifies colored shapes, glyphs, thin fraction rules, dotted strokes and the single-page PDF fallback.
-- `tests/mcp/sql/reader-connector-upgrade.mjs` creates and undoes reader asks and deletes a source before installing the connector migrations, then verifies redo, source restoration and read-along delivery afterward. `tests/unit/mcp/reader-discovery.test.ts` checks that successful resource discovery records the connection with Reader both on and off, while failed discovery does not. The connector SQL suite also checks the fixed listening deadline after content writes, moves, claims, renewals and replies, and rejects requests after it expires.
-- The smoke and local selftest cover discovery, flag behavior and dispatch within the existing transport limits. The preceding builder reported that Supabase Edge Runtime v1.81.0 produced PNGs for vector, TeX, scanned and standard-font PDF fixtures with the worker's 256 MB memory and 2-second CPU limits on the previous head.
-
-### Tests run on the merged task branch
-
-- The production build (`npm run build`) passed TypeScript, Vite, PWA artifact verification and asset lint. `node scripts/ci/lint.mjs`, `node scripts/v7/check-kit.mjs`, `node contracts/generate.mjs --check`, and `node tests/mcp/reader-figure-bundle.mjs` passed.
-- The directly affected Vitest run with `LEMMA_PERF=off` passed 613 tests across 73 files. It covered `tests/unit/mcp`, `tests/unit/mcp4`, `tests/unit/db4`, `tests/unit/notify`, the reader data and session tests, the capability registry, the OS-L31 contract and the figure renderer.
-- In PGlite and native PostgreSQL, `node tests/mcp/sql/reader-connector.mjs` passed scripted read-along, authorization and fixed-window tests. `node tests/mcp/sql/reader-connector-upgrade.mjs` passed the phased migration and historical undo/redo checks. The native run also passed races for claims, source deletion and credential rotation, plus `node tests/mcp/sql/reader-concurrency.mjs`. The `reader-access`, `reader-commands`, `reader-history`, `reader-limits` and `reader-structure` SQL suites passed in PGlite.
-- `node tests/mcp/sql/command-manifest-mirror.mjs` and `node tests/mcp/sql/parity.mjs` passed the registry checks and the real command lifecycles for 42 resource families.
-- The reader and tutor Deno protocol suites passed all four tests without native canvas bindings, including Reader selftest and PDF PNG output.
-- The connector, historical upgrade and Deno protocol suites also passed in a disposable merge with `main` at `e10a65b8`, which includes the N239 Reader undo guard. The same merge passed all 66 focused MCP and N239 unit tests after moving PDF loading into the image request. The discovery regression exercises the server without a PDF mock.
-- `node tests/mcp/sql/reader-figure-storage-limit.mjs` failed on the first valid create with `spec $: The figure exceeds the reader storage limit.` An isolated read-along reply reproduced the same storage failure for an attachment. Both paths passed in disposable PGlite and PostgreSQL databases using the proposed forward constraint on a rehearsal of `main` at `9e54414e`.
-
-### Suites pending
-
-- Hosted `node tests/mcp/smoke.mjs` requires deployment of this head and `MCP_URL`.
-
 ### Storage-size contract (Control, 7 December 2026)
 
-Control's 04:56 UTC clarification defines the connector's figure limit, including figures attached to read-along replies, as `octet_length(spec::text)` for the stored PostgreSQL `jsonb` value. The limit is 65,536 bytes. The inherited `reader_figures_spec_check` stays in place, and no Owner migration is required for this task.
+The figure limit, including figures attached to read-along replies, is 65,536 UTF-8 bytes of the stored PostgreSQL `jsonb` text: `octet_length(spec::text)`. It includes JSONB's separator spaces. Validation measures the normalized spec before create, update or reply writes, preserving the OS-L31 schema and fixture validation. Tool discovery publishes this measure as `reader.figureLimit`. Refusals name `spec` or `figure` and the 65,536-byte JSONB limit.
 
-This continuation adds validation before either write and boundary regressions for 65,536 stored bytes and a clean field-specific refusal at 65,537. The original figure fixture is 65,353 compact UTF-8 bytes but 66,122 stored JSONB text bytes, so the clarified contract requires refusing it before a database write.
+The regression uses PostgreSQL's own byte count to construct a figure of exactly 65,536 bytes. Direct creation, update and read-along attachment all succeed at that boundary and refuse 65,537 bytes before calling the database. Quoted text, backslashes, significant spaces, multibyte text and numeric exponent formatting are covered. The original 65,353-byte compact figure occupies 66,122 stored JSONB bytes and is now correctly refused before writing. A raw oversized database update still fails the inherited constraint, while rejected connector operations leave the saved figure and claimed turn unchanged.
 
-A compact-JSON size limit would require an Owner migration after the beta. The earlier proposed constraint replacement and migration wait are superseded by this clarification.
+The existing `reader_figures_spec_check` stays in place. No Owner migration is needed for OS-L35. A compact-JSON size limit would require an Owner migration after the beta; the earlier proposed constraint replacement and migration wait are superseded by Control's 04:56 UTC clarification.
+
+### Done verification
+
+| Requirement | Code and evidence |
+| --- | --- |
+| Books with progress and layer coverage; book sections, labels, pages, minutes, position and marks | `reader-read.ts` and the connector read RPC; `reader-tools.test.ts` covers every selector and pagination bound, and `reader-connector.mjs` checks actual migrated rows. |
+| Section Markdown, TeX, figures and page numbers; maths-heavy PDF page images | Connector section reads and the bounded `reader-pdf*` renderer; SQL section assertions and `reader-connector.test.ts` cover physical PDF indexes, page PNGs and single-page PDF fallback. |
+| Explained/Crash set and clear; figure create/update/delete; check create; plan create/update | `reader-study.ts`, the narrow write RPC and OS-L29's versioned commands; the connector SQL suite covers receipts, conflicts, undo, missing references and all supported operations. |
+| OS-L31 figure schema, fixtures, field-specific refusals and the clarified storage boundary | Shared generated validator parity, the figure fixtures in `reader-tools.test.ts`, and `reader-figure-storage-limit.mjs` for direct creation, update and read-along reply at 65,536/65,537 stored bytes. |
+| Hashed handoff grant, next event, claim/renew/reply, 25-second wait and fixed 10-minute window | `reader-connector.ts` and the connector RPCs; unit polling tests and SQL grants, wrong-owner/wrong-grant, lease expiry, reclaim and fixed-deadline cases. Native-only SQL cases additionally exercise competing claims, deletion and credential rotation. |
+| App ask → connector next/claim/reply → answer visible to the app, with optional figure/check and citations | `reader-connector.mjs` verifies app reads and action provenance, attachment undo/redo, owner-only prose and TeX search, disappearance on Undo and restoration on Redo. |
+| Additive migrations, owner isolation and provenance | Four new connector migrations; SQL authorization checks, action attribution and `reader-connector-upgrade.mjs` verify pre-connector journal snapshots, source restoration and read-along delivery after upgrade. |
+| Study profile only, default-off reader flag, short factual instructions, selftest/smoke and existing budgets | Existing `reader` flag and beta defaults; Reader resource-discovery tests; `READER_RULES`, `reader-selftest.ts`, `reader-connector.test.ts` and `smoke.mjs` cover discovery, dispatch, the 24-tool/15,000-character limit and the unchanged life profile. No paid AI call or new dependency is introduced. |
+
+### Integration and local verification
+
+Continued PR #2006 under `chat-337672#ht2k` and merged `origin/main` at `454ec9808f60fa706f3daa5060b562d575c9a042` without rebasing or force-pushing. The merged tree includes OS-L34 textbook search and the inherited Reader undo guard.
+
+- All 52 focused Reader MCP unit tests passed, including real PDF.js parsing and PNG rendering in Node. Byte-count differential checks matched PGlite for 302 nested/scalar inputs covering escaping, UTF-8 and numeric exponents.
+- On the merged branch, PGlite 0.5.13 passed `reader-figure-storage-limit.mjs`, `reader-connector.mjs`, `reader-connector-upgrade.mjs`, `reader-search.mjs` and `reader-plan-reading.mjs` (all in `tests/mcp/sql/`).
+- `npm run build` passed TypeScript, Vite, PWA artifact verification and asset lint on the merged tree.
+- The related `reader-access`, `reader-commands`, `reader-history`, `reader-limits`, `reader-structure`, `command-manifest-mirror` and `parity` SQL suites also passed. Parity covers 42 resource families with real command lifecycles, receipts and undo.
+- Figure bundle parity, contract generation checks, lint, v7 kit checks, task-scope/protected-path checks, additive migration checks and diff whitespace checks passed. The diff changes 34 in-scope files, introduces four additive connector migrations and adds no dependency.
+- The first full affected unit run passed 6,260 tests with one existing skip and one environment failure: `editor-data.test.tsx` asserts that its runtime timezone is UTC. Both tests in that unchanged file passed with `TZ=UTC`. A final full run with that environment is in progress.
+
+### Independent self-review repair
+
+Round one found that PDF image reads rejected physical pages beyond `sources.page_count`, even when that value represented only a partial transcription or logical index. The owner-bound Storage path check remains in place; physical bounds now come from the stored document's `pdf.numPages`.
+
+The new `tests/unit/mcp/reader-pdf.test.ts` regression failed on the previous code for transcription counts `1`, `0` and `null`, then passed after the fix using the actual PDF.js parser, Reader canvas and PNG encoder. It verifies the dimensions of physical page 2, rejects an absent physical page even when the metadata count is larger, and rejects an unrelated Storage path before signing. The Deno protocol fixture also requests physical page 2 while its transcription count is 1. The focused post-fix run passed 54 tests across these Reader tests and the UTC-dependent audit file.
+
+### Suites unavailable in this environment
+
+- Chromium E2E (affected, smoke and figure specs): no installed browser; the locked Playwright installer returned HTTP 403 from `cdn.playwright.dev`.
+- Deno Reader/tutor protocol suites: Deno 2.9.6 installed, but dependency resolution stalled fetching npm packages. The attempt was stopped; no production dependency or package lock was changed.
+- Native PostgreSQL concurrency suites: no local PostgreSQL executable or fixture database service. The common SQL cases ran in PGlite; native competing-transaction cases remain for CI.
+- Hosted `node tests/mcp/smoke.mjs`: requires deployment of this head and `MCP_URL`.
+- Device tests not runnable here (no KVM).
+
+Implementation complete. Final validation and independent self-review are in progress.

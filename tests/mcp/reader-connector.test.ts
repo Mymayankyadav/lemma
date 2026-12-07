@@ -151,7 +151,7 @@ async function decodePdfPng(encoded: string) {
   } }
 }
 
-Deno.test('read_pages returns a real page PNG, including glyphs, without native bindings', async () => {
+Deno.test('read_pages renders physical pages beyond a partial transcription index without native bindings', async () => {
   const pdf = pdfFixture()
   const controller = new AbortController()
   const server = Deno.serve({ hostname: '127.0.0.1', port: 0, signal: controller.signal, onListen: () => {} },
@@ -170,7 +170,7 @@ Deno.test('read_pages returns a real page PNG, including glyphs, without native 
         range: () => ({ data: [{ id: project, slug: 'algebra', title: 'Algebra', status: 'active' }], error: null }),
         limit: () => {
           assert.equal(table, 'sources')
-          return { data: [{ id: book, title: 'Matrices', short: 'matrix', storage_path: path, page_count: 2 }], error: null }
+          return { data: [{ id: book, title: 'Matrices', short: 'matrix', storage_path: path, page_count: 1 }], error: null }
         } }
       return query
     },
@@ -208,6 +208,7 @@ Deno.test('read_pages returns a real page PNG, including glyphs, without native 
     assert.deepEqual(png.pixel(130, 160), [0, 0, 0, 255]) // Round cap of a zero-length on-dash.
     assert.deepEqual(png.pixel(135, 160), [255, 255, 255, 255]) // Gap between dots.
     assert.ok(!JSON.stringify(page).includes('/private'))
+    assert.equal((await on.tool('read_pages', { ...args, from: '3' })).isError, true)
 
     const fallback = await on.tool('read_pages', { ...args, from: '1' })
     assert.notEqual(fallback.isError,true,JSON.stringify(fallback))

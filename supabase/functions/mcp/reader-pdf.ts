@@ -32,9 +32,11 @@ export async function readerPageImages(
     last = Number(to)
   if (last < first || last > first + 1) throw Error('Read one or two consecutive PDF page images at a time.')
   const book = await source(c, await project(c, input.project), input.source)
-  if (book.storage_path !== sourcePath(c.userId, book.id) || !book.page_count || last > book.page_count) {
+  if (book.storage_path !== sourcePath(c.userId, book.id)) {
     throw Error('Those page images are unavailable in the stored PDF.')
   }
+  // page_count may describe a partial transcription or a logical source index.
+  // Validate physical bounds against the stored PDF's numPages below.
 
   // Use Storage range requests for the owner-checked original. The short-lived
   // signed URL stays inside the Edge function and never appears in tool output.

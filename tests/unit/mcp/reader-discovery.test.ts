@@ -42,6 +42,8 @@ describe('reader resource discovery connection status',()=>{
     expect(response.isError).not.toBe(true);
     const resources=JSON.parse(response.content[0].text);
     expect(Boolean(resources.reader)).toBe(enabled);
+    if(enabled)expect(resources.reader.figureLimit).toEqual({bytes:65536,
+      measure:'UTF-8 bytes of PostgreSQL jsonb::text, including separator spaces',appliesTo:['spec','figure']});
     expect(rpc).toHaveBeenCalledExactlyOnceWith('mcp_seen',{p_user:c.userId});
   });
 
