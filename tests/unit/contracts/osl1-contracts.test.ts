@@ -104,7 +104,7 @@ describe('OS-L1 contracts', () => {
     const { validAudit, validFullAuditBatch, invalidAudit } = result.examples
     checkFixtures(id + '#/$defs/Audit', validAudit, invalidAudit)
     expect(validAudit.map(({ event }: { event: string }) => event))
-      .toEqual(['code_filled', 'password_filled', 'approved_with_passkey', 'paid_in_upi_app'])
+      .toEqual(['code_filled', 'password_filled', 'approved_with_passkey'])
     const checkAudits = validator.getSchema(id + '#/$defs/AuditRecords')
     expect(checkAudits(validAudit)).toBe(true)
     expect(validFullAuditBatch).toHaveLength(10)
@@ -112,6 +112,14 @@ describe('OS-L1 contracts', () => {
     expect(checkAudits([])).toBe(false)
     expect(checkAudits([...validFullAuditBatch, validFullAuditBatch[0]])).toBe(false)
     for (const row of invalidAudit) expect(checkAudits([row])).toBe(false)
+  })
+
+  it('validates the value-free phone hand-over and separate owner completion', () => {
+    const result = contractsByEntry.find(entry => entry.schema === 'v2/browser-step-result.schema.json')!
+    const id = result.schemaDoc.$id as string
+    const { validPaymentHandovers, invalidPaymentHandovers, validPaymentCompletions, invalidPaymentCompletions } = result.examples
+    checkFixtures(id + '#/$defs/PaymentHandover', validPaymentHandovers, invalidPaymentHandovers)
+    checkFixtures(id + '#/$defs/PaymentCompletion', validPaymentCompletions, invalidPaymentCompletions)
   })
 
   it('preserves tab operation and receipt shapes across browser and device v2 paths', () => {

@@ -19,6 +19,7 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
   const revision = view === 'session' ? data?.sessionRevision : data?.revision;
   const checkingSession = view === 'session' && fetchStatus !== 'idle';
   const editable = !demo && !isPending && !isError && !!revision && (view === 'permanent' || (!!liveSession && sessionReady));
+  const browserSafetyAvailable = !!data?.browserSafety;
   const errorMessage = changeRule.error?.message;
 
   return <div className="v7-settings-body life-security">
@@ -59,7 +60,6 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
             const local = prior === null && rule ? acknowledgedDecision(rule) : null;
             const choices = decisionsFor(action);
             const needsV2 = choices.includes('passkey');
-            const browserSafetyAvailable = !!data.browserSafety;
             if (needsV2 && !browserSafetyAvailable && !legacyFixedActions.has(action)) return null;
             const fixed = choices.length === 0 || (needsV2 && !browserSafetyAvailable);
             return <li key={action}>

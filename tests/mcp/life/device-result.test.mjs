@@ -4,7 +4,7 @@ import test from 'node:test';
 import browserCommands from '../../../contracts/v1/device-command.fixtures.json' with {type:'json'};
 import fixture from '../../../contracts/v2/device-lookup-command.fixtures.json' with {type:'json'};
 import {validLookupCommand,validLookupDeviceResult,verifyPhoneResult} from '../../../supabase/functions/mcp/life-device-result.ts';
-import {approvalAudit} from './browser-approval-fixture.mjs';
+import {approvalAudit,signDeviceResults} from './browser-approval-fixture.mjs';
 import {verifyEnrolledP256} from '../../../src/features/security/rules/signature.ts';
 
 test('enrolled compressed points verify on runtimes requiring an uncompressed ECDSA key', async t => {
@@ -40,22 +40,7 @@ test('lookup device commands and results conform to the additive v2 contract',()
 
 const owner = '10000000-0000-4000-8000-000000000001';
 function resultSigner(command) {
-  const pair = generateKeyPairSync('ec',{namedCurve:'prime256v1'});
-  const spki = pair.publicKey.export({format:'der',type:'spki'});
-  const authority = {command,keyId:createHash('sha256').update(spki).digest('hex'),
-    publicKey:ECDH.convertKey(spki.subarray(-65),'prime256v1',undefined,'hex','compressed')};
-  const uuidBytes = id => Buffer.from(id.replaceAll('-',''),'hex');
-  const framePrefix = Buffer.concat([
-    Buffer.from('lemma.a5.local\0','ascii'),Buffer.of(1,1,0,0,0,120),
-    Buffer.from('lemma.device-result.v1\0','ascii'),uuidBytes(owner),uuidBytes(command.device_id),
-    uuidBytes(command.command_id),Buffer.of(1),uuidBytes(command.session_id),
-  ]);
-  function signResult(json) {
-    const frame = Buffer.concat([framePrefix,createHash('sha256').update(json).digest()]);
-    assert.equal(frame.length,141);
-    return sign('sha256',frame,pair.privateKey).toString('base64');
-  }
-  return {authority,signResult};
+  return signDeviceResults(owner,command);
 }
 
 test('the v2 lookup result signature binds the exact JSON, owner, device, command and session', async () => {

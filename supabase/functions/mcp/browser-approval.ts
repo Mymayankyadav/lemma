@@ -4,6 +4,9 @@ import {isObject, type JsonObject} from './life-schema.ts';
 export type BrowserApproval = {
   enrollment_id:string;key_id:string;frame_json:string;signature_der_base64:string;
 };
+export type StoredBrowserApproval = Omit<BrowserApproval, 'frame_json'> & {
+  frame_sha256:string;nonce_sha256:string;issued_at_ms:number;
+};
 type ApprovalFrame = {
   issuedAtMs:number;expiresAtMs:number;nonce:string;summarySha256:string;
   summary:JsonObject & {action:string;origin:string;details:JsonObject;sessionId:string;tabId:string;stepId:string};
@@ -20,6 +23,11 @@ const identifier = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const list = (value: unknown, allowEmpty = false) =>
   Array.isArray(value) && (allowEmpty || value.length > 0) && value.length <= 40 && value.every(item => text(item));
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value)));
+  return Array.from(digest,byte => byte.toString(16).padStart(2,'0')).join('');
+}
 
 /** A18/B25 canonical JSON. Comparing the original text also rejects duplicate members. */
 export function canonicalApprovalJson(value: unknown, depth = 0): string | null {
@@ -119,10 +127,16 @@ export async function verifyBrowserApproval(proof: BrowserApproval, frame: Appro
   const created = Date.parse(authority.created_at);
   const retired = authority.retired_at === null ? Infinity : typeof authority.retired_at === 'string' ? Date.parse(authority.retired_at) : NaN;
   if (!Number.isFinite(created) || Number.isNaN(retired) || created > frame.issuedAtMs || retired <= frame.issuedAtMs) return false;
-  const summaryBytes = encoder.encode(canonicalApprovalJson(frame.summary)!);
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',summaryBytes));
-  if (Array.from(digest,byte => byte.toString(16).padStart(2,'0')).join('') !== frame.summarySha256) return false;
+  if (await sha256Hex(canonicalApprovalJson(frame.summary)!) !== frame.summarySha256) return false;
   const compressed = atob(authority.approval_key.slice(7).replaceAll('-','+').replaceAll('_','/'));
   const point = Array.from(compressed,byte => byte.charCodeAt(0).toString(16).padStart(2,'0')).join('');
   return verifyEnrolledP256(point,proof.key_id,proof.signature_der_base64,encoder.encode(proof.frame_json));
+}
+
+export async function checkedApprovalEvidence(proof: BrowserApproval, frame: ApprovalFrame,
+  authority: unknown): Promise<StoredBrowserApproval | null> {
+  if (!await verifyBrowserApproval(proof,frame,authority)) return null;
+  const [frame_sha256,nonce_sha256] = await Promise.all([sha256Hex(proof.frame_json),sha256Hex(frame.nonce)]);
+  return {enrollment_id:proof.enrollment_id,key_id:proof.key_id,signature_der_base64:proof.signature_der_base64,
+    frame_sha256,nonce_sha256,issued_at_ms:frame.issuedAtMs};
 }

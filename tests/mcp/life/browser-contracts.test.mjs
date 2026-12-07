@@ -71,12 +71,31 @@ test('signed v2 audit metadata keeps passkey evidence private and excludes secre
   const {validAudit, validFullAuditBatch, invalidAudit} = safetyFixtures;
   checkFixtures(validateAudit, validAudit, invalidAudit);
   assert.deepEqual(validAudit.map(row => row.event),[
-    'code_filled','password_filled','approved_with_passkey','paid_in_upi_app',
+    'code_filled','password_filled','approved_with_passkey',
   ]);
   assert.equal(validFullAuditBatch.length,10);
   checkFixtures(validateAudits,[validAudit,validFullAuditBatch],[
     [],[...validFullAuditBatch, validFullAuditBatch[0]],...invalidAudit.map(row => [row]),
   ]);
+});
+
+test('signed payment confirmation uses a result-only authority and never carries payment data', () => {
+  const validateHandover = phonePayload(safetyResult.$defs.PaymentHandover,safetyResult.$id);
+  const validateCompletion = phonePayload(safetyResult.$defs.PaymentCompletion,safetyResult.$id);
+  const {validPaymentHandovers,invalidPaymentHandovers,validPaymentCompletions,invalidPaymentCompletions} = safetyFixtures;
+  checkFixtures(validateHandover,validPaymentHandovers,invalidPaymentHandovers);
+  checkFixtures(validateCompletion,validPaymentCompletions,invalidPaymentCompletions);
+  const act = legacyCommand.valid.find(command => command.kind === 'act');
+  const {device_id,session_id,protocol_version} = act;
+  for (const completion of validPaymentCompletions) {
+    const {command_id,payload:{step_index}} = completion;
+    const authority = {kind:'payment_completion',device_id,session_id,command_id,protocol_version,step_index};
+    assert.equal(validDeviceCommand(authority),true);
+    assert.equal(validDeviceResult(completion),true);
+    assert.equal(resultForBrowserCommand(authority,completion),true);
+    assert.equal(resultForBrowserCommand({...authority,step_index:step_index+1},completion),false);
+    assert.equal(resultForBrowserCommand({...act,command_id},completion),false);
+  }
 });
 
 test('a full act receipt can carry a fill and a passkey approval for each step', () => {

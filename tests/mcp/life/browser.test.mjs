@@ -7,7 +7,7 @@ import {validDeviceCommand, validDeviceResult, phoneBrowserArgs, resultForBrowse
 import {relayBrowser, requestLifeAccess, waitForPhone} from '../../../supabase/functions/mcp/browser-relay.ts';
 import {verifyPhoneResult} from '../../../supabase/functions/mcp/life-device-result.ts';
 import {sendLifeAccessNotice,sendLifeStopNotice} from '../../../supabase/functions/push/life-access.ts';
-import {approvalAudit,approvalAuthority} from './browser-approval-fixture.mjs';
+import {approvalAudit,storedApprovalAudit} from './browser-approval-fixture.mjs';
 
 const caller = {owner:'90000000-0000-4000-8000-000000000001', client:'90000000-0000-4000-8000-000000000002',
   session:'90000000-0000-4000-8000-000000000003', expiresAt:2_000_000_000};
@@ -170,23 +170,22 @@ const phoneAct = cmd.valid.find(command => command.kind === 'act');
 const signedReply = (outcome,results,audit) => ({protocol_version:1, command_id:phoneAct.command_id,
   completed_at:'2026-12-03T10:01:00Z',outcome,payload:{kind:'steps',results,...(audit && {audit})}});
 
-function safetyFixture(steps,reply,{mode = 'drive',release,commandPatch,authority = approvalAuthority} = {}) {
+function safetyFixture(steps,reply,{mode = 'drive',release,commandPatch,commandOverride,raw = false} = {}) {
   const seen = [];
-  const command = {...phoneAct,session_id:session,correlation_id:key,args:{snapshot_ref:'snapshot-fixture',
+  const command = commandOverride ?? {...phoneAct,session_id:session,correlation_id:key,args:{snapshot_ref:'snapshot-fixture',
     steps:phoneBrowserArgs('act',{steps}).steps.map(step => step.target_ref ? {...step,target_ref:'resolved-field'} : step)},
     ...commandPatch};
+  const observed = !raw && reply?.payload.audit
+    ? {...reply,payload:{...reply.payload,audit:reply.payload.audit.map(storedApprovalAudit)}} : reply;
   const db = {async rpc(name,args) {
     seen.push([name,args]);
     if (name === 'life_browser_begin') return {data:mode === 'drive' ? {command} : {code:'denied'},error:null};
-    if (name === 'life_browser_poll') return {data:{state:'result',result:reply},error:null};
-    if (name === 'life_browser_approval_authority') {
-      assert.deepEqual(args,{p_owner:caller.owner,p_request_key:key,p_enrollment:approvalAuthority.enrollment_id});
-      return {data:authority,error:null};
-    }
+    if (name === 'life_browser_poll') return {data:{state:'result',result:observed},error:null};
     assert.equal(name,'life_browser_release');
     if (!args.p_valid) return {data:{code:'refused'},error:null};
     assert.equal(args.p_completed_at,reply.completed_at);
-    const details = {session,payload:reply.payload};
+    const {audit:_audit,payment:_payment,...payload} = reply.payload;
+    const details = {session,payload};
     return {data:release ?? (reply.outcome === 'done' ? {value:{status:'done',...details}} : {code:reply.outcome,details}),error:null};
   }};
   return {db,seen,command};
@@ -386,9 +385,9 @@ test('a signed per-step time preserves an earlier fill across a later approval w
 test('audited Drive safety outcomes contain only their bound step index and closed status', async () => {
   const outcomes = [
     ['passkey_required','waiting_for_owner',click], ['code_waiting','waiting_for_owner',codeFill],
-    ['your_turn_payment','handed_over',click], ['filled','done',codeFill,'code_filled'],
+    ['your_turn_payment','handed_over',click], ['your_turn_payment','handed_over',codeFill], ['filled','done',codeFill,'code_filled'],
     ['filled','done',passwordFill,'password_filled'], ['declined','refused',passwordFill], ['expired','refused',click],
-    ['applied','done',click,'approved_with_passkey'], ['applied','done',click,'paid_in_upi_app'],
+    ['applied','done',click,'approved_with_passkey'],
   ];
   for (const [status,outcome,step,event] of outcomes) {
     const steps = [click,step];
@@ -398,6 +397,7 @@ test('audited Drive safety outcomes contain only their bound step index and clos
       {step_index:1,event,origin:'https://example.invalid'},...(status === 'filled' ? [approval] : []),
     ];
     const reply = signedReply(outcome,results,audit);
+    if (status === 'your_turn_payment') reply.payload.payment = {step_index:1,origin:approval.origin};
     const {db,seen,command} = safetyFixture(steps,reply);
     assert.equal(validDeviceCommand(command),true);
     assert.equal(validDeviceResult(reply),true);
@@ -405,8 +405,7 @@ test('audited Drive safety outcomes contain only their bound step index and clos
     const release = await relayBrowser(db,caller,key,'browser_act',{session,steps},signal);
     const details = {session,payload:{kind:'steps',results},untrusted:true};
     assert.deepEqual(release,outcome === 'done' ? {value:{status:'done',...details}} : {code:outcome,details});
-    assert.deepEqual(seen.map(([name]) => name),['life_browser_begin','life_browser_poll',
-      ...(audit && audit.some(row => row.approval) ? ['life_browser_approval_authority'] : []),'life_browser_release']);
+    assert.deepEqual(seen.map(([name]) => name),['life_browser_begin','life_browser_poll','life_browser_release']);
     assert.equal(seen.at(-1)[1].p_completed_at,reply.completed_at);
     assert.equal(seen.at(-1)[1].p_valid,true);
   }
@@ -418,6 +417,7 @@ test('malformed, wrong-step and unreleased safety receipts are refused without e
   const audit = {step_index:0,event:'password_filled',origin};
   const approval = approvalAudit({origin,action:'secret.fill.password'});
   const valid = signedReply('done',[result],[audit,approval]);
+  const payment = signedReply('handed_over',[{step_index:0,outcome:'your_turn_payment'}]);
   const malformed = [
     {...valid,value:'fixture-only'},
     {...valid,payload:{...valid.payload,value:'fixture-only'}},
@@ -432,6 +432,9 @@ test('malformed, wrong-step and unreleased safety receipts are refused without e
     signedReply('done',[{step_index:1,outcome:'filled'}]),
     signedReply('handed_over',[result]),
     signedReply('waiting_for_owner',[{step_index:0,outcome:'code_waiting'}]),
+    payment,
+    {...payment,payload:{...payment.payload,payment:{step_index:1,origin}}},
+    {...payment,payload:{...payment.payload,payment:{step_index:0,origin:`${origin}/fixture-only`}}},
   ];
   for (const reply of malformed) {
     const {db,seen} = safetyFixture([passwordFill],reply);
@@ -447,21 +450,29 @@ test('malformed, wrong-step and unreleased safety receipts are refused without e
   assert.deepEqual(await relayBrowser(altered.db,caller,key,'browser_act',{session,steps:[passwordFill]},signal),{code:'refused'});
 });
 
-test('a signed transport cannot substitute for the enrolled per-use passkey signature', async () => {
+test('the relay refuses any raw approval frame that bypassed the atomic store', async () => {
   const approval = approvalAudit();
   const audit = [{step_index:0,event:'code_filled',origin:approval.origin},approval];
   const reply = signedReply('done',[{step_index:0,outcome:'filled'}],audit);
-  for (const [authority,receipt] of [
-    [{},reply],
-    [{...approvalAuthority,enrollment_id:caller.owner},reply],
-    [{...approvalAuthority,retired_at:'2026-12-03T10:00:00Z'},reply],
-    [approvalAuthority,signedReply('done',reply.payload.results,[audit[0],{...approval,
-      approval:{...approval.approval,signature_der_base64:'MAYCAQECAQI='}}])],
-  ]) {
-    const {db,seen} = safetyFixture([codeFill],receipt,{authority});
-    assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps:[codeFill]},signal),{code:'refused'});
+  const {db,seen} = safetyFixture([codeFill],reply,{raw:true});
+  assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps:[codeFill]},signal),{code:'refused'});
+  assert.equal(seen.at(-1)[1].p_valid,false);
+});
+
+test('a payment confirmation never substitutes for a Drive action result or a queued command', async () => {
+  const receipt = {...signedReply('done',[]),payload:{kind:'payment_completion',step_index:0,outcome:'paid'}};
+  const queued = safetyFixture([click],receipt);
+  const {command_id,device_id,session_id,protocol_version} = queued.command;
+  const authority = {kind:'payment_completion',command_id,device_id,session_id,protocol_version,step_index:0};
+  assert.equal(validDeviceCommand(authority),true);
+  const invalidCommand = safetyFixture([click],receipt,{commandOverride:authority});
+  for (const {db,seen} of [queued,invalidCommand]) {
+    assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps:[click]},signal),{code:'refused'});
     assert.equal(seen.at(-1)[1].p_valid,false);
+    assert.equal(seen.at(-1)[1].p_completed_at,null);
   }
+  assert.deepEqual(queued.seen.map(([name]) => name),['life_browser_begin','life_browser_poll','life_browser_release']);
+  assert.deepEqual(invalidCommand.seen.map(([name]) => name),['life_browser_begin','life_browser_release']);
 });
 
 test('waits are bounded for actions and next, and Stop closes the release', async () => {

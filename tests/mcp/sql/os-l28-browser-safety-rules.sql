@@ -7,6 +7,13 @@ join public.life_device_keys k on k.user_id = f.owner and k.purpose = 'rules' \g
 select life_test.ok(not has_table_privilege('authenticated','lemma_life.browser_v2_policy_edits','SELECT')
   and not has_table_privilege('authenticated','lemma_life.browser_v2_policy_edits','INSERT'),
   'browser safety edits are private and can only be written through their RPC');
+select life_test.ok(not exists (select 1
+  from unnest(array['anon','authenticated']) roles(name)
+  cross join unnest(array['browser_v2_policy_edits','browser_call_steps','mcp_browser_safety_receipts',
+    'browser_payment_handovers']) tables(name)
+  cross join unnest(array['INSERT','UPDATE','DELETE','TRUNCATE']) privileges(name)
+  where has_table_privilege(roles.name,'lemma_life.' || tables.name,privileges.name)),
+  'browser roles cannot write any of the new private tables');
 
 set local role authenticated;
 select life_test.claim('security-fixture');
@@ -45,26 +52,29 @@ select life_test.denies(format('select public.life_rule_record(%L,%L,%L,%L,%L)',
   :'safety_owner',:'safety_auth_session',:'safety_rules_key','{}','{}'));
 
 reset role;
+-- Real phones sign a new revision after the tightening invalidates older
+-- proofs. Move the fixture's prior timestamp back one second without sleeping.
+update lemma_life.rule_policy_revisions set invalidated_at = clock_timestamp() - interval '1 second' where user_id = :'safety_owner';
+select repeat('f',64) as safety_phone_revision \gset
 select concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'safety_rules_key',:'safety_owner',:'safety_phone',
-  :'safety_sms_off_revision',:'safety_defaults','group','_browser_safety','secret.fill.code','permanent','blocked','passkey',
+  :'safety_phone_revision',:'safety_defaults','group','_browser_safety','secret.fill.code','permanent','blocked','passkey',
   floor(extract(epoch from clock_timestamp())),ceil(extract(epoch from clock_timestamp()+interval '1 minute')),'')
   as safety_sms_proof \gset
+select jsonb_build_object('targetKind','group','target','_browser_safety','action','secret.fill.code','decision','passkey',
+  'scope','permanent','sessionId',null,'revision',:'safety_sms_off_revision') as safety_change,
+  jsonb_build_object('statement',:'safety_sms_proof','signature','fixture verified at edge') as safety_proof \gset
 
 set local role service_role;
 select life_test.ok(public.life_rule_authority(:'safety_owner',:'safety_auth_session',:'safety_rules_key',jsonb_build_object(
   'targetKind','group','target','_browser_safety','action','secret.fill.code','scope','permanent','sessionId',null))
-  @> jsonb_build_object('priorDecision','blocked','policyRevision',:'safety_sms_off_revision','phoneId',:'safety_phone'::uuid),
+  @> jsonb_build_object('priorDecision','blocked','editRevision',:'safety_sms_off_revision','phoneId',:'safety_phone'::uuid),
   'the existing rule authority binds the disabled switch and enrolled phone');
 -- The service-only RPC receives a key after the edge verifies the P-256 proof.
-select life_test.ok(public.life_rule_record(:'safety_owner',:'safety_auth_session',:'safety_rules_key',jsonb_build_object(
-  'targetKind','group','target','_browser_safety','action','secret.fill.code','decision','passkey',
-  'scope','permanent','sessionId',null,'revision',:'safety_sms_off_revision'),
-  jsonb_build_object('statement',:'safety_sms_proof','signature','fixture verified at edge')) @> '{"applied":true,"unsigned":false}',
+select life_test.ok(public.life_rule_record(:'safety_owner',:'safety_auth_session',:'safety_rules_key',
+  :'safety_change',:'safety_proof') @> '{"applied":true,"unsigned":false}',
   'a phone-verified relaxation re-enables SMS fill');
-select life_test.ok(public.life_rule_record(:'safety_owner',:'safety_auth_session',:'safety_rules_key',jsonb_build_object(
-  'targetKind','group','target','_browser_safety','action','secret.fill.code','decision','passkey',
-  'scope','permanent','sessionId',null,'revision',:'safety_sms_off_revision'),
-  jsonb_build_object('statement',:'safety_sms_proof','signature','fixture verified at edge')) @> '{"applied":false,"stale":true}',
+select life_test.ok(public.life_rule_record(:'safety_owner',:'safety_auth_session',:'safety_rules_key',
+  :'safety_change',:'safety_proof') @> '{"applied":false,"stale":true}',
   'the stored SMS approval cannot be replayed against the new revision');
 
 reset role;
@@ -72,9 +82,15 @@ select life_test.ok(lemma_life.browser_secure_fill_enabled(:'safety_owner','code
   and lemma_life.rule_choice(:'safety_owner','group','_browser_safety','secret.fill.code',null) @>
     jsonb_build_object('decision','passkey','policyEdit',jsonb_build_object('statement',:'safety_sms_proof','signatureBase64','fixture verified at edge')),
   'the relay reads the saved setting and its ledger retains the exact phone proof');
+select life_test.ok(exists (select 1 from lemma_life.rule_phone_revisions r
+  where r.user_id = :'safety_owner' and r.revision = :'safety_phone_revision' and r.accepted_at is not null),
+  'the separate phone authorization revision is consumed by the v2 edit');
 
 set local role authenticated;
 select life_test.claim('security-fixture');
+select life_test.ok(public.life_site_rule_accepted(:'safety_owner',:'safety_change',:'safety_proof')
+  and not public.life_site_rule_accepted(:'safety_owner',:'safety_change',('{}'::jsonb)),
+  'an owner can confirm the exact signed v2 write after losing the response');
 select life_test.ok(public.life_site_rule_tighten(:'safety_owner',jsonb_build_object(
   'targetKind','site','target','https://catalogue.invalid','action','secret.fill.password','decision','blocked',
   'scope','permanent','sessionId',null,'revision',public.life_site_rules_snapshot(:'safety_owner')->>'revision')) @> '{"applied":true}',

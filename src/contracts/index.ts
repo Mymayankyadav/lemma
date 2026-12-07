@@ -187,6 +187,13 @@ export interface BrowserPasskeyAuditRecordV2 {
   readonly performed_at?: BrowserSafetyPerformedAtV2
 }
 
+export interface BrowserPaymentHandoverV2 {
+  readonly step_index: BrowserSafetyStepIndexV2
+  readonly origin: ExactOrigin
+}
+
+export type BrowserPaymentOwnerOutcomeV2 = "paid" | "cancelled"
+
 export type BrowserReadInput = BrowserAttachInput | BrowserNextInput | BrowserSnapshotInput | BrowserTabsInput | BrowserHistoryInput
 
 export interface BrowserReadRefused {
@@ -196,7 +203,7 @@ export interface BrowserReadRefused {
 
 export type BrowserReadResult = BrowserAttached | BrowserSnapshot | BrowserTabs | BrowserHistory | BrowserReadRefused
 
-export type BrowserSafetyAuditEventV2 = "code_filled" | "password_filled" | "paid_in_upi_app"
+export type BrowserSafetyAuditEventV2 = "code_filled" | "password_filled"
 
 export type BrowserSafetyAuditRecordV2 = BrowserSafetyEventRecordV2 | BrowserPasskeyAuditRecordV2
 
@@ -365,6 +372,20 @@ export interface CloseBrowserTabV2 {
 export type ContextSection = "agenda" | "deadlines" | "goals" | "notes"
 
 export type CoreReference = OpaqueRef
+
+export interface DeviceBrowserPaymentCompletionPayloadV2 {
+  readonly kind: "payment_completion"
+  readonly step_index: BrowserSafetyStepIndexV2
+  readonly outcome: BrowserPaymentOwnerOutcomeV2
+}
+
+export interface DeviceBrowserPaymentCompletionV2 {
+  readonly protocol_version: 1
+  readonly command_id: WireUuid
+  readonly completed_at: UtcTimestamp
+  readonly outcome: "done"
+  readonly payload: DeviceBrowserPaymentCompletionPayloadV2
+}
 
 export type DeviceCommand = AttachDeviceCommand | NextDeviceCommand | SnapshotDeviceCommand | TabsDeviceCommand | HistoryDeviceCommand | ActDeviceCommand
 

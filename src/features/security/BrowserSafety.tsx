@@ -2,9 +2,9 @@ import {ChevronRight, Lock} from 'lucide-react';
 import {Link} from 'react-router';
 import {Button, Skeleton, Switch} from '../../ui/v7/components';
 import {exactOrigin} from './origin';
-import {browserSafetyActions, browserSafetyTarget, type BrowserSafetySetting, type RuleAction} from './rules/model';
+import {browserSafetyActions, browserSafetyTarget, type BrowserSafetySetting, type RuleChange, type RuleDecision} from './rules/model';
 import {phoneDecisionUnavailable} from './rules/phone';
-import {useRulesPolicy} from './rules/policy';
+import {ruleChoiceFor, useRulesPolicy} from './rules/policy';
 
 const fillSettings: {setting: BrowserSafetySetting; label: string; description: string}[] = [
   {setting: 'smsCodes', label: 'Codes from SMS', description: 'Android asks before sharing each SMS. A code goes into the page that requested it, once.'},
@@ -25,15 +25,16 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
   const blocked = demo || !revision || rules.isError || changeRule.isPending;
   const sites = (rules.data?.targets ?? []).flatMap(site => {
     if (site.kind !== 'site' || !exactOrigin(site.target)) return [];
-    const decision = site.permanent.find(choice => choice.action === browserSafetyActions.passwordFill)?.decision;
-    return decision === 'blocked' || decision === 'passkey' ? [{site, enabled: decision === 'passkey'}] : [];
+    const {row, scopedPrior} = ruleChoiceFor(site, 'permanent', browserSafetyActions.passwordFill);
+    const decision = row?.decision;
+    return decision === 'blocked' || decision === 'passkey' ? [{site, decision, scopedPrior}] : [];
   });
 
-  function setFill(targetKind: 'group' | 'site', target: string, action: RuleAction, prior: boolean, enabled: boolean) {
+  function setFill(rule: Pick<RuleChange, 'targetKind' | 'target' | 'action'>, enabled: boolean,
+    effectivePrior: RuleDecision, scopedPrior: RuleDecision | null = effectivePrior) {
     if (!revision) return;
-    const priorDecision = prior ? 'passkey' : 'blocked';
-    changeRule.mutate({effectivePrior: priorDecision, scopedPrior: priorDecision, change: {
-      targetKind, target, action, decision: enabled ? 'passkey' : 'blocked', scope: 'permanent', revision, sessionId: null,
+    changeRule.mutate({effectivePrior, scopedPrior, change: {
+      ...rule, decision: enabled ? 'passkey' : 'blocked', scope: 'permanent', revision, sessionId: null,
     }});
   }
 
@@ -49,7 +50,8 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
         <ul className="life-browser-safety-rows">
           {fillSettings.map(({setting, label, description}) => <li key={setting}>
             <Switch label={label} checked={settings[setting]} disabled={blocked || !settings[setting] && !canLoosen}
-              onChange={enabled => setFill('group', browserSafetyTarget, browserSafetyActions[setting], settings[setting], enabled)}/>
+              onChange={enabled => setFill({targetKind: 'group', target: browserSafetyTarget, action: browserSafetyActions[setting]},
+                enabled, settings[setting] ? 'passkey' : 'blocked')}/>
             <p className="life-browser-safety-hint">{description}</p>
           </li>)}
         </ul>
@@ -58,10 +60,17 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
           <summary>Password fill sites ({sites.length})</summary>
           {!settings.passwordFill && <p>Password fill is off for all sites.</p>}
           {sites.length ? <ul className="life-browser-safety-rows" aria-label="Password fill sites">
-            {sites.map(({site, enabled}) => <li key={site.target}>
-              <Switch label={new URL(site.target).host} checked={enabled} disabled={blocked || !enabled && !canLoosen}
-                onChange={requested => setFill('site', site.target, browserSafetyActions.passwordFill, enabled, requested)}/>
-            </li>)}
+            {sites.map(({site, decision, scopedPrior}) => {
+              const enabled = decision === 'passkey';
+              const blockedByGroup = !enabled && scopedPrior !== 'blocked';
+              return <li key={site.target}>
+                <Switch label={new URL(site.target).host} checked={enabled}
+                  disabled={blocked || blockedByGroup || !enabled && !canLoosen}
+                  onChange={requested => setFill({targetKind: 'site', target: site.target, action: browserSafetyActions.passwordFill},
+                    requested, decision, scopedPrior)}/>
+                {blockedByGroup && <p className="life-browser-safety-hint">Blocked by a site group.</p>}
+              </li>;
+            })}
           </ul> : <p>No sites are configured for password fill.</p>}
         </details>
         {!demo && <p>Use your passkey on your Android phone to turn a setting back on.</p>}

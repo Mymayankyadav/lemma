@@ -7,6 +7,7 @@ import {publishAuth} from '../../../src/data/authBoundary';
 import {SecurityCentre, securityHref} from '../../../src/features/security/SecurityCentre';
 import {emptySnapshot, type AuditLine} from '../../../src/features/security/data';
 import {browserSafetyTarget, type RuleChange, type RuleSnapshot} from '../../../src/features/security/rules/model';
+import {platformPort} from '../../../src/platform/port';
 
 const {rpc, invoke} = vi.hoisted(() => ({rpc: vi.fn(), invoke: vi.fn()}));
 const owner = 'owner-browser-safety';
@@ -37,6 +38,8 @@ afterEach(async () => {
   publishAuth(null);
   rpc.mockReset();
   invoke.mockReset();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', previousActEnvironment);
 });
 
@@ -129,10 +132,16 @@ test('Browser safety shows the four levels and fixed UPI payment, saves both swi
 });
 
 test('password fill site list saves a per-site block independently of the global switch', async () => {
-  fixture(snapshot());
+  const data = snapshot();
+  data.targets.push({kind: 'site', target: 'https://grouped.invalid', label: 'Grouped site', session: [], permanent: [
+    {action: 'secret.fill.password', decision: 'blocked', scopedDecision: null, unsigned: true},
+  ]});
+  fixture(data);
   await render('browser-safety');
-  await waitFor(() => expect(host.querySelector('summary')?.textContent).toBe('Password fill sites (1)'));
+  await waitFor(() => expect(host.querySelector('summary')?.textContent).toBe('Password fill sites (2)'));
   await act(async () => host.querySelector('summary')!.click());
+  expect(input('grouped.invalid')).toMatchObject({checked: false, disabled: true});
+  expect(host.textContent).toContain('Blocked by a site group.');
   expect(input('catalogue.invalid')).toMatchObject({checked: true, disabled: false});
   await act(async () => input('catalogue.invalid').click());
   await waitFor(() => expect(input('catalogue.invalid')).toMatchObject({checked: false, disabled: true}));
@@ -141,6 +150,51 @@ test('password fill site list saves a per-site block independently of the global
     p_expected_owner: owner, p_change: {targetKind: 'site', target: site, action: 'secret.fill.password',
       decision: 'blocked', scope: 'permanent', sessionId: null, revision: 'a'.repeat(64)},
   });
+});
+
+test.each(['signed', 'unsigned'] as const)('the Browser safety switch checks the %s Android reply before re-enabling SMS fill', async reply => {
+  const data = snapshot();
+  data.browserSafety!.smsCodes = false;
+  fixture(data);
+  vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+  vi.spyOn(platformPort.life, 'supports').mockReturnValue(true);
+  vi.spyOn(platformPort.life, 'setSecureWindow').mockResolvedValue({ok: true});
+  vi.spyOn(platformPort.life, 'rulesGet').mockResolvedValue({ok: true, rules: [
+    {target: browserSafetyTarget, actionClass: 'secret.fill.code', decision: 'blocked', source: 'group', signedHere: false},
+  ]});
+  const issued = Math.floor(Date.now() / 1000);
+  const statement = ['org.lemma.browser.rules/policy-edit/v1', 'b'.repeat(64), owner, 'fixture-phone', '1'.repeat(64),
+    data.defaultsRevision, 'group', browserSafetyTarget, 'secret.fill.code', 'permanent', 'blocked', 'passkey', issued, issued + 300, ''].join('\n');
+  const signature = 'MAYCAQECAQE=';
+  const policyEdit = reply === 'signed' ? {statement, signatureBase64: signature} : undefined;
+  const rulesSet = vi.spyOn(platformPort.life, 'rulesSet').mockImplementation(async ({changes: [edit]}) => ({
+    ok: true, applied: 1, changes: [policyEdit ? {...edit, policyEdit} : edit],
+  }));
+  invoke.mockImplementation(async () => {
+    data.browserSafety!.smsCodes = true;
+    data.revision = 'c'.repeat(64);
+    return {data: {applied: true}, error: null};
+  });
+
+  await render('browser-safety');
+  await waitFor(() => expect(input('Codes from SMS')).toMatchObject({checked: false, disabled: false}));
+  await act(async () => input('Codes from SMS').click());
+  if (reply === 'signed') {
+    await waitFor(() => expect(input('Codes from SMS').checked).toBe(true));
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('mcp/life/rules', {body: {expectedOwner: owner,
+      change: {targetKind: 'group', target: browserSafetyTarget, action: 'secret.fill.code',
+        scope: 'permanent', sessionId: null, decision: 'passkey', revision: 'a'.repeat(64)},
+      proof: {statement, signature},
+    }});
+  } else {
+    await waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not save the setting.'));
+    expect(input('Codes from SMS').checked).toBe(false);
+    expect(invoke).not.toHaveBeenCalled();
+  }
+  expect(rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
+    {target: browserSafetyTarget, actionClass: 'secret.fill.code', scope: 'all', decision: 'passkey'},
+  ]});
+  expect(rpc.mock.calls.some(([name]) => name === 'life_site_rule_tighten')).toBe(false);
 });
 
 test('the site rule editor restricts risky actions to Passkey or Block and persists web tightening only', async () => {

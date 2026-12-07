@@ -45,6 +45,62 @@
         "your_turn_payment"
       ]
     },
+    "PaymentHandover": {
+      "title": "BrowserPaymentHandoverV2",
+      "description": "Private metadata in payload.payment of an A5-signed act result. Its index identifies the final your_turn_payment step. The connector returns only that step's status and index.",
+      "type": "object",
+      "properties": {
+        "step_index": {
+          "$ref": "#/$defs/StepIndex"
+        },
+        "origin": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ExactOrigin"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["step_index", "origin"]
+    },
+    "PaymentCompletion": {
+      "title": "DeviceBrowserPaymentCompletionV2",
+      "description": "A separate A5-signed owner confirmation using the original Drive command ID and the same device and session. It settles the hand-over in the owner's activity and cannot complete an action in chat.",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "outcome": {
+          "const": "done"
+        },
+        "payload": {
+          "title": "DeviceBrowserPaymentCompletionPayloadV2",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "payment_completion"
+            },
+            "step_index": {
+              "$ref": "#/$defs/StepIndex"
+            },
+            "outcome": {
+              "title": "BrowserPaymentOwnerOutcomeV2",
+              "description": "Use paid when the owner confirms they paid in their UPI app. Use cancelled when they cancel the hand-over.",
+              "type": "string",
+              "enum": ["paid", "cancelled"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "step_index", "outcome"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["protocol_version", "command_id", "completed_at", "outcome", "payload"]
+    },
     "Audit": {
       "title": "BrowserSafetyAuditRecordV2",
       "description": "An owner-only event bound to an indexed step. A passkey event retains the separate per-use signature; every completed fill also requires that event.",
@@ -64,8 +120,7 @@
               "type": "string",
               "enum": [
                 "code_filled",
-                "password_filled",
-                "paid_in_upi_app"
+                "password_filled"
               ]
             },
             "performed_at": {
@@ -121,7 +176,7 @@
     },
     "ApprovalProof": {
       "title": "BrowserStepApprovalProofV2",
-      "description": "Private A18/B25 exact signed frame and per-use P-256 proof. Never part of the connector result. The enrollment is resolved against the queued owner and device.",
+      "description": "Transient A18/B25 exact signed frame and separate per-use P-256 proof. Core verifies it against the queued owner and device, then retains only the frame digest and signature as approval evidence.",
       "type": "object",
       "properties": {
         "enrollment_id": {

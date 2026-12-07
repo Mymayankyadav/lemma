@@ -58,6 +58,5 @@ export type RuleSnapshot = {
   sessionRevision: string | null;
   targets: (RuleTarget & {permanent: RuleChoice[]; session: RuleChoice[]})[];
   browserSafety?: BrowserSafetySettings;
-  browserSafetyRules?: RuleChoice[];
 };
 export type RuleProof = {statement: string; signature: string};

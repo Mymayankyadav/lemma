@@ -200,7 +200,7 @@ test('browser act discovers the seven Drive safety terms and accepts only a fiel
     {secure_fill,click:'e1'},
   ]) {
     const rejected = await (await serveLife(call('browser_act',{session,steps:[step]}),p)).json();
-    assert.equal(rejected.error.code,-32602);
+    assertInvalidArguments(rejected,'browser_act');
   }
   assert.equal(seen.length,1);
 });
