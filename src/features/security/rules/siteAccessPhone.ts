@@ -1,6 +1,7 @@
 import type {SiteAccessEntry, SiteAccessList, SiteAccessRevokeArguments} from '../../../contracts';
 import type {LemmaLifePlugin} from '../../../platform/bridge';
 import {platformPort} from '../../../platform/port';
+import {siteAccessListSemantics} from '../../../../contracts/v2/site-access-list.validate';
 
 type PhoneRevoke = SiteAccessRevokeArguments & {revoked_from: 'phone'};
 type AccessMethod = 'siteAccessList' | 'siteAccessRevoke';
@@ -47,7 +48,7 @@ export async function readPhoneSiteAccess(owner: string): Promise<SiteAccessList
   if (!supports('siteAccessList')) return null;
   const result = await callPhoneSiteAccess('siteAccessList', owner, {});
   const sites = result?.sites;
-  if (!Array.isArray(sites) || !sites.every(isSiteAccessEntry)) return null;
+  if (!Array.isArray(sites) || !sites.every(isSiteAccessEntry) || !siteAccessListSemantics({sites})) return null;
   return {sites};
 }
 

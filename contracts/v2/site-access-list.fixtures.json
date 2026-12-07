@@ -143,6 +143,266 @@
           "approve": true
         }
       ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://everyday.fixture.invalid",
+          "source": "granted",
+          "level": "everyday",
+          "duration": "until-revoked",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": null,
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://everyday.fixture.invalid",
+          "source": "granted",
+          "level": "transaction",
+          "duration": "until-revoked",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": "grant-fixture",
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://everyday.fixture.invalid",
+          "source": "granted",
+          "level": "everyday",
+          "duration": "installed",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": "grant-fixture",
+          "status": "active"
+        }
+      ]
+    }
+  ],
+  "invalidSemantic": [
+    {
+      "sites": [
+        {
+          "origin": "https://reading.fixture.invalid",
+          "source": "installed",
+          "level": "read-only",
+          "duration": "installed",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": null,
+          "status": "active"
+        },
+        {
+          "origin": "https://reading.fixture.invalid",
+          "source": "installed",
+          "level": "read-only",
+          "duration": "installed",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": null,
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://everyday.fixture.invalid",
+          "source": "granted",
+          "level": "everyday",
+          "duration": "until-revoked",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": "grant-fixture",
+          "status": "active"
+        },
+        {
+          "origin": "https://everyday.fixture.invalid",
+          "source": "granted",
+          "level": "everyday",
+          "duration": "until-revoked",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": "another-grant",
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "sites": [
+        {
+          "origin": "https://reading.fixture.invalid",
+          "source": "installed",
+          "level": "read-only",
+          "duration": "installed",
+          "since": "2026-12-07T00:00:00Z",
+          "grant_id": "not-an-installed-grant",
+          "status": "active"
+        }
+      ]
+    }
+  ],
+  "validCommands": [
+    {
+      "kind": "site-access-list",
+      "protocol_version": 2,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "device_id": "63000000-0000-4000-8000-000000000004",
+      "correlation_id": "63000000-0000-4000-8000-000000000005",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "args": {}
+    }
+  ],
+  "invalidCommands": [
+    {
+      "kind": "site-access-list",
+      "protocol_version": 2,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "device_id": "63000000-0000-4000-8000-000000000004",
+      "correlation_id": "63000000-0000-4000-8000-000000000005",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "args": {},
+      "session_id": "63000000-0000-4000-8000-000000000004"
+    },
+    {
+      "kind": "site-access-list",
+      "protocol_version": 2,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "device_id": "63000000-0000-4000-8000-000000000004",
+      "correlation_id": "63000000-0000-4000-8000-000000000005",
+      "issued_at": "2026-12-07T00:00:00Z",
+      "expires_at": "2026-12-07T00:02:00Z",
+      "args": {
+        "approve": true
+      }
+    }
+  ],
+  "validDeviceResults": [
+    {
+      "protocol_version": 2,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "result": {
+        "defaults_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "installed": [
+          {
+            "origin": "https://reading.fixture.invalid",
+            "level": "read-only",
+            "since": "2026-12-07T00:00:00Z"
+          }
+        ],
+        "grants": [
+          {
+            "origin": "https://everyday.fixture.invalid",
+            "grant_id": "grant-read-only-session",
+            "level": "read-only",
+            "duration": "session",
+            "proof": {
+              "statement": "org.lemma.browser.rules/site-grant/v1\ngrant-session-01\nowner-b27-fixture\nphone-b27-fixture\nhttps://reading.fixture.invalid:8443\nreference\nsession\nsession-b27-fixture\n1700000000\n1700086400\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+              "signature_base64": "MEUCIEArnB9M/z3RmUVBD82WraN1a823KGzdta/RJyX3Si/ZAiEAvvyqUzak3QZT+r/2cxfeayhRHICxYjkhxvDWESsgwWQ=",
+              "passkey_signature_base64": "MEUCIDSpFOCw1QnR4RrdQrKbduJVK8y0NCwZb0bBoA7NJzFhAiEAi/giG7UDTGmVtSg4FmobZLhr+n8zewLxMVom7AkN+Tc=",
+              "approval_key_id": "approval-b27-vector"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "result": {
+        "defaults_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "installed": [],
+        "grants": []
+      }
+    }
+  ],
+  "invalidDeviceResults": [
+    {
+      "protocol_version": 2,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "result": {
+        "defaults_revision": "invalid",
+        "installed": [
+          {
+            "origin": "https://reading.fixture.invalid",
+            "level": "read-only",
+            "since": "2026-12-07T00:00:00Z"
+          }
+        ],
+        "grants": [
+          {
+            "origin": "https://everyday.fixture.invalid",
+            "grant_id": "grant-read-only-session",
+            "level": "read-only",
+            "duration": "session",
+            "proof": {
+              "statement": "org.lemma.browser.rules/site-grant/v1\ngrant-session-01\nowner-b27-fixture\nphone-b27-fixture\nhttps://reading.fixture.invalid:8443\nreference\nsession\nsession-b27-fixture\n1700000000\n1700086400\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+              "signature_base64": "MEUCIEArnB9M/z3RmUVBD82WraN1a823KGzdta/RJyX3Si/ZAiEAvvyqUzak3QZT+r/2cxfeayhRHICxYjkhxvDWESsgwWQ=",
+              "passkey_signature_base64": "MEUCIDSpFOCw1QnR4RrdQrKbduJVK8y0NCwZb0bBoA7NJzFhAiEAi/giG7UDTGmVtSg4FmobZLhr+n8zewLxMVom7AkN+Tc=",
+              "approval_key_id": "approval-b27-vector"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "result": {
+        "defaults_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "installed": [
+          {
+            "origin": "https://reading.fixture.invalid",
+            "level": "allow-all",
+            "since": "2026-12-07T00:00:00Z"
+          }
+        ],
+        "grants": [
+          {
+            "origin": "https://everyday.fixture.invalid",
+            "grant_id": "grant-read-only-session",
+            "level": "read-only",
+            "duration": "session",
+            "proof": {
+              "statement": "org.lemma.browser.rules/site-grant/v1\ngrant-session-01\nowner-b27-fixture\nphone-b27-fixture\nhttps://reading.fixture.invalid:8443\nreference\nsession\nsession-b27-fixture\n1700000000\n1700086400\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+              "signature_base64": "MEUCIEArnB9M/z3RmUVBD82WraN1a823KGzdta/RJyX3Si/ZAiEAvvyqUzak3QZT+r/2cxfeayhRHICxYjkhxvDWESsgwWQ=",
+              "passkey_signature_base64": "MEUCIDSpFOCw1QnR4RrdQrKbduJVK8y0NCwZb0bBoA7NJzFhAiEAi/giG7UDTGmVtSg4FmobZLhr+n8zewLxMVom7AkN+Tc=",
+              "approval_key_id": "approval-b27-vector"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "protocol_version": 2,
+      "command_id": "63000000-0000-4000-8000-000000000005",
+      "completed_at": "2026-12-07T00:00:30Z",
+      "result": {
+        "defaults_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "installed": [
+          {
+            "origin": "https://reading.fixture.invalid",
+            "level": "read-only",
+            "since": "2026-12-07T00:00:00Z"
+          }
+        ],
+        "grants": [
+          {
+            "origin": "https://everyday.fixture.invalid",
+            "grant_id": "grant-read-only-session",
+            "level": "read-only",
+            "duration": "session",
+            "proof": null
+          }
+        ]
+      }
     }
   ]
 }

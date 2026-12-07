@@ -336,6 +336,65 @@
         "completed_at",
         "result"
       ]
+    },
+    "BrowserRefused": {
+      "title": "SiteAccessBrowserRefused",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "outcome": {
+          "const": "refused"
+        },
+        "payload": {
+          "title": "SiteAccessBrowserRefusalPayload",
+          "type": "object",
+          "properties": {
+            "code": {
+              "const": "denied"
+            },
+            "site_refusal": {
+              "title": "SiteAccessBrowserRefusal",
+              "type": "object",
+              "properties": {
+                "origin": {
+                  "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+                },
+                "reason": {
+                  "title": "SiteAccessBlockedReason",
+                  "type": "string",
+                  "pattern": "^(?:notListed|neverAsk|grantInvalid)(?![\\s\\S])"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "origin",
+                "reason"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "site_refusal"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "command_id",
+        "completed_at",
+        "outcome",
+        "payload"
+      ]
     }
   }
 }

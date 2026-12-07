@@ -1,6 +1,7 @@
 import lookupCommand from '../../../contracts/v2/device-lookup-command.schema.json' with {type:'json'};
 import {verifyEnrolledP256} from '../../../src/features/security/rules/signature.ts';
 import {verifySiteGrant} from './browser-site-grant.ts';
+import {verifySiteSnapshot} from './browser-site-sync.ts';
 import {isSiteAccessKind,phonePayload,resultForBrowserCommand,resultForSiteAccessCommand,validDeviceCommand} from './browser-wire.ts';
 import {isObject,uuid,type JsonObject} from './life-schema.ts';
 
@@ -92,7 +93,7 @@ export async function verifyPhoneResult(owner: string, authority: unknown, exact
     outcome = body.outcome;
     payload = body.payload;
   }
-  if (typeof outcome !== 'string' || !isObject(payload) || !hasUniqueResultMembers(exactJson,siteAccess)) return null;
+  if (typeof outcome !== 'string' || !isObject(payload) || !hasUniqueResultMembers(exactJson,siteAccess || 'site_refusal' in payload)) return null;
   const session = typeof command.session_id === 'string' ? command.session_id : null;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',exact));
   const frame = resultFrame(owner,command.device_id,command.command_id,session,digest);
@@ -102,6 +103,10 @@ export async function verifyPhoneResult(owner: string, authority: unknown, exact
     const pin = await verifySiteGrant(owner,command,payload,body.completed_at,authority.siteGrant);
     if (!pin) return null;
     storedPayload = {...payload,_site_grant_authority:pin};
+  } else if (command.kind === 'site-access-list') {
+    const snapshot = await verifySiteSnapshot(owner,authority,payload,body.completed_at);
+    if (!snapshot) return null;
+    storedPayload = snapshot;
   }
   const der = Uint8Array.from(atob(signature),byte => byte.charCodeAt(0));
   return {outcome,payload:storedPayload,completedAt:body.completed_at,key:authority.keyId,

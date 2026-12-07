@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash,ECDH,generateKeyPairSync,sign} from 'node:crypto';
 import test from 'node:test';
-import {readBrowserWithSiteAccess,requestBrowserSite} from '../../../supabase/functions/mcp/browser-relay.ts';
+import {readBrowserWithSiteAccess,relayBrowser,requestBrowserSite} from '../../../supabase/functions/mcp/browser-relay.ts';
 import {verifyPhoneResult} from '../../../supabase/functions/mcp/life-device-result.ts';
 import {serveLife} from '../../../supabase/functions/mcp/life-profile.ts';
 
@@ -231,4 +231,70 @@ test('a signed phone revocation acknowledgement is bound to its sessionless comm
   assert.equal(await verify({...revoked,operation_id:client}),null);
   assert.equal(await verify({...revoked,status:'revoking'}),null);
   assert.equal(await verify(neverAsk),null);
+});
+
+test('ordinary browser step refusals carry the exact B27 reason that makes a site request eligible', async () => {
+  const phone = phoneKey();
+  const command = {...siteCommand,protocol_version:1,kind:'act',args:{snapshot_ref:'snapshot-fixture',steps:[{kind:'scroll',direction:'down',viewport_steps:1}]}};
+  for (const reason of ['notListed','neverAsk','grantInvalid']) {
+    const body = {protocol_version:1,command_id:commandId,completed_at:timestamp(now),outcome:'refused',
+      payload:{code:'denied',site_refusal:{origin:args.origin,reason}}};
+    const exact = JSON.stringify(body);
+    const verified = await verifyPhoneResult(owner,{...phone,command},exact,signResult(command,phone,exact));
+    assert.equal(verified?.outcome,'refused');
+    const db = {async rpc(name,rpcArgs) {
+      if (name === 'life_browser_begin') return {data:{command},error:null};
+      if (name === 'life_browser_poll') return {data:{state:'result',result:body},error:null};
+      assert.equal(name,'life_browser_release');
+      assert.equal(rpcArgs.p_valid,true);
+      return {data:{code:'refused',details:{payload:verified.payload,untrusted:true}},error:null};
+    }};
+    const response = await relayBrowser(db,{owner,client,session:authSession,expiresAt:now+300},request_id,
+      'browser_act',{session,steps:[{scroll:'down'}]},new AbortController().signal);
+    assert.deepEqual(response.details.payload.site_refusal,{origin:args.origin,reason});
+  }
+});
+
+test('a signed phone inventory mirrors installed sites and older local approvals without an MCP request', async () => {
+  const phone = phoneKey(), rules = phoneKey(), approval = phoneKey();
+  const {session_id:_,...wire} = siteCommand;
+  const command = {...wire,kind:'site-access-list',args:{}};
+  const siteGrant = {rulesPublicKey:rules.publicKey,rulesKeyId:rules.keyId,approvalPublicKey:approval.publicKey,
+    approvalKeyId:approval.keyId,approvalEnrollmentId,defaultsRevision};
+  const authority = {...phone,command,siteGrant,siteInventory:{rulesKeyId:rules.keyId,defaultsRevision}};
+  const claims = ['org.lemma.browser.rules/site-grant/v1','local-grant',owner,device,args.origin,
+    'general','session','local-drive-session',String(now-60),String(now+300),defaultsRevision];
+  const proof = (lines = claims) => {
+    const statement = lines.join('\n')+'\n';
+    return {statement,signature_base64:rules.sign(Buffer.from(statement)),approval_key_id:approval.keyId,
+      passkey_signature_base64:approval.sign(Buffer.from(`org.lemma.browser.rules/site-grant-approval/v1\n${approval.keyId}\n${statement}`))};
+  };
+  const grant = {origin:args.origin,grant_id:'local-grant',level:'everyday',duration:'session',proof:proof()};
+  const snapshot = {defaults_revision:defaultsRevision,installed:[{origin:'https://installed.fixture.invalid',level:'transaction',
+    since:timestamp(now-3600)}],grants:[grant]};
+  async function verify(result, pin = authority, key = phone) {
+    const exact = JSON.stringify(resultEnvelope(command,result));
+    return verifyPhoneResult(owner,pin,exact,signResult(command,key,exact));
+  }
+  const accepted = await verify(snapshot);
+  assert.equal(accepted?.outcome,'done');
+  assert.deepEqual(accepted.payload.installed,snapshot.installed);
+  assert.equal(accepted.payload.grants[0].proof.statement,grant.proof.statement);
+  assert.deepEqual(accepted.payload._site_inventory_authority,authority.siteInventory);
+  assert.equal(accepted.payload.grants[0]._site_grant_authority.approvalEnrollmentId,approvalEnrollmentId);
+  assert.equal((await verify({...snapshot,grants:[]},{...authority,siteGrant:null}))?.outcome,'done',
+    'installed inventory requires the phone signature and rules pin but no approval key when it has no grants');
+  for (const result of [
+    {...snapshot,defaults_revision:'b'.repeat(64)},
+    {...snapshot,installed:[...snapshot.installed,{...snapshot.installed[0],level:'everyday'}]},
+    {...snapshot,grants:[grant,{...grant,origin:'https://another.fixture.invalid'}]},
+    {...snapshot,grants:[{...grant,proof:proof(claims.with(2,client))}]},
+    {...snapshot,grants:[{...grant,proof:proof(claims.with(3,client))}]},
+    {...snapshot,grants:[{...grant,proof:proof(claims.with(10,'b'.repeat(64)))}]},
+    {...snapshot,grants:[{...grant,proof:proof(claims.with(9,String(now)))}]},
+    {...snapshot,grants:[{...grant,proof:{...grant.proof,passkey_signature_base64:grant.proof.signature_base64}}]},
+    {...snapshot,_site_inventory_authority:authority.siteInventory},
+  ]) assert.equal(await verify(result),null);
+  assert.equal(await verify(snapshot,{...authority,siteInventory:null}),null);
+  assert.equal(await verify(snapshot,authority,rules),null);
 });

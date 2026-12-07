@@ -851,17 +851,29 @@ export type ShortLabel = string
 
 export type ShortSummary = string
 
+export type SiteAccessBlockedReason = string
+
+export interface SiteAccessBrowserRefusal {
+  readonly origin: SiteAccessExactOrigin
+  readonly reason: SiteAccessBlockedReason
+}
+
+export interface SiteAccessBrowserRefusalPayload {
+  readonly code: "denied"
+  readonly site_refusal: SiteAccessBrowserRefusal
+}
+
+export interface SiteAccessBrowserRefused {
+  readonly protocol_version: 1
+  readonly command_id: WireUuid
+  readonly completed_at: UtcTimestamp
+  readonly outcome: "refused"
+  readonly payload: SiteAccessBrowserRefusalPayload
+}
+
 export type SiteAccessDuration = "session" | "until-revoked"
 
-export interface SiteAccessEntry {
-  readonly origin: SiteAccessExactOrigin
-  readonly source: SiteAccessSource
-  readonly level: SiteAccessListedLevel
-  readonly duration: SiteAccessListedDuration
-  readonly since: UtcTimestamp
-  readonly grant_id: string | null
-  readonly status: SiteAccessState
-}
+export type SiteAccessEntry = SiteAccessInstalledEntry | SiteAccessGrantedEntry
 
 export type SiteAccessExactOrigin = string
 
@@ -887,6 +899,32 @@ export interface SiteAccessGranted {
   readonly grant_id: SiteAccessGrantId
 }
 
+export interface SiteAccessGrantedEntry {
+  readonly origin: SiteAccessExactOrigin
+  readonly source: "granted"
+  readonly level: SiteAccessLevel
+  readonly duration: SiteAccessDuration
+  readonly since: UtcTimestamp
+  readonly grant_id: SiteAccessGrantId
+  readonly status: SiteAccessState
+}
+
+export interface SiteAccessInstalledEntry {
+  readonly origin: SiteAccessExactOrigin
+  readonly source: "installed"
+  readonly level: SiteAccessListedLevel
+  readonly duration: "installed"
+  readonly since: UtcTimestamp
+  readonly grant_id: string | null
+  readonly status: SiteAccessState
+}
+
+export interface SiteAccessInstalledSite {
+  readonly origin: SiteAccessExactOrigin
+  readonly level: SiteAccessListedLevel
+  readonly since: UtcTimestamp
+}
+
 export interface SiteAccessInstalledTarget {
   readonly kind: "installed"
   readonly origin: SiteAccessExactOrigin
@@ -896,9 +934,28 @@ export type SiteAccessLevel = "read-only" | "everyday"
 
 export interface SiteAccessList {
   readonly sites: ReadonlyArray<SiteAccessEntry>
+  readonly syncing?: boolean
 }
 
-export type SiteAccessListedDuration = "installed" | "session" | "until-revoked"
+export type SiteAccessListArguments = Readonly<Record<PropertyKey, never>>
+
+export interface SiteAccessListDeviceCommand {
+  readonly kind: "site-access-list"
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly device_id: WireUuid
+  readonly correlation_id: string
+  readonly issued_at: UtcTimestamp
+  readonly expires_at: UtcTimestamp
+  readonly args: SiteAccessListArguments
+}
+
+export interface SiteAccessListDeviceResult {
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly completed_at: UtcTimestamp
+  readonly result: SiteAccessPhoneSnapshot
+}
 
 export type SiteAccessListedLevel = "read-only" | "everyday" | "transaction"
 
@@ -920,6 +977,12 @@ export interface SiteAccessPhoneRefused {
   readonly request_id: WireUuid
   readonly status: "refused"
   readonly reason: SiteAccessRefusal
+}
+
+export interface SiteAccessPhoneSnapshot {
+  readonly defaults_revision: string
+  readonly installed: ReadonlyArray<SiteAccessInstalledSite>
+  readonly grants: ReadonlyArray<SiteAccessSignedGrant>
 }
 
 export type SiteAccessRefusal = "declined" | "timeout" | "never-ask" | "invalid"
@@ -1015,7 +1078,13 @@ export type SiteAccessRevokedFrom = "phone" | "web" | "ipad"
 
 export type SiteAccessSignature = string
 
-export type SiteAccessSource = "installed" | "granted"
+export interface SiteAccessSignedGrant {
+  readonly origin: SiteAccessExactOrigin
+  readonly grant_id: SiteAccessGrantId
+  readonly level: SiteAccessLevel
+  readonly duration: SiteAccessDuration
+  readonly proof: SiteAccessGrantProof
+}
 
 export type SiteAccessState = "active" | "revoking"
 

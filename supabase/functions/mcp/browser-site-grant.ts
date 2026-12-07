@@ -10,7 +10,7 @@ const encoder = new TextEncoder();
 
 /** B27's exact LF-terminated ASCII statement and two enrolled P-256 signatures. */
 export async function verifySiteGrant(owner: string, command: JsonObject, answer: JsonObject, completedAt: string,
-  enrollment: unknown) {
+  enrollment: unknown, context: 'request' | 'snapshot' = 'request') {
   const {proof} = answer;
   if (!isObject(enrollment) || !isObject(proof) || !isObject(command.args) || typeof command.issued_at !== 'string') return null;
   const {rulesPublicKey,rulesKeyId,approvalPublicKey,approvalKeyId,approvalEnrollmentId,defaultsRevision} = enrollment;
@@ -27,17 +27,17 @@ export async function verifySiteGrant(owner: string, command: JsonObject, answer
       !ruleId.test(grantId) || !ruleId.test(ownerId) || !ruleId.test(phoneId) ||
       !/^[0-9a-f]{64}$/.test(revision) || !epoch.test(issued) || !epoch.test(expires) ||
       grantId !== answer.grant_id || ownerId !== owner.toLowerCase() || phoneId !== command.device_id ||
-      origin !== command.args.origin || duration !== answer.duration || revision !== defaultsRevision ||
+      origin !== (context === 'request' ? command.args.origin : answer.origin) || duration !== answer.duration || revision !== defaultsRevision ||
       (group === 'reference' ? answer.level !== 'read-only' : group !== 'general' || answer.level !== 'everyday')) return null;
 
   const from = Number(issued), until = Number(expires);
   const queued = Date.parse(command.issued_at) / 1_000;
   const completed = Date.parse(completedAt) / 1_000;
   const now = Math.floor(Date.now() / 1_000);
-  if (!Number.isFinite(queued) || !Number.isFinite(completed) || from < queued || from > completed || from > now ||
+  if (!Number.isFinite(queued) || !Number.isFinite(completed) || (context === 'request' && from < queued) || from > completed || from > now ||
       completed >= until || now >= until || until <= from) return null;
   if (duration === 'session') {
-    if (!ruleId.test(sessionId) || sessionId !== command.session_id || until - from > 86_400) return null;
+    if (!ruleId.test(sessionId) || (context === 'request' && sessionId !== command.session_id) || until - from > 86_400) return null;
   } else if (duration !== 'until-revoked' || sessionId !== '' || until !== untilRevoked) return null;
 
   const [rulesVerified,approvalVerified] = await Promise.all([

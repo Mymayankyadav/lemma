@@ -18,7 +18,7 @@ validator.addFormat('date-time', (value: string) => {
 for (const entry of entries) validator.addSchema(read(entry.schema))
 
 describe('OS-L38 site access contracts', () => {
-  for (const name of ['request', 'revoke']) {
+  for (const name of ['request', 'revoke', 'list']) {
     const schema = read(`v2/site-access-${name}.schema.json`)
     const fixtures = read(`v2/site-access-${name}.fixtures.json`)
     for (const [definition, valid, invalid] of [

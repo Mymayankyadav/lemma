@@ -5,10 +5,12 @@ import common from '../../../contracts/v1/common.schema.json' with {type: 'json'
 import lookup from '../../../contracts/v1/lookup.schema.json' with {type:'json'};
 import siteAccessRequest from '../../../contracts/v2/site-access-request.schema.json' with {type:'json'};
 import siteAccessRevoke from '../../../contracts/v2/site-access-revoke.schema.json' with {type:'json'};
+import siteAccessList from '../../../contracts/v2/site-access-list.schema.json' with {type:'json'};
+import {siteAccessListSemantics,siteAccessSnapshotSemantics} from '../../../contracts/v2/site-access-list.validate.ts';
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 
 type Contract = InputSchema & {$id: string};
-const documents = new Map<string, Contract>([command,result,steps,common,lookup,siteAccessRequest,siteAccessRevoke]
+const documents = new Map<string, Contract>([command,result,steps,common,lookup,siteAccessRequest,siteAccessRevoke,siteAccessList]
   .map(doc => [doc.$id,doc as unknown as Contract]));
 
 function inline(schema: InputSchema, uri: string): InputSchema {
@@ -34,10 +36,14 @@ const resultSchema = inline(result as unknown as Contract,result.$id);
 const stepSchema = inline(steps as unknown as Contract,steps.$id);
 export function phonePayload(schema: unknown, document: string) {
   const projection = inline(schema as InputSchema,document);
-  return (wire: unknown) => matchesInput(projection,wire);
+  return (wire: unknown) => matchesInput(projection,wire) && (document !== siteAccessList.$id ||
+    !isObject(wire) || ('sites' in wire ? siteAccessListSemantics(wire) :
+      'result' in wire ? siteAccessSnapshotSemantics(wire.result) :
+        'installed' in wire ? siteAccessSnapshotSemantics(wire) : true));
 }
 export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire);
-export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire);
+const validSiteRefusal = phonePayload(siteAccessRequest.$defs.BrowserRefused,siteAccessRequest.$id);
+export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire) || validSiteRefusal(wire);
 export const siteAccessRequestInput = inline(siteAccessRequest as unknown as Contract,siteAccessRequest.$id);
 export const validSiteAccessResult = phonePayload(siteAccessRequest.$defs.Result,siteAccessRequest.$id);
 
@@ -52,15 +58,20 @@ const siteAccessWire = {
     validResult:phonePayload(siteAccessRevoke.$defs.DeviceResult,siteAccessRevoke.$id),
     id:'operation_id',
   },
+  'site-access-list': {
+    validCommand:phonePayload(siteAccessList.$defs.DeviceCommand,siteAccessList.$id),
+    validResult:phonePayload(siteAccessList.$defs.DeviceResult,siteAccessList.$id),
+    id:null,
+  },
 };
 
 export const isSiteAccessKind = (kind: unknown): kind is keyof typeof siteAccessWire =>
-  kind === 'site-access-request' || kind === 'site-access-revoke';
+  kind === 'site-access-request' || kind === 'site-access-revoke' || kind === 'site-access-list';
 
 export function resultForSiteAccessCommand(command: JsonObject, wire: JsonObject): wire is JsonObject & {result: JsonObject} {
   if (!isSiteAccessKind(command.kind) || !isObject(command.args) || !isObject(wire.result)) return false;
   const {validCommand,validResult,id} = siteAccessWire[command.kind];
-  return wire.command_id === command.command_id && wire.result[id] === command.args[id] &&
+  return wire.command_id === command.command_id && (id === null || wire.result[id] === command.args[id]) &&
     validCommand(command) && validResult(wire);
 }
 
@@ -72,6 +83,7 @@ export function resultForBrowserCommand(command: JsonObject, wire: unknown): wir
   if (!isObject(wire) || wire.command_id !== command.command_id || !validDeviceResult(wire) ||
       !isObject(wire.payload) || typeof command.kind !== 'string') return false;
   const payload = wire.payload;
+  if ('site_refusal' in payload && command.kind !== 'act' && command.kind !== 'next') return false;
   if (wire.outcome === 'done' && (typeof payload.kind !== 'string' || !outputKinds[command.kind]?.includes(payload.kind))) return false;
   if (payload.kind === 'snapshot' && (!isObject(payload.document) || payload.document.session_id !== command.session_id)) return false;
   if (payload.kind === 'history') {

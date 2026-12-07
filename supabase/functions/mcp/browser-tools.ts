@@ -28,7 +28,7 @@ export const browserTools = {
     ]}}}),
     annotations: {openWorldHint:true,destructiveHint:true}},
   browser_request_site: {
-    description:'Request access only after a step was refused as "not on your site list". Give the reason in the user’s own words. The owner decides on the phone. Read the session or repeat the same call with the same request ID for the answer.',
+    description:'Request access only after a step was refused as "not on your site list" (site_refusal.reason: notListed). Give the reason in the user’s own words. The owner decides on the phone. Read the session or repeat the same call with the same request ID for the answer.',
     inputSchema:siteAccessRequestInput,
     annotations:{destructiveHint:false,idempotentHint:true},
   },
