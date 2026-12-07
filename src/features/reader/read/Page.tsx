@@ -1,13 +1,15 @@
-import {useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, Navigate, useLocation, useParams} from 'react-router';
-import {authOwner, authSignedOut} from '../../../data/authBoundary';
+import {authOwner, authSignedOut, onAccountChange} from '../../../data/authBoundary';
 import {LemmaError} from '../../../data/api';
 import {readDeviceSession} from '../../../data/deviceSession';
 import {lastReadingPosition, updateBookProgress} from '../shared/access';
 import type {SectionContent} from '../shared/readingContent';
 import {indexSections, resolveReadingVisit, siblingSections, type ReadingPosition, type ProgressChange, type ReaderBook} from '../shared/readingModel';
 import {getMode} from '../../../data/mode';
+import {useReadAlong, type ReadAlong} from '../ask/useReadAlong';
+import {loadCitationTargets} from '../ask/citations';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import {PROGRESS_FLUSH_MS} from '../shared/readingPosition';
 import ReaderFrame from './ReaderFrame';
@@ -32,17 +34,30 @@ export default function Page() {
   const {book: bookId = '', section: sectionId} = useParams();
   const location = useLocation();
   const planRedirect = useCrashPlanNavigation(bookId);
+  const owner = useSyncExternalStore(onAccountChange, currentReaderOwner, currentReaderOwner);
   const onPlan = new URLSearchParams(location.search).get('plan') === '1';
-  return planRedirect
-    ? <ReaderFrame><Navigate to={planRedirect} state={location.state} replace/></ReaderFrame>
-    : <ReadingPage key={onPlan ? `plan:${location.pathname}` : location.key} bookId={bookId} sectionId={sectionId}/>;
+  const visitKey = onPlan ? `plan:${location.pathname}` : location.key;
+  if (planRedirect) return <ReaderFrame><Navigate to={planRedirect} state={location.state} replace/></ReaderFrame>;
+  return owner && getMode() !== 'demo' ? <BookVisit key={owner + '/' + bookId} visitKey={visitKey}
+    owner={owner} bookId={bookId} sectionId={sectionId}/>
+    : <ReadingPage key={visitKey} owner={owner} bookId={bookId} sectionId={sectionId}/>;
 }
 
-function ReadingPage({bookId, sectionId}: {bookId: string; sectionId?: string}) {
+function currentReaderOwner() {
+  return authSignedOut() ? null : authOwner() ?? readDeviceSession()?.ownerId ?? null;
+}
+
+type ReadingPageProps = {bookId: string; sectionId?: string; owner: string | null; sharing?: ReadAlong};
+
+function BookVisit({visitKey, owner, ...props}: Omit<ReadingPageProps, 'owner' | 'sharing'> & {visitKey: string; owner: string}) {
+  const sharing = useReadAlong(owner, props.bookId);
+  return <ReadingPage key={visitKey} {...props} owner={owner} sharing={sharing}/>;
+}
+
+function ReadingPage({bookId, sectionId, owner, sharing}: ReadingPageProps) {
   const location = useLocation();
   const demo = getMode() === 'demo';
   const queryClient = useQueryClient();
-  const owner = authOwner() ?? readDeviceSession()?.ownerId ?? null;
   const bookKey = useMemo(() => ['reader-book', owner, bookId], [owner, bookId]);
   const bookQuery = useQuery({queryKey: bookKey, queryFn: () => liveReader.book(bookId), enabled: !demo,
     staleTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false});
@@ -88,11 +103,11 @@ function ReadingPage({bookId, sectionId}: {bookId: string; sectionId?: string}) 
   return <ReaderFrame>{demo ? <Empty message="Open your signed-in library to read a book."/> :
     !hasOpened && bookQuery.isError ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
     !hasOpened ? <Empty message="Opening book…"/> :
-    !book ? <Empty message="Book unavailable."/> :
+    !book || book.ownerId !== owner || !sharing ? <Empty message="Book unavailable."/> :
     query.get('plan') !== '1' && (query.has('checkId') || query.has('questionId')) ?
       <PlanParagraphVisit key={location.key} book={book} query={query} bookKey={bookKey}>
         {({book, index, sectionId, query, content}) => <Visit entry={location.key} book={book} index={index} sectionId={sectionId}
-          query={query} pinnedContent={content} bookKey={bookKey} queryClient={queryClient}/>}
+          query={query} pinnedContent={content} sharing={sharing} bookKey={bookKey} queryClient={queryClient}/>}
       </PlanParagraphVisit> :
     !book.sections.length ? <Empty message="This book has no reading sections yet."><BookMarksAccess book={book}/></Empty> :
     query.get('plan') === '1' ? <PlanPage key={book.id} book={book} owner={owner} returnTo={returnTo}
@@ -100,7 +115,7 @@ function ReadingPage({bookId, sectionId}: {bookId: string; sectionId?: string}) 
     <Visit key={location.key} entry={location.key} book={book} index={index} sectionId={sectionId} query={query}
       focus={(location.state as {readerFocus?: 'layer' | 'heading'} | null)?.readerFocus}
       searchFocus={(location.state as {readerSearch?: ReaderSearchFocus} | null)?.readerSearch}
-      bookKey={bookKey} queryClient={queryClient}/>}
+      sharing={sharing} bookKey={bookKey} queryClient={queryClient}/>}
   </ReaderFrame>;
 }
 
@@ -110,6 +125,7 @@ type VisitProps = {
   index: ReturnType<typeof indexSections>;
   sectionId: string | undefined;
   query: URLSearchParams;
+  sharing: ReadAlong;
   focus?: 'layer' | 'heading';
   searchFocus?: ReaderSearchFocus;
   bookKey: readonly unknown[];
@@ -117,7 +133,7 @@ type VisitProps = {
   pinnedContent?: SectionContent;
 };
 
-function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKey, queryClient, pinnedContent}: VisitProps) {
+function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKey, queryClient, pinnedContent, sharing}: VisitProps) {
   // The navigation entry owns the initial position, even as autosaving updates the book cache.
   const [visitedTarget] = useState(() => !pinnedContent && window.history.state?.readerVisitedTarget === entry);
   const [visit] = useState(() => resolveReadingVisit(index, book.position, sectionId, query, visitedTarget));
@@ -125,6 +141,7 @@ function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKe
   const section = visit.section;
   const planId = query.get('planId'), blockId = query.get('blockId');
   const loadPdf = useCallback(() => liveReader.pdfUrl(book.id, book.ownerId), [book.id, book.ownerId, book.source.version]);
+  const loadPageTargets = useCallback((signal: AbortSignal) => loadCitationTargets(book, loadPdf, signal), [book, loadPdf]);
   const loadSection = useCallback(async (id: string) => {
     const verify = () => {
       if (authSignedOut() || (authOwner() ?? readDeviceSession()?.ownerId) !== book.ownerId) {
@@ -209,10 +226,12 @@ function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKe
   const retryFinishEligibility = checkFinish && finishEligibility.isError ? () => {void finishEligibility.refetch();} : undefined;
   return <CrashPlanReading bookId={book.id} sectionId={section.id} layer={visit.layer} onFinishSection={finishSection}
     onRetryEligibility={retryFinishEligibility}>
-    <ReadingView book={book} ownerId={book.ownerId} sourceVersion={book.source.version} index={index} section={section} layer={visit.layer} content={sectionContent}
+    <ReadingView book={book} ownerId={book.ownerId} projectSlug={book.source.projects?.slug} sharing={sharing}
+      hasOriginalPdf={book.pdf && !!book.source.storage_path}
+      sourceVersion={book.source.version} index={index} section={section} layer={visit.layer} content={sectionContent}
       restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
       searchFocus={visitedTarget ? undefined : searchFocus} mark={visitedTarget ? undefined : query.get('mark') ?? undefined}
-      loadPdf={loadPdf} loadSection={loadSection} error={content.isError && !sectionContent}
+      loadPdf={loadPdf} loadSection={loadSection} loadPageTargets={loadPageTargets} error={content.isError && !sectionContent}
       retry={() => {void content.refetch();}} savePosition={savePosition} saveProgress={saveReaderProgress}/>
   </CrashPlanReading>;
 }

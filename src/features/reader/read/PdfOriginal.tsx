@@ -116,6 +116,8 @@ function PdfPage({pdf, number, label, onReady}: {pdf: PDFDocumentProxy; number: 
         canvas.setAttribute('aria-label', label ?? 'Original PDF page ' + number);
         const selectable = document.createElement('div');
         selectable.className = 'textLayer';
+        selectable.dataset.readerPassage = 'original';
+        selectable.dataset.readerPage = String(number);
         selectable.setAttribute('role', 'region');
         selectable.setAttribute('aria-label', label ? 'Selectable text for ' + label : 'Selectable text for PDF page ' + number);
         frame.append(canvas, selectable);
