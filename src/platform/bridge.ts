@@ -1,3 +1,34 @@
+import type {RuleAction, RuleDecision} from '../features/security/rules/model';
+
+export type NativeBrowserSession = {
+  readonly id: string;
+  readonly kind: 'watch' | 'drive';
+  readonly state: 'waiting_for_chat' | 'active' | 'paused' | 'handed_over' | 'ended';
+  readonly task: string;
+  readonly client?: string;
+  readonly endsAt: string;
+};
+export type NativeBrowserSessionsResult =
+  | {readonly ok: true; readonly sessions: readonly NativeBrowserSession[]}
+  | {readonly ok: false; readonly error: string};
+
+export type NativeRuleChange = {target: string; actionClass: RuleAction; decision: RuleDecision; scope: 'all' | 'session'};
+export type NativeRulesGetResult = {
+  ok: true;
+  rules: (Omit<NativeRuleChange, 'scope'> & {
+    source: 'fixed' | 'default' | 'group' | 'site' | 'session';
+    signedHere: boolean;
+  })[];
+} | {ok: false; error: string};
+export type NativeRulesSetResult = {
+  ok: true;
+  applied: number;
+  sessionId?: string;
+  phoneId?: string;
+  policyRevision?: string;
+  changes: (NativeRuleChange & {policyEdit?: {statement: string; signatureBase64: string}})[];
+} | {ok: false; error: string};
+
 /**
  * N123 · the TypeScript face of the app's own Kotlin-free native plugin (`LemmaNativePlugin.java`).
  * Core callers use `platformPort` for runtime capability checks.
@@ -144,11 +175,16 @@ export interface LemmaNativePlugin {
   addListener(event: 'timerAction' | 'shareReceived' | 'pushToken' | 'timerChanged' | 'moneyObservation' | 'moneyIntakeCoverage', handler: () => void): Promise<{remove: () => Promise<void>}>;
 }
 
-/** The browser entry point of Android's separate LemmaLife plugin. */
+/** Android's separate LemmaLife plugin. */
 export interface LemmaLifePlugin {
   browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<
     {readonly ok: true} | {readonly ok: false; readonly error: string}
   >;
+  browserSessions(): Promise<NativeBrowserSessionsResult>;
+  setSecureWindow(options: {enabled: boolean}): Promise<{ok: boolean}>;
+  confirmAppLock(): Promise<{authenticated: boolean}>;
+  rulesGet(): Promise<NativeRulesGetResult>;
+  rulesSet(options: {changes: NativeRuleChange[]}): Promise<NativeRulesSetResult>;
 }
 
 /**

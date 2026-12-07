@@ -1,0 +1,49 @@
+import {adminClient} from './db.ts';
+import {admitLife, callLife, recordLifeDenial, registeredLifeClient} from './life-gateway.ts';
+import {serveLife} from './life-profile.ts';
+import {relayBrowser, requestLifeAccess, type NotifyLifeAccess} from './browser-relay.ts';
+import {lookup, lookupStatus, lookupCancel, accessWithSources} from './lookup.ts';
+
+const notifyLifeAccess: NotifyLifeAccess = async (owner,requestId,signal) => {
+  const secret = Deno.env.get('PUSH_SHARED_SECRET');
+  if (!secret) return false;
+  const response = await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/push',{
+    method:'POST',headers:{'Content-Type':'application/json','X-Push-Secret':secret},
+    body:JSON.stringify({lifeAccess:{owner,requestId}}),signal:AbortSignal.any([signal,AbortSignal.timeout(4_000)]),
+  });
+  if (!response.ok) return false;
+  const delivery: {sent?: unknown} | null = await response.json().catch(() => null);
+  return typeof delivery?.sent === 'number' && delivery.sent > 0;
+};
+
+export function serveLifeEdge(req: Request): Response | Promise<Response> {
+  if (Deno.env.get('LIFE_MCP_ENABLED') !== 'true') return new Response(null, {status: 404, headers: {'Cache-Control': 'no-store'}});
+  const project = (Deno.env.get('LIFE_MCP_PUBLIC_SUPABASE_URL') ?? Deno.env.get('SUPABASE_URL'))?.replace(/\/$/, '');
+  if (!project) return new Response(null, {status: 503, headers: {'Cache-Control': 'no-store'}});
+  const db = adminClient();
+  return serveLife(req, {
+    enabled: true,
+    issuer: project + '/auth/v1',
+    resource: project + '/functions/v1/mcp/life',
+    allowedOrigins: Deno.env.get('LIFE_MCP_ALLOWED_ORIGINS')?.split(',').map(origin => origin.trim()).filter(Boolean),
+    async verify(token) {
+      const {data, error} = await db.auth.getClaims(token);
+      return error ? null : data?.claims;
+    },
+    registered: (...args) => registeredLifeClient(db, ...args),
+    admit: (...args) => admitLife(db, ...args),
+    recordDenial: (...args) => recordLifeDenial(db, ...args),
+    task: (caller,key,op,id,signal) => op === 'cancel' ? lookupCancel(db,caller,key,id,signal,true) :
+      lookupStatus(db,caller,key,id,signal,op === 'get' ? 'task_get' : 'task_update'),
+    async call(caller,key,tool,args,signal) {
+      if (tool === 'lookup') return lookup(db,caller,key,args,signal,undefined,notifyLifeAccess);
+      if (tool === 'access' && args.op === 'status') {
+        return typeof args.handle === 'string' ? lookupStatus(db,caller,key,args.handle,signal) :
+          accessWithSources(db,caller,key,signal);
+      }
+      if (tool === 'browser_read' || tool === 'browser_act') return relayBrowser(db,caller,key,tool,args,signal,undefined,notifyLifeAccess);
+      if (tool === 'access' && args.op === 'request') return requestLifeAccess(db,notifyLifeAccess,caller,key,args,signal);
+      return callLife(db,caller,key,tool,args,signal);
+    },
+  });
+}

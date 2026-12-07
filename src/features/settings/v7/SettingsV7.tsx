@@ -35,6 +35,7 @@ import Focus from '../v6/Focus';
 import {Group,InfoRow,PlanningLists,ReminderLists,StudyLists,SettingsSaveButtons,SwitchRow} from './SettingsLists';
 import {DataAccount} from './DataAccount';
 import {CaptureTokens} from './CaptureTokens';
+import {SecurityCentre} from '../../security/SecurityCentre';
 import './settings.css';
 import {isNative} from '../../../platform/native';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
@@ -42,12 +43,11 @@ import {isFlagOn} from '../../../flags';
 import {PAPERS,SKIES,choosePaper,chooseSky,readPaper,readSky,type Paper,type Sky} from '../../../ui/v7/paper';
 // AW3: the app's version and updates, only inside the Android app.
 const LifeIntegrations=retryNamed(()=>import('./LifeIntegrations'),module=>module.default);
-const SecuritySettings=retryNamed(()=>import('../../life/NavigationPages'),module=>module.SecuritySettings);
 const PhoneAbout=retryNamed(()=>import('./PhoneSettings'),module=>module.PhoneAbout);
 
 type Mode='auto'|'day'|'night';
 type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced'|'beta'|'security'|'integrations';
-const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced',beta:'Beta',security:'Security',integrations:'Integrations'};
+const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced',beta:'Beta',security:'Connections and security',integrations:'Integrations'};
 /** Old `?section=` links keep working: each v6 section id opens the v7 page that now holds it. */
 const legacySection:Record<string,Section>={appearance:'appearance',connector:'tutor',tutor:'tutor',study:'study',activities:'study',focus:'study',planning:'planning',reminders:'reminders',notifications:'reminders',subjects:'subjects',account:'data',export:'data'};
 export const sectionOf=(value:string|null):Section|null=>value?legacySection[value]??((value in sectionTitle)?value as Section:null):null;
@@ -59,7 +59,7 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
  switch(section){
   case 'advanced':return 'Beta testing and diagnostics';
   case 'beta':return 'Navigation options';
-  case 'security':return 'Connections and security';
+  case 'security':return 'AI access, site rules and activity';
   case 'integrations':return 'Mail and public web sources';
   case 'appearance':return mode==='auto'?(systemNight?'Night':'Day')+' · follows the system':modeWord[mode];
   case 'tutor':
@@ -72,7 +72,7 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
   case 'data':return getMode()==='demo'?'Example workspace':'Export, sign out or delete';
  }
 }
-const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes,beta:Shapes,security:Database,integrations:Database};
+const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes,beta:Shapes,security:Eye,integrations:Database};
 const groups:Section[][]=[['appearance','tutor'],['study','planning','reminders'],['subjects','data','advanced']];
 
 function ThemeCard({mode}:{mode:Mode}){
@@ -265,10 +265,12 @@ export default function SettingsV7(){
  const [params,setParams]=useSearchParams(),navigate=useNavigate(),settings=useSettings(),subjects=useSubjects(),signOut=useSignOut();
  const tutorReleased=usePlanRelease('tutorThreads');
  const osNavigation=useOsNavigation();
+ const lifeEnabled=isFlagOn('life');
+ const titleFor=(item:Section)=>item==='security'&&!lifeEnabled?'Security':sectionTitle[item];
  const navigationSections: Section[] = [];
  if(osNavigation&&uiBeta)navigationSections.push('beta');
- if(isFlagOn('life'))navigationSections.push('integrations');
- if(osNavigation)navigationSections.push('security');
+ if(lifeEnabled)navigationSections.push('integrations');
+ if(osNavigation||lifeEnabled)navigationSections.push('security');
  const requestedSection=sectionOf(params.get('section'));
  const section=(requestedSection==='beta'||requestedSection==='security'||requestedSection==='integrations')&&!navigationSections.includes(requestedSection)?null:requestedSection;
  const animatePanel=useBaseSurfaceMotion();
@@ -292,7 +294,7 @@ export default function SettingsV7(){
   {settings.isError&&<div role="alert" className="v7-progress-error"><p>Erratum: your settings didn’t load. Try again.</p><Button onClick={()=>{void settings.refetch();}}>Retry</Button></div>}
   {settings.data&&(navigationSections.length?[...groups,navigationSections]:groups).map((group,index)=><ul key={index} className="v7-settings-card">{group.map(item=>{const Icon=icons[item];return <li key={item}>
    <Link className="v7-settings-row" to={'/settings?section='+item} aria-current={item===current?'page':undefined}><span className="v7-settings-icon" aria-hidden="true"><Icon/></span>
-    <span><strong>{sectionTitle[item]}</strong><small>{settingsSummary(item,settings.data,subjects.data?.length??0,mode,systemNight,tutorReleased)}</small></span><ChevronRight aria-hidden="true"/></Link></li>;})}</ul>)}
+    <span><strong>{titleFor(item)}</strong><small>{settingsSummary(item,settings.data,subjects.data?.length??0,mode,systemNight,tutorReleased)}</small></span><ChevronRight aria-hidden="true"/></Link></li>;})}</ul>)}
  </>;
  const content=(section:Section)=>section==='advanced'
   ?<div className="v7-settings-body"><BetaTesting/>{uiBeta&&osNavigation&&<BetaNavigation/>}<h2 className="v7-subhead">Diagnostics</h2><Diagnostics/></div>
@@ -312,7 +314,7 @@ export default function SettingsV7(){
   {section==='reminders'&&<ReminderLists settings={data}/>}
   {section==='beta'&&<div className="v7-settings-body"><BetaTesting/><BetaNavigation/></div>}
   {section==='integrations'&&<Suspense fallback={<Skeleton/>}><LifeIntegrations/></Suspense>}
-  {section==='security'&&(isFlagOn('life')?<Suspense fallback={<Skeleton/>}><SecuritySettings/></Suspense>:
+  {section==='security'&&(lifeEnabled?<SecurityCentre/>:
    <section className="v7-settings-body" aria-label="Life security"><p>Life is turned off on this device.</p><Link to="/settings?section=advanced">Open Beta settings</Link></section>)}
   {section==='data'&&<>
    <DataAccount demo={getMode()==='demo'} signingOut={signOut.isPending} onSignOut={()=>{void signOut.mutateAsync().then(()=>navigate('/sign-in'));}}/>
@@ -327,7 +329,7 @@ export default function SettingsV7(){
    <div className="v7-settings-split">
     <nav className="v7-settings-index" aria-label="Settings sections">{index(shown)}</nav>
     <section key={panelKey} className="v7-settings-pane" aria-labelledby="v7-settings-pane-title" {...panelMotion}>
-     <h2 ref={section?heading:undefined} tabIndex={-1} id="v7-settings-pane-title" className="v7-settings-pane-title">{sectionTitle[shown]}</h2>
+     <h2 ref={section?heading:undefined} tabIndex={-1} id="v7-settings-pane-title" className="v7-settings-pane-title">{titleFor(shown)}</h2>
      {content(shown)}
     </section>
    </div>
@@ -337,9 +339,10 @@ export default function SettingsV7(){
   <HubHeader title="Settings" headingRef={section?undefined:heading}/>
   {index(null)}
  </main>;
- return <main key={panelKey} id="main-content" className="v7-page v7-settings" aria-label={sectionTitle[section]} {...panelMotion}>
-  <DetailHeader title={sectionTitle[section]} back="/settings"/>
-  <h1 ref={heading} tabIndex={-1} className="v7-learn-title">{sectionTitle[section]}</h1>
+ const title=titleFor(section);
+ return <main key={panelKey} id="main-content" className="v7-page v7-settings" aria-label={title} {...panelMotion}>
+  <DetailHeader title={title} back="/settings"/>
+  <h1 ref={heading} tabIndex={-1} className="v7-learn-title">{title}</h1>
   {content(section)}
  </main>;
 }

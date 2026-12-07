@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/device-lookup-command.schema.json",
+  "title": "DeviceLookupCommandV2",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "const": "lookup"
+    },
+    "protocol_version": {
+      "const": 2
+    },
+    "command_id": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+    },
+    "device_id": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+    },
+    "issued_at": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+    },
+    "expires_at": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+    },
+    "correlation_id": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+    },
+    "session_id": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+    },
+    "args": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/lookup.schema.json"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "protocol_version",
+    "command_id",
+    "device_id",
+    "issued_at",
+    "expires_at",
+    "correlation_id",
+    "session_id",
+    "args"
+  ],
+  "$defs": {
+    "Result": {
+      "title": "DeviceLookupResultV2",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "result": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/lookup.schema.json#/$defs/Result"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "command_id",
+        "completed_at",
+        "result"
+      ]
+    }
+  }
+}

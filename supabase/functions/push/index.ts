@@ -9,6 +9,7 @@ import {createSender,parseServiceAccount,type Fetch} from './fcm.ts';
 import {checkCaller,handlePush,type OutboxRow,type PushDb} from './handler.ts';
 import {handleAction,runNoticeTick,sendRow,type NoticeDb,type NoticeOptions,type NoticeRow,type WebDevice} from './tick.ts';
 import type {NoticeFacts,NoticePrefs} from './notice.ts';
+import {sendLifeAccessNotice,sendLifeStopNotice} from './life-access.ts';
 
 function database(): PushDb {
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {auth: {persistSession: false}});
@@ -70,7 +71,31 @@ Deno.serve(async request => {
   try {
     // {"act":{"token"}} is a notification button tap: the signed token is the credential (no shared secret, no JWT).
     // {"tick":true} runs the reminder tick (pg_cron, every five minutes); anything else drains the timer outbox.
-    const body = request.method === 'POST' ? await request.clone().json().catch(() => ({})) as {tick?: unknown; act?: unknown; tutorInkCleanup?: unknown} : {};
+    const body = request.method === 'POST' ? await request.clone().json().catch(() => ({})) as {tick?: unknown; act?: unknown; tutorInkCleanup?: unknown; lifeAccess?: unknown; lifeStop?: unknown} : {};
+    if (body.lifeAccess !== undefined || body.lifeStop !== undefined) {
+      const refused = checkCaller({method: request.method,secret:request.headers.get('x-push-secret')},Deno.env.get('PUSH_SHARED_SECRET') ?? '');
+      if (refused) return Response.json(refused.body,{status:refused.status});
+      const {owner,requestId,epoch} = (body.lifeStop ?? body.lifeAccess) as {owner?: unknown;requestId?: unknown;epoch?: unknown} ?? {};
+      const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+      if (typeof owner !== 'string' || !uuid.test(owner)) return Response.json({error:'Invalid Life owner'},{status:400});
+      const admin = createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}});
+      const send = () => createSender(parseServiceAccount(Deno.env.get('FCM_SERVICE_ACCOUNT')),fetch as unknown as Fetch);
+      if (body.lifeStop !== undefined) {
+        if (typeof epoch !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(epoch)) return Response.json({error:'Invalid Life epoch'},{status:400});
+        const {data,error} = await admin.rpc('life_push_stop',{p_owner:owner,p_epoch:epoch});
+        if (error) throw error;
+        return Response.json({sent:data === true ? await sendLifeStopNotice(send(),await database().tokens(owner),epoch) : 0});
+      }
+      if (typeof requestId !== 'string' || !uuid.test(requestId)) return Response.json({error:'Invalid Life approval reference'},{status:400});
+      const {data,error} = await admin.rpc('life_push_request',{p_owner:owner,p_request:requestId});
+      if (error) throw error;
+      if (!data) return Response.json({sent:0});
+      const {kind,clientLabel} = data;
+      const targeted = kind === 'access_request' || Object.hasOwn(data,'tokens');
+      const tokens = targeted ? data.tokens : await database().tokens(owner);
+      if (!Array.isArray(tokens) || !tokens.length) return Response.json({sent:0});
+      return Response.json({sent:await sendLifeAccessNotice(send(),tokens,{kind,clientLabel,requestId})});
+    }
     if (body.act !== undefined) {
       const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {auth: {persistSession: false}});
       const options = noticeOptions();

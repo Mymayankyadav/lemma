@@ -29,7 +29,7 @@ for(const width of [820,960,1180]){
   await page.goto(url('/settings?section=planning'));
   const index=page.getByRole('navigation',{name:'Settings sections'});
   await expect(index.getByRole('link')).toHaveCount(11);
-  for(const name of [/^Beta\b/,/^Integrations\b/,/^Security\b/])await expect(index.getByRole('link',{name})).toBeVisible();
+  for(const name of [/^Beta\b/,/^Integrations\b/,/^Connections and security\b/])await expect(index.getByRole('link',{name})).toBeVisible();
   await expect(page.getByRole('region',{name:'Planning'})).toBeVisible();
   const list=await bounds(index),pane=await bounds(page.getByRole('region',{name:'Planning'}));
   expect(pane.x-list.x-list.width).toBeCloseTo(24,0);

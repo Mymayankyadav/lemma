@@ -1,4 +1,5 @@
-import {lemmaNative, type LemmaLifePlugin, type LemmaNativePlugin} from './bridge';
+import {lemmaNative, type LemmaLifePlugin, type LemmaNativePlugin, type NativeBrowserSession,
+  type NativeRulesGetResult, type NativeRulesSetResult} from './bridge';
 import {isNative} from './native';
 
 // Keep this closed to the existing typed bridge surface. Capacitor also exports
@@ -117,20 +118,66 @@ function lifeTransport(method: keyof LemmaLifePlugin) {
   const capacitor = nativeCapacitor();
   const send = capacitor?.nativePromise;
   if (!capacitor || typeof send !== 'function') return;
+  if (method !== 'browserOpen' && (window.top !== window || window.location.origin !== 'https://localhost' ||
+      !window.location.pathname.startsWith('/lemma/'))) return;
   const advertised = methodHeaders(capacitor.PluginHeaders, lifePlugin);
   if (advertisedMethod(advertised, method)?.rtype === 'promise') return {capacitor, send};
 }
 
-const browserOpen: LemmaLifePlugin['browserOpen'] = async options => {
-  const transport = lifeTransport('browserOpen');
+async function callLife(method: keyof LemmaLifePlugin, options: unknown): Promise<Record<string, unknown> | null> {
+  const transport = lifeTransport(method);
   if (!transport) return {ok: false, error: 'unsupported'};
-  const result = await transport.send.call(transport.capacitor, lifePlugin, 'browserOpen', options);
-  if (typeof result === 'object' && result !== null && !Array.isArray(result) && 'ok' in result) {
-    if (result.ok === true) return {ok: true};
-    if (result.ok === false && 'error' in result && typeof result.error === 'string') {
-      return {ok: false, error: result.error};
-    }
+  const result = await transport.send.call(transport.capacitor, lifePlugin, method, options);
+  return typeof result === 'object' && result !== null && !Array.isArray(result) ? result as Record<string, unknown> : null;
+}
+
+const browserOpen: LemmaLifePlugin['browserOpen'] = async options => {
+  const result = await callLife('browserOpen', options);
+  if (result?.ok === true) return {ok: true};
+  if (result?.ok === false && typeof result.error === 'string') return {ok: false, error: result.error};
+  return {ok: false, error: 'unavailable'};
+};
+
+const browserSessionStates = new Set<unknown>(['waiting_for_chat', 'active', 'paused', 'handed_over', 'ended']);
+function isBrowserSession(value: unknown): value is NativeBrowserSession {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.id === 'string' && row.id.length > 0 && (row.kind === 'watch' || row.kind === 'drive') &&
+    browserSessionStates.has(row.state) && typeof row.task === 'string' &&
+    (row.client === undefined || typeof row.client === 'string') &&
+    typeof row.endsAt === 'string' && Number.isFinite(Date.parse(row.endsAt));
+}
+
+const browserSessions: LemmaLifePlugin['browserSessions'] = async () => {
+  const result = await callLife('browserSessions', {}).catch(() => null);
+  if (result?.ok === true && Array.isArray(result.sessions) && result.sessions.every(isBrowserSession)) {
+    return {ok: true, sessions: result.sessions};
   }
+  if (result?.ok === false && typeof result.error === 'string') return {ok: false, error: result.error};
+  return {ok: false, error: 'unavailable'};
+};
+
+const setSecureWindow: LemmaLifePlugin['setSecureWindow'] = async options => {
+  const result = await callLife('setSecureWindow', options).catch(() => null);
+  return {ok: result?.ok === true};
+};
+
+const confirmAppLock: LemmaLifePlugin['confirmAppLock'] = async () => {
+  const result = await callLife('confirmAppLock', {}).catch(() => null);
+  return {authenticated: result?.authenticated === true};
+};
+
+const rulesGet: LemmaLifePlugin['rulesGet'] = async () => {
+  const result = await callLife('rulesGet', {}).catch(() => null);
+  if (result?.ok === true && Array.isArray(result.rules)) return result as NativeRulesGetResult;
+  if (result?.ok === false && typeof result.error === 'string') return {ok: false, error: result.error};
+  return {ok: false, error: 'unavailable'};
+};
+
+const rulesSet: LemmaLifePlugin['rulesSet'] = async options => {
+  const result = await callLife('rulesSet', options).catch(() => null);
+  if (result?.ok === true && typeof result.applied === 'number' && Array.isArray(result.changes)) return result as NativeRulesSetResult;
+  if (result?.ok === false && typeof result.error === 'string') return {ok: false, error: result.error};
   return {ok: false, error: 'unavailable'};
 };
 
@@ -169,5 +216,6 @@ export const platformPort: PlatformPort = {
   version: 1,
   discover,
   native: () => lemmaNative(bindNative),
-  life: {supports: method => lifeTransport(method) !== undefined, browserOpen},
+  life: {supports: method => lifeTransport(method) !== undefined, browserOpen, browserSessions,
+    setSecureWindow, confirmAppLock, rulesGet, rulesSet},
 };

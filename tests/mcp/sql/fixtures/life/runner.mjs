@@ -11,7 +11,7 @@ function docker(...args) {
   }).trim();
 }
 
-export async function runLifeSql(image, extraFixtures = []) {
+export async function runLifeSql(image, extraFixtures = [], verify) {
   // PostgreSQL roles are cluster-wide. Use a fresh cluster even when the CI job already has a service.
   const container = 'lemma-os-f1-' + randomUUID();
   try {
@@ -24,13 +24,13 @@ export async function runLifeSql(image, extraFixtures = []) {
       if (attempt === 29) throw new Error('The disposable Life database did not start');
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
-    runFixtures(container, extraFixtures);
+    await runFixtures(container, extraFixtures, verify);
   } finally {
     if (docker('ps', '-a', '--filter', 'name=^/' + container + '$', '--format', '{{.ID}}')) docker('stop', container);
   }
 }
 
-function runFixtures(container, extraFixtures) {
+async function runFixtures(container, extraFixtures, verify) {
   const root = fileURLToPath(new URL('../../../../../', import.meta.url));
   const database = 'lemma_os_f1_test_' + randomUUID().replaceAll('-', '');
   const fixtures = [
@@ -75,6 +75,7 @@ function runFixtures(container, extraFixtures) {
     docker('cp',view,`${container}:${directory}/tests/mcp/sql/fixtures/life/original-inbox-view.sql`);
     const output = psql('-d',database,...fixtures.flatMap(file => ['-f',`${directory}/${file}`]));
     for (const line of output.split('\n').filter(line => line.startsWith('OS-L'))) console.log(line);
+    await verify?.(statement => psql('-d',database,'-Aqt','-c',statement),{container,database});
   } finally {
     try {
       psql('-d','postgres','-c',`drop database if exists ${database} with (force)`);

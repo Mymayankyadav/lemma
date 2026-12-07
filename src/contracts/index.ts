@@ -368,6 +368,25 @@ export interface DeviceHandedOverPayload {
   readonly results?: BrowserInterruptedStepResults
 }
 
+export interface DeviceLookupCommandV2 {
+  readonly kind: "lookup"
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly device_id: WireUuid
+  readonly issued_at: UtcTimestamp
+  readonly expires_at: UtcTimestamp
+  readonly correlation_id: OpaqueRef
+  readonly session_id: WireUuid
+  readonly args: LookupInput
+}
+
+export interface DeviceLookupResultV2 {
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly completed_at: UtcTimestamp
+  readonly result: LookupResult
+}
+
 export interface DevicePaused {
   readonly outcome: "paused"
   readonly protocol_version: 1

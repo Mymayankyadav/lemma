@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createECDH, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { authJwt } from './fixtures/auth-jwt.mjs';
 import { oauthProviderSchemaSql } from '../../fixtures/oauth-consent/provider-schema.mjs';
@@ -9,14 +9,18 @@ const db = new PGlite();
 const query = async (sql, params = []) => (await db.query(sql, params)).rows;
 const owner = randomUUID();
 const other = randomUUID();
-const browser = { role: 'authenticated', sub: owner };
+const browser = {
+  role: 'authenticated', aud: 'authenticated', sub: owner, session_id: randomUUID(), is_anonymous: false,
+  iss: 'https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1',
+};
 const oauth = { ...browser, client_id: randomUUID() };
 
-async function asSubscriber(claims, run) {
+async function asSubscriber(claims, run, topic = '') {
   await db.exec('begin');
   try {
     await db.exec(`set local role ${claims.role}`);
     await query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+    await query("select set_config('realtime.topic', $1, true)", [topic]);
     return await run();
   } finally {
     await db.exec('rollback');
@@ -55,7 +59,16 @@ try {
   `);
   // Supabase's OAuth server tables, which the OS-L15 consent migration reads (incident #2004).
   await db.exec(oauthProviderSchemaSql);
+  await db.exec(await readFile(new URL('../../fixtures/realtime/messages.sql',import.meta.url),'utf8'));
+  await db.exec('alter table realtime.messages owner to supabase_realtime_admin');
 
+  // Life's private wake join also checks the first-party Auth session.
+  await db.exec(`
+    create table if not exists auth.sessions (
+      id uuid primary key, user_id uuid not null references auth.users(id), oauth_client_id uuid, not_after timestamptz,
+      created_at timestamptz not null default clock_timestamp()
+    );
+  `);
   const dir = new URL('../../../supabase/migrations/', import.meta.url);
   const migrations = (await readdir(dir)).filter(name => name.endsWith('.sql') && !name.includes('_storage')).sort();
   for (const migration of migrations) {
@@ -74,14 +87,31 @@ try {
   }
 
   await query('insert into auth.users(id) values ($1), ($2)', [owner, other]);
+  const otherSession = randomUUID();
+  const oauthSession = randomUUID();
+  await query('insert into auth.sessions(id,user_id) values ($1,$2),($3,$4)', [browser.session_id, owner, otherSession, other]);
+  await query('insert into auth.sessions(id,user_id,oauth_client_id) values ($1,$2,$3)', [oauthSession, owner, oauth.client_id]);
   await query(`
     with devices as (
       insert into public.app_devices(user_id, device_key, label, platform)
-      values ($1, 'owner-device', 'Owner device', 'web'), ($2, 'other-device', 'Other device', 'web')
+      values ($1, 'owner-device', 'Owner device', 'android'), ($2, 'other-device', 'Other device', 'android')
       returning user_id, id
     )
     insert into public.device_commands(user_id, device_id, kind, payload, expires_at)
     select user_id, id, 'open', '{"screen":"review"}', now() + interval '5 minutes' from devices
+  `, [owner, other]);
+  await query('insert into public.life_policy(user_id,enabled) values ($1,true), ($2,true)', [owner, other]);
+  const phoneKey = createECDH('prime256v1').generateKeys('hex','compressed');
+  await query(`
+    insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_key,key_id)
+    select user_id,id,label,'device',decode($3,'hex'),lemma_life.compressed_p256_key_id(decode($3,'hex'))
+    from public.app_devices where user_id in ($1,$2)
+  `, [owner, other, phoneKey]);
+  const lifeCommands = await query(`
+    insert into public.life_device_commands(user_id,device_id,generation,correlation_id,protocol_version,kind,args,expires_at)
+    select user_id,id,0,'realtime-check',1,'attach','{"attach_ref":"fixture-attach"}',now()+interval '2 minutes'
+    from public.app_devices where user_id in ($1,$2)
+    returning user_id,id,device_id,device_key_id,version
   `, [owner, other]);
 
   const published = await query(`
@@ -89,7 +119,8 @@ try {
     from pg_catalog.pg_publication_tables where pubname = 'supabase_realtime'
     order by schemaname, tablename
   `);
-  assert(published.some(({ relation }) => relation === 'public.device_commands'), 'Device commands must be published');
+  assert(published.some(({ relation }) => relation === 'public.device_commands'), 'The original device queue remains published');
+  assert(!published.some(({ relation }) => relation === 'public.life_device_commands'), 'Life command cleanup is outside Postgres Changes');
   for (const { relation } of published) {
     const read = () => query(`select * from ${relation}`);
     const browserRows = await asSubscriber(browser, read);
@@ -104,6 +135,52 @@ try {
       assert.deepEqual(serviceRows.map(row => row.user_id).sort(), [owner, other].sort(), 'Service role sees both commands');
     }
   }
+
+  const readWake = () => query("select topic,event,payload,private from realtime.messages where extension = 'broadcast' order by topic");
+  const topicFor = row => `life-command:${row.user_id}:${row.device_key_id}`;
+  const notices = new Map((await readWake()).map(wake => [wake.topic,wake]));
+  assert.equal(notices.size,2,'Both queued Life commands send a wake');
+  for (const row of lifeCommands) {
+    assert.deepEqual(notices.get(topicFor(row)), {
+      topic:topicFor(row),event:'command_pending',payload:{id:row.id,version:Number(row.version)},private:true,
+    });
+  }
+  const ownerCommand = lifeCommands.find(row => row.user_id === owner);
+  const otherCommand = lifeCommands.find(row => row.user_id === other);
+  const ownerTopic = topicFor(ownerCommand);
+  const otherTopic = topicFor(otherCommand);
+  const otherBrowser = {...browser,sub:other,session_id:otherSession};
+  assert.deepEqual(await asSubscriber(browser,readWake,ownerTopic),[notices.get(ownerTopic)]);
+  assert.deepEqual(await asSubscriber(otherBrowser,readWake,otherTopic),[notices.get(otherTopic)]);
+  assert.deepEqual(await asSubscriber(browser,readWake,otherTopic),[]);
+
+  // Broad policies for unrelated channels must not authorize Life probes or writes.
+  await db.exec(`
+    create policy fixture_broad_receive on realtime.messages for select to anon,authenticated using (true);
+    create policy fixture_broad_send on realtime.messages for insert to anon,authenticated with check (true);
+    insert into realtime.messages(topic,extension,event) values ('unrelated','broadcast','scope-test');
+  `);
+  const readLife = () => query("select topic from realtime.messages where topic like 'life-command:%' and extension = 'broadcast'");
+  const oauthWithoutClaim = {...browser,session_id:oauthSession};
+  for (const blocked of [otherBrowser,oauth,oauthWithoutClaim,{...browser,client_id:null},
+    {...browser,session_id:otherSession},{...browser,is_anonymous:true},{role:'anon'}]) {
+    assert.deepEqual(await asSubscriber(blocked,readLife,ownerTopic),[],'The broad policy cannot authorize a Life wake');
+  }
+  assert.deepEqual(await asSubscriber(browser,readLife,'unrelated'),[],'An unrelated join cannot read Life wake rows');
+  assert.deepEqual(await asSubscriber(browser,() => query("select topic from realtime.messages where topic = 'unrelated'"),'unrelated'),
+    [{topic:'unrelated'}],'The Life guard leaves unrelated Broadcast topics available');
+  await assert.rejects(asSubscriber(browser,() => query(`insert into realtime.messages(topic,extension,event)
+    values ($1,'broadcast','command_pending')`,[ownerTopic]),ownerTopic), {code:'42501'});
+
+  await asSubscriber(browser,async () => {
+    await query('select public.life_revoke_device_keys($1)',[ownerCommand.device_id]);
+    assert.deepEqual(await readLife(),[],'A revoked key topic cannot authorize a new join');
+  },ownerTopic);
+  await query(`update public.life_device_commands set issued_at = now()-interval '2 minutes',expires_at = now()-interval '1 minute'
+    where (user_id,id) = ($1,$2)`,[other,otherCommand.id]);
+  await query('select lemma_life.purge_device_commands()');
+  assert.deepEqual(await query('select id from public.life_device_commands where (user_id,id) = ($1,$2)',[other,otherCommand.id]),[]);
+  assert.deepEqual((await readWake()).filter(wake => notices.has(wake.topic)), [...notices.values()], 'Expiry cleanup emits no wake');
   // Realtime registers verified claims with an upsert. Its decoder only fans out to persisted subscriptions.
   await db.exec('set role supabase_realtime_admin');
   const subscribe = (id, claims, action = '*') => query(`
@@ -133,6 +210,7 @@ try {
     'Only browser and service subscriptions may reach the Realtime decoder, including after token refresh');
 
   console.log(`PASS OS-L15c Realtime SELECT policy on all ${published.length} published table(s) and subscription checks for every event`);
+  console.log('PASS OS-L18 private Life command wake, recipient policy and deletion boundary');
 } finally {
   await db.close();
 }

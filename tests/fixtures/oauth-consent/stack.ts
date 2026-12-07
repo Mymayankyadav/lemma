@@ -33,7 +33,7 @@ function forward(incoming: IncomingMessage, response: ServerResponse, port: numb
   incoming.pipe(upstream)
 }
 
-export async function startConsentStack() {
+export async function startConsentStack({migrations = consentMigrations, browser = true} = {}) {
   const network = `lemma-consent-${randomBytes(6).toString('hex')}`
   const secret = randomBytes(32).toString('hex')
   const anonKey = localJwt(secret, 'anon')
@@ -102,17 +102,19 @@ export async function startConsentStack() {
     ], 'supabase/gotrue:v2.199.0')
     authPort = hostPort(auth, 9999)
     await waitFor(async () => (await fetch(`${origin}/auth/v1/health`)).ok, 'Supabase Auth')
-    sql(database, 'postgres', consentMigrations())
+    sql(database, 'postgres', migrations())
     const rest = run('rest', ['--publish', '127.0.0.1::3000',
       '-e', `PGRST_DB_URI=postgres://authenticator:fixture-only@${database}/postgres`,
       '-e', 'PGRST_DB_ANON_ROLE=anon', '-e', 'PGRST_DB_SCHEMAS=public', '-e', `PGRST_JWT_SECRET=${secret}`,
     ], 'postgrest/postgrest:v14.11')
     restPort = hostPort(rest, 3000)
     await waitFor(async () => (await fetch(`${origin}/rest/v1/`)).ok, 'PostgREST')
-    vite = await createVite({
-      server: {middlewareMode: true, hmr: false},
-      define: {'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(origin), 'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(anonKey)},
-    })
+    if (browser) {
+      vite = await createVite({
+        server: {middlewareMode: true, hmr: false},
+        define: {'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(origin), 'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(anonKey)},
+      })
+    }
     return {origin, anonKey, serviceKey, close, query: (query: string) => sql(database, 'postgres', query)}
   } catch (error) {
     for (const container of containers) {
