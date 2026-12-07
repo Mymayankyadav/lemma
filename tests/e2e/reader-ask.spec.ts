@@ -72,9 +72,12 @@ for (const layout of layouts) test.describe(layout.name, () => {
       expect(new URL(chat.url()).searchParams.get('q')).toBe(`Read along with me in Lemma · ${connector.code}`);
       await chat.close();
       connector.attach();
+      connector.standaloneWrite('reader_figures', connector.code);
       await expect(sharing.getByText('Claude is reading with you')).toBeVisible();
       await expect(sharing.getByText('Following you at')).toBeVisible();
       await expect(sharing.locator('.reader-following')).toContainText(title);
+      await expect(sharing.getByRole('list', {name: 'Recent book updates'})).toContainText('Figure');
+      await expect(sharing.getByText('Nothing written yet.', {exact: true})).toHaveCount(0);
       await audit(page);
       await press(sharing.getByRole('button', { name: 'Close read with claude' }));
 
@@ -146,6 +149,15 @@ for (const layout of layouts) test.describe(layout.name, () => {
       expect(connector.cards).toContainEqual(expect.objectContaining({ front: turn.question, back: connector.answer }));
 
       await ask.getByRole('textbox', { name: 'Ask a follow-up' }).fill('What if the point crosses twice?');
+      if (!layout.hasTouch) {
+        await select(section.getByText(quote, {exact: false}).first(), 'leaves the number unchanged.');
+        await press(actions(page).getByRole('button', {name: 'Example', exact: true}));
+        await expect(pin).toContainText('leaves the number unchanged.');
+        await expect(ask.getByRole('textbox')).toHaveValue('');
+        await ask.getByText('Other passage conversations', {exact: true}).click();
+        await ask.getByRole('button', {name: 'Explained · ' + quote, exact: true}).click();
+        await expect(ask.getByRole('textbox', {name: 'Ask a follow-up'})).toHaveValue('What if the point crosses twice?');
+      }
       await press(ask.getByRole('button', { name: 'Send question' }));
       await expect(ask.getByText('What if the point crosses twice?')).toBeVisible();
       expect(connector.turns()).toContainEqual(expect.objectContaining({ request_kind: 'question', anchor: turn.anchor,
@@ -159,9 +171,12 @@ for (const layout of layouts) test.describe(layout.name, () => {
       await press(opening(page));
       await expect(sharing.getByRole('heading', { name: 'Written in this session' })).toBeVisible();
       await expect(sharing.getByText(/Crash ·/)).toBeVisible();
-      await expect(sharing.locator('.reader-session-writes li')).toHaveCount(2);
-      await expect(sharing.getByText('Crash plan', {exact: true})).toHaveCount(0);
-      await expect(sharing.locator('.reader-session-writes li').filter({hasText: 'Quick check'})).toHaveCount(1);
+      const attributed = sharing.getByRole('list', {name: 'Writes from this chat'});
+      await expect(attributed.getByRole('listitem')).toHaveCount(2);
+      await expect(attributed.getByText('Crash plan', {exact: true})).toHaveCount(0);
+      await expect(attributed.getByRole('listitem').filter({hasText: 'Quick check'})).toHaveCount(1);
+      await expect(sharing.getByRole('list', {name: 'Recent book updates'}).getByRole('listitem')).toHaveCount(4);
+      await expect(sharing.getByText('These updates may come from this chat or another Claude chat.')).toBeVisible();
       expect(connector.startCount()).toBe(1);
       if (layout.hasTouch) await press(sharing.getByRole('button', { name: 'Stop sharing', exact: true }));
       else connector.supersedeDuringJournal();
@@ -272,4 +287,40 @@ test('opens a question from the phone’s original PDF sheet with its physical p
   await expect(ask.getByRole('group', { name: 'Pinned to this passage' })).toContainText('Original · p. 2');
   expect(new URL(chat.url()).searchParams.get('q')).toContain('Topology notes · Original · p. 2\n\n“Compactness”');
   await chat.close();
+});
+
+test('a phone Ask citation opens saved transcription text when there is no PDF attachment', async ({page, context}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const fixture = await readerFixture({transcriptionOnly: true,
+    pdfTranscription: ['2 Compactness\nFirst saved passage.', 'Second saved passage from this book.']});
+  const connector = fakeReaderConnector(fixture.ids.pdf, fixture.pdfSection.id, fixture.pdfSection.id, {citationPage: 2});
+  await fixture.install(page);
+  await connector.install(page);
+  await context.route('https://claude.ai/**', route => route.fulfill({contentType: 'text/html', body: '<title>Claude fixture</title>'}));
+  try {
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
+    const reading = page.getByRole('region', {name: 'Compactness', exact: true});
+    await expect(reading.getByText('First saved passage.', {exact: true})).toBeVisible();
+    const opened = page.waitForEvent('popup');
+    await opening(page).click();
+    const chat = await opened;
+    await chat.waitForURL('https://claude.ai/new?**');
+    await chat.close();
+    connector.attach();
+    const sharing = page.getByRole('dialog', {name: 'Read with Claude'});
+    await expect(sharing.getByText('Claude is reading with you')).toBeVisible();
+    await sharing.getByRole('button', {name: 'Close read with claude'}).click();
+    await select(reading.getByText('First saved passage.', {exact: true}), 'First saved passage.');
+    await actions(page).getByRole('button', {name: 'Explain', exact: true}).click();
+    const ask = page.getByRole('dialog', {name: 'Ask Claude'});
+    await expect(ask.getByText('Waiting for Claude…', {exact: true})).toBeVisible();
+    connector.reply(connector.turns()[0].id);
+    await ask.getByRole('link', {name: 'p. 2', exact: true}).click();
+    await expect(page.getByRole('dialog', {name: 'Original page'})).toHaveCount(0);
+    await expect(page.getByText('The original PDF file is unavailable.')).toHaveCount(0);
+    await expect(reading.locator('[data-reader-anchor]:focus')).toContainText('Second saved passage from this book.');
+  } finally {
+    await page.close();
+    connector.close();
+  }
 });

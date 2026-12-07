@@ -39,6 +39,7 @@ type Props = {
   projectSlug?: string;
   sharing: ReadAlong;
   sourceVersion?: number;
+  hasOriginalPdf?: boolean;
   index: SectionIndex;
   section: ReadingSection;
   layer: ReadingLayer;
@@ -308,7 +309,7 @@ export default function ReadingView(props: Props) {
     } else if (book.pdf) setSheet('original');
     else visit({sectionId: section.id}, 'original');
   };
-  const conversation = <AskPanel owner={ownerId} book={book.id} pdf={book.pdf} section={section} index={index}
+  const conversation = <AskPanel owner={ownerId} book={book.id} pdf={props.hasOriginalPdf ?? book.pdf} section={section} index={index}
     structureVersion={book.structureVersion} sourceVersion={props.sourceVersion} loadPageTargets={props.loadPageTargets}
     ask={ask} attached={sharing.attached} edit={setEditor}/>;
   const selectionActions = <>

@@ -227,6 +227,7 @@ function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKe
   return <CrashPlanReading bookId={book.id} sectionId={section.id} layer={visit.layer} onFinishSection={finishSection}
     onRetryEligibility={retryFinishEligibility}>
     <ReadingView book={book} ownerId={book.ownerId} projectSlug={book.source.projects?.slug} sharing={sharing}
+      hasOriginalPdf={book.pdf && !!book.source.storage_path}
       sourceVersion={book.source.version} index={index} section={section} layer={visit.layer} content={sectionContent}
       restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
       searchFocus={visitedTarget ? undefined : searchFocus} mark={visitedTarget ? undefined : query.get('mark') ?? undefined}

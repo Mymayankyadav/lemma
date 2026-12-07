@@ -55,10 +55,10 @@ function bookRows(sections: ReaderSection[]) {
   return rows;
 }
 
-export async function readerFixture({localFigureAnchor = false, textbookTools = false, textOnly = false, pdfOverride, pdfTranscription, longPassage,
+export async function readerFixture({localFigureAnchor = false, textbookTools = false, textOnly = false, pdfOverride, pdfTranscription, longPassage, transcriptionOnly = false,
   storedText = false, extensionlessPdf = false, tallScan = false, pdfFigure = false, nativeNamedPdf = false}: {
   storedText?: boolean; extensionlessPdf?: boolean; tallScan?: boolean; pdfFigure?: boolean; nativeNamedPdf?: boolean;
-  longPassage?: string;
+  longPassage?: string; transcriptionOnly?: boolean;
   localFigureAnchor?: boolean; textbookTools?: boolean; textOnly?: boolean; pdfOverride?: Buffer; pdfTranscription?: readonly string[];
 } = {}) {
   const sourceText = longPassage ? latex.replace('The total number of turns is the winding number.', longPassage) : latex;
@@ -90,7 +90,9 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
   const textCitationPage = pdfFigure ? cauchy.ord : storedSource.outline.find(item => item.title === "Cauchy's theorem")!.page;
   const pdfSection = {
     ...winding, source_id: sourceId.pdf, id: uuid(50), parent_id: null, ord: 1, label: '2', anchor: 'compactness',
-    title: 'Compactness', body: textbookTools ? 'A compact set admits a finite subcover.' : '', page_from: tallScan ? 1 : 2, page_to: tallScan ? 1 : 3, minutes: {original: 1, explained: 1, crash: 1},
+    title: 'Compactness', body: textbookTools ? 'A compact set admits a finite subcover.' : '',
+    page_from: tallScan || transcriptionOnly ? 1 : 2, page_to: tallScan ? 1 : transcriptionOnly ? pdfTranscription?.length ?? 2 : 3,
+    minutes: {original: 1, explained: 1, crash: 1},
   };
   const pageCount = (pdfBook: boolean) => pdfBook ? pdfTranscription?.length ?? (tallScan ? 1 : 3) :
     textOnly ? virtual.pageCount : storedText ? storedSource.pageCount : pdfFigure ? nativeOutline.length : null;
@@ -326,12 +328,12 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
           }));
           break;
         case 'sources': {
-          const filename = isPdf ? (extensionlessPdf ? 'Topology notes' : nativeNamedPdf ? 'sample.tex' : 'sample.pdf') : pdfFigure ? 'reading-view.zip' : 'reading-view.tex';
-          const storage_path = !isPdf && (storedText || textOnly) ? null : owner + '/' + (isPdf ? 'sample.pdf' : pdfFigure ? sourceId.latex + '.pdf' : filename);
+          const filename = isPdf ? (transcriptionOnly ? '' : extensionlessPdf ? 'Topology notes' : nativeNamedPdf ? 'sample.tex' : 'sample.pdf') : pdfFigure ? 'reading-view.zip' : 'reading-view.tex';
+          const storage_path = isPdf && transcriptionOnly || !isPdf && (storedText || textOnly) ? null : owner + '/' + (isPdf ? 'sample.pdf' : pdfFigure ? sourceId.latex + '.pdf' : filename);
           const outline = isPdf ? [] : textOnly ? virtual.outline : storedText ? storedSource.outline : pdfFigure ? nativeOutline : [];
           data = [{id: source, user_id: owner, project_id: projectId, title: isPdf ? 'Topology notes' : 'Complex Analysis',
             short: isPdf ? 'Topology' : 'Complex analysis', status: 'ready', page_count: pageCount(isPdf), created_at: at,
-            filename, storage_path, outline, has_text: !isPdf || !pdfTranscription && textbookTools, version: 1,
+            filename, storage_path, outline, has_text: !isPdf || transcriptionOnly || !pdfTranscription && textbookTools, version: 1,
             projects: {id: projectId, slug: 'logic', title: 'Logic'}}];
           break;
         }

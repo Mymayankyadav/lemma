@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {parseReaderDocument, type ReaderDocument, type ReaderSection} from '../../../src/reader/doc';
+import {parseReaderDocument, parseReaderPdf, type ReaderDocument, type ReaderSection} from '../../../src/reader/doc';
 import {MAX_PAGE_CHARS, splitTextSource, type TextKind} from '../../../src/pdf/text-source';
 import {textCitationTargets} from '../../../src/features/reader/ask/citations';
 import {originalCitation} from '../../../src/features/reader/ask/model';
@@ -72,5 +72,28 @@ export function registerCitationCases(test: (name: string, body: () => Promise<v
     const second = book.sections.find(section => section.title === 'Second')!;
     const original = document.sections.find(section => section.title === 'Second')!;
     assert.deepEqual(targets.get(2), {sectionId: second.id, anchor: original.blocks[0].id});
+  });
+
+  test('Ask opens saved transcription text on p. 2 without opening a missing PDF', async () => {
+    const pages = [
+      {page: 1, label: '1', body: '2 Compactness\nFirst saved passage.'},
+      {page: 2, label: '2', body: 'Second saved passage from this book.'},
+    ];
+    const source = {pages, pageCount: 2, outline: [], hasText: true};
+    const document = await parseReaderPdf(source);
+    const book = bookFor(document, source, 'md');
+    book.pdf = true;
+    book.source.filename = '';
+    const targets = await textCitationTargets(book, pages);
+    const original = document.sections[0].blocks.find(block => block.page === 2)!;
+    assert.ok(original);
+    const index = indexSections(book.sections);
+    const citation = originalCitation({kind: 'page', page: 2}, index, book.sections[0], false, targets)!;
+    assert.deepEqual(citation, {sectionId: book.sections[0].id, anchor: original.id, label: 'p. 2'});
+    const url = new URL(sectionPath(book.id, citation, 'original'), 'https://example.invalid');
+    const visit = resolveReadingVisit(index, null, citation.sectionId, url.searchParams);
+    assert.equal(visit.anchor, original.id);
+    assert.equal(visit.openPdf, false);
+    assert.equal(visit.page, undefined);
   });
 }

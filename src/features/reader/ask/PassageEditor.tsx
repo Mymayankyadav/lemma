@@ -1,6 +1,6 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { QUESTION_LIMIT, type Passage } from './model';
+import { cardFieldLimits, QUESTION_LIMIT, type Passage } from './model';
 import { savePassageMark } from './passageMarks';
 import { savePassageCard } from './savePassageCard';
 
@@ -16,8 +16,13 @@ export default function PassageEditor({ edit, owner, book, projectSlug, onSave }
   const writing = useRef(false);
   const pending = useRef<{ note: string; operationId: string } | null>(null);
   const client = useQueryClient();
+  const lengthId = useId();
   const note = edit.kind === 'note';
-  const oversized = note && Array.from(back.trim()).length > QUESTION_LIMIT;
+  const lengths = cardFieldLimits(front, back);
+  const longNote = note && Array.from(back.trim()).length > QUESTION_LIMIT;
+  const longFront = !note && lengths.front;
+  const longBack = !note && lengths.back;
+  const oversized = longNote || longFront || longBack;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -49,9 +54,13 @@ export default function PassageEditor({ edit, owner, book, projectSlug, onSave }
 
   return <form className="reader-passage-editor" onSubmit={event => { void submit(event); }}>
     <blockquote className="reader-passage-quote">{edit.passage.anchor.exact}</blockquote>
-    {!note && <label>Front<textarea rows={3} required value={front} onChange={event => setFront(event.target.value)} disabled={busy}/></label>}
-    <label>{note ? 'Note' : 'Back'}<textarea rows={5} required value={back} onChange={event => setBack(event.target.value)} disabled={busy}/></label>
-    {oversized && <p role="status">Shorten this note to 4,000 characters before saving.</p>}
+    {!note && <label>Front<textarea rows={3} required value={front} onChange={event => setFront(event.target.value)} disabled={busy}
+      aria-invalid={longFront || undefined} aria-describedby={longFront ? lengthId + '-front' : undefined}/></label>}
+    <label>{note ? 'Note' : 'Back'}<textarea rows={5} required value={back} onChange={event => setBack(event.target.value)} disabled={busy}
+      aria-invalid={longNote || longBack || undefined} aria-describedby={longNote || longBack ? lengthId + '-back' : undefined}/></label>
+    {longFront && <p id={lengthId + '-front'} role="status">Shorten the front to 1,500 characters before saving.</p>}
+    {longBack && <p id={lengthId + '-back'} role="status">Shorten the back to 3,000 characters before saving.</p>}
+    {longNote && <p id={lengthId + '-back'} role="status">Shorten this note to 4,000 characters before saving.</p>}
     {!note && !projectSlug && <p role="alert">This book’s Path is unavailable.</p>}
     {error && <p role="alert">{error}</p>}
     <button type="submit" className="reader-control reader-ask-primary" disabled={busy || oversized || (!note && !projectSlug)}>

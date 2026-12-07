@@ -12,9 +12,9 @@ registerHooks({resolve(specifier, context, nextResolve) {
   return nextResolve(specifier, context);
 }});
 
-const {askActions, askClaudeLink, canHighlightPassage, groupTurns, newAsk, originalCitation, passageKey, readAlongLink} =
+const {askActions, askClaudeLink, canHighlightPassage, cardFieldLimits, groupTurns, newAsk, originalCitation, passageKey, readAlongLink} =
   await import('../../src/features/reader/ask/model.ts');
-const {sessionWrites} = await import('../../src/features/reader/ask/activity.ts');
+const {recentBookWrites, sessionWrites} = await import('../../src/features/reader/ask/activity.ts');
 const {libraryBooks} = await import('../../src/features/reader/library/model.ts');
 const {indexSections} = await import('../../src/features/reader/shared/readingModel.ts');
 
@@ -101,6 +101,66 @@ test('a long selection cannot silently save a highlight for just its 500-charact
   assert.equal(canHighlightPassage(long), false);
   assert.equal(canHighlightPassage({...long, text: undefined}), false);
   assert.equal(canHighlightPassage({...long, text: '🌱'.repeat(500), anchor: {...long.anchor, end: 510}}), true);
+});
+
+test('card field limits count Unicode characters and accept the database boundary', () => {
+  assert.deepEqual(cardFieldLimits('🌱'.repeat(1501), 'x'.repeat(3001)), {front: true, back: true});
+  assert.deepEqual(cardFieldLimits('🌱'.repeat(1500), 'x'.repeat(3000)), {front: false, back: false});
+  assert.deepEqual(cardFieldLimits('  ' + 'x'.repeat(1500) + '  ', '\n' + '🌱'.repeat(3000) + '\n'), {front: false, back: false});
+});
+
+test('standalone writes remain visible without inventing provenance absent from the connector journal', () => {
+  const base = {op: 'insert', section: section.id, previous_section: null, handoff: null, layer: null,
+    cleared: null, turn_state: null, page: null, actions: {created_at: waiting('1').requested_at}};
+  // A handoff-authorized standalone write and an independent one have exactly
+  // the same public journal fields. Both appear as recent book updates.
+  const rows = [
+    {...base, action_no: 31, table_name: 'reader_figures'},
+    {...base, action_no: 32, table_name: 'reader_checks'},
+    {...base, action_no: 33, table_name: 'reader_plans'},
+  ];
+  const index = indexSections([section]);
+  assert.deepEqual(sessionWrites(rows, 'current', index), []);
+  assert.deepEqual(recentBookWrites(rows, 'current', index), [
+    {action: 31, labels: ['Figure · 1.1'], undoable: false},
+    {action: 32, labels: ['Quick check · 1.1'], undoable: false},
+    {action: 33, labels: ['Crash plan'], undoable: false},
+  ]);
+  const reply = {...base, action_no: 31, table_name: 'reader_turns', turn_state: 'answered'};
+  assert.deepEqual(recentBookWrites([...rows, reply], 'current', index).map(write => write.action), [32, 33]);
+});
+
+test('the SQL connector fixture retains current-handoff and independent standalone writes with their real journal boundary', async () => {
+  const {fakeReaderConnector} = await import('../e2e/reader/ask-connector.ts');
+  const connector = fakeReaderConnector('book', section.id, 'elsewhere');
+  try {
+    let route;
+    await connector.install({route: async (_path, handler) => {route = handler;}});
+    const request = (rest, body) => route({
+      request: () => ({url: () => 'https://example.invalid/rest/v1/' + rest, postDataJSON: () => body,
+        headers: () => ({}), method: () => body ? 'POST' : 'GET'}),
+      fulfill: async response => response.json, fallback: async () => assert.fail('Unexpected fixture route'),
+    });
+    await request('rpc/reader_handoff_command', {p: {operation: 'start', sourceId: 'book'}});
+    connector.attach();
+    connector.standaloneWrite('reader_figures', connector.code);
+    connector.standaloneWrite('reader_checks');
+    assert.throws(() => connector.standaloneWrite('reader_plans', 'invalid-code'), /handoff unavailable/);
+    const standalone = await request('action_changes?actions.tool=eq.study');
+    assert.equal(standalone.length, 2);
+    assert.ok(standalone.every(row => row.handoff === null));
+    const index = indexSections([section]);
+    assert.deepEqual(sessionWrites(standalone, 'handoff', index), []);
+    assert.deepEqual(recentBookWrites(standalone, 'handoff', index).map(write => write.labels), [['Figure · 1.1'], ['Quick check']]);
+
+    const command = newAsk('book', passage, 'Explain this passage.', 'turn');
+    await request('rpc/reader_handoff_ask', {p: command, p_intent: 'explain'});
+    connector.reply('turn');
+    const journal = await request('action_changes?actions.tool=eq.study');
+    const reply = sessionWrites(journal, 'handoff', index).find(write => write.labels.some(label => label.startsWith('Answer pinned')));
+    assert.deepEqual(reply.labels, ['Answer pinned to p. 6', 'Figure · 1.1', 'Quick check · 1.1']);
+    assert.deepEqual(recentBookWrites(journal, 'handoff', index).map(write => write.labels), [['Figure · 1.1'], ['Quick check']]);
+  } finally {connector.close();}
 });
 
 test('Library coverage follows writes and undo across both generated layers', () => {

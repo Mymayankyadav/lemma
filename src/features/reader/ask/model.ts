@@ -6,6 +6,8 @@ export const POLL_MS = 3000;
 export const QUESTION_LIMIT = 4000;
 export const QUOTE_LIMIT = 500;
 export const CONTEXT_LIMIT = 64;
+export const CARD_FRONT_LIMIT = 1500;
+export const CARD_BACK_LIMIT = 3000;
 
 export type Passage = { sectionId: string; layer: ReaderLayer; anchor: ReaderQuoteAnchor; text?: string };
 export type AskIntent = 'question' | 'explain' | 'example' | 'visualise' | 'quiz';
@@ -25,6 +27,10 @@ export const limitText = (text: string, max: number) => Array.from(text).slice(0
 export function canHighlightPassage({text, anchor}: Passage) {
   const length = Math.max(Array.from(text ?? anchor.exact).length, (anchor.end ?? 0) - (anchor.start ?? 0));
   return length <= QUOTE_LIMIT;
+}
+
+export function cardFieldLimits(front: string, back: string) {
+  return {front: Array.from(front.trim()).length > CARD_FRONT_LIMIT, back: Array.from(back.trim()).length > CARD_BACK_LIMIT};
 }
 
 export function sectionPassage(section: ReadingSection, layer: ReaderLayer, page?: number): Passage {

@@ -80,7 +80,7 @@ export async function readCitationPages(owner: string, book: string, signal: Abo
   const pages: CitationPage[] = [];
   const batch = 250;
   for (let offset = 0; ; offset += batch) {
-    const rows = data<CitationPage[]>(await db.from('source_pages').select('page,body').eq('user_id', owner)
+    const rows = data<CitationPage[]>(await db.from('source_pages').select('page,label,body').eq('user_id', owner)
       .eq('source_id', book).order('page').range(offset, offset + batch - 1).abortSignal(signal));
     pages.push(...rows);
     if (rows.length < batch) return pages;

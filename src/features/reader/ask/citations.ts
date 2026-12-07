@@ -1,16 +1,27 @@
 import {LemmaError} from '../../../data/api';
 import {MAX_PAGE_CHARS} from '../../../pdf/text-source';
 import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
-import {parseReaderDocument} from '../../../reader/doc';
+import {parseReaderDocument, parseReaderPdf} from '../../../reader/doc';
 import {indexOriginal, nativePageTarget, textPageTargets} from '../shared/documentModel';
 import type {LiveReadingBook} from '../shared/liveReader';
 import type {ReadingTarget} from '../shared/readingModel';
+import {textParts} from '../shared/readingContent';
 
-export type CitationPage = {page: number; body: string};
+export type CitationPage = {page: number; label?: string | null; body: string};
 
 /** Resolve virtual pages against the same whole-document block IDs as Original. */
 export async function textCitationTargets(book: LiveReadingBook, pages: readonly CitationPage[], originalFile?: Blob) {
   const outline = book.source.outline ?? [];
+  if (book.pdf && !book.source.storage_path) {
+    const document = await parseReaderPdf({pages: pages.map(page => ({...page, label: page.label ?? String(page.page)})),
+      pageCount: book.pageCount ?? pages.at(-1)?.page ?? 0, outline, hasText: book.source.has_text});
+    const indexed = indexOriginal(document, book.sections);
+    const targets = new Map<number, ReadingTarget>();
+    for (const [sectionId, section] of indexed.originals) for (const {block} of textParts(section.blocks)) {
+      if (block.page && !targets.has(block.page)) targets.set(block.page, {sectionId, anchor: block.id});
+    }
+    return targets;
+  }
   const starts = new Set(outline.map(item => item.page));
   const body = pages.map((page, index) => {
     const previous = pages[index - 1];

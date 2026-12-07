@@ -1,12 +1,13 @@
 import type { ReadingSection, SectionIndex } from '../shared/readingModel';
 import LibraryPreparationLink from '../library/LibraryPreparationLink';
-import { sessionWrites } from './activity';
+import { recentBookWrites, sessionWrites } from './activity';
 import type { ReadAlong } from './useReadAlong';
 
 export default function ReadAlongPanel({ sharing, index, section }: { sharing: ReadAlong; index: SectionIndex; section: ReadingSection }) {
   const { handoff, phase, busy } = sharing;
   const following = index.byId.get(handoff?.sectionId ?? '') ?? section;
   const writes = handoff ? sessionWrites(sharing.activity, handoff.id, index) : [];
+  const recent = handoff ? recentBookWrites(sharing.activity, handoff.id, index) : [];
   let status = 'Read along in your Claude chat.';
   if (busy === 'start') status = 'Starting read-along…';
   else if (sharing.restoring) status = 'Checking sharing…';
@@ -25,15 +26,22 @@ export default function ReadAlongPanel({ sharing, index, section }: { sharing: R
       <strong>{following.label && `${following.label} · `}{following.title}</strong>
     </div>}
     {handoff && phase !== 'waiting' && <div className="reader-session-writes">
-      <h3>Written in this session</h3>
-      {sharing.activityError ? <p role="status">Could not load the session’s writes.</p> : writes.length === 0 ?
-        <p className="reader-support">Nothing written yet.</p> : <ul>{writes.map(write => <li key={write.action}>
+      <h3>Book updates</h3>
+      {sharing.activityError ? <p role="status">Could not load the session’s writes.</p> : writes.length + recent.length === 0 ?
+        <p className="reader-support">Nothing written yet.</p> : <>
+        {writes.length > 0 && <><h4>Written in this session</h4><ul aria-label="Writes from this chat">{writes.map(write => <li key={write.action}>
           <span>{write.labels.join(' · ')}</span>
           {write.undoable && <button type="button" className="reader-text-button" disabled={sharing.undoing !== undefined}
             aria-label={`Undo ${write.labels.join(' and ')}`} onClick={() => { void sharing.undo(write.action); }}>
             {sharing.undoing === write.action ? 'Undoing…' : 'Undo'}
           </button>}
-        </li>)}</ul>}
+        </li>)}</ul></>}
+        {recent.length > 0 && <>
+          <h4>Recent figures, checks and plans</h4>
+          <p className="reader-support">These updates may come from this chat or another Claude chat.</p>
+          <ul aria-label="Recent book updates">{recent.map(write => <li key={write.action}><span>{write.labels.join(' · ')}</span></li>)}</ul>
+        </>}
+      </>}
       <LibraryPreparationLink book={handoff.sourceId}/>
     </div>}
     {sharing.error && <p role="alert">{sharing.error}</p>}

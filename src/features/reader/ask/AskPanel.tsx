@@ -62,9 +62,13 @@ export default function AskPanel({ owner, book, index, section, pdf, ask, attach
   ask: PassageAsk; attached: boolean; edit: (edit: EditPassage) => void;
 }) {
   const inputId = useId();
-  const [draft, setDraft] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const passage = ask.pinned;
   const currentKey = passage ? passageKey(passage) : null;
+  const draft = currentKey ? drafts[currentKey] ?? '' : '';
+  const setDraft = (value: string) => {
+    if (currentKey) setDrafts(previous => ({...previous, [currentKey]: value}));
+  };
   const turns = (currentKey && ask.threads.get(currentKey)?.turns) || [];
   const needsPages = !pdf && turns.some(turn => turn.answer_refs.some(ref => ref.kind === 'page'));
   const pages = useQuery({
@@ -88,7 +92,7 @@ export default function AskPanel({ owner, book, index, section, pdf, ask, attach
       </div>
       {otherThreads.length > 0 && <details className="reader-thread-list"><summary>Other passage conversations</summary>
         {otherThreads.map(([key, thread]) => <button key={key} type="button" className="reader-control"
-          onClick={() => { setDraft(''); ask.pin(thread.passage); }}>
+          onClick={() => ask.pin(thread.passage)}>
           {LAYER_TITLE[thread.passage.layer]}{thread.passage.anchor.page && ` · p. ${thread.passage.anchor.page}`} · {thread.passage.anchor.exact}
         </button>)}
       </details>}
