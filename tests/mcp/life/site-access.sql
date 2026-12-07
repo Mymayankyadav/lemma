@@ -91,6 +91,10 @@ select life_test.ok(public.life_record_phone_result(f.owner,f.phone_session,:'ne
   2,decode(repeat('aa',32),'hex'),decode('3006020101020102','hex')),
   'records a signed never-ask refusal without inserting a grant') from site_access_test f cross join site_access_authority a;
 reset role;
+select life_test.ok((select r.answer = jsonb_build_object('request_id',f.never_ask_request,'status','refused','reason','never-ask')
+  and r.answered_at is not null from lemma_life.site_access_requests r join site_access_test f
+  on (r.user_id,r.request_id) = (f.owner,f.never_ask_request)),
+  'regression: a signed refusal commits its terminal answer without PL/pgSQL name ambiguity');
 grant select on site_access_authority to service_role;
 
 create temp table site_access_signed_result as

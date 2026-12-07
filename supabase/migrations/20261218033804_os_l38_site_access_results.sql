@@ -76,8 +76,8 @@ returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   request lemma_life.site_access_requests;
   revocation lemma_life.site_access_revocations;
-  answer jsonb := new.payload;
-  granted boolean := new.outcome = 'done' and answer->>'status' = 'granted';
+  site_answer jsonb := new.payload;
+  granted boolean := new.outcome = 'done' and site_answer->>'status' = 'granted';
   phone uuid;
 begin
   select * into request from lemma_life.site_access_requests r
@@ -96,7 +96,7 @@ begin
   if not found then raise exception 'A claimed site access command is required' using errcode = '42501'; end if;
 
   if revocation.command_id is not null then
-    if new.outcome <> 'done' or answer is distinct from jsonb_build_object('operation_id',revocation.id,'status','revoked')
+    if new.outcome <> 'done' or site_answer is distinct from jsonb_build_object('operation_id',revocation.id,'status','revoked')
       or revocation.confirmed_at is not null then raise exception 'Invalid site access revoke result' using errcode = '22023'; end if;
     update lemma_life.site_access_revocations r set confirmed_at = greatest(r.revoked_at,new.completed_at),
       result_sha256 = new.result_sha256, signature = new.signature
@@ -104,25 +104,25 @@ begin
     return null;
   end if;
 
-  if answer->>'request_id' is distinct from request.request_id::text or request.answer is not null then
+  if site_answer->>'request_id' is distinct from request.request_id::text or request.answer is not null then
     raise exception 'Invalid site access request result' using errcode = '22023';
   end if;
   if granted then
-    if not lemma_life.mirror_verified_site_grant(request,phone,answer,new.completed_at) then
+    if not lemma_life.mirror_verified_site_grant(request,phone,site_answer,new.completed_at) then
       raise exception 'Site grant does not match its request or enrolled phone' using errcode = '42501';
     end if;
-    answer := answer - array['proof','_site_grant_authority'];
-  elsif new.outcome <> 'refused' or answer->>'status' is distinct from 'refused'
-    or (answer->>'reason' in ('declined','timeout','never-ask','invalid')) is not true
-    or answer - array['request_id','status','reason'] <> '{}'::jsonb then
+    site_answer := site_answer - array['proof','_site_grant_authority'];
+  elsif new.outcome <> 'refused' or site_answer->>'status' is distinct from 'refused'
+    or (site_answer->>'reason' in ('declined','timeout','never-ask','invalid')) is not true
+    or site_answer - array['request_id','status','reason'] <> '{}'::jsonb then
     raise exception 'Invalid site access refusal' using errcode = '22023';
   end if;
-  update lemma_life.site_access_requests r set answer = record_site_access_result.answer,answered_at = greatest(r.requested_at,new.completed_at)
+  update lemma_life.site_access_requests r set answer = site_answer,answered_at = greatest(r.requested_at,new.completed_at)
     where (r.user_id,r.command_id) = (new.user_id,new.command_id);
   insert into lemma_life.site_access_audit(user_id,client_id,session_id,operation,outcome,origin,source,tool,summary,level,duration)
     values (new.user_id,request.client_id,request.session_id,case when granted then 'grant' else 'refusal' end,
       case when granted then 'allowed' else 'refused' end,request.origin,'phone','browser_request_site',
-      case when granted then 'Granted site access' else 'Refused site access' end,answer->>'level',answer->>'duration');
+      case when granted then 'Granted site access' else 'Refused site access' end,site_answer->>'level',site_answer->>'duration');
   return null;
 end
 $$;
