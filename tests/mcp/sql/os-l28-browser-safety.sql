@@ -264,13 +264,15 @@ do $$
 declare
   request uuid := gen_random_uuid();
   other_enrollment uuid := (select (receipt->>'enrollment_id')::uuid from safety_approval where kind = 'other');
-  marker jsonb := jsonb_set(pg_temp.safety_approval_marker('code'),'{approval,enrollment_id}',to_jsonb(other_enrollment::text));
-  payload jsonb := jsonb_build_object('kind','steps','results','[{"step_index":0,"outcome":"filled"}]'::jsonb,
-    'audit',jsonb_build_array('{"step_index":0,"event":"code_filled","origin":"https://catalogue.invalid"}'::jsonb,marker));
+  marker jsonb;
+  payload jsonb;
 begin
   perform pg_temp.safety_snapshot();
   perform life_test.ok(pg_temp.safety_begin('drive',request,
     '{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"}') ? 'command','queue a device-binding regression');
+  marker := jsonb_set(pg_temp.safety_approval_marker('code'),'{approval,enrollment_id}',to_jsonb(other_enrollment::text));
+  payload := jsonb_build_object('kind','steps','results','[{"step_index":0,"outcome":"filled"}]'::jsonb,
+    'audit',jsonb_build_array('{"step_index":0,"event":"code_filled","origin":"https://catalogue.invalid"}'::jsonb,marker));
   perform life_test.ok(not pg_temp.complete_safety(request,'done',
     jsonb_set(payload,'{audit,1}',jsonb_set(pg_temp.safety_approval_marker('code'),'{approval,issued_at_ms}','0'))),
     'a per-use signature predating its queued command cannot enter the journal');
@@ -341,14 +343,14 @@ declare
 begin
   foreach status in array array['paused','stale_ref','refused','handed_over','waiting_for_owner'] loop
     request := gen_random_uuid();
-    payload := jsonb_build_object('kind','steps','results','[{"step_index":0,"outcome":"filled"}]'::jsonb,
-      'audit',jsonb_build_array('{"step_index":0,"event":"code_filled","origin":"https://catalogue.invalid"}'::jsonb,
-        pg_temp.safety_approval_marker('code')));
     perform pg_temp.safety_snapshot();
     perform life_test.ok((select public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
       extract(epoch from now()+interval '2 minutes')::bigint,request,'browser_act','act',browser,
       '{"steps":[{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"},{"kind":"click","target_ref":"e1"}]}',20000) ? 'command'
       from safety_sessions where mode = 'drive'),'queue a mixed safety batch');
+    payload := jsonb_build_object('kind','steps','results','[{"step_index":0,"outcome":"filled"}]'::jsonb,
+      'audit',jsonb_build_array('{"step_index":0,"event":"code_filled","origin":"https://catalogue.invalid"}'::jsonb,
+        pg_temp.safety_approval_marker('code')));
     perform life_test.ok(pg_temp.complete_safety(request,status,payload),'post an interrupted signed prefix');
     perform life_test.ok(pg_temp.safety_release(request)->>'code' = status,'retain the coarse interruption result');
     perform life_test.ok(exists (select 1 from lemma_life.mcp_browser_safety_receipts where request_key = request
@@ -391,13 +393,14 @@ $$;
 do $$
 declare
   request uuid := gen_random_uuid();
-  payload jsonb := jsonb_build_object('kind','steps','results','[{"step_index":0,"outcome":"filled"}]'::jsonb,
-    'audit',jsonb_build_array('{"step_index":0,"event":"code_filled","origin":"https://catalogue.invalid"}'::jsonb,
-      pg_temp.safety_approval_marker('code')));
+  payload jsonb;
 begin
   perform pg_temp.safety_snapshot();
   perform life_test.ok(pg_temp.safety_begin('drive',request,
     '{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"}') ? 'command','queue the safety write boundary case');
+  payload := jsonb_build_object('kind','steps','results','[{"step_index":0,"outcome":"filled"}]'::jsonb,
+    'audit',jsonb_build_array('{"step_index":0,"event":"code_filled","origin":"https://catalogue.invalid"}'::jsonb,
+      pg_temp.safety_approval_marker('code')));
   perform life_test.ok(pg_temp.complete_safety(request,'done',payload,true),'stage a result without an owner audit');
   perform life_test.ok(pg_temp.safety_release(request) = '{"code":"refused"}','release requires the atomic journal');
   perform life_test.ok(not exists (select 1 from lemma_life.mcp_browser_safety_receipts
