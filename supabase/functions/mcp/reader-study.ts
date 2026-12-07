@@ -1,6 +1,6 @@
 import { isReaderId, readerCode, READER_DATA_OPERATIONS } from '../_shared/reader-connector.ts'
 import type { Context } from './db.ts'
-import { validateReaderFigure } from './reader-figure.ts'
+import { readerFigureSizeError, validateReaderFigure } from './reader-figure.ts'
 import type { StudyInput } from './tools/study.ts'
 
 const MAX_COMMAND_BYTES = 250_000
@@ -47,14 +47,14 @@ export async function writeReaderData(c: Context, input: StudyInput, connectorHa
     }
   }
   if (cmd.resource === 'reader_figures' && (cmd.operation === 'create' || Object.hasOwn(patch, 'spec'))) {
-    validateReaderFigure(patch.spec, 'spec')
+    patch.spec = validateReaderFigure(patch.spec, 'spec')
   }
   const { data, error } = await c.db.rpc('reader_connector_write', {
     p_owner: c.userId, p_source: input.client ?? 'claude', p_connector_hash: connectorHash,
     p_code: handoff === undefined ? null : readerCode(handoff), p_command: { ...cmd, patch },
   })
   if (error?.code === '23514' && error.message.includes('reader_figures_spec_check')) {
-    throw Error('spec $: The figure exceeds the reader storage limit.')
+    throw readerFigureSizeError('spec')
   }
   if (error) throw Error(error.code === '42501' ? 'Reader or handoff is unavailable.' : error.message)
   return data

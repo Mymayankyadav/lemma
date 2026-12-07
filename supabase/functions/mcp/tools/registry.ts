@@ -124,6 +124,7 @@ export async function registeredResources(c:Context,reader=false):Promise<string
     answer:'one option for mcq, distinct options for msq, or free text for short',explanation:'string',anchor:'quote anchor'},
    planBlock:{id:'string',title:'string',section_ids:'UUIDs',minutes:'positive integer',
     state:'todo|doing|done|skipped',check_id:'optional UUID'},
+   figureLimit:{bytes:65536,measure:'UTF-8 bytes of PostgreSQL jsonb::text, including separator spaces',appliesTo:['spec','figure']},
    figureV1:readerFigureSchema}
  }: {})});
 }

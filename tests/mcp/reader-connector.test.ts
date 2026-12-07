@@ -89,6 +89,8 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
   assert.deepEqual(discover.commands.reader_turns, ['claim','renew','reply'])
   assert.equal(discover.question.options, '2–8 distinct nonempty strings for every kind')
   assert.ok(discover.figureV1.$defs)
+  assert.deepEqual(discover.figureLimit, { bytes: 65536,
+    measure: 'UTF-8 bytes of PostgreSQL jsonb::text, including separator spaces', appliesTo: ['spec', 'figure'] })
   assert.equal(result(await on.tool('get', { what: 'reader_section', id: section, layer: 'crash' })).layer, 'crash')
   assert.equal(result(await on.tool('get', { what: 'reader_next', id: code })).event.id, turn)
   const study = (resource: string, operation: string, expectedVersion: number, patch: object, id?: string) => ({ command: {

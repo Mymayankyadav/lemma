@@ -4,6 +4,7 @@ import figures from '../../../contracts/v2/reader-figure.fixtures.json'
 import { READER_WAIT_MS, READER_WINDOW_MINUTES } from '../../../supabase/functions/_shared/reader-connector'
 import { readerConnector } from '../../../supabase/functions/mcp/reader-connector'
 import type { Context } from '../../../supabase/functions/mcp/db'
+import { readerJsonbByteLength } from '../../../supabase/functions/mcp/reader-figure'
 import { readReader, READER_READS } from '../../../supabase/functions/mcp/reader-read'
 import type { StudyInput } from '../../../supabase/functions/mcp/tools/study'
 
@@ -149,4 +150,65 @@ describe('reader MCP commands', () => {
     await expect(connector.write(command('reader_turns', 'reply', { handoff: code, answer: 'An example.', refs: cites, figure: spec }, record))).rejects.toThrow(`figure ${field}:`)
     expect(rpc).not.toHaveBeenCalled()
   })
+})
+
+describe('reader figure JSONB storage size', () => {
+  it('counts separator spaces, escaped characters, and UTF-8 bytes', () => {
+    const title = 'é😀 "quoted", \\ path: \t\n\r\b\f\u001f \u2028\u2029 1e+22'
+    const stored = String.raw`{"title": "é😀 \"quoted\", \\ path: \t\n\r\b\f\u001f ${'\u2028\u2029'} 1e+22", "shapes": [{}, [], null, false]}`
+    expect(readerJsonbByteLength({ title, shapes: [{}, [], null, false] })).toBe(Buffer.byteLength(stored))
+  })
+
+  it('counts numeric exponent notation in PostgreSQL decimal form', () => {
+    const numbers = [1.25e21, -1.2e-7, Number.MIN_VALUE, Number.MAX_VALUE, -0]
+    const stored = `[125${'0'.repeat(19)}, -0.00000012, 0.${'0'.repeat(323)}5, 17976931348623157${'0'.repeat(292)}, 0]`
+    expect(readerJsonbByteLength(numbers)).toBe(Buffer.byteLength(stored))
+  })
+
+  const vertices = (count: number) => Array.from({ length: count }, (_, i) => ({
+    kind: 'xy', x: String(i % 2).padEnd(490, ' '), y: String(+(i % 3 === 2)),
+  }))
+  const exact = {
+    version: 1, title: 'Polygon example',
+    // PostgreSQL octet_length(spec::text) is 65536 with this padding.
+    description: 'Two polygons.  "Café" \\ 🧮\t\n\r\b\f\u0001 \\u0000: ' + 'x'.repeat(130),
+    view_box: { x_min: '-2', x_max: '2', y_min: '-2', y_max: '2' },
+    elements: [
+      { kind: 'polygon', id: 'first', vertices: vertices(100) },
+      { kind: 'polygon', id: 'second', vertices: vertices(24) },
+    ],
+  }
+  const overLimit = { ...exact, description: exact.description + 'x' }
+  const overCompactLimit = { ...exact, description: exact.description + '🧮'.repeat(300) }
+
+  it.each([
+    ['reader_figures', 'create', 'spec', undefined],
+    ['reader_figures', 'update', 'spec', record],
+    ['reader_turns', 'reply', 'figure', record],
+  ] as const)('checks JSONB storage for %s %s before SQL', async (resource, operation, field, target) => {
+    const { connector, rpc } = setup()
+    const patch = field === 'figure'
+      ? { handoff: code, answer: 'An example.', refs: cites }
+      : { source_id: book, section_id: section }
+    const write = (spec: unknown) => connector.write(command(resource, operation, { ...patch, [field]: spec }, target))
+    const limitError = `${field} $: The figure exceeds the 65536-byte JSONB storage limit.`
+
+    await expect(write(overLimit)).rejects.toThrow(limitError)
+    await expect(write(overCompactLimit)).rejects.toThrow(limitError)
+    expect(rpc).not.toHaveBeenCalled()
+
+    await write(exact)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(rpc.mock.calls[0][1].p_command).toMatchObject({ patch: { [field]: exact } })
+  })
+
+  it.each([['NUL', '\u0000'], ['unpaired high surrogate', '\uD800'], ['unpaired low surrogate', '\uDC00']])(
+    'rejects JSONB-incompatible %s text before SQL', async (_name, character) => {
+      const { connector, rpc } = setup()
+      const spec = { ...figures.valid[0], description: `Example ${character}` }
+      await expect(connector.write(command('reader_figures', 'create', { source_id: book, spec })))
+        .rejects.toThrow('spec $: JSONB text cannot contain NUL characters or unpaired surrogates.')
+      expect(rpc).not.toHaveBeenCalled()
+    },
+  )
 })
