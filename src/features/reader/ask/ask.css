@@ -1,6 +1,6 @@
 .reader-passage-actions,
 .reader-passage-notice {
-  z-index: 3;
+  z-index: calc(var(--v7-z-base) + 3);
   inset: auto 12px calc(78px + env(safe-area-inset-bottom)) 12px;
   width: fit-content;
   max-width: calc(100% - 24px);
@@ -32,9 +32,11 @@
 .reader-passage-actions button:disabled { opacity: .5; cursor: default; }
 .reader-passage-action-status { flex-basis: 100%; margin: 0; padding: 4px 10px; font-size: var(--v7-type-supporting); }
 
-.reader-passage-actions button:not(:disabled):hover,
-.reader-thread-list button:hover {
-  background: var(--v7-role-state-hover);
+@media (hover: hover) {
+  .reader-passage-actions button:not(:disabled):hover,
+  .reader-thread-list button:hover {
+    background: var(--v7-role-state-hover);
+  }
 }
 
 .reader-passage-notice { padding: 8px 14px; pointer-events: none; }
@@ -130,7 +132,9 @@
   background: var(--v7-role-action-bg);
   color: var(--v7-role-text-on-action);
 }
-.reader-frame .reader-ask-primary:not(:disabled):hover { background: var(--v7-role-action-hover); }
+@media (hover: hover) {
+  .reader-frame .reader-ask-primary:not(:disabled):hover { background: var(--v7-role-action-hover); }
+}
 
 .reader-frame .reader-share-toggle[data-connected] { color: var(--reader-active); }
 .reader-sharing, .reader-passage-editor { display: grid; gap: var(--v7-space-3); }
