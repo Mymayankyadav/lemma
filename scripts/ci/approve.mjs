@@ -18,6 +18,7 @@
 // `Order: <id> · Head: <sha> · Agent: codex-<id>` or `claude-<id>`), from an order-reviewer issue in lemma-control, by an agent with no
 // `Agent:` commit trailer in the PR, one per order; 2 for a task with lock: true, else 1; the PR carries the `ready`
 // label and no `hold` label. Legacy N-items that are not on the board keep the rules above until Control retires them.
+// v4.2: an `incident #<n>` fix PR also counts an order-signed approval (same checks as for a task), besides the v3 form.
 // ALL_OPEN=1 (ci.yml, after a green main) evaluates every open PR labelled needs-review, oldest first, so approvals that
 // arrived during an S0 freeze are not left waiting for a new comment or check.
 // `rules:` PRs, reverts and calibration PRs are never merged here. The script reads everything through the API from
@@ -66,9 +67,11 @@ export function evaluateMerge(ctx) {
   const comments = forHead(ctx.comments, pr.headSha);
   const v = effectiveVerdicts({ comments, headAt, headSha: pr.headSha, sessions: ctx.sessions || {}, now });
   const standing = [...v.byAgent.values()];
-  const approvals = task
-    ? orderApprovals({ standing, head: pr.headSha, orders: ctx.orders, trailers: ctx.trailers }).filter((x) => x.key !== authorKey)
-    : standing.filter((x) => x.kind === 'approve' && x.key !== authorKey && x.format !== 'order');
+  const signed = () => orderApprovals({ standing, head: pr.headSha, orders: ctx.orders, trailers: ctx.trailers }).filter((x) => x.key !== authorKey);
+  const legacyApprovals = standing.filter((x) => x.kind === 'approve' && x.key !== authorKey && x.format !== 'order');
+  // v4.2 (Mayank, 7 Dec 2026): an `incident #<n>` fix PR is not on the board, but its reviewer is started by an
+  // order in lemma-control and signs order-style; that approval counts too (#2024 sat approved behind its own S0).
+  const approvals = task ? signed() : kind === 'incident' ? [...signed(), ...legacyApprovals] : legacyApprovals;
   const needed = task?.lock ? 2 : 1;
   const selfApprovals = standing.filter((x) => x.kind === 'approve' && x.key === authorKey);
   const changes = standing.filter((x) => x.kind === 'changes');
@@ -144,7 +147,7 @@ async function loadContext(number) {
   let orders = new Set();
   let trailers = new Set();
   try { board = await loadBoard(); } catch (e) { boardError = e.message; console.log(`::warning::${e.message}`); }
-  if (boardTaskFor(number, pr.title, board)) {
+  if (boardTaskFor(number, pr.title, board) || classifyTitle(pr.title).kind === 'incident') {
     orders = await reviewerOrderIds(api);
     trailers = commitTrailers(await paginate(repoPath(`/pulls/${number}/commits`)));
   }
