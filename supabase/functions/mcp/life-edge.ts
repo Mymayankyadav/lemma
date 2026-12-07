@@ -1,16 +1,19 @@
 import {adminClient} from './db.ts';
-import {callLife} from './life-gateway.ts';
+import {admitLife, callLife, recordLifeDenial, registeredLifeClient} from './life-gateway.ts';
 import {serveLife} from './life-profile.ts';
 import {relayBrowser, requestLifeAccess, type NotifyLifeAccess} from './browser-relay.ts';
 import {lookup, lookupStatus, lookupCancel, accessWithSources} from './lookup.ts';
 
 const notifyLifeAccess: NotifyLifeAccess = async (owner,requestId,signal) => {
   const secret = Deno.env.get('PUSH_SHARED_SECRET');
-  if (!secret) return;
-  await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/push',{
+  if (!secret) return false;
+  const response = await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/push',{
     method:'POST',headers:{'Content-Type':'application/json','X-Push-Secret':secret},
     body:JSON.stringify({lifeAccess:{owner,requestId}}),signal:AbortSignal.any([signal,AbortSignal.timeout(4_000)]),
   });
+  if (!response.ok) return false;
+  const delivery: {sent?: unknown} | null = await response.json().catch(() => null);
+  return typeof delivery?.sent === 'number' && delivery.sent > 0;
 };
 
 export function serveLifeEdge(req: Request): Response | Promise<Response> {
@@ -27,7 +30,11 @@ export function serveLifeEdge(req: Request): Response | Promise<Response> {
       const {data, error} = await db.auth.getClaims(token);
       return error ? null : data?.claims;
     },
-    task: (caller,key,op,id,signal) => op === 'cancel' ? lookupCancel(db,caller,key,id,signal) : lookupStatus(db,caller,key,id,signal),
+    registered: (...args) => registeredLifeClient(db, ...args),
+    admit: (...args) => admitLife(db, ...args),
+    recordDenial: (...args) => recordLifeDenial(db, ...args),
+    task: (caller,key,op,id,signal) => op === 'cancel' ? lookupCancel(db,caller,key,id,signal,true) :
+      lookupStatus(db,caller,key,id,signal,op === 'get' ? 'task_get' : 'task_update'),
     async call(caller,key,tool,args,signal) {
       if (tool === 'lookup') return lookup(db,caller,key,args,signal,undefined,notifyLifeAccess);
       if (tool === 'access' && args.op === 'status') {

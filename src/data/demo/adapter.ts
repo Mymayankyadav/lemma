@@ -1721,8 +1721,9 @@ export class DemoAdapter implements LemmaApi {
       const {todayCardFromSnapshot}=await import('../money/value');
       return todayCardFromSnapshot(await getDemoMoneyApi().snapshot());
     })():undefined;
+    const life=isFlagOn('life')?(await import('../life/today')).exampleLifeToday():undefined;
     return {
-      exam, money,
+      exam, money, life,
       resume:
         p && cp
           ? {

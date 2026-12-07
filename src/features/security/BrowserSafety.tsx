@@ -31,7 +31,8 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
 
   function setFill(targetKind: 'group' | 'site', target: string, action: RuleAction, prior: boolean, enabled: boolean) {
     if (!revision) return;
-    changeRule.mutate({prior: prior ? 'passkey' : 'blocked', change: {
+    const priorDecision = prior ? 'passkey' : 'blocked';
+    changeRule.mutate({effectivePrior: priorDecision, scopedPrior: priorDecision, change: {
       targetKind, target, action, decision: enabled ? 'passkey' : 'blocked', scope: 'permanent', revision, sessionId: null,
     }});
   }

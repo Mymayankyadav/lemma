@@ -102,6 +102,55 @@ test('select forwards an opaque option reference through the supervised phone re
   assert.deepEqual(result,{code:'stale_ref'});
 });
 
+test('History signatures and the releasing transaction enforce the requested entry limit', async () => {
+  const command = {...attach,kind:'history',session_id:session,args:{limit:1}};
+  assert.equal(validDeviceCommand(command),true);
+  const pair = generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const spki = pair.publicKey.export({format:'der',type:'spki'});
+  const authority = {command,keyId:createHash('sha256').update(spki).digest('hex'),
+    publicKey:ECDH.convertKey(spki.subarray(-65),'prime256v1',undefined,'hex','compressed')};
+  const uuidBytes = id => Buffer.from(id.replaceAll('-',''),'hex');
+  const prefix = Buffer.concat([
+    Buffer.from('lemma.a5.local\0','ascii'),Buffer.of(1,1,0,0,0,120),
+    Buffer.from('lemma.device-result.v1\0','ascii'),uuidBytes(caller.owner),uuidBytes(command.device_id),
+    uuidBytes(command.command_id),Buffer.of(1),uuidBytes(command.session_id),
+  ]);
+  for (const count of [0,1,2]) {
+    const wire = {...results.valid[0],command_id:command.command_id,outcome:'done',payload:{kind:'history',
+      items:Array.from({length:count},(_,index) => ({tab_ref:`history-${index}`,title:`Public page ${index}`}))}};
+    assert.equal(validDeviceResult(wire),true,'each reply fits the shared wire schema');
+    const exact = JSON.stringify(wire);
+    const signature = sign('sha256',Buffer.concat([prefix,createHash('sha256').update(exact).digest()]),pair.privateKey).toString('base64');
+    const verified = await verifyPhoneResult(caller.owner,authority,exact,signature);
+    const accepted = count <= command.args.limit;
+    assert.equal(verified !== null,accepted);
+    if (accepted) assert.deepEqual(verified.payload,wire.payload);
+
+    const requestKey = crypto.randomUUID();
+    const calls = [];
+    const releases = [];
+    const db = {async rpc(name,args) {
+      calls.push(name);
+      if (name === 'life_browser_begin') {
+        assert.deepEqual(args.p_args,{limit:1});
+        return {data:{command},error:null};
+      }
+      if (name === 'life_browser_poll') return {data:{state:'result',result:wire},error:null};
+      assert.equal(name,'life_browser_release');
+      assert.equal(args.p_request_key,requestKey);
+      assert.equal(args.p_valid,accepted);
+      assert.equal(args.p_completed_at,accepted ? wire.completed_at : null);
+      releases.push(args);
+      return {data:accepted ? {value:{status:'done',payload:wire.payload}} : {code:'refused'},error:null};
+    }};
+    const response = await relayBrowser(db,caller,requestKey,'browser_read',{op:'history',session,limit:1},
+      new AbortController().signal,{now:()=>0,wait:async()=>{assert.fail('a completed reply needs no wait');}});
+    assert.deepEqual(calls,['life_browser_begin','life_browser_poll','life_browser_release']);
+    assert.equal(releases.length,1);
+    assert.deepEqual(response,accepted ? {value:{status:'done',payload:wire.payload,untrusted:true}} : {code:'refused'});
+  }
+});
+
 test('phone outcomes are collected and released through the transaction', async () => {
   for (const outcome of ['done','refused','waiting_for_owner','handed_over','paused','stale_ref']) {
     const {db,seen,tick}=dbFixture({outcome});
@@ -428,6 +477,52 @@ test('waits are bounded for actions and next, and Stop closes the release', asyn
     const {db,tick}=dbFixture(fixture);
     assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps:[{click:'e1'}]},signal,tick),{code});
   }
+});
+
+test('the final cutoff read releases validated terminal results for actions and next', async () => {
+  for (const [tool,args,deadline] of [
+    ['browser_act',{session,steps:[{click:'e1'}]},20_000],
+    ['browser_read',{op:'next',session},25_000],
+  ]) {
+    const command = cmd.valid.find(row => row.kind === (tool === 'browser_act' ? 'act' : 'next')) ??
+      {...attach,kind:'next',session_id:session,args:{}};
+    const template = results.valid.find(row => row.payload.kind === (tool === 'browser_act' ? 'steps' : 'snapshot'));
+    const reply = {...template, command_id: command.command_id, payload: tool === 'browser_act' ? template.payload :
+      {...template.payload,document:{...template.payload.document,session_id:command.session_id}}};
+    for (const arrival of [deadline-250,deadline+250]) {
+      let clock = 0;
+      const polls = [];
+      const tick = {now:()=>clock,wait:async ms=>{clock+=ms;}};
+      const db = {async rpc(name, options) {
+        if (name === 'life_browser_begin') return {data:{command},error:null};
+        if (name === 'life_browser_poll') {
+          polls.push(clock);
+          return {data:clock >= arrival ? {state:'result',result:reply} : {state:'pending'},error:null};
+        }
+        assert.equal(name,'life_browser_release');
+        assert.equal(options.p_valid,true);
+        assert.equal(options.p_completed_at,arrival <= deadline ? reply.completed_at : null);
+        return {data:options.p_completed_at ? {value:{status:'done',payload:reply.payload}} : {code:'needs_phone'},error:null};
+      }};
+      const response = await relayBrowser(db,caller,key,tool,args,signal,tick);
+      assert.deepEqual(polls.slice(-2),[deadline-500,deadline]);
+      assert.equal(tick.now(),deadline);
+      assert.deepEqual(response,arrival <= deadline ?
+        {value:{status:'done',payload:reply.payload,untrusted:true}} : {code:'needs_phone'});
+    }
+  }
+});
+
+test('next returns the audited Core started event without polling the phone', async () => {
+  const value = {status:'done',session:{id:session,state:'active'},events:[{seq:1,kind:'started'}]};
+  const db = {async rpc(name,args) {
+    assert.equal(name,'life_browser_begin');
+    assert.equal(args.p_op,'next');
+    assert.equal(args.p_session,session);
+    return {data:{value},error:null};
+  }};
+  const clock = {now:()=>assert.fail('the relay must not start a phone wait'),wait:async()=>assert.fail('unexpected wait')};
+  assert.deepEqual(await relayBrowser(db,caller,key,'browser_read',{op:'next',session},signal,clock),{value});
 });
 
 test('phone polling aborts an in-flight request at the deadline and discards late replies', async () => {

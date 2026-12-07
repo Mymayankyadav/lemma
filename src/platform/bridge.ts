@@ -1,5 +1,17 @@
 import type {RuleAction, RuleDecision} from '../features/security/rules/model';
 
+export type NativeBrowserSession = {
+  readonly id: string;
+  readonly kind: 'watch' | 'drive';
+  readonly state: 'waiting_for_chat' | 'active' | 'paused' | 'handed_over' | 'ended';
+  readonly task: string;
+  readonly client?: string;
+  readonly endsAt: string;
+};
+export type NativeBrowserSessionsResult =
+  | {readonly ok: true; readonly sessions: readonly NativeBrowserSession[]}
+  | {readonly ok: false; readonly error: string};
+
 export type NativeRuleChange = {target: string; actionClass: RuleAction; decision: RuleDecision; scope: 'all' | 'session'};
 export type NativeRulesGetResult = {
   ok: true;
@@ -11,6 +23,9 @@ export type NativeRulesGetResult = {
 export type NativeRulesSetResult = {
   ok: true;
   applied: number;
+  sessionId?: string;
+  phoneId?: string;
+  policyRevision?: string;
   changes: (NativeRuleChange & {policyEdit?: {statement: string; signatureBase64: string}})[];
 } | {ok: false; error: string};
 
@@ -165,6 +180,7 @@ export interface LemmaLifePlugin {
   browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<
     {readonly ok: true} | {readonly ok: false; readonly error: string}
   >;
+  browserSessions(): Promise<NativeBrowserSessionsResult>;
   setSecureWindow(options: {enabled: boolean}): Promise<{ok: boolean}>;
   confirmAppLock(): Promise<{authenticated: boolean}>;
   rulesGet(): Promise<NativeRulesGetResult>;

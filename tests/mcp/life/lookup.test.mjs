@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fixtures from '../../../contracts/v1/lookup.fixtures.json' with {type:'json'};
 import deviceFixtures from '../../../contracts/v2/device-lookup-command.fixtures.json' with {type:'json'};
-import {lookup,lookupStatus,validLookupInput,validLookupResult,accessWithSources} from '../../../supabase/functions/mcp/lookup.ts';
+import {lookup,lookupStatus,lookupCancel,validLookupInput,validLookupResult,accessWithSources} from '../../../supabase/functions/mcp/lookup.ts';
 
 const caller = {owner:'90000000-0000-4000-8000-000000000001',client:'90000000-0000-4000-8000-000000000002',
   session:'90000000-0000-4000-8000-000000000003',expiresAt:2_000_000_000};
@@ -34,6 +34,37 @@ test('approval timeout, unknown recipe and per-window budget are reported withou
     }};
     assert.deepEqual(await lookup(db,caller,key,args,signal),outcome);
   }
+});
+
+test('automatic Lookup retries a failed wake of the same committed request and confirms success', async () => {
+  const controller = new AbortController();
+  const leases = [true, false, true, false];
+  const rpcCalls = [];
+  const notifications = [];
+  const db = {async rpc(name,params) {
+    rpcCalls.push(name);
+    if (name === 'life_lookup_begin') return {data:{code:'waiting_for_owner',details:{requestId:handle,
+      retryAfterSec:20,notify:leases.shift()}},error:null};
+    assert.equal(name,'life_lookup_notice_delivered');
+    assert.deepEqual(params,{p_owner:caller.owner,p_request:handle});
+    return {data:{recorded:true},error:null};
+  }};
+  async function notify(owner,requestId,observation) {
+    notifications.push([owner,requestId]);
+    if (notifications.length === 1) {
+      assert.equal(observation,controller.signal);
+      controller.abort();
+      throw observation.reason;
+    }
+    return true;
+  }
+  for (const observation of [controller.signal,signal,signal,signal]) {
+    const result = await lookup(db,caller,crypto.randomUUID(),args,observation,undefined,notify);
+    assert.deepEqual(result,{code:'waiting_for_owner',details:{requestId:handle,retryAfterSec:20}});
+  }
+  assert.deepEqual(notifications,[[caller.owner,handle],[caller.owner,handle]]);
+  assert.deepEqual(rpcCalls,['life_lookup_begin','life_lookup_begin','life_lookup_begin',
+    'life_lookup_notice_delivered','life_lookup_begin']);
 });
 
 test('slow lookups keep a task handle and completed website content is enveloped as untrusted', async () => {
@@ -78,6 +109,7 @@ test('a disconnect during lookup release cancels the durable task with the origi
     assert.equal(name,'life_lookup_cancel');
     assert.equal(input.p_request_key,key);
     assert.equal(input.p_task,key);
+    assert.equal(input.p_task_cancel,false);
     return {abortSignal(signal) {
       assert.equal(signal.aborted,false);
       cancelled = true;
@@ -86,6 +118,24 @@ test('a disconnect during lookup release cancels the durable task with the origi
   }};
   await assert.rejects(lookup(db,caller,key,args,controller.signal),{name:'AbortError'});
   assert.equal(cancelled,true);
+});
+
+test('handle status and MCP Tasks use distinct Lookup receipt operations', async () => {
+  const operations = [];
+  const db = {async rpc(name,input) {
+    if (name === 'life_lookup_poll') return {data:{state:'pending'},error:null};
+    if (name === 'life_lookup_release') operations.push(input.p_operation);
+    else {
+      assert.equal(name,'life_lookup_cancel');
+      operations.push(input.p_task_cancel);
+    }
+    return {data:{value:{}},error:null};
+  }};
+  await lookupStatus(db,caller,key,handle,signal);
+  await lookupStatus(db,caller,key,handle,signal,'task_get');
+  await lookupStatus(db,caller,key,handle,signal,'task_update');
+  await lookupCancel(db,caller,key,handle,signal,true);
+  assert.deepEqual(operations,['status','task_get','task_update',true]);
 });
 
 test('the fixed owner-required phone refusal retains a completed needs-you task through polling', async () => {

@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
+import {canonicalZone} from '../../lib/format';
 import {Button, Skeleton} from '../../ui/v7/components';
 import {securityRpc, type AuditFilters, type AuditLine, type BrowserAuditEvent, type Connection} from './data';
 import {exactOrigin} from './origin';
@@ -35,6 +36,10 @@ const steps: Record<string, string> = {
   navigate: 'Opened a page', click: 'Clicked a target', fill_text: 'Entered text', select: 'Selected an option', scroll: 'Scrolled the page',
   secure_fill: 'Requested a secure fill',
 };
+const lookups: Record<string, string> = {
+  request: 'Requested a lookup window', task_get: 'Checked lookup task status',
+  task_update: 'Requested a lookup task update', task_cancel: 'Requested a lookup task cancellation',
+};
 const outcomes: Record<string, string> = {
   served: 'Allowed', done: 'Allowed', allowed: 'Allowed', applied: 'Allowed', denied: 'Blocked', refused: 'Blocked',
   blocked: 'Blocked', waiting_for_owner: 'Waiting for you', handed_over: 'Your turn', paused: 'Paused',
@@ -57,14 +62,14 @@ export function auditText(row: AuditLine) {
     if (title) return {title, site: new URL(row.origin).host};
   }
   const operation = row.operation ?? '';
-  const title = row.tool === 'lookup' && operation === 'request' ? 'Requested a lookup window' :
+  const title = row.tool === 'lookup' ? label(lookups, operation) :
     row.tool === 'access' ? label(access, operation) : row.tool === 'browser_read' ? label(reads, operation) :
     row.tool === 'browser_act' ? label(steps, operation) : undefined;
   return {title: title ?? label(calls, row.tool) ?? 'Checked an AI permission', outcome: label(outcomes, row.outcome) ?? 'Recorded'};
 }
 
 const timeLabel = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
-const timeZone = timeLabel.resolvedOptions().timeZone;
+const timeZone = canonicalZone(timeLabel.resolvedOptions().timeZone);
 
 export function WhatItSaw({connections, generation, demo}: {connections: Connection[]; generation: number; demo: boolean}) {
   const [filters, setFilters] = useState<AuditFilters>({day: '', client: '', kind: ''});

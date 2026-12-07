@@ -104,3 +104,96 @@ select life_test.denies($sql$select public.life_security_audit(
   life_test.id('security-fixture'),'2000-01-02',null,null,p_time_zone => 'Asia/Kolkata')$sql$);
 rollback;
 \echo OS-L14 audit pagination and local day and kind filters passed
+
+begin;
+create temporary table overview_work(owner uuid,client uuid,oauth_id uuid,oauth_session uuid,oauth_expiry bigint,
+  independent uuid,completed_job uuid,cancelled_job uuid,working_job uuid,attached uuid);
+grant select on overview_work to authenticated,service_role;
+do $$
+declare
+  fixture life_test.security_chat;
+  phone constant uuid := '99000000-0000-4000-8000-000000000001';
+  independent constant uuid := '99000000-0000-4000-8000-000000000002';
+  oauth_id uuid;
+  oauth_session uuid;
+  oauth_expiry bigint := extract(epoch from now()+interval '2 minutes')::bigint;
+  app_session uuid;
+  device_key text;
+  lookup_request uuid;
+  drive_request uuid;
+  completed_job uuid;
+  cancelled_job uuid;
+  working_job uuid;
+  attached uuid;
+  result jsonb := '{"outcome":"done","summary":"Overview fixture result"}';
+begin
+  select * into strict fixture from life_test.security_chat;
+  oauth_id := (fixture.chat->>'oauth')::uuid;
+  oauth_session := (fixture.chat->>'session')::uuid;
+  perform life_test.claim('security-fixture');
+  select session_id into strict app_session from life_test.owners where id = fixture.owner;
+  select key_id into strict device_key from public.life_device_keys
+    where (user_id,app_device_id,purpose) = (fixture.owner,phone,'device') and revoked_at is null;
+  with approved as (
+    insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
+      select fixture.owner,(fixture.chat->>'client')::uuid,scope,900,0,now(),now()+interval '10 minutes','approved',clock_timestamp()
+      from unnest(array['life.lookup','life.browser']) s(scope)
+    returning user_id,id,client_id,scope
+  )
+  insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
+    select user_id,id,client_id,scope,0,now(),now()+interval '15 minutes' from approved;
+  insert into public.life_sites(user_id,origin,label) values (fixture.owner,'https://overview.invalid','Overview fixture');
+  perform life_test.ok(public.life_lookup_source_register(phone,'overview-shop','search','overview-fixture',
+    'Overview fixture','https://overview.invalid'),'the fake phone registers a connected Lookup source');
+  lookup_request := (public.life_mcp_request_access(fixture.owner,oauth_id,oauth_session,oauth_expiry,gen_random_uuid(),
+    '{"op":"request","kind":"lookup","sources":["overview-shop"],"minutes":15,"purpose":"Overview fixture"}')#>>'{value,requestId}')::uuid;
+  perform life_test.ok(public.life_phone_decide_access(fixture.owner,phone,lookup_request,true,null),'the phone approves Lookup');
+  completed_job := (public.life_lookup_begin(fixture.owner,oauth_id,oauth_session,oauth_expiry,gen_random_uuid(),
+    'overview-shop','search','[]')->>'taskId')::uuid;
+  cancelled_job := (public.life_lookup_begin(fixture.owner,oauth_id,oauth_session,oauth_expiry,gen_random_uuid(),
+    'overview-shop','search','[]')->>'taskId')::uuid;
+  working_job := (public.life_lookup_begin(fixture.owner,oauth_id,oauth_session,oauth_expiry,gen_random_uuid(),
+    'overview-shop','search','[]')->>'taskId')::uuid;
+  perform life_test.ok(public.life_phone_command(phone,completed_job,1) is not null,'the enrolled phone claims the Lookup');
+  perform life_test.ok(public.life_record_phone_result(fixture.owner,app_session,completed_job,device_key,
+    date_trunc('second',clock_timestamp()),'done',result,2,sha256(convert_to(result::text,'UTF8')),decode('3006020101020102','hex')),
+    'a verified phone result completes the Lookup');
+  perform life_test.ok(public.life_lookup_cancel(fixture.owner,oauth_id,oauth_session,oauth_expiry,gen_random_uuid(),cancelled_job,true)
+    = '{"value":{}}','the chat cancels a different Lookup');
+  perform life_test.ok((select count(*) = 2 from public.life_browser_sessions s
+    where s.user_id = fixture.owner and s.id in (completed_job,cancelled_job) and s.ended_at is null
+      and s.expires_at > clock_timestamp()),'terminal Lookup sessions are still within their polling lifetime');
+
+  drive_request := (public.life_mcp_request_access(fixture.owner,oauth_id,oauth_session,oauth_expiry,gen_random_uuid(),
+    '{"op":"request","kind":"drive","task":"Overview Drive fixture"}')#>>'{value,requestId}')::uuid;
+  insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+    values (fixture.owner,phone,0,'drive','Overview Drive fixture',clock_timestamp()+interval '5 minutes') returning id into attached;
+  perform life_test.ok(public.life_phone_decide_access(fixture.owner,phone,drive_request,true,attached),'the phone approves the chat attachment');
+  insert into overview_work values (fixture.owner,(fixture.chat->>'client')::uuid,oauth_id,oauth_session,oauth_expiry,
+    independent,completed_job,cancelled_job,working_job,attached);
+end
+$$;
+
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(live @> jsonb_build_array(jsonb_build_object('id',independent),jsonb_build_object('id',attached),
+  jsonb_build_object('id',working_job)) and not (live @> jsonb_build_array(jsonb_build_object('id',completed_job)))
+  and not (live @> jsonb_build_array(jsonb_build_object('id',cancelled_job))),
+  'the owner sees independent, attached and working sessions while terminal Lookup work is absent')
+  from overview_work cross join lateral (select public.life_security_overview(owner)->'sessions' as live) s;
+set local role service_role;
+select life_test.ok(public.life_lookup_release(owner,oauth_id,oauth_session,oauth_expiry,gen_random_uuid(),completed_job,
+  public.life_lookup_poll(owner,oauth_id,oauth_session,oauth_expiry,completed_job)->'result',true,'task_get')
+  #>>'{value,wire,summary}' = 'Overview fixture result','the authorized client can still poll its completed result') from overview_work;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_security_connection(owner,client,'revoke'),'the owner revokes the attached connection') from overview_work;
+select life_test.ok(exists (select 1 from public.life_browser_sessions s where (s.user_id,s.id) = (f.owner,f.attached)
+  and s.ended_at is null and s.expires_at > clock_timestamp()),'the revoked attachment has not reached natural expiry') from overview_work f;
+select life_test.ok(live @> jsonb_build_array(jsonb_build_object('id',independent))
+  and not (live @> jsonb_build_array(jsonb_build_object('id',attached)))
+  and not (live @> jsonb_build_array(jsonb_build_object('id',working_job))),
+  'revocation hides attached work while leaving an independent browser session visible')
+  from overview_work cross join lateral (select public.life_security_overview(owner)->'sessions' as live) s;
+rollback;
+\echo OS-L14 live overview filters terminal work and revoked attachments

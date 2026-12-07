@@ -21,9 +21,10 @@ export const readerRegistry = Object.entries(readerResources).map(([resource,sch
 
 export const migrations = new URL('../../../../supabase/migrations/', import.meta.url);
 
-export async function openReaderDb(databaseUrl) {
-  const db = databaseUrl ? await openN191Postgres(databaseUrl) :
-    new (await import(process.env.PGLITE_MODULE || '@electric-sql/pglite')).PGlite();
+export async function openReaderDb(databaseUrl, {connector = false, deferConnector = false} = {}) {
+  const db = databaseUrl ? await openN191Postgres(databaseUrl) : new (await import(process.env.PGLITE_MODULE || '@electric-sql/pglite')).PGlite({
+    extensions: connector ? await import('@electric-sql/pglite/contrib/pgcrypto') : {},
+  });
   const q = async (sql, args = []) => (await db.query(sql, args)).rows;
   const value = async (sql, args = []) => (await q(sql, args))[0]?.value;
   const source = async (owner, project, short) => value(`
@@ -58,16 +59,18 @@ export async function openReaderDb(databaseUrl) {
       create schema extensions;
       create table auth.users(id uuid primary key);
       create function auth.uid() returns uuid language sql as $auth$
-        select nullif(current_setting('test.uid',true),'')::uuid
+        select coalesce((nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid,
+          nullif(current_setting('test.uid',true),'')::uuid)
       $auth$;
       grant usage on schema auth to anon, authenticated, service_role;
       alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
     `);
-    if (db.native) await db.exec('create extension pgcrypto with schema extensions');
+    if (db.native || connector) await db.exec('create extension pgcrypto with schema extensions');
     else await db.exec(`create function extensions.gen_random_bytes(n int) returns bytea language sql
       as $bytes$ select decode(repeat('00',n),'hex') $bytes$`);
     await db.exec(oauthProviderSchemaSql);
     for (const name of (await readdir(migrations)).filter(n => n.endsWith('.sql') && !n.includes('_storage')).sort()) {
+      if (deferConnector && name.includes('_reader_connector_')) continue;
       await db.exec(await readFile(new URL(name, migrations), 'utf8'));
     }
   } catch (error) {

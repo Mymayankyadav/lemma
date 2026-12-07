@@ -44,7 +44,7 @@ export async function waitForPhone<T>(poll: (signal: AbortSignal) => Promise<T |
   return undefined;
 }
 
-export type NotifyLifeAccess = (owner: string, request: string, signal: AbortSignal) => Promise<void>;
+export type NotifyLifeAccess = (owner: string, request: string, signal: AbortSignal) => Promise<boolean>;
 
 export async function requestLifeAccess(db: LifeDatabase, notify: NotifyLifeAccess, caller: OAuthCaller, key: string,
   args: JsonObject, signal: AbortSignal): Promise<LifeCallResult> {
@@ -157,10 +157,21 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
       const refused = lifeOutcome(await lifeRpc(db,'life_browser_release',{...rpc,p_completed_at:null,p_valid:false},signal));
       return secure ? browserCode(refused) : refused;
     }
-    const result = await waitForPhone(async observation => {
+    const poll = async (observation: AbortSignal) => {
       const next = await lifeRpc(db,'life_browser_poll',{p_owner:caller.owner,p_request_key:key},observation);
       return next.state === 'pending' ? undefined : next;
-    },wait,signal,clock);
+    };
+    let result = await waitForPhone(poll,wait,signal,clock);
+    if (result === undefined) {
+      // Sample the committed queue once at cutoff. The phone's command deadline
+      // is fixed in SQL, so this read does not extend the window to submit work.
+      const cutoffRead = AbortSignal.timeout(500);
+      result = await poll(AbortSignal.any([signal,cutoffRead])).catch(error => {
+        signal.throwIfAborted();
+        if (!cutoffRead.aborted) throw error;
+        return undefined;
+      });
+    }
     const observed = result?.state === 'result' ? result.result : undefined;
     const verified = resultForBrowserCommand(command,observed) &&
       await verifySafetyApprovals(db,caller.owner,key,command,observed,signal);

@@ -1,6 +1,33 @@
 // @vitest-environment-options {"url":"https://localhost/lemma/"}
 import {expect,it,vi} from 'vitest';
 
+it('reads the fixed A9 browserSessions result only through the LemmaLife bridge', async () => {
+  const result = {ok:true,sessions:[{id:'browser-session',kind:'drive',state:'paused',task:'Read the sample',
+    client:'Fixture connector',endsAt:'2026-12-06T23:30:00.000Z'}]};
+  const unavailable = {ok:false,error:'unsupported'};
+  const nativePromise = vi.fn().mockResolvedValueOnce(result).mockResolvedValueOnce(unavailable)
+    .mockResolvedValueOnce({ok:true,sessions:[{...result.sessions[0],state:'unknown'}]});
+  const header = {name:'LemmaNative',methods:[{name:'browserSessions',rtype:'promise'}]};
+  vi.stubGlobal('androidBridge',{postMessage:vi.fn()});
+  vi.stubGlobal('Capacitor',{
+    getPlatform:() => 'android',isNativePlatform:() => true,nativePromise,Plugins:{},PluginHeaders:[header],
+  });
+  try {
+    const {platformPort: {life}} = await import('../../../src/platform/port');
+    expect(life.supports('browserSessions')).toBe(false);
+    await expect(life.browserSessions()).resolves.toEqual(unavailable);
+    expect(nativePromise).not.toHaveBeenCalled();
+    header.name = 'LemmaLife';
+    expect(life.supports('browserSessions')).toBe(true);
+    await expect(life.browserSessions()).resolves.toEqual(result);
+    expect(nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife','browserSessions',{});
+    await expect(life.browserSessions()).resolves.toEqual(unavailable);
+    await expect(life.browserSessions()).resolves.toEqual({ok:false,error:'unavailable'});
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('reads the exact native rule target from the advertised LemmaLife rulesGet method', async () => {
   const result = {ok:true,rules:[{target:'example.invalid:8443',actionClass:'read',decision:'blocked',source:'site',signedHere:false}]};
   const nativePromise = vi.fn(async () => result);

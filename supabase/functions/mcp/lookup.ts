@@ -34,12 +34,15 @@ async function pollLookup(db: LifeDatabase, caller: OAuthCaller, handle: string,
   return lifeRpc(db,'life_lookup_poll',{...lifeCallerArgs(caller),p_task:handle},signal);
 }
 
+type LookupReadOperation = 'status' | 'task_get' | 'task_update';
+
 async function releaseLookup(db: LifeDatabase, caller: OAuthCaller, key: string, handle: string, observed: JsonObject,
-  signal: AbortSignal) {
+  signal: AbortSignal, operation: LookupReadOperation | null = null) {
   return lookupProjection(await lifeRpc(db,'life_lookup_release',{
     ...lifeCallerArgs(caller),p_request_key:key,p_task:handle,
     p_observed: observed.state === 'result' ? observed.result : null,
     p_result_valid: observed.state !== 'result' || validLookupResult(observed.result),
+    p_operation: operation,
   },signal));
 }
 
@@ -51,10 +54,13 @@ export async function lookup(db: LifeDatabase, caller: OAuthCaller, key: string,
     },signal);
     if (typeof start.taskId !== 'string' || !uuid.test(start.taskId)) {
       const response = lifeOutcome(start);
-      if ('code' in response && response.code === 'waiting_for_owner' && response.details?.notify === true) {
-        const {notify: _, ...details} = response.details;
+      if ('code' in response && response.code === 'waiting_for_owner' && response.details) {
+        const {notify: shouldNotify, ...details} = response.details;
         const id = details.requestId;
-        if (notify && typeof id === 'string' && uuid.test(id)) await notify(caller.owner,id,signal).catch(() => {});
+        if (shouldNotify === true && notify && typeof id === 'string' && uuid.test(id) &&
+            await notify(caller.owner,id,signal).catch(() => false)) {
+          await lifeRpc(db,'life_lookup_notice_delivered',{p_owner:caller.owner,p_request:id},AbortSignal.timeout(1_000)).catch(() => {});
+        }
         return {code:response.code,details};
       }
       return response;
@@ -72,13 +78,15 @@ export async function lookup(db: LifeDatabase, caller: OAuthCaller, key: string,
   }
 }
 
-export async function lookupStatus(db: LifeDatabase, caller: OAuthCaller, key: string, handle: string, signal: AbortSignal) {
-  return releaseLookup(db,caller,key,handle,await pollLookup(db,caller,handle,signal),signal);
+export async function lookupStatus(db: LifeDatabase, caller: OAuthCaller, key: string, handle: string, signal: AbortSignal,
+  operation: LookupReadOperation = 'status') {
+  return releaseLookup(db,caller,key,handle,await pollLookup(db,caller,handle,signal),signal,operation);
 }
 
-export async function lookupCancel(db: LifeDatabase, caller: OAuthCaller, key: string, handle: string, signal: AbortSignal) {
+export async function lookupCancel(db: LifeDatabase, caller: OAuthCaller, key: string, handle: string, signal: AbortSignal,
+  taskCancel = false) {
   return lifeOutcome(await lifeRpc(db,'life_lookup_cancel',{
-    ...lifeCallerArgs(caller),p_request_key:key,p_task:handle,
+    ...lifeCallerArgs(caller),p_request_key:key,p_task:handle,p_task_cancel:taskCancel,
   },signal));
 }
 

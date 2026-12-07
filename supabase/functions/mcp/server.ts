@@ -3,13 +3,16 @@ import { Context, scoped, commitBatch } from './db.ts';
 import {setPrompt,history,undo,edit,add,remove,review,grade} from './tools/control.ts';
 import {cut, MAX_PAGE_LABEL_LENGTH} from './text.ts';
 import {isMachineRead} from './machine-reads.ts';
-import { INSTRUCTIONS } from './rules.ts';
+import { INSTRUCTIONS, READER_RULES } from './rules.ts';
 import { prune } from './schema-prune.ts';
 import { packet } from './packet.ts';
 import { get, readPages, search } from './tools/read.ts';
 import { study } from './tools/study.ts';
 import { quickCaptureFile } from './tools/quick-captures.ts';
 import type {TutorConnector} from './tutor-connector.ts';
+import type {ReaderConnector} from './reader-connector.ts';
+import {isReaderRead} from './reader-read.ts';
+import {registeredResources} from './tools/registry.ts';
 import { savePages } from './tools/transcribe.ts';
 import { startSession, saveProgress, endSession, proposeCards, proposeCardEdits, proposePlan, proposePlanChange, createProject, proposals, decide } from './tools/write.ts';
 const S=z.string;
@@ -30,12 +33,25 @@ export function lean(schema:any):any{
     output:(o:any)=>prune(std.jsonSchema.output(o))
   }}};
 }
-export function buildServer(c:Context,tutor?:TutorConnector):McpServer{
+export function buildServer(c:Context,tutor?:TutorConnector,reader?:ReaderConnector):McpServer{
   const m=new McpServer({name:'lemma',version:'1.0.0'}, {instructions:INSTRUCTIONS +
-    ' For a learner answer sent from Lemma, use get(what=tutor_turn, id=<handoff ID if provided>) and follow the claim and reply instructions to send one next question back to Lemma.'});
+    ' For a learner answer sent from Lemma, use get(what=tutor_turn, id=<handoff ID if provided>) and follow the claim and reply instructions to send one next question back to Lemma.'+
+    (reader?' '+READER_RULES:'')});
   const register=(n:string,description:string,schema:any,readOnly:boolean,fn:(a:any,ctx:Context)=>Promise<string>)=>{
     m.registerTool(n,{description,inputSchema:lean(schema),annotations:readOnly?noop:write},async(a:any,toolContext)=>{
       try{
+        if(n==='get'&&(isReaderRead(a.what)||a.what==='reader_next')){
+          if(!reader)throw Error('Reader is unavailable.');
+          const result=a.what==='reader_next'
+            ? await reader.next(a.id,a.cursor,toolContext.mcpReq.signal) : await reader.read(a);
+          return {content:[{type:'text' as const,text:result}]};
+        }
+        if(n==='read_pages'&&a.images){
+          if(!reader)throw Error('Reader is unavailable.');
+          await reader.authorize();
+          const {readerPageImages}=await import('./reader-pdf.ts');
+          return {content:await readerPageImages(c,a)};
+        }
         if(n==='get'&&(a.what==='tutor_turn'||a.what==='tutor_next'||a.what==='tutor_attachment'||a.what==='tutor_questionnaires'||a.what==='tutor_followups'||a.what==='tutor_answer_aids')){
           if(!tutor)throw Error('Tutor connector unavailable.');
           if(a.what==='tutor_followups')return {content:[{type:'text' as const,text:await tutor.followups(a.id)}]};
@@ -107,7 +123,7 @@ export function buildServer(c:Context,tutor?:TutorConnector):McpServer{
       }else if(args.command.resource==='tutor_questionnaires'){
         if(!tutor)throw Error('Tutor connector unavailable.');
         receipt=await tutor.attachQuestionnaire(args);
-      }else receipt=await study(c,args);
+      }else receipt=await study(c,args,reader);
       return {content:[{type:'text' as const,text:JSON.stringify(receipt)}]};
     }catch(err){
       return {isError:true,content:[{type:'text' as const,text:err instanceof Error?err.message:'Request failed'}]};
@@ -121,11 +137,12 @@ export function buildServer(c:Context,tutor?:TutorConnector):McpServer{
       .or(S().regex(/^[a-z][a-z0-9_]{0,60}$/)),project:optProject,
     id:S().max(120).optional(),limit:z.number().int().min(1).max(50).optional(),
     start:S().optional(),end:S().optional(),cursor:S().optional(),status:S().optional(),
-    depth:z.enum(['card','digest','raw']).optional(),trail:z.boolean().optional()
-  }),true,(a,ctx)=>get(ctx,a));
+    depth:z.enum(['card','digest','raw']).optional(),trail:z.boolean().optional(),
+    layer:z.enum(['original','explained','crash']).optional()
+  }),true,(a,ctx)=>a.what==='resources'&&reader?registeredResources(ctx,true):get(ctx,a));
   register('read_pages',"PDF pages.",z.object({
     project:optProject,source:S().optional(),from:S().min(1).max(MAX_PAGE_LABEL_LENGTH),
-    to:S().max(MAX_PAGE_LABEL_LENGTH).optional(),pdf:z.boolean().optional()
+    to:S().max(MAX_PAGE_LABEL_LENGTH).optional(),pdf:z.boolean().optional(),images:z.boolean().optional()
   }),true,(a,ctx)=>readPages(ctx,a));
   register('search',"Search.",z.object({
     query:S().min(2).max(120),project:optProject,source:S().max(20).optional(),limit:z.number().int().min(1).max(8).optional(),

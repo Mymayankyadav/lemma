@@ -70,7 +70,7 @@ function mapIntervals(data: unknown): StudyInterval[] {
     start: String(v.started_at), end: v.ended_at == null ? null : String(v.ended_at),
   })).sort(intervalOrder);
 }
-function mapStudy(data: ObjectRow): StudyEntryRecord {
+export function mapStudy(data: ObjectRow): StudyEntryRecord {
   return {
     id: String(data.id), intent: String(data.intent ?? ''),
     source: data.source as StudyEntryRecord['source'], status: data.status as StudyEntryRecord['status'],
@@ -96,7 +96,7 @@ function mapStudy(data: ObjectRow): StudyEntryRecord {
     ...(data.voided_at !== undefined ? {voidedAt:data.voided_at as string | null} : {}),
   };
 }
-function mapBlock(data: ObjectRow): CalendarBlockRecord {
+export function mapBlock(data: ObjectRow): CalendarBlockRecord {
   return {
     id: String(data.id), kind: data.kind as CalendarBlockRecord['kind'], title: String(data.title),
     startsAt: String(data.starts_at), endsAt: String(data.ends_at),

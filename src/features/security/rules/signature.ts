@@ -15,7 +15,9 @@ export type RulesAuthority = {
   ownerId: string;
   phoneId: string;
   publicKey: string;
-  policyRevision: string;
+  editRevision: string;
+  phoneRevisionAccepted: boolean;
+  proofNotBefore: number;
   defaultsRevision: string;
   priorDecision: RuleDecision | null;
 };
@@ -81,12 +83,13 @@ export async function verifyRuleEdit(proof: RuleProof, change: RuleChange, autho
   const choices = decisionsFor(change.action);
   if (target === browserSafetyTarget && (kind !== 'group' || scope !== 'permanent' || !isBrowserSafetyAction(change.action))) return false;
   if (key !== authority.keyId || owner !== authority.ownerId || phone !== authority.phoneId ||
-      revision !== authority.policyRevision || revision !== change.revision || defaults !== authority.defaultsRevision ||
+      change.revision !== authority.editRevision || defaults !== authority.defaultsRevision ||
+      authority.phoneRevisionAccepted !== false ||
       (authority.priorDecision !== null && previous !== authority.priorDecision) ||
       requested !== change.decision || !choices.includes(requested as RuleDecision) ||
       !choices.includes(previous as RuleDecision) || !loosens(previous as RuleDecision, requested as RuleDecision)) return false;
   const from = Number(issued), until = Number(expires);
-  if (from > now || now >= until || until - from > 300) return false;
+  if (from < authority.proofNotBefore || from > now || now >= until || until - from > 300) return false;
 
   return verifyEnrolledP256(authority.publicKey,key,proof.signature,new TextEncoder().encode(proof.statement));
 }

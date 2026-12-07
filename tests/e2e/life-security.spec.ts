@@ -99,7 +99,7 @@ test.describe('local audit dates', () => {
       await page.goto(settings);
       await page.getByRole('link', {name: /Connections and security/}).click();
       await page.getByRole('link', {name: 'What it saw'}).click();
-      await page.getByLabel('Kind', {exact: true}).selectOption('life_context');
+      await page.getByRole('combobox', {name: 'Kind', exact: true}).selectOption('life_context');
       await page.getByLabel('Day', {exact: true}).fill('2001-01-02');
       const activity = page.getByRole('region', {name: 'What it saw'}).getByRole('listitem');
       await expect(activity).toHaveCount(2);
@@ -125,7 +125,6 @@ test('the web rule editor tightens, marks unsigned edits, and locks fixed and lo
   test.setTimeout(90_000);
   await runLifeSql('postgres:17', [
     ...securityMigrations,
-    'supabase/migrations/20261218023500_life_mcp_rules.sql',
     'tests/fixtures/security/settings.sql', 'tests/fixtures/security/rules.sql',
   ], async (psql: (statement: string) => string) => {
     await securityApi(page, psql);

@@ -28,7 +28,8 @@ for(const width of [820,960,1180]){
   await prepare(page,width,width===960?600:788);
   await page.goto(url('/settings?section=planning'));
   const index=page.getByRole('navigation',{name:'Settings sections'});
-  await expect(index.getByRole('link')).toHaveCount(8);
+  await expect(index.getByRole('link')).toHaveCount(11);
+  for(const name of [/^Beta\b/,/^Integrations\b/,/^Connections and security\b/])await expect(index.getByRole('link',{name})).toBeVisible();
   await expect(page.getByRole('region',{name:'Planning'})).toBeVisible();
   const list=await bounds(index),pane=await bounds(page.getByRole('region',{name:'Planning'}));
   expect(pane.x-list.x-list.width).toBeCloseTo(24,0);
@@ -108,7 +109,8 @@ for(const [name,width,height] of [['iPad',1180,788],['desktop',1440,900]] as con
   await expect(page.getByRole('dialog',{name:'Search',exact:true})).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.press('2');
-  await expect(page.getByRole('heading',{name:'Paths',exact:true})).toBeVisible();
+  await expect(page).toHaveURL(/#\/review$/);
+  await expect(page.getByRole('heading',{name:'Review',exact:true})).toBeVisible();
   await page.keyboard.press('N');
   await expect(page.getByRole('dialog',{name:'Capture'})).toBeVisible();
  });

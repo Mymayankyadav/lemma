@@ -8,6 +8,8 @@ import { selftest } from './selftest.ts';
 import { mcpCorsHeaders as cors,mcpPreflight } from './http-cors.ts';
 import {serveTutor} from './tutor-profile.ts';
 import {tutorConnector} from './tutor-connector.ts';
+import {readerConnector} from './reader-connector.ts';
+import {readerSelftest} from './reader-selftest.ts';
 import { serveMoney, serveMoneyAppEvaluation, validatedMoneyCaller } from './money-profile.ts';
 import { serveLifeEdge } from './life-edge.ts';
 import { serveLifeRules } from './life-rules-edge.ts';
@@ -15,25 +17,27 @@ import { serveLifeDeviceResult } from './life-device-edge.ts';
 import { handleMoneyWorker } from '../money-engine/handler.ts';
 import { handleMoneySync } from '../money-sync/handler.ts';
 
-const cache=new Map<string,{userId:string;until:number}>();
+type ConnectorOwner={userId:string;reader:boolean;until:number};
+const cache=new Map<string,ConnectorOwner>();
 function equal(a:string,b:string):boolean{
   const x=new TextEncoder().encode(a),y=new TextEncoder().encode(b);
   let diff=x.length^y.length;
   for(let i=0;i<Math.max(x.length,y.length);i++)diff|=(x[i]||0)^(y[i]||0);
   return diff===0;
 }
-async function owner(secret:string):Promise<string|null>{
+async function owner(secret:string):Promise<ConnectorOwner|null>{
   const now=Date.now(),cached=cache.get(secret);
-  if(cached&&cached.until>now)return cached.userId;
+  if(cached&&cached.until>now)return cached;
   const db=admin();
   // Pre-authentication lookup is necessarily unscoped; after this every request uses user_id.
   // Do not use an indexed equality timing oracle for secrets.
-  const {data,error}=await db.from('settings').select('user_id,connector_secret').limit(100);
+  const {data,error}=await db.from('settings').select('user_id,connector_secret,flags').limit(100);
   if(error)throw new Error('Owner lookup failed');
   const match=(data||[]).find((s:any)=>equal(s.connector_secret,secret));
   if(!match)return null;
-  cache.set(secret,{userId:match.user_id,until:now+60000});
-  return match.user_id;
+  const connected={userId:match.user_id,reader:match.flags?.reader===true,until:now+60000};
+  cache.set(secret,connected);
+  return connected;
 }
 Deno.serve(async (req:Request)=>{
   const path=new URL(req.url).pathname.split('/');
@@ -85,17 +89,20 @@ Deno.serve(async (req:Request)=>{
       return new Response(response.body,{status:response.status,headers});
     }
     if(!secret||!(/^[0-9a-f]{48}$/i.test(secret)))return new Response(null,{status:404,headers:cors});
-    const userId=await owner(secret);
-    if(!userId)return new Response(null,{status:404,headers:cors});
-    const c={db:admin(),userId};
+    const connected=await owner(secret);
+    if(!connected)return new Response(null,{status:404,headers:cors});
+    const c={db:admin(),userId:connected.userId};
+    const reader=connected.reader?readerConnector(c,secret,req.signal):undefined;
     if(path[i+2]==='selftest'&&path.length===i+3){
       if(req.method!=='GET')return new Response(null,{status:405,headers:cors});
       const q=new URL(req.url).searchParams.get('part');
+      const readerCheck=q!=='2'&&q!=='3'&&q!=='4'?await readerSelftest(c,reader):null;
       const result=await selftest(c,q==='1'?1:q==='2'?2:q==='3'?3:q==='4'?4:'all');
+      if(readerCheck){result.steps.unshift(readerCheck);result.expected++;result.ok&&=readerCheck.ok;}
       return Response.json(result,{status:result.ok?200:500,headers:cors});
     }
     if(path.length!==i+2)return new Response(null,{status:404,headers:cors});
-    const handler=createMcpHandler(()=>buildServer(c,tutorConnector(c,secret,req.signal)));
+    const handler=createMcpHandler(()=>buildServer(c,tutorConnector(c,secret,req.signal),reader));
     const response=await handler.fetch(req);
     const headers=new Headers(response.headers);
     for(const [k,v] of Object.entries(cors))headers.set(k,v);

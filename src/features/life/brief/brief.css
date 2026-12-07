@@ -1,0 +1,24 @@
+.life-brief-days,
+.life-brief-list {
+  display: grid;
+  gap: var(--v7-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.life-brief-days > li,
+.life-brief-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--v7-space-2);
+}
+
+.life-brief-days > li {
+  justify-content: space-between;
+}
+
+.life-brief-list span {
+  color: var(--v7-role-text-secondary);
+}

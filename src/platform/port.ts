@@ -1,4 +1,5 @@
-import {lemmaNative, type LemmaLifePlugin, type LemmaNativePlugin, type NativeRulesGetResult, type NativeRulesSetResult} from './bridge';
+import {lemmaNative, type LemmaLifePlugin, type LemmaNativePlugin, type NativeBrowserSession,
+  type NativeRulesGetResult, type NativeRulesSetResult} from './bridge';
 import {isNative} from './native';
 
 // Keep this closed to the existing typed bridge surface. Capacitor also exports
@@ -137,6 +138,25 @@ const browserOpen: LemmaLifePlugin['browserOpen'] = async options => {
   return {ok: false, error: 'unavailable'};
 };
 
+const browserSessionStates = new Set<unknown>(['waiting_for_chat', 'active', 'paused', 'handed_over', 'ended']);
+function isBrowserSession(value: unknown): value is NativeBrowserSession {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.id === 'string' && row.id.length > 0 && (row.kind === 'watch' || row.kind === 'drive') &&
+    browserSessionStates.has(row.state) && typeof row.task === 'string' &&
+    (row.client === undefined || typeof row.client === 'string') &&
+    typeof row.endsAt === 'string' && Number.isFinite(Date.parse(row.endsAt));
+}
+
+const browserSessions: LemmaLifePlugin['browserSessions'] = async () => {
+  const result = await callLife('browserSessions', {}).catch(() => null);
+  if (result?.ok === true && Array.isArray(result.sessions) && result.sessions.every(isBrowserSession)) {
+    return {ok: true, sessions: result.sessions};
+  }
+  if (result?.ok === false && typeof result.error === 'string') return {ok: false, error: result.error};
+  return {ok: false, error: 'unavailable'};
+};
+
 const setSecureWindow: LemmaLifePlugin['setSecureWindow'] = async options => {
   const result = await callLife('setSecureWindow', options).catch(() => null);
   return {ok: result?.ok === true};
@@ -196,5 +216,6 @@ export const platformPort: PlatformPort = {
   version: 1,
   discover,
   native: () => lemmaNative(bindNative),
-  life: {supports: method => lifeTransport(method) !== undefined, browserOpen, setSecureWindow, confirmAppLock, rulesGet, rulesSet},
+  life: {supports: method => lifeTransport(method) !== undefined, browserOpen, browserSessions,
+    setSecureWindow, confirmAppLock, rulesGet, rulesSet},
 };

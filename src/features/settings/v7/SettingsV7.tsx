@@ -1,3 +1,5 @@
+import {setHideLifeOnToday,useHideLifeOnToday} from '../../life/todayPreference';
+import {setOsNavigation,useOsNavigation} from '../../../app/v7/osNavPreference';
 import {retryNamed} from '../../../app/lazyModule';
 import {setTutorAutomatic,setTutorRecognition,useTutorInputPreferences} from '../../tutor/input/inputPreferences';
 import {WritingAidSettings} from '../../tutor/writingAid/WritingAidSettings';
@@ -40,14 +42,15 @@ import {useMinWidth} from '../../../app/v7/useMinWidth';
 import {isFlagOn} from '../../../flags';
 import {PAPERS,SKIES,choosePaper,chooseSky,readPaper,readSky,type Paper,type Sky} from '../../../ui/v7/paper';
 // AW3: the app's version and updates, only inside the Android app.
+const LifeIntegrations=retryNamed(()=>import('./LifeIntegrations'),module=>module.default);
 const PhoneAbout=retryNamed(()=>import('./PhoneSettings'),module=>module.PhoneAbout);
 
 type Mode='auto'|'day'|'night';
-type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'security'|'advanced';
-const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',security:'Connections and security',advanced:'Advanced'};
+type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced'|'beta'|'security'|'integrations';
+const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced',beta:'Beta',security:'Connections and security',integrations:'Integrations'};
 /** Old `?section=` links keep working: each v6 section id opens the v7 page that now holds it. */
 const legacySection:Record<string,Section>={appearance:'appearance',connector:'tutor',tutor:'tutor',study:'study',activities:'study',focus:'study',planning:'planning',reminders:'reminders',notifications:'reminders',subjects:'subjects',account:'data',export:'data'};
-export const sectionOf=(value:string|null):Section|null=>value==='security'&&!isFlagOn('life')?null:value?legacySection[value]??((value in sectionTitle)?value as Section:null):null;
+export const sectionOf=(value:string|null):Section|null=>value?legacySection[value]??((value in sectionTitle)?value as Section:null):null;
 const modeWord:Record<Mode,string>={auto:'Auto',day:'Day',night:'Night'};
 
 /** One line per index row with the current value (PLAN §6.14 "Done when"). */
@@ -55,7 +58,9 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
  if(!settings)return '';
  switch(section){
   case 'advanced':return 'Beta testing and diagnostics';
+  case 'beta':return 'Navigation options';
   case 'security':return 'AI access, site rules and activity';
+  case 'integrations':return 'Mail and public web sources';
   case 'appearance':return mode==='auto'?(systemNight?'Night':'Day')+' · follows the system':modeWord[mode];
   case 'tutor':
    if(tutorReleased)return settings.connectorLastSeenAt?'Checkpoint chat · Connector used':'Checkpoint chat';
@@ -67,8 +72,8 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
   case 'data':return getMode()==='demo'?'Example workspace':'Export, sign out or delete';
  }
 }
-const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,security:Eye,advanced:Shapes};
-const groups:Section[][]=[['appearance','tutor'],['study','planning','reminders'],['subjects','data','security','advanced']];
+const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes,beta:Shapes,security:Eye,integrations:Database};
+const groups:Section[][]=[['appearance','tutor'],['study','planning','reminders'],['subjects','data','advanced']];
 
 function ThemeCard({mode}:{mode:Mode}){
  return <>
@@ -236,6 +241,21 @@ function BetaTesting(){
  </Group>;
 }
 
+function LifeTodaySetting(){
+ const hidden=useHideLifeOnToday();
+ return <Group title="Today"><SwitchRow label="Hide Life on Today" checked={hidden} onChange={setHideLifeOnToday}/></Group>;
+}
+
+function BetaNavigation(){
+ const option=useOsNavigation();
+ return <Group title="Main navigation" note="Choose the five destinations shown on this device.">
+  <RadioGroup label="Main navigation layout" value={option??'A'} options={[
+   {value:'A',children:'Option A · Life and Progress'},
+   {value:'B',children:'Option B · Browser and More'},
+  ]} onChange={value=>setOsNavigation(value==='B'?'B':'A')}/>
+ </Group>;
+}
+
 function SettingsCard({children}:{children:ReactNode}){return <div className="v7-settings-card v7-settings-embedded">{children}</div>;}
 
 /** PLAN §6.14 Settings: grouped index rows with the current value; Appearance and Subjects rebuilt; the other sections keep
@@ -244,7 +264,15 @@ export default function SettingsV7(){
  const uiBeta=useSurfaceBeta();
  const [params,setParams]=useSearchParams(),navigate=useNavigate(),settings=useSettings(),subjects=useSubjects(),signOut=useSignOut();
  const tutorReleased=usePlanRelease('tutorThreads');
- const section=sectionOf(params.get('section'));
+ const osNavigation=useOsNavigation();
+ const lifeEnabled=isFlagOn('life');
+ const titleFor=(item:Section)=>item==='security'&&!lifeEnabled?'Security':sectionTitle[item];
+ const navigationSections: Section[] = [];
+ if(osNavigation&&uiBeta)navigationSections.push('beta');
+ if(lifeEnabled)navigationSections.push('integrations');
+ if(osNavigation||lifeEnabled)navigationSections.push('security');
+ const requestedSection=sectionOf(params.get('section'));
+ const section=(requestedSection==='beta'||requestedSection==='security'||requestedSection==='integrations')&&!navigationSections.includes(requestedSection)?null:requestedSection;
  const animatePanel=useBaseSurfaceMotion();
  const panelKey=animatePanel?(section??'index')+(section==='study'&&params.get('advanced')==='1'?'-advanced':''):undefined;
  const panelMotion=animatePanel?{'data-v7-panel-motion':'','data-motion-opacity':''}:{};
@@ -264,14 +292,15 @@ export default function SettingsV7(){
  const index=(current:Section|null)=><>
   {settings.isPending&&<Skeleton/>}
   {settings.isError&&<div role="alert" className="v7-progress-error"><p>Erratum: your settings didn’t load. Try again.</p><Button onClick={()=>{void settings.refetch();}}>Retry</Button></div>}
-  {settings.data&&groups.map((group,index)=><ul key={index} className="v7-settings-card">{group.filter(item=>item!=='security'||isFlagOn('life')).map(item=>{const Icon=icons[item];return <li key={item}>
+  {settings.data&&(navigationSections.length?[...groups,navigationSections]:groups).map((group,index)=><ul key={index} className="v7-settings-card">{group.map(item=>{const Icon=icons[item];return <li key={item}>
    <Link className="v7-settings-row" to={'/settings?section='+item} aria-current={item===current?'page':undefined}><span className="v7-settings-icon" aria-hidden="true"><Icon/></span>
-    <span><strong>{sectionTitle[item]}</strong><small>{settingsSummary(item,settings.data,subjects.data?.length??0,mode,systemNight,tutorReleased)}</small></span><ChevronRight aria-hidden="true"/></Link></li>;})}</ul>)}
+    <span><strong>{titleFor(item)}</strong><small>{settingsSummary(item,settings.data,subjects.data?.length??0,mode,systemNight,tutorReleased)}</small></span><ChevronRight aria-hidden="true"/></Link></li>;})}</ul>)}
  </>;
  const content=(section:Section)=>section==='advanced'
-  ?<div className="v7-settings-body"><BetaTesting/><h2 className="v7-subhead">Diagnostics</h2><Diagnostics/></div>
+  ?<div className="v7-settings-body"><BetaTesting/>{uiBeta&&osNavigation&&<BetaNavigation/>}<h2 className="v7-subhead">Diagnostics</h2><Diagnostics/></div>
   :!data?<Skeleton/>:<>
-  {section==='appearance'&&<Appearance settings={data}/>}
+  {section==='appearance'&&<><Appearance settings={data}/>
+   {isFlagOn('life')&&<div className="v7-settings-body"><LifeTodaySetting/></div>}</>}
   {section==='subjects'&&<Subjects settings={data}/>}
   {section==='tutor'&&<Tutor settings={data} released={tutorReleased}/>}
   {section==='study'&&(params.get('advanced')==='1'
@@ -283,7 +312,10 @@ export default function SettingsV7(){
    setParams(next,{replace:true});
   }}/><PlanningGoals/></>}
   {section==='reminders'&&<ReminderLists settings={data}/>}
-  {section==='security'&&isFlagOn('life')&&<SecurityCentre/>}
+  {section==='beta'&&<div className="v7-settings-body"><BetaTesting/><BetaNavigation/></div>}
+  {section==='integrations'&&<Suspense fallback={<Skeleton/>}><LifeIntegrations/></Suspense>}
+  {section==='security'&&(lifeEnabled?<SecurityCentre/>:
+   <section className="v7-settings-body" aria-label="Life security"><p>Life is turned off on this device.</p><Link to="/settings?section=advanced">Open Beta settings</Link></section>)}
   {section==='data'&&<>
    <DataAccount demo={getMode()==='demo'} signingOut={signOut.isPending} onSignOut={()=>{void signOut.mutateAsync().then(()=>navigate('/sign-in'));}}/>
    {isFlagOn('lifeCapture')&&<div className="v7-settings-body"><CaptureTokens/></div>}
@@ -297,7 +329,7 @@ export default function SettingsV7(){
    <div className="v7-settings-split">
     <nav className="v7-settings-index" aria-label="Settings sections">{index(shown)}</nav>
     <section key={panelKey} className="v7-settings-pane" aria-labelledby="v7-settings-pane-title" {...panelMotion}>
-     <h2 ref={section?heading:undefined} tabIndex={-1} id="v7-settings-pane-title" className="v7-settings-pane-title">{sectionTitle[shown]}</h2>
+     <h2 ref={section?heading:undefined} tabIndex={-1} id="v7-settings-pane-title" className="v7-settings-pane-title">{titleFor(shown)}</h2>
      {content(shown)}
     </section>
    </div>
@@ -307,9 +339,10 @@ export default function SettingsV7(){
   <HubHeader title="Settings" headingRef={section?undefined:heading}/>
   {index(null)}
  </main>;
- return <main key={panelKey} id="main-content" className="v7-page v7-settings" aria-label={sectionTitle[section]} {...panelMotion}>
-  <DetailHeader title={sectionTitle[section]} back="/settings"/>
-  <h1 ref={heading} tabIndex={-1} className="v7-learn-title">{sectionTitle[section]}</h1>
+ const title=titleFor(section);
+ return <main key={panelKey} id="main-content" className="v7-page v7-settings" aria-label={title} {...panelMotion}>
+  <DetailHeader title={title} back="/settings"/>
+  <h1 ref={heading} tabIndex={-1} className="v7-learn-title">{title}</h1>
   {content(section)}
  </main>;
 }

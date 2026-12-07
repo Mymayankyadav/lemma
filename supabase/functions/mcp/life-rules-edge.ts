@@ -29,10 +29,10 @@ export async function serveLifeRules(req: Request) {
       change.scope !== 'permanent' || change.sessionId !== null) || Object.keys(proof).length !== 2 ||
     typeof proof.statement !== 'string' || proof.statement.length > 1024 ||
     typeof proof.signature !== 'string' || proof.signature.length > 128) return new Response(null, {status: 400, headers});
-  const key = proof.statement.split('\n',2)[1] ?? '';
+  const [,key='',,,phoneRevision=''] = proof.statement.split('\n',5);
   let verified = false;
-  if (/^[a-f0-9]{64}$/.test(key)) {
-    const authority = await db.rpc('life_rule_authority', {...caller,p_key:key,p_change:change});
+  if (/^[a-f0-9]{64}$/.test(key) && /^[a-f0-9]{64}$/.test(phoneRevision)) {
+    const authority = await db.rpc('life_rule_authority', {...caller,p_key:key,p_change:change,p_phone_revision:phoneRevision});
     if (authority.error) return new Response(null, {status: 503, headers});
     if (authority.data) verified = await verifyRuleEdit(proof,change,authority.data as RulesAuthority);
   }

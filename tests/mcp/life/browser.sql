@@ -51,6 +51,151 @@ begin
 end
 $$;
 
+savepoint browser_chat_start;
+with approved as (
+  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
+    select owner,(chat->>'client')::uuid,'life.watch',900,0,now(),now()+interval '10 minutes','approved',clock_timestamp() from relay_test
+  returning user_id,id,client_id,scope
+)
+insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
+  select user_id,id,client_id,scope,0,now(),now()+interval '15 minutes' from approved;
+
+savepoint watch_approval_scope;
+do $$
+declare
+  fixture relay_test;
+  watch_session uuid;
+  watch_request uuid;
+  first_drive_key uuid := gen_random_uuid();
+  first_drive jsonb;
+  drive_request uuid;
+begin
+  select * into strict fixture from relay_test;
+  perform life_test.ok((select count(distinct scope) = 2 from public.life_grants
+    where (user_id,client_id) = (fixture.owner,(fixture.chat->>'client')::uuid)
+      and scope in ('life.watch','life.browser') and expires_at > clock_timestamp()),
+    'the same OAuth client has standing Watch and Drive grants');
+  watch_request := (public.life_mcp_request_access(fixture.owner,(fixture.chat->>'oauth')::uuid,(fixture.chat->>'session')::uuid,
+    extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
+    '{"op":"request","kind":"watch","task":"Watch before Drive"}')#>>'{value,requestId}')::uuid;
+  insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+    values (fixture.owner,fixture.phone,0,'watch','Watch before Drive',clock_timestamp()+interval '5 minutes')
+    returning id into watch_session;
+  perform life_test.ok(public.life_phone_decide_access(fixture.owner,fixture.phone,watch_request,true,watch_session),
+    'the fake phone approves and starts Watch');
+  perform life_test.ok(exists (select 1 from lemma_life.browser_bindings b
+    where (b.user_id,b.session_id,b.client_id,b.scope) =
+      (fixture.owner,watch_session,(fixture.chat->>'client')::uuid,'life.watch')),
+    'the Watch approval binds the client for Watch');
+  perform life_test.ok(public.life_register_browser_attach(fixture.owner,fixture.phone,fixture.browser,'LMA-138','first-drive',false),
+    'the same phone shares the client’s first Drive code');
+  first_drive := pg_temp.browser_begin(first_drive_key,'attach','{"attach_ref":"LMA-138"}');
+  perform life_test.ok(first_drive->>'code' = 'waiting_for_owner' and first_drive->>'requestId' is not null
+    and not (first_drive ? 'command'), 'Watch approval leaves the first Drive attachment waiting for approval');
+  drive_request := (first_drive->>'requestId')::uuid;
+  perform life_test.ok(exists (
+    select 1 from public.life_access_requests r join lemma_life.mcp_access_details a
+      on (a.user_id,a.request_id) = (r.user_id,r.id)
+    where (r.user_id,r.id,r.scope,r.decision,a.kind,a.attach_session_id) =
+      (fixture.owner,drive_request,'life.browser','pending','drive',fixture.browser)
+  ) and not exists (select 1 from public.life_device_commands c
+    where (c.user_id,c.correlation_id) = (fixture.owner,first_drive_key::text)
+  ) and not exists (select 1 from lemma_life.browser_calls b
+    where (b.user_id,b.request_key) = (fixture.owner,first_drive_key)),
+    'the first Drive attach creates an approval and queues no phone work');
+  perform life_test.ok(public.life_phone_decide_access(fixture.owner,fixture.phone,drive_request,true,fixture.browser),
+    'the fake phone separately approves the Drive attachment');
+  perform life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-138"}')
+    #>>'{command,args,attach_ref}' = 'first-drive','the approved Drive attachment can now queue');
+end
+$$;
+rollback to savepoint watch_approval_scope;
+release savepoint watch_approval_scope;
+
+do $$
+declare
+  fixture relay_test;
+  other_client jsonb;
+  mode_name text;
+  browser_id uuid;
+  approval_id uuid;
+  event_key uuid;
+  oauth_client uuid;
+  oauth_session uuid;
+  oauth_expiry bigint := extract(epoch from now()+interval '2 minutes')::bigint;
+  response jsonb;
+begin
+  select * into strict fixture from relay_test;
+  oauth_client := (fixture.chat->>'oauth')::uuid;
+  oauth_session := (fixture.chat->>'session')::uuid;
+  other_client := life_test.search_grant(fixture.owner);
+  foreach mode_name in array array['drive','watch'] loop
+    approval_id := (public.life_mcp_request_access(fixture.owner,oauth_client,oauth_session,oauth_expiry,gen_random_uuid(),
+      jsonb_build_object('op','request','kind',mode_name,'task','Chat-start browser'))#>>'{value,requestId}')::uuid;
+    insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+      values (fixture.owner,fixture.phone,0,mode_name,'Chat-start browser',clock_timestamp()+interval '5 minutes')
+      returning id into browser_id;
+    if mode_name = 'watch' then
+      update public.life_browser_sessions set state = 'active' where (user_id,id) = (fixture.owner,browser_id);
+      insert into public.life_browser_events(user_id,session_id,kind,payload)
+        values (fixture.owner,browser_id,'started','{"private":"persisted native event data"}');
+    end if;
+    perform life_test.ok(public.life_phone_decide_access(fixture.owner,fixture.phone,approval_id,true,browser_id),
+      'the fake phone approves the chat-start session');
+    perform life_test.ok(public.life_mcp_status(fixture.owner,oauth_client,oauth_session,oauth_expiry,gen_random_uuid())
+      #>'{value,sessions}' @> jsonb_build_array(jsonb_build_object('id',browser_id,'mode',mode_name)),
+      'status exposes the approved session to the request client');
+    perform life_test.ok(public.life_browser_begin(fixture.owner,(other_client->>'oauth')::uuid,(other_client->>'session')::uuid,
+      oauth_expiry,gen_random_uuid(),'browser_read','next',browser_id,'{}',25000)->>'code' = 'denied',
+      'another client cannot fetch or consume the started event');
+    event_key := gen_random_uuid();
+    response := public.life_browser_begin(fixture.owner,oauth_client,oauth_session,oauth_expiry,event_key,
+      'browser_read','next',browser_id,'{}',25000);
+    perform life_test.ok(response = jsonb_build_object('value',jsonb_build_object('status','done',
+      'session',jsonb_build_object('id',browser_id,'state','active'),'events','[{"seq":1,"kind":"started"}]'::jsonb)),
+      'next releases the trusted started event without exposing the stored payload');
+    perform life_test.ok(exists (
+      select 1 from public.life_grant_uses u join lemma_life.mcp_call_details d using (user_id,request_key)
+      join public.life_grants g on (g.user_id,g.id) = (u.user_id,u.grant_id)
+      where (u.user_id,u.request_key,u.client_id,g.request_id) = (fixture.owner,event_key,(fixture.chat->>'client')::uuid,approval_id)
+        and (d.tool,d.operation,d.outcome,d.session_id) = ('browser_read','next','done',browser_id)
+    ) and not exists (select 1 from lemma_life.browser_calls b where (b.user_id,b.request_key) = (fixture.owner,event_key)),
+      'the started event is audited against the approved grant without queueing phone work');
+    perform life_test.ok(public.life_browser_begin(fixture.owner,oauth_client,oauth_session,oauth_expiry,gen_random_uuid(),
+      'browser_read','next',browser_id,'{}',25000) @> '{"command":{"kind":"next","protocol_version":1}}',
+      'a subsequent next consumes the cursor and queues the ordinary v1 read');
+  end loop;
+end
+$$;
+rollback to savepoint browser_chat_start;
+release savepoint browser_chat_start;
+
+savepoint attach_replacement;
+set local role service_role;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-132','approval-old',false),
+  'the phone shares an initial code') from relay_test;
+select pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-132"}')#>>'{requestId}' as old_approval \gset
+savepoint replace_denied_code;
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'old_approval',false,browser),
+  'the phone denies the unfamiliar client’s first code') from relay_test;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-140','reissued-unfamiliar',false),
+  'the phone issues a new version for the unfamiliar client') from relay_test;
+select pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-140"}') as reissued_unfamiliar \gset
+select life_test.ok(:'reissued_unfamiliar'::jsonb->>'code' = 'waiting_for_owner'
+  and :'reissued_unfamiliar'::jsonb->>'requestId' <> :'old_approval',
+  'a new code version for an unfamiliar client can request fresh approval');
+rollback to savepoint replace_denied_code;
+release savepoint replace_denied_code;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-133','approval-new',false),
+  'the phone replaces the code') from relay_test;
+select pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-133"}')#>>'{requestId}' as new_approval \gset
+select life_test.ok(:'old_approval' <> :'new_approval', 'a replacement code has its own approval');
+select life_test.ok(not public.life_phone_decide_access(owner,phone,:'old_approval',true,browser)
+  and public.life_phone_decide_access(owner,phone,:'new_approval',true,browser),
+  'only the current attachment version can be approved') from relay_test;
+rollback to savepoint attach_replacement;
+release savepoint attach_replacement;
+
 set local role service_role;
 select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-456','attach-expired',false),'register expiry test code') from relay_test;
 reset role;
@@ -66,8 +211,129 @@ select public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'sess
   extract(epoch from now()+interval '2 minutes')::bigint,approval_key,
   '{"op":"request","kind":"drive","task":"Read the sample"}')#>>'{value,requestId}' as drive_request
   from relay_test \gset
-select life_test.ok(:'initial_attach'::jsonb->>'requestId' = :'drive_request',
-  'the first attach creates the same pending approval as an explicit request');
+select :'initial_attach'::jsonb->>'requestId' as attach_request \gset
+select life_test.ok(:'attach_request' <> :'drive_request',
+  'a code-based attach and an explicit chat start keep distinct approvals');
+reset role;
+insert into public.app_devices(user_id,device_key,platform,label)
+  select owner,'other-browser-push-fixture','android','Second browser phone' from relay_test
+  returning id as other_browser_phone \gset
+set local role authenticated;
+select life_test.claim('security-fixture');
+select public.life_register_device_key(:'other_browser_phone','device',:'replacement_public_key');
+reset role;
+insert into public.device_push_tokens(user_id,device_key,token)
+  select a.user_id,a.device_key,case when a.id = f.phone then 'browser-session-fixture-token' else 'browser-other-fixture-token' end
+  from relay_test f join public.app_devices a on a.user_id = f.owner and a.id in (f.phone,:'other_browser_phone'::uuid);
+insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at,state,allow_history)
+  select owner,phone,0,'drive','Read the sample',clock_timestamp()+interval '5 minutes','active',true from relay_test
+  returning id as active_browser \gset
+set local role service_role;
+select life_test.ok(public.life_register_browser_attach(owner,phone,:'active_browser','LMA-131','active-attach',false),
+  'the active unbound browser shares a code with history disabled') from relay_test;
+select pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-131"}')#>>'{requestId}' as active_request \gset
+select life_test.ok(:'active_request' <> :'drive_request' and :'active_request' <> :'attach_request',
+  'two same-task attach sessions keep distinct approvals');
+select life_test.ok((notice->'tokens') @> '[{"token":"browser-session-fixture-token"}]'
+  and jsonb_array_length(notice->'tokens') = 1,
+  'each attach notice reaches only the enrolled session phone')
+  from relay_test cross join (values (:'attach_request'::uuid),(:'active_request'::uuid)) requests(id)
+  cross join lateral public.life_push_request(owner,requests.id) as n(notice);
+select life_test.ok(not (public.life_push_request(owner,:'drive_request') ? 'tokens'),
+  'an explicit start continues to use owner notification recipients') from relay_test;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(requests @> jsonb_build_array(
+    jsonb_build_object('id',:'drive_request','flow','chat_start','task','Read the sample'),
+    jsonb_build_object('id',:'attach_request','flow','attach','attachSessionId',browser,'task','Read the sample'),
+    jsonb_build_object('id',:'active_request','flow','attach','attachSessionId',:'active_browser','task','Read the sample'))
+  and not exists (select 1 from jsonb_array_elements(requests) p where p ?| array['attachCode','attachRef','attach_ref']
+    or (p->>'id' = :'drive_request' and p ? 'attachSessionId')),
+  'same-task approvals identify the exact attachment flow and exclude attach codes')
+  from relay_test cross join lateral public.life_phone_pending_access(phone) as pending(requests);
+select life_test.ok(not exists (select 1 from jsonb_array_elements(public.life_phone_pending_access(:'other_browser_phone')) p
+    where p->>'id' in (:'attach_request',:'active_request')),
+  'another phone cannot see the exact attach sessions');
+set local role service_role;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-131"}')#>>'{requestId}' = :'active_request',
+  'retrying the same current code reuses its approval');
+
+savepoint denied_attach_code;
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'attach_request',false,browser),
+  'the fake phone denies the first of the two same-task attachments') from relay_test;
+select gen_random_uuid() as denied_attach_before_trust,gen_random_uuid() as denied_attach_after_trust,
+  gen_random_uuid() as signed_other_attach \gset
+reset role;
+select (select count(*) from public.life_access_requests r where (r.user_id,r.client_id) = (f.owner,(f.chat->>'client')::uuid))
+  as requests_before_denied_retries from relay_test f \gset
+set local role service_role;
+select life_test.ok(pg_temp.browser_begin(:'denied_attach_before_trust','attach','{"attach_ref":"LMA-123"}') = '{"code":"denied"}',
+  'the denied code has no notification request ID on retry');
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'active_request',true,:'active_browser'),
+  'the fake phone separately approves the second same-task code') from relay_test;
+select life_test.ok(pg_temp.browser_begin(:'signed_other_attach','attach','{"attach_ref":"LMA-131"}') ? 'command',
+  'the separately approved code queues an attach');
+reset role;
+select life_test.ok(pg_temp.complete_browser(:'signed_other_attach',jsonb_build_object('kind','session','session_id',:'active_browser')),
+  'the fake phone signs the second same-task attachment');
+set local role service_role;
+select life_test.ok(pg_temp.browser_release(:'signed_other_attach')#>>'{value,session}' = :'active_browser',
+  'the signed Drive attachment is released for the same chat and phone');
+select life_test.ok(pg_temp.browser_begin(:'denied_attach_after_trust','attach','{"attach_ref":"LMA-123"}') = '{"code":"denied"}',
+  'a signed Drive attachment to another session cannot reopen the denied code');
+reset role;
+select life_test.ok((select count(*) from public.life_access_requests r where (r.user_id,r.client_id) =
+    (f.owner,(f.chat->>'client')::uuid)) = :'requests_before_denied_retries'::bigint
+  and not exists (select 1 from lemma_life.browser_bindings b where (b.user_id,b.session_id) = (f.owner,f.browser))
+  and exists (select 1 from public.life_browser_sessions s where (s.user_id,s.id) = (f.owner,f.browser) and s.client_id is null),
+  'both denied retries leave the access request count and denied session binding unchanged') from relay_test f;
+select life_test.ok((select count(*) from public.life_grant_uses u
+    where (u.user_id,u.request_key) = (f.owner,retry.key)) = 1
+  and exists (select 1 from public.life_grant_uses u join lemma_life.mcp_call_details d using (user_id,request_key)
+    where (u.user_id,u.request_key,u.decision,d.tool,d.operation,d.outcome) =
+      (f.owner,retry.key,'denied','browser_read','attach','denied'))
+  and not exists (select 1 from public.life_device_commands c where (c.user_id,c.correlation_id) = (f.owner,retry.key::text))
+  and not exists (select 1 from lemma_life.browser_calls b where (b.user_id,b.request_key) = (f.owner,retry.key)),
+  'each denied retry records one denied attach receipt and creates no phone command')
+  from relay_test f cross join (values (:'denied_attach_before_trust'::uuid),(:'denied_attach_after_trust'::uuid)) retry(key);
+set local role service_role;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-139','attach-reissued',false),
+  'the owner can issue a new code version for the formerly denied session') from relay_test;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-139"}')#>>'{command,args,attach_ref}' = 'attach-reissued',
+  'a newly issued version follows the normal path for a Drive-trusted client');
+rollback to savepoint denied_attach_code;
+release savepoint denied_attach_code;
+
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'active_request',true,:'active_browser'),
+  'the phone approves the exact active browser attachment') from relay_test;
+select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),'browser_read','history',:'active_browser','{}',20000)
+    ->>'code' = 'denied','an active approval has no read authority before signed attach completion') from relay_test;
+reset role;
+select life_test.ok((select s.client_id is null from public.life_browser_sessions s where s.id = :'active_browser')
+  and (select c.consumed_at is null from lemma_life.browser_attach_codes c where c.session_id = :'active_browser')
+  and not exists (select 1 from lemma_life.browser_bindings b where b.session_id = :'active_browser'),
+  'the active approval preserves the original code and defers client binding');
+select gen_random_uuid() as active_call \gset
+set local role service_role;
+select life_test.ok(pg_temp.browser_begin(:'active_call','attach','{"attach_ref":"LMA-131"}') ? 'command',
+  'the original active code queues after approval');
+reset role;
+select life_test.ok(pg_temp.complete_browser(:'active_call',jsonb_build_object('kind','session','session_id',:'active_browser')),
+  'the phone signs the active browser attachment');
+set local role service_role;
+select life_test.ok(pg_temp.browser_release(:'active_call')#>>'{value,session}' = :'active_browser',
+  'the active caller attaches after signed completion');
+select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),'browser_read','history',:'active_browser','{}',20000)
+    ->>'code' = 'denied','a history-disabled attach code stays restrictive after completion') from relay_test;
+reset role;
+select life_test.ok((select g.request_id = :'active_request' and not b.allow_history from lemma_life.browser_bindings b
+  join public.life_grants g on (g.user_id,g.id) = (b.user_id,b.grant_id) where b.session_id = :'active_browser'),
+  'the signed active attachment keeps its specific grant and code history setting');
+set local role service_role;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-123"}')#>>'{requestId}' = :'attach_request',
+  'approving one code does not bypass another session approval already pending');
 reset role;
 select life_test.ok((select count(*) from public.life_grant_uses a where a.request_key = f.auto_attach_key) = 1
   and exists (select 1 from lemma_life.mcp_call_details a where (a.user_id,a.request_key,a.tool,a.operation) =
@@ -76,7 +342,7 @@ select life_test.ok((select count(*) from public.life_grant_uses a where a.reque
 set local role authenticated;
 select life_test.claim('security-fixture');
 select life_test.ok(public.life_phone_pending_access(phone) @> jsonb_build_array(
-    jsonb_build_object('id',:'drive_request','kind','drive','task','Read the sample','clientLabel','Chat')),
+    jsonb_build_object('id',:'attach_request','kind','drive','task','Read the sample','clientLabel','Chat')),
   'the first-party phone can read the request details before approval') from relay_test;
 select life_test.denies($sql$
   insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
@@ -85,18 +351,27 @@ $sql$);
 select life_test.denies($sql$select public.life_register_browser_attach(owner,phone,browser,'LMA-128','unverified',false)
   from relay_test$sql$);
 select life_test.denies(format($sql$select public.life_phone_decide_access(owner,phone,%L::uuid,true,browser)
-  from relay_test$sql$,:'drive_request'));
+  from relay_test$sql$,:'attach_request'));
 select life_test.claim('security-fixture',true);
 select life_test.denies($sql$select public.life_phone_pending_access(phone) from relay_test$sql$);
+savepoint wrong_attach_session;
+reset role;
+insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+  select owner,phone,0,'drive','Different waiting session',clock_timestamp()+interval '5 minutes' from relay_test
+  returning id as wrong_browser \gset
 set local role service_role;
-select life_test.ok(public.life_phone_decide_access(owner,phone,:'drive_request',true,browser),
+select life_test.ok(not public.life_phone_decide_access(owner,phone,:'attach_request',true,:'wrong_browser'),
+  'an attach approval cannot start a different waiting session') from relay_test;
+rollback to savepoint wrong_attach_session;
+release savepoint wrong_attach_session;
+set local role service_role;
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'attach_request',true,browser),
   'the owner approves the unfamiliar client on the phone') from relay_test;
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'snapshot','{}')->>'code' = 'denied',
   'phone approval still requires a successful attach before browser reads');
 reset role;
-select life_test.ok((select b.allow_history from lemma_life.browser_bindings b
-  where (b.user_id,b.session_id) = (f.owner,f.browser)),
-  'the approval binding inherits the owner session history switch') from relay_test f;
+select life_test.ok(not exists (select 1 from lemma_life.browser_bindings b where (b.user_id,b.session_id) = (f.owner,f.browser)),
+  'the waiting approval also defers client binding until signed completion') from relay_test f;
 select life_test.ok((select expires_at from lemma_life.browser_attach_codes where consumed_at is null) <= clock_timestamp()+interval '5 minutes',
   'attach expires within five minutes');
 set local role service_role;
@@ -105,14 +380,26 @@ select life_test.ok(pg_temp.browser_begin(call_key,'attach','{"attach_ref":"LMA-
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-123"}')->>'code' = 'refused',
   'attach code is single-use before the phone responds');
 reset role;
-update public.life_browser_sessions s set attach_code_hash = sha256(convert_to('legacy-code','UTF8')),
+select c.id as attach_wake_command,'life-command:' || c.user_id || ':' || c.device_key_id as attach_wake_topic
+  from relay_test f join lemma_life.browser_calls b on (b.user_id,b.request_key) = (f.owner,f.call_key)
+  join public.life_device_commands c on (c.user_id,c.id) = (b.user_id,b.command_id) \gset
+set local role authenticated;
+select life_test.claim('security-fixture');
+select set_config('realtime.topic',:'attach_wake_topic',true);
+select life_test.ok((select public.life_phone_command(f.phone,(m.payload->>'id')::uuid,(m.payload->>'version')::bigint)
+    #>>'{args,attach_ref}' from realtime.messages m where m.topic = :'attach_wake_topic' and m.event = 'command_pending'
+    and m.private and m.payload->>'id' = :'attach_wake_command') = 'attach-fixture',
+  'the enrolled owner receives the private wake and claims its queued version') from relay_test f;
+reset role;
+update public.life_browser_sessions s set client_id = (f.chat->>'client')::uuid,
+  attach_code_hash = sha256(convert_to('legacy-code','UTF8')),
   attach_expires_at = s.started_at + interval '5 minutes'
   from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
-select life_test.ok((select c.client_id = (f.chat->>'client')::uuid and g.request_id = :'drive_request'::uuid
+select life_test.ok((select c.client_id = (f.chat->>'client')::uuid and g.request_id = :'attach_request'::uuid
   from lemma_life.browser_attach_codes c join public.life_grants g on (g.user_id,g.id) = (c.user_id,c.grant_id)
   where (c.user_id,c.attach_ref) = (f.owner,'attach-fixture') and c.client_id is not null),
   'the server consumes the code for the exact approved client and grant') from relay_test f;
-select life_test.ok(pg_temp.complete_browser(call_key,jsonb_build_object('kind','session','session_id',browser)),
+select life_test.ok(pg_temp.complete_browser(call_key,jsonb_build_object('kind','session','session_id',browser),already_claimed => true),
   'the claimed attach accepts its signed completion') from relay_test;
 select life_test.ok((select c.status = 'done' and c.version = 3 and c.grant_id = b.grant_id and r.result_sha256 is not null
   from lemma_life.browser_calls b join public.life_device_commands c on (c.user_id,c.id) = (b.user_id,b.command_id)
@@ -125,6 +412,46 @@ select life_test.ok(pg_temp.browser_release(call_key)#>>'{value,session}' = brow
 select life_test.ok((select count(*) from public.life_grant_uses a where a.request_key = f.call_key) = 1,
   'successful attach is audited once') from relay_test f;
 select life_test.ok(pg_temp.browser_release(call_key)->>'code' = 'expired','result cannot be released twice') from relay_test;
+savepoint history_result_bounds;
+reset role;
+do $$
+declare
+  fixture relay_test;
+  call_id uuid;
+  item_count integer;
+  payload jsonb;
+  response jsonb;
+begin
+  select * into strict fixture from relay_test;
+  foreach item_count in array array[1,2] loop
+    call_id := gen_random_uuid();
+    payload := jsonb_build_object('kind','history','items',(
+      select jsonb_agg(jsonb_build_object('tab_ref','history-' || n,'title','Public page ' || n))
+        from generate_series(1,item_count) as n
+    ));
+    perform life_test.ok(pg_temp.browser_begin(call_id,'history','{"limit":1}')#>>'{command,args,limit}' = '1',
+      'the queued History command retains the requested entry limit');
+    perform life_test.ok(pg_temp.complete_browser(call_id,payload),
+      'the service fake phone records the History reply for release validation');
+    response := pg_temp.browser_release(call_id);
+    if item_count = 1 then
+      perform life_test.ok(response#>'{value,payload}' = payload,'an in-limit History reply is released');
+    else
+      perform life_test.ok(response = '{"code":"refused"}',
+        'the transaction withholds an oversized stored History reply even with a successful Edge validation flag');
+    end if;
+    perform life_test.ok((select count(*) = 1 from public.life_grant_uses u
+        where (u.user_id,u.request_key) = (fixture.owner,call_id))
+      and exists (select 1 from public.life_grant_uses u join lemma_life.mcp_call_details d using (user_id,request_key)
+        where (u.user_id,u.request_key,d.tool,d.operation) = (fixture.owner,call_id,'browser_read','history')
+          and u.decision = 'served'
+          and d.outcome = case when item_count = 1 then 'done' else 'refused' end),
+      'each History result has one committed receipt with its actual release outcome');
+  end loop;
+end
+$$;
+rollback to savepoint history_result_bounds;
+release savepoint history_result_bounds;
 select life_test.ok(pg_temp.browser_begin(history_key,'history','{}') ? 'command',
   'the owner history opt-in authorizes a history command') from relay_test;
 reset role;
@@ -239,6 +566,94 @@ select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,revok
   'a revoked OAuth session cannot queue browser work with a renewed client grant') from relay_test;
 select life_test.ok(exists (select 1 from public.life_grant_uses a where a.request_key = f.revoked_key and a.decision = 'denied'),
   'the revoked caller is audited') from relay_test f;
+
+savepoint snapshot_release_order;
+reset role;
+do $$
+declare
+  f relay_test;
+  first_op text;
+  first_key uuid;
+  second_key uuid;
+  overlap_key uuid;
+  action_id uuid;
+  late_key uuid;
+  response jsonb;
+  latest_alias text;
+  snapshot_payload jsonb;
+begin
+  select * into strict f from relay_test;
+  foreach first_op in array array['snapshot','next'] loop
+    first_key := gen_random_uuid();
+    second_key := gen_random_uuid();
+    overlap_key := gen_random_uuid();
+    action_id := gen_random_uuid();
+    snapshot_payload := jsonb_build_object('kind','snapshot','document',jsonb_build_object(
+      'session_id',f.browser,'snapshot_ref','ordered-first','summary','First signed page',
+      'targets',jsonb_build_array(jsonb_build_object('target_ref','first-phone-target','kind','button','label','First'))));
+    perform life_test.ok(pg_temp.browser_begin(first_key,first_op,'{}') ? 'command','the first ordered read queues');
+    perform life_test.ok(pg_temp.browser_begin(overlap_key,'snapshot','{}') = '{"code":"refused"}'::jsonb
+      and not exists (select 1 from lemma_life.browser_calls where request_key = overlap_key),
+      'a second snapshot-producing read cannot run while the first is queued');
+    perform life_test.ok(pg_temp.complete_browser(first_key,snapshot_payload),'the phone completes snapshot A first');
+    perform life_test.ok(pg_temp.browser_begin(second_key,case first_op when 'snapshot' then 'next' else 'snapshot' end,'{}') ? 'command',
+      'snapshot B queues after A completes and before A releases');
+    snapshot_payload := jsonb_set(jsonb_set(snapshot_payload,'{document,snapshot_ref}','"ordered-second"'),
+      '{document,targets,0,target_ref}','"second-phone-target"');
+    perform life_test.ok(pg_temp.complete_browser(second_key,snapshot_payload),'the phone then completes snapshot B');
+    perform life_test.ok((public.life_browser_poll(f.owner,first_key)->>'state') = 'result'
+      and (public.life_browser_poll(f.owner,second_key)->>'state') = 'result',
+      'both signed snapshots are available before either HTTP release');
+    response := pg_temp.browser_release(second_key);
+    latest_alias := response#>>'{value,payload,document,targets,0,target_ref}';
+    perform life_test.ok(latest_alias is not null and response#>>'{value,payload,document,snapshot_ref}' = 'ordered-second',
+      'B releases first with its own action reference');
+    perform life_test.ok(pg_temp.browser_release(first_key) = '{"code":"stale_ref"}'::jsonb,
+      'the later HTTP release of A returns no obsolete page or target');
+    perform life_test.ok(exists (select 1 from lemma_life.browser_bindings b
+      where (b.user_id,b.session_id,b.snapshot_ref) = (f.owner,f.browser,'ordered-second')
+        and b.snapshot_targets->>latest_alias = 'second-phone-target'),
+      'the newest phone snapshot and target map survive the reversed release');
+    perform life_test.ok((select count(*) = 3 and count(distinct u.request_key) = 3
+      from public.life_grant_uses u join lemma_life.mcp_call_details d using(user_id,request_key)
+      where u.user_id = f.owner and ((u.request_key = first_key and d.outcome = 'stale_ref')
+        or (u.request_key = second_key and d.outcome = 'done') or (u.request_key = overlap_key and d.outcome = 'refused'))),
+      'the two releases and overlapping refusal each have exactly one committed receipt');
+    response := pg_temp.browser_begin(action_id,'act',jsonb_build_object('steps',jsonb_build_array(
+      jsonb_build_object('kind','click','target_ref',latest_alias))));
+    perform life_test.ok(response#>'{command,args}' = jsonb_build_object('snapshot_ref','ordered-second','steps',
+      jsonb_build_array(jsonb_build_object('kind','click','target_ref','second-phone-target'))),
+      'an action using B still queues the current phone target');
+    perform life_test.ok(pg_temp.complete_browser(action_id,'{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}]}'),
+      'the phone completes the action on B');
+    perform life_test.ok(pg_temp.browser_release(action_id)#>>'{value,status}' = 'done','the action releases normally');
+  end loop;
+
+  first_key := gen_random_uuid();
+  late_key := gen_random_uuid();
+  action_id := gen_random_uuid();
+  perform life_test.ok(pg_temp.browser_begin(first_key,'snapshot','{}') ? 'command','queue the page for the consume check');
+  perform life_test.ok(pg_temp.complete_browser(first_key,snapshot_payload),'complete the page for the consume check');
+  latest_alias := pg_temp.browser_release(first_key)#>>'{value,payload,document,targets,0,target_ref}';
+  perform life_test.ok(pg_temp.browser_begin(late_key,'snapshot','{}') ? 'command','queue another read before the action');
+  perform life_test.ok(pg_temp.complete_browser(late_key,snapshot_payload),'hold a completed read until after the action queues');
+  perform life_test.ok(pg_temp.browser_begin(action_id,'act',jsonb_build_object('steps',jsonb_build_array(
+    jsonb_build_object('kind','click','target_ref',latest_alias)))) ? 'command','an action consumes the released snapshot');
+  perform life_test.ok(pg_temp.browser_release(late_key) = '{"code":"stale_ref"}'::jsonb
+    and exists (select 1 from lemma_life.browser_bindings b where (b.user_id,b.session_id) = (f.owner,f.browser)
+      and b.snapshot_ref is null and b.snapshot_targets = '{}'),
+    'an older completed read cannot revive a page map consumed by an action');
+  perform life_test.ok(pg_temp.complete_browser(action_id,'{"code":"denied"}','refused'),'the phone refuses the interrupted action');
+  perform life_test.ok(pg_temp.browser_release(action_id)->>'code' = 'refused','the refused action is released and audited');
+  perform life_test.ok((select count(*) = 1 from public.life_grant_uses u
+    join lemma_life.mcp_call_details d using(user_id,request_key)
+    where (u.user_id,u.request_key,d.outcome) = (f.owner,late_key,'stale_ref')),
+    'the consumed-map refusal has one receipt');
+end
+$$;
+rollback to savepoint snapshot_release_order;
+release savepoint snapshot_release_order;
+set local role service_role;
 select life_test.ok(pg_temp.browser_begin(snapshot_key,'snapshot','{}') ? 'command','queue the first snapshot') from relay_test;
 reset role;
 select life_test.ok(pg_temp.complete_browser(snapshot_key,jsonb_build_object('kind','snapshot','document',

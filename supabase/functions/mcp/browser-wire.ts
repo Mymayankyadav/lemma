@@ -156,6 +156,11 @@ export function resultForBrowserCommand(command: JsonObject, wire: unknown): wir
   const payload = wire.payload;
   if (wire.outcome === 'done' && (typeof payload.kind !== 'string' || !outputKinds[command.kind]?.includes(payload.kind))) return false;
   if (payload.kind === 'snapshot' && (!isObject(payload.document) || payload.document.session_id !== command.session_id)) return false;
+  if (payload.kind === 'history') {
+    const limit = isObject(command.args) ? command.args.limit : undefined;
+    if (command.kind !== 'history' || typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 ||
+        !Array.isArray(payload.items) || payload.items.length > limit) return false;
+  }
   if (Array.isArray(payload.results)) {
     if (command.kind !== 'act' || !Array.isArray(steps) || payload.results.length > steps.length ||
         (wire.outcome === 'done' && payload.results.length !== steps.length) ||
