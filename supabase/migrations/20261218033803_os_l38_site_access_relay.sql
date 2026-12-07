@@ -7,6 +7,8 @@ declare
   session public.life_browser_sessions;
   site_request lemma_life.site_access_requests;
   revocation lemma_life.site_access_revocations;
+  delivery lemma_life.site_access_revoke_deliveries;
+  sync lemma_life.site_access_syncs;
   request_client uuid;
   request_binding lemma_life.browser_bindings;
 begin
@@ -25,18 +27,34 @@ begin
     for no key update;
   if not found then return null; end if;
 
-  select r.* into revocation from lemma_life.site_access_revocations r
-    where (r.user_id,r.command_id,r.phone_id) = (p_owner,p_command,command.device_id);
+  if not exists (select 1 from public.app_devices d where (d.user_id,d.id,d.platform) = (p_owner,command.device_id,'android')) then
+    return null;
+  end if;
+  select d.* into delivery from lemma_life.site_access_revoke_deliveries d
+    where (d.user_id,d.command_id,d.phone_id) = (p_owner,p_command,command.device_id);
   if found then
+    select r.* into revocation from lemma_life.site_access_revocations r where (r.user_id,r.id) = (p_owner,delivery.operation_id);
     if command.kind <> 'attach' or command.grant_id is not null or command.args->>'operation_id' is distinct from revocation.id::text
-      or (revocation.confirmed_at is not null and (not p_for_result or command.status <> 'done')) then return null; end if;
+      or (delivery.confirmed_at is not null and (not p_for_result or command.status <> 'done')) then return null; end if;
+    return command;
+  end if;
+  select s.* into sync from lemma_life.site_access_syncs s where (s.user_id,s.command_id,s.phone_id) = (p_owner,p_command,command.device_id);
+  if found then
+    if command.kind <> 'attach' or command.grant_id is not null or command.session_id is not null or command.args <> '{}'::jsonb
+      or not exists (select 1 from public.life_device_keys r where (r.user_id,r.id,r.purpose) = (p_owner,sync.rules_key_id,'rules')
+        and r.revoked_at is null and r.key_id = sync.rules_key_ref and r.installed_defaults_revision = sync.defaults_revision) then return null; end if;
     return command;
   end if;
 
-  -- Holding queued browser work until the phone has applied an owner revoke
-  -- protects the next claim, even when the two wakes arrive out of order.
-  if not p_for_result and exists (select 1 from lemma_life.site_access_revocations r where r.user_id = p_owner
-    and (r.phone_id is null or r.phone_id = command.device_id) and r.confirmed_at is null) then return null; end if;
+  -- An installed revoke blocks every phone until every delivery is signed.
+  -- Newly enrolled phones must also receive an existing installed block.
+  if not p_for_result and exists (select 1 from lemma_life.site_access_revocations r where r.user_id = p_owner and
+    ((r.confirmed_at is null and (r.grant_id is null or r.phone_id = command.device_id)) or
+      (r.grant_id is null and not lemma_life.site_access_restored(p_owner,r.origin,r.revoked_at)
+        and not exists (select 1 from lemma_life.site_access_revocations newer where
+          (newer.user_id,newer.origin) = (r.user_id,r.origin) and newer.grant_id is null and newer.revoked_at > r.revoked_at)
+        and not exists (select 1 from lemma_life.site_access_revoke_deliveries d where
+          (d.user_id,d.operation_id,d.phone_id) = (p_owner,r.id,command.device_id) and d.confirmed_at is not null)))) then return null; end if;
 
   select r.* into site_request from lemma_life.site_access_requests r where (r.user_id,r.command_id) = (p_owner,p_command);
   if found then
@@ -100,15 +118,17 @@ $$;
 create or replace function lemma_life.phone_command_json(c public.life_device_commands)
 returns jsonb language sql stable strict set search_path = '' as $$
   select jsonb_strip_nulls(jsonb_build_object('kind',wire.kind,
-    'protocol_version',case when wire.kind in ('site-access-request','site-access-revoke') then 2 else c.protocol_version end,
+    'protocol_version',case when wire.kind in ('site-access-request','site-access-revoke','site-access-list') then 2 else c.protocol_version end,
     'command_id',c.id,'device_id',c.device_id,'session_id',c.session_id,'correlation_id',c.correlation_id,'args',c.args,
     'issued_at',to_char(c.issued_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
     'expires_at',to_char(c.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')))
   from (select case
     when c.kind = 'tab' and exists (select 1 from lemma_life.site_access_requests r
       where (r.user_id,r.command_id) = (c.user_id,c.id)) then 'site-access-request'
-    when c.kind = 'attach' and exists (select 1 from lemma_life.site_access_revocations r
+    when c.kind = 'attach' and exists (select 1 from lemma_life.site_access_revoke_deliveries r
       where (r.user_id,r.command_id) = (c.user_id,c.id)) then 'site-access-revoke'
+    when c.kind = 'attach' and exists (select 1 from lemma_life.site_access_syncs s
+      where (s.user_id,s.command_id) = (c.user_id,c.id)) then 'site-access-list'
     else c.kind end as kind) wire
 $$;
 
@@ -125,7 +145,12 @@ begin
   select * into enrolled from public.life_device_keys where (user_id,id) = (p_owner,command.device_key_id);
   result := jsonb_build_object('command',lemma_life.phone_command_json(command),'keyId',enrolled.key_id,'version',command.version,
     'publicKey',encode(enrolled.public_key,'hex'));
-  if exists (select 1 from lemma_life.site_access_requests r where (r.user_id,r.command_id) = (p_owner,p_command)) then
+  if exists (select 1 from lemma_life.site_access_syncs s where (s.user_id,s.command_id) = (p_owner,p_command)) then
+    result := result || (select jsonb_build_object('siteInventory',jsonb_build_object('rulesKeyId',s.rules_key_ref,
+      'defaultsRevision',s.defaults_revision)) from lemma_life.site_access_syncs s where (s.user_id,s.command_id) = (p_owner,p_command));
+  end if;
+  if exists (select 1 from lemma_life.site_access_requests r where (r.user_id,r.command_id) = (p_owner,p_command))
+    or exists (select 1 from lemma_life.site_access_syncs s where (s.user_id,s.command_id) = (p_owner,p_command)) then
     result := result || jsonb_build_object('siteGrant',lemma_life.site_access_grant_authority(p_owner,command.device_id));
   end if;
   return result;

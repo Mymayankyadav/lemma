@@ -4,7 +4,7 @@ begin;
 create temporary table site_access_test as
   select f.owner,(f.chat->>'oauth')::uuid as oauth_id,(f.chat->>'client')::uuid as client_id,
     (f.chat->>'session')::uuid as oauth_session,o.session_id as phone_session,
-    '99000000-0000-4000-8000-000000000001'::uuid as phone,gen_random_uuid() as browser,
+    '99000000-0000-4000-8000-000000000001'::uuid as phone,gen_random_uuid() as browser,gen_random_uuid() as other_phone,gen_random_uuid() as other_browser,
     gen_random_uuid() as first_request,gen_random_uuid() as duplicate_site_request,
     gen_random_uuid() as never_ask_request,gen_random_uuid() as timeout_request,
     gen_random_uuid() as repeat_key,gen_random_uuid() as mismatch_key,gen_random_uuid() as admit_key
@@ -13,11 +13,6 @@ grant select on site_access_test to authenticated,service_role;
 
 insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,expires_at)
   select owner,browser,phone,0,'drive','Site access relay fixture',clock_timestamp()+interval '12 minutes' from site_access_test;
-insert into public.life_sites(user_id,origin,label)
-  select owner,'https://installed.invalid','Installed site fixture' from site_access_test;
-insert into public.life_site_groups(user_id,label,sites)
-  select owner,'transaction',array['https://installed.invalid'] from site_access_test;
-
 create function pg_temp.site_request(p_id uuid,p_origin text,p_key uuid default gen_random_uuid(),p_reason text default 'Review these sample notes')
 returns jsonb language sql as $$
   select public.life_site_access_request(owner,oauth_id,oauth_session,
@@ -36,6 +31,62 @@ select life_test.claim('security-fixture');
 select life_test.ok(public.register_app_device_approval(phone,:'a5_public_key',
   'p256v1:' || translate(encode(decode('027cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc47669978','hex'),'base64'),'+/','-_'),1)
   ->>'enrollment_id' is not null,'pins an approval key distinct from the rules and result keys') from site_access_test;
+-- An installed origin is not seeded into life_sites or an editable group.
+select public.life_site_access_sync(owner,phone)->>'command_id' as inventory_command from site_access_test \gset
+select life_test.ok(public.life_phone_command(phone,:'inventory_command',1)->>'kind' = 'site-access-list',
+  'an owner can request a signed phone inventory without a browser or MCP request') from site_access_test;
+set local role service_role;
+create temporary table local_site_snapshot as
+  select f.owner,f.phone,f.phone_session,a.pin,jsonb_build_object('defaults_revision',repeat('d',64),
+    'installed',jsonb_build_array(jsonb_build_object('origin','https://installed.invalid','level','transaction',
+      'since',to_char(clock_timestamp()-interval '1 day','YYYY-MM-DD"T"HH24:MI:SS"Z"'))),
+    'grants',jsonb_build_array(jsonb_build_object('origin','https://local-only.invalid','grant_id','local-drive-grant',
+      'level','everyday','duration','session','proof',jsonb_build_object('statement',concat_ws(chr(10),
+        'org.lemma.browser.rules/site-grant/v1','local-drive-grant',f.owner::text,f.phone::text,'https://local-only.invalid',
+        'general','session','local-drive-fixture',floor(extract(epoch from clock_timestamp()-interval '1 minute'))::bigint::text,
+        floor(extract(epoch from clock_timestamp()+interval '5 minutes'))::bigint::text,repeat('d',64),''),
+        'signature_base64','MAYCAQECAQI=','passkey_signature_base64','MAYCAQECAQI=',
+        'approval_key_id',a.pin#>>'{siteGrant,approvalKeyId}'),
+      '_site_grant_authority',jsonb_build_object('rulesKeyId',a.pin#>>'{siteGrant,rulesKeyId}',
+        'approvalKeyId',a.pin#>>'{siteGrant,approvalKeyId}','approvalEnrollmentId',a.pin#>>'{siteGrant,approvalEnrollmentId}'))),
+    '_site_inventory_authority',a.pin->'siteInventory') as body
+  from site_access_test f cross join lateral (select public.life_phone_result_authority(f.owner,f.phone_session,:'inventory_command') as pin) a;
+select life_test.ok(public.life_record_phone_result(owner,phone_session,:'inventory_command',pin->>'keyId',
+  date_trunc('second',clock_timestamp()),'done',body,2,decode(repeat('bd',32),'hex'),decode('3006020101020102','hex')),
+  'a signed full snapshot mirrors an installed origin and a local Drive grant through OS-L18') from local_site_snapshot;
+reset role;
+grant select on local_site_snapshot to authenticated,service_role;
+select life_test.ok(not exists (select 1 from public.life_sites where origin='https://installed.invalid')
+  and not exists (select 1 from lemma_life.site_access_requests),
+  'the regression uses neither a Core installed-site seed nor a prior MCP site request');
+set local role authenticated;
+select life_test.ok(public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://installed.invalid","level":"transaction"},
+  {"origin":"https://local-only.invalid","source":"granted","duration":"session","grant_id":"local-drive-grant"}]',
+  'web and iPad list the phone snapshot including a local session ID') from site_access_test;
+select life_test.denies('insert into lemma_life.site_access_inventory(user_id) select owner from site_access_test');
+select public.life_site_access_revoke(owner,'{"kind":"grant","grant_id":"local-drive-grant"}','web')->>'operation_id' as local_revoke
+  from site_access_test \gset
+reset role;
+select d.command_id as local_revoke_command from lemma_life.site_access_revoke_deliveries d
+  where d.operation_id=:'local_revoke' \gset
+set local role authenticated;
+select life_test.ok(public.life_phone_command(phone,:'local_revoke_command',1)->>'kind' = 'site-access-revoke',
+  'the local Drive grant can be revoked from web') from site_access_test;
+set local role service_role;
+select life_test.ok(public.life_record_phone_result(owner,phone_session,:'local_revoke_command',pin->>'keyId',
+  date_trunc('second',clock_timestamp()),'done',jsonb_build_object('operation_id',:'local_revoke','status','revoked'),
+  2,decode(repeat('be',32),'hex'),decode('3006020101020102','hex')), 'the phone confirms the local grant revoke') from local_site_snapshot;
+set local role authenticated;
+select public.life_site_access_sync(owner,phone)->>'command_id' as replay_inventory_command from site_access_test \gset
+select public.life_phone_command(phone,:'replay_inventory_command',1) from site_access_test;
+set local role service_role;
+select life_test.denies(format('select public.life_record_phone_result(%L,%L,%L,%L,date_trunc(''second'',clock_timestamp()),''done'',%L,2,%L,%L)',
+  owner,phone_session,:'replay_inventory_command',pin->>'keyId',body::text,decode(repeat('bf',32),'hex'),decode('3006020101020102','hex')))
+  from local_site_snapshot;
+select life_test.ok(public.life_record_phone_result(owner,phone_session,:'replay_inventory_command',pin->>'keyId',
+  date_trunc('second',clock_timestamp()),'done',jsonb_set(body,'{grants}','[]'),2,decode(repeat('c0',32),'hex'),decode('3006020101020102','hex')),
+  'a fresh full snapshot cannot resurrect a revoked ID and can report an empty active store') from local_site_snapshot;
+
 set local role service_role;
 select public.life_mcp_request_access(owner,oauth_id,oauth_session,
   extract(epoch from clock_timestamp()+interval '5 minutes')::bigint,gen_random_uuid(),
@@ -123,7 +174,7 @@ returns boolean language sql as $$
   select public.life_record_phone_result(f.owner,f.phone_session,p_command,a.result->>'keyId',
     date_trunc('second',clock_timestamp()),'done',jsonb_build_object('operation_id',p_operation,'status','revoked'),2,
     decode(repeat('ac',32),'hex'), case when p_signed then decode('3006020101020102','hex') end)
-  from site_access_test f cross join site_access_authority a
+  from site_access_test f cross join lateral (select public.life_phone_result_authority(f.owner,f.phone_session,p_command) as result) a
 $$;
 set local role service_role;
 select life_test.denies(format('select pg_temp.record_grant(%L,%L)',command_id,
@@ -172,7 +223,7 @@ select life_test.claim('security-fixture',true);
 select life_test.ok((select count(*) from public.life_site_grants) = 0,'an OAuth token cannot read the owner grants');
 select life_test.denies('select public.life_site_access_list(owner) from site_access_test');
 select life_test.claim('security-fixture');
-select life_test.ok((select count(*) from public.life_site_grants) = 2,'the first-party owner sees the phone-signed mirrors');
+select life_test.ok((select count(*) from public.life_site_grants) = 3,'the first-party owner sees the phone-signed mirrors');
 select life_test.denies('insert into public.life_site_grants(user_id) select owner from site_access_test');
 select life_test.denies('update public.life_site_grants set revoked_at=null');
 select life_test.denies('delete from public.life_site_grants');
@@ -208,14 +259,17 @@ select life_test.ok(exists (select 1 from lemma_life.site_access_audit a join si
   where a.operation='revoke' and a.origin='https://reading.invalid' and
     (a.source,a.tool,a.summary,a.revoked_from)=('app','site_access_revoke','Revoke site access','web')),
   'a browser cannot forge command provenance via GUCs');
-select r.command_id as revoke_a,r.id as operation_a from lemma_life.site_access_revocations r
+select d.command_id as revoke_a,r.id as operation_a from lemma_life.site_access_revocations r
+  join lemma_life.site_access_revoke_deliveries d on (d.user_id,d.operation_id) = (r.user_id,r.id)
   join site_access_test f on f.owner=r.user_id where r.grant_id='signed-first' \gset
-select r.command_id as revoke_b_before,r.id as operation_b from lemma_life.site_access_revocations r
+select d.command_id as revoke_b_before,r.id as operation_b from lemma_life.site_access_revocations r
+  join lemma_life.site_access_revoke_deliveries d on (d.user_id,d.operation_id) = (r.user_id,r.id)
   join site_access_test f on f.owner=r.user_id where r.grant_id='signed-duplicate' \gset
 update public.life_device_commands set issued_at=clock_timestamp()-interval '121 seconds',expires_at=clock_timestamp()-interval '1 second'
   where id=:'revoke_b_before';
 select lemma_life.sweep_site_access();
-select r.command_id as revoke_b from lemma_life.site_access_revocations r
+select d.command_id as revoke_b from lemma_life.site_access_revocations r
+  join lemma_life.site_access_revoke_deliveries d on (d.user_id,d.operation_id) = (r.user_id,r.id)
   join site_access_test f on f.owner=r.user_id where r.id=:'operation_b' \gset
 select life_test.ok(:'revoke_b_before'::uuid <> :'revoke_b'::uuid,'offline command expiry queues a fresh command with the same operation ID');
 
@@ -245,6 +299,29 @@ select life_test.ok(pg_temp.ack_revoke(:'revoke_b',:'operation_b'),'accepts the 
 set local role authenticated;
 select life_test.ok(not public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://reading.invalid"}]',
   'the row disappears only after all signed acknowledgements') from site_access_test;
+-- A second enrolled phone has an ordinary live browser command before the revoke.
+reset role;
+insert into public.app_devices(user_id,id,device_key,platform,label)
+  select owner,other_phone,:'replacement_public_key','android','Other site access fixture phone' from site_access_test;
+set local role authenticated;
+select public.life_register_device_key(other_phone,'device',:'replacement_public_key') from site_access_test;
+select public.life_register_device_key(other_phone,'rules','p256v1:AmsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKW',repeat('e',64))
+  ->>'key_id' as other_site_rules_key from site_access_test \gset
+reset role;
+insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,expires_at)
+  select owner,other_browser,other_phone,0,'drive','Second site access fixture',clock_timestamp()+interval '12 minutes' from site_access_test;
+set local role service_role;
+select public.life_mcp_request_access(owner,oauth_id,oauth_session,
+  extract(epoch from clock_timestamp()+interval '5 minutes')::bigint,gen_random_uuid(),
+  '{"op":"request","kind":"drive","task":"Second site access fixture"}')#>>'{value,requestId}' as other_site_request from site_access_test \gset
+select life_test.ok(public.life_phone_decide_access(owner,other_phone,:'other_site_request',true,other_browser),
+  'the second phone has its own approved Drive session') from site_access_test;
+select public.life_browser_begin(owner,oauth_id,oauth_session,extract(epoch from clock_timestamp()+interval '5 minutes')::bigint,
+  gen_random_uuid(),'browser_read','tabs',other_browser,'{}',20000)#>>'{command,command_id}' as other_site_command from site_access_test \gset
+reset role;
+select life_test.ok((lemma_life.live_phone_command(owner,:'other_site_command')).id = :'other_site_command'::uuid,
+  'the second phone command is live before installed access is revoked') from site_access_test;
+set local role authenticated;
 select public.life_site_access_revoke(owner,'{"kind":"installed","origin":"https://installed.invalid"}','ipad')::text
   as installed_revoke from site_access_test \gset
 select life_test.ok(:'installed_revoke'::jsonb->>'status'='revoking'
@@ -254,16 +331,58 @@ reset role;
 select life_test.ok((select count(*) from lemma_life.policy_edits e join site_access_test f on f.owner=e.user_id
   where e.target='https://installed.invalid' and e.target_kind='site' and e.decision='blocked' and e.applied and e.unsigned) = 12,
   'revoking an installed site adds a tightening across the rule classes');
-select r.command_id as installed_command,r.id as installed_operation from lemma_life.site_access_revocations r
-  join site_access_test f on f.owner=r.user_id where r.origin='https://installed.invalid' \gset
+select d.command_id as installed_command,r.id as installed_operation from lemma_life.site_access_revocations r
+  join lemma_life.site_access_revoke_deliveries d on (d.user_id,d.operation_id) = (r.user_id,r.id)
+  join site_access_test f on f.owner=r.user_id and d.phone_id=f.phone where r.origin='https://installed.invalid' \gset
+select d.command_id as installed_other_command from lemma_life.site_access_revoke_deliveries d
+  join site_access_test f on (f.owner,f.other_phone) = (d.user_id,d.phone_id) where d.operation_id=:'installed_operation' \gset
 set local role authenticated;
+select life_test.ok(public.life_phone_command(other_phone,:'other_site_command',1) is null,
+  'the installed revoke blocks ordinary work on the second phone before it applies the block') from site_access_test;
 select life_test.ok(public.life_phone_command(phone,:'installed_command',1)#>'{args,target}' =
   '{"kind":"installed","origin":"https://installed.invalid"}', 'installed revoke names its exact origin on the phone wire') from site_access_test;
 set local role service_role;
 select life_test.ok(pg_temp.ack_revoke(:'installed_command',:'installed_operation'),'accepts the phone confirmation for the installed block');
 set local role authenticated;
+select life_test.ok(public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://installed.invalid","status":"revoking"}]'
+  and public.life_phone_command(other_phone,:'other_site_command',1) is null,
+  'one phone acknowledgement cannot clear the row or unblock another phone') from site_access_test;
+select life_test.ok(public.life_phone_command(other_phone,:'installed_other_command',1)->>'kind' = 'site-access-revoke',
+  'the second phone receives the same installed origin operation') from site_access_test;
+set local role service_role;
+select life_test.ok(pg_temp.ack_revoke(:'installed_other_command',:'installed_operation'),'the second phone confirms its own signed delivery');
+set local role authenticated;
 select life_test.ok(not public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://installed.invalid"}]',
   'an acknowledged installed block disappears from granted access') from site_access_test;
+-- Restore through the existing verified rule-edit transaction, then revoke again.
+reset role;
+select pg_sleep(greatest(0,lemma_life.rule_proof_not_before(f.owner,k.id,s.started_at) - extract(epoch from clock_timestamp()))::double precision)
+  from site_access_test f join public.life_device_keys k on (k.user_id,k.key_id) = (f.owner,:'other_site_rules_key')
+  left join lemma_life.active_rule_session(f.owner) s on true;
+set local role authenticated;
+select public.life_site_rules_snapshot(owner)->>'revision' as restored_site_revision from site_access_test \gset
+set local role service_role;
+select life_test.ok(public.life_rule_record(owner,phone_session,:'other_site_rules_key',jsonb_build_object(
+  'scope','permanent','targetKind','site','target','https://installed.invalid','action','read','decision','allow','revision',:'restored_site_revision'),
+  jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'other_site_rules_key',owner,
+    other_phone,lpad('1',64,'0'),repeat('e',64),'site','https://installed.invalid','read','permanent','blocked','allow',
+    floor(extract(epoch from clock_timestamp())),ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),
+    'signature','fixture verified by gateway'))->>'applied' = 'true','a verified phone edit can restore installed access') from site_access_test;
+set local role authenticated;
+select life_test.ok(public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://installed.invalid","status":"active"}]',
+  'a restored installed origin returns to the web list') from site_access_test;
+select public.life_site_access_revoke(owner,'{"kind":"installed","origin":"https://installed.invalid"}','web')::text as restored_revoke
+  from site_access_test \gset
+select life_test.ok(:'restored_revoke'::jsonb->>'status' = 'revoking'
+  and :'restored_revoke'::jsonb->>'operation_id' <> :'installed_operation',
+  'revoking restored access creates a fresh operation instead of reusing a completed receipt');
+reset role;
+select life_test.ok(lemma_life.rule_choice(owner,'site','https://installed.invalid','read',null)->>'decision' = 'blocked',
+  'a second revoke tightens the restored rule before delivery') from site_access_test;
+select life_test.ok((select count(*) from lemma_life.site_access_revoke_deliveries d
+  where d.operation_id = (:'restored_revoke'::jsonb->>'operation_id')::uuid and d.confirmed_at is null) = 2,
+  'a restored origin queues a fresh revoke to both phones');
+set local role authenticated;
 select life_test.ok(public.life_security_audit(owner,null,null,'browser') @> '[{"operation":"request","site_access":{"origin":"https://wallet.invalid"}},
   {"operation":"refusal","site_access":{"origin":"https://wallet.invalid"}},
   {"operation":"grant","site_access":{"origin":"https://reading.invalid","level":"read-only"}},

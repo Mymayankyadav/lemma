@@ -3,55 +3,125 @@ returns void language plpgsql set search_path = '' as $$
 declare
   policy public.life_policy;
   revocation lemma_life.site_access_revocations;
+  delivery lemma_life.site_access_revoke_deliveries;
   target jsonb;
-  phone uuid;
-  command uuid := gen_random_uuid();
+  command uuid;
   now_at timestamptz;
 begin
   select * into policy from public.life_policy where user_id = p_owner for update;
   if policy.enabled is not true then return; end if;
-  select * into revocation from lemma_life.site_access_revocations r where (r.user_id,r.id) = (p_owner,p_id)
-    and r.confirmed_at is null for no key update;
-  if not found then return; end if;
-  if exists (select 1 from public.life_device_commands c join public.life_device_keys k
-    on (k.user_id,k.id) = (c.user_id,c.device_key_id)
-    where (c.user_id,c.id,c.generation) = (p_owner,revocation.command_id,policy.generation)
-      and c.status in ('queued','claimed') and c.expires_at > clock_timestamp() and k.revoked_at is null) then return; end if;
+  select * into revocation from lemma_life.site_access_revocations r where (r.user_id,r.id) = (p_owner,p_id) for no key update;
+  if not found or (revocation.grant_id is not null and revocation.confirmed_at is not null) then return; end if;
+  if revocation.grant_id is null and revocation.confirmed_at is not null and
+    lemma_life.site_access_restored(p_owner,revocation.origin,revocation.revoked_at) then return; end if;
 
-  -- A grant is tied to its signing phone. For installed sites, keep the
-  -- selected phone while it remains enrolled and prefer the active host.
-  select d.id into phone from public.app_devices d join public.life_device_keys k
-    on (k.user_id,k.app_device_id) = (d.user_id,d.id)
+  insert into lemma_life.site_access_revoke_deliveries(user_id,operation_id,phone_id)
+    select p_owner,p_id,d.id from public.app_devices d join public.life_device_keys k
+      on (k.user_id,k.app_device_id) = (d.user_id,d.id)
     where d.user_id = p_owner and d.platform = 'android' and k.purpose = 'device' and k.revoked_at is null
       and (revocation.grant_id is null or d.id = revocation.phone_id)
-    order by (d.id is not distinct from revocation.phone_id) desc,
-      (d.id is not distinct from (lemma_life.active_rule_session(p_owner,clock_timestamp())).device_id) desc,
-      k.created_at desc,k.id limit 1 for share of k;
-  if not found then return; end if;
-  now_at := clock_timestamp();
+    on conflict (user_id,operation_id,phone_id) do nothing;
+  if exists (select 1 from lemma_life.site_access_revoke_deliveries d
+    where (d.user_id,d.operation_id) = (p_owner,p_id) and d.confirmed_at is null) then
+    update lemma_life.site_access_revocations set confirmed_at = null where (user_id,id) = (p_owner,p_id);
+  end if;
   target := case when revocation.grant_id is not null then jsonb_build_object('kind','grant','grant_id',revocation.grant_id)
     else jsonb_build_object('kind','installed','origin',revocation.origin) end;
-  update lemma_life.site_access_revocations set phone_id = phone,command_id = command where (user_id,id) = (p_owner,p_id);
-  -- An owner tightening does not need an OAuth grant or a browser session.
-  -- The existing sessionless carrier is 'attach'. The phone sees the v2 revoke.
-  insert into public.life_device_commands(user_id,id,device_id,generation,correlation_id,protocol_version,kind,args,issued_at,expires_at)
-    values (p_owner,command,phone,policy.generation,p_id::text,1,'attach',
-      jsonb_build_object('operation_id',p_id,'target',target,'revoked_from',revocation.revoked_from),now_at,now_at + interval '2 minutes');
+  for delivery in select d.* from lemma_life.site_access_revoke_deliveries d
+    where (d.user_id,d.operation_id) = (p_owner,p_id) and d.confirmed_at is null for no key update
+  loop
+    if exists (select 1 from public.life_device_commands c join public.life_device_keys k
+      on (k.user_id,k.id) = (c.user_id,c.device_key_id)
+      where (c.user_id,c.id,c.generation) = (p_owner,delivery.command_id,policy.generation)
+        and c.status in ('queued','claimed') and c.expires_at > clock_timestamp() and k.revoked_at is null) then continue; end if;
+    perform 1 from public.life_device_keys k join public.app_devices d on (d.user_id,d.id) = (k.user_id,k.app_device_id)
+      where (k.user_id,k.app_device_id,k.purpose) = (p_owner,delivery.phone_id,'device') and k.revoked_at is null
+        and d.platform = 'android' for share of k;
+    if not found then continue; end if;
+    now_at := clock_timestamp(); command := gen_random_uuid();
+    update lemma_life.site_access_revoke_deliveries set command_id = command
+      where (user_id,operation_id,phone_id) = (p_owner,p_id,delivery.phone_id);
+    -- Sessionless OS-L18 carrier. The sidecar projects the v2 wire kind.
+    insert into public.life_device_commands(user_id,id,device_id,generation,correlation_id,protocol_version,kind,args,issued_at,expires_at)
+      values (p_owner,command,delivery.phone_id,policy.generation,p_id::text,1,'attach',
+        jsonb_build_object('operation_id',p_id,'target',target,'revoked_from',revocation.revoked_from),now_at,now_at + interval '2 minutes');
+  end loop;
 end
 $$;
 revoke all on function lemma_life.queue_site_access_revoke(uuid,uuid) from public, anon, authenticated, service_role;
 
+create function lemma_life.queue_site_access_sync(p_owner uuid,p_phone uuid,p_force boolean default false)
+returns uuid language plpgsql set search_path = '' as $$
+declare
+  policy public.life_policy;
+  rules public.life_device_keys;
+  sync lemma_life.site_access_syncs;
+  command uuid := gen_random_uuid();
+  now_at timestamptz := clock_timestamp();
+begin
+  select * into policy from public.life_policy where user_id = p_owner for update;
+  if policy.enabled is not true then return null; end if;
+  select r.* into rules from public.life_device_keys r join public.app_devices d
+    on (d.user_id,d.id) = (r.user_id,r.app_device_id)
+    where (r.user_id,r.app_device_id,r.purpose) = (p_owner,p_phone,'rules') and r.revoked_at is null
+      and d.platform = 'android' and exists (select 1 from public.life_device_keys k where
+        (k.user_id,k.app_device_id,k.purpose) = (p_owner,p_phone,'device') and k.revoked_at is null) for share of r;
+  if not found then return null; end if;
+  select * into sync from lemma_life.site_access_syncs s where (s.user_id,s.phone_id) = (p_owner,p_phone) for no key update;
+  if found and (sync.rules_key_id,sync.defaults_revision) = (rules.id,rules.installed_defaults_revision) then
+    if exists (select 1 from public.life_device_commands c where (c.user_id,c.id,c.generation) = (p_owner,sync.command_id,policy.generation)
+      and c.status in ('queued','claimed') and c.expires_at > now_at) then return sync.command_id; end if;
+    if not p_force and sync.received_at > now_at - interval '1 minute' then return null; end if;
+  end if;
+  insert into lemma_life.site_access_syncs(user_id,phone_id,rules_key_id,rules_key_ref,defaults_revision,command_id,requested_at)
+    values (p_owner,p_phone,rules.id,rules.key_id,rules.installed_defaults_revision,command,now_at)
+    on conflict (user_id,phone_id) do update set rules_key_id = excluded.rules_key_id,rules_key_ref = excluded.rules_key_ref,
+      defaults_revision = excluded.defaults_revision,command_id = excluded.command_id,requested_at = excluded.requested_at;
+  insert into public.life_device_commands(user_id,id,device_id,generation,correlation_id,protocol_version,kind,args,issued_at,expires_at)
+    values (p_owner,command,p_phone,policy.generation,command::text,1,'attach','{}',now_at,now_at + interval '2 minutes');
+  return command;
+end
+$$;
+revoke all on function lemma_life.queue_site_access_sync(uuid,uuid,boolean) from public, anon, authenticated, service_role;
+
+-- A20 calls this after enrollment, a local approval, a restore or session end,
+-- then claims and signs the full snapshot through the existing OS-L18 gateway.
+create function public.life_site_access_sync(p_expected_owner uuid,p_device uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.require_owner(p_expected_owner);
+  command uuid;
+begin
+  command := lemma_life.queue_site_access_sync(owner_id,p_device,true);
+  if command is null then return jsonb_build_object('status','unavailable'); end if;
+  return (select jsonb_build_object('command_id',c.id,'version',c.version) from public.life_device_commands c
+    where (c.user_id,c.id) = (owner_id,command));
+end
+$$;
+revoke all on function public.life_site_access_sync(uuid,uuid) from public, anon, authenticated, service_role;
+grant execute on function public.life_site_access_sync(uuid,uuid) to authenticated;
+
 create function public.life_site_access_list(p_expected_owner uuid)
-returns jsonb language plpgsql stable security definer set search_path = '' as $$
+returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   owner_id uuid := lemma_life.require_owner(p_expected_owner);
   sites jsonb;
+  phone uuid;
 begin
+  for phone in select d.id from public.app_devices d where d.user_id = owner_id and d.platform = 'android'
+  loop
+    perform lemma_life.queue_site_access_sync(owner_id,phone);
+  end loop;
   with candidates as (
-    select s.origin,'installed' as source,s.level,'installed' as duration,s.since,null::text as grant_id,r.revoked_at
-    from lemma_life.site_access_installed(owner_id) s left join lemma_life.site_access_revocations r
-      on (r.user_id,r.origin) = (owner_id,s.origin) and r.grant_id is null
-    where r.confirmed_at is null
+    select s.origin,'installed' as source,s.level,'installed' as duration,s.since,null::text as grant_id,
+      case when r.confirmed_at is null then r.revoked_at end as revoked_at
+    from lemma_life.site_access_installed(owner_id) s left join lateral (
+      select v.* from lemma_life.site_access_revocations v where (v.user_id,v.origin) = (owner_id,s.origin) and v.grant_id is null
+      order by v.revoked_at desc,v.id limit 1
+    ) r on true
+    where r.id is null or r.confirmed_at is null or lemma_life.site_access_restored(owner_id,s.origin,r.revoked_at)
+      or exists (select 1 from lemma_life.site_access_inventory i where (i.user_id,i.origin) = (owner_id,s.origin)
+        and i.observed_at > r.confirmed_at)
     union all
     select r.origin,'installed','read-only','installed',r.revoked_at,null::text,r.revoked_at
     from lemma_life.site_access_revocations r where r.user_id = owner_id and r.grant_id is null and r.confirmed_at is null
@@ -62,8 +132,9 @@ begin
       on (r.user_id,r.grant_id) = (g.user_id,g.grant_id)
     where g.user_id = owner_id and r.confirmed_at is null
       and (r.id is not null or (g.revoked_at is null and g.expires_at > statement_timestamp() and
-        (g.session_id is null or exists (select 1 from public.life_browser_sessions s
-          where (s.user_id,s.id) = (g.user_id,g.session_id) and s.ended_at is null and s.expires_at > statement_timestamp()))))
+        (g.session_id is null or not exists (select 1 from public.life_browser_sessions s where (s.user_id,s.id::text) = (g.user_id,g.session_id))
+          or exists (select 1 from public.life_browser_sessions s where (s.user_id,s.id::text,s.device_id) = (g.user_id,g.session_id,g.phone_id)
+            and s.ended_at is null and s.expires_at > statement_timestamp()))))
       and not exists (select 1 from lemma_life.site_access_installed(owner_id) s where s.origin = g.origin)
   ), current_sites as (
     select distinct on (c.origin) c.* from candidates c
@@ -73,7 +144,8 @@ begin
     'since',to_char(since at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),'grant_id',grant_id,
     'status',case when revoked_at is null then 'active' else 'revoking' end) order by origin),'[]'::jsonb)
   into sites from current_sites;
-  return jsonb_build_object('sites',sites);
+  return jsonb_build_object('sites',sites,'syncing',exists (select 1 from lemma_life.site_access_syncs s where s.user_id = owner_id
+    and (s.received_at is null or s.received_at < s.requested_at)));
 end
 $$;
 revoke all on function public.life_site_access_list(uuid) from public, anon, authenticated, service_role;
@@ -123,8 +195,8 @@ begin
   end if;
 
   select * into revocation from lemma_life.site_access_revocations r where
-    (r.user_id,r.origin) = (owner_id,target_origin) and r.grant_id is not distinct from target_grant;
-  if not found then
+    (r.user_id,r.origin) = (owner_id,target_origin) and r.grant_id is not distinct from target_grant order by r.revoked_at desc,r.id limit 1;
+  if not found or (target_kind = 'installed' and revocation.confirmed_at is not null) then
     now_at := clock_timestamp();
     if target_kind = 'grant' then
       -- The list has one row per origin. Revoke every grant that still
@@ -134,7 +206,7 @@ begin
           operation_id,g.grant_id,g.origin,g.phone_id,now_at,p_from
         from public.life_site_grants g where (g.user_id,g.origin) = (owner_id,target_origin)
           and (g.grant_id = target_grant or (g.revoked_at is null and g.expires_at > now_at))
-        on conflict (user_id,origin,grant_id) do nothing;
+        on conflict (user_id,grant_id) where grant_id is not null do nothing;
       update public.life_site_grants g set revoked_at = now_at,revoked_from = p_from
         from lemma_life.site_access_revocations r where (r.user_id,r.batch_id) = (owner_id,operation_id)
           and (g.user_id,g.grant_id) = (r.user_id,r.grant_id) and g.revoked_at is null;
@@ -153,7 +225,7 @@ begin
         coalesce(nullif(current_setting('lemma.tool',true),''),'site_access_revoke'),
         coalesce(nullif(current_setting('lemma.summary',true),''),'Revoke site access'),p_from);
     select * into strict revocation from lemma_life.site_access_revocations r where
-      (r.user_id,r.origin) = (owner_id,target_origin) and r.grant_id is not distinct from target_grant;
+      (r.user_id,r.origin) = (owner_id,target_origin) and r.grant_id is not distinct from target_grant order by r.revoked_at desc,r.id limit 1;
   end if;
   for pending in select r.id from lemma_life.site_access_revocations r where
     (r.user_id,r.batch_id) = (owner_id,revocation.batch_id) and r.confirmed_at is null
@@ -175,18 +247,23 @@ returns void language plpgsql set search_path = '' as $$
 declare
   next_owner uuid;
   pending record;
+  phone uuid;
 begin
-  for next_owner in select p.user_id from public.life_policy p where
+  for next_owner in select p.user_id from public.life_policy p where p.enabled or
     exists (select 1 from lemma_life.site_access_requests r where r.user_id = p.user_id
-      and r.answer is null and r.deadline_at <= clock_timestamp())
-    or (p.enabled and exists (select 1 from lemma_life.site_access_revocations r
-      where r.user_id = p.user_id and r.confirmed_at is null))
-    for update of p skip locked
+      and r.answer is null and r.deadline_at <= clock_timestamp()) for update of p skip locked
   loop
     perform lemma_life.expire_site_access_requests(next_owner);
-    for pending in select r.id from lemma_life.site_access_revocations r where r.user_id = next_owner and r.confirmed_at is null
+    for pending in select r.id from lemma_life.site_access_revocations r where r.user_id = next_owner and
+      (r.confirmed_at is null or (r.grant_id is null and not lemma_life.site_access_restored(next_owner,r.origin,r.revoked_at)
+        and not exists (select 1 from lemma_life.site_access_revocations newer where
+          (newer.user_id,newer.origin) = (r.user_id,r.origin) and newer.grant_id is null and newer.revoked_at > r.revoked_at)))
     loop
       perform lemma_life.queue_site_access_revoke(next_owner,pending.id);
+    end loop;
+    for phone in select d.id from public.app_devices d where d.user_id = next_owner and d.platform = 'android'
+    loop
+      perform lemma_life.queue_site_access_sync(next_owner,phone);
     end loop;
   end loop;
 end

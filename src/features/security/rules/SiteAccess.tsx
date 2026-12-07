@@ -35,7 +35,7 @@ function phoneSiteAccess(mirror: SiteAccessList, phone: SiteAccessList): SiteAcc
     localSites.delete(site.origin);
     return local && sameSite(local, site) ? {...local, status: site.status} : site;
   });
-  return {sites: [...listed, ...localSites.values()]};
+  return {...mirror, sites: [...listed, ...localSites.values()]};
 }
 
 export function SiteAccess({generation, demo}: {generation: number; demo: boolean}) {
@@ -127,7 +127,7 @@ export function SiteAccess({generation, demo}: {generation: number; demo: boolea
         {site.status === 'revoking' ? <span role="status">Revoking…</span> :
           <Button disabled={demo || revoke.isPending} aria-label={'Revoke ' + site.origin} onClick={() => selectSite(site)}>Revoke</Button>}
       </li>)}
-    </ul> : <p>No sites have AI access.</p>)}
+    </ul> : <p>{access.data.syncing ? 'Checking site access on your phone…' : 'No sites have AI access.'}</p>)}
     {confirm && <Sheet open title="Revoke site access" onClose={() => selectSite(null)}>
       <form className="life-security-confirm" onSubmit={event => void submit(event)}>
         <p>Revoke AI access to <strong>{confirm.origin}</strong>?</p>

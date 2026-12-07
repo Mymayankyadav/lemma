@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { siteAccessListSemantics } from '../../../contracts/v2/site-access-list.validate'
 import { generateContracts } from '../../../contracts/generate.mjs'
 import type { SiteAccessList, SiteAccessRequestInput, SiteAccessRequestResult, SiteAccessRevokeInput } from '../../../src/contracts'
 
@@ -37,6 +38,12 @@ describe('OS-L38 site access contracts', () => {
       })
     }
   }
+
+  it('enforces one row per origin and null installed grant IDs at both consumer boundaries', () => {
+    const fixtures = read('v2/site-access-list.fixtures.json')
+    for (const example of fixtures.valid) expect(siteAccessListSemantics(example)).toBe(true)
+    for (const example of fixtures.invalidSemantic) expect(siteAccessListSemantics(example)).toBe(false)
+  })
 
   it('covers both access levels, both durations, pending and every refusal', () => {
     const fixtures = read('v2/site-access-request.fixtures.json')

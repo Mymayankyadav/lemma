@@ -14,8 +14,10 @@ Built against lemma-browser B27 PR #24 at
 canonical vectors. `supabase/functions/mcp/browser-site-grant.ts` is the one
 B27 adapter. It maps the eleven LF-terminated ASCII lines and the separate
 approval domain to the enrolled rules and approval keys. Both signatures
-must verify, and the grant must match the queued owner, phone, origin,
-session, lifetime and installed defaults revision.
+must verify, and the grant must match its owner, phone, origin, session,
+lifetime and installed defaults revision. A request result additionally binds
+the queued request and issue time; a signed inventory can carry an older local
+Drive approval without inventing an MCP request.
 
 The screen remains inside OS-L19's existing default-off `life` feature
 (`life` is already enabled by the beta defaults). The MCP tool uses the
@@ -32,6 +34,28 @@ interfaces for its host adapter:
   returns `{ok: true, owner_id}` after local handling. `target` is the generated
   grant-ID or installed-origin union.
 
+A20 synchronizes its complete active store after enrollment/default changes,
+local approval, restore, and session end:
+
+1. Call first-party `life_site_access_sync({p_expected_owner, p_device})`.
+   It returns `{command_id, version}` (or `{status: 'unavailable'}` when disabled).
+2. Claim that command through `life_phone_command({p_device, p_command,
+   p_expected_version})`. The existing private wake also delivers it.
+3. Return the generated `SiteAccessListDeviceResult` for `site-access-list`:
+   `{defaults_revision, installed: [{origin, level, since}], grants:
+   [{origin, grant_id, level, duration, proof}]}`. Installed entries describe
+   currently accessible installed origins; grants are the full active store.
+4. Sign the exact result JSON with the existing A5 device frame and post
+   `{result_json, signature_der_base64}` to `/functions/v1/mcp/life/device-result`.
+   Every grant still needs the two B27 signatures. A missing active grant in
+   a verified full snapshot tightens its mirror without deleting its audit proof.
+
+The owner list and periodic sweep bootstrap enrollment and refresh stale
+snapshots through the same command. No browser-supplied inventory can write the
+mirror. The snapshot caps installed origins at 500 and grants at 100, below the
+existing device-result payload bound. A20 must complete this sync for a new local
+grant before returning it through its Settings bridge, so Core can revoke it.
+
 The response owner must match. A local success does not clear Core's pending
 revocation; the signed device result does. Android reads the Core mirror
 before the native list, preserves Core's pending rows, and fences reads and
@@ -45,7 +69,11 @@ Public answers contain only the request ID, status, and the specified
 result fields. Device results carry the signed grant proof separately and
 cannot complete a request with `pending`. Exact origins exclude paths,
 credentials, wildcards, noncanonical default ports and trailing newlines.
-The reason limit is 280 Unicode code points.
+The reason limit is 280 Unicode code points. The list uses a source-tagged
+union, so granted entries require a grant ID and a grantable level/duration.
+The shared semantic validator additionally enforces unique origins and null
+installed grant IDs; these property-level array rules are documented beside
+the schema and tested at the gateway and native consumer boundaries.
 
 `browser_request_site` uses OS-L18's command queue and returns `pending`
 immediately. The same request ID is durable and idempotent; changed request
@@ -53,10 +81,15 @@ arguments are refused. Every invocation has an audit receipt. A terminal
 answer can be read by repeating the request or through the session's next
 `browser_read`, which keeps its normal browser response and appends the
 public answer. The tool text tells the AI to ask only after “not on your
-site list” and to use the owner's own words for the reason.
+site list” and to use the owner's own words for the reason. An additive v2
+contract definition carries `payload.site_refusal: {origin, reason}` on a v1
+browser refusal. Its reason is exactly B27's `notListed`, `neverAsk`, or
+`grantInvalid`; the signed relay preserves it for the assistant. The frozen
+v1 schema and every existing v1 result shape remain accepted.
 
 Six additive migrations add the owner-only grant mirror, private request,
-revocation and audit records, and their command functions. Browser roles
+revocation, per-phone delivery, signed inventory and audit records, and their
+command functions. Browser roles
 have no direct insert, update, delete or truncate privileges on
 `life_site_grants`. Only the service gateway's verified phone-result
 transaction can create its grant rows. The transaction rechecks the pinned
@@ -67,15 +100,21 @@ tool name and summary. It only tightens: the matching grants get their
 revocation time, or the installed origin gets site-level Block rules. The
 phone receives a v2 `site-access-revoke` command through the existing queue.
 For one origin with multiple active grant IDs, all are revoked and each
-phone command must be acknowledged. Retries retain operation IDs and pending
-state; expired transport attempts can be renewed without loosening anything.
+phone command must be acknowledged. Installed revokes reach every enrolled
+Android phone and remain pending until every delivery has a signed result.
+Ordinary work is held while the block is pending; newly enrolled phones must
+also receive existing installed blocks. Pending retries retain operation IDs;
+expired transport attempts can be renewed without loosening anything. A later
+phone-approved restore makes the installed origin visible again, and a new
+Revoke writes a new Block and queues a fresh operation.
 
-The list has one row per site. Installed rows use the existing Core site and
-group inventory; recognized `reference`, `general` and `transaction` group
-labels map to Read only, Everyday and Transactions, with Read only for an
-ungrouped inventory row. Android also reads its native inventory. A native
-installed origin can be revoked even before a Core site row exists. A granted
-site is tied to its verified signed mirror and signing phone.
+The list has one row per site. Installed origins, levels and dates come from
+verified phone snapshots, rather than editable Core group labels. Thus the
+website and iPad can list and revoke sites that have no `life_sites` row.
+Local phone grants use that same signed sync path even when no MCP request
+preceded approval. Local session IDs use B27's bounded identifier grammar;
+known Core sessions are also checked for expiry and phone ownership. Android
+reads its native inventory and preserves the Core revocation state.
 
 Settings → Connections and security → Site rules → Site access displays
 origin, installed/granted source, level, duration, since and grant ID where
@@ -89,12 +128,12 @@ What it saw projection without copying the request's reason text.
 
 | Requirement | Evidence |
 | --- | --- |
-| Request, revoke and list schemas, fixtures and generation | `tests/unit/contracts/osl1-contracts.test.ts` validates every manifest entry; `tests/unit/contracts/site-access.test.ts` validates device-message definitions and case coverage; `tests/mcp/life/site-access-contract.test.mjs` checks gateway/schema fixture parity and both generated languages. All 82 site-access fixture cases also passed the available Python Draft 2020-12 validator. |
+| Request, revoke and list schemas, fixtures and generation | `tests/unit/contracts/osl1-contracts.test.ts` validates every manifest entry; `tests/unit/contracts/site-access.test.ts` validates device-message definitions and case coverage; `tests/mcp/life/site-access-contract.test.mjs` checks gateway/schema fixture parity and both generated languages. All 99 schema fixture cases and three semantic invalid-list cases also passed the available Python Draft 2020-12 validator. |
 | Request relay, per-ID idempotency and answer delivery | `tests/mcp/life/site-access.test.mjs` exercises the real Life MCP profile and relay; `tests/mcp/life/site-access.sql` checks durable duplicate requests, mismatched arguments, scoped delivery and timeout. |
 | Never-ask refusal | The signed never-ask test verifies the phone result and returns `refused` through the next browser read and the repeated request. |
-| Phone-only signed grants | The MCP tests use real P-256 signatures for the device frame and both B27 domains, exercise both grant durations and levels, and reject tampered claims, missing or swapped signatures, wrong enrollment, duplicate nested JSON members and leaked proof fields. The SQL fixture tests the mirror's enrollment checks and RLS. |
+| Phone-only signed grants | The MCP tests use real P-256 signatures for the device frame and both B27 domains, exercise both grant durations and levels, and reject tampered claims, missing or swapped signatures, wrong enrollment, duplicate nested JSON members and leaked proof fields. The signed inventory test verifies older local approvals, empty stores, wrong owners/phones, duplicate origins/IDs and signature substitution. The SQL fixture mirrors an installed origin without any Core seed and a local Drive grant without any MCP request, then revokes it from web and rejects resurrection. |
 | RLS and direct-write denial | `tests/mcp/life/site-access.sql` checks the owner/other-owner/OAuth/anon boundaries and denied table and function privileges. |
-| Provenance, tightening and confirmed revocation | The SQL fixture checks spoofed settings, immutable repeated revocations, installed Block rules, grant lifetime, multi-grant revocation and partial/final signed acknowledgments. |
+| Provenance, tightening and confirmed revocation | The SQL fixture checks spoofed settings, idempotent pending revocations, installed Block rules, grant lifetime, multi-grant and two-phone revocation, partial/final signed acknowledgments, and revoke → passkey-backed restore → revoke. The signed refusal regression checks that its terminal answer commits without PL/pgSQL variable-name ambiguity. |
 | Web and iPad list/revoke | `tests/e2e/life-site-access.spec.ts` checks displayed metadata, cancellation, the exact grant/origin targets, web/iPad provenance, reload persistence and removal only after phone confirmation. |
 | Shared Android screen and bridge | `tests/unit/security/site-access.test.tsx` mounts the same editor with the real platform port and mocked native transport. It checks both bridge methods, confirmation, owner mismatch, stable-ID retry, pending state and delayed replies after an account change. |
 | Existing behavior and default-off gates | The existing Life MCP profile, browser, device-result and Lookup suites pass alongside the new tests. Existing UI and gateway flag boundaries remain in place. |
@@ -103,10 +142,11 @@ What it saw projection without copying the request's reason text.
 
 Passed:
 
-- `node --test tests/mcp/life/profile.test.mjs tests/mcp/life/device-result.test.mjs tests/mcp/life/browser.test.mjs tests/mcp/life/lookup.test.mjs tests/mcp/life/site-access.test.mjs tests/mcp/life/site-access-contract.test.mjs`: 55 tests.
+- `node --test tests/mcp/life/profile.test.mjs tests/mcp/life/device-result.test.mjs tests/mcp/life/browser.test.mjs tests/mcp/life/lookup.test.mjs tests/mcp/life/site-access.test.mjs tests/mcp/life/site-access-contract.test.mjs`: 58 tests.
 - `node contracts/generate.mjs` and `node contracts/generate.mjs --check`.
-- All 82 site-access fixtures with Python's Draft 2020-12 JSON Schema validator,
-  including public results and both device command/result definitions.
+- All 99 schema fixtures with Python's Draft 2020-12 JSON Schema validator,
+  including public results, all three device command/result definitions, and
+  browser site refusals. The Node suite also checks three invalid semantic lists.
 - Available bundled Babel parser for the changed UI and UI test paths; an
   executable Node check of the real Android platform port and site-access
   adapter with synthetic native transport, owner mismatch and host rejection.
