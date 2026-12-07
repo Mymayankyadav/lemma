@@ -529,23 +529,43 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await press(page.getByRole('group', {name: 'Reading layer'}).getByRole('button', {name: 'Explained'}));
     await expect(page.locator('html[data-v7]')).toHaveCount(0);
     const bottomChrome = () => page.locator('html').evaluate(root => root.style.getPropertyValue('--v7-bottom-chrome'));
+    const emptyNotice = page.locator('.reader-view .v7-pinned-dock.sr-only[role="status"]');
+    await expect(emptyNotice).toHaveText('');
+    await expect(emptyNotice).not.toHaveCSS('position', 'fixed');
+    await expect.poll(bottomChrome).toBe('0px');
     const initialClearance = await bottomChrome();
     await selectQuote(page);
 
     const selected = reading(page).getByRole('group', {name: 'Mark selected text', exact: true});
+    const passage = page.getByRole('group', {name: 'Selected passage actions', exact: true});
     const footer = page.locator('.reader-askbar');
     await expect(selected).toHaveClass(/\bv7-pinned-dock\b/);
     await expect(selected).toHaveCSS('position', 'fixed');
     await expect(selected).toBeInViewport({ratio: 1});
+    await expect(passage).toHaveClass(/\bv7-pinned-dock\b/);
+    await expect(passage).toHaveCSS('position', 'fixed');
+    await expect(passage).toBeInViewport({ratio: 1});
+    await expect(footer).toBeInViewport({ratio: 1});
     await expect(footer.getByRole('button', {name: 'Ask Claude', exact: true})).toBeInViewport({ratio: 1});
     await expect.poll(async () => {
       const bar = await selected.boundingBox();
       const bottom = await footer.boundingBox();
       return bar !== null && bottom !== null && bar.y + bar.height <= bottom.y;
     }).toBe(true);
-    await expect.poll(() => selected.evaluate(element => {
+    await expect.poll(async () => {
+      const bar = await passage.boundingBox();
+      const mark = await selected.boundingBox();
+      const bottom = await footer.boundingBox();
+      return bar !== null && mark !== null && bottom !== null &&
+        bar.y + bar.height <= mark.y && bar.y + bar.height <= bottom.y;
+    }).toBe(true);
+    await expect.poll(() => page.locator('.v7-pinned-dock:visible').evaluateAll(elements => {
+      const tops = elements.filter(element => getComputedStyle(element).position === 'fixed')
+        .map(element => element.getBoundingClientRect())
+        .filter(box => box.top < innerHeight && box.bottom > 0)
+        .map(box => box.top);
       const clearance = document.documentElement.style.getPropertyValue('--v7-bottom-chrome');
-      return clearance === Math.ceil(innerHeight - element.getBoundingClientRect().top) + 'px';
+      return clearance === Math.ceil(innerHeight - Math.min(innerHeight, ...tops)) + 'px';
     })).toBe(true);
 
     await reading(page).getByRole('button', {name: 'View marks', exact: true}).focus();
@@ -558,6 +578,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
       kind: 'highlight', colour: 'yellow', layer: 'explained', anchor: {exact: selectedQuote},
     });
     await expect(selected).toHaveCount(0);
+    await expect(passage).toHaveCount(0);
     await expect.poll(bottomChrome).toBe(initialClearance);
   });
 
