@@ -63,6 +63,65 @@ describe('OS-L1 contracts', () => {
     })
   }
 
+  it('matches both secure-fill kinds across tool and phone contracts', () => {
+    const step = contractsByEntry.find(entry => entry.schema === 'v2/browser-step.schema.json')!
+    const legacy = contractsByEntry.find(entry => entry.schema === 'v1/browser-step.schema.json')!
+    const phone = step.schemaDoc.$id + '#/$defs/PhoneStep'
+    checkFixtures(phone, step.examples.validPhoneSteps, step.examples.invalidPhoneSteps)
+    expect(step.examples.valid.map(({ secure_fill }: { secure_fill: { kind: string } }) => secure_fill.kind))
+      .toEqual(['code', 'password'])
+    expect(step.examples.validPhoneSteps.map(({ fill_kind }: { fill_kind: string }) => fill_kind))
+      .toEqual(['code', 'password'])
+    for (const example of [...step.examples.valid, ...step.examples.validPhoneSteps]) {
+      expect(validator.getSchema(legacy.schemaDoc.$id)(example)).toBe(false)
+    }
+  })
+
+  it('allows only a status and position for each new browser safety result', () => {
+    const result = contractsByEntry.find(entry => entry.schema === 'v2/browser-step-result.schema.json')!
+    const common = contractsByEntry.find(entry => entry.schema === 'v1/common.schema.json')!
+    const check = validator.getSchema(result.schemaDoc.$id)
+    const checkWaiting = validator.getSchema(result.schemaDoc.$id + '#/$defs/WaitingReason')
+    const checkLegacy = validator.getSchema(common.schemaDoc.$id + '#/$defs/BrowserStepOutcome')
+    const examples = result.examples.valid as { outcome: string; step_index: number }[]
+    expect(examples.map(example => example.outcome)).toEqual([
+      'passkey_required', 'code_waiting', 'your_turn_payment', 'filled', 'declined', 'expired',
+    ])
+    expect(examples.filter(example => checkWaiting(example.outcome)).map(example => example.outcome))
+      .toEqual(['passkey_required', 'code_waiting', 'your_turn_payment'])
+    for (const example of examples) {
+      expect(checkLegacy(example)).toBe(false)
+      expect(check(example)).toBe(true)
+      for (const field of ['value', 'password', 'code', 'pin', 'text', 'details', 'request_ref', 'audit']) {
+        expect(check({ ...example, [field]: 'fixture-secret' }), `${example.outcome}.${field}`).toBe(false)
+      }
+    }
+  })
+
+  it('validates owner audit events with bounded origins and separate passkey evidence', () => {
+    const result = contractsByEntry.find(entry => entry.schema === 'v2/browser-step-result.schema.json')!
+    const id = result.schemaDoc.$id as string
+    const { validAudit, validFullAuditBatch, invalidAudit } = result.examples
+    checkFixtures(id + '#/$defs/Audit', validAudit, invalidAudit)
+    expect(validAudit.map(({ event }: { event: string }) => event))
+      .toEqual(['code_filled', 'password_filled', 'approved_with_passkey'])
+    const checkAudits = validator.getSchema(id + '#/$defs/AuditRecords')
+    expect(checkAudits(validAudit)).toBe(true)
+    expect(validFullAuditBatch).toHaveLength(10)
+    expect(checkAudits(validFullAuditBatch)).toBe(true)
+    expect(checkAudits([])).toBe(false)
+    expect(checkAudits([...validFullAuditBatch, validFullAuditBatch[0]])).toBe(false)
+    for (const row of invalidAudit) expect(checkAudits([row])).toBe(false)
+  })
+
+  it('validates the value-free phone hand-over and separate owner completion', () => {
+    const result = contractsByEntry.find(entry => entry.schema === 'v2/browser-step-result.schema.json')!
+    const id = result.schemaDoc.$id as string
+    const { validPaymentHandovers, invalidPaymentHandovers, validPaymentCompletions, invalidPaymentCompletions } = result.examples
+    checkFixtures(id + '#/$defs/PaymentHandover', validPaymentHandovers, invalidPaymentHandovers)
+    checkFixtures(id + '#/$defs/PaymentCompletion', validPaymentCompletions, invalidPaymentCompletions)
+  })
+
   it('preserves tab operation and receipt shapes across browser and device v2 paths', () => {
     const browser = contractsByEntry.find(entry => entry.schema === 'v2/browser-tab-act.schema.json')!
     const device = contractsByEntry.find(entry => entry.schema === 'v2/device-tab-command.schema.json')!
@@ -345,9 +404,17 @@ describe('OS-L1 contracts', () => {
       const generated = JSON.stringify(resolve('src/contracts/index.ts'))
       writeFileSync(file, `
         import type {
-          AccessInput, BrowserActResult, BrowserDocumentTarget, BrowserTabActInputV2, BrowserTabActResultV2,
-          BrowserTabOperationV2, DevicePausedPayload, NextDeviceArgs, TabsDeviceArgs,
+          AccessInput, BrowserActResult, BrowserDocumentTarget, BrowserSafetyStepResultV2, BrowserSecureFillStepV2,
+          BrowserTabActInputV2, BrowserTabActResultV2, BrowserTabOperationV2, DevicePausedPayload,
+          DeviceSecureFillStepV2, NextDeviceArgs, TabsDeviceArgs,
         } from ${generated}
+        const secureFill: BrowserSecureFillStepV2 = { secure_fill: { ref: 'e7', kind: 'code' } }
+        const phoneFill: DeviceSecureFillStepV2 = { kind: 'secure_fill', target_ref: 'field-fixture', fill_kind: 'password' }
+        const filled: BrowserSafetyStepResultV2 = { outcome: 'filled', step_index: 0 }
+        // @ts-expect-error a secure fill is a request for the phone to supply the value
+        const callerSupplied: BrowserSecureFillStepV2 = { secure_fill: { ref: 'e7', kind: 'code', value: 'fixture-secret' } }
+        // @ts-expect-error a safety result carries only the status and its position
+        const returnedValue: BrowserSafetyStepResultV2 = { outcome: 'filled', step_index: 0, value: 'fixture-secret' }
         const next: NextDeviceArgs = {}
         const tabs: TabsDeviceArgs = {}
         const select: BrowserTabOperationV2 = { kind: 'select_tab', tab_ref: 'fixture-tab' }

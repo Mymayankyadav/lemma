@@ -145,3 +145,38 @@
   align-items: center;
   gap: 8px;
 }
+
+.life-security-panel h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+.life-browser-safety-rows li {
+  padding-block: 10px;
+  border-bottom: var(--v7-hairline) solid var(--v7-role-border-subtle);
+}
+.life-browser-safety-level {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.life-browser-safety-level > span {
+  color: var(--v7-role-text-secondary);
+  font-weight: 650;
+}
+.life-browser-safety-level > span svg {
+  width: 1em;
+  height: 1em;
+}
+.life-browser-safety-hint {
+  color: var(--v7-role-text-secondary);
+  font-size: 0.9rem;
+}
+.life-browser-safety-sites summary {
+  display: list-item;
+  align-content: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 650;
+}

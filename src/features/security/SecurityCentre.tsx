@@ -6,6 +6,7 @@ import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundar
 import {getMode} from '../../data/mode';
 import {Button, Field, Sheet, Skeleton} from '../../ui/v7/components';
 import {hasMoneyWebPin, unlockMoneyWeb} from '../money/appLock';
+import {BrowserSafety} from './BrowserSafety';
 import {WhatItSaw} from './WhatItSaw';
 import {emptySnapshot, securityRpc, type Connection, type ConnectionAction, type SecuritySnapshot} from './data';
 import {securityPlatform} from './platform';
@@ -19,9 +20,8 @@ const scopeLabels: Record<string, string> = {
 };
 
 const blockedClasses = [
-  ['Passwords and codes', 'Passwords, verification codes, PINs and card details stay with you.'],
-  ['Orders and payments', 'You place orders and complete payments yourself.'],
-  ['Messages and accounts', 'You send messages and create accounts yourself.'],
+  ['Sensitive fields', 'Claude never reads or types passwords, codes, PINs or card details.'],
+  ['Payments', 'You start and complete payments in your UPI app.'],
 ] as const;
 
 function useScreenProtection() {
@@ -118,6 +118,7 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
     confirm?.action === 'resume' ? 'Resume connection' : 'Suspend connection';
 
   if (view === 'rules') return <SiteRules demo={demo} generation={generation} back={securityHref}/>;
+  if (view === 'browser-safety') return <BrowserSafety demo={demo} generation={generation} back={securityHref}/>;
   if (view === 'audit') return <div className="v7-settings-body life-security">
     <Link to={securityHref}>Connections and security</Link>
     <WhatItSaw connections={snapshot?.connections ?? []} generation={generation} demo={demo}/>
@@ -166,7 +167,7 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
     <nav className="life-security-panel" aria-labelledby="life-rules-heading">
       <h2 id="life-rules-heading">Rules</h2>
       <ul>
-        {[['rules', 'Site rules'], ['blocked', 'Blocked for AI'], ['audit', 'What it saw']].map(([target, label]) =>
+        {[['browser-safety', 'Browser safety'], ['rules', 'Site rules'], ['blocked', 'Blocked for AI'], ['audit', 'What it saw']].map(([target, label]) =>
           <li key={target}><Link className="life-security-link" to={securityHref + '&view=' + target}>{label}<ChevronRight aria-hidden="true"/></Link></li>)}
       </ul>
     </nav>

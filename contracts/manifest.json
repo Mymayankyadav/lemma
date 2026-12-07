@@ -88,6 +88,14 @@
           "schema": "v2/device-lookup-command.schema.json",
           "fixtures": "v2/device-lookup-command.fixtures.json",
           "result": "#/$defs/Result"
+        },
+        {
+          "schema": "v2/browser-step.schema.json",
+          "fixtures": "v2/browser-step.fixtures.json"
+        },
+        {
+          "schema": "v2/browser-step-result.schema.json",
+          "fixtures": "v2/browser-step-result.fixtures.json"
         }
       ]
     }

@@ -1,3 +1,4 @@
+import {browserSecureFillInput} from './browser-wire.ts';
 import type {InputSchema} from './life-schema.ts';
 
 const session: InputSchema = {type:'string',format:'uuid'};
@@ -19,11 +20,23 @@ export const browserTools = {
       object({op:{const:'history'},session,limit:{type:'integer',minimum:1,maximum:20}},['op','session']),
     ]} satisfies InputSchema,
     annotations: {readOnlyHint:true,openWorldHint:true}},
-  browser_act: {description:'Act in supervised Drive. Use snapshot targets for navigate and option_ref for select. Phone rules and consent apply.',
+  browser_act: {description:[
+    'Act in supervised Drive under phone rules and consent.',
+    'Use snapshot targets for navigate and option_ref for select.',
+    'secure_fill asks the phone to fill an SMS code or saved password at the snapshot ref after the owner approves with a passkey, and returns no value.',
+    'passkey_required means the exact step awaits the owner’s passkey on the phone.',
+    'code_waiting means the phone is waiting for the SMS code.',
+    'your_turn_payment means the owner must pay in their UPI app.',
+    'filled confirms the phone filled the field.',
+    'declined means the owner declined the requested step.',
+    'expired means the request timed out.',
+    'After an owner wait, use browser_read next on the same session to collect the result.',
+  ].join(' '),
     inputSchema: object({session,steps:{type:'array',minItems:1,maxItems:5,items:{oneOf:[
       object({navigate:target}),object({click:target}),
       object({type:target,text:{type:'string',minLength:1,maxLength:300}}),
       object({select:target,value:option}),object({scroll:{enum:['up','down']}}),
+      browserSecureFillInput,
     ]}}}),
     annotations: {openWorldHint:true,destructiveHint:true}},
 };

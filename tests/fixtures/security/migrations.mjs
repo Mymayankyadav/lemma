@@ -10,3 +10,9 @@ export const securityMigrations = [
   'supabase/migrations/20261218023601_life_mcp_browser.sql',
   'supabase/migrations/20261218023700_life_mcp_lookup.sql',
 ];
+
+export const browserSafetyMigrations = [
+  'tests/mcp/sql/fixtures/life/os-l28-prerequisites.sql',
+  'supabase/migrations/20261218030100_os_l40_app_device_approval_keys.sql',
+  'supabase/migrations/20261218031300_os_l28_browser_safety.sql',
+];

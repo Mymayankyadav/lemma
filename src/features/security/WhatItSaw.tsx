@@ -2,7 +2,8 @@ import {useState} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
 import {canonicalZone} from '../../lib/format';
 import {Button, Skeleton} from '../../ui/v7/components';
-import {securityRpc, type AuditFilters, type AuditLine, type Connection} from './data';
+import {securityRpc, type AuditFilters, type AuditLine, type BrowserAuditEvent, type Connection} from './data';
+import {exactOrigin} from './origin';
 
 const calls: Record<string, string> = {
   life_context: 'Read Life context', life_search: 'Searched Life items', life_get: 'Read a Life item',
@@ -33,6 +34,7 @@ const reads: Record<string, string> = {
 };
 const steps: Record<string, string> = {
   navigate: 'Opened a page', click: 'Clicked a target', fill_text: 'Entered text', select: 'Selected an option', scroll: 'Scrolled the page',
+  secure_fill: 'Requested a secure fill',
 };
 const lookups: Record<string, string> = {
   request: 'Requested a lookup window', task_get: 'Checked lookup task status',
@@ -44,14 +46,26 @@ const outcomes: Record<string, string> = {
   stale_ref: 'Page changed', needs_phone: 'Phone unavailable', needs_you: 'Needs your help',
   expired: 'Expired', budget_exceeded: 'Limit reached', pending: 'Waiting for the phone',
   complete: 'Allowed', cancelled: 'Cancelled', unreported: 'Awaited a result',
+  passkey_required: 'Waiting for your passkey', code_waiting: 'Waiting for a code',
+  your_turn_payment: 'Your turn in your UPI app', filled: 'Filled', declined: 'Declined',
+};
+const browserEvents: Record<BrowserAuditEvent, string> = {
+  code_filled: 'Code filled', password_filled: 'Password filled',
+  approved_with_passkey: 'Approved with passkey', paid_in_upi_app: 'Paid in your UPI app (you)',
 };
 
+const label = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? labels[key] : undefined;
+
 export function auditText(row: AuditLine) {
+  if (row.tool === 'browser_act' && row.event && exactOrigin(row.origin)) {
+    const title = label(browserEvents, row.event);
+    if (title) return {title, site: new URL(row.origin).host};
+  }
   const operation = row.operation ?? '';
-  const title = row.tool === 'lookup' ? lookups[operation] :
-    row.tool === 'access' ? access[operation] : row.tool === 'browser_read' ? reads[operation] :
-    row.tool === 'browser_act' ? steps[operation] : undefined;
-  return {title: title ?? calls[row.tool] ?? 'Checked an AI permission', outcome: outcomes[row.outcome] ?? 'Recorded'};
+  const title = row.tool === 'lookup' ? label(lookups, operation) :
+    row.tool === 'access' ? label(access, operation) : row.tool === 'browser_read' ? label(reads, operation) :
+    row.tool === 'browser_act' ? label(steps, operation) : undefined;
+  return {title: title ?? label(calls, row.tool) ?? 'Checked an AI permission', outcome: label(outcomes, row.outcome) ?? 'Recorded'};
 }
 
 const timeLabel = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
@@ -97,11 +111,12 @@ export function WhatItSaw({connections, generation, demo}: {connections: Connect
     {[...groups].map(([session, lines]) => <div key={session} className="life-security-audit-group">
       {session && <h3>Browser session <time dateTime={lines[0].at}>{timeLabel.format(Date.parse(lines[0].at))}</time></h3>}
       <ol className="life-security-audit">{lines.map(line => {
-        const {title, outcome} = auditText(line);
+        const {title, outcome, site} = auditText(line);
         return <li key={line.id}>
           <div><strong>{title}</strong><small><time dateTime={line.at}>{timeLabel.format(Date.parse(line.at))}</time>
+            {site ? ' · ' + site : ''}
             {line.client && labels.get(line.client) ? ' · ' + labels.get(line.client) : ''}</small></div>
-          <span className="life-security-state">{outcome}</span>
+          {outcome && <span className="life-security-state">{outcome}</span>}
         </li>;
       })}</ol>
     </div>)}

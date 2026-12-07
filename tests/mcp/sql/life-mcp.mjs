@@ -1,12 +1,16 @@
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {securityMigrations} from '../../fixtures/security/migrations.mjs';
+import {browserSafetyMigrations, securityMigrations} from '../../fixtures/security/migrations.mjs';
 import {runLifeSql} from './fixtures/life/runner.mjs';
 import {verifyLookupForget} from '../life/lookup-concurrency.mjs';
 
 const gatewayTests = [
   'profile.test.mjs',
   'browser.test.mjs',
+  'browser-contracts.test.mjs',
+  'browser-approval.test.mjs',
+  'browser-safety-policy.test.mjs',
+  'browser-safety-audit.test.mjs',
   'device-result.test.mjs',
   'lookup.test.mjs',
   'oauth.integration.mjs',
@@ -16,6 +20,7 @@ execFileSync(process.execPath, ['--import', 'tsx', '--test', ...gatewayTests], {
 
 await runLifeSql('postgres:17', [
   ...securityMigrations,
+  ...browserSafetyMigrations,
   'tests/mcp/life/profile.sql',
   'tests/fixtures/security/settings.sql',
   'tests/mcp/life/security.sql',
@@ -24,4 +29,6 @@ await runLifeSql('postgres:17', [
   'tests/mcp/life/browser.sql',
   'tests/mcp/life/lookup.sql',
   'tests/mcp/life/lookup-concurrency.sql',
+  'tests/mcp/sql/os-l28-browser-safety-rules.sql',
+  'tests/mcp/sql/os-l28-browser-safety.sql',
 ],verifyLookupForget);
