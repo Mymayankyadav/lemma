@@ -14,6 +14,8 @@ The relay uses OS-F1’s exact command grant, versioned claim and stored signatu
 
 Run `node tests/mcp/sql/life-mcp.mjs` for the gateway tests, the local GoTrue OAuth integration and the PostgreSQL fixtures. The PR gate discovers this entry point alongside the existing SQL tests.
 
+OS-F2 claimed four of the same migration versions when it merged. The pending OS-F3 profile, security, rules and browser migrations now use the unused versions one second after those entries. Their SQL and relative order are unchanged. Both migration version suites verify uniqueness across the complete history.
+
 ### Done and test mapping
 
 - **OS-L16:** `/mcp/life` negotiates both specified MCP versions, discovery and `ttlMs`, publishes sorted strict tools below 8,000 characters, validates the token issuer and identity, and serves the read/propose/access tools through transactions that check grants and write receipts. `profile.test.mjs`, `profile.sql`, `oauth.integration.mjs` and `ranked-memory.sql` cover the protocol, ten tool errors, RLS, audit ordering, reachability and ranked search. The continuation separates `access(status)` from `access(stop)` and rejects PostgreSQL-incompatible text throughout open proposal JSON before dispatch. Proposals use the canonical rows joined into `inbox_items_v`.

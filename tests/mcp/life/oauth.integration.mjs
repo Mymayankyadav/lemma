@@ -19,10 +19,10 @@ const migrations = [
   '20261218022800_life_02_devices.sql',
   '20261218022900_life_08_browser.sql',
   '20261218023100_life_09_collections.sql',
-  '20261218023300_life_mcp_profile.sql',
-  '20261218023400_life_mcp_security.sql',
-  '20261218023500_life_mcp_rules.sql',
-  '20261218023600_life_mcp_browser.sql',
+  '20261218023301_life_mcp_profile.sql',
+  '20261218023401_life_mcp_security.sql',
+  '20261218023501_life_mcp_rules.sql',
+  '20261218023601_life_mcp_browser.sql',
   '20261218023700_life_mcp_lookup.sql',
 ];
 
