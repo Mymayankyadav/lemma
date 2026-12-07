@@ -210,19 +210,11 @@ Deno.test('read_pages renders physical pages beyond a partial transcription inde
     assert.ok(!JSON.stringify(page).includes('/private'))
     assert.equal((await on.tool('read_pages', { ...args, from: '3' })).isError, true)
 
-    const fallback = await on.tool('read_pages', { ...args, from: '1' })
-    assert.notEqual(fallback.isError,true,JSON.stringify(fallback))
-    const attached = fallback.content.at(-1)
-    assert.equal(attached.type,'resource')
-    assert.equal(attached.resource.mimeType,'application/pdf')
-    assert.equal(attached.resource.uri,`lemma:reader/${book}/pdf/1`)
-    const { getDocument } = await import('npm:pdfjs-dist@6.4.299/legacy/build/pdf.mjs')
-    const extracted = getDocument({ data: Uint8Array.from(Buffer.from(attached.resource.blob,'base64')) })
-    try {
-      const document = await extracted.promise
-      assert.equal(document.numPages,1)
-      assert.equal((await document.getPage(1)).getViewport({scale:1}).width,100)
-    } finally { await extracted.destroy() }
+    const unsupported = await on.tool('read_pages', { ...args, from: '1' })
+    assert.equal(unsupported.isError, true)
+    assert.ok(unsupported.content.every((block: { type: string }) => block.type === 'text'))
+    assert.ok(JSON.stringify(unsupported).includes('attach the pages to the chat'))
+    assert.ok(!JSON.stringify(unsupported).includes('/private'))
   } finally { controller.abort(); await server.finished }
 })
 

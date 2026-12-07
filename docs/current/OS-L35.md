@@ -1,6 +1,6 @@
 ## OS-L35 Claude reads along
 
-The study connector exposes bounded book, section, mark and position reads through `get`. Book listings include progress and layer coverage. The section tree includes IDs, labels, page ranges, minutes, layer versions, and cleared and stale states, alongside the owner's position and mark counts. Section pages return Markdown with TeX, page numbers and interactive figures. For maths-heavy PDFs, `read_pages` accepts `images:true` with physical PDF indexes, up to two pages per call. PDF.js draws a page to a bounded TypeScript canvas and Web CompressionStream encodes the PNG. Pages that require unsupported drawing features or exceed the rendering limits can be attached as single-page PDF resources. Lemma makes no paid AI calls.
+The study connector exposes bounded book, section, mark and position reads through `get`. Book listings include progress and layer coverage. The section tree includes IDs, labels, page ranges, minutes, layer versions, and cleared and stale states, alongside the owner's position and mark counts. Section pages return Markdown with TeX, page numbers and interactive figures. For maths-heavy PDFs, `read_pages` accepts `images:true` with physical PDF indexes, up to two pages per call. PDF.js draws a page to a bounded TypeScript canvas and Web CompressionStream encodes the PNG. Pages that require unsupported drawing features or exceed the rendering limits are refused with instructions to open the original in Lemma or attach the pages to the chat. Raw PDF extraction is not used because it can include unrelated embedded attachments. Lemma makes no paid AI calls.
 
 Embedded fonts and decoded page images render inside the Edge function. PDF.js can request public support files from its exact pinned package version on jsDelivr. Requests are limited to known names, and the image decoder Wasm files are checked against the npm package's SHA-256 digests. Reader PDFs, their signed URLs and owner credentials stay inside Lemma's authenticated storage and render path.
 
@@ -25,7 +25,7 @@ The existing `reader_figures_spec_check` stays in place. No Owner migration is n
 | Requirement | Code and evidence |
 | --- | --- |
 | Books with progress and layer coverage; book sections, labels, pages, minutes, position and marks | `reader-read.ts` and the connector read RPC; `reader-tools.test.ts` covers every selector and pagination bound, and `reader-connector.mjs` checks actual migrated rows. |
-| Section Markdown, TeX, figures and page numbers; maths-heavy PDF page images | Connector section reads and the bounded `reader-pdf*` renderer; SQL section assertions and `reader-connector.test.ts` cover physical PDF indexes, page PNGs and single-page PDF fallback. |
+| Section Markdown, TeX, figures and page numbers; maths-heavy PDF page images | Connector section reads and the bounded `reader-pdf*` renderer; SQL section assertions, `reader-pdf.test.ts` and `reader-connector.test.ts` cover physical PDF indexes, page PNGs and safe refusal of unsupported pages without disclosing attachments. |
 | Explained/Crash set and clear; figure create/update/delete; check create; plan create/update | `reader-study.ts`, the narrow write RPC and OS-L29's versioned commands; the connector SQL suite covers receipts, conflicts, undo, missing references and all supported operations. |
 | OS-L31 figure schema, fixtures, field-specific refusals and the clarified storage boundary | Shared generated validator parity, the figure fixtures in `reader-tools.test.ts`, and `reader-figure-storage-limit.mjs` for direct creation, update and read-along reply at 65,536/65,537 stored bytes. |
 | Hashed handoff grant, next event, claim/renew/reply, 25-second wait and fixed 10-minute window | `reader-connector.ts` and the connector RPCs; unit polling tests and SQL grants, wrong-owner/wrong-grant, lease expiry, reclaim and fixed-deadline cases. Native-only SQL cases additionally exercise competing claims, deletion and credential rotation. |
@@ -37,14 +37,14 @@ The existing `reader_figures_spec_check` stays in place. No Owner migration is n
 
 Continued PR #2006 under `chat-337672#ht2k` and merged `origin/main` at `454ec9808f60fa706f3daa5060b562d575c9a042` without rebasing or force-pushing. The merged tree includes OS-L34 textbook search and the inherited Reader undo guard.
 
-- All 52 focused Reader MCP unit tests passed, including real PDF.js parsing and PNG rendering in Node. Byte-count differential checks matched PGlite for 302 nested/scalar inputs covering escaping, UTF-8 and numeric exponents.
-- On the merged branch, PGlite 0.5.13 passed `reader-figure-storage-limit.mjs`, `reader-connector.mjs`, `reader-connector-upgrade.mjs`, `reader-search.mjs` and `reader-plan-reading.mjs` (all in `tests/mcp/sql/`).
-- `npm run build` passed TypeScript, Vite, PWA artifact verification and asset lint on the merged tree and again after the self-review repair. `npm run typecheck` also passed after that repair.
+- All 53 focused Reader MCP unit tests passed, including real PDF.js parsing, PNG rendering and the embedded-attachment regression in Node. Byte-count differential checks matched PGlite for 302 nested/scalar inputs covering escaping, UTF-8 and numeric exponents.
+- On the final implementation after all three review repairs, PGlite 0.5.13 passed all 13 SQL scripts listed here, including `reader-connector-metadata.mjs`, `reader-figure-storage-limit.mjs`, `reader-connector.mjs`, `reader-connector-upgrade.mjs`, `reader-search.mjs` and `reader-plan-reading.mjs` (all in `tests/mcp/sql/`).
+- `npm run build` passed TypeScript, Vite, PWA artifact verification and asset lint on the merged tree and again after the final self-review repair. A separate `npm run typecheck` also passed earlier after the physical-PDF-page repair.
 - The related `reader-access`, `reader-commands`, `reader-history`, `reader-limits`, `reader-structure`, `command-manifest-mirror` and `parity` SQL suites also passed. Parity covers 42 resource families with real command lifecycles, receipts and undo.
-- Figure bundle parity, contract generation checks, lint (3,090 files), v7 kit checks, task-scope/protected-path checks, additive migration checks and diff whitespace checks passed. The diff changes 36 in-scope files, introduces five additive connector migrations and adds no dependency.
-- `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot` passed all 748 test files: 6,266 tests passed and one existing test was skipped. The initial run in the host timezone reached one unchanged audit test that requires UTC; its focused retry and this complete UTC run passed without any application change for that environment requirement.
+- Figure bundle parity, contract generation checks, lint (3,092 files), v7 kit checks, task-scope/protected-path checks, additive migration checks and diff whitespace checks passed. The diff changes 36 in-scope files, introduces five additive connector migrations and adds no dependency.
+- `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot` passed all 748 test files: 6,266 tests passed and one existing test was skipped. This complete run preceded the final metadata migration and PDF-refusal repair. After all three review repairs, the affected `tests/unit/mcp`, `mcp4`, `reader`, `db4`, `notify` and migration-version suites passed again: 1,320 tests across 124 files. The initial run in the host timezone reached one unchanged audit test that requires UTC; its focused retry and the complete UTC run passed without any application change for that environment requirement.
 
-### Independent self-review repair
+### Independent self-review repairs
 
 Round one found that PDF image reads rejected physical pages beyond `sources.page_count`, even when that value represented only a partial transcription or logical index. The owner-bound Storage path check remains in place; physical bounds now come from the stored document's `pdf.numPages`.
 
@@ -54,6 +54,10 @@ Round two found that citations could not use a section's recorded physical pages
 
 Both cases in `tests/mcp/sql/reader-connector-metadata.mjs` failed before this migration and passed afterward. The first covers Explained and Crash writes and an ask/next/claim/reply with a page beyond the partial transcription; pages recorded only in another book or another owner's outline remain invalid. The second retires every section through the normal command, then checks the retained book, zero active coverage, saved note and owner isolation. Existing migrations and the figure storage constraint are unchanged.
 
+Round three found that PDF.js's single-page extraction fallback copied unrelated embedded files from the original PDF into the returned resource. The fallback was removed. Rendering failures now return a clear error, with no original PDF bytes, while ordinary pages still return PNGs. The new real-PDF.js regression first verifies the fixture's separate embedded file and then requires the unsupported page to be refused. It failed before the fix by receiving a PDF containing the unrelated file, then passed afterward; all six real PDF rendering tests passed. The Deno protocol fixture also asserts the safe refusal.
+
+The third reviewer independently confirmed both replacement functions preserve their OIDs, argument names and types, return types, volatility, security modes, search paths and execution grants, with the intended owner/book-scoped behavior changes. Three fresh GPT-6.2 Sol Max review rounds found 1, 2 and 1 blocking findings respectively; all four were fixed with regressions. Review stopped at the required three-round cap. No finding remains open.
+
 ### Suites unavailable in this environment
 
 - Chromium E2E (affected, smoke and figure specs): no installed browser; the locked Playwright installer returned HTTP 403 from `cdn.playwright.dev`.
@@ -62,4 +66,4 @@ Both cases in `tests/mcp/sql/reader-connector-metadata.mjs` failed before this m
 - Hosted `node tests/mcp/smoke.mjs`: requires deployment of this head and `MCP_URL`.
 - Device tests not runnable here (no KVM).
 
-Implementation and local validation are complete. The third and final fresh independent self-review is next.
+Nothing left.

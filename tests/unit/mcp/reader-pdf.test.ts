@@ -10,6 +10,7 @@ vi.mock('../../../supabase/functions/mcp/deps.ts', () => ({ createClient: vi.fn(
 // The real parser, page renderer, canvas implementation and PNG encoder run.
 vi.mock('npm:pdfjs-dist@6.4.299/legacy/build/pdf.mjs', () => import('pdfjs-dist/legacy/build/pdf.mjs'))
 import { readerPageImages } from '../../../supabase/functions/mcp/reader-pdf'
+import { installPdfGeometry } from '../../../supabase/functions/mcp/reader-pdf-canvas'
 
 const owner = '11111111-1111-4111-8111-111111111111'
 const book = '22222222-2222-4222-8222-222222222222'
@@ -25,26 +26,42 @@ const objects = [
   `<< /Length ${pageOne.length} >>\nstream\n${pageOne}\nendstream`,
   `<< /Length ${pageTwo.length} >>\nstream\n${pageTwo}\nendstream`,
 ]
-let pdf = '%PDF-1.4\n'
-const offsets = objects.map((object, index) => {
-  const position = pdf.length
-  pdf += `${index + 1} 0 obj\n${object}\nendobj\n`
-  return `${String(position).padStart(10, '0')} 00000 n \n`
-})
-pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`
-const bytes = Buffer.from(pdf)
-const server = createServer((_request, response) => {
-  response.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': bytes.length })
-  response.end(bytes)
+function makePdf(parts: string[]) {
+  let pdf = '%PDF-1.4\n'
+  const offsets = parts.map((object, index) => {
+    const position = pdf.length
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`
+    return `${String(position).padStart(10, '0')} 00000 n \n`
+  })
+  return Buffer.from(pdf + `xref\n0 ${parts.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${parts.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`)
+}
+const bytes = makePdf(objects)
+const attachment = 'Unrelated private notes outside the requested PDF page.'
+const unsupported = `/Unsupported gs ${pageOne}`
+const embeddedBytes = makePdf([
+  '<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(separate.txt) 8 0 R] >> >> >>',
+  objects[1],
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /ExtGState << /Unsupported 7 0 R >> >> /Contents 5 0 R >>',
+  objects[3],
+  `<< /Length ${unsupported.length} >>\nstream\n${unsupported}\nendstream`,
+  objects[5],
+  '<< /Type /ExtGState /BM /Hue >>',
+  '<< /Type /Filespec /F (separate.txt) /EF << /F 9 0 R >> >>',
+  `<< /Type /EmbeddedFile /Length ${attachment.length} >>\nstream\n${attachment}\nendstream`,
+])
+const server = createServer((request, response) => {
+  const body = request.url === '/embedded' ? embeddedBytes : bytes
+  response.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': body.length })
+  response.end(body)
 })
 beforeAll(() => new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)))
 afterAll(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())))
 
-function setup(pageCount: number | null, storedPath = path) {
+function setup(pageCount: number | null, storedPath = path, endpoint = '/private') {
   const signed = vi.fn(async (asset: string, lifetime: number) => {
     expect(asset).toBe(path)
     expect(lifetime).toBe(60)
-    return { data: { signedUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/private` }, error: null }
+    return { data: { signedUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}${endpoint}` }, error: null }
   })
   const db: Context['db'] = {
     from(table) {
@@ -93,4 +110,19 @@ it('still refuses a storage path outside the authenticated owner before signing'
   await expect(readerPageImages(context, { project: 'algebra', source: 'matrix', from: '2', pdf: true }))
     .rejects.toThrow('Those page images are unavailable in the stored PDF.')
   expect(signed).not.toHaveBeenCalled()
+})
+
+it('refuses an unsupported page without returning an unrelated embedded attachment', async () => {
+  installPdfGeometry()
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const task = getDocument({ data: Uint8Array.from(embeddedBytes), verbosity: 0 })
+  try {
+    const document = await task.promise
+    expect((await document.getAttachments())?.has('separate.txt')).toBe(true)
+    expect(Buffer.from(await document.getAttachmentContent('separate.txt')).toString()).toBe(attachment)
+  } finally { await task.destroy() }
+  const { context, signed } = setup(2, path, '/embedded')
+  await expect(readerPageImages(context, { project: 'algebra', source: 'matrix', from: '1', pdf: true }))
+    .rejects.toThrow('The PDF pages could not be rendered. Open the original in Lemma or attach the pages to the chat.')
+  expect(signed).toHaveBeenCalledTimes(1)
 })

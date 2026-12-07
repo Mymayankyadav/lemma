@@ -11,7 +11,6 @@ import { PdfAssets } from './reader-pdf-assets.ts'
 type PdfBlock =
   | { type: 'text'; text: string }
   | { type: 'image'; mimeType: 'image/png'; data: string }
-  | { type: 'resource'; resource: { uri: string; mimeType: 'application/pdf'; blob: string } }
 const MAX_MEDIA_BYTES = 2 * 1024 * 1024
 
 export async function readerPageImages(
@@ -80,49 +79,31 @@ export async function readerPageImages(
     let remaining = MAX_MEDIA_BYTES
     for (let number = first; number <= last; number++) {
       blocks.push({ type: 'text', text: `${book.title} · PDF page ${number}` })
+      const page = await pdf.getPage(number)
+      const natural = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: Math.min(2, 1400 / Math.max(natural.width, natural.height)) })
+      const canvas = factory.create(Math.ceil(viewport.width), Math.ceil(viewport.height))
       try {
-        const page = await pdf.getPage(number)
-        const natural = page.getViewport({ scale: 1 })
-        const viewport = page.getViewport({ scale: Math.min(2, 1400 / Math.max(natural.width, natural.height)) })
-        const canvas = factory.create(Math.ceil(viewport.width), Math.ceil(viewport.height))
-        try {
-          type RenderInput = Parameters<typeof page.render>[0]
-          await page.render({
-            canvas: canvas.canvas as unknown as RenderInput['canvas'],
-            canvasContext: canvas.context as RenderInput['canvasContext'],
-            viewport,
-            annotationMode: AnnotationMode.DISABLE,
-          }).promise
-          const bytes = await pdfPng(canvas.canvas)
-          if (bytes.byteLength > remaining) throw Error('Page image exceeds media budget.')
-          remaining -= bytes.byteLength
-          blocks.push({ type: 'image', mimeType: 'image/png', data: Buffer.from(bytes).toString('base64') })
-        } finally {
-          factory.destroy(canvas)
-          page.cleanup()
-        }
-      } catch {
-        // A page exceeding the raster limits or requiring unsupported content
-        // can still be attached individually. Never send the entire book.
-        const bytes = await pdf.extractPages([{ document: null, includePages: [number - 1] }])
-        if (!bytes || bytes.byteLength > remaining) throw Error('Page exceeds media budget.')
+        type RenderInput = Parameters<typeof page.render>[0]
+        await page.render({
+          canvas: canvas.canvas as unknown as RenderInput['canvas'],
+          canvasContext: canvas.context as RenderInput['canvasContext'],
+          viewport,
+          annotationMode: AnnotationMode.DISABLE,
+        }).promise
+        const bytes = await pdfPng(canvas.canvas)
+        if (bytes.byteLength > remaining) throw Error('Page image exceeds media budget.')
         remaining -= bytes.byteLength
-        blocks.push({
-          type: 'text',
-          text: `PDF page ${number} is attached as a PDF resource. If you cannot inspect it, ask the reader to attach a page image before citing it.`,
-        })
-        blocks.push({
-          type: 'resource',
-          resource: {
-            uri: `lemma:reader/${book.id}/pdf/${number}`,
-            mimeType: 'application/pdf',
-            blob: Buffer.from(bytes).toString('base64'),
-          },
-        })
+        blocks.push({ type: 'image', mimeType: 'image/png', data: Buffer.from(bytes).toString('base64') })
+      } finally {
+        factory.destroy(canvas)
+        page.cleanup()
       }
     }
     return blocks
   } catch {
+    // PDF.js extraction can copy unrelated embedded files into a single-page
+    // PDF. Refuse failed rasterization without returning any original bytes.
     throw Error('The PDF pages could not be rendered. Open the original in Lemma or attach the pages to the chat.')
   } finally {
     await task?.destroy().catch(() => undefined)
