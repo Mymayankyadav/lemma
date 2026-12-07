@@ -49,6 +49,18 @@ select life_test.ok(public.register_app_device_approval(phone,:'a5_public_key',
 select public.life_site_access_sync(owner,phone)->>'command_id' as inventory_command from site_access_test \gset
 select life_test.ok(public.life_phone_command(phone,:'inventory_command',1)->>'kind' = 'site-access-list',
   'an owner can request a signed phone inventory without a browser or MCP request') from site_access_test;
+
+savepoint forced_site_inventory;
+select public.life_site_access_sync(owner,phone)::text as forced_inventory from site_access_test \gset
+select life_test.ok(:'forced_inventory'::jsonb->>'command_id' <> :'inventory_command'
+  and public.life_phone_command(phone,(:'forced_inventory'::jsonb->>'command_id')::uuid,
+    (:'forced_inventory'::jsonb->>'version')::bigint) @> '{"kind":"site-access-list","protocol_version":1}',
+  'a forced refresh supersedes a claimed inventory with fresh work') from site_access_test;
+set local role service_role;
+select life_test.ok(public.life_phone_result_authority(owner,phone_session,:'inventory_command') is null,
+  'a superseded inventory can no longer replace the current snapshot') from site_access_test;
+rollback to forced_site_inventory;
+release savepoint forced_site_inventory;
 set local role service_role;
 create temporary table local_site_snapshot as
   select f.owner,f.phone,f.phone_session,a.pin,jsonb_build_object('defaults_revision',repeat('d',64),
@@ -241,6 +253,21 @@ select life_test.ok((select count(*) from public.life_site_grants where origin='
 set local role authenticated;
 select life_test.ok(public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://reading.invalid","status":"active"}]',
   'the web list keeps the newer active phone grant after delayed inventory') from site_access_test;
+
+savepoint retired_site_defaults;
+select public.life_register_device_key(phone,'rules',:'rules_public_key',repeat('e',64)) from site_access_test;
+select life_test.ok(not public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://reading.invalid","status":"active"}]',
+  'a phone defaults revision change hides grants signed against the previous revision') from site_access_test;
+rollback to retired_site_defaults;
+release savepoint retired_site_defaults;
+
+savepoint retired_site_enrollment;
+select public.life_revoke_device_keys(phone) from site_access_test;
+select life_test.ok(not public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://reading.invalid","status":"active"}]'
+  and exists (select 1 from public.life_site_grants g where g.origin='https://reading.invalid' and g.signed_statement <> ''),
+  'retiring the issuing enrollment hides active access and preserves signed evidence') from site_access_test;
+rollback to retired_site_enrollment;
+release savepoint retired_site_enrollment;
 select public.life_site_access_sync(owner,phone)->>'command_id' as fresh_inventory_command from site_access_test \gset
 select public.life_phone_command(phone,:'fresh_inventory_command',1) from site_access_test;
 set local role service_role;
@@ -382,11 +409,11 @@ select life_test.ok(:'revoke_b_before'::uuid <> :'revoke_b'::uuid,'offline comma
 
 set local role authenticated;
 select life_test.ok(public.life_phone_command(phone,:'revoke_a',1) = jsonb_build_object('kind','site-access-revoke',
-  'protocol_version',2,'command_id',:'revoke_a'::uuid,'device_id',phone,'correlation_id',:'operation_a',
+  'protocol_version',1,'command_id',:'revoke_a'::uuid,'device_id',phone,'correlation_id',:'operation_a',
   'issued_at',to_char(c.issued_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
   'expires_at',to_char(c.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
   'args',jsonb_build_object('operation_id',:'operation_a','target',jsonb_build_object('kind','grant','grant_id','signed-first'),
-    'revoked_from','web')),'phone gets the v2 sessionless revoke with the original provenance')
+    'revoked_from','web')),'phone gets the A5 sessionless revoke with the original provenance')
   from site_access_test f join public.life_device_commands c on c.id=:'revoke_a';
 select life_test.ok(public.life_phone_command(phone,:'revoke_b_before',1) is null,
   'a superseded revoke cannot be claimed') from site_access_test;

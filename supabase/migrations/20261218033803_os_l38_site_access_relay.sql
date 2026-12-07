@@ -120,7 +120,7 @@ $$;
 create or replace function lemma_life.phone_command_json(c public.life_device_commands)
 returns jsonb language sql stable strict set search_path = '' as $$
   select jsonb_strip_nulls(jsonb_build_object('kind',wire.kind,
-    'protocol_version',case when wire.kind in ('site-access-request','site-access-revoke','site-access-list') then 2 else c.protocol_version end,
+    'protocol_version',c.protocol_version,
     'command_id',c.id,'device_id',c.device_id,'session_id',c.session_id,'correlation_id',c.correlation_id,'args',c.args,
     'issued_at',to_char(c.issued_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
     'expires_at',to_char(c.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')))

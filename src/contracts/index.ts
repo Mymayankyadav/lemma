@@ -958,7 +958,7 @@ export type SiteAccessListArguments = Readonly<Record<PropertyKey, never>>
 
 export interface SiteAccessListDeviceCommand {
   readonly kind: "site-access-list"
-  readonly protocol_version: 2
+  readonly protocol_version: 1
   readonly command_id: WireUuid
   readonly device_id: WireUuid
   readonly correlation_id: string
@@ -968,10 +968,11 @@ export interface SiteAccessListDeviceCommand {
 }
 
 export interface SiteAccessListDeviceResult {
-  readonly protocol_version: 2
+  readonly protocol_version: 1
   readonly command_id: WireUuid
   readonly completed_at: UtcTimestamp
-  readonly result: SiteAccessPhoneSnapshot
+  readonly outcome: "done"
+  readonly payload: SiteAccessPhoneSnapshot
 }
 
 export type SiteAccessListedLevel = "read-only" | "everyday" | "transaction"
@@ -1061,7 +1062,7 @@ export interface SiteAccessRevokeArguments {
 
 export interface SiteAccessRevokeDeviceCommand {
   readonly kind: "site-access-revoke"
-  readonly protocol_version: 2
+  readonly protocol_version: 1
   readonly command_id: WireUuid
   readonly device_id: WireUuid
   readonly issued_at: UtcTimestamp
@@ -1071,10 +1072,11 @@ export interface SiteAccessRevokeDeviceCommand {
 }
 
 export interface SiteAccessRevokeDeviceResult {
-  readonly protocol_version: 2
+  readonly protocol_version: 1
   readonly command_id: WireUuid
   readonly completed_at: UtcTimestamp
-  readonly result: SiteAccessRevokeAcknowledgment
+  readonly outcome: "done"
+  readonly payload: SiteAccessRevokeAcknowledgment
 }
 
 export interface SiteAccessRevokeInput {

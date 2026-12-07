@@ -116,7 +116,7 @@
           "const": "site-access-revoke"
         },
         "protocol_version": {
-          "const": 2
+          "const": 1
         },
         "command_id": {
           "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
@@ -154,7 +154,7 @@
       "type": "object",
       "properties": {
         "protocol_version": {
-          "const": 2
+          "const": 1
         },
         "command_id": {
           "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
@@ -162,7 +162,10 @@
         "completed_at": {
           "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
         },
-        "result": {
+        "outcome": {
+          "const": "done"
+        },
+        "payload": {
           "title": "SiteAccessRevokeAcknowledgment",
           "type": "object",
           "properties": {
@@ -185,7 +188,8 @@
         "protocol_version",
         "command_id",
         "completed_at",
-        "result"
+        "outcome",
+        "payload"
       ]
     }
   }

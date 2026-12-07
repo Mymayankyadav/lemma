@@ -47,6 +47,9 @@ local approval, restore, and session end:
    currently accessible installed origins; grants are the full active store.
 4. Sign the exact result JSON with the existing A5 device frame and post
    `{result_json, signature_der_base64}` to `/functions/v1/mcp/life/device-result`.
+   Inventory and revoke use the sessionless A5 protocol-1 envelope with
+   `outcome: 'done'` and the site-access `payload`. MCP requests have a session
+   and use protocol 2 with `result`.
    Every grant still needs the two B27 signatures. A missing active grant in
    a verified full snapshot tightens its mirror without deleting its audit proof.
    The server also checks when the grant was first mirrored: an older inventory
@@ -57,6 +60,9 @@ snapshots through the same command. No browser-supplied inventory can write the
 mirror. The snapshot caps installed origins at 500 and grants at 100, below the
 existing device-result payload bound. A20 must complete this sync for a new local
 grant before returning it through its Settings bridge, so Core can revoke it.
+A forced sync supersedes an outstanding inventory command. The owner list checks
+active grants against the issuing phone's current keys and defaults revision,
+while retaining pending revocations and signed audit rows.
 
 The response owner must match. A local success does not clear Core's pending
 revocation; the signed device result does. Android reads the Core mirror

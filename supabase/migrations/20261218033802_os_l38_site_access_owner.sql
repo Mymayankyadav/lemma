@@ -59,7 +59,7 @@ begin
     now_at := clock_timestamp(); command := gen_random_uuid();
     update lemma_life.site_access_revoke_deliveries set command_id = command
       where (user_id,operation_id,device_key_id) = (p_owner,p_id,delivery.device_key_id);
-    -- Sessionless OS-L18 carrier. The sidecar projects the v2 wire kind.
+    -- Sessionless OS-L18 carrier. The sidecar projects the site-access kind.
     insert into public.life_device_commands(user_id,id,device_id,generation,correlation_id,protocol_version,kind,args,issued_at,expires_at)
       values (p_owner,command,delivery.phone_id,policy.generation,p_id::text,1,'attach',
         jsonb_build_object('operation_id',p_id,'target',target,'revoked_from',revocation.revoked_from),now_at,now_at + interval '2 minutes');
@@ -75,7 +75,7 @@ declare
   rules public.life_device_keys;
   sync lemma_life.site_access_syncs;
   command uuid := gen_random_uuid();
-  now_at timestamptz := clock_timestamp();
+  now_at timestamptz;
 begin
   select * into policy from public.life_policy where user_id = p_owner for update;
   if policy.enabled is not true then return null; end if;
@@ -86,11 +86,15 @@ begin
         (k.user_id,k.app_device_id,k.purpose) = (p_owner,p_phone,'device') and k.revoked_at is null) for share of r;
   if not found then return null; end if;
   select * into sync from lemma_life.site_access_syncs s where (s.user_id,s.phone_id) = (p_owner,p_phone) for no key update;
+  now_at := clock_timestamp();
   if found and (sync.rules_key_id,sync.defaults_revision) = (rules.id,rules.installed_defaults_revision) then
-    if exists (select 1 from public.life_device_commands c where (c.user_id,c.id,c.generation) = (p_owner,sync.command_id,policy.generation)
+    if not p_force and exists (select 1 from public.life_device_commands c where (c.user_id,c.id,c.generation) = (p_owner,sync.command_id,policy.generation)
       and c.status in ('queued','claimed') and c.expires_at > now_at) then return sync.command_id; end if;
     if not p_force and sync.received_at > now_at - interval '1 minute' then return null; end if;
   end if;
+  -- A new requested-at watermark and cancellation fence superseded snapshots.
+  update public.life_device_commands c set status = 'cancelled'
+    where (c.user_id,c.id) = (p_owner,sync.command_id) and c.status in ('queued','claimed');
   insert into lemma_life.site_access_syncs(user_id,phone_id,rules_key_id,rules_key_ref,defaults_revision,command_id,requested_at)
     values (p_owner,p_phone,rules.id,rules.key_id,rules.installed_defaults_revision,command,now_at)
     on conflict (user_id,phone_id) do update set rules_key_id = excluded.rules_key_id,rules_key_ref = excluded.rules_key_ref,
@@ -155,6 +159,12 @@ begin
       on (r.user_id,r.grant_id) = (g.user_id,g.grant_id)
     where g.user_id = owner_id and r.confirmed_at is null
       and (r.id is not null or (g.revoked_at is null and g.expires_at > statement_timestamp() and
+        exists (select 1 from public.life_device_keys k where
+          (k.user_id,k.app_device_id,k.purpose) = (g.user_id,g.phone_id,'device') and k.revoked_at is null) and
+        exists (select 1 from lemma_life.site_access_grant_authority(g.user_id,g.phone_id) current_pin(authority)
+          where (current_pin.authority->>'rulesKeyId',current_pin.authority->>'approvalKeyId',
+            current_pin.authority->>'defaultsRevision') =
+            (g.rules_key_id,g.approval_key_id,split_part(g.signed_statement,chr(10),11))) and
         (g.session_id is null or not exists (select 1 from public.life_browser_sessions s where (s.user_id,s.id::text) = (g.user_id,g.session_id))
           or exists (select 1 from public.life_browser_sessions s where (s.user_id,s.id::text,s.device_id) = (g.user_id,g.session_id,g.phone_id)
             and s.ended_at is null and s.expires_at > statement_timestamp()))))

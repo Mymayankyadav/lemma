@@ -81,9 +81,10 @@ export async function verifyPhoneResult(owner: string, authority: unknown, exact
       typeof body.completed_at !== 'string') return null;
   let outcome: unknown, payload: unknown;
   if (siteAccess) {
-    if (!resultForSiteAccessCommand(command,body)) return null;
-    outcome = body.result.status === 'refused' ? 'refused' : 'done';
-    payload = body.result;
+    const siteResult = resultForSiteAccessCommand(command,body);
+    if (!siteResult) return null;
+    outcome = siteResult.status === 'refused' ? 'refused' : 'done';
+    payload = siteResult;
   } else if (command.protocol_version === 2) {
     if (!validLookupCommand(command) || !validLookupDeviceResult(body) || !isObject(body.result)) return null;
     outcome = body.result.outcome;

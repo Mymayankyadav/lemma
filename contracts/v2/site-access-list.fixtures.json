@@ -246,7 +246,7 @@
   "validCommands": [
     {
       "kind": "site-access-list",
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "63000000-0000-4000-8000-000000000005",
       "device_id": "63000000-0000-4000-8000-000000000004",
       "correlation_id": "63000000-0000-4000-8000-000000000005",
@@ -258,7 +258,7 @@
   "invalidCommands": [
     {
       "kind": "site-access-list",
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "63000000-0000-4000-8000-000000000005",
       "device_id": "63000000-0000-4000-8000-000000000004",
       "correlation_id": "63000000-0000-4000-8000-000000000005",
@@ -269,7 +269,7 @@
     },
     {
       "kind": "site-access-list",
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "63000000-0000-4000-8000-000000000005",
       "device_id": "63000000-0000-4000-8000-000000000004",
       "correlation_id": "63000000-0000-4000-8000-000000000005",
@@ -282,10 +282,11 @@
   ],
   "validDeviceResults": [
     {
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "63000000-0000-4000-8000-000000000005",
       "completed_at": "2026-12-07T00:00:30Z",
-      "result": {
+      "outcome": "done",
+      "payload": {
         "defaults_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "installed": [
           {
@@ -311,10 +312,11 @@
       }
     },
     {
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "63000000-0000-4000-8000-000000000005",
       "completed_at": "2026-12-07T00:00:30Z",
-      "result": {
+      "outcome": "done",
+      "payload": {
         "defaults_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "installed": [],
         "grants": []
@@ -323,10 +325,11 @@
   ],
   "invalidDeviceResults": [
     {
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "63000000-0000-4000-8000-000000000005",
       "completed_at": "2026-12-07T00:00:30Z",
-      "result": {
+      "outcome": "done",
+      "payload": {
         "defaults_revision": "invalid",
         "installed": [
           {
@@ -352,10 +355,11 @@
       }
     },
     {
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "63000000-0000-4000-8000-000000000005",
       "completed_at": "2026-12-07T00:00:30Z",
-      "result": {
+      "outcome": "done",
+      "payload": {
         "defaults_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "installed": [
           {
@@ -381,10 +385,11 @@
       }
     },
     {
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "63000000-0000-4000-8000-000000000005",
       "completed_at": "2026-12-07T00:00:30Z",
-      "result": {
+      "outcome": "done",
+      "payload": {
         "defaults_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "installed": [
           {

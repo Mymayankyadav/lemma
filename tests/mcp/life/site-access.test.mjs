@@ -36,7 +36,8 @@ function phoneKey() {
 }
 
 function resultEnvelope(command,result) {
-  return {protocol_version:2,command_id:command.command_id,completed_at:timestamp(now),result};
+  const fields = {protocol_version:command.protocol_version,command_id:command.command_id,completed_at:timestamp(now)};
+  return command.protocol_version === 1 ? {...fields,outcome:'done',payload:result} : {...fields,result};
 }
 
 function signResult(command,key,json) {
@@ -219,7 +220,7 @@ test('a signed phone revocation acknowledgement is bound to its sessionless comm
   const phone = phoneKey();
   const operation_id = request_id;
   const {session_id:_,...wire} = siteCommand;
-  const command = {...wire,kind:'site-access-revoke',args:{operation_id,target:{kind:'grant',grant_id:'grant-fixture'},revoked_from:'ipad'}};
+  const command = {...wire,protocol_version:1,kind:'site-access-revoke',args:{operation_id,target:{kind:'grant',grant_id:'grant-fixture'},revoked_from:'ipad'}};
   async function verify(result) {
     const json = JSON.stringify(resultEnvelope(command,result));
     return verifyPhoneResult(owner,{...phone,command},json,signResult(command,phone,json));
@@ -231,6 +232,11 @@ test('a signed phone revocation acknowledgement is bound to its sessionless comm
   assert.equal(await verify({...revoked,operation_id:client}),null);
   assert.equal(await verify({...revoked,status:'revoking'}),null);
   assert.equal(await verify(neverAsk),null);
+  const {payload,outcome: _done,...envelope} = resultEnvelope(command,revoked);
+  for (const body of [{...envelope,protocol_version:2,result:payload},{...envelope,outcome:'refused',payload}]) {
+    const json = JSON.stringify(body);
+    assert.equal(await verifyPhoneResult(owner,{...phone,command},json,signResult(command,phone,json)),null);
+  }
 });
 
 test('ordinary browser step refusals carry the exact B27 reason that makes a site request eligible', async () => {
@@ -258,7 +264,7 @@ test('ordinary browser step refusals carry the exact B27 reason that makes a sit
 test('a signed phone inventory mirrors installed sites and older local approvals without an MCP request', async () => {
   const phone = phoneKey(), rules = phoneKey(), approval = phoneKey();
   const {session_id:_,...wire} = siteCommand;
-  const command = {...wire,kind:'site-access-list',args:{}};
+  const command = {...wire,protocol_version:1,kind:'site-access-list',args:{}};
   const siteGrant = {rulesPublicKey:rules.publicKey,rulesKeyId:rules.keyId,approvalPublicKey:approval.publicKey,
     approvalKeyId:approval.keyId,approvalEnrollmentId,defaultsRevision};
   const authority = {...phone,command,siteGrant,siteInventory:{rulesKeyId:rules.keyId,defaultsRevision}};

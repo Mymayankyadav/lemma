@@ -110,7 +110,7 @@
   "validCommands": [
     {
       "kind": "site-access-revoke",
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "00000000-0000-4000-8000-000000000103",
       "device_id": "00000000-0000-4000-8000-000000000104",
       "issued_at": "2026-12-07T00:00:00Z",
@@ -127,7 +127,7 @@
     },
     {
       "kind": "site-access-revoke",
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "00000000-0000-4000-8000-000000000103",
       "device_id": "00000000-0000-4000-8000-000000000104",
       "issued_at": "2026-12-07T00:00:00Z",
@@ -146,7 +146,7 @@
   "invalidCommands": [
     {
       "kind": "site-access-revoke",
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "00000000-0000-4000-8000-000000000103",
       "device_id": "00000000-0000-4000-8000-000000000104",
       "issued_at": "2026-12-07T00:00:00Z",
@@ -164,7 +164,7 @@
     },
     {
       "kind": "site-access-revoke",
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "00000000-0000-4000-8000-000000000103",
       "device_id": "00000000-0000-4000-8000-000000000104",
       "issued_at": "2026-12-07T00:00:00Z",
@@ -180,7 +180,7 @@
     },
     {
       "kind": "site-access-request",
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "00000000-0000-4000-8000-000000000103",
       "device_id": "00000000-0000-4000-8000-000000000104",
       "issued_at": "2026-12-07T00:00:00Z",
@@ -198,10 +198,11 @@
   ],
   "validDeviceResults": [
     {
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "00000000-0000-4000-8000-000000000103",
       "completed_at": "2026-12-07T00:00:05Z",
-      "result": {
+      "outcome": "done",
+      "payload": {
         "operation_id": "00000000-0000-4000-8000-000000000105",
         "status": "revoked"
       }
@@ -209,27 +210,30 @@
   ],
   "invalidDeviceResults": [
     {
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "00000000-0000-4000-8000-000000000103",
       "completed_at": "2026-12-07T00:00:05Z",
-      "result": {
+      "outcome": "done",
+      "payload": {
         "operation_id": "00000000-0000-4000-8000-000000000105",
         "status": "revoking"
       }
     },
     {
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "00000000-0000-4000-8000-000000000103",
       "completed_at": "2026-12-07T00:00:05Z",
-      "result": {
+      "outcome": "done",
+      "payload": {
         "status": "revoked"
       }
     },
     {
-      "protocol_version": 2,
+      "protocol_version": 1,
       "command_id": "00000000-0000-4000-8000-000000000103",
       "completed_at": "2026-12-07T00:00:05Z",
-      "result": {
+      "outcome": "done",
+      "payload": {
         "operation_id": "00000000-0000-4000-8000-000000000105",
         "status": "revoked",
         "grant_id": "other"

@@ -38,7 +38,7 @@ export function phonePayload(schema: unknown, document: string) {
   const projection = inline(schema as InputSchema,document);
   return (wire: unknown) => matchesInput(projection,wire) && (document !== siteAccessList.$id ||
     !isObject(wire) || ('sites' in wire ? siteAccessListSemantics(wire) :
-      'result' in wire ? siteAccessSnapshotSemantics(wire.result) :
+      'payload' in wire ? siteAccessSnapshotSemantics(wire.payload) :
         'installed' in wire ? siteAccessSnapshotSemantics(wire) : true));
 }
 export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire);
@@ -68,11 +68,13 @@ const siteAccessWire = {
 export const isSiteAccessKind = (kind: unknown): kind is keyof typeof siteAccessWire =>
   kind === 'site-access-request' || kind === 'site-access-revoke' || kind === 'site-access-list';
 
-export function resultForSiteAccessCommand(command: JsonObject, wire: JsonObject): wire is JsonObject & {result: JsonObject} {
-  if (!isSiteAccessKind(command.kind) || !isObject(command.args) || !isObject(wire.result)) return false;
+export function resultForSiteAccessCommand(command: JsonObject, wire: JsonObject): JsonObject | null {
+  if (!isSiteAccessKind(command.kind) || !isObject(command.args)) return null;
   const {validCommand,validResult,id} = siteAccessWire[command.kind];
-  return wire.command_id === command.command_id && (id === null || wire.result[id] === command.args[id]) &&
-    validCommand(command) && validResult(wire);
+  const result = command.kind === 'site-access-request' ? wire.result : wire.payload;
+  if (!isObject(result) || wire.command_id !== command.command_id || (id !== null && result[id] !== command.args[id]) ||
+      !validCommand(command) || !validResult(wire)) return null;
+  return result;
 }
 
 const outputKinds: Record<string, readonly string[]> = {
