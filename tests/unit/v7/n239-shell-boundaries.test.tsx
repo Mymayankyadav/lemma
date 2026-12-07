@@ -23,7 +23,7 @@ vi.mock('../../../src/platform/voice',()=>({useNativeVoice:()=>({available:false
 vi.mock('../../../src/data/StudyUiRelease',()=>({useStudyUi:()=>false}));
 vi.mock('../../../src/ui/Toast',()=>({useToast:()=>vi.fn(),clearToasts:()=>{}}));
 vi.mock('../../../src/ui/v7/useHapticsSetting',()=>({useHapticsSetting:()=>{}}));
-vi.mock('../../../src/platform/useDeviceCommands',()=>({useDeviceCommands:()=>{}}));
+vi.mock('../../../src/features/home/v7/useLifeWorkspaceDeviceCommands',()=>({useLifeWorkspaceDeviceCommands:()=>{}}));
 vi.mock('../../../src/app/OfflineBanner',()=>({default:()=>null}));
 vi.mock('../../../src/app/v7/useMinWidth',()=>({useMinWidth:()=>true}));
 vi.mock('../../../src/app/v7/subjectColours',()=>({useSubjectColours:()=>0}));

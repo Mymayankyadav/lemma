@@ -13,6 +13,9 @@ const screens=[
  ['/proposals/:id','plan-proposal'], ['/review','review'], ['/review/run','review-run'],
  ['/review/done','review-done'], ['/cards','cards'], ['/cards/:no','card'], ['/atlas','atlas'],
  ['/insights','insights'], ['/settings','settings'], ['/sign-in','sign-in'], ['/kit','kit'],
+ ['/life','life'], ['/life/activity','life'], ['/life/mail','life/Mail',true], ['/life/money','life'],
+ ['/life/browser','life/NavigationPages',true], ['/more','life/NavigationPages',true],
+ ['/insights/life','life/Progress',true], ['/life/weekly','life/brief'],
  ['/life/web','life/web'], ['/life/memory','life/memory'],
 ] as const;
 
@@ -20,14 +23,18 @@ describe('FIX #632: Today entry does not eagerly import unrelated routes',()=>{
  it('lazily imports every alternate-shell screen through its canonical route',()=>{
   const paths=readFileSync('src/features/projects/Page.tsx','utf8');
   expect(paths).toContain("void import('../cards/Page').catch(()=>{})");
-  for(const [,feature] of screens){
-   expect(routes,feature).toContain("createLazyModule(()=>import('../features/"+feature+"/Page'))");
-   expect(routes,feature).not.toContain("from '../features/"+feature+"/Page'");
+  for(const [path,feature,moduleFile] of screens){
+   const target = '../features/'+feature+(moduleFile?'':'/Page');
+   const declaration = routes.split('\n').find(line=>line.includes(`lazyRoute('${path}',`));
+   expect(declaration,feature).toContain(`createLazyModule(()=>import('${target}')`);
+   expect(routes,feature).not.toContain("from '"+target+"'");
   }
  });
  it('preserves all canonical paths',()=>{
-  const paths=new Set([...routes.matchAll(/(?:lazyRoute|eagerRoute)\('([^']+)'/g)].map(match=>match[1]));
-  expect([...paths]).toEqual(screens.map(([path])=>path));
+  const declared=[...routes.matchAll(/(?:lazyRoute|eagerRoute)\('([^']+)'/g)].map(match=>match[1]);
+  const paths=new Set(declared);
+  expect(declared).toHaveLength(paths.size);
+  expect([...paths]).toEqual([...screens.map(([path])=>path),'/read']);
   expect(routes).not.toContain('<Suspense');
  });
 });

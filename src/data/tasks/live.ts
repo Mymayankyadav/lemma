@@ -45,7 +45,7 @@ function dueFromRow(row: Row): TaskDue {
   if (row.due_kind === 'instant') return {kind:'instant',at:String(row.due_at)};
   return {kind:'none'};
 }
-function mapTask(row: Row): TaskRecord {
+export function mapTask(row: Row): TaskRecord {
   return {
     id:String(row.id), title:String(row.title), body:String(row.body ?? ''),
     subjectId:row.subject_id == null ? null : String(row.subject_id),

@@ -1,5 +1,6 @@
 import {createLazyModule,lazyFromModule} from '../lazyModule';
 import {v7ScreenFor,type V7Screen} from '../v7Kit';
+import {readerEnabled} from '../../features/reader/library/entry';
 
 export const v7Modules={
  today:createLazyModule(()=>import('../../features/home/v7/V7Today')),
@@ -26,6 +27,7 @@ export const v7Modules={
  closeDay:createLazyModule(()=>import('../../features/ritual/v7/CloseDayV7')),
  practice:createLazyModule(()=>import('../../features/practice/v7/PracticeV7')),
  tasks:createLazyModule(()=>import('../../features/tasks/v7/TasksV7')),
+ readerLibrary:createLazyModule(()=>import('../../features/reader/library/Page')),
 };
 
 export const ReviewRoundScreen=lazyFromModule(v7Modules.reviewRun.read);
@@ -48,6 +50,7 @@ const screenChunks:Partial<Record<V7Screen,keyof typeof v7Modules>>={
 };
 
 export function routeModule(path:string){
+ if(path==='/read'&&readerEnabled())return v7Modules.readerLibrary;
  const screen=v7ScreenFor(path);
  const chunk=screen&&screenChunks[screen];
  return chunk?v7Modules[chunk]:undefined;

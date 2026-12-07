@@ -161,6 +161,7 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
           </div>}
         </li>)}
       </ul> : <p>No AI connections.</p>)}
+      <Link to="/settings?section=integrations">Manage integrations</Link>
     </section>
     <nav className="life-security-panel" aria-labelledby="life-rules-heading">
       <h2 id="life-rules-heading">Rules</h2>
