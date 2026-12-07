@@ -273,6 +273,61 @@ test('keeps Stop sharing available when the device clock is ahead, including aft
   }
 });
 
+test('stops the original Claude handoff after reopening the book in a new tab', async ({ page, context }) => {
+  const fixture = await readerFixture();
+  const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id);
+  const url = readerUrl(fixture.ids.latex, fixture.winding.id);
+  await fixture.install(page);
+  await connector.install(page);
+  await context.route('https://claude.ai/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Claude fixture</title>' }));
+  const reopened = await context.newPage();
+  await fixture.install(reopened);
+  await connector.install(reopened);
+  try {
+    await page.goto(url);
+    const opened = page.waitForEvent('popup');
+    await opening(page).click();
+    const chat = await opened;
+    await chat.waitForURL('https://claude.ai/new?**');
+    connector.attach();
+    await expect(page.getByText('Claude is reading with you')).toBeVisible();
+    await page.close();
+    expect(connector.state()).toBe('listening');
+
+    await reopened.goto(url);
+    await opening(reopened).click();
+    const sharing = reopened.getByRole('dialog', { name: 'Read with Claude' });
+    await expect(sharing.getByText('Claude is reading with you')).toBeVisible();
+    expect(connector.startCount()).toBe(1);
+    await sharing.getByRole('button', { name: 'Stop sharing', exact: true }).click();
+    await expect(sharing.getByText('Sharing stopped')).toBeVisible();
+    expect(connector.state()).toBe('stopped');
+    await chat.close();
+
+    const replacementAttempts: string[] = [];
+    await reopened.route('**/rest/v1/rpc/reader_handoff_command', async route => {
+      const { p } = route.request().postDataJSON();
+      if (p.operation === 'start') {
+        replacementAttempts.push(p.operationId);
+        if (replacementAttempts.length === 1) {
+          return route.fulfill({ status: 503, json: { message: 'Could not receive the sharing response.' } });
+        }
+      }
+      await route.fallback();
+    });
+    await sharing.getByRole('button', { name: 'Start a new session' }).click();
+    await expect(sharing.getByRole('alert')).toContainText('Could not receive the sharing response.');
+    await reopened.reload();
+    await opening(reopened).click();
+    await expect(sharing.getByText('Waiting for Claude', { exact: true })).toBeVisible();
+    expect(replacementAttempts).toHaveLength(2);
+    expect(replacementAttempts[1]).toBe(replacementAttempts[0]);
+  } finally {
+    await reopened.close();
+    connector.close();
+  }
+});
+
 test('a beta reader can opt in to account connector access before the first handoff', async ({ page, context }) => {
   const fixture = await readerFixture();
   const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id, { needsEnable: true });

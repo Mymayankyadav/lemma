@@ -7,14 +7,58 @@ import { POLL_MS, readAlongLink } from './model';
 import { connectorReaderAllowed, enableConnectorReader, handoffCommand, readActivity, undoReadAlong, type ActivityRow, type Handoff } from './readerApi';
 
 const HANDOFF_WINDOW_MS = 600_000;
-type SavedHandoff = { operationId: string; start?: { id: string; at: string } };
+const HANDOFF_CHANGED = 'lemma:reader-handoff-changed';
+type SavedHandoff = { operationId: string; previousOperationId?: string; start?: { id: string; at: string; expiresAt?: string } };
 const storageKey = (owner: string, book: string) => `lemma.readerHandoff.${owner}.${book}`;
 
-function restore(owner: string, book: string): SavedHandoff | null {
+function restore(key: string, shared = false): SavedHandoff | null {
   try {
-    const value = JSON.parse(sessionStorage.getItem(storageKey(owner, book)) ?? 'null') as SavedHandoff | null;
-    return value?.operationId ? value : null;
+    const value = JSON.parse((shared ? localStorage : sessionStorage).getItem(key) ?? 'null') as SavedHandoff | null;
+    if (typeof value?.operationId !== 'string') return null;
+    const start = value.start;
+    return !start || (typeof start.id === 'string' && typeof start.at === 'string' &&
+      (start.expiresAt === undefined || typeof start.expiresAt === 'string')) ? value : null;
   } catch { return null; }
+}
+
+function newerHandoff(candidate: SavedHandoff | null, current: SavedHandoff | null) {
+  if (!candidate?.start) return current ?? candidate;
+  if (!current?.start) return candidate;
+  const order = candidate.start.at.localeCompare(current.start.at) ||
+    (candidate.start.expiresAt ?? '').localeCompare(current.start.expiresAt ?? '');
+  return order >= 0 ? candidate : current;
+}
+
+function restoredHandoff(shared: SavedHandoff | null, tab: SavedHandoff | null) {
+  // Retry the pending start while the browser still knows only the grant it was replacing.
+  if (tab && !tab.start && shared?.operationId === tab.previousOperationId) return tab;
+  return newerHandoff(shared, tab);
+}
+
+function sharedHandoff(key: string) {
+  let latest: SavedHandoff | null = null;
+  try {
+    for (let index = 0; index < localStorage.length; index++) {
+      const entry = localStorage.key(index);
+      if (!entry?.startsWith(key + '.')) continue;
+      const value = restore(entry, true);
+      if (value?.start) latest = newerHandoff(value, latest);
+    }
+  } catch { /* The open tab can still keep its own copy. */ }
+  return latest;
+}
+
+function rememberHandoff(key: string, value: SavedHandoff) {
+  const shared = sharedHandoff(key);
+  if (!value.start || newerHandoff(shared, value) === shared) return shared ?? value;
+  // The owner can recover the grant from a new tab using only its app receipt and ID.
+  // Separate entries also keep a slow response from overwriting a newer grant in another tab.
+  try {
+    localStorage.setItem(`${key}.${value.operationId}`, JSON.stringify(value));
+    if (shared) localStorage.removeItem(`${key}.${shared.operationId}`);
+    window.dispatchEvent(new Event(HANDOFF_CHANGED));
+  } catch { /* Fall back to the open tab's copy. */ }
+  return newerHandoff(sharedHandoff(key), value) ?? value;
 }
 
 function popup() {
@@ -28,17 +72,19 @@ const handoffMissing = (error: unknown) => error instanceof LemmaError && error.
 
 export function useReadAlong(owner: string, book: string) {
   const client = useQueryClient();
-  const [saved, setSaved] = useState(() => restore(owner, book));
-  const [code, setCode] = useState<string>();
+  const key = storageKey(owner, book);
+  const [saved, setSaved] = useState(() => restoredHandoff(sharedHandoff(key), restore(key)));
+  const [chatCode, setChatCode] = useState<{ id: string; value: string }>();
   const [busy, setBusy] = useState<'start' | 'stop' | 'chat' | null>(null);
   const [error, setError] = useState('');
   const [needsEnable, setNeedsEnable] = useState(false);
   const [undoing, setUndoing] = useState<number>();
   const mounted = useRef(false);
-  const chat = useRef<Window | null>(null);
+  const chat = useRef<{ id: string; tab: Window } | null>(null);
   const pending = useRef(false);
   const stopOperation = useRef<{ id: string; operationId: string } | null>(null);
   const start = saved?.start;
+  const code = chatCode?.id === start?.id ? chatCode?.value : undefined;
   const handoffKey = ['reader-handoff', owner, book, start?.id];
   const status = useQuery({
     queryKey: handoffKey, enabled: !!start,
@@ -64,7 +110,25 @@ export function useReadAlong(owner: string, book: string) {
   });
   const change = activity.data?.map(row => `${row.action_no}/${row.table_name}`).join(',');
 
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    mounted.current = true;
+    function refresh() {
+      const shared = sharedHandoff(key);
+      if (shared?.start) setSaved(previous => previous?.start && previous.operationId === shared.operationId
+        ? previous : restoredHandoff(shared, previous));
+    }
+    function storageChanged(event: StorageEvent) { if (event.key?.startsWith(key + '.')) refresh(); }
+    window.addEventListener('storage', storageChanged);
+    window.addEventListener(HANDOFF_CHANGED, refresh);
+    const tab = restore(key);
+    if (tab?.start) rememberHandoff(key, tab);
+    refresh();
+    return () => {
+      mounted.current = false;
+      window.removeEventListener('storage', storageChanged);
+      window.removeEventListener(HANDOFF_CHANGED, refresh);
+    };
+  }, [key]);
   useEffect(() => {
     if (change === undefined) return;
     void client.invalidateQueries({ queryKey: ['reader-book', owner, book, 'section'] });
@@ -72,31 +136,39 @@ export function useReadAlong(owner: string, book: string) {
   }, [book, change, client, owner]);
 
   function save(value: SavedHandoff) {
-    try { sessionStorage.setItem(storageKey(owner, book), JSON.stringify(value)); } catch { /* Optional recovery on reload. */ }
-    if (mounted.current) setSaved(value);
+    try { sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* Optional recovery on reload. */ }
+    const latest = value.start ? rememberHandoff(key, value) : value;
+    if (mounted.current) setSaved(latest);
+    return latest;
   }
 
   const current = () => !authSignedOut() && (authOwner() === null || authOwner() === owner);
 
   function focusChat() {
-    if (!chat.current || chat.current.closed) return false;
-    chat.current.focus();
+    const openTab = chat.current;
+    if (!openTab || openTab.id !== start?.id || openTab.tab.closed) return false;
+    openTab.tab.focus();
     return true;
   }
 
   async function open(recover = false, enable = false) {
     if (pending.current) return;
     if (recover && focusChat()) return;
+    const latest = restoredHandoff(sharedHandoff(key), saved);
+    if (!recover && latest?.start && latest.start.id !== start?.id) {
+      setSaved(latest);
+      return;
+    }
     const tab = popup();
-    if (recover && code) {
-      if (tab) { tab.location.replace(readAlongLink(code)); chat.current = tab; }
+    if (recover && code && start) {
+      if (tab) { tab.location.replace(readAlongLink(code)); chat.current = { id: start.id, tab }; }
       return;
     }
     pending.current = true;
     setBusy(recover ? 'chat' : 'start');
     setError('');
     const operationId = saved && (!start || recover) ? saved.operationId : crypto.randomUUID();
-    if (!recover) save({ operationId });
+    if (!recover) save({ operationId, previousOperationId: start ? saved?.operationId : saved?.previousOperationId });
     try {
       if (enable) {
         await enableConnectorReader(owner);
@@ -107,7 +179,8 @@ export function useReadAlong(owner: string, book: string) {
       const at = Date.parse(session.expiresAt) - HANDOFF_WINDOW_MS;
       if (!recover) {
         client.setQueryData(['reader-handoff', owner, book, session.id], session);
-        save({ operationId, start: { id: session.id, at: new Date(at).toISOString() } });
+        const remembered = save({ operationId, start: { id: session.id, at: new Date(at).toISOString(), expiresAt: session.expiresAt } });
+        if (remembered.start?.id !== session.id) { tab?.close(); return; }
       }
       if (!session.code || !active(session.state)) {
         tab?.close();
@@ -115,8 +188,8 @@ export function useReadAlong(owner: string, book: string) {
         void status.refetch();
         return;
       }
-      if (mounted.current) setCode(session.code);
-      if (tab) { tab.location.replace(readAlongLink(session.code)); chat.current = tab; }
+      if (mounted.current) setChatCode({ id: session.id, value: session.code });
+      if (tab) { tab.location.replace(readAlongLink(session.code)); chat.current = { id: session.id, tab }; }
     } catch (failure) {
       tab?.close();
       const flagDenied = !recover && failure instanceof LemmaError && failure.code === 'auth' && failure.message === 'Reader unavailable' &&
@@ -145,7 +218,7 @@ export function useReadAlong(owner: string, book: string) {
         client.cancelQueries({ queryKey: activityKey, exact: true }),
       ]);
       client.setQueryData(handoffKey, stopped);
-      if (mounted.current) setCode(undefined);
+      if (mounted.current) setChatCode(previous => previous?.id === start.id ? undefined : previous);
       void refreshClaudePreparation(client);
     } catch (failure) {
       if (mounted.current) setError(failure instanceof Error ? failure.message : 'Could not stop sharing. Try again.');
