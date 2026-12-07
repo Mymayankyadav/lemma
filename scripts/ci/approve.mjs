@@ -218,6 +218,7 @@ async function handle(number) {
         await api('POST', repoPath(`/issues/${fixed}/comments`), { body: `Fixed by #${number}, merged by CI. Closing automatically (v2.8), which also lifts an S0 merge freeze this issue held. Reopen with evidence if the problem is still there.` });
         await api('PATCH', repoPath(`/issues/${fixed}`), { state: 'closed', state_reason: 'completed' });
         console.log(`#${number}: closed issue #${fixed}`);
+        if (classifyTitle(ctx.pr.title).kind === 'incident') res.liftedFreeze = true;
       } catch (e) { console.log(`::warning::#${number}: could not close issue #${fixed}: ${e.message.slice(0, 200)}`); }
     }
     await upsertFeedback({ pr: number, gate: 'merge', text: renderFeedback({ gate: 'merge', sha: ctx.pr.headSha, ok: true, note: texts.note }), createIfMissing: false });
@@ -238,14 +239,23 @@ export function issueClosedByMerge(title) {
   return c.kind === 'bug' || c.kind === 'incident' ? c.number : null;
 }
 
-/** Pure: PR numbers, oldest first, from an issues listing that was filtered by label (issues without pull_request are skipped). */
-export const waitingPrNumbers = (issues) => (issues || []).filter((i) => i.pull_request).map((i) => i.number).sort((a, b) => a - b);
+/** Pure: PR numbers, oldest first and without repeats, from one or more issues listings that were filtered by label
+ * (issues without pull_request are skipped). */
+export const waitingPrNumbers = (...listings) => [...new Set(listings.flatMap((issues) => issues || []).filter((i) => i.pull_request).map((i) => i.number))].sort((a, b) => a - b);
+
+/** Every open PR that may be waiting to merge: legacy `needs-review` PRs and v4 board PRs, which carry `ready` (v4.3). */
+async function allWaiting() {
+  return waitingPrNumbers(
+    await paginate(repoPath('/issues?state=open&labels=needs-review')),
+    await paginate(repoPath('/issues?state=open&labels=ready')));
+}
 
 async function prNumbers() {
   const event = process.env.GITHUB_EVENT_PATH ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : {};
   if (process.env.PR_NUMBER) return [Number(process.env.PR_NUMBER)];
-  // ci.yml main-green (v1.7): an S0 freeze that ends re-evaluates nothing by itself, so look at every PR that is waiting.
-  if (process.env.ALL_OPEN === '1') return waitingPrNumbers(await paginate(repoPath('/issues?state=open&labels=needs-review')));
+  // ci.yml main-green (v1.7) and the review-merge sweep (v4.3): an S0 freeze that ends re-evaluates nothing by itself,
+  // so look at every PR that is waiting.
+  if (process.env.ALL_OPEN === '1') return allWaiting();
   if (event.issue?.pull_request) return [event.issue.number];
   const sha = event.workflow_run?.head_sha;
   if (sha) {
@@ -258,9 +268,21 @@ async function prNumbers() {
 async function main() {
   const numbers = await prNumbers();
   const lines = ['## review-merge', ''];
+  const done = new Set();
+  let lifted = false;
   for (const n of numbers) {
     const r = await handle(n);
+    done.add(n);
+    lifted ||= !!r.liftedFreeze;
     lines.push(`- #${n}: ${r.merge ? 'merged' : 'not merged'}${r.needsReview ? ' · needs-review' : ''}${r.reasons.length ? ' — ' + r.reasons.join('; ') : ''}`);
+  }
+  // v4.3 (Mayank, 7 Dec 2026): merging an incident fix closes its issue and lifts the S0 freeze; GITHUB_TOKEN closes
+  // start no workflow, so re-evaluate every waiting PR now instead of leaving approved PRs frozen until main is green.
+  if (lifted) {
+    for (const n of (await allWaiting()).filter((x) => !done.has(x))) {
+      const r = await handle(n);
+      lines.push(`- #${n} (after the freeze lifted): ${r.merge ? 'merged' : 'not merged'}${r.reasons.length ? ' — ' + r.reasons.join('; ') : ''}`);
+    }
   }
   if (!numbers.length) lines.push('- no pull request for this event');
   appendSummary(lines.join('\n'));
