@@ -331,6 +331,10 @@ for (const layout of layouts) test.describe(layout.name, () => {
     const theorem = reading(page).getByRole('link', {name: 'Theorem 1.1', exact: true});
     await press(theorem);
     await expect(peek.getByText(/If a function is holomorphic on a disk/)).toBeVisible();
+    if (layout.touch) {
+      await expect(peek).toBeInViewport({ratio: 1});
+      await expect(peek.getByRole('button', {name: 'Close reference peek'})).toBeFocused();
+    }
     await expect(page).toHaveURL(originalUrl);
     await page.keyboard.press('Escape');
     await expect(peek).toHaveCount(0);
@@ -518,6 +522,43 @@ for (const layout of layouts) test.describe(layout.name, () => {
     const proposal = [...fixture.proposals.values()][0];
     await expect(page).toHaveURL(new RegExp('/proposals\\?tab=cards&card=' + proposal.id));
     await expect(page.getByRole('article', {name: /Proposed card/})).toContainText(selectedQuote);
+  });
+
+  if (layout.touch) test('docks selected-text actions above the phone reader footer and supports keyboard marking', async ({page}) => {
+    const fixture = await openBook(page);
+    await press(page.getByRole('group', {name: 'Reading layer'}).getByRole('button', {name: 'Explained'}));
+    await expect(page.locator('html[data-v7]')).toHaveCount(0);
+    const bottomChrome = () => page.locator('html').evaluate(root => root.style.getPropertyValue('--v7-bottom-chrome'));
+    const initialClearance = await bottomChrome();
+    await selectQuote(page);
+
+    const selected = reading(page).getByRole('group', {name: 'Mark selected text', exact: true});
+    const footer = page.locator('.reader-askbar');
+    await expect(selected).toHaveClass(/\bv7-pinned-dock\b/);
+    await expect(selected).toHaveCSS('position', 'fixed');
+    await expect(selected).toBeInViewport({ratio: 1});
+    await expect(footer.getByRole('button', {name: 'Ask Claude', exact: true})).toBeInViewport({ratio: 1});
+    await expect.poll(async () => {
+      const bar = await selected.boundingBox();
+      const bottom = await footer.boundingBox();
+      return bar !== null && bottom !== null && bar.y + bar.height <= bottom.y;
+    }).toBe(true);
+    await expect.poll(() => selected.evaluate(element => {
+      const clearance = document.documentElement.style.getPropertyValue('--v7-bottom-chrome');
+      return clearance === Math.ceil(innerHeight - element.getBoundingClientRect().top) + 'px';
+    })).toBe(true);
+
+    await reading(page).getByRole('button', {name: 'View marks', exact: true}).focus();
+    await page.keyboard.press('Tab');
+    const highlight = selected.getByRole('group', {name: 'Highlight selection', exact: true})
+      .getByRole('button', {name: 'Highlight yellow', exact: true});
+    await expect(highlight).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => [...fixture.marks.values()][0]).toMatchObject({
+      kind: 'highlight', colour: 'yellow', layer: 'explained', anchor: {exact: selectedQuote},
+    });
+    await expect(selected).toHaveCount(0);
+    await expect.poll(bottomChrome).toBe(initialClearance);
   });
 
   test('bookmarks and notes the displayed PDF page without a text selection', async ({page}) => {
