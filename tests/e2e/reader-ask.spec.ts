@@ -239,6 +239,40 @@ for (const layout of layouts) test.describe(layout.name, () => {
   });
 });
 
+test('keeps Stop sharing available when the device clock is ahead, including after reload', async ({ page, context }) => {
+  const fixture = await readerFixture();
+  const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id);
+  await page.clock.setFixedTime(new Date(Date.now() + 21 * 60_000));
+  await fixture.install(page);
+  await connector.install(page);
+  await context.route('https://claude.ai/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Claude fixture</title>' }));
+  try {
+    await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id));
+    const opened = page.waitForEvent('popup');
+    await opening(page).click();
+    const chat = await opened;
+    await chat.waitForURL('https://claude.ai/new?**');
+    await chat.close();
+    const sharing = page.getByRole('dialog', { name: 'Read with Claude' });
+    const stop = sharing.getByRole('button', { name: 'Stop sharing', exact: true });
+    await expect(sharing.getByText('Waiting for Claude', { exact: true })).toBeVisible();
+    await expect(stop).toBeVisible();
+
+    connector.attach();
+    await expect(sharing.getByText('Claude is reading with you')).toBeVisible();
+    await page.reload();
+    await opening(page).click();
+    await expect(sharing.getByText('Claude is reading with you')).toBeVisible();
+    expect(connector.startCount()).toBe(1);
+    await stop.click();
+    await expect(sharing.getByText('Sharing stopped')).toBeVisible();
+    expect(connector.state()).toBe('stopped');
+  } finally {
+    await page.close();
+    connector.close();
+  }
+});
+
 test('a beta reader can opt in to account connector access before the first handoff', async ({ page, context }) => {
   const fixture = await readerFixture();
   const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id, { needsEnable: true });
@@ -291,8 +325,9 @@ test('opens a question from the phone’s original PDF sheet with its physical p
 
 test('a phone Ask citation opens saved transcription text when there is no PDF attachment', async ({page, context}) => {
   await page.setViewportSize({width: 390, height: 844});
+  const secondPassage = 'Second saved passage from this book. ' + 'The same local argument applies at every point. '.repeat(12).trim();
   const fixture = await readerFixture({transcriptionOnly: true,
-    pdfTranscription: ['2 Compactness\nFirst saved passage.', 'Second saved passage from this book.']});
+    pdfTranscription: ['2 Compactness\nFirst saved passage.', secondPassage]});
   const connector = fakeReaderConnector(fixture.ids.pdf, fixture.pdfSection.id, fixture.pdfSection.id, {citationPage: 2});
   await fixture.install(page);
   await connector.install(page);
@@ -319,6 +354,12 @@ test('a phone Ask citation opens saved transcription text when there is no PDF a
     await expect(page.getByRole('dialog', {name: 'Original page'})).toHaveCount(0);
     await expect(page.getByText('The original PDF file is unavailable.')).toHaveCount(0);
     await expect(reading.locator('[data-reader-anchor]:focus')).toContainText('Second saved passage from this book.');
+
+    await select(reading.getByText(secondPassage, {exact: true}), secondPassage);
+    await actions(page).getByRole('button', {name: 'Explain', exact: true}).click();
+    await expect(ask.getByRole('group', {name: 'Pinned to this passage'})).toContainText('Original · p. 2');
+    await expect(ask.getByText('Waiting for Claude…', {exact: true})).toBeVisible();
+    expect(connector.turns().at(-1)?.anchor).toMatchObject({page: 2, start: 0, end: secondPassage.length});
   } finally {
     await page.close();
     connector.close();

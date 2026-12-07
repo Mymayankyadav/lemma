@@ -36,6 +36,27 @@ describe('passage anchors', () => {
     expect(quotedRange(pane, capture.anchor)).toBeNull();
   });
 
+  it('places a long transcribed passage on its own page and uses section offsets across pages', () => {
+    const selected = '🌱'.repeat(550);
+    const { pane, root } = mount('original', '<div data-reader-mark-page="1"><p>First page.</p></div>' +
+      `<div data-reader-mark-page="2"><p>Proof: ${selected} continues.</p></div>`);
+    pane.dataset.readerPage = '1';
+    const [first, second] = pane.querySelectorAll('p');
+    const range = document.createRange();
+    range.setStart(second.firstChild!, 7);
+    range.setEnd(second.firstChild!, 7 + selected.length);
+    const anchor = selectedPassage(root, range, 'section')!.anchor;
+    expect(anchor).toEqual({ exact: '🌱'.repeat(500), prefix: 'Proof:', suffix: '🌱'.repeat(50) + ' continues.',
+      page: 2, start: 7, end: 557 });
+    expect(quotedRange(pane, anchor)?.toString()).toBe(selected);
+
+    range.setStart(first.firstChild!, 0);
+    const across = selectedPassage(root, range, 'section')!.anchor;
+    expect(across.page).toBeUndefined();
+    expect(across.start).toBe(0);
+    expect(across.end).toBe(569);
+  });
+
   it('keeps tool and progress copy out of an Original passage and its context', () => {
     const { pane, root } = mount('original', '<nav>Open search</nav><p class="reader-mark-toolbar">Add note</p>' +
       '<p>First proof.</p><p class="reader-message">Reading progress could not sync</p>' +

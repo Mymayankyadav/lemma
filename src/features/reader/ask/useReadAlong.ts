@@ -7,14 +7,13 @@ import { POLL_MS, readAlongLink } from './model';
 import { connectorReaderAllowed, enableConnectorReader, handoffCommand, readActivity, undoReadAlong, type ActivityRow, type Handoff } from './readerApi';
 
 const HANDOFF_WINDOW_MS = 600_000;
-type SavedHandoff = { operationId: string; start?: { id: string; at: string; expiresAt: string } };
+type SavedHandoff = { operationId: string; start?: { id: string; at: string } };
 const storageKey = (owner: string, book: string) => `lemma.readerHandoff.${owner}.${book}`;
 
 function restore(owner: string, book: string): SavedHandoff | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(storageKey(owner, book)) ?? 'null') as SavedHandoff | null;
-    if (!value?.operationId || (value.start && Date.parse(value.start.expiresAt) + HANDOFF_WINDOW_MS <= Date.now())) return null;
-    return value;
+    return value?.operationId ? value : null;
   } catch { return null; }
 }
 
@@ -25,6 +24,7 @@ function popup() {
 }
 
 const active = (state?: Handoff['state']) => state === 'listening' || state === 'waiting';
+const handoffMissing = (error: unknown) => error instanceof LemmaError && error.code === 'auth' && error.message === 'Reader handoff unavailable';
 
 export function useReadAlong(owner: string, book: string) {
   const client = useQueryClient();
@@ -43,10 +43,11 @@ export function useReadAlong(owner: string, book: string) {
   const status = useQuery({
     queryKey: handoffKey, enabled: !!start,
     queryFn: ({ signal }) => handoffCommand(owner, { operation: 'status', id: start!.id }, book, signal),
-    refetchInterval: query => !query.state.data || active(query.state.data.state) ? POLL_MS : false,
+    refetchInterval: query => !handoffMissing(query.state.error) && (!query.state.data || active(query.state.data.state)) ? POLL_MS : false,
   });
-  const state = status.data?.state;
-  const phase = active(state) && Date.parse(status.data!.expiresAt) <= Date.now() ? 'expired' : state;
+  const missing = handoffMissing(status.error);
+  // Expiration is decided by the server. Keep Stop available while it reports the grant active.
+  const phase = missing ? 'stopped' : status.data?.state;
   const activityKey = ['reader-handoff-writes', owner, book, start?.id];
   const activity = useQuery({
     queryKey: activityKey, enabled: !!start && phase === 'listening',
@@ -106,7 +107,7 @@ export function useReadAlong(owner: string, book: string) {
       const at = Date.parse(session.expiresAt) - HANDOFF_WINDOW_MS;
       if (!recover) {
         client.setQueryData(['reader-handoff', owner, book, session.id], session);
-        save({ operationId, start: { id: session.id, at: new Date(at).toISOString(), expiresAt: session.expiresAt } });
+        save({ operationId, start: { id: session.id, at: new Date(at).toISOString() } });
       }
       if (!session.code || !active(session.state)) {
         tab?.close();
@@ -177,7 +178,7 @@ export function useReadAlong(owner: string, book: string) {
   return {
     start: () => open(), enableAndStart: () => open(false, true), openChat: () => open(true), focusChat, stop, undo, undoing, busy, error, needsEnable,
     handoff: status.data, phase, code, restoring: !!start && status.isPending,
-    refreshError: status.isError, retry: () => { void status.refetch(); },
+    refreshError: status.isError && !missing, retry: () => { void status.refetch(); },
     attached: phase === 'listening' && !status.isError && busy !== 'stop',
     canStart: !start || phase === 'expired' || phase === 'stopped',
     canStop: !!start && phase !== 'stopped' && phase !== 'expired',

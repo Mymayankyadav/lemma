@@ -8,7 +8,11 @@ Ask opens as a phone sheet or a complementary panel on wide screens. It reloads 
 
 Virtual-page citations in imported Markdown and LaTeX resolve through the shared Original document matcher, including text pages without stored section page ranges. Books saved only as transcriptions open the cited Original text block without opening a missing PDF. Selection Ask actions show a waiting state while a request is sending and keep its pin until it can accept the next question. Draft follow-ups stay with their passage when the pin changes. Highlight shows the existing 500-character limit before saving; longer passages remain available for Ask, Note and Card. The card editor preserves an oversized prefilled answer and shows the front/back limit before dispatch; it saves after the learner shortens the field.
 
+Selections within one transcribed page use that page's number and offsets, including selections longer than the stored quote excerpt. Selections spanning multiple transcribed pages use section-relative offsets.
+
 Read with Claude starts an OS-L35 reader handoff and opens "Read along with me in Lemma · <code>". Its panel shows Waiting for Claude, the connected state, the section being followed, session writes and Stop sharing. Readers whose account has connector access disabled can explicitly enable it in the sharing dialog. Handoff status and command responses remain bound to the account that opened the book. The session journal supports Undo for attributable writes, including after sharing stops.
+
+The connector determines when a handoff expires. After a reload, Reader checks the saved handoff, so Stop sharing remains available on a device whose clock runs ahead.
 
 The journal attributes layer writes by handoff and includes figures/checks/plans in the same action as an attributable write. Standalone writes and layer clears remain visible under Recent book updates with a clear notice that they may come from this chat or another Claude chat. They are excluded from Written in this session and its Undo controls because the merged connector does not persist their calling handoff provenance; a clear retains the layer author's earlier handoff ID.
 
