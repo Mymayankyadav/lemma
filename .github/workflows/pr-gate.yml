@@ -187,7 +187,9 @@ jobs:
   sql:
     needs: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # 12 -> 20 (Mayank, 7 Dec 2026): the passing SQL suite now takes 11-12 minutes, so about half the runs were
+    # cancelled at the limit with every test green (e.g. #2006 at ea89b44, cancelled during tests/mcp/sql/task-series.mjs).
+    timeout-minutes: 20
     # Always reports so the required check never hangs; steps run only when supabase/** or tests/mcp/** changed
     # (or shared code changed).
     services:
