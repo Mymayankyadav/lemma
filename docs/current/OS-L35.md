@@ -33,7 +33,7 @@ The existing `reader_figures_spec_check` stays in place. No Owner migration is n
 | Additive migrations, owner isolation and provenance | Five new connector migrations; SQL authorization checks, action attribution and `reader-connector-upgrade.mjs` verify pre-connector journal snapshots, source restoration and read-along delivery after upgrade. |
 | Study profile only, default-off reader flag, short factual instructions, selftest/smoke and existing budgets | Existing `reader` flag and beta defaults; Reader resource-discovery tests; `READER_RULES`, `reader-selftest.ts`, `reader-connector.test.ts` and `smoke.mjs` cover discovery, dispatch, the 24-tool/15,000-character limit and the unchanged life profile. No paid AI call or new dependency is introduced. |
 
-### Integration and local verification
+### Earlier continuation: integration and local verification
 
 Continued PR #2006 under `chat-337672#ht2k` and merged `origin/main` at `454ec9808f60fa706f3daa5060b562d575c9a042` without rebasing or force-pushing. The merged tree includes OS-L34 textbook search and the inherited Reader undo guard.
 
@@ -62,12 +62,26 @@ The third reviewer independently confirmed both replacement functions preserve t
 
 A standard LaTeX PDF lost letters and math symbols when PDF.js read the original through a signed URL in Deno. Deno delivered HTTP chunks as views into larger buffers, and the URL reader used the entire backing buffers as PDF data. The connector now supplies exact bytes through PDF.js's range transport and bounds any full response by the source upload limit. The Deno regression splits the HTTP response inside page content and checks rendered pixels and glyphs with both full and ranged responses. It also checks that an unavailable range returns the existing render error.
 
-### Suites unavailable in this environment
+### Earlier continuation: environment limits
 
 - Chromium E2E (affected, smoke and figure specs): no installed browser; the locked Playwright installer returned HTTP 403 from `cdn.playwright.dev`.
 - Deno Reader/tutor protocol suites: Deno 2.9.6 installed, but dependency resolution stalled fetching npm packages. The attempt was stopped; no production dependency or package lock was changed.
 - Native PostgreSQL concurrency suites: no local PostgreSQL executable or fixture database service. The common SQL cases ran in PGlite; native competing-transaction cases remain for CI.
 - Hosted `node tests/mcp/smoke.mjs`: requires deployment of this head and `MCP_URL`.
 - Device tests not runnable here (no KVM).
+
+### CI continuation · 7 December 2026
+
+Continued the same PR and branch under `chat-731846#q9m2`, beginning at `3ecf1c9f7dd3b76b907b57c84c53fc920e068b5a`. Merged `origin/main` at `80d025e06b0b0b5e39c9139718e1526d96916c95` first. That imports incident #2023's fix from #2024; the task adds no local design-lint or stylesheet repair. The unchanged fixed-position design-lint regression passes on the merged tree.
+
+The end-time retry failure was an asynchronous test assertion. The fixture commits the original plan and then simulates a lost response with HTTP 503. A route remount can therefore display the saved Study blocks before replay starts. Clicking Retry save clears the error notice immediately, so disappearance of the button also does not acknowledge the command. The old test read the fixture's request list at that intermediate state and sometimes saw only the first request.
+
+The regression holds the reissued create request at the network boundary, verifies that creating another plan remains blocked, then releases the request and waits for the completed save before checking the exact two identical command envelopes and the single saved plan. It retains the original 120-minute duration, end-time, remount and ten-minute clock-advance checks. No assertion is removed or loosened, and no timeout is increased.
+
+The current Control note is unchanged. All 13 Reader and command SQL suites passed on CI-pinned PGlite 0.5.13: `reader-figure-storage-limit`, `reader-connector`, `reader-connector-upgrade`, `reader-connector-metadata`, `reader-search`, `reader-plan-reading`, `reader-access`, `reader-commands`, `reader-history`, `reader-limits`, `reader-structure`, `command-manifest-mirror` and `parity`. These include the database-measured 65,536/65,537-byte create, update and reply boundaries, authorization, app-visible read-along, Undo/Redo and historical snapshots. The inherited figure constraint and all earlier migrations remain unchanged.
+
+Typecheck, the production build with PWA/asset checks, figure bundle parity, contract generation, lint, the v7 kit, scope, protected-path and additive-migration checks passed. The initial affected unit run passed 1,319 of 1,320 tests; the sole push-worker child build failed while builds overlapped. Its isolated rerun passed all eight cases without changing code or timeouts. Final suite results and this continuation's fresh self-review are recorded in the PR body.
+
+The Deno Reader/tutor protocol attempt stopped after 120 seconds in npm dependency resolution, before running tests. Native PostgreSQL concurrency tests cannot run without a PostgreSQL executable or fixture service. Hosted MCP smoke requires a deployment of this head and `MCP_URL`. These suites remain for CI as permitted by the Builder protocol.
 
 Nothing left.

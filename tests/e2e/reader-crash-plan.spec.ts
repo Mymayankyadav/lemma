@@ -156,12 +156,38 @@ test('uses an end time and retries the exact plan after an interrupted response'
   await page.getByRole('link', {name: 'Back to reading'}).click();
   await page.clock.setFixedTime(started + 10 * 60_000);
   await page.getByRole('link', {name: 'Crash plan'}).click();
+  const newPlan = page.getByRole('button', {name: 'New plan'});
+  const studyBlocks = page.getByRole('region', {name: 'Study blocks'});
   await expect(retry).toBeVisible();
-  await expect(page.getByRole('button', {name: 'New plan'})).toBeDisabled();
-  await retry.click();
-  await expect(page.getByRole('region', {name: 'Study blocks'})).toBeVisible();
+  // The first request saved the plan before its response failed.
+  await expect(studyBlocks).toBeVisible();
+  await expect(newPlan).toBeDisabled();
+
+  const createWrites = () => fixture.writes.filter(write => write.resource === 'reader_plans' && write.operation === 'create');
+  let releaseReplay!: () => void;
+  let markReplayStarted!: () => void;
+  const holdReplay = new Promise<void>(resolve => {releaseReplay = resolve;});
+  const replayStarted = new Promise<void>(resolve => {markReplayStarted = resolve;});
+  await page.route('**/rest/v1/rpc/reader_command', async route => {
+    const {p} = route.request().postDataJSON();
+    if (p.resource === 'reader_plans' && p.operation === 'create') {
+      markReplayStarted();
+      await holdReplay;
+    }
+    return route.fallback();
+  });
+  try {
+    await retry.click();
+    await replayStarted;
+    await expect(newPlan).toBeDisabled();
+    expect(createWrites()).toHaveLength(1);
+  } finally {
+    releaseReplay();
+  }
+  await expect(newPlan).toBeEnabled();
+  await expect(studyBlocks).toBeVisible();
   await expect(retry).toHaveCount(0);
-  const writes = fixture.writes.filter(write => write.resource === 'reader_plans' && write.operation === 'create');
+  const writes = createWrites();
   expect(writes).toHaveLength(2);
   expect(writes[0]).toEqual(writes[1]);
   expect([...fixture.plans.values()]).toEqual([expect.objectContaining({minutes: 120, exam_id: null, ends_at: deadline.toISOString()})]);
