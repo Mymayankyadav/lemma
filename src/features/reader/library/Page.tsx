@@ -10,6 +10,7 @@ import { getMode } from '../../../data/mode';
 import { Button, Field, IconButton } from '../../../ui/v7/Controls';
 import { AddBook, type AddRequest } from './AddBook';
 import { BookPreparation, BookRows } from './BookRows';
+import { libraryKey } from './claudePreparation';
 import { addToLibrary, lastPath, loadLibrary, prepareExisting, rememberPath } from './data';
 import { readerEnabled } from './entry';
 import { libraryBooks, preparationStamp, type LibraryBook } from './model';
@@ -26,7 +27,6 @@ type Job = {
   source?: LibraryBook['source'];
 };
 const stages = { fetching: 'Getting the paper from arXiv…', reading: 'Reading the file…', saving: 'Saving the source and structure…' };
-const libraryKey = ['reader-library'] as const;
 
 export default function ReaderLibraryRoute() {
   useSurfaceBeta();

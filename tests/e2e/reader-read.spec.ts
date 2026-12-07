@@ -121,7 +121,7 @@ for (const mode of modes) test.describe(mode.name, () => {
     await click(layer(page, 'Crash'));
     await expect(section(page).getByText('Crash hasn’t been written for this section yet.')).toBeVisible();
     await click(section(page).getByRole('button', {name: 'Ask Claude', exact: true}));
-    await expect(page.getByRole('dialog', {name: 'Ask Claude'})).toBeVisible();
+    await expect(page.getByRole(mode.layout === 'wide' ? 'complementary' : 'dialog', {name: 'Ask Claude'})).toBeVisible();
     await page.keyboard.press('Escape');
     await page.keyboard.press('ArrowRight');
     await expect(page.getByRole('heading', {name: 'The winding number', level: 1})).toBeVisible();
