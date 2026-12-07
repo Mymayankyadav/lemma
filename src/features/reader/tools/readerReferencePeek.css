@@ -3,7 +3,6 @@
   background: var(--reader-card);
 }
 .reader-reference-popover {
-  position: fixed;
   inset: var(--reader-peek-top, 10px) 0 auto;
   width: min(calc(100% - 20px), 34rem);
   max-height: 65dvh;

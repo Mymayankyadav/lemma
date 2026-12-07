@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {skipToken, useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useNavigate} from 'react-router';
 import {Bookmark, Download, NotebookPen} from 'lucide-react';
+import {Dock} from '../../../ui/v7/Dock';
 import {LemmaError} from '../../../data/api';
 import {subscribeDeviceSession} from '../../../data/deviceSession';
 import type {ReaderColour, ReaderMark, ReaderMarkKind, ReaderQuoteAnchor} from '../../../data/reader';
@@ -294,7 +295,8 @@ export function MarkToolbar({marks, onOpenMarks}: {marks: Marks; onOpenMarks: ()
   const selection = marks.selection;
   const selected = selection?.anchor && {layer: selection.surface.layer, anchor: selection.anchor};
   const disabled = marks.working || !marks.owner;
-  const popup = selection && <div className="reader-mark-selection" role="group" aria-label="Mark selected text"
+  // Reader scopes v7 to its frame, so the shared fixed utility also pins the Dock outside the v7 shell.
+  const popup = selection && <Dock className="reader-mark-selection fixed" role="group" aria-label="Mark selected text"
     onMouseDown={event => {if (event.target instanceof Element && event.target.closest('button')) event.preventDefault();}}>
     {selected ? <>
       <div className="reader-mark-colours" role="group" aria-label="Highlight selection">
@@ -306,7 +308,7 @@ export function MarkToolbar({marks, onOpenMarks}: {marks: Marks; onOpenMarks: ()
       <button type="button" className="reader-text-button" disabled={disabled} onClick={() => {void marks.create({...selected, kind: 'bookmark'});}}>Bookmark</button>
       <button type="button" className="reader-text-button" disabled={disabled} onClick={() => addNote(selected)}>Add note</button>
     </> : <p className="reader-support" role="status">Select up to 500 characters to mark.</p>}
-  </div>;
+  </Dock>;
   const portal = selection?.surface.element.closest('dialog');
   return <>
     <div className="reader-mark-toolbar" role="group" aria-label="Reading marks">

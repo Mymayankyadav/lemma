@@ -13,7 +13,6 @@
 }
 
 .reader-mark-selection {
-  position: fixed;
   z-index: calc(var(--v7-z-sticky) - 2);
   inset: auto 0 max(78px, calc(68px + env(safe-area-inset-bottom)));
   width: max-content;
