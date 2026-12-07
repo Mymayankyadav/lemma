@@ -130,6 +130,24 @@ test('standalone writes remain visible without inventing provenance absent from 
   assert.deepEqual(recentBookWrites([...rows, reply], 'current', index).map(write => write.action), [32, 33]);
 });
 
+test('layer clears cannot borrow the content author’s handoff to claim a clearing chat or session Undo', () => {
+  const authored = {action_no: 40, table_name: 'reader_layers', op: 'insert', section: section.id,
+    previous_section: null, handoff: 'current', layer: 'explained', cleared: 'false', turn_state: null, page: null,
+    actions: {created_at: waiting('1').requested_at}};
+  // Both clear call paths retain handoff_id from the authored layer. Neither
+  // public row proves which chat issued the later clear.
+  const attachedClear = {...authored, action_no: 41, op: 'update', cleared: 'true'};
+  const independentClear = {...attachedClear, action_no: 42, layer: 'crash'};
+  const figure = {...independentClear, table_name: 'reader_figures', handoff: null, cleared: null, layer: null};
+  const rows = [authored, attachedClear, independentClear, figure];
+  const index = indexSections([section]);
+  assert.deepEqual(sessionWrites(rows, 'current', index), [{action: 40, labels: ['Explained · 1.1'], undoable: true}]);
+  assert.deepEqual(recentBookWrites(rows, 'current', index), [
+    {action: 41, labels: ['Explained cleared · 1.1'], undoable: false},
+    {action: 42, labels: ['Crash cleared · 1.1', 'Figure · 1.1'], undoable: false},
+  ]);
+});
+
 test('the SQL connector fixture retains current-handoff and independent standalone writes with their real journal boundary', async () => {
   const {fakeReaderConnector} = await import('../e2e/reader/ask-connector.ts');
   const connector = fakeReaderConnector('book', section.id, 'elsewhere');
@@ -141,7 +159,7 @@ test('the SQL connector fixture retains current-handoff and independent standalo
         headers: () => ({}), method: () => body ? 'POST' : 'GET'}),
       fulfill: async response => response.json, fallback: async () => assert.fail('Unexpected fixture route'),
     });
-    await request('rpc/reader_handoff_command', {p: {operation: 'start', sourceId: 'book'}});
+    const share = await request('rpc/reader_handoff_command', {p: {operation: 'start', sourceId: 'book'}});
     connector.attach();
     connector.standaloneWrite('reader_figures', connector.code);
     connector.standaloneWrite('reader_checks');
@@ -150,16 +168,28 @@ test('the SQL connector fixture retains current-handoff and independent standalo
     assert.equal(standalone.length, 2);
     assert.ok(standalone.every(row => row.handoff === null));
     const index = indexSections([section]);
-    assert.deepEqual(sessionWrites(standalone, 'handoff', index), []);
-    assert.deepEqual(recentBookWrites(standalone, 'handoff', index).map(write => write.labels), [['Figure · 1.1'], ['Quick check']]);
+    assert.deepEqual(sessionWrites(standalone, share.id, index), []);
+    assert.deepEqual(recentBookWrites(standalone, share.id, index).map(write => write.labels), [['Figure · 1.1'], ['Quick check']]);
 
     const command = newAsk('book', passage, 'Explain this passage.', 'turn');
     await request('rpc/reader_handoff_ask', {p: command, p_intent: 'explain'});
     connector.reply('turn');
     const journal = await request('action_changes?actions.tool=eq.study');
-    const reply = sessionWrites(journal, 'handoff', index).find(write => write.labels.some(label => label.startsWith('Answer pinned')));
+    const reply = sessionWrites(journal, share.id, index).find(write => write.labels.some(label => label.startsWith('Answer pinned')));
     assert.deepEqual(reply.labels, ['Answer pinned to p. 6', 'Figure · 1.1', 'Quick check · 1.1']);
-    assert.deepEqual(recentBookWrites(journal, 'handoff', index).map(write => write.labels), [['Figure · 1.1'], ['Quick check']]);
+    assert.deepEqual(recentBookWrites(journal, share.id, index).map(write => write.labels), [['Figure · 1.1'], ['Quick check']]);
+
+    connector.clearLayer('explained', connector.code);
+    connector.clearLayer('crash');
+    const cleared = await request('action_changes?actions.tool=eq.study');
+    const clearRows = cleared.filter(row => row.cleared === 'true');
+    assert.equal(clearRows.length, 2);
+    assert.ok(clearRows.every(row => row.handoff === share.id));
+    assert.ok(sessionWrites(cleared, share.id, index).every(write => !write.labels.some(label => label.includes('cleared'))));
+    assert.deepEqual(recentBookWrites(cleared, share.id, index).filter(write => write.labels.some(label => label.includes('cleared'))), [
+      {action: 92, labels: ['Explained cleared · 1.1'], undoable: false},
+      {action: 93, labels: ['Crash cleared · 1.1'], undoable: false},
+    ]);
   } finally {connector.close();}
 });
 

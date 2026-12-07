@@ -10,7 +10,7 @@ Virtual-page citations in imported Markdown and LaTeX resolve through the shared
 
 Read with Claude starts an OS-L35 reader handoff and opens "Read along with me in Lemma · <code>". Its panel shows Waiting for Claude, the connected state, the section being followed, session writes and Stop sharing. Readers whose account has connector access disabled can explicitly enable it in the sharing dialog. Handoff status and command responses remain bound to the account that opened the book. The session journal supports Undo for attributable writes, including after sharing stops.
 
-The journal attributes layers by handoff and includes figures/checks/plans in the same action as an attributable write. Standalone writes remain visible under Recent figures, checks and plans with a clear notice that they may come from this chat or another Claude chat. They are excluded from Written in this session because the merged connector does not persist their handoff provenance.
+The journal attributes layer writes by handoff and includes figures/checks/plans in the same action as an attributable write. Standalone writes and layer clears remain visible under Recent book updates with a clear notice that they may come from this chat or another Claude chat. They are excluded from Written in this session and its Undo controls because the merged connector does not persist their calling handoff provenance; a clear retains the layer author's earlier handoff ID.
 
 The Library link opens the existing book in the merged Library. Session writes and Undo invalidate that Library's saved Explained and Crash coverage; the Library also polls while open. There is no separate preparation screen or competing coverage calculation.
 
@@ -39,7 +39,7 @@ The tests below remain in the task. Local execution results and environment limi
 
 ### Current local verification
 
-- node --experimental-transform-types --test tests/node/reader-ask-model.test.mjs: 10 passed against production modules and the SQL fake connector, without model mocks. The standalone-write boundary case verifies the optional handoff code and both indistinguishable journal shapes, keeping both writes visible without attributing either to a chat.
+- node --experimental-transform-types --test tests/node/reader-ask-model.test.mjs: 11 passed against production modules and the SQL fake connector, without model mocks. The journal boundary cases verify optional handoff codes, standalone writes and layer clears with and without a code, keeping each visible without attributing it to a chat or offering session Undo without evidence.
 - NODE_PATH=<preinstalled runtime modules> node --experimental-transform-types --test tests/node/reader-ask-citations.test.mjs: 5 passed against the real import parser and Original page matcher. The same cases are registered with Vitest in ask-citations.test.ts.
 - NODE_PATH=<preinstalled runtime modules> node --experimental-transform-types --test tests/node/reader-plan.test.mjs tests/node/reader-plan-data.test.mjs: 98 passed. The supplemental citation/plan runs use the available Marked 17.0.5; the project locks Marked 18.1.2. They do not replace the locked-dependency Vitest or browser suites. The native suites' fallback does not render KaTeX.
 - The direct Node/SQLite fake-connector smoke passed: waiting-to-connected handoff, anchored waiting turn, SQL-written reply and citations/check, Explained and Crash writes, Stop, Crash Undo with Explained retained, and the atomic card receipt.
@@ -59,4 +59,4 @@ Per the Builder protocol and this continuation's instruction, these environment 
 
 Nothing left in the OS-L36 implementation. The owner check remains: after merge, start Read with Claude on a real book and ask about a passage.
 
-Notes for Control: OS-L35 does not retain a handoff ID for standalone figure/check/plan writes. This PR displays them as recent book updates with explicit attribution uncertainty; exact chat provenance would require a connector change outside OS-L36's scope.
+Notes for Control: OS-L35 does not retain the calling handoff for standalone figure/check/plan writes or layer clears. This PR displays them as recent book updates with explicit attribution uncertainty; exact chat provenance would require a connector change outside OS-L36's scope.

@@ -23,7 +23,8 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
     question text not null, request_kind text not null, requested_at text not null, version integer not null default 1,
     state text not null default 'waiting', answer text, answer_refs text not null default '[]', figure_id text, check_id text
   ); create table reader_layers (section_id text, layer text, body text, primary key (section_id, layer));
-  create table standalone_writes (action_no integer primary key, table_name text, section text, created_at text)`);
+  create table standalone_writes (action_no integer primary key, table_name text, section text, created_at text,
+    layer text, cleared text, handoff text)`);
   const insert = db.prepare(`insert or ignore into reader_turns
     (id, source_id, section_id, layer, anchor, question, request_kind, requested_at) values (?, ?, ?, ?, ?, ?, ?, ?)`);
   const select = db.prepare('select * from reader_turns where source_id = ? and section_id = ? order by requested_at, id');
@@ -63,8 +64,20 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
     // Like reader_connector_write, verify the optional code without putting
     // it or a handoff ID in the figure/check/plan journal row.
     const action = 90 + Number((db.prepare('select count(*) as n from standalone_writes').get() as {n: number}).n);
-    db.prepare('insert into standalone_writes values (?, ?, ?, ?)')
+    db.prepare('insert into standalone_writes (action_no, table_name, section, created_at) values (?, ?, ?, ?)')
       .run(action, table, handoffCode ? section : citedSection, new Date().toISOString());
+  }
+
+  function clearLayer(layer: 'explained' | 'crash', handoffCode?: string) {
+    if (handoffCode !== undefined && (handoffCode !== code || share?.state !== 'listening')) throw new Error('Reader handoff unavailable');
+    const row = db.prepare('select section_id from reader_layers where layer = ?').get(layer) as {section_id: string} | undefined;
+    if (!row) throw new Error('Expected a previously written layer');
+    db.prepare('delete from reader_layers where layer = ?').run(layer);
+    const action = 90 + Number((db.prepare('select count(*) as n from standalone_writes').get() as {n: number}).n);
+    // The landed clear operation keeps the original author's handoff ID,
+    // whether or not the clearing request supplied a handoff code.
+    db.prepare('insert into standalone_writes values (?, ?, ?, ?, ?, ?, ?)')
+      .run(action, 'reader_layers', row.section_id, new Date().toISOString(), layer, 'true', id);
   }
 
   async function install(page: Page) {
@@ -149,7 +162,7 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
         const layers = written.length && !crashUndone ? [{ action_no: 1, table_name: 'reader_layers', op: 'insert', section: options.chapter ?? section,
           handoff: id, layer: 'crash', actions: { created_at: written[0].requested_at } }] : [];
         const standalone = db.prepare('select * from standalone_writes').all()
-          .map(({created_at, ...row}) => ({...row, op: 'insert', handoff: null, actions: {created_at}}));
+          .map(({created_at, ...row}) => ({...row, op: row.table_name === 'reader_layers' ? 'update' : 'insert', actions: {created_at}}));
         return rows(route, [...journal, ...layers, ...standalone]);
       }
       if (table === 'reader_layers' && (!eq('source_id') || eq('source_id') === book)) {
@@ -171,7 +184,7 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
   return { install, code, answer, crashBody, marks, cards, checkAnswers, turns: selectedTurns, polls: () => polls,
     startCount: () => startCount, state: () => share?.state, settings: () => ({ flags, flagWrites }),
     supersedeDuringJournal() { replaceDuringJournal = true; },
-    standaloneWrite,
+    standaloneWrite, clearLayer,
     independentWrites() {
       standaloneWrite('reader_plans'); standaloneWrite('reader_figures'); standaloneWrite('reader_checks');
     },

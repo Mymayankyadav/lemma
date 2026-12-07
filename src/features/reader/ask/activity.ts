@@ -8,7 +8,7 @@ export function sessionWrites(rows: readonly ActivityRow[], handoff: string, ind
   // Replies require the active handoff; layers carry its ID. Other writes
   // in the same atomic action can be attributed with them.
   const related = new Set(rows.filter(row => row.table_name === 'reader_turns' && row.turn_state === 'answered' ||
-    row.table_name === 'reader_layers' && row.handoff === handoff)
+    row.table_name === 'reader_layers' && row.handoff === handoff && row.cleared !== 'true')
     .map(row => row.action_no));
   for (const row of rows) {
     const section = index.byId.get(row.section ?? row.previous_section ?? '');
@@ -17,9 +17,11 @@ export function sessionWrites(rows: readonly ActivityRow[], handoff: string, ind
     let label: string;
     switch (row.table_name) {
       case 'reader_layers': {
-        if (row.handoff !== handoff || (row.layer !== 'crash' && row.layer !== 'explained')) continue;
+        // Clear preserves the authoring handoff ID; it does not identify the
+        // chat that cleared the layer. Its event belongs with recent updates.
+        if (row.cleared === 'true' || row.handoff !== handoff || (row.layer !== 'crash' && row.layer !== 'explained')) continue;
         const layer = LAYER_TITLE[row.layer];
-        label = row.cleared === 'true' ? `${layer} cleared${where}` : `${layer}${where}`;
+        label = `${layer}${where}`;
         break;
       }
       case 'reader_turns':
@@ -48,17 +50,20 @@ export function sessionWrites(rows: readonly ActivityRow[], handoff: string, ind
   return [...actions.values()];
 }
 
-/** The connector journals standalone writes without a handoff ID, even when
- * one was supplied. Keep those useful updates visible without naming a chat. */
+/** Standalone writes omit their handoff; clears retain the content author's
+ * old handoff. Keep those useful updates visible without naming a chat. */
 export function recentBookWrites(rows: readonly ActivityRow[], handoff: string, index: SectionIndex): SessionWrite[] {
   const attributed = new Set(sessionWrites(rows, handoff, index).map(write => write.action));
   const actions = new Map<number, SessionWrite>();
   for (const row of rows) {
-    if (attributed.has(row.action_no)) continue;
+    const cleared = row.table_name === 'reader_layers' && row.cleared === 'true' &&
+      (row.layer === 'explained' || row.layer === 'crash');
+    if (!cleared && attributed.has(row.action_no)) continue;
     const section = index.byId.get(row.section ?? row.previous_section ?? '');
     const title = section?.label || section?.title;
     const where = title ? ` · ${title}` : '';
-    const label = row.table_name === 'reader_figures' ? `Figure${row.op === 'delete' ? ' removed' : ''}${where}` :
+    const label = cleared ? `${LAYER_TITLE[row.layer as 'explained' | 'crash']} cleared${where}` :
+      row.table_name === 'reader_figures' ? `Figure${row.op === 'delete' ? ' removed' : ''}${where}` :
       row.table_name === 'reader_checks' ? `Quick check${where}` : row.table_name === 'reader_plans' ? 'Crash plan' : null;
     if (!label) continue;
     const write = actions.get(row.action_no) ?? {action: row.action_no, labels: [], undoable: false};

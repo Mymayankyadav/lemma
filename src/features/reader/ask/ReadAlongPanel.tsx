@@ -37,7 +37,7 @@ export default function ReadAlongPanel({ sharing, index, section }: { sharing: R
           </button>}
         </li>)}</ul></>}
         {recent.length > 0 && <>
-          <h4>Recent figures, checks and plans</h4>
+          <h4>Recent book updates</h4>
           <p className="reader-support">These updates may come from this chat or another Claude chat.</p>
           <ul aria-label="Recent book updates">{recent.map(write => <li key={write.action}><span>{write.labels.join(' · ')}</span></li>)}</ul>
         </>}
