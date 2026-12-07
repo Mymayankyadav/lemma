@@ -61,6 +61,7 @@ for(const part of [1,2,3,4]){
   assert.equal(res.ok,true,diagnostic());
   assert.equal(self.ok,true,'selftest part '+part+' did not pass');
   assert.equal(self.steps?.length,self.expected,'selftest part '+part+' did not complete all checks and cleanup');
+  if(part===1)assert.ok(self.steps.some(step=>step.name==='Reader MCP'&&step.ok),'reader MCP selftest missing');
 }
 console.log('PASS selftest and verified cleanup');
 const options=await fetch(url,{method:'OPTIONS'});
@@ -96,8 +97,20 @@ console.log('PASS tools/list: 24 tools, '+JSON.stringify(tools).length+' charact
 import {readFile} from 'node:fs/promises';
 const manifestResources=JSON.parse(await readFile(new URL('../../docs/v6/capability-registry/lemma_command_resources.json',import.meta.url),'utf8')).resources.map(r=>r.resource).sort();
 const listed=await call('tools/call',{name:'get',arguments:{what:'resources'}});
-const deployedResources=JSON.parse((listed.content||[]).map(item=>item.text||'').join('')).resources.map(r=>r.resource).sort();
+const discovery=JSON.parse((listed.content||[]).map(item=>item.text||'').join(''));
+const deployedResources=discovery.resources.map(r=>r.resource).sort();
 assert.deepEqual(deployedResources,manifestResources,'deployed registered resources differ from docs/v6/capability-registry/lemma_command_resources.json');
+const readerBooks=await call('tools/call',{name:'get',arguments:{what:'reader_books',limit:1}});
+if(discovery.reader){
+  assert.deepEqual(discovery.reader.reads,['reader_books','reader_book','reader_section','reader_marks','reader_position','reader_next']);
+  assert.deepEqual(discovery.reader.commands.reader_turns,['claim','renew','reply']);
+  assert.notEqual(readerBooks.isError,true,'enabled reader_books failed');
+  const reader=JSON.parse(readerBooks.content[0].text);
+  assert.ok(Array.isArray(reader.books)&&reader.books.length<=1,'reader_books exceeded its requested limit');
+}else{
+  assert.equal(readerBooks.isError,true,'flag-off reader_books must be unavailable');
+}
+console.log('PASS reader discovery and bounded book read follow the reader flag');
 for(const what of ['today','connection','devices']){
   const read=await call('tools/call',{name:'get',arguments:{what}});
   assert.notEqual(read.isError,true,'get '+what+' failed');
