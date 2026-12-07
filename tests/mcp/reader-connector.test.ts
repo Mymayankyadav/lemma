@@ -89,6 +89,8 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
   assert.deepEqual(discover.commands.reader_turns, ['claim','renew','reply'])
   assert.equal(discover.question.options, '2–8 distinct nonempty strings for every kind')
   assert.ok(discover.figureV1.$defs)
+  assert.deepEqual(discover.figureLimit, { bytes: 65536,
+    measure: 'UTF-8 bytes of PostgreSQL jsonb::text, including separator spaces', appliesTo: ['spec', 'figure'] })
   assert.equal(result(await on.tool('get', { what: 'reader_section', id: section, layer: 'crash' })).layer, 'crash')
   assert.equal(result(await on.tool('get', { what: 'reader_next', id: code })).event.id, turn)
   const study = (resource: string, operation: string, expectedVersion: number, patch: object, id?: string) => ({ command: {
@@ -118,7 +120,8 @@ function pdfFixture() {
     ...shapes.map(shape => `<< /Length ${shape.length} >>\nstream\n${shape}\nendstream`),
     '<< /Type /Font /Subtype /Type3 /FontBBox [0 0 600 700] /FontMatrix [.001 0 0 .001 0 0] /CharProcs << /A 8 0 R >> /Encoding << /Type /Encoding /Differences [65 /A] >> /FirstChar 65 /LastChar 65 /Widths [600] /Resources <<>> >>',
     `<< /Length ${glyph.length} >>\nstream\n${glyph}\nendstream`, '<< /Type /ExtGState /BM /Hue >>']
-  let pdf = '%PDF-1.4\n'
+  // Keep the page objects past the first range so the Storage path must fetch more bytes.
+  let pdf = '%PDF-1.4\n' + ('% PDF storage padding\n'.repeat(4000))
   const offsets = objects.map((object, i) => {
     const position = pdf.length
     pdf += `${i + 1} 0 obj\n${object}\nendobj\n`
@@ -149,11 +152,34 @@ async function decodePdfPng(encoded: string) {
   } }
 }
 
-Deno.test('read_pages returns a real page PNG, including glyphs, without native bindings', async () => {
+for (const supportsRanges of [false, true]) Deno.test(`read_pages renders physical pages with split HTTP chunks (${supportsRanges ? 'ranges' : 'full response'})`, async () => {
   const pdf = pdfFixture()
+  const bytes = new TextEncoder().encode(pdf)
+  const splitAt = pdf.indexOf('50 60 re f') + 1
+  const ranges: string[] = []
+  let unavailableRange = false
   const controller = new AbortController()
   const server = Deno.serve({ hostname: '127.0.0.1', port: 0, signal: controller.signal, onListen: () => {} },
-    () => new Response(pdf, { headers: { 'Content-Type': 'application/pdf', 'Content-Length': String(pdf.length), 'Accept-Ranges': 'bytes' } }))
+    (request) => {
+      const range = supportsRanges && /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('Range') ?? '')
+      const start = range ? Number(range[1]) : 0
+      const end = range ? Math.min(Number(range[2]) + 1, bytes.length) : bytes.length
+      if (unavailableRange && start > 0) return new Response(null, { status: 503 })
+      const cut = Math.min(end - 1, Math.max(start + 1, splitAt))
+      const body = new ReadableStream<Uint8Array>({
+        async start(stream) {
+          stream.enqueue(bytes.slice(start, cut))
+          await new Promise(resolve => setTimeout(resolve, 10))
+          stream.enqueue(bytes.slice(cut, end))
+          stream.close()
+        },
+      })
+      if (range) ranges.push(`${start}-${end - 1}`)
+      return new Response(body, { status: range ? 206 : 200, headers: {
+        'Content-Type': 'application/pdf',
+        ...(range ? { 'Content-Length': String(end - start), 'Content-Range': `bytes ${start}-${end - 1}/${bytes.length}` } : {}),
+      } })
+    })
   let signed = 0
   const project = randomUUID()
   const path = `${owner}/${book}.pdf`
@@ -168,7 +194,7 @@ Deno.test('read_pages returns a real page PNG, including glyphs, without native 
         range: () => ({ data: [{ id: project, slug: 'algebra', title: 'Algebra', status: 'active' }], error: null }),
         limit: () => {
           assert.equal(table, 'sources')
-          return { data: [{ id: book, title: 'Matrices', short: 'matrix', storage_path: path, page_count: 2 }], error: null }
+          return { data: [{ id: book, title: 'Matrices', short: 'matrix', storage_path: path, page_count: 1 }], error: null }
         } }
       return query
     },
@@ -206,20 +232,20 @@ Deno.test('read_pages returns a real page PNG, including glyphs, without native 
     assert.deepEqual(png.pixel(130, 160), [0, 0, 0, 255]) // Round cap of a zero-length on-dash.
     assert.deepEqual(png.pixel(135, 160), [255, 255, 255, 255]) // Gap between dots.
     assert.ok(!JSON.stringify(page).includes('/private'))
+    if (supportsRanges) assert.deepEqual(ranges, ['0-65535', `65536-${bytes.length - 1}`])
+    assert.equal((await on.tool('read_pages', { ...args, from: '3' })).isError, true)
 
-    const fallback = await on.tool('read_pages', { ...args, from: '1' })
-    assert.notEqual(fallback.isError,true,JSON.stringify(fallback))
-    const attached = fallback.content.at(-1)
-    assert.equal(attached.type,'resource')
-    assert.equal(attached.resource.mimeType,'application/pdf')
-    assert.equal(attached.resource.uri,`lemma:reader/${book}/pdf/1`)
-    const { getDocument } = await import('npm:pdfjs-dist@6.4.299/legacy/build/pdf.mjs')
-    const extracted = getDocument({ data: Uint8Array.from(Buffer.from(attached.resource.blob,'base64')) })
-    try {
-      const document = await extracted.promise
-      assert.equal(document.numPages,1)
-      assert.equal((await document.getPage(1)).getViewport({scale:1}).width,100)
-    } finally { await extracted.destroy() }
+    const unsupported = await on.tool('read_pages', { ...args, from: '1' })
+    assert.equal(unsupported.isError, true)
+    assert.ok(unsupported.content.every((block: { type: string }) => block.type === 'text'))
+    assert.ok(JSON.stringify(unsupported).includes('attach the pages to the chat'))
+    assert.ok(!JSON.stringify(unsupported).includes('/private'))
+    if (supportsRanges) {
+      unavailableRange = true
+      const failed = await on.tool('read_pages', args)
+      assert.equal(failed.isError, true)
+      assert.ok(failed.content[0].text.includes('attach the pages to the chat'))
+    }
   } finally { controller.abort(); await server.finished }
 })
 

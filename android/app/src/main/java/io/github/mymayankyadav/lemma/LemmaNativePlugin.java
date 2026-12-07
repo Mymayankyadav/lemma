@@ -99,29 +99,43 @@ public class LemmaNativePlugin extends Plugin {
         }
         String owner=call.getString("ownerId","");
         if(owner.isEmpty()){call.reject("Owner required");return;}
-        SessionStore.Session previous=SessionStore.load(getContext());
-        if(previous==null||!owner.equals(previous.ownerId)) {
-            SessionStore.clear(getContext());
-            if(!clearAccountSurfaces()){call.reject("Could not clear the previous account's export");return;}
+        Context context = getContext();
+        SessionStore.Session next = new SessionStore.Session(url, key, token, expiresAt == null ? 0 : expiresAt,
+            owner, call.getString("device", ""));
+        synchronized (ShareIntake.class) {
+            SessionStore.Session previous = SessionStore.load(context);
+            if (previous == null || !owner.equals(previous.ownerId)) {
+                SessionStore.clear(context);
+                if (!clearAccountSurfaces()) { call.reject("Could not clear the previous account's temporary files"); return; }
+            } else {
+                if (!next.authSessionId().equals(previous.authSessionId()) && !ShareIntake.clear(context)) {
+                    SessionStore.clear(context);
+                    call.reject("Could not clear the previous session's incoming shares");
+                    return;
+                }
+                PendingActions.adoptUnowned(context, owner, next.device);
+            }
+            SessionStore.save(context, next);
         }
-        else PendingActions.adoptUnowned(getContext(),owner,call.getString("device",""));
-        SessionStore.save(getContext(), new SessionStore.Session(url, key, token, expiresAt == null ? 0 : expiresAt,owner,call.getString("device","")));
         call.resolve();
     }
 
     @PluginMethod
     public void clearSession(PluginCall call) {
-        SessionStore.clear(getContext());
-        if(!clearAccountSurfaces()){call.reject("Could not clear the previous account's export");return;}
+        synchronized (ShareIntake.class) {
+            SessionStore.clear(getContext());
+            if (!clearAccountSurfaces()) { call.reject("Could not clear the previous account's temporary files"); return; }
+        }
         call.resolve();
     }
 
     private boolean clearAccountSurfaces(){
+        boolean sharesCleared = ShareIntake.clear(getContext());
         TimerController.clear(getContext());Reminders.reset(getContext());clearMoneyUnlock();MoneyIntake.clear(getContext());
         boolean exportsCleared = clearExportCache();
         getContext().getSharedPreferences("lemma.push.order",android.content.Context.MODE_PRIVATE).edit().clear().apply();
         try{CalendarSync.removeAll(getContext());}catch(SecurityException noCalendarPermission){/* No calendar access to clear. */}
-        return exportsCleared;
+        return sharesCleared && exportsCleared;
     }
 
     private synchronized boolean clearExportCache() {
@@ -658,11 +672,32 @@ public class LemmaNativePlugin extends Plugin {
 
     @PluginMethod
     public void shareTake(PluginCall call) {
-        call.resolve(result("items", ShareIntake.take()));
+        String session = call.getString("session", "");
+        if (session.isEmpty()) { call.reject("Share session required"); return; }
+        try {
+            call.resolve(result("items", ShareIntake.take(getContext(), session)));
+        } catch (java.io.IOException | org.json.JSONException unavailable) {
+            call.reject("Could not read incoming shares");
+        }
     }
 
     @PluginMethod
-    public void shareAck(PluginCall call){ShareIntake.ack(getContext(),call.getArray("paths",new JSArray()));call.resolve();}
+    public void shareAck(PluginCall call) {
+        String id = call.getString("id", ""), session = call.getString("session", "");
+        JSArray paths = call.getArray("paths", new JSArray());
+        if (id.isEmpty()) {
+            ShareIntake.ackCachedFiles(getContext(), paths);
+        } else {
+            if (session.isEmpty()) { call.reject("Share session required"); return; }
+            try {
+                ShareIntake.ack(getContext(), id, session, paths);
+            } catch (java.io.IOException | org.json.JSONException unavailable) {
+                call.reject("Could not acknowledge the incoming share");
+                return;
+            }
+        }
+        call.resolve();
+    }
 
     private Intent recogniser(String prompt) {
         return new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)

@@ -10,6 +10,16 @@ import { parseInvestmentImport } from '../../../src/features/money/parseInvestme
 import type { SharedItem } from '../../../src/platform/bridge';
 import { MONEY_SHARE_RECEIVED, holdMoneyShare, holdSharedSources, sharedItems, takeMoneyShare, takeSharedSources } from '../../../src/platform/share';
 
+const authFixture=vi.hoisted(()=>({verifying:false,saved:null as {ownerId:string;sessionId:string}|null}));
+vi.mock('../../../src/data/authBoundary',async importOriginal=>{
+  const actual=await importOriginal<typeof import('../../../src/data/authBoundary')>();
+  return {...actual,authSignedOut:()=>!authFixture.verifying&&actual.authSignedOut()};
+});
+vi.mock('../../../src/data/deviceSession',async importOriginal=>({
+  ...await importOriginal<typeof import('../../../src/data/deviceSession')>(),
+  readDeviceSession:()=>authFixture.saved,
+}));
+
 describe('owner-bound native shares', () => {
   beforeEach(() => publishAuth({ id: 'owner-a' }));
 
@@ -38,6 +48,7 @@ describe('Money share destination', () => {
   let root: Root;
 
   beforeEach(() => {
+    authFixture.verifying=false;authFixture.saved=null;
     publishAuth({ id: 'owner-share' });
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     host = document.createElement('div');
@@ -89,6 +100,50 @@ describe('Money share destination', () => {
     holdMoneyShare([file]);
     await act(async () => renderChoice(false));
     expect(host.textContent).toContain(file.name);
+  });
+
+  it('shows every previously received file when more arrive in the open chooser', async () => {
+    const files = Array.from({length: 12}, (_, index) => new File(['csv'], 'Statement ' + index + '.csv', {type: 'text/csv'}));
+    holdMoneyShare(files.slice(0, 4));
+    holdMoneyShare(files.slice(4, 8));
+    await act(async () => renderChoice(false));
+    await act(async () => {
+      holdMoneyShare(files.slice(8));
+      window.dispatchEvent(new Event(MONEY_SHARE_RECEIVED));
+    });
+    expect(Array.from(host.querySelectorAll('option')).map(option => option.textContent)).toEqual(files.map(file => file.name));
+  });
+
+  it('keeps already staged files when the saved owner is first verified and clears them on a real account change', async () => {
+    publishAuth(null);
+    authFixture.verifying=true;
+    authFixture.saved={ownerId:'owner-share',sessionId:'restored-session'};
+    const file = new File(['csv'], 'Returning owner.csv', {type: 'text/csv'});
+    holdMoneyShare([file]);
+    await act(async () => renderChoice(false));
+    expect(host.textContent).toContain(file.name);
+    await act(async () => { authFixture.verifying=false;publishAuth({id:'owner-share'}); });
+    expect(host.textContent).toContain(file.name);
+    await act(async () => publishAuth({id:'other-owner'}));
+    expect(host.textContent).toContain('No shared file waiting');
+    expect(host.textContent).not.toContain(file.name);
+  });
+
+  it('lets a study source from a mixed delivery go to New path without losing the statement', async () => {
+    const study = new File(['source'], 'Lemma proof.tex', {type: 'application/x-tex'});
+    const statement = new File(['csv'], 'Statement.csv', {type: 'text/csv'});
+    holdMoneyShare([statement, study]);
+    await act(async () => renderChoice(false));
+    await act(async () => {
+      const chooser = host.querySelector('select')!;
+      chooser.value = '1';
+      chooser.dispatchEvent(new Event('change', {bubbles:true}));
+    });
+    expect(host.textContent).not.toContain('Bank or card statement');
+    await act(async () => Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Use as a study source')!.click());
+    expect(host.textContent).toContain('New path');
+    expect(takeSharedSources()).toEqual([study]);
+    expect(takeMoneyShare()).toEqual([statement]);
   });
 
   it('keeps a staged file through Strict Mode for its selected import route', async () => {

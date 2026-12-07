@@ -1,99 +1,52 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { reader, type ReaderQuestion } from '../../../data/reader';
-import { renderMarkdown } from '../../../lib/render';
-import { MathText } from '../../../ui/MathText';
+import { LemmaError } from '../../../data/api';
+import type { ReaderCheck, ReaderCheckAnswer } from '../../../data/reader';
+import { QuickCheck } from '../plan/QuickCheck';
+import { createPlanCommands, PlanSaveConflictError } from '../plan/planCommands';
+import { cacheCheckAnswer, type CheckAnswer } from '../plan/quickCheckModel';
+import { readCheckAnswers, readerIdentity, writeReaderCommand } from './readerApi';
+import '../plan/plan.css';
 
-type Response = string | string[];
-
-export function checkAnswer(question: ReaderQuestion, answer: Response): boolean {
-  if (question.kind === 'msq') return Array.isArray(answer) && answer.length === question.answer.length &&
-    question.answer.every(option => answer.includes(option));
-  if (Array.isArray(answer)) return false;
-  if (question.kind === 'mcq') return answer === question.answer;
-  const comparable = (value: string) => value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
-  return comparable(answer) === comparable(question.answer);
-}
-
-const inline = (value: string) => ({ __html: renderMarkdown(value, { inline: true }) });
-
-function QuickQuestion({ question, saved, onAnswer }: {
-  question: ReaderQuestion; saved?: Response; onAnswer: (response: Response) => Promise<void>;
-}) {
-  const [draft, setDraft] = useState<Response>(question.kind === 'msq' ? [] : '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-  const sending = useRef(false);
-  const response = saved ?? draft;
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (sending.current || saved !== undefined || !response.length) return;
-    sending.current = true;
-    setBusy(true);
-    setError(false);
-    try { await onAnswer(Array.isArray(response) ? response : response.trim()); }
-    catch { setError(true); }
-    finally { sending.current = false; setBusy(false); }
-  }
-  return <form className="reader-quick-question" onSubmit={event => { void submit(event); }}>
-    <fieldset disabled={busy || saved !== undefined}>
-      <legend><span dangerouslySetInnerHTML={inline(question.prompt)}/></legend>
-      {question.kind === 'short' ? <label>Your answer
-        <input value={response as string} required onChange={event => setDraft(event.target.value)}/>
-      </label> : question.options.map(option => <label className="reader-check-option" key={option}>
-        <input type={question.kind === 'mcq' ? 'radio' : 'checkbox'} name="quick-check"
-          checked={Array.isArray(response) ? response.includes(option) : response === option}
-          onChange={event => {
-            if (question.kind === 'mcq') setDraft(option);
-            else setDraft(current => event.target.checked
-              ? [...current as string[], option] : (current as string[]).filter(item => item !== option));
-          }}/>
-        <span dangerouslySetInnerHTML={inline(option)}/>
-      </label>)}
-      {saved === undefined && <button type="submit" className="reader-control" disabled={!response.length || (typeof response === 'string' && !response.trim())}>Check answer</button>}
-    </fieldset>
-    {saved !== undefined && <div className="reader-check-feedback" role="status">
-      <strong>{question.kind === 'short' ? 'Compare with the sample answer' : checkAnswer(question, saved) ? 'Correct' : 'Review the answer'}</strong>
-      <MathText source={Array.isArray(question.answer) ? question.answer.join(', ') : question.answer}/>
-      <MathText source={question.explanation}/>
-    </div>}
-    {error && <p role="alert">Could not save your answer. Try again.</p>}
-  </form>;
-}
-
-export default function QuickCheck({ owner, book, id, questions }: {
-  owner: string; book: string; id: string; questions: readonly ReaderQuestion[];
-}) {
+export default function PassageQuickCheck({ owner, check }: { owner: string; check: ReaderCheck }) {
+  const { source_id: book, id } = check;
   const client = useQueryClient();
-  const key = ['reader-check-responses', owner, book, id];
-  const answers = useQuery({ queryKey: key, queryFn: async () => (await reader.listCheckAnswers(book, id)).rows });
-  const operations = useRef(new Map<string, { response: string; operationId: string }>());
-  async function answer(question: string, response: Response) {
-    const saved = answers.data?.find(item => item.question_id === question);
-    const prior = operations.current.get(question);
-    const fingerprint = JSON.stringify(response);
-    const operationId = prior?.response === fingerprint ? prior.operationId : crypto.randomUUID();
-    operations.current.set(question, { operationId, response: fingerprint });
-    const result = await reader.command({ resource: 'reader_check_answers', operation: 'answer', operationId,
-      target: { source_id: book, check_id: id, question_id: question }, expectedVersion: saved?.version ?? 0, patch: { answer: response } });
-    if (result.status !== 'ok') {
-      operations.current.delete(question);
-      await client.invalidateQueries({ queryKey: key });
-      throw new Error('The answer changed.');
+  const queryKey = ['reader-check-responses', owner, book, id];
+  const answers = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => readCheckAnswers(owner, book, id, signal),
+  });
+  const commands = useMemo(() => createPlanCommands({
+    command: command => writeReaderCommand(owner, command),
+    identity: () => readerIdentity(owner),
+    newId: () => crypto.randomUUID(),
+  }), [owner]);
+
+  async function saveAnswer(questionId: string, answer: CheckAnswer, retry?: () => Promise<ReaderCheckAnswer>) {
+    await client.cancelQueries({ queryKey, exact: true });
+    try {
+      const previous = client.getQueryData<ReaderCheckAnswer[]>(queryKey)?.find(row => row.question_id === questionId);
+      const saved = await (retry ? retry() : commands.answer(book, id, questionId, answer, previous));
+      client.setQueryData<ReaderCheckAnswer[]>(queryKey, current => cacheCheckAnswer(current, saved));
+      await client.invalidateQueries({ queryKey, exact: true });
+    } catch (error) {
+      if (error instanceof PlanSaveConflictError || (error instanceof LemmaError && error.code === 'conflict')) {
+        await client.invalidateQueries({ queryKey, exact: true });
+      }
+      throw error;
     }
-    const changed = result.changed[0];
-    await client.cancelQueries({ queryKey: key });
-    client.setQueryData<NonNullable<typeof answers.data>>(key, previous => [
-      ...previous?.filter(item => item.question_id !== question) ?? [],
-      { ...changed, source_id: book, check_id: id, question_id: question, answer: response },
-    ]);
-    operations.current.delete(question);
   }
-  return <details className="reader-inline-check"><summary>Quick check</summary>
-    {answers.isError ? <p role="status">Could not load your answers. <button type="button" className="reader-text-button"
-      onClick={() => { void answers.refetch(); }}>Try again</button></p> :
-      answers.isPending ? <p role="status">Loading quick check…</p> : questions.map(question => <QuickQuestion
-        key={question.id} question={question} saved={answers.data.find(row => row.question_id === question.id)?.answer}
-        onAnswer={response => answer(question.id, response)}/>)}
-  </details>;
+
+  if (answers.isError) return <p role="status">Could not load your answers. <button type="button" className="reader-text-button"
+    onClick={() => { void answers.refetch(); }}>Try again</button></p>;
+  if (!answers.data) return <p role="status">Loading quick check…</p>;
+  return <QuickCheck check={check} answers={answers.data} onSave={saveAnswer} refreshing={answers.isFetching}
+    paragraphLink={() => null} pendingAnswer={questionId => {
+      try {
+        const pending = commands.pendingAnswer(book, id, questionId);
+        return pending && { answer: pending.answer, retry: () => saveAnswer(questionId, pending.answer, pending.retry) };
+      } catch (error) {
+        if (!(error instanceof LemmaError) || error.code !== 'auth') throw error;
+      }
+    }}/>;
 }

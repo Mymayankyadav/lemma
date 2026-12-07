@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { Dock } from '../../../ui/v7/Dock';
 import { askActions, type AskIntent, type Passage } from './model';
 import { selectedPassage } from './anchors';
 
@@ -10,7 +11,7 @@ export default function PassageActions({ root, section, onAsk, onEdit }: {
   onEdit: (passage: Passage, action: PassageEdit) => void;
 }) {
   const [passage, setPassage] = useState<Passage | null>(null);
-  const actions = useRef<HTMLDivElement>(null);
+  const firstAction = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const container = root.current;
     if (!container) return;
@@ -18,15 +19,15 @@ export default function PassageActions({ root, section, onAsk, onEdit }: {
     function selectionChanged() {
       const selection = doc.getSelection();
       if (!selection?.rangeCount || selection.isCollapsed) {
-        if (!actions.current?.contains(doc.activeElement)) setPassage(null);
+        if (!firstAction.current?.parentElement?.contains(doc.activeElement)) setPassage(null);
         return;
       }
       setPassage(selectedPassage(container!, selection.getRangeAt(0), section));
     }
     function selectionMenu(event: KeyboardEvent) {
-      if (!actions.current || event.key !== 'F10' || !event.shiftKey) return;
+      if (!firstAction.current || event.key !== 'F10' || !event.shiftKey) return;
       event.preventDefault();
-      actions.current.querySelector('button')?.focus({ preventScroll: true });
+      firstAction.current.focus({ preventScroll: true });
     }
     doc.addEventListener('selectionchange', selectionChanged);
     doc.addEventListener('keydown', selectionMenu);
@@ -43,7 +44,7 @@ export default function PassageActions({ root, section, onAsk, onEdit }: {
     setPassage(null);
     root.current?.ownerDocument.getSelection()?.removeAllRanges();
   }
-  return <div ref={actions} className="reader-passage-actions" role="group" aria-label="Selected passage actions" aria-keyshortcuts="Shift+F10"
+  return <Dock className="reader-passage-actions fixed" role="group" aria-label="Selected passage actions" aria-keyshortcuts="Shift+F10"
     onMouseDown={event => event.preventDefault()}
     onKeyDown={event => {
       if (event.key === 'Escape') {
@@ -52,10 +53,10 @@ export default function PassageActions({ root, section, onAsk, onEdit }: {
         setPassage(null);
       }
     }}>
-    {askActions.map(action => <button key={action.intent} type="button"
+    {askActions.map((action, index) => <button key={action.intent} ref={index === 0 ? firstAction : undefined} type="button"
       onClick={() => choose(chosen => onAsk(chosen, action.question, action.intent))}>{action.label}</button>)}
     <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'highlight'))}>Highlight</button>
     <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'note'))}>Note</button>
     <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'card'))}>Card</button>
-  </div>;
+  </Dock>;
 }

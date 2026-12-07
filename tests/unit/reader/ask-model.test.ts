@@ -4,7 +4,8 @@ import { askActions, askClaudeLink, groupTurns, newAsk, passageKey, readAlongLin
   type Passage, type PassageTurn } from '../../../src/features/reader/ask/model';
 import { sessionWrites } from '../../../src/features/reader/ask/activity';
 import type { ActivityRow } from '../../../src/features/reader/ask/readerApi';
-import { preparationCoverage, refreshClaudePreparation } from '../../../src/features/reader/library/claudePreparation';
+import { refreshClaudePreparation } from '../../../src/features/reader/library/claudePreparation';
+import { libraryBooks, type LayerSummary, type LibrarySource } from '../../../src/features/reader/library/model';
 import { indexSections, type ReadingSection } from '../../../src/features/reader/shared/readingModel';
 
 const passage: Passage = { sectionId: 'section', layer: 'crash', anchor: {
@@ -70,14 +71,25 @@ describe('Ask the book model', () => {
   });
 
   it('counts a chapter covered by a written chapter or by all of its written sections', () => {
-    expect(preparationCoverage([
-      { id: 'a', parent_id: null, kind: 'chapter' }, { id: 'as', parent_id: 'a', kind: 'section' },
-      { id: 'b', parent_id: null, kind: 'chapter' }, { id: 'bs1', parent_id: 'b', kind: 'section' },
-      { id: 'bs2', parent_id: 'b', kind: 'section' },
-    ], [
-      { section_id: 'a', layer: 'crash' }, { section_id: 'as', layer: 'explained' },
-      { section_id: 'bs1', layer: 'crash' }, { section_id: 'bs2', layer: 'crash' },
-      { section_id: 'bs1', layer: 'explained' },
-    ])).toEqual({ total: 2, unit: 'chapter', explained: 1, crash: 2 });
+    const path = { id: 'p', slug: 'algebra', title: 'Algebra' };
+    const source: LibrarySource = {
+      id: 'book', path, projectId: path.id, title: 'Algebra', short: 'algebra',
+      filename: 'algebra.md', pageCount: 12, hasText: true, status: 'ready',
+      outline: [], createdAt: '2026-12-06T14:00:00Z',
+    };
+    const sections = [
+      { id: 'a', parentId: null, kind: 'chapter' }, { id: 'as', parentId: 'a', kind: 'section' },
+      { id: 'b', parentId: null, kind: 'chapter' }, { id: 'bs1', parentId: 'b', kind: 'section' },
+      { id: 'bs2', parentId: 'b', kind: 'section' },
+    ].map((section, ord) => ({ ...section, sourceId: source.id, title: section.id, ord }));
+    const savedLayer = (sectionId: string, layer: LayerSummary['layer']): LayerSummary => ({
+      sectionId, layer, author: 'claude', stale: false,
+    });
+    const layers = [
+      savedLayer('a', 'crash'), savedLayer('as', 'explained'),
+      savedLayer('bs1', 'crash'), savedLayer('bs2', 'crash'), savedLayer('bs1', 'explained'),
+    ];
+    const { books } = libraryBooks({ sources: [source], sections, layers, positions: [], progress: [] });
+    expect(books[0].preparation).toEqual({ total: 2, explained: 1, crash: 2, next: 2 });
   });
 });

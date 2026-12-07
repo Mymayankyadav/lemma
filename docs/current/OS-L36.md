@@ -1,21 +1,55 @@
 ## OS-L36 Ask the book and Read with Claude
 
-The existing default-off `reader` flag gates the passage actions in Original, Explained and Crash. The toolbar offers Explain, Example, Visualise, Highlight, Note, Card and Quiz me. The Ask actions record the layer, section, selected quote, context, Unicode offsets and PDF page. The highlight and note use Reader marks. Card uses the Path's regular flashcard writer.
+### Behavior
 
-Ask uses a bottom sheet on phones and the side pane on wide screens. It reloads saved passage conversations and polls the open conversation every three seconds. Answers render with KaTeX, Reader figures, an inline quick check and links to the original citations. A learner can save an answer as a note or use it to draft a flashcard. Follow-up questions use the same anchor.
+The existing default-off reader flag gates Ask in Original, Explained and Crash. Selecting a passage offers Explain, Example, Visualise, Highlight, Note, Card and Quiz me. Ask requests retain the selected layer, section, quote context, Unicode offsets and physical PDF page. Highlight and Note use the merged Reader mark store; Card uses the existing account-bound card writer.
 
-Read with Claude starts the book's OS-L35 handoff and opens the prefilled Claude prompt. A beta reader whose account has Reader connector access disabled can enable it in the sharing dialog. The status panel shows when the chat joins, the section it follows and the session's saved writes. It offers Undo for writes it can attribute to that handoff. Stop sharing revokes the handoff. New Explained and Crash rows refresh Library preparation progress. Opening Ask without an attached chat prefills Claude with the full selected passage and the question.
+Ask opens as a phone sheet or a complementary panel on wide screens. It reloads the selected passage's saved conversation and polls it every three seconds while open. Replies use KaTeX, OS-L31 figures, the merged OS-L37 quick-check component and citation links to Original. Answers can be saved as notes or made into cards. Follow-up questions keep the selected anchor. Without an attached chat, Ask opens Claude with the full selection and the question prefilled.
+
+Read with Claude starts an OS-L35 reader handoff and opens "Read along with me in Lemma · <code>". Its panel shows Waiting for Claude, the connected state, the section being followed, session writes and Stop sharing. Readers whose account has connector access disabled can explicitly enable it in the sharing dialog. Handoff status and command responses remain bound to the account that opened the book. The session journal supports Undo for attributable writes, including after sharing stops.
+
+The Library link opens the existing book in the merged Library. Session writes and Undo invalidate that Library's saved Explained and Crash coverage; the Library also polls while open. There is no separate preparation screen or competing coverage calculation.
+
+### Continuation on 7 December 2026
+
+Continued PR #2019 and task/OS-L36-ask-the-book as chat-731804#q9mx. Read the description, current note and complete discussion first. The discussion contained the scope and merge-conflict CI reports and no reviewer verdicts or separate hand-off comment. The newest OS-L36 spec revision was Control's 5 December specification, older than the starting head a88e7fb22930cb442e495980a5b4e66e376bea2f.
+
+After confirming #2005 and #2006 were merged, ran git fetch origin main and git merge origin/main with no rebase or force-push. The merged main is 4786de60308177cfa45e282560ae340432d526a5. Conflict resolution keeps main's shared models, connector, migrations, routes and inherited MCP tests unchanged. The Reader host preserves the landed search, marks, reference previews, PDF behavior, account-bound reading session and Crash Plan navigation while hosting the Ask actions and panels.
+
+Three GPT-6.2 Sol Max builder subagents handled the Ask implementation, Reader host integration, and Library/test integration. A separate fresh subagent reviews the full diff against main under REVIEW.md before Ready. Current-round review results are recorded in the PR body.
 
 ### Done-line evidence
 
-| Requirement | Verification |
-| --- | --- |
-| Passage actions and versioned Ask | `ask-anchors.test.ts` covers the three layers, PDF pages, repeated quotes, math DOM, multiple blocks and Unicode offsets. `ask-model.test.ts` checks the request envelope, intent, conversation grouping and prompts. |
-| Live pinned conversation on phone and wide | `reader-ask.spec.ts` selects a passage, sends Explain, sees the waiting turn, then reads the reply after the fake connector's SQL update. It checks KaTeX, the interactive figure, the quick check, notes, cards, follow-up and original citations. |
-| Sharing and fallback | `reader-ask.spec.ts` checks the exact read-along prompt, waiting and listening, the journal, a handoff surviving section navigation, and stopping it. It checks prefilled questions with no attached chat, including a selection from a phone PDF sheet. |
-| Library preparation | View Library progress opens saved Explained and Crash coverage from the sharing panel. `reader-ask.spec.ts` verifies both counts after the fixture writes those layers in the session. `ask-model.test.ts` checks chapter coverage and invalidation. |
-| Beta connector access and handoff boundaries | `reader-beta-opt-in.mjs` verifies the default server refusal and the signed-in owner's explicit opt-in with real migrations. `reader-ask.spec.ts` exercises the beta dialog, verifies that a superseded handoff cannot surface a newer handoff's reply, and checks that undoing a layer after stopping updates the journal and Library. |
-| Card account boundary | `ask-card-account.test.ts` verifies that a pending card save never resumes under the next account. |
-| Accessibility and existing reading flows | `reader-ask.spec.ts` runs axe on the phone sheets and wide panel. `reader-read.spec.ts` checks the remaining reader navigation and PDF behavior on phone, iPad and desktop. |
+The tests below remain in the task. Local execution results and environment limits are separated in the next section.
 
-Nothing left in OS-L36. The owner check is to start Read with Claude on a real book and ask about a passage after merge.
+| Requirement | Implementation and regression evidence |
+| --- | --- |
+| Seven passage actions in every layer; Explain, Example, Visualise and Quiz me create anchored turns | PassageActions, anchors, model and usePassageAsk; ask-anchors.test.ts, ask-model.test.ts and tests/node/reader-ask-model.test.mjs cover layers, Unicode, repeated quotes, full selections, math and stable request identities. |
+| Phone sheet and wide panel with live pinned answers | ReadingView hosts AskPanel; its open conversation polls every three seconds. reader-ask.spec.ts checks both layouts, the waiting turn and the reply written through tests/fixtures/reader/ask-reply.sql. |
+| KaTeX, figures, quick checks, original citations, notes and cards | AskPanel, the shared OS-L37 QuickCheck wrapper and PassageEditor; reader-ask.spec.ts asserts the rendered answer, figure, saved check answer, Original citation, Reader note and atomic card receipt. Native model checks verify citation destinations and preserved full fallback prompts. |
+| Handoff, exact Claude prompt, waiting/connected status, followed section and session writes | useReadAlong and ReadAlongPanel; phone/wide reader-ask.spec.ts cases cover the exact prompt, connection, journal and section navigation. |
+| Stop sharing and no-chat fallback | The same E2E suite covers stopping, a superseded handoff, Undo after Stop, full passage/question fallback and selection in the phone PDF sheet. reader-beta-opt-in.mjs checks the default refusal and the owner's explicit opt-in using real migrations. |
+| Explained and Crash Library progress from the session | The canonical Library query key is invalidated by session writes and Undo. The E2E starts from the real Library and checks progress after the fake connector writes both layers and after Undo. The native model test checks main's actual libraryBooks calculation, including stale layers. |
+| Accessibility and existing reader behavior | reader-ask.spec.ts includes axe on phone and wide. All current-main reader-read.spec.ts cases are retained, with the wide Ask region identified as complementary. |
+| Account and retry boundaries | ask-card-account.test.ts, ask-reader-api.test.ts and ask-quick-check.test.tsx cover account changes, exact answer retries and authoritative refreshes. The inherited Reader plan native suites cover account changes, lost responses, saved answers, paragraph navigation, Undo and plan progress. |
+
+### Current local verification
+
+- node --test tests/node/reader-ask-model.test.mjs: 6 passed against production modules, without model mocks.
+- NODE_PATH=<preinstalled runtime modules> node --experimental-transform-types --test tests/node/reader-plan.test.mjs tests/node/reader-plan-data.test.mjs: 98 passed. This supplemental run uses the available Marked 17.0.5; the project locks Marked 18.1.2. It does not replace the locked-dependency Vitest or browser suites. The native suites' existing fallback does not render KaTeX.
+- The direct Node/SQLite fake-connector smoke passed: waiting-to-connected handoff, anchored waiting turn, SQL-written reply and citations/check, Explained and Crash writes, Stop, Crash Undo with Explained retained, and the atomic card receipt.
+- node contracts/generate.mjs --check, node scripts/ci/lint.mjs, JavaScript/TypeScript syntax checks for the fixture files, task-scope checks and diff whitespace checks passed. The standalone fixed-position predicate from the existing design-lint test passed across 56 feature stylesheets; the full browser design suite was not run.
+
+### Suites unavailable in this environment
+
+The single npm ci --no-audit --no-fund --fetch-retries=0 --fetch-timeout=20000 attempt failed with HTTP 503 fetching yallist-3.1.1.tgz. It left no project node_modules. No install retry or project dependency change was made.
+
+- npm run typecheck and the production build cannot run: tsc is absent, as are the Vite dependencies.
+- The listed and affected Vitest suites cannot run: vitest is absent.
+- Full Ask/Reader/Library Playwright, axe and smoke E2E cannot run: the project test runner is absent, and the system Chromium launcher has no underlying browser binary.
+- Real-migration Reader SQL suites cannot run: @electric-sql/pglite and native PostgreSQL are absent. The attempted beta opt-in script stops at the missing PGlite import.
+- node tests/mcp/reader-figure-bundle.mjs cannot run without esbuild; node scripts/v7/check-kit.mjs cannot run without typescript.
+
+Per the Builder protocol and this continuation's instruction, these environment limits do not hold Ready. CI's fast-gate validates the unavailable suites on the pushed head. Historical tests in the preceding PR body apply only to that preceding head.
+
+Nothing left in the OS-L36 implementation. The owner check remains: after merge, start Read with Claude on a real book and ask about a passage.

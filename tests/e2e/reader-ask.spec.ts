@@ -54,7 +54,11 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await context.route('https://claude.ai/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Claude fixture</title>' }));
     const press = (loc: Locator) => layout.hasTouch ? loc.tap() : loc.click();
     try {
-      await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id));
+      await page.goto(`./?demo=0&flags=reader,v7Shell,v6Shell#/read?book=${fixture.ids.latex}`);
+      const preparation = page.getByRole('article', { name: 'Complex Analysis preparation' });
+      await expect(preparation).toContainText('Explained · 0 of 1 chapter');
+      await expect(preparation).toContainText('Crash · 0 of 1 chapter');
+      await press(preparation.getByRole('link', { name: 'Open book' }));
       const section = page.getByRole('region', { name: title, exact: true });
       await expect(section.getByText(originalQuote, { exact: false })).toBeVisible();
 
@@ -86,7 +90,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
       await expect(pin).toContainText(quote);
       await expect(ask.getByText('Waiting for Claude…', { exact: true })).toBeVisible();
       const [turn] = connector.turns();
-      expect(turn).toMatchObject({ intent: 'explain', section_id: fixture.winding.id, layer: layout.hasTouch ? 'original' : 'explained',
+      expect(turn).toMatchObject({ request_kind: 'explain', section_id: fixture.winding.id, layer: layout.hasTouch ? 'original' : 'explained',
         anchor: { exact: quote }, question: 'Explain this passage.', state: 'waiting' });
 
       const seenPolls = connector.polls();
@@ -96,10 +100,10 @@ for (const layout of layouts) test.describe(layout.name, () => {
       await expect(pin).toContainText(quote);
       await expect(ask.locator('.reader-turn-answer .katex-mathml math')).toBeAttached();
       await expect(ask.getByRole('img', { name: title })).toBeVisible();
-      await press(ask.getByText('Quick check', { exact: true }));
+      await expect(ask.getByRole('heading', { name: 'Quick check' })).toBeVisible();
       await ask.getByRole('radio', { name: 'At a crossing' }).check();
       await press(ask.getByRole('button', { name: 'Check answer' }));
-      await expect(ask.getByText('Correct', { exact: true })).toBeVisible();
+      await expect(ask.getByText('Correct.', { exact: true })).toBeVisible();
       expect(connector.checkAnswers[0]?.answer).toBe('At a crossing');
       await audit(page);
 
@@ -121,7 +125,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
       await ask.getByRole('textbox', { name: 'Ask a follow-up' }).fill('What if the point crosses twice?');
       await press(ask.getByRole('button', { name: 'Send question' }));
       await expect(ask.getByText('What if the point crosses twice?')).toBeVisible();
-      expect(connector.turns()).toContainEqual(expect.objectContaining({ intent: 'question', anchor: turn.anchor,
+      expect(connector.turns()).toContainEqual(expect.objectContaining({ request_kind: 'question', anchor: turn.anchor,
         question: 'What if the point crosses twice?' }));
 
       await press(ask.getByRole('navigation', { name: 'Answer citations' }).getByRole('link', { name: /Cauchy's theorem/ }));
@@ -145,7 +149,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
         await expect(undo).toHaveCount(0);
       }
       await press(sharing.getByRole('link', { name: 'View Library progress' }));
-      const preparation = page.getByRole('article', { name: 'Complex Analysis preparation' });
+      await expect(page.getByRole('button', { name: 'Search Library' })).toBeVisible();
       await expect(preparation).toContainText('Explained · 1 of 1 chapter');
       await expect(preparation).toContainText(`Crash · ${layout.hasTouch ? 0 : 1} of 1 chapter`);
     } finally {
@@ -168,7 +172,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
       await expect(page.getByText('Passage highlighted.')).toBeVisible();
       expect(connector.marks[0]).toMatchObject({ kind: 'highlight', section_id: fixture.winding.id, anchor: { exact: originalQuote } });
       await page.reload();
-      await expect.poll(() => page.evaluate(() => CSS.highlights.get('lemma-reader-passage')?.size ?? 0)).toBeGreaterThan(0);
+      await expect.poll(() => page.evaluate(() => CSS.highlights.get('reader-mark-yellow')?.size ?? 0)).toBeGreaterThan(0);
 
       await select(paragraph, originalQuote);
       const opened = page.waitForEvent('popup');

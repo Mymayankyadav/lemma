@@ -53,7 +53,7 @@ export async function savePages(c:Context,a:{
     ...(page.label!==undefined?{label}:{}),
     ...(page.confidence!==undefined?{confidence:page.confidence}:{})};
    c.batch.push({op:'update',table:'source_pages',
-    where:{source_id:src.id,page:page.page},values});
+    where:{source_id:src.id,page:page.page},expected:{body:old.body},values});
   }else{
    c.batch.push({op:'insert',table:'source_pages',
     values:{user_id:c.userId,source_id:src.id,page:page.page,...transcription,

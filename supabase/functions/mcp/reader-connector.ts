@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { READER_WAIT_MS, readerCode, readerConnectorHash } from '../_shared/reader-connector.ts'
 import type { Context } from './db.ts'
-import { validateReaderFigure } from './reader-figure.ts'
+import { readerFigureSizeError, validateReaderFigure } from './reader-figure.ts'
 import { readReader } from './reader-read.ts'
 import { readerRefs, readerVersionedCommand, writeReaderData } from './reader-study.ts'
 import type { StudyInput } from './tools/study.ts'
@@ -21,7 +21,7 @@ export function readerConnector(c: Context, secret: string, requestSignal?: Abor
     })
     const { data, error } = await (signal && call.abortSignal ? call.abortSignal(signal) : call)
     if (error?.code === '23514' && error.message.includes('reader_figures_spec_check')) {
-      throw Error('figure $: The figure exceeds the reader storage limit.')
+      throw readerFigureSizeError('figure')
     }
     if (error) throw Error(error.code === '42501' ? 'Reader handoff is unavailable. Check Read with Claude in Lemma.' : error.message)
     return data
@@ -67,7 +67,7 @@ export function readerConnector(c: Context, secret: string, requestSignal?: Abor
           throw Error('answer must contain 1..20000 Markdown characters.')
         }
         readerRefs(patch.refs)
-        if (patch.figure !== undefined && patch.figure !== null) validateReaderFigure(patch.figure, 'figure')
+        if (patch.figure !== undefined && patch.figure !== null) patch.figure = validateReaderFigure(patch.figure, 'figure')
       }
       return request(code, { ...cmd, patch })
     },

@@ -160,6 +160,14 @@ describe('v4.0 verdicts and Ready',()=>{
    {kind:'approve',agent:'lemma-2'},v('R-A-2',{agent:'codex-R-A-1'})]
   expect(orderApprovals({standing,head:H,orders,trailers}).map((x:any)=>x.order)).toEqual(['R-A-1'])
  })
+ it('a Claude-crew reviewer signs claude-<order>; another order\'s name still does not count',()=>{
+  for(const n of ['claude-R-BF2-5a47d52-1','claude-C-OS-L28-1']) expect(validAgentName(n)).toBe(true)
+  for(const n of ['claude','claude-x','claude-Z-A9-1']) expect(validAgentName(n)).toBe(false)
+  const v=(order:string,agent:string)=>({kind:'approve',format:'order',order,head:H,agent})
+  const orders=new Set(['R-A-1','R-A-2'])
+  const standing=[v('R-A-1','claude-R-A-1'),v('R-A-2','claude-R-A-1')]
+  expect(orderApprovals({standing,head:H,orders,trailers:new Set(['claude-R-A-2'])}).map((x:any)=>x.order)).toEqual(['R-A-1'])
+ })
 })
 
 describe('v4.0 merge bot',()=>{
@@ -201,6 +209,13 @@ describe('v4.0 merge bot',()=>{
   expect(unknown.merge).toBe(false)
   expect(unknown.reasons.join(' ')).toContain('is not a reviewer order in lemma-control')
  })
+ it('a claude-<order> approval merges like a codex one; a wrong order name is named in the reason',()=>{
+  const claude=(order:string,agent=`claude-${order}`)=>cm(2,`Approve\nOrder: ${order} · Head: ${H} · Agent: ${agent}`,6)
+  expect(evaluateMerge(mctx({comments:[ready(),claude('R-OS-L7-eeeeeee-1')]})).merge).toBe(true)
+  const wrong=evaluateMerge(mctx({comments:[ready(),claude('R-OS-L7-eeeeeee-1','claude-R-OS-L7-eeeeeee-2')]}))
+  expect(wrong.merge).toBe(false)
+  expect(wrong.reasons.join(' ')).toContain('it is not signed codex-R-OS-L7-eeeeeee-1 (or claude-R-OS-L7-eeeeeee-1)')
+ })
  it('an approver with a commit in the PR does not count (Fixed, re-review needs a fresh reviewer)',()=>{
   const r=evaluateMerge(mctx({trailers:new Set(['chat-2#k7q3','codex-R-OS-L7-eeeeeee-1'])}))
   expect(r.merge).toBe(false)
@@ -228,6 +243,16 @@ describe('v4.0 merge bot',()=>{
   const r=evaluateMerge(mctx({board:null,boardError:'HTTP 404'}))
   expect(r.merge).toBe(false)
   expect(r.reasons.join(' ')).toContain('the task board could not be read')
+ })
+ it('an incident fix PR counts an order-signed approval from a reviewer order (v4.2), and still the v3 form',()=>{
+  const pr={...mctx().pr,number:2024,title:'incident #2023 dock positioning',body:'Agent: chat-926484#bwvk · Item: incident #2023',labels:['ready']}
+  const signed=evaluateMerge(mctx({pr,s0:[2023],trailers:new Set(['chat-926484#bwvk']),orders:new Set(['R-INC2023-eeeeeee-1']),comments:[ready('chat-926484#bwvk'),appr('R-INC2023-eeeeeee-1')]}))
+  expect(signed.reasons).toEqual([])
+  expect(signed.merge).toBe(true)
+  expect(evaluateMerge(mctx({pr,s0:[2023],orders:new Set(),comments:[ready('chat-926484#bwvk'),appr('R-INC2023-eeeeeee-1')]})).merge).toBe(false)
+  expect(evaluateMerge(mctx({pr,s0:[2023],orders:new Set(['R-INC2023-eeeeeee-1']),trailers:new Set(['codex-R-INC2023-eeeeeee-1']),comments:[ready('chat-926484#bwvk'),appr('R-INC2023-eeeeeee-1')]})).merge).toBe(false)
+  const v3=[cm(1,`Ready · Agent: chat-926484#bwvk\n---\nHead: ${H}`,5),cm(2,`Approve · Agent: lemma-2\n---\nHead: ${H}`,6)]
+  expect(evaluateMerge(mctx({pr,s0:[2023],orders:new Set(),comments:v3})).merge).toBe(true)
  })
  it('legacy N-items keep the v3 signals and ignore order verdicts',()=>{
   const pr={...mctx().pr,number:3000,title:'N256 legacy',body:'Agent: lemma-1 · Item: N256',labels:[]}

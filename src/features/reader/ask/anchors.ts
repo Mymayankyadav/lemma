@@ -4,7 +4,9 @@ import { CONTEXT_LIMIT, normaliseQuote, QUOTE_LIMIT, type Passage } from './mode
 
 export const passageSelector = '[data-reader-passage]';
 const boundaries = 'p,h1,h2,h3,h4,h5,h6,li,pre,th,td,summary,figcaption,.reader-block,.textLayer span';
-const ignored = 'button,input,textarea,select,[hidden],.reader-figure,.katex-html,[data-reader-passage-ignore]';
+const ignored = 'button,input,textarea,select,nav,[hidden],.reader-figure,.katex-html,' +
+  '.reader-mark-toolbar,.reader-mark-selection,.reader-support,.reader-message,.reader-search-answer,' +
+  '[data-reader-mark-ignore],[data-reader-passage-ignore]';
 
 type Part = { node: Text; start: number; end: number };
 

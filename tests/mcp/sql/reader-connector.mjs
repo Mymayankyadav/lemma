@@ -252,7 +252,8 @@ try {
   const reclaimed=await toolWrite(turnCommand('claim',renewed.version));
   assert.equal(reclaimed.generation,claimed.generation+1);
   assert.notEqual(reclaimed.claimId,claimed.claimId);
-  const replyData={...lease(reclaimed),answer:'The direction stays fixed: $Av=\\lambda v$.',
+  const replyData={...lease(reclaimed),
+    answer:String.raw`The direction stays fixed: $Av=\lambda v$. Spectral deflation subtracts $\lambda v v^\top$.`,
     refs:[{kind:'page',page:2},{kind:'section',section_id:first.id}],figure:figures.valid[0],check:{questions:[question()]}};
   await assert.rejects(toolWrite(turnCommand('reply',reclaimed.version,{...replyData,...lease(renewed)})),/expired or unavailable/);
   await assert.rejects(toolWrite(turnCommand('reply',reclaimed.version,{...replyData,refs:[{kind:'page',page:11}]})),/page reference/i);
@@ -273,10 +274,31 @@ try {
     [{source:'claude',tool:'study',summary:'reader_turns reply'}]);
   assert.deepEqual((await f.q('select table_name from public.action_changes where action_no=$1 order by seq',[answered.actionNo])).map(r=>r.table_name),
     ['reader_figures','reader_checks','reader_turns']);
+
+  const replySearch = [
+    ['spectral deflation', 'Spectral deflation'],
+    [String.raw`\lambda vv^{\top}`, String.raw`\lambda v v^\top`],
+  ];
+  const search = (owner, term, scope = null) => f.as(owner, () => f.q(`select hit_id, book_id, section_id, layer, kind, quote
+    from public.reader_search($1,$2,0,31)`, [term, scope]));
+  const assertReplySearch = async visible => {
+    for (const [term, expectedQuote] of replySearch) {
+      assert.deepEqual(await search(alice.owner, term), visible ? [{
+        hit_id: turnId, book_id: book, section_id: first.id, layer: 'original', kind: 'answer', quote: expectedQuote,
+      }] : [], term);
+    }
+  };
+  await assertReplySearch(true);
+  for (const [term] of replySearch) {
+    assert.deepEqual(await search(bob.owner, term), [], term);
+    assert.deepEqual(await search(bob.owner, term, book), [], term);
+  }
   const undone=await f.undo(alice.owner,answered.actionNo);
   assert.equal((await appRead(alice.owner))[0].state,'claimed');
+  await assertReplySearch(false);
   await f.undo(alice.owner,undone.as);
   assert.equal((await appRead(alice.owner))[0].answer,replyData.answer);
+  await assertReplySearch(true);
 
   await f.q("update public.reader_handoffs set expires_at=clock_timestamp()-interval '1 second' where id=$1",[handoff.id]);
   await assert.rejects(sqlConnector(handoff.code,{operation:'next'}),{code:'42501'});
@@ -341,6 +363,6 @@ try {
   await assert.rejects(service(()=>f.value('select public.reader_connector_access($1,$2) as value',[alice.owner,aliceHash])),{code:'42501'});
   await assert.rejects(sqlConnector(rotating.code,{operation:'next'}),{code:'42501'});
   await assert.rejects(sqlConnector(rotating.code,{operation:'next'},alice.owner,hash(await secret(alice.owner))),{code:'42501'});
-  console.log('PASS reader grants, owner checks, limits, all reads and edits, expiry and scripted ask/next/claim/reply/undo');
+  console.log('PASS reader grants, owner checks, limits, all reads and edits, expiry, and scripted read-along with search, undo and redo');
   if(f.db.native)console.log('PASS independent PostgreSQL races for claims, deletion and credential rotation');
 } finally {await f.db.close();}

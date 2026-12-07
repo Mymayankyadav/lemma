@@ -1,0 +1,62 @@
+import {useQuery} from '@tanstack/react-query';
+import {authGeneration, authOwner} from '../../../data/authBoundary';
+import {useHome, useSettings} from '../../../data/hooks';
+import {readDailyLife} from '../../../data/life/daily';
+import {activityWindow, exampleActivity, type ActivityItem} from '../../../data/life/feed';
+import {getMode} from '../../../data/mode';
+import {getStudyApi} from '../../../data/study';
+import {ownerZone} from '../../../lib/format';
+import {briefDates, briefRules, type BriefPeriod} from './rules';
+
+async function activity(demo: boolean, start: string, end: string, firstDay: string, endDay: string): Promise<ActivityItem[]> {
+  if (demo) return exampleActivity();
+  const db = (await import('../../../data/live/client')).liveClient();
+  const items: ActivityItem[] = [];
+  for (let offset = 0; ; offset += 100) {
+    const {data, error} = await db.from('life_activity_index_v')
+      .select('id,kind,title,summary,occurred_at,schedule_precision,schedule_date,source_kind,source_label')
+      .in('kind', ['delivery','order','seminar','deadline']).eq('dismissed', false)
+      .or(activityWindow(start, end, firstDay, endDay)).order('occurred_at').order('id')
+      .range(offset, offset + 99);
+    if (error) throw new Error('Life activity could not be loaded.');
+    const page: ActivityItem[] = (data ?? []).map(row => ({
+      id: row.id, kind: row.kind, title: row.title, summary: row.summary, occurred_at: row.occurred_at,
+      source: row.source_label ? {label: row.source_label, kind: row.source_kind} : null,
+      schedule_precision: row.schedule_precision, schedule_date: row.schedule_date,
+    }));
+    items.push(...page);
+    if (page.length < 100) return items;
+  }
+}
+
+export function useLifeBrief(period: BriefPeriod) {
+  const settings = useSettings();
+  const home = useHome();
+  const demo = getMode() === 'demo';
+  const zone = ownerZone(settings.data);
+  const now = new Date();
+  const {today, first, studyFirst, studyDays, range, studyRange, activityEnd, activityEndDay} = briefDates(now, zone, period);
+  const result = useQuery({
+    queryKey: ['life-brief', demo, authOwner(), authGeneration(), period, today, zone],
+    enabled: demo || settings.isSuccess,
+    queryFn: async () => {
+      const study = getStudyApi();
+      const [entries, blocks, rows, daily] = await Promise.all([
+        study.listStudyEntries(studyRange), study.listCalendarBlocks(range),
+        activity(demo, range.start, activityEnd, first, activityEndDay), readDailyLife(demo, studyFirst, studyDays),
+      ]);
+      return {period, zone, entries, blocks, rows,
+        daily: demo && period === 'morning' ? daily.map(row => row.day === today ? {...row, screen: null} : row) : daily};
+    },
+  });
+  return {
+    brief: result.data && home.data ? briefRules({...result.data, now, due: home.data.due}) : null,
+    failed: result.isError || home.isError || settings.isError,
+    zone,
+    reload: () => {
+      if (home.isError) void home.refetch();
+      if (settings.isError) void settings.refetch();
+      else void result.refetch();
+    },
+  };
+}

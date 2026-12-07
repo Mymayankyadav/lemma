@@ -7,7 +7,7 @@ import { MathText } from '../../../ui/MathText';
 import { LAYER_TITLE, sectionPath, type ReadingSection, type SectionIndex } from '../shared/readingModel';
 import { originalCitation, passageKey, POLL_MS, QUESTION_LIMIT, type Passage, type PassageTurn } from './model';
 import type { EditPassage } from './PassageEditor';
-import QuickCheck from './QuickCheck';
+import PassageQuickCheck from './QuickCheck';
 import { readAttachment } from './readerApi';
 import type { PassageAsk } from './usePassageAsk';
 
@@ -27,7 +27,7 @@ function Attachments({ owner, book, section, turn }: AnswerProps) {
     {figure && <figure className="reader-answer-figure"><ReaderFigure spec={figure.spec}/>
       {figure.caption && <figcaption>{figure.caption}</figcaption>}
     </figure>}
-    {check && <QuickCheck owner={owner} book={book} id={check.id} questions={check.questions}/>}
+    {check && <PassageQuickCheck key={check.id} owner={owner} check={check}/>}
   </>;
 }
 

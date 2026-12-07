@@ -10,7 +10,7 @@ import { hiddenAmount, maskMoney, moneyDate, moneyText, spendingCeilingText } fr
 import { Grade } from './components';
 import './money.css';
 
-export function MoneyTodayCard({ card }: { card: TodayCardModel }) {
+export function MoneyTodayCard({card, embedded = false}: {card: TodayCardModel; embedded?: boolean}) {
   const locked = useMoneyLocked();
   const [revealed, setRevealed] = useState(false);
   // N302: amounts shown with the passkey stay shown here too until the app is left.
@@ -32,7 +32,8 @@ export function MoneyTodayCard({ card }: { card: TodayCardModel }) {
   const allowance = usable(card.todayAllowance), safe = usable(card.safeToSpend);
   const fact = allowance ?? safe ?? usable(card.availableNow);
   const urgent = card.urgent;
-  return <section className="v7-card money-today-card" aria-label="Money">
+  const Container = embedded ? 'div' : 'section';
+  return <Container className={embedded ? 'money-today-card' : 'v7-card money-today-card'} aria-label={embedded ? undefined : 'Money'}>
     <Link to="/money" className="money-today-link" data-v7-state="row"><IndianRupee aria-hidden="true"/><strong>Money</strong><ChevronRight aria-hidden="true"/></Link>
     {!locked && fact && <div className="money-today-amount">
       {hidden ? <button type="button" className="money-today-reveal money-number" data-v7-state="button" onClick={show} aria-label="Amount hidden. Double-tap to show">{hiddenAmount} <span>Show</span></button>
@@ -41,7 +42,7 @@ export function MoneyTodayCard({ card }: { card: TodayCardModel }) {
     </div>}
     {!locked && allowance && safe && card.horizonOn && <p className="money-meta">{hidden ? hiddenAmount : spendingCeilingText(safe.value)} until {moneyDate(card.horizonOn)}</p>}
     {!locked && urgent && <p className="money-today-due"><CalendarClock aria-hidden="true"/>{hidden ? maskMoney(urgent.label) : urgent.label} {hidden ? hiddenAmount : moneyText(Math.abs(urgent.amountMinor))} · {moneyDate(urgent.dueOn)}</p>}
-  </section>;
+  </Container>;
 }
 
 export default MoneyTodayCard;

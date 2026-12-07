@@ -1,16 +1,20 @@
 import type {Page} from '@playwright/test'
 
-export async function prepareLiveTutor(page:Page,released=true){
+export async function prepareLiveTutor(page:Page,released=true,deviceSession?:{id:string;setupZone?:string}){
  const owner='11111111-1111-4111-8111-111111111111',projectId='22222222-2222-4222-8222-222222222222'
  const cpId='33333333-3333-4333-8333-333333333333',subjectId='44444444-4444-4444-8444-444444444444'
  const proposalId='55555555-5555-4555-8555-555555555555',threadId='66666666-6666-4666-8666-666666666666'
  const user={id:owner,email:'learner@example.invalid',aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}}
  const expires=Math.floor(Date.now()/1000)+3600
  const encode=(value:unknown)=>Buffer.from(JSON.stringify(value)).toString('base64url')
- const token=[encode({alg:'HS256',typ:'JWT'}),encode({sub:owner,role:'authenticated',aud:'authenticated',exp:expires}),'fixture'].join('.')
- await page.addInitScript(({user,token,expires})=>{
+ const token=[encode({alg:'HS256',typ:'JWT'}),encode({sub:owner,role:'authenticated',aud:'authenticated',exp:expires,
+  ...(deviceSession?{session_id:deviceSession.id}:{})}),'fixture'].join('.')
+ await page.addInitScript(({user,token,expires,deviceSession})=>{
   localStorage.setItem('sb-yemqnhnztlbyxmjxidis-auth-token',JSON.stringify({user,access_token:token,token_type:'bearer',expires_at:expires,expires_in:3600,refresh_token:'local-fixture'}))
- },{user,token,expires})
+  if(deviceSession)localStorage.setItem('lemma:device-setup',JSON.stringify([
+   user.id,deviceSession.id,deviceSession.setupZone??Intl.DateTimeFormat().resolvedOptions().timeZone,
+  ]))
+ },{user,token,expires,deviceSession})
  const project={id:projectId,user_id:owner,subject_id:subjectId,slug:'logic',title:'Logic',goal:'Study implications',style:'socratic',status:'active'}
  const cp={id:cpId,user_id:owner,project_id:projectId,code:'CP1',position:10,title:'Implications',objective:'Prove the converse.',
   criterion:'Give a proof.',steps:['Review the claim.'],status:'not_started',current_step:0}

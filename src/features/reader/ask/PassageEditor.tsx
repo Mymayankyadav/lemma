@@ -30,7 +30,8 @@ export default function PassageEditor({ edit, owner, book, projectSlug, onSave }
         const value = back.trim();
         const operationId = pending.current?.note === value ? pending.current.operationId : crypto.randomUUID();
         pending.current = { note: value, operationId };
-        await savePassageMark(book, edit.passage, operationId, value);
+        await savePassageMark(owner, book, edit.passage, operationId, value);
+        void client.invalidateQueries({ queryKey: ['reader-marks', owner, book] });
         onSave('Note saved to this passage.');
       } else {
         await savePassageCard(owner, { projectSlug: projectSlug!, front: front.trim(), back: back.trim(), type: 'basic', kind: 'other' });

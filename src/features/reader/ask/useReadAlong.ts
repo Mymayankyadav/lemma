@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authOwner, authSignedOut } from '../../../data/authBoundary';
 import { LemmaError } from '../../../data/api';
-import { reader } from '../../../data/reader';
 import { refreshClaudePreparation } from '../library/claudePreparation';
 import { POLL_MS, readAlongLink } from './model';
-import { connectorReaderAllowed, enableConnectorReader, handoffCommand, readActivity, type ActivityRow, type Handoff } from './readerApi';
+import { connectorReaderAllowed, enableConnectorReader, handoffCommand, readActivity, undoReadAlong, type ActivityRow, type Handoff } from './readerApi';
 
 const HANDOFF_WINDOW_MS = 600_000;
 type SavedHandoff = { operationId: string; start?: { id: string; at: string; expiresAt: string } };
@@ -159,7 +158,7 @@ export function useReadAlong(owner: string, book: string) {
     setUndoing(action);
     setError('');
     try {
-      await reader.undo(action);
+      await undoReadAlong(owner, action);
       await client.cancelQueries({ queryKey: activityKey, exact: true });
       client.setQueryData<ActivityRow[]>(activityKey, rows => rows?.filter(row => row.action_no !== action));
       await Promise.all([

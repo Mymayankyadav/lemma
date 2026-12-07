@@ -36,6 +36,17 @@ describe('passage anchors', () => {
     expect(quotedRange(pane, capture.anchor)).toBeNull();
   });
 
+  it('keeps tool and progress copy out of an Original passage and its context', () => {
+    const { pane, root } = mount('original', '<nav>Open search</nav><p class="reader-mark-toolbar">Add note</p>' +
+      '<p>First proof.</p><p class="reader-message">Reading progress could not sync</p>' +
+      '<p>Second proof.</p><p data-reader-passage-ignore>Written by Claude</p>');
+    const range = document.createRange();
+    range.selectNodeContents(pane);
+    expect(selectedPassage(root, range, 'section')?.anchor).toEqual({
+      exact: 'First proof. Second proof.', prefix: '', suffix: '', start: 0, end: 26,
+    });
+  });
+
   it('bounds the quote and context while keeping the full selection and its Unicode endpoint', () => {
     const before = 'p'.repeat(75), excerpt = '🌱'.repeat(550);
     const { pane, root } = mount('crash', `<p>${before} ${excerpt} after</p>`);

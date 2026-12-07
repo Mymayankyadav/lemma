@@ -1,6 +1,5 @@
 .reader-passage-actions,
 .reader-passage-notice {
-  position: fixed;
   z-index: 3;
   inset: auto 12px calc(78px + env(safe-area-inset-bottom)) 12px;
   width: fit-content;
@@ -37,7 +36,6 @@
 
 .reader-passage-notice { padding: 8px 14px; pointer-events: none; }
 .reader-dialog .reader-passage-actions { inset-block-end: calc(12px + env(safe-area-inset-bottom)); }
-::highlight(lemma-reader-passage) { background: color-mix(in srgb, #f2ba38 42%, transparent); }
 
 .reader-ask-aside {
   display: flex;
@@ -99,7 +97,7 @@
 .reader-answer-actions .reader-control { background: var(--v7-role-selection-subtle); color: var(--reader-active); }
 
 .reader-thread-list { margin-top: 8px; color: var(--reader-muted); }
-.reader-thread-list summary, .reader-inline-check summary { align-content: center; min-height: var(--v7-touch); cursor: pointer; }
+.reader-thread-list summary { align-content: center; min-height: var(--v7-touch); cursor: pointer; }
 .reader-thread-list button { justify-content: start; width: 100%; text-align: start; overflow-wrap: anywhere; }
 
 .reader-ask-compose {
@@ -113,7 +111,7 @@
 }
 
 .reader-dialog .reader-ask-compose { padding: var(--v7-space-3) 0 0; }
-.reader-frame :is(.reader-passage-editor, .reader-quick-question, .reader-ask-compose) :is(textarea, input:not([type])) {
+.reader-frame :is(.reader-passage-editor, .reader-ask-compose) textarea {
   width: 100%;
   min-height: var(--v7-touch);
   padding: 8px 12px;
@@ -146,7 +144,7 @@
   content: '';
 }
 
-.reader-following, .reader-inline-check {
+.reader-following {
   padding: 4px 12px;
   border: 1px solid var(--reader-rule);
   border-radius: var(--v7-radius-2);
@@ -161,9 +159,6 @@
 .reader-frame .reader-stop-sharing { background: transparent; color: var(--reader-text); border: 1px solid var(--reader-rule); }
 .reader-passage-editor label { display: grid; gap: 4px; }
 .reader-passage-editor textarea { resize: vertical; }
-.reader-quick-question { margin-block: 8px; }
-.reader-quick-question fieldset { min-width: 0; border: 0; padding: 0; }
-.reader-quick-question legend { font-weight: 650; }
-.reader-check-option { display: flex; align-items: center; gap: 8px; min-height: var(--v7-touch); }
-.reader-check-option input { flex: none; }
-.reader-check-feedback { padding: 8px 0; }
+.reader-turn .reader-plan-check { min-width: 0; padding: 12px; }
+.reader-turn .reader-plan-check h2 { margin: 0; font-size: var(--v7-type-subhead); }
+.reader-turn .reader-plan-question fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }

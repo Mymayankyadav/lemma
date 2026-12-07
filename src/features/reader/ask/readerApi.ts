@@ -4,8 +4,7 @@ import { authGeneration, authOwner, authSignedOut } from '../../../data/authBoun
 import { deviceSessionId, readDeviceSession } from '../../../data/deviceSession';
 import { supabasePublishableKey, supabaseUrl } from '../../../data/env';
 import { liveClient } from '../../../data/live/client';
-import type { ReaderCheck, ReaderFigure, ReaderMark, ReaderReceipt } from '../../../data/reader';
-import type { PreparationLayer, PreparationSection } from '../library/claudePreparation';
+import type { ReaderCheck, ReaderCheckAnswer, ReaderCommand, ReaderFigure, ReaderReceipt } from '../../../data/reader';
 import type { AskCommand, AskIntent, PassageTurn } from './model';
 
 export type HandoffState = 'waiting' | 'listening' | 'stopped' | 'expired';
@@ -19,11 +18,27 @@ export type ActivityRow = {
   page: string | null; actions: { created_at: string };
 };
 
-// New connector RPCs and projections are local to the Reader feature. As in
-// the existing Reader client, pin each request to the verified signed-in session.
-async function clientFor(owner: string) {
+export function readerIdentity(owner: string) {
   const generation = authGeneration();
   const started = readDeviceSession();
+  function verify() {
+    const current = authGeneration();
+    const currentOwner = authOwner();
+    const restored = generation === 0 && current === 1 && currentOwner === owner && started !== null;
+    const saved = readDeviceSession();
+    if (authSignedOut() || (currentOwner !== null && currentOwner !== owner) ||
+        (generation !== current && !restored) || (saved && saved.ownerId !== owner) ||
+        (started && (started.ownerId !== owner || saved?.sessionId !== started.sessionId))) {
+      throw new LemmaError('auth', 'The signed-in account changed.');
+    }
+  }
+  return { started, key: JSON.stringify([owner, started?.sessionId]), verify };
+}
+
+// As in the existing Reader client, pin each request to the verified session.
+async function clientFor(owner: string) {
+  const identity = readerIdentity(owner);
+  identity.verify();
   const { data: { session }, error } = await liveClient().auth.getSession();
   if (error || !session || session.user.id !== owner || !supabaseUrl || !supabasePublishableKey) {
     throw new LemmaError('auth', 'Sign in to use Ask the book.');
@@ -31,13 +46,9 @@ async function clientFor(owner: string) {
   const token = session.access_token;
   const sessionId = deviceSessionId(token, owner);
   function verify() {
-    const current = authGeneration();
-    const currentOwner = authOwner();
-    const restored = generation === 0 && current === 1 && currentOwner === owner;
+    identity.verify();
     const saved = readDeviceSession();
-    if (authSignedOut() || (currentOwner !== null && currentOwner !== owner) ||
-        (generation !== current && !restored) ||
-        ((started || saved) && (saved?.ownerId !== owner || saved.sessionId !== sessionId))) {
+    if ((identity.started || saved) && (saved?.ownerId !== owner || saved.sessionId !== sessionId)) {
       throw new LemmaError('auth', 'The signed-in account changed.');
     }
   }
@@ -51,7 +62,9 @@ async function clientFor(owner: string) {
     if (response.error) {
       const { code = '', message } = response.error;
       if (code === '42501' || code === 'PGRST301') throw new LemmaError('auth', message);
-      if (code === '22023') throw new LemmaError('invalid', message);
+      if (code === 'P0002') throw new LemmaError('not_found', message);
+      if (code === '23505' || code === '40001') throw new LemmaError('conflict', message);
+      if (/^(22|23)/.test(code)) throw new LemmaError('invalid', message);
       throw new LemmaError('server', message);
     }
     return response.data as T;
@@ -80,16 +93,27 @@ export async function readAttachment(owner: string, book: string, section: strin
   const [figure, check] = await Promise.all([
     figureId ? db.from('reader_figures').select('id,spec,caption').eq('user_id', owner).eq('source_id', book)
       .eq('section_id', section).eq('id', figureId).abortSignal(signal).maybeSingle().then(data<Pick<ReaderFigure, 'id' | 'spec' | 'caption'> | null>) : null,
-    checkId ? db.from('reader_checks').select('id,questions').eq('user_id', owner).eq('source_id', book)
-      .eq('section_id', section).eq('id', checkId).abortSignal(signal).maybeSingle().then(data<Pick<ReaderCheck, 'id' | 'questions'> | null>) : null,
+    checkId ? db.from('reader_checks').select('id,source_id,section_id,plan_id,block_id,version,questions')
+      .eq('user_id', owner).eq('source_id', book).eq('section_id', section).eq('id', checkId)
+      .abortSignal(signal).maybeSingle().then(data<ReaderCheck | null>) : null,
   ]);
   return { figure, check };
 }
 
-export async function readHighlights(owner: string, book: string, section: string, signal: AbortSignal) {
+export async function readCheckAnswers(owner: string, book: string, check: string, signal: AbortSignal) {
   const { db, data } = await clientFor(owner);
-  return data<ReaderMark[]>(await db.from('reader_marks').select('id,source_id,section_id,version,layer,anchor,colour,kind,note')
-    .eq('user_id', owner).eq('source_id', book).eq('section_id', section).eq('kind', 'highlight').abortSignal(signal));
+  return data<ReaderCheckAnswer[]>(await db.from('reader_check_answers').select('id,source_id,version,check_id,question_id,answer')
+    .eq('user_id', owner).eq('source_id', book).eq('check_id', check).abortSignal(signal));
+}
+
+export async function writeReaderCommand(owner: string, command: ReaderCommand) {
+  const { db, data } = await clientFor(owner);
+  return data<ReaderReceipt>(await db.rpc('reader_command', { p: { ...command, schemaVersion: 1 } }));
+}
+
+export async function undoReadAlong(owner: string, action: number) {
+  const { db, data } = await clientFor(owner);
+  data(await db.rpc('undo_action', { p_user: owner, p_no: action }));
 }
 
 export async function askTurn(owner: string, command: AskCommand, intent: AskIntent): Promise<number> {
@@ -121,28 +145,6 @@ export async function readActivity(owner: string, book: string, startedAt: strin
     .in('table_name', ['reader_layers', 'reader_turns', 'reader_figures', 'reader_checks', 'reader_plans'])
     .or(`new->>source_id.eq.${book},old->>source_id.eq.${book}`)
     .order('action_no', { ascending: false }).order('seq').limit(60).abortSignal(signal));
-}
-
-export async function readPreparation(owner: string, book: string, signal: AbortSignal) {
-  const { db, data } = await clientFor(owner);
-  const page = 250;
-  const sections: PreparationSection[] = [], layers: PreparationLayer[] = [];
-  let moreSections = true, moreLayers = true;
-  for (let offset = 0; moreSections || moreLayers; offset += page) {
-    const [s, l]: [PreparationSection[], PreparationLayer[]] = await Promise.all([
-      moreSections ? db.from('reader_sections').select('id,parent_id,kind').eq('user_id', owner).eq('source_id', book)
-        .eq('active', true).order('ord').order('id').range(offset, offset + page - 1).abortSignal(signal)
-        .then(data<PreparationSection[]>) : [],
-      moreLayers ? db.from('reader_layers').select('section_id,layer').eq('user_id', owner).eq('source_id', book)
-        .eq('author', 'claude').eq('cleared', false).eq('stale', false).order('id').range(offset, offset + page - 1)
-        .abortSignal(signal).then(data<PreparationLayer[]>) : [],
-    ]);
-    sections.push(...s);
-    layers.push(...l);
-    moreSections = s.length === page;
-    moreLayers = l.length === page;
-  }
-  return { sections, layers };
 }
 
 export async function connectorReaderAllowed(owner: string) {

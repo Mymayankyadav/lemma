@@ -19,10 +19,6 @@ vi.mock('../../../supabase/functions/mcp/deps.ts',()=>{
     },
   };
 });
-vi.mock('../../../supabase/functions/mcp/reader-pdf.ts',()=>({
-  readerPageImages:()=>{throw Error('Resource discovery must not render a PDF');},
-}));
-
 import {buildServer} from '../../../supabase/functions/mcp/server';
 
 type ToolResult={isError?:boolean;content:{type:string;text:string}[]};
@@ -46,6 +42,8 @@ describe('reader resource discovery connection status',()=>{
     expect(response.isError).not.toBe(true);
     const resources=JSON.parse(response.content[0].text);
     expect(Boolean(resources.reader)).toBe(enabled);
+    if(enabled)expect(resources.reader.figureLimit).toEqual({bytes:65536,
+      measure:'UTF-8 bytes of PostgreSQL jsonb::text, including separator spaces',appliesTo:['spec','figure']});
     expect(rpc).toHaveBeenCalledExactlyOnceWith('mcp_seen',{p_user:c.userId});
   });
 

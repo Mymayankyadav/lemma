@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { authGeneration, onAccountChange } from '../../data/authBoundary';
+import { subscribeDeviceSession } from '../../data/deviceSession';
 import { setMoneyCaptureText } from '../../data/money/capture';
 import { isFlagOn } from '../../flags';
-import { MONEY_SHARE_RECEIVED, holdMoneyShare, holdSharedSources, takeMoneyShare } from '../../platform/share';
+import { MONEY_SHARE_RECEIVED, bindShareSession, holdMoneyShare, holdSharedSources, isSharedMoneyFile, isSharedStudyFile, takeMoneyShare } from '../../platform/share';
 import { Button } from '../../ui/v7/components';
 import { MoneyEmpty, MoneyLink, ShowAmounts, useMoneyPrivacy } from './components';
 import { SelectField } from './forms';
@@ -15,23 +15,23 @@ export function MoneyShareChoice() {
   const [files, setFiles] = useState<File[]>([]);
   const [selected, setSelected] = useState(0);
   const [suggestion, setSuggestion] = useState<MoneySharePurpose>('unknown');
-  const [ownerEpoch] = useState(authGeneration);
+  const [isCurrent] = useState(bindShareSession);
   const { hidden } = useMoneyPrivacy();
   const navigate = useNavigate();
   useEffect(() => {
     function receive() {
-      if (authGeneration() !== ownerEpoch) return;
+      if (!isCurrent()) return;
       const incoming = takeMoneyShare();
-      if (incoming.length) setFiles(existing => [...existing, ...incoming].slice(0, 10));
+      if (incoming.length) setFiles(existing => [...existing, ...incoming]);
     }
-    const unsubscribe = onAccountChange(() => setFiles([]));
+    const unsubscribe = subscribeDeviceSession(() => { if (!isCurrent()) setFiles([]); });
     window.addEventListener(MONEY_SHARE_RECEIVED, receive);
     receive();
     return () => {
       unsubscribe();
       window.removeEventListener(MONEY_SHARE_RECEIVED, receive);
     };
-  }, [ownerEpoch]);
+  }, [isCurrent]);
   const file = files[selected];
   useEffect(() => {
     const controller = new AbortController();
@@ -39,21 +39,22 @@ export function MoneyShareChoice() {
     if (file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) {
       void (async () => {
         const [{ readMoneyPdfFirstPage }, bytes] = await Promise.all([import('./pdfStatement'), file.arrayBuffer()]);
-        if (controller.signal.aborted || authGeneration() !== ownerEpoch) return;
+        if (controller.signal.aborted || !isCurrent()) return;
         const firstPage = await readMoneyPdfFirstPage(bytes, controller.signal);
-        if (!controller.signal.aborted && authGeneration() === ownerEpoch) setSuggestion(inferMoneySharePurpose(file.name, file.type, firstPage));
+        if (!controller.signal.aborted && isCurrent()) setSuggestion(inferMoneySharePurpose(file.name, file.type, firstPage));
       })().catch(() => undefined);
     }
     return () => controller.abort();
-  }, [file, ownerEpoch]);
-  if (!file || authGeneration() !== ownerEpoch) {
+  }, [file, isCurrent]);
+  if (!file || !isCurrent()) {
     return <MoneyEmpty title="No shared file waiting" action={<MoneyLink to="/money/import">Choose a statement</MoneyLink>}/>;
   }
-  const study = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  const study = isSharedStudyFile(file.name, file.type);
+  const money = isSharedMoneyFile(file.name, file.type);
   const picture = /^image\/(?:jpeg|png|webp)$/.test(file.type) || /\.(?:jpe?g|png|webp)$/i.test(file.name);
   const workbook = /\.(?:xls|xlsx)$/i.test(file.name) || /^application\/(?:vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)$/.test(file.type);
   function choose(route: MoneyImportRoute | '/projects/new') {
-    if (authGeneration() !== ownerEpoch) { setFiles([]); return; }
+    if (!isCurrent()) { setFiles([]); return; }
     const remaining = files.filter((_, index) => index !== selected);
     if (remaining.length) holdMoneyShare(remaining);
     if (route === '/projects/new') holdSharedSources([file]);
@@ -63,7 +64,7 @@ export function MoneyShareChoice() {
     }
     setFiles([]);
     setSelected(0);
-    if (authGeneration() === ownerEpoch) navigate(route);
+    if (isCurrent()) navigate(route);
   }
   return <section className="v7-card money-stack">
     <h2 className="v7-card-title">Where should this file go?</h2>
@@ -72,7 +73,7 @@ export function MoneyShareChoice() {
       {files.map((item, index) => <option key={index} value={index}>{hidden ? `File ${index + 1}` : item.name}</option>)}
     </SelectField> : <p className="money-meta">{hidden ? 'Shared file' : file.name}</p>}
     {workbook && <p role="status">Export this spreadsheet as CSV, or share the bank’s selectable PDF. Money can review those formats directly.</p>}
-    {!picture && !workbook && <><Button variant={suggestion === 'bank' ? 'primary' : 'secondary'} onClick={() => choose('/money/import')}>Bank or card statement{suggestion === 'bank' ? ' · suggested' : ''}</Button>
+    {money && !picture && !workbook && <><Button variant={suggestion === 'bank' ? 'primary' : 'secondary'} onClick={() => choose('/money/import')}>Bank or card statement{suggestion === 'bank' ? ' · suggested' : ''}</Button>
       {isFlagOn('moneyInvest') && <Button variant={suggestion === 'investment' ? 'primary' : 'secondary'} onClick={() => choose('/money/invest/import')}>Investment statement or tradebook{suggestion === 'investment' ? ' · suggested' : ''}</Button>}</>}
     {picture && <><Button variant="primary" onClick={() => choose('/money/receipt')}>Review receipt</Button>
       <Button onClick={() => choose('/money/ask')}>Should I buy this?</Button></>}

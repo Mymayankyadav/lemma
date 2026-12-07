@@ -57,7 +57,7 @@ function inlineText(inlines: ReaderInline[]): string {
   }).join('');
 }
 
-function* textParts(blocks: ReaderBlock[]) {
+export function* textParts(blocks: ReaderBlock[]) {
   const stack: {block: ReaderBlock; caption?: string}[] = blocks.map(block => ({block})).reverse();
   while (stack.length) {
     const {block, caption} = stack.pop()!;
