@@ -33,21 +33,10 @@ The listening deadline is fixed at the first connection. Writing generated conte
 
 - Hosted `node tests/mcp/smoke.mjs` requires deployment of this head and `MCP_URL`.
 
-### Remaining release gap
+### Storage-size contract (Control, 7 December 2026)
 
-OS-L29's `reader_figures_spec_check` measures PostgreSQL's formatted JSONB. The renderer-valid figure in `node tests/mcp/sql/reader-figure-storage-limit.mjs` takes 65,353 compact UTF-8 bytes and 66,122 formatted bytes. The existing check rejects it.
+Control's 04:56 UTC clarification defines the connector's figure limit, including figures attached to read-along replies, as `octet_length(spec::text)` for the stored PostgreSQL `jsonb` value. The limit is 65,536 bytes. The inherited `reader_figures_spec_check` stays in place, and no Owner migration is required for this task.
 
-OS-L29 has merged, so replacing this check requires an Owner `rules:` migration. The forward change removes formatting spaces outside JSON strings before counting bytes and preserves the stored figure. [Migration rules](../../AGENTS.md#safety)
+This continuation adds validation before either write and boundary regressions for 65,536 stored bytes and a clean field-specific refusal at 65,537. The original figure fixture is 65,353 compact UTF-8 bytes but 66,122 stored JSONB text bytes, so the clarified contract requires refusing it before a database write.
 
-```sql
-alter table public.reader_figures
-  drop constraint reader_figures_spec_check,
-  add constraint reader_figures_spec_check check (
-    jsonb_typeof(spec) = 'object'
-    and octet_length(
-      regexp_replace(spec::text, $figure_json$("(?:[^"\\]|\\.)*")| +$figure_json$, E'\\1', 'g')
-    ) <= 65536
-  );
-```
-
-The regression checks direct creation for the original fixture and a 65,536-byte figure containing quoted text, a backslash, spaces and a multibyte character. It also attaches the 65,536-byte figure to a claimed read-along reply and verifies the stored figure, answer and references as the signed-in owner. The connector refuses a 65,537-byte figure before calling the database on both paths, and the database rejects the same oversized figure independently. Applying the migration in both disposable databases also preserved every field of a figure saved before the constraint replacement.
+A compact-JSON size limit would require an Owner migration after the beta. The earlier proposed constraint replacement and migration wait are superseded by this clarification.
