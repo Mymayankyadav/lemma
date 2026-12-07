@@ -15,32 +15,43 @@ begin
   if revocation.grant_id is null and revocation.confirmed_at is not null and
     lemma_life.site_access_restored(p_owner,revocation.origin,revocation.revoked_at) then return; end if;
 
-  insert into lemma_life.site_access_revoke_deliveries(user_id,operation_id,phone_id)
-    select p_owner,p_id,d.id from public.app_devices d join public.life_device_keys k
+  insert into lemma_life.site_access_revoke_deliveries(user_id,operation_id,phone_id,device_key_id)
+    select p_owner,p_id,d.id,k.id from public.app_devices d join public.life_device_keys k
       on (k.user_id,k.app_device_id) = (d.user_id,d.id)
     where d.user_id = p_owner and d.platform = 'android' and k.purpose = 'device' and k.revoked_at is null
       and (revocation.grant_id is null or d.id = revocation.phone_id)
-    on conflict (user_id,operation_id,phone_id) do nothing;
+    on conflict (user_id,operation_id,device_key_id) do nothing;
+  -- Retired keys no longer authorize any work. Preserve that fact separately
+  -- from signed acknowledgements, and require a new delivery after re-enrollment.
+  update lemma_life.site_access_revoke_deliveries retired set retired_at = clock_timestamp()
+    where (retired.user_id,retired.operation_id) = (p_owner,p_id) and retired.retired_at is null
+      and not exists (select 1 from public.life_device_keys k join public.app_devices d on (d.user_id,d.id) = (k.user_id,k.app_device_id)
+        where (k.user_id,k.id,k.app_device_id,k.purpose) = (p_owner,retired.device_key_id,retired.phone_id,'device')
+          and k.revoked_at is null and d.platform = 'android');
   if exists (select 1 from lemma_life.site_access_revoke_deliveries d
-    where (d.user_id,d.operation_id) = (p_owner,p_id) and d.confirmed_at is null) then
+    where (d.user_id,d.operation_id) = (p_owner,p_id) and d.confirmed_at is null and d.retired_at is null) then
     update lemma_life.site_access_revocations set confirmed_at = null where (user_id,id) = (p_owner,p_id);
+  elsif exists (select 1 from lemma_life.site_access_revoke_deliveries d where (d.user_id,d.operation_id) = (p_owner,p_id)) then
+    update lemma_life.site_access_revocations r set confirmed_at = (select max(greatest(d.confirmed_at,d.retired_at))
+      from lemma_life.site_access_revoke_deliveries d where (d.user_id,d.operation_id) = (p_owner,p_id))
+      where (r.user_id,r.id) = (p_owner,p_id);
   end if;
   target := case when revocation.grant_id is not null then jsonb_build_object('kind','grant','grant_id',revocation.grant_id)
     else jsonb_build_object('kind','installed','origin',revocation.origin) end;
   for delivery in select d.* from lemma_life.site_access_revoke_deliveries d
-    where (d.user_id,d.operation_id) = (p_owner,p_id) and d.confirmed_at is null for no key update
+    where (d.user_id,d.operation_id) = (p_owner,p_id) and d.confirmed_at is null and d.retired_at is null for no key update
   loop
     if exists (select 1 from public.life_device_commands c join public.life_device_keys k
       on (k.user_id,k.id) = (c.user_id,c.device_key_id)
       where (c.user_id,c.id,c.generation) = (p_owner,delivery.command_id,policy.generation)
         and c.status in ('queued','claimed') and c.expires_at > clock_timestamp() and k.revoked_at is null) then continue; end if;
     perform 1 from public.life_device_keys k join public.app_devices d on (d.user_id,d.id) = (k.user_id,k.app_device_id)
-      where (k.user_id,k.app_device_id,k.purpose) = (p_owner,delivery.phone_id,'device') and k.revoked_at is null
+      where (k.user_id,k.app_device_id,k.purpose,k.id) = (p_owner,delivery.phone_id,'device',delivery.device_key_id) and k.revoked_at is null
         and d.platform = 'android' for share of k;
     if not found then continue; end if;
     now_at := clock_timestamp(); command := gen_random_uuid();
     update lemma_life.site_access_revoke_deliveries set command_id = command
-      where (user_id,operation_id,phone_id) = (p_owner,p_id,delivery.phone_id);
+      where (user_id,operation_id,device_key_id) = (p_owner,p_id,delivery.device_key_id);
     -- Sessionless OS-L18 carrier. The sidecar projects the v2 wire kind.
     insert into public.life_device_commands(user_id,id,device_id,generation,correlation_id,protocol_version,kind,args,issued_at,expires_at)
       values (p_owner,command,delivery.phone_id,policy.generation,p_id::text,1,'attach',
@@ -107,7 +118,12 @@ declare
   owner_id uuid := lemma_life.require_owner(p_expected_owner);
   sites jsonb;
   phone uuid;
+  pending uuid;
 begin
+  for pending in select r.id from lemma_life.site_access_revocations r where r.user_id = owner_id and r.confirmed_at is null
+  loop
+    perform lemma_life.queue_site_access_revoke(owner_id,pending);
+  end loop;
   for phone in select d.id from public.app_devices d where d.user_id = owner_id and d.platform = 'android'
   loop
     perform lemma_life.queue_site_access_sync(owner_id,phone);

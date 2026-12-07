@@ -120,9 +120,11 @@ begin
       values (p_sync.user_id,p_sync.phone_id,item->>'origin',item->>'level',(item->>'since')::timestamptz,p_completed_at,p_sync.defaults_revision);
   end loop;
   -- The signed snapshot is the phone's complete active store. Omitted session
-  -- grants have ended; omission only tightens and retains the original proof.
+  -- grants have ended. Its request time fences omissions: a delayed inventory
+  -- cannot revoke a grant that reached Core after the inventory was queued.
   update public.life_site_grants g set revoked_at = greatest(g.granted_at,p_completed_at),revoked_from = 'phone'
     where (g.user_id,g.phone_id) = (p_sync.user_id,p_sync.phone_id) and g.revoked_at is null
+      and g.mirrored_at <= p_sync.requested_at and g.granted_at <= p_completed_at
       and not exists (select 1 from jsonb_array_elements(p_payload->'grants') v where v->>'grant_id' = g.grant_id);
   update lemma_life.site_access_syncs set received_at = greatest(p_sync.requested_at,p_completed_at),
     result_sha256 = p_digest,signature = p_signature where (user_id,phone_id) = (p_sync.user_id,p_sync.phone_id);
@@ -164,14 +166,8 @@ begin
       or delivery.confirmed_at is not null then raise exception 'Invalid site access revoke result' using errcode = '22023'; end if;
     update lemma_life.site_access_revoke_deliveries d set confirmed_at = greatest(revocation.revoked_at,new.completed_at),
       result_sha256 = new.result_sha256,signature = new.signature
-      where (d.user_id,d.operation_id,d.phone_id) = (new.user_id,revocation.id,phone);
+      where (d.user_id,d.operation_id,d.device_key_id) = (new.user_id,revocation.id,delivery.device_key_id);
     perform lemma_life.queue_site_access_revoke(new.user_id,revocation.id);
-    if not exists (select 1 from lemma_life.site_access_revoke_deliveries d where (d.user_id,d.operation_id) = (new.user_id,revocation.id)
-      and d.confirmed_at is null) then
-      update lemma_life.site_access_revocations r set confirmed_at = (select max(d.confirmed_at)
-        from lemma_life.site_access_revoke_deliveries d where (d.user_id,d.operation_id) = (new.user_id,revocation.id))
-        where (r.user_id,r.id) = (new.user_id,revocation.id);
-    end if;
     return null;
   end if;
 

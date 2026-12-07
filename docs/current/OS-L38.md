@@ -49,6 +49,8 @@ local approval, restore, and session end:
    `{result_json, signature_der_base64}` to `/functions/v1/mcp/life/device-result`.
    Every grant still needs the two B27 signatures. A missing active grant in
    a verified full snapshot tightens its mirror without deleting its audit proof.
+   The server also checks when the grant was first mirrored: an older inventory
+   cannot revoke a grant that reached Core after the inventory was requested.
 
 The owner list and periodic sweep bootstrap enrollment and refresh stale
 snapshots through the same command. No browser-supplied inventory can write the
@@ -101,9 +103,11 @@ revocation time, or the installed origin gets site-level Block rules. The
 phone receives a v2 `site-access-revoke` command through the existing queue.
 For one origin with multiple active grant IDs, all are revoked and each
 phone command must be acknowledged. Installed revokes reach every enrolled
-Android phone and remain pending until every delivery has a signed result.
-Ordinary work is held while the block is pending; newly enrolled phones must
-also receive existing installed blocks. Pending retries retain operation IDs;
+Android phone and remain pending until the currently enrolled phones confirm.
+Each phone's ordinary work is held until it applies its block. Deliveries bind
+the exact enrolled device key; a retired key is recorded separately from a
+signed acknowledgment, so removing a phone cannot leave the other phones or
+the row stuck. A newly enrolled key must receive existing installed blocks. Pending retries retain operation IDs;
 expired transport attempts can be renewed without loosening anything. A later
 phone-approved restore makes the installed origin visible again, and a new
 Revoke writes a new Block and queues a fresh operation.
@@ -128,12 +132,12 @@ What it saw projection without copying the request's reason text.
 
 | Requirement | Evidence |
 | --- | --- |
-| Request, revoke and list schemas, fixtures and generation | `tests/unit/contracts/osl1-contracts.test.ts` validates every manifest entry; `tests/unit/contracts/site-access.test.ts` validates device-message definitions and case coverage; `tests/mcp/life/site-access-contract.test.mjs` checks gateway/schema fixture parity and both generated languages. All 99 schema fixture cases and three semantic invalid-list cases also passed the available Python Draft 2020-12 validator. |
+| Request, revoke and list schemas, fixtures and generation | `tests/unit/contracts/osl1-contracts.test.ts` validates every manifest entry; `tests/unit/contracts/site-access.test.ts` validates device-message definitions and case coverage; `tests/mcp/life/site-access-contract.test.mjs` checks gateway/schema fixture parity and both generated languages. All 99 schema fixture cases passed the available Python Draft 2020-12 validator; the Node suite also rejects three semantic invalid-list cases. |
 | Request relay, per-ID idempotency and answer delivery | `tests/mcp/life/site-access.test.mjs` exercises the real Life MCP profile and relay; `tests/mcp/life/site-access.sql` checks durable duplicate requests, mismatched arguments, scoped delivery and timeout. |
 | Never-ask refusal | The signed never-ask test verifies the phone result and returns `refused` through the next browser read and the repeated request. |
 | Phone-only signed grants | The MCP tests use real P-256 signatures for the device frame and both B27 domains, exercise both grant durations and levels, and reject tampered claims, missing or swapped signatures, wrong enrollment, duplicate nested JSON members and leaked proof fields. The signed inventory test verifies older local approvals, empty stores, wrong owners/phones, duplicate origins/IDs and signature substitution. The SQL fixture mirrors an installed origin without any Core seed and a local Drive grant without any MCP request, then revokes it from web and rejects resurrection. |
 | RLS and direct-write denial | `tests/mcp/life/site-access.sql` checks the owner/other-owner/OAuth/anon boundaries and denied table and function privileges. |
-| Provenance, tightening and confirmed revocation | The SQL fixture checks spoofed settings, idempotent pending revocations, installed Block rules, grant lifetime, multi-grant and two-phone revocation, partial/final signed acknowledgments, and revoke → passkey-backed restore → revoke. The signed refusal regression checks that its terminal answer commits without PL/pgSQL variable-name ambiguity. |
+| Provenance, tightening and confirmed revocation | The SQL fixture checks spoofed settings, idempotent pending revocations, installed Block rules, grant lifetime, multi-grant and two-phone revocation, partial/final signed acknowledgments, and revoke → passkey-backed restore → revoke, late inventory after new grants, and retiring an unacknowledged phone without blocking the remaining phone. The signed refusal regression checks that its terminal answer commits without PL/pgSQL variable-name ambiguity. |
 | Web and iPad list/revoke | `tests/e2e/life-site-access.spec.ts` checks displayed metadata, cancellation, the exact grant/origin targets, web/iPad provenance, reload persistence and removal only after phone confirmation. |
 | Shared Android screen and bridge | `tests/unit/security/site-access.test.tsx` mounts the same editor with the real platform port and mocked native transport. It checks both bridge methods, confirmation, owner mismatch, stable-ID retry, pending state and delayed replies after an account change. |
 | Existing behavior and default-off gates | The existing Life MCP profile, browser, device-result and Lookup suites pass alongside the new tests. Existing UI and gateway flag boundaries remain in place. |
@@ -164,7 +168,11 @@ Unavailable locally; CI's fast-gate runs these on the published head:
 - Full repository lint needs assets and workflow paths omitted from the sparse
   checkout. The available changed-file and migration checks pass.
 
-The disk was nearly full when this continuation began. No dependency-install
+The disk was nearly full when this continuation began and filled during the
+second self-review fixes. The 58 Node tests and 99 schema fixtures passed
+before these final SQL-only fixes; shell execution then became unavailable
+because the sandbox could not allocate files. Those SQL changes and their
+regressions were preserved through the repository connection. No dependency-install
 retry was attempted, and no test was deleted, skipped or weakened to accommodate
 this environment. SQL and mounted browser/device suites are included in the PR
 but their local execution is not claimed.

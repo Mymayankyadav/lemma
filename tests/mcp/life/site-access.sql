@@ -176,6 +176,10 @@ returns boolean language sql as $$
     decode(repeat('ac',32),'hex'), case when p_signed then decode('3006020101020102','hex') end)
   from site_access_test f cross join lateral (select public.life_phone_result_authority(f.owner,f.phone_session,p_command) as result) a
 $$;
+set local role authenticated;
+select public.life_site_access_sync(owner,phone)->>'command_id' as delayed_inventory_command from site_access_test \gset
+select public.life_phone_command(phone,:'delayed_inventory_command',1) from site_access_test;
+select date_trunc('second',clock_timestamp())::text as delayed_inventory_completed \gset
 set local role service_role;
 select life_test.denies(format('select pg_temp.record_grant(%L,%L)',command_id,
   jsonb_set(body,'{_site_grant_authority,approvalEnrollmentId}',to_jsonb(gen_random_uuid()))::text))
@@ -185,6 +189,25 @@ select life_test.denies(format('select pg_temp.record_grant(%L,%L)',command_id,
   from site_access_signed_result where grant_ref='signed-first';
 select life_test.ok(pg_temp.record_grant(command_id,body),'commits a verified signed grant and its answer atomically')
   from site_access_signed_result order by grant_ref;
+-- The earlier signed inventory is delivered after both new grant results.
+select life_test.ok(public.life_record_phone_result(owner,phone_session,:'delayed_inventory_command',pin->>'keyId',
+  :'delayed_inventory_completed'::timestamptz,'done',jsonb_set(body,'{grants}','[]'),2,
+  decode(repeat('c1',32),'hex'),decode('3006020101020102','hex')),
+  'a delayed inventory can commit without revoking grants first mirrored after it was requested') from local_site_snapshot;
+reset role;
+select life_test.ok((select count(*) from public.life_site_grants where origin='https://reading.invalid' and revoked_at is null) = 2,
+  'regression: out-of-order inventory does not tombstone either newer active grant');
+set local role authenticated;
+select life_test.ok(public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://reading.invalid","status":"active"}]',
+  'the web list keeps the newer active phone grant after delayed inventory') from site_access_test;
+select public.life_site_access_sync(owner,phone)->>'command_id' as fresh_inventory_command from site_access_test \gset
+select public.life_phone_command(phone,:'fresh_inventory_command',1) from site_access_test;
+set local role service_role;
+select life_test.ok(public.life_record_phone_result(owner,phone_session,:'fresh_inventory_command',pin->>'keyId',
+  date_trunc('second',clock_timestamp()),'done',jsonb_set(body,'{grants}',(select jsonb_agg(
+    (g.body - array['request_id','status']) || '{"origin":"https://reading.invalid"}'::jsonb) from site_access_signed_result g)),
+  2,decode(repeat('c2',32),'hex'),decode('3006020101020102','hex')),
+  'the next signed inventory can still mirror the same grant IDs after the stale inventory') from local_site_snapshot;
 select life_test.ok(pg_temp.site_request(first_request,'https://reading.invalid')#>'{value}' =
   jsonb_build_object('request_id',first_request,'status','granted','level','read-only','duration','until-revoked','grant_id','signed-first'),
   'the repeat returns the approved level and ID without proof material') from site_access_test;
@@ -347,6 +370,23 @@ set local role authenticated;
 select life_test.ok(public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://installed.invalid","status":"revoking"}]'
   and public.life_phone_command(other_phone,:'other_site_command',1) is null,
   'one phone acknowledgement cannot clear the row or unblock another phone') from site_access_test;
+savepoint retired_site_phone;
+select public.life_revoke_device_keys(other_phone) from site_access_test;
+select life_test.ok(not public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://installed.invalid"}]',
+  'retiring the unacknowledged phone settles its delivery after the other phone has confirmed') from site_access_test;
+reset role;
+select life_test.ok(exists (select 1 from lemma_life.site_access_revoke_deliveries d join site_access_test f
+  on (d.user_id,d.phone_id) = (f.owner,f.other_phone) where d.operation_id=:'installed_operation'
+  and d.retired_at is not null and d.confirmed_at is null and d.signature is null),
+  'key retirement is recorded separately and never manufactures a phone signature');
+set local role service_role;
+select public.life_browser_begin(owner,oauth_id,oauth_session,extract(epoch from clock_timestamp()+interval '5 minutes')::bigint,
+  gen_random_uuid(),'browser_read','tabs',browser,'{}',20000)#>>'{command,command_id}' as after_retirement_command from site_access_test \gset
+set local role authenticated;
+select life_test.ok(public.life_phone_command(phone,:'after_retirement_command',1)->>'kind' = 'tabs',
+  'regression: the remaining phone can claim ordinary work after applying its installed block') from site_access_test;
+rollback to retired_site_phone;
+release savepoint retired_site_phone;
 select life_test.ok(public.life_phone_command(other_phone,:'installed_other_command',1)->>'kind' = 'site-access-revoke',
   'the second phone receives the same installed origin operation') from site_access_test;
 set local role service_role;

@@ -34,7 +34,8 @@ begin
     where (d.user_id,d.command_id,d.phone_id) = (p_owner,p_command,command.device_id);
   if found then
     select r.* into revocation from lemma_life.site_access_revocations r where (r.user_id,r.id) = (p_owner,delivery.operation_id);
-    if command.kind <> 'attach' or command.grant_id is not null or command.args->>'operation_id' is distinct from revocation.id::text
+    if command.kind <> 'attach' or command.grant_id is not null or delivery.device_key_id <> command.device_key_id
+      or delivery.retired_at is not null or command.args->>'operation_id' is distinct from revocation.id::text
       or (delivery.confirmed_at is not null and (not p_for_result or command.status <> 'done')) then return null; end if;
     return command;
   end if;
@@ -46,15 +47,16 @@ begin
     return command;
   end if;
 
-  -- An installed revoke blocks every phone until every delivery is signed.
+  -- Each phone waits for its own installed block; retired phones cannot hold
+  -- another enrolled phone after that phone has acknowledged its delivery.
   -- Newly enrolled phones must also receive an existing installed block.
   if not p_for_result and exists (select 1 from lemma_life.site_access_revocations r where r.user_id = p_owner and
-    ((r.confirmed_at is null and (r.grant_id is null or r.phone_id = command.device_id)) or
+    ((r.confirmed_at is null and r.grant_id is not null and r.phone_id = command.device_id) or
       (r.grant_id is null and not lemma_life.site_access_restored(p_owner,r.origin,r.revoked_at)
         and not exists (select 1 from lemma_life.site_access_revocations newer where
           (newer.user_id,newer.origin) = (r.user_id,r.origin) and newer.grant_id is null and newer.revoked_at > r.revoked_at)
         and not exists (select 1 from lemma_life.site_access_revoke_deliveries d where
-          (d.user_id,d.operation_id,d.phone_id) = (p_owner,r.id,command.device_id) and d.confirmed_at is not null)))) then return null; end if;
+          (d.user_id,d.operation_id,d.device_key_id) = (p_owner,r.id,command.device_key_id) and d.confirmed_at is not null)))) then return null; end if;
 
   select r.* into site_request from lemma_life.site_access_requests r where (r.user_id,r.command_id) = (p_owner,p_command);
   if found then
