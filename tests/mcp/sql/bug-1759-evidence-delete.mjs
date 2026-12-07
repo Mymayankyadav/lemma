@@ -90,6 +90,31 @@ async function seed(secret){
   return {owner,project,checkpoint,concept,item,session,sibling,event,evidence};
 }
 
+async function cutover(owner){
+  await service(()=>q('select public.atlas_v2_migrate($1::jsonb)',[JSON.stringify({owner,dry_run:false})]));
+  await q('update public.settings set atlas_migrated_at=now() where user_id=$1',[owner]);
+}
+
+async function preserveProjectCascade(atlas){
+  const {owner,project,checkpoint,session,event,evidence}=await seed(atlas?'d':'c');
+  const retained=(await one(
+    "insert into public.evidence(user_id,session_id,level,outcome,kind,origin) values($1,$2,'use','pass','attempt','tutor') returning id",
+    [owner,session])).id;
+  if(atlas)await cutover(owner);
+  const rows=[['projects',project],['checkpoints',checkpoint],['sessions',session],
+    ['session_events',event],['evidence',evidence],['evidence',retained]];
+  if(atlas){
+    const attempts=await q('select id from public.attempts where user_id=$1 order by id',[owner]);
+    assert.equal(attempts.length,2);
+    for(const {id} of attempts)rows.push(['attempts',id]);
+  }
+  const state=()=>Promise.all(rows.map(([table,id])=>snapshot(table,id)));
+  const before=await state();
+  assert.ok(before.every(Boolean));
+  await assert.rejects(remove(owner,'projects',project),/Project deletion would detach legacy evidence and cannot be undone/);
+  assert.deepEqual(await state(),before,'the blocked project cascade preserves the complete snapshot');
+}
+
 try{
   await db.exec("create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create schema extensions; create table auth.users(id uuid primary key)");
   await db.exec(oauthProviderSchemaSql);
@@ -99,13 +124,13 @@ try{
   const dir=new URL('../../../supabase/migrations/',import.meta.url);
   const names=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
   // Replacement functions must retain exactly the existing callable contract.
-  const contracts=()=>q("select p.proname,pg_catalog.pg_get_function_identity_arguments(p.oid) args,pg_catalog.pg_get_function_result(p.oid) result,p.proacl::text acl,p.prosecdef,p.provolatile,p.proconfig,p.proowner from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('evidence_append_only','atlas_attempt_append_only','atlas_freeze_evidence','undo_action') order by p.proname");
+  const contracts=()=>q("select p.proname,pg_catalog.pg_get_function_identity_arguments(p.oid) args,pg_catalog.pg_get_function_result(p.oid) result,p.proacl::text acl,p.prosecdef,p.provolatile,p.proconfig,p.proowner from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('evidence_append_only','atlas_attempt_append_only','atlas_freeze_evidence','undo_action','mcp_commit') order by p.proname");
   for(const n of names){
     const replacement=n==='20261222061760_bug1759_evidence_undo.sql';
     const prior=replacement?await contracts():null;
     await db.exec(await readFile(new URL(n,dir),'utf8'));
     if(replacement){
-      assert.equal(prior.length,4);
+      assert.equal(prior.length,5);
       assert.deepEqual(await contracts(),prior,'replacement signature, owner, grants and security configuration are unchanged');
       for(const role of ['anon','authenticated','service_role']){
         for(const fn of ['public.bug1759_link_delta(text,jsonb,jsonb)','public.bug1759_journal_link_inverse(text,jsonb,jsonb)']){
@@ -172,9 +197,8 @@ try{
   await sessionCycle({owner:mine.owner,session:mine.sibling,event:controlEvent},null,other.owner);
 
   // Migrate real legacy evidence into Atlas attempts; keep the historical row.
-  await service(()=>q('select public.atlas_v2_migrate($1::jsonb)',[JSON.stringify({owner:other.owner,dry_run:false})]));
+  await cutover(other.owner);
   const attemptId=(await one('select id from public.attempts where user_id=$1 and source_evidence_id=$2',[other.owner,other.evidence])).id;
-  await q('update public.settings set atlas_migrated_at=now() where user_id=$1',[other.owner]);
   const attemptBefore=await snapshot('attempts',attemptId);
   assert.equal(attemptBefore.session_id,other.session);
   // The old nested-trigger blanket bypass on attempts must not permit arbitrary edits.
@@ -188,6 +212,11 @@ try{
   await assert.rejects(q("update public.evidence set outcome='fail' where id=$1",[other.evidence]),/append-only|frozen/);
   const cutoverControlEvent=(await one("insert into public.session_events(user_id,session_id,kind,body) values($1,$2,'note','No evidence after cutover') returning id",[other.owner,other.sibling])).id;
   await sessionCycle({owner:other.owner,session:other.sibling,event:cutoverControlEvent},null,mine.owner);
+
+  // A project cascade can both remove an observation and detach a survivor.
+  // Roll the deletion back when its full inverse would require broader replay.
+  await preserveProjectCascade(false);
+  await preserveProjectCascade(true);
 
   // Owner visibility and direct browser mutation restrictions remain unchanged.
   await q("select set_config('test.uid',$1,false)",[mine.owner]);
