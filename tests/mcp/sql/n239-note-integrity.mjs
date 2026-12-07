@@ -37,6 +37,24 @@ try{
  assert.equal((await one('select count(*)::int n from public.command_receipts where operation_id=$1',[staleOperation])).n,0);
  await as(owner);
  await assert.rejects(create(input,randomUUID(),null),/Authenticated owner required/);
+ // BUG1805: discard the RPC acknowledgement; inspect committed rows before resubmitting.
+ const lostPayload={...input,front:'BUG1805 lost note acknowledgement'},lostOperation=randomUUID();
+ const ownerNotes=()=>q('select id,no::int no from public.notes where user_id=$1 order by id',[owner]);
+ const ownerCards=()=>q('select id,note_id,ord from public.cards where user_id=$1 order by id',[owner]);
+ const notesBefore=await ownerNotes(),cardsBefore=await ownerCards();
+ await create(lostPayload,lostOperation); // Transport lost the result after commit.
+ const notesAfter=await ownerNotes(),cardsAfter=await ownerCards();
+ assert.equal(notesAfter.length,notesBefore.length+1);
+ assert.equal(cardsAfter.length,cardsBefore.length+1);
+ const committedNote=notesAfter.find(n=>!notesBefore.some(b=>b.id===n.id));
+ const committedCard=cardsAfter.find(c=>!cardsBefore.some(b=>b.id===c.id));
+ assert.ok(committedNote);assert.ok(committedCard);
+ assert.equal(committedCard.note_id,committedNote.id);assert.equal(committedCard.ord,1);
+ const recovered=await create(lostPayload,lostOperation);
+ assert.equal(recovered.status,'ok');
+ assert.equal(recovered.noteId,committedNote.id);assert.equal(recovered.noteNo,committedNote.no);
+ assert.deepEqual(await ownerNotes(),notesAfter,'retry must not add another note');
+ assert.deepEqual(await ownerCards(),cardsAfter,'retry must not add or replace a review card');
  for(const [type,front,ordinals] of [['basic','A proof',[1]],['reverse','A converse',[1,2]],['cloze','{{c1::one}} and {{c3::three}}',[1,3]]]){
   const operation=randomUUID(),payload={...input,type,front};
   const receipt=await create(payload,operation);
