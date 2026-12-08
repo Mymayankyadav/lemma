@@ -7,8 +7,12 @@ import type {SiteAccessList} from '../../../src/contracts';
 import {getApi} from '../../../src/data';
 import {authGeneration} from '../../../src/data/authBoundary';
 import {changeIntegration} from '../../../src/data/life/integrations';
+import {getGoalApi} from '../../../src/data/study-goals';
 import type {SecuritySnapshot} from '../../../src/features/security/data';
+import type {RuleSnapshot} from '../../../src/features/security/rules/model';
+import {scopedTutorGrantSettingId, type ScopedTutorGrant} from '../../../src/features/security/tutorGrants';
 import SettingsV8 from '../../../src/features/settings/v8/SettingsV8';
+import {writeDevicePref} from '../../../src/platform/device';
 import {platformPort} from '../../../src/platform/port';
 import {SnackbarProvider} from '../../../src/ui/v8';
 
@@ -75,6 +79,14 @@ function result(id: string) {
     .find(link => new URLSearchParams(link.search).get('setting') === id);
 }
 
+async function findResult(id: string) {
+  return settle(() => {
+    const link = result(id);
+    expect(link, id).toBeDefined();
+    return link!;
+  });
+}
+
 function controlLabel(control: HTMLElement) {
   const named = control.getAttribute('aria-label') ?? control.querySelector('.v8-list-title')?.textContent;
   if (named) return named.trim();
@@ -87,7 +99,7 @@ function controlLabel(control: HTMLElement) {
 
 function renderedRows(region: HTMLElement) {
   return [...region.querySelectorAll<HTMLElement>('button, a[href], input:not([type="hidden"]), textarea, select')].flatMap(control => {
-    if (control.closest('.v8-setting-stepper, [hidden], [inert], dialog:not([open])')) return [];
+    if (control.closest('.v8-setting-stepper, [hidden], [inert], dialog:not([open]), details:not([open])')) return [];
     const label = controlLabel(control);
     const id = control.closest<HTMLElement>('[data-setting-id]')?.dataset.settingId;
     expect(label, control.outerHTML).not.toBe('');
@@ -97,6 +109,90 @@ function renderedRows(region: HTMLElement) {
 }
 
 describe('Search against rendered Settings controls', () => {
+  it('reveals and highlights Safety check when its search result returns to the Settings hub', async () => {
+    await render();
+    await search('Safety check');
+    expect(anchored('safety-check')).toBeNull();
+    await click(await findResult('safety-check'));
+    expect(router!.state.location.pathname + router!.state.location.search).toBe('/settings?setting=safety-check');
+    await settle(() => expect(anchored('safety-check')?.hasAttribute('data-setting-highlighted')).toBe(true));
+    expect(host.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe('');
+    expect(anchored('safety-check')?.querySelector('h2')?.textContent).toBe('Safety check');
+  });
+
+  it('focuses the actual archived goals disclosure with its populated count', async () => {
+    const {record} = await getGoalApi().createGoal({period: 'custom', startDate: '2080-01-01', endDate: '2080-01-08', timeZone: 'UTC', targetMinutes: 240});
+    await getGoalApi().archiveGoal(record.id, record.version);
+    await render();
+    await search('Archived goals');
+    await click(await findResult('archived-goals'));
+    expect(router!.state.location.search).toContain('section=planning&setting=archived-goals');
+    await settle(() => expect(anchored('archived-goals')?.hasAttribute('data-setting-highlighted')).toBe(true));
+    const summary = anchored('archived-goals')?.querySelector('summary')!;
+    expect(summary.textContent).toMatch(/^Archived goals \([1-9]\d*\)$/);
+    expect(document.activeElement).toBe(summary);
+  });
+
+  it('finds the browser safety switches and Money chat grants on the actual Security screens', async () => {
+    history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,life,money,moneyChat');
+    const snapshot: RuleSnapshot = {revision: 'fixture', defaultsRevision: null, sessionId: null, sessionRevision: null,
+      browserSafety: {smsCodes: false, passwordFill: true},
+      targets: [{kind: 'site', target: 'https://catalogue.invalid', label: 'Catalogue', session: [],
+        permanent: [{action: 'secret.fill.password', decision: 'blocked', unsigned: false}]}]};
+    cache.setQueryData(['life-site-rules', authGeneration(), true], snapshot);
+    await render(['/settings?section=security&view=browser-safety']);
+    const sites = anchored('browser-password-fill-sites')!;
+    await click(sites.querySelector('summary')!);
+    const rows = renderedRows(anchored('browser-safety')!).map(row => ({...row,
+      value: anchored(row.id)?.querySelector('[role="switch"]')?.getAttribute('aria-checked') === 'true' ? 'On' : 'Off'}));
+    expect(rows.map(row => row.label)).toEqual(['Codes from SMS', 'Password fill', 'catalogue.invalid']);
+    for (const row of rows) {
+      await open(settingsIndex);
+      await search(row.label);
+      const match = await findResult(row.id);
+      expect(match.querySelector('small:last-child')?.textContent).toBe(row.value);
+      await click(match);
+      await settle(() => expect(anchored(row.id)?.hasAttribute('data-setting-highlighted'), row.label).toBe(true));
+    }
+
+    await open(connections);
+    const money = anchored('money-chat-grants')!;
+    const label = controlLabel(money);
+    expect(label).toBe('Money chat grants');
+    await open(settingsIndex);
+    await search(label);
+    await click(await findResult('money-chat-grants'));
+    await settle(() => expect(anchored('money-chat-grants')?.hasAttribute('data-setting-highlighted')).toBe(true));
+    expect(anchored('money-chat-grants')?.getAttribute('href')).toBe('/money/connections');
+  }, 15_000);
+
+  it('searches the actual Android planning controls and reports their device values', async () => {
+    vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+    vi.spyOn(platformPort, 'native').mockResolvedValue({
+      studyModeStatus: async () => ({access: true, enabled: true, active: false}),
+      calendarStatus: async () => ({permission: 'granted'}),
+    } as Awaited<ReturnType<typeof platformPort.native>>);
+    writeDevicePref('calendarSync', true);
+    writeDevicePref('busyCalendars', ['fixture-calendar-a', 'fixture-calendar-b']);
+    await render(['/settings?section=planning']);
+    const group = await settle(() => {
+      const node = host.querySelector<HTMLElement>('section[aria-label="On this phone"]');
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    const rows = renderedRows(group);
+    expect(rows.map(row => row.id)).toEqual(['study-mode', 'calendar-sync', 'busy-calendars']);
+    for (const {id, label} of rows) {
+      await open(settingsIndex);
+      await search(label);
+      const result = await findResult(id);
+      const value = id === 'busy-calendars' ? '2 calendars' : 'On';
+      await settle(() => expect(result.querySelector('small:last-child')?.textContent).toBe(value));
+      await click(result);
+      await settle(() => expect(anchored(id)?.hasAttribute('data-setting-highlighted')).toBe(true));
+    }
+  });
+
   it('finds the actual connected provider actions, authorisation controls, capacity actions and scheduling value', async () => {
     await changeIntegration(true, 'arxiv', 'connect', {queries: ['cat:math.GN']}, false);
     await render();
@@ -280,5 +376,32 @@ describe('Security search on Android', () => {
     expect(result('connection-opaque-test-client')?.textContent).toContain('Fixture Alpha chat');
     expect(result('security-device-opaque-test-device')?.textContent).toContain('Fixture Alpha phone');
     expect(result('site-access-https://fixture-alpha.invalid')?.textContent).toContain('https://fixture-alpha.invalid');
+  });
+
+  it('finds checkpoint and exam tutor grants after protection even with Life disabled', async () => {
+    history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,-life');
+    seedNativeSecurity(true);
+    const fixture: ScopedTutorGrant = {id: 'fixture-tutor-checkpoint-id', turnId: 'fixture-turn', kind: 'checkpoint', version: 1,
+      targetId: 'fixture-checkpoint', pathSlug: 'fixture-path', pathTitle: 'Fixture study path', title: 'Scoped fixture checkpoint',
+      expiresAt: '2080-01-02T00:00:00Z'};
+    const exam = {...fixture, id: 'fixture-tutor-exam-id', kind: 'exam', title: 'Scoped fixture exam'} as const;
+    cache.setQueryData(['security-tutor-grants', authGeneration(), true], [fixture, exam]);
+    let acknowledge!: (result: {ok: boolean}) => void;
+    const pending = new Promise<{ok: boolean}>(resolve => {acknowledge = resolve;});
+    const protect = vi.spyOn(platformPort.life, 'setSecureWindow').mockImplementation(({enabled}) => enabled ? pending : Promise.resolve({ok: true}));
+    await render();
+    await search('Scoped fixture');
+    await settle(() => expect(protect).toHaveBeenCalledWith({enabled: true}));
+    expect(host.querySelector('.settings-search-results')?.innerHTML).not.toMatch(/Scoped fixture (checkpoint|exam)|fixture-tutor-(checkpoint|exam)-id/);
+    await act(async () => {acknowledge({ok: true}); await pending;});
+    for (const grant of [fixture, exam]) {
+      await open(settingsIndex);
+      await search(grant.title);
+      const id = scopedTutorGrantSettingId(grant), link = await findResult(id);
+      expect(link.textContent).toContain(`${grant.pathTitle} · Expires`);
+      await click(link);
+      await settle(() => expect(anchored(id)?.hasAttribute('data-setting-highlighted')).toBe(true));
+      expect(anchored(id)?.querySelector('button')?.getAttribute('aria-label')).toContain(grant.title);
+    }
   });
 });

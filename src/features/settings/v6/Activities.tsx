@@ -13,6 +13,8 @@ import {isFlagOn} from '../../../flags';
 import {Skeleton,useSnackbar,useUndo} from '../../../ui/v8';
 import {SettingLink,SettingSelect,SettingStepper,SettingText,SettingsGroup} from '../v8/SettingControls';
 import {restoreChangedSettings,settingsValuesEqual,SettingsSaveError,useSettingsAutoSave} from '../v8/useSettingsAutoSave';
+import {captureSettingsOwner} from '../v8/settingsOwnerWrite';
+import {settingsPresetWrites} from '../v8/studySettingsWrites';
 
 type Draft={
  label:string;mode:PresetMode;focusMinutes:string;breakMinutes:string;
@@ -236,10 +238,11 @@ function ActivityRow({row,open,onToggle,isCurrent,refresh,onSaved}:{
  row:PresetRecord;open:boolean;onToggle:()=>void;isCurrent:()=>boolean;refresh:()=>void;onSaved:(saved:PresetRecord)=>void;
 }){
  const version=useRef(row.version);
+ const retries=useRef(new Map<string,string>());
  version.current=Math.max(version.current,row.version);
  const editor=useSettingsAutoSave({value:activityValues(row),equal:settingsValuesEqual,restore:restoreChangedSettings,persist:async(next,previous)=>{
   if(!isCurrent())throw new Error('Account changed');
-  const api=getPresetApi();
+  const api=settingsPresetWrites(captureSettingsOwner(),retries.current);
   try{
    const result=next.archived!==previous.archived?
     await (next.archived?api.archivePreset(row.id,version.current):api.restorePreset(row.id,version.current)):
@@ -286,6 +289,7 @@ function ActivityList({generation}:{generation:number}){
  const query=useQuery(queryOptions),cache=useQueryClient(),snackbar=useSnackbar(),undo=useUndo();
  const [adding,setAdding]=useState(false),[label,setLabel]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const lock=useRef(false),mode=getMode();
+ const retries=useRef(new Map<string,string>());
  const [params,setParams]=useSearchParams();
  const selected=params.get('activity');
  const isCurrent=()=>generation===authGeneration()&&mode===getMode();
@@ -305,7 +309,7 @@ function ActivityList({generation}:{generation:number}){
   if(lock.current||!isCurrent())return;
   lock.current=true;setBusy(true);setError('');
   try{
-   const api=getPresetApi(),position=items.reduce((last,row)=>Math.max(last,row.position),-1)+1;
+   const api=settingsPresetWrites(captureSettingsOwner(),retries.current),position=items.reduce((last,row)=>Math.max(last,row.position),-1)+1;
    const {record}=await api.createPreset({...asInput({...defaults,label}),position});
    if(!isCurrent())return;
    saved(record);setAdding(false);setLabel('');

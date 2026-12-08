@@ -1,3 +1,4 @@
+import {authOwner} from '../../data/authBoundary';
 import {liveClient} from '../../data/live/client';
 import {currentSecurityOwner} from './queries';
 
@@ -14,6 +15,16 @@ export type ScopedTutorGrant = IssuedGrant & {
   pathTitle: string;
   title: string;
 };
+
+export const scopedTutorGrantSettingId = ({kind, id}: Pick<ScopedTutorGrant, 'kind' | 'id'>) => `tutor-grant-${kind}-${id}`;
+
+export function scopedTutorGrantsQuery(generation: number, demo: boolean, enabled = true) {
+  return {
+    queryKey: ['security-tutor-grants', generation, demo] as const,
+    enabled: enabled && (demo || !!authOwner()),
+    queryFn: ({signal}: {signal: AbortSignal}) => demo ? [] : readScopedTutorGrants(generation, signal),
+  };
+}
 
 const pageSize = 100;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;

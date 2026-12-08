@@ -1,8 +1,9 @@
+import {useQueryClient} from '@tanstack/react-query';
 import type {SettingsPatch} from '../../../data/api';
-import {useUpdateSettings} from '../../../data/hooks';
 import {mergeNotifyPrefs} from '../../../data/notify';
 import type {AttentionPrefs, FocusDefaultsPrefs, PlanningPrefs, ReviewBudgetPrefs, Settings} from '../../../data/types';
 import {restoreChangedSettings, settingsValuesEqual, useSettingsAutoSave} from './useSettingsAutoSave';
+import {useSettingsOwnerMutation, writeOwnerSettings} from './settingsOwnerWrite';
 
 type Editable = Settings & Required<Pick<Settings, 'focusDefaults' | 'reviewBudget' | 'attention' | 'planning' | 'weekStart' | 'clock24h' | 'notify' | 'schedulingAlgorithm'>>;
 type EditPatch = Omit<SettingsPatch, 'focusDefaults' | 'reviewBudget' | 'attention' | 'planning'> & {
@@ -48,7 +49,9 @@ function changes(previous: object, next: object): Record<string, unknown> {
 }
 
 export function useAutoSaveSettings(settings: Settings, validate?: (next: Editable, previous: Editable) => void) {
-  const update = useUpdateSettings();
+  const cache = useQueryClient();
+  const update = useSettingsOwnerMutation(writeOwnerSettings, () => Promise.all(['settings','notify-preview','agenda','atlas-model']
+    .map(prefix => cache.invalidateQueries({queryKey: [prefix]}))));
   const {value, save, pending} = useSettingsAutoSave({
     value: editableSettings(settings),
     equal: settingsValuesEqual,

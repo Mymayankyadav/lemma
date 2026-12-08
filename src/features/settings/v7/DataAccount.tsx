@@ -153,7 +153,7 @@ function V8DataAccount({demo,onSignOut,signingOut}:AccountProps){
 function DeleteAccountSheet({generation,demo,backup,backupLabel,onClose,devicePads,deviceMoney}:{
  generation:number;demo:boolean;backup:ReturnType<typeof useBackup>;backupLabel:string;onClose:()=>void;devicePads:boolean;deviceMoney:boolean;
 }){
- const deletion=useAccountDeletion();
+ const deletion=useAccountDeletion(true);
  return <V8Sheet open onClose={()=>{if(!deletion.busy)onClose();}} title="Delete your account?" cancelLabel="Keep account" initialDetent="full">
   <div className="v7-data-sheet">
    <p><strong>Account deletion is permanent.</strong> It removes your workspace and sign-in and revokes chat and site access.</p>

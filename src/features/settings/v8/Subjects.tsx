@@ -1,8 +1,8 @@
 import {useEffect} from 'react';
+import {useQueryClient} from '@tanstack/react-query';
 import {Link} from 'react-router';
 import {ChevronRight} from 'lucide-react';
 import {chooseForSession, chosenColours, effectiveColours} from '../../../app/v7/subjectColours';
-import {useUpdateSubject} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
 import type {Settings, Subject as DataSubject} from '../../../data/types';
 import {Emblem} from '../../../ui/v7/Emblem';
@@ -12,6 +12,7 @@ import {kitSubject, setChosenSubjects} from '../../atlas/v7/model';
 import {SettingText, SettingsGroup} from './SettingControls';
 import {restoreChangedSettings, settingsValuesEqual, useSettingsAutoSave} from './useSettingsAutoSave';
 import {useSettingsUiEditor} from './settingsUi';
+import {useSettingsOwnerMutation, writeOwnerSubject} from './settingsOwnerWrite';
 
 export function subjectColour(subject: DataSubject, settings: Settings) {
   const colours = getMode() === 'demo' ? effectiveColours(settings.ui) : chosenColours(settings.ui);
@@ -27,7 +28,9 @@ export function subjectSettingsHref(id: string, setting?: string) {
 function SubjectEditor({subject, settings, rows, account}: {
   subject: DataSubject; settings: Settings; rows: readonly DataSubject[]; account: ReturnType<typeof useSettingsUiEditor>;
 }) {
-  const edit = useUpdateSubject(), snackbar = useSnackbar();
+  const cache = useQueryClient(), snackbar = useSnackbar();
+  const edit = useSettingsOwnerMutation(writeOwnerSubject, () => Promise.all(['subjects','projects','atlas']
+    .map(prefix => cache.invalidateQueries({queryKey: [prefix]}))));
   const original = {name: subject.name, glyph: subject.glyph};
   const {value, save} = useSettingsAutoSave({
     value: original, equal: settingsValuesEqual, restore: restoreChangedSettings,

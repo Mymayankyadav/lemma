@@ -1,11 +1,16 @@
-import {useState} from 'react';
+import {useState, useSyncExternalStore} from 'react';
+import {useQueryClient} from '@tanstack/react-query';
 import {Copy, Eye, EyeOff} from 'lucide-react';
-import {useRotateConnectorSecret, useSettings} from '../../../data/hooks';
+import {getApi} from '../../../data';
+import {authGeneration, onAccountChange} from '../../../data/authBoundary';
+import {useSettings} from '../../../data/hooks';
 import type {Settings} from '../../../data/types';
 import {Banner, Sheet, Skeleton, useSnackbar} from '../../../ui/v8';
 import {ConsentDetails} from '../../oauth-consent/ConsentDetails';
 import {ConnectorAddress} from '../ConnectorAddress';
 import {SettingsGroup} from './SettingControls';
+import {captureSettingsOwner, isSettingsOwnerCurrent, settingsOwnerClient, useSettingsOwnerMutation,
+  type SettingsOwnerScope} from './settingsOwnerWrite';
 
 export const tutorConnectorHref = '/settings?section=security&view=connections&setting=tutor-connector';
 
@@ -18,20 +23,40 @@ export function tutorConnectorStatus(settings?: Settings) {
 }
 
 export function TutorConnector() {
-  const settings = useSettings(), rotate = useRotateConnectorSecret(), snackbar = useSnackbar();
+  useSyncExternalStore(onAccountChange, authGeneration, authGeneration);
+  const scope = captureSettingsOwner();
+  const key = scope.mode === 'demo' ? `demo:${scope.profile}` : `account:${scope.generation}`;
+  return <TutorConnectorControls key={key} scope={scope}/>;
+}
+
+function TutorConnectorControls({scope}: {scope: SettingsOwnerScope}) {
+  const settings = useSettings(), cache = useQueryClient(), snackbar = useSnackbar();
+  const rotate = useSettingsOwnerMutation(async (_: void, scope) => {
+    if (scope.mode === 'demo') {await getApi().rotateConnectorSecret();return;}
+    const {db, owner, verify} = await settingsOwnerClient(scope);
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    const secret = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    verify();
+    const {data, error} = await db.from('settings').update({connector_secret: secret}).eq('user_id', owner).select('user_id').single();
+    verify();
+    if (error || data?.user_id !== owner) throw new Error('Could not replace the connector address.');
+  }, () => cache.invalidateQueries({queryKey: ['settings']}));
   const [revealed, setRevealed] = useState(false), [replacing, setReplacing] = useState(false);
   const url = settings.data?.connectorUrl;
 
   async function copy() {
-    if (!url) return;
-    try {await navigator.clipboard.writeText(url); snackbar.show({message: 'Connector address copied'});}
-    catch {snackbar.show({message: 'Could not copy the connector address.'});}
+    if (!url || !isSettingsOwnerCurrent(scope)) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      if (isSettingsOwnerCurrent(scope)) snackbar.show({message: 'Connector address copied'});
+    } catch {if (isSettingsOwnerCurrent(scope)) snackbar.show({message: 'Could not copy the connector address.'});}
   }
 
   async function replaceAddress() {
-    if (rotate.isPending) return;
+    if (rotate.isPending || !isSettingsOwnerCurrent(scope)) return;
     try {
       await rotate.mutateAsync();
+      if (!isSettingsOwnerCurrent(scope)) return;
       setRevealed(false);
       setReplacing(false);
       snackbar.show({message: 'New connector address created. Reconnect your tutor.'});

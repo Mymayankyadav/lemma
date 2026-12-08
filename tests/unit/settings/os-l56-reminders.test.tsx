@@ -1,34 +1,42 @@
 import {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ReminderLists} from '../../../src/features/settings/v7/SettingsLists';
-import type {Settings} from '../../../src/data/types';
+import {mergeNotifyPrefs} from '../../../src/data/notify';
+import type {CalendarBlockRecord} from '../../../src/data/study/contract';
+import type {NotifyPrefs, Settings} from '../../../src/data/types';
+import {planReminders} from '../../../src/platform/reminders';
 import {SnackbarProvider} from '../../../src/ui/v8';
 
-const mocks = vi.hoisted(() => ({write: vi.fn(), flag: true, requestPermission: vi.fn()}));
+const mocks = vi.hoisted(() => ({write: vi.fn(), flag: true, native: false, requestPermission: vi.fn()}));
 vi.mock('../../../src/data/hooks', () => ({useUpdateSettings: () => ({mutateAsync: mocks.write, isPending: false})}));
+vi.mock('../../../src/data', async original => ({...await original<typeof import('../../../src/data')>(), getApi: () => ({updateSettings: mocks.write})}));
 vi.mock('../../../src/flags', () => ({isFlagOn: (flag: string) => flag === 'v8Look' && mocks.flag}));
-vi.mock('../../../src/platform/native', () => ({isNative: () => false}));
+vi.mock('../../../src/platform/native', () => ({isNative: () => mocks.native}));
 vi.mock('../../../src/platform/permissions', () => ({requestNotificationPermission: mocks.requestPermission}));
+vi.mock('../../../src/platform/push', () => ({serverDelivers: () => false, requestTestNotice: vi.fn()}));
 
 const settings = {timeZone: 'UTC', notify: {
   enabled: false, mode: 'off', quiet: {start: '22:00', end: '07:00'},
   kinds: {due: true, deadline: true}, digest: {weekday: 2, time: '10:00'}, future: {keep: true},
 }} as unknown as Settings;
-let host: HTMLDivElement, root: Root;
+let host: HTMLDivElement, root: Root, cache: QueryClient;
 const findButton = (name: string) => [...host.querySelectorAll('button')].find(button =>
   (button.getAttribute('aria-label') ?? button.textContent?.trim()) === name)!;
 const field = (id: string) => host.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-setting-id="${id}"] input, [data-setting-id="${id}"] select`)!;
 
 beforeEach(() => {
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
-  mocks.flag = true;mocks.write.mockReset().mockResolvedValue(settings);mocks.requestPermission.mockReset().mockResolvedValue('granted');
+  history.replaceState({}, '', '/lemma/?demo=1');
+  mocks.flag = true;mocks.native = false;mocks.write.mockReset().mockResolvedValue(settings);mocks.requestPermission.mockReset().mockResolvedValue('granted');
   host = document.createElement('div');document.body.append(host);root = createRoot(host);
+  cache = new QueryClient({defaultOptions: {queries: {retry: false}, mutations: {retry: false}}});
 });
-afterEach(async () => {await act(async () => root.unmount());host.remove();});
+afterEach(async () => {await act(async () => root.unmount());host.remove();cache.clear();sessionStorage.clear();});
 
 async function render(data = settings) {
-  await act(async () => root.render(<SnackbarProvider><ReminderLists settings={data}/></SnackbarProvider>));
+  await act(async () => root.render(<QueryClientProvider client={cache}><SnackbarProvider><ReminderLists settings={data}/></SnackbarProvider></QueryClientProvider>));
 }
 
 describe('OS-L56 Reminders', () => {
@@ -75,6 +83,35 @@ describe('OS-L56 Reminders', () => {
     expect(mocks.write).toHaveBeenNthCalledWith(2, {notify: {quiet: {start: '22:00'}}});
     expect(time.value).toBe('22:00');
     expect(field('quiet-hours-end').value).toBe('07:00');
+  });
+
+  it('persists the displayed quiet hours on first enable and filters late native reminders without server delivery', async () => {
+    mocks.native = true;
+    let persisted: NotifyPrefs = {enabled: false, mode: 'off', studyTime: '23:00', kinds: {due: true, plan: true}};
+    const before = {...settings, notify: persisted};
+    mocks.write.mockImplementation(async ({notify}: {notify: NotifyPrefs}) => {
+      persisted = mergeNotifyPrefs(persisted, notify);
+      return {...settings, notify: persisted};
+    });
+    await render(before);
+    expect(field('quiet-hours-start').value).toBe('22:00');
+    await act(async () => findButton('Allow reminders').click());
+    expect(mocks.write).toHaveBeenCalledExactlyOnceWith({notify: {enabled: true, mode: 'daily', quiet: {start: '22:00', end: '07:00'}}});
+    const blocks: CalendarBlockRecord[] = [21, 23].map(hour => ({id: `study-${hour}`, kind: 'study', title: 'Real analysis',
+      startsAt: `2026-12-08T${hour}:00:00Z`, endsAt: `2026-12-08T${hour}:30:00Z`, timeZone: 'UTC', status: 'planned', version: 1}));
+    const planned = planReminders({prefs: persisted, due: 20, blocks, now: Date.parse('2026-12-08T20:00:00Z'), zone: 'UTC', clock24h: true, serverDue: false});
+    expect(planned.map(item => item.id)).toEqual(['block:study-21']);
+    await act(async () => findButton('Undo').click());
+    expect(persisted.enabled).toBe(false);
+    expect(persisted.quiet).toBeFalsy();
+  });
+
+  it('does not show default quiet hours as active on an already-enabled account without a saved range', async () => {
+    await render({...settings, notify: {enabled: true, mode: 'daily'}});
+    expect(field('quiet-hours-start').value).toBe('');
+    expect(field('quiet-hours-end').value).toBe('');
+    expect(host.textContent).toContain('No quiet hours set.');
+    expect(mocks.write).not.toHaveBeenCalled();
   });
 
   it('keeps the flag-off reminders controls on the existing sheet flow', async () => {

@@ -7,16 +7,24 @@ import {authOwner, publishAuth} from '../../../src/data/authBoundary';
 import {DELETE_CONFIRMATION} from '../../../src/features/settings/v6/DeleteAccount';
 import {DataAccount} from '../../../src/features/settings/v7/DataAccount';
 
-const mocks = vi.hoisted(() => ({count: vi.fn(), from: vi.fn(), rpc: vi.fn(), invoke: vi.fn(), runBackup: vi.fn(), signOut: vi.fn()}));
+const mocks = vi.hoisted(() => ({count: vi.fn(), from: vi.fn(), rpc: vi.fn(), invoke: vi.fn(), getSession: vi.fn(), runBackup: vi.fn(), signOut: vi.fn()}));
 vi.mock('../../../src/flags', () => ({isFlagOn: (key: string) => key === 'v8Look' || key === 'padLocal'}));
+vi.mock('../../../src/data/env', () => ({supabaseUrl: 'https://account-delete-fixture.example.invalid', supabasePublishableKey: 'test-publishable-key'}));
 vi.mock('../../../src/data/hooks', () => ({useAuth: () => ({data: {email: 'owner@example.invalid'}})}));
 vi.mock('../../../src/features/settings/v6/Export', () => ({useBackup: () => ({app: false, busy: false, run: mocks.runBackup})}));
 vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({
   from: mocks.from,
   rpc: mocks.rpc,
   functions: {invoke: mocks.invoke},
-  auth: {getUser: async () => ({data: {user: {id: authOwner()}}, error: null}), signOut: mocks.signOut},
+  auth: {getUser: async () => ({data: {user: {id: authOwner()}}, error: null}), getSession: mocks.getSession, signOut: mocks.signOut},
 })}));
+
+const initiatingOwner = 'synthetic-settings-owner';
+function sessionFor(owner: string | null) {
+  const session_id = '80000000-0000-4000-8000-000000000001';
+  const access_token = [btoa('{}'), btoa(JSON.stringify({sub: owner, session_id})), 'test'].join('.');
+  return {data: {session: {user: {id: owner}, access_token}}, error: null};
+}
 
 let host: HTMLDivElement, root: Root, cache: QueryClient;
 const click = async (label: string) => act(async () => button(label).click());
@@ -34,8 +42,17 @@ async function type(value: string) {
 beforeEach(() => {
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
   window.history.replaceState({}, '', '/lemma/?demo=0');
-  publishAuth({id: 'synthetic-settings-owner'});
-  mocks.invoke.mockReset().mockResolvedValue({error: {status: 503}, data: null});
+  publishAuth({id: initiatingOwner});
+  mocks.invoke.mockReset();
+  mocks.getSession.mockReset().mockImplementation(() => Promise.resolve(sessionFor(authOwner())));
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname === '/functions/v1/account-delete' && init?.method === 'POST') {
+      mocks.invoke('account-delete', {body: JSON.parse(String(init.body)), authorization: new Headers(init.headers).get('authorization')});
+      return Response.json({error: 'Deletion unavailable'}, {status: 503});
+    }
+    return Response.json({error: 'Unexpected request'}, {status: 403});
+  });
   mocks.count.mockReset().mockImplementation(async (table: string) => ['money_grants', 'tutor_grants', 'exam_tutor_grants'].includes(table) ?
     {count: null, error: {code: '42501', message: 'permission denied'}} : {count: table === 'cards' ? 1240 : 2, error: null});
   mocks.from.mockReset().mockImplementation((table: string) => ({select: (selection: string, options: unknown) => ({
@@ -57,7 +74,7 @@ beforeEach(() => {
   host = document.createElement('div');document.body.append(host);root = createRoot(host);
   cache = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: 0}}});
 });
-afterEach(async () => {await act(async () => root.unmount());cache.clear();host.remove();publishAuth(null);});
+afterEach(async () => {await act(async () => root.unmount());cache.clear();host.remove();publishAuth(null);vi.unstubAllGlobals();});
 
 async function render() {
   await act(async () => root.render(<MemoryRouter><QueryClientProvider client={cache}>
@@ -96,9 +113,28 @@ describe('OS-L56 Delete account confirmation', () => {
     await click('Delete account permanently');
     expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('account-delete', {
       body: {confirmation: DELETE_CONFIRMATION, exportAcknowledged: true},
+      authorization: `Bearer ${sessionFor(initiatingOwner).data.session.access_token}`,
     });
     expect(host.querySelector('dialog [role="alert"]')?.textContent).toMatch(/Could not verify complete account deletion/);
     expect(mocks.signOut).not.toHaveBeenCalled();
+  });
+
+  it('never invokes the destructive endpoint when the shared session changes during authorization', async () => {
+    await render();
+    await click('Delete account');
+    await type(DELETE_CONFIRMATION);
+    await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    let resolveSession!: (value: ReturnType<typeof sessionFor>) => void;
+    mocks.getSession.mockReturnValueOnce(new Promise<ReturnType<typeof sessionFor>>(resolve => {resolveSession = resolve;}));
+    await click('Delete account permanently');
+    expect(mocks.getSession).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      publishAuth({id: 'another-settings-owner'});
+      resolveSession(sessionFor('another-settings-owner'));
+    });
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(confirmation()).toBeNull();
   });
 
   it('clears the typed confirmation and export acknowledgment after closing the sheet', async () => {

@@ -12,14 +12,18 @@ import type {Settings, Subject} from '../../../data/types';
 import {usePlanRelease} from '../../../data/usePlanRelease';
 import {isFlagOn} from '../../../flags';
 import {isNative} from '../../../platform/native';
+import {platformPort} from '../../../platform/port';
 import {serverDelivers} from '../../../platform/push';
+import {useDevicePrefValue} from '../../../platform/useDevicePref';
 import {useSystemNight} from '../../../styles/appearance';
 import {IconButton} from '../../../ui/v8';
 import {useHideLifeOnToday} from '../../life/todayPreference';
 import {usePasskeyStatus} from '../../security/Passkeys';
 import {useSecurityOverview} from '../../security/queries';
 import {useScreenProtection} from '../../security/screenProtection';
+import {browserRulesQuery} from '../../security/rules/policy';
 import {useSiteAccess} from '../../security/rules/SiteAccess';
+import {scopedTutorGrantsQuery} from '../../security/tutorGrants';
 import {useTutorInputPreferences} from '../../tutor/input/inputPreferences';
 import {useWritingAidPersonalization} from '../../tutor/writingAid/personalization';
 import {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
@@ -34,8 +38,9 @@ import {useSettingsUi} from './settingsUi';
 export function useSettingsIndex(source: Settings | undefined, subjects: readonly Subject[] | undefined, beta: boolean, searchActive: boolean, securitySearchActive: boolean) {
   const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration), demo = getMode() === 'demo';
   const life = isFlagOn('life'), native = isNative();
-  const protection = useScreenProtection(life && securitySearchActive, true);
+  const protection = useScreenProtection(securitySearchActive, true);
   const allowSecurityRecordNames = !protection.port.android || protection.state === 'ready';
+  const canReadSearchScopes = securitySearchActive && allowSecurityRecordNames;
   const tutorChat = usePlanRelease('tutorThreads'), agenda = usePlanRelease('atlasAgendaV1');
   const styles = useStyles();
   const atlas = useAtlasModel();
@@ -47,6 +52,13 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
   const security = useSecurityOverview(generation, demo, life);
   const sites = useSiteAccess(generation, demo, life && (demo || !!authOwner()));
   const passkeys = usePasskeyStatus(generation, demo);
+  const browserRules = useQuery({...browserRulesQuery(generation, demo), enabled: canReadSearchScopes && life && (demo || !!authOwner())});
+  const tutorGrants = useQuery(scopedTutorGrantsQuery(generation, demo, canReadSearchScopes));
+  const calendarSync = useDevicePrefValue<boolean>('calendarSync', false) === true;
+  const busyCalendars = useDevicePrefValue<string[]>('busyCalendars', []);
+  const studyModeSaved = useDevicePrefValue<boolean>('studyMode', false);
+  const studyMode = useQuery({queryKey: ['settings-native-study-mode', studyModeSaved], enabled: native && searchActive,
+    queryFn: async () => (await platformPort.native()).studyModeStatus()});
   const {ui} = useSettingsUi();
   const settings = source && !demo ? {...source, ui} : source;
   const {preferences, stored, muted} = useAppearancePreferences(demo ? undefined : settings?.ui);
@@ -60,7 +72,9 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
   const context: SettingsIndexContext = {
     settings, subjects, goals: goals.data, activities: activities.data, integrations: integrations.data, weeklyCapacity: capacity.data,
     life, captureTokens: isFlagOn('lifeCapture'), beta, osNavigation, tutorChat, agenda, exam: isFlagOn('examMode'), atlas: isFlagOn('atlasV3'), atlasValues: atlas.data?.settings,
-    demo, pad: isFlagOn('padLocal'), native, allowSecurityRecordNames, serverReminders: native && serverDelivers(), appearance: preferences,
+    demo, pad: isFlagOn('padLocal'), native, allowSecurityRecordNames, serverReminders: native && !demo && serverDelivers(), appearance: preferences,
+    moneyChat: isFlagOn('money') && isFlagOn('moneyChat'), nativePlanning: {calendarSync, busyCalendars: Array.isArray(busyCalendars) ? busyCalendars.length : 0,
+      studyMode: studyMode.data && studyMode.data.enabled && studyMode.data.access},
     effects: appearanceEffects(settings?.ui, stored), muted, systemNight, hideLife, math, writing,
     writingFull: isFlagOn('writingAidSettings'), writingExpanded: writing.fasterTyping || isFlagOn('typeaheadV2'),
     writingPersonalization: personalization.enabled,
@@ -71,6 +85,7 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
       passkeys: passkeys.isError ? 'Status unavailable' : !passkeys.data ? 'Checking…' : passkeys.data.saved ? 'Set up' :
         passkeys.data.available ? 'Available on this device' : 'Unavailable on this device',
       snapshot: allowSecurityRecordNames ? security.data : undefined, siteRows: allowSecurityRecordNames ? sites.data?.sites : undefined,
+      browserRules: allowSecurityRecordNames ? browserRules.data : undefined, tutorGrants: allowSecurityRecordNames ? tutorGrants.data : undefined,
     },
   };
   return {rows: buildSettingsIndex(context), context};

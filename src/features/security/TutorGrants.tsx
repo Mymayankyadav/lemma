@@ -1,10 +1,10 @@
 import {useState} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {authGeneration, authOwner} from '../../data/authBoundary';
+import {authGeneration} from '../../data/authBoundary';
 import {formatDateTime} from '../../lib/format';
 import {Banner, Sheet, Skeleton, useSnackbar} from '../../ui/v8';
 import {ConsentDetails} from '../oauth-consent/ConsentDetails';
-import {readScopedTutorGrants, revokeScopedTutorGrant, type ScopedTutorGrant} from './tutorGrants';
+import {revokeScopedTutorGrant, scopedTutorGrantsQuery, scopedTutorGrantSettingId, type ScopedTutorGrant} from './tutorGrants';
 
 const grantName = (grant: ScopedTutorGrant) => grant.kind === 'exam' ? 'Exam tutor grant' : 'Checkpoint tutor grant';
 
@@ -12,12 +12,8 @@ export function TutorGrants({generation, demo}: {generation: number; demo: boole
   const cache = useQueryClient();
   const {show} = useSnackbar();
   const [target, setTarget] = useState<ScopedTutorGrant | null>(null);
-  const queryKey = ['security-tutor-grants', generation, demo] as const;
-  const grants = useQuery({
-    queryKey,
-    enabled: demo || !!authOwner(),
-    queryFn: ({signal}) => demo ? [] : readScopedTutorGrants(generation, signal),
-  });
+  const options = scopedTutorGrantsQuery(generation, demo), {queryKey} = options;
+  const grants = useQuery(options);
   const revoke = useMutation({
     networkMode: 'always',
     mutationFn: (grant: ScopedTutorGrant) => revokeScopedTutorGrant(generation, grant),
@@ -47,7 +43,7 @@ export function TutorGrants({generation, demo}: {generation: number; demo: boole
     {grants.isPending && <Skeleton label="Loading tutor grants…" rows={2}/>}
     {grants.isError && <Banner kind="error" title="Could not load tutor grants" onRetry={() => void grants.refetch()}/>}
     {grants.data?.length === 0 && <p>No unexpired checkpoint or exam tutor grants.</p>}
-    {grants.data?.map(grant => <article className="v8-security-card" key={`${grant.kind}:${grant.id}`}>
+    {grants.data?.map(grant => <article className="v8-security-card" key={`${grant.kind}:${grant.id}`} data-setting-id={scopedTutorGrantSettingId(grant)}>
       <div className="v8-security-row">
         <div><h3><bdi>{grant.title}</bdi></h3><p>{grantName(grant)} · <bdi>{grant.pathTitle}</bdi></p></div>
         <button type="button" className="v8-control v8-action-button v8-security-danger" disabled={revoke.isPending}

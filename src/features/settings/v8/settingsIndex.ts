@@ -7,16 +7,20 @@ import type {SiteAccessEntry} from '../../../contracts';
 import type {AtlasSettings} from '../../../../supabase/functions/_shared/adaptive/policy';
 import {requestedAlgorithm} from '../../../../supabase/functions/_shared/agenda/contract';
 import {cardModes} from '../../../data/exam/contract';
-import {formatDuration} from '../../../lib/format';
+import {formatDateTime, formatDuration} from '../../../lib/format';
 import {colourThemes} from '../../../styles/colourThemes';
 import type {useTutorInputPreferences} from '../../tutor/input/inputPreferences';
 import type {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
 import type {SecuritySnapshot} from '../../security/data';
+import {browserFillSettings, passwordFillSitePrefix, passwordFillSites} from '../../security/BrowserSafety';
+import type {RuleSnapshot} from '../../security/rules/model';
+import {scopedTutorGrantSettingId, type ScopedTutorGrant} from '../../security/tutorGrants';
 import {REMINDER_KINDS, reminderKindRows} from '../v7/reminderKinds';
 import type {appearanceEffects} from './Appearance';
 import {activeColourTheme, colourThemeName, themeModeLabels, type resolveAppearancePreferences} from './appearancePreferences';
 import {subjectColour} from './Subjects';
 import {atlasTuningRows} from './SettingsDiagnostics';
+import {reminderQuietHours} from './reminderQuietHours';
 import {tutorConnectorStatus} from './TutorConnector';
 import {writingAidModeOptions, writingAidSurfaces} from './TutorInput';
 
@@ -83,6 +87,8 @@ export type SettingsIndexContext = {
   pad: boolean;
   native: boolean;
   allowSecurityRecordNames?: boolean;
+  moneyChat?: boolean;
+  nativePlanning?: {studyMode?: boolean; calendarSync: boolean; busyCalendars: number};
   serverReminders: boolean;
   appearance: ReturnType<typeof resolveAppearancePreferences>;
   effects: ReturnType<typeof appearanceEffects>;
@@ -95,7 +101,8 @@ export type SettingsIndexContext = {
   writingExpanded: boolean;
   writingPersonalization: boolean;
   style?: string;
-  security?: {connections?: string; sites?: string; devices?: string; passkeys?: string; snapshot?: SecuritySnapshot; siteRows?: readonly SiteAccessEntry[]};
+  security?: {connections?: string; sites?: string; devices?: string; passkeys?: string; snapshot?: SecuritySnapshot;
+    siteRows?: readonly SiteAccessEntry[]; browserRules?: RuleSnapshot; tutorGrants?: readonly ScopedTutorGrant[]};
 };
 
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -235,6 +242,7 @@ function studyRows({settings, activities}: SettingsIndexContext) {
 
 function planningRows(ctx: SettingsIndexContext) {
   const {settings, goals, weeklyCapacity, agenda, exam, native} = ctx;
+  const phone = ctx.nativePlanning;
   const planning = settings?.planning;
   const row = (id: string, label: string, synonyms: string, value?: string, group?: string, params?: Record<string, string>) =>
     setting('planning', id, label, synonyms, {group, params, value});
@@ -261,9 +269,10 @@ function planningRows(ctx: SettingsIndexContext) {
     row('gap-between-blocks', 'Gap between blocks', 'calendar buffer break spacing', duration(planning?.gap_minutes ?? 10), 'Advanced planning'),
     row('longest-stretch', 'Longest stretch of study', 'maximum consecutive minutes uninterrupted', duration(planning?.max_consecutive_minutes ?? 120), 'Advanced planning'),
     ...(native ? [
-      row('study-mode', 'Study mode during focus', 'Android Do Not Disturb native phone', undefined, 'On this phone'),
-      row('calendar-sync', 'Show time blocks in this phone’s calendar', 'Android sync device events', undefined, 'On this phone'),
-      row('busy-calendars', 'Avoid busy times from', 'Android busy calendar block scheduling', undefined, 'On this phone'),
+      row('study-mode', 'Study mode during focus', 'Android Do Not Disturb native phone', switchValue(phone?.studyMode), 'On this phone'),
+      row('calendar-sync', 'Show time blocks in this phone’s calendar', 'Android sync device events', switchValue(phone?.calendarSync), 'On this phone'),
+      ...(phone?.calendarSync ? [row('busy-calendars', 'Avoid busy times from', 'Android busy calendar block scheduling', phone.busyCalendars
+        ? `${phone.busyCalendars} ${phone.busyCalendars === 1 ? 'calendar' : 'calendars'}` : 'None', 'On this phone')] : []),
     ] : []),
     row('study-goals', 'Goals', 'study goals progress target weekly monthly', goals ? `${goals.filter(goal => !goal.archivedAt).length} active` : undefined),
     row('add-goal', 'Add a goal', 'create new target study goal', undefined, 'Goals'),
@@ -294,6 +303,7 @@ const reminderAliases: Record<(typeof REMINDER_KINDS)[number][0], string> = {
 
 function reminderRows({settings, native, serverReminders, exam}: SettingsIndexContext) {
   const prefs: NotifyPrefs = settings?.notify ?? {};
+  const quiet = reminderQuietHours(prefs);
   const categories = reminderKindRows(native, serverReminders);
   const row = (id: string, label: string, synonyms: string, value?: string, group?: string, focusLabel?: string) =>
     setting('reminders', id, label, synonyms, {group, value, label: focusLabel});
@@ -306,9 +316,10 @@ function reminderRows({settings, native, serverReminders, exam}: SettingsIndexCo
     ...(categories.proposalsSwitch ? [row('reminder-card-proposals', 'New card proposals', 'approve review cards tutor proposals', switchValue(prefs.approveCards ?? false), 'Remind me about')] : []),
     ...(categories.inbox.length ? [row('reminders-inbox-only', 'In your Inbox on this phone', categories.inbox.join(' '), categories.inbox.join(' · '))] : []),
     row('due-threshold', 'When cards due reach', 'due threshold notify number flashcards', `${prefs.dueThreshold ?? 10} cards`, 'Remind me about'),
-    row('quiet-hours', 'Quiet hours', 'sleep do not disturb silence mute hours', `${prefs.quiet?.start ?? '22:00'} – ${prefs.quiet?.end ?? '07:00'}`),
-    row('quiet-hours-start', 'Quiet hours start', 'sleep do not disturb silence begins', prefs.quiet?.start ?? '22:00', 'Quiet hours', 'Starts'),
-    row('quiet-hours-end', 'Quiet hours end', 'sleep do not disturb silence ends', prefs.quiet?.end ?? '07:00', 'Quiet hours', 'Ends'),
+    row('quiet-hours', 'Quiet hours', 'sleep do not disturb silence mute hours', quiet && quiet.start !== quiet.end
+      ? `${quiet.start} – ${quiet.end}` : 'No quiet hours set'),
+    row('quiet-hours-start', 'Quiet hours start', 'sleep do not disturb silence begins', quiet?.start, 'Quiet hours', 'Starts'),
+    row('quiet-hours-end', 'Quiet hours end', 'sleep do not disturb silence ends', quiet?.end, 'Quiet hours', 'Ends'),
     row('digest-day', 'Digest day', 'weekly digest weekday', weekdays[prefs.digest?.weekday ?? 0], 'Weekly digest', 'Day'),
     row('digest-time', 'Digest time', 'weekly digest local hour', prefs.digest?.time ?? '09:00', 'Weekly digest', 'Time'),
     row('system-notification-settings', native ? 'Open system notification settings' : 'System notification settings', 'Android browser push channel device permission'),
@@ -345,10 +356,15 @@ function accountRows(ctx: SettingsIndexContext) {
   ];
 }
 
-function securityRows({settings, life, native, allowSecurityRecordNames, security}: SettingsIndexContext) {
+function securityRows({settings, life, native, allowSecurityRecordNames, moneyChat, security}: SettingsIndexContext) {
   const row = (id: string, label: string, synonyms: string, view?: string, value?: string, anchor?: string) =>
     setting('security', id, label, synonyms, {params: view ? {view} : undefined, value, anchor});
   const disabledLifeAnchor = life ? undefined : 'settings-section-heading';
+  const mayReadRecords = allowSecurityRecordNames ?? !native;
+  const fill = security?.browserRules?.browserSafety;
+  const fillSites = fill ? passwordFillSites(security?.browserRules) : [];
+  const browserRow = (id: string, label: string, synonyms: string, value?: string) =>
+    setting('security', id, label, synonyms, {params: {view: 'browser-safety'}, group: 'Browser safety', value});
   return [
     setting('home', 'safety-check', 'Safety check', 'access status check safety account protection'),
     row('connections', 'Connections', 'chat grants privileges authorized scopes access', 'connections', security?.connections, disabledLifeAnchor),
@@ -361,23 +377,33 @@ function securityRows({settings, life, native, allowSecurityRecordNames, securit
     row('devices', 'Devices', 'phone registered paired device sessions', 'devices', security?.devices, disabledLifeAnchor),
     row('passkeys', 'Passkeys', 'PIN screen lock fingerprint biometric authentication', 'passkeys', security?.passkeys),
     row('blocked-for-ai', 'Blocked for AI', 'password codes PIN cards sensitive payments excluded', 'blocked'),
+    ...(moneyChat ? [row('money-chat-grants', 'Money chat grants', 'money AI chat permissions scopes expiry disconnect', 'connections')] : []),
     ...(life ? [
       row('audit', 'Audit log', 'history access activity tools actions what Claude did', 'audit'),
       row('what-claude-saw', 'What Claude saw', 'audit AI history activity evidence', 'audit'),
       row('site-rules', 'Site rules', 'rules permissions phone origins', 'rules'),
       row('browser-safety', 'Browser safety', 'watch drive lookup secure mode safeguards', 'browser-safety'),
+      ...(fill ? [
+        ...browserFillSettings.map(({setting, id, label, description}) => browserRow(id, label, description, switchValue(fill[setting]))),
+        browserRow('browser-password-fill-sites', 'Password fill sites', 'password manager per website blocking domains', `${fillSites.length} ${fillSites.length === 1 ? 'site' : 'sites'}`),
+      ] : []),
       row('live-sessions', 'Live sessions', 'active watch drive lookup expires'),
       row('revoke-all', 'Revoke all', 'stop AI access cancel grants sign out all', 'connections'),
     ] : []),
     // Android search can index exact records only while it holds an acknowledged secure-window lease.
-    ...(life && (allowSecurityRecordNames ?? !native) ? [
+    ...(life && mayReadRecords ? [
       ...(security?.snapshot?.connections ?? []).map(connection => row(`connection-${connection.id}`, connection.label, 'chat connection grant AI access',
         'connections', connection.state === 'active' ? 'Active' : connection.state === 'suspended' ? 'Suspended' : 'Revoked')),
       ...(security?.snapshot?.phones ?? []).map(phone => row(`security-device-${phone.id}`, phone.label, 'Android phone registered device',
         'devices', phone.revokedAt ? 'Revoked' : phone.reachable ? 'Reachable' : 'No recent activity')),
       ...(security?.siteRows ?? []).map(site => row(`site-access-${site.origin}`, site.origin, 'Claude site access visited domain rules',
         'sites', site.status === 'active' ? 'Active' : site.status)),
+      ...fillSites.map(({site, decision}) => browserRow(`${passwordFillSitePrefix}${site.target}`, new URL(site.target).host,
+        `${site.target} password fill site passkey`, switchValue(decision === 'passkey'))),
     ] : []),
+    ...(mayReadRecords ? (security?.tutorGrants ?? []).map(grant => setting('security', scopedTutorGrantSettingId(grant), grant.title,
+      `${grant.kind} tutor grant revoke ${grant.pathTitle} handoff access expiry`, {params: {view: 'connections'}, group: 'Scoped tutor grants',
+        value: `${grant.pathTitle} · Expires ${formatDateTime(grant.expiresAt)}`})) : []),
   ];
 }
 

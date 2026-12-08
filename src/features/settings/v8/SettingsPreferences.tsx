@@ -3,6 +3,7 @@ import {CalendarDays, Bell, ExternalLink} from 'lucide-react';
 import {retryNamed} from '../../../app/lazyModule';
 import {cardMode, cardModes} from '../../../data/exam/contract';
 import type {NotifyPrefs, Settings} from '../../../data/types';
+import {getMode} from '../../../data/mode';
 import {usePlanRelease} from '../../../data/usePlanRelease';
 import {isFlagOn} from '../../../flags';
 import {formatDuration, zoneLongName} from '../../../lib/format';
@@ -15,6 +16,8 @@ import {reminderKindRows} from '../v7/reminderKinds';
 import {SettingLink, SettingSelect, SettingSlider, SettingStepper, SettingSwitch, SettingTime, SettingsGroup} from './SettingControls';
 import {useAutoSaveSettings} from './useAutoSaveSettings';
 import {SettingsSaveError} from './useSettingsAutoSave';
+import {defaultReminderQuietHours, reminderQuietHours} from './reminderQuietHours';
+import {captureSettingsOwner, isSettingsOwnerCurrent, settingsOwnerClient} from './settingsOwnerWrite';
 import {WeekdayCapacitySettings} from './WeekdayCapacitySettings';
 
 const PhoneReminders = retryNamed(() => import('../v7/PhoneSettings'), module => module.PhoneReminders);
@@ -138,21 +141,29 @@ export function ReminderPreferences({settings}: {settings: Settings}) {
   const masterChoice = useRef(enabled);
   masterChoice.current = enabled;
   const disabled = !enabled;
-  const app = isNative(), server = app && serverDelivers();
+  const app = isNative(), server = app && getMode() === 'live' && serverDelivers();
   const rows = reminderKindRows(app, server);
-  const quiet = {start: '22:00', end: '07:00', ...value.quiet};
+  const quiet = reminderQuietHours(value);
   const digest = {weekday: 0 as NonNullable<NotifyPrefs['digest']>['weekday'], time: '09:00', ...value.digest};
 
   function toggleReminders(on: boolean) {
+    const scope = captureSettingsOwner();
     masterChoice.current = on;
     void update(current => ({notify: {enabled: on,
       ...(on && (!current.notify?.mode || current.notify.mode === 'off') ? {mode: 'daily'} : {}),
-    }})).then(saved => { if (saved && on && masterChoice.current) void requestNotificationPermission(); });
+      ...(on && !current.notify?.quiet ? {quiet: defaultReminderQuietHours} : {}),
+    }})).then(saved => { if (saved && on && masterChoice.current && isSettingsOwnerCurrent(scope)) void requestNotificationPermission(); });
   }
 
-  function sendTest() {
-    void requestTestNotice().then(() => snackbar.show({message: 'Test reminder sent.'}),
-      error => snackbar.show({message: error instanceof Error && error.message ? error.message : 'Could not send a test reminder.'}));
+  async function sendTest() {
+    const scope = captureSettingsOwner();
+    try {
+      const {db, verify} = await settingsOwnerClient(scope);
+      await requestTestNotice(() => Promise.resolve(db));
+      verify();snackbar.show({message: 'Test reminder sent.'});
+    } catch (error) {
+      if (isSettingsOwnerCurrent(scope)) snackbar.show({message: error instanceof Error && error.message ? error.message : 'Could not send a test reminder.'});
+    }
   }
 
   return <div className="v7-settings-body">
@@ -184,13 +195,13 @@ export function ReminderPreferences({settings}: {settings: Settings}) {
       <SettingSwitch id="reminder-kind-examFollowup" label="Ask how the exam went" checked={value.kinds?.examFollowup === true} disabled={disabled}
         onChange={examFollowup => void update({notify: {kinds: {examFollowup}}})}/>
     </SettingsGroup>}
-    <SettingsGroup title="Quiet hours" id="quiet-hours" note="Pause reminders during these hours.">
+    <SettingsGroup title="Quiet hours" id="quiet-hours" note={enabled && (!quiet || quiet.start === quiet.end) ? 'No quiet hours set.' : 'Pause reminders during these hours.'}>
       <div className="v8-setting-grid">
-        <SettingTime id="quiet-hours-start" label="Starts" value={quiet.start} disabled={disabled} onChange={start => void update(current => ({
-          notify: {quiet: {start, end: current.notify?.quiet?.end ?? '07:00'}},
+        <SettingTime id="quiet-hours-start" label="Starts" value={quiet?.start ?? ''} disabled={disabled} onChange={start => void update(current => ({
+          notify: {quiet: {start, end: current.notify?.quiet?.end ?? defaultReminderQuietHours.end}},
         }))}/>
-        <SettingTime id="quiet-hours-end" label="Ends" value={quiet.end} disabled={disabled} onChange={end => void update(current => ({
-          notify: {quiet: {start: current.notify?.quiet?.start ?? '22:00', end}},
+        <SettingTime id="quiet-hours-end" label="Ends" value={quiet?.end ?? ''} disabled={disabled} onChange={end => void update(current => ({
+          notify: {quiet: {start: current.notify?.quiet?.start ?? defaultReminderQuietHours.start, end}},
         }))}/>
       </div>
     </SettingsGroup>
@@ -207,7 +218,7 @@ export function ReminderPreferences({settings}: {settings: Settings}) {
     </SettingsGroup>
     {server && <SettingsGroup title="Test reminder">
       <div className="v8-settings-actions" data-setting-id="send-test-reminder">
-        <button className="v8-control" type="button" disabled={disabled} onClick={sendTest}><Bell size={18}/>Send a test reminder</button>
+        <button className="v8-control" type="button" disabled={disabled} onClick={() => void sendTest()}><Bell size={18}/>Send a test reminder</button>
       </div>
     </SettingsGroup>}
     {app && <Suspense fallback={null}><PhoneReminders remindersEnabled={enabled}/></Suspense>}

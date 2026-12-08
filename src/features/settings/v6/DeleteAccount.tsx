@@ -6,13 +6,15 @@ import {authGeneration,authOwner} from '../../../data/authBoundary';
 import {liveClient} from '../../../data/live/client';
 import {removeDeletedOwnerTutorData} from '../../../data/tutor/local-storage';
 import {useToast} from '../../../ui/Toast';
+import {captureSettingsOwner,isSettingsOwnerCurrent,settingsOwnerClient} from '../v8/settingsOwnerWrite';
 export const DELETE_CONFIRMATION='DELETE MY ACCOUNT';
 export function canDeleteAccount(confirm:string,exported:boolean,busy:boolean,mode:string){
  return mode==='live'&&!busy&&exported&&confirm===DELETE_CONFIRMATION;
 }
 /** V43: the deletion request, shared by this (v6) section and the v7 Data and account sheet. Backend owns all deletion. */
-export function useAccountDeletion(){
+export function useAccountDeletion(bindOwner=false){
  const mode=getMode(),navigate=useNavigate(),notify=useToast();
+ const scope=bindOwner?captureSettingsOwner():null;
  const [confirmation,setConfirmation]=useState('');
  const [exported,setExported]=useState(false);
  const [busy,setBusy]=useState(false);
@@ -25,9 +27,11 @@ export function useAccountDeletion(){
   try{
    const owner=liveClient();
    const ownerId=authOwner(),generation=authGeneration();
-   const response=await owner.functions.invoke('account-delete',{
+   const bound=scope?await settingsOwnerClient(scope):null;
+   const response=await (bound?.db??owner).functions.invoke('account-delete',{
     body:{confirmation:DELETE_CONFIRMATION,exportAcknowledged:true},
    });
+   bound?.verify();
    if(response.error||response.data?.deleted!==true)
     throw Error('Could not verify complete account deletion. Your account may still exist.');
    if(authGeneration()!==generation||authOwner()!==ownerId){
@@ -43,14 +47,16 @@ export function useAccountDeletion(){
    ]);
    const remaining=[!(tutorRemoved&&padsRemoved)&&'local Pad and tutor data',!moneyRemoved&&'pending Money entries'].filter(Boolean).join(' and ');
    if(authGeneration()!==generation||authOwner()!==ownerId)return;
+   bound?.verify();
    await owner.auth.signOut();
+   if(bound&&authOwner()&&authOwner()!==ownerId)return;
    const alertNotice=!moneyIntakeRemoved?' Clear Lemma’s app storage in Android settings to remove the remaining alert data.':'';
    const siteNotice=remaining?` Clear this site’s storage to remove remaining ${remaining}.`:'';
    const cleanupNotice=siteNotice+alertNotice;
    notify(cleanupNotice?`Account deleted.${cleanupNotice}`:'Account deleted',{tone:cleanupNotice?'normal':'success'});
    navigate('/sign-in',{replace:true});
   }catch(e){
-   setError(e instanceof Error?e.message:'Account deletion could not be verified');
+   if(!scope||isSettingsOwnerCurrent(scope))setError(e instanceof Error?e.message:'Account deletion could not be verified');
   }finally{pending.current=false;setBusy(false)}
  }
  return {mode,confirmation,setConfirmation,exported,setExported,busy,error,requestDeletion,allowed:canDeleteAccount(confirmation,exported,busy,mode)};

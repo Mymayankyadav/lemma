@@ -141,7 +141,7 @@
   background: var(--v8-control);
 }
 
-:where(html[data-v8]) .v8-switch[aria-checked="false"]:active:not(:disabled) .v8-switch-track {
+:where(html[data-v8]) .v8-switch[aria-checked]:active:not(:disabled) .v8-switch-track {
   border-color: var(--v8-ink);
 }
 

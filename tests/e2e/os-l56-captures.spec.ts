@@ -2,7 +2,7 @@ import {expect, test, type Page} from '@playwright/test';
 import {oauthCaptureFixture, openSettingsV8, settingsOwnerFixture} from './helpers/os-l56';
 
 type Screen = {
-  name: string; reference: string; route: string; live?: boolean; tutor?: boolean;
+  name: string; reference: string; route: string; live?: boolean; tutor?: boolean; connectionState?: 'active' | 'suspended';
   prepare?: (page: Page) => Promise<void>;
 };
 
@@ -47,15 +47,31 @@ const screens: Screen[] = [
     prepare: async page => {await page.getByRole('button', {name: 'Delete account', exact: true}).click();
       const sheet = page.getByRole('dialog', {name: 'Delete your account?'});
       await expect(sheet.locator('dl[aria-label="Data that will be deleted"]')).toBeVisible();}},
-  {name: 'integrations', reference: 'settings-integrations', route: '/settings?section=integrations'},
+  {name: 'integrations', reference: 'settings-integrations', route: '/settings?section=integrations', live: true},
   {name: 'gmail-consent', reference: 'oauth-consent-ready', route: '/settings?section=integrations&provider=gmail&consent=1'},
   {name: 'gmail-connected', reference: 'settings-integrations-connected', route: '/settings?section=integrations&provider=gmail', live: true},
-  {name: 'youtube', reference: 'settings-integrations-youtube', route: '/settings?section=integrations&provider=youtube'},
-  {name: 'arxiv', reference: 'settings-integrations-arxiv', route: '/settings?section=integrations&provider=arxiv'},
-  {name: 'github', reference: 'settings-integrations-github', route: '/settings?section=integrations&provider=github'},
+  {name: 'youtube', reference: 'settings-integrations-youtube', route: '/settings?section=integrations&provider=youtube', live: true,
+    prepare: async page => {await expect(page.getByRole('textbox', {name: 'Search query', exact: true})).toHaveValue('linear algebra lectures');
+      await expect(page.getByRole('button', {name: 'Follow source'})).toHaveCount(0);}},
+  {name: 'arxiv', reference: 'settings-integrations-arxiv', route: '/settings?section=integrations&provider=arxiv', live: true,
+    prepare: async page => {await expect(page.getByRole('textbox', {name: 'Search queries, one per line'})).toHaveValue('cat:math.GN\ncat:math.LO');
+      await expect(page.getByRole('button', {name: 'Follow source'})).toHaveCount(0);}},
+  {name: 'github', reference: 'settings-integrations-github', route: '/settings?section=integrations&provider=github', live: true,
+    prepare: async page => {await expect(page.getByRole('textbox', {name: 'GitHub username'})).toHaveValue('example-learner');
+      await expect(page.getByRole('button', {name: 'Follow source'})).toHaveCount(0);}},
+  ...(['youtube', 'arxiv', 'github'] as const).map(provider => ({
+    name: `${provider}-first-follow`, reference: `settings-integrations-${provider}`, route: `/settings?section=integrations&provider=${provider}`,
+    prepare: async (page: Page) => {await expect(page.getByRole('button', {name: 'Follow source'})).toBeVisible();},
+  })),
   {name: 'security-empty', reference: 'settings-security', route: '/settings?section=security'},
-  {name: 'security-granted', reference: 'settings-security-granted', route: '/settings?section=security', live: true},
+  {name: 'security-granted', reference: 'settings-security-granted', route: '/settings?section=security', live: true, tutor: true,
+    prepare: async page => {await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();}},
   {name: 'connections', reference: 'connections', route: '/connections', live: true},
+  {name: 'connection-suspended', reference: 'connections', route: '/connections', live: true, connectionState: 'suspended',
+    prepare: async page => {await expect(page.getByRole('button', {name: 'Resume Claude'})).toBeVisible();}},
+  {name: 'connection-resume', reference: 'connections', route: '/connections', live: true, connectionState: 'suspended',
+    prepare: async page => {await page.getByRole('button', {name: 'Resume Claude'}).click();
+      await expect(page.getByRole('dialog', {name: 'Restore connection access?'})).toContainText('leaves the connection suspended');}},
   {name: 'scoped-tutor-grant', reference: 'oauth-consent-study', route: '/settings?section=security&view=connections&setting=tutor-grants', live: true, tutor: true,
     prepare: async page => {await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();}},
   {name: 'scoped-tutor-revoke', reference: 'oauth-consent-study', route: '/settings?section=security&view=connections&setting=tutor-grants', live: true, tutor: true,
@@ -71,6 +87,14 @@ const screens: Screen[] = [
   {name: 'disconnect-gmail', reference: 'settings-integrations-connected', route: '/settings?section=security&view=connections', live: true,
     prepare: async page => {await page.getByRole('button', {name: 'Disconnect Gmail', exact: true}).click();
       await expect(page.getByRole('dialog', {name: 'Disconnect Gmail?'})).toBeVisible();}},
+  {name: 'public-source-grants', reference: 'connections', route: '/settings?section=security&view=connections&setting=integration-grants', live: true,
+    prepare: async page => {for (const provider of ['YouTube', 'arXiv', 'GitHub']) {
+      await expect(page.getByRole('button', {name: `Stop following ${provider}`})).toBeVisible();
+    }}},
+  {name: 'stop-following-public-source', reference: 'connections', route: '/settings?section=security&view=connections&setting=integration-grants', live: true,
+    prepare: async page => {await page.getByRole('button', {name: 'Stop following arXiv'}).click();
+      await expect(page.getByRole('button', {name: 'Stop following arXiv'})).toHaveCount(0);
+      await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeVisible();}},
   {name: 'site-access', reference: 'settings-security-granted', route: '/settings?section=security&view=sites', live: true},
   {name: 'site-revoke', reference: 'settings-security-granted', route: '/settings?section=security&view=sites', live: true,
     prepare: async page => {await page.getByRole('button', {name: 'Revoke https://catalogue.example.invalid'}).click();
@@ -90,7 +114,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
       for (const screen of screens) {
         test(screen.name, async ({page}, testInfo) => {
           testInfo.annotations.push({type: 'v8-reference', description: `assets-v9/plan/v9/v8-reference/screens/${screen.reference}-phone-${mode}.png`});
-          if (screen.live) await settingsOwnerFixture(page, {tutor: screen.tutor});
+          if (screen.live) await settingsOwnerFixture(page, {tutor: screen.tutor, connectionState: screen.connectionState});
           await openSettingsV8(page, screen.route, mode, screen.live);
           await screen.prepare?.(page);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);

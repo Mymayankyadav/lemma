@@ -7,7 +7,7 @@ import {setOsNavigation, useOsNavigation} from '../../../app/v7/osNavPreference'
 import {useDetailBack} from '../../../app/v7/useDetailBack';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
 import {retryNamed} from '../../../app/lazyModule';
-import {useSettings, useSignOut, useSubjects} from '../../../data/hooks';
+import {useSettings, useSubjects} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
 import {isNative} from '../../../platform/native';
@@ -28,6 +28,7 @@ import {SettingLink, SettingSwitch, SettingsGroup} from './SettingControls';
 import {SettingsSearch, useSettingsIndex, useSettingsTarget} from './SettingsSearch';
 import {SettingsDiagnostics} from './SettingsDiagnostics';
 import {Subjects} from './Subjects';
+import {useSettingsSignOut} from './useSettingsSignOut';
 import {tutorConnectorHref, tutorConnectorStatus} from './TutorConnector';
 import {MathInput, WritingAid} from './TutorInput';
 import {providerNames, securityTitles, settingSections, settingsGroups, settingsSectionValue, type SettingSection} from './settingsIndex';
@@ -82,7 +83,7 @@ function Advanced({beta, diagnostics}: {beta: boolean; diagnostics: boolean}) {
 
 export default function SettingsV8({beta}: {beta: boolean}) {
   const [params] = useSearchParams(), location = useLocation(), navigation = useNavigationType(), go = useNavigate();
-  const settings = useSettings(), subjects = useSubjects(), signOut = useSignOut();
+  const settings = useSettings(), subjects = useSubjects(), signOut = useSettingsSignOut(), snackbar = useSnackbar();
   const page = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null), searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const split = useMinWidth(900);
@@ -115,6 +116,9 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   const {rows, context} = useSettingsIndex(settings.data, subjects.data, beta, Boolean(query.trim() || targetId), securitySearchActive);
   const target = rows.find(row => row.id === targetId);
   useSettingsTarget(page, target, location.key);
+  useEffect(() => {
+    if (targetId === 'safety-check') setQuery('');
+  }, [location.key, targetId]);
   const setHeading = useCallback((node: HTMLHeadingElement | null) => {
     heading.current = node;
     node?.setAttribute('data-setting-id', 'settings-section-heading');
@@ -170,7 +174,9 @@ export default function SettingsV8({beta}: {beta: boolean}) {
       </div>;
       case 'reminders': return <ReminderLists settings={data} />;
       case 'data': return <div className="v7-settings-body">
-        <DataAccount demo={getMode() === 'demo'} signingOut={signOut.isPending} onSignOut={() => {void signOut.mutateAsync().then(() => go('/sign-in'));}} />
+        <DataAccount demo={getMode() === 'demo'} signingOut={signOut.isPending} onSignOut={() => {
+          void signOut.signOut().then(done => {if (done) go('/sign-in');}, () => snackbar.show({message: 'Could not sign out.'}));
+        }} />
         {isFlagOn('lifeCapture') && <CaptureTokens />}
         {isNative() && <Suspense fallback={null}><PhoneAbout /></Suspense>}
       </div>;

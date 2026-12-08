@@ -98,6 +98,10 @@ async function render(page: 'appearance' | 'subject') {
   await act(async () => root.render(<MemoryRouter><QueryClientProvider client={cache}><SnackbarProvider>
     <MountedSettings page={page}/>
   </SnackbarProvider></QueryClientProvider></MemoryRouter>));
+  await expect.poll(() => ['settings', 'subjects'].map(key => {
+    const state = cache.getQueryState([key]);
+    return state?.error?.message ?? state?.status;
+  })).toEqual(['success','success']);
 }
 
 function button(label: string) {

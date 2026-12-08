@@ -1,6 +1,7 @@
 import {expect, type Page} from '@playwright/test';
 import {setBetaTesting} from './beta';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './live-tutor';
+import type {IntegrationState} from '../../../src/data/life/integrations';
 
 export const OS_L56_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,life,lifeCapture,money,-captureMenu';
 export const OS_L56_NOW = new Date('2026-12-08T08:00:00Z');
@@ -25,13 +26,20 @@ export async function openSettingsV8(page: Page, route: string, mode: 'day' | 'n
 }
 
 /** Network fixture for rendering real owner screens; it never sends a credential or write to a service. */
-export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean} = {}) {
-  const {owner, payload, projectId, cpId, threadId} = await prepareLiveTutor(page);
+export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean; connectionState?: 'active' | 'suspended'} = {}) {
+  const {owner, payload, projectId, cpId, threadId} = await prepareLiveTutor(page, true,
+    {id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', setupZone: 'UTC'});
   const turnId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const tutorGrantId = '99999999-9999-4999-8999-999999999999';
   const client = '77777777-7777-4777-8777-777777777777';
   const phone = '88888888-8888-4888-8888-888888888888';
-  let state: 'active' | 'suspended' | 'revoked' = 'active';
+  let state: 'active' | 'suspended' | 'revoked' = options.connectionState ?? 'active';
+  let integrationRows: IntegrationState[] = [
+    {provider: 'gmail', status: 'ready', config: {}, syncedAt: '2026-12-08T07:30:00Z'},
+    {provider: 'youtube', status: 'ready', config: {queries: ['linear algebra lectures']}, syncedAt: '2026-12-08T07:30:00Z'},
+    {provider: 'arxiv', status: 'ready', config: {queries: ['cat:math.GN', 'cat:math.LO']}, syncedAt: '2026-12-08T07:30:00Z'},
+    {provider: 'github', status: 'ready', config: {login: 'example-learner'}, syncedAt: '2026-12-08T07:30:00Z'},
+  ];
   let sites = [{origin: 'https://catalogue.example.invalid', source: 'granted', level: 'read-only', duration: 'until-revoked',
     since: '2026-12-07T08:00:00Z', grant_id: 'site-fixture-grant', status: 'active'}];
   const actions: string[] = [], deletions: unknown[] = [];
@@ -87,16 +95,24 @@ export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean
       revision: 'a'.repeat(64), defaultsRevision: 'b'.repeat(64), sessionId: null, sessionRevision: null,
       targets: [], browserSafety: {smsCodes: false, passwordFill: false},
     }});
-    if (path === 'rpc/life_sync_status') return route.fulfill({json: [
-      {provider: 'gmail', status: 'ready', config: {}, syncedAt: '2026-12-08T07:30:00Z'},
-      {provider: 'arxiv', status: 'ready', config: {queries: ['cat:math.GN']}, syncedAt: '2026-12-08T07:30:00Z'},
-    ]});
+    if (path === 'rpc/life_sync_status') return route.fulfill({json: integrationRows});
     if (path === 'settings' && url.searchParams.get('select') === 'capacity') return route.fulfill({json: {capacity: {weekday_minutes: [0, 60, 60, 60, 60, 60, 0]}}});
     return route.fulfill({json: liveTutorFixtureResponse(payload, path, request.headers().accept)});
   });
   await page.route('**/functions/v1/account-delete', route => {
     deletions.push(route.request().postDataJSON());
     return route.fulfill({json: {deleted: true}});
+  });
+  await page.route('**/functions/v1/life-sync', route => {
+    const {action, provider, config} = route.request().postDataJSON();
+    expect(['connect', 'disconnect', 'confirm']).toContain(action);
+    expect(['gmail', 'youtube', 'arxiv', 'github']).toContain(provider);
+    actions.push(`integration:${provider}:${action}`);
+    if (action !== 'confirm') integrationRows = [
+      ...integrationRows.filter(row => row.provider !== provider),
+      {provider, config: config ?? {}, status: action === 'connect' ? 'ready' : 'disconnected', syncedAt: null},
+    ];
+    return route.fulfill({json: {}});
   });
   await page.addInitScript(owner => {
     localStorage.setItem(`lemma.money.amount-passkey.v1.${owner}`, JSON.stringify({kind: 'passkey', id: 'fixture', key: 'fixture', alg: -7}));

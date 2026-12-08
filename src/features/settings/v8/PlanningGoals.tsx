@@ -11,6 +11,8 @@ import {dayKey} from '../../calendar/model';
 import {goalDates} from '../../insights/v7/GoalEditor';
 import {Banner, Segmented, Skeleton, useSnackbar, useUndo} from '../../../ui/v8';
 import {restoreChangedSettings, settingsValuesEqual, SettingsSaveError, useSettingsAutoSave} from './useSettingsAutoSave';
+import {captureSettingsOwner, isSettingsOwnerCurrent} from './settingsOwnerWrite';
+import {settingsGoalWrites} from './studySettingsWrites';
 import './planning-goals.css';
 
 const goalValue = (goal: GoalRecord): NewGoal => ({
@@ -82,7 +84,7 @@ function EditGoal({goal, generation, onSaved, onClose, weekStart}: {
     persist: async next => {
       if (generation !== authGeneration()) throw new SettingsSaveError('The signed-in account changed.');
       if (next.endDate < next.startDate) throw new SettingsSaveError('The goal must end on or after its start.');
-      const result = await getGoalApi().updateGoal(goal.id, latest.current.version, next);
+      const result = await settingsGoalWrites(captureSettingsOwner()).updateGoal(goal.id, latest.current.version, next);
       if (generation !== authGeneration()) return;
       latest.current = result.record;
       onSaved(result.record);
@@ -106,7 +108,7 @@ function NewGoalForm({generation, onCreated, onClose, weekStart, zone}: {
     if (lock.current || generation !== authGeneration()) return;
     lock.current = true; setBusy(true); setError('');
     try {
-      const {record} = await getGoalApi().createGoal(value);
+      const {record} = await settingsGoalWrites(captureSettingsOwner()).createGoal(value);
       if (generation === authGeneration()) onCreated(record);
     } catch (failure) {
       if (generation === authGeneration()) setError(failure instanceof Error ? failure.message : 'Could not create the goal.');
@@ -149,26 +151,33 @@ function Goals({generation}: {generation: number}) {
   }
   function archive(goal: GoalRecord) {
     if (operation.current || generation !== authGeneration()) return;
+    const scope = captureSettingsOwner();
     operation.current = true; setBusy(goal.id);
     let archived: GoalRecord | undefined;
     undo({message: 'Goal archived', apply: async () => {
       try {
-        archived = (await getGoalApi().archiveGoal(goal.id, goal.version)).record;
+        archived = (await settingsGoalWrites(scope).archiveGoal(goal.id, goal.version)).record;
+        if (!isSettingsOwnerCurrent(scope)) return;
         saved(archived);
         if (params.get('goal') === goal.id) select(null);
       } finally {operation.current = false; setBusy(null);}
     }, revert: async () => {
-      if (!archived || generation !== authGeneration()) return;
-      saved((await getGoalApi().restoreGoal(archived.id, archived.version)).record);
+      if (!archived || !isSettingsOwnerCurrent(scope)) return;
+      saved((await settingsGoalWrites(scope).restoreGoal(archived.id, archived.version)).record);
     }, onError: failure => {
       if (generation === authGeneration()) snackbar.show({message: failure instanceof Error ? failure.message : 'Could not change the goal.'});
     }});
   }
   async function restore(goal: GoalRecord) {
     if (operation.current || generation !== authGeneration()) return;
+    const scope = captureSettingsOwner();
     operation.current = true; setBusy(goal.id);
-    try {saved((await getGoalApi().restoreGoal(goal.id, goal.version)).record); snackbar.show({message: 'Goal restored'});}
-    catch (failure) {snackbar.show({message: failure instanceof Error ? failure.message : 'Could not restore the goal.'});}
+    try {
+      const {record} = await settingsGoalWrites(scope).restoreGoal(goal.id, goal.version);
+      if (isSettingsOwnerCurrent(scope)) {saved(record);snackbar.show({message: 'Goal restored'});}
+    } catch (failure) {
+      if (isSettingsOwnerCurrent(scope)) snackbar.show({message: failure instanceof Error ? failure.message : 'Could not restore the goal.'});
+    }
     finally {operation.current = false; setBusy(null);}
   }
   const active = query.data?.filter(goal => !goal.archivedAt) ?? [], archived = query.data?.filter(goal => goal.archivedAt) ?? [];
@@ -202,7 +211,7 @@ function Goals({generation}: {generation: number}) {
     {selected && <EditGoal key={selected.id} goal={selected} generation={generation} onSaved={saved} onClose={() => select(null)} weekStart={weekStart}/>}
     {creating && <NewGoalForm generation={generation} weekStart={weekStart} zone={ownerZone(settings.data)} onClose={() => setCreating(false)}
       onCreated={goal => {saved(goal); setCreating(false); select(goal.id); snackbar.show({message: 'Goal created'});}}/>}
-    {!!archived.length && <details><summary>Archived goals ({archived.length})</summary><ul>{archived.map(goal => <li key={goal.id}>
+    {!!archived.length && <details data-setting-id="archived-goals"><summary>Archived goals ({archived.length})</summary><ul>{archived.map(goal => <li key={goal.id}>
       <span>{goal.startDate} · {formatDuration(goal.targetMinutes)}</span><button type="button" className="v8-control" disabled={busy !== null}
         aria-label={'Restore goal ' + goal.startDate} onClick={() => {void restore(goal);}}>Restore</button>
     </li>)}</ul></details>}

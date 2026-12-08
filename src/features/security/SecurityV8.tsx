@@ -151,7 +151,7 @@ export function SecurityV8({view, generation, port}: Props) {
   const revokeAll = life && <RevokeAll generation={generation} port={port} demo={demo} stopped={!!overview.data?.stopped}/>;
   const tutorGrants = <TutorGrants generation={generation} demo={demo}/>;
   const moneyGrants = moneyChat && <div className="v8-security-links">
-    <SecurityLink to="/money/connections" title="Money chat grants" icon={<WalletCards/>}
+    <SecurityLink to="/money/connections" title="Money chat grants" icon={<WalletCards/>} settingId="money-chat-grants"
       status="Review Money scopes and expiry or disconnect a chat in Money"/>
   </div>;
 

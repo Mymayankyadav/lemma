@@ -13,6 +13,7 @@ const goal = {...recordTimes, ...scope, id: 'goal-one', period: 'custom', timeZo
 const fixture: SettingsIndexContext = {
   life: true, captureTokens: true, beta: true, osNavigation: 'B', tutorChat: true, agenda: true, exam: true, atlas: true,
   demo: true, pad: true, native: true, serverReminders: true, muted: true, systemNight: false, hideLife: true,
+  moneyChat: true, nativePlanning: {studyMode: true, calendarSync: true, busyCalendars: 2},
   appearance: {mode: 'auto', dayTheme: 'catppuccin-latte', nightTheme: 'warm-graphite-oled', textSize: 175, highContrast: true},
   effects: {chime: false, sounds: true, reduceEffects: true, haptics: true},
   settings: {desiredRetention: .92, newPerDay: 15, clock24h: false,
@@ -25,6 +26,8 @@ const fixture: SettingsIndexContext = {
   integrations: [{provider: 'arxiv', status: 'ready', syncedAt: null, config: {queries: ['cat:math.GN']}},
     {provider: 'gmail', status: 'needs_auth', syncedAt: null, config: {}}],
   security: {connections: '1 active connection', devices: '1 registered phone', passkeys: 'Set up', sites: 'No sites with access',
+    browserRules: {revision: 'test', defaultsRevision: null, sessionId: null, sessionRevision: null, targets: [],
+      browserSafety: {smsCodes: false, passwordFill: true}},
     snapshot: {stopped: false, sessions: [], connections: [{id: 'demo-chat', label: 'Study assistant', state: 'active', scopes: ['life.items.read'], lastUse: null}],
       phones: [{id: 'demo-phone', label: 'Tablet', revokedAt: null, createdAt: recordTimes.createdAt, reachable: true}]}},
 };
@@ -55,7 +58,8 @@ const expectedControls = {
   data: ['account', 'sign-out', 'device-notes', 'backup', 'delete-account', 'capture-tokens', 'capture-device', 'create-capture-token',
     'app-version', 'check-for-updates', 'release-notes'],
   security: ['connections', 'tutor-connector', 'tutor-connector-status', 'tutor-grants', 'connector-address', 'replace-connector-address', 'site-access', 'devices', 'passkeys',
-    'audit', 'what-claude-saw', 'site-rules', 'browser-safety', 'blocked-for-ai', 'live-sessions', 'revoke-all', 'integration-gmail-grant',
+    'audit', 'what-claude-saw', 'site-rules', 'browser-safety', 'browser-sms-codes', 'browser-password-fill', 'browser-password-fill-sites',
+    'money-chat-grants', 'blocked-for-ai', 'live-sessions', 'revoke-all', 'integration-gmail-grant',
     'integration-gmail-revoke', 'integration-arxiv-grant', 'integration-arxiv-revoke', 'manage-integration-grants'],
   integrations: ['integration-gmail', 'review-gmail-access', 'integration-youtube', 'integration-youtube-config', 'integration-arxiv',
     'integration-arxiv-config', 'integration-github', 'integration-github-config', 'all-integrations', 'set-up-integration', 'follow-youtube', 'follow-github',
@@ -105,16 +109,23 @@ describe('Settings search coverage', () => {
 
   it('only indexes feature- and platform-specific control rows where they can be opened', () => {
     const settings = buildSettingsIndex({...fixture, life: false, native: false, captureTokens: false, beta: false,
-      osNavigation: null, agenda: false, exam: false, atlas: false, pad: false, writingFull: false,
+      osNavigation: null, agenda: false, exam: false, atlas: false, pad: false, writingFull: false, moneyChat: false,
       writing: {...fixture.writing, fasterTyping: false}, serverReminders: false});
     const app = buildSettingsIndex({...fixture, serverReminders: false});
     for (const id of ['section-integrations', 'hide-life-on-today', 'capture-tokens', 'exam-card-creation', 'send-test-reminder',
-      'atlas-tuning', 'app-version', 'personalize-suggestions', 'main-navigation', 'what-claude-saw']) {
+      'atlas-tuning', 'app-version', 'personalize-suggestions', 'main-navigation', 'what-claude-saw', 'money-chat-grants']) {
       expect(settings.some(row => row.id === id), id).toBe(false);
     }
     expect(settings.some(row => row.id === 'passkeys')).toBe(true);
     expect(settings.some(row => row.id === 'tutor-connector')).toBe(true);
     expect(app.some(row => row.id === 'reminders-inbox-only')).toBe(true);
     expect(app.some(row => row.id === 'reminder-card-proposals')).toBe(false);
+  });
+
+  it('reports the absence of quiet hours on an already enabled legacy account', () => {
+    const rows = buildSettingsIndex({...fixture, settings: {...fixture.settings!, notify: {enabled: true, mode: 'daily'}}});
+    expect(rows.find(row => row.id === 'quiet-hours')?.value).toBe('No quiet hours set');
+    expect(rows.find(row => row.id === 'quiet-hours-start')?.value).toBeUndefined();
+    expect(rows.find(row => row.id === 'quiet-hours-end')?.value).toBeUndefined();
   });
 });

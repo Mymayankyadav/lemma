@@ -95,6 +95,9 @@ export function ConnectionGrants({overview, permissions, revocation, demo}: Prop
       <ul className="v8-security-records">{past.map(client => <li key={client.id} className="v8-security-row" data-setting-id={`connection-${client.id}`}>
         <div><strong><bdi>{client.label}</bdi></strong><p>{revocation.isPending(client.id) ? 'Revocation in progress' :
           client.state === 'revoked' ? 'Revoked' : client.state === 'suspended' ? 'Suspended' : 'No active permissions'}</p></div>
+        {client.state === 'suspended' && <button type="button" className="v8-control v8-action-button"
+          disabled={demo || revocation.isPending(client.id) || overview.isError || permissions.isError}
+          aria-label={`Resume ${client.label}`} onClick={() => void revocation.reviewSuspended(client)}>Resume</button>}
         {client.state !== 'revoked' && <button type="button" className="v8-control v8-action-button v8-security-danger"
           disabled={demo || revocation.isPending(client.id) || overview.isError || permissions.isError}
           aria-label={`Revoke ${client.label}`} onClick={() => setConfirm(client)}>Revoke</button>}

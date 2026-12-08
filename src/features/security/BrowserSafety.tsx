@@ -1,18 +1,29 @@
 import {ChevronRight, Lock} from 'lucide-react';
-import {Link} from 'react-router';
+import {Link, useSearchParams} from 'react-router';
 import {isFlagOn} from '../../flags';
 import {Button, Skeleton, Switch} from '../../ui/v7/components';
 import {Switch as V8Switch} from '../../ui/v8/Controls';
 import {Skeleton as V8Skeleton} from '../../ui/v8/Feedback';
 import {exactOrigin} from './origin';
-import {browserSafetyActions, browserSafetyTarget, type BrowserSafetySetting, type RuleChange, type RuleDecision} from './rules/model';
+import {browserSafetyActions, browserSafetyTarget, type BrowserSafetySetting, type RuleChange, type RuleDecision, type RuleSnapshot} from './rules/model';
 import {browserRulesUpdate, phoneDecisionUnavailable} from './rules/phone';
 import {ruleChoiceFor, useRulesPolicy} from './rules/policy';
 
-const fillSettings: {setting: BrowserSafetySetting; label: string; description: string}[] = [
-  {setting: 'smsCodes', label: 'Codes from SMS', description: 'Android asks before sharing each SMS. A code goes into the page that requested it, once.'},
-  {setting: 'passwordFill', label: 'Password fill', description: 'Your password manager fills the password after you approve with your passkey.'},
+export const browserFillSettings: {setting: BrowserSafetySetting; id: string; label: string; description: string}[] = [
+  {setting: 'smsCodes', id: 'browser-sms-codes', label: 'Codes from SMS', description: 'Android asks before sharing each SMS. A code goes into the page that requested it, once.'},
+  {setting: 'passwordFill', id: 'browser-password-fill', label: 'Password fill', description: 'Your password manager fills the password after you approve with your passkey.'},
 ];
+
+export const passwordFillSitePrefix = 'browser-password-site-';
+
+export function passwordFillSites(rules?: RuleSnapshot) {
+  return (rules?.targets ?? []).flatMap(site => {
+    if (site.kind !== 'site' || !exactOrigin(site.target)) return [];
+    const {row, scopedPrior} = ruleChoiceFor(site, 'permanent', browserSafetyActions.passwordFill);
+    const decision = row?.decision;
+    return decision === 'blocked' || decision === 'passkey' ? [{site, decision, scopedPrior}] : [];
+  });
+}
 
 const levels = [
   {label: 'Read and browse', description: 'Search, open pages and compare prices.', permission: 'Alone'},
@@ -25,15 +36,13 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
   const v8 = isFlagOn('v8Look');
   const SafetySwitch = v8 ? V8Switch : Switch;
   const {rules, changeRule, canLoosen, retry} = useRulesPolicy(generation, demo);
+  const [params] = useSearchParams();
+  const target = v8 ? params.get('setting') : null;
+  const searchedSite = target?.startsWith(passwordFillSitePrefix) ? target : undefined;
   const settings = rules.data?.browserSafety;
   const revision = rules.data?.revision;
   const blocked = demo || !revision || rules.isError || changeRule.isPending;
-  const sites = (rules.data?.targets ?? []).flatMap(site => {
-    if (site.kind !== 'site' || !exactOrigin(site.target)) return [];
-    const {row, scopedPrior} = ruleChoiceFor(site, 'permanent', browserSafetyActions.passwordFill);
-    const decision = row?.decision;
-    return decision === 'blocked' || decision === 'passkey' ? [{site, decision, scopedPrior}] : [];
-  });
+  const sites = passwordFillSites(rules.data);
 
   function setFill(rule: Pick<RuleChange, 'targetKind' | 'target' | 'action'>, enabled: boolean,
     effectivePrior: RuleDecision, scopedPrior: RuleDecision | null = effectivePrior) {
@@ -53,7 +62,7 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
       {rules.data && !settings && <p>Browser safety settings are unavailable.</p>}
       {settings && <>
         <ul className="life-browser-safety-rows">
-          {fillSettings.map(({setting, label, description}) => <li key={setting}>
+          {browserFillSettings.map(({setting, id, label, description}) => <li key={setting} data-setting-id={v8 ? id : undefined}>
             <SafetySwitch label={label} checked={settings[setting]} disabled={blocked || !settings[setting] && !canLoosen}
               onChange={enabled => setFill({targetKind: 'group', target: browserSafetyTarget, action: browserSafetyActions[setting]},
                 enabled, settings[setting] ? 'passkey' : 'blocked')}/>
@@ -61,14 +70,15 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
           </li>)}
         </ul>
         <p>Claude sees only the fill status.</p>
-        <details className="life-browser-safety-sites">
+        <details className="life-browser-safety-sites" key={searchedSite} open={searchedSite ? true : undefined}
+          data-setting-id={v8 ? 'browser-password-fill-sites' : undefined}>
           <summary>Password fill sites ({sites.length})</summary>
           {!settings.passwordFill && <p>Password fill is off for all sites.</p>}
           {sites.length ? <ul className="life-browser-safety-rows" aria-label="Password fill sites">
             {sites.map(({site, decision, scopedPrior}) => {
               const enabled = decision === 'passkey';
               const blockedByGroup = !enabled && scopedPrior !== 'blocked';
-              return <li key={site.target}>
+              return <li key={site.target} data-setting-id={v8 ? `${passwordFillSitePrefix}${site.target}` : undefined}>
                 <SafetySwitch label={new URL(site.target).host} checked={enabled}
                   disabled={blocked || blockedByGroup || !enabled && !canLoosen}
                   onChange={requested => setFill({targetKind: 'site', target: site.target, action: browserSafetyActions.passwordFill},

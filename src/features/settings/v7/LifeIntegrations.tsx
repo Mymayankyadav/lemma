@@ -11,7 +11,9 @@ import {Sheet, Skeleton, useSnackbar, useUndo} from '../../../ui/v8';
 import {formatDateTime} from '../../../lib/format';
 import {ConsentDetails} from '../../oauth-consent/ConsentDetails';
 import {SettingLink, SettingText, SettingsGroup} from '../v8/SettingControls';
-import {useIntegrationSession, useOwnerIntegrations} from '../v8/ownerIntegrations';
+import {changeOwnerIntegration, confirmOwnerGmailConnection, ownerIntegrationQueryKey, readOwnerIntegrationState,
+  rememberOwnerGmailConfirmation, useIntegrationSession, useOwnerIntegrations} from '../v8/ownerIntegrations';
+import {isSettingsOwnerCurrent, useSettingsOwnerMutation, type SettingsOwnerScope} from '../v8/settingsOwnerWrite';
 import {SettingsSaveError, useSettingsAutoSave} from '../v8/useSettingsAutoSave';
 import '../../life/web/life.css';
 
@@ -21,18 +23,19 @@ const statusText: Record<IntegrationState['status'], string> = {
 };
 
 async function openGmailAuthorization({authorize, confirmation}: {authorize?: string; confirmation?: string}, native: boolean,
-  confirm: () => void, report: (error: Error) => void, isCurrent = () => true) {
+  confirm: () => void, report: (error: Error) => void, isCurrent = () => true,
+  remember = rememberGmailConfirmation, finish = confirmGmailConnection) {
   if (!authorize || !isCurrent()) return;
   if (!confirmation) throw new Error('Gmail authorization could not open.');
   const url = new URL(authorize);
   if (url.origin !== 'https://accounts.google.com') throw new Error('Gmail authorization could not open.');
-  rememberGmailConfirmation(confirmation);
-  if (!native) {window.location.assign(url.href);return;}
+  remember(confirmation);
+  if (!native) {if (isCurrent()) window.location.assign(url.href);return;}
   const {Browser} = await import('@capacitor/browser');
   if (!isCurrent()) return;
   const listener = await Browser.addListener('browserFinished', () => {
     void listener.remove();
-    if (isCurrent()) void confirmGmailConnection().then(() => {if (isCurrent()) confirm();}, error => {if (isCurrent()) report(error);});
+    if (isCurrent()) void finish().then(() => {if (isCurrent()) confirm();}, error => {if (isCurrent()) report(error);});
   });
   try {if (isCurrent()) await Browser.open({url: url.href});else await listener.remove();}
   catch (error) {await listener.remove();throw error;}
@@ -142,9 +145,8 @@ function IntegrationConsent({provider, children, revoke}: {provider: Provider; c
 }
 
 function V8LifeIntegrations() {
-  const {demo, generation, isCurrent} = useIntegrationSession();
+  const {scope, generation, isCurrent} = useIntegrationSession();
   const cache = useQueryClient();
-  const key = integrationQueryKey(demo);
   const query = useOwnerIntegrations();
   const [params, setParams] = useSearchParams(), location = useLocation(), navigate = useNavigate();
   const selected = params.get('provider'), provider = isProvider(selected) ? selected : null;
@@ -158,16 +160,16 @@ function V8LifeIntegrations() {
     handled.current = true;
     if (returned === 'confirm') {
       setNotice('Confirming the Gmail connection…');
-      void confirmGmailConnection().then(() => {
+      void confirmOwnerGmailConnection(scope).then(() => {
         if (!isCurrent()) return;
         setNotice('Gmail connected.');
-        void cache.invalidateQueries({queryKey: key});
+        void cache.invalidateQueries({queryKey: ownerIntegrationQueryKey(scope)});
       }, error => {if (isCurrent()) setNotice(error.message);});
     } else setNotice('Gmail could not connect. Try again.');
     const next = new URLSearchParams(params);
     next.delete('gmail');next.delete('consent');next.set('provider', 'gmail');
     setParams(next, {replace: true, state: location.state});
-  }, [cache, demo, generation, returned, params, setParams, location.state]);
+  }, [cache, generation, returned, params, setParams, location.state]);
 
   function select(nextProvider: Provider | null, nextConsent = false) {
     if (!nextProvider && location.state?.fromIntegrationsIndex) {void navigate(-1);return;}
@@ -201,19 +203,25 @@ function V8LifeIntegrations() {
 }
 
 function GmailAccess({state, consent, setConsent}: {state?: IntegrationState; consent: boolean; setConsent: (open: boolean) => void}) {
-  const {demo, isCurrent} = useIntegrationSession();
   const cache = useQueryClient();
   const [error, setError] = useState('');
-  const refetch = () => {void cache.invalidateQueries({queryKey: integrationQueryKey(demo)});};
-  const action = useMutation({mutationFn: async () => {
-    setError('');
-    if (!isCurrent()) throw new Error('Account changed');
-    const native = isNative();
-    const response = await changeIntegration(demo, 'gmail', 'connect', {}, native);
-    if (!isCurrent()) return;
-    await openGmailAuthorization(response, native, refetch, failure => setError(failure.message), isCurrent);
-    if (isCurrent()) {setConsent(false);refetch();}
-  }});
+  const action = useSettingsOwnerMutation(async (native: boolean, scope) => {
+    const {receipt, binding} = await changeOwnerIntegration(scope, 'gmail', 'connect', {}, native);
+    if (!binding) return;
+    const stillCurrent = () => {
+      try {binding.verify();return true;}
+      catch {return false;}
+    };
+    await openGmailAuthorization(receipt, native,
+      () => {void cache.invalidateQueries({queryKey: ownerIntegrationQueryKey(scope)});},
+      failure => setError(failure.message), stillCurrent,
+      proof => rememberOwnerGmailConfirmation(binding, proof),
+      () => confirmOwnerGmailConnection(scope, receipt.confirmation));
+    binding.verify();
+  }, (_, _native, scope) => {
+    setConsent(false);
+    return cache.invalidateQueries({queryKey: ownerIntegrationQueryKey(scope)});
+  });
   return <>
     {state?.status === 'ready' && <Link className="v8-control" to="/life/mail" data-setting-id="open-life-mail">Open Life Mail</Link>}
     {!consent && state?.status !== 'ready' && <div className="v8-settings-actions">
@@ -221,7 +229,7 @@ function GmailAccess({state, consent, setConsent}: {state?: IntegrationState; co
     </div>}
     <IntegrationConsent provider="gmail">{consent && <div className="v8-settings-actions">
       <button type="button" className="v8-control" data-setting-id="gmail-consent-deny" disabled={action.isPending} onClick={() => setConsent(false)}>Deny</button>
-      <button type="button" className="v8-control v8-primary" data-setting-id="gmail-consent-allow" disabled={action.isPending} onClick={() => action.mutate()}>Allow read-only</button>
+      <button type="button" className="v8-control v8-primary" data-setting-id="gmail-consent-allow" disabled={action.isPending} onClick={() => {setError('');action.mutate(isNative());}}>Allow read-only</button>
     </div>}</IntegrationConsent>
     {(error || action.error) && <p role="alert">{error || action.error?.message}</p>}
   </>;
@@ -238,38 +246,36 @@ function sourceConfig(provider: Exclude<Provider, 'gmail'>, value: string) {
 }
 
 function PublicSource({provider, state}: {provider: Exclude<Provider, 'gmail'>; state?: IntegrationState}) {
-  const {demo, isCurrent} = useIntegrationSession();
+  const {scope} = useIntegrationSession();
   const cache = useQueryClient(), undo = useUndo(), snackbar = useSnackbar();
-  const key = integrationQueryKey(demo);
   const [draft, setDraft] = useState(() => sourceValue(state?.config));
   const connected = !!state && state.status !== 'disconnected';
   const update = useSettingsAutoSave({value: sourceValue(state?.config), persist: async value => {
-    if (!isCurrent()) throw new Error('Account changed');
-    await changeIntegration(demo, provider, 'connect', sourceConfig(provider, value), isNative());
-    if (isCurrent()) await cache.invalidateQueries({queryKey: key});
+    await changeOwnerIntegration(scope, provider, 'connect', sourceConfig(provider, value), isNative());
+    if (isSettingsOwnerCurrent(scope)) await cache.invalidateQueries({queryKey: ownerIntegrationQueryKey(scope)});
   }});
-  const follow = useMutation({mutationFn: async () => {
-    if (!isCurrent()) throw new Error('Account changed');
-    const native = isNative();
-    const config = sourceConfig(provider, draft);
-    await changeIntegration(demo, provider, 'connect', config, native);
-    if (!isCurrent()) return;
+  const follow = useSettingsOwnerMutation(async ({provider, value, native}: {provider: Exclude<Provider, 'gmail'>; value: string; native: boolean}, scope) => {
+    const config = sourceConfig(provider, value);
+    await changeOwnerIntegration(scope, provider, 'connect', config, native);
+    return config;
+  }, async (config, {provider, native}, scope) => {
+    const key = ownerIntegrationQueryKey(scope);
     await cache.invalidateQueries({queryKey: key});
-    if (isCurrent()) undo({message: 'Saved', apply: () => {}, revert: async () => {
-      if (!isCurrent()) return;
-      const current = (await readIntegrations(demo)).find(row => row.provider === provider);
-      if (!isCurrent() || !current || sourceValue(current.config) !== sourceValue(config)) return;
-      await changeIntegration(demo, provider, 'disconnect', {}, native);
-      if (isCurrent()) await cache.invalidateQueries({queryKey: key});
-    }, onError: () => {if (isCurrent()) snackbar.show({message: 'Could not undo the change. Try again.'});}});
-  }});
+    if (isSettingsOwnerCurrent(scope)) undo({message: 'Saved', apply: () => {}, revert: async () => {
+      if (!isSettingsOwnerCurrent(scope)) return;
+      const current = (await readOwnerIntegrationState(scope)).find(row => row.provider === provider);
+      if (!isSettingsOwnerCurrent(scope) || !current || sourceValue(current.config) !== sourceValue(config)) return;
+      await changeOwnerIntegration(scope, provider, 'disconnect', {}, native);
+      if (isSettingsOwnerCurrent(scope)) await cache.invalidateQueries({queryKey: key});
+    }, onError: () => {if (isSettingsOwnerCurrent(scope)) snackbar.show({message: 'Could not undo the change. Try again.'});}});
+  });
   const label = sourceField[provider];
   return <>
     <IntegrationConsent provider={provider}/>
     {provider === 'arxiv' && <p className="v8-settings-note">Use one query per line. Try <code>cat:math.GN</code> or <code>author:lastname</code>.</p>}
     {connected ? <SettingText id={`integration-${provider}-config`} label={label} value={update.value}
       maxLength={sourceLimits[provider]} multiline={provider === 'arxiv'} onSave={value => update.save(value.trim())}/> :
-      <form className="v8-settings-provider-form" onSubmit={event => {event.preventDefault();follow.mutate();}}>
+      <form className="v8-settings-provider-form" onSubmit={event => {event.preventDefault();follow.mutate({provider, value: draft, native: isNative()});}}>
         <label data-setting-id={`integration-${provider}-config`} className="v8-setting-field">{label}
           {provider === 'arxiv' ? <textarea className="v8-control v8-setting-input" rows={4} value={draft} maxLength={sourceLimits[provider]}
             required onChange={event => setDraft(event.currentTarget.value)}/> :
@@ -289,19 +295,20 @@ export function LifeIntegrationGrants() {
 }
 
 function ProviderGrants() {
-  const {demo, generation, isCurrent} = useIntegrationSession();
+  const {scope} = useIntegrationSession();
   const cache = useQueryClient(), snackbar = useSnackbar(), undo = useUndo();
-  const key = integrationQueryKey(demo);
   const query = useOwnerIntegrations();
-  const [confirmation, setConfirmation] = useState<number | null>(null);
+  const [confirmation, setConfirmation] = useState<SettingsOwnerScope | null>(null);
   const lock = useRef<Provider | null>(null);
   const [busy, setBusy] = useState<Provider | null>(null);
-  async function disconnect(row: IntegrationState) {
+  async function disconnect(row: IntegrationState, scope: SettingsOwnerScope) {
+    const key = ownerIntegrationQueryKey(scope);
+    const isCurrent = () => isSettingsOwnerCurrent(scope);
     if (lock.current || !isCurrent()) return;
     lock.current = row.provider;setBusy(row.provider);
     try {
       const native = isNative();
-      await changeIntegration(demo, row.provider, 'disconnect', {}, native);
+      await changeOwnerIntegration(scope, row.provider, 'disconnect', {}, native);
       if (!isCurrent()) return;
       await cache.invalidateQueries({queryKey: key});
       if (!isCurrent()) return;
@@ -309,9 +316,9 @@ function ProviderGrants() {
       if (row.provider === 'gmail') snackbar.show({message: 'Gmail disconnected'});
       else undo({message: `Stopped following ${integrations[row.provider].label}`, apply: () => {}, revert: async () => {
         if (!isCurrent()) return;
-        const active = (await readIntegrations(demo)).some(current => current.provider === row.provider && current.status !== 'disconnected');
+        const active = (await readOwnerIntegrationState(scope)).some(current => current.provider === row.provider && current.status !== 'disconnected');
         if (active || !isCurrent()) return;
-        await changeIntegration(demo, row.provider, 'connect', row.config, native);
+        await changeOwnerIntegration(scope, row.provider, 'connect', row.config, native);
         if (isCurrent()) await cache.invalidateQueries({queryKey: key});
       }, onError: () => {if (isCurrent()) snackbar.show({message: 'Could not undo the change. Try again.'});}});
     } catch {
@@ -332,15 +339,15 @@ function ProviderGrants() {
         <IntegrationConsent provider={row.provider} revoke="Use the action below."/>
         <div className="v8-settings-actions"><button type="button" className="v8-control v8-settings-danger" disabled={busy !== null}
           data-setting-id={`integration-${row.provider}-revoke`}
-          onClick={() => row.provider === 'gmail' ? setConfirmation(generation) : void disconnect(row)}>
+          onClick={() => row.provider === 'gmail' ? setConfirmation(scope) : void disconnect(row, scope)}>
           {row.provider === 'gmail' ? 'Disconnect Gmail' : `Stop following ${integrations[row.provider].label}`}
         </button></div>
       </section>)}
       <Link className="v8-control" to="/settings?section=integrations" data-setting-id="set-up-integration">Set up an integration</Link>
     </SettingsGroup>
-    <Sheet open={!!gmail && confirmation === generation} onClose={() => {if (busy !== 'gmail') setConfirmation(null);}}
+    <Sheet open={!!gmail && !!confirmation && isSettingsOwnerCurrent(confirmation)} onClose={() => {if (busy !== 'gmail') setConfirmation(null);}}
       title="Disconnect Gmail?" cancelLabel="Keep Gmail connected" primary={{label: 'Disconnect Gmail', disabled: busy !== null,
-        onClick: () => {if (gmail) void disconnect(gmail);}}}>
+        onClick: () => {if (gmail && confirmation) void disconnect(gmail, confirmation);}}}>
       <p>This ends Lemma’s access to Gmail. To connect again, approve access through Google.</p>
     </Sheet>
   </div>;

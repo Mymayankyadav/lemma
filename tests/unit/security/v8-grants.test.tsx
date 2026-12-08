@@ -166,6 +166,64 @@ test('connections are really revoked when the Undo window expires, including con
   expect(button('Undo')).toBeUndefined();
 });
 
+test('a previously suspended connection can resume through the same explicit permission review', async () => {
+  connections = [{...active, state: 'suspended', scopes: []}];
+  await mount('connections');
+  await waitFor(() => expect(button('Resume First chat')).toBeDefined());
+  await act(async () => button('Resume First chat')!.click());
+  expect(actions()).toEqual([]);
+  const review = host.querySelector('dialog')!;
+  expect(review.textContent).toContain('Closing this review leaves the connection suspended');
+  expect(review.querySelector('time')?.dateTime).toBe(expiry);
+  expect([...review.querySelectorAll('dt')].map(row => row.textContent)).toEqual(['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke']);
+  await act(async () => button('Restore existing access')!.click());
+  expect(actions()).toEqual([[active.id, 'resume']]);
+  expect(connections[0].state).toBe('active');
+  expect(grants[0].expires_at).toBe(expiry);
+  expect(localStorage.getItem(`lemma.security.pending-revocation.${owner}:${active.id}`)).toBeNull();
+});
+
+test('dismissing or timing out an existing suspension review does not create a revocation', async () => {
+  connections = [{...active, state: 'suspended', scopes: []}];
+  await mount('connections');
+  await waitFor(() => expect(button('Resume First chat')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Resume First chat')!.click());
+  await act(async () => button('Keep access stopped')!.click());
+  await act(async () => {await vi.advanceTimersByTimeAsync(connectionUndoWindow + 10);});
+  expect(actions()).toEqual([]);
+  expect(connections[0].state).toBe('suspended');
+  await act(async () => button('Resume First chat')!.click());
+  await act(async () => {await vi.advanceTimersByTimeAsync(connectionRestoreWindow + 10);});
+  expect(host.querySelector('dialog')).toBeNull();
+  expect(actions()).toEqual([]);
+  expect(connections[0].state).toBe('suspended');
+});
+
+test('resuming an expired suspension creates no replacement grant or extended expiry', async () => {
+  connections = [{...active, state: 'suspended', scopes: []}];
+  grants = [];
+  await mount('connections');
+  await waitFor(() => expect(button('Resume First chat')).toBeDefined());
+  await act(async () => button('Resume First chat')!.click());
+  expect(host.querySelector('dialog')?.textContent).toContain('No unexpired permissions');
+  await act(async () => button('Restore existing access')!.click());
+  expect(actions()).toEqual([[active.id, 'resume']]);
+  expect(grants).toEqual([]);
+});
+
+test('a new grant issued after opening Resume requires another review', async () => {
+  connections = [{...active, state: 'suspended', scopes: []}];
+  await mount('connections');
+  await waitFor(() => expect(button('Resume First chat')).toBeDefined());
+  await act(async () => button('Resume First chat')!.click());
+  grants.push({...grants[0], id: 'new-grant', scope: 'life.propose'});
+  await act(async () => button('Restore existing access')!.click());
+  expect(actions()).toEqual([]);
+  expect(connections[0].state).toBe('suspended');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not restore access');
+});
+
 test('failed suspension reports an error without claiming revocation or offering Undo', async () => {
   failedAction = 'suspend';
   await mount('connections');

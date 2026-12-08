@@ -21,7 +21,9 @@ type Revocation = {
 export type ConnectionRestoreReview = {
   connection: Connection;
   grants: LifeGrant[];
-  job: Revocation;
+  policyGeneration: number | null;
+  finishAt: number;
+  job?: Revocation;
 };
 
 type Update = {generation: number; client: string; operation: string; message?: string; error?: string};
@@ -73,12 +75,12 @@ function cancelTimer(key: string) {
   timers.delete(key);
 }
 
-function scheduleJob(generation: number, key: string, job: Revocation) {
+function scheduleJob(generation: number, key: string, job: Revocation, minimumDelay = 0) {
   cancelTimer(key);
   timers.set(key, {generation, id: window.setTimeout(() => {
     timers.delete(key);
     void finish(generation, key, job);
-  }, Math.max(0, job.finishAt - Date.now()))});
+  }, Math.max(minimumDelay, job.finishAt - Date.now()))});
 }
 
 async function changeConnection(generation: number, client: string, action: ConnectionAction) {
@@ -99,7 +101,7 @@ async function readConnection(generation: number, client: string) {
   return {connection, state: connection?.state, ...permissions};
 }
 
-function samePermissions(job: Revocation, current: Awaited<ReturnType<typeof readConnection>>) {
+function samePermissions(job: {policyGeneration: number | null; grantIds: string[]}, current: Awaited<ReturnType<typeof readConnection>>) {
   return current.state === 'suspended' && current.policyGeneration === job.policyGeneration &&
     current.grants.every(grant => job.grantIds.includes(grant.id));
 }
@@ -108,7 +110,11 @@ function samePermissions(job: Revocation, current: Awaited<ReturnType<typeof rea
  * Security screen, including after an authenticated app restart on Today.
  */
 async function finish(generation: number, key: string, job: Revocation): Promise<void> {
-  if (generation !== authGeneration() || readJob(key)?.operation !== job.operation || writing.has(key)) return;
+  if (generation !== authGeneration() || readJob(key)?.operation !== job.operation) return;
+  if (writing.has(key)) {
+    scheduleJob(generation, key, job, 1_000);
+    return;
+  }
   writing.add(key);
   notify({generation, client: job.client, operation: job.operation});
   try {
@@ -179,7 +185,7 @@ export function useConnectionRevocation(generation: number, enabled: boolean) {
       if (detail.error) setError({client: detail.client, message: detail.error});
       if (detail.message) {
         setError(previous => previous?.client === detail.client ? null : previous);
-        setRestoreReview(previous => previous?.job.operation === detail.operation ? null : previous);
+        setRestoreReview(previous => previous?.job?.operation === detail.operation ? null : previous);
       }
       if ((detail.message || detail.error) && notice.current === detail.operation) {
         notice.current = null;
@@ -191,6 +197,38 @@ export function useConnectionRevocation(generation: number, enabled: boolean) {
     recoverConnectionRevocations(generation);
     return () => {window.removeEventListener(changed, update);};
   }, [generation, owner, refresh, show]);
+
+  useEffect(() => {
+    if (!restoreReview || restoreReview.job) return;
+    const review = restoreReview;
+    const timeout = window.setTimeout(() => {
+      setRestoreReview(current => current === review ? null : current);
+    }, Math.max(0, review.finishAt - Date.now()));
+    return () => window.clearTimeout(timeout);
+  }, [restoreReview]);
+
+  async function reviewSuspended(client: Connection) {
+    if (!owner) return;
+    const key = jobKey(owner, client.id);
+    if (writing.has(key) || readJob(key)) return;
+    writing.add(key);
+    setWorking(ids => [...ids, client.id]);
+    setError(previous => previous?.client === client.id ? null : previous);
+    try {
+      const current = await readConnection(generation, client.id);
+      if (current.state !== 'suspended' || !current.connection || readJob(key)) throw new Error('Access changed.');
+      // A previously suspended client has no revocation intent from this UI.
+      // Reviewing or dismissing it must never create a terminal revoke.
+      setRestoreReview({connection: current.connection, grants: current.grants,
+        policyGeneration: current.policyGeneration, finishAt: Date.now() + connectionRestoreWindow});
+    } catch {
+      if (generation === authGeneration()) setError({client: client.id, message: 'Could not review this connection. Check its current status and try again.'});
+    } finally {
+      writing.delete(key);
+      setWorking(ids => ids.filter(id => id !== client.id));
+      refresh();
+    }
+  }
 
   async function revoke(client: Connection) {
     if (!owner) return;
@@ -244,7 +282,8 @@ export function useConnectionRevocation(generation: number, enabled: boolean) {
               saveJob(key, reviewJob);
               scheduleJob(generation, key, reviewJob);
               notice.current = null;
-              setRestoreReview({connection: latest.connection, grants: latest.grants, job: reviewJob});
+              setRestoreReview({connection: latest.connection, grants: latest.grants, policyGeneration: latest.policyGeneration,
+                finishAt: reviewJob.finishAt, job: reviewJob});
             });
           } catch (failure) {
             if (readJob(key)?.operation === job.operation) scheduleJob(generation, key, readJob(key)!);
@@ -272,30 +311,31 @@ export function useConnectionRevocation(generation: number, enabled: boolean) {
     const review = restoreReview;
     if (!owner || !review) return;
     const {job, connection} = review;
-    const key = jobKey(owner, job.client);
+    const key = jobKey(owner, connection.id);
     if (writing.has(key)) return;
     writing.add(key);
-    cancelTimer(key);
-    setWorking(ids => [...ids, job.client]);
+    if (job) cancelTimer(key);
+    setWorking(ids => [...ids, connection.id]);
     try {
       await withJob(key, async () => {
         currentSecurityOwner(generation);
-        const current = await readConnection(generation, job.client);
-        if (readJob(key)?.operation !== job.operation || job.finishAt <= Date.now() ||
-            !samePermissions(job, current) || !current.grants.length) throw new Error('Access changed.');
+        const current = await readConnection(generation, connection.id);
+        const intentMatches = job ? readJob(key)?.operation === job.operation : !readJob(key);
+        const permissions = {policyGeneration: review.policyGeneration, grantIds: review.grants.map(grant => grant.id)};
+        if (!intentMatches || review.finishAt <= Date.now() || !samePermissions(permissions, current)) throw new Error('Access changed.');
         // This explicit confirmation is a NEW authorization decision. It does
         // not claim to reverse only a provably originating suspension.
         await changeConnection(generation, connection.id, 'resume');
-        removeJob(key, job);
+        if (job) removeJob(key, job);
       });
       if (generation === authGeneration()) show({message: 'Connection access restored'});
     } catch {
-      if (generation === authGeneration()) setError({client: job.client, message: 'Could not restore access. Check the current connection status.'});
+      if (generation === authGeneration()) setError({client: connection.id, message: 'Could not restore access. Check the current connection status.'});
       const remaining = readJob(key);
-      if (remaining?.operation === job.operation) scheduleJob(generation, key, remaining);
+      if (job && remaining?.operation === job.operation) scheduleJob(generation, key, remaining);
     } finally {
       writing.delete(key);
-      setWorking(ids => ids.filter(id => id !== job.client));
+      setWorking(ids => ids.filter(id => id !== connection.id));
       setRestoreReview(null);
       refresh();
     }
@@ -303,11 +343,11 @@ export function useConnectionRevocation(generation: number, enabled: boolean) {
 
   function cancelRestore() {
     if (!owner || !restoreReview) return;
-    const {job} = restoreReview;
-    const key = jobKey(owner, job.client);
+    const {job, connection} = restoreReview;
+    const key = jobKey(owner, connection.id);
     if (writing.has(key)) return;
     setRestoreReview(null);
-    if (readJob(key)?.operation === job.operation) {
+    if (job && readJob(key)?.operation === job.operation) {
       const immediate = {...job, finishAt: Date.now()};
       saveJob(key, immediate);
       scheduleJob(generation, key, immediate);
@@ -341,7 +381,7 @@ export function useConnectionRevocation(generation: number, enabled: boolean) {
     }
   }
 
-  return {revoke, revokePermanently, restoreReview, confirmRestore, cancelRestore, error: error?.message,
+  return {revoke, revokePermanently, reviewSuspended, restoreReview, confirmRestore, cancelRestore, error: error?.message,
     isWorking: (client: string) => working.includes(client),
     isPending: (client: string) => working.includes(client) || !!(owner && timers.get(jobKey(owner, client))?.generation === generation)};
 }
