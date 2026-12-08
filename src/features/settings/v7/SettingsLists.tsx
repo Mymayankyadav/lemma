@@ -26,6 +26,7 @@ import {isNative} from '../../../platform/native';
 import {requestNotificationPermission} from '../../../platform/permissions';
 import {requestTestNotice,serverDelivers} from '../../../platform/push';
 import {reminderKindRows} from './reminderKinds';
+import {PlanningPreferences, ReminderPreferences, StudyPreferences} from '../v8/SettingsPreferences';
 // N123: phone-only rows load only inside the Android app.
 const PhoneReminders=retryNamed(()=>import('./PhoneSettings'),module=>module.PhoneReminders);
 const PhonePlanning=retryNamed(()=>import('./PhoneSettings'),module=>module.PhonePlanning);
@@ -157,7 +158,10 @@ function useEditor(eyebrow:string){
 
 const recallWords=(n:number)=>n>=95?'Very high · many reviews':n>=90?'High':n>=85?'Balanced':'Light · fewer reviews';
 /** Study and review: Memory and Focus as grouped lists; numerics behind Advanced. */
-export function StudyLists({settings,onAdvanced}:{settings:Settings;onAdvanced:()=>void}){
+export function StudyLists(props: {settings: Settings; onAdvanced: () => void}) {
+ return isFlagOn('v8Look') ? <StudyPreferences settings={props.settings}/> : <LegacyStudyLists {...props}/>;
+}
+function LegacyStudyLists({settings,onAdvanced}:{settings:Settings;onAdvanced:()=>void}){
  const {save,busy}=useSaveSettings(),editor=useEditor('Study and review');
  const [recall,setRecall]=useState<number|null>(null);
  const retention=Math.round(settings.desiredRetention*100);
@@ -211,7 +215,10 @@ export function StudyLists({settings,onAdvanced}:{settings:Settings;onAdvanced:(
 
 const weekdays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 /** Planning: the day window and calendar as rows; gaps and continuous limits behind Advanced. */
-export function PlanningLists({settings,capacityRequested,onCapacityOpen}:{settings:Settings;capacityRequested?:boolean;onCapacityOpen?:()=>void}){
+export function PlanningLists(props: {settings: Settings; capacityRequested?: boolean; onCapacityOpen?: () => void}) {
+ return isFlagOn('v8Look') ? <PlanningPreferences {...props}/> : <LegacyPlanningLists {...props}/>;
+}
+function LegacyPlanningLists({settings,capacityRequested,onCapacityOpen}:{settings:Settings;capacityRequested?:boolean;onCapacityOpen?:()=>void}){
  const {save,busy}=useSaveSettings(),editor=useEditor('Planning'),notify=useToast();
  const agendaReleased=usePlanRelease('atlasAgendaV1');
  const algorithm=requestedAlgorithm(settings.schedulingAlgorithm,agendaReleased);
@@ -300,7 +307,10 @@ function PlanningAdvanced({open,onClose,editors}:{open:boolean;onClose:()=>void;
 
 const scheduleWord={off:'Off',live:'As things happen',daily:'Daily summary',weekly:'Weekly digest'} as const;
 /** Reminders: one switch, the schedule, what to remind about, quiet hours and the digest; every change saves at once. */
-export function ReminderLists({settings}:{settings:Settings}){
+export function ReminderLists({settings}: {settings: Settings}) {
+ return isFlagOn('v8Look') ? <ReminderPreferences settings={settings}/> : <LegacyReminderLists settings={settings}/>;
+}
+function LegacyReminderLists({settings}:{settings:Settings}){
  const uiBeta=useSurfaceBeta();
  const {save,busy}=useSaveSettings(),editor=useEditor('Reminders');
  const value:NotifyPrefs=settings.notify??{};

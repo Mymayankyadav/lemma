@@ -3,7 +3,7 @@
  * alarms (Reminders), Study mode and the device calendar (Planning). They are device-local, never synced, and every
  * one is opt-in and off by default (Owner decision D13). AW3 adds "About this app" (Data and account).
  */
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {useDevicePrefValue} from '../../../platform/useDevicePref';
 import {Sheet} from '../../../ui/v7/components';
 import {useToast} from '../../../ui/Toast';
@@ -13,18 +13,29 @@ import {platformPort} from '../../../platform/port';
 import {readDevicePref,releaseLinks,writeDevicePref} from '../../../platform/device';
 import {requestNotificationPermission} from '../../../platform/permissions';
 import {studyModeOnReturn} from '../../../platform/studyMode';
+import {isFlagOn} from '../../../flags';
+import {useSnackbar} from '../../../ui/v8';
+import {SettingLink,SettingSwitch,SettingsGroup} from '../v8/SettingControls';
+import {settingsValuesEqual,SettingsSaveError,useSettingsAutoSave} from '../v8/useSettingsAutoSave';
 
 /** Re-read a native status now and whenever the learner comes back from system settings. */
 function useStatus<T>(read:()=>Promise<T>):[T|null,()=>void]{
  const [value,setValue]=useState<T|null>(null);
- const refresh=useCallback(()=>{void read().then(setValue,()=>setValue(null));},[read]);
+ const revision=useRef(0);
+ const refresh=useCallback(()=>{const request=++revision.current;
+  void read().then(result=>{if(request===revision.current)setValue(result);},()=>{if(request===revision.current)setValue(null);});
+ },[read]);
  useEffect(()=>{refresh();const onShow=()=>{if(document.visibilityState==='visible')refresh();};
-  document.addEventListener('visibilitychange',onShow);return ()=>document.removeEventListener('visibilitychange',onShow);},[refresh]);
+  document.addEventListener('visibilitychange',onShow);return ()=>{revision.current++;document.removeEventListener('visibilitychange',onShow);};},[refresh]);
  return [value,refresh];
 }
 const permissionWord=(value:PermissionWord|undefined)=>value==='granted'?'Allowed':value==='denied'?'Off':'Not asked yet';
 
-export function PhoneReminders(){
+export function PhoneReminders({remindersEnabled=true}:{remindersEnabled?:boolean}={}){
+ return isFlagOn('v8Look')?<V8PhoneReminders remindersEnabled={remindersEnabled}/>:<LegacyPhoneReminders/>;
+}
+
+function LegacyPhoneReminders(){
  const read=useCallback(async()=>(await platformPort.native()).notificationStatus(),[]);
  const [status,refresh]=useStatus(read);
  return <Group title="On this phone" info="Lemma reminds you from this phone about cards due at your study time and about planned time blocks. Tutor and digest messages stay in the Inbox. Each kind has its own channel in Android settings.">
@@ -39,6 +50,10 @@ export function PhoneReminders(){
 }
 
 export function PhonePlanning(){
+ return isFlagOn('v8Look')?<V8PhonePlanning/>:<LegacyPhonePlanning/>;
+}
+
+function LegacyPhonePlanning(){
  const notify=useToast();
  const readMode=useCallback(async()=>(await platformPort.native()).studyModeStatus(),[]);
  const readCalendar=useCallback(async()=>(await platformPort.native()).calendarStatus(),[]);
@@ -92,6 +107,89 @@ export function PhonePlanning(){
  </Group>;
 }
 
+function V8PhoneReminders({remindersEnabled}:{remindersEnabled:boolean}){
+ const read=useCallback(async()=>(await platformPort.native()).notificationStatus(),[]);
+ const [status,refresh]=useStatus(read),snackbar=useSnackbar();
+ const permission=status?permissionWord(status.permission):'Checking permission…';
+ return <SettingsGroup title="On this phone">
+  <p className="v8-settings-note" data-setting-id="notification-permission">Notifications · {permission}
+   {!!status?.channelsBlocked.length&&' · Some notification kinds are off in Android settings'}</p>
+  <SettingLink id="system-notification-settings" label="Open system notification settings" onOpen={()=>{
+   void platformPort.native().then(native=>native.openNotificationSettings({})).then(refresh,
+    ()=>snackbar.show({message:'Could not open Android notification settings.'}));
+  }}/>
+  <div className="v8-settings-actions" data-setting-id="on-time-alarms">
+   <button className="v8-control" type="button" disabled={!remindersEnabled} onClick={()=>{
+    void platformPort.native().then(native=>native.openExactAlarmSettings()).then(refresh,
+     ()=>snackbar.show({message:'Could not open Android alarm settings.'}));
+   }}>On-time alarms</button>
+   <p className="v8-settings-note">{!status?'Checking alarm access…':status.exactAlarms?'Allowed':'Within a minute'}</p>
+  </div>
+ </SettingsGroup>;
+}
+
+function V8PhonePlanning(){
+ const snackbar=useSnackbar();
+ const readMode=useCallback(async()=>(await platformPort.native()).studyModeStatus(),[]);
+ const readCalendar=useCallback(async()=>(await platformPort.native()).calendarStatus(),[]);
+ const [mode,refreshMode]=useStatus(readMode),[calendar,refreshCalendar]=useStatus(readCalendar);
+ const [picking,setPicking]=useState<DeviceCalendar[]|null>(null);
+ const modeEdit=useSettingsAutoSave({value:!!mode?.enabled&&mode.access,persist:async enabled=>{
+  const native=await platformPort.native();
+  await native.studyModeSetEnabled({enabled});
+  writeDevicePref('studyMode',enabled);writeDevicePref('studyModeRequestedAt',null);refreshMode();
+ }});
+ const syncSource=useDevicePrefValue('calendarSync',false);
+ const syncEdit=useSettingsAutoSave({value:syncSource,persist:async(enabled,previous)=>{
+  const native=await platformPort.native();
+  if(enabled){
+   const permission=calendar?.permission==='granted'?'granted':(await native.calendarRequest()).permission;
+   refreshCalendar();
+   if(permission!=='granted')throw new SettingsSaveError('Allow calendar access to show Lemma time blocks there.');
+  }
+  writeDevicePref('calendarSync',enabled);
+  try{
+   if(readDevicePref('calendarSync',false)!==enabled)throw new Error('Calendar preference was not saved');
+   if(!enabled)await native.calendarRemoveAll();
+  }catch(error){writeDevicePref('calendarSync',previous);throw error;}
+ }});
+ const busySource=useDevicePrefValue<string[]>('busyCalendars',[]);
+ const busyEdit=useSettingsAutoSave({value:busySource,equal:settingsValuesEqual,persist:next=>{
+  writeDevicePref('busyCalendars',next);
+  if(!settingsValuesEqual(readDevicePref<string[]>('busyCalendars',[]),next))throw new Error('Calendar preference was not saved');
+ }});
+ useEffect(()=>{
+  const step=studyModeOnReturn(readDevicePref<number|null>('studyModeRequestedAt',null),mode,Date.now());
+  if(step==='forget'||step==='enable')writeDevicePref('studyModeRequestedAt',null);
+  if(step==='enable')void modeEdit.save(true);
+ },[mode]);
+ async function toggleStudyMode(on:boolean){
+  if(!on||mode?.access){void modeEdit.save(on);return;}
+  try{
+   writeDevicePref('studyModeRequestedAt',Date.now());
+   await (await platformPort.native()).openStudyModeSettings();
+   snackbar.show({message:'Allow Lemma under Do Not Disturb access, then return to turn on Study mode.'});
+  }catch{writeDevicePref('studyModeRequestedAt',null);snackbar.show({message:'Could not open Android Study mode settings.'});}
+ }
+ async function toggleCalendars(){
+  if(picking){setPicking(null);return;}
+  try{
+   const {calendars}=await (await platformPort.native()).calendarList();setPicking(Array.isArray(calendars)?calendars:[]);
+  }catch{snackbar.show({message:'Could not read calendars on this phone.'});}
+ }
+ return <SettingsGroup title="On this phone">
+  <SettingSwitch id="study-mode" label="Study mode during focus" checked={modeEdit.value} disabled={!mode} onChange={on=>void toggleStudyMode(on)}/>
+  <SettingSwitch id="calendar-sync" label="Show time blocks in this phone’s calendar" checked={syncEdit.value} onChange={on=>void syncEdit.save(on)}/>
+  {syncEdit.value&&<>
+   <SettingLink id="busy-calendars" label="Avoid busy times from" value={busyEdit.value.length?`${busyEdit.value.length} ${busyEdit.value.length===1?'calendar':'calendars'}`:'None'}
+    onOpen={()=>void toggleCalendars()}/>
+   {picking&&(picking.length?picking.map(item=><SettingSwitch key={item.id} label={item.name+(item.account&&item.account!==item.name?' · '+item.account:'')}
+    checked={busyEdit.value.includes(item.id)} onChange={on=>void busyEdit.save(current=>on?[...new Set([...current,item.id])]:current.filter(id=>id!==item.id))}/>):
+    <p className="v8-settings-note">No other calendars on this phone.</p>)}
+  </>}
+ </SettingsGroup>;
+}
+
 /**
  * AW3 (v7 UX audit r3, Owner decision E15): the app has no store and no updater, and every web fix reaches the phone
  * only with a new APK on GitHub Releases. This group shows the installed version, opens the newest release ("Check for
@@ -103,6 +201,11 @@ export function PhoneAbout(){
  const [info]=useStatus(read);
  const links=releaseLinks(info?.version),update=useDevicePrefValue<number|null>('updateAvailable',null);
  const open=(url:string)=>{void import('@capacitor/browser').then(({Browser})=>Browser.open({url})).catch(()=>window.open(url,'_blank','noopener'));};
+ if(isFlagOn('v8Look'))return <SettingsGroup title="About this app" id="about-app">
+  <p className="v8-settings-note" data-setting-id="app-version">Version {info?.version??'…'}</p>
+  <SettingLink id="check-for-updates" label="Check for updates" value={update?'Lemma 2.0.'+update+' is available':'Opens the newest release'} onOpen={()=>open(links.latest)}/>
+  {links.thisVersion&&<SettingLink id="release-notes" label={'What changed in '+info!.version} onOpen={()=>open(links.thisVersion!)}/>}
+ </SettingsGroup>;
  return <Group title="About this app" info="Lemma for Android is installed from GitHub Releases. A newer Lemma.apk installs over this one and keeps your data.">
   <InfoRow label="Version" value={info?.version??'…'}/>
   {/* AW3 second stage (E15): the day's quiet check found a newer APK. */}

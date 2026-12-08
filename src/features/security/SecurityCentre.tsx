@@ -1,19 +1,26 @@
-import {useEffect, useRef, useState, useSyncExternalStore, type FormEvent} from 'react';
-import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {useRef, useState, useSyncExternalStore, type FormEvent} from 'react';
+import {useMutation, useQueryClient} from '@tanstack/react-query';
 import {ChevronRight, Monitor, ShieldCheck, Smartphone} from 'lucide-react';
 import {Link, useSearchParams} from 'react-router';
-import {authGeneration, authOwner, onAccountChange} from '../../data/authBoundary';
+import {authGeneration, onAccountChange} from '../../data/authBoundary';
 import {getMode} from '../../data/mode';
+import {isFlagOn} from '../../flags';
 import {Button, Field, Sheet, Skeleton} from '../../ui/v7/components';
+import {Skeleton as V8Skeleton} from '../../ui/v8/Feedback';
+import {SnackbarProvider} from '../../ui/v8/Snackbar';
 import {hasMoneyWebPin, unlockMoneyWeb} from '../money/appLock';
 import {BrowserSafety} from './BrowserSafety';
 import {WhatItSaw} from './WhatItSaw';
-import {emptySnapshot, securityRpc, type Connection, type ConnectionAction, type SecuritySnapshot} from './data';
-import {securityPlatform} from './platform';
+import {securityRpc, type Connection, type ConnectionAction} from './data';
+import type {securityPlatform} from './platform';
+import {useSecurityOverview} from './queries';
+import {securityHref} from './routes';
+import {useScreenProtection} from './screenProtection';
+import {SecurityV8} from './SecurityV8';
 import {SiteRules} from './rules/SiteRules';
 import './security.css';
 
-export const securityHref = '/settings?section=security';
+export {securityHref} from './routes';
 const scopeLabels: Record<string, string> = {
   'life.context.read': 'Life context', 'life.items.read': 'Life items', 'life.propose': 'Inbox proposals',
   'life.browser': 'Browser', 'life.watch': 'Watch', 'life.lookup': 'Lookup',
@@ -24,30 +31,14 @@ const blockedClasses = [
   ['Payments', 'You start and complete payments in your UPI app.'],
 ] as const;
 
-function useScreenProtection() {
-  const [port] = useState(securityPlatform);
-  const [state, setState] = useState<'checking' | 'ready' | 'unavailable'>(port.android ? 'checking' : 'ready');
-  useEffect(() => {
-    let active = true;
-    void port.protect(true).then(() => {
-      if (active) setState('ready');
-    }, () => {
-      if (active) setState('unavailable');
-    });
-    return () => {
-      active = false;
-      void port.protect(false).catch(() => {});
-    };
-  }, [port]);
-  return {state, port};
-}
-
 export function SecurityCentre() {
   const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration);
   const [params] = useSearchParams();
-  const {state, port} = useScreenProtection();
-  if (state === 'checking') return <Skeleton/>;
+  const v8 = isFlagOn('v8Look');
+  const {state, port} = useScreenProtection(true, v8);
   if (state === 'unavailable') return <p role="alert">Update the app to protect this screen.</p>;
+  if (state !== 'ready') return v8 ? <V8Skeleton label="Protecting this screen…"/> : <Skeleton/>;
+  if (v8) return <SnackbarProvider><SecurityV8 key={generation} generation={generation} view={params.get('view')} port={port}/></SnackbarProvider>;
   return <Centre key={generation} generation={generation} view={params.get('view')} port={port}/>;
 }
 
@@ -55,12 +46,7 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
   const demo = getMode() === 'demo';
   const queryClient = useQueryClient();
   const queryKey = ['life-security', generation, demo] as const;
-  const security = useQuery({
-    queryKey,
-    enabled: demo || !!authOwner(),
-    queryFn: ({signal}) => demo ? emptySnapshot : securityRpc<SecuritySnapshot>('life_security_overview', {}, signal),
-    refetchInterval: demo ? false : 5_000,
-  });
+  const security = useSecurityOverview(generation, demo);
   const [confirm, setConfirm] = useState<'stop' | {client: Connection; action: ConnectionAction} | null>(null);
   const formBusy = useRef(false);
   const [message, setMessage] = useState('');

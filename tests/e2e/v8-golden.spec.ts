@@ -12,6 +12,10 @@ for (const name of names) for (const scheme of ['light', 'dark'] as const) {
     const shot = shots.find(item => item.name === name)!;
     await openScene(page, {...shot, flags: [shot.flags, 'v8Look,v7Paper'].filter(Boolean).join(',')}, scheme, {width: 390, height: 844});
     await expect(page.locator('html')).toHaveAttribute('data-v8', '');
+    if (name === 'focus') {
+      await expect(page.getByTestId('focus-clock')).toBeVisible();
+      await expect(page.locator('.v7-focus-emblem .v7-emblem')).toBeHidden();
+    }
     await expectNoPaperGrid(page);
     mkdirSync(output, {recursive: true});
     const path = `${output}/${name}-390x844-${scheme === 'light' ? 'day' : 'night'}.png`;

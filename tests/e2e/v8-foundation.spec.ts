@@ -105,12 +105,18 @@ for (const mode of ['day', 'night'] as const) {
       await openV8Area(page, area.route, mode);
       await page.locator('html').evaluate(node => {node.style.fontSize = '200%';});
       expect(await page.evaluate(() => document.documentElement.scrollWidth), area.name).toBeLessThanOrEqual(320);
-      const clipped = await page.locator('#main-content').evaluate(main => Array.from(main.querySelectorAll('h1,h2,h3,button,label')).filter(node => {
+      const clipped = await page.locator('#main-content').evaluate(main => Array.from(main.querySelectorAll('h1,h2,h3,button,label,.v7-detail-title')).filter(node => {
+        if (node.closest('.v7-sr-only,.v8-visually-hidden')) return false;
         const style = getComputedStyle(node), box = node.getBoundingClientRect();
         if (style.display === 'none' || style.visibility === 'hidden' || !box.width || !box.height) return false;
         return (style.overflowY === 'hidden' || style.overflowY === 'clip') && node.scrollHeight > node.clientHeight + 1;
       }).map(node => node.textContent?.trim()));
       expect(clipped, `${area.name}: enlarged labels must not be clipped`).toEqual([]);
+      if (area.route === '/money') {
+        await page.getByRole('button', {name: 'Show amounts', exact: true}).click();
+        await expect(page.getByRole('button', {name: 'Hide amounts', exact: true})).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), 'Revealed amounts').toBeLessThanOrEqual(320);
+      }
       if (area.route === '/read') {
         const formats = page.getByRole('group', {name: 'Reading formats'}).getByRole('button');
         expect(await formats.count()).toBeGreaterThan(1);
@@ -127,6 +133,52 @@ for (const mode of ['day', 'night'] as const) {
   });
 }
 
+test.describe('OS-L50 touch controls', () => {
+  test.use({hasTouch: true, isMobile: true});
+
+  test('pressed On switch track stays distinct in Warm Graphite', async ({page}) => {
+    await openV8Area(page, '/kit', 'night');
+    expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
+    const control = page.getByRole('region', {name: 'Night', exact: true})
+      .getByRole('switch', {name: 'Muted background', exact: true});
+    await expect(control).toBeChecked();
+    await control.hover();
+    await page.mouse.down();
+    try {
+      const track = await renderedContrast(control.locator('.v8-switch-track'), {
+        property: 'borderTopColor', backgroundSelector: '.v8-switch', pressed: true,
+      });
+      expect(track.ratio, JSON.stringify(track)).toBeGreaterThanOrEqual(3);
+    } finally {
+      await page.mouse.up();
+    }
+  });
+});
+
+for (const view of ['forecast', 'bills', 'accounts', 'spend', 'invest']) {
+  test(`OS-L50 Money ${view} amounts reflow at 320 px and 200% text`, async ({page}) => {
+    await page.setViewportSize({width: 320, height: 844});
+    await openV8Area(page, `/money/${view}`, 'day', `${V8_FLAGS},captureMenu`);
+    await page.locator('html').evaluate(node => {node.style.fontSize = '200%';});
+    const slots = '#main-content :is(.money-row-trailing, .money-forecast-level-copy)';
+    const values = page.locator(`${slots} :is(.money-mask, .money-number, .money-grade):visible`);
+    const expectValuesFit = async () => {
+      expect(await values.count()).toBeGreaterThan(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      const overflow = await values.evaluateAll(elements => elements.filter(element => {
+        const slot = element.closest('.money-row-trailing, .money-forecast-level-copy')!.getBoundingClientRect();
+        const value = element.getBoundingClientRect();
+        return value.left < slot.left - 1 || value.right > slot.right + 1;
+      }).map(element => element.textContent?.trim()));
+      expect(overflow).toEqual([]);
+    };
+    await expectValuesFit();
+    await page.getByRole('button', {name: 'Show amounts', exact: true}).click();
+    await expect(page.getByRole('button', {name: 'Hide amounts', exact: true})).toBeVisible();
+    await expectValuesFit();
+  });
+}
+
 test('OS-L50 enlarged selected page tab stays inside its scrolling track',async({page})=>{
   await page.setViewportSize({width:320,height:844});
   await openV8Area(page,'/money/invest/look','day');
@@ -137,15 +189,29 @@ test('OS-L50 enlarged selected page tab stays inside its scrolling track',async(
   await expectSelectedTabFits(selected);
 });
 
-test('OS-L50 enlarged dock tab stays visible beside a running focus session',async({page})=>{
-  await page.setViewportSize({width:320,height:844});
-  await openV8Area(page,'/','day');
-  const start=page.getByRole('button',{name:/^(Start now|Start focus)$/}),back=page.getByRole('link',{name:'Return to focus'});
-  await expect(start.or(back).first()).toBeVisible();
-  if(await start.first().isVisible())await start.first().click();else await back.click();
+async function openCalendarWithFocusRunning(page: Page) {
+  await openV8Area(page,'/?quick=1','day');
+  await page.getByRole('dialog', {name: 'Start a focus session'}).getByRole('button', {name: 'Start focus', exact: true}).click();
   await page.waitForURL(/#\/focus/);
   await page.evaluate(()=>{location.hash='/calendar';});
   await expect(page.locator('.v8-shell-dock .v7-session-row')).toBeVisible();
+}
+
+test('OS-L50 tablet dock keeps pause and resume controls for a running focus session', async ({page}) => {
+  await page.setViewportSize({width: 800, height: 844});
+  await openCalendarWithFocusRunning(page);
+  // A pause needs a nonempty interval even with the fixed demo clock.
+  await page.clock.setFixedTime(new Date(await page.evaluate(() => Date.now()) + 1_000));
+  const dock = page.getByRole('complementary', {name: 'App controls'});
+  await dock.getByRole('button', {name: 'Pause focus', exact: true}).click();
+  await expect(dock.getByRole('button', {name: 'Resume focus', exact: true})).toBeEnabled();
+  await dock.getByRole('button', {name: 'Resume focus', exact: true}).click();
+  await expect(dock.getByRole('button', {name: 'Pause focus', exact: true})).toBeEnabled();
+});
+
+test('OS-L50 enlarged dock tab stays visible beside a running focus session',async({page})=>{
+  await page.setViewportSize({width:320,height:844});
+  await openCalendarWithFocusRunning(page);
   await page.locator('html').evaluate(node=>{node.style.fontSize='200%';});
   const selected=page.locator('.v8-shell-nav a[aria-current="page"]');
   await expect(selected).toHaveAccessibleName('Calendar');
@@ -179,6 +245,16 @@ test('OS-L50 keeps Quiet Grounds when saved notes leave the main shell', async (
   await page.reload();
   await expect(page.locator('main.local-pad-page')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-v8-ground', 'spline-bed');
+  await expectNoPaperGrid(page);
+});
+
+test('OS-L50 renders the v8 Night palette and Quiet Grounds on standalone consent', async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem('lemma.ui', JSON.stringify({mode: 'night'})));
+  await page.goto('/lemma/oauth/consent/?flags=v8Look');
+  await expect(page.locator('html')).toHaveAttribute('data-v8-ground', 'span-study');
+  await expect(page.locator('.oauth-card')).toHaveCSS('background-color', 'rgb(52, 52, 50)');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body, '::before').backgroundImage))
+    .toContain('/grounds/study/span-study/');
   await expectNoPaperGrid(page);
 });
 

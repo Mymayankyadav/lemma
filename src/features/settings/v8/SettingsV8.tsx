@@ -1,0 +1,222 @@
+import {Suspense, useCallback, useEffect, useRef, useState} from 'react';
+import {Bell, CalendarClock, ChevronRight, Database, FlaskConical, Link2, MessageCircle, Palette, Search, Shapes, ShieldCheck} from 'lucide-react';
+import {Link, Navigate, useLocation, useNavigate, useNavigationType, useSearchParams} from 'react-router';
+import {setSurfaceBeta} from '../../../app/surfaceBeta';
+import {openSearch} from '../../../app/v7/PageHeaders';
+import {setOsNavigation, useOsNavigation} from '../../../app/v7/osNavPreference';
+import {useDetailBack} from '../../../app/v7/useDetailBack';
+import {useMinWidth} from '../../../app/v7/useMinWidth';
+import {retryNamed} from '../../../app/lazyModule';
+import {useSettings, useSubjects} from '../../../data/hooks';
+import {getMode} from '../../../data/mode';
+import {isFlagOn} from '../../../flags';
+import {isNative} from '../../../platform/native';
+import {useToast} from '../../../ui/Toast';
+import {MEANING_ICON} from '../../../ui/v7/meanings';
+import {AppBar, Banner, Segmented, Skeleton, useSnackbar, useUndo} from '../../../ui/v8';
+import {setHideLifeOnToday, useHideLifeOnToday} from '../../life/todayPreference';
+import {SafetyCheck} from '../../security/SafetyCheck';
+import {SecurityCentre} from '../../security/SecurityCentre';
+import StudyDefaults from '../v6/StudyDefaults';
+import Activities from '../v6/Activities';
+import {CaptureTokens} from '../v7/CaptureTokens';
+import {DataAccount} from '../v7/DataAccount';
+import {PlanningLists, ReminderLists, StudyLists} from '../v7/SettingsLists';
+import {Appearance} from './Appearance';
+import {captureTokenSettingPrefix} from './captureTokenMetadata';
+import {PlanningGoalsV8} from './PlanningGoals';
+import {SettingLink, SettingSwitch, SettingsGroup} from './SettingControls';
+import {SettingsSearch, useSettingsIndex, useSettingsTarget} from './SettingsSearch';
+import {SettingsDiagnostics} from './SettingsDiagnostics';
+import {Subjects} from './Subjects';
+import {useSettingsSignOut} from './useSettingsSignOut';
+import {tutorConnectorHref, tutorConnectorStatus} from './TutorConnector';
+import {MathInput, WritingAid} from './TutorInput';
+import {providerNames, securityTitles, settingSections, settingsGroups, settingsSectionValue, type SettingSection} from './settingsIndex';
+
+const LifeIntegrations = retryNamed(() => import('../v7/LifeIntegrations'), module => module.default);
+const PhoneAbout = retryNamed(() => import('../v7/PhoneSettings'), module => module.PhoneAbout);
+const integrationsIndex = '/settings?section=integrations';
+
+const aliases: Readonly<Record<string, {section: SettingSection; view?: string; setting?: string}>> = {
+  beta: {section: 'advanced'}, connector: {section: 'security', view: 'connections', setting: 'tutor-connector'},
+  focus: {section: 'study', setting: 'focus-mode'}, activities: {section: 'study', setting: 'activities'},
+  notifications: {section: 'reminders', setting: 'allow-reminders'}, account: {section: 'data', setting: 'account'},
+  export: {section: 'data', setting: 'backup'}, connections: {section: 'security', view: 'connections', setting: 'connections'},
+};
+
+const icons = {appearance: Palette, tutor: MessageCircle, study: MEANING_ICON.study, planning: CalendarClock, reminders: Bell,
+  subjects: Shapes, data: Database, advanced: FlaskConical, security: ShieldCheck, integrations: Link2};
+
+function TodaySetting() {
+  const hidden = useHideLifeOnToday(), undo = useUndo();
+  return <SettingsGroup title="Today">
+    <SettingSwitch id="hide-life-on-today" label="Hide Life on Today" checked={hidden}
+      onChange={next => undo({message: 'Saved', apply: () => setHideLifeOnToday(next), revert: () => setHideLifeOnToday(hidden)})} />
+  </SettingsGroup>;
+}
+
+const navigationOptions = [{value: 'A', label: 'Life and Progress'}, {value: 'B', label: 'Browser and More'}] as const;
+
+function Advanced({beta, diagnostics}: {beta: boolean; diagnostics: boolean}) {
+  const navigation = useOsNavigation(), undo = useUndo(), snackbar = useSnackbar(), toast = useToast(), go = useNavigate();
+  function changeBeta(next: boolean) {
+    setSurfaceBeta(next);
+    const action = {label: 'Undo', onClick: () => setSurfaceBeta(beta)};
+    // Beta can turn off the v8 shell that hosts its snackbar. Keep Undo available in the replacement shell.
+    if (isFlagOn('v8Look')) snackbar.show({message: 'Saved', action});
+    else toast('Saved', {tone: 'success', action, duration: 5000});
+  }
+  if (diagnostics) return <SettingsDiagnostics />;
+  return <div className="v7-settings-body">
+    <SettingsGroup title="Beta testing">
+      <SettingSwitch id="beta-testing" label="Beta testing" checked={beta} onChange={changeBeta} />
+    </SettingsGroup>
+    {beta && navigation && <SettingsGroup title="Main navigation" id="main-navigation">
+      <Segmented label="Main navigation layout" options={navigationOptions} value={navigation}
+        onChange={next => undo({message: 'Saved', apply: () => setOsNavigation(next), revert: () => setOsNavigation(navigation)})} />
+    </SettingsGroup>}
+    <SettingsGroup title="Tools">
+      <SettingLink id="diagnostics" label="Diagnostics" value="Scheduling and model details" onOpen={() => go('/settings?section=advanced&view=diagnostics')} />
+    </SettingsGroup>
+  </div>;
+}
+
+export default function SettingsV8({beta}: {beta: boolean}) {
+  const [params] = useSearchParams(), location = useLocation(), navigation = useNavigationType(), go = useNavigate();
+  const settings = useSettings(), subjects = useSubjects(), signOut = useSettingsSignOut(), snackbar = useSnackbar();
+  const page = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null), searchInput = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const split = useMinWidth(900);
+  const requested = params.get('section');
+  const view = params.get('view');
+  const life = isFlagOn('life');
+  const section = requested && Object.hasOwn(settingSections, requested) && (requested !== 'integrations' || life)
+    ? requested as SettingSection : null;
+  const shown = section ?? (split ? 'appearance' : null);
+  const selectedSubject = section === 'subjects' ? subjects.data?.find(subject => subject.id === params.get('subject')) : undefined;
+  const securityView = section === 'security' && view && Object.hasOwn(securityTitles, view) ? securityTitles[view as keyof typeof securityTitles] : null;
+  const provider = params.get('provider');
+  const providerTitle = section === 'integrations' && provider && Object.hasOwn(providerNames, provider) ? providerNames[provider as keyof typeof providerNames] : null;
+  const diagnostics = section === 'advanced' && view === 'diagnostics';
+  const selectedTitle = selectedSubject?.name ?? securityView ?? providerTitle ?? (diagnostics ? 'Diagnostics' : section ? settingSections[section] : 'Settings');
+  const selectedGroup = settingsGroups.find(group => group.sections.some(item => item === section));
+  const eyebrow = selectedSubject ? 'Settings › Subjects' : securityView ? 'Settings › Security' : providerTitle ? 'Settings › Integrations' : diagnostics ? 'Settings › Advanced' :
+    section && selectedGroup?.title !== selectedTitle ? `Settings › ${selectedGroup?.title}` : section ? 'Settings' : undefined;
+  const backFallback = selectedSubject ? '/settings?section=subjects' : securityView ? '/settings?section=security' :
+    diagnostics ? '/settings?section=advanced' : section ? '/settings' : '/';
+  const detailBack = useDetailBack(backFallback);
+  function back() {
+    if (!providerTitle) {detailBack(); return;}
+    // Only the provider picker knows that the previous entry is the list. Search and direct links return to the list explicitly.
+    if (location.state?.fromIntegrationsIndex === true) go(-1);
+    else go(integrationsIndex, {replace: true});
+  }
+  const targetId = params.get('setting') ?? (section === 'study' && params.get('advanced') === '1' ? 'review-tuning' : null);
+  const captureSearchTarget = section === 'data' && isFlagOn('lifeCapture') && targetId?.startsWith(captureTokenSettingPrefix) === true;
+  const securitySearchActive = Boolean(((split || !shown) && query.trim()) || (section === 'security' && targetId) || captureSearchTarget);
+  const {rows, context} = useSettingsIndex(settings.data, subjects.data, beta, Boolean(query.trim() || targetId), securitySearchActive);
+  const target = rows.find(row => row.id === targetId);
+  useSettingsTarget(page, target, location.key);
+  useEffect(() => {
+    if (targetId === 'safety-check') setQuery('');
+  }, [location.key, targetId]);
+  const setHeading = useCallback((node: HTMLHeadingElement | null) => {
+    heading.current = node;
+    node?.setAttribute('data-setting-id', 'settings-section-heading');
+  }, []);
+  useEffect(() => {
+    if (targetId || !location.state?.v7SearchDestination || navigation === 'POP') return;
+    const frame = requestAnimationFrame(() => heading.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [location.key, location.state?.v7SearchDestination, navigation, targetId]);
+
+  function openSettingsSearch() {
+    if (searchInput.current) searchInput.current.focus();
+    else go('/settings', {state: {focusSettingsSearch: true}});
+  }
+
+  if (requested && Object.hasOwn(aliases, requested)) {
+    const alias = aliases[requested], next = new URLSearchParams(params);
+    next.set('section', alias.section);
+    if (alias.view) next.set('view', alias.view);
+    if (alias.setting) next.set('setting', alias.setting);
+    return <Navigate to={`/settings?${next}`} replace state={location.state} />;
+  }
+
+  function contents(current: SettingSection) {
+    const data = settings.data;
+    if (current === 'advanced') return <Advanced beta={beta} diagnostics={diagnostics} />;
+    if (current === 'security') return <SecurityCentre />;
+    if (current === 'integrations') return <Suspense fallback={<Skeleton label="Loading integrations" />}><LifeIntegrations /></Suspense>;
+    if (!data) return settings.isError ? <Banner kind="error" title="Could not load settings" onRetry={() => {void settings.refetch();}} /> : <Skeleton />;
+    switch (current) {
+      case 'appearance': return <div className="v7-settings-body"><Appearance settings={data} />{life && <TodaySetting />}</div>;
+      case 'tutor': return <div className="v7-settings-body">
+        <SettingsGroup title="Checkpoint tutor">
+          {context.tutorChat && <>
+            <div className="settings-tutor-info" data-setting-id="checkpoint-chat"><strong>Checkpoint chat</strong><p>Ask your connected tutor to reply inside the checkpoint.</p></div>
+            <div className="settings-tutor-info" data-setting-id="manual-handoff"><strong>Manual handoff</strong><p>Copy a question to your chat or import a reply.</p></div>
+            <div className="settings-tutor-info" data-setting-id="chatgpt-plan"><strong>ChatGPT plan on this phone</strong><p>Unavailable pending provider approval.</p></div>
+          </>}
+          <SettingLink label="Study tutor connector" id="tutor-connector-link" value={tutorConnectorStatus(data)} onOpen={() => go(tutorConnectorHref)} />
+        </SettingsGroup>
+        <StudyDefaults v7 settings={data} part="tutor" />
+        <MathInput /><WritingAid />
+      </div>;
+      case 'subjects': return subjects.isPending ? <Skeleton label="Loading subjects" /> : subjects.isError ?
+        <Banner kind="error" title="Could not load subjects" onRetry={() => {void subjects.refetch();}} /> :
+        <Subjects settings={data} rows={subjects.data ?? []} selected={selectedSubject} />;
+      case 'study': return <div className="v7-settings-body">
+        <StudyLists settings={data} onAdvanced={() => go('/settings?section=study&setting=review-tuning')} />
+        <StudyDefaults v7 settings={data} part="study" /><Activities v7 />
+      </div>;
+      case 'planning': return <div className="v7-settings-body">
+        <PlanningLists settings={data} capacityRequested={params.get('capacity') === '1'} /><PlanningGoalsV8 />
+      </div>;
+      case 'reminders': return <ReminderLists settings={data} />;
+      case 'data': return <div className="v7-settings-body">
+        <DataAccount demo={getMode() === 'demo'} signingOut={signOut.isPending} onSignOut={() => {
+          void signOut.signOut().then(done => {if (done) go('/sign-in');}, () => snackbar.show({message: 'Could not sign out.'}));
+        }} />
+        {isFlagOn('lifeCapture') && <CaptureTokens searchTarget={captureSearchTarget} />}
+        {isNative() && <Suspense fallback={null}><PhoneAbout /></Suspense>}
+      </div>;
+    }
+  }
+
+  function navigationIndex() {
+    return <div className="settings-index">
+      <SettingsSearch rows={rows} query={query} onChange={setQuery} inputRef={searchInput} focusRequested={location.state?.focusSettingsSearch === true && !targetId} />
+      {!query.trim() && <>
+        <SafetyCheck />
+        <nav aria-label="Settings sections" className="settings-index-groups">
+          {settingsGroups.map(group => <section key={group.title} className="settings-index-group">
+            <h2 className="settings-title">{group.title}</h2>
+            <ul className="settings-index-card">{group.sections.filter(item => life || item !== 'integrations').map(item => {
+              const Icon = icons[item], value = settingsSectionValue(item, context);
+              return <li key={item}><Link to={`/settings?section=${item}`} aria-current={item === shown ? 'page' : undefined} className="settings-index-link">
+                <span className="settings-index-icon" aria-hidden="true"><Icon size={20} /></span>
+                <span><strong>{settingSections[item]}</strong>{value && <small>{value}</small>}</span>
+                <ChevronRight size={18} aria-hidden="true" />
+              </Link></li>;
+            })}</ul>
+          </section>)}
+        </nav>
+      </>}
+    </div>;
+  }
+
+  return <main ref={page} id="main-content" className="v7-page v7-settings settings-v8" aria-label={selectedTitle} data-split={split || undefined}>
+    <AppBar title={selectedTitle} eyebrow={eyebrow} onBack={back} headingRef={setHeading}
+      actions={[section ? {label: 'Search settings', icon: <Search />, onClick: openSettingsSearch} :
+        {label: 'Search workspace', icon: <Search />, onClick: openSearch}]} />
+    {split ? <div className="settings-layout">
+      {navigationIndex()}
+      <section className="settings-detail-pane" aria-label={shown ? settingSections[shown] : undefined}>
+        {!section && shown && <h2 className="settings-title">{settingSections[shown]}</h2>}
+        {shown && contents(shown)}
+      </section>
+    </div> : shown ? contents(shown) : navigationIndex()}
+  </main>;
+}
