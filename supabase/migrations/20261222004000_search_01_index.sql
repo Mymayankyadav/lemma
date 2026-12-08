@@ -18,19 +18,65 @@ create table public.search_documents (
   ) stored,
   unique (kind, ref_id)
 );
-create index search_documents_tsv on public.search_documents using gin (tsv);
-create index search_documents_owner_kind_recent on public.search_documents (owner_id, kind, updated_at desc);
 alter table public.search_documents enable row level security;
 create policy search_documents_owner_read on public.search_documents for select to authenticated
   using (
     owner_id = (select auth.uid())
     -- Life's source policies also exclude delegated OAuth sessions.
     and (
-      (kind not in ('note','memory','collection','collection_row','capture','activity','mail','pinned_answer','research_report')
-       and (kind <> 'proposal' or ref_id not like 'life:%'))
+      (kind not in ('memory','collection','collection_row','activity','mail','research_report') and ref_id not like 'life:%')
       or owner_id = (select lemma_life.first_party_owner())
-      or (kind = 'capture' and ref_id like 'quick:%')
     )
+    -- Read the original ACL where it depends on another row or on time.
+    -- Project archives and Life expiry take effect even without a source write.
+    and case
+      when kind = 'project' then exists (
+        select 1 from public.projects p
+        where (p.user_id, p.id) = (search_documents.owner_id, ref_id::uuid)
+      )
+      when kind = 'card' then exists (
+        select 1 from public.notes n
+        where (n.user_id, n.id) = (search_documents.owner_id, ref_id::uuid)
+      )
+      when kind = 'concept' then exists (
+        select 1 from public.subjects s
+        where (s.user_id, s.id) = (search_documents.owner_id, search_documents.subject_id)
+      )
+      when kind in ('source','book') then exists (
+        select 1 from public.sources s
+        where (s.user_id, s.id) = (search_documents.owner_id, ref_id::uuid)
+      )
+      when kind = 'book_section' then exists (
+        select 1 from public.reader_sections r
+        join public.sources s on (s.user_id, s.id) = (r.user_id, r.source_id)
+        where (r.user_id, r.id) = (search_documents.owner_id, split_part(ref_id, ':', 2)::uuid) and r.active
+      )
+      when kind = 'pinned_answer' then exists (
+        select 1 from public.reader_turns t
+        join public.reader_sections r on (r.user_id, r.id) = (t.user_id, t.section_id)
+        join public.sources s on (s.user_id, s.id) = (r.user_id, r.source_id)
+        where (t.user_id, t.id) = (search_documents.owner_id, split_part(ref_id, ':', 2)::uuid) and r.active
+      )
+      when kind = 'note' and ref_id like 'reader:%' then exists (
+        select 1 from public.reader_marks m
+        join public.reader_sections r on (r.user_id, r.id) = (m.user_id, m.section_id)
+        join public.sources s on (s.user_id, s.id) = (r.user_id, r.source_id)
+        where (m.user_id, m.id) = (search_documents.owner_id, split_part(ref_id, ':', 3)::uuid) and r.active
+      )
+      when kind = 'proposal' and ref_id not like 'life:%' then exists (
+        select 1 from public.proposals p
+        where (p.user_id, p.id) = (search_documents.owner_id, ref_id::uuid)
+      )
+      when kind = 'activity' then exists (
+        select 1 from public.life_activity_items a
+        where (a.user_id, a.id) = (search_documents.owner_id, split_part(ref_id, ':', 2)::uuid)
+      )
+      when kind = 'mail' then exists (
+        select 1 from public.life_mail_messages m
+        where (m.user_id, m.id) = (search_documents.owner_id, split_part(ref_id, ':', 2)::uuid)
+      )
+      else true
+    end
   );
 revoke insert, update, delete, truncate on table public.search_documents from anon, authenticated;
 grant select on table public.search_documents to authenticated;
@@ -43,6 +89,7 @@ declare
   doc public.search_documents;
   parent_slug text;
   link text;
+  link_path text;
 begin
   doc.owner_id := (item->>'user_id')::uuid;
   doc.ref_id := item->>'id';
@@ -66,11 +113,11 @@ begin
     when 'public.sources'::regclass then
       doc.kind := case when item->>'kind' = 'book' then 'book' else 'source' end;
       doc.body := concat_ws(' ', item->>'filename', item->>'short');
+      select p.slug, p.subject_id into parent_slug, doc.subject_id
+      from public.projects p where (p.user_id, p.id) = (doc.owner_id, (item->>'project_id')::uuid);
       if doc.kind = 'book' then
         doc.url := '/read/' || doc.ref_id;
       else
-        select p.slug, p.subject_id into parent_slug, doc.subject_id
-        from public.projects p where (p.user_id, p.id) = (doc.owner_id, (item->>'project_id')::uuid);
         doc.url := '/p/' || parent_slug || '?tab=sources&source=' || doc.ref_id;
       end if;
     when 'public.reader_sections'::regclass then
@@ -79,6 +126,20 @@ begin
       doc.ref_id := doc.owner_id::text || ':' || doc.ref_id;
       doc.title := case when (item->>'active')::boolean then doc.title end;
       doc.body := item->>'label';
+    when 'public.reader_marks'::regclass then
+      doc.kind := 'note';
+      doc.ref_id := 'reader:' || doc.owner_id::text || ':' || doc.ref_id;
+      doc.body := case when item->>'kind' = 'note' then item->>'note' end;
+      doc.title := nullif(left(btrim(doc.body), 120), '');
+      doc.url := '/read/' || (item->>'source_id') || '/' || (item->>'section_id') || '?layer=' || (item->>'layer');
+    when 'public.reader_turns'::regclass then
+      doc.kind := 'pinned_answer';
+      doc.ref_id := doc.owner_id::text || ':' || doc.ref_id;
+      -- Reader pins each completed reply to its passage.
+      doc.title := case when item->>'state' = 'answered' then item->>'question' end;
+      doc.body := item->>'answer';
+      doc.updated_at := coalesce((item->>'requested_at')::timestamptz, doc.updated_at);
+      doc.url := '/read/' || (item->>'source_id') || '/' || (item->>'section_id') || '?layer=' || (item->>'layer');
     when 'public.tasks'::regclass then
       doc.kind := 'task';
       doc.body := item->>'body';
@@ -116,12 +177,15 @@ begin
       doc.title := coalesce(doc.title, link, 'Collection row');
       doc.body := item->>'note';
       doc.url := '/life/web?collection=' || (item->>'collection_id');
+      select c.created_at into doc.updated_at
+      from public.life_collections c
+      where (c.user_id, c.id) = (doc.owner_id, (item->>'collection_id')::uuid);
     when 'public.quick_captures'::regclass then
       doc.kind := 'capture';
       doc.ref_id := 'quick:' || doc.ref_id;
       doc.body := item->>'body';
       doc.title := coalesce(nullif(left(btrim(doc.body), 120), ''), 'Capture');
-      link := substring(doc.body from '^\s*(https?://[^[:space:]]+)\s*$');
+      link := substring(doc.body from '(?i)^[[:space:]]*(https?://[^[:space:]]+)[[:space:]]*$');
       doc.url := '/proposals';
     when 'public.life_activity_items'::regclass then
       doc.kind := 'activity';
@@ -145,6 +209,7 @@ begin
       doc.kind := 'proposal';
       doc.title := coalesce(item->'payload'->>'title', item->'payload'->>'front', item->>'kind');
       doc.body := item->>'reason';
+      doc.updated_at := coalesce((item->>'decided_at')::timestamptz, doc.updated_at);
       doc.url := '/proposals/' || doc.ref_id;
     when 'public.life_proposals'::regclass then
       doc.kind := case (item->>'kind') when 'capture' then 'capture' when 'note' then 'note' else 'proposal' end;
@@ -159,11 +224,24 @@ begin
       end if;
       doc.url := '/life';
   end case;
-  if link ~* '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$' then
+  if doc.title is not null and source in ('public.reader_sections'::regclass,
+    'public.reader_marks'::regclass, 'public.reader_turns'::regclass) then
+    select p.subject_id, coalesce(nullif(doc.updated_at, '-infinity'), s.created_at) into doc.subject_id, doc.updated_at
+    from public.sources s join public.projects p on (p.user_id, p.id) = (s.user_id, s.project_id)
+    where (s.user_id, s.id) = (doc.owner_id, (item->>'source_id')::uuid);
+  end if;
+  if link ~* '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$' and strpos(link, chr(92)) = 0 then
     doc.url := link;
     doc.host := lower(substring(link from '(?i)^https?://([^/?#]+)'));
+    -- Saved addresses can match by their hostname and path words.
+    link_path := regexp_replace(split_part(split_part(link, '?', 1), '#', 1), '^https?://', '', 'i');
+    if doc.title in (link, left(link, 120)) then doc.title := left(link_path, 120); end if;
+    if source = 'public.quick_captures'::regclass then doc.body := null; end if;
+    doc.body := concat_ws(' ', nullif(doc.body, ''), left(link_path, 384),
+      left(regexp_replace(link_path, '[^[:alnum:]]+', ' ', 'g'), 384));
   end if;
   doc.body := left(coalesce(doc.body, ''), 2000);
+  doc.updated_at := coalesce(doc.updated_at, '-infinity');
   return doc;
 end
 $project$;
@@ -226,7 +304,7 @@ declare
   exhausted boolean;
 begin
   foreach source in array array['public.notes','public.concepts','public.sources',
-    'public.reader_sections','public.tasks','public.calendar_blocks','public.deadlines','public.projects',
+    'public.reader_sections','public.reader_marks','public.reader_turns','public.tasks','public.calendar_blocks','public.deadlines','public.projects',
     'public.memories','public.life_collections','public.life_collection_rows','public.quick_captures',
     'public.life_activity_items','public.life_mail_messages','public.proposals','public.life_proposals']::regclass[]
   loop
@@ -256,6 +334,8 @@ create trigger search_sync_document after insert or update or delete on public.n
 create trigger search_sync_document after insert or update or delete on public.concepts for each row execute function lemma_life.search_sync_document();
 create trigger search_sync_document after insert or update or delete on public.sources for each row execute function lemma_life.search_sync_document();
 create trigger search_sync_document after insert or update or delete on public.reader_sections for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.reader_marks for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.reader_turns for each row execute function lemma_life.search_sync_document();
 create trigger search_sync_document after insert or update or delete on public.tasks for each row execute function lemma_life.search_sync_document();
 create trigger search_sync_document after insert or update or delete on public.calendar_blocks for each row execute function lemma_life.search_sync_document();
 create trigger search_sync_document after insert or update or delete on public.deadlines for each row execute function lemma_life.search_sync_document();
@@ -271,6 +351,8 @@ create trigger search_sync_document after insert or update or delete on public.p
 create trigger search_sync_document after insert or update or delete on public.life_proposals for each row execute function lemma_life.search_sync_document();
 
 select lemma_life.search_backfill();
+create index search_documents_tsv on public.search_documents using gin (tsv);
+create index search_documents_owner_kind_recent on public.search_documents (owner_id, kind, updated_at desc);
 
 create function public.search_everything(q text, kinds text[] default null, lim int default 40)
 returns table (kind text, ref_id text, title text, snippet text, url text, host text, updated_at timestamptz, score real)
@@ -299,9 +381,10 @@ begin
       ranked.url, ranked.host, ranked.updated_at, ranked.rank
     from (
       select d.kind, d.ref_id, d.title, d.body, d.url, d.host, d.updated_at,
-        (ts_rank_cd(array[0.025,0.05,0.2,1.0]::real[], d.tsv, terms, 32)
-          + 0.1 * greatest(0, 1 - greatest(0,
-            extract(epoch from (statement_timestamp() - d.updated_at))) / 2592000))::real as rank
+        least(1, ts_rank_cd(array[0.025,0.05,0.2,1.0]::real[], d.tsv, terms, 32)
+          + case when isfinite(d.updated_at) and d.updated_at > statement_timestamp() - interval '30 days'
+            then 0.1 * (1 - greatest(0, extract(epoch from (statement_timestamp() - d.updated_at))) / 2592000)
+            else 0 end)::real as rank
       from public.search_documents d
       where d.tsv @@ terms and (kinds is null or d.kind = any(kinds))
       order by rank desc, d.updated_at desc, d.kind, d.ref_id

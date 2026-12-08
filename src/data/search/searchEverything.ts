@@ -26,11 +26,14 @@ interface SearchOptions {
 }
 
 const offlineSearch = async (): Promise<SearchDocument[]> => [];
+const QUERY_CHARACTERS = 512;
 
 export async function searchEverything(query: string, options: SearchOptions = {}): Promise<SearchDocument[]> {
-  const q = query.trim().slice(0, 512);
-  if (!q || getMode() === 'demo' || options.signal?.aborted
-    || (typeof navigator !== 'undefined' && !navigator.onLine)) return offlineSearch();
+  if (getMode() === 'demo' || options.signal?.aborted
+    || (typeof navigator !== 'undefined' && navigator.onLine === false)) return offlineSearch();
+  const bounded = query.trim().slice(0, QUERY_CHARACTERS * 2);
+  const q = Array.from(bounded).slice(0, QUERY_CHARACTERS).join('');
+  if (!q) return offlineSearch();
   const { liveClient } = await import('../live/client');
   if (options.signal?.aborted) return offlineSearch();
   const request = liveClient().rpc('search_everything', {

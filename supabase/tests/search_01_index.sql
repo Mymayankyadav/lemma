@@ -13,7 +13,20 @@ select lemma_life.search_backfill();
 do $$
 declare
   first_pass jsonb;
+  privilege text;
 begin
+  foreach privilege in array array['INSERT','UPDATE','DELETE','TRUNCATE'] loop
+    if has_table_privilege('authenticated', 'public.search_documents', privilege)
+      or has_table_privilege('anon', 'public.search_documents', privilege) then
+      raise exception 'Search table write grant remains for %', privilege;
+    end if;
+  end loop;
+  if has_function_privilege('anon', 'lemma_life.search_sync_document()', 'EXECUTE')
+    or has_function_privilege('authenticated', 'lemma_life.search_sync_document()', 'EXECUTE')
+    or has_function_privilege('service_role', 'public.search_everything(text,text[],integer)', 'EXECUTE') then
+    raise exception 'An unexpected role can execute a search function';
+  end if;
+
   select jsonb_agg(to_jsonb(d) order by ref_id) into first_pass from public.search_documents d
     where owner_id in ('f5000000-0000-4000-8000-000000000001','f5000000-0000-4000-8000-000000000002');
   if jsonb_array_length(first_pass) is distinct from 2 then raise exception 'Backfill missed source rows'; end if;
@@ -35,6 +48,11 @@ begin
     or (select length(body) from public.search_documents where kind='task' and title='Orchid fieldbook') <> 2000
     or exists (select 1 from public.search_everything('orch field'))
     or exists (select 1 from public.search_everything('orchid field', array['card']))
+    or exists (select 1 from public.search_everything('orchid | nevermatch'))
+    or exists (select 1 from public.search_everything('orchid field', lim => 0))
+    or exists (select 1 from public.search_everything('orchid field', kinds => '{}'))
+    or exists (select 1 from public.search_everything('& : |'))
+    or not exists (select 1 from public.search_everything('orchid & field'))
   then raise exception 'Prefix, body bound, kind filter or owner isolation failed'; end if;
   foreach term in array array['', ' ', '&', ':', '|', '''', '"', 'a'' & : | "', E'tab\tand\nnewline', 'O''Brien', E'C:\\bin']
   loop

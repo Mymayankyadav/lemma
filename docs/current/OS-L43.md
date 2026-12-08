@@ -1,13 +1,24 @@
 ## OS-L43 · Account search index
 
-`20261222004000_search_01_index.sql` adds a derived, owner-readable index. Search documents use title/body weights, bounded text, a GIN index and a recent-by-owner index. The RPC uses invoker rights, literal prefix search, term coverage and recency, and returns a headline for the selected results. There is no query journal. Anonymous callers cannot execute the RPC, and authenticated callers cannot write the index. Life rows retain the first-party account restriction.
+`20261222004000_search_01_index.sql` creates `search_documents` with a 2,000-character body limit, weighted title and body vectors, a GIN index, an owner/kind/date index and unique source keys. The private, fixed-path definer trigger synchronizes each source change. The one-time backfill uses the same projection in batches of up to 500 and leaves existing index rows intact on replay. Both write paths target the derived table.
 
-The trigger and batched backfill share the source projection. App cards come from their searchable note records; the physical card rows carry scheduling state. Life note proposals supply notes. Reader sources and active section headings supply books and sections. General captures include Quick Capture and Life captures. Web activity supplies titles and link metadata, and mail supplies only subjects and snippets. Collection row identity includes the owner, collection and position.
+`search_everything` executes with the authenticated caller's privileges. Owner-only RLS retains the source visibility rules for archived Paths, active Reader sections, and first-party Life access and retention. The RPC quotes the lexemes of whitespace-delimited words, prefixes the final searchable word, ranks title and body matches with recency and generates headlines for the selected results. Query processing is read-only. Table grants deny browser writes and function grants restrict the RPC to authenticated callers.
 
-`pinned_answer` and `research_report` are reserved kinds. Main has no durable record for a pinned answer or research report. Existing Reader answers do not distinguish pins, and the research tables belong to OS-L47. Sources and memories are searchable, but their current tables do not have a saved external URL field. Their results link to the existing app destination.
+| Kind | Source projection |
+| --- | --- |
+| `card`, `concept`, `project` | Study note fronts and backs, concept names and blurbs, and Path titles and goals. |
+| `source`, `book`, `book_section` | Study source metadata, Reader book metadata, and active section titles and labels. |
+| `task`, `calendar_block`, `deadline`, `proposal` | Task and Calendar records and Study and Life proposals. |
+| `note`, `pinned_answer` | Reader note marks and Life note proposals. Reader pins answered turns to the original passage, so their questions and saved replies supply pinned answers. |
+| `memory`, `collection`, `collection_row`, `capture` | Life memories, collections and their rows, and Quick Capture and Life capture records. Collection row identities include owner, collection and position. |
+| `activity`, `mail` | Life activity, including saved web titles and links, and mail subject and snippet. |
 
-- `tests/mcp/sql/search-index.mjs` applies the actual migrations and runs `supabase/tests/search_01_index.sql`. It verifies owner isolation, RLS and privileges (S-14), prefix/filtered queries, metacharacters, source update/delete, bounded bodies, repeat backfill, heading-only Reader projection, and Life first-party access and link metadata.
-- `tests/unit/data/searchEverything.test.ts` verifies the typed, abortable RPC envelope and the empty adapter in demo/offline mode. All three tests passed.
-- Perf report (non-blocking): `SEARCH_INDEX_PERF=1 node tests/mcp/sql/search-index.mjs` returned 40 results from a 50,000-row PGlite index in 30.2 ms for a warmed multi-word prefix query. It has no timing assertion.
+Saved collection rows, captures and web activity match by saved hostname and path words. Their source URLs are returned for navigation. Sources and memories have in-app destinations because their deployed schemas lack external URL fields. Money and native browser history and bookmarks stay on their existing paths. `research_report` is reserved for OS-L47 because the current database has no durable research-report source.
 
-Nothing left.
+`src/data/search/searchEverything.ts` provides the typed, abortable client call for OS-L44. Demo and offline searches return an empty result locally.
+
+- `node tests/mcp/sql/search-index.mjs` passed using PGlite 0.5.13. It applies all migrations and runs `supabase/tests/search_01_index.sql`. Coverage includes source projections and lifecycle, owner isolation and write grants (S-14), source visibility during archive and expiry, prefix matching, query metacharacters, link metadata, bounded text and an unchanged replay of the backfill.
+- `npm test -- --maxWorkers=2 tests/unit/data/searchEverything.test.ts` passed all four tests for the RPC envelope, Unicode query boundary, defaults, cancellation, offline behavior and live errors.
+- The opt-in `SEARCH_INDEX_PERF=1` run emitted `perf-report (non-blocking) search_everything: 50000 rows, 40 results, 98.8 ms`. The warmed PGlite query used one account with 50,000 synthetic task documents. This is an observation without a timing assertion, recorded locally because the shared hosted workflow's SQL list is protected.
+
+Nothing left for the deployed source schema.

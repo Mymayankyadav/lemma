@@ -18,6 +18,13 @@ describe('searchEverything', () => {
     expect(abortSignal).toHaveBeenCalledWith(controller.signal);
   });
 
+  it('uses RPC defaults and keeps Unicode characters whole at the query boundary', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: null });
+    const q = 'a'.repeat(511) + '🦉';
+    await expect(searchEverything(` ${q}extra `)).resolves.toEqual([]);
+    expect(mocks.rpc).toHaveBeenCalledWith('search_everything', { q, kinds: null, lim: 40 });
+  });
+
   it('never invokes the live client in demo, offline, or for empty or canceled searches', async () => {
     mocks.mode = 'demo';
     await expect(searchEverything('orchid')).resolves.toEqual([]);
