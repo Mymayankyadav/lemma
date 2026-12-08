@@ -1,9 +1,16 @@
 import {act} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {MemoryRouter} from 'react-router';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import SearchSheet from '../../../src/app/v7/SearchSheet';
 import {publishAuth} from '../../../src/data/authBoundary';
+import {setMoneyApiForTests} from '../../../src/data/money';
+import {createDemoMoneyApi} from '../../../src/data/money/demo';
+import {buildMoneyPersona} from '../../../src/data/money/persona';
+import {MoneyPrivacyProvider} from '../../../src/features/money/components';
+import {V8Entries} from '../../../src/features/money/V8Entries';
+import {SnackbarProvider} from '../../../src/ui/v8';
 import {readRoomRecent,rememberRoomItem} from '../../../src/ui/v7/room';
 
 const f=vi.hoisted(()=>({home:{projects:[] as any[],due:0},atlas:{concepts:[]},room:false}));
@@ -62,4 +69,45 @@ describe('private navigation recents (#1758)',()=>{
   publishAuth(null);rememberRoomItem(privateItem);expect(readRoomRecent()).toEqual([]);
   publishAuth({id:'owner-b'});expect(readRoomRecent()).toEqual([]);
  });
+});
+
+it('OS-L54 keeps live Money Entries typing, clearing, and results on the device', async () => {
+ const snapshot={...buildMoneyPersona(),mode:'live' as const};
+ const api=createDemoMoneyApi();
+ const listEntries=vi.spyOn(api,'listEntries');
+ const request=vi.fn();
+ const initialUrl=location.href;
+ const ledgerPath={pathname:'/money/spend',state:{moneyEntryRange:{fromOn:'2026-11-01',toOn:'2026-11-30'}}};
+ setMoneyApiForTests(api);
+ vi.stubGlobal('fetch',request);
+ try {
+  await act(async()=>root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[ledgerPath]}>
+   <SnackbarProvider><MoneyPrivacyProvider><V8Entries snapshot={snapshot}/></MoneyPrivacyProvider></SnackbarProvider>
+  </MemoryRouter></QueryClientProvider>));
+  await act(async()=>{await vi.waitFor(()=>expect(client.isFetching()).toBe(0));});
+  expect(listEntries).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain('Groceries');
+  const field=host.querySelector<HTMLInputElement>('input[aria-label="Search entries"]')!;
+  const setValue=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!;
+  async function type(value:string) {
+   await act(async()=>{
+    setValue.call(field,value);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+   });
+  }
+  await type('chai');
+  expect(host.textContent).toContain('Chai');
+  expect(host.textContent).not.toContain('Groceries');
+  await type('PRIVATE_MONEY_QUERY_17');
+  expect(host.textContent).toContain('No entries in this view');
+  await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click());
+  expect(host.textContent).toContain('Groceries');
+  expect(listEntries).toHaveBeenCalledTimes(1);
+  expect(request).not.toHaveBeenCalled();
+  expect(location.href).toBe(initialUrl);
+  expect(JSON.stringify(client.getQueryCache().getAll().map(query=>query.queryKey))).not.toMatch(/PRIVATE_MONEY_QUERY_17|chai/i);
+ } finally {
+  setMoneyApiForTests();
+  vi.unstubAllGlobals();
+ }
 });

@@ -15,7 +15,7 @@ import { setBetaTesting } from './helpers/beta';
  * all of them. Screens that need a record the demo does not have (a decision, an investment plan, a statement import)
  * are reached by making one through the app, and each step on the way is audited.
  */
-const flags = 'v7Shell,money,moneySupplies,moneyInvest,moneyChat,moneyAdvanced,moneyExecute';
+const flags = 'v7Shell,money,moneySupplies,moneyInvest,moneyChat,moneyAdvanced,moneyExecute,-v8Look';
 const profiles = { data: '1', empty: 'first-use' } as const;
 const url = (profile: keyof typeof profiles, route: string) => `/lemma/?demo=${profiles[profile]}&flags=${flags}#${route}`;
 const layouts = [

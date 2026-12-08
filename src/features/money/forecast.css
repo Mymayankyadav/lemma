@@ -248,6 +248,54 @@
   .money-cash-key-delayed::before { border-top-style: dashed; }
   .money-cash-key-range::before { height: .55em; border: 1px solid var(--chart-band-edge); background: var(--chart-band-fill); }
 
+  .money-cash-reserve-zone { fill: var(--v7-role-status-warning-subtle); }
+  .money-cash-reserve-day { fill: var(--v7-role-status-warning); fill-opacity: .16; }
+  .money-cash-delayed-end { fill: var(--v8-ink); }
+  .money-cash-key-below::before {
+    height: .55em;
+    border: 1px solid var(--v7-role-status-warning);
+    background: var(--v7-role-status-warning-subtle);
+  }
+
+  .money-cash-day-target {
+    position: absolute;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .money-cash-day-target:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--v8-accent) 10%, transparent);
+  }
+
+  .money-cash-day-target:focus-visible { outline: 2px solid var(--v8-focus); outline-offset: -2px; }
+
+  .money-cash-day-table thead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    background: var(--v8-card);
+  }
+
+  .money-cash-day-table th button {
+    display: grid;
+    justify-items: start;
+    min-height: 48px;
+    padding: 4px;
+    border: 0;
+    background: transparent;
+    color: var(--v8-link);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .money-cash-day-table th button span { color: var(--v8-secondary); font-weight: 400; }
+  .money-cash-day-table td { font-variant-numeric: tabular-nums; }
+
   .money-forecast-chart-card h2 { font: var(--v7-semibold) var(--v7-type-body)/var(--v7-leading-body) var(--v7-sans); text-wrap: balance; }
   .v7-card.money-cash-summary { padding-block: var(--v7-space-1); }
   .money-cash-summary dl { margin: 0; }
@@ -315,6 +363,7 @@
     .money-cash-svg text { fill: CanvasText; }
     .money-cash-bracket-label, .money-cash-reserve-label { stroke: Canvas; }
     .money-cash-band { fill: Canvas; stroke: CanvasText; }
+    .money-cash-reserve-day { fill: Highlight; fill-opacity: .3; }
     .money-forecast-level input:checked + span { border-color: Highlight; outline: 1px solid Highlight; }
     .money-forecast-level input:focus-visible + span { outline-color: Highlight; }
   }

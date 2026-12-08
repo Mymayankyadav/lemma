@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import type { TransportLeg } from '../../../supabase/functions/_shared/money/options';
-import { Button, Field } from '../../ui/v7/components';
+import { Button } from '../../ui/v7/components';
+import { MoneyField as Field } from './MoneyField';
 import { Disclosure } from '../../ui/v7/Disclosure';
 import { SelectField } from './forms';
 

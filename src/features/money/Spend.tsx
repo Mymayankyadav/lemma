@@ -6,24 +6,29 @@ import { purchaseWhatIf } from '../../../supabase/functions/_shared/money/foreca
 import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import { parseMoneyCapture } from '../../data/money/capture';
-import type { Entry, EntryPage, EntryQuery, EvidenceGrade, MoneyCommand, MoneySnapshot } from '../../data/money/contract';
+import type { Entry, EntryPage, EntryQuery, EvidenceGrade, MoneyCommand, MoneyReceipt, MoneySnapshot } from '../../data/money/contract';
 import { canQueueMoneyCommand, queueMoneyCommand } from '../../data/money/outbox';
 import { civilDate, makeMoneyCommand, merchantLookupName } from '../../data/money/value';
+import { isFlagOn } from '../../flags';
 import { Button, Field, Segmented, Sheet } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { useToast } from '../../ui/Toast';
+import { Chip, ListRow, Segmented as V8Segmented, Sheet as V8Sheet, type ListRowAction } from '../../ui/v8';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
-import { useMoneyAction } from './actions';
+import { useMoneyAction, useMoneyNotice, useOptionalMoneySnackbar } from './actions';
 import { InsightReview, useInsightReview } from './InsightReview';
 import { OfflineEntries } from './OfflineEntries';
 import { formText, MoneyAmountField, MoneyChoice, MoneyDateChoices, MoneyTaskAction, SelectField, shiftMoneyDay, TextareaField, useMoneyCaptureDraft } from './forms';
 import { moneyClock, moneyDate, moneyText, moneyViewDate, parseRupees } from './format';
 import { ForecastCeiling } from './ForecastCeiling';
+import { monthRange } from './entryLedgerModel';
+import { editedSplitClassification, makeClassificationCommand, readCompleteReviewClassification, replacementClassification,
+  uncategorisedCategoryId, undoClassificationCommand } from './reviewClassification';
+import { announcePendingMoneyChange, pendingMoneyScope, stageMoneyChange } from './pendingMoneyChanges';
 
-const categoryName = (snapshot: MoneySnapshot, id: string | null) => snapshot.categories.find(row => row.id === id)?.label ?? 'Uncategorised';
-const kindNames: Record<Entry['kind'], string> = { expense: 'Spent', income: 'Received', transfer: 'Transfer', opening: 'Opening balance', reversal: 'Reversal' };
-const grades: Record<EvidenceGrade, string> = { confirmed: 'Confirmed', derived: 'Calculated', alert: 'Bank alert', reported: 'Entered by you', estimated: 'Estimated', stale: 'Stale', missing: 'Missing' };
+export const categoryName = (snapshot: MoneySnapshot, id: string | null) => snapshot.categories.find(row => row.id === id)?.label ?? 'Uncategorised';
+export const kindNames: Record<Entry['kind'], string> = { expense: 'Spent', income: 'Received', transfer: 'Transfer', opening: 'Opening balance', reversal: 'Reversal' };
+export const grades: Record<EvidenceGrade, string> = { confirmed: 'Confirmed', derived: 'Calculated', alert: 'Bank alert', reported: 'Entered by you', estimated: 'Estimated', stale: 'Stale', missing: 'Missing' };
 const entryName = (entry: Entry, snapshot: MoneySnapshot) => entry.kind === 'transfer' ? kindNames.transfer : entry.merchantText
   || (entry.kind === 'expense' || entry.kind === 'income' ? categoryName(snapshot, entry.categoryId) : kindNames[entry.kind]);
 const categoryIcons = [
@@ -39,7 +44,8 @@ function entrySource(row: Entry) {
   return undefined;
 }
 
-export function EntryRow({ row, snapshot }: { row: Entry; snapshot: MoneySnapshot }) {
+export function EntryRow({ row, snapshot, dense }: { row: Entry; snapshot: MoneySnapshot;
+  dense?: {open: () => void; actions: readonly ListRowAction[]} }) {
   const account = snapshot.accounts.find(account => account.id === row.accountId);
   const other = row.kind === 'transfer' ? row.postings.find(posting => posting.accountId && posting.accountId !== row.accountId) : undefined;
   const target = other ? snapshot.accounts.find(account => account.id === other.accountId) : undefined;
@@ -51,6 +57,15 @@ export function EntryRow({ row, snapshot }: { row: Entry; snapshot: MoneySnapsho
   const showCategory = row.categoryId && !categoryInTitle && (!Icon || row.kind === 'income');
   const details = [target ? `${accountName(account)} → ${accountName(target)}` : accountName(account),
     showCategory ? category : null, row.kind === 'reversal' && title !== kindNames.reversal ? 'Reversal' : null].filter(Boolean).join(' · ');
+  if (dense) {
+    const subtitle = [moneyDate(row.valueOn), target ? `${accountName(account)} → ${accountName(target)}` : accountName(account),
+      row.categoryId && !categoryInTitle ? category : undefined, source,
+      row.status === 'draft' ? 'Pending' : row.status === 'reversed' ? 'Reversed' : undefined].filter(Boolean).join(' · ');
+    return <ListRow title={<PrivateText>{title}</PrivateText>} subtitle={<PrivateText>{subtitle}</PrivateText>}
+      leading={<span className="money-entry-icon">{Icon ? <Icon/> : [...title][0]?.toLocaleUpperCase('en-IN')}</span>}
+      value={<span className={received ? 'money-entry-income' : undefined}><Amount minor={row.amountMinor} signed detail={row.amountMinor % 100 !== 0}/></span>}
+      onOpen={dense.open} actions={dense.actions} menuLabel="Entry actions"/>;
+  }
   return <MoneyRow leading={<span className="money-entry-icon" title={row.categoryId ? category : undefined}>{Icon ? <Icon/> : [...title][0]?.toLocaleUpperCase('en-IN')}</span>}
     title={<><span><PrivateText>{title}</PrivateText></span>{row.categoryId && !showCategory && !categoryInTitle && <span className="v7-sr-only"> · <PrivateText>{category}</PrivateText></span>}</>}
     meta={<><PrivateText>{details}</PrivateText>{source && <span className="money-entry-notice"> · {source}</span>}</>}
@@ -59,14 +74,7 @@ export function EntryRow({ row, snapshot }: { row: Entry; snapshot: MoneySnapsho
       {row.status !== 'posted' && <span className="money-chip" data-tone="warning"><TriangleAlert aria-hidden="true"/>{row.status === 'reversed' ? 'Reversed' : 'Pending'}</span>}</>}/>;
 }
 
-function monthRange(on: string) {
-  const fromOn = `${on.slice(0, 7)}-01`;
-  const last = new Date(`${fromOn}T12:00:00Z`);
-  last.setUTCMonth(last.getUTCMonth() + 1, 0);
-  return { fromOn, toOn: last.toISOString().slice(0, 10) };
-}
-
-function periodLabel(from: string, to: string, today: string, summary = false) {
+export function periodLabel(from: string, to: string, today: string, summary = false) {
   const current = monthRange(today), range = monthRange(from);
   const month = new Intl.DateTimeFormat('en-IN', { month: summary ? 'long' : 'short', ...(from.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}), timeZone: 'UTC' })
     .format(new Date(`${from}T12:00:00Z`));
@@ -295,34 +303,46 @@ function captureMerchant(merchant: string, accountLabel: string | undefined, rec
     ? stripDate(remaining.replace(/(?:[,·–—-]|\b(?:via|on|with))?\s*$/i, '')) : title;
 }
 
-function EntryChoices({ label, choices, selected, onChange }: {
-  label: string; choices: { id: string; label: string }[]; selected: string; onChange: (value: string) => void;
+function EntryChoices({ label, choices, selected, onChange, sheet = false }: {
+  label: string; choices: { id: string; label: string }[]; selected: string; onChange: (value: string) => void; sheet?: boolean;
 }) {
   const [more, setMore] = useState(false);
+  const Choice = sheet ? Chip : MoneyChoice;
   const quick = choices.slice(0, 3);
   const current = choices.find(choice => choice.id === selected);
   if (current && !quick.some(choice => choice.id === selected)) quick[quick.length - 1] = current;
   function select(id: string) { onChange(id); setMore(false); }
+  const allChoices = <div className="money-choices">
+    {choices.map(choice => <Choice key={choice.id} selected={selected === choice.id} onClick={() => select(choice.id)}><PrivateText>{choice.label}</PrivateText></Choice>)}
+  </div>;
   return <fieldset className="money-choice-field">
     <legend>{label}</legend>
     <div className="money-choices">
-      {quick.map(choice => <MoneyChoice key={choice.id} selected={selected === choice.id} onClick={() => select(choice.id)}><PrivateText>{choice.label}</PrivateText></MoneyChoice>)}
-      {choices.length > quick.length && <MoneyChoice aria-haspopup="dialog" aria-label={`More choices for ${label.toLowerCase()}`} onClick={() => setMore(true)}>More…</MoneyChoice>}
+      {quick.map(choice => <Choice key={choice.id} selected={selected === choice.id} onClick={() => select(choice.id)}><PrivateText>{choice.label}</PrivateText></Choice>)}
+      {choices.length > quick.length && <Choice aria-haspopup="dialog" aria-label={`More choices for ${label.toLowerCase()}`} onClick={() => setMore(true)}>More…</Choice>}
     </div>
-    {more && <Sheet open title={label} onClose={() => setMore(false)} className="money-sheet"><div className="money-choices">
-      {choices.map(choice => <MoneyChoice key={choice.id} selected={selected === choice.id} onClick={() => select(choice.id)}><PrivateText>{choice.label}</PrivateText></MoneyChoice>)}
-    </div></Sheet>}
+    {more && (sheet ? <V8Sheet open title={label} onClose={() => setMore(false)}>{allChoices}</V8Sheet> :
+      <Sheet open title={label} onClose={() => setMore(false)} className="money-sheet">{allChoices}</Sheet>)}
   </fieldset>;
 }
 
-export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; replace?: Entry }) {
+function undoCreatedEntry(command: MoneyCommand, receipt: MoneyReceipt) {
+  const changed = receipt.changed.find(row => row.resource === 'money_entries' && row.id === command.target.id);
+  return changed ? makeMoneyCommand('money_entries', 'reverse', { reasonText: 'Undo entry' }, changed.id, changed.version) : null;
+}
+
+export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }: {
+  snapshot: MoneySnapshot; replace?: Entry; sheet?: boolean; onClose?: () => void; onSaved?: (valueOn: string) => void;
+}) {
   const { state } = useLocation(), navigate = useNavigate();
   const { hidden } = useMoneyPrivacy();
   const action = useMoneyAction();
   const online = useOnline();
-  const toast = useToast();
+  const notify = useMoneyNotice();
+  const snackbar = useOptionalMoneySnackbar();
   const attempt = useRef<{ patch: string; command: MoneyCommand } | null>(null);
   const submitting = useRef(false);
+  const sheetForm = useRef<HTMLFormElement>(null);
   const [savingOffline, setSavingOffline] = useState(false);
   const today = moneyViewDate(snapshot);
   const captureDraft = useMoneyCaptureDraft(replace ? null : '/money/log');
@@ -374,6 +394,17 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     .map(id => ({ id, label: categoryName(snapshot, id) }));
   const transferTarget = toAccountId === accountId ? '' : toAccountId;
 
+  function closeSheet() {
+    if (submitting.current) return;
+    if (onClose) onClose();
+    else void navigate('/money', { replace: true });
+  }
+
+  function changeType(value: LogMode) {
+    setType(value);
+    action.setError(null);
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
@@ -388,25 +419,53 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     const reasonText = formText(fields, 'reasonText');
     if (type === 'Transfer' && !transferTarget) { action.setError('Choose a different destination account.'); return; }
     if (replace && !reasonText) { action.setError('Enter a reason for the replacement.'); return; }
-    const draft = replace ? makeMoneyCommand('money_entries', 'replace', { ...raw, reasonText }, replace.id, replace.version)
+    const generation = authGeneration();
+    let retainedSplits: Record<string, unknown>[] | null = sheet && replace && replace.amountMinor === raw.amountMinor && replace.categoryId === raw.categoryId ? replace.splits : null;
+    if (sheet && replace && snapshot.mode === 'live') {
+      submitting.current = true;
+      try {
+        const classification = await readCompleteReviewClassification(replace);
+        if (generation !== authGeneration()) { submitting.current = false; return; }
+        const targetCategoryId = raw.categoryId ?? (classification.splits.length === 1 ? await uncategorisedCategoryId(snapshot.categories, kind) : null);
+        retainedSplits = replacementClassification(classification, replace, { amountMinor: raw.amountMinor,
+          categoryId: targetCategoryId, ...(typedNote !== null ? {noteText: raw.noteText} : {}) });
+      } catch (error) {
+        submitting.current = false;
+        if (generation === authGeneration()) action.setError(error instanceof Error ? error.message : 'Could not load the complete entry.');
+        return;
+      }
+      if (generation !== authGeneration()) { submitting.current = false; return; }
+    }
+    const replacement = retainedSplits?.length ? { ...raw, categoryId: snapshot.mode === 'live' ? null : raw.categoryId, splits: retainedSplits } : raw;
+    const draft = replace ? makeMoneyCommand('money_entries', 'replace', { ...replacement, reasonText }, replace.id, replace.version)
       : type === 'Transfer' ? makeMoneyCommand('money_entries', 'create_transfer', { fromAccountId: accountId, toAccountId: transferTarget, amountMinor: input, valueOn, noteText: raw.noteText })
       : makeMoneyCommand('money_entries', 'create_manual', raw);
     const patch = JSON.stringify([draft.operation, draft.expectedVersion, draft.patch]);
     const command = attempt.current?.patch === patch ? attempt.current.command : draft;
     attempt.current = { patch, command };
-    const generation = authGeneration();
     const canQueue = snapshot.mode === 'live' && canQueueMoneyCommand(command);
     submitting.current = true;
-    const showEntryMonth = () => navigate('/money/spend', { replace: true, state: { moneyEntryOn: valueOn } });
+    const showEntryMonth = () => {
+      if (sheet && onSaved) onSaved(valueOn);
+      else void navigate('/money/spend', { replace: true, state: { moneyEntryOn: valueOn } });
+    };
     async function saveOffline() {
       if (!canQueue) { action.setError('Connect to save this entry.'); return; }
       if (generation !== authGeneration()) return;
       setSavingOffline(true);
       action.setError(null);
       try {
-        await queueMoneyCommand(command);
-        if (generation !== authGeneration()) return;
-        toast('Entry saved on this device. Review pending entries in Spend.');
+        if (sheet && snackbar) {
+          const message = 'Entry saved on this device.';
+          const staged = await stageMoneyChange({kind: 'capture', delivery: 'outbox', refs: [`capture:${command.target.id}`], commands: [command], message});
+          const current = () => generation === authGeneration() && pendingMoneyScope() === staged.scope;
+          if (!current()) return;
+          announcePendingMoneyChange(staged, snackbar.show, message, current);
+        } else {
+          await queueMoneyCommand(command);
+          if (generation !== authGeneration()) return;
+          notify('Entry saved on this device. Review pending entries in Spend.');
+        }
         showEntryMonth();
       } catch { if (generation === authGeneration()) action.setError('Could not queue this entry. Keep the details here and try again when connected.'); }
       finally { setSavingOffline(false); }
@@ -414,31 +473,35 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     try {
       if (snapshot.mode === 'live' && !navigator.onLine) { await saveOffline(); return; }
       const receipt = await action.doCommand(command, { label: replace ? 'Entry replaced' : type === 'Transfer' ? 'Transfer added' : type === 'Received' ? 'Money received' : 'Spend logged',
-        ...(!replace ? { undo: () => makeMoneyCommand('money_entries', 'reverse', { reasonText: 'Undo entry' }, command.target.id, 1) } : {}) });
+        ...(!replace ? { undo: (result: MoneyReceipt) => sheet ? undoCreatedEntry(command, result) :
+          makeMoneyCommand('money_entries', 'reverse', { reasonText: 'Undo entry' }, command.target.id, 1) } : {}) });
       if (generation !== authGeneration()) return;
       if (receipt) showEntryMonth();
       else if (canQueue && !navigator.onLine) await saveOffline();
     } finally { submitting.current = false; }
   }
-  if (!accounts.length) return <MoneyEmpty title="Add an account to log money" action={<MoneyLink to="/money/accounts/new" primary>Add account</MoneyLink>}>Choose the account where this entry belongs.</MoneyEmpty>;
+  const title = replace ? sheet ? 'Edit entry' : 'Replace entry' : 'Log money';
+  if (!accounts.length) {
+    const empty = <MoneyEmpty title="Add an account to log money" action={<MoneyLink to="/money/accounts/new" primary>Add account</MoneyLink>}>Choose the account where this entry belongs.</MoneyEmpty>;
+    return sheet ? <V8Sheet open title={title} onClose={closeSheet}>{empty}</V8Sheet> : empty;
+  }
   const amount = amountDraft !== null && amountDraft > 0 ? moneyText(amountDraft, { detail: amountDraft % 100 !== 0 }) : '';
   const button = replace ? 'Replace entry' : type === 'Transfer' ? (amount ? `Move ${amount}` : 'Move money')
     : `Add ${amount ? amount + ' ' : ''}${type === 'Received' ? 'income' : 'spend'}`;
-  return <form className="money-form money-task-form" onSubmit={save}>
-    <div className="v7-card money-form money-log-fields">
+  const types: LogMode[] = replace ? ['Spent', 'Received'] : ['Spent', 'Received', 'Transfer'];
+  const fields = <>
     {replace && hidden && <ShowAmounts>Show original amount</ShowAmounts>}
     <MoneyAmountField name="amount" inputMode="decimal" autoComplete="off" enterKeyHint="done"
       hint={capture.warnings.find(warning => warning.startsWith('More than one amount'))}
       required autoFocus={!replace} maxLength={24} value={amountText} onChange={event => setTypedAmount(event.target.value)}/>
-    <Segmented label="Entry type" options={replace ? ['Spent', 'Received'] : ['Spent', 'Received', 'Transfer']} value={type} onChange={value => {
-      setType(value as LogMode); action.setError(null);
-    }}/>
-    {type !== 'Transfer' && <EntryChoices label="Category" choices={categoryChoices} selected={categoryId}
+    {sheet ? <V8Segmented label="Entry type" options={types.map(value => ({ value, label: value }))} value={type} onChange={changeType}/> :
+      <Segmented label="Entry type" options={types} value={type} onChange={value => changeType(value as LogMode)}/>}
+    {type !== 'Transfer' && <EntryChoices sheet={sheet} label="Category" choices={categoryChoices} selected={categoryId}
       onChange={value => setCategoryOverride(previous => ({ ...previous, [type]: value }))}/>}
-    <EntryChoices label={type === 'Transfer' ? 'From account' : 'Account'} choices={accountChoices} selected={accountId}
+    <EntryChoices sheet={sheet} label={type === 'Transfer' ? 'From account' : 'Account'} choices={accountChoices} selected={accountId}
       onChange={value => setAccountOverride(previous => ({ ...previous, [type]: value }))}/>
-    {type === 'Transfer' && <EntryChoices label="To account" choices={accountChoices.filter(choice => choice.id !== accountId)} selected={transferTarget} onChange={setToAccountId}/>}
-    <MoneyDateChoices label="Date" name="valueOn" today={today} value={selectedDay ?? today} onChange={setSelectedDay} required/>
+    {type === 'Transfer' && <EntryChoices sheet={sheet} label="To account" choices={accountChoices.filter(choice => choice.id !== accountId)} selected={transferTarget} onChange={setToAccountId}/>}
+    <MoneyDateChoices v8={sheet} label="Date" name="valueOn" today={today} value={selectedDay ?? today} onChange={setSelectedDay} required/>
     <details className="money-entry-optional" open={Boolean(replace || capture.noteText)}>
       <summary>{type === 'Transfer' ? 'Add note' : 'Add merchant or note'}</summary>
       <div className="money-form">
@@ -452,7 +515,14 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     {impact && <p className="money-meta">Estimated safe today after this <ForecastCeiling minor={impact.afterMinor} daily/></p>}
     {action.error && <MoneyError>{action.error}</MoneyError>}
     {snapshot.mode === 'live' && !online && <p className="money-meta">{replace || type === 'Transfer' ? 'Connect to save this change.' : 'This entry will stay on this device until it can sync.'}</p>}
-    </div>
+  </>;
+  if (sheet) return <V8Sheet open title={title} onClose={closeSheet} initialDetent="full"
+    primary={{ label: replace ? 'Replace' : 'Save', onClick: () => sheetForm.current?.requestSubmit(),
+      disabled: action.busy || savingOffline || !amountText.trim() }}>
+    <form ref={sheetForm} className="money-form money-log-sheet money-log-fields" onSubmit={save}>{fields}</form>
+  </V8Sheet>;
+  return <form className="money-form money-task-form" onSubmit={save}>
+    <div className="v7-card money-form money-log-fields">{fields}</div>
     <MoneyTaskAction><Button type="submit" variant="primary" loading={action.busy || savingOffline} disabled={!amountText.trim()}>{button}</Button></MoneyTaskAction>
   </form>;
 }
@@ -540,7 +610,7 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Save note</Button>
       </form>
     </Sheet>}
-    {editor === 'split' && <SplitEditor row={row} snapshot={snapshot} close={() => setEditor(null)}/>}
+    {editor === 'split' && <SplitEditor row={row} snapshot={snapshot} close={() => setEditor(null)} sheet={isFlagOn('v8Look')}/>}
     {editor === 'reverse' && <Sheet open title="Reverse this entry?" onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet" surfaceRole="S5">
       <form className="money-form" onSubmit={reverse}><p>The original and its reversal will both stay in your ledger.</p>
         <Field name="reasonText" label="Reason" autoFocus maxLength={600} required/>{action.error && <MoneyError>{action.error}</MoneyError>}
@@ -551,33 +621,58 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
   </div>;
 }
 
-function SplitEditor({ row, snapshot, close }: { row: Entry; snapshot: MoneySnapshot; close: () => void }) {
+export function SplitEditor({ row, snapshot, close, sheet = false }: { row: Entry; snapshot: MoneySnapshot; close: () => void; sheet?: boolean }) {
   const nextId = useRef(row.splits.length + 2);
+  const submitting = useRef(false);
+  const [loading, setLoading] = useState(false);
   const [parts, setParts] = useState(() => row.splits.length > 1
     ? row.splits.map((split, id) => ({ ...split, id })) : [{ id: 0, categoryId: row.categoryId ?? '', amountMinor: 0 }, { id: 1, categoryId: '', amountMinor: 0 }]);
   const { hidden } = useMoneyPrivacy();
   const action = useMoneyAction();
   async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const fields = new FormData(event.currentTarget);
-    const amounts = parts.map(part => ({ categoryId: formText(fields, `category-${part.id}`), amountMinor: parseRupees(formText(fields, `amount-${part.id}`)) ?? 0 }));
+    event.preventDefault();
+    if (submitting.current || action.busy) return;
+    const fields = new FormData(event.currentTarget);
+    const amounts = parts.map(({id}) => ({id, categoryId: formText(fields, `category-${id}`), amountMinor: parseRupees(formText(fields, `amount-${id}`)) ?? 0}));
     if (amounts.some(split => !split.categoryId || split.amountMinor <= 0) || amounts.reduce((sum, split) => sum + split.amountMinor, 0) !== Math.abs(row.amountMinor)) {
       action.setError('Choose a category for each part and make the amounts equal the entry total.'); return;
     }
     const splits = amounts.map(split => ({ ...split, amountMinor: (row.amountMinor > 0 ? -1 : 1) * split.amountMinor }));
-    const result = await action.doCommand(updateCategory(row, { splits }), { label: 'Split saved', undo: receipt => restoreCategory(row, receipt) });
-    if (result) close();
+    if (sheet && snapshot.mode === 'live') {
+      const generation = authGeneration();
+      submitting.current = true;
+      setLoading(true);
+      action.setError(null);
+      try {
+        const original = await readCompleteReviewClassification(row);
+        if (generation !== authGeneration()) return;
+        const command = makeClassificationCommand(original, editedSplitClassification(original, row, splits));
+        const result = await action.doCommand(command, {label: 'Split saved', undo: receipt => undoClassificationCommand(original, receipt)});
+        if (result) close();
+      } catch (error) {
+        if (generation === authGeneration()) action.setError(error instanceof Error ? error.message : 'Could not load the complete entry.');
+      } finally {
+        submitting.current = false;
+        setLoading(false);
+      }
+    } else {
+      const result = await action.doCommand(updateCategory(row, {splits: splits.map(({categoryId, amountMinor}) => ({categoryId, amountMinor}))}),
+        {label: 'Split saved', undo: receipt => restoreCategory(row, receipt)});
+      if (result) close();
+    }
   }
-  return <Sheet open title="Split this entry" onClose={() => { if (!action.busy) close(); }} className="money-sheet">
-    <form className="money-form" onSubmit={save}><p>Entry total <Amount minor={Math.abs(row.amountMinor)} detail/></p>{hidden && <ShowAmounts/>}
+  function dismiss() { if (!submitting.current && !action.busy) close(); }
+  const form = <form className="money-form" onSubmit={save}><p>Entry total <Amount minor={Math.abs(row.amountMinor)} detail/></p>{hidden && <ShowAmounts/>}
       {parts.map((part, index) => <div key={part.id} className="money-form-columns">
         <SelectField name={`category-${part.id}`} label={`Category ${index + 1}`} defaultValue={part.categoryId} required><option value="">Choose category</option>{snapshot.categories.map(category => <option key={category.id} value={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>
         <Field key={String(hidden)} name={`amount-${part.id}`} label={`Amount ${index + 1} (₹)`} inputMode="decimal" defaultValue={!hidden && part.amountMinor ? String(Math.abs(part.amountMinor) / 100) : ''} required/>
         {parts.length > 2 && <Button variant="ghost" onClick={() => setParts(old => old.filter(item => item.id !== part.id))}>Remove part {index + 1}</Button>}
       </div>)}
       <Button onClick={() => { const part = { id: nextId.current++, categoryId: '', amountMinor: 0 }; setParts(old => [...old, part]); }} disabled={parts.length >= 50}>Add a split</Button>
-      {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Save split</Button>
-    </form>
-  </Sheet>;
+      {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={loading || action.busy}>Save split</Button>
+    </form>;
+  return sheet ? <V8Sheet open title="Split this entry" onClose={dismiss}>{form}</V8Sheet> :
+    <Sheet open title="Split this entry" onClose={dismiss} className="money-sheet">{form}</Sheet>;
 }
 
 export function MoneyReview({ snapshot }: { snapshot: MoneySnapshot }) {

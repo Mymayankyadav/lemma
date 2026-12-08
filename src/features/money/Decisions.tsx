@@ -1,6 +1,7 @@
 import { Check, ChevronRight, Hourglass, Package, Plus, Scale, Shield, Split, TriangleAlert, WalletCards } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { purchaseWhatIf } from '../../../supabase/functions/_shared/money/forecast';
 import { authGeneration } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import { setMoneyCaptureText } from '../../data/money/capture';
@@ -8,10 +9,12 @@ import type { DecisionOutcome, EvaluateRequest, MoneySnapshot, ProofCard, ProofO
 import { civilDate, makeMoneyCommand, moneyToday } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
 import { isNative } from '../../platform/native';
-import { Button, Field, Sheet } from '../../ui/v7/components';
+import { Button, Sheet } from '../../ui/v7/components';
+import { Sheet as V8Sheet } from '../../ui/v8';
+import { MoneyField as Field } from './MoneyField';
 import { Disclosure } from '../../ui/v7/Disclosure';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, factText, useMoneyPrivacy } from './components';
+import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, MoneyTabs, PrivateText, ShowAmounts, factText, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { formText, MoneyChoice, MoneyDateChoices, MoneyTaskAction, SelectField, shiftMoneyDay, TextareaField, useMoneyCaptureDraft } from './forms';
 import { moneyClock, moneyDate, moneyViewDate, parseRupees } from './format';
@@ -24,6 +27,8 @@ import { SharedPurchaseImage } from './SharedPurchaseImage';
 import { SavedDecisionOptions, useSavedDecisionOptions } from './SavedDecisionOptions';
 import { detectDecisionKind, readDecisionQuestion } from './decisionQuestion';
 import { Experiments } from './Experiments';
+import { DecisionVerdictBanner } from './DecisionVerdictBanner';
+import { proofVerdict, wishlistVerdict } from './decisionVerdict';
 
 const verdictLabels: Record<ProofCard['verdict'], string> = { buy: 'Buy', wait: 'Wait', skip: 'Skip', blocked: 'Protected limit', needs_input: 'Check one detail' };
 type AskKind = EvaluateRequest['kind'];
@@ -62,11 +67,12 @@ function HoldButton({ onComplete, busy }: { onComplete: () => void; busy: boolea
   </button>;
 }
 
-export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacement, onEarlier, busy = false, error }: {
+export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacement, onEarlier, busy = false, error, showVerdict = true }: {
   proof: ProofCard; snapshot: MoneySnapshot; onChoose?: (option: ProofOption, overridden?: boolean) => void;
-  onFewer?: (count: number) => void; onReplacement?: () => void; onEarlier?: (minute: number) => void; busy?: boolean; error?: string | null;
+  onFewer?: (count: number) => void; onReplacement?: () => void; onEarlier?: (minute: number) => void; busy?: boolean; error?: string | null; showVerdict?: boolean;
 }) {
   const { hidden, evidence, reveal } = useMoneyPrivacy();
+  const v8 = isFlagOn('v8Look');
   const [question, setQuestion] = useState(false);
   const current = proof.status === 'evaluated' && Date.parse(proof.expiresAt) > Date.now() && proof.watermark === snapshot.watermark;
   const hard = proof.rules.some(rule => rule.hard && !rule.passed);
@@ -76,17 +82,32 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
   const best = options.find(option => option.key === proof.verdict) ?? options[0];
   const alternatives = proof.kind === 'meal' || proof.kind === 'transport' ? proof.options.filter(option => option.key !== 'wait' && option.key !== 'skip') : [];
   const engine = proof.engine === 'advanced' ? 'Advanced' : proof.engine === 'simple' ? 'Simple' : 'Saved evidence';
-  const given = proof.facts.map(({ label, fact }, index) => <MoneyRow key={`${label}-${index}`} leading={index === 0 ? <Package/> : index === 1 ? <WalletCards/> : <Shield/>}
+  const purchase = v8 && proof.kind === 'purchase';
+  const safeLabel = (label: string) => label === 'Safe to spend' || label === 'Current spending limit';
+  const safeFact = proof.facts.find(({ label }) => safeLabel(label))?.fact ?? (proof.watermark === snapshot.watermark ? snapshot.safeToSpend : null);
+  const available = safeFact && safeFact.grade !== 'missing' && safeFact.grade !== 'stale' ? safeFact.value : null;
+  const whatIf = purchase && available != null ? purchaseWhatIf({ safeToSpendMinor: available, amountMinor: proof.amountMinor }) : null;
+  const given = proof.facts.filter(({ label }) => !purchase || !safeLabel(label)).map(({ label, fact }, index) => <MoneyRow key={`${label}-${index}`} leading={index === 0 ? <Package/> : index === 1 ? <WalletCards/> : <Shield/>}
     title={<PrivateText>{label}</PrivateText>} meta={<>{factText(fact, hidden)}{fact.note && <> · <PrivateText>{fact.note}</PrivateText></>}</>}
     trailing={<Grade grade={fact.grade} asOf={fact.asOf}/>} onClick={() => {
       if (hidden && (fact.unit === 'INR_minor' || fact.unit === undefined && typeof fact.value === 'number')) reveal();
       evidence({ label, fact });
     }}/>);
   return <article className="money-proof money-stack">
-    <h2 className="money-proof-headline"><PrivateText>{proof.summary || proof.title}</PrivateText></h2>
-    {proof.title && proof.title !== proof.summary && <p className="money-meta"><PrivateText>{proof.title}</PrivateText></p>}
-    <div className="money-wrap money-proof-verdict"><span className="money-chip" data-tone={proof.verdict === 'blocked' ? 'blocked' : 'accent'}><Split aria-hidden="true"/>{verdictLabels[proof.verdict]}</span>
-      <span className="money-meta">{hard ? 'Protected rule' : 'Advice'}{choice && <> · chose <PrivateText>{choice.label}</PrivateText></>}</span></div>
+    {v8 ? <>
+      {showVerdict && <DecisionVerdictBanner value={proofVerdict(proof)} priceSlot="decision"/>}
+      <h2 className="money-proof-headline"><PrivateText>{proof.title || proof.summary}</PrivateText></h2>
+      {purchase && <dl className="money-verdict-amounts">
+        <div><dt>Safe to spend</dt><dd><Amount minor={whatIf?.beforeMinor}/></dd></div>
+        <div><dt>This price</dt><dd><Amount minor={-proof.amountMinor}/></dd></div>
+        <div><dt>Left after</dt><dd><Amount minor={whatIf?.afterMinor}/></dd></div>
+      </dl>}
+    </> : <>
+      <h2 className="money-proof-headline"><PrivateText>{proof.summary || proof.title}</PrivateText></h2>
+      {proof.title && proof.title !== proof.summary && <p className="money-meta"><PrivateText>{proof.title}</PrivateText></p>}
+      <div className="money-wrap money-proof-verdict"><span className="money-chip" data-tone={proof.verdict === 'blocked' ? 'blocked' : 'accent'}><Split aria-hidden="true"/>{verdictLabels[proof.verdict]}</span>
+        <span className="money-meta">{hard ? 'Protected rule' : 'Advice'}{choice && <> · chose <PrivateText>{choice.label}</PrivateText></>}</span></div>
+    </>}
     {!!given.length && <section className="money-proof-section"><h3>Given</h3><div className="money-list">{given.slice(0, 4)}</div>
       {given.length > 4 && <Disclosure label="Show all facts" mountWhenOpen><div className="money-list">{given.slice(4)}</div></Disclosure>}
     </section>}
@@ -349,10 +370,13 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
 }
 
 type DecisionSection = 'journal' | 'wishlist' | 'trials';
+const sectionPaths = { journal: '/money/decisions', wishlist: '/money/wishlist', trials: '/money/experiments' };
+const sectionTabs = [{ to: sectionPaths.journal, label: 'Journal' }, { to: sectionPaths.wishlist, label: 'Wishlist' }, { to: sectionPaths.trials, label: 'Spending trials' }];
 const journalExamples = ['Should I buy ₹450 gel pens?', 'Cab or metro to campus today?', 'Can I afford a ₹3,000 trip on Sat?'];
 
 function Journal({ snapshot }: { snapshot: MoneySnapshot }) {
   const decisions = [...snapshot.decisions].sort((a, b) => b.asOf.localeCompare(a.asOf));
+  const v8 = isFlagOn('v8Look');
   const ask = <MoneyLink to="/money/ask" state={{ backTo: '/money/decisions' }} primary>Ask Lemma</MoneyLink>;
   if (!decisions.length) return <MoneyEmpty title="No decisions yet" action={<>
     <div className="money-decision-examples" aria-label="Try a question" role="group">
@@ -362,14 +386,18 @@ function Journal({ snapshot }: { snapshot: MoneySnapshot }) {
     {ask}
   </>}>Ask Lemma before you buy. Your question, Lemma’s answer and what you chose are saved here so you can look back.</MoneyEmpty>;
   return <div className="money-stack">
-    <div className="v7-card money-list">{decisions.slice(0, 40).map(decision => <MoneyRow key={decision.id} leading={<Split/>}
-      title={<PrivateText>{decision.title}</PrivateText>} meta={`${moneyDate(decision.asOf)} · ${verdictLabels[decision.verdict]}${recognisedOutcome(decision.outcome) ? ' · ' + outcomes[decision.outcome!.kind] : decision.status === 'chosen' && decision.kind !== 'transport' ? ' · Outcome pending' : ''}`} to={`/money/d/${decision.id}`}
-      trailing={<><Amount minor={decision.amountMinor}/><Grade grade={decision.grade} asOf={decision.asOf}/></>}/>)}</div>
+    <div className="v7-card money-list">{decisions.slice(0, 40).map(decision => {
+      const row = <MoneyRow key={decision.id} leading={<Split/>} title={<PrivateText>{decision.title}</PrivateText>}
+        meta={`${moneyDate(decision.asOf)}${v8 ? '' : ` · ${verdictLabels[decision.verdict]}`}${recognisedOutcome(decision.outcome) ? ' · ' + outcomes[decision.outcome!.kind] : decision.status === 'chosen' && decision.kind !== 'transport' ? ' · Outcome pending' : ''}`}
+        to={`/money/d/${decision.id}`} trailing={<><Amount minor={decision.amountMinor}/><Grade grade={decision.grade} asOf={decision.asOf}/></>}/>;
+      return v8 ? <div key={decision.id} className="money-verdict-item">{row}<DecisionVerdictBanner value={proofVerdict(decision)} compact priceSlot="decision"/></div> : row;
+    })}</div>
     {ask}
   </div>;
 }
 
 export function Decisions({ snapshot, section = 'journal' }: { snapshot: MoneySnapshot; section?: DecisionSection }) {
+  const v8 = isFlagOn('v8Look');
   const order: DecisionSection[] = [section, ...(['journal', 'wishlist', 'trials'] as const).filter(item => item !== section)];
   const sections = {
     journal: <MoneySection key="journal" title="Journal"><Journal snapshot={snapshot}/></MoneySection>,
@@ -377,12 +405,13 @@ export function Decisions({ snapshot, section = 'journal' }: { snapshot: MoneySn
     trials: <MoneySection key="trials" title="Spending trials"><Experiments snapshot={snapshot}/></MoneySection>,
   };
   return <div className="money-stack">
+    {v8 && <MoneyTabs label="Decisions" links={sectionTabs} current={sectionPaths[section]}/>}
     {sections[order[0]]}
-    {isFlagOn('moneySupplies') && <MoneySection title="Shopping"><div className="v7-card money-list">
+    {isFlagOn('moneySupplies') && (!v8 || section === 'journal') && <MoneySection title="Shopping"><div className="v7-card money-list">
       <MoneyRow title="Shopping list" to="/money/supplies/list"/>
       <MoneyRow title="Track stock" to="/money/supplies"/>
     </div></MoneySection>}
-    {order.slice(1).map(item => sections[item])}
+    {!v8 && order.slice(1).map(item => sections[item])}
   </div>;
 }
 
@@ -390,6 +419,7 @@ export function DecisionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: 
   const navigate = useNavigate();
   const action = useMoneyAction(), online = useOnline();
   const { hidden } = useMoneyPrivacy();
+  const v8 = isFlagOn('v8Look');
   const [recording, setRecording] = useState(false);
   const [outcomeDate, setOutcomeDate] = useState('');
   const proof = snapshot.decisions.find(row => row.id === id || row.code === id);
@@ -412,6 +442,11 @@ export function DecisionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: 
       { outcome: { kind, on, noteText } }, proof.id, proof.version), { label: 'Outcome recorded' });
     if (receipt) setRecording(false);
   }
+  const check = <Button disabled={hidden} onClick={() => {
+    setMoneyCaptureText(proof.kind === 'purchase' ? `₹${proof.amountMinor / 100} ${proof.title}` : proof.title);
+    navigate('/money/ask', { state: { decisionKind: proof.kind, backTo: `/money/d/${proof.id}` } });
+  }}>Check with today’s evidence</Button>;
+  const handoffAction = handoff && <MoneyLink to={`/money/d/${proof.id}/pay`}>Prepare UPI handoff</MoneyLink>;
   return <div className="money-stack"><div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot}/></div>
     {trip && <><TravelCalendarAction proof={proof} snapshot={snapshot}/>
       {(!outcome || outcome.kind === 'went_ahead') && <TravelOutcomePanel proof={proof} snapshot={snapshot}/>}
@@ -421,11 +456,7 @@ export function DecisionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: 
         trailing={<Grade grade="reported"/>}/> : !trip && <MoneyRow title="Outcome pending"/>}
       <Button disabled={!online} onClick={() => { action.setError(null); setOutcomeDate(outcome?.on ?? today); setRecording(true); }}>{outcome ? 'Edit outcome' : trip ? 'Record a skip or change' : 'Record outcome'}</Button>
     </div></MoneySection>}
-    <Button disabled={hidden} onClick={() => {
-      setMoneyCaptureText(proof.kind === 'purchase' ? `₹${proof.amountMinor / 100} ${proof.title}` : proof.title);
-      navigate('/money/ask', { state: { decisionKind: proof.kind, backTo: `/money/d/${proof.id}` } });
-    }}>Check with today’s evidence</Button>
-    {handoff && <MoneyLink to={`/money/d/${proof.id}/pay`}>Prepare UPI handoff</MoneyLink>}
+    {v8 ? <MoneyTaskAction>{check}{handoffAction}</MoneyTaskAction> : <>{check}{handoffAction}</>}
     {recording && <Sheet open title="What happened?" onClose={() => { if (!action.busy) setRecording(false); }} className="money-sheet">
       <form className="money-form" onSubmit={save}>
         <SelectField label="Outcome" name="kind" defaultValue={outcome?.kind ?? ''} required><option value="">Choose outcome</option>
@@ -443,6 +474,9 @@ export function DecisionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: 
 
 export function Wishlist({ snapshot }: { snapshot: MoneySnapshot }) {
   const navigate = useNavigate();
+  const v8 = isFlagOn('v8Look');
+  const WishlistSheet = v8 ? V8Sheet : Sheet;
+  const sheetStyle = v8 ? {} : { className: 'money-sheet' };
   const [add, setAdd] = useState(false);
   const [reviewOn, setReviewOn] = useState('');
   const [active, setActive] = useState<WishlistItem | null>(null);
@@ -464,22 +498,26 @@ export function Wishlist({ snapshot }: { snapshot: MoneySnapshot }) {
     if (result) setActive(null);
   }
   return <div className="money-stack"><div className="money-between"><Button onClick={() => { action.setError(null); setReviewOn(shiftMoneyDay(today, 3)); setAdd(true); }}><Plus size={18} aria-hidden="true"/> Add item</Button></div>
-    {list.length ? <div className="v7-card money-list">{list.map(item => <MoneyRow key={item.id} leading={<Hourglass/>} title={<PrivateText>{item.title}</PrivateText>}
-      meta={`Review ${moneyDate(item.checkOn)}`} trailing={<Amount minor={item.amountMinor}/>} onClick={() => { action.setError(null); setActive(item); }}/>)}</div>
+    {list.length ? <div className="v7-card money-list">{list.map(item => {
+      const row = <MoneyRow key={item.id} leading={<Hourglass/>} title={<PrivateText>{item.title}</PrivateText>}
+        meta={`Review ${moneyDate(item.checkOn)}`} trailing={<Amount minor={item.amountMinor}/>} onClick={() => { action.setError(null); setActive(item); }}/>;
+      return v8 ? <div key={item.id} className="money-verdict-item">{row}<DecisionVerdictBanner value={wishlistVerdict(snapshot, item)} compact priceSlot="wishlist"/></div> : row;
+    })}</div>
       : <MoneyEmpty title="Your wishlist is clear">Keep purchases here when you want time to think about them.</MoneyEmpty>}
     {(bought > 0 || dropped > 0) && <p className="money-meta">Bought after waiting {bought} · Dropped {dropped}</p>}
-    {add && <Sheet open title="Add to wishlist" onClose={() => { if (!action.busy) setAdd(false); }} className="money-sheet">
+    {add && <WishlistSheet open title="Add to wishlist" onClose={() => { if (!action.busy) setAdd(false); }} {...sheetStyle}>
       <form className="money-form" onSubmit={save}><Field label="Item" name="title" maxLength={120} required autoFocus/>
         <Field label="Price (₹)" name="amountMinor" inputMode="decimal" required/>
         <MoneyDateChoices name="checkOn" label="Review on" today={today} value={reviewOn} onChange={setReviewOn} required/>
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Add item and remind me</Button>
       </form>
-    </Sheet>}
-    {active && <Sheet open title={<PrivateText>{active.title}</PrivateText>} onClose={() => { if (!action.busy) setActive(null); }} className="money-sheet">
-      <div className="money-stack"><p><Amount minor={active.amountMinor}/> · Review {moneyDate(active.checkOn)}</p>{action.error && <MoneyError>{action.error}</MoneyError>}
+    </WishlistSheet>}
+    {active && <WishlistSheet open title={<PrivateText>{active.title}</PrivateText>} onClose={() => { if (!action.busy) setActive(null); }} {...sheetStyle}>
+      <div className="money-stack">{v8 && <DecisionVerdictBanner value={wishlistVerdict(snapshot, active)} priceSlot="wishlist"/>}
+        <p><Amount minor={active.amountMinor}/> · Review {moneyDate(active.checkOn)}</p>{action.error && <MoneyError>{action.error}</MoneyError>}
         <Button variant="primary" onClick={() => { setMoneyCaptureText(`₹${active.amountMinor / 100} ${active.title}`); navigate('/money/ask', { state: { backTo: '/money/wishlist' } }); }}>Check again</Button>
         <div className="money-actions"><Button disabled={action.busy} onClick={() => void mark('mark_bought')}>Mark bought</Button><Button disabled={action.busy} variant="ghost" onClick={() => void mark('drop')}>Drop item</Button></div>
       </div>
-    </Sheet>}
+    </WishlistSheet>}
   </div>;
 }
