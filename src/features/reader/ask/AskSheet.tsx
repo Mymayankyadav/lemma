@@ -15,6 +15,7 @@ const suggestions = [
 type Props = {
   open: boolean;
   onClose: () => void;
+  onViewAnswer?: (passage: Passage) => void;
   ask: PassageAsk;
   attached: boolean;
   initialQuestion?: string;
@@ -30,7 +31,7 @@ export function AskSheet({open, ...props}: Props) {
 }
 
 function PassageComposer({
-  passage, ask, attached, onClose, returnTarget, followUp,
+  passage, ask, attached, onClose, onViewAnswer, returnTarget, followUp,
   initialQuestion = '', initialIntent = 'question',
 }: Omit<Props, 'open'> & {passage: Passage}) {
   const id = useId();
@@ -79,7 +80,7 @@ function PassageComposer({
         {ask.fallback && <p className="reader-v8-ask-status"><a href={ask.fallback}
           target="_blank" rel="noreferrer">Open the question in Claude again</a></p>}
         {answered && !followUp && <button type="button" className="v8-control v8-action-button reader-v8-ask-view-answer"
-          onClick={onClose}>Return to the passage and answer</button>}
+          onClick={() => {onClose(); onViewAnswer?.(passage);}}>Return to the passage and answer</button>}
       </div>
     </Sheet>
   </div>;

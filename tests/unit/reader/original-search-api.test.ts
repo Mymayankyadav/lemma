@@ -4,7 +4,8 @@ import {buildLatex} from '../../../src/reader/doc/latex';
 import {buildMarkdown} from '../../../src/reader/doc/markdown';
 import {bookReferences, indexedSectionBlocks, indexOriginal} from '../../../src/features/reader/shared/documentModel';
 import type {LiveReadingBook} from '../../../src/features/reader/shared/liveReader';
-import {searchOriginalBooks} from '../../../src/features/reader/tools/readerSearchApi';
+import {expandReaderFindHits, searchOriginalBooks} from '../../../src/features/reader/tools/readerSearchApi';
+import {findReaderSearchMatch} from '../../../src/features/reader/tools/ReaderSearchHighlight';
 import type {ReaderSearchHit} from '../../../src/features/reader/tools/search';
 
 const reads = vi.hoisted(() => ({book: vi.fn(), section: vi.fn(), signed: vi.fn(), parse: vi.fn(), list: vi.fn()}));
@@ -23,6 +24,33 @@ vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url', () => ({default: 'work
 beforeEach(() => {
   for (const mock of Object.values(reads)) mock.mockReset();
   reads.list.mockResolvedValue({rows: [], nextOffset: null});
+});
+
+it.each([false, true])('expands repeated phrases in unopened generated sections before book/library navigation (library=%s)', async library => {
+  const book: LiveReadingBook = {ownerId: 'owner', id: 'book', title: 'Book', returnTo: '/', pdf: false,
+    pageCount: 1, structureVersion: 1, position: null, progress: [],
+    source: {filename: 'book.md', storage_path: null, has_text: true, outline: [], projects: null, version: 1},
+    sections: [{id: 'first', parentId: null, ord: 0, kind: 'section', title: 'First', minutes: {}},
+      {id: 'unopened', parentId: null, ord: 1, kind: 'section', title: 'Unopened', minutes: {}}]};
+  const text = 'A finite subcover exists. A finite subcover suffices.';
+  const blocks = [{type: 'paragraph', id: 'explanation', content: [{type: 'text', text}]}];
+  reads.book.mockImplementation(async id => ({...book, id}));
+  reads.section.mockResolvedValue({original: {blocks: []}, explained: {blocks}});
+  const row: ReaderSearchHit = {id: 'one-index-row', bookId: 'book', bookTitle: 'Book', sectionId: 'unopened', sectionTitle: 'Unopened',
+    layer: 'explained', kind: 'layer', snippet: text, rank: 70};
+  const rows = library ? [row, {...row, bookId: 'second-book'}] : [row];
+  const result = await expandReaderFindHits('owner', 'finite subcover', rows, new AbortController().signal);
+  expect(result.partial).toBe(false);
+  expect(result.hits).toHaveLength(library ? 4 : 2);
+  expect(result.hits.slice(0, 2).map(hit => [hit.anchor, hit.occurrence])).toEqual([['explanation', 0], ['explanation', 1]]);
+  expect(reads.section.mock.calls.every(([, section]) => section.id === 'unopened')).toBe(true);
+  const host = document.createElement('div');
+  host.innerHTML = '<article class="reader-section"><div data-reader-mark-layer="explained"><p data-reader-anchor="explanation"></p></div></article>';
+  host.querySelector('p')!.textContent = text;
+  const first = findReaderSearchMatch(host, {hit: result.hits[0], query: 'finite subcover'})!;
+  const second = findReaderSearchMatch(host, {hit: result.hits[1], query: 'finite subcover'})!;
+  expect(first.ranges[0].startOffset).toBe(text.indexOf('finite subcover'));
+  expect(second.ranges[0].startOffset).toBe(text.lastIndexOf('finite subcover'));
 });
 
 it('searches the extracted native document without reparsing its PDF storage carrier', async () => {

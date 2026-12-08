@@ -30,6 +30,7 @@ vi.mock('../../../src/data/reader', () => ({reader: {listMarks: api.listMarks, c
 vi.mock('../../../src/features/reader/tools/readerSearchApi', () => ({
   readerSearchOwner: () => 'owner',
   readerSearchPage: api.searchPage,
+  readerFindPage: api.searchPage,
   searchOriginalBooks: api.originalSearch,
 }));
 
@@ -235,7 +236,7 @@ it('finds book and library hits, counts all fetched pages, wraps in either direc
   await act(async () => {await new Promise(resolve => setTimeout(resolve, 260));});
   await settle(() => expect(host.querySelector('.reader-v8-find-count')?.textContent).toBe('0/2'));
   expect(api.searchPage).toHaveBeenCalledWith('owner', 'subcover', book.id, 30, expect.any(AbortSignal));
-  expect(api.originalSearch).toHaveBeenCalledWith('owner', book.id, 'subcover', false, expect.any(AbortSignal), expect.any(Function));
+  expect(api.originalSearch).toHaveBeenCalledWith('owner', book.id, 'subcover', false, expect.any(AbortSignal), expect.any(Function), true);
   await click(button('Next match'));
   expect(visit.mock.lastCall?.[0]).toEqual(first);
   expect(host.querySelector('.reader-v8-find-count')?.textContent).toBe('1/2');
@@ -246,7 +247,7 @@ it('finds book and library hits, counts all fetched pages, wraps in either direc
   await settle(() => expect(host.querySelector('.reader-v8-find-count')?.textContent).toBe('0/3'));
   expect(clearFocus).toHaveBeenCalledTimes(2);
   expect(api.searchPage).toHaveBeenCalledWith('owner', 'subcover', null, 0, expect.any(AbortSignal));
-  expect(api.originalSearch).toHaveBeenCalledWith('owner', book.id, 'subcover', true, expect.any(AbortSignal), expect.any(Function));
+  expect(api.originalSearch).toHaveBeenCalledWith('owner', book.id, 'subcover', true, expect.any(AbortSignal), expect.any(Function), true);
   await click(button('Next match'));
   expect(visit.mock.lastCall?.[0]).toEqual(fromLibrary);
   const session = visit.mock.lastCall![2];
@@ -291,4 +292,35 @@ it('counts repeated words in the mounted section and steps between distinct text
   expect(match?.ranges[0].startContainer.parentElement?.getAttribute('data-reader-anchor')).toBe('definition');
   expect(match?.ranges.map(range => range.toString())).toEqual(['subcover', 'subcover', 'subcover']);
   expect(host.querySelector('.reader-v8-find-count')?.textContent).toBe('2/3');
+});
+
+it('counts a native PDF occurrence once when its transcription is also mounted', async () => {
+  const pdfBook = {...book, pdf: true};
+  const pages: ReaderSearchHit[] = [0, 1].map(occurrence => ({
+    ...hit(openSection.id), id: 'pdf-find:2:' + occurrence, kind: 'page', page: 2, occurrence,
+  }));
+  api.searchPage.mockResolvedValue({hits: [], nextOffset: null});
+  api.originalSearch.mockImplementation(async (_owner, _book, _query, _library, _signal, onHits) => {
+    onHits(pages);
+    return false;
+  });
+  const visit = vi.fn();
+  function PdfWithTranscription() {
+    const readingRoot = useRef<HTMLDivElement>(null);
+    return <div ref={readingRoot}>
+      <V8ReaderFind book={pdfBook} sectionId={openSection.id} readingRoot={readingRoot} layer="original" onVisit={visit} onClose={() => {}}/>
+      <article className="reader-section" data-reader-mark-layer="original">
+        <h1>Compactness</h1>
+        <div data-reader-mark-page="2"><p>The first subcover and the second subcover.</p></div>
+      </article>
+    </div>;
+  }
+  await mount(<PdfWithTranscription/>);
+  await act(async () => updateValue(host.querySelector<HTMLInputElement>('[aria-label="Find text"]')!, 'subcover'));
+  await act(async () => {await new Promise(resolve => setTimeout(resolve, 260));});
+  await settle(() => expect(host.querySelector('.reader-v8-find-count')?.textContent).toBe('0/2'));
+  await click(button('Next match'));
+  expect(visit.mock.lastCall?.[0]).toEqual(pages[0]);
+  await click(button('Next match'));
+  expect(visit.mock.lastCall?.[0]).toEqual(pages[1]);
 });

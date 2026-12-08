@@ -12,7 +12,7 @@ import {parseReaderDocument, type ReaderBlock} from '../../../reader/doc';
 import {indexedSectionBlocks, indexOriginal, nativePageTarget} from '../shared/documentModel';
 import {liveReader} from '../shared/liveReader';
 import {indexSections, type ReadingLayer} from '../shared/readingModel';
-import {originalDocumentSearchHits, originalPageMatcher} from './originalSearch';
+import {originalDocumentSearchHits, originalPageMatcher, readingFindHits} from './originalSearch';
 import {searchPdfDocument, searchPdfLabels} from './pdfSearch';
 import {isPdfDeclarationLabelQuery, isReaderLabelQuery, localSearchLabels, SEARCH_PAGE_SIZE, type ReaderSearchHit, type SearchKind} from './search';
 
@@ -181,12 +181,51 @@ export async function readerSearchPage(
   return {hits, nextOffset: rows.length > SEARCH_PAGE_SIZE ? offset + SEARCH_PAGE_SIZE : null};
 }
 
+/** Expand indexed section/layer rows into real matches before navigating there. */
+export async function expandReaderFindHits(owner: string, query: string, hits: ReaderSearchHit[], signal: AbortSignal) {
+  const verify = verifySearchAccount(owner, signal);
+  verify();
+  if (isReaderLabelQuery(query)) return {hits, partial: false};
+  const books = new Map<string, Awaited<ReturnType<typeof liveReader.book>>>();
+  const sections = new Map<string, Awaited<ReturnType<typeof liveReader.section>>>();
+  const visited = new Set<string>();
+  const expanded: ReaderSearchHit[] = [];
+  let partial = false;
+  for (const hit of hits) {
+    verify();
+    if (hit.kind === 'label' || hit.kind === 'answer' || hit.occurrence !== undefined) {expanded.push(hit); continue;}
+    const key = JSON.stringify([hit.bookId, hit.sectionId, hit.layer]);
+    if (visited.has(key)) continue;
+    visited.add(key);
+    try {
+      if (!books.has(hit.bookId)) books.set(hit.bookId, await liveReader.book(hit.bookId));
+      verify();
+      const book = books.get(hit.bookId);
+      if (!book || book.ownerId !== owner) continue;
+      const section = book.sections.find(row => row.id === hit.sectionId);
+      if (!section) continue;
+      const sectionKey = JSON.stringify([book.id, section.id]);
+      if (!sections.has(sectionKey)) sections.set(sectionKey, await liveReader.section(book, section));
+      verify();
+      const blocks = sections.get(sectionKey)?.[hit.layer]?.blocks;
+      if (blocks) expanded.push(...readingFindHits(book, section.id, hit.layer, blocks, query)
+        .map(match => ({...match, ...(book.pdf && hit.excerpt ? {excerpt: hit.excerpt} : {})})));
+    } catch {verify(); partial = true;}
+  }
+  return {hits: expanded, partial};
+}
+
+export async function readerFindPage(owner: string, query: string, book: string | null, offset: number, signal: AbortSignal) {
+  const page = await readerSearchPage(owner, query, book, offset, signal);
+  return {...page, ...await expandReaderFindHits(owner, query, page.hits, signal)};
+}
+
 let originalWork: Promise<unknown> = Promise.resolve();
 
 /** File-backed originals can differ from the saved section body used by SQL. */
 export function searchOriginalBooks(
   owner: string, currentBook: string, query: string, library: boolean, signal: AbortSignal,
-  addHits: (hits: ReaderSearchHit[]) => void,
+  addHits: (hits: ReaderSearchHit[]) => void, occurrences = false,
 ) {
   // The parser has no cancellation input. Finish/discard an aborted parse before
   // starting another one, so typing never builds several large document trees.
@@ -229,7 +268,7 @@ export function searchOriginalBooks(
           } catch {verify(); partial = true;}
         }
         if (book.nativeOriginal) {
-          const hits = originalDocumentSearchHits(book, book.nativeOriginal, query);
+          const hits = originalDocumentSearchHits(book, book.nativeOriginal, query, occurrences);
           verify();
           if (hits.length) addHits(hits);
           return;
@@ -252,14 +291,14 @@ export function searchOriginalBooks(
           const data = new Uint8Array(await blob.arrayBuffer());
           verify();
           GlobalWorkerOptions.workerSrc = workerUrl;
-          const hits = await searchPdfDocument(book, query, getDocument({data, useSystemFonts: true}), signal, verify);
+          const hits = await searchPdfDocument(book, query, getDocument({data, useSystemFonts: true}), signal, verify, occurrences);
           verify();
           if (hits.length) addHits(hits);
           return;
         }
         const document = await parseReaderDocument(new File([blob], book.source.filename, {type: blob.type}));
         verify();
-        const hits = originalDocumentSearchHits(book, document, query);
+        const hits = originalDocumentSearchHits(book, document, query, occurrences);
         verify();
         if (hits.length) addHits(hits);
       } catch {

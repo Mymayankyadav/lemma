@@ -213,6 +213,10 @@
     margin-block: 0;
   }
 
+  .reader-v8-margin-layout:not(:has(.reader-v8-margin-column:not([hidden]))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .reader-v8-margin {
     display: block;
     min-inline-size: 0;

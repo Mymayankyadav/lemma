@@ -5,7 +5,7 @@ import {subscribeDeviceSession} from '../../../data/deviceSession';
 import {Banner, IconButton, Sheet} from '../../../ui/v8';
 import type {SectionContent} from '../shared/readingContent';
 import {LAYER_TITLE, type ReaderBook, type ReadingLayer} from '../shared/readingModel';
-import {readerSearchOwner, readerSearchPage, searchOriginalBooks} from './readerSearchApi';
+import {readerFindPage, readerSearchOwner, readerSearchPage, searchOriginalBooks} from './readerSearchApi';
 import {
   groupSearchHits, localSearchLabels, rankedSearchHits, readerSearchHitKey, SEARCH_PAGE_SIZE, SEARCH_QUERY_LIMIT,
   type ReaderFindSession, type ReaderSearchHit,
@@ -55,7 +55,7 @@ function useIndexedMatches(owner: string | null, searchedBook: string | null, qu
     queryKey: [retained ? 'reader-find-index' : 'reader-search', owner, searchedBook, query, sourceVersion],
     enabled: Boolean(owner && query),
     initialPageParam: 0,
-    queryFn: ({pageParam, signal}) => readerSearchPage(owner!, query, searchedBook, pageParam, signal),
+    queryFn: ({pageParam, signal}) => (retained ? readerFindPage : readerSearchPage)(owner!, query, searchedBook, pageParam, signal),
     getNextPageParam: last => last.nextOffset ?? undefined,
     retry: false,
     gcTime: retained ? 60_000 : 0,
@@ -150,7 +150,7 @@ function groupedTextHit(hit: ReaderSearchHit) {
 }
 
 function findHitKey(hit: ReaderSearchHit) {
-  return groupedTextHit(hit) && !hit.occurrence ? findTextTarget(hit.bookId, hit.sectionId, hit.layer) : readerSearchHitKey(hit);
+  return groupedTextHit(hit) && hit.occurrence === undefined ? findTextTarget(hit.bookId, hit.sectionId, hit.layer) : readerSearchHitKey(hit);
 }
 
 type MountedHits = Record<string, ReaderSearchHit[]>;
@@ -209,7 +209,7 @@ export function V8ReaderFind({
       const hits: ReaderSearchHit[] = [];
       const partial = await searchOriginalBooks(owner!, origin, query, scope === 'library', signal, matches => {
         hits.push(...matches);
-      });
+      }, true);
       return {hits, partial};
     },
     gcTime: 60_000,
@@ -226,14 +226,24 @@ export function V8ReaderFind({
     if (!owner || !query) return [];
     const local = localSearchLabels(book, sectionId, content, query);
     const remote = indexed.data?.pages.flatMap(page => page.hits) ?? [];
-    const indexedHits = rankedSearchHits([...local, ...(originals.data?.hits ?? []), ...remote]);
-    const collapsed = indexedHits.filter(hit => !groupedTextHit(hit) ||
+    const originalHits = originals.data?.hits ?? [];
+    const nativePages = new Set(originalHits.filter(hit => hit.kind === 'page' && hit.occurrence !== undefined)
+      .map(hit => JSON.stringify([hit.bookId, hit.page])));
+    const indexedHits = rankedSearchHits([...local, ...originalHits, ...remote.filter(hit => hit.layer !== 'original' ||
+      !hit.page || !nativePages.has(JSON.stringify([hit.bookId, hit.page])))]);
+    const expandedTargets = new Set(indexedHits.filter(hit => groupedTextHit(hit) && hit.occurrence !== undefined)
+      .map(hit => findTextTarget(hit.bookId, hit.sectionId, hit.layer)));
+    const localMounted = Object.values(mounted ?? {}).flat().filter(hit =>
+      !expandedTargets.has(findTextTarget(hit.bookId, hit.sectionId, hit.layer)) &&
+      (hit.layer !== 'original' || !hit.page || !nativePages.has(JSON.stringify([hit.bookId, hit.page]))));
+    const collapsed = indexedHits.filter(hit => !groupedTextHit(hit) || hit.occurrence !== undefined ||
       !mounted?.[findTextTarget(hit.bookId, hit.sectionId, hit.layer)]?.length);
-    return rankedSearchHits([...Object.values(mounted ?? {}).flat(), ...collapsed]);
+    return rankedSearchHits([...localMounted, ...collapsed]);
   }, [owner, query, book, sectionId, content, indexed.data, originals.data, mounted]);
   const active = hits.findIndex(hit => findHitKey(hit) === activeKey);
   const waiting = !!trimmed && !!owner && (!query || indexed.isFetching || originals.isFetching || hasNextPage && !isFetchNextPageError);
   const failed = !!query && (indexed.isError || originals.isError);
+  const partial = originals.data?.partial || indexed.data?.pages.some(page => 'partial' in page && page.partial);
   const position = active + 1;
   const matchesLabel = position + ' of ' + hits.length + ' matches';
 
@@ -290,7 +300,7 @@ export function V8ReaderFind({
         <option value="library">Library</option>
       </select>
       <button type="button" className="v8-control reader-v8-find-count" aria-haspopup="dialog"
-        aria-label={'View search matches, ' + matchesLabel} disabled={!hits.length && !failed && !originals.data?.partial}
+        aria-label={'View search matches, ' + matchesLabel} disabled={!hits.length && !failed && !partial}
         onClick={() => setOpenResults(true)}>
         {waiting && !hits.length ? '…' : position + '/' + hits.length + (waiting ? '+' : '')}
       </button>
@@ -302,11 +312,11 @@ export function V8ReaderFind({
       {waiting ? 'Finding matches…' : trimmed && !owner ? 'Sign in to search your books.' :
         failed ? 'Search could not finish.' : query && !hits.length ? 'No matches.' : query ? matchesLabel : ''}
     </span>
-    {(failed || originals.data?.partial) && <button type="button" className="v8-control v8-action-button reader-v8-find-message"
+    {(failed || partial) && <button type="button" className="v8-control v8-action-button reader-v8-find-message"
       onClick={() => setOpenResults(true)}>Some matches may be missing</button>}
     <Sheet title="Find matches" open={openResults} onClose={() => setOpenResults(false)} cancelLabel="Close">
       {failed && <Banner kind="error" title="Search could not finish" onRetry={retry}/>}
-      {originals.data?.partial && <p role="status">Some original files could not be searched.</p>}
+      {partial && <p role="status">Some matches could not be searched.</p>}
       {waiting && <p role="status">Finding matches…</p>}
       <ol className="reader-v8-find-results">
         {hits.map(hit => <li key={readerSearchHitKey(hit)}>

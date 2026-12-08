@@ -24,7 +24,7 @@ export function readerRoutes() {
   const Reader = route.Component!;
   const enabled = () => isFlagOn('reader');
   return [
-    ...['/read/:book/ask', '/read/:book/ask-reply', '/read/:book/:section/ask', '/read/:book/:section/ask-reply']
+    ...['/read/:book/:section/ask', '/read/:book/:section/ask-reply']
       .map(path => ({path, Component: LegacyAsk})),
     {
     ...route,

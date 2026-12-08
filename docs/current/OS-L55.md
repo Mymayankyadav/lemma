@@ -22,12 +22,13 @@ MCP endpoint, Reader command contract or flag definition was added.
 | Spec requirement | Implementation | Verification |
 | --- | --- | --- |
 | Selection toolbar | `ask/PassageActions.tsx`: Ask, Explain, Look up, Highlight, Make a card; positioned at the selected range; Shift+F10, ContextMenu and Escape; native-dialog selection supported. Look up uses the existing external-link handler, with an optional OS-L48 opener adapter. | `v8-ask.test.tsx`: five actions, range geometry, keyboard focus and action dispatch; `v8-reader.spec.ts`: fixture selection and toolbar captures. |
-| Ask sheet | `ask/AskSheet.tsx` and `read/ReadingView.tsx`: shared half-detent Sheet, quote, suggestion chips and composer. Opening or choosing a chip only drafts; Send or Open Claude requires a tap. The shared foundation adapts the Sheet to the side at wide widths. Legacy `/ask` and `/ask-reply` reader URLs redirect to the reading context. | `v8-ask.test.tsx`; `v8-reading-workspace.test.tsx`: preserved DOM/scroll, no dispatch on open/chips, redirect parameters, explicit Send, and a PDF Sheet that remains mounted and tracked while asking. |
-| Margin answers | `ask/MarginAnswers.tsx`: range restoration including legacy mark anchors, remeasurement on reflow, phone markers and a margin column from 900 px. Reused answers include Written by Claude, source/page chips, Follow up, Save as note and Make a card. | `v8-margin.test.tsx`: repeated-quote anchoring after reflow, resolved source citation and all actions; existing Ask citation/anchor suites; `v8-reader.spec.ts`: fixture reply and margin captures. |
+| Ask sheet | `ask/AskSheet.tsx` and `read/ReadingView.tsx`: shared half-detent Sheet, quote, suggestion chips and composer. Opening or choosing a chip only drafts; Send or Open Claude requires a tap. The shared foundation adapts the Sheet to the side at wide widths. Legacy `/ask` and `/ask-reply` reader URLs redirect to the reading context without taking over existing section anchors. | `v8-ask.test.tsx`; `v8-reading-workspace.test.tsx`: preserved DOM/scroll, no dispatch on open/chips, redirect parameters, explicit Send, and a PDF Sheet that remains mounted and tracked while asking; `reading-entry.test.tsx`: real Ask/ask-reply sections with the flag on and off. |
+| Margin answers | `ask/MarginAnswers.tsx`: range restoration including legacy mark anchors, remeasurement on reflow, phone markers and a margin column from 900 px. Reused answers include Written by Claude, source/page chips, Follow up, Save as note and Make a card. Return to the passage and answer reveals the pinned answer and opens its drawer on phone. | `v8-margin.test.tsx`: repeated-quote anchoring after reflow, resolved source citation, all actions and return directly from Ask; existing Ask citation/anchor suites; `v8-reader.spec.ts`: fixture reply and margin captures. |
 | Collapsing chrome and display | `read/useReaderChrome.ts`, `ReaderDisplay.tsx`, `readerV8.css`: collapse after downward reading, reveal after 12 px upward or keyboard navigation, bottom tools, reading-size/font/spacing/margins/theme settings, and segmented layers. Missing layers offer Write with Claude and draft without dispatch. | `v8-reading-workspace.test.tsx`: scroll directions, frozen chrome while asking, display choices, persisted/sanitized settings and missing-layer Send; `v8-reader.spec.ts`: collapse/return and display captures. |
 | Contents | `tools/ReaderContents.tsx`: full hierarchy with filtering, layer minutes and availability, section states and chapter progress. Permanent left pane at 900 px. | `v8-tools.test.tsx`: full tree and state/time/progress data; `v8-reading-workspace.test.tsx`: wide pane; fixture Contents capture at both dimensions. |
 | Marks | `tools/ReaderMarks.tsx`: four colours, passage quote, jump, card proposal, swipe or menu delete and shared Undo backed by the exact journal action. | `v8-tools.test.tsx`: colour filters, jump/card, deletion/Undo and failed-write rollback; existing Marks suites; fixture Marks capture. |
-| Find | `tools/ReaderSearch.tsx`: slim find bar, book/library scopes, count and previous/next. Session state survives cross-section navigation. Mounted repeated occurrences use the highlight renderer; unopened content uses existing indexed section/page hits. | `v8-tools.test.tsx`: scopes, counts, repeated matches and navigation; existing search/highlight suites; fixture Find navigation and capture. |
+| Find | `tools/ReaderSearch.tsx`: slim find bar, book/library scopes, count and previous/next. Session state survives cross-section navigation. Existing APIs expand indexed content into separate occurrences before a section is opened; native PDF matches are counted and highlighted individually. Native results open their PDF page while retaining Find. | `v8-tools.test.tsx`: scopes, counts, repeated matches, navigation and native/transcribed deduplication; `original-search-api.test.ts`: unopened occurrences across book/library scopes; `pdf-search.test.ts`: two native occurrences on one page; `v8-reading-workspace.test.tsx`: native PDF navigation at both widths. |
+| Original PDF | `read/ReadingView.tsx` and `useReaderPaneSync.ts`: a synchronized PDF pane beside the text at 900 px and wider; phone uses the existing Sheet. Both keep native text search and selection available. | `v8-reading-workspace.test.tsx`: mounted reading surface, synchronized scrolling, original-pane dismissal, native Find and scrolling the actual phone Sheet body; fixture Original PDF and Topology Find captures. |
 | Library and import | `library/V8Library.tsx`, `V8AddBook.tsx`: one primary action, per-row saved minutes left and layer chips, dock clearance, contextual row actions, upcoming plans, files/photos/arXiv/direct HTTPS entry. URL downloads use the browser's CORS policy, omit credentials/referrer and enforce the existing size limit, then enter the file import pipeline. | `v8-library.test.tsx`: real estimates, available layers, one primary, pending transcription, plans, removal/Undo and flag-off; `v8-library-url.test.ts`: URL validation/bounds; `v8-library.spec.ts`: populated/empty/import/pending captures and direct document import. |
 | Existing APIs; explicit owner action | Ask uses `usePassageAsk`/`readerApi`; Marks use the Reader command and journal Undo; Library uses existing file/arXiv/source/progress commands. Reading/display/selection and draft suggestions do not write an Ask turn. | New no-dispatch tests plus the existing Reader account, session, Ask, mark, import, source and plan suites. |
 
@@ -37,7 +38,9 @@ MCP endpoint, Reader command contract or flag definition was added.
 for 390×844 and 1180×820, day and night. The matrix covers Reader/reading,
 selection, Ask, answer, collapsed chrome, Contents, Marks, Find, display,
 Explained, previous/next section, original PDF, Library, empty Library, import
-and pending source preparation. Flag-off captures and behavior are included.
+and pending source preparation. Topology has dedicated Ask, returned answer,
+Contents, Marks and native PDF Find captures at both sizes and themes.
+Flag-off captures and behavior are included.
 
 Chromium is unavailable in this environment. Its Playwright download returned
 HTTP 403. Browser execution and visual comparison have not been claimed; the
@@ -51,15 +54,17 @@ capture suites are committed for the fast gate to execute on this head.
 - Ask/margin focused checks: 24 tests passed across seven suites.
 - Contents/Marks/Find focused checks: 41 tests passed across three suites.
 - Library focused checks: 172 tests passed across eight suites.
-- Reading workspace integration checks: seven tests passed, including PDF position.
-- Playwright discovery: 18 cases in the two new fixture suites.
-- Final broad Reader tests, typecheck and production build are being recorded
-  after integration and the independent self-review.
+- Integrated Reader/foundation run before review fixes: 861 tests passed in
+  73 files (`npm test -- tests/unit/reader tests/unit/ui/v8- tests/unit/v8 --maxWorkers=2`).
+- Typecheck and the production build passed after integrating OS-L50's build fix.
+- Review regression checks and the expanded capture-suite discovery are being
+  recorded before the next fresh independent review.
 
 ### Self-review
 
-Fresh-subagent review of the full diff against `main` is pending. The reviewer
-uses `REVIEW.md`'s blocking list and has authored none of this implementation.
+Round 1 of fresh-subagent review is complete. The scoped fixes and their
+regression tests are implemented; a new fresh reviewer will review the full
+diff against `main` using `REVIEW.md`'s blocking list.
 
 ### Notes for Control
 
@@ -72,5 +77,7 @@ uses `REVIEW.md`'s blocking list and has authored none of this implementation.
 - Direct document URLs must be readable under the browser's cross-origin
   policy. Unsupported web-page links offer an actionable file-upload fallback.
 
-Nothing left in the scoped implementation. Final verification and self-review
-are in progress; Ready is held for the stacked base.
+Remaining gap: the named source-manager/source-reader targets need Control's
+scope decision. The Reader implementation and capture definitions are present;
+verification and independent self-review are in progress. Browser execution
+needs CI, and Ready is held for the stacked base.

@@ -229,6 +229,9 @@ export default function V8Library({ books, recent, active, selectedBook, bookJob
         <BookDetails book={selected} job={bookJob} read={signedIn} retry={onRetryBook}/>
       </div> : hero && <Hero book={hero} resume={!!resume}/>}
       {empty && <EmptyLibrary paths={paths} onAdd={onAdd}/>}
+      {hasBooks && !selected && !hero && <button type="button" className={primary} onClick={() => onAdd({mode: 'file'})}>
+        <Plus size={18} aria-hidden="true"/>Add reading material
+      </button>}
       {hasBooks && <>
         <V8LibrarySearch books={visible} owner={owner} hrefFor={hrefFor}/>
         {urgent && studyPlanRows}

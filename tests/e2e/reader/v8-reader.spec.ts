@@ -55,6 +55,18 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       expect(connector.turns()).toHaveLength(0);
       await capture(page, testInfo, 'reader-reading', layout.name, mode);
 
+      await page.getByRole('button', {name: 'Find', exact: true}).click();
+      await page.getByRole('searchbox', {name: 'Find text'}).fill('bound continuity');
+      await expect(page.getByRole('button', {name: 'Next match'})).toBeEnabled();
+      await page.getByRole('button', {name: 'Next match'}).click();
+      await expect(page.getByRole('searchbox', {name: 'Find text'})).toHaveValue('bound continuity');
+      await expect(page.getByRole('radio', {name: 'Explained', exact: true})).toBeChecked();
+      await capture(page, testInfo, 'reader-tools', layout.name, mode);
+      await page.getByRole('button', {name: 'Close find'}).click();
+      await capture(page, testInfo, 'reader-explained', layout.name, mode);
+      await page.getByRole('radio', {name: 'Original', exact: true}).check();
+      await expect(page.getByRole('heading', {name: 'The winding number', exact: true})).toBeVisible();
+
       const popup = page.waitForEvent('popup');
       await page.getByRole('button', {name: 'Read with Claude', exact: true}).click();
       const chat = await popup; await chat.close(); connector.attach();
@@ -126,15 +138,6 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await expect(marks).toContainText(phrase);
       await capture(page, testInfo, 'reader-marks', layout.name, mode);
       await marks.getByRole('button', {name: 'Close', exact: true}).click();
-      await page.getByRole('button', {name: 'Find', exact: true}).click();
-      await page.getByRole('searchbox', {name: 'Find text'}).fill('bound continuity');
-      await expect(page.getByRole('button', {name: 'Next match'})).toBeEnabled();
-      await capture(page, testInfo, 'reader-tools', layout.name, mode);
-      await page.getByRole('button', {name: 'Next match'}).click();
-      await expect(page.getByRole('searchbox', {name: 'Find text'})).toHaveValue('bound continuity');
-      await expect(page.getByRole('radio', {name: 'Explained', exact: true})).toBeChecked();
-      await page.getByRole('button', {name: 'Close find'}).click();
-      await capture(page, testInfo, 'reader-explained', layout.name, mode);
       await page.getByRole('button', {name: 'Display', exact: true}).click();
       const display = page.getByRole('dialog', {name: 'Display', exact: true});
       await display.getByRole('button', {name: 'Larger text'}).click();
@@ -155,6 +158,74 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await expect(page.getByRole('img', {name: 'Original PDF page 2'})).toBeVisible();
       await capture(page, testInfo, 'reader-original-pdf', layout.name, mode);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(layout.width);
+    } finally {connector.close();}
+  });
+
+  test('Topology captures cover Ask, returned answer, Contents, Marks and native PDF Find', async ({page, context}, testInfo) => {
+    test.setTimeout(120_000);
+    const quote = 'A compact set admits a finite subcover.';
+    const fixture = await readerFixture({textbookTools: true});
+    const connector = fakeReaderConnector(fixture.ids.pdf, fixture.pdfSection.id, fixture.pdfSection.id,
+      {citationPage: 2, attachments: false, answer: 'Compactness lets us select finitely many sets from any covering family.'});
+    await fixture.install(page); await connector.install(page);
+    await page.addInitScript(mode => localStorage.setItem('lemma.ui', JSON.stringify({mode, family: 'warm'})), mode);
+    await context.route('https://claude.ai/**', route => route.fulfill({contentType: 'text/html', body: '<title>Claude fixture</title>'}));
+    try {
+      await page.goto(v8Url(fixture.ids.pdf, fixture.pdfSection.id));
+      const reading = page.locator('.reader-section-scroll');
+      await expect(page.getByRole('heading', {name: 'Compactness', exact: true})).toBeVisible();
+      const popup = page.waitForEvent('popup');
+      await page.getByRole('button', {name: 'Read with Claude', exact: true}).click();
+      const chat = await popup; await chat.close(); connector.attach();
+      const sharing = page.getByRole('dialog', {name: 'Read with Claude'});
+      await expect(sharing.getByText('Claude is reading with you')).toBeVisible({timeout: 10_000});
+      await sharing.getByRole('button', {name: 'Close', exact: true}).click();
+      const passage = reading.getByText(quote, {exact: false}).first();
+      await select(passage, quote);
+      await page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Ask', exact: true}).click();
+      const ask = page.getByRole('dialog', {name: 'Ask Claude', exact: true});
+      await ask.getByRole('button', {name: 'Why is this true?', exact: true}).click();
+      expect(connector.turns()).toHaveLength(0);
+      await capture(page, testInfo, 'reader-topology-ask', layout.name, mode);
+      await ask.getByRole('button', {name: 'Send', exact: true}).click();
+      await expect.poll(() => connector.turns().length).toBe(1);
+      connector.reply(connector.turns()[0].id);
+      await ask.getByRole('button', {name: 'Return to the passage and answer'}).click({timeout: 10_000});
+      const answer = layout.name === 'phone' ? page.getByRole('dialog', {name: 'Passage answer'})
+        : page.getByRole('complementary', {name: 'Margin answers'});
+      await expect(answer.getByText('Written by Claude', {exact: true})).toBeVisible();
+      await expect(answer.getByRole('navigation', {name: 'Answer citations'})).toContainText('p. 2');
+      await capture(page, testInfo, 'reader-topology-ask-reply', layout.name, mode);
+      if (layout.name === 'phone') await answer.getByRole('button', {name: 'Back to reading'}).click();
+
+      await revealControls(page);
+      await page.getByRole('button', {name: 'Contents', exact: true}).click();
+      await expect(page.getByRole('navigation', {name: 'Book contents'})).toContainText('Compactness');
+      await capture(page, testInfo, 'reader-topology-contents', layout.name, mode);
+      if (layout.name === 'phone') await page.getByRole('dialog', {name: 'Contents', exact: true}).getByRole('button', {name: 'Close', exact: true}).click();
+      await select(passage, quote);
+      await page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Highlight', exact: true}).click();
+      await page.getByRole('dialog', {name: 'Highlight passage'}).getByRole('button', {name: 'Pink', exact: true}).click();
+      await revealControls(page);
+      await page.getByRole('button', {name: 'Marks', exact: true}).click();
+      const marks = page.getByRole('dialog', {name: 'Marks', exact: true});
+      await expect(marks).toContainText(quote);
+      await capture(page, testInfo, 'reader-topology-marks', layout.name, mode);
+      await marks.getByRole('button', {name: 'Close', exact: true}).click();
+
+      await page.getByRole('button', {name: 'Find', exact: true}).click();
+      await page.getByRole('searchbox', {name: 'Find text'}).fill('every open cover');
+      await expect(page.getByRole('button', {name: 'Next match'})).toBeEnabled();
+      await page.getByRole('button', {name: 'Next match'}).click();
+      const pdf = layout.name === 'phone' ? page.getByRole('dialog', {name: 'Original page', exact: true})
+        : page.getByRole('complementary', {name: 'Original PDF beside the text'});
+      await expect(pdf.locator('.textLayer[data-reader-search-match]')).toContainText('every open cover');
+      await expect(page.getByRole('searchbox', {name: 'Find text'})).toHaveValue('every open cover');
+      if (layout.name === 'wide') {
+        await expect(page.getByRole('dialog', {name: 'Original page', exact: true})).toHaveCount(0);
+        await expect(reading).toBeVisible();
+      }
+      await capture(page, testInfo, 'reader-topology-tools', layout.name, mode);
     } finally {connector.close();}
   });
 

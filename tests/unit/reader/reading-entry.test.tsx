@@ -4,11 +4,15 @@ import {createMemoryRouter, RouterProvider} from 'react-router';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import Page from '../../../src/features/reader/read/Page';
+import {readerRoutes} from '../../../src/features/reader/read/routes';
 import type {LiveReadingBook} from '../../../src/features/reader/shared/liveReader';
 import type {ReadingPosition, ProgressChange} from '../../../src/features/reader/shared/readingModel';
 
 const mocks = vi.hoisted(() => ({book: vi.fn(), section: vi.fn(), view: vi.fn(), resumePosition: vi.fn(), resumeProgress: vi.fn(),
-  savePosition: vi.fn(), saveProgress: vi.fn(), owner: 'owner', flushOnUnmount: false}));
+  savePosition: vi.fn(), saveProgress: vi.fn(), owner: 'owner', flushOnUnmount: false, v8: false}));
+vi.mock('../../../src/flags', async original => ({...await original<typeof import('../../../src/flags')>(),
+  isFlagOn: (flag: string) => flag === 'reader' || flag === 'v8Look' && mocks.v8,
+}));
 vi.mock(import('../../../src/data/authBoundary'), async importOriginal => ({
   ...await importOriginal(),
   authOwner: () => mocks.owner,
@@ -57,6 +61,7 @@ beforeEach(() => {
   mocks.saveProgress.mockReset().mockResolvedValue({...elapsed, state: 'reading'});
   mocks.owner = 'owner';
   mocks.flushOnUnmount = false;
+  mocks.v8 = false;
   window.history.replaceState({}, '');
   client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: 30_000}}});
   host = document.createElement('div');
@@ -169,4 +174,23 @@ it('checks the opening owner before returning a cached section and after an awai
   await rejected;
   await expect(props.loadSection('laptop')).rejects.toThrow('signed-in account changed');
   expect(mocks.section.mock.calls.filter(([, section]) => section.id === 'phone')).toHaveLength(1);
+});
+
+it.each([false, true])('preserves imported Ask and Ask-reply section anchors through the actual route table (v8=%s)', async v8 => {
+  mocks.v8 = v8;
+  const sections = ['intro', 'ask', 'ask-reply'].map((anchor, ord) => ({...book.sections[0], id: `section-${ord}`, anchor, ord}));
+  mocks.book.mockResolvedValue({...book, sections, position: null});
+  router = createMemoryRouter(readerRoutes(), {initialEntries: ['/read/book/ask']});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(host.querySelector('[data-section]')?.textContent).toBe('section-1');
+  });
+  expect(router.state.location.pathname).toBe('/read/book/ask');
+  await act(async () => router.navigate('/read/book/ask-reply'));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(host.querySelector('[data-section]')?.textContent).toBe('section-2');
+  });
+  expect(router.state.location.pathname).toBe('/read/book/ask-reply');
 });

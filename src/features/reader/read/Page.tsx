@@ -8,6 +8,8 @@ import {lastReadingPosition, updateBookProgress} from '../shared/access';
 import type {SectionContent} from '../shared/readingContent';
 import {indexSections, resolveReadingVisit, siblingSections, type ReadingPosition, type ProgressChange, type ReaderBook} from '../shared/readingModel';
 import {getMode} from '../../../data/mode';
+import {isFlagOn} from '../../../flags';
+import {legacyAskTarget} from './routes';
 import {useReadAlong, type ReadAlong} from '../ask/useReadAlong';
 import {loadCitationTargets} from '../ask/citations';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
@@ -70,6 +72,10 @@ function ReadingPage({bookId, sectionId, owner, sharing}: ReadingPageProps) {
   const openedOwner = book?.ownerId;
   const index = useMemo(() => indexSections(book?.sections ?? []), [book?.sections]);
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  // A normal imported heading may itself be named Ask. Preserve that section
+  // before interpreting the formerly ambiguous book-level Ask URL.
+  const legacyAsk = isFlagOn('v8Look') && (sectionId === 'ask' || sectionId === 'ask-reply') &&
+    !index.byId.has(sectionId) && !index.byAnchor.has(sectionId);
   const readingQuery = new URLSearchParams(query);
   readingQuery.delete('plan');
   const returnTo = location.pathname + (readingQuery.toString() ? '?' + readingQuery : '');
@@ -104,6 +110,7 @@ function ReadingPage({bookId, sectionId, owner, sharing}: ReadingPageProps) {
     !hasOpened && bookQuery.isError ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
     !hasOpened ? <Empty message="Opening book…"/> :
     !book || book.ownerId !== owner || !sharing ? <Empty message="Book unavailable."/> :
+    legacyAsk ? <Navigate to={legacyAskTarget(bookId, undefined, location.search, true)} state={location.state} replace/> :
     query.get('plan') !== '1' && (query.has('checkId') || query.has('questionId')) ?
       <PlanParagraphVisit key={location.key} book={book} query={query} bookKey={bookKey}>
         {({book, index, sectionId, query, content}) => <Visit entry={location.key} book={book} index={index} sectionId={sectionId}

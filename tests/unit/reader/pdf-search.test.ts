@@ -6,6 +6,7 @@ import {isPdfDeclarationLabelQuery, localSearchLabels, rankedSearchHits} from '.
 import {DocumentBuilder} from '../../../src/reader/doc/document';
 import {buildPdf} from '../../../src/reader/doc/pdf';
 import {bookReferences, indexOriginal} from '../../../src/features/reader/shared/documentModel';
+import {findReaderSearchMatch} from '../../../src/features/reader/tools/ReaderSearchHighlight';
 
 const book: ReaderBook = {id: 'book', title: 'Topology', returnTo: '/projects', pdf: true,
   structureVersion: 1, pageCount: 1, position: null, progress: [], sections: [
@@ -23,6 +24,23 @@ function fixture(pages: Item[][], readText?: (page: number) => Promise<{items: I
   return {state, task};
 }
 const noop = () => {};
+
+it('counts and selects distinct repeated native PDF occurrences before the page mounts', async () => {
+  const text = 'Every open cover has a subcover. Every open cover is considered.';
+  const {task} = fixture([[{str: 'First page.'}], [{str: text}]]);
+  const hits = await searchPdfDocument(book, 'every open cover', task, new AbortController().signal, noop, true);
+  expect(hits.map(hit => [hit.page, hit.occurrence])).toEqual([[2, 0], [2, 1]]);
+  expect(new Set(hits.map(hit => hit.id)).size).toBe(2);
+  const host = document.createElement('div');
+  host.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><p>Transcribed text.</p></article>' +
+    '<div class="reader-pdf-page"><div class="textLayer" aria-label="Selectable text for PDF page 2"><span></span></div></div>';
+  host.querySelector('span')!.textContent = text;
+  const first = findReaderSearchMatch(host, {hit: hits[0], query: 'every open cover'}, undefined, true)!;
+  const second = findReaderSearchMatch(host, {hit: hits[1], query: 'every open cover'}, undefined, true)!;
+  expect(first.element.classList.contains('textLayer')).toBe(true);
+  expect(first.ranges[0].startOffset).toBe(0);
+  expect(second.ranges[0].startOffset).toBe(text.lastIndexOf('Every open cover'));
+});
 
 it('finds native-only PDF text on actual pages and deduplicates the saved-page hit', async () => {
   const {task, state} = fixture([

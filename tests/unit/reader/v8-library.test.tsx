@@ -174,4 +174,18 @@ describe('v8 Reader Library', () => {
     expect(host.querySelector('.reader-v8-library')).toBeNull();
     expect(host.querySelector('dialog')).toBeNull();
   });
+
+  it.each(['completed', 'pending'])('offers one primary Add action when every book is %s', async state => {
+    mock.load.mockResolvedValue(state === 'completed'
+      ? {...data, progress: [first, second].map(section => ({sectionId: section.id, layer: 'original', state: 'done'}))}
+      : {...empty, sources: [{...source, hasText: false}]});
+    await open();
+    await vi.waitFor(() => expect(host.querySelector('.reader-v8-book-list')).not.toBeNull());
+    const actions = host.querySelectorAll<HTMLButtonElement>('main .v8-primary');
+    expect(actions).toHaveLength(1);
+    expect(actions[0].textContent).toBe('Add reading material');
+    await act(async () => actions[0].click());
+    expect(host.querySelector('dialog[open]')?.textContent).toContain('Add reading material');
+    expect(mock.add).not.toHaveBeenCalled();
+  });
 });

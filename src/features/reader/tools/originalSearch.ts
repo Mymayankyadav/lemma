@@ -2,11 +2,11 @@ import type {ReaderBlock, ReaderDocument, ReaderInline} from '../../../reader/do
 import {plainText} from '../../../reader/doc/document';
 import {bookReferences, documentBlocks, indexedSectionBlocks, indexOriginal} from '../shared/documentModel';
 import type {ReadingBlocksContent} from '../shared/readingContent';
-import {indexSections, type ReaderBook} from '../shared/readingModel';
+import {indexSections, type ReaderBook, type ReadingLayer} from '../shared/readingModel';
 import {isSearchTex, localSearchLabels, numberedHeadingAnchor, searchSpans, taggedEquationAnchor, type ReaderSearchHit, type SearchSpan} from './search';
 
 /** Use the same source and child-section blocks as the mounted reading view. */
-export function originalDocumentSearchHits(book: ReaderBook, document: ReaderDocument, query: string) {
+export function originalDocumentSearchHits(book: ReaderBook, document: ReaderDocument, query: string, occurrences = false) {
   const first = indexSections(book.sections).contents[0]?.section;
   if (!first) return [];
   const indexed = indexOriginal(document, book.sections);
@@ -17,7 +17,7 @@ export function originalDocumentSearchHits(book: ReaderBook, document: ReaderDoc
     const blocks = indexedSectionBlocks(indexed, section);
     if (blocks) originals.set(section.id, {blocks});
   }
-  return [...localSearchLabels(book, first.id, content, query), ...originalSearchHits(book, originals, query)];
+  return [...localSearchLabels(book, first.id, content, query), ...originalSearchHits(book, originals, query, occurrences)];
 }
 
 type MathEdges = {firstMath?: boolean; lastMath?: boolean};
@@ -136,7 +136,7 @@ export function originalPageMatcher(page: ReaderDocument, quote: string, cutBefo
 
 /** Search the same parsed originals that the reading surface displays. */
 export function originalSearchHits(
-  book: ReaderBook, originals: ReadonlyMap<string, Pick<ReadingBlocksContent, 'blocks'>>, query: string,
+  book: ReaderBook, originals: ReadonlyMap<string, Pick<ReadingBlocksContent, 'blocks'>>, query: string, occurrences = false,
 ): ReaderSearchHit[] {
   const hits: ReaderSearchHit[] = [];
   const boundaries = isSearchTex(query);
@@ -148,6 +148,10 @@ export function originalSearchHits(
       hits.push({id: ['label', section.id, 'original', tag].join(':'), bookId: book.id, bookTitle: book.title,
         sectionId: section.id, sectionTitle: section.title, layer: 'original', kind: 'label',
         anchor: tag, snippet: query, quote: query, rank: 121});
+      continue;
+    }
+    if (occurrences) {
+      hits.push(...readingFindHits(book, section.id, 'original', original.blocks, query));
       continue;
     }
     const corpus: SearchCorpus = {text: '', parts: []};
@@ -172,4 +176,26 @@ export function originalSearchHits(
       snippet: (start ? '…' : '') + text.slice(start, end).replace(/\0/g, ' ') + (end < text.length ? '…' : ''), rank: 70});
   }
   return hits;
+}
+
+/** Enumerate occurrences before a section mounts, using its actual reading blocks. */
+export function readingFindHits(book: ReaderBook, sectionId: string, layer: ReadingLayer, blocks: ReaderBlock[], query: string): ReaderSearchHit[] {
+  const section = book.sections.find(row => row.id === sectionId);
+  if (!section) return [];
+  const boundaries = isSearchTex(query);
+  const corpus: SearchCorpus = {text: '', parts: []};
+  for (const part of searchableBlocks(blocks, boundaries)) appendSearchPart(corpus, part, boundaries);
+  const offsets = new Map<string, number>();
+  return searchSpans(corpus.text, query, undefined, boundaries).flatMap(match => {
+    const part = corpus.parts.find(item => item.start <= match.start && item.end > match.start);
+    if (!part) return [];
+    const anchor = part.block.id;
+    const occurrence = offsets.get(anchor) ?? 0;
+    offsets.set(anchor, occurrence + 1);
+    const start = Math.max(0, match.start - 70), end = Math.min(corpus.text.length, match.end + 110);
+    return [{id: ['find', sectionId, layer, anchor, occurrence].join(':'), bookId: book.id, bookTitle: book.title,
+      sectionId, sectionTitle: section.title, layer, kind: layer === 'original' ? 'section' as const : 'layer' as const,
+      anchor, occurrence, page: part.block.page, quote: corpus.text.slice(match.start, match.end),
+      snippet: corpus.text.slice(start, end).replace(/\0/g, ' '), rank: 85}];
+  });
 }

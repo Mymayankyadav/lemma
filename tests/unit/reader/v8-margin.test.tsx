@@ -1,11 +1,12 @@
-import {act} from 'react';
+import {act, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {MemoryRouter} from 'react-router';
 import {expect, it, vi} from 'vitest';
 import {selectedPassage} from '../../../src/features/reader/ask/anchors';
 import {MarginAnswers} from '../../../src/features/reader/ask/MarginAnswers';
-import {groupTurns, turnPassage, type PassageTurn} from '../../../src/features/reader/ask/model';
+import {AskSheet} from '../../../src/features/reader/ask/AskSheet';
+import {groupTurns, turnPassage, type PassageTurn, type Passage} from '../../../src/features/reader/ask/model';
 import type {PassageAsk} from '../../../src/features/reader/ask/usePassageAsk';
 import {indexSections, type ReadingSection} from '../../../src/features/reader/shared/readingModel';
 
@@ -31,6 +32,7 @@ it('keeps a saved answer on the same occurrence through reflow and exposes the a
     disconnect() {observers.delete(this);}
   }
   vi.stubGlobal('ResizeObserver', ReaderResizeObserver);
+  vi.stubGlobal('matchMedia', () => ({matches: false, addEventListener() {}, removeEventListener() {}}));
   const rangeRects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
   let secondTop = 230;
   Object.defineProperty(Range.prototype, 'getClientRects', {configurable: true, value(this: Range) {
@@ -50,15 +52,23 @@ it('keeps a saved answer on the same occurrence through reflow and exposes the a
     sending: false, loading: false, unavailable: false, fallback: null, error: null,
   };
 
-  function render(prefix = false) {
-    return root.render(<MemoryRouter><QueryClientProvider client={client}>
+  function Answers({prefix}: {prefix: boolean}) {
+    const [composer, setComposer] = useState(false);
+    const [answerRequest, setAnswerRequest] = useState<{passage: Passage; id: number} | null>(null);
+    return <><button type="button" onClick={() => setComposer(true)}>Open saved Ask</button>
+      <AskSheet open={composer} onClose={() => setComposer(false)} ask={ask} attached
+        onViewAnswer={passage => setAnswerRequest({passage, id: 1})}/>
       <div className="reader-v8-margin-layout">
         <article data-reader-passage="original" data-reader-page="7">
           {prefix && <p>Additional context before the previously selected passage.</p>}{paragraphs}
         </article>
         <MarginAnswers owner="owner" book="book" pdf section={section} index={index}
-          layer="original" ask={ask} edit={edit} onFollowUp={followUp}/>
-      </div>
+          layer="original" ask={ask} edit={edit} onFollowUp={followUp} answerRequest={answerRequest}/>
+      </div></>;
+  }
+  function render(prefix = false) {
+    return root.render(<MemoryRouter><QueryClientProvider client={client}>
+      <Answers prefix={prefix}/>
     </QueryClientProvider></MemoryRouter>);
   }
 
@@ -113,6 +123,14 @@ it('keeps a saved answer on the same occurrence through reflow and exposes the a
       [{kind: 'note', passage: turnPassage(turn), answer: turn.answer}],
       [{kind: 'card', passage: turnPassage(turn), question: turn.question, answer: turn.answer}],
     ]);
+    ask.pinned = passage;
+    await act(async () => {render(true); host.querySelector<HTMLButtonElement>('button')!.click();});
+    const returnToAnswer = [...host.querySelectorAll<HTMLButtonElement>('dialog button')]
+      .find(button => button.textContent === 'Return to the passage and answer')!;
+    await act(async () => returnToAnswer.click());
+    expect(host.querySelector('dialog[open] h2')?.textContent).toBe('Passage answer');
+    expect(host.querySelector('dialog[open]')?.textContent).toContain('Compactness gives a finite subcover.');
+    expect(send).not.toHaveBeenCalled();
   } finally {
     await act(async () => {root.unmount();});
     client.clear();

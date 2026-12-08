@@ -126,11 +126,13 @@ export function mountedFindHits(root: HTMLElement, book: ReaderBook, sectionId: 
     const quote = range.toString();
     const before = range.startContainer.textContent?.slice(Math.max(0, range.startOffset - 50), range.startOffset) ?? '';
     const after = range.endContainer.textContent?.slice(range.endOffset, range.endOffset + 60) ?? '';
+    const page = book.pdf && layer === 'original' ?
+      Number(range.startContainer.parentElement?.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage) || section.pageFrom : undefined;
     return {
       id: ['find', sectionId, layer, occurrence].join(':'),
       kind: layer === 'original' ? 'section' : 'layer',
       bookId: book.id, bookTitle: book.title, sectionId, sectionTitle: section.title,
-      layer, occurrence, quote, snippet: before + quote + after, rank: 85,
+      layer, occurrence, page, quote, snippet: before + quote + after, rank: 85,
     };
   });
 }
@@ -144,8 +146,10 @@ export function findReaderSearchMatch(
     return saved ? {element: saved, ranges: [], inline: true} : undefined;
   }
   const section = readerSearchSection(root, hit.layer);
-  if (section && hit.occurrence !== undefined) {
-    const matches = textMatch(section, query, false)?.ranges ?? [];
+  if (section && hit.occurrence !== undefined && hit.kind !== 'page') {
+    const anchored = hit.anchor && [heading, ...section.querySelectorAll<HTMLElement>('[data-reader-anchor]')]
+      .find(element => element?.dataset.readerAnchor === hit.anchor);
+    const matches = textMatch(anchored || section, query, false)?.ranges ?? [];
     const current = matches[hit.occurrence];
     if (current) {
       const element = current.startContainer.parentElement?.closest<HTMLElement>('[data-reader-anchor],h1') ?? section;
@@ -186,7 +190,10 @@ export function findReaderSearchMatch(
   }
   if (pdf && !nativeLabel) for (const term of tagQuote ? [tagQuote, ...terms] : terms) {
     const match = textMatch(pdf, term, true, undefined, term !== query && !isSearchTex(query));
-    if (match) return match;
+    if (match) {
+      const current = hit.occurrence !== undefined ? match.ranges[hit.occurrence] : undefined;
+      return current ? {...match, ranges: [current, ...match.ranges.filter(range => range !== current)]} : match;
+    }
   }
   function matchElement(element: HTMLElement, term: string, startWithin?: HTMLElement): Match | undefined {
     const match = textMatch(element, term, false, physicalPage, term !== query && !isSearchTex(query), false, false, startWithin);

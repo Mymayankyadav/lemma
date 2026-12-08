@@ -33,6 +33,7 @@ import {ReaderReferencePeek, useReaderPeek, type OpenReaderPeek} from '../tools/
 import {OriginalCitations} from '../tools/ReaderReferenceLink';
 import {ReaderDisplaySheet, useReaderDisplay} from './ReaderDisplay';
 import {useReaderChrome} from './useReaderChrome';
+import {useReaderPaneSync} from './useReaderPaneSync';
 import '../tools/readerToolPlacement.css';
 import '../ask/ask.css';
 import './readerV8.css';
@@ -88,10 +89,15 @@ export default function ReadingView(props: Props) {
   const v8 = isFlagOn('v8Look');
   const layout = useReaderLayout();
   const wide = layout === 'wide';
-  const [openSheet, setSheet] = useState<Sheet | null>(() => v8 && props.findSession ? 'search'
-    : (!wide || v8) && book.pdf && props.openPdf ? 'original' : null);
+  const [openSheet, setSheet] = useState<Sheet | null>(() => !wide && book.pdf && props.openPdf ? 'original' : null);
   const [v8AskOpen, setV8AskOpen] = useState(v8 && !!props.askOnOpen);
-  const sheet = wide && (openSheet === 'original' && !v8 || openSheet === 'contents') ? null : openSheet;
+  const [v8FindOpen, setV8FindOpen] = useState(v8 && !!props.findSession);
+  const [v8OriginalOpen, setV8OriginalOpen] = useState(v8 && wide && book.pdf && (props.openPdf || restore?.pdfOffset !== undefined));
+  const [answerRequest, setAnswerRequest] = useState<{passage: Passage; id: number} | null>(null);
+  const originalPane = useRef<HTMLElement>(null);
+  const sheet = wide && (openSheet === 'original' || openSheet === 'contents') ? null : openSheet;
+  const finding = v8 ? v8FindOpen : sheet === 'search';
+  const splitOriginal = v8 && wide && v8OriginalOpen && book.pdf;
   const asking = v8 ? v8AskOpen : sheet === 'ask';
   const [page, setPage] = useState(props.page ?? restore?.page ?? section.pageFrom ?? (book.pdf ? 1 : undefined));
   const [renderedPdfPage, setRenderedPdfPage] = useState<number>();
@@ -124,7 +130,7 @@ export default function ReadingView(props: Props) {
     : v8 ? canRead && !asking && sheet !== 'marks' && sheet !== 'share'
     : (!sheet || wide && asking) && (canRead || (wide && originalReady)));
   const sectionRead = book.progress.some(row => row.sectionId === section.id && row.layer === layer && row.state === 'done');
-  const inlinePdf = book.pdf && layer === 'original' && (!wide || v8) && !hasOriginalText;
+  const inlinePdf = book.pdf && layer === 'original' && (!wide || v8) && !hasOriginalText && !splitOriginal;
   const resumedPdf = useRef(false);
   const session = useReadingSession({
     sectionId: section.id, layer, restore, target, page, ready: !!content && !error,
@@ -134,6 +140,7 @@ export default function ReadingView(props: Props) {
   });
   const chrome = useReaderChrome(session.scroller, v8, !!sheet || asking || !!editor || !!highlighting);
   const display = useReaderDisplay(session.scroller, v8);
+  useReaderPaneSync(session.scroller, originalPane, splitOriginal, asking || !!editor || !!sheet || finding);
   const marks = useReaderMarks({book, ownerId: props.ownerId, sourceVersion: props.sourceVersion,
     index, section, layer, page, root: session.root, targetMark: props.mark,
     content, loadSection: props.loadSection, loadPdf, flashTarget: v8});
@@ -232,7 +239,8 @@ export default function ReadingView(props: Props) {
       state: {readerFocus: 'heading', readerSearch: {hit, query}, ...(findSession ? {readerFind: findSession} : {})},
     });
   }
-  function closeFind() {setFindFocus(undefined); setSheet(null);}
+  function closeFind() {setFindFocus(undefined); if (v8) setV8FindOpen(false); else setSheet(null);}
+  function openFind() {if (v8) setV8FindOpen(true); else setSheet('search');}
 
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
@@ -253,7 +261,7 @@ export default function ReadingView(props: Props) {
       }
       if (key === '/') {
         event.preventDefault();
-        setSheet('search');
+        openFind();
       } else if (key === 'l') {
         event.preventDefault();
         session.flush();
@@ -347,7 +355,9 @@ export default function ReadingView(props: Props) {
     }
   }
   const openOriginal = () => {
-    if (book.pdf && wide && !v8) {
+    if (book.pdf && wide && v8) {
+      setV8OriginalOpen(true);
+    } else if (book.pdf && wide && !v8) {
       if (peek || asking) {
         focusOriginal.current = true;
         if (peek) closeReference({restoreFocus: false});
@@ -364,7 +374,7 @@ export default function ReadingView(props: Props) {
   const marginAnswers = (marginLayer = layer) => <MarginAnswers owner={ownerId} book={book.id} pdf={props.hasOriginalPdf ?? book.pdf}
     section={section} index={index} structureVersion={book.structureVersion} sourceVersion={props.sourceVersion}
     loadPageTargets={props.loadPageTargets} ask={ask} edit={setEditor} layer={marginLayer}
-    activePassage={asking ? ask.pinned : null} onFollowUp={passage => {
+    activePassage={asking ? ask.pinned : null} answerRequest={answerRequest} onFollowUp={passage => {
       ask.pin(passage); setAskDraft({question: '', intent: 'question', followUp: true}); showAsk();
     }}/>;
   const selectionActions = <>
@@ -372,6 +382,9 @@ export default function ReadingView(props: Props) {
       onEdit={(passage, kind) => {void editPassage(passage, kind);}}/>
     <Dock className={passageStatus ? 'reader-passage-notice fixed' : 'sr-only'} role="status">{passageStatus}</Dock>
   </>;
+  const findControls = <V8ReaderFind book={book} ownerId={ownerId} sourceVersion={props.sourceVersion}
+    sectionId={section.id} content={content} readingRoot={session.root} layer={layer} session={props.findSession}
+    onClose={closeFind} onClearFocus={() => setFindFocus(undefined)} onVisit={visitSearch}/>;
 
   const travel = <nav className="reader-travel" aria-label="Section navigation">
         {previous ? <Link to={sectionPath(book.id, {sectionId: previous.id}, layer)} state={{readerFocus: 'heading'}}
@@ -434,6 +447,7 @@ export default function ReadingView(props: Props) {
   </article>;
 
   return <div ref={session.root} className={v8 ? 'reader-view reader-v8' : 'reader-view'} data-layout={layout}
+    data-original-open={splitOriginal || undefined}
     data-chrome-collapsed={v8 ? chrome.collapsed : undefined} style={v8 ? display.style : undefined}
     data-v8-theme={v8 && display.display.theme !== 'app' ? display.display.theme : undefined} onClickCapture={event => {
     if (event.target instanceof Element && event.target.closest('a[href^="#/read/"]')) session.flush();
@@ -493,12 +507,17 @@ export default function ReadingView(props: Props) {
       {wide && <aside className="reader-contents-pane" aria-labelledby="reader-contents-title">
         <h2 id="reader-contents-title">Contents</h2>{contents}
       </aside>}
-      {v8 && sheet === 'search' && <div className="reader-v8-find-slot"><V8ReaderFind book={book} ownerId={ownerId} sourceVersion={props.sourceVersion}
-        sectionId={section.id} content={content} readingRoot={session.root} layer={layer} session={props.findSession}
-        onClose={closeFind} onClearFocus={() => setFindFocus(undefined)} onVisit={visitSearch}/></div>}
+      {v8 && finding && sheet !== 'original' && <div className="reader-v8-find-slot">{findControls}</div>}
       <div ref={session.scroller} className="reader-section-scroll" data-reader-scroll data-reader-pdf-scroll={inlinePdf || undefined} tabIndex={0} role="region" aria-labelledby="reader-section-title">
         {v8 ? <div className="reader-v8-margin-layout">{readingArticle}{marginAnswers()}</div> : readingArticle}
       </div>
+      {splitOriginal && <aside ref={originalPane} className="reader-original-pane reader-v8-original-pane" data-reader-scroll aria-label="Original PDF beside the text" tabIndex={0}>
+        <header data-reader-scroll-heading><h2>Original page</h2><button type="button" className="reader-icon" aria-label="Close original page"
+          onClick={() => setV8OriginalOpen(false)}><X size={20} aria-hidden="true"/></button></header>
+        {searchFocus && searchFocus.hit.layer === 'original' && searchFocus.hit.page === page &&
+          <ReaderSearchPassage focus={searchFocus} fallback={searchFallback}/>}
+        <div className="reader-v8-margin-layout">{original}{marginAnswers('original')}</div>
+      </aside>}
       {wide && !v8 && (asking ? <aside className="reader-original-pane reader-ask-aside" aria-labelledby="reader-ask-title">
         <header><h2 ref={askTitle} id="reader-ask-title" tabIndex={-1}>Ask Claude</h2>
           <button type="button" className="reader-icon" onClick={closeAsk} aria-label="Close ask claude"><X size={19} aria-hidden="true"/></button>
@@ -520,7 +539,7 @@ export default function ReadingView(props: Props) {
         if (wide) {session.root.current?.querySelector<HTMLElement>('.reader-contents-pane a')?.focus();}
         else setSheet('contents');
       }} aria-haspopup={wide ? undefined : 'dialog'}><List size={20} aria-hidden="true"/>Contents</button>
-      <button type="button" onClick={() => {if (sheet === 'search') closeFind(); else setSheet('search');}} aria-expanded={sheet === 'search'}><Search size={20} aria-hidden="true"/>Find</button>
+      <button type="button" onClick={() => {if (finding) closeFind(); else openFind();}} aria-expanded={finding}><Search size={20} aria-hidden="true"/>Find</button>
       <button type="button" onClick={() => setSheet('marks')} aria-haspopup="dialog"><Bookmark size={20} aria-hidden="true"/>Marks</button>
       <button type="button" onClick={() => setSheet('display')} aria-haspopup="dialog"><SlidersHorizontal size={20} aria-hidden="true"/>Display</button>
     </footer> : !wide && <footer className="reader-askbar">
@@ -550,6 +569,7 @@ export default function ReadingView(props: Props) {
     </ReaderDialog>}
     {v8 && <>
       <AskSheet open={asking} onClose={closeAsk} ask={ask} attached={sharing.attached} initialQuestion={askDraft.question}
+        onViewAnswer={passage => setAnswerRequest(previous => ({passage, id: (previous?.id ?? 0) + 1}))}
         initialIntent={askDraft.intent} followUp={askDraft.followUp} returnTarget={() => sheet === 'original'
           ? session.root.current?.querySelector<HTMLElement>('.reader-pdf-bar button') ?? null : chrome.collapsed ? session.scroller.current : askRef.current}/>
       <ReaderDisplaySheet open={sheet === 'display'} onClose={() => setSheet(null)} display={display.display} onChange={display.update}/>
@@ -558,6 +578,7 @@ export default function ReadingView(props: Props) {
         cancelLabel="Close" initialDetent={sheet === 'original' ? 'full' : 'half'}>
         {sheet === 'contents' ? contents : sheet === 'marks' ? <V8MarksPanel marks={marks} onVisit={() => setSheet(null)} onDismiss={() => setSheet(null)}/>
           : sheet === 'original' ? <>
+            {finding && <div className="reader-v8-pdf-find">{findControls}</div>}
             {marks.targetPassage && marks.targetPassage.page === page && page === renderedPdfPage &&
               <ReaderMarkPassage passage={marks.targetPassage}/>}
             {searchFocus && ['page', 'label'].includes(searchFocus.hit.kind) && searchFocus.hit.layer === 'original' &&

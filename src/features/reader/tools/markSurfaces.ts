@@ -237,7 +237,7 @@ export function revealMarkRange(range: Range) {
   for (let proof = element.closest('details'); proof; proof = proof.parentElement?.closest('details') ?? null) {
     proof.open = true;
   }
-  const scroller = element.closest<HTMLElement>('.reader-section-scroll, .reader-original-pane, dialog');
+  const scroller = element.closest<HTMLElement>('.reader-section-scroll, .reader-original-pane, .v8-sheet-body, dialog');
   if (scroller) {
     const bounds = range.getBoundingClientRect();
     scroller.scrollTop += bounds.top - scroller.getBoundingClientRect().top - scroller.clientHeight / 3;

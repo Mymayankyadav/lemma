@@ -16,6 +16,7 @@ type Props = PassageAnswerContext & {
   ask: PassageAsk;
   layer?: ReadingLayer;
   activePassage?: Passage | null;
+  answerRequest?: {passage: Passage; id: number} | null;
   onFollowUp: (passage: Passage) => void;
 };
 
@@ -24,10 +25,11 @@ const answerHighlightName = 'reader-v8-answer-passage';
 const marginGap = 12;
 const markerHeight = 48;
 
-export function MarginAnswers({ask, layer, activePassage, onFollowUp, ...context}: Props) {
+export function MarginAnswers({ask, layer, activePassage, answerRequest, onFollowUp, ...context}: Props) {
   const root = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLElement>(null);
   const marker = useRef<HTMLButtonElement>(null);
+  const handledRequest = useRef<number | undefined>(undefined);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const threads = useMemo(() => Array.from(ask.threads, ([key, {passage, turns}]) => ({
     key, passage, turns: turns.filter(turn => turn.state !== 'cancelled'),
@@ -43,6 +45,23 @@ export function MarginAnswers({ask, layer, activePassage, onFollowUp, ...context
   const close = () => setOpenKey(null);
   const edit = (change: Parameters<PassageAnswerContext['edit']>[0]) => {close(); context.edit(change);};
   const followUp = (passage: Passage) => {close(); onFollowUp(passage);};
+
+  useLayoutEffect(() => {
+    if (!answerRequest || handledRequest.current === answerRequest.id) return;
+    const key = passageKey(answerRequest.passage);
+    if (!located.some(thread => thread.key === key)) return;
+    handledRequest.current = answerRequest.id;
+    const control = Array.from(root.current?.querySelectorAll<HTMLButtonElement>('button[data-answer-key]') ?? [])
+      .find(element => element.dataset.answerKey === key);
+    if (control && !window.matchMedia('(min-width: 900px)').matches) {
+      marker.current = control;
+      control.scrollIntoView?.({block: 'center', inline: 'nearest'});
+      setOpenKey(key);
+    } else {
+      Array.from(column.current?.querySelectorAll<HTMLElement>('[data-answer-key]') ?? [])
+        .find(element => element.dataset.answerKey === key)?.scrollIntoView?.({block: 'center'});
+    }
+  }, [answerRequest, located]);
 
   useLayoutEffect(() => {
     const aside = column.current;
@@ -79,6 +98,7 @@ export function MarginAnswers({ask, layer, activePassage, onFollowUp, ...context
         const count = thread.turns.filter(turn => turn.answer !== null).length;
         const description = count === 0 ? 'Pending question' : `${count} passage ${count === 1 ? 'answer' : 'answers'}`;
         return <button key={thread.key} type="button" className="v8-control reader-v8-answer-marker"
+          data-answer-key={thread.key}
           style={{top}} aria-label={`${description}: ${thread.passage.anchor.exact}`} aria-haspopup="dialog"
           onClick={event => {
             marker.current = event.currentTarget;
@@ -89,7 +109,7 @@ export function MarginAnswers({ask, layer, activePassage, onFollowUp, ...context
       })}
     </div>
     <aside className="reader-v8-margin-column" ref={column} aria-label="Margin answers" hidden={!located.length}>
-      {located.map(thread => <section key={thread.key} className="reader-v8-margin-note">
+      {located.map(thread => <section key={thread.key} className="reader-v8-margin-note" data-answer-key={thread.key}>
         {answers(thread)}
       </section>)}
     </aside>

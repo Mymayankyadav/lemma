@@ -85,7 +85,13 @@
   .reader-v8 .reader-travel { grid-row: 3; grid-column: 2; }
   .reader-v8 .reader-v8-layers { padding-inline: 24px; }
   .reader-v8-tools { grid-template-columns: repeat(5, minmax(72px, 112px)); justify-content: center; }
+  .reader-v8[data-original-open] .reader-panes { grid-template-columns: minmax(180px, 20%) minmax(0, 1fr) minmax(260px, 36%); }
+  .reader-v8[data-original-open] .reader-v8-find-slot { grid-column: 2 / 4; }
+  .reader-v8 .reader-v8-original-pane { grid-column: 3; grid-row: 2 / 4; min-width: 0; overflow: auto; padding: 12px; }
+  .reader-v8-original-pane > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .reader-v8-original-pane .reader-v8-margin { margin-inline-end: 0; }
 }
+.reader-v8-pdf-find { position: sticky; top: -12px; z-index: 2; background: var(--v8-card); margin-bottom: 12px; }
 @media (prefers-reduced-motion: no-preference) {
   .reader-v8-header-content, .reader-v8-tools { transition: max-height 140ms ease, padding 140ms ease; }
 }

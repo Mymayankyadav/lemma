@@ -23,14 +23,19 @@ vi.mock('../../../src/features/reader/ask/readerApi', async original => ({
 vi.mock('../../../src/features/reader/tools/markStore', async original => ({
   ...await original<typeof import('../../../src/features/reader/tools/markStore')>(), listBookMarks: boundary.marks,
 }));
+vi.mock('../../../src/features/reader/tools/readerSearchApi', async original => ({
+  ...await original<typeof import('../../../src/features/reader/tools/readerSearchApi')>(), readerSearchOwner: () => null,
+}));
 vi.mock('../../../src/features/reader/read/PdfOriginal', async () => {
   const {useEffect, useRef} = await import('react');
   return {default: ({onReady, page}: {onReady: (frame: HTMLElement, page: number) => (() => void); page: number}) => {
     const frame = useRef<HTMLDivElement>(null);
     useEffect(() => onReady(frame.current!, page), [onReady, page]);
     return <><div className="reader-pdf-bar"><button type="button">Next page</button></div>
-      <div ref={frame} className="fixture-pdf-frame" data-reader-passage="original" data-reader-page={page}>
-        <p>A compact set has a finite subcover.</p>
+      <div ref={frame} className="fixture-pdf-frame reader-pdf-page">
+        <div className="textLayer" aria-label={`Selectable text for PDF page ${page}`} data-reader-passage="original" data-reader-page={page}>
+          <p>A compact set has a finite subcover.</p>
+        </div>
       </div></>;
   }};
 });
@@ -49,6 +54,7 @@ const sharing: ReadAlong = {
   stop: async () => {}, undo: async () => {}, retry: () => {},
 };
 let host: HTMLDivElement, root: Root, client: QueryClient;
+const rangeBounds = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect');
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -59,6 +65,7 @@ beforeEach(() => {
     showModal: {configurable: true, value: function (this: HTMLDialogElement) {this.open = true;}},
     close: {configurable: true, value: function (this: HTMLDialogElement) {this.open = false;}},
   });
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', {configurable: true, value: () => new DOMRect(0, 400, 80, 20)});
   boundary.v8 = true; boundary.wide = false;
   boundary.ask.mockReset().mockResolvedValue(1);
   localStorage.clear(); sessionStorage.clear(); publishAuth({id: 'owner'});
@@ -70,6 +77,8 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   client?.clear(); host?.remove(); publishAuth(null); document.getSelection()?.removeAllRanges();
   vi.restoreAllMocks(); vi.unstubAllGlobals();
+  if (rangeBounds) Object.defineProperty(Range.prototype, 'getBoundingClientRect', rangeBounds);
+  else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
 });
 
 async function render(overrides: Partial<ComponentProps<typeof ReadingView>> = {}) {
@@ -192,6 +201,40 @@ it('keeps the legacy controls and DOM when v8Look is off', async () => {
   expect(button('Visualise', actions)).toBeTruthy();
   expect(button('Note', actions)).toBeTruthy();
   expect(button('Card', actions)).toBeTruthy();
+});
+
+it.each([false, true])('opens a native PDF Find result while retaining Find on phone or beside the text (wide=%s)', async wide => {
+  boundary.wide = wide;
+  const hit = {id: 'native-hit', bookId: 'book', bookTitle: 'Book', sectionId: section.id, sectionTitle: section.title,
+    kind: 'page' as const, layer: 'original' as const, page: 2, quote: 'finite subcover', snippet: 'finite subcover', rank: 70};
+  await render({book: {...book, pdf: true, pageCount: 3}, page: 2, openPdf: true,
+    findSession: {query: 'finite subcover', scope: 'book', bookId: 'book', hitKey: 'native-hit'},
+    searchFocus: {hit, query: 'finite subcover'}});
+  await act(async () => {});
+  const pane = wide ? host.querySelector('.reader-v8-original-pane')! : host.querySelector('dialog[open]')!;
+  expect(pane.querySelector('.textLayer[data-reader-search-match]')).toBeTruthy();
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Find text"]')?.value).toBe('finite subcover');
+  expect(host.querySelector('.reader-section-scroll')).toBeTruthy();
+  if (wide) expect(host.querySelector('dialog[open]')).toBeNull();
+  else {
+    expect(pane.querySelector<HTMLElement>('.v8-sheet-body')!.scrollTop).toBeGreaterThan(0);
+    expect((pane as HTMLElement).scrollTop).toBe(0);
+  }
+});
+
+it('opens a non-modal wide PDF and synchronizes its viewport with the reading text', async () => {
+  boundary.wide = true;
+  await render({book: {...book, pdf: true, pageCount: 3}, page: 2});
+  await act(async () => button('Original page').click());
+  const text = scroller(), original = host.querySelector<HTMLElement>('.reader-v8-original-pane')!;
+  expect(original).toBeTruthy(); expect(host.querySelector('dialog[open]')).toBeNull();
+  Object.defineProperties(text, {scrollHeight: {configurable: true, value: 1000}, clientHeight: {configurable: true, value: 500}});
+  Object.defineProperties(original, {scrollHeight: {configurable: true, value: 2000}, clientHeight: {configurable: true, value: 500}});
+  await act(async () => {text.scrollTop = 250; text.dispatchEvent(new Event('scroll'));});
+  expect(original.scrollTop).toBe(750);
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Close original page"]')!.click());
+  expect(host.querySelector('.reader-v8-original-pane')).toBeNull();
+  expect(scroller()).toBe(text);
 });
 
 it('redirects legacy Ask URLs to the reading context, retaining the layer, page and anchor without sending', () => {

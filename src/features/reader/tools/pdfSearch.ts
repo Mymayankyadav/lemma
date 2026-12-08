@@ -92,7 +92,7 @@ export function searchPdfLabels(book: ReaderBook, query: string, pages: readonly
 
 /** Search selectable text one page at a time, without a canvas or OCR dependency. */
 export async function searchPdfDocument(
-  book: ReaderBook, query: string, task: PdfSearchTask, signal: AbortSignal, verify: () => void,
+  book: ReaderBook, query: string, task: PdfSearchTask, signal: AbortSignal, verify: () => void, occurrences = false,
 ): Promise<ReaderSearchHit[]> {
   let cancel: () => void;
   const aborted = new Promise<never>((_, reject) => {
@@ -134,11 +134,14 @@ export async function searchPdfDocument(
         }
         if (!found) continue;
         const {text, match} = found;
-        const start = Math.max(0, match.start - 100), end = Math.min(text.length, match.end + 220);
-        hits.push({id: String(number), bookId: book.id, bookTitle: book.title,
-          sectionId: section.id, sectionTitle: section.title, layer: 'original', kind: 'page', page: number,
-          snippet: (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : ''),
-          quote: text.slice(match.start, match.end), rank: 70});
+        for (const [occurrence, span] of (occurrences ? searchSpans(text, query) : [match]).entries()) {
+          const start = Math.max(0, span.start - 100), end = Math.min(text.length, span.end + 220);
+          hits.push({id: occurrences ? `pdf-find:${number}:${occurrence}` : String(number), bookId: book.id, bookTitle: book.title,
+            sectionId: section.id, sectionTitle: section.title, layer: 'original', kind: 'page', page: number,
+            ...(occurrences ? {occurrence} : {}),
+            snippet: (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : ''),
+            quote: text.slice(span.start, span.end), rank: 70});
+        }
       } finally {page.cleanup();}
     }
     check();
