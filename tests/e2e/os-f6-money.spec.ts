@@ -141,7 +141,7 @@ test('OS-L53 Log money opens from Money and Capture, saves, and offers Undo', as
   }, demoMoneyStorage);
   await expect.poll(async () => (await savedEntries()).map(row => row.status)).toEqual(['posted']);
   await expect.poll(async () => (await savedEntries())[0]?.valueOn).toBe('2026-11-28');
-  await page.getByRole('button', {name: 'Undo', exact: true}).click();
+  await page.locator('.v8-snackbar').getByRole('button', {name: 'Undo', exact: true}).click();
   await expect.poll(async () => (await savedEntries()).filter(row => row.status === 'posted')).toEqual([]);
 });
 
@@ -258,7 +258,7 @@ test('OS-L54 Entries row menu and swipe actions open editors and offer Delete Un
   await swipe();
   await actions.getByRole('button', {name: 'Delete'}).click();
   await expect(row).toHaveCount(0);
-  await page.getByRole('button', {name: 'Undo', exact: true}).click();
+  await page.locator('.v8-snackbar').getByRole('button', {name: 'Undo', exact: true}).click();
   await expect(row).toBeVisible();
 });
 
@@ -302,6 +302,14 @@ for (const viewport of captureViewports) for (const mode of modes) {
       await expect(dialog.getByRole('button', {name: 'Reject', exact: true})).toBeVisible();
       await expect(dialog).toContainText(/safe to spend after this/i);
       await capture(page, testInfo, 'money-review-sheet');
+      await page.keyboard.press('Escape');
+      await moneyPage(page).getByRole('button', {name: 'Show amounts', exact: true}).click();
+      await page.getByRole('button', {name: /Weekend reserve/}).click();
+      const proposal = page.getByRole('dialog', {name: 'Weekend reserve'});
+      await expect(proposal.getByRole('button', {name: 'Reject', exact: true})).toBeVisible();
+      await proposal.getByRole('button', {name: 'Edit', exact: true}).click();
+      await expect(page.getByRole('dialog', {name: 'Edit entry'}).getByLabel('Amount (₹)', {exact: true})).toBeVisible();
+      await capture(page, testInfo, 'money-proposal-edit');
     });
 
     test('Log sheet', async ({page}, testInfo) => {

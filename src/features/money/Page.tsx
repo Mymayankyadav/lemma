@@ -95,7 +95,7 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
       </>}
     </>}/>}
     {!v8 && <h1 className="v7-sr-only" tabIndex={-1}>{title}</h1>}
-    {v8 && snapshot && <PendingMoneyChanges/>}
+    {v8 && snapshot && <PendingMoneyChanges snapshot={snapshot}/>}
     {children}
     {more && <Sheet open title="Money options" onClose={() => setMore(false)} className="money-sheet">
       <div className="v7-card money-list" onClick={event => { if ((event.target as HTMLElement).closest('a')) setMore(false); }}>

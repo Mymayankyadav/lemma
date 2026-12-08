@@ -21,6 +21,7 @@ import { formText, MoneyAmountField, MoneyChoice, MoneyDateChoices, MoneyTaskAct
 import { moneyClock, moneyDate, moneyText, moneyViewDate, parseRupees } from './format';
 import { ForecastCeiling } from './ForecastCeiling';
 import { monthRange } from './entryLedgerModel';
+import { readCompleteReviewClassification, replacementClassification } from './reviewClassification';
 
 export const categoryName = (snapshot: MoneySnapshot, id: string | null) => snapshot.categories.find(row => row.id === id)?.label ?? 'Uncategorised';
 export const kindNames: Record<Entry['kind'], string> = { expense: 'Spent', income: 'Received', transfer: 'Transfer', opening: 'Opening balance', reversal: 'Reversal' };
@@ -414,7 +415,21 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
     const reasonText = formText(fields, 'reasonText');
     if (type === 'Transfer' && !transferTarget) { action.setError('Choose a different destination account.'); return; }
     if (replace && !reasonText) { action.setError('Enter a reason for the replacement.'); return; }
-    const retainedSplits = sheet && replace && replace.amountMinor === raw.amountMinor && replace.categoryId === raw.categoryId ? replace.splits : null;
+    const generation = authGeneration();
+    let retainedSplits: Record<string, unknown>[] | null = sheet && replace && replace.amountMinor === raw.amountMinor && replace.categoryId === raw.categoryId ? replace.splits : null;
+    if (sheet && replace && snapshot.mode === 'live') {
+      submitting.current = true;
+      try {
+        const classification = await readCompleteReviewClassification(replace);
+        retainedSplits = replacementClassification(classification, replace, { amountMinor: raw.amountMinor,
+          categoryId: raw.categoryId, ...(typedNote !== null ? {noteText: raw.noteText} : {}) });
+      } catch (error) {
+        submitting.current = false;
+        if (generation === authGeneration()) action.setError(error instanceof Error ? error.message : 'Could not load the complete entry.');
+        return;
+      }
+      if (generation !== authGeneration()) { submitting.current = false; return; }
+    }
     const replacement = retainedSplits?.length ? { ...raw, categoryId: snapshot.mode === 'live' ? null : raw.categoryId, splits: retainedSplits } : raw;
     const draft = replace ? makeMoneyCommand('money_entries', 'replace', { ...replacement, reasonText }, replace.id, replace.version)
       : type === 'Transfer' ? makeMoneyCommand('money_entries', 'create_transfer', { fromAccountId: accountId, toAccountId: transferTarget, amountMinor: input, valueOn, noteText: raw.noteText })
@@ -422,7 +437,6 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
     const patch = JSON.stringify([draft.operation, draft.expectedVersion, draft.patch]);
     const command = attempt.current?.patch === patch ? attempt.current.command : draft;
     attempt.current = { patch, command };
-    const generation = authGeneration();
     const canQueue = snapshot.mode === 'live' && canQueueMoneyCommand(command);
     submitting.current = true;
     const showEntryMonth = () => {

@@ -11,8 +11,7 @@ import { ListRow, useSnackbar } from '../../ui/v8';
 import { Amount, MoneyEmpty, MoneyLink, MoneySection, PrivateText } from './components';
 import { groupBillCommitments } from './commitmentsPresentation';
 import { moneyDate, moneyViewDate } from './format';
-import { reviewUndoMs } from './reviewQueueModel';
-import { cancelPendingMoneyChange, stageMoneyChange, usePendingMoneyChanges } from './pendingMoneyChanges';
+import { announcePendingMoneyChange, stageMoneyChange, usePendingMoneyChanges } from './pendingMoneyChanges';
 import { SupplyRowGesture } from './SupplyRowGesture';
 import './v8-commitments.css';
 
@@ -59,10 +58,7 @@ export function useBillActions(snapshot: MoneySnapshot) {
       message: 'Commitment change saved on this device.' }).then(staged => {
       finish();
       if (!current()) return;
-      show({ message: operation === 'skip' ? 'Commitment skipped' : row.kind === 'income' ? 'Income marked received' : 'Marked paid',
-        durationMs: reviewUndoMs, action: { label: 'Undo', onClick: async () => {
-          if (current()) await cancelPendingMoneyChange(staged.id);
-        } } });
+      announcePendingMoneyChange(staged, show, 'Commitment change saved on this device.', current);
     }).catch(() => {
       finish();
       if (current()) show({ message: 'Could not save this commitment. Try again.' });
@@ -80,7 +76,7 @@ export function BillsOverview({ snapshot, series, actions, edit, openSeries, cre
   const { pending, disabled, change } = actions;
   const rows = pending ? snapshot.obligations.map(row => row.id === pending.id && row.version === pending.version
     ? { ...row, status: pending.status } : row) : snapshot.obligations;
-  const { needs, other, through, inMinor, outMinor } = groupBillCommitments(rows, today, series);
+  const { needs, other, through, inMinor, outMinor } = groupBillCommitments(rows, today, series, snapshot.mode);
 
   function listRow(row: Obligation, needsAttention = false) {
     const scheduled = row.status === 'scheduled';

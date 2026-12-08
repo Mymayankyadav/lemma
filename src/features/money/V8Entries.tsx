@@ -16,8 +16,7 @@ import {entrySearchFilters} from './entrySearchAdapter';
 import {formText, MoneyDateChoices, SelectField, shiftMoneyDay} from './forms';
 import {moneyDate, moneyViewDate} from './format';
 import {OfflineEntries} from './OfflineEntries';
-import {reviewUndoMs} from './reviewQueueModel';
-import {cancelPendingMoneyChange, pendingMoneyScope, stageMoneyChange, usePendingMoneyChanges} from './pendingMoneyChanges';
+import {announcePendingMoneyChange, pendingMoneyScope, stageMoneyChange, usePendingMoneyChanges} from './pendingMoneyChanges';
 import {categoryName, EntryRow, grades, kindNames, LogSpend, periodLabel, SplitEditor} from './Spend';
 import './v8-entries.css';
 
@@ -173,9 +172,7 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
     void stageMoneyChange({commands: [command], kind: 'entry', refs: [`entry:${row.id}:${row.version}`],
       message: 'Entry deletion saved on this device.'}).then(staged => {
       restore(); // The durable record now owns optimistic hiding, including after a reload.
-      if (current()) show({message: 'Entry deleted', durationMs: reviewUndoMs, action: {label: 'Undo', onClick: async () => {
-        if (current() && await cancelPendingMoneyChange(staged.id)) restore();
-      }}});
+      if (current()) announcePendingMoneyChange(staged, show, 'Entry deletion saved on this device.', current);
     }).catch(() => {
       restore();
       if (current()) show({message: 'Could not delete the entry. Try again.'});

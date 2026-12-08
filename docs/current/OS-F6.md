@@ -23,8 +23,10 @@ All product changes use `v8Look` (default off, enabled by Beta testing in OS-L50
 - `npm run contracts:gen`: passed; generated files unchanged.
 - `npm run typecheck`: passed.
 - `npm run build`: passed, including PWA release artifact and asset lint checks.
-- `npx vitest run tests/unit/money tests/unit/v7/n302-capture-menu.test.tsx tests/unit/v7/os-l53-capture-menu.test.tsx tests/unit/v7/search-privacy.test.tsx`: **44 files, 345 tests passed**.
-- `PGLITE_MODULE=<scratch PGlite module> node tests/mcp/money-ledger.mjs`: passed, including full classification Undo restoration of split notes/tags.
+- `npx vitest run tests/unit/money tests/unit/v7/n302-capture-menu.test.tsx tests/unit/v7/os-l53-capture-menu.test.tsx tests/unit/v7/search-privacy.test.tsx`: **47 files, 365 tests passed** after the round-two corrections.
+- `node scripts/ci/lint.mjs`: **3,297 files passed**.
+- `PGLITE_MODULE=<scratch PGlite module> node tests/mcp/money-ledger.mjs`: passed, including full classification Undo restoration and edited replacement preservation of split notes/tags.
+- `PGLITE_MODULE=<scratch PGlite module> node tests/mcp/money-interactions.mjs`: passed, including the real proposal conflict guard, one-effect idempotency, and final approval failure retaining the pending replacement.
 - Chromium: retired redirects; actual Log Save/Undo from Overview/Capture; Money click/Ctrl+K search scope; every canonical product-copy case; Entries local search/chips; Edit/Split/swipe/Delete Undo; and the synthetic signed-in Kite basket render all pass. Initial phone overview/review/Log captures pass. The complete responsive matrix plus five unchanged flag-off Money suites passed: **177 browser tests** on the first review head. The reviewed fixes are being rerun before completion.
 - The standard Chromium download failed with HTTP 403. A separate scratch-only Chromium 158 executable runs Playwright successfully. No repository dependency or test assertion was changed to accommodate it. Synthetic native fixtures render Kite without sending a payment/order command.
 
@@ -34,8 +36,10 @@ Round 1: fresh reviewer on `e6263887c3bca1e5b2542f04fbec4d48ab913b09` against ma
 
 Fixes use existing audited commands only. The review regression suite and persistent-action suite cover approval evidence/masking, ordinary Edit saving, no false draft approval, complete split preservation, reservation impact, recurring dedup, reload, remaining Undo, retry idempotency and owner isolation. The SQL forward classification and inverse both preserve split notes/tags. The live browser regression verifies non-extractable encryption and one original command after reload; native payee and Log-origin browser regressions cover navigation. Focused unit verification: **5 files / 32 tests passed**. A second fresh reviewer follows the fix push.
 
+Round 2: a new independent reviewer examined `f3521c5a04e8ad2143adec395d50cce6b6619e29` against the same main. Eleven findings were reported. Ten are corrected with regressions: suggestion approval evidence; proposal/suggestion collision; supported nested proposal editors; concurrent proposal edit ordering and recoverable partial failure; Reject on posted review items; live replacement split metadata; live envelope Allowance; duplicate seeded Salary; uncategorised Wishlist hard-rule handling; and the ambiguous browser Undo selector. The remaining finding's misleading completion notice and focused expired Undo are corrected: notices say saved on this device and actions expire at their durable deadline. Its strict immediate-server-write requirement remains the API gap below. The final fresh review will inspect the complete new diff.
+
 ### Status
 
-The full bundle is implemented; reviewed fixes and final verification are in progress. Remaining API constraints are documented in OS-L53/54: terminal decisions and bills are durably accepted locally before their five-second Undo expiry, and source-pending bank facts cannot be posted/discarded by the current command API. No unsupported command or out-of-scope backend change is used. The stacked base remains unmerged at the latest check, so the PR has no `ready` label or Ready comment.
+Both members are implemented in this one PR; final independent review and the frozen production-build browser matrix remain in progress. **Exact open Done gap:** terminal decisions and bills are durably accepted locally, then written after their five-second Undo expiry. The current APIs have no inverse that can satisfy both an immediate server write and exact Undo. Source-pending bank facts also cannot be posted/discarded by the available commands. These limitations require a Control decision or backend work outside the task scope; no unsupported command, hidden double debit or out-of-scope backend change is used. The stacked base remains unmerged at the latest check, so the PR has no `ready` label or Ready comment.
 
 Waiting for base: #2058

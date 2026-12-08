@@ -48,6 +48,12 @@ it('merges every queue source once and replaces duplicate versions and uncategor
   expect(queue[0].row.version).toBe(2);
   expect(queue[2].row.version).toBe(2);
   expect(mergeReviewQueue(snapshot, [suggestion], false).some(item => item.type === 'investment')).toBe(false);
+  const collision = {...suggestion, refId: categorisedByProposal.id, meta: {categoryId: snapshot.categories[0].id}};
+  const merged = mergeReviewQueue(snapshot, [collision], false);
+  expect(merged.filter(item => item.type === 'proposal')).toHaveLength(1);
+  expect(merged.some(item => item.type === 'suggestion' && item.row.refId === categorisedByProposal.id)).toBe(false);
+  snapshot.proposals = snapshot.proposals.map(row => ({...row, status: 'rejected'}));
+  expect(mergeReviewQueue(snapshot, [collision], false).some(item => item.type === 'suggestion' && item.row.refId === categorisedByProposal.id)).toBe(true);
 });
 
 it('computes the safe-to-spend impact from the existing cash and reserve projections', () => {

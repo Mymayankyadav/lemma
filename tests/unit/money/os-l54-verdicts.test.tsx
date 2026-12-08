@@ -66,6 +66,18 @@ it('uses the existing missing-price reason for a shopping item until it has a cu
   expect(shoppingVerdict({ ...snapshot, watermark: 'newer' }, 'Oats')).toEqual({ choice: 'wait', reason: missing.reason });
 });
 
+it('matches the live unresolved-category block before offering Buy for a wishlist item without a proof', () => {
+  const snapshot = moneyScreenFixture(); snapshot.mode = 'live'; snapshot.decisions = [];
+  snapshot.envelopes[0].hard = true;
+  const item = {...snapshot.wishlist[0], status: 'ready' as const};
+  const expected = evaluatePurchase({amountMinor: item.amountMinor, safeToSpendMinor: snapshot.safeToSpend!.value,
+    blocked: true, blockReason: 'An owner spending rule blocks this option. Check the category and limit.'});
+  expect(wishlistVerdict(snapshot, item)).toEqual({choice: 'skip', reason: expected.reason});
+  snapshot.envelopes = [];
+  snapshot.policies.push({...snapshot.policies[0], id: moneyId(6120), kind: 'category_cap', categoryId: snapshot.categories[0].id, limitMinor: 10000});
+  expect(wishlistVerdict(snapshot, item)).toEqual({choice: 'skip', reason: expected.reason});
+});
+
 it('renders the four verdict layouts and Check price slots behind v8Look and masks the actual amounts', () => {
   const snapshot = moneyScreenFixture();
   snapshot.decisions[0].summary = 'Fits with ₹1,234.56 left in your allowance.';

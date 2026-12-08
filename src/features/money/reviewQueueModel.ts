@@ -28,11 +28,13 @@ export function mergeReviewQueue(snapshot: MoneySnapshot, suggestions: readonly 
   const suggestedEntries = new Set(suggestions.filter(row => row.kind === 'category_uncertain').map(row => row.refId));
   const proposals = snapshot.proposals.filter(row => row.status === 'pending');
   const proposedEntries = new Set(proposals.flatMap(proposalEntryNos));
+  const entryNumbers = new Map(snapshot.entries.map(row => [row.id, Number(reviewObject(row).entryNo)]));
   const today = moneyViewDate(snapshot);
   const items: ReviewQueueItem[] = [
     ...proposals.map(row => ({ type: 'proposal' as const, row })),
     ...(invest ? (snapshot.investPlans ?? []).filter(row => row.status === 'proposed').map(row => ({ type: 'investment' as const, row })) : []),
-    ...suggestions.map(row => ({ type: 'suggestion' as const, row })),
+    ...suggestions.filter(row => row.kind !== 'category_uncertain' || !proposedEntries.has(entryNumbers.get(row.refId)!))
+      .map(row => ({ type: 'suggestion' as const, row })),
     ...snapshot.entries.filter(row => row.status === 'draft' || (
       row.status === 'posted' && row.kind === 'expense' && (!row.categoryId || uncategorised.has(row.categoryId)) &&
       !suggestedEntries.has(row.id) && !proposedEntries.has(Number(reviewObject(row).entryNo))
@@ -130,7 +132,7 @@ export function makeReviewChange(item: ReviewQueueItem, snapshot: MoneySnapshot,
     case 'proposal':
       if (approve && (item.row.snapshotHash !== snapshot.watermark || !(Date.parse(item.row.expiresAt) > Date.now()))) return null;
       if (approve && edits?.proposalPatch) {
-        const commands = editedProposalCommands(item.row, reviewObject(edits.proposalPatch));
+        const commands = editedProposalCommands(item.row, reviewObject(edits.proposalPatch), snapshot.mode);
         return commands ? { command: commands[0], followUp: commands.slice(1) } : null;
       }
       return { command: commandFor(item.row, 'money_proposals', decision, edits) };

@@ -3,14 +3,17 @@ import { authGeneration } from '../../data/authBoundary';
 import { getDemoProfile, getMode } from '../../data/mode';
 import { getMoneyApi } from '../../data/money';
 import type { MoneyCommand } from '../../data/money/contract';
+import { makeMoneyCommand } from '../../data/money/value';
 import { moneyOutboxBinding } from '../../data/money/outbox';
 import { isFlagOn } from '../../flags';
+import type { SnackbarMessage } from '../../ui/v8/Snackbar';
 
 const prefix = 'lemma.money.pending-change.';
 const database = 'lemma-money-pending-changes';
 export type PendingMoneyChange = {
   id: string; scope: string; kind: 'review' | 'bill' | 'entry'; refs: string[];
   commands: MoneyCommand[]; deadline: number; message: string;
+  completedCommands?: number;
   status: 'waiting' | 'sending' | 'retry' | 'conflict';
 };
 type Sealed = { id: string; scope: string; key: CryptoKey; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
@@ -143,6 +146,20 @@ export async function cancelPendingMoneyChange(id: string) {
   return true;
 }
 
+export function announcePendingMoneyChange(row: PendingMoneyChange, show: (notice: SnackbarMessage) => () => boolean,
+  message: string, current: () => boolean) {
+  const remaining = Math.max(0, row.deadline - Date.now());
+  const dismiss = show({message, durationMs: remaining, action: {label: 'Undo', onClick: () => {
+    if (!current()) return;
+    void cancelPendingMoneyChange(row.id).then(undone => {
+      if (!undone && current()) show({message: 'The five-second Undo window has ended.'});
+    }).catch(() => { if (current()) show({message: 'Could not undo this change. Try again.'}); });
+  }}});
+  // Snackbar accessibility pauses its visual timer on focus/hover. This action
+  // has a real persisted deadline, so never leave an expired Undo actionable.
+  setTimeout(dismiss, remaining);
+}
+
 export async function sendPendingMoneyChange(id: string) {
   const row = changes.get(id), generation = authGeneration();
   if (!row || row.scope !== pendingMoneyScope() || row.status === 'sending') return;
@@ -156,7 +173,8 @@ export async function sendPendingMoneyChange(id: string) {
     emit();
     if (!current()) return;
     const api = getMoneyApi();
-    for (const command of row.commands) {
+    for (let index = row.completedCommands ?? 0; index < row.commands.length; index++) {
+      const command = row.commands[index];
       if (!current()) return;
       const receipt = await api.command(command);
       if (!current()) return;
@@ -167,6 +185,8 @@ export async function sendPendingMoneyChange(id: string) {
         window.dispatchEvent(new Event('lemma:money-changed'));
         return;
       }
+      row.completedCommands = index + 1;
+      await save(row);
     }
     await erase(row);
     changes.delete(id);
@@ -182,10 +202,48 @@ export async function sendPendingMoneyChange(id: string) {
   }
 }
 
+/** A resolved original must never cause the user's edited values to disappear.
+ * Transient failures replay the same operation. Definitive failures retain an
+ * editable draft, or the server's pending replacement, for an explicit retry. */
+export function pendingMoneyEdit(row: PendingMoneyChange) {
+  const command = row.commands[row.completedCommands ?? 0];
+  if (row.kind !== 'review' || row.status !== 'conflict' || !row.completedCommands || !command ||
+    command.resource === 'money_proposals' && command.operation !== 'create') return null;
+  const source = command.resource === 'money_proposals' ? command.patch.payload : command.patch;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return null;
+  return Object.fromEntries(Object.entries(source).filter(([key]) => !['expectedVersion', 'reconciliationId', 'seriesId'].includes(key)));
+}
+
+export function pendingReplacementId(row: PendingMoneyChange) {
+  const command = row.commands[row.completedCommands ?? 0];
+  return row.status === 'conflict' && (row.completedCommands ?? 0) >= 2 && command?.resource === 'money_proposals' &&
+    command.operation === 'approve' ? command.target.id : null;
+}
+
+export async function retryPendingMoneyEdit(id: string, values: Record<string, unknown>) {
+  const row = changes.get(id), generation = authGeneration();
+  if (!row || row.scope !== pendingMoneyScope()) throw new Error('Money account changed');
+  const original = pendingMoneyEdit(row);
+  if (!original || Object.keys(values).some(key => !(key in original))) throw new Error('Review this change again');
+  const index = row.completedCommands!, command = row.commands[index];
+  const target = command.operation === 'create' ? crypto.randomUUID() : command.target.id;
+  const patch = command.resource === 'money_proposals'
+    ? {...command.patch, payload: {...command.patch.payload as Record<string, unknown>, ...values}} : {...command.patch, ...values};
+  const next: PendingMoneyChange = {...row, commands: [...row.commands.slice(0, index),
+    makeMoneyCommand(command.resource, command.operation, patch, target, command.expectedVersion),
+    ...row.commands.slice(index + 1).map(value => makeMoneyCommand(value.resource, value.operation, value.patch,
+      value.target.id === command.target.id ? target : value.target.id, value.expectedVersion))], status: 'waiting', deadline: Date.now()};
+  await save(next);
+  if (row.scope !== pendingMoneyScope() || generation !== authGeneration()) throw new Error('Money account changed');
+  changes.set(id, next);
+  schedule(next);
+  emit();
+}
+
 /** A definitive conflict leaves the original item visible for a fresh review. */
 export async function dismissPendingMoneyConflict(id: string) {
   const row = changes.get(id);
-  if (!row || row.scope !== pendingMoneyScope() || row.status !== 'conflict') return;
+  if (!row || row.scope !== pendingMoneyScope() || row.status !== 'conflict' || pendingMoneyEdit(row)) return;
   await erase(row);
   changes.delete(id);
   emit();

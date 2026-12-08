@@ -30,4 +30,6 @@ Targeted Entries/privacy, Bills/Budgets, verdict and handoff unit tests pass. Th
 
 ### Status
 
-The optional parser and Check price integration follow the spec's explicit unmerged-dependency behavior. Round 1 added durable Delete/Mark paid recovery and fixed recurring week totals. The current Bill API exposes no transition from paid/skipped back to scheduled: its intent is saved immediately on the device, and the exact versioned command is sent after Undo expires. Full-bundle verification and fresh independent review continue; the stacked-base Ready rule remains in force.
+The optional parser and Check price integration follow the spec's explicit unmerged-dependency behavior. Round 1 added durable Delete/Mark paid recovery and fixed recurring week totals. Round 2 reads complete owner-scoped classification metadata before replacing an edited live entry, preserving all split notes/tags; a multi-part classification cannot be silently collapsed by an amount/category change. Unit UI and actual ledger SQL regressions verify the saved replacement. Bills now respect the existing monthly date anchors and count the shipped demo's legacy unlinked salary occurrence once, while retaining separate identically named live obligations. Both cases have regressions.
+
+The current Bill API exposes no transition from paid/skipped back to scheduled: its intent is saved immediately on the device, and the exact versioned command is sent after Undo expires. Full-bundle verification and fresh independent review continue; the stacked-base Ready rule remains in force.

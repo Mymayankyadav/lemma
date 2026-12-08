@@ -4,7 +4,6 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
-import { pacedAllowance } from '../../../supabase/functions/_shared/money/forecast';
 import { buildMoneyPersona } from '../../../src/data/money/persona';
 import { moneyFact } from '../../../src/data/money/value';
 import { AnswerOverview } from '../../../src/features/money/AnswerOverview';
@@ -22,27 +21,41 @@ function renderAnswer(client: QueryClient, snapshot = buildMoneyPersona(), hidde
 }
 
 describe('OS-L53 answer-first Money overview', () => {
-  it('uses the existing forecast, balance and paced allowance at every saved confidence', () => {
+  it('uses the existing forecast, balance and budget allowance at every saved confidence', () => {
     for (const certainty of [90, 95, 99] as const) {
       const snapshot = buildMoneyPersona();
       snapshot.settings.certainty = certainty;
       const amount = snapshot.forecast!.safeToSpend.find(bound => bound.certainty === certainty)!.amountMinor;
       const forecast = chartFromSnapshot(snapshot)!;
-      const allowance = pacedAllowance(amount, forecast.points[0].date, forecast.points.at(-1)!.date);
       snapshot.safeToSpend = moneyFact(amount, snapshot.asOf, 'estimated');
-      snapshot.todayAllowance = moneyFact(allowance, snapshot.asOf, 'estimated');
 
       const strip = moneyOverviewFigures(snapshot);
       expect(strip.balanceMinor).toBe(snapshot.availableNow.value);
       expect(strip.reserveMinor).toBe(forecast.reserveMinor);
       expect(strip.safeToSpendMinor).toBe(reserveDecision(snapshot, certainty, amount)?.decision.amountMinor);
       expect(strip.safeToSpendMinor).toBe(amount);
-      expect(strip.allowanceMinor).toBe(allowance);
+      expect(strip.allowanceMinor).toBe(snapshot.envelopes.reduce((sum, row) => sum + row.budgetMinor, 0));
       expect(strip.horizonOn).toBe(forecast.points.at(-1)!.date);
 
       snapshot.envelopes = [];
       expect(moneyOverviewFigures(snapshot).allowanceMinor).toBeUndefined();
     }
+  });
+
+  it('renders live category envelope allowance without the demo-only paced cash field', () => {
+    const snapshot = buildMoneyPersona();
+    snapshot.mode = 'live';
+    delete snapshot.todayAllowance;
+    snapshot.envelopes = [{...snapshot.envelopes[0], period: 'month', budgetMinor: 235000, spentMinor: 89000},
+      {...snapshot.envelopes[0], id: 'another', period: '2026-10', budgetMinor: 999000, spentMinor: 0}];
+    const strip = moneyOverviewFigures(snapshot);
+    expect(strip.allowanceMinor).toBe(235000);
+    expect(strip.safeToSpendMinor).toBe(snapshot.safeToSpend!.value);
+    const page = new DOMParser().parseFromString(renderToStaticMarkup(renderAnswer(new QueryClient(), snapshot)), 'text/html');
+    const allowance = [...page.querySelectorAll('dt')].find(row => row.textContent === 'Allowance')!.parentElement!;
+    expect(allowance.textContent).toContain('₹2,350');
+    expect(allowance.textContent).toContain('Budgeted');
+    expect(allowance.textContent).not.toContain('Today');
   });
 
   it('keeps the conservative figure and upcoming items when there is no current chart', () => {

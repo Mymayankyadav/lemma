@@ -28,18 +28,26 @@ function currentPurchase(snapshot: MoneySnapshot, title: string, amountMinor?: n
 function evaluateListPurchase(snapshot: MoneySnapshot, amountMinor: number | null, checkDays = 0): MoneyVerdict {
   const today = moneyViewDate(snapshot);
   const policies = snapshot.policies.filter(policy => policy.enabled && policy.categoryId === null);
-  const cap = Math.min(...policies.filter(rule => rule.kind === 'purchase_cap' && rule.effect === 'block')
-    .flatMap(rule => rule.limitMinor == null ? [] : [rule.limitMinor]));
+  const cap = Math.min(...policies.filter(rule => ['purchase_cap', 'category_cap', 'reserve'].includes(rule.kind) && rule.effect === 'block')
+    .flatMap(rule => rule.limitMinor == null ? [] : rule.kind === 'reserve' ?
+      snapshot.availableNow.value == null ? [] : [snapshot.availableNow.value - rule.limitMinor] : [rule.limitMinor]));
   const envelopes = snapshot.envelopes.filter(row => row.categoryId === null && withinEnvelope(row.period, today, today));
   const remaining = (row: typeof envelopes[number]) => row.budgetMinor - row.spentMinor;
   const envelope = envelopes.sort((a, b) => Number(b.hard) - Number(a.hard) || remaining(a) - remaining(b))[0];
   const available = snapshot.safeToSpend;
+  // Match evaluation_context's unresolved-category guard before asking the
+  // existing evaluator for a verdict. A list item has no category input.
+  const categoryBlocked = snapshot.envelopes.some(row => row.categoryId !== null && row.hard) ||
+    snapshot.policies.some(rule => rule.enabled && rule.categoryId !== null && rule.effect === 'block');
+  const blocked = categoryBlocked || amountMinor != null && amountMinor > cap ||
+    policies.some(rule => rule.kind === 'cooldown' && rule.effect === 'block' && (rule.days ?? 0) > 0);
   const result = evaluatePurchase({
     amountMinor,
     safeToSpendMinor: available?.value == null || available.grade === 'missing' || available.grade === 'stale' ? null : Math.min(available.value, cap),
     envelopeRemainingMinor: envelope ? remaining(envelope) : undefined,
     envelopeHard: envelope?.hard,
-    blocked: amountMinor != null && amountMinor > cap,
+    blocked,
+    blockReason: blocked ? 'An owner spending rule blocks this option. Check the category and limit.' : undefined,
     waitingDays: policies.reduce((days, rule) => rule.kind === 'cooldown' ? Math.max(days, rule.days ?? 0) : days, checkDays),
   });
   return { choice: labels[result.verdict], reason: result.reason };

@@ -45,8 +45,8 @@ export function AnswerOverview({ snapshot, invest, supplies, proposals, reviewCo
       <div className="money-answer-ceiling"><dt>Safe to spend</dt><dd><ForecastCeiling minor={safeToSpendMinor}/></dd>
         {horizonOn && <dd className="money-answer-context">Through {moneyDate(horizonOn)}</dd>}
       </div>
-      {allowanceMinor !== undefined && <div><dt>Allowance</dt><dd><ForecastCeiling minor={allowanceMinor} daily/></dd>
-        {allowanceMinor != null && <dd className="money-answer-context">Today</dd>}
+      {allowanceMinor !== undefined && <div><dt>Allowance</dt><dd><Amount minor={allowanceMinor}/></dd>
+        {allowanceMinor != null && <dd className="money-answer-context">Budgeted</dd>}
       </div>}
     </dl>
     {dailyMinor !== undefined && allowanceMinor === undefined && <p className="money-answer-daily money-meta">

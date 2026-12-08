@@ -4,12 +4,17 @@ import { makeMoneyCommand } from '../../data/money/value';
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const resources = new Set<MoneyResource>(['money_entries', 'money_policies', 'money_envelopes', 'invest_goals',
   'money_reservations', 'money_wishlist', 'supply_items', 'supply_list_items', 'money_series', 'invest_targets', 'invest_plans']);
-const kinds: Record<string, MoneyResource> = { rule: 'money_policies', envelope: 'money_envelopes', goal: 'invest_goals',
-  targets: 'invest_targets', plan: 'invest_plans', supply_item: 'supply_items', series_confirm: 'money_series' };
+const liveKinds = new Set(['rule', 'envelope', 'goal', 'targets', 'plan', 'supply_item', 'series_confirm', 'reconcile_explain', 'merge_counterparty']);
 
 export function proposalEditorSeed(proposal: MoneyProposal) {
   const source = proposal.patch;
-  const resource = (source.resource ?? kinds[proposal.kind]) as MoneyResource;
+  if (liveKinds.has(proposal.kind) && !source.resource) {
+    const values = { ...object(proposal.kind === 'series_confirm' ? source.edits : source) };
+    delete values.expectedVersion;
+    delete values.reconciliationId;
+    return { values, replacement: true as const };
+  }
+  const resource = source.resource as MoneyResource;
   if (!resources.has(resource)) return null;
   const operation = typeof source.operation === 'string' ? source.operation : proposal.kind === 'targets' ? 'set' :
     proposal.kind === 'series_confirm' ? 'confirm' : 'create';
@@ -25,7 +30,7 @@ export function proposalEditorSeed(proposal: MoneyProposal) {
   if (proposal.kind === 'goal' && 'name' in values) { values.label = values.name; delete values.name; }
   if (proposal.kind === 'supply_item' && 'nameText' in values) { values.label = values.nameText; delete values.nameText; }
   const target = object(source.target);
-  return { resource, operation, values, id: typeof target.id === 'string' ? target.id :
+  return { resource, operation, values, replacement: false as const, id: typeof target.id === 'string' ? target.id :
     proposal.kind === 'series_confirm' && typeof source.seriesId === 'string' ? source.seriesId : undefined,
   version: typeof source.expectedVersion === 'number' ? source.expectedVersion : 0 };
 }
@@ -35,12 +40,19 @@ export const proposalFieldLabel = (key: string) => ({ amountMinor: 'Amount (₹)
   dueOn: 'Due date', nextOn: 'Next date', checkOn: 'Check date', targetOn: 'Target date', valueOn: 'Date', noteText: 'Note', merchantText: 'Merchant',
 }[key] ?? key.replace(/([A-Z])/g, ' $1').replace(/^./, letter => letter.toUpperCase()));
 
-export function editedProposalCommands(proposal: MoneyProposal, values: Record<string, unknown>): MoneyCommand[] | null {
+export function editedProposalCommands(proposal: MoneyProposal, values: Record<string, unknown>, mode: 'demo' | 'live' = 'live'): MoneyCommand[] | null {
   const seed = proposalEditorSeed(proposal);
   if (!seed || Object.keys(values).some(key => !(key in seed.values))) return null;
-  // This is an explicit owner edit, not chat executing its proposal. Save through
-  // the ordinary audited resource command, then resolve the superseded proposal.
-  // Stable operation IDs in the pending journal recover either interrupted step.
-  return [makeMoneyCommand(seed.resource, seed.operation, { ...seed.values, ...values }, seed.id, seed.version),
-    makeMoneyCommand('money_proposals', 'reject', {}, proposal.id, proposal.version)];
+  // Claim the original with its server-side version check before any effect.
+  // A competing approval must stop the whole edit. Live edits then use the
+  // ordinary proposal transaction; a failed approval leaves the edited proposal
+  // pending, with its complete evidence available for a fresh review.
+  const resolve = makeMoneyCommand('money_proposals', 'reject', {}, proposal.id, proposal.version);
+  if (seed.replacement) {
+    const payload = proposal.kind === 'series_confirm' ? { ...proposal.patch, edits: values } : { ...proposal.patch, ...values };
+    const create = makeMoneyCommand('money_proposals', 'create', { kind: proposal.kind, title: proposal.title, reason: proposal.reason, payload });
+    return [resolve, create, makeMoneyCommand('money_proposals', 'approve', {}, create.target.id, 1)];
+  }
+  // The synthetic demo's older proposal wire shape is not a live API contract.
+  return mode === 'demo' ? [resolve, makeMoneyCommand(seed.resource, seed.operation, { ...seed.values, ...values }, seed.id, seed.version)] : null;
 }

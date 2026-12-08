@@ -1,7 +1,8 @@
-import { addDays, dayNumber, weekday } from '../../../supabase/functions/_shared/money/stats';
-import type { Obligation, RecurringSeries } from '../../data/money/contract';
+import { addBusinessDays, addDays, dayNumber, weekday } from '../../../supabase/functions/_shared/money/stats';
+import type { MoneySnapshot, Obligation, RecurringSeries } from '../../data/money/contract';
+import { moneyId } from '../../data/money/persona';
 
-export function groupBillCommitments(rows: readonly Obligation[], today: string, series: readonly RecurringSeries[] = []) {
+export function groupBillCommitments(rows: readonly Obligation[], today: string, series: readonly RecurringSeries[] = [], mode: MoneySnapshot['mode'] = 'live') {
   const ordered = [...rows].sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   const through = addDays(today, 7);
   const needs = ordered.filter(row => row.status === 'scheduled' && row.kind !== 'income' && !row.autopay && row.dueOn <= through);
@@ -21,8 +22,15 @@ export function groupBillCommitments(rows: readonly Obligation[], today: string,
       if (row.cadence === 'weekly') return addDays(row.nextOn, 7 * cycle);
       const month = start.getUTCMonth() + (row.cadence === 'monthly' ? cycle : cycle * 12);
       const last = new Date(Date.UTC(start.getUTCFullYear(), month + 1, 0)).getUTCDate();
-      return new Date(Date.UTC(start.getUTCFullYear(), month, Math.min(start.getUTCDate(), last))).toISOString().slice(0, 10);
-    }).filter(on => on >= today && on <= through && !rows.some(explicit => explicit.seriesId === row.id && explicit.dueOn === on))
+      const anchor = (row as RecurringSeries & {timingModel?: {anchor?: {kind?: string; day?: number}}}).timingModel?.anchor;
+      const monthEnd = new Date(Date.UTC(start.getUTCFullYear(), month, last)).toISOString().slice(0, 10);
+      if (cycle > 0 && row.cadence === 'monthly' && anchor?.kind === 'last_working_day') return addBusinessDays(addDays(monthEnd, 1), -1);
+      const day = cycle > 0 && row.cadence === 'monthly' && anchor?.kind === 'day_of_month' && Number.isInteger(anchor.day) && anchor.day! >= 1 && anchor.day! <= 31 ? anchor.day! : start.getUTCDate();
+      return new Date(Date.UTC(start.getUTCFullYear(), month, Math.min(day, last))).toISOString().slice(0, 10);
+    }).filter(on => on >= today && on <= through && !rows.some(explicit => explicit.dueOn === on && (explicit.seriesId === row.id ||
+      // The shipped synthetic salary predates series links. Its forecast already
+      // represents this exact occurrence once; never infer identity for live rows.
+      mode === 'demo' && explicit.id === moneyId(305) && row.id === moneyId(310))))
       .map(on => ({ ...row, dueOn: on }));
   });
   const upcoming = [...week, ...occurrences];

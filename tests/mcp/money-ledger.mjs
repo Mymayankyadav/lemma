@@ -87,6 +87,18 @@ try {
   assert.equal(await balance(bank, 'infinity'), 2148000, 'reversal offsets the immutable original');
   assert.equal(await balance(card, 'infinity'), -621000, 'the credit limit is not a posting');
   assert.equal((await run(command('money_entries', 'reverse', expense, 2, { reasonText: 'Again' }))).status, 'rejected');
+  const editSource = randomUUID();
+  assert.equal((await run(command('money_entries', 'create_manual', editSource, 0, {
+    accountId: bank, valueOn: '2026-06-02', amountMinor: -12000, merchantText: 'Before edit', splits: originalSplits,
+  }))).status, 'applied');
+  const merchantEdit = await run(command('money_entries', 'replace', editSource, 1, {
+    accountId: bank, valueOn: '2026-06-02', amountMinor: -12000, merchantText: 'After edit',
+    reasonText: 'Correct merchant', categoryId: null, splits: originalSplits,
+  }));
+  assert.equal(merchantEdit.status, 'applied', merchantEdit.message);
+  const editedClassification = (await query(`select c.splits from money_classifications c join money_entries e on e.id=c.entry_id
+    where e.user_id=$1 and e.merchant_text='After edit' and e.status='posted'`, [owner]))[0];
+  assert.deepEqual(editedClassification.splits, originalSplits, 'the current replacement retains every original split note and tag');
   await assert.rejects(query('update money_postings set amount_minor=1 where entry_id=$1', [expense]), /permission denied/);
 
   await claims(owner, 'chat-client');

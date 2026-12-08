@@ -4,6 +4,7 @@ import { createDemoMoneyApi } from '../../../src/data/money/demo';
 import { makeMoneyCommand } from '../../../src/data/money/value';
 import { MONEY_PERSONA_AS_OF } from '../../../src/data/money/persona';
 import { moneyScreenFixture } from '../../fixtures/os-f6-money';
+import { editedProposalCommands } from '../../../src/features/money/proposalEditor';
 
 const current = vi.hoisted(() => ({ api: null as MoneyApi | null, profile: 'default' }));
 vi.mock('../../../src/data/money', () => ({ getMoneyApi: () => current.api! }));
@@ -85,4 +86,56 @@ it('does not replay another account or profile and can finish when the original 
   current.profile = 'default';
   await module.sendPendingMoneyChange(row.id);
   expect(sent).toHaveBeenCalledOnce();
+});
+
+it('stops an edited proposal before any new effect when another device has already approved the original', async () => {
+  const proposal = (await current.api!.snapshot()).proposals[0];
+  const commands = editedProposalCommands(proposal, {...proposal.patch.patch as Record<string, unknown>, amountMinor: 32500}, 'demo')!;
+  const module = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await module.stageMoneyChange({commands, refs: [`proposal:${proposal.id}:1`], kind: 'review', message: 'Edited change saved.'});
+  const winner = await current.api!.command(makeMoneyCommand('money_proposals', 'approve', {}, proposal.id, proposal.version));
+  expect(winner.status).toBe('applied');
+  const sent = vi.spyOn(current.api!, 'command');
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(sent.mock.calls.map(([command]) => [command.resource, command.operation])).toEqual([['money_proposals', 'reject']]);
+  expect((await current.api!.snapshot()).reservations.filter(value => value.label === 'Weekend reserve').map(value => value.amountMinor)).toEqual([20000]);
+  expect(JSON.parse(localStorage.getItem(`lemma.money.pending-change.${row.id}`)!).status).toBe('conflict');
+});
+
+it('keeps a rejected replacement draft editable and retries only unfinished commands after the original was resolved', async () => {
+  const original = (await current.api!.snapshot()).proposals[0];
+  const proposal = {...original, kind: 'envelope', patch: {label: 'Food budget', period: 'month', budgetMinor: 10000}};
+  const commands = editedProposalCommands(proposal, {...proposal.patch, budgetMinor: 25000}, 'live')!;
+  const sent = vi.spyOn(current.api!, 'command').mockImplementation(async command => ({operationId: command.operationId,
+    status: command === commands[1] ? 'rejected' : 'applied', changed: [], actionNo: null, conflict: null}));
+  const module = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await module.stageMoneyChange({commands, refs: [`proposal:${proposal.id}:1`], kind: 'review', message: 'Edited change saved.'});
+  await vi.advanceTimersByTimeAsync(5000);
+  const saved = JSON.parse(localStorage.getItem(`lemma.money.pending-change.${row.id}`)!);
+  expect(saved.completedCommands).toBe(1);
+  expect(module.pendingMoneyEdit(saved)).toEqual({label: 'Food budget', period: 'month', budgetMinor: 25000});
+  await module.dismissPendingMoneyConflict(row.id);
+  expect(localStorage.getItem(`lemma.money.pending-change.${row.id}`)).not.toBeNull();
+  await module.retryPendingMoneyEdit(row.id, {label: 'Edited food budget', period: 'month', budgetMinor: 27500});
+  await vi.advanceTimersByTimeAsync(1);
+  expect(sent.mock.calls.map(([command]) => command.operation)).toEqual(['reject', 'create', 'create', 'approve']);
+  expect(sent.mock.calls[2][0].operationId).not.toBe(commands[1].operationId);
+  expect(sent.mock.calls[2][0].patch.payload).toMatchObject({budgetMinor: 27500});
+  expect(sent.mock.calls[3][0].target.id).toBe(sent.mock.calls[2][0].target.id);
+  expect(localStorage.getItem(`lemma.money.pending-change.${row.id}`)).toBeNull();
+});
+
+it('retains the created pending replacement for a fresh review when its final approval fails', async () => {
+  const original = (await current.api!.snapshot()).proposals[0];
+  const proposal = {...original, kind: 'envelope', patch: {label: 'Food budget', period: 'month', budgetMinor: 10000}};
+  const commands = editedProposalCommands(proposal, {...proposal.patch, budgetMinor: -100}, 'live')!;
+  vi.spyOn(current.api!, 'command').mockImplementation(async command => ({operationId: command.operationId,
+    status: command.operation === 'approve' ? 'rejected' : 'applied', changed: [], actionNo: null, conflict: null}));
+  const module = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await module.stageMoneyChange({commands, refs: [`proposal:${proposal.id}:1`], kind: 'review', message: 'Edited change saved.'});
+  await vi.advanceTimersByTimeAsync(5000);
+  const saved = JSON.parse(localStorage.getItem(`lemma.money.pending-change.${row.id}`)!);
+  expect(saved.completedCommands).toBe(2);
+  expect(module.pendingMoneyEdit(saved)).toBeNull();
+  expect(module.pendingReplacementId(saved)).toBe(commands[1].target.id);
 });

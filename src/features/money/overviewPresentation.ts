@@ -1,5 +1,6 @@
 import { addDays } from '../../../supabase/functions/_shared/money/stats';
 import type { Fact, MoneySnapshot } from '../../data/money/contract';
+import { withinEnvelope } from '../../data/money/demo-budget';
 import { currentForecast, forecastDailyCeiling, forecastDates, forecastDuration } from './forecastPresentation';
 import { moneyViewDate } from './format';
 
@@ -12,12 +13,14 @@ export function moneyOverviewFigures(snapshot: MoneySnapshot) {
   const safeToSpendMinor = shownFact(snapshot.safeToSpend);
   const duration = forecastDuration(startOn, horizonOn);
   const forecastReserve = snapshot.safeToSpend?.cashBreakdown ? undefined : currentForecast(snapshot)?.points[0]?.reserveMinor;
+  const today = moneyViewDate(snapshot);
+  const envelopes = snapshot.envelopes.filter(row => withinEnvelope(row.period, today, today));
   return {
     balanceMinor: shownFact(snapshot.availableNow),
     reserveMinor: forecastReserve ?? snapshot.settings.reserveMinor,
     safeToSpendMinor,
     dailyMinor: safeToSpendMinor != null && duration ? forecastDailyCeiling(safeToSpendMinor, duration) : undefined,
-    allowanceMinor: snapshot.envelopes.length ? shownFact(snapshot.todayAllowance) : undefined,
+    allowanceMinor: snapshot.envelopes.length ? envelopes.reduce((sum, row) => sum + row.budgetMinor, 0) : undefined,
     horizonOn,
   };
 }

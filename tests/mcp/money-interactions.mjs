@@ -1288,7 +1288,39 @@ try {
   assert.equal(await single('select status value from money_jobs where id=$1', [exhaustedJob]), 'queued');
   assert.equal(await single('select exists(select 1 from account_deletion_requests where user_id=$1) value', [owner]), true);
 
-  console.log('Money imports, bank alerts, recurring forecasts, FIFO trades, decisions, one-time handoff and scoped MCP passed');
+  // OS-F6: editing must win the original's version guard before creating an
+  // effect; replacement approval remains the server's atomic proposal path.
+  await setRole('authenticated', other);
+  const editOriginal = randomUUID();
+  const editPayload = {label: 'OS-F6 concurrent budget', period: 'month', budgetMinor: 10000};
+  await applied(command('money_proposals', 'create', editOriginal, 0, {kind: 'envelope', payload: editPayload}));
+  await applied(command('money_proposals', 'approve', editOriginal, 1));
+  const raceGuard = await run(command('money_proposals', 'reject', editOriginal, 1));
+  assert.equal(raceGuard.status, 'conflict');
+  assert.equal(await single('select count(*)::int value from money_envelopes where user_id=$1 and label=$2', [other, editPayload.label]), 1);
+
+  const editable = randomUUID(), replacementProposal = randomUUID();
+  await applied(command('money_proposals', 'create', editable, 0, {kind: 'envelope', payload: {...editPayload, label: 'OS-F6 edited budget'}}));
+  const resolveOriginal = command('money_proposals', 'reject', editable, 1);
+  const createEdited = command('money_proposals', 'create', replacementProposal, 0,
+    {kind: 'envelope', payload: {...editPayload, label: 'OS-F6 edited budget', budgetMinor: 27500}});
+  const approveEdited = command('money_proposals', 'approve', replacementProposal, 1);
+  const editedReceipts = [];
+  for (const value of [resolveOriginal, createEdited, approveEdited]) editedReceipts.push(await applied(value));
+  assert.equal(await single('select budget_minor::int value from money_envelopes where user_id=$1 and label=$2', [other, 'OS-F6 edited budget']), 27500);
+  for (const [index, value] of [resolveOriginal, createEdited, approveEdited].entries()) assert.deepEqual(await run(value), editedReceipts[index]);
+  assert.equal(await single('select count(*)::int value from money_envelopes where user_id=$1 and label=$2', [other, 'OS-F6 edited budget']), 1);
+
+  const failedOriginal = randomUUID(), failedReplacement = randomUUID();
+  await applied(command('money_proposals', 'create', failedOriginal, 0, {kind: 'envelope', payload: {...editPayload, label: 'OS-F6 invalid edit'}}));
+  await applied(command('money_proposals', 'reject', failedOriginal, 1));
+  await applied(command('money_proposals', 'create', failedReplacement, 0,
+    {kind: 'envelope', payload: {...editPayload, label: 'OS-F6 invalid edit', budgetMinor: -100}}));
+  assert.equal((await run(command('money_proposals', 'approve', failedReplacement, 1))).status, 'rejected');
+  assert.equal(await single('select status value from money_proposals where id=$1', [failedReplacement]), 'pending');
+  assert.equal(await single('select count(*)::int value from money_envelopes where user_id=$1 and label=$2', [other, 'OS-F6 invalid edit']), 0);
+
+  console.log('Money imports, bank alerts, recurring forecasts, FIFO trades, decisions, one-time handoff, scoped MCP and OS-F6 proposal edit races passed');
 } catch (error) {
   console.error(error.stack ?? error.message, error.code ?? '', error.where ?? '');
   process.exitCode = 1;
