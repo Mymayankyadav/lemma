@@ -353,8 +353,9 @@ The previous builder recorded these results before the final continuation fixes.
 - **Web.** The result menu opens Ask Claude with a prompt that asks the owner
   for the link. A collection reference can be marked Prepared, Read or Unread.
   A confirmed link open marks the reference Read. Progress stays with its
-  identity through reorder and Undo. The existing MCP collection response
-  retains its original fields.
+  identity through reorder and Undo. Browser navigation B and the Life Web
+  collection use the same reference progress. The existing MCP collection
+  response retains its original fields.
 - **CI.** Memory Keep Undo refreshes the Saved memories query before restoring
   the suggestion. The browser case checks each list separately and verifies
   persistence and restoration. Two Life stacking values use the existing z-index
@@ -367,12 +368,18 @@ passed on PostgreSQL 17. All 16 flag-off v7 captures matched `6af24b095c8f`
 pixel for pixel. The static style rules and additive migration check passed.
 The final four-case Chromium run passed the revised demo follow flow, the live
 flag-off case with a stored follow, the expiring arXiv Snooze and memory Undo.
+The full unit run on the rework passed 6,646 tests in 789 files, with the
+existing conditional JVM test skipped. After the Browser progress fix, all 826
+affected unit tests passed in 29 files. A 15-case Chromium rerun passed,
+including the new cross-route reference test and eight collection captures.
 
 Independent self-review found that the followed delivery leaked into flag-off
 Today and that the completion check missed common confirmations. The SQL now
 returns the follow separately, and regressions cover retained ordinary rows,
 the flag-aware row selector, shared delivery identity, common confirmations,
-and owner-only access.
+and owner-only access. Round 2 also found that confirming a link through the
+Browser route left its Web collection reference unread. A shared progress
+handler and the cross-route Chromium case cover that fix.
 
 ## Completion
 

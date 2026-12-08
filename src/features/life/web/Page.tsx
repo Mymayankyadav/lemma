@@ -12,8 +12,9 @@ import {LifeWorkspaceLink} from '../links';
 import {Button} from '../../../ui/v7/components';
 import {Banner, ListRow, Skeleton} from '../../../ui/v8';
 import {CollectionDetail, exportCollection} from './CollectionDetail';
-import {COLLECTION_PAGE_SIZE, collectionCell, httpUrl, listCollections} from './collections';
+import {COLLECTION_PAGE_SIZE, collectionCell, httpUrl, listCollections, type CollectionRow} from './collections';
 import {ProviderResults} from './ProviderResults';
+import {ReferenceStatuses, useReferenceProgress} from './referenceProgress';
 import './life.css';
 
 function useCollections(editable = false, search = '', enabled = true) {
@@ -28,9 +29,18 @@ function useCollections(editable = false, search = '', enabled = true) {
 }
 
 export function CollectionList() {
-  const {collections, visibleCollections} = useCollections();
-  const v8 = isFlagOn('v8Look');
   const offline = useLifeOffline();
+  return isFlagOn('v8Look') ? <BrowserCollectionsV8 offline={offline}/> : <CollectionListing offline={offline}/>;
+}
+
+function BrowserCollectionsV8({offline}: {offline: boolean}) {
+  const progress = useReferenceProgress(getMode() === 'demo', offline);
+  return <CollectionListing offline={offline} onRead={(collection, row) => progress.change(collection, row, 'read', true)}/>;
+}
+
+function CollectionListing({offline, onRead}: {offline: boolean; onRead?: (collection: string, row: CollectionRow) => void}) {
+  const v8 = Boolean(onRead);
+  const {collections, visibleCollections} = useCollections(v8);
   return <>
       <h2>Collections</h2>
       {v8 && offline && <Banner kind="offline" detail={visibleCollections ? 'Showing your last loaded collections.' : 'Reconnect to load collections.'}/>}
@@ -42,20 +52,21 @@ export function CollectionList() {
       <ul className="life-data-list">{visibleCollections?.map(collection => <li key={collection.id}>
         <h3>{collection.title}</h3>
         <ul>{collection.rows.map(row => {
-          if (collection.columns) return <li key={row.position}><dl className="life-collection-values">
+          const opened = onRead && (() => onRead(collection.id, row));
+          if (collection.columns) return <li key={row.reference_id ?? row.position}><dl className="life-collection-values">
             {collection.columns.map(column => {
               const {value, text} = collectionCell(row, column);
               if (value === null || value === '') return null;
               const href = column.type === 'url' && typeof value === 'string' ? httpUrl(value) : undefined;
               return <div key={column.key ?? column.name}><dt>{column.name}</dt>
-                <dd>{href ? (v8 ? <LifeWorkspaceLink url={typeof value === 'string' ? value : null}>{text}</LifeWorkspaceLink>
+                <dd>{href ? (v8 ? <LifeWorkspaceLink url={typeof value === 'string' ? value : null} onConfirm={opened}>{text}</LifeWorkspaceLink>
                   : <a href={href} target="_blank" rel="noreferrer">{text}</a>) : text}</dd></div>;
             })}
-          </dl></li>;
+          </dl>{v8 && <ReferenceStatuses row={row}/>}</li>;
           const url = httpUrl(row.url);
-          return <li key={row.position}>{url ? (v8 ? <LifeWorkspaceLink url={row.url}>{row.title ?? 'Open reference'}</LifeWorkspaceLink>
+          return <li key={row.reference_id ?? row.position}>{url ? (v8 ? <LifeWorkspaceLink url={row.url} onConfirm={opened}>{row.title ?? 'Open reference'}</LifeWorkspaceLink>
             : <a href={url} target="_blank" rel="noreferrer">{row.title}</a>) : row.title}
-            {row.note && <p>{row.note}</p>}</li>;
+            {row.note && <p>{row.note}</p>}{v8 && <ReferenceStatuses row={row}/>}</li>;
         })}</ul>
         <Button variant="secondary" onClick={() => exportCollection(collection)}>Export CSV</Button>
       </li>)}</ul>

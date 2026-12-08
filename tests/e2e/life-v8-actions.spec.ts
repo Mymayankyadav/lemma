@@ -194,6 +194,26 @@ test('collection links expose the real host before the workspace open action', a
   await expect(page).toHaveURL(/#\/life\/web$/);
 });
 
+test('opening a reference from Browser shares reading progress with the Web collection', async ({page, context}) => {
+  await context.route('https://arxiv.org/**', route => route.fulfill({body: 'Reference'}));
+  await seedLifeCollection(page);
+  await openLifeV8(page, '/life/browser', 'day', 'B');
+  const link = page.getByRole('button', {name: /Sequences and limits.*arxiv\.org/});
+  const statuses = link.locator('..');
+  await expect(statuses.getByText('Unread', {exact: true})).toBeVisible();
+  await link.click();
+  const guard = page.getByRole('dialog', {name: 'Open external link', exact: true});
+  await guard.getByRole('button', {name: 'Open link', exact: true}).click();
+  await expect(guard).toBeHidden();
+  await expect(statuses.getByText('Read', {exact: true})).toBeVisible();
+
+  await page.evaluate(() => {window.location.hash = '/life/web';});
+  await page.getByRole('button', {name: /^Analysis reading list/}).click();
+  const reference = lifeRow(page, 'Sequences and limits');
+  await expect(reference.getByText('Read', {exact: true})).toBeVisible();
+  await expect(reference.getByText('Unread', {exact: true})).toHaveCount(0);
+});
+
 test('saved memory editing and deletion each restore the exact memory with Undo', async ({page}) => {
   await openLifeV8(page, '/life/memory');
   const saved = page.getByRole('region', {name: 'Saved memories', exact: true});

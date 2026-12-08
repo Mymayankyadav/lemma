@@ -1,14 +1,13 @@
-import {useMutation, useQueryClient} from '@tanstack/react-query';
 import {ArrowDown, ArrowUp, BookOpenCheck, Check, Circle, Download, ExternalLink, GripVertical, Trash2} from 'lucide-react';
 import {useEffect, useRef, useState, type PointerEvent} from 'react';
 import {lifeHttpUrl} from '../../../data/life/prefill';
-import {Banner, IconButton, ListRow, useSnackbar, useUndo} from '../../../ui/v8';
+import {Banner, IconButton, ListRow, useUndo} from '../../../ui/v8';
 import {LifePanel} from '../Layout';
-import {LifeEmpty, LifeStatus} from '../LifeStates';
+import {LifeEmpty} from '../LifeStates';
 import {LifeWorkspaceLink} from '../links';
 import {useLifeStoredUndo} from '../storedUndo';
-import {applyCollectionChange, collectionCell, collectionCsv, downloadLifeFile, setCollectionReferenceStatus,
-  type Collection, type CollectionRow, type ReferenceStatus} from './collections';
+import {applyCollectionChange, collectionCell, collectionCsv, downloadLifeFile, type Collection, type CollectionRow} from './collections';
+import {ReferenceStatuses, useReferenceProgress} from './referenceProgress';
 
 export function exportCollection(collection: Collection) {
   downloadLifeFile(collection.title.replace(/[\\/:]/g, '-') + '.csv',
@@ -50,15 +49,7 @@ type LinkPress = {pointerId: number; position: number; x: number; y: number};
 export function CollectionDetail({collection, demo, offline, back}: {collection: Collection; demo: boolean; offline: boolean; back: () => void}) {
   const runUndo = useUndo();
   const {busy, operation} = useLifeStoredUndo(demo, ['life-collections', demo]);
-  const cache = useQueryClient();
-  const snackbar = useSnackbar();
-  const progress = useMutation({
-    networkMode: demo ? 'always' : 'online',
-    mutationFn: ({reference, status, value}: {reference: string; status: ReferenceStatus; value: boolean}) =>
-      setCollectionReferenceStatus(demo, collection.id, reference, status, value),
-    onError: () => {snackbar.show({message: 'Reference status could not be saved.'});},
-    onSettled: () => cache.invalidateQueries({queryKey: ['life-collections', demo]}),
-  });
+  const progress = useReferenceProgress(demo, offline);
   const list = useRef<HTMLUListElement>(null);
   const drag = useRef<Drag>(null);
   const dragged = useRef(false);
@@ -69,11 +60,6 @@ export function CollectionDetail({collection, demo, offline, back}: {collection:
   const rows = [...collection.rows].sort((a, b) => a.position - b.position);
   const disabled = offline || busy;
   const first = rows.map(row => ({row, link: firstReferenceUrl(collection, row)})).find(item => item.link);
-
-  function changeStatus(row: CollectionRow, status: ReferenceStatus, value: boolean) {
-    if (offline || !row.reference_id || Boolean(status === 'read' ? row.read_at : row.prepared_at) === value) return;
-    progress.mutate({reference: row.reference_id, status, value});
-  }
 
   useEffect(() => {
     if (busy || !refocus.current) return;
@@ -151,7 +137,7 @@ export function CollectionDetail({collection, demo, offline, back}: {collection:
         const before = rows[index - 1]?.position;
         const after = rows[index + 1]?.position;
         const legacyLink = !collection.columns && row.url;
-        const opened = () => changeStatus(row, 'read', true);
+        const opened = () => progress.change(collection.id, row, 'read', true);
         const statusDisabled = offline || progress.isPending || !row.reference_id;
         return <li key={row.position} data-position={row.position} data-reorder-target={target === row.position || undefined}
           onPointerDownCapture={event => startLinkPress(event, row.position)} onPointerMoveCapture={protectLinkPress}
@@ -168,15 +154,12 @@ export function CollectionDetail({collection, demo, offline, back}: {collection:
               url={row.url} onConfirm={opened}>{title}</LifeWorkspaceLink> : title}
               subtitle={<span className="life-v8-row-meta">
                 {row.note && <span>{row.note}</span>}
-                <span className="life-collection-statuses">
-                  {row.prepared_at && <LifeStatus icon={BookOpenCheck} tone="positive">Prepared</LifeStatus>}
-                  {row.read_at ? <LifeStatus icon={Check}>Read</LifeStatus> : <LifeStatus icon={Circle} tone="attention">Unread</LifeStatus>}
-                </span>
+                <ReferenceStatuses row={row}/>
               </span>} menuLabel={`Actions for ${title}`} actions={[
                 {label: row.read_at ? 'Mark unread' : 'Mark read', icon: row.read_at ? <Circle/> : <Check/>,
-                  disabled: statusDisabled, onClick: () => changeStatus(row, 'read', !row.read_at)},
+                  disabled: statusDisabled, onClick: () => progress.change(collection.id, row, 'read', !row.read_at)},
                 {label: row.prepared_at ? 'Unmark prepared' : 'Mark prepared', icon: <BookOpenCheck/>,
-                  disabled: statusDisabled, onClick: () => changeStatus(row, 'prepared', !row.prepared_at)},
+                  disabled: statusDisabled, onClick: () => progress.change(collection.id, row, 'prepared', !row.prepared_at)},
                 {label: 'Move up', icon: <ArrowUp/>, disabled: disabled || before === undefined, onClick: () => move(row.position, before)},
                 {label: 'Move down', icon: <ArrowDown/>, disabled: disabled || after === undefined, onClick: () => move(row.position, after)},
               ]} swipe={{left: {label: 'Remove reference', icon: <Trash2/>, disabled, destructive: true,
@@ -201,7 +184,7 @@ export function CollectionDetail({collection, demo, offline, back}: {collection:
     </section>
     {first && <div className="life-collection-start">
       <LifeWorkspaceLink key={first.row.reference_id} url={first.link} className="life-collection-start-button v8-action-button v8-primary"
-        onConfirm={() => changeStatus(first.row, 'read', true)}>Start with 1</LifeWorkspaceLink>
+        onConfirm={() => progress.change(collection.id, first.row, 'read', true)}>Start with 1</LifeWorkspaceLink>
     </div>}
   </LifePanel>;
 }
