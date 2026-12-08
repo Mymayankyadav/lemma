@@ -134,6 +134,7 @@ test('deleting a live Path source uses its exact owner journal receipt for Undo'
     title: 'Logic notes', short: 'Logic notes', filename: 'logic.md', page_count: 3,
     status: 'ready', kind: 'notes', has_text: true, created_at: '2026-11-20T12:00:00Z'};
   payload.sources = [source];
+  payload['rpc/money_home_summary'] = payload['rpc/home_summary'];
   let deleted = false, restores = 0;
   await page.route('**/rest/v1/**', request => {
     const api = request.request(), url = new URL(api.url()), table = url.pathname.split('/rest/v1/')[1];
@@ -144,7 +145,7 @@ test('deleting a live Path source uses its exact owner journal receipt for Undo'
       payload.sources = [];
       return request.fulfill({json: {id: source.id}});
     }
-    if (table === 'action_changes') {
+    if (table === 'action_changes' && url.searchParams.get('table_name') === 'eq.sources') {
       expect(url.searchParams.get('row_pk')).toBe(`eq.${JSON.stringify({id: source.id})}`);
       return request.fulfill({json: deleted && url.searchParams.get('action_no') === 'gt.3' ? [{number: '4'}] : [{number: '3'}]});
     }

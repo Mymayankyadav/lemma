@@ -31,6 +31,7 @@ async function prepareReader(page: Page) {
 
 async function prepareSyncedBrowser(page: Page) {
   const {payload} = await prepareLiveTutor(page, true, {id: '77777777-7777-4777-8777-777777777777'});
+  payload['rpc/money_home_summary'] = payload['rpc/home_summary'];
   const records = [...Array.from({length: 30}, (_, index) => ({id: `notes-${index}`, task: `Read notes ${index + 1}`,
     state: 'ended', started_at: MONEY_PERSONA_AS_OF})), {id: 'old-algebra', task: 'Find algebra references',
     state: 'ended', started_at: '2026-06-05T12:00:00Z'}];
@@ -104,6 +105,8 @@ const scenes: Scene[] = [
   {route: '/p/:slug/cp/:code', name: 'checkpoint', path: '/p/real-analysis/cp/CP4'},
   {route: '/s/:slug/:n', name: 'study-session', path: '/s/real-analysis/7'},
   {route: '/proposals', name: 'inbox', path: '/proposals', ready: '.v7-inbox-stack'},
+  {name: 'inbox-list', path: '/proposals?view=list', ready: 'input[aria-label="Search proposals"]'},
+  {name: 'inbox-plans', path: '/proposals?tab=plan', ready: 'input[aria-label="Search proposals"]'},
   {route: '/proposals/:id', name: 'plan-proposal', path: '/proposals/proposal-6', ready: '.v7-planp'},
   {route: '/review', name: 'review-hub', path: '/review'},
   {route: '/review/done', name: 'review-done', path: '/review/done'},
@@ -118,14 +121,15 @@ const scenes: Scene[] = [
   ...['planning', 'study', 'subjects', 'tutor', 'advanced', 'data', 'integrations', 'security'].map(section => ({
     name: `settings-${section}`, path: `/settings?section=${section}`, reference: `settings-${section}`,
   })),
-  {route: '/connections', name: 'connections', path: '/connections', final: '/settings', reference: 'connections'},
+  {route: '/connections', name: 'connections', path: '/connections', final: '/settings?section=security&view=connections', reference: 'connections',
+    prepare: async page => {await expect(page.getByRole('heading', {name: 'Connections', exact: true, level: 1})).toBeVisible({timeout: readyTimeout});}},
   {route: '/sign-in', name: 'sign-in', path: '/sign-in'},
   {route: '/kit', name: 'component-kit', path: '/kit'},
   {route: '/life', name: 'life', path: '/life', reference: 'life'},
   {route: '/life/activity', name: 'life-activity', path: '/life/activity', final: '/life', reference: 'life-activity'},
   {route: '/life/mail', name: 'life-mail', path: '/life/mail', reference: 'life-mail'},
   {route: '/life/money', name: 'life-money', path: '/life/money', reference: 'life-money'},
-  {route: '/life/browser', name: 'life-browser', path: '/life/browser', final: '/browser', reference: 'life-browser'},
+  {route: '/life/browser', name: 'life-browser', path: '/life/browser', final: '/browser', ready: 'main.browser-hub', reference: 'life-browser'},
   {route: '/life/weekly', name: 'life-weekly', path: '/life/weekly', ready: '.life-v8-page', reference: 'life-weekly'},
   {route: '/life/web', name: 'life-web', path: '/life/web', reference: 'life-web'},
   {route: '/life/memory', name: 'life-memory', path: '/life/memory', reference: 'life-memory'},
@@ -153,7 +157,7 @@ const scenes: Scene[] = [
       await expect(page.getByText('Find algebra references', {exact: true})).toBeVisible({timeout: readyTimeout});
       await expect(page.locator('.browser-hub-rows > li')).toHaveCount(1);
     }},
-  {name: 'browser-safety', path: '/browser?section=drive', final: '/settings', ready: 'h1',
+  {name: 'browser-safety', path: '/browser?section=drive', final: '/settings?section=security&view=browser-safety', ready: 'h1',
     prepare: async page => {
       await page.getByRole('link', {name: 'Open Browser safety'}).click();
       await expect(page.getByRole('heading', {name: 'Browser safety', exact: true, level: 1})).toBeVisible();
@@ -231,8 +235,10 @@ async function openScene(page: Page, scene: Scene, mode: string) {
     await scene.prepare(page);
   }
   const destination = scene.final ?? scene.path.split('?')[0];
-  await expect.poll(() => decodeURIComponent(new URL(page.url()).hash.slice(1).split('?')[0]),
-    {timeout: readyTimeout}).toBe(destination);
+  await expect.poll(() => {
+    const hash = decodeURIComponent(new URL(page.url()).hash.slice(1));
+    return destination.includes('?') ? hash : hash.split('?')[0];
+  }, {timeout: readyTimeout}).toBe(destination);
   await expect(page.locator(scene.ready ?? '#main-content').first()).toBeVisible({timeout: readyTimeout});
   if (scene.route !== '/kit') await expect(page.locator('html')).toHaveAttribute('data-v8-screen', '', {timeout: readyTimeout});
   await expect(page.locator(':is(.lemma-route-skeleton, .lemma-splash):visible')).toHaveCount(0, {timeout: readyTimeout});

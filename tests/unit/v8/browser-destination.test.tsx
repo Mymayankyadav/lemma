@@ -92,18 +92,20 @@ test('the shared bar opens from Browser and the demo and phone-owned sections ma
   expect(open).toHaveBeenCalledExactlyOnceWith({kind: 'search'}, bar);
 
   const entries = [
-    ['Bookmarks', 'Bookmarks and history stay on your phone'],
-    ['History', 'Bookmarks and history stay on your phone'],
-    ['Pinned answers', 'Pinned answers stay on your phone'],
-    ['Collections', 'No saved collections.'],
-    ['Memories', 'No saved memories.'],
-    ['Drive tasks', 'No Drive tasks.'],
+    ['Bookmarks', 'Bookmarks and history stay on your phone', null],
+    ['History', 'Bookmarks and history stay on your phone', null],
+    ['Pinned answers', 'Pinned answers stay on your phone', null],
+    ['Collections', 'No saved collections.', '/life/web'],
+    ['Memories', 'No saved memories.', '/life/memory'],
+    ['Drive tasks', 'No Drive tasks.', '/settings?section=security&view=browser-safety'],
   ] as const;
-  for (const [name, note] of entries) {
+  for (const [name, note, destination] of entries) {
     await act(async () => section(name).click());
     expect(section(name).getAttribute('aria-current')).toBe('page');
     expect(host.querySelector('#browser-hub-title')?.textContent).toBe(name);
-    expect(host.querySelector('.browser-hub-note')?.textContent).toBe(note);
+    const message = host.querySelector('.browser-hub-note')!;
+    expect((message.querySelector('p') ?? message).textContent).toBe(note);
+    expect([...message.querySelectorAll('a')].map(link => link.getAttribute('href'))).toEqual(destination ? [destination] : []);
   }
   expect(from).not.toHaveBeenCalled();
 });
