@@ -86,6 +86,5 @@ export function todayMailCalendar(item: TodayMailDeadline, zone: string) {
   if (!startsAt || !Number.isFinite(Date.parse(startsAt))) return null;
   const draft = calendarBlockDraft({kind: 'busy', title: item.title.slice(0, 200), startsAt, minutes: 15,
     zone, projectId: null, taskId: null});
-  return {to: '/calendar?' + new URLSearchParams({view: 'day', date: dayKey(new Date(startsAt), zone), new: 'block'}),
-    state: {calendarBlockDraft: draft}};
+  return {date: dayKey(new Date(startsAt), zone), draft};
 }

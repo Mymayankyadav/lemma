@@ -131,4 +131,3 @@ create trigger lemma_log_change after update of reader_ref,report_md on public.l
   for each row when (old.reader_ref is distinct from new.reader_ref or old.report_md is distinct from new.report_md)
   execute function public.log_change();
 insert into public.lemma_undo_tables(table_name) values ('life_research_runs');
-

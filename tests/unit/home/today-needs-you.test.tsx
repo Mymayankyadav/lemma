@@ -7,7 +7,6 @@ import {publishAuth} from '../../../src/data/authBoundary';
 import type {MoneyTodayCard} from '../../../src/data/money/contract';
 import type {HomeSummary, TodayNeedsYou as Candidates} from '../../../src/data/types';
 import type {BlockSheetProps} from '../../../src/features/calendar/block-sheet/BlockSheet';
-import BlockSheetActions from '../../../src/features/calendar/block-sheet/BlockSheetActions';
 import TodayNeedsYou from '../../../src/features/home/v7/TodayNeedsYou';
 import {buildTodayNeedsYou} from '../../../src/features/home/v7/todayNeedsYouModel';
 import {cachePendingPosition} from '../../../src/features/reader/shared/positionCache';
@@ -31,6 +30,7 @@ vi.mock('../../../src/features/money/amountReveal', () => ({useAmountsRevealed: 
 vi.mock('../../../src/platform/port', () => ({platformPort: {life: {
   supports: () => fake.native, browserOpen: fake.browserOpen, browserSessions: fake.browserSessions,
 }}}));
+vi.mock('../../../src/features/calendar/block-sheet/BlockSheet', () => ({default: testEditor}));
 
 const day = '2026-12-08', now = Date.parse('2026-12-08T16:00:00Z');
 const expiresAt = '2026-12-08T17:00:00Z';
@@ -58,8 +58,6 @@ function Harness({home, hideLife}: {home: HomeSummary; hideLife: boolean}) {
   return <SnackbarProvider>
     {location.pathname === '/' && <TodayNeedsYou home={home} day={day} now={now} zone="America/Los_Angeles" hideLife={hideLife}
       onRefresh={fake.refresh} onStartReview={() => navigate('/review?start=1')}/>}
-    {location.pathname === '/calendar' && <BlockSheetActions blocks={[]} date={new URLSearchParams(location.search).get('date')!}
-      zone="America/Los_Angeles" ready onRefresh={fake.refresh} showLaunchers={false} editor={testEditor}/>}
     <output data-location>{location.pathname + location.search}</output>
   </SnackbarProvider>;
 }
@@ -342,13 +340,23 @@ describe('Today Needs you', () => {
   ])('opens the Calendar editor with the prefilled date $date, title, and time', async ({scheduleDate, date, start, end}) => {
     await mount(snapshot({mailDeadlines: [{...mail, scheduleDate}]}));
     await click('Add to calendar', preview()!);
-    expect(locationText()).toBe(`/calendar?view=day&date=${date}&new=block`);
+    expect(locationText()).toBe('/');
+    await vi.waitFor(async () => {await act(async () => {}); expect(host.querySelector('[data-editor-date]')).not.toBeNull();});
     const editor = host.querySelector('[data-editor-date]');
     expect(editor?.getAttribute('data-editor-date')).toBe(date);
     expect(editor?.getAttribute('data-start')).toBe(start);
     expect(editor?.getAttribute('data-end')).toBe(end);
     expect(editor?.getAttribute('data-zone')).toBe('America/Los_Angeles');
     expect(editor?.textContent).toBe(mail.title);
+  });
+
+  it('keeps the owner’s open Calendar draft when the refreshed Needs you list becomes empty', async () => {
+    await mount(snapshot());
+    await click('Add to calendar', preview()!);
+    await vi.waitFor(async () => {await act(async () => {}); expect(host.querySelector('[data-editor-date]')).not.toBeNull();});
+    await mount(snapshot({approvals: [], drive: [], bills: [], mailDeadlines: [], research: [], reading: null}, 0));
+    expect(preview()).toBeNull();
+    expect(host.querySelector('[data-editor-date]')?.textContent).toBe(mail.title);
   });
 
   it('starts the normal Review round', async () => {

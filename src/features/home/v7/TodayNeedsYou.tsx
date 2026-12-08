@@ -1,7 +1,8 @@
 import {useQueryClient, type QueryClient} from '@tanstack/react-query';
 import {Activity, CheckCircle2, Clock3, ShieldAlert, Square, X} from 'lucide-react';
-import {useCallback, useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
+import {Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
 import {useNavigate} from 'react-router';
+import {retryLazy} from '../../../app/lazyModule';
 import {authGeneration, authOwner, onAccountChange} from '../../../data/authBoundary';
 import {getDemoProfile, getMode} from '../../../data/mode';
 import {useRefreshMoney} from '../../../data/money/queries';
@@ -19,6 +20,8 @@ import {canOpenTodayLocalBrowser, denyTodayApproval, markTodayBillPaid, openToda
   stopTodayDrive, todayActionScope, wakeTodayApproval, wakeTodayDrive} from './todayNeedsYouActions';
 import {buildTodayNeedsYou, todayMailCalendar, todayNeedsYouLimit, type NeedsYouRow, type TodayReading} from './todayNeedsYouModel';
 import './todayNeedsYou.css';
+
+const CalendarBlockSheet = retryLazy(() => import('../../calendar/block-sheet/BlockSheet'));
 
 const status = {
   approval: {label: 'Waiting', icon: ShieldAlert},
@@ -72,6 +75,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
   const [allHost, setAllHost] = useState<HTMLDialogElement | null>(null);
   const bindAllHost = useCallback((node: HTMLDivElement | null) => setAllHost(node?.closest('dialog') ?? null), []);
   const [handoff, setHandoff] = useState<{key: string; kind: 'approval' | 'drive'; deny?: boolean} | null>(null);
+  const [calendarDraft, setCalendarDraft] = useState<ReturnType<typeof todayMailCalendar>>(null);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const pending = useRef(new Set<string>());
   const handoffRequest = useRef(0);
@@ -206,7 +210,12 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
 
   function openCalendar(item: Extract<NeedsYouRow, {kind: 'mail'}>['item']) {
     const draft = todayMailCalendar(item, zone);
-    if (draft) void navigate(draft.to, {state: draft.state});
+    if (draft) {
+      setShowAll(false);
+      // This child remounts at every account/profile boundary. Keep mail fields
+      // here: browser history survives both full navigation and account changes.
+      setCalendarDraft(draft);
+    }
     else show({message: 'This deadline could not be added. Open Mail to check its date.'});
   }
 
@@ -254,15 +263,15 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
     })}</ul>;
   }
 
-  if (!rows.length) return null;
+  if (!rows.length && !calendarDraft) return null;
   const phoneRow = handoff && rows.find(row => row.key === handoff.key);
   return <>
-    <section className="v8-today-needs" aria-labelledby={heading}>
+    {rows.length > 0 && <section className="v8-today-needs" aria-labelledby={heading}>
       <h2 id={heading}>Needs you</h2>
       {list(rows.slice(0, todayNeedsYouLimit))}
       {rows.length > todayNeedsYouLimit && <button className="v8-control v8-action-button" type="button" aria-haspopup="dialog"
         onClick={() => setShowAll(true)}>See all ({rows.length})</button>}
-    </section>
+    </section>}
     <Sheet open={showAll} onClose={() => setShowAll(false)} title="Needs you" cancelLabel="Done">
       <div ref={bindAllHost}>
         {/* Desktop popovers must belong to the modal instead of its inert background. */}
@@ -279,5 +288,8 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
           onClick={() => void openBrowserHere()}>Open Browser on this phone</button>}
       </div>}
     </Sheet>
+    {calendarDraft && <Suspense fallback={null}><CalendarBlockSheet v7 block={null}
+      draft={calendarDraft.draft} date={calendarDraft.date} zone={zone}
+      onClose={() => setCalendarDraft(null)} onRefresh={() => refresh('mail')}/></Suspense>}
   </>;
 }
