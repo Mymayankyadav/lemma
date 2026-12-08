@@ -37,24 +37,44 @@ export const lifeTools = {
 };
 export type LifeTool = keyof typeof lifeTools;
 
-function listedTool(name: LifeTool, compact: boolean) {
+function listedTool(name: LifeTool) {
   const tool = lifeTools[name];
-  if (!compact) return {name,...tool};
   // Keep full wire validation in tools/call. The discovery list shows compact
   // formats and keeps all capabilities discoverable within its 8,000-character budget.
-  const inputSchema = prune(tool.inputSchema);
+  const inputSchema = prune(tool.inputSchema) as InputSchema;
+  if (inputSchema.type === 'object' && inputSchema.oneOf) {
+    inputSchema.oneOf = inputSchema.oneOf.map(arm => {
+      if (arm.type !== 'object') return arm;
+      const {type: _,...inherited} = arm;
+      return inherited;
+    });
+  }
   if (name === 'browser_request_site') return {name,...tool,description:
     'Request only after a step was refused as "not on your site list" (site_refusal.reason: notListed). Give the reason in the user’s own words. The owner decides on the phone. Read the session or retry with the same request ID.',
     inputSchema:{...inputSchema,properties:{...inputSchema.properties,
       session:{type:'string',format:'uuid'},request_id:{type:'string',format:'uuid'},
       origin:{type:'string',format:'uri',pattern:'^https://',maxLength:267},
     }}};
-  if (name === 'browser_act') return {name,...tool,description:
+  if (name === 'browser_act') {
+    const compact = JSON.parse(JSON.stringify(inputSchema,(key,value) => key === 'description' ? undefined : value)) as InputSchema;
+    const steps = compact.properties?.steps, arms = steps?.items?.oneOf;
+    const names = arms?.flatMap(arm => Object.keys(arm.properties ?? {}));
+    if (steps && arms?.length && names && new Set(names).size === names.length && arms.every(arm =>
+      arm.type === 'object' && arm.additionalProperties === false && arm.required?.length === Object.keys(arm.properties ?? {}).length)) {
+      // These closed step variants have disjoint, entirely required fields.
+      // Hoisting their field definitions preserves the exact one-of shapes.
+      compact.properties = {...compact.properties,steps:{...steps,items:{type:'object',
+        properties:Object.assign({},...arms.map(arm => arm.properties)),additionalProperties:false,
+        oneOf:arms.map(arm => ({required:arm.required,maxProperties:arm.required!.length})),
+      }}};
+    }
+    return {name,...tool,description:
     'Act in supervised Drive under phone rules and consent. Use snapshot targets for navigate and option_ref for select. ' +
     'secure_fill fills an SMS code or saved password at a snapshot ref after owner passkey approval and reveals no value. ' +
     'passkey_required waits for exact-step passkey approval. code_waiting waits for the SMS code. your_turn_payment hands payment to the owner’s UPI app. ' +
     'filled confirms phone entry. declined means owner declined. expired means timed out. Use browser_read next on the same session after a wait.',
-    inputSchema:JSON.parse(JSON.stringify(inputSchema,(key,value) => key === 'description' ? undefined : value))};
+    inputSchema:compact};
+  }
   return {name,...tool,inputSchema};
 }
 
@@ -215,6 +235,12 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     return fail(-32600, 'Request is too large', 413);
   }
   const {jsonrpc, method, params = {}, id: requestId} = body;
+  // Discovery has an 8 KiB response envelope. Refuse an oversized correlation
+  // identifier at the authenticated transport boundary, without substituting it.
+  if (method === 'tools/list' && typeof requestId === 'string' &&
+      new TextEncoder().encode(JSON.stringify(requestId)).byteLength > 320) {
+    return new Response(null,{status:413,headers});
+  }
   if (!impreciseNumbers?.invalidId && (typeof requestId === 'string' ||
       (typeof requestId === 'number' && Number.isSafeInteger(requestId)))) id = requestId;
   if (jsonrpc !== '2.0' || typeof method !== 'string') return fail(-32600, 'Invalid request', 400);
@@ -263,8 +289,12 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     if (params.cursor !== undefined) return fail(-32602, 'No further tools');
     const research = await profile.researchEnabled?.(caller,req.signal).catch(() => false) === true;
     const tools = (Object.keys(lifeTools) as LifeTool[]).sort().filter(name => research || name !== 'research')
-      .map(name => listedTool(name,research));
-    return result({tools, ...(modern ? cache : {})});
+      .map(listedTool);
+    const response = result({tools, ...(modern ? cache : {})});
+    if (new TextEncoder().encode(await response.clone().text()).byteLength > 8_000) {
+      return fail(-32603,'Tool discovery exceeds its response limit',503);
+    }
+    return response;
   }
   if (modern && taskMethod && profile.task) {
     if (!tasks) return fail(-32021,'The Tasks capability is required',400,{

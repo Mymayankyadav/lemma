@@ -44,7 +44,14 @@ function researchError(reason: string): LifeErrorCode {
 
 function researchResult(receipt: JsonObject, reason?: string): LifeCallResult {
   const {ok, run, source, action_no} = receipt;
-  const properties = {
+  const lifecycle = typeof receipt.state === 'string' ? receipt : isObject(run) ? run : {};
+  const inactive = ['paused','stopped','done','failed'].includes(String(lifecycle.state));
+  const properties = inactive ? {
+    ...(typeof lifecycle.run_id === 'string' ? {run_id:lifecycle.run_id} : {}),
+    state:lifecycle.state,
+    ...(typeof lifecycle.stop_reason === 'string' ? {stop_reason:lifecycle.stop_reason} : {}),
+    ...(reason ? {reason} : {}),
+  } : {
     ...(isObject(run) ? {run,untrusted:true} : {}),
     ...(isObject(source) ? {source,profile:'ai:public',untrusted:true} : {}),
     ...(typeof action_no === 'number' ? {action_no} : {}),
@@ -53,7 +60,8 @@ function researchResult(receipt: JsonObject, reason?: string): LifeCallResult {
   if (ok === true) return {value:properties};
   if (ok !== false || typeof receipt.code !== 'string') throw new Error('Invalid research serving receipt');
   return {code:researchError(receipt.code),details:{...properties,reason:receipt.code,
-    ...(receipt.code === 'source_pending' ? {explanation:'A source read is still in progress. Check status before retrying.'} : {})}};
+    ...(receipt.code === 'source_pending' ? {explanation:'A source read is still in progress. Check status before retrying.'} : {}),
+    ...(receipt.code === 'avoided' ? {explanation:'The site is excluded or has no current phone-approved access.'} : {})}};
 }
 
 const observeInterval = 350;

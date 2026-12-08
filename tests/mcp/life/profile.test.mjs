@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {serveLife, lifeErrors, oauthCaller} from '../../../supabase/functions/mcp/life-profile.ts';
 import {admitLife, callLife, recordLifeDenial, registeredLifeClient} from '../../../supabase/functions/mcp/life-gateway.ts';
+import Ajv2020 from 'ajv/dist/2020.js';
 
 const modern = '2026-07-28', legacy = '2025-11-25';
 const issuer = 'http://127.0.0.1:54321/auth/v1';
@@ -123,19 +124,20 @@ test('OS-L47 Research discovery keeps the privacy and quoting boundaries within 
   const disabled = await (await serveLife(request('tools/list'),p)).json();
   assert.equal(disabled.result.tools.some(tool => tool.name === 'research'),false);
   enabled = true;
-  for (const version of [modern,legacy]) {
-    const response = await serveLife(request('tools/list',{}, {version,id:session}),p);
+  for (const version of [modern,legacy]) for (const id of [session,'x'.repeat(64),'x'.repeat(300)]) {
+    const response = await serveLife(request('tools/list',{}, {version,id}),p);
     const body = await response.text();
     assert.ok(body.length <= 8_000,body.length);
     assert.ok(Buffer.byteLength(body) <= 8_000,Buffer.byteLength(body));
     const tools = JSON.parse(body).result.tools;
+    assert.equal(JSON.parse(body).id,id);
     const names = tools.map(tool => tool.name);
     assert.deepEqual(names,[...disabled.result.tools.map(tool => tool.name),'research']);
     const research = tools.find(tool => tool.name === 'research');
     assert.deepEqual(research.inputSchema.properties.op.enum,
       ['start','plan','status','add_source','note','report','finish','stop']);
     assert.equal(research.description.split('Data fields by op.')[0].trim(),
-      'Read-only ai:public pages. Lookup access. Propose for reports. Never identify people by face or compile personal details about a private person. Quote sources only.');
+      'Read-only ai:public pages on approved sites. Lookup access. Propose for reports. Never identify people by face or compile personal details about a private person. Quote sources only.');
     const drive = tools.find(tool => tool.name === 'browser_act');
     for (const term of ['secure_fill','passkey_required','code_waiting','your_turn_payment','filled','declined','expired']) {
       assert.match(drive.description,new RegExp('(?:^|\\. )' + term + '\\b[^.]+\\.'));
@@ -144,6 +146,36 @@ test('OS-L47 Research discovery keeps the privacy and quoting boundaries within 
     assert.match(site.description,/only after a step was refused as "not on your site list"/);
     assert.match(site.description,/reason in the user’s own words/);
   }
+});
+
+test('discovery bounds encoded IDs and preserves the exact accepted step shapes',async () => {
+  for (const enabled of [false,true]) for (const version of [modern,legacy]) {
+    const p = profile({researchEnabled:async () => enabled});
+    for (const id of ['x'.repeat(318),'🙂'.repeat(79),'"'.repeat(159)]) {
+      const response = await serveLife(request('tools/list',{}, {version,id}),p);
+      assert.equal(response.status,200);
+      const body = await response.text();
+      assert.ok(Buffer.byteLength(body) <= 8000,Buffer.byteLength(body));
+      assert.equal(JSON.parse(body).id,id);
+      const step = JSON.parse(body).result.tools.find(tool => tool.name === 'browser_act').inputSchema.properties.steps.items;
+      // The disjoint union inherits its property definitions from the parent.
+      const validStep = new Ajv2020({strict:true,strictRequired:false,validateFormats:false}).compile(step);
+      for (const value of [{click:'e1'},{navigate:'e1'},{type:'e1',text:'Hello'},{select:'e1',value:'choice-ref'}]) {
+        assert.equal(validStep(value),true,JSON.stringify(value));
+      }
+      for (const value of [{click:'e1',navigate:'e2'},{type:'e1'},{click:'e1',headers:{Cookie:'fixture'}}]) {
+        assert.equal(validStep(value),false,JSON.stringify(value));
+      }
+    }
+    for (const id of ['x'.repeat(319),'🙂'.repeat(80),'"'.repeat(160)]) {
+      const response = await serveLife(request('tools/list',{}, {version,id}),p);
+      assert.equal(response.status,413);
+      assert.equal(await response.text(),'');
+    }
+  }
+  const id = 'x'.repeat(600);
+  const ping = await serveLife(request('ping',{}, {version:legacy,id}),profile());
+  assert.equal((await ping.json()).id,id,'other RPC methods keep their existing identifier behavior');
 });
 
 test('only a task-capable modern client receives an MCP task and can poll it', async () => {

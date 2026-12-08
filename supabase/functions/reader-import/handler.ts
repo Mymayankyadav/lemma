@@ -37,7 +37,9 @@ export function readerImport(deps: ImportDependencies) {
       let body: { arxiv?: unknown; pathId?: unknown; markdown?: unknown; title?: unknown; operationId?: unknown } | null;
       let bytes: Uint8Array;
       try {
-        bytes = await boundedBody(request, MAX_MARKDOWN_BYTES + 4096, invalid);
+        // JSON can encode one content byte as six bytes (for example, \\u0009).
+        // The decoded document retains its independent 256 KiB parser limit.
+        bytes = await boundedBody(request, MAX_MARKDOWN_BYTES * 6 + 4096, invalid);
         body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
       }
       catch { throw invalid; }

@@ -56,6 +56,25 @@ describe('OS-L47 Markdown Reader sections', () => {
     }
   });
 
+  it('keeps the complete paragraph of a multiline Setext heading in one section', async () => {
+    const document = '# Earlier\n\nContext paragraph.\n\nTree cover\nincreases in spring\n-------------------\nEvidence.\n\n' +
+      'Another heading\ncontinues here\n===============\nNext body.';
+    const rows = await markdownSections(document, 'Report', operationId);
+    const headings = marked.lexer(document).filter(token => token.type === 'heading')
+      .map(token => token.text.replace(/\s+/g, ' ').trim());
+    expect(rows.map(row => row.title)).toEqual(headings);
+    expect(rows.map(row => row.body)).toEqual(['Context paragraph.', 'Evidence.', 'Next body.']);
+    expect(rows[1].parent_id).toBe(rows[0].id);
+    expect(rows[2].parent_id).toBeNull();
+  });
+
+  it('keeps long Unicode heading titles well formed when bounding the outline', async () => {
+    const [row] = await markdownSections('# ' + 'A' + '🙂'.repeat(1001), 'Report', operationId);
+    expect(Array.from(row.title).length).toBeLessThanOrEqual(1000);
+    expect(new TextDecoder().decode(new TextEncoder().encode(row.title))).toBe(row.title);
+    expect(row.title.endsWith('🙂')).toBe(true);
+  });
+
   it('bounds long sections without losing text or splitting a Unicode character', async () => {
     const text = 'a'.repeat(59_999) + '🙂' + 'b'.repeat(60_010);
     const rows = await markdownSections('# Findings\n' + text, 'Report', operationId);
@@ -139,5 +158,16 @@ describe('OS-L47 Markdown import request', () => {
     expect((await f.request({ arxiv: '2411.04120', pathId, padding: 'x'.repeat(2200) })).status).toBe(400);
     expect(f.fetch).not.toHaveBeenCalled();
     expect(f.save).not.toHaveBeenCalled();
+  });
+
+  it('accepts a near-limit Markdown document even when JSON escaping expands the request', async () => {
+    const f = fixture();
+    const markdown = '# Code\n\n' + '\\'.repeat(MAX_MARKDOWN_BYTES - 8);
+    expect(new TextEncoder().encode(markdown).length).toBe(MAX_MARKDOWN_BYTES);
+    expect(JSON.stringify({...document,markdown}).length).toBeGreaterThan(MAX_MARKDOWN_BYTES + 4096);
+    expect((await f.request({...document,markdown})).status).toBe(201);
+    expect(f.saveMarkdown).toHaveBeenCalledOnce();
+    expect((await f.request({...document,markdown:markdown + 'x'})).status).toBe(400);
+    expect(f.saveMarkdown).toHaveBeenCalledOnce();
   });
 });

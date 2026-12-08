@@ -67,6 +67,26 @@ begin
 end
 $$;
 
+-- A first report creates its shelf atomically. If later reports share that
+-- shelf, undo only removes the original report; it preserves their parent.
+-- The inverse action row, created by the owner-checked Undo function, is the
+-- authority here. Caller-supplied provenance settings cannot activate it.
+create function lemma_life.research_keep_shared_shelf()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.actions a where a.txid = txid_current()
+      and a.user_id = old.user_id and a.undoes is not null)
+    and exists (select 1 from public.sources s where (s.user_id,s.project_id) = (old.user_id,old.id)) then
+    return null;
+  end if;
+  return old;
+end
+$$;
+revoke all on function lemma_life.research_keep_shared_shelf() from public, anon, authenticated, service_role;
+create trigger research_keep_shared_shelf before delete on public.projects
+  for each row when (old.goal = 'Reports saved from Life Research.' and old.slug like 'research-reports%')
+  execute function lemma_life.research_keep_shared_shelf();
+
 revoke all on function lemma_life.research_enabled(uuid), lemma_life.research_journal_context(text,text),
   lemma_life.research_shelf(uuid), lemma_life.research_write_markdown(uuid,uuid,text,text,text,jsonb)
   from public, anon, authenticated, service_role;

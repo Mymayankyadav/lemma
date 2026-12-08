@@ -34,10 +34,8 @@ export function runIsActive(run: ResearchRunRow, now = Date.now()) {
   return activeStates.has(run.state) && now < Date.parse(run.deadline_at);
 }
 
-/** A budget-limited run can still write its report until it finishes or is stopped by the owner. */
 export function runCanStop(run: ResearchRunRow) {
-  return activeStates.has(run.state) || (run.state === 'stopped' &&
-    (run.stop_reason === 'page_budget' || run.stop_reason === 'time_budget'));
+  return activeStates.has(run.state);
 }
 
 export function runPhase(run: ResearchRunRow, now = Date.now()) {

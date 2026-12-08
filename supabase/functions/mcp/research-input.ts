@@ -29,7 +29,7 @@ const dataSchemas: Record<ResearchOperation,InputSchema> = {
 };
 
 export const researchTool = {
-  description: 'Read-only ai:public pages. Lookup access. Propose for reports. Never identify people by face or compile personal details about a private person. Quote sources only. ' +
+  description: 'Read-only ai:public pages on approved sites. Lookup access. Propose for reports. Never identify people by face or compile personal details about a private person. Quote sources only. ' +
     'Data fields by op. start(question,depth,prefer?,avoid?,visible?). plan(sub_questions). add_source(url,used_for?). ' +
     'note(text,source_id?,used_for?). report(summary,findings,disagreements,unverified). Findings and disagreements use ' +
     '{text,citations:[{source_id,quote}]}. Unverified is a text list. Choose quick, standard or deep.',

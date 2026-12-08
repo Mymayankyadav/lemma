@@ -71,6 +71,50 @@ function researchDb(serve, admit = async () => ({outcome:'allowed'}), record = a
 const neverNetwork = {resolve:async () => assert.fail('no DNS permitted'),request:async () => assert.fail('no request permitted')};
 const publicNetwork = request => ({resolve:async () => ['93.184.216.34'],request});
 
+test('paused and terminal Research receipts expose no private working records through any response format',async () => {
+  for (const state of ['paused','stopped','done','failed']) for (const operation of ['status','finish','plan','report']) {
+    const success = operation === 'status' || (operation === 'finish' && state === 'done');
+    const minimal = {run_id:runId,state,...(state === 'stopped' ? {stop_reason:'manual'} : {})};
+    let reports = 0, audited = 0;
+    const db = researchDb(async op => {
+      if (op === 'report') reports++;
+      return {ok:success,...(!success ? {code:state === 'paused' ? 'paused' : 'closed'} : {}),...minimal,
+        run:{...run,...minimal,notes:['Private note'],sources:[evidence],report:{reader_ref:readerId}},
+        source:evidence,action_no:197};
+    },undefined,async () => { audited++; return {recorded:true}; });
+    const data = operation === 'plan' ? {sub_questions:[]} : operation === 'report' ?
+      {summary:'Summary',findings:[],disagreements:[],unverified:[]} : undefined;
+    const {result} = await invoke(gateway(db,neverNetwork),operation,data);
+    assert.deepEqual(result.structuredContent,success ? minimal : {...minimal,reason:state === 'paused' ? 'paused' : 'closed',
+      code:state === 'paused' ? 'paused' : 'refused',
+      message:state === 'paused' ? 'The owner paused the session.' : 'The owner’s rules refused this step.'});
+    assert.deepEqual(JSON.parse(result.content[0].text),result.structuredContent);
+    for (const secret of [run.question,'Private note',evidence.excerpt,readerId]) {
+      assert.equal(JSON.stringify(result).includes(secret),false);
+    }
+    if (operation === 'report') { assert.equal(reports,0); assert.equal(audited,1); }
+  }
+});
+
+test('valid HTML with an omitted head closing tag or body opening tag remains readable',async () => {
+  for (const [opening,closing] of [['<body><article>','</article></body>'],['<main>','</main>']]) {
+    let saved;
+    const db = researchDb(async (op,args) => {
+      if (op === 'reserve_source' || op === 'observe_source') return permit(args.url);
+      assert.equal(op,'add_source');
+      saved = args;
+      return {ok:true,run,source:{...args,id:sourceId,fetched_at:accessed}};
+    });
+    const html = '<html><head><title>Annual survey</title><meta charset="utf-8">' + opening +
+      '<p>' + quote + '</p>' + closing + '</html>';
+    const transport = publicNetwork(async () => ({status:200,mime:'text/html',body:html}));
+    const reply = await invoke(gateway(db,transport),'add_source',{url:enteredUrl,used_for:'Survey methods'});
+    assert.equal(reply.result.structuredContent.source.status,'read');
+    assert.equal(saved.excerpt,quote);
+    assert.equal(saved.title,'Annual survey');
+  }
+});
+
 test('MCP dispatches the ordinary lifecycle and audits a malformed or disabled call before returning',async () => {
   const lifecycle = [];
   const admission = [];
@@ -256,7 +300,8 @@ test('SQL budget refusals and an already expired permit prevent a public request
     });
     const {result} = await invoke(gateway(db,neverNetwork),'add_source',{url:enteredUrl});
     assert.equal(result.structuredContent.code,'budget_exceeded');
-    assert.equal(result.structuredContent.run.stop_reason,reason);
+    assert.equal(result.structuredContent.stop_reason,reason);
+    assert.equal(result.structuredContent.run,undefined);
   }
   const expired = researchDb(async (op,args) => {
     if (op === 'reserve_source') return permit(enteredUrl,-1);

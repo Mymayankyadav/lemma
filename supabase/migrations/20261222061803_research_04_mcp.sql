@@ -129,17 +129,18 @@ begin
   perform set_config('lemma.source','claude',true);
   perform set_config('lemma.tool','research',true);
   perform set_config('lemma.summary',case p_operation when 'report' then 'Save a research report in the Reader'
-    when 'report_context' then 'Set up the Research shelf' else 'Research ' || p_operation end,true);
+    when 'report_context' then 'Validate research evidence' else 'Research ' || p_operation end,true);
 
   if p_operation = 'reserve_source' then
     select g.expires_at into grant_expiry from public.life_grants g where (g.user_id,g.id) = (p_owner,lookup_grant);
     p_args := p_args || jsonb_build_object('lease_deadline_at',least(grant_expiry,to_timestamp(p_expires_at)));
   end if;
   result := public.life_research_command(p_owner,p_operation,p_args);
-  -- Cancellation is available without a lookup grant. Return only its lifecycle
-  -- receipt, never the run's question, evidence, notes or Reader reference.
-  if p_operation = 'stop' and result ? 'run' then
-    result := (result - 'run') || jsonb_strip_nulls(jsonb_build_object(
+  -- The chat may see working records only while the run is active. This also
+  -- covers status, Finish, and refused operations after a terminal transition.
+  -- First-party controls and owner RLS reads retain the owner's full record.
+  if result ? 'run' and (p_operation = 'stop' or result#>>'{run,state}' not in ('planned','running')) then
+    result := (result - array['run','source','reservation']) || jsonb_strip_nulls(jsonb_build_object(
       'run_id',result#>'{run,run_id}','state',result#>'{run,state}','stop_reason',result#>'{run,stop_reason}'
     ));
   end if;

@@ -50,7 +50,7 @@ revoke all on function lemma_life.research_string_list(jsonb,integer,integer), l
 create table public.life_research_runs (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users(id) on delete cascade,
-  -- The shared action journal and inverse require this owner column name.
+  -- The account-deletion sweep recognizes this generated owner alias.
   user_id uuid generated always as (owner_id) stored,
   question text not null check (length(btrim(question)) between 1 and 1000 and length(question) <= 1000),
   sub_questions jsonb not null default '[]' check (lemma_life.research_string_list(sub_questions,6,300)),
@@ -110,9 +110,46 @@ create policy research_owner_read on public.life_research_sources for select to 
   using (fetched_at is not null and exists (select 1 from public.life_research_runs r
     where r.id = run_id and r.owner_id = (select lemma_life.first_party_owner())));
 
--- Deleting the Reader book clears the link and Markdown; deleting a run has
--- no inverse dependency on the book. Only publication and removal of the
--- report participate in Reader Undo, so lifecycle changes don't block Undo.
+-- Only the published document participates in Undo and owner export. Private
+-- run questions, notes and source caches never enter the learning journal.
+-- A run ID is a stable report-origin marker, not a foreign key: deleting a
+-- run keeps its Reader copy, and undo/redo must not recreate the private run.
+create table public.life_research_reports (
+  id uuid primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  run_id uuid not null,
+  markdown text not null check (octet_length(markdown) between 1 and 262144),
+  unique (user_id,run_id),
+  foreign key (user_id,id) references public.sources(user_id,id)
+    on delete cascade deferrable initially deferred
+);
+alter table public.life_research_reports enable row level security;
+revoke all on public.life_research_reports from public, anon, authenticated, service_role;
+grant select on public.life_research_reports to authenticated, service_role;
+create policy research_report_owner_read on public.life_research_reports for select to authenticated
+  using (user_id = (select lemma_life.first_party_owner()));
+create trigger lemma_log_change after insert or update or delete on public.life_research_reports
+  for each row execute function public.log_change();
+insert into public.lemma_undo_tables(table_name) values ('life_research_reports');
+
+create function lemma_life.research_sync_report()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'DELETE' then
+    update public.life_research_runs set reader_ref = null,report_md = null
+      where owner_id = old.user_id and id = old.run_id and reader_ref = old.id;
+    return old;
+  end if;
+  update public.life_research_runs set reader_ref = new.id,report_md = new.markdown
+    where owner_id = new.user_id and id = new.run_id;
+  return new;
+end
+$$;
+revoke all on function lemma_life.research_sync_report() from public, anon, authenticated, service_role;
+create trigger research_sync_report after insert or update or delete on public.life_research_reports
+  for each row execute function lemma_life.research_sync_report();
+
+-- Deleting a Reader book also clears the private run's current pointer.
 create function lemma_life.research_clear_missing_report()
 returns trigger language plpgsql set search_path = '' as $$
 begin
@@ -124,7 +161,3 @@ revoke all on function lemma_life.research_clear_missing_report() from public, a
 create trigger research_clear_missing_report before update of reader_ref on public.life_research_runs
   for each row when (old.reader_ref is distinct from new.reader_ref)
   execute function lemma_life.research_clear_missing_report();
-create trigger lemma_log_change after update of reader_ref,report_md on public.life_research_runs
-  for each row when (old.reader_ref is distinct from new.reader_ref or old.report_md is distinct from new.report_md)
-  execute function public.log_change();
-insert into public.lemma_undo_tables(table_name) values ('life_research_runs');

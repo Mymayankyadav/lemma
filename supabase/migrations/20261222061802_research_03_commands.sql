@@ -27,11 +27,44 @@ returns jsonb language sql stable set search_path = '' as $$
 $$;
 
 create function lemma_life.research_target_allowed(p_run public.life_research_runs,p_url text)
-returns boolean language sql stable set search_path = '' as $$
-  select origin <> all(p_run.avoid) and not exists (
+returns boolean language sql set search_path = '' as $$
+  -- Research has no attached phone browser session. Only a currently installed
+  -- phone-approved origin or a live persistent phone grant permits its GETs.
+  -- A missing site rule is never positive authority by itself.
+  with target as (select substring(p_url from '^https?://[^/?#]+') as origin)
+  select lemma_life.site_access_exact_origin(target.origin) is true
+    and target.origin <> all(p_run.avoid) and not exists (
     select 1 from unnest(array['navigate','read']) as a(action)
-    where coalesce(lemma_life.rule_choice(p_run.owner_id,'site',origin,a.action,null)->>'decision','allow') <> 'allow'
-  ) from (select substring(p_url from '^https?://[^/?#]+') as origin) as target
+    where coalesce(lemma_life.rule_choice(p_run.owner_id,'site',target.origin,a.action,null)->>'decision','allow') <> 'allow'
+  ) and (exists (
+    select 1 from lemma_life.site_access_inventory i
+    join public.app_devices d on (d.user_id,d.id,d.platform) = (i.user_id,i.phone_id,'android')
+    join public.life_device_keys r on (r.user_id,r.app_device_id,r.purpose) = (i.user_id,i.phone_id,'rules')
+      and r.revoked_at is null and r.installed_defaults_revision = i.defaults_revision
+    join public.life_device_keys device on (device.user_id,device.app_device_id,device.purpose) = (i.user_id,i.phone_id,'device')
+      and device.revoked_at is null
+    where (i.user_id,i.origin) = (p_run.owner_id,target.origin) and not exists (
+      select 1 from (select v.* from lemma_life.site_access_revocations v
+        where (v.user_id,v.origin) = (i.user_id,i.origin) and v.grant_id is null
+        order by v.revoked_at desc,v.id desc limit 1) latest
+      where latest.confirmed_at is null or (i.observed_at <= latest.confirmed_at
+        and not lemma_life.site_access_restored(i.user_id,i.origin,latest.revoked_at))
+    )
+  ) or exists (
+    select 1 from public.life_site_grants g
+    join public.life_device_keys device on (device.user_id,device.app_device_id,device.purpose) = (g.user_id,g.phone_id,'device')
+      and device.revoked_at is null
+    cross join lateral lemma_life.site_access_grant_authority(g.user_id,g.phone_id) pin(authority)
+    where (g.user_id,g.origin) = (p_run.owner_id,target.origin) and g.duration = 'until-revoked'
+      and g.session_id is null and g.granted_at <= clock_timestamp() and g.expires_at > clock_timestamp()
+      and g.revoked_at is null and pin.authority->>'rulesKeyId' = g.rules_key_id
+      and pin.authority->>'approvalKeyId' = g.approval_key_id
+      and pin.authority->>'defaultsRevision' = split_part(g.signed_statement,chr(10),11)
+      and not exists (select 1 from lemma_life.site_access_revocations v
+        where (v.user_id,v.origin) = (g.user_id,g.origin) and (v.grant_id = g.grant_id or (v.grant_id is null
+          and (v.confirmed_at is null or v.revoked_at >= g.granted_at
+            or not lemma_life.site_access_restored(g.user_id,g.origin,v.revoked_at)))))
+  )) from target
 $$;
 
 create function lemma_life.research_close_pending(p_run_id uuid,p_at timestamptz)
@@ -72,10 +105,11 @@ begin
 
   -- Take writable locks in the shared Undo order. The run row, held only for
   -- this transaction, then serializes grants, lifecycle and report publication.
-  lock table public.life_research_runs in row exclusive mode;
-  if p_operation in ('report_context','report') then
+  if p_operation = 'report' then
+    lock table public.life_research_reports in row exclusive mode;
     lock table public.projects,public.reader_sections,public.sources in row exclusive mode;
   end if;
+  lock table public.life_research_runs in row exclusive mode;
 
   if p_operation = 'start' then
     budget_arg := lemma_life.research_budget(p_args->>'depth');
@@ -120,7 +154,9 @@ begin
     if run.pages_used = (run.budget->>'pages')::integer and not exists (
       select 1 from public.life_research_sources s where s.run_id = run.id and s.fetched_at is null
     ) then
-      update public.life_research_runs set state = 'stopped',stop_reason = 'page_budget',updated_at = at_time
+      -- The page cap ends new browsing. Existing evidence can be checked and
+      -- written within the same wall-clock budget, without another fetch.
+      update public.life_research_runs set phase = 'checking'
         where id = run.id returning * into run;
     end if;
   end if;
@@ -136,25 +172,22 @@ begin
     return result || jsonb_build_object('run',lemma_life.research_run_value(run));
   end if;
 
-  if p_operation = 'report' and run.reader_ref is not null and run.report_md = p_args->>'markdown' then
-    select c.action_no into action_no from public.action_changes c
-      where c.table_name = 'sources' and c.row_pk = jsonb_build_object('id',run.reader_ref) and c.op = 'insert'
-      order by c.action_no limit 1;
-    return result || jsonb_build_object('run',lemma_life.research_run_value(run),'action_no',action_no);
-  end if;
-  if p_operation = 'report_context' and run.reader_ref is not null and run.state in ('done','running') then
-    return result || jsonb_build_object('run',lemma_life.research_run_value(run,true));
-  end if;
   if run.state = 'paused' and p_operation not in ('pause','resume') then
     code := 'paused';
-  elsif run.state = 'stopped' and (run.stop_reason not in ('page_budget','time_budget')
-    or p_operation not in ('report','report_context','finish','reserve_source')) then
+  elsif run.state = 'stopped' then
     code := case when run.stop_reason in ('page_budget','time_budget') then run.stop_reason else 'stopped' end;
   elsif run.state in ('done','failed') and not (run.state = 'done' and p_operation = 'finish') then
     code := 'closed';
   end if;
   if code is not null then
     return jsonb_build_object('ok',false,'code',code,'run',lemma_life.research_run_value(run));
+  end if;
+
+  if p_operation = 'report' and run.reader_ref is not null and run.report_md = p_args->>'markdown' then
+    select c.action_no into action_no from public.action_changes c
+      where c.table_name = 'sources' and c.row_pk = jsonb_build_object('id',run.reader_ref) and c.op = 'insert'
+      order by c.action_no limit 1;
+    return result || jsonb_build_object('run',lemma_life.research_run_value(run),'action_no',action_no);
   end if;
 
   case p_operation
@@ -179,9 +212,6 @@ begin
       if lemma_life.research_url(url_arg) is distinct from true then
         return '{"ok":false,"code":"invalid_arguments"}';
       end if;
-      if run.state = 'stopped' and run.stop_reason = 'time_budget' then
-        return jsonb_build_object('ok',false,'code','time_budget','run',lemma_life.research_run_value(run));
-      end if;
       if lemma_life.research_target_allowed(run,url_arg) is distinct from true then
         return '{"ok":false,"code":"avoided"}';
       end if;
@@ -190,11 +220,15 @@ begin
         order by (s.fetched_at is null),s.fetched_at,s.id limit 1;
       if found then
         if source.fetched_at is null then return '{"ok":false,"code":"source_pending"}'; end if;
-        if lemma_life.research_target_allowed(run,source.url) is distinct from true then
+        if exists (select 1 from unnest(source.visited_urls) u(url)
+          where lemma_life.research_target_allowed(run,u.url) is distinct from true) then
           return '{"ok":false,"code":"avoided"}';
         end if;
         result := result || jsonb_build_object('source',lemma_life.research_source_value(source,true));
       elsif run.pages_used >= (run.budget->>'pages')::integer then
+        perform lemma_life.research_close_pending(run.id,at_time);
+        update public.life_research_runs set state = 'stopped',stop_reason = 'page_budget',updated_at = at_time
+          where id = run.id returning * into run;
         return jsonb_build_object('ok',false,'code','page_budget','run',lemma_life.research_run_value(run));
       else
         insert into public.life_research_sources(run_id,requested_url,url,visited_urls,lease_expires_at)
@@ -246,7 +280,8 @@ begin
       end if;
       -- A policy change between the HTTP request and publication prevents
       -- that page from becoming readable evidence or entering the cache.
-      if status_arg <> 'skipped' and lemma_life.research_target_allowed(run,url_arg) is distinct from true then
+      if status_arg <> 'skipped' and exists (select 1 from unnest(source.visited_urls) u(url)
+        where lemma_life.research_target_allowed(run,u.url) is distinct from true) then
         status_arg := 'skipped';
         code := 'avoided';
       end if;
@@ -259,7 +294,7 @@ begin
       if run.pages_used >= (run.budget->>'pages')::integer and not exists (
         select 1 from public.life_research_sources s where s.run_id = run.id and s.fetched_at is null
       ) then
-        update public.life_research_runs set state = 'stopped',stop_reason = 'page_budget',updated_at = at_time
+        update public.life_research_runs set phase = 'checking',updated_at = at_time
           where id = run.id returning * into run;
       else
         update public.life_research_runs set updated_at = at_time where id = run.id returning * into run;
@@ -286,6 +321,11 @@ begin
         phase = 'checking',updated_at = at_time
         where id = run.id returning * into run;
     when 'report_context', 'report' then
+      if exists (select 1 from public.life_research_sources s cross join lateral unnest(s.visited_urls) u(url)
+        where s.run_id = run.id and s.status = 'read'
+          and lemma_life.research_target_allowed(run,u.url) is distinct from true) then
+        return '{"ok":false,"code":"avoided"}';
+      end if;
       if run.reader_ref is not null then
         if p_operation = 'report_context' then
           return result || jsonb_build_object('run',lemma_life.research_run_value(run,true));
@@ -299,11 +339,8 @@ begin
         raise exception 'Research publication requires a new journal transaction' using errcode = '22023';
       end if;
       if p_operation = 'report_context' then
-        -- Set up the shelf in this separate transaction so undo of a single
-        -- report cannot remove the shelf and other published reports.
-        perform lemma_life.research_shelf(p_owner_id);
-        update public.life_research_runs set phase = 'checking',updated_at = at_time
-          where id = run.id returning * into run;
+        -- Evidence validation is read-only. All visible Reader changes happen
+        -- together in the final, re-authorized report transaction.
         return result || jsonb_build_object('run',lemma_life.research_run_value(run,true));
       end if;
       if not lemma_life.research_string_list(p_args->'source_ids',80,36) then
@@ -323,7 +360,9 @@ begin
       path_id := lemma_life.research_shelf(p_owner_id);
       book_id := lemma_life.research_write_markdown(p_owner_id,path_id,title_arg,
         'research-report-' || run.id::text || '.md',markdown_arg,p_args->'sections');
-      update public.life_research_runs set report_md = markdown_arg,reader_ref = book_id,phase = 'writing',updated_at = at_time
+      insert into public.life_research_reports(id,user_id,run_id,markdown)
+        values (book_id,p_owner_id,run.id,markdown_arg);
+      update public.life_research_runs set phase = 'writing',updated_at = at_time
         where id = run.id returning * into run;
       select a.no into strict action_no from public.actions a where a.txid = txid_current();
       result := result || jsonb_build_object('action_no',action_no);

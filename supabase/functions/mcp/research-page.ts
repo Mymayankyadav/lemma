@@ -25,6 +25,7 @@ const voidTags = new Set(['area','base','br','col','embed','hr','img','input','l
 const omitted = new Set(['head','script','style','template','noscript','form','button','select','textarea',
   'iframe','object','svg','canvas','audio','video','nav','footer']);
 const rawText = new Set(['script','style','textarea','title']);
+const headContent = new Set(['head','base','basefont','bgsound','link','meta','title','script','style','noscript','noframes','template']);
 const textBreak = new Set(['address','article','aside','blockquote','br','caption','dd','div','dl','dt','figcaption',
   'figure','h1','h2','h3','h4','h5','h6','header','hr','li','main','ol','p','pre','section','table','td','th','tr','ul']);
 const handoff = [
@@ -86,6 +87,11 @@ function htmlText(html: string) {
     if (enclosing && rawText.has(enclosing) && !(name[1] && tag === enclosing)) {
       addText(token);
       continue;
+    }
+    // HTML permits </head>, and then <body>, to be omitted. Only close a head
+    // at its own level; a body-like token inside raw text or a template stays hidden.
+    if (!name[1] && enclosing === 'head' && !headContent.has(tag)) {
+      while (open.at(-1)?.tag === 'head') open.pop();
     }
     if (textBreak.has(tag)) {
       observed.push(' ');

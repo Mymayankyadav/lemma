@@ -31,6 +31,12 @@ function sectionBody(lines: string[]): string {
   return lines.slice(start, end).join('\n');
 }
 
+const setext = (line: string) => /^ {0,3}(=+|-+)[\t ]*$/.exec(line);
+const paragraphLine = (line: string, first: boolean) => line.trim() !== '' &&
+  !(first && /^(?: {4}|\t)/.test(line)) &&
+  !/^ {0,3}(?:#{1,6}(?:[\t ]|$)|`{3,}|~{3,}|>|[-+*][\t ]|\d+[.)][\t ])/.test(line) &&
+  !/^ {0,3}(?:(?:\*[\t ]*){3,}|(?:_[\t ]*){3,}|(?:-[\t ]*){3,})$/.test(line);
+
 function boundedParts(body: string): string[] {
   if (!body) return [''];
   const parts: string[] = [];
@@ -69,9 +75,10 @@ export async function markdownSections(markdown: string, title = 'Research repor
   const stack: number[] = [];
   let current: Draft | undefined;
   let fence: { marker: string; width: number } | undefined;
+  let paragraphThrough = -1;
   const begin = (level: number, heading: string) => {
     while (stack.length && drafts[stack.at(-1)!].level >= level) stack.pop();
-    current = { level, title: heading.trim().slice(0, 1000) || title, lines: [], parent: stack.at(-1) ?? null };
+    current = { level, title: Array.from(heading.trim()).slice(0, 1000).join('') || title, lines: [], parent: stack.at(-1) ?? null };
     const index = drafts.push(current) - 1;
     stack.push(index);
     if (drafts.length > MAX_MARKDOWN_SECTIONS) throw new MarkdownProblem('The Markdown document has too many headings.');
@@ -95,11 +102,16 @@ export async function markdownSections(markdown: string, title = 'Research repor
       begin(heading[1].length, heading[2].replace(/[\t ]+#+[\t ]*$/, ''));
       continue;
     }
-    const underline = /^ {0,3}(=+|-+)[\t ]*$/.exec(lines[index + 1] ?? '');
-    if (line.trim() && !/^(?: {4}|\t| {0,3}(?:>|[-+*][\t ]|\d+[.)][\t ]))/.test(line) && underline) {
-      begin(underline[1][0] === '=' ? 1 : 2, line);
-      index++;
-      continue;
+    if (index > paragraphThrough && paragraphLine(line, true)) {
+      let end = index;
+      while (end + 1 < lines.length && !setext(lines[end + 1]) && paragraphLine(lines[end + 1], false)) end++;
+      paragraphThrough = end;
+      const underline = setext(lines[end + 1] ?? '');
+      if (underline) {
+        begin(underline[1][0] === '=' ? 1 : 2, lines.slice(index, end + 1).map(part => part.trim()).join(' '));
+        index = end + 1;
+        continue;
+      }
     }
     if (!current) {
       if (!line.trim()) continue;

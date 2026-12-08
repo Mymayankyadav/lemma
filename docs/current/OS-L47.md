@@ -10,7 +10,8 @@ no model call.
 - The v2 Research contract describes the lifecycle, phase, page usage,
   timestamps, sources and optional Reader report. Quick is 10 pages / 5 minutes,
   Standard 30 / 15 and Deep 80 / 45. The server derives these limits from depth.
-- Four additive migrations add the two Research tables, owner-only reads,
+- Four additive migrations add the two private Research tables, a published
+  report binding, owner-only reads,
   trusted command functions, grant-checked MCP operations and Reader writes.
   Direct insert, update, delete and truncate are revoked from `anon`,
   `authenticated` and `service_role`. Only the service facade may execute
@@ -26,13 +27,20 @@ no model call.
   previously visited URLs. Each page is fetched once and cached per run.
   Reservations expire. A short watchdog observes Pause, Stop, revoked access
   and the deadline; the serving transaction checks them again before releasing
-  content. Pausing does not extend the wall clock time cap. Exhausted runs may
-  still write their report until stopped.
+  content. Pausing does not extend the wall clock time cap. The last allowed
+  page moves the run to Checking; evidence can be written before the same
+  deadline without another fetch. An over-cap fetch or expired deadline closes
+  the run and refuses all later writes, including reports.
 - Public requests use credential-free GETs, pinned public DNS addresses and
   manual, rechecked redirects. They do not use the browser or its logged-in
   profile, execute page code, send cookies, submit forms or follow subresources.
-  Never-ask origins, owner exclusions, private addresses and action URLs are
-  refused. HTML becomes bounded plain text with classified fields redacted.
+  An origin needs current signed installed-site evidence or a persistent
+  phone-approved grant, with live device/rules/approval authority. A local
+  browser session grant is not authority for unattended research. Never-ask
+  origins, owner exclusions, private addresses and action URLs are refused.
+  Redirects, cache reuse and release recheck every visited origin. HTML becomes
+  bounded plain text with classified fields redacted, including valid HTML
+  that omits a closing head tag.
   Injection-classified pages are quarantined with no text or quotes to cite.
 - Complete Deep reports have a bounded 2 MiB MCP input allowance after the
   persisted Research flag is checked. Other operations keep the existing
@@ -42,15 +50,22 @@ no model call.
   source belonging to that run. Numbered citations use text-fragment links;
   sources include access dates. Markdown and raw URLs in supplied prose cannot
   introduce additional active links. The Reader source and heading sections
-  are one audited, undoable write on a durable Research shelf. Deleting a run
-  leaves the report. The shelf's Manage report link uses existing audited
-  Reader deletion.
+  and the shelf are one audited, undoable write. Preparing or refusing a report
+  creates no shelf or action. Undo preserves later reports sharing the shelf.
+  Deleting a run leaves the report; report Undo/redo never recreates the run.
+  Private questions, notes and source caches are excluded from the journal and
+  legacy export registry. Only the published report binding participates.
+  Paused/closed runs return minimal lifecycle receipts to chat, while the
+  first-party owner retains the full record. The shelf's Manage report link
+  uses existing audited Reader deletion.
 - `reader-import` accepts bounded Markdown from a verified first-party session
   with Research enabled. It validates the owned Path, enforces the existing
   import quota and uses an idempotent service writer. The parser handles ATX
   and Setext headings, ignores headings inside fenced or indented code, and
-  preserves leading code indentation and splits long Unicode content without
-  losing characters. The arXiv path keeps
+  preserves leading code indentation, handles multiline Setext headings and
+  splits long Unicode content without losing characters. Its bounded request
+  allowance accounts for JSON escaping without increasing the decoded 256 KiB
+  document limit. The arXiv path keeps
   its prior input limit and behavior.
 - The default-off `researchRuns` flag has an OS-L47 comment and is enabled in
   `betaDefaults`. Library links to Life › Research, with a paginated run list,
@@ -67,8 +82,8 @@ no model call.
 | v2 contract, manifest, generation and invalid fixtures | `research-run.schema.json` is in the manifest and generated into `src/contracts/index.ts`. Fixtures reject mismatched depth/budget and quarantined quotes. The SQL lifecycle validates actual returned runs against the schema. |
 | Owner RLS, explicit write/TRUNCATE revokes, trusted provenance | `tests/mcp/sql/research.mjs` installs the real migration chain, checks effective privileges and attempted writes for all three API roles, tests two owners and an OAuth session, and rejects forged provenance. |
 | All eight operations, public read-only profile, server caps and audit | `tests/mcp/life/research.test.mjs` exercises actual MCP dispatch and public transport: pinned credential-free GET, redirects, never-ask rules, owner exclusions, budget refusals, cache reuse, BF4 traps, cancellation and audit-before-result. SQL tests enforce grants, page/time limits and late release denial. |
-| People/quoting boundary and ≤8,000-character discovery | The separate `research` tool fits in the real modern `tools/list` envelope: 7,947 characters with a numeric request ID, 7,983 with a UUID. `profile.test.mjs` checks both protocol versions, the boundary text and total size. Strict operation schemas remain enforced after compact discovery. Flag-off discovery is unchanged. |
-| Reversible cited report on the Research shelf | MCP tests verify exact evidence, text fragments, access dates and quarantine exclusion. SQL tests exercise real report publication, provenance, undo, replay and report retention on run deletion. `reading-text-citations.test.ts` opens actual generated report sections with no storage file or source pages and renders the numbered citation through the live Reader adapter. |
+| People/quoting boundary and ≤8,000-character discovery | The separate `research` tool fits in the entire serialized `tools/list` envelope. `profile.test.mjs` checks both protocols, flag on/off, UUID/64/300-character IDs and encoded UTF-8 boundary cases. Discovery IDs have a 320-byte encoded bound and an 8,000-byte response guard. Compact discovery preserves the accepted browser step shapes; runtime operation validation retains the full original schemas. |
+| Reversible cited report on the Research shelf | MCP tests verify exact evidence, text fragments, access dates and quarantine exclusion. SQL tests exercise atomic publication/refusal, published-only journal/export, private-note exclusion, shared-shelf Undo, redo and report retention after run deletion. `reading-text-citations.test.ts` opens actual generated report sections with no storage file or source pages and renders the numbered citation through the live Reader adapter. |
 | Markdown import split by headings | `research-markdown.test.ts` covers heading hierarchy, fenced/indented code, Setext, bounded Unicode splitting, validation, first-party auth, flag, ownership, quota, real section output and legacy arXiv limits. Existing import tests remain unchanged. |
 | Flagged Research screens, controls and report retention | `tests/unit/research/page.test.tsx` and `api.test.ts` cover Library navigation, setup, pagination, run budgets/phase, source use, Pause/Resume/Stop, confirmed deletion, kept shelf/report, owner changes and flag-off isolation. `tests/unit/flags.test.ts` checks the default and beta settings. |
 

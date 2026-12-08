@@ -162,15 +162,14 @@ it('pauses, resumes and stops a run, then deletes only the run and keeps the rep
   expect(mock.prepare).not.toHaveBeenCalled();
 });
 
-it('keeps the Stop action available when a budget-limited run can still write its report', async () => {
+it('shows a budget-closed run without offering further lifecycle writes', async () => {
   detail = {run: row({state: 'stopped', stop_reason: 'page_budget', pages_used: 30, reader_ref: null}), sources: []};
   const {host} = await render(researchHref({runId}));
   await settled(() => expect(host.querySelector('[role=status]')?.textContent).toBe('Stopped · page limit reached'));
   expect(control(host, 'Pause')).toBeUndefined();
-  expect(control(host, 'Stop')).toBeDefined();
-  await click(host, 'Stop');
-  await settled(() => expect(control(host, 'Stop')).toBeUndefined());
-  expect(mock.control).toHaveBeenCalledWith(runId, 'stop');
+  expect(control(host, 'Stop')).toBeUndefined();
+  expect(control(host, 'Resume')).toBeUndefined();
+  expect(mock.control).not.toHaveBeenCalled();
 });
 
 it('loads a subsequent run page using the cursor returned by the previous read', async () => {
