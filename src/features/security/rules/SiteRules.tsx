@@ -1,7 +1,9 @@
 import {useState} from 'react';
 import {Lock} from 'lucide-react';
 import {Link} from 'react-router';
+import {isFlagOn} from '../../../flags';
 import {Button, Skeleton} from '../../../ui/v7/components';
+import {Skeleton as V8Skeleton} from '../../../ui/v8/Feedback';
 import {decisionsFor, decisionName, loosens, ruleActions, type RuleAction, type RuleChange} from './model';
 import {browserRulesUpdate, phoneDecisionUnavailable, phoneSessionUnavailable} from './phone';
 import {ruleChoiceFor, useRulesPolicy} from './policy';
@@ -10,6 +12,7 @@ import {SiteAccess} from './SiteAccess';
 const legacyFixedActions: ReadonlySet<RuleAction> = new Set(['send', 'account.create', 'order']);
 
 export function SiteRules({generation, demo, back}: {generation: number; demo: boolean; back: string}) {
+  const v8 = isFlagOn('v8Look');
   const [pane, setPane] = useState<'permanent' | 'session' | 'access'>('permanent');
   const showAccess = pane === 'access';
   const view = pane === 'session' ? 'session' : 'permanent';
@@ -26,8 +29,8 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
   const errorMessage = changeRule.error?.message;
 
   return <div className="v7-settings-body life-security">
-    <Link to={back}>Connections and security</Link>
-    <section className="life-security-panel" aria-labelledby="life-site-rule-title">
+    {!v8 && <Link to={back}>Connections and security</Link>}
+    <section className="life-security-panel" aria-labelledby="life-site-rule-title" data-setting-id={v8 ? 'site-rules' : undefined}>
       <h2 id="life-site-rule-title">Site rules</h2>
       <div className="life-security-actions">
         <Button aria-pressed={pane === 'permanent'} onClick={() => setPane('permanent')}>Saved rules</Button>
@@ -38,7 +41,7 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
         <Button aria-pressed={showAccess} onClick={() => setPane('access')}>Site access</Button>
       </div>
       {!showAccess && <>
-        {(isPending || checkingSession) && <Skeleton/>}
+        {(isPending || checkingSession) && (v8 ? <V8Skeleton label="Loading site rules…"/> : <Skeleton/>)}
         {isError && <p role="alert">Could not load site rules. <Button onClick={() => void refetch()}>Retry</Button></p>}
         {data && !selected && !checkingSession && <p>No sites or groups are configured.</p>}
         {data && view === 'session' && sessionReady && !liveSession && <p>No browser session is active.</p>}

@@ -1,0 +1,21 @@
+.settings-goals-v8 {display:grid;gap:16px;margin-block:20px;padding:16px;border:1px solid var(--v8-border);border-radius:var(--v8-radius);background:var(--v8-card);color:var(--v8-ink);min-width:0;}
+.settings-goals-v8 :is(h2,h3,p) {margin:0;}
+.settings-goal-heading {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;}
+.settings-goals-v8 ul {list-style:none;margin:0;padding:0;}
+.settings-goals-v8 li {display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:8px;border-bottom:1px solid var(--v8-border);min-width:0;}
+.settings-goals-v8 button {padding:10px 14px;border:1px solid var(--v8-control);border-radius:var(--v8-control-radius);background:var(--v8-card);color:var(--v8-ink);min-height:48px;cursor:pointer;}
+.settings-goals-v8 button:disabled {cursor:default;opacity:.6;}
+.settings-goals-v8 .settings-goal-open {display:grid;gap:4px;text-align:left;flex:1;min-width:0;border-color:transparent;overflow-wrap:anywhere;}
+.settings-goal-open span {color:var(--v8-secondary);font-size:.875rem;}
+.settings-goal-editor {display:grid;gap:16px;padding-block:16px;border-block-start:1px solid var(--v8-border);min-width:0;}
+.settings-goal-fields {border:0;padding:0;margin:0;display:grid;gap:16px;min-width:0;}
+.settings-goal-fields label {display:grid;gap:8px;min-width:0;}
+.settings-goal-fields :is(input,select) {box-sizing:border-box;min-width:0;width:100%;min-height:48px;border:1px solid var(--v8-control);border-radius:var(--v8-control-radius);padding:8px;background:var(--v8-card);color:var(--v8-ink);font:inherit;}
+.settings-goal-fields input[type=range] {padding:0;border:0;accent-color:var(--v8-accent);}
+.settings-goal-dates {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:16px;}
+.settings-goal-stepper {display:grid;grid-template-columns:48px minmax(0,1fr) 48px;align-items:center;gap:8px;}
+.settings-goal-target {display:grid;gap:8px;}
+.settings-goal-target label {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.settings-goal-warning {padding:12px;border:1px solid var(--v8-control);border-radius:var(--v8-control-radius);}
+.settings-goals-v8 summary {cursor:pointer;min-height:48px;padding-block:12px;}
+.settings-goals-v8 :focus-visible {outline:3px solid var(--v8-focus);outline-offset:3px;}

@@ -2,9 +2,13 @@ import {useRef, useState, type FormEvent} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import type {SiteAccessEntry, SiteAccessList, SiteAccessRevokeInput, SiteAccessRevokeResult} from '../../../contracts';
 import {authGeneration, authOwner} from '../../../data/authBoundary';
+import {isFlagOn} from '../../../flags';
 import {isIPadBrowser} from '../../../platform/ipad';
 import {isNative} from '../../../platform/native';
 import {Button, Sheet, Skeleton} from '../../../ui/v7/components';
+import {Banner, Skeleton as V8Skeleton} from '../../../ui/v8/Feedback';
+import {Sheet as V8Sheet} from '../../../ui/v8/Sheet';
+import {ConsentDetails} from '../../oauth-consent/ConsentDetails';
 import {securityRpc} from '../data';
 import {applyPhoneSiteRevoke, phoneRevokePending, phoneUpdateRequired, readPhoneSiteAccess} from './siteAccessPhone';
 
@@ -38,19 +42,18 @@ function phoneSiteAccess(mirror: SiteAccessList, phone: SiteAccessList): SiteAcc
   return {...mirror, sites: [...listed, ...localSites.values()]};
 }
 
-export function SiteAccess({generation, demo}: {generation: number; demo: boolean}) {
-  const cache = useQueryClient();
-  const queryKey = ['life-site-access', generation, demo] as const;
-  const [confirm, setConfirm] = useState<SiteAccessEntry | null>(null);
-  const submitting = useRef(false);
-  const from = isNative() ? 'phone' : isIPadBrowser(navigator) ? 'ipad' : 'web';
-  const access = useQuery({
-    queryKey,
+const siteAccessKey = (generation: number, demo: boolean) => ['life-site-access', generation, demo] as const;
+const siteAccessPlatform = () => isNative() ? 'phone' : isIPadBrowser(navigator) ? 'ipad' : 'web';
+
+export function useSiteAccess(generation: number, demo: boolean, enabled = true) {
+  return useQuery({
+    queryKey: siteAccessKey(generation, demo),
+    enabled,
     async queryFn({signal}) {
       if (demo) return emptyAccess;
       const owner = currentOwner(generation);
       const mirror = await securityRpc<SiteAccessList>('life_site_access_list', {}, signal);
-      if (from !== 'phone') return mirror;
+      if (siteAccessPlatform() !== 'phone') return mirror;
       if (signal.aborted) throw signal.reason;
       currentOwner(generation);
       // A signed result can remove a pending row. Read the local store after
@@ -62,6 +65,16 @@ export function SiteAccess({generation, demo}: {generation: number; demo: boolea
     },
     refetchInterval: demo ? false : 5_000,
   });
+}
+
+export function SiteAccess({generation, demo}: {generation: number; demo: boolean}) {
+  const cache = useQueryClient();
+  const queryKey = siteAccessKey(generation, demo);
+  const [confirm, setConfirm] = useState<SiteAccessEntry | null>(null);
+  const submitting = useRef(false);
+  const v8 = isFlagOn('v8Look');
+  const from = siteAccessPlatform();
+  const access = useSiteAccess(generation, demo);
   const revoke = useMutation({
     networkMode: 'always',
     async mutationFn(site: SiteAccessEntry) {
@@ -92,6 +105,7 @@ export function SiteAccess({generation, demo}: {generation: number; demo: boolea
     },
   });
   const error = revoke.error?.message;
+  const revokeError = error === phoneUpdateRequired || error === phoneRevokePending ? error : 'Could not request revocation. Try again.';
 
   function selectSite(site: SiteAccessEntry | null) {
     if (submitting.current) return;
@@ -99,8 +113,7 @@ export function SiteAccess({generation, demo}: {generation: number; demo: boolea
     setConfirm(site);
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function finishRevoke() {
     if (!confirm || submitting.current) return;
     submitting.current = true;
     try {
@@ -111,6 +124,38 @@ export function SiteAccess({generation, demo}: {generation: number; demo: boolea
       submitting.current = false;
     }
   }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void finishRevoke();
+  }
+
+  if (v8) return <section className="v8-security-panel" aria-label="Site access" data-setting-id="site-access">
+    <p>See which sites Claude can use. New or broader access requires your phone and its lock.</p>
+    {access.isPending && <V8Skeleton label="Loading site access…"/>}
+    {access.isError && <Banner kind="error" title="Could not load site access" onRetry={() => void access.refetch()}/>}
+    {access.data?.sites.map(site => <article key={site.origin} className="v8-security-card" data-setting-id={`site-access-${site.origin}`}>
+      <div className="v8-security-row">
+        <h2><bdi>{site.origin}</bdi></h2>
+        <span>{levelNames[site.level]}</span>
+      </div>
+      <ConsentDetails
+        canRead="Pages this site’s rules permit Claude to read."
+        canPropose={site.level === 'read-only' ? 'No site changes.' : 'Prepare changes within the site rules. Steps that require you still need your approval.'}
+        cannot="See passwords, codes or payment details, pay for you, or change the site rules."
+        expires={durationNames[site.duration]}
+        revoke={site.status === 'revoking' ? <span role="status">Revoking…</span> :
+          <button type="button" className="v8-control v8-action-button v8-security-danger"
+            disabled={demo || revoke.isPending} aria-label={'Revoke ' + site.origin} onClick={() => selectSite(site)}>Revoke</button>}
+      />
+    </article>)}
+    {access.data?.sites.length === 0 && <p>{access.data.syncing ? 'Checking site access on your phone…' : 'No sites have AI access.'}</p>}
+    {confirm && <V8Sheet open title="Revoke site access" onClose={() => selectSite(null)}
+      primary={{label: revoke.isPending ? 'Revoking…' : 'Confirm revoke', disabled: revoke.isPending, onClick: () => finishRevoke()}}>
+      <p>Revoke AI access to <strong>{confirm.origin}</strong>?</p>
+      {revoke.isError && <p role="alert">{revokeError}</p>}
+    </V8Sheet>}
+  </section>;
 
   return <section className="life-security-panel" aria-labelledby="life-site-access-title">
     <h2 id="life-site-access-title">Site access</h2>
@@ -129,9 +174,9 @@ export function SiteAccess({generation, demo}: {generation: number; demo: boolea
       </li>)}
     </ul> : <p>{access.data.syncing ? 'Checking site access on your phone…' : 'No sites have AI access.'}</p>)}
     {confirm && <Sheet open title="Revoke site access" onClose={() => selectSite(null)}>
-      <form className="life-security-confirm" onSubmit={event => void submit(event)}>
+      <form className="life-security-confirm" onSubmit={submit}>
         <p>Revoke AI access to <strong>{confirm.origin}</strong>?</p>
-        {revoke.isError && <p role="alert">{error === phoneUpdateRequired || error === phoneRevokePending ? error : 'Could not request revocation. Try again.'}</p>}
+        {revoke.isError && <p role="alert">{revokeError}</p>}
         <div className="life-security-actions">
           <Button data-v7-autofocus="true" disabled={revoke.isPending} onClick={() => selectSite(null)}>Cancel</Button>
           <Button type="submit" variant="danger" loading={revoke.isPending}>Confirm revoke</Button>

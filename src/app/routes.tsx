@@ -5,8 +5,13 @@ import {v7Modules} from './v7/routeScreens';
 import {libraryChunk} from './v7/libraryChunk';
 import {moneyRoutes} from '../features/money/routes';
 import {readerRoutes} from '../features/reader/read/routes';
+import {bootSettingsAppearance} from '../features/settings/v8/appearancePreferences';
 // N150 (bug #1375): keeps an E pressed on the Inbox before its code has loaded.
 import '../features/proposals/v7/inboxEarlyKeys';
+
+// OS-L56: hydrate device accessibility and paired day/night palettes before a
+// destination paints. The initializer is inert while v8Look is disabled.
+bootSettingsAppearance();
 
 const v7=isFlagOn('v7Shell');
 const split=v7&&isFlagOn('v7Room');
@@ -34,6 +39,7 @@ export const screenRoutes=[
  lazyRoute('/atlas',v7?v7Modules.atlas:createLazyModule(()=>import('../features/atlas/Page'))),
  lazyRoute('/insights',v7?v7Modules.progress:createLazyModule(()=>import('../features/insights/Page'))),
  lazyRoute('/settings',v7?v7Modules.settings:createLazyModule(()=>import('../features/settings/Page'))),
+ ...(isFlagOn('v8Look')?[lazyRoute('/connections',createLazyModule(()=>import('../features/security/ConnectionsPage')))]:[]),
  lazyRoute('/sign-in',v7?v7Modules.signIn:createLazyModule(()=>import('../features/sign-in/Page'))),
  lazyRoute('/kit',v7?v7Modules.kit:createLazyModule(()=>import('../features/kit/Page'))),
  ...moneyRoutes(),

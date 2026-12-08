@@ -1,7 +1,9 @@
 import {useState} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
+import {isFlagOn} from '../../flags';
 import {canonicalZone} from '../../lib/format';
 import {Button, Skeleton} from '../../ui/v7/components';
+import {Banner, Skeleton as V8Skeleton} from '../../ui/v8/Feedback';
 import {securityRpc, type AuditFilters, type AuditLine, type BrowserAuditEvent, type Connection} from './data';
 import {exactOrigin} from './origin';
 
@@ -68,10 +70,19 @@ export function auditText(row: AuditLine) {
   return {title: title ?? label(calls, row.tool) ?? 'Checked an AI permission', outcome: label(outcomes, row.outcome) ?? 'Recorded'};
 }
 
+function securityAuditText(row: AuditLine) {
+  if (exactOrigin(row.site_access?.origin)) {
+    const title = row.tool === 'site_access_revoke' ? 'Revoked site access' : 'Requested site access';
+    return {title, site: new URL(row.site_access.origin).host, outcome: label(outcomes, row.outcome) ?? 'Recorded'};
+  }
+  return auditText(row);
+}
+
 const timeLabel = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
 const timeZone = canonicalZone(timeLabel.resolvedOptions().timeZone);
 
 export function WhatItSaw({connections, generation, demo}: {connections: Connection[]; generation: number; demo: boolean}) {
+  const v8 = isFlagOn('v8Look');
   const [filters, setFilters] = useState<AuditFilters>({day: '', client: '', kind: ''});
   const history = useInfiniteQuery({
     queryKey: ['life-security-audit', generation, timeZone, filters],
@@ -92,8 +103,8 @@ export function WhatItSaw({connections, generation, demo}: {connections: Connect
     if (group) group.push(line);
     else groups.set(session, [line]);
   }
-  return <section className="life-security-panel" aria-labelledby="life-audit-heading">
-    <h2 id="life-audit-heading">What it saw</h2>
+  return <section className="life-security-panel" aria-labelledby="life-audit-heading" data-setting-id={v8 ? 'audit' : undefined}>
+    <h2 id="life-audit-heading" data-setting-id={v8 ? 'what-claude-saw' : undefined}>{v8 ? 'What Claude saw' : 'What it saw'}</h2>
     <div className="life-security-filters">
       <label>Day<input type="date" value={filters.day} onChange={event => update('day', event.target.value)}/></label>
       <label>Connection<select value={filters.client} onChange={event => update('client', event.target.value)}>
@@ -105,13 +116,14 @@ export function WhatItSaw({connections, generation, demo}: {connections: Connect
         {Object.entries(kinds).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
       </select></label>
     </div>
-    {history.isPending && <Skeleton/>}
-    {history.isError && <div role="alert"><p>Could not load AI activity.</p><Button onClick={() => void history.refetch()}>Retry</Button></div>}
+    {history.isPending && (v8 ? <V8Skeleton label="Loading AI activity…"/> : <Skeleton/>)}
+    {history.isError && (v8 ? <Banner kind="error" title="Could not load AI activity" onRetry={() => void history.refetch()}/> :
+      <div role="alert"><p>Could not load AI activity.</p><Button onClick={() => void history.refetch()}>Retry</Button></div>)}
     {history.data && !groups.size && <p>No AI activity for these filters.</p>}
     {[...groups].map(([session, lines]) => <div key={session} className="life-security-audit-group">
       {session && <h3>Browser session <time dateTime={lines[0].at}>{timeLabel.format(Date.parse(lines[0].at))}</time></h3>}
       <ol className="life-security-audit">{lines.map(line => {
-        const {title, outcome, site} = auditText(line);
+        const {title, outcome, site} = v8 ? securityAuditText(line) : auditText(line);
         return <li key={line.id}>
           <div><strong>{title}</strong><small><time dateTime={line.at}>{timeLabel.format(Date.parse(line.at))}</time>
             {site ? ' · ' + site : ''}

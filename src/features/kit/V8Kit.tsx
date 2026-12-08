@@ -21,22 +21,26 @@ function ComponentPanel({mode}: {mode: 'Day' | 'Night'}) {
   const [archived, setArchived] = useState(false);
   const [importing, setImporting] = useState(true);
   const {show} = useSnackbar();
+  function openPreferences(trigger?: HTMLButtonElement) {
+    trigger?.focus({preventScroll: true});
+    setSheet(true);
+  }
 
   return <section className="v8-kit-panel" aria-labelledby={heading}
     data-v8-theme={mode === 'Day' ? 'warm-paper' : 'warm-graphite'}>
     <h2 id={heading}>{mode}</h2>
 
     <Group title="App bar">
-      <AppBar title="Reading list" eyebrow="Library" onBack={() => {show({message: 'Library opened'});}}
+      <AppBar title="Books" eyebrow="Library" onBack={() => {show({message: 'Library opened'});}}
         actions={[
           {label: 'Pin reading list', icon: <Bookmark/>, pressed: pinned, onClick: () => setPinned(!pinned)},
-          {label: 'Add a book', icon: <Plus/>, onClick: () => setSheet(true)},
+          {label: 'Add a book', icon: <Plus/>, onClick: event => openPreferences(event.currentTarget)},
         ]}
-        menuLabel="Reading list actions" menu={[{label: 'Reading preferences', onClick: () => setSheet(true)}]}/>
+        menuLabel="Reading list actions" menu={[{label: 'Reading preferences', onClick: openPreferences}]}/>
     </Group>
 
     <Group title="Sheet">
-      <Chip onClick={() => setSheet(true)}>Reading preferences</Chip>
+      <Chip onClick={event => openPreferences(event.currentTarget)}>Reading preferences</Chip>
       <Sheet open={sheet} initialDetent="peek" onClose={() => setSheet(false)} title="Reading preferences"
         primary={{label: 'Done', onClick: () => setSheet(false)}}>
         <Switch label="Muted background" checked={muted} onChange={setMuted}/>
@@ -46,12 +50,13 @@ function ComponentPanel({mode}: {mode: 'Day' | 'Night'}) {
 
     <Group title="List row and Undo snackbar">
       {archived ? <p role="status">Notes moved to the archive.</p> : <ListRow title="Topology notes"
-        subtitle="Reading list" leading={<BookOpen/>} value="12 pages" onOpen={() => setSheet(true)}
+        subtitle="Reading list" leading={<BookOpen/>} value="12 pages" onOpen={openPreferences}
         menuLabel="Topology notes actions" swipe={{left: {
           label: 'Archive notes', icon: <FolderArchive/>,
           undo: {message: 'Notes archived', apply: () => setArchived(true), revert: () => setArchived(false)},
         }}}/>}
-      <Chip onClick={() => {
+      <Chip onClick={event => {
+        event.currentTarget.focus({preventScroll: true});
         show({message: 'Could not sync the list', action: {label: 'Retry', onClick: () => {show({message: 'List synced'});}}});
       }}>Show sync status</Chip>
     </Group>

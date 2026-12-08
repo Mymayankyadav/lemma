@@ -4,6 +4,9 @@ import {getMode} from '../../../data/mode';
 import {liveClient} from '../../../data/live/client';
 import {Button} from '../../../ui/v7/components';
 import {Group, InfoRow} from './SettingsLists';
+import {isFlagOn} from '../../../flags';
+import {ConsentDetails} from '../../oauth-consent/ConsentDetails';
+import '../v8/capture-tokens.css';
 
 type CaptureToken = {
   id: string;
@@ -66,6 +69,7 @@ async function revokeToken(demo: boolean, id: string): Promise<void> {
 }
 
 export function CaptureTokens() {
+  const v8 = isFlagOn('v8Look');
   const demo = getMode() === 'demo';
   const cache = useQueryClient();
   const key = ['capture-tokens', demo] as const;
@@ -111,6 +115,13 @@ export function CaptureTokens() {
   }
 
   return <Group title="Capture tokens" note="Use a separate token for each device that sends to your Inbox.">
+    {v8 && <li className="settings-capture-consent" data-setting-id="capture-tokens">
+      <ConsentDetails canRead="Nothing from your workspace."
+        canPropose="Send text, links, images and files to your Inbox for you to review."
+        cannot="Read existing items, approve proposals, change settings or use your other grants."
+        expires="One year after the token is created. Each token’s expiry is shown below."
+        revoke="Use Revoke next to the device below. Revoking a token is permanent; create a new token to reconnect the device."/>
+    </li>}
     {tokens.isPending && <InfoRow label="Loading capture tokens"/>}
     {tokens.isError && !tokens.isFetchNextPageError && <li className="v7-set-row">
       <span role="alert">Capture tokens could not be loaded.</span>
@@ -122,6 +133,7 @@ export function CaptureTokens() {
       return <li key={token.id} className="v7-set-row">
         <span className="v7-set-text"><strong>{token.label}</strong>
           <small>{state}{token.last_used_at && ' · Used ' + new Date(token.last_used_at).toLocaleDateString()}</small></span>
+        {v8 && <time className="settings-capture-expiry" dateTime={token.expires_at}>Expires {new Date(token.expires_at).toLocaleDateString()}</time>}
         {state === 'Active' && <Button variant="secondary" aria-label={'Revoke ' + token.label}
           disabled={revoke.isPending} onClick={() => revoke.mutate(token.id)}>Revoke</Button>}
       </li>;
@@ -135,7 +147,7 @@ export function CaptureTokens() {
     <li className="v7-set-row">
       <form onSubmit={issue} className="v7-set-text">
         <label htmlFor="capture-device">Device name</label>
-        <input id="capture-device" className="v7-input" value={label} maxLength={100}
+        <input id="capture-device" className="v7-input" value={label} maxLength={100} data-setting-id={v8 ? 'capture-device' : undefined}
           onChange={event => setLabel(event.target.value)} required/>
         <Button type="submit" disabled={create.isPending || !label.trim()}>Create token</Button>
         {create.isError && <p role="alert">{create.error.message}</p>}

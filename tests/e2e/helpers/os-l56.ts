@@ -1,0 +1,100 @@
+import {expect, type Page} from '@playwright/test';
+import {setBetaTesting} from './beta';
+import {liveTutorFixtureResponse, prepareLiveTutor} from './live-tutor';
+
+export const OS_L56_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,life,lifeCapture,money,-captureMenu';
+export const OS_L56_NOW = new Date('2026-12-08T08:00:00Z');
+
+export async function prepareSettingsV8(page: Page, mode: 'day' | 'night') {
+  await setBetaTesting(page, true);
+  await page.route('https://fonts.googleapis.com/**', route => route.fulfill({body: ''}));
+  await page.addInitScript(mode => {
+    if (!localStorage.getItem('lemma.ui')) localStorage.setItem('lemma.ui', JSON.stringify({mode}));
+  }, mode);
+  await page.clock.setFixedTime(OS_L56_NOW);
+}
+
+export async function openSettingsV8(page: Page, route: string, mode: 'day' | 'night' = 'day', live = false) {
+  await prepareSettingsV8(page, mode);
+  await page.goto(`/lemma/?demo=${live ? '0' : '1'}&flags=${OS_L56_FLAGS}#${route}`);
+  await expect(page.locator('html')).toHaveAttribute('data-v8', '');
+  await expect(page.locator('#main-content')).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Loading screen…', exact: true})).toHaveCount(0);
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** Network fixture for rendering real owner screens; it never sends a credential or write to a service. */
+export async function settingsOwnerFixture(page: Page) {
+  const {owner, payload} = await prepareLiveTutor(page);
+  const client = '77777777-7777-4777-8777-777777777777';
+  const phone = '88888888-8888-4888-8888-888888888888';
+  let state: 'active' | 'suspended' | 'revoked' = 'active';
+  let sites = [{origin: 'https://catalogue.example.invalid', source: 'granted', level: 'read-only', duration: 'until-revoked',
+    since: '2026-12-07T08:00:00Z', grant_id: 'site-fixture-grant', status: 'active'}];
+  const actions: string[] = [], deletions: unknown[] = [];
+  const snapshot = () => ({stopped: false, sessions: [], connections: [{id: client, label: 'Claude', state,
+    scopes: state === 'active' ? ['life.context.read', 'life.propose'] : [], lastUse: '2026-12-08T07:45:00Z'}],
+    phones: [{id: phone, label: 'Your phone', createdAt: '2026-12-01T08:00:00Z', revokedAt: null, reachable: true}]});
+  const grants = () => state === 'revoked' ? [] : [
+    {id: 'context-fixture', client_id: client, scope: 'life.context.read', expires_at: '2026-12-09T07:00:00Z'},
+    {id: 'proposal-fixture', client_id: client, scope: 'life.propose', expires_at: '2026-12-08T08:45:00Z'},
+  ];
+  const countByTable: Record<string, number> = {cards: 12, notes: 8, projects: 1, sources: 2, sessions: 3,
+    money_transactions: 4, money_entries: 4, life_items: 5, life_clients: 1, life_capture_tokens: 0};
+  await page.route('**/rest/v1/**', async route => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname.split('/rest/v1/')[1];
+    if (request.method() === 'HEAD') return route.fulfill({status: 200, headers: {'content-range': `0-0/${countByTable[path] ?? 0}`}, body: ''});
+    if (path === 'rpc/life_security_overview') return route.fulfill({json: snapshot()});
+    if (path === 'life_policy') return route.fulfill({json: {enabled: true, generation: 1}});
+    if (path === 'life_grants') return route.fulfill({json: grants()});
+    if (path === 'rpc/life_security_connection') {
+      const body = request.postDataJSON();
+      expect(body.p_expected_owner).toBe(owner); expect(body.p_client).toBe(client);
+      actions.push(body.p_action);
+      state = body.p_action === 'suspend' ? 'suspended' : body.p_action === 'resume' ? 'active' : 'revoked';
+      return route.fulfill({json: true});
+    }
+    if (path === 'rpc/life_site_access_list') return route.fulfill({json: {sites}});
+    if (path === 'rpc/life_site_access_revoke') {
+      actions.push('site-revoke'); sites = [];
+      return route.fulfill({json: {operation_id: 'fixture-site-operation', status: 'revoked'}});
+    }
+    if (path === 'rpc/life_security_audit') return route.fulfill({json: [{id: 'audit-fixture', at: '2026-12-08T07:45:00Z',
+      client, tool: 'life_context', operation: null, outcome: 'served', session: null}]});
+    if (path === 'rpc/life_site_rules_snapshot') return route.fulfill({json: {
+      revision: 'a'.repeat(64), defaultsRevision: 'b'.repeat(64), sessionId: null, sessionRevision: null,
+      targets: [], browserSafety: {smsCodes: false, passwordFill: false},
+    }});
+    if (path === 'rpc/life_sync_status') return route.fulfill({json: [
+      {provider: 'gmail', status: 'ready', config: {}, syncedAt: '2026-12-08T07:30:00Z'},
+      {provider: 'arxiv', status: 'ready', config: {queries: ['cat:math.GN']}, syncedAt: '2026-12-08T07:30:00Z'},
+    ]});
+    if (path === 'settings' && url.searchParams.get('select') === 'capacity') return route.fulfill({json: {capacity: {weekday_minutes: [0, 60, 60, 60, 60, 60, 0]}}});
+    return route.fulfill({json: liveTutorFixtureResponse(payload, path, request.headers().accept)});
+  });
+  await page.route('**/functions/v1/account-delete', route => {
+    deletions.push(route.request().postDataJSON());
+    return route.fulfill({json: {deleted: true}});
+  });
+  await page.addInitScript(owner => {
+    localStorage.setItem(`lemma.money.amount-passkey.v1.${owner}`, JSON.stringify({kind: 'passkey', id: 'fixture', key: 'fixture', alg: -7}));
+  }, owner);
+  return {owner, actions, deletions, state: () => state};
+}
+
+export async function oauthCaptureFixture(page: Page, mode: 'day' | 'night', unavailable = false) {
+  const {owner} = await prepareLiveTutor(page);
+  await prepareSettingsV8(page, mode);
+  const authorizationId = 'settings_consent_fixture_123456789';
+  await page.route('**/auth/v1/oauth/authorizations/**', route => route.fulfill({json: {
+    authorization_id: authorizationId,
+    client: {id: '77777777-7777-4777-8777-777777777777', name: 'Claude'},
+    user: {id: owner, email: 'learner@example.invalid'},
+    redirect_uri: 'https://chat.example.invalid/oauth/callback', scope: 'email profile',
+  }}));
+  await page.goto(`/lemma/oauth/consent/?flags=${OS_L56_FLAGS}${unavailable ? '' : `&authorization_id=${authorizationId}`}`);
+  await expect(page.locator('.oauth-card')).toBeVisible();
+  await expect(page.getByRole('heading', {name: unavailable ? 'Connect to Lemma' : 'Connect Claude to Lemma'})).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+}

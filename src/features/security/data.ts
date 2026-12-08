@@ -21,6 +21,7 @@ export type AuditLine = {
   session: string | null;
   event?: BrowserAuditEvent;
   origin?: string;
+  site_access?: {origin: string; source: string};
 };
 export type SecuritySnapshot = {
   stopped: boolean;

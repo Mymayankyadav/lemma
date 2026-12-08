@@ -12,7 +12,7 @@ const screens=[
  ['/p/:slug/cp/:code','checkpoint'], ['/s/:slug/:n','session'], ['/proposals','proposals'],
  ['/proposals/:id','plan-proposal'], ['/review','review'], ['/review/run','review-run'],
  ['/review/done','review-done'], ['/cards','cards'], ['/cards/:no','card'], ['/atlas','atlas'],
- ['/insights','insights'], ['/settings','settings'], ['/sign-in','sign-in'], ['/kit','kit'],
+ ['/insights','insights'], ['/settings','settings'], ['/connections','security/ConnectionsPage',true], ['/sign-in','sign-in'], ['/kit','kit'],
  ['/life','life'], ['/life/activity','life'], ['/life/mail','life/Mail',true], ['/life/money','life'],
  ['/life/browser','life/NavigationPages',true], ['/more','life/NavigationPages',true],
  ['/insights/life','life/Progress',true], ['/life/weekly','life/brief'],

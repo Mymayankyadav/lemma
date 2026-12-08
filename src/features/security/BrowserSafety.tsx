@@ -1,6 +1,9 @@
 import {ChevronRight, Lock} from 'lucide-react';
 import {Link} from 'react-router';
+import {isFlagOn} from '../../flags';
 import {Button, Skeleton, Switch} from '../../ui/v7/components';
+import {Switch as V8Switch} from '../../ui/v8/Controls';
+import {Skeleton as V8Skeleton} from '../../ui/v8/Feedback';
 import {exactOrigin} from './origin';
 import {browserSafetyActions, browserSafetyTarget, type BrowserSafetySetting, type RuleChange, type RuleDecision} from './rules/model';
 import {browserRulesUpdate, phoneDecisionUnavailable} from './rules/phone';
@@ -19,6 +22,8 @@ const levels = [
 ] as const;
 
 export function BrowserSafety({generation, demo, back}: {generation: number; demo: boolean; back: string}) {
+  const v8 = isFlagOn('v8Look');
+  const SafetySwitch = v8 ? V8Switch : Switch;
   const {rules, changeRule, canLoosen, retry} = useRulesPolicy(generation, demo);
   const settings = rules.data?.browserSafety;
   const revision = rules.data?.revision;
@@ -39,17 +44,17 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
   }
 
   return <div className="v7-settings-body life-security">
-    <Link to={back}>Connections and security</Link>
-    <section className="life-security-panel" aria-labelledby="life-browser-safety-title">
+    {!v8 && <Link to={back}>Connections and security</Link>}
+    <section className="life-security-panel" aria-labelledby="life-browser-safety-title" data-setting-id={v8 ? 'browser-safety' : undefined}>
       <h2 id="life-browser-safety-title">Browser safety</h2>
       <h3>Filled by Lemma after your passkey</h3>
-      {rules.isPending && <Skeleton/>}
+      {rules.isPending && (v8 ? <V8Skeleton label="Loading Browser safety…"/> : <Skeleton/>)}
       {rules.isError && <div role="alert"><p>Could not load Browser safety settings.</p><Button onClick={() => void rules.refetch()}>Retry</Button></div>}
       {rules.data && !settings && <p>Browser safety settings are unavailable.</p>}
       {settings && <>
         <ul className="life-browser-safety-rows">
           {fillSettings.map(({setting, label, description}) => <li key={setting}>
-            <Switch label={label} checked={settings[setting]} disabled={blocked || !settings[setting] && !canLoosen}
+            <SafetySwitch label={label} checked={settings[setting]} disabled={blocked || !settings[setting] && !canLoosen}
               onChange={enabled => setFill({targetKind: 'group', target: browserSafetyTarget, action: browserSafetyActions[setting]},
                 enabled, settings[setting] ? 'passkey' : 'blocked')}/>
             <p className="life-browser-safety-hint">{description}</p>
@@ -64,7 +69,7 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
               const enabled = decision === 'passkey';
               const blockedByGroup = !enabled && scopedPrior !== 'blocked';
               return <li key={site.target}>
-                <Switch label={new URL(site.target).host} checked={enabled}
+                <SafetySwitch label={new URL(site.target).host} checked={enabled}
                   disabled={blocked || blockedByGroup || !enabled && !canLoosen}
                   onChange={requested => setFill({targetKind: 'site', target: site.target, action: browserSafetyActions.passwordFill},
                     requested, decision, scopedPrior)}/>
@@ -96,7 +101,7 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
       <p>Only you can start and complete a payment. Enter your UPI PIN in your UPI app.</p>
     </section>
     <nav className="life-security-panel" aria-label="Browser activity">
-      <Link className="life-security-link" to={back + '&view=audit'}>What it saw<ChevronRight aria-hidden="true"/></Link>
+      <Link className="life-security-link" to={back + '&view=audit'}>{v8 ? 'What Claude saw' : 'What it saw'}<ChevronRight aria-hidden="true"/></Link>
     </nav>
   </div>;
 }

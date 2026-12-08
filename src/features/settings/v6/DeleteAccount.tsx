@@ -1,5 +1,5 @@
 // N103: deliberate live-account deletion request. Backend owns all deletion.
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {useNavigate} from 'react-router';
 import {getMode} from '../../../data/mode';
 import {authGeneration,authOwner} from '../../../data/authBoundary';
@@ -17,8 +17,10 @@ export function useAccountDeletion(){
  const [exported,setExported]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
+ const pending=useRef(false);
  async function requestDeletion(){
-  if(!canDeleteAccount(confirmation,exported,busy,mode))return;
+  if(!canDeleteAccount(confirmation,exported,busy,mode)||pending.current)return;
+  pending.current=true;
   setBusy(true);setError('');
   try{
    const owner=liveClient();
@@ -49,7 +51,7 @@ export function useAccountDeletion(){
    navigate('/sign-in',{replace:true});
   }catch(e){
    setError(e instanceof Error?e.message:'Account deletion could not be verified');
-  }finally{setBusy(false)}
+  }finally{pending.current=false;setBusy(false)}
  }
  return {mode,confirmation,setConfirmation,exported,setExported,busy,error,requestDeletion,allowed:canDeleteAccount(confirmation,exported,busy,mode)};
 }

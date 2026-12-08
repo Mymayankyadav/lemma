@@ -1,0 +1,104 @@
+import {expect, test, type Page} from '@playwright/test';
+import {oauthCaptureFixture, openSettingsV8, settingsOwnerFixture} from './helpers/os-l56';
+
+type Screen = {
+  name: string; reference: string; route: string; live?: boolean;
+  prepare?: (page: Page) => Promise<void>;
+};
+
+// Each canonical screen is captured at the spec's two viewports in both modes.
+// Beta and Advanced, Study and Advanced study, and Connections are shared sources;
+// the alias checks below assert that they land on the same implementation.
+const screens: Screen[] = [
+  {name: 'settings', reference: 'settings', route: '/settings'},
+  {name: 'settings-search', reference: 'settings', route: '/settings',
+    prepare: async page => {await page.getByRole('searchbox', {name: 'Search settings'}).fill('reminders');}},
+  {name: 'appearance', reference: 'settings-appearance', route: '/settings?section=appearance'},
+  {name: 'reminders', reference: 'settings-reminders', route: '/settings?section=reminders'},
+  {name: 'system-notification-settings', reference: 'settings-reminders', route: '/settings?section=reminders',
+    prepare: async page => {await page.getByRole('button', {name: /System notification settings/}).click();
+      await expect(page.getByRole('dialog', {name: 'System notification settings'})).toBeVisible();}},
+  {name: 'planning', reference: 'settings-planning', route: '/settings?section=planning'},
+  {name: 'capacity', reference: 'settings-capacity', route: '/settings?section=planning&capacity=1'},
+  {name: 'study', reference: 'settings-study', route: '/settings?section=study'},
+  {name: 'study-goal', reference: 'settings-study-goal', route: '/settings?section=planning&goal=demo-goal-2',
+    prepare: async page => {await expect(page.getByRole('region', {name: 'Edit goal'})).toBeVisible();}},
+  {name: 'study-goal-new', reference: 'settings-study-goal', route: '/settings?section=planning',
+    prepare: async page => {await page.getByRole('button', {name: 'Add a goal'}).click();
+      await expect(page.getByRole('button', {name: 'Create goal'})).toBeVisible();}},
+  {name: 'subjects', reference: 'settings-subjects', route: '/settings?section=subjects'},
+  {name: 'subject-edit', reference: 'settings-subject-analysis', route: '/settings?section=subjects&subject=subject-analysis'},
+  {name: 'tutor', reference: 'settings-tutor', route: '/settings?section=tutor'},
+  {name: 'study-consent', reference: 'oauth-consent-study', route: '/settings?section=security&view=connections&setting=tutor-connector'},
+  {name: 'advanced', reference: 'settings-advanced', route: '/settings?section=advanced'},
+  {name: 'diagnostics', reference: 'settings-advanced', route: '/settings?section=advanced&view=diagnostics'},
+  {name: 'data', reference: 'settings-data', route: '/settings?section=data'},
+  {name: 'backup', reference: 'settings-backup', route: '/settings?section=data&setting=backup'},
+  {name: 'capture-device', reference: 'settings-capture-token', route: '/settings?section=data&setting=capture-tokens'},
+  {name: 'delete-account', reference: 'settings-delete', route: '/settings?section=data', live: true,
+    prepare: async page => {await page.getByRole('button', {name: 'Delete account', exact: true}).click();
+      const sheet = page.getByRole('dialog', {name: 'Delete your account?'});
+      await expect(sheet.locator('dl[aria-label="Data that will be deleted"]')).toBeVisible();}},
+  {name: 'integrations', reference: 'settings-integrations', route: '/settings?section=integrations'},
+  {name: 'gmail-consent', reference: 'settings-integrations', route: '/settings?section=integrations&provider=gmail&consent=1'},
+  {name: 'gmail-connected', reference: 'settings-integrations-connected', route: '/settings?section=integrations&provider=gmail', live: true},
+  {name: 'youtube', reference: 'settings-integrations-youtube', route: '/settings?section=integrations&provider=youtube'},
+  {name: 'arxiv', reference: 'settings-integrations-arxiv', route: '/settings?section=integrations&provider=arxiv'},
+  {name: 'github', reference: 'settings-integrations-github', route: '/settings?section=integrations&provider=github'},
+  {name: 'security-empty', reference: 'settings-security', route: '/settings?section=security'},
+  {name: 'security-granted', reference: 'settings-security-granted', route: '/settings?section=security', live: true},
+  {name: 'connections', reference: 'connections', route: '/connections', live: true},
+  {name: 'site-access', reference: 'settings-security-granted', route: '/settings?section=security&view=sites', live: true},
+  {name: 'site-revoke', reference: 'settings-security-granted', route: '/settings?section=security&view=sites', live: true,
+    prepare: async page => {await page.getByRole('button', {name: 'Revoke https://catalogue.example.invalid'}).click();
+      await expect(page.getByRole('dialog', {name: 'Revoke site access'})).toBeVisible();}},
+  {name: 'devices', reference: 'settings-security', route: '/settings?section=security&view=devices', live: true},
+  {name: 'passkeys', reference: 'settings-security', route: '/settings?section=security&view=passkeys', live: true},
+  {name: 'audit', reference: 'settings-security-granted', route: '/settings?section=security&view=audit', live: true},
+  {name: 'site-rules', reference: 'settings-security', route: '/settings?section=security&view=rules', live: true},
+  {name: 'browser-safety', reference: 'settings-security', route: '/settings?section=security&view=browser-safety', live: true},
+  {name: 'blocked', reference: 'settings-security', route: '/settings?section=security&view=blocked'},
+];
+
+for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) {
+  for (const mode of ['day', 'night'] as const) {
+    test.describe(`OS-L56 captures ${viewport.width}×${viewport.height} ${mode}`, () => {
+      test.use({viewport, colorScheme: mode === 'day' ? 'light' : 'dark', reducedMotion: 'reduce'});
+      for (const screen of screens) {
+        test(screen.name, async ({page}, testInfo) => {
+          testInfo.annotations.push({type: 'v8-reference', description: `assets-v9/plan/v9/v8-reference/screens/${screen.reference}-phone-${mode}.png`});
+          if (screen.live) await settingsOwnerFixture(page);
+          await openSettingsV8(page, screen.route, mode, screen.live);
+          await screen.prepare?.(page);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+          const path = testInfo.outputPath(`${screen.name}-${viewport.width}-${mode}.png`);
+          await page.screenshot({path, fullPage: true, animations: 'disabled'});
+          await testInfo.attach('screen', {path, contentType: 'image/png'});
+        });
+      }
+      for (const unavailable of [true, false]) {
+        const family = unavailable ? 'oauth-consent' : 'oauth-consent-ready';
+        test(family, async ({page}, testInfo) => {
+          testInfo.annotations.push({type: 'v8-reference', description: `assets-v9/plan/v9/v8-reference/screens/${family}-phone-${mode}.png`});
+          await oauthCaptureFixture(page, mode, unavailable);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+          const path = testInfo.outputPath(`${family}-${viewport.width}-${mode}.png`);
+          await page.screenshot({path, fullPage: true, animations: 'disabled'});
+          await testInfo.attach('screen', {path, contentType: 'image/png'});
+        });
+      }
+    });
+  }
+}
+
+test('OS-L56 legacy aliases resolve to one source per concept', async ({page}) => {
+  await openSettingsV8(page, '/settings?section=beta');
+  await expect(page).toHaveURL(/section=advanced/);
+  await expect(page.getByRole('heading', {name: 'Advanced', exact: true})).toBeVisible();
+  await openSettingsV8(page, '/settings?section=study&advanced=1');
+  await expect(page.getByRole('slider', {name: 'Target recall'})).toBeVisible();
+  await expect(page.locator('[data-setting-id="review-tuning"]')).toHaveAttribute('data-setting-highlighted', '');
+  await openSettingsV8(page, '/connections');
+  await expect(page).toHaveURL(/section=security.*view=connections/);
+  await expect(page.getByRole('heading', {name: 'Active grants'})).toBeVisible();
+});

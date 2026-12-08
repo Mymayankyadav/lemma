@@ -36,7 +36,7 @@ function focusStops(dialog: HTMLDialogElement) {
       && candidate.form === control.form && candidate.checked,
     );
     return !first || first === control;
-  }).sort((a, b) => (a.tabIndex || Infinity) - (b.tabIndex || Infinity));
+  }).sort((a, b) => (a.tabIndex || Number.MAX_SAFE_INTEGER) - (b.tabIndex || Number.MAX_SAFE_INTEGER));
 }
 
 export function Sheet({open, ...props}: SheetProps) {
@@ -100,7 +100,8 @@ function OpenSheet({title, onClose, initialDetent = 'half', primary, cancelLabel
       const edge = event.shiftKey ? controls[0] : controls.at(-1);
       if (active === edge || !controls.some(control => control === active)) {
         event.preventDefault();
-        (event.shiftKey ? controls.at(-1) : controls[0] ?? headingRef.current)?.focus();
+        const next = event.shiftKey ? controls.at(-1) : controls[0];
+        (next ?? headingRef.current)?.focus();
       }
     }
   }

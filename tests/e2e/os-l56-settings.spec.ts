@@ -1,0 +1,138 @@
+import {expect, test, type Locator} from '@playwright/test';
+import {openSettingsV8, OS_L56_FLAGS, settingsOwnerFixture} from './helpers/os-l56';
+
+async function chooseRadio(control: Locator) {
+  await control.focus();
+  await control.press('Space');
+  await expect(control).toBeChecked();
+}
+
+test('OS-L56 search finds a synonym, shows its breadcrumb, and highlights the actual row', async ({page}) => {
+  await openSettingsV8(page, '/settings');
+  await page.getByRole('searchbox', {name: 'Search settings'}).fill('quiet hours');
+  const result = page.locator('a[href*="setting=quiet-hours-start"]');
+  await expect(result).toContainText('Settings');
+  await expect(result).toContainText('Reminders');
+  await result.click();
+  await expect(page).toHaveURL(/section=reminders.*setting=quiet-hours-start/);
+  const row = page.locator('[data-setting-id="quiet-hours-start"]');
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute('data-setting-highlighted', '');
+  await expect(row.locator('input[type=time]')).toHaveValue(/\d{2}:\d{2}/);
+});
+
+test('OS-L56 Appearance previews independent palettes, saves 200% text, and offers Undo', async ({page}) => {
+  await openSettingsV8(page, '/settings?section=appearance');
+  const modes = page.getByRole('radiogroup', {name: 'Theme mode'});
+  await chooseRadio(modes.getByRole('radio', {name: 'Day', exact: true}));
+  await chooseRadio(page.getByRole('group', {name: 'Day colour theme'}).getByRole('radio', {name: 'Catppuccin Latte', exact: true}));
+  const preview = page.getByRole('region', {name: 'Appearance preview'});
+  await expect(preview).toHaveAttribute('data-v8-theme', 'catppuccin-latte');
+  await chooseRadio(page.getByRole('group', {name: 'Night colour theme'}).getByRole('radio', {name: 'Warm Graphite OLED', exact: true}));
+  await expect(preview).toHaveAttribute('data-v8-theme', 'warm-graphite-oled');
+  await expect(page.getByRole('group', {name: 'Day colour theme'}).getByRole('radio', {name: 'Catppuccin Latte', exact: true})).toBeChecked();
+  await chooseRadio(modes.getByRole('radio', {name: 'Night', exact: true}));
+  const size = page.getByRole('slider', {name: 'Text size'});
+  await size.focus();
+  await size.press('End');
+  await expect(size).toHaveValue('200');
+  await expect(size).toHaveAttribute('aria-valuetext', '200%');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const contrast = page.getByRole('switch', {name: 'High contrast'});
+  await contrast.check();
+  await expect(contrast).toBeChecked();
+  await expect(page.getByRole('status').filter({hasText: 'Saved'})).toBeVisible();
+  await page.getByRole('button', {name: 'Undo', exact: true}).click();
+  await expect(contrast).not.toBeChecked();
+  await page.reload();
+  await expect(size).toHaveValue('200');
+  await expect(modes.getByRole('radio', {name: 'Night', exact: true})).toBeChecked();
+  await expect(preview).toHaveAttribute('data-v8-theme', 'warm-graphite-oled');
+});
+
+test('OS-L56 reminders master disables dependent fields and Undo restores it', async ({page}) => {
+  await openSettingsV8(page, '/settings?section=reminders');
+  const master = page.getByRole('switch', {name: 'Allow reminders', exact: true});
+  await master.check();
+  const quiet = page.locator('[data-setting-id="quiet-hours-start"] input');
+  await expect(quiet).toBeEnabled();
+  await master.uncheck();
+  await expect(master).not.toBeChecked();
+  await expect(quiet).toBeDisabled();
+  await expect(page.getByRole('combobox', {name: 'Schedule', exact: true})).toBeDisabled();
+  await expect(page.getByRole('button', {name: 'Increase Maximum per day'})).toBeDisabled();
+  await page.getByRole('button', {name: 'Undo', exact: true}).click();
+  await expect(master).toBeChecked();
+  await expect(quiet).toBeEnabled();
+  await page.getByRole('button', {name: /System notification settings/}).click();
+  await expect(page.getByRole('dialog', {name: 'System notification settings'})).toBeVisible();
+});
+
+test('OS-L56 Delete account shows real counts and requires the exact phrase and backup acknowledgement', async ({page}) => {
+  const fixture = await settingsOwnerFixture(page);
+  await openSettingsV8(page, '/settings?section=data', 'day', true);
+  await page.getByRole('button', {name: 'Delete account', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Delete your account?'});
+  await expect(dialog).toBeVisible();
+  const counts = dialog.locator('dl[aria-label="Data that will be deleted"]');
+  await expect(counts).toContainText('Study paths');
+  await expect(counts).toContainText('Cards');
+  await expect(counts.locator('div').filter({has: page.locator('dt', {hasText: /^Cards$/})}).locator('dd')).toHaveText('12');
+  const deletion = dialog.getByRole('button', {name: 'Delete account permanently'});
+  const phrase = dialog.getByRole('textbox', {name: 'Type delete confirmation'});
+  await expect(deletion).toBeDisabled();
+  await phrase.fill('DELETE MY ACCOUNT');
+  await expect(deletion).toBeDisabled();
+  const acknowledged = dialog.getByRole('checkbox', {name: 'I have a backup, or I chose not to keep one.'});
+  await acknowledged.focus();
+  await acknowledged.press('Space');
+  await expect(acknowledged).toBeChecked();
+  await expect(deletion).toBeEnabled();
+  await phrase.fill('delete my account');
+  await expect(deletion).toBeDisabled();
+  await phrase.fill('DELETE MY ACCOUNT ');
+  await expect(deletion).toBeDisabled();
+  expect(fixture.deletions).toEqual([]);
+  await dialog.getByRole('button', {name: 'Keep account'}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(fixture.deletions).toEqual([]);
+});
+
+test('OS-L56 Security Revoke immediately stops access and Undo restores the same connection', async ({page}) => {
+  const fixture = await settingsOwnerFixture(page);
+  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true);
+  await expect(page.getByRole('heading', {name: 'Active grants'})).toBeVisible();
+  await expect(page.getByText('2 grants · 2 expiring within 2 days')).toBeVisible();
+  await page.getByRole('button', {name: 'Revoke Claude', exact: true}).click();
+  await expect.poll(() => fixture.actions).toEqual(['suspend']);
+  expect(fixture.state()).toBe('suspended');
+  await page.getByRole('button', {name: 'Undo', exact: true}).click();
+  await expect.poll(() => fixture.actions).toEqual(['suspend', 'resume']);
+  await expect(page.getByRole('button', {name: 'Revoke Claude', exact: true})).toBeEnabled();
+  expect(fixture.state()).toBe('active');
+});
+
+test('OS-L56 website site access has the shared disclosure and only revocation', async ({page}) => {
+  const fixture = await settingsOwnerFixture(page);
+  await openSettingsV8(page, '/settings?section=security&view=sites', 'day', true);
+  const site = page.getByRole('region', {name: 'Site access'});
+  for (const label of ['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke']) {
+    await expect(site.locator('dt').filter({hasText: new RegExp(`^${label}$`)})).toBeVisible();
+  }
+  await expect(site.getByRole('button', {name: /^(Allow|Grant|Extend|Resume|Enable)/})).toHaveCount(0);
+  await site.getByRole('button', {name: 'Revoke https://catalogue.example.invalid'}).click();
+  await page.getByRole('dialog', {name: 'Revoke site access'}).getByRole('button', {name: 'Confirm revoke'}).click();
+  await expect(site).toContainText('No sites have AI access.');
+  expect(fixture.actions).toEqual(['site-revoke']);
+  await expect(page.getByRole('button', {name: 'Undo', exact: true})).toHaveCount(0);
+});
+
+test('OS-L56 flag off keeps legacy Settings and its existing controls', async ({page}) => {
+  await openSettingsV8(page, '/settings?section=appearance');
+  await page.goto(`/lemma/?demo=1&flags=${OS_L56_FLAGS},-v8Look#/settings?section=appearance`);
+  await expect(page.locator('#main-content')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-v8', '');
+  await expect(page.getByRole('searchbox', {name: 'Search settings'})).toHaveCount(0);
+  await expect(page.getByRole('region', {name: 'Appearance preview'})).toHaveCount(0);
+  await expect(page.getByRole('switch', {name: 'High contrast'})).toHaveCount(0);
+});
