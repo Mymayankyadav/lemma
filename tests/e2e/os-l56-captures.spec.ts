@@ -1,6 +1,8 @@
 import {expect, test, type Page} from '@playwright/test';
 import {oauthCaptureFixture, openSettingsV8, OS_L56_CAPTURE_DEVICE, settingsOwnerFixture} from './helpers/os-l56';
 
+test.use({deviceScaleFactor: 1, serviceWorkers: 'block'});
+
 type Screen = {
   name: string; reference: string; route: string; live?: boolean; tutor?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
   prepare?: (page: Page) => Promise<void>;

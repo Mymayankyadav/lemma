@@ -1,6 +1,8 @@
 import {expect, test, type Locator} from '@playwright/test';
 import {openSettingsV8, OS_L56_CAPTURE_DEVICE, OS_L56_FLAGS, settingsOwnerFixture, waitForSettingsV8} from './helpers/os-l56';
 
+test.use({serviceWorkers: 'block'});
+
 async function chooseRadio(control: Locator) {
   await control.focus();
   await control.press('Space');
