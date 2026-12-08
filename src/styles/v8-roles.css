@@ -1,6 +1,6 @@
-/* The retained screens and body portals consume the same roles as new v8 components. */
+/* Retained screens, standalone consent and body portals share the v8 roles. */
 html[data-v8],
-html[data-v8] :where([data-v7], [data-v8-theme]) {
+html[data-v8] :where([data-v7], [data-v8-theme], .oauth-card) {
   --bg-page: var(--v8-page);
   --bg-card: var(--v8-card);
   --bg-hover: var(--v8-hover);
