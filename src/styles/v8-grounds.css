@@ -7,6 +7,9 @@ html[data-v8] body {
 
 html[data-v8] :is(.ground, [data-graph-sketch]) { display: none; }
 
+/* The Focus subject emblem is a wireframe backdrop. Keep its timer and break cue. */
+html[data-v8] .v7-focus-emblem :is(.v7-emblem, .v7-emblem-art) { display: none; }
+
 html[data-v8] :is(.v7-hero-specimen, .v7-starfield)::before,
 html[data-v8] :is(.v7-ink-canvas, .local-pad-paper, .local-pad-ink),
 html[data-v8][data-v6] .notebook-study-card::before,

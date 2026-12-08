@@ -565,7 +565,7 @@ html[data-v8] [data-v8-scroll-tabs] > [data-v8-tab-edge="end"] {inset-inline-end
   background:none;box-shadow:none;transition:transform 180ms ease,opacity 180ms ease;
  }
  html[data-v8] .v7-shell:has(> .v7-atlas[data-atlas-layer]) > .v8-shell-dock {display:none;}
- html[data-v8] .v7-shell:not(:has(.v7-cal-scrubber)) > .v8-shell-dock[data-v8-dock-hidden]:not(:has(:focus-visible)) {
+ html[data-v8] .v7-shell:not(:has(.v7-cal-scrubber,.v7-cal[data-calendar-view="day"])) > .v8-shell-dock[data-v8-dock-hidden]:not(:has(:focus-visible)) {
   opacity:0;pointer-events:none;transform:translateY(calc(100% + var(--v8-dock-inset) + 16px));
  }
  html[data-v8] body[data-v7-modal] .v8-shell-dock {visibility:hidden;}
@@ -594,8 +594,11 @@ html[data-v8] [data-v8-scroll-tabs] > [data-v8-tab-edge="end"] {inset-inline-end
   flex:none;margin-block-end:8px;padding:0;border:1px solid var(--v8-border);border-radius:var(--v8-radius);background:var(--v8-overlay);
  }
  html[data-v8] .v8-shell-dock .v7-session-open {inline-size:48px;min-block-size:48px;justify-content:center;padding:0;}
- html[data-v8] .v8-shell-dock :is(.v7-session-title,.v7-session-word,.v7-session-time,.v7-session-toggle) {display:none;}
+ html[data-v8] .v8-shell-dock :is(.v7-session-title,.v7-session-word,.v7-session-time) {display:none;}
  html[data-v8] .v7-shell .v7-cal-scrubber {--v7-dock-top:calc(var(--v8-dock-measure,64px) + var(--v8-dock-inset));}
+}
+@media (width < 700px) {
+ html[data-v8] .v8-shell-dock .v7-session-toggle {display:none;}
 }
 @media (width >= 900px) {
  html[data-v8] .v7-shell:not(:has(> .v7-atlas[data-atlas-layer])):has(> .v8-shell-dock) {
