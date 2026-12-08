@@ -15,6 +15,7 @@ import type {TutorAnswerAid} from '../../../supabase/functions/_shared/tutor-ans
 import {TutorLayout, TutorOverview, useTutorPresence, type TutorPageContext} from './TutorLayout';
 import {TutorSelection, type TutorSelectedMessage} from './TutorMessageSelection';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
+import {PopOutSurface, usePopOutWindow} from '../popout/PopOutSurface';
 
 export type SendOptions = {includeObjective?: boolean; keepDraft?: boolean; acceptedSpans?: readonly TutorAcceptedSpan[]};
 const hints = [
@@ -61,9 +62,14 @@ function questionPreview(body: string) {
   return (paragraphs.filter(p => p.includes('?')).at(-1) || paragraphs.at(-1) || '').trim();
 }
 
-export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, canSend, readOnly, pending, offline,
-  status, pendingStatus, sendingText, context, connection, transcript, hasContext, sourcePage, draftWarning, listenerSeenAt, resumePrompt, ink, canQueueImage, onDeleteMessages, answerAid, mastery, timedLabel}: Props) {
+export function TutorChat(props: Props) {
+  return <PopOutSurface title="Tutor">{({button}) => <TutorConversation {...props} popOutButton={button}/>}</PopOutSurface>;
+}
+
+function TutorConversation({page, turns, draft, acceptedSpans, onChange, onSend, canSend, readOnly, pending, offline,
+  status, pendingStatus, sendingText, context, connection, transcript, hasContext, sourcePage, draftWarning, listenerSeenAt, resumePrompt, ink, canQueueImage, onDeleteMessages, answerAid, mastery, timedLabel, popOutButton}: Props & {popOutButton: ReactNode}) {
   const beta = useSurfaceBeta();
+  const viewDocument = usePopOutWindow().document;
   const [examPanel,setExamPanel]=useState<TutorExamPanel>();
   const [view, setView] = useState<'overview' | 'chat'>();
   const [panel, setPanel] = useState<'context' | 'connection' | 'close' | 'question'>();
@@ -136,9 +142,9 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
     function escape(event: KeyboardEvent) {
       if (event.key === 'Escape' && !event.defaultPrevented) setSelected(new Map());
     }
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [selecting, confirmDelete]);
+    viewDocument.addEventListener('keydown', escape);
+    return () => viewDocument.removeEventListener('keydown', escape);
+  }, [selecting, confirmDelete, viewDocument]);
   function select(entry: TutorSelectedMessage, toggle?: boolean) {
     const key = tutorMessageKey(entry.message);
     if (!selected.has(key) && selected.size >= 100) {
@@ -146,7 +152,7 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
       return;
     }
     follow.current = false;
-    if (document.activeElement?.matches('textarea,[contenteditable=true]')) (document.activeElement as HTMLElement).blur();
+    if (viewDocument.activeElement?.matches('textarea,[contenteditable=true]')) (viewDocument.activeElement as HTMLElement).blur();
     setSelected(current => {
       const next = new Map(current);
       if (toggle && next.has(key)) next.delete(key);
@@ -197,7 +203,7 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
   }
   const openConnection = () => setPanel('connection');
   const hideHeader = !overview && headerHidden;
-  return <TutorLayout page={page} sequence={latestCompleted?.sequence ?? 0} offline={offline} overview={overview} headerHidden={hideHeader} presence={presence} resumePrompt={resumePrompt}
+  return <TutorLayout page={page} sequence={latestCompleted?.sequence ?? 0} offline={offline} overview={overview} headerHidden={hideHeader} popOutButton={overview ? null : popOutButton} presence={presence} resumePrompt={resumePrompt}
     onContext={overview?()=>setPanel('context'):undefined}
     examPanel={examPanel} onExamPanel={setExamPanel}
     sessionActionsOpen={sessionActionsOpen} onSessionActions={setSessionActionsOpen} answerActions={setAnswerActions}

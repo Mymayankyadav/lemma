@@ -27,13 +27,14 @@ type Props = {
   onCloseSession?: () => void; onConnection?: () => void; onContext?: () => void;
   presence?: Presence; resumePrompt?:string;
   headerHidden?: boolean;
+  popOutButton?: ReactNode;
   sessionActionsOpen?: boolean; onSessionActions?: (open: boolean) => void;
   answerActions?: Ref<HTMLDivElement>;
   examPanel?:TutorExamPanel;
   onExamPanel?:(panel?:TutorExamPanel)=>void;
 };
 
-export function TutorLayout({page, sequence, children, overview, offline, onOverview, onQuestion, onCloseSession, onConnection, onContext, presence = 'Not listening', resumePrompt, headerHidden = false, sessionActionsOpen, onSessionActions, answerActions, examPanel, onExamPanel}: Props) {
+export function TutorLayout({page, sequence, children, overview, offline, onOverview, onQuestion, onCloseSession, onConnection, onContext, presence = 'Not listening', resumePrompt, headerHidden = false, popOutButton, sessionActionsOpen, onSessionActions, answerActions, examPanel, onExamPanel}: Props) {
   const beta = useSurfaceBeta();
   const [localExamPanel,setLocalExamPanel]=useState<TutorExamPanel>();
   const examView=examPanel??localExamPanel,startExamPanel=onExamPanel??setLocalExamPanel;
@@ -91,6 +92,7 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
         {timerState === 'Focus' ? <Pause aria-hidden="true"/> : timerState ? <Play aria-hidden="true"/> : <Clock3 aria-hidden="true"/>}
         {focus.entry && <span>{clock}</span>}
       </button>}
+      {popOutButton}
       <IconButton label="Session actions" onClick={() => setActionsOpen(true)} aria-haspopup="dialog" aria-expanded={actionsOpen} data-tutor-session-actions="" data-v7-search-opener=""><Ellipsis aria-hidden="true"/></IconButton>
     </header>
     {!overview&&!page.exam&&<div className="tutor-session-progress" role="list" aria-label="Session parts" inert={headerHidden}>

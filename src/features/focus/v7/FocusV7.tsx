@@ -1,3 +1,4 @@
+import {PopOutSurface, usePopIn, usePopOutWindow} from '../../popout/PopOutSurface';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {deviceToken} from '../../../data/study/live';
 import {focusedMilliseconds} from '../../../lib/studyTime';
@@ -68,6 +69,11 @@ function FocusOrbit({entry,now,paused,drifted,reduced}:{entry:StudyEntryRecord;n
 }
 /** PLAN §6.3: one session, nothing else on screen. */
 export default function FocusV7(){
+ return <PopOutSurface title="Timer">{({button})=><FocusView popOutButton={button}/>}</PopOutSurface>;
+}
+
+function FocusView({popOutButton}:{popOutButton:React.ReactNode}){
+ const viewWindow=usePopOutWindow(),popIn=usePopIn();
  const {entry,loading}=useActiveFocus(),now=useNow(entry&&entry.status!=='paused'?1000:null),navigate=useNavigate(),home=useHome(),notify=useToast();
  const signature=useSignatureElement('focus'),sharedNavigation=useSignatureNavigation();
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[menu,setMenu]=useState(false);
@@ -135,7 +141,7 @@ export default function FocusV7(){
   return ()=>cancelAnimationFrame(frame);
  },[deskFlag,landscape,deskLandscape,deskChosen,entry?.id,reduced]);
  const [deskControls,setDeskControls]=useState(false),[chromeFocused,setChromeFocused]=useState(false),[pointerDown,setPointerDown]=useState(false);
- const layerOpen=useSyncExternalStore(subscribeLayers,hasOpenLayer,()=>false);
+ const layerOpen=useSyncExternalStore(subscribeLayers,()=>hasOpenLayer(viewWindow.document),()=>false);
  const desk=deskFlag&&!!entry&&(deskChosen??deskLandscape);
  const showChrome=deskControls||chromeFocused||menu||finishing||layerOpen;
  const holdChrome=menu||finishing||editing||chromeFocused||pointerDown||layerOpen;
@@ -151,14 +157,14 @@ export default function FocusV7(){
   const down=(event:PointerEvent)=>{pointers.add(event.pointerId);setPointerDown(true);};
   const up=(event:PointerEvent)=>{pointers.delete(event.pointerId);setPointerDown(pointers.size>0);};
   const blur=()=>{pointers.clear();setPointerDown(false);};
-  window.addEventListener('pointerdown',down,true);
-  window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',up,true);window.addEventListener('blur',blur);
+  viewWindow.addEventListener('pointerdown',down,true);
+  viewWindow.addEventListener('pointerup',up,true);viewWindow.addEventListener('pointercancel',up,true);viewWindow.addEventListener('blur',blur);
   return ()=>{
-   window.removeEventListener('pointerdown',down,true);
-   window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);window.removeEventListener('blur',blur);
+   viewWindow.removeEventListener('pointerdown',down,true);
+   viewWindow.removeEventListener('pointerup',up,true);viewWindow.removeEventListener('pointercancel',up,true);viewWindow.removeEventListener('blur',blur);
    setPointerDown(false);
   };
- },[desk]);
+ },[desk,viewWindow]);
  function toggleDesk(){
   turnDeskClock(clockSurface.current,()=>{setDeskControls(true);setDeskChosen(!desk);},reduced);
  }
@@ -172,13 +178,13 @@ export default function FocusV7(){
  useEffect(()=>{
   const handler=(event:KeyboardEvent)=>{
    const target=event.target as HTMLElement|null;
-   if(hasOpenLayer()||keys.current.finishing||keys.current.editing||target?.closest('input,textarea,select,[contenteditable],dialog'))return;
+   if(hasOpenLayer(viewWindow.document)||keys.current.finishing||keys.current.editing||target?.closest('input,textarea,select,[contenteditable],dialog'))return;
    if(event.key===' '&&!target?.closest('button,a[href]')){event.preventDefault();void keys.current.pause();}
    else if(event.key==='b'||event.key==='B')void keys.current.takeBreak();
-   else if(event.key==='Escape')navigate('/');
+   else if(event.key==='Escape'){if(popIn)popIn();else navigate('/');}
   };
-  window.addEventListener('keydown',handler);return ()=>window.removeEventListener('keydown',handler);
- },[navigate]);
+  viewWindow.addEventListener('keydown',handler);return ()=>viewWindow.removeEventListener('keydown',handler);
+ },[navigate,popIn,viewWindow]);
  if(loading)return <main id="main-content" className="v7-focus" aria-label="Focus"><Loader className="v7-focus-empty" label="Opening your session…"/></main>;
  if(!entry)return <main id="main-content" className="v7-focus" aria-label="Focus">
   <ImmersiveHeader leave={<Link className="v7-icon-button" to="/" aria-label="Back to Today"><ChevronDown aria-hidden="true"/></Link>} center={<span className="v7-meta">Focus</span>}/>
@@ -195,7 +201,7 @@ export default function FocusV7(){
   {desk&&<p className="v7-sr-only" role="status">Desk clock. Tap anywhere for the controls.</p>}
   <ImmersiveHeader leave={<Link className="v7-icon-button" to="/" viewTransition={sharedNavigation} aria-label="Minimise"><ChevronDown aria-hidden="true"/></Link>}
    center={project?<span className="v7-focus-subject"><span className={'v7-tag '+subjectClass(subject)}><SubjectMark subject={subject}/><span>{subject==='Other'?project.subject.name:subject}</span></span><span className="v7-meta">{project.title}</span></span>:<span className="v7-meta">Focus</span>}
-   more={<div className="v7-focus-more"><button type="button" className="v7-icon-button" aria-label="Timer details" aria-haspopup="menu" aria-expanded={menu}
+   more={<div className="v7-focus-more">{popOutButton}<button type="button" className="v7-icon-button" aria-label="Timer details" aria-haspopup="menu" aria-expanded={menu}
     onClick={event=>{event.currentTarget.focus();setDeskControls(true);setMenu(true);}}><MoreHorizontal aria-hidden="true"/></button></div>}/>
   <ActionSheet open={menu} onClose={()=>setMenu(false)} title="Timer" label="Timer details"
    note={clock.endsAt?'This phase ends at '+clockTime(clock.endsAt,Intl.DateTimeFormat().resolvedOptions().timeZone)+'.':undefined}

@@ -1,0 +1,68 @@
+.lemma-popout-slot,
+.lemma-popout-content { display: contents; }
+
+.lemma-popout-trigger { flex: 0 0 auto; }
+.lemma-popout-error { margin: 8px 16px; }
+
+.lemma-ipad-link-hint,
+.lemma-popout-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--v7-role-surface-raised);
+  color: var(--v7-role-text-primary);
+}
+.lemma-ipad-link-hint p,
+.lemma-popout-notice p { margin: 0; }
+.lemma-ipad-link-hint { position: relative; z-index: 2; }
+
+.lemma-popout-window {
+  display: flex;
+  min-block-size: 100dvh;
+  flex-direction: column;
+  background: var(--v7-role-surface-page);
+  color: var(--v7-role-text-primary);
+}
+.lemma-popout-window.lemma-popout-window { margin: 0; max-inline-size: none; }
+.lemma-popout-bar {
+  position: sticky;
+  z-index: 5;
+  inset-block-start: 0;
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px;
+  background: var(--v7-role-surface-raised);
+  border-block-end: 1px solid var(--v7-role-stroke-subtle);
+}
+.lemma-popout-window[data-view="Tutor"] .lemma-tutor,
+.lemma-popout-window[data-view="Timer"] .v7-focus {
+  margin: 0;
+  flex: 1;
+  min-block-size: calc(100dvh - 56px);
+  max-block-size: none;
+}
+.lemma-popout-window[data-view="Tutor"] .lemma-tutor {
+  block-size: calc(100dvh - 56px);
+  overflow: auto;
+}
+.lemma-popout-window.reader-frame :is(.reader-ask-panel, .reader-passage-editor, .reader-v8-ask-compose) {
+  max-block-size: none;
+  padding: 12px;
+}
+.lemma-popout-window[data-view="Reader Ask"] .reader-ask-thread { flex: 1; }
+.lemma-popout-reader-action { padding: 8px 12px; }
+.lemma-popout-reader-action:empty { display: none; }
+
+:root[data-motion="reduced"] .lemma-popout-window *,
+:root[data-motion="reduced"] .lemma-popout-window *::before,
+:root[data-motion="reduced"] .lemma-popout-window *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}
