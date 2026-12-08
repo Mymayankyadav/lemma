@@ -147,3 +147,242 @@
 .life-collection-values dd {
   margin: 0;
 }
+
+html[data-v8] .life-workspace-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-inline-size: 100%;
+  padding: 4px 8px;
+  color: var(--v8-link);
+  font-weight: 600;
+  text-align: start;
+}
+
+html[data-v8] .life-workspace-link > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+html[data-v8] .life-workspace-link > svg {
+  flex: none;
+}
+
+html[data-v8] .life-link-host {
+  display: block;
+  color: var(--v8-secondary);
+  font-size: .875rem;
+  font-weight: 400;
+}
+
+html[data-v8] .life-link-destination {
+  display: block;
+  margin-block-start: 4px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+html[data-v8] .life-v8-group {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+  color: var(--v8-ink);
+  overflow-wrap: anywhere;
+}
+
+html[data-v8] .life-v8-group > :is(h2, h3) {
+  margin: 0;
+  font: 650 var(--v8-card-title-size)/1.25 var(--v8-sans);
+  letter-spacing: -.02em;
+}
+
+html[data-v8] .life-v8-card-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+html[data-v8] .life-v8-card-list > li {
+  min-inline-size: 0;
+}
+
+html[data-v8] .life-v8-card,
+html[data-v8] .life-v8-rows {
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+  background: var(--v8-card);
+  color: var(--v8-ink);
+}
+
+html[data-v8] .life-v8-card {
+  padding: 16px;
+}
+
+html[data-v8] .life-v8-rows {
+  gap: 0;
+  padding: 4px 8px;
+}
+
+html[data-v8] .life-v8-reference,
+html[data-v8] .life-memory-suggestion {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+html[data-v8] .life-v8-reference {
+  padding: 12px 8px;
+}
+
+html[data-v8] .life-v8-rows > li + li > .life-v8-reference {
+  border-block-start: 1px solid var(--v8-border);
+}
+
+html[data-v8] .life-collection-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-inline-size: 0;
+}
+
+html[data-v8] .life-collection-drag {
+  touch-action: none;
+  cursor: grab;
+}
+
+html[data-v8] .life-v8-rows [data-reorder-target] {
+  outline: 2px solid var(--v8-focus);
+  outline-offset: -2px;
+  border-radius: var(--v8-control-radius);
+}
+
+html[data-v8] .life-collection-start {
+  position: sticky;
+  z-index: 1;
+  inset-block-end: var(--dock-safe-area, 96px);
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+  background: var(--v8-card);
+}
+
+html[data-v8] .life-collection-start-button {
+  justify-content: center;
+  inline-size: 100%;
+  text-align: center;
+}
+
+html[data-v8] .life-collection-start .life-collection-start-button,
+html[data-v8] .life-collection-start .life-link-host {
+  color: var(--v8-on-accent);
+}
+
+html[data-v8] .life-memory-suggestion h3 {
+  font: 650 1.25rem/1.25 var(--v8-serif);
+}
+
+html[data-v8] .life-memory-body,
+html[data-v8] .life-memory-source {
+  display: block;
+  margin-block: 4px;
+}
+
+html[data-v8] .life-memory-form,
+html[data-v8] .life-web-filter {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+html[data-v8] :is(.life-memory-form, .life-web-filter) :is(input, textarea, select) {
+  inline-size: 100%;
+  min-block-size: 48px;
+}
+
+html[data-v8] .life-metric-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 12px;
+}
+
+html[data-v8] .life-metric-chart {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+html[data-v8] .life-week-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: start;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+html[data-v8] .life-week-chart > li {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+  color: var(--v8-secondary);
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+html[data-v8] .life-week-chart-track {
+  display: flex;
+  align-items: end;
+  inline-size: min(72%, 2rem);
+  block-size: 75px;
+  border-block-end: 1px solid var(--v8-border);
+}
+
+html[data-v8] .life-week-chart-bar {
+  inline-size: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--v8-accent);
+}
+
+html[data-v8] .life-week-chart-bar[data-zero] {
+  min-block-size: 2px;
+}
+
+html[data-v8] .life-metric-table table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: .875rem;
+  text-align: start;
+  table-layout: fixed;
+}
+
+html[data-v8] .life-metric-table :is(th, td) {
+  padding: 6px 4px;
+  border-block-start: 1px solid var(--v8-border);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+html[data-v8] .life-weekly-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+html[data-v8] .life-weekly-stats dt {
+  color: var(--v8-secondary);
+}
+
+html[data-v8] .life-weekly-stats dd {
+  margin: 0;
+  font: 650 1.375rem/1.25 var(--v8-sans);
+  font-variant-numeric: tabular-nums;
+}

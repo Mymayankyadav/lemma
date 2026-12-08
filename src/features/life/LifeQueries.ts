@@ -1,0 +1,172 @@
+import {useEffect} from 'react';
+import {useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryKey} from '@tanstack/react-query';
+import {
+  getLifeMail, getLifeReviewQueue, LIFE_PAGE_SIZE, listActivity, listMail, listNeedsReview, type ActivityGroup, type ActivityItem,
+  type LifeReviewQueue, type MailFilter, type MailMessage,
+} from '../../data/life/feed';
+import {nextLifeSnooze} from '../../data/life/rowActions';
+import {listMemoryProposals} from './memory/memories';
+import {listLifeInbox} from './web/collections';
+
+const mailKey = (demo: boolean) => ['life-v8-mail', demo] as const;
+const activityKey = (demo: boolean) => ['life-v8-activity', demo] as const;
+const detailKey = (demo: boolean) => ['life-v8-mail-message', demo] as const;
+const snoozeKey = (demo: boolean) => ['life-v8-next-snooze', demo] as const;
+
+export function useLifeMailFeed(demo: boolean, filter: MailFilter, search = '') {
+  return useInfiniteQuery({
+    queryKey: [...mailKey(demo), filter, search], initialPageParam: 0,
+    queryFn: ({pageParam}) => listMail(demo, filter, pageParam, true, search),
+    getNextPageParam: nextPage,
+  });
+}
+
+export function useLifeActivityFeed(demo: boolean, zone: string, group: ActivityGroup, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: [...activityKey(demo), zone, group], initialPageParam: 0, enabled,
+    queryFn: ({pageParam}) => listActivity(demo, group, pageParam, zone, true),
+    getNextPageParam: nextPage,
+  });
+}
+
+function nextPage(last: unknown[], _pages: unknown[][], offset: number) {
+  return last.length > LIFE_PAGE_SIZE ? offset + LIFE_PAGE_SIZE : undefined;
+}
+
+export function useLifeMailMessage(demo: boolean, id: string) {
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: [...detailKey(demo), id],
+    queryFn: () => getLifeMail(demo, id),
+    initialData: () => client.getQueriesData<InfiniteData<MailMessage[]>>({queryKey: mailKey(demo)})
+      .flatMap(([, data]) => visibleLifeRows(data)).find(row => row.id === id),
+    initialDataUpdatedAt: 0,
+  });
+}
+
+export function useLifeNeedsReview(demo: boolean) {
+  return useQuery({
+    queryKey: ['life-needs-review', demo],
+    queryFn: async () => {
+      if (!demo) return listNeedsReview(false);
+      const [collections, memory] = await Promise.all([listLifeInbox(true, ['collection'], 0), listMemoryProposals(true)]);
+      return [
+        ...collections.map(({id, title}) => ({id, title, kind: 'collection'})),
+        ...memory.map(({id, title}) => ({id, title, kind: 'memory'})),
+      ];
+    },
+  });
+}
+
+export function useLifeReviewQueue(demo: boolean) {
+  return useQuery<LifeReviewQueue>({
+    queryKey: ['life-needs-review', demo, 'v8'],
+    queryFn: async () => {
+      if (!demo) return getLifeReviewQueue();
+      const [collections, memory] = await Promise.all([listLifeInbox(true, ['collection'], 0), listMemoryProposals(true)]);
+      return {memoryCount: memory.length, collectionCount: collections.length, otherCount: 0, items: [
+        ...collections.map(({id, title}) => ({id, title, kind: 'collection'})),
+        ...memory.map(({id, title}) => ({id, title, kind: 'memory'})),
+      ]};
+    },
+  });
+}
+
+export function visibleLifeRows<T extends {id: string}>(data: InfiniteData<T[]> | undefined): T[] {
+  const rows = new Map<string, T>();
+  for (const page of data?.pages ?? []) {
+    for (const row of page.slice(0, LIFE_PAGE_SIZE)) rows.set(row.id, row);
+  }
+  return [...rows.values()];
+}
+
+export async function refreshLifeFeeds(client: QueryClient, demo: boolean) {
+  await Promise.all([mailKey(demo), activityKey(demo), detailKey(demo), snoozeKey(demo),
+    ['life-web-results', demo], ['life-brief-v8', demo]]
+    .map(queryKey => client.invalidateQueries({queryKey})));
+}
+
+export async function cancelLifeReads(client: QueryClient, demo: boolean, kind: 'mail' | 'activity') {
+  await Promise.all((kind === 'mail' ? [mailKey(demo), detailKey(demo)] : [activityKey(demo)])
+    .map(queryKey => client.cancelQueries({queryKey})));
+}
+
+export function useLifeSnoozeWake(demo: boolean) {
+  const client = useQueryClient();
+  const {data} = useQuery({queryKey: snoozeKey(demo), queryFn: () => nextLifeSnooze(demo)});
+  useEffect(() => {
+    const wake = data ? Date.parse(data) : NaN;
+    if (!Number.isFinite(wake)) return;
+    let timer: number;
+    let disposed = false;
+    let refreshing = false;
+    function check() {
+      window.clearTimeout(timer);
+      if (disposed || refreshing) return;
+      const remaining = wake - Date.now();
+      if (remaining > 0) {
+        timer = window.setTimeout(check, Math.min(remaining, 2_147_000_000));
+        return;
+      }
+      refreshing = true;
+      void refreshLifeFeeds(client, demo).catch(() => undefined).finally(() => {
+        refreshing = false;
+        // PostgreSQL decides when a snooze is due. A browser clock ahead of
+        // the server can receive the identical wake timestamp on this read;
+        // retry until the server acknowledges it instead of relying on a
+        // structurally unchanged query value to re-run this effect.
+        const next = client.getQueryData<string | null>(snoozeKey(demo));
+        if (!disposed && next && Date.parse(next) <= Date.now()) {
+          timer = window.setTimeout(check, 1_500);
+        }
+      });
+    }
+    check();
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [client, demo, data]);
+}
+
+type FeedRow = ActivityItem | MailMessage;
+type IndexData = InfiniteData<FeedRow[], number>;
+type RemovedRow = {query: QueryKey; page: number; index: number; row: FeedRow};
+
+/** Keep the previous row for Undo while allowing unrelated rows to change. */
+export function hideLifeCachedRow(client: QueryClient, demo: boolean, kind: 'mail' | 'activity', id: string) {
+  const key = kind === 'mail' ? mailKey(demo) : activityKey(demo);
+  const detail = [...detailKey(demo), id] as const;
+  void client.cancelQueries({queryKey: key});
+  if (kind === 'mail') void client.cancelQueries({queryKey: detail});
+  const cachedDetails = kind === 'mail' ? client.getQueryData<MailMessage | null>(detail) : undefined;
+  const removed: RemovedRow[] = [];
+  for (const [query, data] of client.getQueriesData<IndexData>({queryKey: key})) {
+    if (!data) continue;
+    const pages = data.pages.map((page, pageIndex) => {
+      const index = page.findIndex(row => row.id === id);
+      if (index < 0) return page;
+      removed.push({query, page: data.pageParams[pageIndex], index, row: page[index]});
+      return page.filter(row => row.id !== id);
+    });
+    if (pages.some((page, index) => page !== data.pages[index])) client.setQueryData(query, {...data, pages});
+  }
+  if (cachedDetails) client.setQueryData(detail, null);
+
+  return () => {
+    for (const entry of removed) client.setQueryData<IndexData>(entry.query, current => {
+      if (!current) return current;
+      const pageIndex = current.pageParams.indexOf(entry.page);
+      const page = current.pages[pageIndex];
+      if (!page || page.some(row => row.id === id)) return current;
+      const pages = current.pages.slice();
+      pages[pageIndex] = [...page.slice(0, entry.index), entry.row, ...page.slice(entry.index)];
+      return {...current, pages};
+    });
+    if (cachedDetails && client.getQueryData(detail) === null) {
+      client.setQueryData(detail, cachedDetails);
+    }
+  };
+}

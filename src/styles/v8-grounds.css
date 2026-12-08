@@ -35,13 +35,20 @@ html[data-v8] .v7-atlas-sky {
 
 html[data-v8] :is(.lemma-tutor, .reader-frame) { background-color: transparent; }
 
+/* Keep the Quiet Ground visible around the controls on study pages. */
+html[data-v8] :is(.v7-focus, .v7-review, .v7-atlas, .v7-cd, .v7-cal[data-calendar-view="week"]) {
+  background: transparent;
+}
+
 /* The fixed artwork uses the large viewport to avoid resizing when mobile browser chrome moves. */
 html[data-v8][data-v8-ground] {
   --v8-ground-image: var(--v8-ground-light-wide);
+  --v8-atlas-blend: multiply;
 }
 
 html[data-v8][data-v8-ground][data-theme="graph-night"] {
   --v8-ground-image: var(--v8-ground-dark-wide);
+  --v8-atlas-blend: screen;
 }
 
 @media (orientation: portrait) {
@@ -81,7 +88,13 @@ html[data-v8][data-v8-muted][data-v8-ground]:not([data-v7-reduce-effects], [data
   transform: translateZ(0);
 }
 
+/* Blend the opaque sky with the artwork while the map keeps drawing its marks and labels. */
+html[data-v8][data-v8-muted][data-v8-ground]:not([data-v7-reduce-effects], [data-contrast="high"]) .v7-atlas-sky canvas {
+  mix-blend-mode: var(--v8-atlas-blend);
+}
+
 @media (forced-colors: active), (prefers-contrast: more) {
+  html[data-v8] .v7-atlas-sky canvas { --v8-atlas-blend: normal; }
   html[data-v8][data-v8-muted][data-v8-ground]:not([data-v7-reduce-effects], [data-contrast="high"]) body::before {
     content: none;
     background-image: none;

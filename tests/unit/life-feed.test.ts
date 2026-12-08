@@ -11,9 +11,38 @@ const {from, query} = vi.hoisted(() => {
 });
 vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from})}));
 
-import {LIFE_PAGE_SIZE, acceptMailFilter, daysFrom, isCalendarItem, listActivity, listMail, listNeedsReview} from '../../src/data/life/feed';
+import {LIFE_PAGE_SIZE, acceptMailFilter, daysFrom, getLifeReviewQueue, isCalendarItem, listActivity, listMail, listNeedsReview} from '../../src/data/life/feed';
 
 describe('Life feed adapters', () => {
+  it('keeps pending Memory visible behind captures and counts the full queues independently of their windows', async () => {
+    const rows = ['capture', 'memory', 'collection'].flatMap((kind, group) => Array.from({length: 12 + group}, (_, i) =>
+      ({id: kind + i, title: kind + ' proposal', kind, status: 'pending'})));
+    rows.push({id: 'handled', title: 'Handled memory', kind: 'memory', status: 'approved'});
+    from.mockImplementation(() => {
+      const filters: ((row: typeof rows[number]) => boolean)[] = [];
+      const page = {
+        select: (_fields: string, options: unknown) => {expect(options).toEqual({count: 'exact'}); return page;},
+        eq: (key: 'kind' | 'status', value: string) => {filters.push(row => row[key] === value); return page;},
+        not: (_key: string, _operator: string, values: string) => {
+          expect(values).toBe('(memory,collection)'); filters.push(row => !['memory', 'collection'].includes(row.kind)); return page;
+        },
+        order: () => page,
+        limit: async (size: number) => {
+          const matches = rows.filter(row => filters.every(filter => filter(row)));
+          return {data: matches.slice(0, size), count: matches.length, error: null};
+        },
+      };
+      return page as unknown as typeof query;
+    });
+    try {
+      const queue = await getLifeReviewQueue();
+      expect(queue).toMatchObject({memoryCount: 13, collectionCount: 14, otherCount: 12});
+      expect(queue.items.filter(row => row.kind === 'memory')).toHaveLength(10);
+      expect(queue.items.some(row => row.id === 'memory0')).toBe(true);
+      expect(queue.items.some(row => row.id === 'handled')).toBe(false);
+    } finally {from.mockImplementation(() => query);}
+  });
+
   it('serves example sources and calendar actions without reading Supabase', async () => {
     const all = await listMail(true, 'All', 0);
     expect(all.map(row => row.id)).toEqual(['seminar', 'deadline', 'delivery']);
