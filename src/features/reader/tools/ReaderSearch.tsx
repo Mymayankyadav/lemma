@@ -7,7 +7,7 @@ import type {SectionContent} from '../shared/readingContent';
 import {LAYER_TITLE, type ReaderBook, type ReadingLayer} from '../shared/readingModel';
 import {readerFindPage, readerSearchOwner, readerSearchPage, searchOriginalBooks} from './readerSearchApi';
 import {
-  groupSearchHits, localSearchLabels, rankedSearchHits, readerSearchHitKey, SEARCH_PAGE_SIZE, SEARCH_QUERY_LIMIT,
+  groupSearchHits, isGeneratedSearchHit, localSearchLabels, rankedSearchHits, readerSearchHitKey, SEARCH_PAGE_SIZE, SEARCH_QUERY_LIMIT,
   type ReaderFindSession, type ReaderSearchHit,
 } from './search';
 import {mountedFindHits, SearchText} from './ReaderSearchHighlight';
@@ -320,7 +320,7 @@ export function V8ReaderFind({
           <button type="button" className="v8-control" aria-current={activeKey === findHitKey(hit) ? 'true' : undefined}
             onClick={() => visit(hit)}>
             <small>{[scope === 'library' && hit.bookTitle, hit.sectionTitle, resultSource(hit)].filter(Boolean).join(' · ')}</small>
-            {(hit.kind === 'answer' || hit.layer !== 'original') && <small>Written by Claude</small>}
+            {isGeneratedSearchHit(hit) && <small>Written by Claude</small>}
             <span dir="auto"><SearchText value={hit.snippet} query={query} quote={hit.quote}/></span>
           </button>
         </li>)}

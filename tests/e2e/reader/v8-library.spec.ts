@@ -45,8 +45,12 @@ async function fixture(page: Page, mode: 'day' | 'night') {
     { id: read, source_id: topology, section_id: covers, layer: 'original', status: 'done', seconds_read: 240 },
     { id: reading, source_id: topology, section_id: compactness, layer: 'original', status: 'reading', seconds_read: 120 },
   ];
-  payload['rpc/reader_search'] = [{ hit_id: 'search-hit', book_id: topology, book_title: 'Topology notes',
-    section_id: compactness, section_title: 'Compactness', layer: 'original', kind: 'section', snippet: 'Choose a finite subcover.', rank: 1 }];
+  const searchTarget = { book_id: topology, book_title: 'Topology notes', section_id: compactness, section_title: 'Compactness' };
+  payload['rpc/reader_search'] = [
+    { ...searchTarget, hit_id: 'search-original', layer: 'original', kind: 'section', snippet: 'Choose a finite subcover.', rank: 3 },
+    { ...searchTarget, hit_id: 'search-explained', layer: 'explained', kind: 'layer', snippet: 'Think of a finite subcover as a smaller collection.', rank: 2 },
+    { ...searchTarget, hit_id: 'search-answer', layer: 'original', kind: 'answer', snippet: 'The answer uses compactness.', rank: 1 },
+  ];
   await setBetaTesting(page, true);
   await page.addInitScript(theme => localStorage.setItem('lemma.ui', JSON.stringify({ mode: theme })), mode);
   await page.route('**/rest/v1/**', async route => {
@@ -70,7 +74,7 @@ async function capture(page: Page, info: TestInfo, family: string) {
 for (const viewport of [{ width: 390, height: 844 }, { width: 1180, height: 820 }]) {
   for (const mode of ['day', 'night'] as const) {
     test.describe(`v8 Library ${viewport.width}×${viewport.height} ${mode}`, () => {
-      test.use({ viewport, colorScheme: mode === 'day' ? 'light' : 'dark', reducedMotion: 'reduce', serviceWorkers: 'block' });
+      test.use({ viewport, deviceScaleFactor: 1, colorScheme: mode === 'day' ? 'light' : 'dark', reducedMotion: 'reduce', serviceWorkers: 'block' });
 
       test('shows a single resume action, real row metadata, a dock-safe list, and the import sheet', async ({ page }, info) => {
         await fixture(page, mode);
@@ -102,8 +106,15 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1180, height: 820 
         const search = page.getByRole('dialog', { name: 'Search the Library' });
         await search.getByRole('searchbox').fill('Topology');
         await expect(search.getByRole('region', { name: 'Books', exact: true }).getByText('Topology notes')).toBeVisible();
-        await expect(search.getByRole('region', { name: 'In text', exact: true }).getByText('Choose a finite subcover.')).toBeVisible();
+        const textResults = search.getByRole('region', { name: 'In text', exact: true });
+        const original = textResults.getByRole('link').filter({ hasText: 'Choose a finite subcover.' });
+        await expect(original).toBeVisible();
+        await expect(original.getByText('Written by Claude')).toHaveCount(0);
+        for (const snippet of ['Think of a finite subcover', 'The answer uses compactness.']) {
+          await expect(textResults.getByRole('link').filter({ hasText: snippet }).getByText('Written by Claude')).toBeVisible();
+        }
         await expect(search.getByRole('link', { name: /Search the web for/ })).toBeVisible();
+        await capture(page, info, 'reader-library-search');
         await search.getByRole('button', { name: 'Close', exact: true }).click();
 
         await rows.getByRole('button', { name: /^Principles of Mathematical Analysis/ }).click();

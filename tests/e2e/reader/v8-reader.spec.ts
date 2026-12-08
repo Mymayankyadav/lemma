@@ -60,9 +60,12 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await expect(page.getByRole('button', {name: 'Next match'})).toBeEnabled();
       await page.getByRole('button', {name: 'Next match'}).click();
       await expect(page.getByRole('searchbox', {name: 'Find text'})).toHaveValue('bound continuity');
-      await expect(page.getByRole('radio', {name: 'Explained', exact: true})).toBeChecked();
+      await expect(reading.locator('[data-reader-passage="explained"]')).toBeVisible();
+      await expect(reading.locator('[data-reader-search-match]')).toContainText('The bound holds and continuity follows.');
       await capture(page, testInfo, 'reader-tools', layout.name, mode);
       await page.getByRole('button', {name: 'Close find'}).click();
+      await revealControls(page);
+      await expect(page.getByRole('radio', {name: 'Explained', exact: true})).toBeChecked();
       await capture(page, testInfo, 'reader-explained', layout.name, mode);
       await page.getByRole('radio', {name: 'Original', exact: true}).check();
       await expect(page.getByRole('heading', {name: 'The winding number', exact: true})).toBeVisible();

@@ -27,6 +27,11 @@ export type ReaderFindSession = {query: string; scope: 'book' | 'library'; bookI
 export function readerSearchHitKey(hit: ReaderSearchHit) {
   return JSON.stringify([hit.bookId, hit.kind, hit.id]);
 }
+
+export function isGeneratedSearchHit(hit: ReaderSearchHit) {
+  return hit.kind === 'answer' || hit.layer !== 'original';
+}
+
 export type SearchSpan = {start: number; end: number};
 
 function unwrappedTex(query: string) {

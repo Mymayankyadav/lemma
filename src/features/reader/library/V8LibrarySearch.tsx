@@ -4,7 +4,7 @@ import { Globe } from 'lucide-react';
 import { Link } from 'react-router';
 import { Banner, Sheet, Skeleton, UniversalBarProvider, UniversalBarSlot } from '../../../ui/v8';
 import { sectionPath } from '../shared/readingModel';
-import { SEARCH_QUERY_LIMIT } from '../tools/search';
+import { isGeneratedSearchHit, SEARCH_QUERY_LIMIT } from '../tools/search';
 import type { LibraryBook } from './model';
 
 export default function V8LibrarySearch({ books, owner, hrefFor }: {
@@ -70,7 +70,9 @@ function SearchResults({ books, owner, hrefFor, onPick }: {
             hits.length ? <ul>{hits.map(hit => <li key={hit.id}>
               <Link className="reader-v8-search-hit" to={sectionPath(hit.bookId, hit, hit.layer)} onClick={onPick}
                 state={{ readerFocus: 'heading', readerSearch: { hit, query } }}>
-                <strong>{hit.bookTitle} · {hit.sectionTitle}</strong><small>{hit.snippet}</small>
+                <strong>{hit.bookTitle} · {hit.sectionTitle}</strong>
+                {isGeneratedSearchHit(hit) && <small>Written by Claude</small>}
+                <small>{hit.snippet}</small>
               </Link>
             </li>)}</ul> : <p role="status">No matches in book text.</p>}
       </section>

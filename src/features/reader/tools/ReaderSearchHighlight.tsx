@@ -2,7 +2,7 @@ import {useLayoutEffect, useState, type RefObject} from 'react';
 import type {SectionContent} from '../shared/readingContent';
 import type {ReaderBook, ReadingLayer} from '../shared/readingModel';
 import {
-  isReaderLabelQuery, isSearchTex, labelTarget, numberedHeadingAnchor, searchSpans,
+  isGeneratedSearchHit, isReaderLabelQuery, isSearchTex, labelTarget, numberedHeadingAnchor, searchSpans,
   taggedEquationAnchor, type ReaderSearchFocus, type ReaderSearchHit, type SearchSpan,
 } from './search';
 import {revealMarkRange} from './markSurfaces';
@@ -29,7 +29,7 @@ export function ReaderSearchPassage({focus, fallback = false, v8 = false}: {focu
     data-reader-saved-answer={hit.kind === 'answer' ? '' : undefined}
     data-reader-search-excerpt={hit.kind === 'answer' ? undefined : ''}>
     <h2>{hit.kind === 'answer' ? 'Saved answer' : 'Search match'}</h2>
-    {v8 && (hit.kind === 'answer' || hit.layer !== 'original') && <p className="reader-attribution">Written by Claude</p>}
+    {v8 && isGeneratedSearchHit(hit) && <p className="reader-attribution">Written by Claude</p>}
     <p dir="auto"><SearchText value={hit.excerpt ?? hit.snippet} query={query} quote={hit.quote}/></p>
   </aside>;
 }
