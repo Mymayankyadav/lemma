@@ -16,7 +16,7 @@ import {entrySearchFilters} from './entrySearchAdapter';
 import {formText, MoneyDateChoices, SelectField, shiftMoneyDay} from './forms';
 import {moneyDate, moneyViewDate} from './format';
 import {OfflineEntries} from './OfflineEntries';
-import {announcePendingMoneyChange, pendingMoneyScope, stageMoneyChange, usePendingMoneyChanges} from './pendingMoneyChanges';
+import {announcePendingMoneyChange, stageMoneyChange, useAppliedEntryDeletions, usePendingMoneyChanges} from './pendingMoneyChanges';
 import {categoryName, EntryRow, grades, kindNames, LogSpend, periodLabel, SplitEditor} from './Spend';
 import './v8-entries.css';
 
@@ -92,8 +92,10 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
   const deleteBinding = deleteScope(snapshot.mode);
   const deleteKey = ['money', deleteBinding, 'entry-deletions'] as const;
   const {data: removed} = useQuery({queryKey: deleteKey, queryFn: skipToken, initialData: () => new Set<string>()});
+  const applied = useAppliedEntryDeletions();
   const pendingChanges = usePendingMoneyChanges().filter(row => row.kind === 'entry');
-  const pendingIds = new Set([...(removed ?? []), ...pendingChanges.filter(row => row.status !== 'conflict').map(row => row.commands[0].target.id)]);
+  const removedIds = new Set([...(removed ?? []), ...(applied ?? []),
+    ...pendingChanges.filter(row => row.status !== 'conflict').map(row => row.commands[0].target.id)]);
   const loadedRange = ledgerWindow(today, scope);
   const read = useQuery({
     queryKey: ['money', deleteBinding, 'entry-window', loadedRange],
@@ -105,20 +107,10 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
   });
   const parsed = entrySearchFilters(query, snapshot);
   const ledger = snapshot.mode === 'live' ? read.data ?? snapshot.entries : snapshot.entries;
-  const entries = ledgerEntries(ledger, scope, parsed, snapshot.mode, pendingIds);
+  const entries = ledgerEntries(ledger, scope, parsed, snapshot.mode, removedIds);
   const {days, totals} = groupLedgerDays(entries);
   const visibleIds = new Set(entries.slice(0, visible).map(row => row.id));
   const canWrite = Boolean(deleteBinding && (online || snapshot.mode === 'demo'));
-
-  useEffect(() => {
-    const applied = (event: Event) => {
-      const result = (event as CustomEvent<{scope: string; kind: string; ids: string[]}>).detail;
-      if (result?.kind !== 'entry' || result.scope !== pendingMoneyScope()) return;
-      client.setQueryData(deleteKey, (previous: Set<string> | undefined) => new Set([...(previous ?? []), ...result.ids]));
-    };
-    window.addEventListener('lemma:money-pending-applied', applied);
-    return () => window.removeEventListener('lemma:money-pending-applied', applied);
-  }, [client, deleteBinding]);
 
   useEffect(() => {
     if (searchOpen) {

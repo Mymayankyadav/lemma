@@ -39,3 +39,5 @@ An active manual recurring expense due in the next seven days now appears in Nee
 The Bill API exposes no transition from paid or skipped back to scheduled. The app saves the intent immediately on the device and sends the exact versioned command after Undo expires. [The bundle note](OS-F6.md) records all three independent review rounds and their verification.
 
 The PR review follow-up makes the original entry note searchable locally alongside its split note, reads due bills beyond the historical snapshot, and moves Save split to the sheet footer. The privacy, commitments and responsive Entries tests cover these paths. OS-L50 is merged into `main` and the bundle branch includes it.
+
+The continuation verifies the Entries and Bills reads in a live-shaped browser session and checks the existing RLS policies in PGlite. The browser checks the second page of commitments and taps the first Split amount field in both themes and viewport sizes. A successful reversal stays hidden from cached Entries when its Undo window expires on another screen. `os-f6-live-journal.spec.ts` checks that returning to Entries after a single reversal keeps the original row hidden.

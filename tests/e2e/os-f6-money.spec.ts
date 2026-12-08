@@ -357,10 +357,9 @@ for (const viewport of captureViewports) for (const mode of modes) {
       const firstAmount = split.getByLabel('Amount 1 (₹)', {exact: true});
       await expect(split.locator('.v8-sheet-footer').getByRole('button', {name: 'Save split', exact: true})).toBeVisible();
       await expect(firstAmount).toBeInViewport({ratio: 1});
-      expect(await firstAmount.evaluate(input => {
-        const box = input.getBoundingClientRect();
-        return input.ownerDocument.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === input;
-      })).toBe(true);
+      const box = (await firstAmount.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(firstAmount).toBeFocused();
       await capture(page, testInfo, 'money-entry-split-sheet');
       await page.keyboard.press('Escape');
       await page.getByRole('group', {name: 'Entry filters'}).getByRole('button', {name: 'All categories'}).click();

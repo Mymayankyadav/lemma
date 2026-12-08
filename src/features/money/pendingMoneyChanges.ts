@@ -24,6 +24,7 @@ export type PendingMoneyChange = {
 type Key = { scope: string; key: CryptoKey };
 type Sealed = { id: string; scope: string; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
 const changes = new Map<string, PendingMoneyChange>();
+const appliedEntryDeletions = new Map<string, Set<string>>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const listeners = new Set<() => void>();
 const loaded = new Map<string, Promise<void>>();
@@ -34,7 +35,7 @@ const snapshot = () => revision;
 
 onAccountChange(() => {
   for (const timer of timers.values()) clearTimeout(timer);
-  timers.clear(); changes.clear(); loaded.clear(); emit();
+  timers.clear(); changes.clear(); appliedEntryDeletions.clear(); loaded.clear(); emit();
 });
 
 export function pendingMoneyScope() {
@@ -161,6 +162,12 @@ export function usePendingMoneyChanges() {
   return [...changes.values()].filter(row => row.scope === scope);
 }
 
+export function useAppliedEntryDeletions(): ReadonlySet<string> | undefined {
+  useSyncExternalStore(subscribe, snapshot, snapshot);
+  const scope = pendingMoneyScope();
+  return scope ? appliedEntryDeletions.get(scope) : undefined;
+}
+
 /** A terminal command is durably accepted on this device before its cancellable five-second window starts. */
 export async function stageMoneyChange(input: Pick<PendingMoneyChange, 'commands' | 'kind' | 'refs' | 'message' | 'delivery' | 'proposalSourceHash'>) {
   const scope = pendingMoneyScope(), generation = authGeneration();
@@ -257,8 +264,15 @@ export async function sendPendingMoneyChange(id: string) {
       await save(row);
     }
     await erase(row);
+    if (!current()) return;
+    // Keep committed reversals out of cached ledger windows even if Entries
+    // was unmounted when the Undo window expired.
+    if (row.kind === 'entry') {
+      const deleted = appliedEntryDeletions.get(row.scope) ?? new Set<string>();
+      for (const command of row.commands) deleted.add(command.target.id);
+      appliedEntryDeletions.set(row.scope, deleted);
+    }
     changes.delete(id);
-    window.dispatchEvent(new CustomEvent('lemma:money-pending-applied', { detail: { scope: row.scope, kind: row.kind, ids: row.commands.map(command => command.target.id) } }));
     emit();
     window.dispatchEvent(new Event('lemma:money-changed'));
   } catch {
