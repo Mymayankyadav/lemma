@@ -2,7 +2,7 @@ import type {PDFDocumentProxy} from 'pdfjs-dist';
 import {DocumentBuilder} from '../../../reader/doc/document';
 import {buildPdf} from '../../../reader/doc/pdf';
 import type {ReaderBook, ReadingSection} from '../shared/readingModel';
-import {isReaderLabelQuery, labelTarget, searchSpans, type ReaderSearchHit, type SearchSpan} from './search';
+import {isReaderLabelQuery, labelTarget, pdfSearchTexts, pdfTextMatches, searchSpans, type ReaderSearchHit} from './search';
 
 type PdfSearchTask = {
   promise: Promise<Pick<PDFDocumentProxy, 'numPages' | 'getPage'>>;
@@ -90,9 +90,17 @@ export function searchPdfLabels(book: ReaderBook, query: string, pages: readonly
   });
 }
 
+function firstPdfTextMatch(texts: readonly string[], query: string) {
+  for (const text of texts) {
+    const span = searchSpans(text, query, undefined, undefined, 1)[0];
+    if (span) return [{text, span}];
+  }
+  return [];
+}
+
 /** Search selectable text one page at a time, without a canvas or OCR dependency. */
 export async function searchPdfDocument(
-  book: ReaderBook, query: string, task: PdfSearchTask, signal: AbortSignal, verify: () => void,
+  book: ReaderBook, query: string, task: PdfSearchTask, signal: AbortSignal, verify: () => void, occurrences = false,
 ): Promise<ReaderSearchHit[]> {
   let cancel: () => void;
   const aborted = new Promise<never>((_, reject) => {
@@ -114,10 +122,8 @@ export async function searchPdfDocument(
         const content = await wait(page.getTextContent());
         check();
         const items = content.items.filter(item => 'str' in item);
-        // TextLayer runs can split either words or spaces at font boundaries.
-        // Support both renderings, preserving actual line breaks in the joined one.
-        const texts = [items.map(item => item.str + (item.hasEOL ? '\n' : ' ')).join(''),
-          items.map(item => item.str + (item.hasEOL ? '\n' : '')).join('')];
+        const textViews = pdfSearchTexts(items);
+        const texts = textViews.map(({text}) => text);
         const section = sectionForPage(book.sections, number);
         if (!section) continue;
         const label = pdfLabel(texts, query, number, pdf.numPages);
@@ -127,18 +133,17 @@ export async function searchPdfDocument(
             snippet: label, quote: label, rank: 122});
           continue;
         }
-        let found: {text: string; match: SearchSpan} | undefined;
-        for (const text of texts) {
-          const match = searchSpans(text, query, undefined, undefined, 1)[0];
-          if (match) {found = {text, match}; break;}
+        const matches = occurrences ? pdfTextMatches(textViews, query) : firstPdfTextMatch(texts, query);
+        for (const [occurrence, {text, span}] of matches.entries()) {
+          const start = Math.max(0, span.start - 100), end = Math.min(text.length, span.end + 220);
+          hits.push({id: occurrences ? `pdf-find:${number}:${occurrence}` : String(number), bookId: book.id, bookTitle: book.title,
+            sectionId: section.id, sectionTitle: section.title, layer: 'original', kind: 'page', page: number,
+            ...(occurrences ? {occurrence, matchContext: {
+              before: text.slice(Math.max(0, span.start - 80), span.start), after: text.slice(span.end, span.end + 80),
+            }} : {}),
+            snippet: (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : ''),
+            quote: text.slice(span.start, span.end), rank: 70});
         }
-        if (!found) continue;
-        const {text, match} = found;
-        const start = Math.max(0, match.start - 100), end = Math.min(text.length, match.end + 220);
-        hits.push({id: String(number), bookId: book.id, bookTitle: book.title,
-          sectionId: section.id, sectionTitle: section.title, layer: 'original', kind: 'page', page: number,
-          snippet: (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : ''),
-          quote: text.slice(match.start, match.end), rank: 70});
       } finally {page.cleanup();}
     }
     check();

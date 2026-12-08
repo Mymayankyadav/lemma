@@ -7,26 +7,23 @@ import { getApi } from '../../../data';
 import { authGeneration, authOwner, onAccountChange } from '../../../data/authBoundary';
 import { useProjects } from '../../../data/hooks';
 import { getMode } from '../../../data/mode';
+import { isFlagOn } from '../../../flags';
 import { Button, Field, IconButton } from '../../../ui/v7/Controls';
+import { SnackbarProvider } from '../../../ui/v8';
 import { AddBook, type AddRequest } from './AddBook';
 import { BookPreparation, BookRows } from './BookRows';
 import { libraryKey } from './claudePreparation';
 import { addToLibrary, lastPath, loadLibrary, prepareExisting, rememberPath } from './data';
 import { readerEnabled } from './entry';
 import { libraryBooks, preparationStamp, type LibraryBook } from './model';
+import V8AddBook, { type ImportEntry } from './V8AddBook';
+import V8Library, { V8JobStatus, type LibraryJob } from './V8Library';
 import './library.css';
 
 type Update = Parameters<typeof addToLibrary>[1];
 type Run = (update: Update) => ReturnType<typeof addToLibrary>;
-type Job = {
-  title: string;
-  text: string;
-  kind: 'busy' | 'done' | 'error';
-  photoChat?: string;
-  sourceId?: string;
-  source?: LibraryBook['source'];
-};
-const stages = { fetching: 'Getting the paper from arXiv…', reading: 'Reading the file…', saving: 'Saving the source and structure…' };
+const stages = { fetching: 'Getting the paper from arXiv…', downloading: 'Downloading the document…',
+  reading: 'Reading the file…', saving: 'Saving the source and structure…' };
 
 export default function ReaderLibraryRoute() {
   useSurfaceBeta();
@@ -35,6 +32,8 @@ export default function ReaderLibraryRoute() {
 }
 
 function ReaderLibrary({ generation }: { generation: number }) {
+  const v8 = isFlagOn('v8Look');
+  const mode = getMode(), owner = authOwner();
   const router = useContext(UNSAFE_DataRouterContext)?.router;
   const routerState = useContext(UNSAFE_DataRouterStateContext);
   const locationKey = useLocation().key;
@@ -43,8 +42,8 @@ function ReaderLibrary({ generation }: { generation: number }) {
   const client = useQueryClient();
   const paths = useProjects();
   const library = useQuery({
-    queryKey: [...libraryKey, getMode(), authOwner(), generation], queryFn: loadLibrary,
-    staleTime: 15_000, refetchInterval: requested && getMode() === 'live' ? 8_000 : false,
+    queryKey: [...libraryKey, mode, owner, generation], queryFn: loadLibrary,
+    staleTime: 15_000, refetchInterval: requested && mode === 'live' ? 8_000 : false,
   });
   const { books, recent } = useMemo(() => library.data ? libraryBooks(library.data) : { books: [], recent: [] }, [library.data]);
   const active = books.find(book => book.source.id === requested);
@@ -55,7 +54,8 @@ function ReaderLibrary({ generation }: { generation: number }) {
   });
   const transcribed = scanStats.data?.find(row => row.sourceId === requested)?.transcribed ?? 0;
   const preparation = active ?? books.find(book => book.preparation.next !== null && book.preparation.explained + book.preparation.crash > 0);
-  const [job, setJob] = useState<Job | null>(null);
+  const [job, setJob] = useState<LibraryJob | null>(null);
+  const [importEntry, setImportEntry] = useState<ImportEntry | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [showSearch, setShowSearch] = useState(false);
   const [search, setSearch] = useState('');
@@ -95,6 +95,7 @@ function ReaderLibrary({ generation }: { generation: number }) {
       if (request) {
         importNavigationOrigin.current = { rendered: committedLocation.current, routed: router?.state.location.key };
         setAttempt(value => value + 1);
+        setImportEntry(null);
         setParams(new URLSearchParams({ book: result.sourceId }));
       }
       if (result.photoChat) setJob({
@@ -137,7 +138,8 @@ function ReaderLibrary({ generation }: { generation: number }) {
   }, [active, requested, run, job?.kind, transcribed, locationKey, router, routerState]);
 
   function add(request: AddRequest) {
-    const title = request.kind === 'file' ? request.file.name : request.kind === 'arxiv' ? request.id : 'Photos of pages';
+    const title = request.kind === 'file' ? request.file.name : request.kind === 'arxiv' ? request.id
+      : request.kind === 'url' ? 'Linked document' : 'Photos of pages';
     void run(update => addToLibrary(request, update), title, request);
   }
 
@@ -150,6 +152,18 @@ function ReaderLibrary({ generation }: { generation: number }) {
   const bookJob = job?.sourceId === activeId && activeId ? job : null;
   const importJob = job && !job.sourceId ? job : null;
   const retrySource = bookJob?.source;
+  const retry = retrySource && bookJob ? () => void run(update => prepareExisting(retrySource, update), bookJob.title, undefined, retrySource) : undefined;
+  if (v8) return <SnackbarProvider><V8Library books={books} recent={recent} active={active} selectedBook={selectedBook}
+    bookJob={bookJob} importJob={importJob} loading={library.isPending} offline={library.isPaused} error={library.isError}
+    unavailable={!!requested && library.isSuccess && !active} owner={mode === 'live' ? owner : null} signedIn={mode === 'live'} paths={pathOptions}
+    onRetry={() => void library.refetch()} onRetryBook={retry} onAdd={setImportEntry}
+    importSheet={importEntry && <V8AddBook entry={importEntry} paths={pathOptions} preferredPath={lastPath()}
+      pathsLoading={paths.isPending} pathsError={paths.isError} onRetryPaths={() => void paths.refetch()}
+      busy={job?.kind === 'busy'} onAdd={add} onClose={() => {
+        setImportEntry(null);
+        if (importJob?.kind === 'error') setJob(null);
+      }} feedback={importJob && <V8JobStatus job={importJob}/>}/>}/></SnackbarProvider>;
+
   const preparationCard = preparation && (preparation.sections.length > 0 || !bookJob)
     ? <BookPreparation book={preparation} selected={!!active} readHref={readHref}/> : null;
 
@@ -164,8 +178,7 @@ function ReaderLibrary({ generation }: { generation: number }) {
     <div className="reader-library-layout">
       <div className="reader-library-books reader-library-upper">
         {active ? <div ref={selectedBook} className="reader-selected-book" role="group" aria-label={active.source.title} tabIndex={-1}>
-          {bookJob && <JobStatus job={bookJob} retry={retrySource
-            ? () => void run(update => prepareExisting(retrySource, update), bookJob.title, undefined, retrySource) : undefined}/>}
+          {bookJob && <JobStatus job={bookJob} retry={retry}/>}
           {preparationCard}
         </div> : preparationCard}
         {library.isError && <div className="reader-job"><p role="alert">Could not load the Library.</p><Button onClick={() => void library.refetch()}>Try again</Button></div>}
@@ -182,7 +195,7 @@ function ReaderLibrary({ generation }: { generation: number }) {
   </main>;
 }
 
-function JobStatus({ job, retry, revealError = false }: { job: Job; retry?: () => void; revealError?: boolean }) {
+function JobStatus({ job, retry, revealError = false }: { job: LibraryJob; retry?: () => void; revealError?: boolean }) {
   const status = useRef<HTMLElement>(null);
   useEffect(() => {
     if (revealError && job.kind === 'error') status.current?.scrollIntoView({ block: 'nearest' });

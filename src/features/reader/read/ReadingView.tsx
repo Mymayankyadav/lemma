@@ -1,7 +1,10 @@
 import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router';
-import {BookOpen, Bookmark, ChevronLeft, ChevronRight, List, Search, SquarePen, X} from 'lucide-react';
+import {BookOpen, Bookmark, ChevronDown, ChevronLeft, ChevronRight, List, Search, SlidersHorizontal, SquarePen, X} from 'lucide-react';
+import {isFlagOn} from '../../../flags';
+import type {ReaderColour} from '../../../data/reader';
 import {Dock} from '../../../ui/v7/Dock';
+import {AppBar, Banner, Segmented, Sheet as V8Sheet, Skeleton} from '../../../ui/v8';
 import {
   bookReadPercent, chapterFor, LAYER_TITLE, READER_LAYERS, sectionCount, sectionPath, siblingSections,
   type ReaderBook, type ReadingLayer, type ReadingPosition, type ReadingAnchor, type ReadingSection,
@@ -9,6 +12,8 @@ import {
 } from '../shared/readingModel';
 import type {SectionContent, WrittenLayer} from '../shared/readingContent';
 import AskPanel from '../ask/AskPanel';
+import {AskSheet} from '../ask/AskSheet';
+import {MarginAnswers} from '../ask/MarginAnswers';
 import PassageActions, {type PassageEdit} from '../ask/PassageActions';
 import PassageEditor, {type EditPassage} from '../ask/PassageEditor';
 import ReadAlongPanel from '../ask/ReadAlongPanel';
@@ -16,23 +21,27 @@ import {canHighlightPassage, sectionPassage, type AskIntent, type Passage} from 
 import {usePassageAsk} from '../ask/usePassageAsk';
 import type {ReadAlong} from '../ask/useReadAlong';
 import {ReadingBlocks, ReadingHeading} from './ReadingBlocks';
-import ReaderContents from '../tools/ReaderContents';
+import ReaderContents, {V8ReaderContents} from '../tools/ReaderContents';
 import ReaderDialog from './ReaderDialog';
 import {useReaderLayout} from './ReaderFrame';
 import {useReadingSession} from './useReadingSession';
-import ReaderSearch from '../tools/ReaderSearch';
+import ReaderSearch, {V8ReaderFind} from '../tools/ReaderSearch';
 import {ReaderSearchPassage, useReaderSearchHighlight} from '../tools/ReaderSearchHighlight';
-import type {ReaderSearchFocus, ReaderSearchHit} from '../tools/search';
-import {MarkToolbar, MarksPanel, ReaderMarkPassage, useReaderMarks} from '../tools/ReaderMarks';
+import type {ReaderFindSession, ReaderSearchFocus, ReaderSearchHit} from '../tools/search';
+import {MarkToolbar, MarksPanel, ReaderMarkPassage, useReaderMarks, V8MarksPanel} from '../tools/ReaderMarks';
 import {ReaderReferencePeek, useReaderPeek, type OpenReaderPeek} from '../tools/ReaderReferencePeek';
 import {OriginalCitations} from '../tools/ReaderReferenceLink';
+import {ReaderDisplaySheet, useReaderDisplay} from './ReaderDisplay';
+import {useReaderChrome} from './useReaderChrome';
+import {useReaderPaneSync} from './useReaderPaneSync';
 import '../tools/readerToolPlacement.css';
 import '../ask/ask.css';
+import './readerV8.css';
 
 const PdfOriginal = lazy(() => import('./PdfOriginal'));
 const dateFormat = new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 'short', year: 'numeric'});
 
-type Sheet = 'contents' | 'search' | 'marks' | 'ask' | 'original' | 'share';
+type Sheet = 'contents' | 'search' | 'marks' | 'ask' | 'original' | 'share' | 'display';
 type Props = {
   book: ReaderBook;
   ownerId: string;
@@ -52,6 +61,8 @@ type Props = {
   retry: () => void;
   focus?: 'layer' | 'heading';
   searchFocus?: ReaderSearchFocus;
+  findSession?: ReaderFindSession;
+  askOnOpen?: boolean;
   mark?: string;
   loadPdf: () => Promise<string | null>;
   loadSection: (sectionId: string) => Promise<SectionContent>;
@@ -75,24 +86,38 @@ function labelForPage(page: number | undefined, pageCount: number | null) {
 export default function ReadingView(props: Props) {
   const {book, index, section, layer, content, restore, target, error, retry, loadPdf, savePosition, saveProgress, ownerId, sharing} = props;
   const navigate = useNavigate();
+  const v8 = isFlagOn('v8Look');
   const layout = useReaderLayout();
   const wide = layout === 'wide';
-  const [openSheet, setSheet] = useState<Sheet | null>(() => !wide && book.pdf && props.openPdf ? 'original' : null);
+  const findInText = v8 && !!props.findSession && !!props.searchFocus &&
+    (props.searchFocus.hit.kind === 'section' || props.searchFocus.hit.kind === 'layer');
+  const [openSheet, setSheet] = useState<Sheet | null>(() => !wide && book.pdf && props.openPdf && !findInText ? 'original' : null);
+  const [v8AskOpen, setV8AskOpen] = useState(v8 && !!props.askOnOpen);
+  const [v8FindOpen, setV8FindOpen] = useState(v8 && !!props.findSession);
+  const [v8OriginalOpen, setV8OriginalOpen] = useState(v8 && wide && book.pdf && !findInText && (props.openPdf || restore?.pdfOffset !== undefined));
+  const [answerRequest, setAnswerRequest] = useState<{passage: Passage; id: number} | null>(null);
+  const originalPane = useRef<HTMLElement>(null);
   const sheet = wide && (openSheet === 'original' || openSheet === 'contents') ? null : openSheet;
-  const asking = sheet === 'ask';
+  const finding = v8 ? v8FindOpen : sheet === 'search';
+  const splitOriginal = v8 && wide && v8OriginalOpen && book.pdf;
+  const asking = v8 ? v8AskOpen : sheet === 'ask';
   const [page, setPage] = useState(props.page ?? restore?.page ?? section.pageFrom ?? (book.pdf ? 1 : undefined));
   const [renderedPdfPage, setRenderedPdfPage] = useState<number>();
   const pdfReady = renderedPdfPage !== undefined;
   const [saveError, setSaveError] = useState(false);
   const [passageStatus, setPassageStatus] = useState('');
   const [editor, setEditor] = useState<EditPassage | null>(null);
+  const [highlighting, setHighlighting] = useState<Passage | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const originalHeadingRef = useRef<HTMLHeadingElement>(null);
   const focusOriginal = useRef(false);
   const layerRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLButtonElement>(null);
   const askTitle = useRef<HTMLHeadingElement>(null);
-  const ask = usePassageAsk(ownerId, book.id, book.title, section.id, asking, sharing.attached);
+  const [askDraft, setAskDraft] = useState<{question: string; intent: AskIntent; followUp: boolean; range?: Range}>({question: '', intent: 'question', followUp: false});
+  const [findFocus, setFindFocus] = useState(props.searchFocus);
+  const searchFocus = v8 ? findFocus : props.searchFocus;
+  const ask = usePassageAsk(ownerId, book.id, book.title, section.id, v8 || asking, sharing.attached);
   const {previous, next} = siblingSections(index, section);
   const {number, total} = sectionCount(index, section);
   const chapter = chapterFor(index, section);
@@ -104,19 +129,24 @@ export default function ReadingView(props: Props) {
   const originalReady = hasOriginalText || pdfReady;
   const canRead = layer === 'original' ? originalReady : !!written;
   const readingVisible = !editor && (sheet === 'original' ? pdfReady
+    : v8 ? canRead && !asking && sheet !== 'marks' && sheet !== 'share'
     : (!sheet || wide && asking) && (canRead || (wide && originalReady)));
   const sectionRead = book.progress.some(row => row.sectionId === section.id && row.layer === layer && row.state === 'done');
-  const inlinePdf = book.pdf && layer === 'original' && !wide && !hasOriginalText;
+  const inlinePdf = book.pdf && layer === 'original' && (!wide || v8) && !hasOriginalText && !splitOriginal;
   const resumedPdf = useRef(false);
   const session = useReadingSession({
     sectionId: section.id, layer, restore, target, page, ready: !!content && !error,
     trackTime: !!written || layer === 'original' || wide || book.pdf, timeLayer: written ? layer : 'original',
-    timePaused: !readingVisible, knownPositionTime: book.position?.updatedAt,
+    timePaused: !readingVisible, knownPositionTime: book.position?.updatedAt, previewingPassage: v8 && asking && !!askDraft.range,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
+  const chrome = useReaderChrome(session.scroller, v8, !!sheet || asking || !!editor || !!highlighting,
+    splitOriginal ? originalPane : undefined);
+  const display = useReaderDisplay(session.scroller, v8);
+  useReaderPaneSync(session.scroller, originalPane, splitOriginal, asking || !!editor || !!sheet || finding);
   const marks = useReaderMarks({book, ownerId: props.ownerId, sourceVersion: props.sourceVersion,
     index, section, layer, page, root: session.root, targetMark: props.mark,
-    content, loadSection: props.loadSection, loadPdf});
+    content, loadSection: props.loadSection, loadPdf, flashTarget: v8});
   useLayoutEffect(() => {
     if (marks.targetPage && marks.targetPage !== page) changePage(marks.targetPage);
   }, [marks.targetPage]);
@@ -133,27 +163,41 @@ export default function ReadingView(props: Props) {
     focusOriginal.current = false;
     originalHeadingRef.current?.focus({preventScroll: true});
   }, [peek, asking]);
-  const searchFallback = useReaderSearchHighlight(session.root, props.searchFocus, content, book.pdf);
+  const searchFallback = useReaderSearchHighlight(session.root, searchFocus, content, book.pdf, v8);
   const {trackPdf} = session;
   const trackOriginal = useCallback((frame: HTMLElement, number: number) => {
+    // The shared Sheet scrolls its body. Register that actual viewport with
+    // the existing PDF position tracker, just as the legacy dialog does.
+    const sheetBody = v8 ? frame.closest<HTMLElement>('.v8-sheet-body') : null;
+    if (sheetBody) sheetBody.setAttribute('data-reader-scroll', '');
     const cleanup = trackPdf(frame, number);
     setRenderedPdfPage(number);
-    return () => { cleanup?.(); setRenderedPdfPage(undefined); };
-  }, [trackPdf]);
+    return () => {
+      cleanup?.();
+      sheetBody?.removeAttribute('data-reader-scroll');
+      setRenderedPdfPage(undefined);
+    };
+  }, [trackPdf, v8]);
 
   useEffect(() => {
     if (!content || resumedPdf.current) return;
     resumedPdf.current = true;
-    if (book.pdf && restore?.pdfOffset !== undefined && !wide && !inlinePdf) setSheet('original');
-  }, [book.pdf, content, restore, wide, inlinePdf]);
+    if (book.pdf && restore?.pdfOffset !== undefined && !wide && !inlinePdf && !findInText) setSheet('original');
+  }, [book.pdf, content, restore, wide, inlinePdf, findInText]);
 
   useLayoutEffect(() => {
-    if (props.focus === 'layer') layerRef.current?.focus({preventScroll: true});
+    if (props.focus === 'layer') {
+      if (v8) session.root.current?.querySelector<HTMLInputElement>('.reader-v8-layers input:checked')?.focus({preventScroll: true});
+      else layerRef.current?.focus({preventScroll: true});
+    }
     else if (props.focus === 'heading' && !target && !props.searchFocus) headingRef.current?.focus({preventScroll: true});
-  }, [props.focus, props.searchFocus, target]);
+  }, [props.focus, props.searchFocus, target, v8, session.root]);
   useLayoutEffect(() => {
-    if (wide && asking) askTitle.current?.focus({preventScroll: true});
-  }, [wide, asking]);
+    if (wide && asking && !v8) askTitle.current?.focus({preventScroll: true});
+  }, [wide, asking, v8]);
+  useEffect(() => {
+    if (v8 && props.askOnOpen && !ask.pinned) ask.pin(sectionPassage(section, layer, page));
+  }, [v8, props.askOnOpen, ask.pinned, section, layer, page]);
 
   const markActionsVisible = !!marks.selection;
   useLayoutEffect(() => {
@@ -178,27 +222,33 @@ export default function ReadingView(props: Props) {
   }, [passageStatus]);
 
   const closeAsk = useCallback(() => {
-    setSheet(null);
-    askRef.current?.focus({preventScroll: true});
-  }, []);
+    if (v8) setV8AskOpen(false);
+    else {setSheet(null); askRef.current?.focus({preventScroll: true});}
+  }, [v8]);
 
   function visit(target: ReadingTarget, nextLayer = layer, focus: Props['focus'] = 'heading') {
     session.flush();
     void navigate(sectionPath(book.id, target, nextLayer), {state: {readerFocus: focus}});
   }
 
-  function visitSearch(hit: ReaderSearchHit, query: string) {
+  function visitSearch(hit: ReaderSearchHit, query: string, findSession?: ReaderFindSession) {
     session.flush();
-    setSheet(null);
+    if (v8 && findSession && hit.bookId === book.id && hit.sectionId === section.id && hit.layer === layer && !(book.pdf && hit.page)) {
+      setFindFocus({hit, query});
+      return;
+    }
+    if (!v8 || !findSession) setSheet(null);
     void navigate(sectionPath(hit.bookId, hit, hit.layer), {
-      state: {readerFocus: 'heading', readerSearch: {hit, query}},
+      state: {readerFocus: 'heading', readerSearch: {hit, query}, ...(findSession ? {readerFind: findSession} : {})},
     });
   }
+  function closeFind() {setFindFocus(undefined); if (v8) setV8FindOpen(false); else setSheet(null);}
+  function openFind() {if (v8) setV8FindOpen(true); else setSheet('search');}
 
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (wide && asking && event.key === 'Escape' && !session.root.current?.querySelector('dialog[open]')) {
+      if (wide && asking && !v8 && event.key === 'Escape' && !session.root.current?.querySelector('dialog[open]')) {
         event.preventDefault();
         closeAsk();
         return;
@@ -214,7 +264,7 @@ export default function ReadingView(props: Props) {
       }
       if (key === '/') {
         event.preventDefault();
-        setSheet('search');
+        openFind();
       } else if (key === 'l') {
         event.preventDefault();
         session.flush();
@@ -232,7 +282,7 @@ export default function ReadingView(props: Props) {
     }
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
-  }, [asking, book.id, canRead, closeAsk, editor, layer, navigate, next, page, previous, section.id, session, sheet, wide]);
+  }, [asking, book.id, canRead, closeAsk, editor, layer, navigate, next, page, previous, section.id, session, sheet, wide, v8]);
 
   function changePage(number: number) {
     setPage(number);
@@ -257,13 +307,16 @@ export default function ReadingView(props: Props) {
     percent > 0 && percent + '% read',
   ].filter(Boolean).join(' · ');
 
-  const contents = <ReaderContents book={book} index={index} section={section} layer={layer} onVisit={() => setSheet(null)}/>;
+  const contents = v8 ? <V8ReaderContents book={book} index={index} section={section} layer={layer} onVisit={() => setSheet(null)}/>
+    : <ReaderContents book={book} index={index} section={section} layer={layer} onVisit={() => setSheet(null)}/>;
 
   function showAsk() {
     if (peek) closeReference({restoreFocus: false});
-    setSheet('ask');
+    if (v8) setV8AskOpen(true);
+    else setSheet('ask');
   }
   function openAsk() {
+    setAskDraft({question: '', intent: 'question', followUp: false});
     if (!ask.pinned) ask.pin(sectionPassage(section, layer, page));
     showAsk();
   }
@@ -272,8 +325,14 @@ export default function ReadingView(props: Props) {
     return selected?.surface.layer === passage.layer && selected.anchor?.exact === passage.anchor.exact
       ? selected.anchor : passage.anchor;
   }
-  function askPassage(passage: Passage, question: string, intent: AskIntent) {
+  function askPassage(passage: Passage, question: string, intent: AskIntent, range?: Range) {
     const pinned = {...passage, anchor: matchingMarkAnchor(passage)};
+    if (v8) {
+      ask.pin(passage);
+      setAskDraft({question, intent, followUp: false, range});
+      showAsk();
+      return;
+    }
     if (ask.pinAndSend(pinned, question, intent)) showAsk();
   }
   async function editPassage(passage: Passage, kind: PassageEdit) {
@@ -287,6 +346,7 @@ export default function ReadingView(props: Props) {
       setPassageStatus('Select up to 500 characters to highlight.');
       return;
     }
+    if (v8) {setHighlighting({...passage, anchor}); return;}
     const saved = await marks.create({kind, layer: passage.layer, anchor, colour: 'yellow'});
     setPassageStatus(saved ? 'Passage highlighted.' : 'Could not save the highlight. Select the passage and try again.');
   }
@@ -298,7 +358,9 @@ export default function ReadingView(props: Props) {
     }
   }
   const openOriginal = () => {
-    if (book.pdf && wide) {
+    if (book.pdf && wide && v8) {
+      setV8OriginalOpen(true);
+    } else if (book.pdf && wide && !v8) {
       if (peek || asking) {
         focusOriginal.current = true;
         if (peek) closeReference({restoreFocus: false});
@@ -312,11 +374,20 @@ export default function ReadingView(props: Props) {
   const conversation = <AskPanel owner={ownerId} book={book.id} pdf={props.hasOriginalPdf ?? book.pdf} section={section} index={index}
     structureVersion={book.structureVersion} sourceVersion={props.sourceVersion} loadPageTargets={props.loadPageTargets}
     ask={ask} attached={sharing.attached} edit={setEditor}/>;
+  const marginAnswers = (marginLayer = layer) => <MarginAnswers owner={ownerId} book={book.id} pdf={props.hasOriginalPdf ?? book.pdf}
+    section={section} index={index} structureVersion={book.structureVersion} sourceVersion={props.sourceVersion}
+    loadPageTargets={props.loadPageTargets} ask={ask} edit={setEditor} layer={marginLayer}
+    activePassage={asking ? ask.pinned : null} answerRequest={answerRequest} onFollowUp={passage => {
+      ask.pin(passage); setAskDraft({question: '', intent: 'question', followUp: true}); showAsk();
+    }}/>;
   const selectionActions = <>
-    <PassageActions root={session.root} section={section.id} sending={ask.sending} onAsk={askPassage}
+    <PassageActions root={session.root} section={section.id} sending={ask.sending} onAsk={askPassage} v8={v8}
       onEdit={(passage, kind) => {void editPassage(passage, kind);}}/>
     <Dock className={passageStatus ? 'reader-passage-notice fixed' : 'sr-only'} role="status">{passageStatus}</Dock>
   </>;
+  const findControls = <V8ReaderFind book={book} ownerId={ownerId} sourceVersion={props.sourceVersion}
+    sectionId={section.id} content={content} readingRoot={session.root} layer={layer} session={props.findSession}
+    onClose={closeFind} onClearFocus={() => setFindFocus(undefined)} onVisit={visitSearch}/>;
 
   const travel = <nav className="reader-travel" aria-label="Section navigation">
         {previous ? <Link to={sectionPath(book.id, {sectionId: previous.id}, layer)} state={{readerFocus: 'heading'}}
@@ -331,10 +402,78 @@ export default function ReadingView(props: Props) {
         </button> : <span/>}
   </nav>;
 
-  return <div ref={session.root} className="reader-view" data-layout={layout} onClickCapture={event => {
+  const readingArticle = <article className="reader-section" data-reader-mark-layer={layer === 'original' ? 'original' : undefined}
+    data-reader-passage={layer === 'original' && content && !error ? 'original' : undefined}
+    data-reader-page={book.pdf ? page : undefined}>
+    {content && !error && !v8 && <MarkToolbar marks={marks} onOpenMarks={() => setSheet('marks')}/>}
+    {v8 && marks.notice && <p className="reader-support" role={marks.notice.error ? 'alert' : 'status'}>{marks.notice.message}</p>}
+    {saveError && <p className="reader-support" role="status">Reading progress could not sync yet.</p>}
+    {content && !error && layer === 'original' && book.pdf && (!wide || v8) && !inlinePdf &&
+      <button type="button" className="reader-control reader-open-original" onClick={openOriginal} aria-haspopup="dialog">Original page</button>}
+    <header className="reader-section-heading">
+      {metadata && <p data-reader-mark-ignore="" data-reader-passage-ignore="">{metadata}</p>}
+      <h1 id="reader-section-title" tabIndex={-1} ref={headingRef} data-reader-anchor={layer === 'original' ? heading?.id : undefined}
+        data-reader-mark-page={layer === 'original' && !book.pdf ? heading?.page : undefined}>
+        {heading && content && !book.pdf ? <ReadingHeading book={book.id} content={content.original}
+          references={content.references} onReference={openReference}/> : section.title}
+      </h1>
+    </header>
+    {error ? v8 ? <Banner kind="error" title="This section could not be opened." onRetry={retry}/> : <div className="reader-message">
+      <p role="status">This section could not be opened.</p>
+      <button type="button" className="reader-control" onClick={retry}>Try again</button>
+    </div> : !content ? v8 ? <Skeleton rows={5} label="Opening section"/> : <p className="reader-support" role="status">Opening section…</p> : layer === 'original' ? <>
+      {inlinePdf ? (sheet === 'original' ? null : original) : !hasOriginalText && <p className="reader-support">
+        {book.pdf ? 'The original page is in the side panel.' : 'This section has no original text.'}
+      </p>}
+      <div className="reader-mark-blocks"><ReadingBlocks book={book.id} content={content.original}
+        references={content.references} omitHeading onReference={openReference}/></div>
+    </> : written ? <>
+      <div className="reader-written-meta"><Attribution written={written}/>
+        <button type="button" className="reader-text-button" onClick={openOriginal}>Show original</button>
+      </div>
+      {written.stale && <p className="reader-support">The original changed after this layer was written.</p>}
+      <div data-reader-mark-layer={layer} data-reader-passage={layer} data-reader-page={book.pdf ? page : undefined}>
+        <ReadingBlocks book={book.id} content={written}
+        references={content.references} layer={layer} onReference={openReference}/></div>
+      <OriginalCitations book={book.id} written={written} onReference={openReference}/>
+    </> : <div className="reader-message">
+      <p>{LAYER_TITLE[layer]} hasn’t been written for this section yet.</p>
+      <button type="button" className="reader-control" onClick={v8 ? () => {
+        ask.pin(sectionPassage(section, layer, page));
+        setAskDraft({question: `Write the ${LAYER_TITLE[layer]} layer for this section, with citations to the original.`, intent: 'question', followUp: false});
+        showAsk();
+      } : openAsk} aria-haspopup={v8 || !wide ? 'dialog' : undefined}>{v8 ? 'Write with Claude' : 'Ask Claude'}</button>
+    </div>}
+    {v8 && content && !error && canRead && <p className="reader-v8-selection-hint" data-reader-mark-ignore="" data-reader-passage-ignore="">Select text to ask about it, highlight it or make a card.</p>}
+    <ReaderSearchPassage focus={searchFocus} fallback={searchFallback} v8={v8}/>
+    {!wide && travel}
+  </article>;
+
+  return <div ref={session.root} className={v8 ? 'reader-view reader-v8' : 'reader-view'} data-layout={layout}
+    data-original-open={splitOriginal || undefined}
+    data-chrome-collapsed={v8 ? chrome.collapsed : undefined} style={v8 ? display.style : undefined}
+    data-v8-theme={v8 && display.display.theme !== 'app' ? display.display.theme : undefined} onClickCapture={event => {
     if (event.target instanceof Element && event.target.closest('a[href^="#/read/"]')) session.flush();
   }}>
-    <header className="reader-top">
+    {v8 ? <div className="reader-v8-chrome">
+      <div className="reader-v8-header-content" inert={chrome.collapsed || undefined}>
+        <AppBar title={book.title} eyebrow={headerDetail || 'Reader'} onBack={() => {session.flush(); void navigate(book.returnTo);}}
+          actions={[{label: 'Read with Claude', icon: <BookOpen/>, onClick: share}]}
+          menu={[
+            {label: 'Bookmark this passage', onClick: () => {void marks.create({...marks.location(), kind: 'bookmark'});}, disabled: marks.working || !marks.owner},
+            {label: book.pdf ? 'Original page' : 'Show original', onClick: openOriginal},
+          ]}/>
+        <div className="reader-v8-layers"><Segmented label="Reading layer" value={layer}
+          options={READER_LAYERS.map(choice => ({value: choice, label: LAYER_TITLE[choice]}))}
+          onChange={choice => {if (choice !== layer) visit({sectionId: section.id, page}, choice, 'layer');}}/></div>
+      </div>
+      <div className="reader-v8-progress" role="progressbar" aria-label="Book progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        <span style={{width: `${percent}%`}}/>
+      </div>
+      {chrome.collapsed && <button type="button" className="reader-v8-reveal" aria-label="Show reader controls" onClick={chrome.reveal}>
+        <ChevronDown size={18} aria-hidden="true"/><span className="sr-only">Show reader controls</span>
+      </button>}
+    </div> : <header className="reader-top">
       <div className="reader-identity">
         <Link className="reader-icon" to={book.returnTo} aria-label="Back"><ChevronLeft size={20} aria-hidden="true"/></Link>
         <div><p className="reader-book-title" title={book.title}>{book.title}</p>
@@ -365,55 +504,24 @@ export default function ReadingView(props: Props) {
           <List size={20} aria-hidden="true"/>
         </button>}
       </div>
-    </header>
+    </header>}
 
     <div className="reader-panes">
       {wide && <aside className="reader-contents-pane" aria-labelledby="reader-contents-title">
         <h2 id="reader-contents-title">Contents</h2>{contents}
       </aside>}
+      {v8 && finding && sheet !== 'original' && <div className="reader-v8-find-slot">{findControls}</div>}
       <div ref={session.scroller} className="reader-section-scroll" data-reader-scroll data-reader-pdf-scroll={inlinePdf || undefined} tabIndex={0} role="region" aria-labelledby="reader-section-title">
-        <article className="reader-section" data-reader-mark-layer={layer === 'original' ? 'original' : undefined}
-          data-reader-passage={layer === 'original' && content && !error ? 'original' : undefined}
-          data-reader-page={book.pdf ? page : undefined}>
-          {content && !error && <MarkToolbar marks={marks} onOpenMarks={() => setSheet('marks')}/>}
-          {saveError && <p className="reader-support" role="status">Reading progress could not sync yet.</p>}
-          {content && !error && layer === 'original' && book.pdf && !wide && !inlinePdf &&
-            <button type="button" className="reader-control reader-open-original" onClick={openOriginal} aria-haspopup="dialog">Original page</button>}
-          <header className="reader-section-heading">
-            {metadata && <p data-reader-mark-ignore="" data-reader-passage-ignore="">{metadata}</p>}
-            <h1 id="reader-section-title" tabIndex={-1} ref={headingRef} data-reader-anchor={layer === 'original' ? heading?.id : undefined}
-              data-reader-mark-page={layer === 'original' && !book.pdf ? heading?.page : undefined}>
-              {heading && content && !book.pdf ? <ReadingHeading book={book.id} content={content.original}
-                references={content.references} onReference={openReference}/> : section.title}
-            </h1>
-          </header>
-          {error ? <div className="reader-message">
-            <p role="status">This section could not be opened.</p>
-            <button type="button" className="reader-control" onClick={retry}>Try again</button>
-          </div> : !content ? <p className="reader-support" role="status">Opening section…</p> : layer === 'original' ? <>
-            {inlinePdf ? (sheet === 'original' ? null : original) : !hasOriginalText && <p className="reader-support">
-              {book.pdf ? 'The original page is in the side panel.' : 'This section has no original text.'}
-            </p>}
-            <div className="reader-mark-blocks"><ReadingBlocks book={book.id} content={content.original}
-              references={content.references} omitHeading onReference={openReference}/></div>
-          </> : written ? <>
-            <div className="reader-written-meta"><Attribution written={written}/>
-              <button type="button" className="reader-text-button" onClick={openOriginal}>Show original</button>
-            </div>
-            {written.stale && <p className="reader-support">The original changed after this layer was written.</p>}
-            <div data-reader-mark-layer={layer} data-reader-passage={layer} data-reader-page={book.pdf ? page : undefined}>
-              <ReadingBlocks book={book.id} content={written}
-              references={content.references} layer={layer} onReference={openReference}/></div>
-            <OriginalCitations book={book.id} written={written} onReference={openReference}/>
-          </> : <div className="reader-message">
-            <p>{LAYER_TITLE[layer]} hasn’t been written for this section yet.</p>
-            <button type="button" className="reader-control" onClick={openAsk} aria-haspopup={wide ? undefined : 'dialog'}>Ask Claude</button>
-          </div>}
-          <ReaderSearchPassage focus={props.searchFocus} fallback={searchFallback}/>
-          {!wide && travel}
-        </article>
+        {v8 ? <div className="reader-v8-margin-layout">{readingArticle}{marginAnswers()}</div> : readingArticle}
       </div>
-      {wide && (asking ? <aside className="reader-original-pane reader-ask-aside" aria-labelledby="reader-ask-title">
+      {splitOriginal && <aside ref={originalPane} className="reader-original-pane reader-v8-original-pane" data-reader-scroll aria-label="Original PDF beside the text" tabIndex={0}>
+        <header data-reader-scroll-heading><h2>Original page</h2><button type="button" className="reader-icon" aria-label="Close original page"
+          onClick={() => setV8OriginalOpen(false)}><X size={20} aria-hidden="true"/></button></header>
+        {searchFocus && searchFocus.hit.layer === 'original' && searchFocus.hit.page === page &&
+          <ReaderSearchPassage focus={searchFocus} fallback={searchFallback} v8/>}
+        <div className="reader-v8-margin-layout">{original}{marginAnswers('original')}</div>
+      </aside>}
+      {wide && !v8 && (asking ? <aside className="reader-original-pane reader-ask-aside" aria-labelledby="reader-ask-title">
         <header><h2 ref={askTitle} id="reader-ask-title" tabIndex={-1}>Ask Claude</h2>
           <button type="button" className="reader-icon" onClick={closeAsk} aria-label="Close ask claude"><X size={19} aria-hidden="true"/></button>
         </header>
@@ -426,9 +534,18 @@ export default function ReadingView(props: Props) {
       {wide && travel}
     </div>
 
-    {!wide && peek && <ReaderReferencePeek book={book.id} peek={peek} close={closeReference} wide={false}/>}
+    {(!wide || v8) && peek && <ReaderReferencePeek book={book.id} peek={peek} close={closeReference} wide={false}/>}
 
-    {!wide && <footer className="reader-askbar">
+    {v8 ? <footer className="reader-v8-tools" inert={chrome.collapsed || undefined} aria-label="Reader tools">
+      <button type="button" ref={askRef} onClick={openAsk} aria-haspopup="dialog"><SquarePen size={20} aria-hidden="true"/>Ask</button>
+      <button type="button" onClick={() => {
+        if (wide) {session.root.current?.querySelector<HTMLElement>('.reader-contents-pane a')?.focus();}
+        else setSheet('contents');
+      }} aria-haspopup={wide ? undefined : 'dialog'}><List size={20} aria-hidden="true"/>Contents</button>
+      <button type="button" onClick={() => {if (finding) closeFind(); else openFind();}} aria-expanded={finding}><Search size={20} aria-hidden="true"/>Find</button>
+      <button type="button" onClick={() => setSheet('marks')} aria-haspopup="dialog"><Bookmark size={20} aria-hidden="true"/>Marks</button>
+      <button type="button" onClick={() => setSheet('display')} aria-haspopup="dialog"><SlidersHorizontal size={20} aria-hidden="true"/>Display</button>
+    </footer> : !wide && <footer className="reader-askbar">
       <button type="button" ref={askRef} className="reader-ask-prompt" onClick={openAsk} aria-haspopup="dialog">
         <span aria-hidden="true"/>Ask Claude about this section…
       </button>
@@ -437,8 +554,8 @@ export default function ReadingView(props: Props) {
       </button>
     </footer>}
 
-    {sheet && !(wide && asking) && <ReaderDialog key={sheet}
-      title={{contents: 'Contents', search: 'Search book', marks: 'Marks', ask: 'Ask Claude', original: 'Original page', share: 'Read with Claude'}[sheet]}
+    {!v8 && sheet && !(wide && asking) && <ReaderDialog key={sheet}
+      title={{contents: 'Contents', search: 'Search book', marks: 'Marks', ask: 'Ask Claude', original: 'Original page', share: 'Read with Claude', display: 'Display'}[sheet]}
       onClose={() => setSheet(null)}>
       {sheet === 'contents' ? contents : sheet === 'original' ? <>
         {marks.targetPassage && marks.targetPassage.page === page && page === renderedPdfPage &&
@@ -453,10 +570,47 @@ export default function ReadingView(props: Props) {
         sheet === 'marks' ? <MarksPanel marks={marks}/> :
         sheet === 'ask' ? conversation : <ReadAlongPanel sharing={sharing} index={index} section={section}/>}
     </ReaderDialog>}
-    {editor && <ReaderDialog title={editor.kind === 'note' ? 'Note on this passage' : 'Make a card'} onClose={() => setEditor(null)}>
+    {v8 && <>
+      <AskSheet open={asking} onClose={closeAsk} ask={ask} attached={sharing.attached} initialQuestion={askDraft.question}
+        readingColumn={session.scroller} range={askDraft.range}
+        onViewAnswer={passage => setAnswerRequest(previous => ({passage, id: (previous?.id ?? 0) + 1}))}
+        initialIntent={askDraft.intent} followUp={askDraft.followUp} returnTarget={() => sheet === 'original'
+          ? session.root.current?.querySelector<HTMLElement>('.reader-pdf-bar button') ?? null : chrome.collapsed ? session.scroller.current : askRef.current}/>
+      <ReaderDisplaySheet open={sheet === 'display'} onClose={() => setSheet(null)} display={display.display} onChange={display.update}/>
+      {sheet && ['contents', 'marks', 'original', 'share'].includes(sheet) && <V8Sheet open onClose={() => setSheet(null)}
+        title={{contents: 'Contents', marks: 'Marks', original: 'Original page', share: 'Read with Claude'}[sheet as 'contents' | 'marks' | 'original' | 'share']}
+        cancelLabel="Close" initialDetent={sheet === 'original' ? 'full' : 'half'}>
+        {sheet === 'contents' ? contents : sheet === 'marks' ? <V8MarksPanel marks={marks} onVisit={() => setSheet(null)} onDismiss={() => setSheet(null)}/>
+          : sheet === 'original' ? <>
+            {finding && <div className="reader-v8-pdf-find">{findControls}</div>}
+            {marks.targetPassage && marks.targetPassage.page === page && page === renderedPdfPage &&
+              <ReaderMarkPassage passage={marks.targetPassage}/>}
+            {searchFocus && ['page', 'label'].includes(searchFocus.hit.kind) && searchFocus.hit.layer === 'original' &&
+              searchFocus.hit.page === page && <ReaderSearchPassage focus={searchFocus} fallback v8/>}
+            <div className="reader-v8-margin-layout">{original}{marginAnswers('original')}{selectionActions}</div>
+          </>
+          : <ReadAlongPanel sharing={sharing} index={index} section={section}/>}
+      </V8Sheet>}
+      <V8Sheet open={!!highlighting} onClose={() => setHighlighting(null)} title="Highlight passage" initialDetent="peek" cancelLabel="Cancel">
+        <blockquote className="reader-passage-quote">{highlighting?.anchor.exact}</blockquote>
+        {marks.notice?.error && <p className="reader-support" role="alert">{marks.notice.message}</p>}
+        <div className="reader-v8-highlight-colours" role="group" aria-label="Highlight colour">
+          {(['yellow', 'green', 'blue', 'pink'] as ReaderColour[]).map(colour => <button key={colour} type="button"
+            className="v8-control v8-chip" disabled={marks.working || !marks.owner} onClick={() => {
+              if (highlighting) void marks.create({kind: 'highlight', layer: highlighting.layer, anchor: highlighting.anchor, colour}).then(saved => {
+                if (saved) {setHighlighting(null); setPassageStatus('Passage highlighted.');}
+              });
+            }}><span aria-hidden="true" data-mark-colour={colour}/>{colour[0].toUpperCase() + colour.slice(1)}</button>)}
+        </div>
+      </V8Sheet>
+    </>}
+    {editor && (v8 ? <V8Sheet open title={editor.kind === 'note' ? 'Note on this passage' : 'Make a card'} onClose={() => setEditor(null)} cancelLabel="Cancel">
       <PassageEditor edit={editor} owner={ownerId} book={book.id} projectSlug={props.projectSlug}
         onSave={message => {setEditor(null); setPassageStatus(message);}}/>
-    </ReaderDialog>}
+    </V8Sheet> : <ReaderDialog title={editor.kind === 'note' ? 'Note on this passage' : 'Make a card'} onClose={() => setEditor(null)}>
+      <PassageEditor edit={editor} owner={ownerId} book={book.id} projectSlug={props.projectSlug}
+        onSave={message => {setEditor(null); setPassageStatus(message);}}/>
+    </ReaderDialog>)}
     {sheet !== 'original' && selectionActions}
   </div>;
 }

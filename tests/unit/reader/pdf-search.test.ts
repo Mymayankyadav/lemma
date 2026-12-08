@@ -5,7 +5,10 @@ import {searchPdfDocument, searchPdfLabels} from '../../../src/features/reader/t
 import {isPdfDeclarationLabelQuery, localSearchLabels, rankedSearchHits} from '../../../src/features/reader/tools/search';
 import {DocumentBuilder} from '../../../src/reader/doc/document';
 import {buildPdf} from '../../../src/reader/doc/pdf';
-import {bookReferences, indexOriginal} from '../../../src/features/reader/shared/documentModel';
+import {bookReferences, indexedSectionBlocks, indexOriginal} from '../../../src/features/reader/shared/documentModel';
+import {findReaderSearchMatch} from '../../../src/features/reader/tools/ReaderSearchHighlight';
+import {readingFindHits} from '../../../src/features/reader/tools/originalSearch';
+import {mergeOriginalOccurrences} from '../../../src/features/reader/tools/findOccurrences';
 
 const book: ReaderBook = {id: 'book', title: 'Topology', returnTo: '/projects', pdf: true,
   structureVersion: 1, pageCount: 1, position: null, progress: [], sections: [
@@ -23,6 +26,82 @@ function fixture(pages: Item[][], readText?: (page: number) => Promise<{items: I
   return {state, task};
 }
 const noop = () => {};
+
+it('counts and selects distinct repeated native PDF occurrences before the page mounts', async () => {
+  const text = 'Every open cover has a subcover. Every open cover is considered.';
+  const {task} = fixture([[{str: 'First page.'}], [{str: text}]]);
+  const hits = await searchPdfDocument(book, 'every open cover', task, new AbortController().signal, noop, true);
+  expect(hits.map(hit => [hit.page, hit.occurrence])).toEqual([[2, 0], [2, 1]]);
+  expect(new Set(hits.map(hit => hit.id)).size).toBe(2);
+  const host = document.createElement('div');
+  host.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><p>Transcribed text.</p></article>' +
+    '<div class="reader-pdf-page"><div class="textLayer" aria-label="Selectable text for PDF page 2"><span></span></div></div>';
+  host.querySelector('span')!.textContent = text;
+  const first = findReaderSearchMatch(host, {hit: hits[0], query: 'every open cover'}, undefined, true)!;
+  const second = findReaderSearchMatch(host, {hit: hits[1], query: 'every open cover'}, undefined, true)!;
+  expect(first.element.classList.contains('textLayer')).toBe(true);
+  expect(first.ranges[0].startOffset).toBe(0);
+  expect(second.ranges[0].startOffset).toBe(text.lastIndexOf('Every open cover'));
+});
+
+it('counts each native Find match in reading order when a page mixes intact and split words', async () => {
+  const items = [
+    {str: 'Every com'}, {str: 'pact set can be covered.', hasEOL: true},
+    {str: 'Every compact set has an open cover.', hasEOL: true},
+    {str: 'Every com'}, {str: 'pact set has a finite subcover.'},
+  ];
+  const query = 'compact set';
+  const {task} = fixture([[], items]);
+  const hits = await searchPdfDocument(book, query, task, new AbortController().signal, noop, true);
+  expect(hits.map(hit => [hit.page, hit.occurrence, hit.quote])).toEqual([
+    [2, 0, query], [2, 1, query], [2, 2, query],
+  ]);
+
+  const host = document.createElement('div');
+  host.innerHTML = '<div class="reader-pdf-page"><div class="textLayer" aria-label="Selectable text for PDF page 2"></div></div>';
+  const layer = host.querySelector('.textLayer')!;
+  for (const item of items) {
+    const span = document.createElement('span');
+    span.textContent = item.str;
+    layer.append(span);
+    if (item.hasEOL) layer.append(document.createElement('br'));
+  }
+  const runs = layer.querySelectorAll('span');
+  for (const [i, [first, last]] of [[0, 1], [2, 2], [3, 4]].entries()) {
+    const match = findReaderSearchMatch(host, {hit: hits[i], query}, undefined, true);
+    expect(match?.ranges).toHaveLength(3);
+    expect(match?.ranges[0].startContainer).toBe(runs[first].firstChild);
+    expect(match?.ranges[0].endContainer).toBe(runs[last].firstChild);
+    expect(match?.ranges[0].toString()).toBe(query);
+  }
+});
+
+it('retains the Topology prose match when only its heading overlaps the native PDF matches', async () => {
+  const {task} = fixture([
+    [{str: 'Topology notes.'}],
+    [{str: 'Compactness', hasEOL: true}, {str: 'A com-', hasEOL: true},
+      {str: 'pact set admits a finite subcover of every open cover.'}],
+    [{str: 'Continuity', hasEOL: true}, {str: 'A continuous image of a compact space is compact.'}],
+  ]);
+  const native = await searchPdfDocument(book, 'compact', task, new AbortController().signal, noop, true);
+  const builder = new DocumentBuilder('pdf');
+  buildPdf({pages: [{page: 2, label: '2', body: '2 Compactness\nA compact set admits a finite subcover.'},
+    {page: 3, label: '3', body: 'The next page gives a proof.'}], pageCount: 3, outline: [], hasText: true}, builder);
+  const text = readingFindHits(book, 'compactness', 'original',
+    indexedSectionBlocks(indexOriginal(builder.document, book.sections), book.sections[0]), 'compact');
+  expect(native.map(hit => [hit.page, hit.occurrence])).toEqual([[2, 0], [3, 0], [3, 1]]);
+  expect(text).toHaveLength(2);
+  const merged = mergeOriginalOccurrences(rankedSearchHits([...native, ...text]), 'compact');
+  expect(merged).toHaveLength(4);
+  expect(merged.filter(hit => hit.kind === 'page')).toEqual(native);
+  const prose = merged.find(hit => hit.kind === 'section')!;
+  expect(prose).toBeDefined();
+  const host = document.createElement('div');
+  host.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><p></p></article>';
+  host.querySelector('p')!.dataset.readerAnchor = prose.anchor;
+  host.querySelector('p')!.textContent = 'A compact set admits a finite subcover.';
+  expect(findReaderSearchMatch(host, {hit: prose, query: 'compact'}, undefined, true)?.ranges[0].toString()).toBe('compact');
+});
 
 it('finds native-only PDF text on actual pages and deduplicates the saved-page hit', async () => {
   const {task, state} = fixture([
