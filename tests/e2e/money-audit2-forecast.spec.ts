@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { setBetaTesting } from './helpers/beta';
 
-const demo = '/lemma/?demo=1&flags=v7Shell,money,moneyInvest,moneySupplies,moneyAdvanced';
+const demo = '/lemma/?demo=1&flags=v7Shell,money,moneyInvest,moneySupplies,moneyAdvanced,-v8Look';
 const labels = ['Today', 'Sat', 'Sun', 'Mon 30', 'Tue 1', 'Wed', 'Thu 3'];
 
 test.use({ locale: 'en-IN', timezoneId: 'Asia/Kolkata', viewport: { width: 390, height: 844 } });

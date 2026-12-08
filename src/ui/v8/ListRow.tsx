@@ -102,7 +102,9 @@ export function ListRow({title, subtitle, leading, value, onOpen, actions = [], 
       data-v8-revealing={offset < 0 ? 'left' : offset > 0 ? 'right' : undefined}
       style={offset ? {'--v8-swipe-offset': `${offset}px`} as CSSProperties : undefined}
       onPointerDown={startSwipe} onPointerMove={moveSwipe} onPointerUp={finishSwipe}
-      onPointerCancel={resetSwipe} onLostPointerCapture={resetSwipe} onPointerLeave={event => {
+      onPointerCancel={resetSwipe} onLostPointerCapture={event => {
+        if (event.target === event.currentTarget) resetSwipe();
+      }} onPointerLeave={event => {
         if (!event.currentTarget.hasPointerCapture?.(event.pointerId)) resetSwipe();
       }}>
       {revealed && <span className="v8-list-swipe-action" aria-hidden="true">{revealed.icon ?? revealed.label}</span>}

@@ -50,6 +50,35 @@ async function key(target: Element, key: string, shiftKey = false) {
 }
 
 describe('v8 ListRow swipe equivalence', () => {
+  it('keeps a touch swipe when implicit capture transfers from the label to the gesture surface',async()=>{
+    await act(async()=>root.render(<SnackbarProvider><Row onOpen={()=>{}}/></SnackbarProvider>));
+    const gesture=host.querySelector<HTMLElement>('.v8-list-gesture')!;
+    const label=host.querySelector('.v8-list-title')!;
+    const capture=vi.fn();
+    gesture.setPointerCapture=capture;
+    gesture.hasPointerCapture=()=>true;
+    await act(async()=>{
+      pointer(label,'pointerdown',220,20);
+      pointer(label,'pointermove',150,20);
+      pointer(label,'lostpointercapture',150,20);
+      pointer(gesture,'pointerup',110,20);
+    });
+    expect(capture).toHaveBeenCalledWith(1);
+    expect(subtitle()).toBe('Archived');
+    expect(announcement()).toBe('Notes archived');
+    await act(async()=>actionButton().click());
+    expect(subtitle()).toBe('Active');
+
+    await act(async()=>{
+      pointer(label,'pointerdown',220,20);
+      pointer(label,'pointermove',150,20);
+      pointer(gesture,'lostpointercapture',150,20);
+      pointer(gesture,'pointerup',110,20);
+    });
+    expect(subtitle()).toBe('Active');
+    expect(announcement()).toBe('');
+  });
+
   it('runs the same undoable operation from a horizontal swipe and the keyboard menu', async () => {
     const open = vi.fn();
     await act(async () => root.render(<SnackbarProvider><Row onOpen={open} /></SnackbarProvider>));

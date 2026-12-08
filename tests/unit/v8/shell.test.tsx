@@ -1,13 +1,14 @@
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {act, createRef} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
-import {createMemoryRouter, RouterProvider} from 'react-router';
+import {createHashRouter, createMemoryRouter, Link, RouterProvider} from 'react-router';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import AppShell from '../../../src/app/AppShell';
 import {setSurfaceBeta} from '../../../src/app/surfaceBeta';
 import V8Kit from '../../../src/features/kit/V8Kit';
 import {Dock, ScrollTabEdges} from '../../../src/ui/v7/Dock';
 import {SnackbarProvider, UniversalBarProvider} from '../../../src/ui/v8';
+import {bootV8Appearance,syncV8Appearance} from '../../../src/styles/v8Appearance';
 
 vi.mock('../../../src/data/hooks', () => {
   const home = {data: {projects: [], due: 0, pendingProposals: 0}};
@@ -88,6 +89,65 @@ it('adds v8 chrome only while the flag is on without changing destinations', asy
 function rect(left: number, width: number): DOMRect {
   return {left, right: left + width, top: 0, bottom: 48, x: left, y: 0, width, height: 48, toJSON: () => ({left, width})};
 }
+
+it('keeps the document appearance when navigating from Settings to the sibling Pad route',async()=>{
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look#/settings');
+  const router=createHashRouter([
+    {element:<AppShell/>,children:[{path:'/settings',element:<main id="main-content"><Link to="/pad">Open saved notes</Link></main>}]},
+    {path:'/pad',element:<main id="main-content" className="local-pad-page"><textarea className="local-pad-paper" aria-label="Notes"/></main>},
+  ]);
+  try{
+    await act(async()=>root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+    await act(async()=>vi.dynamicImportSettled());
+    expect(document.documentElement.dataset.v8Ground).toBe('bindery-press');
+    await act(async()=>host.querySelector<HTMLAnchorElement>('a[href="#/pad"]')!.click());
+    expect(router.state.location.pathname).toBe('/pad');
+    expect(host.querySelector('.local-pad-paper')).not.toBeNull();
+    expect(document.documentElement.hasAttribute('data-v8')).toBe(true);
+    expect(document.documentElement.dataset.v8Ground).toBe('spline-bed');
+    expect(document.documentElement.dataset.v7Paper).toBe('plain');
+  }finally{router.dispose();}
+});
+
+it('initializes a cold Pad entry and removes the document appearance when the flag is off',()=>{
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look#/pad/checkpoint');
+  localStorage.setItem('lemma.v7.paper','graph');
+  bootV8Appearance();
+  expect(document.documentElement.hasAttribute('data-v8')).toBe(true);
+  expect(document.documentElement.dataset.v8Ground).toBe('spline-bed');
+  expect(document.documentElement.dataset.v7Paper).toBe('plain');
+  history.replaceState({},'','/?demo=1&flags=v7Shell,-v8Look#/pad/checkpoint');
+  syncV8Appearance();
+  expect(document.documentElement.hasAttribute('data-v8')).toBe(false);
+  expect(document.documentElement.dataset.v8Ground).toBeUndefined();
+  expect(document.documentElement.dataset.v7Paper).toBe('graph');
+});
+
+it.each([['#//','first-terrace'],['#//[','bindery-press']])('keeps unusual hash-router path %s available to the Not found route',(hash,ground)=>{
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look'+hash);
+  expect(()=>bootV8Appearance()).not.toThrow();
+  expect(document.documentElement.hasAttribute('data-v8')).toBe(true);
+  expect(document.documentElement.dataset.v8Ground).toBe(ground);
+});
+
+it('retains tablet navigation keys below the visual rail breakpoint',async()=>{
+  vi.stubGlobal('matchMedia',(query:string)=>({matches:Number(query.match(/min-width:\s*(\d+)/)?.[1]??Infinity)<=800,
+    media:query,onchange:null,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent(){return true;}}));
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look');
+  setSurfaceBeta(true);
+  const router=createMemoryRouter([{element:<AppShell/>,children:[
+    {path:'/settings',element:<main id="main-content"><h1>Settings</h1></main>},
+    {path:'/calendar',element:<main id="main-content"><h1>Calendar</h1></main>},
+  ]}],{initialEntries:['/settings']});
+  try{
+    await act(async()=>root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+    await act(async()=>vi.dynamicImportSettled());
+    const key=new KeyboardEvent('keydown',{key:'3',bubbles:true,cancelable:true});
+    await act(async()=>window.dispatchEvent(key));
+    expect(key.defaultPrevented).toBe(true);
+    expect(router.state.location.pathname).toBe('/calendar');
+  }finally{router.dispose();vi.unstubAllGlobals();}
+});
 
 it('keeps the selected tab visible and scrolls in both directions and on keyboard focus', async () => {
   const nav = createRef<HTMLElement>();
@@ -208,4 +268,18 @@ it('uses the live v7 Search sheet when the kit has no external universal-bar ope
   } finally {
     router.dispose();
   }
+});
+
+it.each(['/kit/','/Kit'])('provides the full v8 kit context on the matched route %s',async(path)=>{
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look');
+  const router=createMemoryRouter([{element:<AppShell/>,children:[{path:'/kit',element:<V8Kit/>}]}],{initialEntries:[path]});
+  try{
+    await act(async()=>root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+    await act(async()=>vi.dynamicImportSettled());
+    expect(document.documentElement.hasAttribute('data-v7')).toBe(true);
+    expect(host.querySelectorAll('section[data-v8-theme]')).toHaveLength(2);
+    await act(async()=>host.querySelector<HTMLButtonElement>('.v8-universal-bar')!.click());
+    await act(async()=>vi.dynamicImportSettled());
+    expect(document.querySelector('dialog.v7-search-dialog[open]')).not.toBeNull();
+  }finally{router.dispose();}
 });

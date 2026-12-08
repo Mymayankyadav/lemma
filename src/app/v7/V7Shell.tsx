@@ -337,6 +337,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const recordingScope=useRef(mountedScope).current;
  useLayoutEffect(()=>{searchBack.current.clear();setSearching(null);},[navigationScope]);
  const wide=useMinWidth(v8?900:700);
+ const keyboardWide=useMinWidth(700);
  const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide||v8,!immersive,Boolean(entry),capture,osNavigation);
  const indicateTab=useCallback((path:string)=>{
   if(uiBeta&&path!==location.pathname)haptic('select');
@@ -465,7 +466,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
     if(event.isComposing||event.defaultPrevented||hasOpenLayer())return;
     event.preventDefault();window.dispatchEvent(new Event('v7:capture'));return;
    }
-   if(!wide)return;
+   if(!keyboardWide)return;
    if(event.ctrlKey||event.metaKey||event.altKey)return;
    if(event.key==='?'){event.preventDefault();setShortcuts(true);}
    else if(!immersive&&/^[1-6]$/.test(event.key)&&destinations[Number(event.key)-1]){
@@ -475,11 +476,11 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    else if(!immersive&&event.key.toLowerCase()==='f'){event.preventDefault();navigate(entry?'/focus':'/?quick=1');}
   };
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
- },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations,v8,openUniversalBar]);
+ },[keyboardWide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations,v8,openUniversalBar]);
  function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest(searchOpeners))searchModule.warm();}
  const tabs=<nav ref={tabbar} aria-label="Main navigation" className={v8?'v7-tabbar v8-shell-nav':'v7-tabbar'} data-labels={v8?undefined:labelsFit?'all':'selected'} style={{'--v7-tab-index':Math.max(0,active),'--v7-tab-count':destinations.length} as CSSProperties}>
   {!v8&&active>=0&&<span className="v7-tab-pill" aria-hidden="true"/>}
-  {destinations.map(({to,label,Icon},index)=><Link key={label} to={to} className={v8?'v7-tab v8-shell-tab':'v7-tab'} data-v7-state="tab" aria-label={osNavigation?label:undefined} aria-description={label==='Study'&&due>0?due+' cards due':undefined} aria-current={index===active?'page':undefined} aria-keyshortcuts={screens&&wide?String(index+1):undefined}>
+  {destinations.map(({to,label,Icon},index)=><Link key={label} to={to} className={v8?'v7-tab v8-shell-tab':'v7-tab'} data-v7-state="tab" aria-label={osNavigation?label:undefined} aria-description={label==='Study'&&due>0?due+' cards due':undefined} aria-current={index===active?'page':undefined} aria-keyshortcuts={screens&&keyboardWide?String(index+1):undefined}>
    <span className="v7-tab-icon"><Icon aria-hidden="true"/>{(label==='Review'||label==='Study')&&due>0&&<span className="v7-tab-pip" aria-label={due+' cards due'}>{due>99?'99+':due}</span>}</span>
    {screens&&<ShortcutHint keys={String(index+1)}/>}
    <span className="v7-tab-label">{label}</span>

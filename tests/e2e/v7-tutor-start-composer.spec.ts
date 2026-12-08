@@ -6,7 +6,7 @@ import {liveTutorFixtureResponse,prepareLiveTutor} from './helpers/live-tutor';
 import type {TutorThreadView} from '../../src/data/tutor/manual-api';
 import {scanAccessibility} from '../../scripts/ui-audit/accessibility.mjs';
 
-const tutor='/lemma/?demo=1&flags=v7Shell,tutorScratch#/p/real-analysis/cp/CP4/tutor';
+const tutor='/lemma/?demo=1&flags=v7Shell,tutorScratch,-v8Look#/p/real-analysis/cp/CP4/tutor';
 
 test.beforeEach(async ({page}) => {await setBetaTesting(page);});
 
@@ -151,7 +151,7 @@ test('Tutor presence follows the connector and offers a copyable handoff when id
   const request=route.request(),endpoint=new URL(request.url()).pathname.split('/rest/v1/')[1];
   return route.fulfill({json:endpoint==='rpc/tutor_thread_state'?thread:liveTutorFixtureResponse(payload,endpoint,request.headers().accept)});
  });
- await page.goto('/lemma/?demo=0&flags=v7Shell,tutorThreads,-tutorScratch#/p/logic/cp/CP1/tutor');
+ await page.goto('/lemma/?demo=0&flags=v7Shell,tutorThreads,-tutorScratch,-v8Look#/p/logic/cp/CP1/tutor');
  const status=(label:string)=>page.getByRole('button',{name:'Tutor status: '+label,exact:true});
  await expect(status('Listening')).toBeVisible();
  thread.turns=[{...turn,claimExpiresAt:new Date(now+25_000).toISOString()}];
