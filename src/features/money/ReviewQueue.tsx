@@ -13,13 +13,14 @@ import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { formText } from './forms';
 import { hiddenAmount, maskMoney, moneyDate, parseRupees } from './format';
-import { makeReviewChange, mergeReviewQueue, proposalEntryNos, reviewImpact, reviewKey, reviewMinor, reviewObject, reviewText,
+import { makeReviewChange, mergeReviewQueue, proposalEntryNos, reviewImpact, reviewImpactNote, reviewKey, reviewMinor, reviewObject, reviewText,
   reviewUndoMs, reviewVersionKey, runReviewChange, suggestionPatch, type ReviewPatch, type ReviewQueueItem } from './reviewQueueModel';
 import './reviewQueue.css';
 import { readReviewClassification } from './reviewClassification';
 import { announcePendingMoneyChange, stageMoneyChange, usePendingMoneyChanges } from './pendingMoneyChanges';
 import { proposalEditorSeed } from './proposalEditor';
 import { ProposalFields, readProposalValues } from './ProposalFields';
+import { CategorisationProposalEditor } from './CategorisationProposalEditor';
 
 const queueChanges = new Set<() => void>();
 const pendingReviews = new Map<string, ReadonlySet<string>>();
@@ -188,7 +189,7 @@ function ReviewEditor({ item, snapshot, busy, close, decide }: { item: ReviewQue
   const nextReason = useRef(2);
   const [reasons, setReasons] = useState([1]);
   const proposed = item.type === 'proposal' ? proposalEntryNos(item.row) : [];
-  const proposal = item.type === 'proposal' ? proposalEditorSeed(item.row) : null;
+  const proposal = item.type === 'proposal' && item.row.kind !== 'categorise' ? proposalEditorSeed(item.row) : null;
   const [proposalValues, setProposalValues] = useState(proposal?.values ?? {});
   const [entries, setEntries] = useState(() => new Set(proposed));
   const [error, setError] = useState('');
@@ -291,6 +292,9 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
     if ((decision === 'approve' && hidden) || (!online && snapshot.mode === 'live')) return;
     const scope = reviewScope(snapshot.mode);
     if (pendingReviews.has(scope) || preparing.current) return;
+    const categorisationEdit = snapshot.mode === 'live' && item.type === 'proposal' && item.row.kind === 'categorise' && !!edits?.proposalPatch;
+    const proposalSourceHash = categorisationEdit && typeof edits?.categorisationSourceHash === 'string' ? edits.categorisationSourceHash : undefined;
+    if (categorisationEdit && (!proposalSourceHash || proposalSourceHash !== snapshot.watermark)) return;
     if (decision === 'approve' && snapshot.mode === 'live' && item.type === 'entry' && item.row.status === 'posted' &&
       item.row.classificationId && edits?.categoryId) {
       const generation = authGeneration();
@@ -320,7 +324,7 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
     close();
     if (change.command && !change.inverse) {
       try {
-        const staged = await stageMoneyChange({ commands: [change.command, ...change.followUp ?? []], kind: 'review', refs: [key, ...rememberedKeys],
+        const staged = await stageMoneyChange({ commands: [change.command, ...change.followUp ?? []], kind: 'review', refs: [key, ...rememberedKeys], proposalSourceHash,
           message: 'Review decision saved on this device.' });
         pendingReviews.delete(scope);
         publishQueueChange();
@@ -376,14 +380,21 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
         onOpen={() => { setEditing(false); setSelected(reviewKey(item)); }}/></li>;
     })}</ul> : !queue.pending && !queue.error && <MoneyEmpty title="You’re caught up">New items that need your review will appear here.</MoneyEmpty>}
     {snapshot.notices.some(notice => notice.href.includes('import') && !queue.items.some(item => item.row.id === notice.id)) && <MoneyLink to="/money/import">Review statement rows</MoneyLink>}
-    {active && details && (editing ? <ReviewEditor key={reviewKey(active)} item={active} snapshot={snapshot} busy={disabled} close={() => setEditing(false)}
-      decide={patch => decide(active, 'approve', patch)}/> : <Sheet open title={<PrivateText>{hidden ? details.hiddenTitle ?? details.title : details.title}</PrivateText>}
+    {active && details && (editing ? (
+      active.type === 'proposal' && active.row.kind === 'categorise' && snapshot.mode === 'live' ?
+        <CategorisationProposalEditor key={reviewVersionKey(active)} proposal={active.row} snapshot={snapshot} busy={disabled}
+          stale={!canApprove(active, snapshot)} close={() => setEditing(false)}
+          save={(proposalPatch, categorisationSourceHash) => { void decide(active, 'approve', { proposalPatch, categorisationSourceHash }); }}/> :
+        <ReviewEditor key={reviewKey(active)} item={active} snapshot={snapshot} busy={disabled} close={() => setEditing(false)}
+          decide={patch => decide(active, 'approve', patch)}/>
+    ) : <Sheet open title={<PrivateText>{hidden ? details.hiddenTitle ?? details.title : details.title}</PrivateText>}
       onClose={close} cancelLabel="Close" initialDetent="half" primary={{ label: 'Approve', disabled: disabled || hidden || !canApprove(active, snapshot), onClick: () => decide(active, 'approve') }}>
       <div className="money-review-sheet">
         <div className="money-review-source"><details.icon aria-hidden="true" size={18}/>{details.source}{details.date && ` · ${moneyDate(details.date)}`}
           {details.amount != null && <Amount minor={details.amount} signed detail/>}</div>
         <ReviewDetails item={active} snapshot={snapshot}/>
         <p className="money-review-impact"><Banknote aria-hidden="true" size={20}/><span>Safe to spend after this:</span> <Amount minor={reviewImpact(snapshot, active)}/></p>
+        {reviewImpactNote(active) && <p className="money-meta">{reviewImpactNote(active)}</p>}
         {hidden && <ShowAmounts/>}
         <div className="money-review-buttons"><ReviewButton onClick={() => setEditing(true)}>Edit</ReviewButton>
           <ReviewButton disabled={disabled} onClick={() => decide(active, 'reject')}>{active.type === 'entry' && active.row.status === 'draft' || active.type === 'investment' ? 'Later' : 'Reject'}</ReviewButton></div>

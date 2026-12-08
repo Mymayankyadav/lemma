@@ -85,13 +85,14 @@ test('OS-F6 live approval survives reload with encrypted intent and one original
   await expect(page.getByRole('region', {name: 'Pending Money changes'})).toBeVisible();
   const sealed = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const open = indexedDB.open('lemma-money-pending-changes', 1); open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error);
+      const open = indexedDB.open('lemma-money-outbox', 1); open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error);
     });
-    const rows = await new Promise<{data: ArrayBuffer; key: CryptoKey}[]>((resolve, reject) => {
-      const request = db.transaction('changes').objectStore('changes').getAll(); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+    const rows = await new Promise<{scope: string; data?: ArrayBuffer; key?: CryptoKey}[]>((resolve, reject) => {
+      const request = db.transaction('keys').objectStore('keys').getAll(); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
     });
     db.close();
-    return rows.map(row => ({encrypted: row.data instanceof ArrayBuffer, extractable: row.key.extractable, plaintext: JSON.stringify(row)}));
+    return rows.filter(row => row.data).map(row => ({encrypted: row.data instanceof ArrayBuffer,
+      extractable: rows.find(root => row.scope.startsWith(`${root.scope}:pending:`))?.key?.extractable, plaintext: JSON.stringify(row)}));
   });
   expect(sealed).toHaveLength(1);
   expect(sealed[0]).toMatchObject({encrypted: true, extractable: false});

@@ -9,7 +9,7 @@ import { buildMoneyPersona, moneyId } from '../../../src/data/money/persona';
 import type { MoneyReviewItem } from '../../../src/data/money/review';
 import { MoneyPrivacyProvider } from '../../../src/features/money/components';
 import { MoneyReviewQueue } from '../../../src/features/money/ReviewQueue';
-import { makeReviewChange, mergeReviewQueue, reviewImpact, reviewKey, reviewUndoMs, runReviewChange } from '../../../src/features/money/reviewQueueModel';
+import { makeReviewChange, mergeReviewQueue, reviewImpact, reviewImpactNote, reviewKey, reviewUndoMs, runReviewChange } from '../../../src/features/money/reviewQueueModel';
 import { SnackbarProvider } from '../../../src/ui/v8';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -59,10 +59,24 @@ it('merges every queue source once and replaces duplicate versions and uncategor
 it('computes the safe-to-spend impact from the existing cash and reserve projections', () => {
   const snapshot = buildMoneyPersona();
   const expense = { ...pendingProposal(snapshot, { amountMinor: -6_000 }), kind: 'expense' };
-  const rule = { ...pendingProposal(snapshot, { kind: 'reserve', limitMinor: snapshot.settings.reserveMinor + 5_000 }), kind: 'rule' };
+  const settingsChange = pendingProposal(snapshot, { resource: 'money_settings', operation: 'update',
+    patch: { reserveMinor: snapshot.settings.reserveMinor + 5_000 } });
   expect(reviewImpact(snapshot, { type: 'proposal', row: expense })).toBe(snapshot.safeToSpend!.value! - 6_000);
-  expect(reviewImpact(snapshot, { type: 'proposal', row: rule })).toBe(snapshot.safeToSpend!.value! - 5_000);
+  expect(reviewImpact(snapshot, { type: 'proposal', row: settingsChange })).toBe(snapshot.safeToSpend!.value! - 5_000);
+  expect(reviewImpactNote({ type: 'proposal', row: settingsChange })).toBeNull();
   expect(reviewImpact({ ...snapshot, safeToSpend: null }, { type: 'proposal', row: expense })).toBeNull();
+});
+
+it('shows the current cash forecast for both shapes of a purchase-only reserve rule', () => {
+  const snapshot = buildMoneyPersona();
+  const rule = { kind: 'reserve', limitMinor: snapshot.settings.reserveMinor + 5_000, effect: 'block' };
+  for (const patch of [rule, { resource: 'money_policies', operation: 'create', patch: rule }]) {
+    const item = { type: 'proposal' as const, row: { ...pendingProposal(snapshot, patch), kind: 'rule' } };
+    expect(reviewImpact(snapshot, item)).toBe(snapshot.safeToSpend!.value);
+    expect(reviewImpactNote(item)).toContain('checks a purchase');
+    expect(reviewImpactNote(item)).toContain('protected reserve setting');
+    expect(reviewImpact({ ...snapshot, safeToSpend: null }, item)).toBeNull();
+  }
 });
 
 it.each(['approve', 'reject'] as const)('restores the %s review in the undo window and otherwise commits the actual proposal', async decision => {
@@ -178,6 +192,33 @@ it('masks the queue and sheet amounts and omits the private chat details while h
     expect(dialog?.textContent).toContain('₹3,340');
   } finally {
     await act(async () => { root.unmount(); });
+    query.clear();
+    host.remove();
+  }
+});
+
+it('explains the purchase-only reserve in the review sheet alongside the unchanged cash forecast', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const snapshot = buildMoneyPersona();
+  const proposal = { ...pendingProposal(snapshot, { resource: 'money_policies', operation: 'create',
+    patch: { kind: 'reserve', effect: 'block', limitMinor: snapshot.settings.reserveMinor + 10_000 } }), kind: 'rule' };
+  snapshot.proposals = [proposal];
+  const query = new QueryClient();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={query}>
+      <MemoryRouter><SnackbarProvider><MoneyPrivacyProvider blur={false}>
+        <MoneyReviewQueue snapshot={snapshot} initialId={proposal.id}/>
+      </MoneyPrivacyProvider></SnackbarProvider></MemoryRouter>
+    </QueryClientProvider>));
+    const dialog = host.querySelector('dialog');
+    expect(dialog?.querySelector('.money-review-impact')?.textContent).toMatch(/Safe to spend after this:\s*₹3,340/);
+    expect(dialog?.textContent).toContain('This rule applies when Lemma checks a purchase.');
+    expect(dialog?.textContent).toContain('The cash forecast uses your protected reserve setting.');
+  } finally {
+    await act(async () => root.unmount());
     query.clear();
     host.remove();
   }

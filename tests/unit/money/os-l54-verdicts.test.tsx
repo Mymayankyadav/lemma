@@ -56,14 +56,35 @@ it('uses existing affordability, waiting and envelope decisions for list items w
     reason: evaluatePurchase({ ...input, envelopeHard: true, envelopeRemainingMinor: 20_000 }).reason });
 });
 
-it('uses the existing missing-price reason for a shopping item until it has a current matching purchase proof', () => {
+it('asks for the shopping quantity’s total price even when a current proof has the same name', () => {
   const snapshot = moneyScreenFixture();
-  const proof = { ...snapshot.decisions[0], title: 'Oats', expiresAt: new Date(Date.now() + 60_000).toISOString() };
+  const proof = { ...snapshot.decisions[0], title: 'Milk', amountMinor: 6_000,
+    summary: 'One litre fits your allowance.', expiresAt: new Date(Date.now() + 60_000).toISOString() };
   snapshot.decisions = [proof];
+  const milk = snapshot.supplies.find(item => item.label === 'Milk')!;
+  snapshot.shoppingList = [{ id: moneyId(6102), version: 1, supplyId: milk.id, title: milk.label, status: 'needed', quantity: '5', neededOn: null }];
   const missing = evaluatePurchase({ amountMinor: null, safeToSpendMinor: snapshot.safeToSpend!.value });
-  expect(shoppingVerdict(snapshot, 'Milk')).toEqual({ choice: 'wait', reason: missing.reason });
-  expect(shoppingVerdict(snapshot, 'Oats')).toEqual(proofVerdict(proof));
-  expect(shoppingVerdict({ ...snapshot, watermark: 'newer' }, 'Oats')).toEqual({ choice: 'wait', reason: missing.reason });
+  expect(shoppingVerdict()).toEqual({ choice: 'wait', reason: missing.reason });
+  const row = render(<ShoppingList snapshot={snapshot}/>, false).querySelector('[role="group"][aria-label="Milk"]');
+  expect(row?.textContent).toContain(`5 ${milk.unit}`);
+  expect(row?.textContent).toContain(missing.reason);
+  expect(row?.textContent).not.toContain(proof.summary);
+});
+
+it('uses the owner rule reason when only the per-purchase cap blocks a wishlist price', () => {
+  const snapshot = moneyScreenFixture();
+  snapshot.decisions = [];
+  const item = { ...snapshot.wishlist[0], status: 'ready' as const };
+  const cap = item.amountMinor - 1;
+  snapshot.policies.push({ id: moneyId(6103), version: 1, kind: 'purchase_cap', label: 'Per-purchase limit', enabled: true,
+    effect: 'block', limitMinor: cap, categoryId: null, days: null });
+  const safe = snapshot.safeToSpend!.value!;
+  expect(safe).toBeGreaterThan(item.amountMinor);
+  const ownerReason = 'An owner spending rule blocks this option. Check the category and limit.';
+  expect(wishlistVerdict(snapshot, item)).toEqual({ choice: 'skip', reason: ownerReason });
+  const beyondCash = { ...item, amountMinor: safe + 1 };
+  expect(wishlistVerdict(snapshot, beyondCash)).toEqual({ choice: 'skip',
+    reason: evaluatePurchase({ amountMinor: beyondCash.amountMinor, safeToSpendMinor: safe, blocked: true, blockReason: ownerReason }).reason });
 });
 
 it('matches the live unresolved-category block before offering Buy for a wishlist item without a proof', () => {

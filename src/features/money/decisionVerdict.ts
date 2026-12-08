@@ -18,14 +18,14 @@ export function proofVerdict(proof: ProofCard): MoneyVerdict {
     proof.options.find(option => option.key === proof.verdict)?.reasons[0] || '' };
 }
 
-function currentPurchase(snapshot: MoneySnapshot, title: string, amountMinor?: number) {
+function currentPurchase(snapshot: MoneySnapshot, title: string, amountMinor: number) {
   const matches = snapshot.decisions.filter(proof => proof.kind === 'purchase' && proof.title === title &&
-    (amountMinor === undefined || amountMinor === proof.amountMinor) && proof.watermark === snapshot.watermark &&
+    amountMinor === proof.amountMinor && proof.watermark === snapshot.watermark &&
     (proof.status === 'evaluated' || proof.status === 'chosen') && Date.parse(proof.expiresAt) > Date.now());
   return matches.sort((a, b) => b.asOf.localeCompare(a.asOf))[0];
 }
 
-function evaluateListPurchase(snapshot: MoneySnapshot, amountMinor: number | null, checkDays = 0): MoneyVerdict {
+function evaluateListPurchase(snapshot: MoneySnapshot, amountMinor: number, checkDays = 0): MoneyVerdict {
   const today = moneyViewDate(snapshot);
   const policies = snapshot.policies.filter(policy => policy.enabled && policy.categoryId === null);
   const cap = Math.min(...policies.filter(rule => ['purchase_cap', 'category_cap', 'reserve'].includes(rule.kind) && rule.effect === 'block')
@@ -39,11 +39,11 @@ function evaluateListPurchase(snapshot: MoneySnapshot, amountMinor: number | nul
   // existing evaluator for a verdict. A list item has no category input.
   const categoryBlocked = snapshot.envelopes.some(row => row.categoryId !== null && row.hard) ||
     snapshot.policies.some(rule => rule.enabled && rule.categoryId !== null && rule.effect === 'block');
-  const blocked = categoryBlocked || amountMinor != null && amountMinor > cap ||
+  const blocked = categoryBlocked || amountMinor > cap ||
     policies.some(rule => rule.kind === 'cooldown' && rule.effect === 'block' && (rule.days ?? 0) > 0);
   const result = evaluatePurchase({
     amountMinor,
-    safeToSpendMinor: available?.value == null || available.grade === 'missing' || available.grade === 'stale' ? null : Math.min(available.value, cap),
+    safeToSpendMinor: available?.value == null || available.grade === 'missing' || available.grade === 'stale' ? null : available.value,
     envelopeRemainingMinor: envelope ? remaining(envelope) : undefined,
     envelopeHard: envelope?.hard,
     blocked,
@@ -61,9 +61,11 @@ export function wishlistVerdict(snapshot: MoneySnapshot, item: WishlistItem): Mo
   return evaluateListPurchase(snapshot, item.amountMinor, checkDays);
 }
 
-export function shoppingVerdict(snapshot: MoneySnapshot, title: string): MoneyVerdict {
-  const proof = currentPurchase(snapshot, title);
-  return proof ? proofVerdict(proof) : evaluateListPurchase(snapshot, null);
+export function shoppingVerdict(): MoneyVerdict {
+  // List rows have quantities, but the purchase proof carries no quantity, unit,
+  // or quoted price bound to that row. A matching title cannot establish a total.
+  const result = evaluatePurchase({ amountMinor: null, safeToSpendMinor: null });
+  return { choice: labels[result.verdict], reason: result.reason };
 }
 
 export function basketVerdict(eligible: boolean, proof?: ProofCard | null): MoneyVerdict {

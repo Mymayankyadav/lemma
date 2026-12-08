@@ -10,6 +10,7 @@ import { buildMoneyPersona, moneyId } from '../../../src/data/money/persona';
 import { Bills, Budgets } from '../../../src/features/money/Commitments';
 import { MoneyPrivacyProvider } from '../../../src/features/money/components';
 import { envelopeTiming, groupBillCommitments } from '../../../src/features/money/commitmentsPresentation';
+import { PendingMoneyChanges } from '../../../src/features/money/PendingMoneyChanges';
 import { SnackbarProvider } from '../../../src/ui/v8';
 
 vi.mock('../../../src/data/money', () => ({ getMoneyApi: vi.fn() }));
@@ -135,6 +136,71 @@ describe('OS-L54 Bills', () => {
       } finally { await close(); }
     },
   );
+
+  it.each([
+    { operation: 'mark_paid', status: 'paid', swipe: false },
+    { operation: 'skip', status: 'skipped', swipe: true },
+  ] as const)('records an inferred recurring bill as $status and resumes a failed write without creating twice', async ({ operation, status, swipe }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.setSystemTime(new Date('2026-11-28T12:25:00Z'));
+    const snapshot = buildMoneyPersona();
+    snapshot.obligations = [];
+    snapshot.series = [{
+      id: moneyId(901), version: 1, label: 'Recurring mobile plan', kind: 'expense', cadence: 'monthly',
+      amountMinor: 29_900, nextOn: '2026-11-29', status: 'active', accountId: null,
+    }];
+    const api = createDemoMoneyApi({ storage: { getItem: () => JSON.stringify({ state: snapshot }), setItem: () => {} } });
+    vi.mocked(getMoneyApi).mockReturnValue(api);
+    const write = api.command.bind(api);
+    let fail = true;
+    const command = vi.spyOn(api, 'command').mockImplementation(request => {
+      if (request.operation === operation && fail) {
+        fail = false;
+        return Promise.reject(new Error('Connection interrupted'));
+      }
+      return write(request);
+    });
+    const { host, close } = await mount(<><PendingMoneyChanges snapshot={snapshot}/><Bills snapshot={snapshot}/></>);
+    try {
+      const needs = () => host.querySelector('[data-needs-action]');
+      const bill = () => {
+        if (!swipe) { button(host, 'Mark paid').click(); return; }
+        const row = needs()!.querySelector('.v8-list-main')!;
+        const pointer = { pointerId: 12, pointerType: 'touch', isPrimary: true, bubbles: true, clientY: 100 };
+        row.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, clientX: 110 }));
+        row.dispatchEvent(new PointerEvent('pointermove', { ...pointer, clientX: 35 }));
+        row.dispatchEvent(new PointerEvent('pointerup', { ...pointer, clientX: 35 }));
+      };
+      expect(needs()?.textContent).toContain('Recurring mobile plan');
+      expect(needs()?.textContent).toContain('Due in 1 day');
+      expect(host.querySelector('.money-commitment-summary')?.textContent).toContain('₹299');
+
+      await act(async () => bill());
+      expect(needs()).toBeNull();
+      await act(async () => button(host, 'Undo').click());
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(needs()?.textContent).toContain('Recurring mobile plan');
+      expect(command).not.toHaveBeenCalled();
+
+      await act(async () => bill());
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(command.mock.calls.map(([request]) => request.operation)).toEqual(['create', operation]);
+      const [create, transition] = command.mock.calls.map(([request]) => request);
+      expect(create).toMatchObject({ resource: 'money_obligations', expectedVersion: 0, patch: { dueOn: '2026-11-29', amountMinor: 29_900 } });
+      expect(transition).toMatchObject({ resource: 'money_obligations', target: create.target, expectedVersion: 1 });
+      expect((await api.snapshot()).obligations).toMatchObject([{ id: create.target.id, status: 'scheduled', version: 1 }]);
+      expect(button(host, 'Retry save')).toBeDefined();
+
+      await act(async () => button(host, 'Retry save').click());
+      expect(command.mock.calls.map(([request]) => request.operation)).toEqual(['create', operation, operation]);
+      expect(command.mock.calls[2][0]).toEqual(transition);
+      const saved = await api.snapshot();
+      expect(saved.obligations).toMatchObject([{ id: create.target.id, status, version: 2 }]);
+      const regrouped = groupBillCommitments(saved.obligations, '2026-11-28', saved.series, saved.mode);
+      expect(regrouped.needs).toEqual([]);
+      expect(regrouped.outMinor).toBe(0);
+    } finally { await close(); }
+  });
 });
 
 describe('OS-L54 Budgets', () => {

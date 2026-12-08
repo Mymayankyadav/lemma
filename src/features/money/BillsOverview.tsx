@@ -9,14 +9,13 @@ import { makeMoneyCommand } from '../../data/money/value';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { ListRow, useSnackbar } from '../../ui/v8';
 import { Amount, MoneyEmpty, MoneyLink, MoneySection, PrivateText } from './components';
-import { groupBillCommitments } from './commitmentsPresentation';
+import { groupBillCommitments, type PendingBill } from './commitmentsPresentation';
 import { moneyDate, moneyViewDate } from './format';
 import { announcePendingMoneyChange, stageMoneyChange, usePendingMoneyChanges } from './pendingMoneyChanges';
 import { SupplyRowGesture } from './SupplyRowGesture';
 import './v8-commitments.css';
 
 type BillOperation = 'mark_paid' | 'skip';
-type PendingBill = { id: string; version: number; status: 'paid' | 'skipped' };
 const pendingBills = new Map<string, PendingBill>();
 const subscribers = new Set<() => void>();
 
@@ -37,14 +36,22 @@ export function useBillActions(snapshot: MoneySnapshot) {
   const durable = usePendingMoneyChanges().find(row => row.kind === 'bill' && row.status !== 'conflict');
   const saved = durable?.commands[0];
   const pending = preparing ?? (saved ? { id: saved.target.id, version: saved.expectedVersion,
-    status: saved.operation === 'skip' ? 'skipped' as const : 'paid' as const } : undefined);
+    status: durable?.commands.at(-1)?.operation === 'skip' ? 'skipped' as const : 'paid' as const } : undefined);
   const offline = snapshot.mode === 'live' && !online;
 
   function change(row: Obligation, operation: BillOperation) {
     if (pending || pendingBills.has(scope) || row.status !== 'scheduled' || offline) return false;
     const generation = authGeneration();
     const current = () => generation === authGeneration() && scope === billScope(getMode());
-    const action = makeMoneyCommand('money_obligations', operation, {}, row.id, row.version);
+    if (!current()) return false;
+    const inferred = row.version === 0;
+    const action = makeMoneyCommand('money_obligations', operation, {}, row.id, inferred ? 1 : row.version);
+    // The durable sender records each successful command before starting the
+    // next one. A failed status write can resume against the same commitment.
+    const commands = inferred ? [makeMoneyCommand('money_obligations', 'create', {
+      label: row.label, dueOn: row.dueOn, amountMinor: row.amountMinor, accountId: row.accountId, kind: row.kind, autopay: row.autopay,
+      ...(snapshot.mode === 'live' ? { seriesId: row.seriesId } : {}),
+    }, row.id), action] : [action];
     pendingBills.set(scope, { id: row.id, version: row.version, status: operation === 'skip' ? 'skipped' : 'paid' });
     subscribers.forEach(listener => listener());
 
@@ -54,7 +61,7 @@ export function useBillActions(snapshot: MoneySnapshot) {
     };
     // There is no server transition back to scheduled. Persist the exact command
     // before showing success, so closing the tab cannot discard this decision.
-    void stageMoneyChange({ commands: [action], kind: 'bill', refs: [`bill:${row.id}:${row.version}`],
+    void stageMoneyChange({ commands, kind: 'bill', refs: [`bill:${row.id}:${row.version}`],
       message: 'Commitment change saved on this device.' }).then(staged => {
       finish();
       if (!current()) return;
@@ -74,9 +81,7 @@ export function BillsOverview({ snapshot, series, actions, edit, openSeries, cre
 }) {
   const today = moneyViewDate(snapshot);
   const { pending, disabled, change } = actions;
-  const rows = pending ? snapshot.obligations.map(row => row.id === pending.id && row.version === pending.version
-    ? { ...row, status: pending.status } : row) : snapshot.obligations;
-  const { needs, other, through, inMinor, outMinor } = groupBillCommitments(rows, today, series, snapshot.mode);
+  const { needs, other, through, inMinor, outMinor } = groupBillCommitments(snapshot.obligations, today, series, snapshot.mode, pending);
 
   function listRow(row: Obligation, needsAttention = false) {
     const scheduled = row.status === 'scheduled';
@@ -86,16 +91,18 @@ export function BillsOverview({ snapshot, series, actions, edit, openSeries, cre
     const due = dayNumber(row.dueOn) - dayNumber(today);
     const timing = !needsAttention ? null : due < 0 ? 'Overdue' : due === 0 ? 'Due today' : `Due in ${due} ${due === 1 ? 'day' : 'days'}`;
     const name = <PrivateText>{row.label}</PrivateText>;
+    const recurring = row.version === 0 ? series.find(item => item.id === row.seriesId) : undefined;
+    const open = () => { if (recurring) openSeries(recurring); else edit(row); };
     const main = <ListRow title={name} leading={income ? <Landmark/> : <CalendarDays/>}
-      subtitle={`${moneyDate(row.dueOn)} · ${timing ?? status}`} onOpen={() => edit(row)}
+      subtitle={`${moneyDate(row.dueOn)} · ${timing ?? status}`} onOpen={open}
       value={<span className={income ? 'money-commitment-in' : undefined}><Amount minor={Math.abs(row.amountMinor) * (income ? 1 : -1)} signed/></span>}
       actions={scheduled ? [
         ...(!needsAttention ? [{ label: paidLabel, disabled, onClick: () => change(row, 'mark_paid') }] : []),
         { label: 'Skip this commitment', disabled, onClick: () => change(row, 'skip') },
-        { label: 'Edit commitment', onClick: () => edit(row) },
+        { label: recurring ? 'View recurring payment' : 'Edit commitment', onClick: open },
       ] : []}/>;
     return <div className="money-commitment-item" key={row.id} data-needs-action={needsAttention || undefined}>
-      {scheduled ? <SupplyRowGesture allowButtons onHold={() => edit(row)} onBought={() => change(row, 'mark_paid')}
+      {scheduled ? <SupplyRowGesture allowButtons onHold={open} onBought={() => change(row, 'mark_paid')}
         onFinished={() => change(row, 'skip')}>{main}</SupplyRowGesture> : main}
       {needsAttention && <button type="button" className="v8-control v8-action-button money-commitment-paid"
         onClick={() => change(row, 'mark_paid')} disabled={disabled}>{paidLabel}</button>}

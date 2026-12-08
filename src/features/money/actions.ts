@@ -22,6 +22,9 @@ export function useMoneyNotice() {
     snackbar.show({ message, action: options?.action, durationMs: options?.duration });
 }
 
+/** The v8 Log sheet can bind its Undo to a durable intent's exact deadline. */
+export function useOptionalMoneySnackbar() { return useContext(MoneySnackbar); }
+
 export function commandApplied(receipt: MoneyReceipt) {
   return receipt.status === 'applied' || receipt.status === 'replayed';
 }

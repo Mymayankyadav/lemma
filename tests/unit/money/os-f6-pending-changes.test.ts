@@ -6,14 +6,19 @@ import { MONEY_PERSONA_AS_OF } from '../../../src/data/money/persona';
 import { moneyScreenFixture } from '../../fixtures/os-f6-money';
 import { editedProposalCommands } from '../../../src/features/money/proposalEditor';
 
-const current = vi.hoisted(() => ({ api: null as MoneyApi | null, profile: 'default' }));
+const current = vi.hoisted(() => ({ api: null as MoneyApi | null, profile: 'default', queue: vi.fn() }));
 vi.mock('../../../src/data/money', () => ({ getMoneyApi: () => current.api! }));
 vi.mock('../../../src/data/mode', () => ({ getMode: () => 'demo', getDemoProfile: () => current.profile }));
+vi.mock('../../../src/data/money/outbox', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/data/money/outbox')>(),
+  queueMoneyCommand: (command: unknown) => current.queue(command),
+}));
 const previous = window.location.href;
 beforeEach(() => {
   window.history.replaceState(null, '', '/?demo=1&flags=money,v8Look');
   vi.useFakeTimers(); vi.setSystemTime(new Date(MONEY_PERSONA_AS_OF));
   current.profile = 'default';
+  current.queue.mockReset().mockResolvedValue(undefined);
   for (const key of Object.keys(localStorage)) if (key.startsWith('lemma.money.pending-change.')) localStorage.removeItem(key);
   const snapshot = moneyScreenFixture();
   current.api = createDemoMoneyApi({storage: {getItem: () => JSON.stringify({state: snapshot}), setItem: () => {}}});
@@ -138,4 +143,97 @@ it('retains the created pending replacement for a fresh review when its final ap
   expect(saved.completedCommands).toBe(2);
   expect(module.pendingMoneyEdit(saved)).toBeNull();
   expect(module.pendingReplacementId(saved)).toBe(commands[1].target.id);
+});
+
+it('cancels an offline Log before it reaches automatic sync, even after connectivity returns', async () => {
+  const account = (await current.api!.snapshot()).accounts[0];
+  const command = makeMoneyCommand('money_entries', 'create_manual', {accountId: account.id, valueOn: '2026-10-31',
+    amountMinor: -4225, currency: 'INR', merchantText: 'Evening canteen', noteText: 'Private backdated entry'});
+  const sent = vi.spyOn(current.api!, 'command');
+  const module = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await module.stageMoneyChange({kind: 'capture', delivery: 'outbox', commands: [command], refs: [`capture:${command.target.id}`],
+    message: 'Entry saved on this device.'});
+  expect(current.queue).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1000);
+  window.dispatchEvent(new Event('online'));
+  expect(await module.cancelPendingMoneyChange(row.id)).toBe(true);
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(current.queue).not.toHaveBeenCalled();
+  expect(sent).not.toHaveBeenCalled();
+  expect(localStorage.getItem(`lemma.money.pending-change.${row.id}`)).toBeNull();
+});
+
+it('recovers an offline capture after reload and releases its original operation only when Undo expires', async () => {
+  const account = (await current.api!.snapshot()).accounts[0];
+  const command = makeMoneyCommand('money_entries', 'create_manual', {accountId: account.id, valueOn: '2026-10-31',
+    amountMinor: -4225, currency: 'INR', merchantText: 'Evening canteen'});
+  const sent = vi.spyOn(current.api!, 'command');
+  const before = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await before.stageMoneyChange({kind: 'capture', delivery: 'outbox', commands: [command], refs: [`capture:${command.target.id}`],
+    message: 'Entry saved on this device.'});
+  vi.clearAllTimers(); vi.resetModules();
+  const after = await import('../../../src/features/money/pendingMoneyChanges');
+  vi.setSystemTime(row.deadline - 4000);
+  await after.recoverPendingMoneyChanges();
+  await vi.advanceTimersByTimeAsync(3999);
+  expect(current.queue).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(current.queue).toHaveBeenCalledExactlyOnceWith(command);
+  expect(sent).not.toHaveBeenCalled();
+  expect(localStorage.getItem(`lemma.money.pending-change.${row.id}`)).toBeNull();
+});
+
+it('refuses to queue review commands through the manual-entry outbox', async () => {
+  const proposal = (await current.api!.snapshot()).proposals[0];
+  const module = await import('../../../src/features/money/pendingMoneyChanges');
+  await expect(module.stageMoneyChange({kind: 'capture', delivery: 'outbox', refs: ['invalid'], message: 'Invalid',
+    commands: [makeMoneyCommand('money_proposals', 'approve', {}, proposal.id, proposal.version)]})).rejects.toThrow('cannot be saved offline');
+  expect(current.queue).not.toHaveBeenCalled();
+});
+
+it('stops a categorisation edit if its source watermark changed before the first decision', async () => {
+  const original = (await current.api!.snapshot()).proposals[0];
+  const sent = vi.spyOn(current.api!, 'command');
+  const module = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await module.stageMoneyChange({kind: 'review', refs: [`proposal:${original.id}:1`], message: 'Edited classification saved.',
+    proposalSourceHash: 'older-cash-and-classification-state',
+    commands: [makeMoneyCommand('money_proposals', 'reject', {}, original.id, original.version)]});
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(sent).not.toHaveBeenCalled();
+  expect(JSON.parse(localStorage.getItem(`lemma.money.pending-change.${row.id}`)!).status).toBe('conflict');
+  expect((await current.api!.snapshot()).proposals[0].status).toBe('pending');
+});
+
+it('retains a categorisation replacement for fresh review if its source changed during creation', async () => {
+  const snapshot = await current.api!.snapshot();
+  const original = snapshot.proposals[0];
+  const replacementId = crypto.randomUUID();
+  const commands = [makeMoneyCommand('money_proposals', 'reject', {}, original.id, original.version),
+    makeMoneyCommand('money_proposals', 'create', {kind: 'categorise', payload: {items: []}}, replacementId),
+    makeMoneyCommand('money_proposals', 'approve', {}, replacementId, 1)];
+  vi.spyOn(current.api!, 'snapshot').mockResolvedValueOnce(snapshot).mockResolvedValue({...snapshot,
+    proposals: [{...original, id: replacementId, snapshotHash: 'changed-during-create'}]});
+  const sent = vi.spyOn(current.api!, 'command').mockImplementation(async command => ({operationId: command.operationId,
+    status: 'applied', changed: [], actionNo: null, conflict: null}));
+  const module = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await module.stageMoneyChange({kind: 'review', refs: [`proposal:${original.id}:1`], message: 'Edited classification saved.',
+    proposalSourceHash: snapshot.watermark, commands});
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(sent.mock.calls.map(([command]) => command.operation)).toEqual(['reject', 'create']);
+  const saved = JSON.parse(localStorage.getItem(`lemma.money.pending-change.${row.id}`)!);
+  expect(saved.status).toBe('conflict');
+  expect(module.pendingReplacementId(saved)).toBe(replacementId);
+});
+
+it('clears decoded pending changes and timers at the account boundary', async () => {
+  const bill = (await current.api!.snapshot()).obligations[0];
+  const sent = vi.spyOn(current.api!, 'command');
+  const module = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await module.stageMoneyChange({kind: 'bill', refs: [`bill:${bill.id}:1`], message: 'Commitment saved.',
+    commands: [makeMoneyCommand('money_obligations', 'skip', {}, bill.id, bill.version)]});
+  (await import('../../../src/data/authBoundary')).publishAuth(null);
+  await vi.advanceTimersByTimeAsync(10000);
+  await module.sendPendingMoneyChange(row.id);
+  expect(sent).not.toHaveBeenCalled();
+  expect(localStorage.getItem(`lemma.money.pending-change.${row.id}`)).not.toBeNull();
 });

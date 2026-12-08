@@ -7,21 +7,24 @@ import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import { parseMoneyCapture } from '../../data/money/capture';
 import type { Entry, EntryPage, EntryQuery, EvidenceGrade, MoneyCommand, MoneyReceipt, MoneySnapshot } from '../../data/money/contract';
-import { canQueueMoneyCommand, discardMoneyCommand, moneyOutboxBinding, queueMoneyCommand } from '../../data/money/outbox';
+import { canQueueMoneyCommand, queueMoneyCommand } from '../../data/money/outbox';
 import { civilDate, makeMoneyCommand, merchantLookupName } from '../../data/money/value';
+import { isFlagOn } from '../../flags';
 import { Button, Field, Segmented, Sheet } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Chip, ListRow, Segmented as V8Segmented, Sheet as V8Sheet, type ListRowAction } from '../../ui/v8';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
-import { commandApplied, useMoneyAction, useMoneyNotice } from './actions';
+import { useMoneyAction, useMoneyNotice, useOptionalMoneySnackbar } from './actions';
 import { InsightReview, useInsightReview } from './InsightReview';
 import { OfflineEntries } from './OfflineEntries';
 import { formText, MoneyAmountField, MoneyChoice, MoneyDateChoices, MoneyTaskAction, SelectField, shiftMoneyDay, TextareaField, useMoneyCaptureDraft } from './forms';
 import { moneyClock, moneyDate, moneyText, moneyViewDate, parseRupees } from './format';
 import { ForecastCeiling } from './ForecastCeiling';
 import { monthRange } from './entryLedgerModel';
-import { readCompleteReviewClassification, replacementClassification } from './reviewClassification';
+import { editedSplitClassification, makeClassificationCommand, readCompleteReviewClassification, replacementClassification,
+  uncategorisedCategoryId, undoClassificationCommand } from './reviewClassification';
+import { announcePendingMoneyChange, pendingMoneyScope, stageMoneyChange } from './pendingMoneyChanges';
 
 export const categoryName = (snapshot: MoneySnapshot, id: string | null) => snapshot.categories.find(row => row.id === id)?.label ?? 'Uncategorised';
 export const kindNames: Record<Entry['kind'], string> = { expense: 'Spent', income: 'Received', transfer: 'Transfer', opening: 'Opening balance', reversal: 'Reversal' };
@@ -336,6 +339,7 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
   const action = useMoneyAction();
   const online = useOnline();
   const notify = useMoneyNotice();
+  const snackbar = useOptionalMoneySnackbar();
   const attempt = useRef<{ patch: string; command: MoneyCommand } | null>(null);
   const submitting = useRef(false);
   const sheetForm = useRef<HTMLFormElement>(null);
@@ -421,8 +425,10 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
       submitting.current = true;
       try {
         const classification = await readCompleteReviewClassification(replace);
+        if (generation !== authGeneration()) { submitting.current = false; return; }
+        const targetCategoryId = raw.categoryId ?? (classification.splits.length === 1 ? await uncategorisedCategoryId(snapshot.categories, kind) : null);
         retainedSplits = replacementClassification(classification, replace, { amountMinor: raw.amountMinor,
-          categoryId: raw.categoryId, ...(typedNote !== null ? {noteText: raw.noteText} : {}) });
+          categoryId: targetCategoryId, ...(typedNote !== null ? {noteText: raw.noteText} : {}) });
       } catch (error) {
         submitting.current = false;
         if (generation === authGeneration()) action.setError(error instanceof Error ? error.message : 'Could not load the complete entry.');
@@ -449,26 +455,17 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
       setSavingOffline(true);
       action.setError(null);
       try {
-        const binding = sheet ? moneyOutboxBinding() : null;
-        await queueMoneyCommand(command);
-        if (generation !== authGeneration()) return;
-        notify('Entry saved on this device. Review pending entries in Spend.', binding ? {
-          action: { label: 'Undo', onClick: async () => {
-            if (generation !== authGeneration() || moneyOutboxBinding() !== binding) return;
-            try {
-              await discardMoneyCommand(`${binding}:${command.operationId}`);
-              if (generation !== authGeneration() || !navigator.onLine) return;
-              // Replay can be in flight as connectivity returns. Use the original operation ID before reversing.
-              const receipt = await getMoneyApi().command(command);
-              if (generation !== authGeneration()) return;
-              const undo = commandApplied(receipt) && undoCreatedEntry(command, receipt);
-              if (!undo || !commandApplied(await getMoneyApi().command(undo))) throw new Error('Undo rejected');
-              if (generation === authGeneration()) await action.refresh();
-            } catch {
-              if (generation === authGeneration()) notify('Could not undo the entry', { tone: 'danger' });
-            }
-          } },
-        } : undefined);
+        if (sheet && snackbar) {
+          const message = 'Entry saved on this device.';
+          const staged = await stageMoneyChange({kind: 'capture', delivery: 'outbox', refs: [`capture:${command.target.id}`], commands: [command], message});
+          const current = () => generation === authGeneration() && pendingMoneyScope() === staged.scope;
+          if (!current()) return;
+          announcePendingMoneyChange(staged, snackbar.show, message, current);
+        } else {
+          await queueMoneyCommand(command);
+          if (generation !== authGeneration()) return;
+          notify('Entry saved on this device. Review pending entries in Spend.');
+        }
         showEntryMonth();
       } catch { if (generation === authGeneration()) action.setError('Could not queue this entry. Keep the details here and try again when connected.'); }
       finally { setSavingOffline(false); }
@@ -613,7 +610,7 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Save note</Button>
       </form>
     </Sheet>}
-    {editor === 'split' && <SplitEditor row={row} snapshot={snapshot} close={() => setEditor(null)}/>}
+    {editor === 'split' && <SplitEditor row={row} snapshot={snapshot} close={() => setEditor(null)} sheet={isFlagOn('v8Look')}/>}
     {editor === 'reverse' && <Sheet open title="Reverse this entry?" onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet" surfaceRole="S5">
       <form className="money-form" onSubmit={reverse}><p>The original and its reversal will both stay in your ledger.</p>
         <Field name="reasonText" label="Reason" autoFocus maxLength={600} required/>{action.error && <MoneyError>{action.error}</MoneyError>}
@@ -626,21 +623,45 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
 
 export function SplitEditor({ row, snapshot, close, sheet = false }: { row: Entry; snapshot: MoneySnapshot; close: () => void; sheet?: boolean }) {
   const nextId = useRef(row.splits.length + 2);
+  const submitting = useRef(false);
+  const [loading, setLoading] = useState(false);
   const [parts, setParts] = useState(() => row.splits.length > 1
     ? row.splits.map((split, id) => ({ ...split, id })) : [{ id: 0, categoryId: row.categoryId ?? '', amountMinor: 0 }, { id: 1, categoryId: '', amountMinor: 0 }]);
   const { hidden } = useMoneyPrivacy();
   const action = useMoneyAction();
   async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const fields = new FormData(event.currentTarget);
-    const amounts = parts.map(part => ({ categoryId: formText(fields, `category-${part.id}`), amountMinor: parseRupees(formText(fields, `amount-${part.id}`)) ?? 0 }));
+    event.preventDefault();
+    if (submitting.current || action.busy) return;
+    const fields = new FormData(event.currentTarget);
+    const amounts = parts.map(({id}) => ({id, categoryId: formText(fields, `category-${id}`), amountMinor: parseRupees(formText(fields, `amount-${id}`)) ?? 0}));
     if (amounts.some(split => !split.categoryId || split.amountMinor <= 0) || amounts.reduce((sum, split) => sum + split.amountMinor, 0) !== Math.abs(row.amountMinor)) {
       action.setError('Choose a category for each part and make the amounts equal the entry total.'); return;
     }
     const splits = amounts.map(split => ({ ...split, amountMinor: (row.amountMinor > 0 ? -1 : 1) * split.amountMinor }));
-    const result = await action.doCommand(updateCategory(row, { splits }), { label: 'Split saved', undo: receipt => restoreCategory(row, receipt) });
-    if (result) close();
+    if (sheet && snapshot.mode === 'live') {
+      const generation = authGeneration();
+      submitting.current = true;
+      setLoading(true);
+      action.setError(null);
+      try {
+        const original = await readCompleteReviewClassification(row);
+        if (generation !== authGeneration()) return;
+        const command = makeClassificationCommand(original, editedSplitClassification(original, row, splits));
+        const result = await action.doCommand(command, {label: 'Split saved', undo: receipt => undoClassificationCommand(original, receipt)});
+        if (result) close();
+      } catch (error) {
+        if (generation === authGeneration()) action.setError(error instanceof Error ? error.message : 'Could not load the complete entry.');
+      } finally {
+        submitting.current = false;
+        setLoading(false);
+      }
+    } else {
+      const result = await action.doCommand(updateCategory(row, {splits: splits.map(({categoryId, amountMinor}) => ({categoryId, amountMinor}))}),
+        {label: 'Split saved', undo: receipt => restoreCategory(row, receipt)});
+      if (result) close();
+    }
   }
-  function dismiss() { if (!action.busy) close(); }
+  function dismiss() { if (!submitting.current && !action.busy) close(); }
   const form = <form className="money-form" onSubmit={save}><p>Entry total <Amount minor={Math.abs(row.amountMinor)} detail/></p>{hidden && <ShowAmounts/>}
       {parts.map((part, index) => <div key={part.id} className="money-form-columns">
         <SelectField name={`category-${part.id}`} label={`Category ${index + 1}`} defaultValue={part.categoryId} required><option value="">Choose category</option>{snapshot.categories.map(category => <option key={category.id} value={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>
@@ -648,7 +669,7 @@ export function SplitEditor({ row, snapshot, close, sheet = false }: { row: Entr
         {parts.length > 2 && <Button variant="ghost" onClick={() => setParts(old => old.filter(item => item.id !== part.id))}>Remove part {index + 1}</Button>}
       </div>)}
       <Button onClick={() => { const part = { id: nextId.current++, categoryId: '', amountMinor: 0 }; setParts(old => [...old, part]); }} disabled={parts.length >= 50}>Add a split</Button>
-      {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Save split</Button>
+      {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={loading || action.busy}>Save split</Button>
     </form>;
   return sheet ? <V8Sheet open title="Split this entry" onClose={dismiss}>{form}</V8Sheet> :
     <Sheet open title="Split this entry" onClose={dismiss} className="money-sheet">{form}</Sheet>;

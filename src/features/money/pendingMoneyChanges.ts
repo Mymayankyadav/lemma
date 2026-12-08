@@ -1,22 +1,28 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { authGeneration } from '../../data/authBoundary';
+import { authGeneration, onAccountChange } from '../../data/authBoundary';
 import { getDemoProfile, getMode } from '../../data/mode';
 import { getMoneyApi } from '../../data/money';
 import type { MoneyCommand } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
-import { moneyOutboxBinding } from '../../data/money/outbox';
+import { canQueueMoneyCommand, moneyOutboxBinding, queueMoneyCommand } from '../../data/money/outbox';
 import { isFlagOn } from '../../flags';
 import type { SnackbarMessage } from '../../ui/v8/Snackbar';
 
 const prefix = 'lemma.money.pending-change.';
-const database = 'lemma-money-pending-changes';
+// Keep live intents inside the existing owner-deletion boundary. The outbox's
+// keys store is cleared, including every session, by permanent account deletion.
+// Its entries store stays exclusive to the existing manual-entry replay path.
+const database = 'lemma-money-outbox';
 export type PendingMoneyChange = {
-  id: string; scope: string; kind: 'review' | 'bill' | 'entry'; refs: string[];
+  id: string; scope: string; kind: 'review' | 'bill' | 'entry' | 'capture'; refs: string[];
   commands: MoneyCommand[]; deadline: number; message: string;
+  delivery?: 'outbox';
+  proposalSourceHash?: string;
   completedCommands?: number;
   status: 'waiting' | 'sending' | 'retry' | 'conflict';
 };
-type Sealed = { id: string; scope: string; key: CryptoKey; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
+type Key = { scope: string; key: CryptoKey };
+type Sealed = { id: string; scope: string; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
 const changes = new Map<string, PendingMoneyChange>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const listeners = new Set<() => void>();
@@ -25,6 +31,11 @@ let revision = 0;
 const emit = () => { revision++; listeners.forEach(listener => listener()); };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const snapshot = () => revision;
+
+onAccountChange(() => {
+  for (const timer of timers.values()) clearTimeout(timer);
+  timers.clear(); changes.clear(); loaded.clear(); emit();
+});
 
 export function pendingMoneyScope() {
   if (!isFlagOn('v8Look')) return null;
@@ -43,21 +54,51 @@ function completed(transaction: IDBTransaction): Promise<void> {
 }
 async function openDatabase() {
   const opening = indexedDB.open(database, 1);
-  opening.onupgradeneeded = () => { opening.result.createObjectStore('changes', { keyPath: 'id' }).createIndex('scope', 'scope'); };
+  opening.onupgradeneeded = () => {
+    opening.result.createObjectStore('keys', { keyPath: 'scope' });
+    opening.result.createObjectStore('entries', { keyPath: 'id' }).createIndex('scope', 'scope');
+  };
   return request(opening);
 }
-async function save(row: PendingMoneyChange) {
+const storageKey = (row: Pick<PendingMoneyChange, 'scope' | 'id'>) => `${row.scope}:pending:${row.id}`;
+
+async function save(row: PendingMoneyChange, create = false) {
   if (row.scope.startsWith('demo:')) { localStorage.setItem(prefix + row.id, JSON.stringify(row)); return; }
-  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(row.scope) }, key,
-    new TextEncoder().encode(JSON.stringify(row)));
+  const generation = authGeneration();
+  const current = () => row.scope === pendingMoneyScope() && generation === authGeneration();
   const db = await openDatabase();
   try {
-    const transaction = db.transaction('changes', 'readwrite');
+    if (!current()) throw new Error('Money account changed');
+    let saved = await request<Key | undefined>(db.transaction('keys').objectStore('keys').get(row.scope));
+    if (!saved && create) {
+      const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      if (!current()) throw new Error('Money account changed');
+      const store = db.transaction('keys', 'readwrite').objectStore('keys');
+      const done = completed(store.transaction);
+      // Match the outbox's serialized key creation, so neither path can replace
+      // the other path's non-extractable encryption key in another tab.
+      saved = await request<Key | undefined>(store.get(row.scope));
+      if (!saved && current()) {
+        saved = { scope: row.scope, key };
+        store.add(saved);
+      }
+      await done;
+    }
+    if (!saved || !current()) throw new Error('Money account changed');
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const scope = storageKey(row);
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(scope) }, saved.key,
+      new TextEncoder().encode(JSON.stringify(row)));
+    if (!current()) throw new Error('Money account changed');
+    const transaction = db.transaction('keys', 'readwrite');
     const done = completed(transaction);
-    transaction.objectStore('changes').put({ id: row.id, scope: row.scope, key, iv, data } satisfies Sealed);
+    const store = transaction.objectStore('keys');
+    const keyStillPresent = await request<Key | undefined>(store.get(row.scope));
+    const canSave = Boolean(keyStillPresent?.key) && current();
+    // An update must never recreate a journal after owner deletion removed its key.
+    if (canSave) store.put({ id: row.id, scope, iv, data } satisfies Sealed);
     await done;
+    if (!canSave || !current()) throw new Error('Money account changed');
   } finally { db.close(); }
 }
 async function read(scope: string): Promise<PendingMoneyChange[]> {
@@ -66,19 +107,24 @@ async function read(scope: string): Promise<PendingMoneyChange[]> {
   });
   const db = await openDatabase();
   try {
-    const rows = await request<Sealed[]>(db.transaction('changes').objectStore('changes').index('scope').getAll(scope));
+    const store = db.transaction('keys').objectStore('keys');
+    const [key, rows] = await Promise.all([
+      request<Key | undefined>(store.get(scope)),
+      request<Sealed[]>(store.getAll(IDBKeyRange.bound(`${scope}:pending:`, `${scope}:pending:\uffff`))),
+    ]);
+    if (!key) return [];
     return await Promise.all(rows.map(async row => JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({
-      name: 'AES-GCM', iv: row.iv, additionalData: new TextEncoder().encode(scope),
-    }, row.key, row.data))) as PendingMoneyChange));
+      name: 'AES-GCM', iv: row.iv, additionalData: new TextEncoder().encode(row.scope),
+    }, key.key, row.data))) as PendingMoneyChange));
   } finally { db.close(); }
 }
 async function erase(row: PendingMoneyChange) {
   if (row.scope.startsWith('demo:')) { localStorage.removeItem(prefix + row.id); return; }
   const db = await openDatabase();
   try {
-    const transaction = db.transaction('changes', 'readwrite');
+    const transaction = db.transaction('keys', 'readwrite');
     const done = completed(transaction);
-    transaction.objectStore('changes').delete(row.id);
+    transaction.objectStore('keys').delete(storageKey(row));
     await done;
   } finally { db.close(); }
 }
@@ -116,16 +162,19 @@ export function usePendingMoneyChanges() {
 }
 
 /** A terminal command is durably accepted on this device before its cancellable five-second window starts. */
-export async function stageMoneyChange(input: Pick<PendingMoneyChange, 'commands' | 'kind' | 'refs' | 'message'>) {
+export async function stageMoneyChange(input: Pick<PendingMoneyChange, 'commands' | 'kind' | 'refs' | 'message' | 'delivery' | 'proposalSourceHash'>) {
   const scope = pendingMoneyScope(), generation = authGeneration();
   if (!scope) throw new Error('Sign in to save this change');
+  if (!input.commands.length || input.kind === 'capture' && input.delivery !== 'outbox' || input.delivery === 'outbox' &&
+    (input.kind !== 'capture' || input.commands.length !== 1 || !input.commands.every(canQueueMoneyCommand)))
+    throw new Error('This change cannot be saved offline');
   await recoverPendingMoneyChanges();
   if (scope !== pendingMoneyScope() || generation !== authGeneration()) throw new Error('Money account changed');
   if ([...changes.values()].some(row => row.scope === scope && row.refs.some(ref => input.refs.includes(ref))))
     throw new Error('This item already has a pending change');
   if ([...changes.values()].filter(row => row.scope === scope).length >= 20) throw new Error('Finish pending changes first');
   const row: PendingMoneyChange = { ...input, id: input.commands[0].operationId, scope, deadline: Date.now() + 5_000, status: 'waiting' };
-  await save(row);
+  await save(row, true);
   if (scope !== pendingMoneyScope() || generation !== authGeneration()) throw new Error('Money account changed');
   changes.set(row.id, row);
   schedule(row);
@@ -176,14 +225,33 @@ export async function sendPendingMoneyChange(id: string) {
     for (let index = row.completedCommands ?? 0; index < row.commands.length; index++) {
       const command = row.commands[index];
       if (!current()) return;
-      const receipt = await api.command(command);
-      if (!current()) return;
-      if (receipt.status !== 'applied' && receipt.status !== 'replayed') {
-        row.status = 'conflict';
-        await save(row);
-        emit();
-        window.dispatchEvent(new Event('lemma:money-changed'));
-        return;
+      if (row.proposalSourceHash && (index === 0 || command.resource === 'money_proposals' && command.operation === 'approve')) {
+        const snapshot = await api.snapshot();
+        if (!current()) return;
+        const sourceHash = index === 0 ? snapshot.watermark : snapshot.proposals.find(value => value.id === command.target.id)?.snapshotHash;
+        if (sourceHash !== row.proposalSourceHash) {
+          row.status = 'conflict';
+          await save(row);
+          emit();
+          window.dispatchEvent(new Event('lemma:money-changed'));
+          return;
+        }
+      }
+      if (row.delivery === 'outbox') {
+        // Only release an offline capture to automatic sync after Undo expires.
+        // Cancelling during the window therefore never creates a ledger fact.
+        await queueMoneyCommand(command);
+        if (!current()) return;
+      } else {
+        const receipt = await api.command(command);
+        if (!current()) return;
+        if (receipt.status !== 'applied' && receipt.status !== 'replayed') {
+          row.status = 'conflict';
+          await save(row);
+          emit();
+          window.dispatchEvent(new Event('lemma:money-changed'));
+          return;
+        }
       }
       row.completedCommands = index + 1;
       await save(row);

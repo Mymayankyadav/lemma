@@ -260,6 +260,7 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
   const supplies = snapshot.supplies.filter(item => !item.archived);
   const items = supplies.filter(item => ['out', 'low'].includes(stockStatus(item)) && !list.some(row => row.supplyId === item.id))
     .sort((a, b) => Number(stockStatus(a) !== 'out') - Number(stockStatus(b) !== 'out')).slice(0, 10);
+  const verdict = shoppingVerdict();
   async function add(itemId: string, quantity: string) {
     if (!supplies.some(item => item.id === itemId) || !quantity || !Number.isFinite(Number(quantity)) || Number(quantity) <= 0) { action.setError('Choose a supply and a positive quantity.'); return; }
     const result = await action.doCommand(makeMoneyCommand('supply_list_items', 'add', { itemId, quantity }), { label: 'Added to shopping list' });
@@ -282,13 +283,13 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
             aria-label={`Mark ${row.title || item?.label || 'supply'} bought`}><Check aria-hidden="true"/>Bought</button>}
       </div>;
       return v8 ? <div key={row.id} className="money-verdict-item" role="group" aria-label={hidden ? 'Shopping item' : title}>
-        {content}<DecisionVerdictBanner value={shoppingVerdict(snapshot, title)} compact priceSlot="shopping-list"/>
+        {content}<DecisionVerdictBanner value={verdict} compact priceSlot="shopping-list"/>
       </div> : content;
     })}</div></MoneySection>}
     {items.length ? <MoneySection title="Suggested for your next shop"><div className="v7-card money-list">{items.map(item => {
       const row = <MoneyRow key={item.id} title={v8 ? <PrivateText>{item.label}</PrivateText> : item.label} leading={<ShoppingBasket/>}
         meta={statusLabels[stockStatus(item)]} onClick={() => void add(item.id, '1')} trailing={<span className="money-meta">Add to list</span>}/>;
-      return v8 ? <div key={item.id} className="money-verdict-item">{row}<DecisionVerdictBanner value={shoppingVerdict(snapshot, item.label)} compact priceSlot="shopping-list"/></div> : row;
+      return v8 ? <div key={item.id} className="money-verdict-item">{row}<DecisionVerdictBanner value={verdict} compact priceSlot="shopping-list"/></div> : row;
     })}</div></MoneySection>
       : !list.length && <MoneyEmpty title="Shopping list is clear">Supplies that are low or out appear here as suggestions.</MoneyEmpty>}
     {action.error && !adding && !editing && <MoneyError>{action.error}</MoneyError>}
@@ -301,7 +302,7 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
     </ShoppingSheet>}
     {editing && <ShoppingSheet open title={v8 ? <PrivateText>{editing.title || 'Shopping item'}</PrivateText> : editing.title || 'Shopping item'}
       onClose={() => { if (!action.busy) setEditing(null); }} {...sheetStyle}>
-      <div className="money-stack">{v8 && <DecisionVerdictBanner value={shoppingVerdict(snapshot, editing.title)} priceSlot="shopping-list"/>}
+      <div className="money-stack">{v8 && <DecisionVerdictBanner value={verdict} priceSlot="shopping-list"/>}
         {action.error && <MoneyError>{action.error}</MoneyError>}
         <div className="money-actions"><Button variant="primary" loading={action.busy} onClick={() => void update(editing, 'mark_bought')}>Mark bought</Button><Button disabled={action.busy} onClick={() => void update(editing, 'remove')}>Remove from list</Button></div>
       </div>

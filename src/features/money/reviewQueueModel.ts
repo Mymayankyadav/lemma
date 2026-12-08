@@ -86,6 +86,16 @@ export function suggestionPatch(item: MoneyReviewItem, snapshot: MoneySnapshot):
   }
 }
 
+function isPurchaseRule(row: MoneyProposal) {
+  return row.patch.resource === 'money_policies' || (!row.patch.resource && row.kind === 'rule');
+}
+
+export function reviewImpactNote(item: ReviewQueueItem) {
+  return item.type === 'proposal' && isPurchaseRule(item.row)
+    ? 'This rule applies when Lemma checks a purchase. The cash forecast uses your protected reserve setting.'
+    : null;
+}
+
 export function reviewImpact(snapshot: MoneySnapshot, item: ReviewQueueItem) {
   const safe = snapshot.safeToSpend;
   if (safe?.value == null || safe.grade === 'missing' || safe.grade === 'stale') return null;
@@ -94,11 +104,12 @@ export function reviewImpact(snapshot: MoneySnapshot, item: ReviewQueueItem) {
   if (item.type === 'suggestion' && item.row.kind === 'series_confirm') return null;
   if (item.type !== 'proposal') return safe.value;
   const { row } = item;
+  if (isPurchaseRule(row)) return safe.value;
   const patch = row.patch.patch ? reviewObject(row.patch.patch) : row.patch;
   const amount = reviewMinor(patch.amountMinor);
   if (row.patch.resource === 'money_reservations' && row.patch.operation === 'create' && amount != null && amount >= 0)
     return afterExpense(amount);
-  const reserve = reviewMinor(patch.reserveMinor ?? (patch.kind === 'reserve' ? patch.limitMinor : null));
+  const reserve = row.patch.resource === 'money_settings' && row.patch.operation === 'update' ? reviewMinor(patch.reserveMinor) : null;
   if (reserve != null && reserve >= 0) {
     const calculation = reserveDecision(snapshot, snapshot.settings.certainty, safe.value);
     if (calculation) return safeToSpend([calculation.decision.minimumMinor], reserve);
