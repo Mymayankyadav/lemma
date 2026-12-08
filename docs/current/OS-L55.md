@@ -1,8 +1,10 @@
 ## OS-L55 — Reader tools in the reading workspace
 
-Task: OS-L55 · Agent: chat-130885#jfzf
+Task: OS-L55 · Agent: codex-C-OS-L55-1
 
-Stacked on OS-L50, PR #2058, from `task/OS-L50-v8-foundation`.
+Built on OS-L50, then merged `origin/main` at its squash commit `6af24b09`
+after PR #2058 landed. The merge took the shipped foundation's versions of
+the conflicting shared components, styles and tests.
 
 ### What changed
 
@@ -30,7 +32,7 @@ MCP endpoint, Reader command contract or flag definition was added.
 | Marks | `tools/ReaderMarks.tsx`: four colours, passage quote, jump, card proposal, swipe or menu delete and shared Undo backed by the exact journal action. | `v8-tools.test.tsx`: colour filters, jump/card, deletion/Undo and failed-write rollback; existing Marks suites; fixture Marks capture. |
 | Find | `tools/ReaderSearch.tsx`: slim find bar, book/library scopes, count and previous/next. Session state survives cross-section navigation. Existing APIs expand indexed content into separate occurrences before a section is opened, retaining full-text and hidden-Markdown fallback excerpts. Native PDF matches are counted and highlighted individually; context pairs duplicate occurrences while retaining transcription-only matches. Generated result rows and excerpts carry Written by Claude. | `v8-tools.test.tsx`: scopes, counts, repeated matches, navigation, four distinct Topology matches across both representations and attribution; `original-search-api.test.ts`: unopened occurrences and indexed-context fallbacks; `pdf-search.test.ts`: native occurrences and partial transcription overlap; `v8-reading-workspace.test.tsx`: native/transcribed navigation and attributed excerpts at both widths. |
 | Original PDF | `read/ReadingView.tsx` and `useReaderPaneSync.ts`: a synchronized PDF pane beside the text at 900 px and wider; phone uses the existing Sheet. Both keep native text search and selection available. | `v8-reading-workspace.test.tsx`: mounted reading surface, synchronized scrolling, original-pane dismissal, native Find and scrolling the actual phone Sheet body; fixture Original PDF and Topology Find captures. |
-| Library and import | `library/V8Library.tsx`, `V8AddBook.tsx`: one primary action, per-row saved minutes left and layer chips, dock clearance, contextual row actions, upcoming plans, files/photos/arXiv/direct HTTPS entry. URL downloads use the browser's CORS policy, omit credentials/referrer and enforce the existing size limit, then enter the file import pipeline. | `v8-library.test.tsx`: real estimates, available layers, one primary, pending transcription, plans, removal/Undo and flag-off; `v8-library-url.test.ts`: URL validation/bounds; `v8-library.spec.ts`: populated/empty/import/pending captures and direct document import. |
+| Library and import | `library/V8Library.tsx`, `V8AddBook.tsx`: one primary action, per-row saved minutes left and layer chips, dock clearance, contextual row actions, upcoming plans, files/photos/arXiv/direct HTTPS entry. URL downloads use the browser's CORS policy, omit credentials/referrer and enforce the existing size limit, then enter the file import pipeline. Library search attributes generated layers and saved answers using the same rule as Reader Find. | `v8-library.test.tsx`: real estimates, available layers, one primary, pending transcription, plans, removal/Undo and flag-off; `v8-library-url.test.ts`: URL validation/bounds; `v8-library.spec.ts`: populated/empty/import/pending captures, search attribution and direct document import. |
 | Existing APIs; explicit owner action | Ask uses `usePassageAsk`/`readerApi`; Marks use the Reader command and journal Undo; Library uses existing file/arXiv/source/progress commands. Reading/display/selection and draft suggestions do not write an Ask turn. | New no-dispatch tests plus the existing Reader account, session, Ask, mark, import, source and plan suites. |
 
 ### Captures
@@ -38,39 +40,43 @@ MCP endpoint, Reader command contract or flag definition was added.
 `tests/e2e/reader/v8-reader.spec.ts` and `v8-library.spec.ts` attach named PNGs
 for 390×844 and 1180×820, day and night. The matrix covers Reader/reading,
 selection, Ask, answer, collapsed chrome, Contents, Marks, Find, display,
-Explained, previous/next section, original PDF, Library, empty Library, import
-and pending source preparation. Topology has dedicated previous/next section,
-Ask, returned answer, Contents, Marks and native PDF Find captures at both sizes
-and themes. Its Find flow also checks the visible transcribed-text result when
-the native PDF spells the term differently.
-Flag-off captures and behavior are included.
+Explained, previous/next section, original PDF, Library, empty Library, Library
+search, import and pending source preparation. Topology has dedicated
+previous/next section, Ask, returned answer, Contents, Marks and native PDF
+Find captures at both sizes and themes. Its Find flow also checks the visible
+transcribed-text result when the native PDF spells the term differently.
 
-Chromium is unavailable in this environment. Its Playwright download returned
-HTTP 403. Browser execution and visual comparison have not been claimed; the
-capture suites are committed for the fast gate to execute on the Ready head.
+Local Chromium produced 27 captures per v8 viewport and theme, plus five
+flag-off captures. The test report attaches the PNGs for comparison with the
+[v8 reference images](https://github.com/Mymayankyadav/lemma-control/tree/assets-v9/plan/v9/v8-reference/screens)
+and the [Reader review notes](https://github.com/Mymayankyadav/lemma-control/blob/main/plan/v9/reviews/reader.md).
 
 ### Tests run
 
-- Dependency installation succeeded with `npm ci --no-audit --no-fund`.
 - `npm run contracts:gen`: passed, with no generated changes.
 - `node scripts/ci/lint.mjs`: passed (3,281 files).
-- `npm test -- tests/unit/reader tests/unit/ui/v8- tests/unit/v8 --maxWorkers=2`:
-  889 tests passed in 73 files after the third review fixes, including existing
-  flag-off Reader suites and the shared foundation regressions.
+- `TZ=UTC LEMMA_PERF=off npm test -- tests/unit/reader tests/unit/ui/v8- tests/unit/v8 tests/unit/v7/v8- tests/unit/flags.test.ts --maxWorkers=1`:
+  957 tests passed in 77 files, including existing flag-off Reader suites and
+  shared foundation regressions.
 - `npm run typecheck`: passed.
-- `npm run build`: passed, including PWA release checks and asset lint
+- `npm run build` in the Playwright preview setup passed, including PWA release checks and asset lint
   (55 assets, Day/Night mark contrast).
-- Second-review focused regressions: 33 tests passed across the reading-entry,
-  original-search API and v8 reading-workspace files.
-- Playwright discovers 22 cases in the two new fixture suites, including both
-  Topology previous/next targets. Execution still requires Chromium in CI.
+- `npm run e2e -- tests/e2e/reader/v8-reader.spec.ts tests/e2e/reader/v8-library.spec.ts`:
+  all 22 cases passed across the matrix and targeted recheck using installed
+  Chromium. The wide-day Topology run initially timed out while the native PDF
+  was still rendering. All four Topology cases passed after the fixture waited
+  for the PDF page before checking the native highlight.
+- The 149 existing Reader browser cases passed on merge commit `bf59a582`
+  with `v8Look` off, including Library and Reader captures across viewport
+  and theme, the original Ask flow, and Crash plans.
+- `git diff --check origin/main...HEAD`: passed. All 55 paths match the spec's
+  scope.
 
 ### Self-review
 
-Three fresh subagents independently reviewed the full diff against `main` using
-`REVIEW.md`'s blocking list. None authored implementation code. The builder fixed
-each actionable finding with regression coverage, and stopped reviewing after
-the third round as required.
+Three fresh subagents reviewed the stacked implementation using
+`REVIEW.md`'s blocking list. The initial builder fixed each scoped finding
+with regression coverage.
 
 | Round | Reported | Resolution |
 | --- | --- | --- |
@@ -78,23 +84,27 @@ the third round as required.
 | 2 | Five scoped blockers | Fixed indexed search context, visible transcribed PDF results, chrome driven by PDF scrolling, Topology previous/next captures, and flag-off Ask alias routing. |
 | 3 | Three scoped blockers | Fixed partial native/transcribed Find overlap, attribution in Find results and answer excerpts, and chapter progress denominators. All 44 focused regression tests passed. No fourth review was started. |
 
-No scoped blocking finding remains open. The third-round fixes still require
-the normal external review; they have not been described as a fourth clean
-self-review.
+Two fresh reviewers checked the merged comparison against `main`. The first
+found missing attribution in Library text search. The fix shares Reader
+Find's attribution rule and has a Chromium regression for both generated
+layers and saved answers. The second found no blocking code issue. The
+browser fixtures now exercise the visible segmented controls, confirm the
+matched Explained passage, and wait for PDF rendering before asserting the
+native text highlight.
 
 ### Notes for Control
 
-- `Waiting for base: #2058`. No Ready comment or label while the base is open.
-  Once merged, fetch and merge `origin/main` (no rebase or force-push), resolve
-  conflicts, rerun the tests, push and post Ready.
+- The repository's `pr-gate` runs typecheck, lint, affected unit and Chromium
+  coverage, smoke e2e and SQL. The full Chromium suite runs on `main`.
+  The PR diff has zero workflow changes.
 - The referenced source-manager/source-reader screens belong to
   `src/features/project/SourcesPanel.tsx` and `SourceTranscriptionView.tsx`,
   outside OS-L55's scope. Their existing routes are
   retained; this PR implements the Reader-owned Library/import/preparation UI.
+- OS-L48's mini-browser PR #2056 is open. The external Look up link works
+  independently, and the toolbar has an `onLookUp` adapter for the opener.
 - Direct document URLs must be readable under the browser's cross-origin
   policy. Unsupported web-page links offer an actionable file-upload fallback.
 
-Nothing left in the authorized Reader implementation. Exact remaining gap:
-the named source-manager/source-reader targets need Control's scope decision.
-The Reader capture definitions are present; browser execution and visual
-comparison need CI. Ready is held for the stacked base.
+Nothing left in the Reader implementation. The project-owned source-manager
+and source-reader targets need a scope decision from Control.

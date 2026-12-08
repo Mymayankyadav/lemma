@@ -245,6 +245,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await page.getByRole('button', {name: 'Next match'}).click();
       const pdf = layout.name === 'phone' ? page.getByRole('dialog', {name: 'Original page', exact: true})
         : page.getByRole('complementary', {name: 'Original PDF beside the text'});
+      await expect(pdf.getByRole('img', {name: 'Original PDF page 2'})).toBeVisible({timeout: 15_000});
       await expect(pdf.locator('.textLayer[data-reader-search-match]')).toContainText('every open cover');
       await expect(page.getByRole('searchbox', {name: 'Find text'})).toHaveValue('every open cover');
       if (layout.name === 'wide') {
