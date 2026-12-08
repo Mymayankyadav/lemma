@@ -7,9 +7,16 @@ html[data-v8] body {
 
 html[data-v8] :is(.ground, [data-graph-sketch]) { display: none; }
 
-html[data-v8] :is(.v7-hero-specimen, .v7-starfield, .notebook-study-card)::before,
-html[data-v8] :is(.v7-ink-canvas, .local-pad-paper, .local-pad-ink, .v7-scratch .v7-ink-canvas, .tutor-equation-sheet, .cr-focus-wrap) {
+html[data-v8] :is(.v7-hero-specimen, .v7-starfield)::before,
+html[data-v8] :is(.v7-ink-canvas, .local-pad-paper, .local-pad-ink),
+html[data-v8][data-v6] .notebook-study-card::before,
+html[data-v8][data-v6] #cr-focus-overlay .cr-focus-wrap {
   background-image: none;
+}
+
+html[data-v8] .tutor-scratch-paper .v7-ink-canvas,
+html[data-v8] :is(.v7-scratch-sheet, .tutor-equation-sheet) {
+  background: var(--v8-card);
 }
 
 /* The retained review face paints its rule inline. */

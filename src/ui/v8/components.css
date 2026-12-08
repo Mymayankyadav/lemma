@@ -58,6 +58,10 @@
   box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--v8-ink) 12%, transparent);
 }
 
+:where(html[data-v8]) .v8-control:active:is([aria-pressed="true"], [aria-checked="true"], :has(> input:checked), .v8-action-button:not(.v8-primary)) {
+  color: var(--v8-ink);
+}
+
 :where(html[data-v8]) .v8-control:where(:focus-visible, :has(> input:focus-visible)) {
   outline: 2px solid var(--v8-focus);
   outline-offset: 2px;
@@ -96,6 +100,10 @@
 
 :where(html[data-v8]) :is(.v8-switch, .v8-checkbox, .v8-chip) {
   border-color: var(--v8-control);
+}
+
+:where(html[data-v8]) :is(.v8-checkbox, .v8-segment) {
+  position: relative;
 }
 
 :where(html[data-v8]) .v8-switch {
@@ -187,8 +195,9 @@
 :where(html[data-v8]) .v8-app-bar {
   box-sizing: border-box;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 0 4px;
   min-block-size: 56px;
   padding: 3px 4px;
   border-block-end: 1px solid var(--v8-border);
@@ -200,7 +209,8 @@
 }
 
 :where(html[data-v8]) .v8-app-bar-heading {
-  flex: 1;
+  box-sizing: border-box;
+  flex: 1 1 5rem;
   min-inline-size: 0;
   padding-inline: 4px;
 }
@@ -214,7 +224,7 @@
 
 :where(html[data-v8]) .v8-app-bar-title {
   margin: 0;
-  font: 650 1.125rem/1.2 var(--v8-sans);
+  font: 650 1rem/1.25 var(--v8-sans);
 }
 
 :where(html[data-v8]) .v8-app-bar-actions {
@@ -222,13 +232,11 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 4px;
+  margin-inline-start: auto;
 }
 
-:where(html[data-v8]) .v8-action-popover {
-  border: 1px solid var(--v8-border);
-  border-radius: var(--v8-radius);
-  background: var(--v8-overlay);
-  box-shadow: var(--v8-shadow);
+:where(html[data-v8]) .v8-app-bar-actions:empty {
+  display: none;
 }
 
 :where(html[data-v8]) .v8-action-menu {

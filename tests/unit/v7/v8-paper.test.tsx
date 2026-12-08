@@ -1,4 +1,4 @@
-import {act} from 'react';
+import {flushSync} from 'react-dom';
 import {createRoot} from 'react-dom/client';
 import {existsSync} from 'node:fs';
 import {afterEach,beforeEach,describe,expect,it} from 'vitest';
@@ -99,22 +99,22 @@ describe('v8 area grounds', () => {
     }
 
     try {
-      act(() => component.render(<Route path="/read" enabled={false}/>));
+      flushSync(() => component.render(<Route path="/read" enabled={false}/>));
       expect(root.dataset.v8Ground).toBeUndefined();
-      act(() => component.render(<Route path="/read" enabled/>));
+      flushSync(() => component.render(<Route path="/read" enabled/>));
       expect(root.dataset.v8Ground).toBe('fore-edge');
       for (const tone of ['light', 'dark']) for (const shape of ['wide', 'portrait']) {
         const path = `grounds/study/fore-edge/${shape}-${tone}.svg`;
         expect(root.style.getPropertyValue(`--v8-ground-${tone}-${shape}`)).toContain(path);
         expect(existsSync('public/' + path)).toBe(true);
       }
-      act(() => component.render(<Route path="/life/mail" enabled/>));
+      flushSync(() => component.render(<Route path="/life/mail" enabled/>));
       expect(root.dataset.v8Ground).toBe('counterprint');
-      act(() => component.render(<Route path="/life/mail" enabled={false}/>));
+      flushSync(() => component.render(<Route path="/life/mail" enabled={false}/>));
       expect(root.dataset.v8Ground).toBeUndefined();
       expect(root.style.getPropertyValue('--v8-ground-light-portrait')).toBe('');
     } finally {
-      act(() => component.unmount());
+      component.unmount();
     }
   });
 });
