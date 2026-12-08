@@ -1,0 +1,48 @@
+name: copy release key (one-off)
+# rules: Mayank, 8 Dec 2026. The private repository is on GitHub Free, so it cannot have protected environments,
+# and there is no PC for local signing (P7). The production signing key therefore moves from this repository's
+# secrets into lemma-android's `release` environment: public repositories get environment protection for free,
+# and that environment opens only for Owner-created `release-v*` tags with the Owner's approval.
+# One-off: the Owner dispatches it from main once lemma-android's `release` environment exists; Control deletes this
+# file in a later rules: PR. It never checks out code and never prints a secret value.
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: copy-release-key
+  cancel-in-progress: false
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/main' && github.actor == 'Mymayankyadav'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Copy the signing secrets into lemma-android's release environment
+        env:
+          GH_TOKEN: ${{ secrets.KEY_COPY_TOKEN }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'lemma' }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TARGET: Mymayankyadav/lemma-android
+        run: |
+          set -euo pipefail
+          for v in GH_TOKEN KEYSTORE STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::$v is empty"; exit 1; fi
+          done
+          printf '%s' "$KEYSTORE" | gh secret set ANDROID_KEYSTORE_BASE64 --env release --repo "$TARGET"
+          printf '%s' "$STORE_PASSWORD" | gh secret set ANDROID_KEYSTORE_PASSWORD --env release --repo "$TARGET"
+          printf '%s' "$KEY_ALIAS" | gh secret set ANDROID_KEY_ALIAS --env release --repo "$TARGET"
+          printf '%s' "$KEY_PASSWORD" | gh secret set ANDROID_KEY_PASSWORD --env release --repo "$TARGET"
+          gh secret list --env release --repo "$TARGET"
+      - name: Print the certificate fingerprint (public), for P2's same-key check
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'lemma' }}
+        run: |
+          set -euo pipefail
+          k="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$k"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$k"
+          keytool -list -v -keystore "$k" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" | grep -E '^\s*SHA256:'
