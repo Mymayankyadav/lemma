@@ -73,7 +73,8 @@ const mediaResultSchema: InputSchema = {...viewResultSchema,properties:{...viewR
     properties:{kind:{const:'media_info'},media:{type:'array',maxItems:50}}},
 }};
 const isMediaResult = (wire: unknown): wire is JsonObject => matchesInput(mediaResultSchema,wire) && isObject(wire) &&
-  isObject(wire.payload) && wire.outcome === 'done' && validMediaInfo({media:wire.payload.media});
+  isObject(wire.payload) && validMediaInfo({media:wire.payload.media}) &&
+  (wire.outcome === 'done' || Array.isArray(wire.payload.media) && wire.payload.media.length === 0);
 
 const safetyOutcomes = {
   filled: 'done', declined: 'refused', expired: 'refused',

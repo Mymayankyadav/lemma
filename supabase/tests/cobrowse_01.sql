@@ -512,4 +512,99 @@ begin
 end
 $$;
 
+do $$
+<<device_removal>>
+declare
+  owner_id uuid := life_test.id('other');
+  owner_session uuid := (select session_id from life_test.owners where id = owner_id);
+  phone uuid := gen_random_uuid();
+  browser uuid := gen_random_uuid();
+  pinned_id uuid := gen_random_uuid();
+  recent_id uuid := gen_random_uuid();
+  open_turn_id uuid := gen_random_uuid();
+  claimed_turn_id uuid := gen_random_uuid();
+  image_path text := owner_id::text || '/' || pinned_id::text;
+  chat jsonb := pg_temp.browser_chat(owner_id,'life.watch');
+  digest bytea := sha256('device retention fixture'::bytea);
+  phone_key text;
+  capture jsonb;
+  turn jsonb;
+  open_code text;
+  claimed_code text;
+begin
+  insert into public.app_devices(id,user_id,device_key,label,platform) values (phone,owner_id,'retention-test-phone','Test Android','android');
+  set local role authenticated;
+  perform life_test.claim('other');
+  phone_key := public.life_register_device_key(phone,'device','p256v1:AnIBi6AXVT9a23Ns84EzEcPBjrNtCEx4OYV7VAacb00M')->>'key_id';
+  reset role;
+  insert into storage.objects(bucket_id,name,created_at,metadata)
+    values ('owner-captures',image_path,clock_timestamp(),'{"size":125,"mimetype":"image/jpeg"}');
+  capture := jsonb_build_object('capture_id',pinned_id,'session_id',browser,'kind','area','tab_ref','retention-tab',
+    'url','https://example.test','title','Retention check','private',false,'created_at',lemma_life.cobrowse_wire_time(clock_timestamp()),
+    'expires_at',lemma_life.cobrowse_wire_time(clock_timestamp()+interval '24 hours'),
+    'image',jsonb_build_object('blob',image_path,'mime','image/jpeg','width',100,'height',100,'bytes',125,'redactions','[]'::jsonb));
+  turn := jsonb_build_object('turn_id',claimed_turn_id,'question','Keep this for audit','capture_ids',array[pinned_id,recent_id],
+    'url','','title','','sent_at',lemma_life.cobrowse_wire_time(clock_timestamp()));
+
+  set local role service_role;
+  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,browser,phone,0,null,phone_key,capture,digest)
+    and public.life_cobrowse_record_capture(owner_id,owner_session,browser,phone,0,null,phone_key,
+      (capture - 'image') || jsonb_build_object('capture_id',recent_id),digest),'the enrolled phone initially records both captures');
+  claimed_code := public.life_cobrowse_create_turn(owner_id,owner_session,browser,phone,0,null,phone_key,turn,digest)->>'code';
+  open_code := public.life_cobrowse_create_turn(owner_id,owner_session,browser,phone,0,null,phone_key,
+    turn || jsonb_build_object('turn_id',open_turn_id),digest)->>'code';
+  perform life_test.ok(open_code is not null
+    and pg_temp.cobrowse_read(owner_id,chat,'turn',jsonb_build_object('code',claimed_code))#>>'{value,turn,state}' = 'claimed'
+    and pg_temp.cobrowse_read(owner_id,chat,'capture',jsonb_build_object('capture_id',recent_id))#>>'{value,capture,capture_id}' = recent_id::text,
+    'an active key authorizes the hand-off claim and its capture read');
+  reset role;
+  update public.life_owner_captures c set pinned = true,created_at = c.created_at - interval '25 hours',
+    expires_at = c.expires_at - interval '25 hours' where c.id = pinned_id;
+  update storage.objects o set created_at = clock_timestamp()-interval '25 hours'
+    where (o.bucket_id,o.name) = ('owner-captures',image_path);
+
+  set local role authenticated;
+  perform life_test.claim('other');
+  perform public.life_revoke_device_keys(phone);
+  reset role;
+  set local role service_role;
+  perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,owner_session,browser,phone,0,null) is null
+    and pg_temp.cobrowse_read(owner_id,chat,'capture',jsonb_build_object('capture_id',recent_id))->>'code' = 'refused'
+    and pg_temp.cobrowse_read(owner_id,chat,'turn',jsonb_build_object('code',open_code))->>'code' = 'refused',
+    'a revoked key stops uploads, capture reads and new hand-off claims');
+  reset role;
+  delete from public.app_devices d where (d.user_id,d.id) = (owner_id,phone);
+  perform life_test.ok(not exists (select 1 from public.life_device_keys k where (k.user_id,k.app_device_id) = (owner_id,phone))
+    and exists (select 1 from storage.objects o where (o.bucket_id,o.name) = ('owner-captures',image_path)),
+    'device removal retires its keys and leaves existing captured bytes in Storage');
+
+  set local role authenticated;
+  perform life_test.claim('other');
+  perform life_test.ok((select count(*) from public.life_owner_captures c where c.id in (pinned_id,recent_id)) = 2
+    and exists (select 1 from public.browser_handoff_turns t where (t.id,t.state) = (open_turn_id,'open'))
+    and exists (select 1 from public.browser_handoff_turns t where (t.id,t.state) = (claimed_turn_id,'claimed')),
+    'the owner retains pinned and unexpired captures and both turn records after removing the phone');
+  reset role;
+  set local role service_role;
+  perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,owner_session,browser,phone,0,null) is null
+    and pg_temp.cobrowse_read(owner_id,chat,'capture',jsonb_build_object('capture_id',recent_id))->>'code' = 'refused'
+    and pg_temp.cobrowse_read(owner_id,chat,'turn',jsonb_build_object('code',open_code))->>'code' = 'refused',
+    'removing a device does not turn its retained capture and turn records into a connector grant');
+  reset role;
+  perform lemma_life.purge_cobrowse_rows(clock_timestamp()+interval '25 hours');
+  perform life_test.ok(exists (select 1 from public.life_owner_captures c where c.id = pinned_id)
+    and not exists (select 1 from public.life_owner_captures c where c.id = recent_id)
+    and (select t.state from public.browser_handoff_turns t where t.id = open_turn_id) = 'expired',
+    'normal capture and hand-off retention continues after device removal');
+
+  -- The disposable auth.sessions fixture does not cascade when a user is deleted.
+  delete from auth.sessions s where s.user_id = owner_id;
+  delete from auth.users u where u.id = owner_id;
+  perform life_test.ok(not exists (select 1 from public.life_owner_captures c where c.owner_id = device_removal.owner_id)
+    and not exists (select 1 from public.browser_handoff_turns t where t.owner_id = device_removal.owner_id)
+    and not exists (select 1 from lemma_life.cobrowse_upload_sessions s where s.owner_id = device_removal.owner_id),
+    'deleting the owning account still cascades the historical upload session and retained rows');
+end
+$$;
+
 rollback;

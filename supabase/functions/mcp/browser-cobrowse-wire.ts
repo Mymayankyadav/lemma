@@ -81,13 +81,21 @@ export function validHandoffUpload(wire: unknown): wire is HandoffUpload {
 }
 
 const linkLikeText = /\/\/|\b(?:www\.|https?:|ftp:|blob:|data:|javascript:)/iu;
-const relativePathText = /(?:^|[\s"'(<\[=:])(?:\.{0,2}[/\\][\p{L}\p{N}_%~-]|[\p{L}\p{N}._%~-]+[/\\][\p{L}\p{N}._%~-]+(?:[/\\][\p{L}\p{N}._%~-]+|[?#]\S))/u;
+const displayToken = /[^\s"'‘’“”<>()\[\]{}:,]+/gu;
+const relativePathText = /(?:[/\\][\p{L}\p{N}._%+~@-]|[\p{L}\p{N}._%+~@-][/\\])/u;
+const relativeQueryText = /\?[\p{L}\p{N}._%+~@$=&-]/u;
+const numericRatioText = /^\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)+[.;!?]?$/u;
 const mediaFilenameText = /[\p{L}\p{N}_%~-]\.(?:aac|ac3|aiff?|alac|amr|asf|avi|flac|flv|isml?|m2ts|m3u8?|m4[asv]|mjpeg|mjpg|mk[av]|mov|mp[234d]|mpe?g|oga|ogg|ogv|opus|srt|ts|vtt|wav|weba|webm|wm[av]|3g[2p])(?![\p{L}\p{N}_-])/iu;
 
 function containsMediaLink(label: string): boolean {
-  // Page-relative filenames and paths can point to a source without a scheme.
+  // A slash-separated token or a query can identify a source without a scheme.
+  // Keep numeric labels such as “Part 2/3” and spaced prose such as “Audio / video”.
   const text = label.replace(/%([0-9a-f]{2})/giu,(_encoded,hex) => String.fromCharCode(Number.parseInt(hex,16)));
-  return linkLikeText.test(text) || relativePathText.test(text) || mediaFilenameText.test(text);
+  if (linkLikeText.test(text) || mediaFilenameText.test(text)) return true;
+  for (const [token] of text.matchAll(displayToken)) {
+    if (relativeQueryText.test(token) || (relativePathText.test(token) && !numericRatioText.test(token))) return true;
+  }
+  return false;
 }
 
 // The only URL in media metadata identifies an explicit licence document or

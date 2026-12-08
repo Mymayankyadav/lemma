@@ -28,3 +28,25 @@ export function jpegWithoutScanData() {
   const dataStart = scan+2+jpeg.readUInt16BE(scan+2);
   return Buffer.concat([jpeg.subarray(0,dataStart),jpeg.subarray(-2)]);
 }
+
+function jpegWithoutSegments(...omit) {
+  const parts = [jpeg.subarray(0,2)];
+  for (let offset = 2; offset < jpeg.length;) {
+    const marker = jpeg[offset+1];
+    if (marker === 0xda) return Buffer.concat([...parts,jpeg.subarray(offset)]);
+    const end = offset+2+jpeg.readUInt16BE(offset+2);
+    if (!omit.includes(marker)) parts.push(jpeg.subarray(offset,end));
+    offset = end;
+  }
+  throw new Error('Fixture JPEG has no scan');
+}
+
+export function incompleteJpegs() {
+  const empty = jpegWithoutScanData();
+  return [
+    jpegWithoutSegments(0xdb), // Missing quantization tables.
+    jpegWithoutSegments(0xc4), // Missing Huffman tables.
+    jpegWithoutSegments(0xdb,0xc4),
+    Buffer.concat([empty.subarray(0,-2),Buffer.of(0),empty.subarray(-2)]),
+  ];
+}

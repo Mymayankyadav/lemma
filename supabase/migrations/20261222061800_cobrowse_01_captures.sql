@@ -2,7 +2,8 @@
 set search_path = lemma_life, pg_catalog;
 
 -- A signed handoff can originate on a phone without a Core browser session.
--- Bind that local session to its enrolled device and current Stop generation.
+-- Retain the accepted device and key IDs with the owner's upload history.
+-- Upload and release authorization check the current key independently.
 create table cobrowse_upload_sessions (
   owner_id uuid not null references auth.users(id) on delete cascade,
   session_id uuid not null,
@@ -10,11 +11,8 @@ create table cobrowse_upload_sessions (
   device_key_id uuid not null,
   generation bigint not null,
   last_sent_at timestamptz not null default clock_timestamp(),
-  primary key (owner_id,session_id),
-  foreign key (owner_id,device_id,device_key_id)
-    references public.life_device_keys(user_id,app_device_id,id) on delete cascade
+  primary key (owner_id,session_id)
 );
-create index cobrowse_upload_sessions_device on cobrowse_upload_sessions(owner_id,device_id,device_key_id);
 
 create table cobrowse_owner_secrets (
   owner_id uuid primary key references auth.users(id) on delete cascade,

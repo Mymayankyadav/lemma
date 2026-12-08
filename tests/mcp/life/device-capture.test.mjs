@@ -3,7 +3,7 @@ import {createHash,ECDH,generateKeyPairSync,sign} from 'node:crypto';
 import test from 'node:test';
 import {cleanExpiredCaptureObjects,storeSignedCobrowseUpload} from '../../../supabase/functions/mcp/life-device-cobrowse.ts';
 import {lifeOwner} from '../../../supabase/functions/mcp/life-owner.ts';
-import {owner,client,device,authSession,session,captureId,capturePath,textCapture,imageCapture,jpeg,jpegBase64,
+import {owner,client,device,authSession,session,captureId,capturePath,textCapture,imageCapture,incompleteJpegs,jpeg,jpegBase64,
   jpegWithoutScanData,oversizedFrame} from './cobrowse-fixture.mjs';
 
 const turnId = '50000000-0000-4000-8000-000000000005';
@@ -161,7 +161,11 @@ test('an immutable image retry commits only identical bytes and rejects forged d
   assert.deepEqual(await write(conflict.db,imageUpload),{status:409});
   assert.equal(conflict.calls.at(-1)[0],'download');
   const emptyScan = jpegWithoutScanData();
+  const incompleteImages = incompleteJpegs().map(bytes => ({
+    capture:{...imageCapture,image:{...imageCapture.image,bytes:bytes.length}},image_base64:bytes.toString('base64'),
+  }));
   for (const change of [
+    ...incompleteImages,
     {capture:{...imageCapture,image:{...imageCapture.image,blob:client+'/'+captureId}}},
     {capture:{...imageCapture,image:{...imageCapture.image,mime:'image/png'}}},
     {capture:{...imageCapture,image:{...imageCapture.image,width:1601}}},

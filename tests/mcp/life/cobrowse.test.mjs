@@ -11,7 +11,7 @@ import {matchesCaptureJpeg,readCobrowse} from '../../../supabase/functions/mcp/l
 import {verifyPhoneResult} from '../../../supabase/functions/mcp/life-device-result.ts';
 import {serveLife} from '../../../supabase/functions/mcp/life-profile.ts';
 import {signDeviceResults} from './browser-approval-fixture.mjs';
-import {owner,client,device,authSession,session,captureId,capturePath,textCapture,imageCapture,jpeg,jpegBase64,
+import {owner,client,device,authSession,session,captureId,capturePath,textCapture,imageCapture,incompleteJpegs,jpeg,jpegBase64,
   jpegWithoutScanData,oversizedFrame} from './cobrowse-fixture.mjs';
 
 const resource = 'https://example.invalid/functions/v1/mcp/life';
@@ -208,6 +208,11 @@ test('capture rejects unsafe outlines, alternate storage keys and inconsistent J
   assert.equal(await failRead(emptyScanCapture,emptyScan),-32603);
   const restartWithoutData = Buffer.concat([emptyScan.subarray(0,-2),Buffer.of(0xff,0xd0),emptyScan.subarray(-2)]);
   assert.equal(matchesCaptureJpeg(restartWithoutData,{...imageCapture.image,bytes:restartWithoutData.length}),false);
+  for (const bytes of incompleteJpegs()) {
+    const capture = {...imageCapture,image:{...imageCapture.image,bytes:bytes.length}};
+    assert.equal(matchesCaptureJpeg(bytes,capture.image),false);
+    assert.equal(await failRead(capture,bytes),-32603);
+  }
 });
 
 const baseCommand = {...commands.valid.find(command => command.kind === 'act'),session_id:session,
@@ -283,8 +288,15 @@ test('media metadata follows signed validation and the audited relay without dir
   for (const invalid of mediaFixtures.invalid) assert.equal(validMediaInfo(invalid),false);
   const directURL = 'https://media.example.invalid/file.mp4';
   const [mediaItem] = media.media;
-  assert.equal(validMediaInfo({media:[{...mediaItem,title:'Audio/video lesson 1/2'}]}),true);
+  assert.equal(validMediaInfo({media:[{...mediaItem,title:'Audio / video lesson 1/2',
+    licence:{kind:'cc',label:'CC BY 4.0'},site_download_links:[{element_id:'pm:download',text:'Want a copy? Download the MP4.'}]}]}),true);
+  const relativeLinks = ['media/lecture','media%2Flecture','play?lesson=42','?lesson=42','play%3Flesson%3D42','play?autoplay'];
   for (const item of [
+    ...relativeLinks.flatMap(label => [
+      {...mediaItem,title:'Play '+label},
+      {...mediaItem,licence:{...mediaItem.licence,label}},
+      {...mediaItem,site_download_links:[{element_id:'pm:download',text:label}]},
+    ]),
     {...mediaItem,title:directURL},
     {...mediaItem,licence:{...mediaItem.licence,url:directURL}},
     {...mediaItem,site_download_links:[{element_id:'pm:download',text:directURL}]},

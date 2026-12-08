@@ -1,4 +1,5 @@
 import type {OwnerCaptureImageV2} from '../../../src/contracts/index.ts';
+import {completeCaptureJpeg} from './browser-capture-jpeg.ts';
 import {validCobrowseTimestamp,validHandoffTurn,validOwnerCapture} from './browser-cobrowse-wire.ts';
 import {lifeCallerArgs,lifeOutcome,lifeRpc,type LifeDatabase} from './life-gateway.ts';
 import type {LifeCallResult,OAuthCaller} from './life-profile.ts';
@@ -31,60 +32,12 @@ export function isStoredCobrowseRead(op: unknown): op is 'capture' | 'captures' 
   return op === 'capture' || op === 'captures' || op === 'turn';
 }
 
-/** Check the actual frame dimensions and segment boundaries before release or storage. */
+/** Validate the bounded phone-encoded image before release or storage. */
 export function matchesCaptureJpeg(bytes: Uint8Array, image: OwnerCaptureImageV2): boolean {
-  if (image.mime !== 'image/jpeg' || bytes.length !== image.bytes || bytes.length > captureImageLimit ||
-      bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
-  let offset = 2;
-  let frame = false;
-  let scanning = false;
-  let seenScan = false;
-  let scanData = false;
-  while (offset < bytes.length) {
-    if (scanning) {
-      const nextMarker = bytes.indexOf(0xff,offset);
-      if (nextMarker === -1) return false;
-      if (nextMarker > offset) scanData = true;
-      offset = nextMarker;
-    }
-    if (bytes[offset++] !== 0xff) return false;
-    while (bytes[offset] === 0xff) offset++;
-    const marker = bytes[offset++];
-    if (scanning) {
-      if (marker === 0) {
-        scanData = true; // FF 00 encodes an FF data byte.
-        continue;
-      }
-      if (!scanData) return false;
-      if (marker >= 0xd0 && marker <= 0xd7) {
-        scanData = false;
-        continue;
-      }
-      scanning = false;
-    }
-    if (marker === 0xd9) return frame && seenScan && offset === bytes.length;
-    // APP1 holds Exif/XMP. Phone captures are re-encoded without them.
-    if (marker < 0xc0 || marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) ||
-        marker === 0xe1 || marker === 0xfe || offset+2 > bytes.length) return false;
-    const size = bytes[offset]*256+bytes[offset+1];
-    if (size < 2 || offset+size > bytes.length) return false;
-    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4) {
-      if (frame || marker > 0xc2 || size < 11 || bytes[offset+2] !== 8) return false;
-      const height = bytes[offset+3]*256+bytes[offset+4];
-      const width = bytes[offset+5]*256+bytes[offset+6];
-      const components = bytes[offset+7];
-      if (width < 1 || height < 1 || width > captureSideLimit || height > captureSideLimit ||
-          width !== image.width || height !== image.height || size !== 8+3*components) return false;
-      frame = true;
-    } else if (marker === 0xda) {
-      if (!frame || size < 8 || size !== 6+2*bytes[offset+2]) return false;
-      scanning = true;
-      seenScan = true;
-      scanData = false;
-    } else if (marker === 0xdc) return false; // DNL can redefine a frame's height.
-    offset += size;
-  }
-  return false;
+  const {mime,bytes:declaredBytes,width,height} = image;
+  return mime === 'image/jpeg' && bytes.length === declaredBytes && bytes.length <= captureImageLimit &&
+    Number.isSafeInteger(width) && Number.isSafeInteger(height) && width >= 1 && height >= 1 &&
+    width <= captureSideLimit && height <= captureSideLimit && completeCaptureJpeg(bytes,width,height);
 }
 
 function encodeBase64(bytes: Uint8Array): string {
