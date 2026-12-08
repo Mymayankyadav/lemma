@@ -3,7 +3,10 @@
  * alarms (Reminders), Study mode and the device calendar (Planning). They are device-local, never synced, and every
  * one is opt-in and off by default (Owner decision D13). AW3 adds "About this app" (Data and account).
  */
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {useQuery} from '@tanstack/react-query';
+import {useLocation} from 'react-router';
+import {authGeneration,onAccountChange} from '../../../data/authBoundary';
 import {useDevicePrefValue} from '../../../platform/useDevicePref';
 import {Sheet} from '../../../ui/v7/components';
 import {useToast} from '../../../ui/Toast';
@@ -14,7 +17,7 @@ import {readDevicePref,releaseLinks,writeDevicePref} from '../../../platform/dev
 import {requestNotificationPermission} from '../../../platform/permissions';
 import {studyModeOnReturn} from '../../../platform/studyMode';
 import {isFlagOn} from '../../../flags';
-import {useSnackbar} from '../../../ui/v8';
+import {Banner,Skeleton,useSnackbar} from '../../../ui/v8';
 import {SettingLink,SettingSwitch,SettingsGroup} from '../v8/SettingControls';
 import {settingsValuesEqual,SettingsSaveError,useSettingsAutoSave} from '../v8/useSettingsAutoSave';
 
@@ -30,6 +33,16 @@ function useStatus<T>(read:()=>Promise<T>):[T|null,()=>void]{
  return [value,refresh];
 }
 const permissionWord=(value:PermissionWord|undefined)=>value==='granted'?'Allowed':value==='denied'?'Off':'Not asked yet';
+
+export const busyCalendarSettingPrefix='busy-calendar-';
+export const deviceCalendarLabel=(item:DeviceCalendar)=>item.name+(item.account&&item.account!==item.name?' · '+item.account:'');
+
+export function busyCalendarsQuery(generation:number){
+ return {queryKey:['settings-busy-calendars',generation] as const,networkMode:'always' as const,queryFn:async()=>{
+  const {calendars}=await (await platformPort.native()).calendarList();
+  return Array.isArray(calendars)?calendars:[];
+ }};
+}
 
 export function PhoneReminders({remindersEnabled=true}:{remindersEnabled?:boolean}={}){
  return isFlagOn('v8Look')?<V8PhoneReminders remindersEnabled={remindersEnabled}/>:<LegacyPhoneReminders/>;
@@ -130,10 +143,13 @@ function V8PhoneReminders({remindersEnabled}:{remindersEnabled:boolean}){
 
 function V8PhonePlanning(){
  const snackbar=useSnackbar();
+ const location=useLocation();
+ const target=new URLSearchParams(location.search).get('setting');
+ const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration);
  const readMode=useCallback(async()=>(await platformPort.native()).studyModeStatus(),[]);
  const readCalendar=useCallback(async()=>(await platformPort.native()).calendarStatus(),[]);
  const [mode,refreshMode]=useStatus(readMode),[calendar,refreshCalendar]=useStatus(readCalendar);
- const [picking,setPicking]=useState<DeviceCalendar[]|null>(null);
+ const [picking,setPicking]=useState(false);
  const modeEdit=useSettingsAutoSave({value:!!mode?.enabled&&mode.access,persist:async enabled=>{
   const native=await platformPort.native();
   await native.studyModeSetEnabled({enabled});
@@ -158,6 +174,10 @@ function V8PhonePlanning(){
   writeDevicePref('busyCalendars',next);
   if(!settingsValuesEqual(readDevicePref<string[]>('busyCalendars',[]),next))throw new Error('Calendar preference was not saved');
  }});
+ const calendars=useQuery({...busyCalendarsQuery(generation),enabled:syncEdit.value&&picking});
+ useEffect(()=>{
+  if(target?.startsWith(busyCalendarSettingPrefix))setPicking(true);
+ },[location.key,target]);
  useEffect(()=>{
   const step=studyModeOnReturn(readDevicePref<number|null>('studyModeRequestedAt',null),mode,Date.now());
   if(step==='forget'||step==='enable')writeDevicePref('studyModeRequestedAt',null);
@@ -171,21 +191,19 @@ function V8PhonePlanning(){
    snackbar.show({message:'Allow Lemma under Do Not Disturb access, then return to turn on Study mode.'});
   }catch{writeDevicePref('studyModeRequestedAt',null);snackbar.show({message:'Could not open Android Study mode settings.'});}
  }
- async function toggleCalendars(){
-  if(picking){setPicking(null);return;}
-  try{
-   const {calendars}=await (await platformPort.native()).calendarList();setPicking(Array.isArray(calendars)?calendars:[]);
-  }catch{snackbar.show({message:'Could not read calendars on this phone.'});}
- }
  return <SettingsGroup title="On this phone">
   <SettingSwitch id="study-mode" label="Study mode during focus" checked={modeEdit.value} disabled={!mode} onChange={on=>void toggleStudyMode(on)}/>
   <SettingSwitch id="calendar-sync" label="Show time blocks in this phone’s calendar" checked={syncEdit.value} onChange={on=>void syncEdit.save(on)}/>
   {syncEdit.value&&<>
    <SettingLink id="busy-calendars" label="Avoid busy times from" value={busyEdit.value.length?`${busyEdit.value.length} ${busyEdit.value.length===1?'calendar':'calendars'}`:'None'}
-    onOpen={()=>void toggleCalendars()}/>
-   {picking&&(picking.length?picking.map(item=><SettingSwitch key={item.id} label={item.name+(item.account&&item.account!==item.name?' · '+item.account:'')}
-    checked={busyEdit.value.includes(item.id)} onChange={on=>void busyEdit.save(current=>on?[...new Set([...current,item.id])]:current.filter(id=>id!==item.id))}/>):
-    <p className="v8-settings-note">No other calendars on this phone.</p>)}
+    onOpen={()=>setPicking(open=>!open)}/>
+   {picking&&<>
+    {calendars.isPending&&<Skeleton label="Loading calendars" rows={1}/>}
+    {calendars.isError&&<Banner kind="error" title="Could not read calendars on this phone" onRetry={()=>void calendars.refetch()}/>}
+    {calendars.data?.map(item=><SettingSwitch key={item.id} id={busyCalendarSettingPrefix+item.id} label={deviceCalendarLabel(item)}
+     checked={busyEdit.value.includes(item.id)} onChange={on=>void busyEdit.save(current=>on?[...new Set([...current,item.id])]:current.filter(id=>id!==item.id))}/>)}
+    {calendars.isSuccess&&!calendars.data.length&&<p className="v8-settings-note">No other calendars on this phone.</p>}
+   </>}
   </>}
  </SettingsGroup>;
 }

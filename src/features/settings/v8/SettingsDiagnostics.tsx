@@ -1,4 +1,4 @@
-import {Link} from 'react-router';
+import {Link, useLocation} from 'react-router';
 import {reliabilityBins} from '../../../../supabase/functions/_shared/adaptive/diagnostics';
 import {ATLAS_DEFAULTS, type AtlasSettings} from '../../../../supabase/functions/_shared/adaptive/policy';
 import {useAgenda} from '../../../data/adaptive/agenda-api';
@@ -43,6 +43,8 @@ function AtlasTuning({settings}: {settings: AtlasSettings}) {
 }
 
 export function SettingsDiagnostics() {
+  const location = useLocation();
+  const showDiagnosticKey = new URLSearchParams(location.search).get('setting') === 'diagnostic-key';
   const agenda = useAgenda().query.data;
   const decision = agenda?.decision;
   const atlas = useAtlasModel().data;
@@ -84,7 +86,7 @@ export function SettingsDiagnostics() {
             })}
           </tr>)}</tbody></table></div>
         </Disclosure>
-        <Disclosure label="Model health">
+        <Disclosure key={showDiagnosticKey ? location.key : 'model-health'} label="Model health" defaultOpen={showDiagnosticKey}>
           {atlas?.health.length ? <ul>{atlas.health.map(item => <li key={item.stream}>
             <strong>{item.stream}</strong> · {item.n} observations · {item.status}
             {item.n >= 50 && <>

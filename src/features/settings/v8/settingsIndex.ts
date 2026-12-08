@@ -8,6 +8,7 @@ import type {AtlasSettings} from '../../../../supabase/functions/_shared/adaptiv
 import {requestedAlgorithm} from '../../../../supabase/functions/_shared/agenda/contract';
 import {cardModes} from '../../../data/exam/contract';
 import {formatDateTime, formatDuration} from '../../../lib/format';
+import type {DeviceCalendar} from '../../../platform/bridge';
 import {colourThemes} from '../../../styles/colourThemes';
 import type {useTutorInputPreferences} from '../../tutor/input/inputPreferences';
 import type {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
@@ -16,6 +17,7 @@ import {browserFillSettings, passwordFillSitePrefix, passwordFillSites} from '..
 import type {RuleSnapshot} from '../../security/rules/model';
 import {scopedTutorGrantSettingId, type ScopedTutorGrant} from '../../security/tutorGrants';
 import {REMINDER_KINDS, reminderKindRows} from '../v7/reminderKinds';
+import {busyCalendarSettingPrefix, deviceCalendarLabel} from '../v7/PhoneSettings';
 import type {appearanceEffects} from './Appearance';
 import {activeColourTheme, colourThemeName, themeModeLabels, type resolveAppearancePreferences} from './appearancePreferences';
 import {captureTokenExpiry, captureTokenSettingId, captureTokenState, type CaptureTokenMetadata} from './captureTokenMetadata';
@@ -91,7 +93,7 @@ export type SettingsIndexContext = {
   native: boolean;
   allowSecurityRecordNames?: boolean;
   moneyChat?: boolean;
-  nativePlanning?: {studyMode?: boolean; calendarSync: boolean; busyCalendars: number};
+  nativePlanning?: {studyMode?: boolean; calendarSync: boolean; busyCalendars: readonly string[]; calendars?: readonly DeviceCalendar[]};
   serverReminders: boolean;
   appearance: ReturnType<typeof resolveAppearancePreferences>;
   effects: ReturnType<typeof appearanceEffects>;
@@ -251,7 +253,9 @@ function studyRows({settings, activities}: SettingsIndexContext) {
 
 function planningRows(ctx: SettingsIndexContext) {
   const {settings, goals, weeklyCapacity, agenda, exam, native} = ctx;
+  const archived = goals?.filter(goal => goal.archivedAt) ?? [];
   const phone = ctx.nativePlanning;
+  const busyCalendarCount = phone?.busyCalendars.length ?? 0;
   const planning = settings?.planning;
   const row = (id: string, label: string, synonyms: string, value?: string, group?: string, params?: Record<string, string>) =>
     setting('planning', id, label, synonyms, {group, params, value});
@@ -280,8 +284,10 @@ function planningRows(ctx: SettingsIndexContext) {
     ...(native ? [
       row('study-mode', 'Study mode during focus', 'Android Do Not Disturb native phone', switchValue(phone?.studyMode), 'On this phone'),
       row('calendar-sync', 'Show time blocks in this phone’s calendar', 'Android sync device events', switchValue(phone?.calendarSync), 'On this phone'),
-      ...(phone?.calendarSync ? [row('busy-calendars', 'Avoid busy times from', 'Android busy calendar block scheduling', phone.busyCalendars
-        ? `${phone.busyCalendars} ${phone.busyCalendars === 1 ? 'calendar' : 'calendars'}` : 'None', 'On this phone')] : []),
+      ...(phone?.calendarSync ? [row('busy-calendars', 'Avoid busy times from', 'Android busy calendar block scheduling', busyCalendarCount
+        ? `${busyCalendarCount} ${busyCalendarCount === 1 ? 'calendar' : 'calendars'}` : 'None', 'On this phone'),
+        ...(phone.calendars ?? []).map(calendar => row(busyCalendarSettingPrefix + calendar.id, deviceCalendarLabel(calendar),
+          'Android busy calendar scheduling avoid events', switchValue(phone.busyCalendars.includes(calendar.id)), 'On this phone › Avoid busy times from'))] : []),
     ] : []),
     row('study-goals', 'Goals', 'study goals progress target weekly monthly', goals ? `${goals.filter(goal => !goal.archivedAt).length} active` : undefined),
     row('add-goal', 'Add a goal', 'create new target study goal', undefined, 'Goals'),
@@ -291,8 +297,9 @@ function planningRows(ctx: SettingsIndexContext) {
       const params = {goal: goal.id};
       const subject = ctx.subjects?.find(row => row.id === goal.subjectId)?.name;
       return [
-        setting('planning', `goal-${goal.id}`, `${period} goal`, 'target edit study goal',
+        setting('planning', `goal-${goal.id}`, `${period} goal`, `target edit study goal ${goal.startDate}`,
           {group: 'Goals', params, anchor: 'goal-target', value: `${duration(goal.targetMinutes)} · ${subject ?? 'All subjects'}`}),
+        row(`goal-archive-${goal.id}`, `Archive goal ${goal.startDate}`, 'remove active study goal', duration(goal.targetMinutes), 'Goals'),
         setting('planning', `goal-period-${goal.id}`, 'Goal period', 'weekly monthly custom repeat', {group, params, anchor: 'goal-period', value: period}),
         setting('planning', `goal-target-${goal.id}`, 'Focus target', 'study minutes hours goal length', {group, params, anchor: 'goal-target', value: duration(goal.targetMinutes)}),
         ...(!goal.projectId ? [setting('planning', `goal-subject-${goal.id}`, 'Subject', 'study goal scope all subjects', {group, params, anchor: 'goal-subject', value: subject ?? 'All subjects'})] : []),
@@ -300,7 +307,9 @@ function planningRows(ctx: SettingsIndexContext) {
           'goal dates custom start end', {group, params, anchor: `goal-${label.toLowerCase()}`, value: i === 0 ? goal.startDate : goal.endDate})) : []),
       ];
     }),
-    ...(goals?.some(goal => goal.archivedAt) ? [row('archived-goals', 'Archived goals', 'restore old study goal', undefined, 'Goals')] : []),
+    ...(archived.length ? [row('archived-goals', 'Archived goals', 'restore old study goal', `${archived.length} archived`, 'Goals'),
+      ...archived.map(goal => row(`goal-restore-${goal.id}`, `Restore goal ${goal.startDate}`, 'unarchive past study target',
+        `${duration(goal.targetMinutes)} · Archived`, 'Goals › Archived goals'))] : []),
   ];
 }
 
@@ -375,6 +384,8 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
   const mayReadRecords = allowSecurityRecordNames ?? !native;
   const fill = security?.browserRules?.browserSafety;
   const fillSites = fill ? passwordFillSites(security?.browserRules) : [];
+  const deviceProtection = native ? 'screen lock' : 'passkey';
+  const connectionActions = {active: 'revoke', suspended: 'resume revoke', revoked: ''};
   const browserRow = (id: string, label: string, synonyms: string, value?: string) =>
     setting('security', id, label, synonyms, {params: {view: 'browser-safety'}, group: 'Browser safety', value});
   return [
@@ -389,7 +400,7 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     row('replace-connector-address', 'Replace address', 'revoke Tutor rotate new connector secret', 'connections'),
     row('site-access', 'Sites Claude may use', 'website permissions domains AI idle lookup grants', 'sites', security?.sites, disabledLifeAnchor),
     row('devices', 'Devices', 'phone registered paired device sessions', 'devices', security?.devices, disabledLifeAnchor),
-    row('passkeys', 'Passkeys', 'PIN screen lock fingerprint biometric authentication', 'passkeys', security?.passkeys),
+    row('passkeys', 'Passkeys', `set up ${deviceProtection} remove ${deviceProtection} PIN screen lock fingerprint biometric authentication`, 'passkeys', security?.passkeys),
     row('blocked-for-ai', 'Blocked for AI', 'password codes PIN cards sensitive payments excluded', 'blocked'),
     ...(moneyChat ? [row('money-chat-grants', 'Money chat grants', 'money AI chat permissions scopes expiry disconnect', 'connections')] : []),
     ...(life ? [
@@ -405,17 +416,18 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     ] : []),
     // Android search can index exact records only while it holds an acknowledged secure-window lease.
     ...(life && mayReadRecords ? [
-      ...(security?.snapshot?.connections ?? []).map(connection => row(`connection-${connection.id}`, connection.label, 'chat connection grant AI access',
+      ...(security?.snapshot?.connections ?? []).map(connection => row(`connection-${connection.id}`, connection.label,
+        `chat connection grant AI access ${connectionActions[connection.state]}`,
         'connections', connection.state === 'active' ? 'Active' : connection.state === 'suspended' ? 'Suspended' : 'Revoked')),
       ...(security?.snapshot?.phones ?? []).map(phone => row(`security-device-${phone.id}`, phone.label, 'Android phone registered device',
         'devices', phone.revokedAt ? 'Revoked' : phone.reachable ? 'Reachable' : 'No recent activity')),
-      ...(security?.siteRows ?? []).map(site => row(`site-access-${site.origin}`, site.origin, 'Claude site access visited domain rules',
+      ...(security?.siteRows ?? []).map(site => row(`site-access-${site.origin}`, site.origin, 'Claude site access revoke visited domain rules',
         'sites', site.status === 'active' ? 'Active' : site.status)),
       ...fillSites.map(({site, decision}) => browserRow(`${passwordFillSitePrefix}${site.target}`, new URL(site.target).host,
         `${site.target} password fill site passkey`, switchValue(decision === 'passkey'))),
     ] : []),
     ...(mayReadRecords ? (security?.tutorGrants ?? []).map(grant => setting('security', scopedTutorGrantSettingId(grant), grant.title,
-      `${grant.kind} tutor grant revoke ${grant.pathTitle} handoff access expiry`, {params: {view: 'connections'}, group: 'Scoped tutor grants',
+      `${grant.kind} revoke tutor grant for ${grant.pathTitle} handoff access expiry`, {params: {view: 'connections'}, group: 'Scoped tutor grants',
         value: `${grant.pathTitle} · Expires ${formatDateTime(grant.expiresAt)}`})) : []),
   ];
 }
@@ -474,6 +486,7 @@ function advancedRows(ctx: SettingsIndexContext) {
     ...(ctx.atlas ? [
       row('knowledge-by-area', 'Knowledge by area', 'Atlas mastery select execute transfer', undefined, 'Diagnostics', 'diagnostics'),
       row('model-health', 'Model health', 'calibration track record predicted outcomes', undefined, 'Diagnostics', 'diagnostics'),
+      row('diagnostic-key', 'Diagnostic key', 'Atlas tests baseline calibration D1 D2 D3 D4 D5', undefined, 'Diagnostics › Model health', 'diagnostics'),
       row('atlas-tuning', 'Atlas tuning', 'mastery adaptive parameters optimization', undefined, 'Diagnostics', 'diagnostics'),
       ...atlasTuningRows.map(([key, id, label]) => row(id, label, 'Atlas adaptive tuning',
         ctx.atlasValues ? `${Math.round(ctx.atlasValues[key] * 1000) / 10}%` : undefined, 'Atlas tuning', 'diagnostics')),

@@ -206,14 +206,14 @@ function Goals({generation}: {generation: number}) {
         <span>{subjects.data?.find(subject => subject.id === goal.subjectId)?.name ?? 'All subjects'} · {goal.startDate} – {goal.endDate}</span>
       </button>
       <button type="button" className="v8-control" aria-label={'Archive goal ' + goal.startDate} disabled={busy !== null || selected?.id === goal.id}
-        onClick={() => archive(goal)}>Archive</button>
+        data-setting-id={`goal-archive-${goal.id}`} onClick={() => archive(goal)}>Archive</button>
     </li>)}</ul>
     {selected && <EditGoal key={selected.id} goal={selected} generation={generation} onSaved={saved} onClose={() => select(null)} weekStart={weekStart}/>}
     {creating && <NewGoalForm generation={generation} weekStart={weekStart} zone={ownerZone(settings.data)} onClose={() => setCreating(false)}
       onCreated={goal => {saved(goal); setCreating(false); select(goal.id); snackbar.show({message: 'Goal created'});}}/>}
     {!!archived.length && <details data-setting-id="archived-goals"><summary>Archived goals ({archived.length})</summary><ul>{archived.map(goal => <li key={goal.id}>
       <span>{goal.startDate} · {formatDuration(goal.targetMinutes)}</span><button type="button" className="v8-control" disabled={busy !== null}
-        aria-label={'Restore goal ' + goal.startDate} onClick={() => {void restore(goal);}}>Restore</button>
+        aria-label={'Restore goal ' + goal.startDate} data-setting-id={`goal-restore-${goal.id}`} onClick={() => {void restore(goal);}}>Restore</button>
     </li>)}</ul></details>}
   </section>;
 }
