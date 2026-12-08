@@ -15,9 +15,11 @@ export type ScopedTutorGrant = IssuedGrant & {
   pathSlug: string;
   pathTitle: string;
   title: string;
+  archivedExamPath?: boolean;
 };
 
 export const scopedTutorGrantSettingId = ({kind, id}: Pick<ScopedTutorGrant, 'kind' | 'id'>) => `tutor-grant-${kind}-${id}`;
+export const archivedExamRevokeReason = 'Revocation is unavailable while this path is archived.';
 
 export function scopedTutorGrantsQuery(generation: number, demo: boolean, enabled = true) {
   return {
@@ -123,7 +125,7 @@ async function readScope(generation: number, kind: Kind, turnId: string, signal?
   const projectId = string(thread, 'project_id');
   const targetId = string(thread, kind === 'exam' ? 'sitting_id' : 'checkpoint_id');
   const client = liveClient();
-  const project = client.from('projects').select('slug,title').eq('user_id', owner).eq('id', projectId);
+  const project = client.from('projects').select('slug,title,status').eq('user_id', owner).eq('id', projectId);
   const target = client.from(kind === 'exam' ? 'exam_sittings' : 'checkpoints').select('title')
     .eq('user_id', owner).eq('id', targetId);
   const [path, question] = await Promise.all([
@@ -132,15 +134,15 @@ async function readScope(generation: number, kind: Kind, turnId: string, signal?
   ]);
   currentSecurityOwner(generation);
   if (path.error || question.error) throw new Error('Could not read the tutor grant’s study context.');
-  // Archived paths are hidden by ordinary reads. The checkpoint revoke command still accepts the exact owner grant.
-  const [projectRow, targetRow] = kind === 'checkpoint' ? await Promise.all([
+  // The owner export resolves archived paths that ordinary project reads hide.
+  const [projectRow, targetRow] = await Promise.all([
     path.data ?? readRecord(generation, 'projects', projectId, signal),
-    question.data ?? readRecord(generation, 'checkpoints', targetId, signal),
-  ]) : [path.data, question.data];
+    question.data ?? (kind === 'checkpoint' ? readRecord(generation, 'checkpoints', targetId, signal) : undefined),
+  ]);
   currentSecurityOwner(generation);
   if (!projectRow || !targetRow) return;
   return {kind, version, targetId, pathSlug: string(projectRow, 'slug'), pathTitle: string(projectRow, 'title'),
-    title: string(targetRow, 'title')};
+    title: string(targetRow, 'title'), archivedExamPath: kind === 'exam' && projectRow.status === 'archived'};
 }
 
 export async function readScopedTutorGrants(generation: number, signal?: AbortSignal): Promise<ScopedTutorGrant[]> {
@@ -157,11 +159,12 @@ export async function readScopedTutorGrants(generation: number, signal?: AbortSi
   }
   const rows = await Promise.all([describe('checkpoint', checkpoint.grants), describe('exam', exam.grants)]);
   currentSecurityOwner(generation);
-  return rows.flat().filter((grant): grant is ScopedTutorGrant => !!grant)
+  return rows.flat().filter(grant => grant !== undefined)
     .sort((left, right) => Date.parse(left.expiresAt) - Date.parse(right.expiresAt));
 }
 
 export async function revokeScopedTutorGrant(generation: number, grant: ScopedTutorGrant) {
+  if (grant.archivedExamPath) throw new Error(archivedExamRevokeReason);
   const {openLiveManualTutor} = await import('../../data/tutor/live-manual');
   const ownerId = currentSecurityOwner(generation);
   const exam = grant.kind === 'exam';
@@ -185,7 +188,7 @@ export async function revokeAllScopedTutorGrants(generation: number): Promise<nu
     for (const grant of grants) {
       try {
         const scope = await readScope(generation, kind, grant.turnId);
-        if (scope) await revokeScopedTutorGrant(generation, {...scope, ...grant});
+        if (scope && !scope.archivedExamPath) await revokeScopedTutorGrant(generation, {...scope, ...grant});
       } catch {
         currentSecurityOwner(generation);
         // A version conflict or lost response is resolved by the owner read below.

@@ -132,6 +132,17 @@ Three independent self-review rounds found three in-scope issues in the first ro
 - Chromium passed **77 workflow and capture cases** across `palette-grid.spec.ts`, `os-l56-settings.spec.ts` and the Security/Connections subset of `os-l56-captures.spec.ts` on the rework build. This includes both palette timeouts from the gate and 56 refreshed captures across both viewports and colour modes.
 - `node tests/mcp/sql/money.mjs`, `node tests/mcp/sql/n193-tutor.mjs`, and `node tests/mcp/sql/n242-n246-exam-tutor.mjs` passed on the CI-pinned PGlite. The Money suite verifies owner-only bulk revocation, receipt replay, and isolation of the other owner's grant.
 
+### Continuation C-OS-L56-6
+
+Security now lists unexpired Exam Tutor grants on archived paths with their expiry and an explanation beside the disabled Revoke action. Search shows that revocation is unavailable and opens the exact grant row. The catalog resolves archived project details through a one-row owner export. Revoke all still reports the remaining Exam grant and revokes eligible checkpoint grants on archived paths. The regression tests reproduced the missing row and missing search status before the fix.
+
+The first independent self-review found the archived-grant visibility issue. The second found a TypeScript narrowing error in the fix, which is covered by the production build. The third found no additional in-scope blocker.
+
+- The affected Vitest command plus `tests/unit/money/connection-access.test.ts` passed **360 tests in 44 files**. The Playwright preview build, static design audit, lint, generated tokens and contracts, and diff checks passed.
+- The Money, checkpoint Tutor, and Exam Tutor SQL suites passed on CI-pinned PGlite. The server contracts for individual Undo and archived Exam revocation still need dedicated verification once they are available.
+
+OS-L57 landed at `548a6961` while this order was active. Its new Undo operation covers activity and mail triage rows. The grant contracts below still need a Control decision.
+
 ### Completion
 
 Life connection finalization and restoration need to validate the exact suspension and authorization revision in the server transaction that writes the state. One-tap Life Undo needs to restore the original authorization through that operation. Individual checkpoint and exam Tutor revocation also needs a reversible grant operation for Undo. The current Life RPC accepts an owner, client and action, and the existing Tutor commands terminate grants. An unexpired Exam Tutor grant can remain usable on an archived path, where the current owner revoke command rejects that path. The Tutor server contract needs to let the owner revoke that exact grant. Control needs to authorize additive migrations under `supabase/migrations/` or provide the required server contracts first. Website site access remains view and revoke only.

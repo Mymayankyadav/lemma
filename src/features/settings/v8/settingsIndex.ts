@@ -435,7 +435,7 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     ] : []),
     ...(mayReadRecords ? (security?.tutorGrants ?? []).map(grant => setting('security', scopedTutorGrantSettingId(grant), grant.title,
       `${grant.kind} revoke tutor grant for ${grant.pathTitle} handoff access expiry`, {params: {view: 'connections'}, group: 'Scoped tutor grants',
-        value: `${grant.pathTitle} · Expires ${formatDateTime(grant.expiresAt)}`})) : []),
+        value: `${grant.pathTitle} · Expires ${formatDateTime(grant.expiresAt)}${grant.archivedExamPath ? ' · Revocation unavailable' : ''}`})) : []),
   ];
 }
 

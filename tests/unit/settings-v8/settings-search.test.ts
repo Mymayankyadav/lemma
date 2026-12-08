@@ -153,6 +153,17 @@ describe('Settings search coverage', () => {
     expect(searchSettings(rows, 'Tablet')[0]).toMatchObject({id: 'security-device-demo-phone', value: 'In session'});
   });
 
+  it('finds archived Exam tutor access and reports its revocation status', () => {
+    const rows = buildSettingsIndex({...fixture, native: false, security: {...fixture.security!, tutorGrants: [{
+      kind: 'exam', id: 'archived-exam', turnId: 'exam-turn', version: 1, targetId: 'exam-sitting', expiresAt: '2026-12-09T12:00:00Z',
+      title: 'Practice exam', pathTitle: 'Algebra', pathSlug: 'algebra', archivedExamPath: true,
+    }]}});
+    expect(searchSettings(rows, 'Practice exam')[0]).toMatchObject({
+      id: 'tutor-grant-exam-archived-exam', href: '/settings?section=security&view=connections&setting=tutor-grant-exam-archived-exam',
+      value: expect.stringMatching(/^Algebra · Expires .+ · Revocation unavailable$/),
+    });
+  });
+
   it('reports the effective writing aids when Strict or an unavailable workspace disables a saved preference', () => {
     const strict = {...fixture.writing, surfaces: {...fixture.writing.surfaces, ghost: true}};
     const rows = buildSettingsIndex({...fixture, writing: strict});

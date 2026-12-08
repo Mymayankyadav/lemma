@@ -311,10 +311,15 @@ test('Revoke all sweeps Tutor grants that only appear expired on a fast device c
   } finally {now.mockRestore();}
 });
 
-test('Revoke all uses owner export metadata to revoke a checkpoint grant on an archived path', async () => {
+test('Security displays both archived-path grants and revokes the checkpoint grant through Revoke all', async () => {
   tables.projects[0].status = 'archived';
   await mount(<SecurityCentre/>);
   await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
+  const examRevoke = button('Revoke tutor grant for Practice exam');
+  expect(examRevoke?.disabled).toBe(true);
+  const examGrant = examRevoke?.closest('article');
+  expect(examGrant?.querySelector('time')?.dateTime).toBe(expiry);
+  expect(examGrant?.textContent).toContain('Revocation is unavailable while this path is archived.');
   await act(async () => button(bulkLabel)!.click());
   await act(async () => dialogButton(bulkLabel)!.click());
   await until(() => expect(host.querySelector('dialog [role="alert"]')?.textContent).toContain('Could not revoke 1 Tutor grant.'));
@@ -325,6 +330,10 @@ test('Revoke all uses owner export metadata to revoke a checkpoint grant on an a
   expect(tables.tutor_grants[0].revoked_at).not.toBeNull();
   expect(tables.exam_tutor_grants[0].revoked_at).toBeNull();
   expect(tables.projects[0].status).toBe('archived');
+  await until(() => {
+    expect(button('Revoke tutor grant for Rings')).toBeUndefined();
+    expect(button('Revoke tutor grant for Practice exam')?.disabled).toBe(true);
+  });
 });
 
 test('deletion counts every page of issued Tutor grants while active counts exclude revoked and expired records', async () => {
