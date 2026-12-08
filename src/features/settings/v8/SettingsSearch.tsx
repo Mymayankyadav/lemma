@@ -28,6 +28,7 @@ import {useTutorInputPreferences} from '../../tutor/input/inputPreferences';
 import {useWritingAidPersonalization} from '../../tutor/writingAid/personalization';
 import {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
 import {activityPresetsQuery} from '../v6/Activities';
+import {busyCalendarsQuery} from '../v7/PhoneSettings';
 import {appearanceEffects} from './Appearance';
 import {useAppearancePreferences} from './appearancePreferences';
 import {captureTokenRows, ownerCaptureTokenQuery} from './captureTokenMetadata';
@@ -70,6 +71,7 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
   const tutorGrants = useQuery(scopedTutorGrantsQuery(generation, demo, canReadSearchScopes));
   const calendarSync = useDevicePrefValue<boolean>('calendarSync', false) === true;
   const busyCalendars = useDevicePrefValue<string[]>('busyCalendars', []);
+  const calendars = useQuery({...busyCalendarsQuery(generation), enabled: native && calendarSync && searchActive});
   const studyModeSaved = useDevicePrefValue<boolean>('studyMode', false);
   const studyMode = useQuery({queryKey: ['settings-native-study-mode', studyModeSaved], enabled: native && searchActive,
     queryFn: async () => (await platformPort.native()).studyModeStatus()});
@@ -87,7 +89,8 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
     settings, subjects, goals: goals.data, activities: activities.data, integrations: integrations.data, weeklyCapacity: capacity.data,
     life, captureTokens, captureDevices, beta, osNavigation, tutorChat, agenda, exam: isFlagOn('examMode'), atlas: isFlagOn('atlasV3'), atlasValues: atlas.data?.settings,
     demo, pad: isFlagOn('padLocal'), native, allowSecurityRecordNames, serverReminders: native && !demo && serverDelivers(), appearance: preferences,
-    moneyChat: isFlagOn('money') && isFlagOn('moneyChat'), nativePlanning: {calendarSync, busyCalendars: Array.isArray(busyCalendars) ? busyCalendars.length : 0,
+    moneyChat: isFlagOn('money') && isFlagOn('moneyChat'), nativePlanning: {calendarSync, busyCalendars: Array.isArray(busyCalendars) ? busyCalendars : [],
+      calendars: calendars.data,
       studyMode: studyMode.data && studyMode.data.enabled && studyMode.data.access},
     effects: appearanceEffects(settings?.ui, stored), muted, systemNight, hideLife, math, writing,
     writingFull: isFlagOn('writingAidSettings'), writingExpanded: writing.fasterTyping || isFlagOn('typeaheadV2'),
@@ -168,6 +171,8 @@ export function useSettingsTarget(root: RefObject<HTMLElement | null>, target: S
       if (!latest.current) return;
       const row = findSettingsTarget(page, latest.current);
       if (!row || row === highlighted) return;
+      const disclosure = row.closest<HTMLDetailsElement>('details:not([open])');
+      if (disclosure && row !== disclosure && !row.closest('summary')) disclosure.open = true;
       highlighted?.removeAttribute('data-setting-highlighted');
       removeTabIndex?.();
       highlighted = row;

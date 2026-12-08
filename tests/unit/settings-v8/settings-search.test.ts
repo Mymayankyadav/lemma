@@ -13,7 +13,7 @@ const goal = {...recordTimes, ...scope, id: 'goal-one', period: 'custom', timeZo
 const fixture: SettingsIndexContext = {
   life: true, captureTokens: true, beta: true, osNavigation: 'B', tutorChat: true, agenda: true, exam: true, atlas: true,
   demo: true, pad: true, native: true, serverReminders: true, muted: true, systemNight: false, hideLife: true,
-  moneyChat: true, nativePlanning: {studyMode: true, calendarSync: true, busyCalendars: 2},
+  moneyChat: true, nativePlanning: {studyMode: true, calendarSync: true, busyCalendars: ['work', 'personal']},
   appearance: {mode: 'auto', dayTheme: 'catppuccin-latte', nightTheme: 'warm-graphite-oled', textSize: 175, highContrast: true},
   effects: {chime: false, sounds: true, reduceEffects: true, haptics: true},
   settings: {desiredRetention: .92, newPerDay: 15, clock24h: false,
@@ -48,7 +48,7 @@ const expectedControls = {
     'weekly-capacity', 'capacity-0', 'capacity-1', 'capacity-2', 'capacity-3', 'capacity-4', 'capacity-5', 'capacity-6', 'capacity-copy-monday',
     'capacity-weekdays', 'capacity-weekends', 'capacity-copy-last-week', 'gap-between-blocks',
     'longest-stretch', 'study-mode', 'calendar-sync', 'busy-calendars', 'study-goals', 'add-goal', 'goal-goal-one', 'goal-period-goal-one',
-    'goal-target-goal-one', 'goal-subject-goal-one', 'goal-starts-goal-one', 'goal-ends-goal-one'],
+    'goal-target-goal-one', 'goal-subject-goal-one', 'goal-starts-goal-one', 'goal-ends-goal-one', 'goal-archive-goal-one'],
   reminders: ['allow-reminders', 'reminder-schedule', 'preferred-study-time', 'reminder-daily-cap', 'reminder-kind-due',
     'reminder-kind-deadline', 'reminder-kind-behind', 'reminder-kind-resume', 'reminder-kind-tutor', 'reminder-kind-digest',
     'reminder-kind-plan', 'reminder-kind-rhythm', 'reminder-card-proposals', 'due-threshold', 'quiet-hours', 'quiet-hours-start',
@@ -65,7 +65,7 @@ const expectedControls = {
     'integration-arxiv-config', 'integration-github', 'integration-github-config', 'all-integrations', 'set-up-integration', 'follow-youtube', 'follow-github',
     'gmail-consent-allow', 'gmail-consent-deny'],
   advanced: ['beta-testing', 'main-navigation', 'diagnostics', 'copy-diagnostics', 'decision-details', 'schedule-details', 'knowledge-by-area',
-    'model-health', 'atlas-tuning', 'mastery-threshold', 'stretch-share', 'plan-first-minimum-minutes', 'card-quota-share', 'card-share-of-a-block',
+    'model-health', 'diagnostic-key', 'atlas-tuning', 'mastery-threshold', 'stretch-share', 'plan-first-minimum-minutes', 'card-quota-share', 'card-share-of-a-block',
     'card-weight-in-exam-utility', 'ask-confidence-before-problems'],
 } as const;
 
