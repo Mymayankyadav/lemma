@@ -11,7 +11,7 @@ import { canQueueMoneyCommand, discardMoneyCommand, moneyOutboxBinding, queueMon
 import { civilDate, makeMoneyCommand, merchantLookupName } from '../../data/money/value';
 import { Button, Field, Segmented, Sheet } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { Chip, Segmented as V8Segmented, Sheet as V8Sheet } from '../../ui/v8';
+import { Chip, ListRow, Segmented as V8Segmented, Sheet as V8Sheet, type ListRowAction } from '../../ui/v8';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
 import { commandApplied, useMoneyAction, useMoneyNotice } from './actions';
@@ -20,10 +20,11 @@ import { OfflineEntries } from './OfflineEntries';
 import { formText, MoneyAmountField, MoneyChoice, MoneyDateChoices, MoneyTaskAction, SelectField, shiftMoneyDay, TextareaField, useMoneyCaptureDraft } from './forms';
 import { moneyClock, moneyDate, moneyText, moneyViewDate, parseRupees } from './format';
 import { ForecastCeiling } from './ForecastCeiling';
+import { monthRange } from './entryLedgerModel';
 
-const categoryName = (snapshot: MoneySnapshot, id: string | null) => snapshot.categories.find(row => row.id === id)?.label ?? 'Uncategorised';
-const kindNames: Record<Entry['kind'], string> = { expense: 'Spent', income: 'Received', transfer: 'Transfer', opening: 'Opening balance', reversal: 'Reversal' };
-const grades: Record<EvidenceGrade, string> = { confirmed: 'Confirmed', derived: 'Calculated', alert: 'Bank alert', reported: 'Entered by you', estimated: 'Estimated', stale: 'Stale', missing: 'Missing' };
+export const categoryName = (snapshot: MoneySnapshot, id: string | null) => snapshot.categories.find(row => row.id === id)?.label ?? 'Uncategorised';
+export const kindNames: Record<Entry['kind'], string> = { expense: 'Spent', income: 'Received', transfer: 'Transfer', opening: 'Opening balance', reversal: 'Reversal' };
+export const grades: Record<EvidenceGrade, string> = { confirmed: 'Confirmed', derived: 'Calculated', alert: 'Bank alert', reported: 'Entered by you', estimated: 'Estimated', stale: 'Stale', missing: 'Missing' };
 const entryName = (entry: Entry, snapshot: MoneySnapshot) => entry.kind === 'transfer' ? kindNames.transfer : entry.merchantText
   || (entry.kind === 'expense' || entry.kind === 'income' ? categoryName(snapshot, entry.categoryId) : kindNames[entry.kind]);
 const categoryIcons = [
@@ -39,7 +40,8 @@ function entrySource(row: Entry) {
   return undefined;
 }
 
-export function EntryRow({ row, snapshot }: { row: Entry; snapshot: MoneySnapshot }) {
+export function EntryRow({ row, snapshot, dense }: { row: Entry; snapshot: MoneySnapshot;
+  dense?: {open: () => void; actions: readonly ListRowAction[]} }) {
   const account = snapshot.accounts.find(account => account.id === row.accountId);
   const other = row.kind === 'transfer' ? row.postings.find(posting => posting.accountId && posting.accountId !== row.accountId) : undefined;
   const target = other ? snapshot.accounts.find(account => account.id === other.accountId) : undefined;
@@ -51,6 +53,15 @@ export function EntryRow({ row, snapshot }: { row: Entry; snapshot: MoneySnapsho
   const showCategory = row.categoryId && !categoryInTitle && (!Icon || row.kind === 'income');
   const details = [target ? `${accountName(account)} → ${accountName(target)}` : accountName(account),
     showCategory ? category : null, row.kind === 'reversal' && title !== kindNames.reversal ? 'Reversal' : null].filter(Boolean).join(' · ');
+  if (dense) {
+    const subtitle = [moneyDate(row.valueOn), target ? `${accountName(account)} → ${accountName(target)}` : accountName(account),
+      row.categoryId && !categoryInTitle ? category : undefined, source,
+      row.status === 'draft' ? 'Pending' : row.status === 'reversed' ? 'Reversed' : undefined].filter(Boolean).join(' · ');
+    return <ListRow title={<PrivateText>{title}</PrivateText>} subtitle={<PrivateText>{subtitle}</PrivateText>}
+      leading={<span className="money-entry-icon">{Icon ? <Icon/> : [...title][0]?.toLocaleUpperCase('en-IN')}</span>}
+      value={<span className={received ? 'money-entry-income' : undefined}><Amount minor={row.amountMinor} signed detail={row.amountMinor % 100 !== 0}/></span>}
+      onOpen={dense.open} actions={dense.actions} menuLabel="Entry actions"/>;
+  }
   return <MoneyRow leading={<span className="money-entry-icon" title={row.categoryId ? category : undefined}>{Icon ? <Icon/> : [...title][0]?.toLocaleUpperCase('en-IN')}</span>}
     title={<><span><PrivateText>{title}</PrivateText></span>{row.categoryId && !showCategory && !categoryInTitle && <span className="v7-sr-only"> · <PrivateText>{category}</PrivateText></span>}</>}
     meta={<><PrivateText>{details}</PrivateText>{source && <span className="money-entry-notice"> · {source}</span>}</>}
@@ -59,14 +70,7 @@ export function EntryRow({ row, snapshot }: { row: Entry; snapshot: MoneySnapsho
       {row.status !== 'posted' && <span className="money-chip" data-tone="warning"><TriangleAlert aria-hidden="true"/>{row.status === 'reversed' ? 'Reversed' : 'Pending'}</span>}</>}/>;
 }
 
-function monthRange(on: string) {
-  const fromOn = `${on.slice(0, 7)}-01`;
-  const last = new Date(`${fromOn}T12:00:00Z`);
-  last.setUTCMonth(last.getUTCMonth() + 1, 0);
-  return { fromOn, toOn: last.toISOString().slice(0, 10) };
-}
-
-function periodLabel(from: string, to: string, today: string, summary = false) {
+export function periodLabel(from: string, to: string, today: string, summary = false) {
   const current = monthRange(today), range = monthRange(from);
   const month = new Intl.DateTimeFormat('en-IN', { month: summary ? 'long' : 'short', ...(from.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}), timeZone: 'UTC' })
     .format(new Date(`${from}T12:00:00Z`));
@@ -410,7 +414,9 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
     const reasonText = formText(fields, 'reasonText');
     if (type === 'Transfer' && !transferTarget) { action.setError('Choose a different destination account.'); return; }
     if (replace && !reasonText) { action.setError('Enter a reason for the replacement.'); return; }
-    const draft = replace ? makeMoneyCommand('money_entries', 'replace', { ...raw, reasonText }, replace.id, replace.version)
+    const retainedSplits = sheet && replace && replace.amountMinor === raw.amountMinor && replace.categoryId === raw.categoryId ? replace.splits : null;
+    const replacement = retainedSplits?.length ? { ...raw, categoryId: snapshot.mode === 'live' ? null : raw.categoryId, splits: retainedSplits } : raw;
+    const draft = replace ? makeMoneyCommand('money_entries', 'replace', { ...replacement, reasonText }, replace.id, replace.version)
       : type === 'Transfer' ? makeMoneyCommand('money_entries', 'create_transfer', { fromAccountId: accountId, toAccountId: transferTarget, amountMinor: input, valueOn, noteText: raw.noteText })
       : makeMoneyCommand('money_entries', 'create_manual', raw);
     const patch = JSON.stringify([draft.operation, draft.expectedVersion, draft.patch]);
@@ -463,7 +469,7 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
       else if (canQueue && !navigator.onLine) await saveOffline();
     } finally { submitting.current = false; }
   }
-  const title = replace ? 'Replace entry' : 'Log money';
+  const title = replace ? sheet ? 'Edit entry' : 'Replace entry' : 'Log money';
   if (!accounts.length) {
     const empty = <MoneyEmpty title="Add an account to log money" action={<MoneyLink to="/money/accounts/new" primary>Add account</MoneyLink>}>Choose the account where this entry belongs.</MoneyEmpty>;
     return sheet ? <V8Sheet open title={title} onClose={closeSheet}>{empty}</V8Sheet> : empty;
@@ -502,7 +508,7 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
   if (sheet) return <V8Sheet open title={title} onClose={closeSheet} initialDetent="full"
     primary={{ label: replace ? 'Replace' : 'Save', onClick: () => sheetForm.current?.requestSubmit(),
       disabled: action.busy || savingOffline || !amountText.trim() }}>
-    <form ref={sheetForm} className="money-form money-log-sheet" onSubmit={save}>{fields}</form>
+    <form ref={sheetForm} className="money-form money-log-sheet money-log-fields" onSubmit={save}>{fields}</form>
   </V8Sheet>;
   return <form className="money-form money-task-form" onSubmit={save}>
     <div className="v7-card money-form money-log-fields">{fields}</div>
@@ -604,7 +610,7 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
   </div>;
 }
 
-function SplitEditor({ row, snapshot, close }: { row: Entry; snapshot: MoneySnapshot; close: () => void }) {
+export function SplitEditor({ row, snapshot, close, sheet = false }: { row: Entry; snapshot: MoneySnapshot; close: () => void; sheet?: boolean }) {
   const nextId = useRef(row.splits.length + 2);
   const [parts, setParts] = useState(() => row.splits.length > 1
     ? row.splits.map((split, id) => ({ ...split, id })) : [{ id: 0, categoryId: row.categoryId ?? '', amountMinor: 0 }, { id: 1, categoryId: '', amountMinor: 0 }]);
@@ -620,8 +626,8 @@ function SplitEditor({ row, snapshot, close }: { row: Entry; snapshot: MoneySnap
     const result = await action.doCommand(updateCategory(row, { splits }), { label: 'Split saved', undo: receipt => restoreCategory(row, receipt) });
     if (result) close();
   }
-  return <Sheet open title="Split this entry" onClose={() => { if (!action.busy) close(); }} className="money-sheet">
-    <form className="money-form" onSubmit={save}><p>Entry total <Amount minor={Math.abs(row.amountMinor)} detail/></p>{hidden && <ShowAmounts/>}
+  function dismiss() { if (!action.busy) close(); }
+  const form = <form className="money-form" onSubmit={save}><p>Entry total <Amount minor={Math.abs(row.amountMinor)} detail/></p>{hidden && <ShowAmounts/>}
       {parts.map((part, index) => <div key={part.id} className="money-form-columns">
         <SelectField name={`category-${part.id}`} label={`Category ${index + 1}`} defaultValue={part.categoryId} required><option value="">Choose category</option>{snapshot.categories.map(category => <option key={category.id} value={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>
         <Field key={String(hidden)} name={`amount-${part.id}`} label={`Amount ${index + 1} (₹)`} inputMode="decimal" defaultValue={!hidden && part.amountMinor ? String(Math.abs(part.amountMinor) / 100) : ''} required/>
@@ -629,8 +635,9 @@ function SplitEditor({ row, snapshot, close }: { row: Entry; snapshot: MoneySnap
       </div>)}
       <Button onClick={() => { const part = { id: nextId.current++, categoryId: '', amountMinor: 0 }; setParts(old => [...old, part]); }} disabled={parts.length >= 50}>Add a split</Button>
       {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Save split</Button>
-    </form>
-  </Sheet>;
+    </form>;
+  return sheet ? <V8Sheet open title="Split this entry" onClose={dismiss}>{form}</V8Sheet> :
+    <Sheet open title="Split this entry" onClose={dismiss} className="money-sheet">{form}</Sheet>;
 }
 
 export function MoneyReview({ snapshot }: { snapshot: MoneySnapshot }) {

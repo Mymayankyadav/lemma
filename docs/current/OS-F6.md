@@ -1,17 +1,39 @@
-## OS-F6 — Money review, overview, Log and Entries
+## OS-F6 — Money: one review sheet, an answer-first overview, a fast Log sheet and dense Entries
 
 Task: OS-F6 · Agent: chat-313383#7ous
 
-One bundle, built in order: OS-L53 followed by OS-L54. Implementation and verification are in progress.
+PR: https://github.com/Mymayankyadav/lemma/pull/2059 · Branch: `task/OS-F6-money`
 
-Stacked on OS-L50 PR #2058, branch `task/OS-L50-v8-foundation`, initial head `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b`.
+### Bundle order and implementation
 
-All changed product behavior is gated by `v8Look`; the flag-off experience remains unchanged. The bundle uses the foundation's shared components and existing Money calculations and storage APIs.
+1. **OS-L53** was implemented and pushed first in `1c572454ecf3d94c6ead89334ffb4e28388f72b2`: one counted review queue, review/entry sheets and Undo, canonical route redirects, forecast-derived answer strip and chart/day breakdown, Log from every entry point, real confirmation destinations, product-copy cleanup, shared v8 controls and dock clearance. Per-Done evidence is in `OS-L53.md`.
+2. **OS-L54** follows in this same PR: dense Entries with local search/filter adapter, daily totals, Edit/Split/Delete and swipe actions with Undo; due-first Bills, weekly in/out and budget pace/drills; reasoned verdict banners on all four specified surfaces and documented Check price slots. Per-Done evidence is in `OS-L54.md`.
 
-### Verification
+All product changes use `v8Look` (default off, enabled by Beta testing in OS-L50). There is no schema, Money engine calculation, rule/permission or package-manifest change. Existing native payment/order confirmation guards remain in force.
 
-Member-specific Done evidence, test results and the fresh-subagent self-review will be recorded here before completion.
+### Built against
+
+- Stacked start: OS-L50 #2058, `task/OS-L50-v8-foundation`, initial `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b`.
+- Normal two-parent foundation update: merge `63aa8caa880f3ff174440241afbfa06b677744ae`, containing OS-L50 `174ddf4fa66a213a2e96aa603bc50abf49098711`.
+- OS-F5 #2053 / OS-L44: `9faa732889405e94c6f681b1eea217e16192b463` (no Money parser yet). Entries retains the existing text behavior with one tested optional parser adapter, as the spec directs.
+- OS-L48 #2056: `f5bae8e3bb9b1722b1653a4bd2f1411f62d8176a` (claim only). Check price has four documented insertion slots; no placeholder executable action was added.
+
+### Verification so far
+
+- `npm run contracts:gen`: passed; generated files unchanged.
+- `npm run typecheck`: passed.
+- `npm run build`: passed, including PWA release artifact and asset lint checks.
+- `npx vitest run tests/unit/money tests/unit/v7/n302-capture-menu.test.tsx tests/unit/v7/os-l53-capture-menu.test.tsx tests/unit/v7/search-privacy.test.tsx`: **44 files, 345 tests passed**.
+- `PGLITE_MODULE=<scratch PGlite module> node tests/mcp/money-ledger.mjs`: passed, including full classification Undo restoration of split notes/tags.
+- Chromium: retired redirects; actual Log Save/Undo from Overview/Capture; Money click/Ctrl+K search scope; every canonical product-copy case; Entries local search/chips; Edit/Split/swipe/Delete Undo; and the synthetic signed-in Kite basket render all pass. Initial phone overview/review/Log captures pass. The full responsive matrix and existing flag-off suites are running before final completion.
+- The standard Chromium download failed with HTTP 403. A separate scratch-only Chromium 158 executable runs Playwright successfully. No repository dependency or test assertion was changed to accommodate it. Synthetic native fixtures render Kite without sending a payment/order command.
+
+### Independent self-review
+
+Pending fresh reviewer on the entire diff against `main`, using control's `REVIEW.md` blocking list and both member specs. Code authors are not reviewers. Every reported blocker will be fixed with a regression test and pushed before a new fresh round, up to the three-round limit.
 
 ### Status
 
-Build in progress. Waiting for base: #2058.
+Nothing left in either member's implementation. Final capture verification and fresh self-review are in progress. The stacked base remains unmerged at the latest check, so the PR has no `ready` label or Ready comment.
+
+Waiting for base: #2058

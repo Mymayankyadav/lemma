@@ -33,6 +33,15 @@
     align-items: center;
     gap: 12px;
   }
+  html[data-v8] .money-sheet :is(button, select, input:not([type='checkbox']):not([type='radio']), summary) {
+    min-block-size: 48px;
+  }
+  html[data-v8] .money-sheet label:has(> input:is([type='checkbox'], [type='radio'])) {
+    min-block-size: 48px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
   .v8-money-number,
   .v8-money-page input[type='number'] { appearance: textfield; min-block-size: 48px; }
   .v8-money-number::-webkit-inner-spin-button,

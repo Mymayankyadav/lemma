@@ -10,6 +10,7 @@ const moneyPage = (page: Page) => page.locator('main.money-page:not([data-view="
 const moneyUrl = (path: string, enabled = true) => `/lemma/?demo=1&flags=${moneyFlags},${enabled ? 'v8Look' : '-v8Look'}#${path}`;
 const logAction = (page: Page) => moneyPage(page).getByRole('link', {name: 'Log money', exact: true})
   .or(moneyPage(page).getByRole('button', {name: 'Log money', exact: true}));
+const entryRow = (page: Page, title: string) => page.locator('.money-dense-entry').filter({has: page.getByText(title, {exact: true})});
 
 async function prepare(page: Page, mode: Mode = 'day', snapshot?: MoneySnapshot) {
   await setBetaTesting(page);
@@ -89,7 +90,7 @@ test('OS-L53 Money surfaces render without demonstration scaffolding', async ({p
   test.setTimeout(90_000);
   await prepare(page, 'day', moneyScreenFixture());
   const screens = [
-    ['money-overview', '/money', 'overview'], ['money-review', reviewPath, 'review'], ['money-log', '/money/log', 'overview'],
+    ['money-overview', '/money', 'overview'], ['money-log', '/money/log', 'overview'], ['money-review', reviewPath, 'review'],
     ...Object.values(moneyScreenGroups).flat(),
   ];
   for (const [, path, view] of screens) await test.step(path, async () => {
@@ -120,6 +121,14 @@ test('OS-L53 Log money opens from Money and Capture, saves, and offers Undo', as
   await expect(dialog).toBeVisible();
   const amount = dialog.getByLabel('Amount (₹)', {exact: true});
   await expect(amount).toHaveAttribute('inputmode', 'decimal');
+  const amountLayout = await amount.evaluate(input => {
+    const style = getComputedStyle(input);
+    const prefix = input.parentElement!.querySelector('.money-amount-prefix')!;
+    return {fontSize: parseFloat(style.fontSize), start: input.getBoundingClientRect().left + parseFloat(style.paddingInlineStart),
+      prefixEnd: prefix.getBoundingClientRect().right};
+  });
+  expect(amountLayout.fontSize).toBeGreaterThanOrEqual(40);
+  expect(amountLayout.start).toBeGreaterThanOrEqual(amountLayout.prefixEnd);
   await expect(dialog.locator('input[name="valueOn"]')).toHaveValue('2026-11-28');
   await expect(dialog.getByRole('button', {name: 'Today', exact: true})).toBeVisible();
   await expect(dialog.getByRole('button', {name: 'Chai & eating out', exact: true})).toBeVisible();
@@ -160,6 +169,75 @@ test('OS-L53 the Money app bar preserves search scope for click and the keyboard
   await expect(search).toHaveCount(0);
   await page.keyboard.press('Control+k');
   await expect(search).toBeVisible();
+});
+
+test('OS-L54 Entries search stays local and intersects the account, category and date chips', async ({page}) => {
+  await prepare(page);
+  await openMoney(page, '/money/spend');
+  const search = page.getByRole('searchbox', {name: 'Search entries'});
+  const filters = page.getByRole('group', {name: 'Entry filters'});
+  await moneyPage(page).getByRole('button', {name: 'Search', exact: true}).click();
+  await expect(search).toBeFocused();
+  await search.fill('chai');
+  await expect(entryRow(page, 'Chai')).toBeVisible();
+  await expect(entryRow(page, 'Groceries')).toHaveCount(0);
+  await expect(page).toHaveURL(url => url.hash === '#/money/spend');
+
+  await filters.getByRole('button', {name: 'All categories'}).click();
+  await page.getByRole('dialog', {name: 'Filter by category'}).getByRole('button', {name: 'Food & groceries', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'No entries in this view'})).toBeVisible();
+  await page.getByRole('button', {name: 'Clear search'}).click();
+  await expect(entryRow(page, 'Groceries')).toBeVisible();
+  await expect(entryRow(page, 'Chai')).toHaveCount(0);
+
+  await filters.getByRole('button', {name: 'All accounts'}).click();
+  await page.getByRole('dialog', {name: 'Filter by account'}).getByRole('button', {name: 'Cash', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'No entries in this view'})).toBeVisible();
+  await filters.getByRole('button', {name: 'Cash', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Filter by account'}).getByRole('button', {name: 'All accounts', exact: true}).click();
+  await expect(entryRow(page, 'Groceries')).toBeVisible();
+
+  await filters.getByRole('button', {name: 'This month'}).click();
+  await page.getByRole('dialog', {name: 'Entry period'}).getByRole('button', {name: 'Last month', exact: true}).click();
+  await expect(filters.getByRole('button', {name: 'Oct', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'No entries in this view'})).toBeVisible();
+  await expect(page).toHaveURL(url => url.hash === '#/money/spend');
+});
+
+test('OS-L54 Entries row menu and swipe actions open editors and offer Delete Undo', async ({page}) => {
+  await prepare(page);
+  await openMoney(page, '/money/spend');
+  const row = entryRow(page, 'Chai');
+  await row.getByRole('button', {name: 'Entry actions'}).click();
+  const menu = page.getByRole('menu', {name: 'Entry actions'});
+  await expect(menu.getByRole('menuitem', {name: 'Split'})).toBeVisible();
+  await expect(menu.getByRole('menuitem', {name: 'Delete'})).toBeVisible();
+  await menu.getByRole('menuitem', {name: 'Edit'}).click();
+  await expect(page.getByRole('dialog', {name: 'Edit entry'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', {name: 'Edit entry'})).toHaveCount(0);
+
+  async function swipe() {
+    const control = row.getByRole('button', {name: /^Chai/});
+    await control.scrollIntoViewIfNeeded();
+    const box = (await control.boundingBox())!;
+    const x = box.x + box.width * .7, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 95, y, {steps: 6});
+    await page.mouse.up();
+  }
+  await swipe();
+  const actions = row.getByRole('group', {name: 'Swipe actions'});
+  await expect(actions.getByRole('button', {name: 'Edit'})).toBeVisible();
+  await actions.getByRole('button', {name: 'Split'}).click();
+  await expect(page.getByRole('dialog', {name: 'Split this entry'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await swipe();
+  await actions.getByRole('button', {name: 'Delete'}).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole('button', {name: 'Undo', exact: true}).click();
+  await expect(row).toBeVisible();
 });
 
 async function capture(page: Page, testInfo: TestInfo, screen: string) {
@@ -212,6 +290,30 @@ for (const viewport of captureViewports) for (const mode of modes) {
       await expect(dialog).toBeVisible();
       await dialog.getByLabel('Amount (₹)', {exact: true}).fill('46.25');
       await capture(page, testInfo, 'money-log');
+    });
+
+    test('Entries filters and row sheets', async ({page}, testInfo) => {
+      const snapshot = buildMoneyPersona();
+      snapshot.settings.blurAmounts = false;
+      await prepare(page, mode, snapshot);
+      await openMoney(page, '/money/spend');
+      const row = entryRow(page, 'Chai');
+      const menu = page.getByRole('menu', {name: 'Entry actions'});
+      await row.getByRole('button', {name: 'Entry actions'}).click();
+      await expect(menu).toBeVisible();
+      await capture(page, testInfo, 'money-entry-actions');
+      await menu.getByRole('menuitem', {name: 'Edit'}).click();
+      await expect(page.getByRole('dialog', {name: 'Edit entry'})).toBeVisible();
+      await capture(page, testInfo, 'money-entry-edit-sheet');
+      await page.keyboard.press('Escape');
+      await row.getByRole('button', {name: 'Entry actions'}).click();
+      await menu.getByRole('menuitem', {name: 'Split'}).click();
+      await expect(page.getByRole('dialog', {name: 'Split this entry'})).toBeVisible();
+      await capture(page, testInfo, 'money-entry-split-sheet');
+      await page.keyboard.press('Escape');
+      await page.getByRole('group', {name: 'Entry filters'}).getByRole('button', {name: 'All categories'}).click();
+      await expect(page.getByRole('dialog', {name: 'Filter by category'})).toBeVisible();
+      await capture(page, testInfo, 'money-entry-filter');
     });
 
     for (const [group, screens] of Object.entries(moneyScreenGroups)) {

@@ -2,7 +2,7 @@
 
 Task: OS-F6 · Member: OS-L53 · Agent: chat-313383#7ous
 
-Built first in the OS-F6 bundle, on OS-L50 PR #2058 at `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b`. Product changes are behind the existing default-off, Beta-on `v8Look` flag.
+Built first in the OS-F6 bundle, on OS-L50 PR #2058 at `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b`, followed by a normal merge of its fixes at `174ddf4fa66a213a2e96aa603bc50abf49098711`. Product changes are behind the existing default-off, Beta-on `v8Look` flag.
 
 ### What changed and Done evidence
 
@@ -21,7 +21,7 @@ Built first in the OS-F6 bundle, on OS-L50 PR #2058 at `7cf9fe4b378663a96c7f4ac9
 
 Read the v9 Money review and the v8 `money-overview`, `money-review`, `money-log` and `money-spend` reference images on control's `assets-v9` branch. The v9 fixes take precedence over their prototype layouts. Approved Study/Today goldens are unchanged.
 
-`tests/e2e/os-f6-money.spec.ts` includes 390×844 and 1180×820, day and night, with `v8Look` on. It records each changed canonical Money screen plus the review, Log and forecast breakdown sheets (172 image outputs in the initial L53 matrix). Playwright test discovery succeeds. Local browser execution is unavailable: `npx playwright install chromium` returns HTTP 403. CI must execute the browser cases and produce these captures; no unexecuted capture is claimed as verified.
+`tests/e2e/os-f6-money.spec.ts` includes 390×844 and 1180×820, day and night, with `v8Look` on. It records each changed canonical Money screen plus the review, Log and forecast breakdown sheets (172 image outputs in the initial L53 matrix). Playwright test discovery succeeds. The standard Playwright Chromium download returned HTTP 403. A separate scratch-only Chromium 158 executable successfully runs the unchanged Playwright cases; no repository dependency was added. Redirect, Log Save/Undo, search opener, product-copy and initial phone capture cases pass locally. The full matrix is recorded with the final bundle verification.
 
 ### Status
 

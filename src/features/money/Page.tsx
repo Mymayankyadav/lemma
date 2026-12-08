@@ -38,6 +38,7 @@ import { AnswerOverview } from './AnswerOverview';
 import { MoneyReviewQueue, useMoneyReviewQueue } from './ReviewQueue';
 import { MoneySnackbarProvider } from './actions';
 import { moneySheetReturnPath, v8MoneyRedirect } from './v8Routes';
+import { V8Entries } from './V8Entries';
 import './money.css';
 import './v8Money.css';
 
@@ -69,11 +70,12 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   const v8 = isFlagOn('v8Look');
   const task = isMoneyTaskRoute(pathname);
   const showActions = Boolean(snapshot) && !task;
+  const searchAction = { label: 'Search', icon: <Search/>, onClick: onSearch ?? openSearch,
+    'data-money-search': '', 'data-v7-search-opener': '' };
   return <main id="main-content" className={`v7-page money-page${v8 ? ' v8-money-page' : ''}`} data-view={view}>
     {v8 ? <AppBar title={title} onBack={() => { void navigate(back); }} actions={[
       ...(snapshot || view === 'share' ? [{ label: hidden ? 'Show amounts' : 'Hide amounts', icon: hidden ? <Eye/> : <EyeOff/>, onClick: hidden ? reveal : conceal }] : []),
-      ...(showActions ? [{ label: 'Search', icon: <Search/>, onClick: onSearch ?? openSearch,
-        'data-money-search': '', 'data-v7-search-opener': '' }] : []),
+      ...(showActions ? [searchAction] : []),
     ]} menu={showActions ? [
       { label: 'To review', onClick: () => { void navigate('/money/to-review'); } },
       { label: 'Accounts', onClick: () => { void navigate('/money/accounts'); } },
@@ -151,11 +153,14 @@ function MoneyRoute({ snapshot, path, logBackground = '/money' }: { snapshot: Mo
   }
   if (path === '/money/forecast') return <MoneyFrame title="Forecast" view="forecast" snapshot={snapshot}><Forecast snapshot={snapshot}/></MoneyFrame>;
   if (path === '/money/spend') return <MoneyFrame title={v8 ? 'Entries' : 'Spend'} view="spend" snapshot={snapshot} onSearch={() => setEntrySearch(true)}>{hub('/money/spend')}
-    <MoneyTabs label="Spend" links={v8 ? spendTabs.map(tab => tab.to === '/money/review' ? { to: '/money/to-review', label: 'To review' } : tab) : spendTabs} current={path}/><Entries snapshot={snapshot} searchOpen={entrySearch} onCloseSearch={() => setEntrySearch(false)}/>
+    <MoneyTabs label="Spend" links={v8 ? spendTabs.map(tab => tab.to === '/money/review' ? { to: '/money/to-review', label: 'To review' } : tab) : spendTabs} current={path}/>
+    {v8 ? <V8Entries snapshot={snapshot} searchOpen={entrySearch} onCloseSearch={() => setEntrySearch(false)}/> :
+      <Entries snapshot={snapshot} searchOpen={entrySearch} onCloseSearch={() => setEntrySearch(false)}/>}
   </MoneyFrame>;
   const spendViews = { '/money/review': MoneyReview, '/money/budgets': Budgets, '/money/bills': Bills };
   const SpendView = spendViews[path as keyof typeof spendViews];
-  if (SpendView) return <MoneyFrame title="Spend" view={path.slice('/money/'.length)} snapshot={snapshot}>{hub('/money/spend')}
+  const spendTitle = v8 ? path === '/money/budgets' ? 'Budgets' : path === '/money/bills' ? 'Bills' : 'To review' : 'Spend';
+  if (SpendView) return <MoneyFrame title={spendTitle} view={path.slice('/money/'.length)} snapshot={snapshot}>{hub('/money/spend')}
     <MoneyTabs label="Spend" links={v8 ? spendTabs.map(tab => tab.to === '/money/review' ? { to: '/money/to-review', label: 'To review' } : tab) : spendTabs} current={path}/><SpendView snapshot={snapshot}/>
   </MoneyFrame>;
   if (path === '/money/rules') return <MoneyFrame title="Money rules" view="rules" back="/money/budgets" snapshot={snapshot}><Rules snapshot={snapshot}/></MoneyFrame>;
