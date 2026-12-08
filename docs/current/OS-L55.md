@@ -144,5 +144,12 @@ deduplicate the same physical text runs and keep each match in reading order.
 - Direct document URLs must be readable under the browser's cross-origin
   policy. Unsupported web-page links offer an actionable file-upload fallback.
 
-Nothing left in the Reader implementation. The project-owned source-manager
-and source-reader targets need a scope decision from Control.
+Control moved the project-owned source-manager and source-reader targets to OS-L58.
+
+### Reviewer fixes
+
+The Ask sheet opens across the screen below 900 px and aligns to the reading
+column at wider widths. An obscured selection scrolls above the sheet for the
+duration of the preview, then returns to its previous scroll offset. Unit and
+browser regressions measure the selection itself and check scroll restoration.
+Find visits repeated inline formulas individually in document order.

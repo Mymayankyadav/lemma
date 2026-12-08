@@ -47,15 +47,19 @@
   display: contents;
 }
 
-@media (min-width: 900px) {
-  /* Keep the wide Ask composer at the page edge even under the legacy modal rules. */
-  html[data-v8] .reader-v8 .reader-v8-ask-sheet > .v8-sheet[open]:modal {
-    inset-block: auto 0;
-    margin-block: 0;
-    margin-inline: auto 0;
-    max-block-size: 100dvh;
-  }
+/* Override the legacy modal centring for the Reader's Ask composer. */
+html[data-v8] .reader-v8 .reader-v8-ask-sheet > .v8-sheet[open]:modal {
+  inset: auto auto 0 0;
+  margin: 0;
+  inline-size: 100%;
+  max-block-size: 100dvh;
+}
 
+@media (min-width: 900px) {
+  html[data-v8] .reader-v8 .reader-v8-ask-sheet > .v8-sheet[open]:modal {
+    left: var(--reader-ask-left, 0px);
+    inline-size: var(--reader-ask-width, 100%);
+  }
   .reader-v8-ask-sheet > .v8-sheet[data-v8-detent="peek"] {
     block-size: min(42dvh, 240px);
   }

@@ -40,15 +40,15 @@ async function mount(attached: boolean, handleLookup = true) {
   function Reader() {
     const root = useRef<HTMLDivElement>(null);
     const ask = usePassageAsk('owner', 'book', 'Topology', 'section', true, attached);
-    const [draft, setDraft] = useState<{question: string; intent: AskIntent} | null>(null);
+    const [draft, setDraft] = useState<{question: string; intent: AskIntent; range?: Range} | null>(null);
     return <div className="reader-view reader-v8" ref={root}>
       <div data-reader-scroll tabIndex={0}><article data-reader-passage="original" data-reader-page="7">
         <p>A compact set admits a finite subcover.</p>
       </article></div>
       <PassageActions root={root} section="section" v8 onEdit={change} onLookUp={handleLookup ? lookup : undefined}
-        onAsk={(passage, question, intent) => {ask.pin(passage); setDraft({question, intent});}}/>
+        onAsk={(passage, question, intent, range) => {ask.pin(passage); setDraft({question, intent, range});}}/>
       <AskSheet open={!!draft} onClose={() => setDraft(null)} attached={attached} ask={ask}
-        initialQuestion={draft?.question} initialIntent={draft?.intent}/>
+        initialQuestion={draft?.question} initialIntent={draft?.intent} range={draft?.range}/>
     </div>;
   }
   const host = document.createElement('div');
@@ -124,6 +124,26 @@ it('puts all five actions above the selection and opens Ask or Explain without s
     expect(new URL(lookUp.href).searchParams.get('search')).toBe('A compact set admits a finite subcover.');
     expect(server.ask).toHaveBeenCalledTimes(1);
   } finally {
+    await reader.cleanup();
+  }
+});
+
+it('moves an obscured selection just above Ask and restores its previous scroll position', async () => {
+  vi.spyOn(HTMLDialogElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 390, 390, 454));
+  const reader = await mount(true);
+  const scroller = reader.host.querySelector<HTMLElement>('[data-reader-scroll]')!;
+  scroller.scrollTop = 200;
+  Object.defineProperties(scroller, {scrollHeight: {value: 1800}, clientHeight: {value: 844}});
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', {configurable: true,
+    value: () => new DOMRect(50, 700 - scroller.scrollTop, 180, 24)});
+  try {
+    await reader.select();
+    await act(async () => {reader.button('Ask').click();});
+    expect(scroller.scrollTop).toBe(342);
+    await act(async () => {reader.button('Back to reading').click();});
+    expect(scroller.scrollTop).toBe(200);
+  } finally {
+    Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
     await reader.cleanup();
   }
 });

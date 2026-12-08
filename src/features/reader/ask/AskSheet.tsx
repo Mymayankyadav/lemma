@@ -1,4 +1,4 @@
-import {useId, useRef, useState} from 'react';
+import {useId, useLayoutEffect, useRef, useState, type RefObject} from 'react';
 import {Chip, Sheet} from '../../../ui/v8';
 import {LAYER_TITLE} from '../shared/readingModel';
 import {passageKey, QUESTION_LIMIT, type AskIntent, type Passage} from './model';
@@ -22,6 +22,8 @@ type Props = {
   initialIntent?: AskIntent;
   followUp?: boolean;
   returnTarget?: () => HTMLElement | null;
+  readingColumn?: RefObject<HTMLElement | null>;
+  range?: Range;
 };
 
 export function AskSheet({open, ...props}: Props) {
@@ -31,10 +33,11 @@ export function AskSheet({open, ...props}: Props) {
 }
 
 function PassageComposer({
-  passage, ask, attached, onClose, onViewAnswer, returnTarget, followUp,
+  passage, ask, attached, onClose, onViewAnswer, returnTarget, followUp, readingColumn, range,
   initialQuestion = '', initialIntent = 'question',
 }: Omit<Props, 'open'> & {passage: Passage}) {
   const id = useId();
+  const wrapper = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<{question: string; intent: AskIntent}>({question: initialQuestion, intent: initialIntent});
   const turns = ask.threads.get(passageKey(passage))?.turns ?? [];
@@ -43,12 +46,61 @@ function PassageComposer({
   const label = followUp ? 'Ask a follow-up' : 'Ask about this passage';
   const canSend = !!draft.question.trim() && !ask.sending;
 
+  useLayoutEffect(() => {
+    const container = wrapper.current!;
+    const dialog = container.querySelector('dialog')!;
+    const win = dialog.ownerDocument.defaultView!;
+    const column = readingColumn?.current;
+    const node = range?.startContainer;
+    const element = node instanceof Element ? node : node?.parentElement;
+    const scroller = element?.closest<HTMLElement>('[data-reader-scroll], .v8-sheet-body');
+    const position = scroller?.scrollTop ?? 0;
+    const originalPadding = scroller?.style.paddingBlockEnd ?? '';
+    const padding = scroller ? parseFloat(win.getComputedStyle(scroller).paddingBlockEnd) || 0 : 0;
+    let addedPadding = 0;
+
+    function place() {
+      if (column) {
+        const rect = column.getBoundingClientRect();
+        container.style.setProperty('--reader-ask-left', rect.left + 'px');
+        container.style.setProperty('--reader-ask-width', rect.width + 'px');
+      }
+      if (!scroller || !range?.getBoundingClientRect || !dialog.open) return;
+      const clip = scroller.getBoundingClientRect();
+      const bottom = Math.min(clip.bottom, dialog.getBoundingClientRect().top) - 8;
+      if (bottom <= clip.top) return;
+      const box = range.getBoundingClientRect();
+      const offset = Math.min(Math.ceil(box.bottom - bottom), Math.floor(box.top - clip.top));
+      if (box.height <= 0 || offset <= 0) return;
+
+      const shortfall = offset - (scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop);
+      if (shortfall > 0) {
+        addedPadding += shortfall;
+        scroller.style.paddingBlockEnd = padding + addedPadding + 'px';
+      }
+      scroller.scrollTop += offset;
+    }
+
+    place();
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    if (column) resize?.observe(column);
+    win.addEventListener('resize', place);
+    return () => {
+      resize?.disconnect();
+      win.removeEventListener('resize', place);
+      if (scroller) {
+        if (addedPadding) scroller.style.paddingBlockEnd = originalPadding;
+        scroller.scrollTop = position;
+      }
+    };
+  }, [range, readingColumn]);
+
   async function send() {
     if (!canSend) return;
     if (await ask.send(passage, draft.question, draft.intent)) setDraft({question: '', intent: 'question'});
   }
 
-  return <div className="reader-v8-ask-sheet">
+  return <div className="reader-v8-ask-sheet" ref={wrapper}>
     <Sheet open title={followUp ? 'Follow up' : 'Ask Claude'} initialDetent="half"
       onClose={onClose} returnTarget={returnTarget} cancelLabel="Back to reading"
       primary={{label: attached ? 'Send' : 'Open Claude', onClick: () => {void send();}, disabled: !canSend}}>

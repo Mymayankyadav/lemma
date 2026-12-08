@@ -114,7 +114,7 @@ export default function ReadingView(props: Props) {
   const layerRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLButtonElement>(null);
   const askTitle = useRef<HTMLHeadingElement>(null);
-  const [askDraft, setAskDraft] = useState<{question: string; intent: AskIntent; followUp: boolean}>({question: '', intent: 'question', followUp: false});
+  const [askDraft, setAskDraft] = useState<{question: string; intent: AskIntent; followUp: boolean; range?: Range}>({question: '', intent: 'question', followUp: false});
   const [findFocus, setFindFocus] = useState(props.searchFocus);
   const searchFocus = v8 ? findFocus : props.searchFocus;
   const ask = usePassageAsk(ownerId, book.id, book.title, section.id, v8 || asking, sharing.attached);
@@ -137,7 +137,7 @@ export default function ReadingView(props: Props) {
   const session = useReadingSession({
     sectionId: section.id, layer, restore, target, page, ready: !!content && !error,
     trackTime: !!written || layer === 'original' || wide || book.pdf, timeLayer: written ? layer : 'original',
-    timePaused: !readingVisible, knownPositionTime: book.position?.updatedAt,
+    timePaused: !readingVisible, knownPositionTime: book.position?.updatedAt, previewingPassage: v8 && asking && !!askDraft.range,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
   const chrome = useReaderChrome(session.scroller, v8, !!sheet || asking || !!editor || !!highlighting,
@@ -325,11 +325,11 @@ export default function ReadingView(props: Props) {
     return selected?.surface.layer === passage.layer && selected.anchor?.exact === passage.anchor.exact
       ? selected.anchor : passage.anchor;
   }
-  function askPassage(passage: Passage, question: string, intent: AskIntent) {
+  function askPassage(passage: Passage, question: string, intent: AskIntent, range?: Range) {
     const pinned = {...passage, anchor: matchingMarkAnchor(passage)};
     if (v8) {
       ask.pin(passage);
-      setAskDraft({question, intent, followUp: false});
+      setAskDraft({question, intent, followUp: false, range});
       showAsk();
       return;
     }
@@ -572,6 +572,7 @@ export default function ReadingView(props: Props) {
     </ReaderDialog>}
     {v8 && <>
       <AskSheet open={asking} onClose={closeAsk} ask={ask} attached={sharing.attached} initialQuestion={askDraft.question}
+        readingColumn={session.scroller} range={askDraft.range}
         onViewAnswer={passage => setAnswerRequest(previous => ({passage, id: (previous?.id ?? 0) + 1}))}
         initialIntent={askDraft.intent} followUp={askDraft.followUp} returnTarget={() => sheet === 'original'
           ? session.root.current?.querySelector<HTMLElement>('.reader-pdf-bar button') ?? null : chrome.collapsed ? session.scroller.current : askRef.current}/>

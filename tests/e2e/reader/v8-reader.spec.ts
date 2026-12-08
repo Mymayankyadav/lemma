@@ -1,4 +1,4 @@
-import {expect, test, type Locator, type Page, type TestInfo} from '@playwright/test';
+import {expect, test, type JSHandle, type Locator, type Page, type TestInfo} from '@playwright/test';
 import {fakeReaderConnector} from './ask-connector';
 import {readerFixture, readerUrl} from './fixture';
 
@@ -7,20 +7,24 @@ const compactness = 'A compact set admits a finite subcover.';
 const v8Url = (book: string, section?: string, query = '') => readerUrl(book, section, query).replace('flags=reader,', 'flags=reader,v8Look,');
 const layoutCases = [{name: 'phone', width: 390, height: 844}, {name: 'wide', width: 1180, height: 820}] as const;
 
-async function select(passage: Locator, text: string) {
+async function select(passage: Locator, text: string, lower = false) {
   await passage.scrollIntoViewIfNeeded();
-  await passage.evaluate((element, quote) => {
+  return passage.evaluateHandle((element, {quote, lower}) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const start = node.textContent?.indexOf(quote) ?? -1;
       if (start < 0) continue;
       const range = document.createRange(); range.setStart(node, start); range.setEnd(node, start + quote.length);
+      if (lower) {
+        const scroller = element.closest<HTMLElement>('[data-reader-scroll]')!;
+        scroller.scrollTop += range.getBoundingClientRect().top - window.innerHeight * 0.65;
+      }
       document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
-      return;
+      return range;
     }
     throw new Error('Fixture passage is missing');
-  }, text);
+  }, {quote: text, lower});
 }
 
 async function capture(page: Page, testInfo: TestInfo, family: string, layout: string, mode: string) {
@@ -35,17 +39,22 @@ async function revealControls(page: Page) {
   if (await reveal.count()) await reveal.click();
 }
 
-async function expectHalfHeightAsk(ask: Locator, reading: Locator, scroll: number) {
+async function expectHalfHeightAsk(ask: Locator, reading: Locator, selection: JSHandle<Range>) {
   await expect(ask).toBeVisible();
   await expect(ask).toHaveAttribute('data-v8-detent', 'half');
   const viewport = ask.page().viewportSize()!;
-  const sheet = (await ask.boundingBox())!;
-  const reader = (await reading.boundingBox())!;
-  expect(sheet.height).toBeCloseTo(viewport.height * 0.54, 0);
-  expect(sheet.y + sheet.height).toBeCloseTo(viewport.height, 0);
-  expect(sheet.y - reader.y).toBeGreaterThanOrEqual(48);
-  if (viewport.width >= 900) expect(sheet.x + sheet.width).toBeCloseTo(viewport.width, 0);
-  expect(await reading.evaluate(element => element.scrollTop)).toBe(scroll);
+  await expect(async () => {
+    const sheet = (await ask.boundingBox())!;
+    const reader = (await reading.boundingBox())!;
+    expect(sheet.y).toBeCloseTo(viewport.height * 0.46, 0);
+    expect(sheet.y + sheet.height).toBeCloseTo(viewport.height, 0);
+    const range = await selection.evaluate(range => range.getBoundingClientRect().toJSON());
+    expect(range.top).toBeGreaterThanOrEqual(reader.y - 1);
+    expect(range.bottom).toBeLessThanOrEqual(sheet.y);
+    expect(sheet.x).toBeCloseTo(viewport.width >= 900 ? reader.x : 0, 0);
+    expect(sheet.width).toBeCloseTo(viewport.width >= 900 ? reader.width : viewport.width, 0);
+  }).toPass({timeout: 5000});
+  await selection.dispose();
 }
 
 for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) test.describe(`OS-L55 ${layout.name} ${mode}`, () => {
@@ -83,6 +92,18 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await revealControls(page);
       await expect(page.getByRole('radio', {name: 'Explained', exact: true})).toBeChecked();
       await capture(page, testInfo, 'reader-explained', layout.name, mode);
+      const lowerQuote = 'Take a Cauchy sequence in the compact space.';
+      const lowerPassage = reading.getByText(lowerQuote, {exact: true});
+      const lowerSelection = await select(lowerPassage, lowerQuote, true);
+      const lowerScroll = await reading.evaluate(element => element.scrollTop);
+      expect(await lowerSelection.evaluate(range => range.getBoundingClientRect().top)).toBeGreaterThan(layout.height / 2);
+      await page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Ask', exact: true}).click();
+      const lowerAsk = page.getByRole('dialog', {name: 'Ask Claude', exact: true});
+      await expectHalfHeightAsk(lowerAsk, reading, lowerSelection);
+      expect(await reading.evaluate(element => element.scrollTop)).toBeGreaterThan(lowerScroll);
+      await lowerAsk.getByRole('button', {name: 'Back to reading'}).click();
+      expect(await reading.evaluate(element => element.scrollTop)).toBe(lowerScroll);
+      await revealControls(page);
       await page.getByRole('radiogroup', {name: 'Reading layer'}).getByText('Original', {exact: true}).click();
       await expect(page.getByRole('radio', {name: 'Original', exact: true})).toBeChecked();
       await expect(page.getByRole('heading', {name: 'The winding number', exact: true})).toBeVisible();
@@ -94,7 +115,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await expect(sharing.getByText('Claude is reading with you')).toBeVisible({timeout: 10_000});
       await sharing.getByRole('button', {name: 'Close', exact: true}).click();
 
-      await select(passage, phrase);
+      const selection = await select(passage, phrase);
       const toolbar = page.getByRole('group', {name: 'Selected passage actions'});
       for (const name of ['Ask', 'Explain', 'Highlight', 'Make a card']) await expect(toolbar.getByRole('button', {name, exact: true})).toBeVisible();
       await expect(toolbar.getByRole('link', {name: 'Look up'})).toHaveAttribute('href', /https:\/\/en\.wikipedia\.org\//);
@@ -107,7 +128,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await capture(page, testInfo, 'reader-selection', layout.name, mode);
       await toolbar.getByRole('button', {name: 'Explain', exact: true}).click();
       const ask = page.getByRole('dialog', {name: 'Ask Claude', exact: true});
-      await expectHalfHeightAsk(ask, reading, scroll);
+      await expectHalfHeightAsk(ask, reading, selection);
       await expect(ask.locator('blockquote')).toHaveText(phrase);
       expect(connector.turns()).toHaveLength(0);
       await ask.getByRole('button', {name: 'Why is this true?', exact: true}).click();
@@ -218,11 +239,10 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await expect(sharing.getByText('Claude is reading with you')).toBeVisible({timeout: 10_000});
       await sharing.getByRole('button', {name: 'Close', exact: true}).click();
       const passage = reading.getByText(quote, {exact: false}).first();
-      await select(passage, quote);
-      const scroll = await reading.evaluate(element => element.scrollTop);
+      const selection = await select(passage, quote);
       await page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Ask', exact: true}).click();
       const ask = page.getByRole('dialog', {name: 'Ask Claude', exact: true});
-      await expectHalfHeightAsk(ask, reading, scroll);
+      await expectHalfHeightAsk(ask, reading, selection);
       await ask.getByRole('button', {name: 'Why is this true?', exact: true}).click();
       expect(connector.turns()).toHaveLength(0);
       await capture(page, testInfo, 'reader-topology-ask', layout.name, mode);

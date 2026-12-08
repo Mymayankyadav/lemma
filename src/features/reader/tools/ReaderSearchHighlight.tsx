@@ -34,7 +34,11 @@ export function ReaderSearchPassage({focus, fallback = false, v8 = false}: {focu
   </aside>;
 }
 
-type Match = {element: HTMLElement; ranges: Range[]; inline?: boolean; contexts?: Map<Range, {before: string; after: string}>};
+type Match = {
+  element: HTMLElement; ranges: Range[]; inline?: boolean;
+  contexts?: Map<Range, {before: string; after: string}>;
+  formulas?: Map<Range, HTMLElement>;
+};
 
 function readerTextWalker(element: HTMLElement, pdf: boolean, page?: number) {
   const originalArticle = element.matches('.reader-section[data-reader-mark-layer="original"]');
@@ -57,7 +61,7 @@ function readerTextWalker(element: HTMLElement, pdf: boolean, page?: number) {
 
 function textMatch(
   element: HTMLElement, query: string, pdf: boolean, page?: number, wholeWords = false,
-  joinedPdf = false, wholeLine = false, startWithin?: HTMLElement,
+  joinedPdf = false, wholeLine = false, startWithin?: HTMLElement, includeFormulas = false,
 ): Match | undefined {
   const walker = readerTextWalker(element, pdf, page);
   let value = '';
@@ -85,6 +89,7 @@ function textMatch(
   const offset = startWithin ? runs.find(run => startWithin.contains(run.node))?.start : 0;
   if (offset === undefined) return;
   let formula: HTMLElement | undefined;
+  const formulas = new Map<Range, HTMLElement>();
   const contexts = new Map<Range, {before: string; after: string}>();
   const ranges = searchSpans(value.slice(offset), query).flatMap((span: SearchSpan) => {
     const start = span.start + offset, end = span.end + offset;
@@ -104,17 +109,19 @@ function textMatch(
     const first = runs.find(run => start >= run.start && start < run.end);
     const last = runs.find(run => end > run.start && end <= run.end);
     if (!first || !last || startWithin && !startWithin.contains(first.node)) return [];
-    if (first === last && first.atomic) {formula ??= first.node as HTMLElement; return [];}
+    const atomicFormula = first === last && first.atomic ? first.node as HTMLElement : undefined;
+    if (atomicFormula && !includeFormulas) {formula ??= atomicFormula; return [];}
     const range = document.createRange();
     if (first.atomic) range.setStartBefore(first.node); else range.setStart(first.node, start - first.start);
     if (last.atomic) range.setEndAfter(last.node); else range.setEnd(last.node, end - last.start);
+    if (atomicFormula) formulas.set(range, atomicFormula);
     contexts.set(range, {before: value.slice(Math.max(0, start - 80), start), after: value.slice(end, end + 80)});
     return [range];
   });
   if (!ranges.length) return formula ? {element: formula, ranges: []} : pdf && !joinedPdf
     ? textMatch(element, query, true, page, wholeWords, true, wholeLine, startWithin) : undefined;
   const passage = ranges[0].startContainer.parentElement?.closest<HTMLElement>('[data-reader-anchor]');
-  return {element: startWithin ?? passage ?? element, ranges, contexts};
+  return {element: startWithin ?? passage ?? element, ranges, contexts, formulas};
 }
 
 function findPdfOccurrence(element: HTMLElement, query: string, occurrence: number): Match | undefined {
@@ -174,11 +181,14 @@ export function findReaderSearchMatch(
   }
   const section = readerSearchSection(root, hit.layer);
   if (section && hit.occurrence !== undefined && hit.kind !== 'page') {
-    const anchored = hit.anchor && [heading, ...section.querySelectorAll<HTMLElement>('[data-reader-anchor]')]
+    const anchored = hit.anchor && [hit.layer === 'original' ? heading : null, ...section.querySelectorAll<HTMLElement>('[data-reader-anchor]')]
       .find(element => element?.dataset.readerAnchor === hit.anchor);
-    const matches = textMatch(anchored || section, query, false)?.ranges ?? [];
+    const match = textMatch(section, query, false, undefined, false, false, false, anchored || undefined, true);
+    const matches = match?.ranges ?? [];
     const current = matches[hit.occurrence];
     if (current) {
+      const formula = match?.formulas?.get(current);
+      if (formula) return {element: formula, ranges: []};
       const element = current.startContainer.parentElement?.closest<HTMLElement>('[data-reader-anchor],h1') ?? section;
       return {element, ranges: [current, ...matches.filter(range => range !== current)]};
     }

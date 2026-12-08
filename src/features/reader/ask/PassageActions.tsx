@@ -11,7 +11,7 @@ export type PassageEdit = 'highlight' | 'note' | 'card';
 type Selected = {passage: Passage; range: Range; host: HTMLElement; pane: HTMLElement};
 type Props = {
   root: RefObject<HTMLDivElement | null>; section: string; sending?: boolean; v8?: boolean;
-  onAsk: (passage: Passage, question: string, intent: AskIntent) => void;
+  onAsk: (passage: Passage, question: string, intent: AskIntent, range?: Range) => void;
   onEdit: (passage: Passage, action: PassageEdit) => void;
   onLookUp?: (url: string) => boolean;
 };
@@ -90,9 +90,9 @@ export default function PassageActions({ root, section, sending = false, onAsk, 
       else pane.closest<HTMLElement>('[data-reader-scroll]')?.focus({preventScroll: true});
     }}>
     <button ref={firstAction} type="button" className="v8-control" disabled={sending}
-      onClick={() => choose(chosen => onAsk(chosen, '', 'question'))}>Ask</button>
+      onClick={() => choose(chosen => onAsk(chosen, '', 'question', selected?.range))}>Ask</button>
     <button type="button" className="v8-control" disabled={sending}
-      onClick={() => choose(chosen => onAsk(chosen, askActions[0].question, 'explain'))}>Explain</button>
+      onClick={() => choose(chosen => onAsk(chosen, askActions[0].question, 'explain', selected?.range))}>Explain</button>
     <a className="v8-control" href={lookupUrl(passage)} target="_blank" rel="noreferrer" data-browser-from="reader"
       onClick={event => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
