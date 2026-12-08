@@ -150,6 +150,14 @@ Three fresh reviewers, none of whom authored the implementation, were each given
 
 The third round identified findings on its pinned head; the fixes were tested afterward. The requested three-round cap is reached, so no fourth self-review was run. **No reported blocking finding remains open.** The Ready head proceeds to the ordered review and CI.
 
-### Remaining verification
+### Builder verification gaps
 
-Nothing left to implement. The exact environment gaps are the final full typecheck and the browser suites listed above. The twelve v8 candidate images still need a Chromium capture and Owner approval. Approved goldens remain untouched.
+At the builder's Ready head, the final full typecheck and browser suites were pending in the builder's environment.
+
+### Ordered review follow-up
+
+The 700–899 px dock retains the live session's pause and resume controls. Calendar Day keeps the dock visible when its timeline scrolls into position. Money overview cards reflow at 320 px with 200% text, and the tests check both masked and revealed amounts. The pressed On switch has a contrasting track edge on touch screens. Focus uses Quiet Grounds without the subject wireframe behind the timer.
+
+The twelve day and night candidates in `docs/v7/golden-candidates/v8/` were captured at 390×844 with device scale factor 2 using the review workspace's Chromium 156. They are ready for Owner review.
+
+Reviewer checks passed for the production build, generated tokens, lint, all 46 v8 browser cases, and the affected unit tests. The 108 legacy golden and screen capture cases passed on the ordered head.
