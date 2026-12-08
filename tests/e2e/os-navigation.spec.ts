@@ -1,7 +1,7 @@
 import {expect, test, type Page} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
 
-const route = (path: string, flags = '') => '/lemma/?demo=1&flags=v7Shell,v6Shell,' + flags + '#' + path;
+const route = (path: string, flags = '') => '/lemma/?demo=1&flags=v7Shell,v6Shell,-v8Look,' + flags + '#' + path;
 const nav = (page: Page) => page.getByRole('navigation', {name: 'Main navigation'});
 const standard = ['Today', 'Study', 'Calendar', 'Life', 'Progress'];
 const alternate = ['Today', 'Study', 'Browser', 'Calendar', 'More'];
