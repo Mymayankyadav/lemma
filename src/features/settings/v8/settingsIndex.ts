@@ -21,9 +21,10 @@ import {activeColourTheme, colourThemeName, themeModeLabels, type resolveAppeara
 import {captureTokenExpiry, captureTokenSettingId, captureTokenState, type CaptureTokenMetadata} from './captureTokenMetadata';
 import {subjectColour} from './Subjects';
 import {atlasTuningRows} from './SettingsDiagnostics';
+import {focusPresets, focusPresetSelected} from './SettingsPreferences';
 import {reminderQuietHours} from './reminderQuietHours';
 import {tutorConnectorStatus} from './TutorConnector';
-import {writingAidModeOptions, writingAidSurfaces} from './TutorInput';
+import {writingAidModeOptions, writingAidSurfaceAvailable, writingAidSurfaces} from './TutorInput';
 
 export const settingSections = {
   appearance: 'Appearance', tutor: 'Tutor', study: 'Study and review', planning: 'Planning', reminders: 'Reminders',
@@ -185,6 +186,7 @@ function tutorRows(ctx: SettingsIndexContext) {
     ] : []),
     row('teaching-style', 'Teaching style', 'Socratic preferred default tutor method', ctx.style ?? settings?.defaultStyle),
     row('tutor-rules', 'Tutor rules', 'instructions custom guidance preferences', settings?.tutorRules ? 'Customized' : 'Default', 'Teaching style'),
+    ...(settings?.tutorRules ? [row('reset-tutor-rules', 'Reset to default', 'clear custom tutor rules instructions', undefined, 'Teaching style')] : []),
     row('math-input', 'Math input', 'recognition handwriting one symbol choose match'),
     row('draw-symbols', 'Draw single symbols', 'recognize handwriting maths pen', switchValue(math.recognition), 'Math input'),
     row('automatic-insertion', 'Automatic insertion when qualified', 'insert recognized symbol automatically', switchValue(math.automatic), 'Math input'),
@@ -193,7 +195,8 @@ function tutorRows(ctx: SettingsIndexContext) {
     row('suggestion-model', 'Suggestion model', 'optional FP16 offline download install remove file package', undefined, 'Writing aid'),
     ...(writingFull ? [
       row('suggestion-mode', 'Suggestion mode', 'balanced faster strict off keyboard suggestions', writingAidModeOptions.find(option => option.value === writing.mode)?.label, 'Writing aid'),
-      ...writingAidSurfaces.map(([key, label]) => row(`writing-aid-${key}`, label, 'writing aid suggestions', switchValue(writing.surfaces[key] && writing.mode !== 'off'), 'Writing aid')),
+      ...writingAidSurfaces.map(([key, label]) => row(`writing-aid-${key}`, label, 'writing aid suggestions',
+        switchValue(writingAidSurfaceAvailable(writing, key) && writing.surfaces[key]), 'Writing aid')),
     ] : []),
     ...(writingFull || writing.fasterTyping ? [
       row('personalize-suggestions', 'Personalize suggestions', 'adaptation learning writing preferences typed history', switchValue(writingPersonalization), 'Writing aid'),
@@ -210,6 +213,9 @@ function studyRows({settings, activities}: SettingsIndexContext) {
     row('target-recall', 'Target recall', 'desired retention FSRS memory percentage', settings ? `${Math.round(settings.desiredRetention * 100)}%` : undefined, 'Memory'),
     row('new-cards-a-day', 'New cards a day', 'daily fresh cards limit', String(settings?.newPerDay ?? 0), 'Memory'),
     row('focus-mode', 'Default mode', 'focus timer Pomodoro Flowtime open stopwatch', studyFocus[focus?.mode ?? 'pomodoro'], 'Focus'),
+    ...focusPresets.map(preset => row(preset.id, preset.label,
+      `${preset.focusMinutes} / ${preset.breakMinutes} min Pomodoro focus presets`,
+      focusPresetSelected(focus, preset) ? 'Selected' : undefined, 'Focus defaults')),
     row('focus-length', 'Focus minutes', 'session duration Pomodoro focus length', duration(focus?.focus_minutes ?? 25), 'Focus defaults'),
     row('break-length', 'Break minutes', 'pause rest break length', duration(focus?.break_minutes ?? 5), 'Focus defaults'),
     row('long-break', 'Long break minutes', 'rest longer pause long break length', duration(focus?.long_break_minutes ?? 15), 'Focus defaults'),
@@ -221,8 +227,9 @@ function studyRows({settings, activities}: SettingsIndexContext) {
     row('review-cards', 'Cards a day', 'review budget daily number', String(budget?.cards ?? 20), 'Review time'),
     row('review-minutes', 'Minutes a day', 'review budget daily duration time', duration(budget?.minutes ?? 20), 'Review time'),
     row('reserve-review-time', 'Keep review time in day plans', 'reserve budget agenda schedule', switchValue(budget?.reserve_in_plans ?? true), 'Review time'),
-    row('math-shortcuts', 'Math shortcuts', 'macro KaTeX LaTeX notation', settings?.macros ? 'Customized' : 'Default'),
+    row('math-shortcuts', 'Math shortcuts', 'KaTeX macros LaTeX notation', settings?.macros ? 'Customized' : 'Default'),
     row('review-tuning', 'Memory model tuning', 'review history tuning optimizer optimise FSRS weights', settings?.fsrsTunedAt ? 'Personalized' : 'Default'),
+    row('tune-to-my-reviews', 'Tune to my reviews', 'optimize FSRS weights from review history', undefined, 'Memory model tuning'),
     row('activities', 'Activities', 'focus presets timer defaults routines'),
     row('add-activity', 'Add activity', 'new focus preset create', undefined, 'Activities'),
     ...(activities ?? []).flatMap(activity => {

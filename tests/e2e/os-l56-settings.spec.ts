@@ -1,5 +1,5 @@
 import {expect, test, type Locator} from '@playwright/test';
-import {openSettingsV8, OS_L56_CAPTURE_DEVICE, OS_L56_FLAGS, settingsOwnerFixture} from './helpers/os-l56';
+import {openSettingsV8, OS_L56_CAPTURE_DEVICE, OS_L56_FLAGS, settingsOwnerFixture, waitForSettingsV8} from './helpers/os-l56';
 
 async function chooseRadio(control: Locator) {
   await control.focus();
@@ -44,7 +44,8 @@ test('OS-L56 Appearance previews independent palettes, saves 200% text, and offe
   await expect(page.getByRole('status').filter({hasText: 'Saved'})).toBeVisible();
   await page.getByRole('button', {name: 'Undo', exact: true}).click();
   await expect(contrast).not.toBeChecked();
-  await page.reload();
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await waitForSettingsV8(page);
   await expect(size).toHaveValue('200');
   await expect(modes.getByRole('radio', {name: 'Night', exact: true})).toBeChecked();
   await expect(preview).toHaveAttribute('data-v8-theme', 'warm-graphite-oled');
@@ -78,7 +79,7 @@ test('OS-L56 reminders master disables dependent fields and Undo restores it', a
   await page.getByRole('button', {name: 'Undo', exact: true}).click();
   await expect(master).toBeChecked();
   await expect(quiet).toBeEnabled();
-  await page.getByRole('button', {name: /System notification settings/}).click();
+  await page.getByRole('button', {name: /System notification settings/}).press('Enter');
   await expect(page.getByRole('dialog', {name: 'System notification settings'})).toBeVisible();
 });
 

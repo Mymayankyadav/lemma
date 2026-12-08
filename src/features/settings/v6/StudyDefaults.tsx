@@ -102,7 +102,8 @@ function StudyDefaultsV8({settings, part = 'all'}: Omit<StudyDefaultsProps, 'v7'
       <SettingText id="tutor-rules" label="Tutor rules" multiline value={current.tutorRules ?? ''}
         onSave={rules => update({tutorRules: rules.trim() || null})}/>
       {!!current.tutorRules && <div className="v8-settings-actions">
-        <button type="button" className="v8-control" onClick={() => void update({tutorRules: null})}>Reset to default</button>
+        <button type="button" className="v8-control" data-setting-id="reset-tutor-rules"
+          onClick={() => void update({tutorRules: null})}>Reset to default</button>
       </div>}
     </SettingsGroup>}
     {part !== 'tutor' && <>
@@ -115,7 +116,8 @@ function StudyDefaultsV8({settings, part = 'all'}: Omit<StudyDefaultsProps, 'v7'
         {reviews.isPending && <Skeleton label="Loading review history" rows={2}/>}
         {reviews.isError && <p role="alert">Review history unavailable. <button type="button" className="v8-control" onClick={() => void reviews.refetch()}>Retry reviews</button></p>}
         {reviews.isSuccess && !canTune && <p className="v8-settings-note">Tuning needs 400 reviews. You have {count}.</p>}
-        <div className="v8-settings-actions"><button type="button" className="v8-control" disabled={!canTune || pending || progress !== null}
+        <div className="v8-settings-actions"><button type="button" className="v8-control" data-setting-id="tune-to-my-reviews"
+          disabled={!canTune || pending || progress !== null}
           onClick={tune}>Tune to my reviews</button></div>
         {progress !== null && <p role="status">Analyzing reviews… {Math.round(progress * 100)}%</p>}
         {result && <p className="v8-settings-note">{result.skipped ? 'There was not enough usable history to tune the model.' :

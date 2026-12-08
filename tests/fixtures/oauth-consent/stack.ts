@@ -1,7 +1,9 @@
 import {createHmac, randomBytes} from 'node:crypto'
+import {mkdtemp, rm} from 'node:fs/promises'
 import {createServer, request, type IncomingMessage, type ServerResponse} from 'node:http'
 import {once} from 'node:events'
 import type {AddressInfo} from 'node:net'
+import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {createServer as createVite, type ViteDevServer} from 'vite'
 import {consentMigrations, docker, sql} from './database.mjs'
@@ -40,6 +42,7 @@ export async function startConsentStack({migrations = consentMigrations, browser
   const serviceKey = localJwt(secret, 'service_role')
   const containers: string[] = []
   let vite: ViteDevServer | undefined
+  let viteCache: string | undefined
   let authPort = 0
   let restPort = 0
   const app = createServer((incoming, response) => {
@@ -60,8 +63,12 @@ export async function startConsentStack({migrations = consentMigrations, browser
     } finally {
       app.closeAllConnections()
       await new Promise<void>(resolve => app.close(() => resolve()))
-      if (containers.length) docker(['rm', '-f', ...containers.reverse()])
-      if (networkCreated) docker(['network', 'rm', network])
+      try {
+        if (containers.length) docker(['rm', '-f', ...containers.reverse()])
+        if (networkCreated) docker(['network', 'rm', network])
+      } finally {
+        if (viteCache) await rm(viteCache, {recursive: true, force: true})
+      }
     }
   }
 
@@ -110,8 +117,11 @@ export async function startConsentStack({migrations = consentMigrations, browser
     restPort = hostPort(rest, 3000)
     await waitFor(async () => (await fetch(`${origin}/rest/v1/`)).ok, 'PostgREST')
     if (browser) {
+      // Each authorization stack has a different origin and its own Vite optimizer.
+      viteCache = await mkdtemp(join(process.cwd(), 'node_modules', '.vite-lemma-consent-'))
       vite = await createVite({
-        server: {middlewareMode: true, hmr: false},
+        cacheDir: viteCache,
+        server: {middlewareMode: true, hmr: false, ws: false},
         define: {'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(origin), 'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(anonKey)},
       })
     }

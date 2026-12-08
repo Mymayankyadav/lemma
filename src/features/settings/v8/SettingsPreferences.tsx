@@ -28,6 +28,18 @@ const focusModes = [{value: 'pomodoro', label: 'Pomodoro'}, {value: 'flowtime', 
 const weekdays = settingWeekdays.map((label, value) => ({value, label}));
 const minutes = (value: number) => `${value} min`;
 
+export const focusPresets = [[25, 5], [50, 10], [90, 15]].map(([focusMinutes, breakMinutes]) => ({
+  id: `focus-preset-${focusMinutes}`,
+  label: `${focusMinutes} minutes focus, ${breakMinutes} minutes break`,
+  focusMinutes,
+  breakMinutes,
+}));
+
+export function focusPresetSelected(focus: Settings['focusDefaults'], {focusMinutes, breakMinutes}: (typeof focusPresets)[number]) {
+  return (focus?.mode ?? 'pomodoro') === 'pomodoro' &&
+    (focus?.focus_minutes ?? 25) === focusMinutes && (focus?.break_minutes ?? 5) === breakMinutes;
+}
+
 export function StudyPreferences({settings}: {settings: Settings}) {
   const {settings: current, update} = useAutoSaveSettings(settings);
   const {focusDefaults: focus, reviewBudget: budget, attention} = current;
@@ -42,12 +54,13 @@ export function StudyPreferences({settings}: {settings: Settings}) {
       <SettingSelect id="focus-mode" label="Default mode" value={focus.mode} options={focusModes}
         onChange={mode => void update({focusDefaults: {mode}})}/>
       <div className="v8-settings-actions" aria-label="Focus presets" role="group">
-        {([[25, 5], [50, 10], [90, 15]] as const).map(([focusMinutes, breakMinutes]) =>
-          <Chip key={focusMinutes} selected={focus.mode === 'pomodoro' && focus.focus_minutes === focusMinutes && focus.break_minutes === breakMinutes}
-            aria-label={`${focusMinutes} minutes focus, ${breakMinutes} minutes break`}
+        {focusPresets.map(preset => {
+          const {id, label, focusMinutes, breakMinutes} = preset;
+          return <Chip key={id} data-setting-id={id} selected={focusPresetSelected(focus, preset)} aria-label={label}
             onClick={() => void update({focusDefaults: {mode: 'pomodoro', focus_minutes: focusMinutes, break_minutes: breakMinutes}})}>
             {focusMinutes} / {breakMinutes} min
-          </Chip>)}
+          </Chip>;
+        })}
       </div>
       <div className="v8-setting-grid">
         <SettingStepper id="focus-length" label="Focus minutes" value={focus.focus_minutes} min={1} max={480}

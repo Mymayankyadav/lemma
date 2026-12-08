@@ -122,6 +122,16 @@ describe('Settings search coverage', () => {
     expect(app.some(row => row.id === 'reminder-card-proposals')).toBe(false);
   });
 
+  it('reports the effective writing aids when Strict or an unavailable workspace disables a saved preference', () => {
+    const strict = {...fixture.writing, surfaces: {...fixture.writing.surfaces, ghost: true}};
+    const rows = buildSettingsIndex({...fixture, writing: strict});
+    expect(searchSettings(rows, 'faded continuations')[0]).toMatchObject({id: 'writing-aid-ghost', value: 'Off'});
+    expect(searchSettings(rows, 'keyboard word suggestions')[0]).toMatchObject({id: 'writing-aid-words', value: 'On'});
+
+    const unavailable = buildSettingsIndex({...fixture, writing: {...strict, available: false, mode: 'balanced'}});
+    expect(searchSettings(unavailable, 'keyboard word suggestions')[0]).toMatchObject({id: 'writing-aid-words', value: 'Off'});
+  });
+
   it('reports the absence of quiet hours on an already enabled legacy account', () => {
     const rows = buildSettingsIndex({...fixture, settings: {...fixture.settings!, notify: {enabled: true, mode: 'daily'}}});
     expect(rows.find(row => row.id === 'quiet-hours')?.value).toBe('No quiet hours set');

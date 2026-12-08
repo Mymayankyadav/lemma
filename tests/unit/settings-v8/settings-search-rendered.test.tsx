@@ -115,6 +115,28 @@ function renderedRows(region: HTMLElement) {
 }
 
 describe('Search against rendered Settings controls', () => {
+  it('opens the actual focus preset and review tuning controls from their labels', async () => {
+    await render();
+    await search('25 minutes focus, 5 minutes break');
+    const focusPreset = await findResult('focus-preset-25');
+    expect(focusPreset.textContent).toContain('Selected');
+    await click(focusPreset);
+    await settle(() => {
+      const preset = anchored('focus-preset-25');
+      expect(preset?.getAttribute('aria-pressed')).toBe('true');
+      expect(preset?.hasAttribute('data-setting-highlighted')).toBe(true);
+    });
+
+    await open(settingsIndex);
+    await search('Tune to my reviews');
+    await click(await findResult('tune-to-my-reviews'));
+    await settle(() => {
+      const tune = anchored('tune-to-my-reviews');
+      expect(tune?.textContent).toBe('Tune to my reviews');
+      expect(tune?.hasAttribute('data-setting-highlighted')).toBe(true);
+    });
+  });
+
   it('reveals and highlights Safety check when its search result returns to the Settings hub', async () => {
     await render();
     await search('Safety check');

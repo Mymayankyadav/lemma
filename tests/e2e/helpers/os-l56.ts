@@ -18,12 +18,15 @@ export async function prepareSettingsV8(page: Page, mode: 'day' | 'night') {
 
 export async function openSettingsV8(page: Page, route: string, mode: 'day' | 'night' = 'day', live = false) {
   await prepareSettingsV8(page, mode);
-  await page.goto(`/lemma/?demo=${live ? '0' : '1'}&flags=${OS_L56_FLAGS}#${route}`);
-  await expect(page.locator('html')).toHaveAttribute('data-v8', '');
-  await expect(page.locator('#main-content')).toBeVisible();
-  await expect(page.getByRole('heading', {name: 'Loading screen…', exact: true})).toHaveCount(0);
+  await page.goto(`/lemma/?demo=${live ? '0' : '1'}&flags=${OS_L56_FLAGS}#${route}`, {waitUntil: 'domcontentloaded'});
+  await waitForSettingsV8(page);
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);
+}
+
+export async function waitForSettingsV8(page: Page) {
+  await page.locator('html[data-v8=""] #main-content').waitFor();
+  await page.getByRole('heading', {name: 'Loading screen…', exact: true}).waitFor({state: 'hidden'});
 }
 
 /** Network fixture for rendering real owner screens; it never sends a credential or write to a service. */
@@ -59,7 +62,9 @@ export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean
     if (['tutor_grants', 'exam_tutor_grants', 'money_grants'].includes(path)) {
       return route.fulfill({status: 403, json: {message: 'permission denied for table'}});
     }
-    if (request.method() === 'HEAD') return route.fulfill({status: 200, headers: {'content-range': `0-0/${countByTable[path] ?? 0}`}, body: ''});
+    if (request.method() === 'HEAD') return route.fulfill({status: 200, headers: {
+      'content-range': `0-0/${countByTable[path] ?? 0}`, 'access-control-expose-headers': 'content-range',
+    }, body: ''});
     if (path === 'life_capture_tokens') {
       expect(url.searchParams.get('select')).toBe('id,label,expires_at,revoked_at,last_used_at');
       expect(url.searchParams.get('user_id')).toBe(`eq.${owner}`);
