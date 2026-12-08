@@ -27,6 +27,78 @@ create trigger lemma_log_change after insert or update or delete on public.life_
   for each row when (pg_trigger_depth() = 0) execute function public.log_change();
 insert into public.lemma_undo_tables(table_name) values ('life_row_actions');
 
+-- Rotation is not expiry: a result explicitly triaged by its owner must keep
+-- its identity until the original TTL. Legacy feeds still exclude it.
+create table public.life_rotation_holds (
+  user_id uuid not null,
+  activity_id uuid not null,
+  primary key(user_id,activity_id),
+  foreign key(user_id,activity_id) references public.life_activity_items(user_id,id) on delete cascade
+);
+alter table public.life_rotation_holds enable row level security;
+revoke all on table public.life_rotation_holds from public,anon,authenticated,service_role;
+grant select on public.life_rotation_holds to authenticated;
+create policy life_rotation_holds_owner on public.life_rotation_holds for select to authenticated
+  using(user_id = (select lemma_life.first_party_owner()));
+
+create function lemma_life.hold_triaged_rotation()
+returns trigger language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if pg_trigger_depth() <> 1 or current_setting('role',true) <> 'service_role'
+    or old.expires_at <= statement_timestamp() then return old; end if;
+  if not exists(select 1 from public.life_row_actions r
+    where (r.user_id,r.target_kind,r.target_id) = (old.user_id,'activity',old.id)) then return old; end if;
+  perform 1 from public.life_sources s where (s.user_id,s.id) = (old.user_id,old.source_id)
+    and s.enabled and s.kind in ('youtube','arxiv')
+    and exists(select 1 from lemma_life.sync_connections c
+      where (c.user_id,c.source_id) = (s.user_id,s.id) and c.provider = s.kind
+        and c.claimed is not null and c.lease_until > statement_timestamp()
+        and c.status in ('ready','quota','error')) for share of s nowait;
+  if not found then return old; end if;
+  insert into public.life_rotation_holds(user_id,activity_id) values(old.user_id,old.id) on conflict do nothing;
+  update public.life_activity_items set dismissed = true where (user_id,id) = (old.user_id,old.id);
+  return null;
+end
+$$;
+revoke all on function lemma_life.hold_triaged_rotation() from public,anon,authenticated,service_role;
+create trigger life_hold_triaged_rotation before delete on public.life_activity_items
+  for each row execute function lemma_life.hold_triaged_rotation();
+
+create function lemma_life.release_observed_rotation()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if current_setting('role',true) = 'service_role' and exists(select 1 from public.life_rotation_holds h
+      where (h.user_id,h.activity_id) = (old.user_id,old.id)) then
+    delete from public.life_rotation_holds where (user_id,activity_id) = (old.user_id,old.id);
+    new.dismissed := false;
+  end if;
+  return new;
+end
+$$;
+revoke all on function lemma_life.release_observed_rotation() from public,anon,authenticated,service_role;
+create trigger life_release_observed_rotation before update of kind,title,summary,occurred_at,expires_at on public.life_activity_items
+  for each row execute function lemma_life.release_observed_rotation();
+
+create function lemma_life.clear_disabled_rotation()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'DELETE' then
+    delete from public.life_activity_items a where (a.user_id,a.source_id) = (old.user_id,old.id)
+      and exists(select 1 from public.life_rotation_holds h where (h.user_id,h.activity_id) = (a.user_id,a.id));
+    return old;
+  elsif not new.enabled then
+    delete from public.life_activity_items a where (a.user_id,a.source_id) = (new.user_id,new.id)
+      and exists(select 1 from public.life_rotation_holds h where (h.user_id,h.activity_id) = (a.user_id,a.id));
+  end if;
+  return new;
+end
+$$;
+revoke all on function lemma_life.clear_disabled_rotation() from public,anon,authenticated,service_role;
+create trigger life_clear_disabled_rotation after update of enabled on public.life_sources
+  for each row execute function lemma_life.clear_disabled_rotation();
+create trigger life_clear_deleted_rotation before delete on public.life_sources
+  for each row execute function lemma_life.clear_disabled_rotation();
+
 create view public.life_activity_triage_v with (security_invoker = true) as
   select a.id,a.kind,a.title,a.summary,a.occurred_at,a.expires_at,
     s.label as source_label,s.kind as source_kind,am.external_url,am.schedule_precision,am.schedule_date,
@@ -35,13 +107,19 @@ create view public.life_activity_triage_v with (security_invoker = true) as
   left join public.life_sources s on (s.user_id,s.id) = (a.user_id,a.source_id)
   left join lemma_life.sync_activity_metadata am on (am.user_id,am.activity_id) = (a.user_id,a.id)
   left join public.life_row_actions r on (r.user_id,r.target_kind,r.target_id) = (a.user_id,'activity',a.id)
-  where a.expires_at > statement_timestamp() and not a.dismissed
+  where a.expires_at > statement_timestamp() and (not a.dismissed or (s.enabled and exists(
+    select 1 from public.life_rotation_holds h where (h.user_id,h.activity_id) = (a.user_id,a.id))))
     and (r.action is null or (r.action = 'snooze' and r.snoozed_until <= statement_timestamp()));
 grant select on public.life_activity_triage_v to authenticated;
 
 create view public.life_mail_triage_v with (security_invoker = true) as
   select m.id,m.subject,m.snippet,mm.sender,m.received_at,m.expires_at,coalesce(mm.important,false) as important,
     s.label as source_label,s.kind as source_kind,
+    concat_ws(' ',m.subject,m.snippet,mm.sender,s.label) as search_text,
+    case when a.kind in ('seminar','deadline','order','delivery') then a.kind
+      when concat_ws(' ',m.subject,m.snippet) ~* '\m(delivery|delivered|parcel|shipment)\M'
+        and concat_ws(' ',m.subject,m.snippet) !~* '(delivery status notification|mail delivery subsystem|undelivered mail)'
+        then 'delivery' else coalesce(a.kind,'mail') end as mail_kind,
     a.id as activity_id,a.kind as activity_kind,a.title as activity_title,a.summary as activity_summary,a.occurred_at as activity_at,
     am.external_url,am.schedule_precision,am.schedule_date,r.snoozed_until
   from public.life_mail_messages m
@@ -89,7 +167,10 @@ begin
       where (m.user_id,m.id) = (owner_id,item_id) and m.expires_at > statement_timestamp() for key share;
   else
     select a.expires_at into target_expires from public.life_activity_items a
-      where (a.user_id,a.id) = (owner_id,item_id) and not a.dismissed and a.expires_at > statement_timestamp() for key share;
+      where (a.user_id,a.id) = (owner_id,item_id) and a.expires_at > statement_timestamp()
+        and (not a.dismissed or exists(select 1 from public.life_rotation_holds h
+          join public.life_sources s on (s.user_id,s.id) = (a.user_id,a.source_id) and s.enabled
+          where (h.user_id,h.activity_id) = (a.user_id,a.id))) for key share;
   end if;
   if target_expires is null then raise exception 'Life item not found' using errcode = 'P0002'; end if;
   reply := public.lemma_trusted_receipt_begin(owner_id,operation_id,'life_row_actions',p);
@@ -339,7 +420,7 @@ create table public.life_saved_change_undo (
   revision bigint generated always as identity,
   resource text not null check (resource in ('memory','collection')),
   item_id uuid not null,
-  action text not null check (action in ('edit','delete','move','remove')),
+  action text not null check (action in ('edit','delete','move','remove','add')),
   memory_version timestamptz,
   collection_version integer,
   inverse jsonb,
@@ -467,18 +548,25 @@ declare
   destination integer;
   saved_version integer;
   inverse jsonb;
+  source_title text;
+  source_url text;
+  source_note text;
+  declared_columns jsonb;
+  cells jsonb;
   reply jsonb;
 begin
   if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
   if pg_catalog.jsonb_typeof(p) is distinct from 'object'
-    or (p - array['operationId','id','version','change','position','toPosition']) <> '{}'::jsonb
+    or (p - array['operationId','id','version','change','position','toPosition','sourceId']) <> '{}'::jsonb
     or pg_catalog.pg_input_is_valid(p->>'operationId','uuid') is distinct from true
     or pg_catalog.pg_input_is_valid(p->>'id','uuid') is distinct from true
     or pg_catalog.jsonb_typeof(p->'version') is distinct from 'number'
     or pg_catalog.pg_input_is_valid(p->>'version','integer') is distinct from true
-    or pg_catalog.jsonb_typeof(p->'position') is distinct from 'number'
-    or pg_catalog.pg_input_is_valid(p->>'position','integer') is distinct from true
-    or action is null or action not in ('remove','move')
+    or action is null or action not in ('remove','move','add')
+    or (action <> 'add' and (pg_catalog.jsonb_typeof(p->'position') is distinct from 'number'
+      or pg_catalog.pg_input_is_valid(p->>'position','integer') is distinct from true or p ? 'sourceId'))
+    or (action = 'add' and (pg_catalog.pg_input_is_valid(p->>'sourceId','uuid') is distinct from true
+      or p ?| array['position','toPosition']))
     or (action = 'remove' and p ? 'toPosition')
     or (action = 'move' and (pg_catalog.jsonb_typeof(p->'toPosition') is distinct from 'number'
       or pg_catalog.pg_input_is_valid(p->>'toPosition','integer') is distinct from true)) then
@@ -491,15 +579,44 @@ begin
   reply := public.lemma_trusted_receipt_begin(owner_id,op_id,'life_saved_collection',p);
   if reply is not null then return reply; end if;
 
-  select c.version into saved_version from public.life_collections c
+  select c.version,c.columns into saved_version,declared_columns from public.life_collections c
     where (c.user_id,c.id) = (owner_id,target_id) for update;
   if not found or saved_version is distinct from (p->>'version')::integer then
     raise exception 'Collection changed' using errcode = '40001';
   end if;
   perform pg_catalog.set_config('lemma.source','app',true);
   perform pg_catalog.set_config('lemma.tool','life_collection_change',true);
-  perform pg_catalog.set_config('lemma.summary',case action when 'move' then 'Reordered Life references' else 'Removed a Life reference' end,true);
-  if action = 'move' then
+  perform pg_catalog.set_config('lemma.summary',case action when 'move' then 'Reordered Life references' when 'add' then 'Added a Life reference' else 'Removed a Life reference' end,true);
+  if action = 'add' then
+    select a.title,am.external_url,left(a.summary,1000) into source_title,source_url,source_note
+      from public.life_activity_items a
+      join lemma_life.sync_activity_metadata am on (am.user_id,am.activity_id) = (a.user_id,a.id)
+      left join public.life_row_actions r on (r.user_id,r.target_kind,r.target_id) = (a.user_id,'activity',a.id)
+      where (a.user_id,a.id) = (owner_id,(p->>'sourceId')::uuid) and a.kind = 'web'
+        and a.expires_at > statement_timestamp()
+        and (not a.dismissed or exists(select 1 from public.life_rotation_holds h
+          join public.life_sources s on (s.user_id,s.id) = (a.user_id,a.source_id)
+          where (h.user_id,h.activity_id) = (a.user_id,a.id) and s.enabled))
+        and (r.action is null or (r.action = 'snooze' and r.snoozed_until <= statement_timestamp()));
+    if not found or source_url is null or source_url !~ '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$' then
+      raise exception 'Web result is no longer available' using errcode = 'P0002';
+    end if;
+    select coalesce(max(r.position),0) + 1 into affected from public.life_collection_rows r
+      where (r.user_id,r.collection_id) = (owner_id,target_id);
+    if affected > 500 then
+      select min(slot) into affected from generate_series(1,500) slot where not exists(
+        select 1 from public.life_collection_rows r where (r.user_id,r.collection_id,r.position) = (owner_id,target_id,slot));
+    end if;
+    if affected is null then raise exception 'Collection already has 500 references' using errcode = '22023'; end if;
+    select coalesce(jsonb_object_agg(coalesce(c->>'key',c->>'name'),case
+      when c->>'type' = 'url' then to_jsonb(source_url)
+      when c->>'type' in ('text','string') and lower(coalesce(c->>'key',c->>'name')) = 'title' then to_jsonb(source_title)
+      when c->>'type' in ('text','string') and lower(coalesce(c->>'key',c->>'name')) = 'note' then to_jsonb(coalesce(source_note,''))
+      else 'null'::jsonb end),'{}'::jsonb) into cells from jsonb_array_elements(declared_columns) c;
+    insert into public.life_collection_rows(user_id,collection_id,position,title,url,note,data)
+      values(owner_id,target_id,affected,source_title,source_url,coalesce(source_note,''),cells);
+    inverse := jsonb_build_object('position',affected);
+  elsif action = 'move' then
     perform lemma_life.move_collection_row(owner_id,target_id,affected,destination);
     inverse := pg_catalog.jsonb_build_object('position',destination,'toPosition',affected);
   else
@@ -562,7 +679,11 @@ begin
     if not found or collection_version is distinct from saved.collection_version then
       raise exception 'Collection changed' using errcode = '40001';
     end if;
-    if saved.action = 'move' then
+    if saved.action = 'add' then
+      delete from public.life_collection_rows r
+        where (r.user_id,r.collection_id,r.position) = (owner_id,saved.item_id,(prior->>'position')::integer);
+      if not found then raise exception 'Collection reference changed' using errcode = '40001'; end if;
+    elsif saved.action = 'move' then
       perform lemma_life.move_collection_row(owner_id,saved.item_id,(prior->>'position')::integer,(prior->>'toPosition')::integer);
     else
       insert into public.life_collection_rows(user_id,collection_id,position,title,url,note,data)

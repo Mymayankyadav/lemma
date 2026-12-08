@@ -1,6 +1,7 @@
 import {liveClient} from '../../../data/live/client';
 import {lifeAccountGuard, runLifeCommand} from '../../../data/life/lifeCommands';
 import type {LifeActionReceipt} from '../../../data/life/rowActions';
+import {visibleDemoWebResults} from '../../../data/life/webResults';
 
 export type CollectionValue = string | number | boolean | null;
 export type CollectionColumn = {name: string; type: string; key?: string};
@@ -83,9 +84,26 @@ export async function saveCollection(demo: boolean, item: Extract<LifeInboxItem,
   if (error || !data) throw new Error('Collection could not be saved');
 }
 
-export type CollectionChange = {type: 'remove'; position: number} | {type: 'move'; position: number; toPosition: number};
+export type CollectionChange = {type: 'remove'; position: number} | {type: 'move'; position: number; toPosition: number} |
+  {type: 'add'; sourceId: string};
 
-function demoCollectionRows(rows: CollectionRow[], change: CollectionChange): CollectionRow[] {
+function demoCollectionRows(collection: Collection, change: CollectionChange): CollectionRow[] {
+  const rows = collection.rows;
+  if (change.type === 'add') {
+    const source = visibleDemoWebResults().find(row => row.id === change.sourceId);
+    if (!source) throw new Error('This web result is no longer available.');
+    if (rows.length >= 500) throw new Error('This collection already has 500 references.');
+    const max = Math.max(0, ...rows.map(row => row.position));
+    const position = max < 500 ? max + 1 : Array.from({length: 500}, (_, index) => index + 1)
+      .find(slot => !rows.some(row => row.position === slot))!;
+    const data = Object.fromEntries((collection.columns ?? legacyColumns).map(column => {
+      const key = column.key ?? column.name;
+      return [key, column.type === 'url' ? source.external_url : ['text', 'string'].includes(column.type)
+        ? key.toLowerCase() === 'title' ? source.title : key.toLowerCase() === 'note' ? source.summary : null : null];
+    }));
+    return [...rows, {position, title: source.title, url: source.external_url, note: source.summary, data}]
+      .sort((a, b) => a.position - b.position);
+  }
   const from = rows.findIndex(row => row.position === change.position);
   if (from < 0) throw new Error('This collection reference has changed.');
   if (change.type === 'remove') return rows.filter(row => row.position !== change.position);
@@ -103,7 +121,7 @@ function demoCollectionChange(collection: Collection, change: CollectionChange):
   const currentVersion = current?.version ?? 1;
   if (!current || currentVersion !== (collection.version ?? 1)) throw new Error('This collection has changed.');
   const version = currentVersion + 1;
-  const rows = demoCollectionRows(current.rows, change);
+  const rows = demoCollectionRows(current, change);
   localStorage.setItem(STORAGE, JSON.stringify(collections.map(item => item.id === current.id ? {...current, rows, version} : item)));
   let undone = false;
   return {undo: async () => {

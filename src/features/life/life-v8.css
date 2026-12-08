@@ -368,3 +368,13 @@
   grid-column: 2 / -1;
   justify-self: start;
 }
+
+html[data-v8] .life-week-chart-track {position: relative;}
+html[data-v8] .life-week-chart-goal {
+  position: absolute;
+  inset-inline: 0;
+  border-block-end: 2px dashed var(--v8-secondary);
+}
+html[data-v8] .life-chart-legend,
+html[data-v8] .life-week-chart small {font-size: .75rem; color: var(--v8-secondary);}
+html[data-v8] .life-study-goal {padding-block: .5rem;}

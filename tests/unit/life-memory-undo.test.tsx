@@ -20,6 +20,8 @@ beforeEach(() => {
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
   notifyManager.setScheduler(queueMicrotask);
   localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState(null, '', '/?demo=1');
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -31,6 +33,8 @@ afterEach(async () => {
   notifyManager.setScheduler(defaultScheduler);
   cache.clear();
   host.remove();
+  sessionStorage.clear();
+  window.history.replaceState(null, '', '/');
 });
 
 function button(label: string, parent: ParentNode = host) {

@@ -8,11 +8,12 @@ import {lifeActionDraft, lifeHttpUrl} from '../../src/data/life/prefill';
 import {applyLifeRowAction, nextLifeSnooze} from '../../src/data/life/rowActions';
 import {createDemoStudyApi} from '../../src/data/study/demo';
 import {createDemoTaskApi} from '../../src/data/tasks/demo';
+import {indexGmail} from '../../supabase/functions/life-sync/providers';
 
 const {mockRpc, mockFrom, query} = vi.hoisted(() => {
   const query = {
     select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(),
-    not: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), ilike: vi.fn().mockReturnThis(),
     range: vi.fn(), maybeSingle: vi.fn(),
   };
   return {mockRpc: vi.fn(), mockFrom: vi.fn(() => query), query};
@@ -105,7 +106,7 @@ describe('Life row triage', () => {
       .mockResolvedValueOnce({data: {status: 'applied', actionNo: 37}, error: null, status: 200})
       .mockResolvedValueOnce({data: true, error: null, status: 200});
     const ref = {kind: 'mail', id: '57010000-0000-4000-8000-000000000003'} as const;
-    await expect(applyLifeRowAction(false, ref, {type: 'done'})).rejects.toThrow('could not be updated');
+    await expect(applyLifeRowAction(false, ref, {type: 'done'})).rejects.toThrow('before this change was confirmed');
     const done = await applyLifeRowAction(false, ref, {type: 'done'});
     expect(mockRpc.mock.calls[0]).toEqual(mockRpc.mock.calls[1]);
     expect(mockRpc.mock.calls[1]).toEqual(['life_triage_command', {p: {operationId: expect.any(String), ...ref, action: 'done'}}]);
@@ -114,6 +115,31 @@ describe('Life row triage', () => {
     publishAuth({id: 'other-owner'});
     await expect(done.undo()).rejects.toThrow('account changed');
     expect(mockRpc).toHaveBeenCalledTimes(3);
+  });
+
+  it('projects normal Gmail mail records into delivery detail without changing the legacy activity kind', async () => {
+    const indexed = indexGmail({id: 'mail-delivery', internalDate: String(Date.parse('2026-12-08T08:00:00Z')),
+      payload: {headers: [{name: 'Subject', value: 'Notebook delivery'}]},
+      snippet: 'On the way. Delivery to the mailroom. ETA: 10 Dec 2026.'}, new Date('2026-12-08T08:00:00Z'))!;
+    expect(indexed.kind).toBe('mail');
+    query.range.mockResolvedValueOnce({data: [{id: 'normal-gmail-delivery', subject: indexed.title, snippet: indexed.summary,
+      received_at: '2026-12-08T08:00:00Z', activity_id: 'delivery-activity', activity_kind: indexed.kind,
+      activity_title: indexed.title, activity_summary: indexed.summary, mail_kind: 'delivery'}], error: null});
+    const [row] = await listMail(false, 'Deliveries', 0, true);
+    expect(row.activity?.kind).toBe('mail');
+    expect(row.mail_kind).toBe('delivery');
+    expect(lifeActionDraft(row, 'UTC')).toMatchObject({date: '2026-12-10', place: 'the mailroom'});
+    expect(query.in).toHaveBeenLastCalledWith('mail_kind', ['order', 'delivery']);
+  });
+
+  it('searches subject, snippet, sender and source before paging and treats SQL wildcard characters literally', async () => {
+    expect(ids(await listMail(true, 'All', 0, true, 'topology'))).toEqual(['seminar']);
+    expect(ids(await listMail(true, 'All', 0, true, 'not a matching subject'))).toEqual([]);
+    query.range.mockResolvedValueOnce({data: [], error: null});
+    await listMail(false, 'All', 30, true, '50%_done');
+    expect(query.ilike).toHaveBeenLastCalledWith('search_text', '%50\\%\\_done%');
+    expect(query.ilike.mock.invocationCallOrder.at(-1)).toBeLessThan(query.range.mock.invocationCallOrder.at(-1)!);
+    expect(query.range).toHaveBeenLastCalledWith(30, 60);
   });
 
   it('reads due activity outside the normal date window and applies mail filters before paging', async () => {
@@ -128,7 +154,7 @@ describe('Life row triage', () => {
     expect(query.order).toHaveBeenCalledWith('snoozed_until', {ascending: false, nullsFirst: false});
     await listMail(false, 'Deliveries', 30, true);
     expect(mockFrom).toHaveBeenLastCalledWith('life_mail_triage_v');
-    expect(query.in).toHaveBeenLastCalledWith('activity_kind', ['order', 'delivery']);
+    expect(query.in).toHaveBeenLastCalledWith('mail_kind', ['order', 'delivery']);
     expect(query.range).toHaveBeenLastCalledWith(30, 60);
     await expect(getLifeMail(false, 'malformed')).resolves.toBeNull();
     expect(mockFrom).toHaveBeenCalledTimes(2);

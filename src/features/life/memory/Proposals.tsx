@@ -1,10 +1,10 @@
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Bookmark, Check, Pencil} from 'lucide-react';
 import {useRef, useState} from 'react';
-import {authGeneration} from '../../../data/authBoundary';
 import {isFlagOn} from '../../../flags';
 import {Button} from '../../../ui/v7/components';
-import {Banner, IconButton, Skeleton, useSnackbar, useUndo} from '../../../ui/v8';
+import {Banner, IconButton, ListRow, Skeleton, useUndo, type UndoOperation} from '../../../ui/v8';
+import {useLifeStoredUndo} from '../storedUndo';
 import {LifeEmpty, LifeStatus} from '../LifeStates';
 import {LifeWorkspaceLink} from '../links';
 import {MemoryEditor} from './Editor';
@@ -78,58 +78,31 @@ export function MemoryProposals(props: ProposalProps) {
 function MemorySuggestions({demo, offline, categories, onCreate}: ProposalProps) {
   const cache = useQueryClient();
   const runUndo = useUndo();
-  const snackbar = useSnackbar();
   const key = ['life-memory-proposals', demo] as const;
   const proposals = useQuery({queryKey: key, queryFn: () => listMemoryProposals(demo)});
   const [editor, setEditor] = useState<{proposal: MemoryProposal; trigger: HTMLElement} | null>(null);
-  const [pending, setPending] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const inFlight = useRef(false);
+  const {busy, operation} = useLifeStoredUndo(demo, key);
   const heading = useRef<HTMLHeadingElement>(null);
 
-  function decide(proposal: MemoryProposal, keep: boolean, edit?: MemoryProposalEdit) {
-    if (inFlight.current || (!demo && offline)) return;
-    setEditor(null);
-    const operation = crypto.randomUUID();
-    const scope = authGeneration();
-    const current = () => demo || authGeneration() === scope;
-    const index = proposals.data?.findIndex(item => item.id === proposal.id) ?? 0;
-
-    async function commit(undo: boolean) {
-      if (!current()) return;
-      inFlight.current = true;
-      setBusy(true);
-      if (!undo) setPending(proposal.id);
-      try {
-        if (undo) await undoMemoryProposal(demo, proposal.id, operation);
-        else await applyMemoryProposal(demo, proposal, operation, keep, edit);
-        if (!current()) return;
-        await cache.cancelQueries({queryKey: key});
-        if (!current()) return;
-        cache.setQueryData<MemoryProposal[]>(key, previous => {
-          const rows = previous?.filter(row => row.id !== proposal.id) ?? [];
-          if (undo) rows.splice(Math.max(0, index), 0, proposal);
-          return rows;
-        });
-        void cache.invalidateQueries({queryKey: key});
+  function decision(proposal: MemoryProposal, keep: boolean, edit?: MemoryProposalEdit): UndoOperation {
+    const id = crypto.randomUUID();
+    return operation(keep ? 'Memory kept' : 'Suggestion dismissed', async () => {
+      if (offline) throw new Error('Connect to update this suggestion.');
+      setEditor(null);
+      await applyMemoryProposal(demo, proposal, id, keep, edit);
+      void cache.invalidateQueries({queryKey: ['life-memories', demo]});
+      void cache.invalidateQueries({queryKey: ['life-needs-review', demo]});
+      heading.current?.focus({preventScroll: true});
+      return {undo: async () => {
+        await undoMemoryProposal(demo, proposal.id, id);
         void cache.invalidateQueries({queryKey: ['life-memories', demo]});
         void cache.invalidateQueries({queryKey: ['life-needs-review', demo]});
-      } finally {
-        inFlight.current = false;
-        setBusy(false);
-        setPending(null);
-      }
-    }
-
-    runUndo({message: keep ? 'Memory kept' : 'Suggestion dismissed', apply: () => commit(false), revert: () => commit(true),
-      onError: error => {
-        if (current()) snackbar.show({message: error instanceof Error ? error.message : 'Memory could not be updated.'});
-      }});
-    heading.current?.focus({preventScroll: true});
+      }};
+    }, 'proposal:' + proposal.id);
   }
 
-  const disabled = busy || (!demo && offline);
-  const rows = proposals.data?.filter(proposal => proposal.id !== pending);
+  const disabled = busy || offline;
+  const rows = proposals.data;
   return <section className="life-v8-group" aria-labelledby="life-memory-suggestions">
     <h2 id="life-memory-suggestions" tabIndex={-1} ref={heading}>Suggestions</h2>
     {proposals.isPending && !offline && <Skeleton label="Loading memory suggestions" rows={1}/>}
@@ -140,21 +113,23 @@ function MemorySuggestions({demo, offline, categories, onCreate}: ProposalProps)
     {rows && rows.length > 0 && <ul className="life-v8-card-list" aria-label="Memory suggestions">
       {rows.map(proposal => <li key={proposal.id} className="life-v8-card life-memory-suggestion">
         <LifeStatus icon={Bookmark}>{proposal.payload.source === 'From browsing' ? 'From browsing' : 'Suggested memory'}</LifeStatus>
-        <h3>{proposal.title}</h3>
-        <p className="life-data-copy">{proposalText(proposal)}</p>
+        <ListRow title={proposal.title} subtitle={<span className="life-data-copy">{proposalText(proposal)}</span>}
+          swipe={{right: {label: 'Keep memory', icon: <Check/>, disabled, undo: decision(proposal, true)},
+            left: {label: 'Dismiss', disabled, undo: decision(proposal, false)}}}/>
+
         {typeof proposal.payload.source_url === 'string' && <LifeWorkspaceLink url={proposal.payload.source_url}>Source</LifeWorkspaceLink>}
         <div className="life-controls">
           <button type="button" className="v8-control v8-action-button v8-primary" disabled={disabled}
-            onClick={() => decide(proposal, true)}><Check size={18} aria-hidden="true"/>Keep memory</button>
+            onClick={() => runUndo(decision(proposal, true))}><Check size={18} aria-hidden="true"/>Keep memory</button>
           <IconButton label="Edit" disabled={disabled} onClick={event => setEditor({proposal, trigger: event.currentTarget})}><Pencil/></IconButton>
           <button type="button" className="v8-control v8-action-button" disabled={disabled}
-            onClick={() => decide(proposal, false)}>Dismiss</button>
+            onClick={() => runUndo(decision(proposal, false))}>Dismiss</button>
         </div>
       </li>)}
     </ul>}
     {editor && <MemoryEditor key={editor.proposal.id} heading="Edit memory suggestion" action="Keep edited memory"
       initial={{title: editor.proposal.title, body: proposalText(editor.proposal), categoryId: null}} categories={categories} disabled={disabled}
-      onClose={() => setEditor(null)} onSave={edit => decide(editor.proposal, true, edit)}
+      onClose={() => setEditor(null)} onSave={edit => runUndo(decision(editor.proposal, true, edit))}
       returnTarget={() => editor.trigger.isConnected ? editor.trigger : heading.current}/>}
   </section>;
 }

@@ -1,4 +1,4 @@
-import {lifeAccountGuard, runLifeCommand} from '../../../data/life/lifeCommands';
+import {LifeUnconfirmedCommand, lifeAccountGuard, runLifeCommand} from '../../../data/life/lifeCommands';
 import type {LifeActionReceipt} from '../../../data/life/rowActions';
 import {liveClient} from '../../../data/live/client';
 
@@ -191,11 +191,19 @@ export async function applyMemoryProposal(demo: boolean, proposal: MemoryProposa
   }
   const verify = lifeAccountGuard();
   verify();
-  const {data, error} = await liveClient().rpc('life_apply_memory_proposal', {
-    p_id: proposal.id, p_operation: operationId, p_keep: keep,
-    p_title: edit?.title ?? null, p_body: edit?.body ?? null, p_category: edit?.categoryId ?? null,
-  });
+  let result;
+  try {
+    result = await liveClient().rpc('life_apply_memory_proposal', {
+      p_id: proposal.id, p_operation: operationId, p_keep: keep,
+      p_title: edit?.title ?? null, p_body: edit?.body ?? null, p_category: edit?.categoryId ?? null,
+    });
+  } catch {
+    verify();
+    throw new LifeUnconfirmedCommand();
+  }
   verify();
+  const {data, error, status} = result;
+  if (status === 0 || status === 408 || status >= 500 || (!error && data !== true)) throw new LifeUnconfirmedCommand();
   if (error?.code === '40001') throw new Error('This suggestion has already changed.');
   if (error || data !== true) throw new Error('Memory suggestion could not be updated.');
 }

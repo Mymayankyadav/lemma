@@ -16,6 +16,7 @@ import {calendarRange, dayKey, savedSlices, shiftDay} from '../calendar/model';
 import {ProgressTabs} from '../insights/v7/ProgressV7';
 import {LifeEmpty, LifeStatus, useLifeOffline} from './LifeStates';
 import {LifeWeekChart} from './WeekChart';
+import {LifeStudyGoalSummary, lifeGoalLine, useLifeStudyGoal} from './StudyGoal';
 import './web/life.css';
 import './life-v8.css';
 
@@ -26,12 +27,13 @@ const metrics = [
   {key: 'screen', label: 'Screen time', icon: Smartphone},
 ] as const;
 
-function MetricCharts({days}: {days: MetricDay[]}) {
+function MetricCharts({days, zone, goal}: {days: MetricDay[]; zone: string; goal: ReturnType<typeof useLifeStudyGoal>}) {
   const phoneData = days.some(row => row.sleep !== null || row.screen !== null);
   return <>
     <p>{formatShortDate(days[0].day)} – {formatShortDate(days[days.length - 1].day)}</p>
     {!phoneData && <LifeEmpty title="No sleep or screen time recorded" detail="Phone integrations can share daily totals."
       action={{label: 'Manage phone integrations', to: '/settings?section=integrations'}}/>}
+    <LifeStudyGoalSummary query={goal}/>
     <div className="life-metric-charts">
       {metrics.map(({key, label, icon}) => {
         const values = days.map(row => ({day: row.day, minutes: row[key]}));
@@ -41,7 +43,8 @@ function MetricCharts({days}: {days: MetricDay[]}) {
         return <section key={key} className="life-v8-card life-metric-chart">
           <h3><LifeStatus icon={icon}>{label}</LifeStatus></h3>
           <p>{formatDuration(average)} average · {measured.length} of {days.length} days</p>
-          <LifeWeekChart label={`${label} by day`} days={values}/>
+          <LifeWeekChart label={`${label} by day`} days={values} zone={zone}
+            goal={key === 'study' ? lifeGoalLine(goal.data) : key === 'sleep' ? {minutes: 420, label: '7 h reference'} : undefined}/>
         </section>;
       })}
     </div>
@@ -64,6 +67,7 @@ function LifeMetrics() {
   const zone = ownerZone(useSettings().data);
   const first = shiftDay(dayKey(new Date(), zone), -6);
   const demo = getMode() === 'demo';
+  const goal = useLifeStudyGoal(first, v8);
   const query = useQuery({
     queryKey: ['life-progress', demo, first, zone],
     queryFn: async () => {
@@ -82,8 +86,8 @@ function LifeMetrics() {
     {offline && <Banner kind="offline" detail={query.data ? 'Showing your last loaded progress.' : 'Reconnect to load Life progress.'}/>}
     {query.isPending && !offline && <Skeleton label="Loading Life progress"/>}
     {query.isError && !offline && <Banner kind="error" title="Life progress could not be loaded" onRetry={() => {void query.refetch();}}/>}
-    {query.data && (query.data.length > 0 && query.data.some(row => row.study > 0 || row.sleep !== null || row.screen !== null)
-      ? <MetricCharts days={query.data}/> : <LifeEmpty title="No Life progress recorded" detail="Connect your phone to see daily totals."
+    {query.data && (query.data.length > 0 && (goal.data || query.data.some(row => row.study > 0 || row.sleep !== null || row.screen !== null))
+      ? <MetricCharts days={query.data} zone={zone} goal={goal}/> : <LifeEmpty title="No Life progress recorded" detail="Connect your phone to see daily totals."
         action={{label: 'Manage integrations', to: '/settings?section=integrations'}}/>)}
   </section>;
 

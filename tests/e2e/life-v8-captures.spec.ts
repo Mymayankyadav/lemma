@@ -1,8 +1,8 @@
 import {expect, test, type Page} from '@playwright/test';
 import {expectDockClearance, expectNoPaperGrid} from './helpers/v8-foundation';
-import {LIFE_NOW, lifeRow, openLifeMenu, openLifeV8, seedLifeCollection} from './helpers/life-v8';
+import {LIFE_NOW, lifeRoute, lifeRow, mockLostLifeResponse, openLifeMenu, openLifeV8, seedLifeCollection, seedLifeGoal} from './helpers/life-v8';
 
-type Scene = {family: string; route: string; collection?: boolean; navigation?: 'A' | 'B'; flags?: string; prepare?: (page: Page) => Promise<void>; reference?: string};
+type Scene = {family: string; route: string; collection?: boolean; navigation?: 'A' | 'B'; flags?: string; goal?: boolean; prepare?: (page: Page) => Promise<void>; reference?: string};
 const scenes: Scene[] = [
   {family: 'life', route: '/life'},
   {family: 'life-activity', route: '/life/activity'},
@@ -47,7 +47,7 @@ const scenes: Scene[] = [
     await expect(page.getByRole('button', {name: 'Hide amounts', exact: true})).toBeVisible();
   }},
   {family: 'life-money-disabled', route: '/life/money', flags: '-money', reference: 'life-money'},
-  {family: 'life-progress', route: '/insights/life'},
+  {family: 'life-progress', route: '/insights/life', goal: true},
   {family: 'life-web', route: '/life/web', collection: true},
   {family: 'life-web-empty', route: '/life/web', reference: 'life-web'},
   {family: 'life-web-collection', route: '/life/web', collection: true, prepare: async page => {
@@ -60,7 +60,40 @@ const scenes: Scene[] = [
     await page.getByRole('button', {name: /Sequences and limits.*arxiv\.org/}).click();
     await expect(page.getByRole('dialog', {name: 'Open external link', exact: true})).toBeVisible();
   }},
-  {family: 'life-weekly', route: '/life/weekly'},
+  {family: 'life-weekly', route: '/life/weekly', goal: true},
+  {family: 'life-mail-search', route: '/life/mail', reference: 'life-mail', prepare: async page => {
+    await page.getByLabel('Search mail', {exact: true}).fill('topology');
+    await expect(lifeRow(page, 'Problem set 6')).toHaveCount(0);
+  }},
+  {family: 'life-web-result-menu', route: '/life/web', reference: 'life-web', collection: true, prepare: async page => {
+    await openLifeMenu(page, 'Notes on compact spaces');
+    await expect(page.getByRole('menuitem', {name: 'Add to collection', exact: true})).toBeVisible();
+  }},
+  {family: 'life-web-add-collection', route: '/life/web', reference: 'life-web-collection', collection: true, prepare: async page => {
+    await (await openLifeMenu(page, 'Notes on compact spaces')).getByRole('menuitem', {name: 'Add to collection', exact: true}).click();
+    await expect(page.getByRole('dialog', {name: 'Add to collection', exact: true})).toBeVisible();
+  }},
+  {family: 'life-calendar-saved-details', route: '/life/mail', reference: 'life-mail-seminar', prepare: async page => {
+    await (await openLifeMenu(page, 'Algebraic topology seminar')).getByRole('menuitem', {name: 'Add to calendar', exact: true}).click();
+    const sheet = page.getByRole('dialog', {name: 'Add to calendar', exact: true});
+    await sheet.getByLabel('Place', {exact: true}).fill('Room 412');
+    await sheet.getByRole('button', {name: 'Add to calendar', exact: true}).click();
+    await page.getByRole('link', {name: 'View saved calendar details', exact: true}).click();
+    await expect(page.getByRole('heading', {name: 'Algebraic topology seminar', exact: true})).toBeVisible();
+    await expect(page.getByText('Room 412', {exact: true})).toBeVisible();
+  }},
+  ...[false, true].map(confirmed => ({family: confirmed ? 'life-write-recovered' : 'life-write-unconfirmed', route: '/life/mail', reference: 'life-mail',
+    prepare: async (page: Page) => {
+      await mockLostLifeResponse(page);
+      await page.goto(lifeRoute('/life/mail', true));
+      await (await openLifeMenu(page, 'Topology seminar')).getByRole('menuitem', {name: 'Done', exact: true}).click();
+      await expect(page.getByRole('button', {name: 'Retry confirmation', exact: true})).toBeVisible();
+      if (confirmed) {
+        await page.getByRole('button', {name: 'Retry confirmation', exact: true}).click();
+        await expect(page.getByRole('button', {name: 'Undo confirmed change', exact: true})).toBeVisible();
+      }
+    },
+  })),
   {family: 'life-mail-task-sheet', route: '/life/mail', reference: 'life-mail-deadline', prepare: async page => {
     await (await openLifeMenu(page, 'Problem set 6')).getByRole('menuitem', {name: 'Add as task', exact: true}).click();
     await expect(page.getByRole('dialog', {name: 'Add as task', exact: true})).toBeVisible();
@@ -85,6 +118,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
           page.on('pageerror', error => errors.push(error.message));
           await page.clock.setFixedTime(LIFE_NOW);
           if (scene.collection) await seedLifeCollection(page);
+          if (scene.goal) await seedLifeGoal(page);
           await openLifeV8(page, scene.route, mode, scene.navigation, scene.flags);
           if (scene.prepare) await scene.prepare(page);
           await expectNoPaperGrid(page);

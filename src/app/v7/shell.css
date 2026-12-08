@@ -509,7 +509,14 @@ html[data-v8] [data-v8-scroll-tabs] {
  scrollbar-width:none;overscroll-behavior-inline:contain;mask-image:none;
 }
 html[data-v8] [data-v8-scroll-tabs]::-webkit-scrollbar {display:none;}
-html[data-v8] [data-v8-scroll-tabs] > a {flex:0 0 auto;min-inline-size:48px;min-block-size:48px;white-space:nowrap;}
+html[data-v8] [data-v8-scroll-tabs] > a {
+ box-sizing:border-box;flex:0 0 auto;min-inline-size:48px;max-inline-size:100%;min-block-size:48px;
+ white-space:normal;overflow-wrap:anywhere;
+}
+html[data-v8] [data-v8-scroll-tabs]:has(> .v8-shell-tab-scroll-button:not([hidden])) > a {
+ max-inline-size:max(48px,calc(100% - 96px));
+}
+html[data-v8] .v8-shell-tab .v7-tab-label {min-inline-size:0;white-space:normal;overflow-wrap:anywhere;}
 html[data-v8] .v8-shell-tab-scroll-button {
  position:relative;z-index:1;flex:0 0 48px;display:grid;place-items:center;min-block-size:48px;
  padding:0;border:0;border-radius:8px;color:var(--v8-secondary);background:var(--v8-tab-edge-face,var(--v8-page));

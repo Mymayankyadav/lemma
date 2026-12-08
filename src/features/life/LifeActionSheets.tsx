@@ -13,6 +13,7 @@ import {dayKey, shiftDay} from '../calendar/model';
 import {instantInZone, zonedInput} from '../calendar/block-sheet/blockTime';
 import type {LifeActions, LifeActionTarget} from './LifeActions';
 import {LifeItemDetail} from './LifeItem';
+import {useLifePendingWrites} from './pendingWrites';
 
 const snoozeLabels = ['Later today', 'Tomorrow', 'Next week'] as const;
 const calendarDurations = ['30', '60', '90', 'custom'] as const;
@@ -120,6 +121,8 @@ function SaveSheet({kind, item, zone, offline, onClose}: {
   const client = useQueryClient();
   const identity = useCalendarIdentity();
   const undo = useUndo();
+  const pending = useLifePendingWrites(getMode() === 'demo');
+  const resource = `create:${kind}:${item.kind}:${item.row.id}`;
   const calendar = kind === 'calendar';
   const title = calendar ? 'Add to calendar' : 'Add as task';
 
@@ -130,7 +133,7 @@ function SaveSheet({kind, item, zone, offline, onClose}: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (offline || working.current) return;
+    if (offline || working.current || pending.has(resource)) return;
     working.current = true;
     setSaving(true);
     setError('');
@@ -141,13 +144,16 @@ function SaveSheet({kind, item, zone, offline, onClose}: {
       void client.invalidateQueries({queryKey: ['home']});
       if (calendar) {
         void client.invalidateQueries({queryKey: ['calendar-ranges', identity], refetchType: 'all'});
+        void client.invalidateQueries({queryKey: ['calendar', 'life-details', identity], refetchType: 'all'});
         void client.invalidateQueries({queryKey: ['life-v8-calendar-conflict']});
       } else {
         void client.invalidateQueries({queryKey: ['calendar-dues', identity], refetchType: 'all'});
       }
     }
+    const frozen = {...draft};
+    const write = () => saveLifeAction(kind, frozen, zone);
     try {
-      const saved = await saveLifeAction(kind, draft, zone);
+      const saved = await write();
       if (!sameOwner()) return;
       undo({
         message: calendar ? 'Added to calendar' : 'Task added',
@@ -161,7 +167,10 @@ function SaveSheet({kind, item, zone, offline, onClose}: {
         },
       });
     } catch (failure) {
-      if (sameOwner()) setError(failure instanceof Error ? failure.message : 'Could not save this item.');
+      if (sameOwner()) {
+        if (pending.remember(failure, resource, calendar ? 'Added to calendar' : 'Task added', write)) onClose();
+        else setError(failure instanceof Error ? failure.message : 'Could not save this item.');
+      }
     } finally {
       working.current = false;
       setSaving(false);
@@ -170,7 +179,7 @@ function SaveSheet({kind, item, zone, offline, onClose}: {
 
   return <Sheet open onClose={onClose} title={title} initialDetent="full"
     primary={{label: saving ? 'Saving…' : calendar ? 'Add to calendar' : 'Add task',
-      disabled: offline || saving || !draft.title.trim(), onClick: () => form.current?.requestSubmit()}}>
+      disabled: offline || saving || pending.has(resource) || !draft.title.trim(), onClick: () => form.current?.requestSubmit()}}>
     <form ref={form} className="life-v8-form" onSubmit={event => void submit(event)} aria-busy={saving}>
       <label>Title
         <input type="text" value={draft.title} onChange={event => edit('title', event.target.value)} maxLength={240} required/>

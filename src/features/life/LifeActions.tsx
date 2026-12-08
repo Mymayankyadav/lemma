@@ -7,6 +7,7 @@ import {getDemoProfile, getMode} from '../../data/mode';
 import {formatDateTime} from '../../lib/format';
 import {useSnackbar, useUndo} from '../../ui/v8';
 import {cancelLifeReads, hideLifeCachedRow, refreshLifeFeeds} from './LifeQueries';
+import {useLifePendingWrites} from './pendingWrites';
 
 export type LifeActionTarget = {kind: 'activity'; row: ActivityItem} | {kind: 'mail'; row: MailMessage};
 type LifeSheetKind = 'snooze' | 'task' | 'calendar';
@@ -20,7 +21,7 @@ export function useLifeActions(demo: boolean, zone: string, onHidden?: (item: Li
   const runUndo = useUndo();
   const {show} = useSnackbar();
   const writing = useRef(new Set<string>());
-  const latest = useRef(0);
+  const pending = useLifePendingWrites(demo);
   const [sheet, setSheet] = useState<LifeSheetRequest | null>(null);
 
   function perform(item: LifeActionTarget, action: LifeRowAction) {
@@ -30,54 +31,44 @@ export function useLifeActions(demo: boolean, zone: string, onHidden?: (item: Li
     }
     const {kind, row: {id}} = item;
     const key = kind + ':' + id;
-    if (writing.current.has(key)) return;
+    if (writing.current.has(key) || pending.has(key)) return;
     const generation = authGeneration(), profile = getDemoProfile();
     const sameOwner = () => demo ? getMode() === 'demo' && getDemoProfile() === profile :
       getMode() === 'live' && authGeneration() === generation;
-    const sequence = ++latest.current;
-    let restore: (() => void) | undefined;
-    let undoWrite: (() => Promise<void>) | undefined;
     const message = action.type === 'done' ? 'Marked done' : action.type === 'dismiss' ? 'Dismissed' :
       `Snoozed until ${formatDateTime(action.until, {zone})}`;
-    runUndo({
-      message,
-      apply: async () => {
-        writing.current.add(key);
-        try {
-          restore = hideLifeCachedRow(client, demo, kind, id);
-          setSheet(current => current?.item.kind === kind && current.item.row.id === id ? null : current);
-          onHidden?.(item);
-          undoWrite = (await applyLifeRowAction(demo, {kind, id}, action)).undo;
-        } catch (error) {
-          if (sameOwner()) restore?.();
-          throw error;
-        } finally {
-          writing.current.delete(key);
-          if (sameOwner()) void refreshLifeFeeds(client, demo);
-        }
-      },
-      revert: async () => {
-        if (!undoWrite || !sameOwner() || writing.current.has(key)) return;
-        writing.current.add(key);
-        try {
-          // Cancel the refresh that may still hold the hidden state.
+    // This closure contains only the original data command, never a stale sheet.
+    const write = () => applyLifeRowAction(demo, {kind, id}, action);
+    writing.current.add(key);
+    const restore = hideLifeCachedRow(client, demo, kind, id);
+    setSheet(current => current?.item.kind === kind && current.item.row.id === id ? null : current);
+    onHidden?.(item);
+    void write().then(receipt => {
+      if (!sameOwner()) return;
+      runUndo({
+        message,
+        apply: () => {},
+        revert: async () => {
+          if (!sameOwner()) return;
           await cancelLifeReads(client, demo, kind);
           if (!sameOwner()) return;
-          restore?.();
-          await undoWrite();
-        } catch (error) {
-          if (sameOwner()) hideLifeCachedRow(client, demo, kind, id);
-          throw error;
-        } finally {
-          writing.current.delete(key);
-          if (sameOwner()) void refreshLifeFeeds(client, demo);
-        }
-      },
-      onError: error => {
-        if (sameOwner() && latest.current === sequence) {
-          show({message: error instanceof Error ? error.message : 'Could not update this item'});
-        }
-      },
+          await receipt.undo();
+          if (sameOwner()) {
+            restore();
+            await refreshLifeFeeds(client, demo);
+          }
+        },
+        onError: error => {if (sameOwner()) show({message: error instanceof Error ? error.message : 'Could not undo this item'});},
+      });
+    }).catch(error => {
+      if (!sameOwner()) return;
+      restore();
+      if (!pending.remember(error, key, message, write)) {
+        show({message: error instanceof Error ? error.message : 'Could not update this item'});
+      }
+    }).finally(() => {
+      writing.current.delete(key);
+      if (sameOwner()) void refreshLifeFeeds(client, demo);
     });
   }
 

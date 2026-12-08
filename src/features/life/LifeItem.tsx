@@ -25,7 +25,7 @@ export function LifeItemRow({item, zone, offline, actions, onOpen}: {
   actions: LifeActions;
   onOpen: () => void;
 }) {
-  const kind = item.kind === 'mail' ? item.row.activity?.kind ?? 'mail' : item.row.kind;
+  const kind = item.kind === 'mail' ? item.row.mail_kind ?? item.row.activity?.kind ?? 'mail' : item.row.kind;
   const {icon: Icon, label, tone} = typeStatus[kind];
   const title = item.kind === 'mail' ? item.row.subject : item.row.title;
   const byline = item.kind === 'mail'
@@ -65,7 +65,7 @@ export function LifeItemDetail({item, zone, offline, actions}: {
 }) {
   const draft = lifeActionDraft(item.row, zone);
   const activity = item.kind === 'mail' ? item.row.activity : item.row;
-  const kind = activity?.kind ?? 'mail';
+  const kind = item.kind === 'mail' ? item.row.mail_kind ?? activity?.kind ?? 'mail' : item.row.kind;
   const status = typeStatus[kind];
   const delivery = kind === 'delivery' || kind === 'order';
   const topic = kind === 'seminar' ? 'Seminar block' : delivery ? 'Delivery details' : kind === 'deadline' ? 'Follow-up task' : '';

@@ -12,15 +12,22 @@ Mail and activity share a row interaction: swipe right for Done, swipe left for
 the Snooze sheet, long-press or use the labelled overflow menu for Done, Snooze,
 Dismiss, Add as task, Add to calendar and Open. Shift+F10 opens the same menu;
 every gesture has a visible button or keyboard equivalent. Done, Dismiss and
-Snooze update the row immediately and offer the shared Snackbar's Undo. Write
-failures restore the row and report the error. Offline leaves cached content
+Snooze update the row immediately and offer the shared Snackbar's Undo. Definitive write
+failures restore the row and report the error. An unconfirmed network response
+keeps the original command in an owner-scoped recovery panel across Life
+navigation. Retry replays its operation ID, including a Snooze whose time has
+passed, and exposes the recovered Undo receipt. Concurrent retries are fenced. Offline leaves cached content
 available and disables writes.
 
 Snooze offers Later today, Tomorrow, Next week and a chosen date/time in the
 owner's time zone. Owner-scoped triage state survives a reload. Due rows return
 without a reload, including rows older than the activity feed's usual window.
 Mail and its related activity have separate triage states. Snooze cannot extend
-the source's retention deadline.
+the source's retention deadline. Narrow rotation holds preserve a triaged
+YouTube/arXiv result when a provider refresh omits it; legacy visibility stays
+unchanged. Re-observation reuses its identity, and disconnect, source deletion,
+explicit item deletion and TTL purge still clean it up. An early browser clock
+retries the due read until the server acknowledges the wake boundary.
 
 Task and Calendar actions open an OS-L50 Sheet prefilled with title, date, time,
 place and a validated HTTP(S) link. Date-only deadlines retain their civil date;
@@ -28,8 +35,10 @@ confirmed seminar instants convert to the owner's zone; unknown times remain
 blank. Calendar adds duration choices and an overlap note. Save creates the
 actual task or calendar block, and Undo removes that exact created record with
 its version guard. Calendar place/link metadata is stored atomically with the
-block in the Life relation; the existing Calendar renderer continues to show
-its supported title/time fields. Save and Undo refresh previously visited
+block in the Life relation. Saved calendar details on Life read the current
+Calendar block and its edited place/link, even after the source expires. The
+reader follows Calendar edits, deletion and Undo, and links directly to the
+current Calendar editor. Save and Undo refresh previously visited
 Calendar ranges as well as the active Life queries.
 
 `/life/activity` resolves to `/life` with the new look on. Needs-you rows provide
@@ -37,8 +46,13 @@ direct Reconnect and Review controls. The shared AppBar, tab counts, text-and-
 icon statuses, Skeleton, Banner, UniversalBarSlot and dock safe area come from
 OS-L50. The Life Money glance reuses Money's owner-scoped snapshot and privacy
 controls; amount reveal expires after ten seconds, and all bill actions open
-Money. Progress and weekly views show accessible charts with their data tables
-and honest absence of data.
+Money. Mail has subject/source search before pagination, and the v8 projection
+classifies normal Gmail delivery records while leaving the legacy activity
+kind intact. Progress and weekly views show accessible charts with data tables,
+measured high/low days and an actual saved weekly study goal. The KPI uses the
+goal’s own full date range and time zone, separately from the rolling report;
+the daily line uses civil days across DST. Sleep’s line is labelled a 7 h
+reference. Plan next week opens a date seven days after the report date.
 
 Mail, web results and collection references show the canonical destination host
 before opening untrusted links. Confirmation dispatches a real anchor through
@@ -47,13 +61,17 @@ That is OS-L48's mini-browser integration point when `miniBrowser` is enabled;
 the existing workspace/native/browser fallback remains the handler's decision.
 Invalid protocols, credential-bearing URLs and malformed links cannot open.
 
-Memory suggestions support Keep, Edit and Dismiss with immediate Undo, including
+Memory suggestions support swipe Keep/Dismiss and button Keep, Edit and Dismiss
+with immediate Undo, including
 edited category/title/body. New categories and manual memories use Sheets.
 Saved memories expose their chat-readability status, open a prefilled editor on
 tap and offer long-press/menu deletion, with Undo for both operations. Collection
 references have swipe/menu removal and pointer/keyboard reordering with Undo.
 A sticky Start with 1 action uses the same guarded workspace link. Web search
-filters saved collections and recent results. Collection drill-in retains CSV
+filters saved collections and recent results. Web results have long-press and
+keyboard menus for Open in tab, Add to collection and Remove. Collection add
+reads the source on the server, preserves declared types, checks capacity and
+parent version, and offers exact Undo without replacing neighboring references. Collection drill-in retains CSV
 export and visible hosts. No production placeholder wording was added.
 
 ## Data and security
@@ -83,8 +101,11 @@ their exact stored order, with a parent-version check against subsequent edits.
 | Requirement | Evidence |
 | --- | --- |
 | Done/Snooze/Undo and equivalent row actions | `tests/unit/life-actions.test.ts`, `tests/unit/life-v8-ui.test.tsx`, SQL triage/Undo cases in `supabase/tests/life_snooze.sql`, and swipe/menu/long-press cases in `tests/e2e/life-v8-actions.spec.ts` |
-| Snooze hidden until its time, then returned | Data test checks reads before and exactly at the boundary, UI test advances the real wake timer, SQL tests the triage views, and the browser case advances a picked Snooze without reload |
-| Prefilled task/calendar save with Undo | Deadline, delivery and seminar fixture parser tests; actual Task/Calendar API creation and deletion tests; existing Calendar range cache regression; phone Sheet/save cases |
+| Snooze hidden until its time, then returned | `life-snooze-clock.test.tsx` verifies browser/server clock skew; `life-actions.test.ts` verifies exact boundaries and Undo; SQL uses actual sync claim/finish for rotation, due return, recurrence and cleanup; phone case advances a picked Snooze without reload |
+| Prefilled task/calendar save with Undo | Deadline, normal Gmail delivery and seminar parser tests; actual Task/Calendar creation; `life-calendar-details.test.ts` checks edited metadata, remount, rescheduling, deletion and Undo; mounted reader regression; phone Sheet/save cases |
+| Lost acknowledgement recovery | `life-write-recovery.test.tsx` commits and drops the response, hides the row, remounts Life, retries the same operation ID and undoes exactly once; covers Mail, saved Memory, owner switching, malformed responses and past Snooze replay; browser recovery case |
+| Mail search and delivery classification | `life-actions.test.ts` uses the real Gmail indexer, literal wildcard search and pagination ordering; mounted Mail search case and SQL delivery/bounce/search projections |
+| Goal charts and next-week planning | `life-study-goal.test.tsx` tests differing report/goal windows, pagination, travel time zones, DST pace and tied/zero/missing extrema; mounted weekly 0% and Tuesday-next-week route regression |
 | Unified landing and inline actions | `/life/activity` redirect and Reconnect/Review controls in `Page.tsx`/`LifeSources.tsx`; activity browser case and both route captures |
 | Workspace links and real host disclosure | `tests/unit/v7/workspace-browser-links.test.tsx` mounts the actual shell handler, tests confirmed/cancelled links and fallback behavior; web collection browser case checks the real anchor and canonical host |
 | Immediate Memory actions with Undo | `tests/unit/life-memory-undo.test.tsx` tests Keep/Dismiss, edited content/category, owner-only RPC calls and exact restoration; SQL tests duplicate requests and later-edit conflicts |
@@ -102,8 +123,10 @@ navigation-B collection route, and empty/disabled states. Every scene runs at
 their image and exact `assets-v9` reference URL for the independent reviewer.
 Approved v7 goldens are not modified.
 
-Playwright discovers 121 new checks: 13 behavior/state cases and 108 captures
-(27 scenes × 2 viewport sizes × 2 themes).
+Playwright discovers 148 new checks: 16 behavior/state cases and 132 captures
+(33 scenes × 2 viewport sizes × 2 themes). Added captures include Mail search,
+the web-result menu and collection picker, saved Calendar details, unconfirmed
+and recovered writes, and seeded current study goals on Progress/Weekly.
 
 Chromium execution is unavailable here: the Playwright browser download
 returned HTTP 403, the system Chromium launcher has no backing binary, and
@@ -113,23 +136,47 @@ capture suites therefore require CI. No local image comparison is claimed.
 
 ## Verification record
 
-- Dependency installation: passed, without adding a package or changing the lockfile.
-- Contract generation: passed.
-- Typecheck, repository lint, contract generation and whitespace checks passed.
-- Production build passed, including PWA release verification and asset lint.
-- The additive migration parser reports no findings.
-- Data checks: 595 initial Life unit cases and the new SQL replay passed; the
-  later saved-memory/collection data run passed all 13 selected cases.
-- Latest UI/link/Memory/collection run: 64 affected unit cases passed.
-- The full unit run and fresh-subagent review are in progress. Final integrated
-  results and the review record replace this paragraph before completion.
+- Dependency installation passed without adding a package or changing the lockfile.
+- `TZ=UTC npm run typecheck` passed on the integrated first-round fixes.
+- `node scripts/ci/lint.mjs` passed (3,299 files); contract generation `--check` passed.
+- `TZ=UTC npm run build` passed, including PWA verification and 55-asset lint.
+- Additive migration parser and `git diff --check` passed.
+- Full initial unit run: 783 files, 781 passed and two failed; 6,588 tests passed,
+  two failed and one skipped. The capability inventory now explicitly covers the
+  new Life tables/column in a scoped fixture with strict missing/stale checks.
+  The unrelated editor audit failure was host-time-zone sensitive; rerunning
+  `TZ=UTC ... tests/unit/audit/editor-data.test.tsx` passed both tests.
+- Integrated first-round regression run: 10 files and 121 tests passed, covering
+  Snooze, recovery, Calendar, goals, UI, data, Memory, capability inventory and
+  the real workspace-link handler. The full selected command is recorded in
+  the PR verification notes.
+- `PGLITE_MODULE=... node tests/mcp/sql/life-snooze.mjs` passed full migration
+  replay and all new owner, rotation, Calendar, Memory and Collection assertions.
+- The same runtime with `node tests/mcp/sql/life-today.mjs` passed unchanged
+  Today and Life sync cases. The unchanged `life_09_collections.sql` assertions
+  passed in a fully migrated PGlite fallback. The legacy `life-data.mjs` wrapper
+  cannot run because Docker is not installed (`spawnSync docker ENOENT`).
+- Browser execution is unavailable as described above; discovery works. No
+  generated image or visual comparison is claimed.
+- Extra `node scripts/v7/check-kit.mjs` reports raw colours in
+  `src/app/v7/shell.css:474–475`, inherited byte-for-byte from OS-L50 `3fd7d632`.
+  That foundation-owned path is outside this task's scope.
+
+## Self-review
+
+Round 1 used a fresh code-free GPT-6.2 Sol Max reviewer against the full diff and
+REVIEW.md. All eight task findings were fixed by the builder with regressions:
+Snooze clock skew; rotation retention; lost acknowledgement recovery; readable
+saved Calendar details; normal Gmail delivery classification; Mail search;
+next-week navigation; and web menus/add, suggestion swipes and goal chart details.
+The inherited hash-route boot finding was resolved by merging OS-L50 `3fd7d632`.
+A new fresh reviewer examines the resulting full diff in round 2.
 
 ## Completion
 
-Implementation is complete; independent self-review and the final integrated
-test record are in progress. Ready is withheld while the required foundation
-is unmerged. After #2058 merges, fetch and merge
-`origin/main` (no rebase or force-push), rerun the tests and post Ready for the
-resulting pushed head.
+Implementation and first-round corrections are complete; the second independent
+self-review is in progress. Ready is withheld while the required foundation is
+unmerged. After #2058 merges, fetch and merge `origin/main` (no rebase or
+force-push), rerun tests, push and post Ready for that resulting head.
 
 Waiting for base: #2058

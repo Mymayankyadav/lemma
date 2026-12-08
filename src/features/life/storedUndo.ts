@@ -2,6 +2,7 @@ import {useIsFetching, useQueryClient, type QueryKey} from '@tanstack/react-quer
 import {useRef, useState} from 'react';
 import {authGeneration} from '../../data/authBoundary';
 import {useSnackbar, type UndoOperation} from '../../ui/v8';
+import {useLifePendingWrites} from './pendingWrites';
 
 type Receipt = {undo: () => Promise<void>};
 
@@ -12,10 +13,11 @@ export function useLifeStoredUndo(demo: boolean, queryKey: QueryKey) {
   const refreshing = useIsFetching({queryKey}) > 0;
   const active = useRef(false);
   const [busy, setBusy] = useState(false);
+  const pending = useLifePendingWrites(demo);
 
-  function operation(message: string, write: () => Promise<Receipt>): UndoOperation {
+  function operation(message: string, write: () => Promise<Receipt>, resource = JSON.stringify(queryKey)): UndoOperation {
     const scope = authGeneration();
-    const current = () => demo || scope === authGeneration();
+    const current = () => pending.current() && (demo || scope === authGeneration());
     let receipt: Receipt | undefined;
 
     async function commit(action: () => Promise<void>) {
@@ -35,7 +37,14 @@ export function useLifeStoredUndo(demo: boolean, queryKey: QueryKey) {
 
     return {
       message,
-      apply: () => commit(async () => {receipt = await write();}),
+      apply: () => commit(async () => {
+        if (pending.has(resource)) throw new Error('Confirm the earlier change before updating this item.');
+        try {receipt = await write();}
+        catch (error) {
+          pending.remember(error, resource, message, write);
+          throw error;
+        }
+      }),
       revert: () => commit(async () => {await receipt?.undo();}),
       onError: error => {
         if (!current()) return;
@@ -45,5 +54,5 @@ export function useLifeStoredUndo(demo: boolean, queryKey: QueryKey) {
     };
   }
 
-  return {busy: busy || refreshing, operation};
+  return {busy: busy || refreshing || pending.entries.length > 0, operation};
 }

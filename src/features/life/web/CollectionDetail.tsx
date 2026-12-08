@@ -23,7 +23,7 @@ function firstReferenceUrl(collection: Collection, row: CollectionRow) {
       if (url) return url;
     }
   }
-  return '';
+  return lifeHttpUrl(row.url ?? '');
 }
 
 function ReferenceFields({collection, row}: {collection: Collection; row: CollectionRow}) {
@@ -34,6 +34,9 @@ function ReferenceFields({collection, row}: {collection: Collection; row: Collec
     if (value === null || value === '' || (key === 'title' && value === row.title)) return [];
     return [{key, name: column.name, text, url: column.type === 'url' && typeof value === 'string' ? value : null}];
   });
+  if (row.url && !cells.some(cell => cell.url === row.url)) {
+    cells.push({key: '__source', name: 'Source', text: row.url, url: row.url});
+  }
   return cells.length > 0 && <dl className="life-collection-values life-v8-reference">{cells.map(cell => <div key={cell.key}>
     <dt>{cell.name}</dt><dd>{cell.url ? <LifeWorkspaceLink url={cell.url}>{cell.text}</LifeWorkspaceLink> : cell.text}</dd>
   </div>)}</dl>;

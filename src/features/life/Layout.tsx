@@ -8,6 +8,7 @@ import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {AppBar, SnackbarProvider, type AppBarAction, type MenuAction} from '../../ui/v8';
 import {useLifeMailFeed, useLifeNeedsReview, visibleLifeRows} from './LifeQueries';
+import {LifePendingWrites} from './pendingWrites';
 import './web/life.css';
 import './life-v8.css';
 
@@ -43,6 +44,7 @@ function LifePanelV8({page, label, children, counts, onBack, actions, menu}: Lif
         <h2 className="life-v8-title">{active.label}</h2>
         <LifeTabsV8 page={page} counts={counts}/>
       </>}
+      <LifePendingWrites/>
       {children}
     </section>
   </main>;
@@ -72,7 +74,7 @@ function LifeTabsV8({page, counts}: {page: LifePage; counts?: LifePanelProps['co
 }
 
 export function LifePanel(props: LifePanelProps) {
-  if (isFlagOn('v8Look')) return <LifePanelV8 {...props}/>;
+  if (isFlagOn('v8Look')) return <SnackbarProvider><LifePanelV8 {...props}/></SnackbarProvider>;
   const {page, label, children} = props;
   return <main id="main-content" className="v7-page">
     <HubHeader title={`Life · ${tabs.find(tab => tab.id === page)?.label}`}/>

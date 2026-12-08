@@ -6,12 +6,18 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {dayKey} from '../../src/features/calendar/model';
 import {nextLifeSnooze} from '../../src/data/life/rowActions';
 import {getMoneyApi} from '../../src/data/money/api';
-import {getStudyApi} from '../../src/data/study';
+import {getStudyApi, setStudyApiForTests} from '../../src/data/study';
+import {emptyStudyApi} from '../../src/data/study/contract';
 import {lifeSnoozeOptions} from '../../src/features/life/LifeActionSheets';
 import Mail from '../../src/features/life/Mail';
 import LifeMoney from '../../src/features/life/Money';
 import LifeMemory from '../../src/features/life/memory/Page';
-import {loadMemories} from '../../src/features/life/memory/memories';
+import {loadMemories, listMemoryProposals} from '../../src/features/life/memory/memories';
+import {saveLifeAction} from '../../src/data/life/createAction';
+import {SavedLifeCalendar} from '../../src/features/life/SavedCalendar';
+import {WeeklyBriefV8} from '../../src/features/life/brief/View';
+import {getGoalApi, setGoalApiForTests} from '../../src/data/study-goals';
+import {SnackbarProvider} from '../../src/ui/v8';
 import LifeWeb from '../../src/features/life/web/Page';
 import {listCollections} from '../../src/features/life/web/collections';
 import * as moneyLock from '../../src/features/money/appLock';
@@ -93,6 +99,8 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   queries.clear();
+  setGoalApiForTests(null);
+  setStudyApiForTests(null);
   host.remove();
   document.documentElement.removeAttribute('data-v8');
   window.history.replaceState(null, '', '/');
@@ -368,5 +376,95 @@ describe('v8 saved Life content', () => {
       if (descriptor) Object.defineProperty(document, 'elementFromPoint', descriptor);
       else Reflect.deleteProperty(document, 'elementFromPoint');
     }
+  });
+});
+
+describe('v8 Life review regressions', () => {
+  it('searches indexed subjects and sources in Mail with a clear empty state', async () => {
+    await renderMail();
+    const field = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    async function search(value: string) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+      });
+      await settle();
+    }
+    await search('topology');
+    expect(row('Algebraic topology seminar')).toBeTruthy();
+    expect(row('Problem set 6')).toBeUndefined();
+    await search('unknown source');
+    expect(host.textContent).toContain('No matching mail');
+    await click(button(host, 'Clear search'));
+    expect(row('Problem set 6')).toBeTruthy();
+  });
+
+  it.each([89, -89])('swipes a memory suggestion %s pixels and undoes the persisted decision', async distance => {
+    await renderLife('/life/memory', <LifeMemory/>);
+    const [proposal] = await listMemoryProposals(true);
+    const before = await loadMemories(true, 0);
+    await swipe(proposal.title, distance);
+    expect(await listMemoryProposals(true)).toEqual([]);
+    expect(host.querySelector('.life-memory-suggestion')).toBeNull();
+    expect((await loadMemories(true, 0)).length).toBe(before.length + Number(distance > 0));
+    await click(button(host, 'Undo'));
+    expect(await listMemoryProposals(true)).toEqual([proposal]);
+    expect(await loadMemories(true, 0)).toEqual(before);
+    expect(row(proposal.title)).toBeTruthy();
+  });
+
+  it('offers web-result actions by long press and keyboard, keeps host confirmation, and undoes removal and collection append', async () => {
+    localStorage.setItem('lemma.example.life-collections.v1', JSON.stringify([{id: 'reading', title: 'Reading collection',
+      columns: [{name: 'Pages', key: 'pages', type: 'number'}], rows: []}]));
+    await renderLife('/life/web', <LifeWeb/>);
+    const title = 'Notes on compact spaces';
+    const link = row(title)!.querySelector<HTMLButtonElement>('.life-workspace-link')!;
+    await act(async () => pointer(link, 'pointerdown', 160));
+    await settle(510);
+    await act(async () => pointer(link, 'pointerup', 160));
+    await click(link);
+    expect(dialog('Open external link')).toBeUndefined();
+    expect([...host.querySelectorAll('[role="menuitem"]')].map(item => item.textContent)).toEqual(['Open in tab', 'Add to collection', 'Remove']);
+    await click(button(host.querySelector('[role="menu"]')!, 'Open in tab'));
+    expect(dialog('Open external link')!.textContent).toContain('arxiv.org');
+    await click(button(dialog('Open external link')!, 'Cancel'));
+    await act(async () => {
+      link.focus(); link.dispatchEvent(new KeyboardEvent('keydown', {key: 'F10', shiftKey: true, bubbles: true, cancelable: true}));
+    });
+    await click(button(host.querySelector('[role="menu"]')!, 'Add to collection'));
+    await click(button(dialog('Add to collection')!, 'Reading collection'));
+    expect((await listCollections(true, 0, true))[0].rows).toEqual([expect.objectContaining({title, url: 'https://arxiv.org/abs/0000.01234', data: {pages: null}})]);
+    await click(button(host, 'Undo'));
+    expect((await listCollections(true, 0, true))[0].rows).toEqual([]);
+    await click(host.querySelector<HTMLButtonElement>(`button[aria-label="Actions for ${title}"]`)!);
+    await click(button(host.querySelector('[role="menu"]')!, 'Remove'));
+    expect(row(title)).toBeUndefined();
+    await click(button(host, 'Undo'));
+    expect(row(title)).toBeTruthy();
+  });
+
+  it('reads edited Calendar metadata from Life and opens the current entry through the Calendar edit route', async () => {
+    await saveLifeAction('calendar', {title: 'Edited topology seminar', date: '2026-12-09', time: '14:30', durationMinutes: 60,
+      place: 'Owner room 412', link: 'https://seminars.lemma.test/edited'}, 'UTC');
+    await renderLife('/life?calendar=1', <SnackbarProvider><SavedLifeCalendar demo zone="UTC" offline={false}/></SnackbarProvider>);
+    expect(host.textContent).toContain('Owner room 412');
+    expect(host.textContent).toContain('Edited topology seminar');
+    const open = host.querySelector<HTMLAnchorElement>('a[href^="/calendar?"]')!;
+    expect(open.getAttribute('href')).toMatch(/^\/calendar\?view=day&date=2026-12-09&edit=.+/);
+    await click(host.querySelector<HTMLButtonElement>('.life-workspace-link')!);
+    expect(dialog('Open external link')!.querySelector('a')?.href).toBe('https://seminars.lemma.test/edited');
+  });
+
+  it('shows the actual zero-percent weekly goal and plans into the following week from Tuesday', async () => {
+    setStudyApiForTests({...emptyStudyApi('demo'), listStudyEntries: async () => [], listCalendarBlocks: async () => []});
+    await getGoalApi().createGoal({period: 'week', startDate: '2026-12-07', endDate: '2026-12-13', timeZone: 'UTC',
+      targetMinutes: 360, subjectId: null, projectId: null});
+    await renderLife('/life/weekly', <SnackbarProvider><WeeklyBriefV8/></SnackbarProvider>);
+    await settle(50);
+    expect(host.querySelector('[aria-label="Weekly study goal"]')?.textContent).toContain('0% of study goal');
+    const plan = [...host.querySelectorAll<HTMLAnchorElement>('a')].find(link => link.textContent === 'Plan next week')!;
+    expect(plan.getAttribute('href')).toBe('/calendar?view=week&date=2026-12-15');
+    expect(host.querySelector('.life-week-chart-goal')).toBeTruthy();
+    expect(host.textContent).toContain('Daily goal pace');
   });
 });

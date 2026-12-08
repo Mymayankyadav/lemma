@@ -32,6 +32,7 @@ export type MailMessage = {
   snippet: string;
   sender?: string|null;
   important?: boolean;
+  mail_kind?: ActivityKind;
   received_at: string;
   source: Source | null;
   external_url?: string | null;
@@ -78,7 +79,7 @@ export function acceptMailFilter(row: MailMessage, filter: MailFilter) {
   if (filter === 'Gmail') return row.source?.kind === 'gmail';
   if (filter === 'IMSc') return row.source?.label.toLowerCase() === 'imsc';
   if (filter === 'Deadlines') return row.activity?.kind === 'deadline';
-  if (filter === 'Deliveries') return row.activity?.kind === 'order' || row.activity?.kind === 'delivery';
+  if (filter === 'Deliveries') return (row.mail_kind ?? row.activity?.kind) === 'order' || (row.mail_kind ?? row.activity?.kind) === 'delivery';
   if (filter === 'Seminars') return row.activity?.kind === 'seminar';
   return true;
 }
@@ -93,7 +94,7 @@ const mailColumns =
   'id,subject,snippet,sender,important,received_at,source_label,source_kind,activity_id,activity_title,activity_kind,activity_at,activity_summary,schedule_precision,schedule_date';
 const triageColumns = ',external_url,snoozed_until,expires_at';
 const activityTriageColumns = `${activityColumns}${triageColumns}` as const;
-const mailTriageColumns = `${mailColumns}${triageColumns}` as const;
+const mailTriageColumns = `${mailColumns}${triageColumns},mail_kind` as const;
 
 type TriageFields = Pick<ActivityItem, 'external_url' | 'snoozed_until' | 'expires_at'>;
 type SourceFields = {source_label?: string | null; source_kind: string};
@@ -120,6 +121,7 @@ function mapMail(row: MailRecord, triage: boolean): MailMessage {
   return {
     id: row.id, subject: row.subject, snippet: row.snippet, sender: row.sender, important: row.important,
     received_at: row.received_at, source: sourceOf(row), ...triageFields(row, triage),
+    ...(triage && {mail_kind: row.mail_kind ?? row.activity_kind ?? 'mail'}),
     activity: row.activity_id ? {id: row.activity_id, title: row.activity_title, kind: row.activity_kind,
       occurred_at: row.activity_at, summary: row.activity_summary, schedule_precision: row.schedule_precision, schedule_date: row.schedule_date} : null,
   };
@@ -159,8 +161,11 @@ function demoMail(now: Date, triage: boolean): MailMessage[] {
     }));
 }
 
-export async function listMail(demo: boolean, filter: MailFilter, offset: number, triage = false): Promise<MailMessage[]> {
-  if (demo) return demoMail(new Date(), triage).filter(row => acceptMailFilter(row, filter)).slice(offset, offset + LIFE_PAGE_SIZE + 1);
+export async function listMail(demo: boolean, filter: MailFilter, offset: number, triage = false, search = ''): Promise<MailMessage[]> {
+  const term = triage ? search.trim().slice(0, 240) : '';
+  if (demo) return demoMail(new Date(), triage).filter(row => acceptMailFilter(row, filter))
+    .filter(row => !term || [row.subject, row.snippet, row.sender, row.source?.label].join(' ').toLocaleLowerCase().includes(term.toLocaleLowerCase()))
+    .slice(offset, offset + LIFE_PAGE_SIZE + 1);
   const db = liveClient();
   let query = triage ? db.from('life_mail_triage_v').select(mailTriageColumns) :
     db.from('life_mail_index_v').select(mailColumns);
@@ -168,8 +173,9 @@ export async function listMail(demo: boolean, filter: MailFilter, offset: number
   if (filter === 'Gmail') query = query.eq('source_kind', 'gmail');
   if (filter === 'IMSc') query = query.ilike('source_label', 'imsc');
   if (filter === 'Deadlines') query = query.eq('activity_kind', 'deadline');
-  if (filter === 'Deliveries') query = query.in('activity_kind', ['order', 'delivery']);
+  if (filter === 'Deliveries') query = query.in(triage ? 'mail_kind' : 'activity_kind', ['order', 'delivery']);
   if (filter === 'Seminars') query = query.eq('activity_kind', 'seminar');
+  if (term) query = query.ilike('search_text', '%' + term.replace(/[\\%_]/g, '\\$&') + '%');
   if (triage) query = query.order('snoozed_until', {ascending: false, nullsFirst: false});
   const {data, error} = await query.order('received_at', {ascending: false}).order('id').range(offset, offset + LIFE_PAGE_SIZE);
   if (error) throw new Error('Mail could not be loaded.');

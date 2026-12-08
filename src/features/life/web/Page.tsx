@@ -108,7 +108,11 @@ function WebV8() {
       {collections.hasNextPage && <button type="button" className="v8-control v8-action-button"
         disabled={collections.isFetchingNextPage || offline} onClick={() => {void collections.fetchNextPage();}}>Load more collections</button>}
     </section>
-    <ProviderResults offline={offline} term={term} onClear={() => setSearch('')}/>
+    <ProviderResults offline={offline} term={term} onClear={() => setSearch('')} collections={visibleCollections}
+      collectionsLoading={collections.isPending} collectionsFailed={collections.isError}
+      reloadCollections={() => {void collections.refetch();}}
+      moreCollections={collections.hasNextPage ? () => {void collections.fetchNextPage();} : undefined}
+      loadingMore={collections.isFetchingNextPage}/>
   </LifePanel>;
 }
 

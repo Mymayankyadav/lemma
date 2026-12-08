@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test';
-import {configureLifeV8, LIFE_NOW, lifeRoute, lifeRow, mockLiveLife, openLifeMenu, openLifeV8, seedLifeCollection, swipeLifeRow} from './helpers/life-v8';
+import {configureLifeV8, LIFE_NOW, lifeRoute, lifeRow, mockLiveLife, mockLostLifeResponse, openLifeMenu, openLifeV8, seedLifeCollection, swipeLifeRow} from './helpers/life-v8';
 
 test.use({viewport: {width: 390, height: 844}, timezoneId: 'UTC', reducedMotion: 'reduce'});
 
@@ -209,4 +209,45 @@ test('flag off keeps the legacy mail view and action path', async ({page}) => {
   await expect(page.getByRole('button', {name: /Actions for/})).toHaveCount(0);
   await expect(page.locator('#main-content [class*="v8-"]')).toHaveCount(0);
   await expect(page.getByRole('navigation', {name: 'Life pages'}).getByRole('link')).toHaveText(['Activity', 'Mail', 'Money', 'Web', 'Memory']);
+});
+
+
+test('unconfirmed Done survives a Life tab change, retries the same operation and restores through Undo', async ({page}) => {
+  await configureLifeV8(page);
+  const writes = await mockLostLifeResponse(page);
+  await page.goto(lifeRoute('/life/mail', true));
+  await (await openLifeMenu(page, 'Topology seminar')).getByRole('menuitem', {name: 'Done', exact: true}).click();
+  await expect(lifeRow(page, 'Topology seminar')).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Retry confirmation', exact: true})).toBeVisible();
+  await page.getByRole('navigation', {name: 'Life pages', exact: true}).getByRole('link', {name: 'Web', exact: true}).click();
+  await page.getByRole('button', {name: 'Retry confirmation', exact: true}).click();
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toEqual(writes[0]);
+  await page.getByRole('button', {name: 'Undo confirmed change', exact: true}).click();
+  await page.getByRole('navigation', {name: 'Life pages', exact: true}).getByRole('link', {name: 'Mail', exact: true}).click();
+  await expect(lifeRow(page, 'Topology seminar')).toBeVisible();
+});
+
+test('web results expose non-gesture actions and preserve collection neighbors through append Undo', async ({page}) => {
+  await seedLifeCollection(page);
+  await openLifeV8(page, '/life/web');
+  const menu = await openLifeMenu(page, 'Notes on compact spaces');
+  await expect(menu.getByRole('menuitem', {name: 'Open in tab', exact: true})).toBeVisible();
+  await expect(menu.getByRole('menuitem', {name: 'Remove', exact: true})).toBeVisible();
+  await menu.getByRole('menuitem', {name: 'Add to collection', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Add to collection', exact: true}).getByRole('button', {name: 'Analysis reading list', exact: true}).click();
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('lemma.example.life-collections.v1')!)[0].rows.map((row: {title: string}) => row.title));
+  await expect.poll(stored).toEqual(['Sequences and limits', 'Compactness notes', 'Notes on compact spaces']);
+  await page.locator('.v8-snackbar').getByRole('button', {name: 'Undo', exact: true}).click();
+  await expect.poll(stored).toEqual(['Sequences and limits', 'Compactness notes']);
+});
+
+test('a memory swipe persists Keep and Dismiss and both have Undo', async ({page}) => {
+  await openLifeV8(page, '/life/memory');
+  for (const direction of ['right', 'left'] as const) {
+    await swipeLifeRow(page, 'Prefers lecture series', direction);
+    await expect(page.locator('.life-memory-suggestion')).toHaveCount(0);
+    await page.locator('.v8-snackbar').getByRole('button', {name: 'Undo', exact: true}).click();
+    await expect(page.locator('.life-memory-suggestion')).toHaveCount(1);
+  }
 });

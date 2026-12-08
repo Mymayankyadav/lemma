@@ -19,6 +19,7 @@ import {refreshLifeFeeds, useLifeActivityFeed, useLifeNeedsReview, useLifeSnooze
 import {LifeReconnect, LifeSourceStatus} from './LifeSources';
 import {LifeEmpty, LifeStatus, useLifeOffline} from './LifeStates';
 import {LifeGate, LifePanel} from './Layout';
+import {SavedLifeCalendar} from './SavedCalendar';
 
 const LifeMoney = lazy(() => import('./Money'));
 
@@ -230,6 +231,7 @@ function ActivityListV8() {
         </div>}
       </section>
       {!!latestSync && <p className="life-v8-muted">Last synced {formatDateTime(new Date(latestSync), {zone})}</p>}
+      <SavedLifeCalendar demo={demo} zone={zone} offline={offline}/>
     </div>
     <LifeActionSheets actions={actions} zone={zone} offline={offline}/>
   </LifePanel>;

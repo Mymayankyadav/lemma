@@ -85,3 +85,28 @@ export async function seedLifeCollection(page: Page) {
     }]));
   });
 }
+
+export async function seedLifeGoal(page: Page) {
+  await page.addInitScript(() => sessionStorage.setItem('lemma.v6.demo.study-goals.v1', JSON.stringify({schema: 1, goals: [{
+    id: 'life-weekly-goal', period: 'week', startDate: '2026-12-07', endDate: '2026-12-13', timeZone: 'UTC',
+    targetMinutes: 360, subjectId: null, projectId: null, archivedAt: null, version: 1,
+    createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z',
+  }]})));
+}
+
+/** Commit the fixture once, drop its first response, then replay its receipt. */
+export async function mockLostLifeResponse(page: Page) {
+  const {payload} = await mockLiveLife(page);
+  const writes: unknown[] = [];
+  await page.route('**/rest/v1/rpc/life_triage_command', async route => {
+    writes.push(route.request().postDataJSON());
+    payload.life_mail_triage_v = [];
+    if (writes.length === 1) await route.abort('failed');
+    else await route.fulfill({json: {status: 'applied', actionNo: 571}});
+  });
+  await page.route('**/rest/v1/rpc/life_undo_triage', async route => {
+    payload.life_mail_triage_v = [liveLifeMail];
+    await route.fulfill({json: true});
+  });
+  return writes;
+}

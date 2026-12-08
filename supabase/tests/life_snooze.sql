@@ -481,3 +481,235 @@ select lemma_life.purge_saved_change_undo();
 select life_test.ok(not exists(select 1 from public.life_saved_change_undo
   where operation_id = '57030000-0000-4000-8000-000000000020'),
   'expired inverse entries and their private payloads are purged');
+
+-- A successful provider refresh rotates the current set; it is not a TTL purge.
+grant select on life_test.owners to service_role;
+create function life_test.refresh_arxiv(items jsonb) returns boolean language plpgsql as $$
+declare lease uuid;
+begin
+  select (q.job->>'job')::uuid into strict lease from public.life_sync_claim() q(job)
+    where q.job->>'owner' = life_test.id('owner')::text and q.job->>'provider' = 'arxiv';
+  return public.life_sync_finish(life_test.id('owner'),'arxiv',lease,jsonb_build_object('status','ready','items',items));
+end
+$$;
+begin;
+set local role service_role;
+select public.life_sync_control(life_test.id('owner'),'arxiv','connect','{"query":"analysis"}');
+select life_test.ok(life_test.refresh_arxiv((select jsonb_agg(jsonb_build_object(
+  'key','os57-'||tag,'title','OS57 '||tag,'summary','Saved rotation fixture','kind','web',
+  'url','https://arxiv.org/abs/2612.01234v1','occurredAt',statement_timestamp()))
+  from unnest(array['due','undo','owner-delete','ttl','disconnect','plain']) tag)), 'actual initial provider ingestion');
+commit;
+create temp table rotation_ids as select id,dedupe_key,source_id from public.life_activity_items
+  where user_id = life_test.id('owner') and dedupe_key like 'arxiv:os57-%';
+grant select on rotation_ids to authenticated;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind','activity','action','snooze',
+  'id',(select id from rotation_ids where dedupe_key = 'arxiv:os57-due'),
+  'until',to_char((statement_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) p)
+insert into life_triage_test select 'rotate due',p,public.life_triage_command(p) from request;
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind','activity','action','snooze',
+  'id',(select id from rotation_ids where dedupe_key = 'arxiv:os57-undo'),
+  'until',to_char((statement_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) p)
+insert into life_triage_test select 'rotate undo',p,public.life_triage_command(p) from request;
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind','activity','action','snooze',
+  'id',(select id from rotation_ids where dedupe_key = 'arxiv:os57-owner-delete'),
+  'until',to_char((statement_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) p)
+insert into life_triage_test select 'rotate owner-delete',p,public.life_triage_command(p) from request;
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind','activity','action','snooze',
+  'id',(select id from rotation_ids where dedupe_key = 'arxiv:os57-ttl'),
+  'until',to_char((statement_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) p)
+insert into life_triage_test select 'rotate ttl',p,public.life_triage_command(p) from request;
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind','activity','action','snooze',
+  'id',(select id from rotation_ids where dedupe_key = 'arxiv:os57-disconnect'),
+  'until',to_char((statement_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) p)
+insert into life_triage_test select 'rotate disconnect',p,public.life_triage_command(p) from request;
+commit;
+
+update lemma_life.sync_connections set next_sync_at = statement_timestamp()-interval '1 second'
+  where user_id = life_test.id('owner') and provider = 'arxiv';
+begin;
+set local role service_role;
+select life_test.ok(life_test.refresh_arxiv('[]'), 'actual rotation completed');
+commit;
+select life_test.ok((select count(*) = 5 from public.life_rotation_holds where user_id = life_test.id('owner'))
+  and not exists(select 1 from public.life_activity_items where dedupe_key = 'arxiv:os57-plain'),
+  'rotation keeps triaged identities while removing the ordinary omitted sibling');
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(not exists(select 1 from public.life_activity_triage_v where title like 'OS57 %')
+  and not exists(select 1 from public.life_activity_index_v where title like 'OS57 %' and not dismissed),
+  'a rotated sleeping result is hidden in v8 and legacy views');
+select life_test.ok(public.life_undo_triage((select (result->>'actionNo')::bigint from life_triage_test where label = 'rotate undo')),
+  'the original journal receipt still undoes Snooze after provider rotation');
+select life_test.ok(exists(select 1 from public.life_activity_triage_v where title = 'OS57 undo')
+  and not exists(select 1 from public.life_activity_index_v where title = 'OS57 undo' and not dismissed),
+  'Undo restores the v8 row without reviving an omitted legacy result');
+select public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_activity_items','operation','delete',
+  'id',(select id from rotation_ids where dedupe_key = 'arxiv:os57-owner-delete')));
+commit;
+select life_test.ok(not exists(select 1 from public.life_activity_items where dedupe_key = 'arxiv:os57-owner-delete')
+  and not exists(select 1 from public.life_rotation_holds where activity_id = (select id from rotation_ids where dedupe_key = 'arxiv:os57-owner-delete')),
+  'a first-party explicit delete is not mistaken for a provider rotation');
+update public.life_row_actions set snoozed_until = statement_timestamp()-interval '1 second'
+  where target_id = (select id from rotation_ids where dedupe_key = 'arxiv:os57-due');
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(exists(select 1 from public.life_activity_triage_v where title = 'OS57 due'), 'a due held row returns without a provider re-observation');
+select life_test.claim('other');
+select life_test.ok(not exists(select 1 from public.life_rotation_holds), 'rotation holds remain owner isolated');
+select life_test.claim('owner',true);
+select life_test.ok(not exists(select 1 from public.life_rotation_holds), 'OAuth cannot read first-party holds');
+commit;
+update lemma_life.sync_connections set next_sync_at = statement_timestamp()-interval '1 second'
+  where user_id = life_test.id('owner') and provider = 'arxiv';
+begin;
+set local role service_role;
+select life_test.ok(life_test.refresh_arxiv('[{"key":"os57-due","title":"OS57 due returned","kind":"web","summary":"Updated source","url":"https://arxiv.org/abs/2612.01234v2"}]'),
+  'same-key provider re-observation completed');
+commit;
+select life_test.ok(exists(select 1 from public.life_activity_items where id = (select id from rotation_ids where dedupe_key = 'arxiv:os57-due')
+  and title = 'OS57 due returned' and not dismissed) and not exists(select 1 from public.life_rotation_holds where activity_id =
+  (select id from rotation_ids where dedupe_key = 'arxiv:os57-due')), 're-observation clears the hold on the same identity');
+update public.life_activity_items set occurred_at = now()-interval '2 days',expires_at = now()-interval '1 day'
+  where id = (select id from rotation_ids where dedupe_key = 'arxiv:os57-ttl');
+select lemma_life.purge_expired_data();
+select life_test.ok(not exists(select 1 from public.life_activity_items where dedupe_key = 'arxiv:os57-ttl')
+  and not exists(select 1 from public.life_rotation_holds where activity_id = (select id from rotation_ids where dedupe_key = 'arxiv:os57-ttl'))
+  and not exists(select 1 from public.life_row_actions where target_id = (select id from rotation_ids where dedupe_key = 'arxiv:os57-ttl')),
+  'TTL purge removes the held row, state and hold without extending retention');
+begin;
+set local role service_role;
+select public.life_sync_control(life_test.id('owner'),'arxiv','disconnect');
+commit;
+select life_test.ok(not exists(select 1 from public.life_rotation_holds where user_id = life_test.id('owner'))
+  and exists(select 1 from public.life_activity_items where dedupe_key = 'arxiv:os57-due'),
+  'disconnect removes only held rows and preserves ordinary history under its TTL');
+begin;
+set local role service_role;
+select public.life_sync_control(life_test.id('owner'),'arxiv','connect','{"query":"analysis"}');
+select life_test.ok(life_test.refresh_arxiv('[{"key":"os57-source-delete","title":"OS57 source delete","kind":"web","url":"https://arxiv.org/abs/2612.01235"}]'),
+  'reconnected provider indexed a source-deletion fixture');
+commit;
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select public.life_triage_command(jsonb_build_object('operationId',gen_random_uuid(),'kind','activity','action','done',
+  'id',(select id from public.life_activity_items where dedupe_key = 'arxiv:os57-source-delete')));
+commit;
+update lemma_life.sync_connections set next_sync_at = statement_timestamp()-interval '1 second'
+  where user_id = life_test.id('owner') and provider = 'arxiv';
+begin;
+set local role service_role;
+select life_test.ok(life_test.refresh_arxiv('[]'), 'source-deletion fixture was held during rotation');
+commit;
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_sources','operation','delete',
+  'id',(select source_id from rotation_ids limit 1)));
+commit;
+select life_test.ok(not exists(select 1 from public.life_activity_items where dedupe_key = 'arxiv:os57-source-delete')
+  and not exists(select 1 from public.life_rotation_holds where user_id = life_test.id('owner')),
+  'explicit source deletion removes held content before the existing FK detaches ordinary history');
+
+-- Ordinary Gmail delivery records have activity kind mail. Classification and
+-- search are projections in the v8 view; no provider or legacy row is rewritten.
+insert into public.life_sources(user_id,id,kind,label,enabled) values
+  (life_test.id('owner'),'57050000-0000-4000-8000-000000000001','gmail','Owner Gmail',true);
+insert into public.life_activity_items(user_id,id,source_id,dedupe_key,kind,title,summary,expires_at) values
+  (life_test.id('owner'),'57050000-0000-4000-8000-000000000002','57050000-0000-4000-8000-000000000001','gmail:delivery','mail','Notebook delivery','Delivery to mailroom. ETA: 10 Dec 2026.',now()+interval '30 days'),
+  (life_test.id('owner'),'57050000-0000-4000-8000-000000000003','57050000-0000-4000-8000-000000000001','gmail:bounce','mail','Mail delivery subsystem','Undelivered mail',now()+interval '30 days');
+insert into public.life_mail_messages(user_id,id,source_id,message_key,dedupe_key,subject,snippet,expires_at) values
+  (life_test.id('owner'),'57050000-0000-4000-8000-000000000004','57050000-0000-4000-8000-000000000001','delivery','gmail:delivery','Notebook delivery','Delivery to mailroom. ETA: 10 Dec 2026.',now()+interval '30 days'),
+  (life_test.id('owner'),'57050000-0000-4000-8000-000000000005','57050000-0000-4000-8000-000000000001','bounce','gmail:bounce','Mail delivery subsystem','Undelivered mail',now()+interval '30 days');
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(exists(select 1 from public.life_mail_triage_v where subject = 'Notebook delivery'
+  and mail_kind = 'delivery' and activity_kind = 'mail' and search_text ilike '%Owner Gmail%' and search_text ilike '%mailroom%')
+  and exists(select 1 from public.life_mail_triage_v where subject = 'Mail delivery subsystem' and mail_kind = 'mail'),
+  'normal indexed deliveries are filterable/searchable while bounces remain mail');
+select life_test.ok(exists(select 1 from public.calendar_blocks b join public.life_calendar_details d using(user_id,id)
+  where d.place = 'Room 327' and d.link = 'https://seminars.lemma.test/reading'),
+  'the owner can still read saved Calendar details after the original Life source expired');
+commit;
+
+-- Append a server-read owner web result to a typed saved collection.
+insert into public.life_proposals(user_id,id,kind,title,payload) values
+  (life_test.id('owner'),'57060000-0000-4000-8000-000000000001','collection','Typed reading list','{"rows":[]}');
+insert into public.life_collections(user_id,id,proposal_id,title,columns) values
+  (life_test.id('owner'),'57060000-0000-4000-8000-000000000002','57060000-0000-4000-8000-000000000001','Typed reading list',
+    '[{"name":"Title","key":"title","type":"text"},{"name":"Source","key":"sourceURL","type":"url"},{"name":"Pages","key":"pages","type":"number"},{"name":"Read","key":"read","type":"boolean"}]');
+insert into public.life_collection_rows(user_id,collection_id,position,title,url,note,data) values
+  (life_test.id('owner'),'57060000-0000-4000-8000-000000000002',500,'Original sibling','https://arxiv.org/abs/2612.01230','Keep this','{"title":"Original sibling","pages":2,"read":true}');
+insert into public.life_activity_items(user_id,id,dedupe_key,kind,title,summary,expires_at) values
+  (life_test.id('owner'),'57060000-0000-4000-8000-000000000003','os57-append','web','Indexed result','Source note',now()+interval '7 days'),
+  (life_test.id('other'),'57060000-0000-4000-8000-000000000004','os57-foreign-append','web','Private other result','Private note',now()+interval '7 days');
+insert into lemma_life.sync_activity_metadata(user_id,activity_id,external_url) values
+  (life_test.id('owner'),'57060000-0000-4000-8000-000000000003','https://arxiv.org/abs/2612.01234'),
+  (life_test.id('other'),'57060000-0000-4000-8000-000000000004','https://arxiv.org/abs/2612.01235');
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select '{"operationId":"57060000-0000-4000-8000-000000000010","id":"57060000-0000-4000-8000-000000000002",
+  "version":1,"change":"add","sourceId":"57060000-0000-4000-8000-000000000003"}'::jsonb p)
+insert into life_triage_test select 'append web',p,public.life_collection_change(p) from request;
+select life_test.ok(exists(select 1 from public.life_collection_rows where collection_id = '57060000-0000-4000-8000-000000000002'
+  and position = 1 and title = 'Indexed result' and url = 'https://arxiv.org/abs/2612.01234' and note = 'Source note'
+  and data = '{"title":"Indexed result","sourceURL":"https://arxiv.org/abs/2612.01234","pages":null,"read":null}'),
+  'append uses an available slot and projects known values into declared types without inventing numbers or booleans');
+select life_test.ok((select public.life_collection_change(request) = result from life_triage_test where label = 'append web')
+  and (select count(*) = 2 from public.life_collection_rows where collection_id = '57060000-0000-4000-8000-000000000002'),
+  'a lost append acknowledgement replays without adding another reference');
+select life_test.denies($q$select public.life_collection_change('{"operationId":"57060000-0000-4000-8000-000000000011","id":"57060000-0000-4000-8000-000000000002",
+  "version":1,"change":"add","sourceId":"57060000-0000-4000-8000-000000000003"}')$q$,'40001');
+select life_test.denies($q$select public.life_collection_change('{"operationId":"57060000-0000-4000-8000-000000000012","id":"57060000-0000-4000-8000-000000000002",
+  "version":2,"change":"add","sourceId":"57060000-0000-4000-8000-000000000004"}')$q$,'P0002');
+select life_test.claim('other');
+select life_test.denies($q$select public.life_collection_change('{"operationId":"57060000-0000-4000-8000-000000000013","id":"57060000-0000-4000-8000-000000000002",
+  "version":2,"change":"add","sourceId":"57060000-0000-4000-8000-000000000004"}')$q$,'40001');
+select life_test.claim('owner',true);
+select life_test.denies($q$select public.life_collection_change('{"operationId":"57060000-0000-4000-8000-000000000014","id":"57060000-0000-4000-8000-000000000002",
+  "version":2,"change":"add","sourceId":"57060000-0000-4000-8000-000000000003"}')$q$);
+select life_test.claim('owner');
+select life_test.ok(public.life_undo_saved_change('57060000-0000-4000-8000-000000000010'), 'owner can undo adding a web result');
+select life_test.ok((select count(*) = 1 from public.life_collection_rows where collection_id = '57060000-0000-4000-8000-000000000002')
+  and exists(select 1 from public.life_collection_rows where collection_id = '57060000-0000-4000-8000-000000000002'
+  and position = 500 and data = '{"title":"Original sibling","pages":2,"read":true}'), 'append Undo preserves the exact neighboring reference');
+commit;
+insert into public.life_collection_rows(user_id,collection_id,position,title,note,data)
+  select life_test.id('owner'),'57060000-0000-4000-8000-000000000002',slot,'Capacity fixture','','{}' from generate_series(1,499) slot;
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.denies($q$select public.life_collection_change('{"operationId":"57060000-0000-4000-8000-000000000015","id":"57060000-0000-4000-8000-000000000002",
+  "version":3,"change":"add","sourceId":"57060000-0000-4000-8000-000000000003"}')$q$,'22023');
+select life_test.ok((select count(*) = 500 from public.life_collection_rows where collection_id = '57060000-0000-4000-8000-000000000002'),
+  'capacity refusal does not mutate the collection');
+commit;

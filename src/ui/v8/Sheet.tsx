@@ -173,7 +173,9 @@ function OpenSheet({title, onClose, initialDetent = 'half', primary, cancelLabel
       <button type="button" className="v8-control v8-sheet-handle" aria-label={`Sheet size, ${detentLabels[detent]}`}
         aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home End" onKeyDown={resizeWithKeys}
         onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={finishDrag}
-        onPointerCancel={resetDrag} onLostPointerCapture={resetDrag}
+        onPointerCancel={resetDrag} onLostPointerCapture={event => {
+          if (event.target === event.currentTarget) resetDrag();
+        }}
         onClick={event => {
           if (!event.detail || !dragged.current) setIndex(current => (current + 1) % detents.length);
           dragged.current = false;

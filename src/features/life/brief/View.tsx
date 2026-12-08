@@ -8,6 +8,7 @@ import {Banner, ListRow, Skeleton} from '../../../ui/v8';
 import {shiftDay} from '../../calendar/model';
 import {LifeEmpty, LifeStatus, useLifeOffline} from '../LifeStates';
 import {LifeWeekChart} from '../WeekChart';
+import {LifeStudyGoalSummary, lifeGoalLine, useLifeStudyGoal} from '../StudyGoal';
 import {useLifeBrief} from './read';
 import {narrativePrompt, type Brief, type BriefPeriod} from './rules';
 import '../web/life.css';
@@ -84,17 +85,21 @@ function BriefReport({brief, zone}: {brief: Brief; zone: string}) {
 }
 
 function WeeklyReport({brief, zone}: {brief: Brief; zone: string}) {
-  const nextWeek = shiftDay(brief.today, 1);
+  const nextWeek = shiftDay(brief.today, 7);
+  const goal = useLifeStudyGoal(brief.today);
   return <>
     <p>{formatShortDate(brief.first, {zone})} – {formatShortDate(brief.today, {zone})}</p>
     <dl className="life-v8-card life-weekly-stats">
       <div><dt>Study time</dt><dd>{formatDuration(brief.logged)}</dd></div>
       <div><dt>Cards due</dt><dd>{brief.due}</dd></div>
+      {goal.data && <div><dt>Study goal</dt><dd>{Math.round(goal.data.loggedMinutes / goal.data.goal.targetMinutes * 100)}%</dd></div>}
     </dl>
+    <LifeStudyGoalSummary query={goal}/>
     <section className="life-v8-group" aria-labelledby="life-weekly-study">
       <h2 id="life-weekly-study">Study progress</h2>
       <div className="life-v8-card life-v8-group">
-        <LifeWeekChart label="Study by day" days={brief.daily.map(({day, study}) => ({day, minutes: study}))}/>
+        <LifeWeekChart label="Study by day" days={brief.daily.map(({day, study}) => ({day, minutes: study}))}
+          zone={zone} goal={lifeGoalLine(goal.data)}/>
         <details className="life-metric-table">
           <summary className="v8-control v8-action-button">See daily focus table</summary>
           <table>

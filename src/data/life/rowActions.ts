@@ -1,6 +1,6 @@
 import {liveClient} from '../live/client';
 import {getDemoProfile} from '../mode';
-import {lifeAccountGuard, runLifeCommand} from './lifeCommands';
+import {hasPendingLifeCommand, lifeAccountGuard, runLifeCommand} from './lifeCommands';
 
 export type LifeRowRef = {kind: 'activity' | 'mail'; id: string};
 export type LifeRowAction =
@@ -67,12 +67,15 @@ export async function applyLifeRowAction(demo: boolean, row: LifeRowRef, action:
   let until: string | undefined;
   if (action.type === 'snooze') {
     const time = Date.parse(action.until);
-    if (!Number.isFinite(time) || time <= Date.now()) throw new Error('Choose a time in the future.');
+    if (!Number.isFinite(time)) throw new Error('Choose a time in the future.');
     until = new Date(time).toISOString();
+  }
+  const fields = {kind: row.kind, id: row.id, action: action.type, ...(until && {until})};
+  if (until && Date.parse(until) <= Date.now() && (demo || !hasPendingLifeCommand('life_triage_command', fields))) {
+    throw new Error('Choose a time in the future.');
   }
   if (demo) return applyDemo(row, {action: action.type, until, operationId: crypto.randomUUID()});
   const verify = lifeAccountGuard();
-  const fields = {kind: row.kind, id: row.id, action: action.type, ...(until && {until})};
   const {data, error} = await runLifeCommand('life_triage_command', fields, verify);
   if (error?.code === '22023' && action.type === 'snooze') throw new Error('Choose a future time before this item expires.');
   if (error || data?.status !== 'applied' || !Number.isSafeInteger(data.actionNo)) {

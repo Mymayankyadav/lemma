@@ -124,7 +124,8 @@ export function lifeActionDraft(row: ActivityItem | MailMessage, zone: string): 
   const referenceAt = mail?.received_at ?? activity?.occurred_at;
   const reference = referenceAt && Number.isFinite(Date.parse(referenceAt)) ? zonedInput(referenceAt, zone).slice(0, 10) : '';
   const precision = activity?.schedule_precision;
-  const typed = activity?.kind === 'seminar' || activity?.kind === 'deadline' || activity?.kind === 'delivery' || activity?.kind === 'order';
+  const kind = mail?.mail_kind ?? activity?.kind;
+  const typed = kind === 'seminar' || kind === 'deadline' || kind === 'delivery' || kind === 'order';
   let schedule: Schedule;
   if (precision === 'exact' && activity?.occurred_at && Number.isFinite(Date.parse(activity.occurred_at))) {
     schedule = exactSchedule(activity.occurred_at, zone);

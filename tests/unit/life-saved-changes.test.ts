@@ -75,7 +75,7 @@ describe('Saved Life memory changes', () => {
     rpc.mockResolvedValueOnce({error: {message: 'Fetch failed'}, status: 0})
       .mockResolvedValueOnce({data: {status: 'applied', operationId: 'memory-operation'}, error: null, status: 200})
       .mockResolvedValueOnce({data: true, error: null, status: 200});
-    await expect(applySavedMemoryChange(false, live, {type: 'delete'})).rejects.toThrow('could not be updated');
+    await expect(applySavedMemoryChange(false, live, {type: 'delete'})).rejects.toThrow('before this change was confirmed');
     const deletion = await applySavedMemoryChange(false, live, {type: 'delete'});
     expect(rpc.mock.calls[0]).toEqual(rpc.mock.calls[1]);
     expect(rpc.mock.calls[1]).toEqual(['life_memory_change', {p: {operationId: expect.any(String),
@@ -116,6 +116,21 @@ describe('Life collection changes', () => {
     await expect(removal.undo()).rejects.toThrow('has changed');
     expect((await listCollections(true, 0, true))[0].rows.map(row => [row.position, row.title]))
       .toEqual([[1, 'Third'], [7, 'First']]);
+  });
+
+  it('adds the indexed web reference using declared types and undoes only the appended row', async () => {
+    localStorage.setItem('lemma.example.life-collections.v1', JSON.stringify([{...collection,
+      columns: [{key: 'title', name: 'Title', type: 'text'}, {key: 'source', name: 'Source', type: 'url'},
+        {key: 'pages', name: 'Pages', type: 'number'}, {key: 'read', name: 'Read', type: 'boolean'}]}]));
+    const [original] = await listCollections(true, 0, true);
+    const addition = await applyCollectionChange(true, original, {type: 'add', sourceId: 'paper'});
+    const [saved] = await listCollections(true, 0, true);
+    expect(saved.rows).toHaveLength(4);
+    expect(saved.rows[3]).toMatchObject({position: 8, title: 'Notes on compact spaces', url: 'https://arxiv.org/abs/0000.01234',
+      data: {title: 'Notes on compact spaces', source: 'https://arxiv.org/abs/0000.01234', pages: null, read: null}});
+    await expect(applyCollectionChange(true, original, {type: 'add', sourceId: 'paper'})).rejects.toThrow('has changed');
+    await addition.undo();
+    expect((await listCollections(true, 0, true))[0].rows).toEqual(original.rows);
   });
 
   it('sends the live version and stored slots through the owner-free collection command', async () => {

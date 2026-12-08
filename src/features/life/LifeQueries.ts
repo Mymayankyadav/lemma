@@ -13,10 +13,10 @@ const activityKey = (demo: boolean) => ['life-v8-activity', demo] as const;
 const detailKey = (demo: boolean) => ['life-v8-mail-message', demo] as const;
 const snoozeKey = (demo: boolean) => ['life-v8-next-snooze', demo] as const;
 
-export function useLifeMailFeed(demo: boolean, filter: MailFilter) {
+export function useLifeMailFeed(demo: boolean, filter: MailFilter, search = '') {
   return useInfiniteQuery({
-    queryKey: [...mailKey(demo), filter], initialPageParam: 0,
-    queryFn: ({pageParam}) => listMail(demo, filter, pageParam, true),
+    queryKey: [...mailKey(demo), filter, search], initialPageParam: 0,
+    queryFn: ({pageParam}) => listMail(demo, filter, pageParam, true, search),
     getNextPageParam: nextPage,
   });
 }
@@ -84,21 +84,33 @@ export function useLifeSnoozeWake(demo: boolean) {
     const wake = data ? Date.parse(data) : NaN;
     if (!Number.isFinite(wake)) return;
     let timer: number;
-    let waiting = true;
+    let disposed = false;
+    let refreshing = false;
     function check() {
       window.clearTimeout(timer);
-      if (!waiting) return;
+      if (disposed || refreshing) return;
       const remaining = wake - Date.now();
       if (remaining > 0) {
         timer = window.setTimeout(check, Math.min(remaining, 2_147_000_000));
         return;
       }
-      waiting = false;
-      void refreshLifeFeeds(client, demo);
+      refreshing = true;
+      void refreshLifeFeeds(client, demo).catch(() => undefined).finally(() => {
+        refreshing = false;
+        // PostgreSQL decides when a snooze is due. A browser clock ahead of
+        // the server can receive the identical wake timestamp on this read;
+        // retry until the server acknowledges it instead of relying on a
+        // structurally unchanged query value to re-run this effect.
+        const next = client.getQueryData<string | null>(snoozeKey(demo));
+        if (!disposed && next && Date.parse(next) <= Date.now()) {
+          timer = window.setTimeout(check, 1_500);
+        }
+      });
     }
     check();
     document.addEventListener('visibilitychange', check);
     return () => {
+      disposed = true;
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', check);
     };
