@@ -162,6 +162,25 @@ test('a live deletion stays hidden after its Undo window expires outside Money',
   await expect(row).toHaveCount(0);
 });
 
+test('Entries counts a restored live debit whose original is outside the ledger window', async ({page}) => {
+  const {payload, snapshot} = await start(page);
+  const original = {...snapshot.entries.find(row => row.id === moneyId(24))!, valueOn: '2025-01-15',
+    status: 'reversed' as const, merchantText: 'Old cash spend'};
+  const first = {...original, id: moneyId(2250), kind: 'reversal' as const, reversesEntryId: original.id,
+    valueOn: '2026-11-28', merchantText: '', amountMinor: 12_000};
+  const restored = {...first, id: moneyId(2251), status: 'posted' as const, reversesEntryId: first.id, amountMinor: -12_000};
+  snapshot.entries = [first, restored];
+  payload['rpc/money_entries_page'] = {items: snapshot.entries, nextCursor: null};
+  payload['rpc/money_entry_read'] = {entry: original};
+  const linkedEntry = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/rest/v1/rpc/money_entry_read'));
+  await page.goto(`${live}#/money/spend`);
+  expect((await linkedEntry).postDataJSON()).toEqual({p_id: original.id});
+  const row = page.locator('.money-dense-entry').filter({hasText: 'Old cash spend'});
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Restored');
+  await expect(page.getByRole('region', {name: 'Spending summary'})).toContainText('₹120 spent');
+});
+
 test('permanent account deletion removes the conflicted live journal and its keys while retaining another owner', async ({page}) => {
   const {owner, writes} = await start(page, true);
   await page.route('**/functions/v1/account-delete', route => route.fulfill({json: {deleted: true}}));

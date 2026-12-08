@@ -45,7 +45,7 @@ function entrySource(row: Entry) {
 }
 
 export function EntryRow({ row, snapshot, dense }: { row: Entry; snapshot: MoneySnapshot;
-  dense?: {open: () => void; actions: readonly ListRowAction[]} }) {
+  dense?: {open: () => void; actions: readonly ListRowAction[]; restored?: boolean} }) {
   const account = snapshot.accounts.find(account => account.id === row.accountId);
   const other = row.kind === 'transfer' ? row.postings.find(posting => posting.accountId && posting.accountId !== row.accountId) : undefined;
   const target = other ? snapshot.accounts.find(account => account.id === other.accountId) : undefined;
@@ -60,7 +60,7 @@ export function EntryRow({ row, snapshot, dense }: { row: Entry; snapshot: Money
   if (dense) {
     const subtitle = [moneyDate(row.valueOn), target ? `${accountName(account)} → ${accountName(target)}` : accountName(account),
       row.categoryId && !categoryInTitle ? category : undefined, source,
-      row.status === 'draft' ? 'Pending' : row.status === 'reversed' ? 'Reversed' : undefined].filter(Boolean).join(' · ');
+      row.status === 'draft' ? 'Pending' : row.status === 'reversed' ? 'Reversed' : dense.restored ? 'Restored' : undefined].filter(Boolean).join(' · ');
     return <ListRow title={<PrivateText>{title}</PrivateText>} subtitle={<PrivateText>{subtitle}</PrivateText>}
       leading={<span className="money-entry-icon">{Icon ? <Icon/> : [...title][0]?.toLocaleUpperCase('en-IN')}</span>}
       value={<span className={received ? 'money-entry-income' : undefined}><Amount minor={row.amountMinor} signed detail={row.amountMinor % 100 !== 0}/></span>}

@@ -11,7 +11,7 @@ import {useOnline} from '../../ui/v7/savedCopy';
 import {Chip, IconButton, Sheet, useSnackbar, type MenuAction} from '../../ui/v8';
 import {accountName} from './Accounts';
 import {Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, PrivateText} from './components';
-import {deleteEntryCommand, entryRange, groupLedgerDays, initialLedgerScope, ledgerEntries, ledgerWindow, monthRange, readLedgerWindow, type LedgerScope} from './entryLedgerModel';
+import {deleteEntryCommand, entryRange, groupLedgerDays, initialLedgerScope, ledgerEntries, ledgerWindow, monthRange, readLedgerWindow, type LedgerEntry, type LedgerScope} from './entryLedgerModel';
 import {entrySearchFilters} from './entrySearchAdapter';
 import {formText, MoneyDateChoices, SelectField, shiftMoneyDay} from './forms';
 import {moneyDate, moneyViewDate} from './format';
@@ -171,8 +171,8 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
     });
   }
 
-  function entryActions(row: Entry): MenuAction[] {
-    if (row.status !== 'posted' || row.kind === 'reversal') return [];
+  function entryActions(row: LedgerEntry): MenuAction[] {
+    if (row.status !== 'posted' || row.kind === 'reversal' || row.restoresEntryId) return [];
     const edit = (kind: 'edit' | 'split') => {setSwipeId(null); setEditor({kind, row});};
     const changes = row.kind === 'transfer' ? [] : [
       {label: 'Edit', icon: <Pencil size={16}/>, onClick: () => edit('edit')},
@@ -224,7 +224,7 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
           {rows.map(row => {
             const actions = entryActions(row);
             return <SwipeEntry key={row.id} actions={actions} revealed={swipeId === row.id} reveal={() => setSwipeId(row.id)} close={() => setSwipeId(null)}>
-              <EntryRow row={row} snapshot={snapshot} dense={{actions, open: () => void navigate(`/money/spend/e/${row.id}`)}}/>
+              <EntryRow row={row} snapshot={snapshot} dense={{actions, restored: !!row.restoresEntryId, open: () => void navigate(`/money/spend/e/${row.id}`)}}/>
             </SwipeEntry>;
           })}
         </section>;

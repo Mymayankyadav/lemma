@@ -8,7 +8,7 @@ import type {EntrySearchFilters} from './entrySearchAdapter';
 
 export type EntryRange = {fromOn: string; toOn: string};
 export type LedgerScope = EntryRange & Omit<EntrySearchFilters, 'minMinor' | 'maxMinor' | 'text'> & {periodSelected?: boolean};
-type LedgerEntry = Entry & {originalDescription?: string};
+export type LedgerEntry = Entry & {originalDescription?: string; referenceOnly?: true; restoresEntryId?: string};
 
 export function monthRange(on: string): EntryRange {
   const fromOn = `${on.slice(0, 7)}-01`;
@@ -62,6 +62,22 @@ async function readOriginalDescriptions(session: Awaited<ReturnType<typeof getMo
   return descriptions;
 }
 
+function reversalOrigin(row: LedgerEntry, rows: ReadonlyMap<string, LedgerEntry>) {
+  const seen = new Set([row.id]);
+  let current = row;
+  let depth = 0;
+  while (current.kind === 'reversal') {
+    const id = current.reversesEntryId;
+    if (!id || seen.has(id)) return {depth};
+    const previous = rows.get(id);
+    if (!previous) return {depth, missing: id};
+    seen.add(id);
+    current = previous;
+    depth++;
+  }
+  return {depth, original: current};
+}
+
 /** Load a date window and its search data independently of the search field. */
 export async function readLedgerWindow(api: MoneyApi, range: EntryRange, signal: AbortSignal): Promise<LedgerEntry[]> {
   const generation = authGeneration();
@@ -88,6 +104,27 @@ export async function readLedgerWindow(api: MoneyApi, range: EntryRange, signal:
     if (cursor && cursors.has(cursor)) throw new Error('The ledger returned a repeated page.');
     if (cursor) cursors.add(cursor);
   } while (cursor);
+  if (session) {
+    const unavailable = new Set<string>();
+    for (const row of [...rows.values()]) {
+      if (row.kind !== 'reversal' || row.status !== 'posted') continue;
+      // A reversal can be recorded long after its original movement. Load
+      // linked rows for context without adding them to the selected window.
+      let missing = reversalOrigin(row, rows).missing;
+      while (missing && !unavailable.has(missing)) {
+        signal.throwIfAborted();
+        session.assertCurrent();
+        const previous = await api.getEntry(missing);
+        signal.throwIfAborted();
+        session.assertCurrent();
+        if (previous?.id !== missing) { unavailable.add(missing); break; }
+        const originalDescription = previous.kind !== 'reversal' && previous.classificationId
+          ? (await readOriginalDescriptions(session, [missing], signal)).get(missing) : undefined;
+        rows.set(missing, {...previous, originalDescription, referenceOnly: true});
+        missing = reversalOrigin(row, rows).missing;
+      }
+    }
+  }
   signal.throwIfAborted();
   if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
   return [...rows.values()];
@@ -116,10 +153,23 @@ export function ledgerEntries(rows: readonly LedgerEntry[], scope: LedgerScope, 
   const date = periodSelected ? {fromOn, toOn} : {fromOn: parsed.fromOn ?? fromOn, toOn: parsed.toOn ?? toOn};
   // A reversal stays available through the existing Reversal filter and the entry's audit detail.
   const showReversals = scope.kind === 'reversal' || parsed.kind === 'reversal';
-  return rows.filter(row => row.kind !== 'opening' && !removed?.has(row.id)
-    && (showReversals || row.kind !== 'reversal' && row.status !== 'reversed')
-    && matchesEntry(row, {...manual, ...date}, mode) && matchesEntry(row, parsed, mode))
-    .sort((first, second) => second.valueOn.localeCompare(first.valueOn) || second.id.localeCompare(first.id));
+  const byId = new Map(rows.map(row => [row.id, row]));
+  return rows.flatMap(row => {
+    if (row.referenceOnly || row.kind === 'opening' || removed?.has(row.id)) return [];
+    let display = row;
+    if (!showReversals) {
+      if (row.status === 'reversed') return [];
+      if (row.kind === 'reversal') {
+        const {original, depth} = reversalOrigin(row, byId);
+        if (row.status !== 'posted' || !original || depth % 2 !== 0) return [];
+        // Even-length chains put the original movement back on the ledger on
+        // the new posting date. Keep its own ID for the immutable audit trail.
+        display = {...row, kind: original.kind, merchantText: original.merchantText, noteText: original.noteText,
+          originalDescription: original.originalDescription, restoresEntryId: original.id};
+      }
+    }
+    return matchesEntry(display, {...manual, ...date}, mode) && matchesEntry(display, parsed, mode) ? [display] : [];
+  }).sort((first, second) => second.valueOn.localeCompare(first.valueOn) || second.id.localeCompare(first.id));
 }
 
 type LedgerTotals = {debitMinor: number; creditMinor: number};

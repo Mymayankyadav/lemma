@@ -208,6 +208,25 @@ test('OS-L53 the Money app bar preserves search scope for click and the keyboard
   await expect(search).toBeVisible();
 });
 
+test('OS-L54 undoing a completed reversal restores the debit and keeps its audit link', async ({page}) => {
+  const snapshot = moneyScreenFixture();
+  snapshot.settings.blurAmounts = false;
+  await prepare(page, 'day', snapshot);
+  await openMoney(page, entryPath);
+  await page.getByRole('button', {name: 'Reverse…', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Reverse this entry?'});
+  await dialog.getByLabel('Reason', {exact: true}).fill('Temporary correction');
+  await dialog.getByRole('button', {name: 'Reverse entry', exact: true}).click();
+  await expect(page).toHaveURL(url => url.hash === '#/money/spend');
+  await page.locator('.v8-snackbar').getByRole('button', {name: 'Undo', exact: true}).click();
+  const restored = entryRow(page, 'Chai');
+  await expect(restored).toHaveCount(1);
+  await expect(restored).toContainText('Restored');
+  await expect(page.getByRole('region', {name: 'Spending summary'})).toContainText('₹2,905 spent');
+  await restored.getByRole('button', {name: /^Chai/}).click();
+  await expect(page.getByRole('link', {name: 'Original entry', exact: true})).toBeVisible();
+});
+
 test('OS-L54 Entries search stays local and intersects the account, category and date chips', async ({page}) => {
   await prepare(page);
   await openMoney(page, '/money/spend');

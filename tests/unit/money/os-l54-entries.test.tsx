@@ -6,7 +6,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {setMoneyApiForTests} from '../../../src/data/money';
 import {createDemoMoneyApi, entriesPage} from '../../../src/data/money/demo';
 import {buildMoneyPersona, MONEY_PERSONA_AS_OF, moneyId} from '../../../src/data/money/persona';
-import type {MoneyApi} from '../../../src/data/money/contract';
+import type {Entry, MoneyApi} from '../../../src/data/money/contract';
 import {SnackbarProvider} from '../../../src/ui/v8';
 import {MoneyPrivacyProvider} from '../../../src/features/money/components';
 import {entrySearchFilters, type EntrySearchFilters, type MoneyEntryParser} from '../../../src/features/money/entrySearchAdapter';
@@ -84,6 +84,30 @@ it('OS-L54 computes daily spend and income from the full matching day without tr
     {on: '2026-11-27', debitMinor: 6_300, creditMinor: 0, rows: rows.slice(3)},
   ]);
   expect(totals).toEqual({debitMinor: 18_300, creditMinor: 20_500});
+});
+
+it('counts reinstated spending on its posting date and keeps restored transfers out of the total', () => {
+  const snapshot = buildMoneyPersona();
+  const root = {...snapshot.entries.find(row => row.id === moneyId(24))!, status: 'reversed' as const,
+    valueOn: '2025-01-15', originalDescription: 'Old canteen note'};
+  const reversal = (target: Entry, id: number, status: Entry['status']): Entry => ({...target,
+    id: moneyId(id), reversesEntryId: target.id, kind: 'reversal', status, amountMinor: -target.amountMinor,
+    merchantText: '', noteText: '', valueOn: '2026-11-28'});
+  const first = reversal(root, 950, 'reversed'), restored = reversal(first, 951, 'posted');
+  const transfer = {...root, id: moneyId(952), kind: 'transfer' as const};
+  const transferReverse = reversal(transfer, 953, 'reversed'), transferRestored = reversal(transferReverse, 954, 'posted');
+  const deleted = {...root, id: moneyId(955), valueOn: '2026-11-28'};
+  const rows = [{...root, referenceOnly: true as const}, first, restored, {...transfer, referenceOnly: true as const},
+    transferReverse, transferRestored, deleted, reversal(deleted, 956, 'posted')];
+  const scope = initialLedgerScope(snapshot, '');
+  const visible = ledgerEntries(rows, scope, {}, 'live');
+  expect(visible).toMatchObject([
+    {id: transferRestored.id, kind: 'transfer', restoresEntryId: transfer.id},
+    {id: restored.id, kind: 'expense', restoresEntryId: root.id, merchantText: 'Chai', valueOn: '2026-11-28'},
+  ]);
+  expect(groupLedgerDays(visible).totals).toEqual({debitMinor: 12_000, creditMinor: 0});
+  expect(ledgerEntries(rows, scope, {kind: 'expense', text: 'canteen note'}, 'live').map(row => row.id)).toEqual([restored.id]);
+  expect(ledgerEntries(rows, scope, {kind: 'reversal'}, 'live').map(row => row.id)).toContain(first.id);
 });
 
 it('OS-L54 Delete hides the row immediately, Undo restores it, and expiry records a ledger reversal', async () => {
