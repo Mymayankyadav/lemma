@@ -1,6 +1,6 @@
 ## OS-L52 — Today: the Lemma bar and Needs you
 
-Task: OS-L52 · Agent: codex-C-OS-L52-1
+Task: OS-L52 · Agent: codex-C-OS-L52-2
 
 Built on OS-L50, PR #2058, from `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b` through `174ddf4fa66a213a2e96aa603bc50abf49098711`. After OS-L50 landed as `6af24b095c8ff04e70d6c8c76bb26e0453a3cc08`, this branch merged `origin/main`, took the published foundation, and kept the Today integration in the shared shell.
 
@@ -10,7 +10,7 @@ The `v8Look` Today header keeps the date and Settings entry, and places the shar
 
 The list shows at most five items, followed by See all (N): waiting browser approvals, running Drive sessions, bills due today through three days ahead, Life mail deadlines, due reviews, finished research reports when their schema/data exists, and the book in progress. Each row has a text-and-icon status chip, a primary action and an overflow menu. Empty lists render nothing. Life's hide setting removes its rows; Money's hide, lock and amount-reveal settings apply to bills.
 
-Approval Open validates the pending request, re-wakes its existing private command if still queued, and hands off to the phone; no website action grants access. Automatic native navigation requires a matching enumerated session. The installed Android bridge returns `unsupported` for enumeration and opens only a generic local Browser, so Today keeps the phone instructions instead of claiming that the selected session opened. The sheet offers a separate **Open Browser on this phone** button on native hosts; that explicit local launch does not dismiss the selected-session instructions. Exact native selection remains a companion-contract gap below.
+Approval Open validates the selected pending request, re-wakes its existing private command if still queued, and shows its phone handoff. Watch shows the handoff for the selected Drive task. The sheet offers **Open Browser on this phone** as a separate local launch and keeps the selected item visible. Approval remains on the phone. Exact native selection requires the companion contract below.
 
 Deny starts immediately for queued requests, and offers success and receipt-bound Undo after the server confirms the phone has not claimed the request. The existing policy-row lock serializes Deny with the native claim. Already-claimed requests offer **Deny on phone**; a racing claim leaves the row visible and offers the same handoff. This avoids reporting a web refusal as a cancellation of an already-open native prompt. Exact web Deny/Undo for claimed prompts remains a companion-contract gap described below. Queued-request Undo restores a still-current, unexpired request consistently after either chat result-reading path; only a subsequent phone decision can grant access.
 
@@ -88,7 +88,13 @@ Round 3, final: the fresh reviewer inspected the entire diff at `ead9c283c11c503
 
 The continuation checked the merged diff against the spec and review rubric. The shell keeps main's keyboard handling alongside the Today search adapter. The feature and migration match the reviewed implementation. The two companion gaps still apply to current Android main.
 
+### Rework on the first external review
+
+The rework removed automatic `browserOpen({})` from the Open and Watch actions. Session enumeration alone cannot select an approval or Drive task. The regression tests select the second of two rows and verify the exact Core wake or Stop target, the selected handoff, and that generic launch requires its own button. Both regressions failed on the reviewed head because the matched session triggered an untargeted launch. [Review R-OS-L52-5f45fa2-1](https://github.com/Mymayankyadav/lemma/pull/2060#issuecomment-7527128065)
+
+The rubric check for the rework confirmed that the existing claimed-request guard and owner-scoped wake remain in force. The 103 affected unit tests, both SQL replays, TypeScript, repository lint and all 33 Today Chromium cases passed. Chromium reran the four request and DOM budget checks and generated the 24 capture states. The external review's claimed Deny/Undo, exact native routing and target-contract coverage remain blocked on the Android contract.
+
 ### Notes for Control
 
 - Exact remaining behavior gap: web Deny with Undo cannot cancel an already-claimed Android approval. Android main `ab4a68ead0ebfdf92849cd91dac2d5c2635cc8d4`, `CommandGateway.java:691–714`, checks only local lifetime after claim; `SiteAccessCoordinator.java:335–355` journals the grant before Core accepts its result and retains it for recovery. Existing native Revoke targets an installed origin or an already-known grant, and global Stop cancels unrelated work and cannot be undone. Completing this case requires a companion contract that prevents a chat-origin grant from activating after Core refusal and defines reopening after Undo. No Android file or existing security contract was changed outside Scope. Today instead directs claimed requests to phone Deny and never represents them as denied on the website.
-- Exact remaining behavior gap: installed Android cannot select the requested approval/Drive session through the web bridge. `LifeBridgeFacade.java:50–61,201–218` returns `unsupported` for `browserSessions`; `BrowserEntry.java:44–59` builds a generic local MAIN intent without the selected session/request. Today therefore provides the phone handoff and an explicit local-browser choice instead of silently opening the wrong phone and suppressing instructions. A companion endpoint/bridge that opens the exact enrolled phone and session/request is required to fulfill the direct Open/Watch behavior.
+- Exact remaining behavior gap: installed Android cannot select the requested approval/Drive session through the web bridge. `LifeBridgeFacade.java:50–61,201–218` returns `unsupported` for `browserSessions` and accepts URL launches through `browserOpen`. The exact approval `BrowserEntry.accessIntent` is wired to the phone notification. An owner-validated companion route must accept the selected approval request or Drive session on the enrolled device. Use that contract for the exact Open and Watch integration tests.

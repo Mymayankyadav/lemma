@@ -163,17 +163,20 @@ describe('Today Needs you', () => {
     expect(preview()?.innerHTML).not.toMatch(/Electricity|1,234|₹/);
   });
 
-  it('opens the exact pending approval on the phone and offers no website grant action', async () => {
-    await mount();
-    await click('Open', preview()!);
-    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_open_approval', {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
-    expect(host.querySelector('dialog[open]')?.textContent).toContain('Open Lemma Browser on the phone running this session');
-    expect(button('Approve')).toBeUndefined();
-    await click('Done');
+  it('wakes the selected approval command and keeps the phone handoff even when the session is listed', async () => {
     fake.native = true;
-    await click('Open', preview()!);
-    expect(fake.browserOpen).toHaveBeenCalledExactlyOnceWith({});
-    expect(host.querySelector('dialog[open]')).toBeNull();
+    const other = {...approval, id: 'other-command', requestId: 'other-approval', sessionId: 'other-session', host: 'other.example'};
+    await mount(snapshot({approvals: [other, approval]}));
+    const [, selected] = preview()!.querySelectorAll('[data-needs-kind="approval"]');
+    expect(selected).toBeDefined();
+    await click('Open', selected);
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_open_approval',
+      {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
+    expect(fake.browserOpen).not.toHaveBeenCalled();
+    const handoff = host.querySelector('dialog[open]');
+    expect(handoff?.querySelector('strong')?.textContent).toBe(approval.host);
+    expect(handoff?.textContent).toContain('Open Lemma Browser on the phone running this session');
+    expect(button('Approve')).toBeUndefined();
   });
 
   it('starts Deny immediately and offers success and Undo only after its matching write confirms', async () => {
@@ -231,15 +234,20 @@ describe('Today Needs you', () => {
     expect(states(preview())[0]).toBe('approval');
   });
 
-  it('watches the matched native Drive session and invokes the shared Life Stop', async () => {
+  it('keeps Watch on the selected Drive task handoff and sends its session ID to Stop', async () => {
     fake.native = true;
-    await mount();
-    await click('Watch', preview()!);
-    expect(fake.browserSessions).toHaveBeenCalledOnce();
-    expect(fake.browserOpen).toHaveBeenCalledExactlyOnceWith({});
+    const other = {...drive, id: 'other-drive', task: 'Read the other list'};
+    await mount(snapshot({drive: [other, drive]}));
+    const [, selected] = preview()!.querySelectorAll('[data-needs-kind="drive"]');
+    expect(selected).toBeDefined();
+    await click('Watch', selected);
+    expect(fake.browserOpen).not.toHaveBeenCalled();
+    expect(fake.rpc).not.toHaveBeenCalled();
+    expect(host.querySelector('dialog[open] strong')?.textContent).toBe(drive.task);
+    await click('Done');
     await menu(drive.task, 'Stop');
     expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_stop_drive', {p_session_id: drive.id, p_expected_owner: 'test-owner'});
-    expect(states(preview())).not.toContain('drive');
+    expect(preview()?.textContent).not.toContain(drive.task);
     expect(host.textContent).toContain('Life stopped on your devices.');
     expect(button('Undo')).toBeUndefined();
   });

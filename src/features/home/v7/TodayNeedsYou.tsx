@@ -15,8 +15,8 @@ import {useAmountsRevealed} from '../../money/amountReveal';
 import {useMoneyLocked} from '../../money/appLock';
 import {pendingReadingPosition} from '../../reader/shared/positionCache';
 import {indexSections, type ReaderBook} from '../../reader/shared/readingModel';
-import {canOpenTodayLocalBrowser, denyTodayApproval, markTodayBillPaid, openTodayApproval, openTodayBrowser, openTodayLocalBrowser,
-  stopTodayDrive, todayActionScope} from './todayNeedsYouActions';
+import {canOpenTodayLocalBrowser, denyTodayApproval, markTodayBillPaid, openTodayLocalBrowser,
+  stopTodayDrive, todayActionScope, wakeTodayApproval} from './todayNeedsYouActions';
 import {buildTodayNeedsYou, todayMailCalendar, todayNeedsYouLimit, type NeedsYouRow, type TodayReading} from './todayNeedsYouModel';
 import './todayNeedsYou.css';
 
@@ -136,7 +136,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
       if (!current()) return;
       if (!reversing && row.kind === 'approval') {
         show({message: 'Could not deny this approval. Open it on your phone to deny it there.',
-          action: {label: 'Open', onClick: () => void openPhone(row, true)}});
+          action: {label: 'Open', onClick: () => void showPhoneHandoff(row, true)}});
       } else show({message: reversing ? 'Could not undo the change.' : error});
     }};
     if (row.kind === 'approval') {
@@ -168,20 +168,20 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
     }
   }
 
-  async function openPhone(row: Extract<NeedsYouRow, {kind: 'approval' | 'drive'}>, deny = false) {
+  async function showPhoneHandoff(row: Extract<NeedsYouRow, {kind: 'approval' | 'drive'}>, deny = false) {
     if (pending.current.has(row.key)) return;
     const current = todayActionScope();
     pending.current.add(row.key);
     try {
-      const opened = await (row.kind === 'approval' ? openTodayApproval(row.item) : openTodayBrowser(row.item.id));
-      if (!opened && current()) {
+      if (row.kind === 'approval') await wakeTodayApproval(row.item);
+      if (current()) {
         setShowAll(false);
         setHandoff({key: row.key, kind: row.kind, deny});
       }
     } catch {
       if (current()) {
-        show({message: row.kind === 'approval' ? 'Could not open that approval. Refresh Today and try again.' : 'Could not open Drive. Try again.'});
-        refresh(row.kind);
+        show({message: 'Could not open that approval. Refresh Today and try again.'});
+        refresh('approval');
       }
     } finally {
       pending.current.delete(row.key);
@@ -208,11 +208,11 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
   function rowActions(row: NeedsYouRow) {
     switch (row.kind) {
       case 'approval':
-        return {label: 'Open', primary: () => void openPhone(row), menu: [{label: row.item.onPhone ? 'Deny on phone' : 'Deny', destructive: true, icon: <X/>,
-          onClick: () => row.item.onPhone ? void openPhone(row, true)
+        return {label: 'Open', primary: () => void showPhoneHandoff(row), menu: [{label: row.item.onPhone ? 'Deny on phone' : 'Deny', destructive: true, icon: <X/>,
+          onClick: () => row.item.onPhone ? void showPhoneHandoff(row, true)
             : reversible(row, 'Approval denied.', 'Could not deny the approval. Try again.', () => denyTodayApproval(row.item))}]};
       case 'drive':
-        return {label: 'Watch', primary: () => void openPhone(row), menu: [{label: 'Stop', destructive: true, icon: <Square/>, onClick: () => void stop(row)}]};
+        return {label: 'Watch', primary: () => void showPhoneHandoff(row), menu: [{label: 'Stop', destructive: true, icon: <Square/>, onClick: () => void stop(row)}]};
       case 'bill':
         return {label: 'Mark paid', primary: () => reversible(row, 'Bill marked paid.', 'Could not mark the bill paid. Try again.', () => markTodayBillPaid(row.item)),
           menu: [{label: 'Open bills', onClick: () => void navigate('/money/bills')}]};
