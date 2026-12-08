@@ -56,7 +56,7 @@ export async function expectSelectedTabFits(tab:Locator){
   }),{message:'The selected tab and its label fit between the visible edges'}).toEqual([]);
 }
 
-export async function openV8Area(page: Page, route: string, mode: 'day' | 'night') {
+export async function openV8Area(page: Page, route: string, mode: 'day' | 'night', flags = V8_FLAGS) {
   await setBetaTesting(page, true);
   await page.addInitScript(mode => {
     localStorage.setItem('lemma.ui', JSON.stringify({mode}));
@@ -65,7 +65,7 @@ export async function openV8Area(page: Page, route: string, mode: 'day' | 'night
     localStorage.removeItem('lemma.v7.reduce-effects');
   }, mode);
   await page.clock.setFixedTime(NOW);
-  await page.goto(`/lemma/?demo=1&flags=${V8_FLAGS}#${route}`);
+  await page.goto(`/lemma/?demo=1&flags=${flags}#${route}`);
   await expect(page.locator('html')).toHaveAttribute('data-v8', '');
   await expect(page.locator('#main-content')).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Loading screen…', exact: true})).toHaveCount(0);
@@ -105,10 +105,13 @@ export async function expectDockClearance(page: Page, hasDock = true) {
   const last = page.locator('#main-content').locator('a:visible,button:visible,input:visible,select:visible,textarea:visible').last();
   await expect(last).toBeVisible();
   await last.scrollIntoViewIfNeeded();
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  // Returning slightly upward reveals an auto-hidden dock while keeping the final row in view.
-  await page.evaluate(() => window.scrollBy(0, -12));
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await page.evaluate(async () => {
+    window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'});
+    // Separate the two scroll events so the auto-hide handler observes each direction.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    window.scrollBy({top: -12, behavior: 'instant'});
+  });
+  if (hasDock) await expect(page.locator('.v8-shell-dock')).toBeInViewport();
   const measure = await last.evaluate(element => {
     const row = element.getBoundingClientRect();
     const chrome = Array.from(document.querySelectorAll('[data-v7-navigation],.v8-shell-dock,.v8-shell-rail')).filter(node => {

@@ -3,7 +3,7 @@ import {colourThemes} from '../../src/styles/colourThemes';
 import {setBetaTesting} from './helpers/beta';
 import {NOW} from './v7-scenes';
 
-const route=(path:string)=>'/lemma/?demo=1&flags=v7Shell,v6Shell#'+path;
+const route=(path:string)=>'/lemma/?demo=1&flags=v7Shell,v6Shell,-v8Look#'+path;
 test.use({reducedMotion:'reduce',timezoneId:'Asia/Kolkata'});
 test.beforeEach(async({page})=>{await page.clock.setFixedTime(NOW);});
 

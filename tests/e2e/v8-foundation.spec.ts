@@ -155,6 +155,30 @@ test.describe('OS-L50 touch controls', () => {
   });
 });
 
+for (const view of ['forecast', 'bills', 'accounts', 'spend', 'invest']) {
+  test(`OS-L50 Money ${view} amounts reflow at 320 px and 200% text`, async ({page}) => {
+    await page.setViewportSize({width: 320, height: 844});
+    await openV8Area(page, `/money/${view}`, 'day', `${V8_FLAGS},captureMenu`);
+    await page.locator('html').evaluate(node => {node.style.fontSize = '200%';});
+    const slots = '#main-content :is(.money-row-trailing, .money-forecast-level-copy)';
+    const values = page.locator(`${slots} :is(.money-mask, .money-number, .money-grade):visible`);
+    const expectValuesFit = async () => {
+      expect(await values.count()).toBeGreaterThan(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      const overflow = await values.evaluateAll(elements => elements.filter(element => {
+        const slot = element.closest('.money-row-trailing, .money-forecast-level-copy')!.getBoundingClientRect();
+        const value = element.getBoundingClientRect();
+        return value.left < slot.left - 1 || value.right > slot.right + 1;
+      }).map(element => element.textContent?.trim()));
+      expect(overflow).toEqual([]);
+    };
+    await expectValuesFit();
+    await page.getByRole('button', {name: 'Show amounts', exact: true}).click();
+    await expect(page.getByRole('button', {name: 'Hide amounts', exact: true})).toBeVisible();
+    await expectValuesFit();
+  });
+}
+
 test('OS-L50 enlarged selected page tab stays inside its scrolling track',async({page})=>{
   await page.setViewportSize({width:320,height:844});
   await openV8Area(page,'/money/invest/look','day');
@@ -221,6 +245,16 @@ test('OS-L50 keeps Quiet Grounds when saved notes leave the main shell', async (
   await page.reload();
   await expect(page.locator('main.local-pad-page')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-v8-ground', 'spline-bed');
+  await expectNoPaperGrid(page);
+});
+
+test('OS-L50 renders the v8 Night palette and Quiet Grounds on standalone consent', async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem('lemma.ui', JSON.stringify({mode: 'night'})));
+  await page.goto('/lemma/oauth/consent/?flags=v8Look');
+  await expect(page.locator('html')).toHaveAttribute('data-v8-ground', 'span-study');
+  await expect(page.locator('.oauth-card')).toHaveCSS('background-color', 'rgb(52, 52, 50)');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body, '::before').backgroundImage))
+    .toContain('/grounds/study/span-study/');
   await expectNoPaperGrid(page);
 });
 

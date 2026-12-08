@@ -3,7 +3,7 @@ import {fixAuditDate} from './helpers/motion-audit';
 import {expect,test,type Page,type TestInfo} from '@playwright/test';
 import {NOW} from './v7-scenes';
 
-const route=(path:string,flags='')=>'/lemma/?demo=1&flags=v7Shell,v6Shell,'+flags+'#'+path;
+const route=(path:string,flags='')=>'/lemma/?demo=1&flags=v7Shell,v6Shell,-v8Look,'+flags+'#'+path;
 const throttled=process.env.LEMMA_SIGNATURE_PERF==='1';
 type Mark={name:string;tag:string};
 type SignatureRun={old:Mark[];next:Mark[];frames:number[];progress:number[];duration:number;cls:number;finished:boolean;failure?:string};
