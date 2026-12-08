@@ -39,16 +39,19 @@ No OAuth scope, backend permission semantics, migration, dependency, backup impl
 
 ### Browser capture matrix
 
-`tests/e2e/os-l56-captures.spec.ts` captures every changed canonical screen at **390×844** and **1180×820**, each in **day** and **night**, with `v8Look` enabled. Every case records the corresponding existing `assets-v9/plan/v9/v8-reference/screens/<family>-phone-<mode>.png` reference and attaches its PNG. The matrix covers the hub/search, Appearance, reminders/OS settings, planning/capacity/goals, subjects and their editor, Tutor/Study consent, Advanced/diagnostics, data/backup/capture/deletion, every integration provider, empty/granted Security, Connections, site access and its confirmation, devices/passkeys/audit/site rules/browser safety/blocked controls, and unavailable/ready OAuth. Aliases are tested against their shared source instead of duplicating implementations. Existing approved goldens are unchanged.
+`tests/e2e/os-l56-captures.spec.ts` captures every changed canonical screen at **390×844** and **1180×820**, each in **day** and **night**, with `v8Look` enabled. Every case records the corresponding existing `assets-v9/plan/v9/v8-reference/screens/<family>-phone-<mode>.png` reference and attaches its PNG. The matrix covers the hub/search, Appearance, reminders/OS settings, planning/capacity/goals, activities and their editor/creation form, subjects and their editor, Tutor/Study consent and address replacement, Advanced/diagnostics, data/backup/capture/deletion, every integration provider and Gmail disconnect, empty/granted Security, Connections/Revoke all, site access and its confirmation, devices/passkeys/audit/site rules/browser safety/blocked controls, and unavailable/ready OAuth. Aliases are tested against their shared source instead of duplicating implementations. Existing approved goldens are unchanged.
 
 Local Chromium execution is unavailable: Playwright's download returned HTTP 403, and `/usr/bin/chromium` points to an absent `/usr/lib/chromium/chromium`. Capture definitions can be discovered locally; **no local screenshots or visual-comparison pass are claimed**. CI/review must execute the matrix and the existing flag-off captures.
 
 ### Verification status
 
 - Dependencies installed successfully with `npm ci --no-audit --no-fund`.
-- Repository lint passed; focused goal and Security/consent suites passed before the integrated run.
-- Integrated test results and the fresh-subagent self-review are being recorded before the final push.
-- Full TypeScript checking was terminated with exit 137 in this environment. A syntax issue it identified before the termination was fixed. Production bundling and available tests are checked separately; this is not recorded as a typecheck pass.
+- `NODE_OPTIONS=--max-old-space-size=3072 npm run typecheck` passed on the integrated source. Earlier overlapping attempts were terminated with exit 137; after the authors finished, the complete checker ran and its four new typing issues were fixed.
+- The combined Security/consent, legacy settings, goals, adapter, route-inventory and shared-component command passed **194 tests in 24 files**. The Settings/Settings-v8 command passed **84 tests in 15 files**, including the new search, appearance, auto-save, availability, reminders, integration and deletion cases. These runs overlap; they cover 216 distinct tests in 31 files.
+- `VITE_ALLOW_FLAG_OVERRIDES=1 VITE_FLAGS=-v6Shell,-v7Shell npx vite build` passed. The standard `npm run build`, including generated icons and postbuild PWA/brand checks, is being recorded on the same integrated source.
+- `node scripts/ci/lint.mjs` passed (3304 files); `git diff --check` passed. The OS-L56 delta against its foundation head contains 69 files and no path outside its task scope.
+- `npx playwright test tests/e2e/os-l56-settings.spec.ts tests/e2e/os-l56-captures.spec.ts --list --reporter=json` discovered **184 cases without errors**: 176 screen captures and eight workflow/alias cases. Execution and reference-image comparisons require Chromium; the environment limitation is recorded above.
+- Fresh-subagent self-review is in progress on the complete published diff; its result will be recorded before the final push.
 
 ### Completion
 

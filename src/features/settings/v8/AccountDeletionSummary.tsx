@@ -44,7 +44,7 @@ async function countDemoData() {
 }
 
 export function AccountDeletionSummary({demo, generation}: {demo: boolean; generation: number}) {
-  const counts = useQuery({
+  const counts = useQuery<Array<{label: string; count: number | null}>>({
     queryKey: ['account-deletion-counts', demo ? getDemoProfile() : generation],
     queryFn: demo ? countDemoData : () => countLiveAccountData(generation),
     retry: false,

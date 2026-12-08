@@ -158,7 +158,7 @@ function settingsRecord(value: unknown): value is Record<string, unknown> {
 export function restoreChangedSettings<T>(current: T, previous: T, saved: T): T {
   if (settingsValuesEqual(previous, saved)) return current;
   if (settingsRecord(current) && settingsRecord(previous) && settingsRecord(saved)) {
-    const next = {...current};
+    const next: Record<string, unknown> = {...current};
     for (const key of new Set([...Object.keys(previous), ...Object.keys(saved)])) {
       const restored = restoreChangedSettings(current[key], previous[key], saved[key]);
       if (restored === undefined) delete next[key];

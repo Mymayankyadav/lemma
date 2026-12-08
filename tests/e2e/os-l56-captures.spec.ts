@@ -21,6 +21,11 @@ const screens: Screen[] = [
   {name: 'planning', reference: 'settings-planning', route: '/settings?section=planning'},
   {name: 'capacity', reference: 'settings-capacity', route: '/settings?section=planning&capacity=1'},
   {name: 'study', reference: 'settings-study', route: '/settings?section=study'},
+  {name: 'study-activity', reference: 'settings-study', route: '/settings?section=study&activity=demo-preset-1',
+    prepare: async page => {await expect(page.getByRole('textbox', {name: 'Activity name'})).toBeVisible();}},
+  {name: 'study-activity-new', reference: 'settings-study', route: '/settings?section=study',
+    prepare: async page => {await page.getByRole('button', {name: 'Add activity', exact: true}).click();
+      await expect(page.getByRole('button', {name: 'Create activity', exact: true})).toBeVisible();}},
   {name: 'study-goal', reference: 'settings-study-goal', route: '/settings?section=planning&goal=demo-goal-2',
     prepare: async page => {await expect(page.getByRole('region', {name: 'Edit goal'})).toBeVisible();}},
   {name: 'study-goal-new', reference: 'settings-study-goal', route: '/settings?section=planning',
@@ -30,6 +35,9 @@ const screens: Screen[] = [
   {name: 'subject-edit', reference: 'settings-subject-analysis', route: '/settings?section=subjects&subject=subject-analysis'},
   {name: 'tutor', reference: 'settings-tutor', route: '/settings?section=tutor'},
   {name: 'study-consent', reference: 'oauth-consent-study', route: '/settings?section=security&view=connections&setting=tutor-connector'},
+  {name: 'replace-tutor-address', reference: 'settings-tutor-connect', route: '/settings?section=security&view=connections&setting=tutor-connector',
+    prepare: async page => {await page.getByRole('button', {name: 'Replace address', exact: true}).click();
+      await expect(page.getByRole('dialog', {name: 'Replace connector address'})).toBeVisible();}},
   {name: 'advanced', reference: 'settings-advanced', route: '/settings?section=advanced'},
   {name: 'diagnostics', reference: 'settings-advanced', route: '/settings?section=advanced&view=diagnostics'},
   {name: 'data', reference: 'settings-data', route: '/settings?section=data'},
@@ -48,6 +56,12 @@ const screens: Screen[] = [
   {name: 'security-empty', reference: 'settings-security', route: '/settings?section=security'},
   {name: 'security-granted', reference: 'settings-security-granted', route: '/settings?section=security', live: true},
   {name: 'connections', reference: 'connections', route: '/connections', live: true},
+  {name: 'revoke-all', reference: 'settings-security-granted', route: '/settings?section=security&view=connections', live: true,
+    prepare: async page => {await page.getByRole('button', {name: 'Revoke all', exact: true}).click();
+      await expect(page.getByRole('dialog', {name: 'Revoke all Life chat access'})).toBeVisible();}},
+  {name: 'disconnect-gmail', reference: 'settings-integrations-connected', route: '/settings?section=security&view=connections', live: true,
+    prepare: async page => {await page.getByRole('button', {name: 'Disconnect Gmail', exact: true}).click();
+      await expect(page.getByRole('dialog', {name: 'Disconnect Gmail?'})).toBeVisible();}},
   {name: 'site-access', reference: 'settings-security-granted', route: '/settings?section=security&view=sites', live: true},
   {name: 'site-revoke', reference: 'settings-security-granted', route: '/settings?section=security&view=sites', live: true,
     prepare: async page => {await page.getByRole('button', {name: 'Revoke https://catalogue.example.invalid'}).click();

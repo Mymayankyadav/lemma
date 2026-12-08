@@ -88,7 +88,7 @@ beforeEach(() => {
       eq: (column: string, value: unknown) => {filters.set(column, value); return query;},
       select: () => query, is: () => query, lte: () => query, gt: () => query, order: () => query,
       maybeSingle: () => reply({enabled: !stopped, generation: stopped ? 2 : 1}),
-      abortSignal: () => result(),
+      abortSignal: () => query,
       get then() {const request = result(); return request.then.bind(request);},
     };
     const result = () => {

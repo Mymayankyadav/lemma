@@ -412,7 +412,7 @@ function advancedRows(ctx: SettingsIndexContext) {
 }
 
 export function buildSettingsIndex(ctx: SettingsIndexContext): SearchSetting[] {
-  const summaries = settingsGroups.flatMap(group => group.sections.filter(section => ctx.life || section !== 'integrations').map(section => ({
+  const summaries: SearchSetting[] = settingsGroups.flatMap(group => group.sections.filter(section => ctx.life || section !== 'integrations').map(section => ({
     id: `section-${section}`, label: settingSections[section], breadcrumb: ['Settings', group.title],
     href: `/settings?section=${section}&setting=section-${section}`, synonyms: sectionsKeywords[section], anchor: 'settings-section-heading',
     value: settingsSectionValue(section, ctx),

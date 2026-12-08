@@ -24,8 +24,8 @@ export function useSecurityOverview(generation: number, demo: boolean, enabled =
 export async function readLifeGrants(generation: number, signal?: AbortSignal, clientId?: string): Promise<LifeGrants> {
   const owner = currentSecurityOwner(generation);
   const client = liveClient();
-  const policy = client.from('life_policy').select('enabled,generation').eq('user_id', owner).maybeSingle();
-  const {data, error} = await (signal ? policy.abortSignal(signal) : policy);
+  const policy = client.from('life_policy').select('enabled,generation').eq('user_id', owner);
+  const {data, error} = await (signal ? policy.abortSignal(signal) : policy).maybeSingle();
   currentSecurityOwner(generation);
   if (error) throw new Error('Could not load active grants.');
   if (!data?.enabled) return {policyGeneration: null, grants: []};
