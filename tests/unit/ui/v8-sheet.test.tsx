@@ -53,6 +53,28 @@ function pointer(target: Element, type: string, clientY: number) {
 }
 
 describe('v8 Sheet', () => {
+  it('keeps a touch drag when implicit capture transfers from the handle mark to its button',async()=>{
+    await act(async()=>root.render(<SheetCase initialDetent="peek"/>));
+    const {dialog}=await openSheet();
+    const handle=dialog.querySelector('button')!,mark=handle.querySelector('span')!;
+    const capture=vi.fn();
+    handle.setPointerCapture=capture;
+    await act(async()=>{
+      pointer(mark,'pointerdown',650);
+      pointer(mark,'lostpointercapture',650);
+      pointer(handle,'pointermove',550);
+      pointer(handle,'pointerup',550);
+    });
+    expect(capture).toHaveBeenCalledWith(1);
+    expect(dialog.dataset.v8Detent).toBe('half');
+    await act(async()=>{
+      pointer(mark,'pointerdown',650);
+      pointer(handle,'lostpointercapture',650);
+      pointer(handle,'pointerup',550);
+    });
+    expect(dialog.dataset.v8Detent).toBe('half');
+  });
+
   it('starts at the labelled title, traps Tab in both directions and returns focus after Escape', async () => {
     const onClose = vi.fn();
     await act(async () => root.render(<SheetCase onClose={onClose} />));

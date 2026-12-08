@@ -7,6 +7,9 @@ html[data-v8] body {
 
 html[data-v8] :is(.ground, [data-graph-sketch]) { display: none; }
 
+/* The Focus subject emblem is a wireframe backdrop. Keep its timer and break cue. */
+html[data-v8] .v7-focus-emblem :is(.v7-emblem, .v7-emblem-art) { display: none; }
+
 html[data-v8] :is(.v7-hero-specimen, .v7-starfield)::before,
 html[data-v8] :is(.v7-ink-canvas, .local-pad-paper, .local-pad-ink),
 html[data-v8][data-v6] .notebook-study-card::before,
@@ -32,13 +35,20 @@ html[data-v8] .v7-atlas-sky {
 
 html[data-v8] :is(.lemma-tutor, .reader-frame) { background-color: transparent; }
 
+/* Keep the Quiet Ground visible around the controls on study pages. */
+html[data-v8] :is(.v7-focus, .v7-review, .v7-atlas, .v7-cd, .v7-cal[data-calendar-view="week"]) {
+  background: transparent;
+}
+
 /* The fixed artwork uses the large viewport to avoid resizing when mobile browser chrome moves. */
 html[data-v8][data-v8-ground] {
   --v8-ground-image: var(--v8-ground-light-wide);
+  --v8-atlas-blend: multiply;
 }
 
 html[data-v8][data-v8-ground][data-theme="graph-night"] {
   --v8-ground-image: var(--v8-ground-dark-wide);
+  --v8-atlas-blend: screen;
 }
 
 @media (orientation: portrait) {
@@ -69,7 +79,7 @@ html[data-v8][data-v8-muted][data-v8-ground]:not([data-v7-reduce-effects], [data
   inset: 0 0 auto;
   height: 100vh;
   height: 100lvh;
-  z-index: -1;
+  z-index: var(--v8-z-ground);
   pointer-events: none;
   background: var(--v8-ground-image, none) center / cover no-repeat;
   filter: var(--v8-ground-filter, none);
@@ -78,7 +88,13 @@ html[data-v8][data-v8-muted][data-v8-ground]:not([data-v7-reduce-effects], [data
   transform: translateZ(0);
 }
 
+/* Blend the opaque sky with the artwork while the map keeps drawing its marks and labels. */
+html[data-v8][data-v8-muted][data-v8-ground]:not([data-v7-reduce-effects], [data-contrast="high"]) .v7-atlas-sky canvas {
+  mix-blend-mode: var(--v8-atlas-blend);
+}
+
 @media (forced-colors: active), (prefers-contrast: more) {
+  html[data-v8] .v7-atlas-sky canvas { --v8-atlas-blend: normal; }
   html[data-v8][data-v8-muted][data-v8-ground]:not([data-v7-reduce-effects], [data-contrast="high"]) body::before {
     content: none;
     background-image: none;

@@ -118,6 +118,10 @@
   color: var(--v8-secondary);
 }
 
+:where(html[data-v8]) .v8-switch:active:not(:disabled) .v8-switch-state {
+  color: var(--v8-ink);
+}
+
 :where(html[data-v8]) .v8-switch-track {
   box-sizing: border-box;
   display: inline-flex;
@@ -135,6 +139,14 @@
   block-size: 14px;
   border-radius: 50%;
   background: var(--v8-control);
+}
+
+:where(html[data-v8]) .v8-switch[aria-checked]:active:not(:disabled) .v8-switch-track {
+  border-color: var(--v8-ink);
+}
+
+:where(html[data-v8]) .v8-switch[aria-checked="false"]:active:not(:disabled) .v8-switch-track > span {
+  background: var(--v8-ink);
 }
 
 :where(html[data-v8]) .v8-switch[aria-checked="true"] .v8-switch-track {
@@ -472,7 +484,7 @@
 :where(html[data-v8]) .v8-snackbar {
   box-sizing: border-box;
   position: fixed;
-  z-index: calc(var(--v7-z-dock, 20) + 2);
+  z-index: var(--v8-z-snackbar);
   inset: auto 12px var(--dock-safe-area, 96px);
   max-inline-size: 420px;
   margin-inline: auto;
