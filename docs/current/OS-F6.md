@@ -54,6 +54,12 @@ The live journal now shares the existing Money outbox's owner deletion boundary 
 
 The continuation checked the merged diff against both member specs and `REVIEW.md`. The 25 conflicted foundation files took the versions from `main`. The obsolete `v8-tokens.css` was removed because the merged foundation supplies its roles and tokens in `v8-roles.css`. The local scope check passed on all 81 changed paths.
 
+### PR review follow-up
+
+- Overview and Bills share an owner-scoped read of scheduled obligations, this week's occurrences and active recurring payments. The regression covers 50 historical paid bills, a current bill, a recurring payment, deduplication and weekly totals.
+- Entries loads original notes alongside the classified entries in each owner-scoped ledger page. The live-shaped privacy test searches both the original note and the split note and checks for requests, URLs and query-key contents while typing.
+- Split uses the sheet footer for Save. The capture tests check the tappable area of the first amount field on initial open, and the classification regressions verify saving and Undo.
+
 ### Notes for Control
 
 - Terminal proposal decisions and bill actions are saved on the device immediately. The original versioned command reaches the server after the five-second Undo window. Immediate server writes with exact Undo require inverse commands outside this task's scope.
