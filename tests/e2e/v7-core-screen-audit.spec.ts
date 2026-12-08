@@ -5,7 +5,7 @@ import {scanAccessibility} from '../../scripts/ui-audit/accessibility.mjs';
 import {NOW} from './v7-scenes';
 
 const route=(path:string,flags='',theme='graph-night')=>
- '/lemma/?demo=1&flags=v7Shell,v6Shell,'+flags+'&theme='+theme+'#'+path;
+ '/lemma/?demo=1&flags=v7Shell,v6Shell,-v8Look,'+flags+'&theme='+theme+'#'+path;
 
 
 for(const [name,device] of Object.entries(DEVICES))test('Today has one clear primary on '+name,async({browser},info)=>{

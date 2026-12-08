@@ -95,3 +95,7 @@ html[data-ipad] .v7-review-dock {max-width: none;}
 @media (min-width: 700px) {
   html[data-ipad] .v7-paths-list, html[data-ipad] .v7-paths-groups {grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));}
 }
+
+@media (min-width: 900px) {
+  html[data-v8][data-ipad] .v7-shell > .v8-shell-dock {padding-block-start: var(--v7-ipad-top);}
+}

@@ -7,6 +7,8 @@
 @import './surfaces.css' layer(lemma-app);
 @import './effects.css' layer(lemma-app);
 @import './graph.css' layer(lemma-app);
+@import './v8-roles.css';
+@import './v8-grounds.css';
 @theme inline {
   --text-micro: var(--type-micro); --text-caption: var(--type-caption); --text-label: var(--type-label);
   --text-body: var(--type-body); --text-body-l: var(--type-body-l); --text-headline: var(--type-headline);

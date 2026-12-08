@@ -7,7 +7,7 @@ import { contrastAt } from './helpers/contrast';
 import { setBetaTesting } from './helpers/beta';
 import { liveTutorFixtureResponse, prepareLiveTutor } from './helpers/live-tutor';
 
-const demo = '/lemma/?demo=1&flags=v7Shell,money,moneyInvest,moneySupplies,moneyChat,moneyAdvanced,moneyExecute';
+const demo = '/lemma/?demo=1&flags=v7Shell,money,moneyInvest,moneySupplies,moneyChat,moneyAdvanced,moneyExecute,-v8Look';
 test.use({ locale: 'en-IN', timezoneId: 'Asia/Kolkata', viewport: { width: 390, height: 844 } });
 
 async function capture(page: Page, info: TestInfo, name: string, keepScroll = false) {
@@ -194,7 +194,7 @@ test.describe('Signed-in Money Connections audit', () => {
       }
       return route.fulfill({ json: liveTutorFixtureResponse(payload, resource, request.headers().accept) });
     });
-    await page.goto('/lemma/?demo=0&flags=v7Shell,money,moneyChat#/money/connections');
+    await page.goto('/lemma/?demo=0&flags=v7Shell,money,moneyChat,-v8Look#/money/connections');
     await expect(page.locator('html')).toHaveAttribute('data-colour-theme', 'warm-paper');
     const main = page.locator('main.money-page');
     const active = main.locator('.money-connection-row').filter({ hasText: 'Fixture ChatGPT' });

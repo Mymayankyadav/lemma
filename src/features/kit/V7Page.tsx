@@ -3,7 +3,8 @@ import {motionReduced} from '../../ui/v7/effects';
 import {durations} from '../../ui/v7/motion';
 import {isFlagOn} from '../../flags';
 import {ProficiencyValue,StageStrip,GapBadge,FitMeter,CardBudget,EstimateRange} from '../../ui/v7/AtlasValues';
-import { useEffect, useId, useState, type ReactNode, type CSSProperties } from "react";
+import { Suspense, useEffect, useId, useState, type ReactNode, type CSSProperties } from "react";
+import {retryLazy} from '../../app/lazyModule';
 import { Check, LockKeyhole, Trash2, Undo2 } from "lucide-react";
 import * as UI from "../../ui/v7/components";
 import { Chart, Heatmap, HorizontalBars } from "../../ui/v7/Chart";
@@ -306,7 +307,14 @@ function ChartsPanel(){
     {label:"Topology",value:3,color:"var(--v7-role-subject-topology)"}]} format={n=>n+" h"}/></div>
  </div>;
 }
+const V8Kit=retryLazy(()=>import('./V8Kit'));
+
 export default function V7Page(){
+ useSurfaceBeta();
+ return isFlagOn('v8Look')?<Suspense fallback={null}><V8Kit/></Suspense>:<V7Kit/>;
+}
+
+function V7Kit(){
  const [theme,setTheme]=useState<"Day"|"Night">(()=>{
    try {const saved=localStorage.getItem("lemma.v7Kit.theme");if(saved==="Day"||saved==="Night")return saved;}catch{/* storage is optional */}
    return document.documentElement.dataset.theme==="graph-night"?"Night":"Day";
