@@ -162,4 +162,22 @@ Reviewer checks passed for the production build, generated tokens, lint, all 46 
 
 The generated palette includes the scoped v8 colours and the lifted picker surface. Dock styles use the shared motion timing, named stacking values and hover media queries. The dock clearance test waits for the down and up scrolls separately before measuring the last control. The Beta helper sets the device preference. Existing v7 fixtures specify their look in their URLs, which keeps hash navigation in the same document and preserves the demo scheduling preference. The large-text audit measures the populated Today action after the fonts load.
 
-The continuation self-review found clipped amounts on narrow Money pages and an incorrect asset path in the standalone consent test. Shared v8 styles keep Forecast's confidence choices and Money row values within their columns, and browser regressions measure the values with the amounts hidden and revealed on Forecast, Bills, Accounts, Entries and Portfolio. The standalone consent case checks its actual Night palette and `span-study` asset.
+The first continuation self-review found clipped amounts on narrow Money pages and an incorrect asset path in the standalone consent test. Shared v8 styles keep Forecast's confidence choices and Money row values within their columns. Browser regressions measure the values with the amounts hidden and revealed on Forecast, Bills, Accounts, Entries and Portfolio. The second review found the consent card still inherited the legacy palette. The card now uses scoped v8 aliases, and its browser regression checks both the rendered Night colour and the `span-study` asset. The third self-review found no blockers.
+
+### Quiet Grounds follow-up
+
+The first self-review for `codex-C-OS-L50-2` found that Focus, the review round and Atlas covered their assigned grounds. Their fullscreen surfaces now let the ground show through. Atlas blends the canvas only while Quiet Grounds are active, with a plain canvas in forced colours. The six day and night checks failed on `99af7838` and passed after the fix. The refreshed candidates show `constant-period`, `counterprint` and `branch-atlas` on those screens. The final capture run verified all twelve 390 × 844 candidates at 2×.
+
+The second self-review found the same opaque page surface on Calendar Week. Close day shared the issue. Both now show their assigned `tidal-almanac` and `a-settled-roost` grounds around their controls. The two Chromium regressions in `v8-foundation.spec.ts` failed on `440bbc7d` and passed after the fix.
+
+### Continuation verification
+
+- The affected Vitest command above passed all 131 tests in 16 files on the final implementation with one worker. This includes the production document preload budget.
+- `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot` reported 6,516 passes, one existing skip and nine failures during parallel execution. Rerunning the six affected files with one worker passed all 61 tests, including the nine.
+- `npx tsc -b`, the production build with test flag overrides, the PWA and brand asset checks, `node scripts/v7/generate-tokens.mjs --check`, `node scripts/v7/check-kit.mjs`, `node scripts/ci/lint.mjs` and `git diff --check` passed.
+- Chromium passed the 42 v8 foundation cases across the main run, the consent fix rerun and the Quiet Grounds follow-up. The combined head passed all 16 targeted Quiet Grounds checks, including its 12 capture cases, and regenerated the checked-in PNGs at 390 × 844 and device scale factor 2. All 108 v7 golden and screen capture cases passed.
+- The Chromium design and accessibility audit shard 2 of 4 passed all 303 cases. The static design audit counted 124 raw hex values, 118 raw stacking values and 43 unguarded hover rules, at the existing limits.
+- The Night popover, saved Agenda preference, large-text platform cases and smoke tests passed across the combined and follow-up browser runs. The combined run hit fixture startup timeouts. The final serial run passed all nine selected cases, including the Settings and Inbox layouts and the Life, Money, OS navigation and theme fixtures.
+- Browser tests used the workspace's Chromium 156 with the repository Playwright settings. The Chrome for Testing download was unavailable in the workspace.
+
+Nothing left.
