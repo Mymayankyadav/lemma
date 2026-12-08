@@ -11,9 +11,31 @@ import PassageQuickCheck from './QuickCheck';
 import { readAttachment } from './readerApi';
 import type { PassageAsk } from './usePassageAsk';
 
-type AnswerProps = { owner: string; book: string; pdf: boolean; section: ReadingSection; index: SectionIndex;
+export type PassageAnswerContext = {
+  owner: string; book: string; pdf: boolean; section: ReadingSection; index: SectionIndex;
+  structureVersion?: number; sourceVersion?: number;
+  loadPageTargets?: (signal: AbortSignal) => Promise<ReadonlyMap<number, ReadingTarget>>;
+  edit: (edit: EditPassage) => void;
+};
+
+type AnswerProps = Pick<PassageAnswerContext, 'owner' | 'book' | 'pdf' | 'section' | 'index' | 'edit'> & {
   pageTargets?: ReadonlyMap<number, ReadingTarget>;
-  turn: PassageTurn; edit: (edit: EditPassage) => void; passage: Passage };
+  turn: PassageTurn; passage: Passage;
+  onFollowUp?: (passage: Passage) => void;
+  onCitation?: () => void;
+};
+
+export function useAnswerPageTargets({
+  owner, book, pdf, structureVersion, sourceVersion, loadPageTargets,
+}: PassageAnswerContext, turns: readonly PassageTurn[]) {
+  const needsPages = !pdf && turns.some(turn => turn.answer_refs.some(ref => ref.kind === 'page'));
+  const pages = useQuery({
+    queryKey: ['reader-ask-citations', owner, book, structureVersion, sourceVersion],
+    enabled: needsPages && !!loadPageTargets,
+    queryFn: ({signal}) => loadPageTargets!(signal), staleTime: Infinity,
+  });
+  return {needsPages, pages};
+}
 
 function Attachments({ owner, book, section, turn }: AnswerProps) {
   const { figure_id: figureId, check_id: checkId } = turn;
@@ -32,9 +54,14 @@ function Attachments({ owner, book, section, turn }: AnswerProps) {
   </>;
 }
 
-function Answer(props: AnswerProps) {
-  const { book, pdf, section, index, turn, edit, passage, pageTargets } = props;
-  const citations = turn.answer_refs.flatMap(ref => originalCitation(ref, index, section, pdf, pageTargets) ?? []);
+export function PassageAnswer(props: AnswerProps) {
+  const { book, pdf, section, index, turn, edit, passage, pageTargets, onFollowUp, onCitation } = props;
+  const citations = turn.answer_refs.flatMap<{target: ReadingTarget | null; label: string}>(ref => {
+    const target = originalCitation(ref, index, section, pdf, pageTargets);
+    if (target) return [{target, label: target.label}];
+    return onFollowUp && ref.kind === 'page' ? [{target: null, label: `p. ${ref.page}`}] : [];
+  });
+  const actionClass = onFollowUp ? 'v8-control v8-action-button' : 'reader-control';
   return <article className="reader-turn">
     <p className="reader-turn-question">{turn.question}</p>
     {turn.state === 'cancelled' ? <p className="reader-support">Question cancelled</p> : turn.answer === null ?
@@ -43,24 +70,22 @@ function Answer(props: AnswerProps) {
         <MathText source={turn.answer} className="reader-turn-answer"/>
         {(turn.figure_id || turn.check_id) && <Attachments {...props}/>}
         {citations.length > 0 && <nav className="reader-citations" aria-label="Answer citations">
-          {citations.map((target, index) => <Link key={index} to={sectionPath(book, target, 'original')} state={{ readerFocus: 'heading' }}>
-            {target.label}
-          </Link>)}
+          {citations.map(({target, label}, index) => target ?
+            <Link key={index} to={sectionPath(book, target, 'original')} state={{ readerFocus: 'heading' }}
+              onClick={onCitation} className={onFollowUp ? 'v8-control v8-chip' : undefined}>{label}</Link> :
+            <span key={index} className="reader-v8-source-page">{label}</span>)}
         </nav>}
         <div className="reader-answer-actions">
-          <button type="button" className="reader-control" onClick={() => edit({ kind: 'note', passage, answer: turn.answer! })}>Save as note</button>
-          <button type="button" className="reader-control" onClick={() => edit({ kind: 'card', passage, question: turn.question, answer: turn.answer! })}>Make a card</button>
+          {onFollowUp && <button type="button" className={actionClass} onClick={() => onFollowUp(passage)}>Follow up</button>}
+          <button type="button" className={actionClass} onClick={() => edit({ kind: 'note', passage, answer: turn.answer! })}>Save as note</button>
+          <button type="button" className={actionClass} onClick={() => edit({ kind: 'card', passage, question: turn.question, answer: turn.answer! })}>Make a card</button>
         </div>
       </>}
   </article>;
 }
 
-export default function AskPanel({ owner, book, index, section, pdf, ask, attached, edit, structureVersion, sourceVersion, loadPageTargets }: {
-  owner: string; book: string; index: SectionIndex; section: ReadingSection; pdf: boolean;
-  structureVersion?: number; sourceVersion?: number;
-  loadPageTargets?: (signal: AbortSignal) => Promise<ReadonlyMap<number, ReadingTarget>>;
-  ask: PassageAsk; attached: boolean; edit: (edit: EditPassage) => void;
-}) {
+export default function AskPanel(props: PassageAnswerContext & {ask: PassageAsk; attached: boolean}) {
+  const {owner, book, index, section, pdf, ask, attached, edit} = props;
   const inputId = useId();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const passage = ask.pinned;
@@ -70,12 +95,7 @@ export default function AskPanel({ owner, book, index, section, pdf, ask, attach
     if (currentKey) setDrafts(previous => ({...previous, [currentKey]: value}));
   };
   const turns = (currentKey && ask.threads.get(currentKey)?.turns) || [];
-  const needsPages = !pdf && turns.some(turn => turn.answer_refs.some(ref => ref.kind === 'page'));
-  const pages = useQuery({
-    queryKey: ['reader-ask-citations', owner, book, structureVersion, sourceVersion],
-    enabled: needsPages && !!loadPageTargets,
-    queryFn: ({signal}) => loadPageTargets!(signal), staleTime: Infinity,
-  });
+  const {needsPages, pages} = useAnswerPageTargets(props, turns);
   if (!passage) return null;
   const otherThreads = [...ask.threads].filter(([key]) => key !== currentKey);
   async function submit(event: FormEvent) {
@@ -98,7 +118,7 @@ export default function AskPanel({ owner, book, index, section, pdf, ask, attach
       </details>}
       {ask.unavailable ? <p role="status">Could not refresh this conversation.</p> :
         ask.loading && <p role="status" className="reader-support">Loading questions…</p>}
-      {turns.map(turn => <Answer key={turn.id} {...{ turn, owner, book, pdf, section, index, edit, passage }} pageTargets={pages.data}/>) }
+      {turns.map(turn => <PassageAnswer key={turn.id} {...{ turn, owner, book, pdf, section, index, edit, passage }} pageTargets={pages.data}/>) }
       {needsPages && pages.isFetching && <p role="status" className="reader-support">Loading citations…</p>}
       {needsPages && pages.isError && <p role="status">Could not load the original citations. <button type="button"
         className="reader-text-button" onClick={() => {void pages.refetch();}}>Retry citations</button></p>}

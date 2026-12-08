@@ -16,7 +16,7 @@ function rows(route: Route, values: unknown[]) {
 }
 
 export function fakeReaderConnector(book: string, section: string, citedSection: string,
-  options: { chapter?: string; needsEnable?: boolean; citationPage?: number } = {}) {
+  options: { chapter?: string; needsEnable?: boolean; citationPage?: number; answer?: string; attachments?: boolean } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(`create table reader_turns (
     id text primary key, source_id text not null, section_id text not null, layer text not null, anchor text not null,
@@ -37,7 +37,7 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
   const checkId = '88888888-8888-4888-8888-000000000093';
   const layerId = '88888888-8888-4888-8888-000000000094';
   const projectId = '88888888-8888-4888-8888-000000000095';
-  const answer = 'The winding count is locally constant.\n\n$$n(\\gamma,z_0)\\in\\mathbb{Z}.$$';
+  const answer = options.answer ?? 'The winding count is locally constant.\n\n$$n(\\gamma,z_0)\\in\\mathbb{Z}.$$';
   const crashBody = 'The count only changes when the point crosses the curve.';
   const check: ReaderCheck = { id: checkId, source_id: book, section_id: section, plan_id: null, block_id: null, version: 1,
     questions: [{ id: 'check-1', kind: 'mcq', prompt: 'When can the count change?', options: ['At a crossing', 'At any point'],
@@ -56,7 +56,7 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
   const selectedTurns = (source = book, inSection = section) => (select.all(source, inSection) as TurnRow[]).map(turnFromSql);
   function savedReply(turn: string) {
     return reply.get(answer, JSON.stringify([options.citationPage ? {kind: 'page', page: options.citationPage} :
-      { kind: 'section', section_id: citedSection }]), figureId, checkId, turn);
+      { kind: 'section', section_id: citedSection }]), options.attachments === false ? null : figureId, options.attachments === false ? null : checkId, turn);
   }
 
   function standaloneWrite(table: 'reader_figures' | 'reader_checks' | 'reader_plans', handoffCode?: string) {

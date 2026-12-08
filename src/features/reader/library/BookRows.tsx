@@ -12,7 +12,7 @@ function cover(book: LibraryBook) {
   return <span className="reader-cover" data-format={book.kind} aria-hidden="true"><BookOpen size={19}/></span>;
 }
 
-function fileDetails(book: LibraryBook) {
+export function fileDetails(book: LibraryBook) {
   const details = [bookKindNames[book.kind]];
   const hasPhysicalPages = book.kind === 'transcription' || sourceUploadKind(book.source) === 'pdf';
   if (book.pageCount !== null && (hasPhysicalPages || !book.chapters.length)) details.push(quantity(book.pageCount, 'page'));

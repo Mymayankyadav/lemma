@@ -56,9 +56,9 @@ function bookRows(sections: ReaderSection[]) {
 }
 
 export async function readerFixture({localFigureAnchor = false, textbookTools = false, textOnly = false, pdfOverride, pdfTranscription, longPassage, transcriptionOnly = false,
-  storedText = false, extensionlessPdf = false, tallScan = false, pdfFigure = false, nativeNamedPdf = false}: {
+  storedText = false, extensionlessPdf = false, tallScan = false, pdfFigure = false, nativeNamedPdf = false, topologySections = false}: {
   storedText?: boolean; extensionlessPdf?: boolean; tallScan?: boolean; pdfFigure?: boolean; nativeNamedPdf?: boolean;
-  longPassage?: string; transcriptionOnly?: boolean;
+  longPassage?: string; transcriptionOnly?: boolean; topologySections?: boolean;
   localFigureAnchor?: boolean; textbookTools?: boolean; textOnly?: boolean; pdfOverride?: Buffer; pdfTranscription?: readonly string[];
 } = {}) {
   const sourceText = longPassage ? latex.replace('The total number of turns is the winding number.', longPassage) : latex;
@@ -94,6 +94,12 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
     page_from: tallScan || transcriptionOnly ? 1 : 2, page_to: tallScan ? 1 : transcriptionOnly ? pdfTranscription?.length ?? 2 : 3,
     minutes: {original: 1, explained: 1, crash: 1},
   };
+  const pdfPrevious = {...pdfSection, id: uuid(51), ord: 0, label: '1', anchor: 'open-sets', title: 'Open sets',
+    page_from: 1, page_to: 1, body: 'A topology specifies which sets are open. Arbitrary unions and finite intersections of open sets are open.'};
+  const pdfNext = {...pdfSection, id: uuid(52), ord: 2, label: '3', anchor: 'continuity', title: 'Continuity',
+    page_from: 3, page_to: 3, body: 'A map is continuous when the inverse image of each open set is open. Continuous images of compact spaces are compact.'};
+  if (topologySections) pdfSection.page_to = 2;
+  const pdfSections = topologySections ? [pdfPrevious, pdfSection, pdfNext] : [pdfSection];
   const pageCount = (pdfBook: boolean) => pdfBook ? pdfTranscription?.length ?? (tallScan ? 1 : 3) :
     textOnly ? virtual.pageCount : storedText ? storedSource.pageCount : pdfFigure ? nativeOutline.length : null;
   const positions = new Map<string, Row>([[sourceId.latex, {
@@ -345,7 +351,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
           ] : [];
           break;
         case 'reader_sections':
-          data = (isPdf ? [pdfSection] : sections).filter(row => (!eq('id') || row.id === eq('id')) &&
+          data = (isPdf ? pdfSections : sections).filter(row => (!eq('id') || row.id === eq('id')) &&
             (eq('active') === undefined || row.active === (eq('active') === 'true')));
           break;
         case 'reader_layers':
@@ -406,7 +412,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
     const version = Math.max(1, ...sections.map(row => row.structure_version)) + 1;
     for (const row of sections) if (!ids || ids.includes(row.id)) {row.active = false; row.structure_version = version;}
   }
-  return {ids: sourceId, sections, chapter, winding, cauchy, example, storedTheorem, pdfSection, originalEquationBlock, virtualPage,
+  return {ids: sourceId, sections, chapter, winding, cauchy, example, storedTheorem, pdfSection, pdfPrevious, pdfNext, originalEquationBlock, virtualPage,
     theorem, textCitationPage, positionOperations, positions, progress, marks, searches, proposals, retireSections, install};
 }
 

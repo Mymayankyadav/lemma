@@ -108,7 +108,8 @@ async function click(host: ParentNode, label: string) {
   await act(async () => element!.click());
 }
 
-it('opens Life Research from the Library and shows the run, budget, sources, and Reader report', async () => {
+it.each([false, true])('opens Life Research from the Library and shows the run, budget, sources, and Reader report (v8=%s)', async v8 => {
+  window.history.replaceState({}, '', '/?flags=reader,researchRuns,' + (v8 ? 'v8Look' : '-v8Look'));
   const {host, router} = await render('/read');
   await click(host, 'Research runs');
   await settled(() => expect(host.querySelector('.research-run-row')).not.toBeNull());
@@ -129,6 +130,18 @@ it('opens Life Research from the Library and shows the run, budget, sources, and
   expect(control(host, 'Open report in Reader')?.getAttribute('href')).toBe(`/read/${reportId}`);
   await click(host, 'Open report in Reader');
   expect(router.state.location.pathname).toBe(`/read/${reportId}`);
+});
+
+it('keeps the Research shelf and report management in the v8 Library after the private run is deleted', async () => {
+  window.history.replaceState({}, '', '/?flags=reader,researchRuns,v8Look');
+  detail = null;
+  const {host, router} = await render('/read');
+  await settled(() => expect(host.querySelector('[aria-labelledby=reader-research]')?.textContent).toContain(report.title));
+  expect(host.querySelector('[aria-labelledby=reader-v8-all]')?.textContent).toContain(ordinary.title);
+  await act(async () => { await router.navigate(`/read?book=${reportId}`); });
+  await settled(() => expect(control(host, 'Manage report')).toBeDefined());
+  expect(control(host, 'Manage report')?.getAttribute('href')).toBe(`/p/renamed-research?tab=sources&source=${reportId}`);
+  expect(mock.prepare).not.toHaveBeenCalled();
 });
 
 it('pauses, resumes and stops a run, then deletes only the run and keeps the report on its shelf', async () => {
