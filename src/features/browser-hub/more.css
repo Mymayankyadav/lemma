@@ -1,0 +1,65 @@
+.workspace-more-list {
+  margin-block-start: 16px;
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+  background: var(--v8-card);
+}
+
+.workspace-more-link {
+  display: block;
+  color: var(--v8-ink);
+  text-decoration: none;
+}
+
+.workspace-more-link:first-child,
+.workspace-more-link:first-child :is(.v8-list-row, .v8-list-main) {
+  border-start-start-radius: var(--v8-radius);
+  border-start-end-radius: var(--v8-radius);
+}
+
+.workspace-more-link:last-child,
+.workspace-more-link:last-child :is(.v8-list-row, .v8-list-main) {
+  border-end-start-radius: var(--v8-radius);
+  border-end-end-radius: var(--v8-radius);
+  border-block-end: 0;
+}
+
+.workspace-more-link .v8-list-main {
+  gap: 12px;
+  min-block-size: 60px;
+  padding-inline: 12px;
+}
+
+.workspace-more-link:is(:hover, :focus-visible) .v8-list-main {
+  background: var(--v8-page);
+}
+
+.workspace-more-link:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline-offset: 2px;
+}
+
+.workspace-more-value,
+.workspace-more-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workspace-more-value {
+  color: var(--v8-secondary);
+}
+
+.workspace-more-count {
+  color: var(--v8-ink);
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.workspace-more-dot {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--v8-accent);
+}

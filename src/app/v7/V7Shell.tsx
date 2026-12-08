@@ -6,13 +6,15 @@ import RoutePending,{updatePendingTab,type RoutePendingHandle} from './RoutePend
 import {useRouteIntent} from './routeIntent';
 import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from '../../ui/v7/layers';
 import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ComponentProps,type CSSProperties,type MouseEvent,type PointerEvent,type ReactNode,type RefObject} from 'react';
+import {useQuery} from '@tanstack/react-query';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useLifeWorkspaceDeviceCommands} from '../../features/home/v7/useLifeWorkspaceDeviceCommands';
 import {peekCaptureText} from '../../platform/share';
 import {browserAvailable,openBrowser} from '../../platform/browser';
+import {platformPort} from '../../platform/port';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
-import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings} from 'lucide-react';
+import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings,Wallet} from 'lucide-react';
 import {MEANING_ICON} from '../../ui/v7/meanings';
 import {useHome} from '../../data/hooks';
 import {getStudyApi} from '../../data/study';
@@ -24,7 +26,7 @@ import {useRoutePresentation} from './useRoutePresentation';
 import {useRouteLinkFocus} from './useRouteLinkFocus';
 import {Button} from '../../ui/v7/Controls';
 import {Sheet} from '../../ui/v7/Sheet';
-import {Dock,PageTabEdges,ScrollTabEdges} from '../../ui/v7/Dock';
+import {Dock,PageTabEdges,ScrollTabEdges,WorkspaceDockTab,type DockShortcut} from '../../ui/v7/Dock';
 import {SnackbarProvider,UniversalBarProvider,UniversalBarSlot} from '../../ui/v8';
 import OfflineBanner from '../OfflineBanner';
 import {useRouteGround} from '../../ui/v7/grounds';
@@ -51,9 +53,14 @@ import CaptureMenu from './CaptureMenu';
 import {captureMenuItems,captureMenuRoute,captureMenuTitle,type CaptureMenuChoice} from './captureMenuModel';
 import type {CaptureKind} from './captureModel';
 import {useOsNavigation} from './osNavPreference';
+import {v8WorkspaceNavigationEnabled} from './routeKinds';
+import {moneyDockShortcuts,studyDockShortcuts} from '../TabBar';
+import {useNavigationAttention} from '../../features/browser-hub/navigationAttention';
+import NewBrowserTab from '../../features/browser-hub/NewTab';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
+const browserSearchModule=createLazyModule(()=>import('../../features/browser-hub/Search'));
 
 /** PLAN §6.1: floating tab bar, session row, capture button and the three header kinds. */
 export const classicTabs=[
@@ -70,12 +77,15 @@ const studyTab = {to: '/review', label: 'Study', Icon: GraduationCap,
 const lifeTab = {to: '/life', label: 'Life', Icon: Activity,
  match: (path: string) => path.startsWith('/life') || path.startsWith('/money')};
 const optionA = [classicTabs[0], studyTab, classicTabs[3], lifeTab, classicTabs[4]];
-const optionB = [classicTabs[0], studyTab,
- {to: '/life/browser', label: 'Browser', Icon: Globe, match: (path: string) => path === '/life/browser'},
- classicTabs[3],
+const moneyTab = {to: '/money', label: 'Money', Icon: Wallet, match: (path: string) => /^\/money(?:\/|$)/.test(path)};
+const browserPath='/browser';
+const legacyBrowserPath='/life/browser';
+const optionB = (browserTo:string) => [classicTabs[0], studyTab, moneyTab,
+ {to: browserTo, label: 'Browser', Icon: Globe, match: (path: string) => path===browserTo||path===legacyBrowserPath},
  {to: '/more', label: 'More', Icon: Ellipsis,
-  match: (path: string) => path === '/more' || lifeTab.match(path) || classicTabs[4].match(path) || path === '/settings'},
+  match: (path: string) => /^\/(?:more|life|settings|read|pad)(?:\/|$)/.test(path) || classicTabs[3].match(path) || classicTabs[4].match(path)},
 ];
+const optionBV7=optionB(legacyBrowserPath),optionBV8=optionB(browserPath);
 const emptySubjects: [] = [];
 const lifeLinks = [
  ['/life','Activity'], ['/life/mail','Mail'], ['/life/memory','Memory'], ['/life/web','Web'], ['/settings?section=security','Security'],
@@ -294,14 +304,57 @@ function openWorkspaceBrowserLink(event:MouseEvent<HTMLDivElement>,scope:string,
  });
 }
 
+type DockTabProps=ComponentProps<typeof WorkspaceDockTab>;
+
+function MoreDockTab(props:DockTabProps){
+ const {total}=useNavigationAttention();
+ return <WorkspaceDockTab {...props} attention={total}/>;
+}
+
+function ordinaryLinkClick(event:MouseEvent){
+ return !event.defaultPrevented&&event.button===0&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey;
+}
+
+async function activeBrowserUntil(scope:string){
+ if(scope!==recentSession()||!platformPort.life.supports('browserSessions'))return 0;
+ const result=await platformPort.life.browserSessions();
+ if(!result.ok||scope!==recentSession())return 0;
+ return result.sessions.reduce((latest,session)=>session.state==='active'?Math.max(latest,Date.parse(session.endsAt)):latest,0);
+}
+
+function NativeBrowserDockTab({tab,scope,lastTab,newTab}:{
+ tab:DockTabProps;scope:string;lastTab:()=>void;newTab:()=>void;
+}){
+ const enabled=scope===recentSession()&&platformPort.life.supports('browserSessions');
+ const active=useQuery({queryKey:['workspace-browser-session',scope],enabled,
+  queryFn:()=>activeBrowserUntil(scope),refetchInterval:5_000});
+ const now=useNow(enabled&&active.data?1_000:null);
+ const choices:DockShortcut[]=[{label:'New tab',onChoose:newTab},{label:'Last tab',onChoose:lastTab}];
+ if(enabled&&(active.data??0)>now)choices.push({label:'Watch Claude',onChoose:()=>{
+  void activeBrowserUntil(scope).then(until=>{
+   if(scope!==recentSession())return;
+   if(until>Date.now())lastTab();
+   else {void active.refetch();toast('No Claude session is active.');}
+  });
+ }});
+ return <WorkspaceDockTab {...tab} choices={choices} onActivate={event=>{
+  if(!ordinaryLinkClick(event))return;
+  event.preventDefault();
+  lastTab();
+ }}/>;
+}
+
 type Props={children:ReactNode;immersive?:boolean;capture?:boolean;openUniversalBar?:ComponentProps<typeof UniversalBarProvider>['onOpen']};
 
 /** Wraps every v7 route except the kit. Immersive screens provide their own navigation and actions. */
 export default function V7Shell({children,immersive=false,capture=true,openUniversalBar}:Props){
  const uiBeta=useSurfaceBeta(),osNavigation=useOsNavigation();
  const v8=isFlagOn('v8Look');
- const destinations=osNavigation==='B'?optionB:osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
+ const v8Navigation=v8WorkspaceNavigationEnabled();
+ const destinations=osNavigation==='B'?(v8Navigation?optionBV8:optionBV7):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
+ const searchSource=v8Navigation&&location.pathname===browserPath?browserSearchModule:searchModule;
+ const nativeBrowser=!immersive&&v8Navigation&&osNavigation==='B'&&isFlagOn('browserLinks')&&browserAvailable();
  const compactToday=location.pathname==='/'&&isFlagOn('life')&&getMode()!=='demo';
  const {entry}=useActiveFocus(compactToday&&home.data?.todayWorkspace!==null);
  const dataRouter=useContext(UNSAFE_DataRouterContext);
@@ -327,6 +380,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const presentation=useRoutePresentation(shell,location.pathname,location.key,navigation,baseMotion,signature);
  const {announcement,remember,prepareKeyboardNavigation}=useRouteLinkFocus(shell,location.pathname,location.key,navigation,baseMotion);
  const [searching,setSearching]=useState<SearchVisit|null>(null),[shortcuts,setShortcuts]=useState(false);
+ const [newBrowserTab,setNewBrowserTab]=useState<{scope:string;key:string}|null>(null);
  const key=location.pathname+location.search+'\n'+location.key;
  const searchBack=useRef(new Map<string,SearchVisit>()),previousKey=useRef(key);
  const navigationScope=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession);
@@ -334,8 +388,21 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  // ReadyGate remounts the shell for each owner. Until that happens, old route DOM belongs only to the original session.
  const recordingScope=useRef(mountedScope).current;
  useLayoutEffect(()=>{searchBack.current.clear();setSearching(null);},[navigationScope]);
+ useLayoutEffect(()=>setNewBrowserTab(null),[location.key,navigationScope]);
  const wide=useMinWidth(v8?900:700);
- const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide||v8,!immersive,Boolean(entry),capture,osNavigation);
+ const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide||v8||osNavigation==='B',!immersive,Boolean(entry),capture,osNavigation);
+ const browserOpening=useRef(false),currentRoute=useRef(location.key);
+ currentRoute.current=location.key;
+ const lastBrowserTab=useCallback(()=>{
+  if(browserOpening.current||recordingScope!==recentSessionForMountedView())return;
+  browserOpening.current=true;
+  if(uiBeta)haptic('select');
+  void openBrowser().then(result=>{
+   if(recordingScope!==recentSessionForMountedView()||currentRoute.current!==location.key)return;
+   if(result==='unsupported')void navigate(browserPath);
+   else if(result==='failed')toast('Could not open Lemma’s browser. Try again.',{tone:'danger'});
+  }).finally(()=>{browserOpening.current=false;});
+ },[location.key,navigate,recordingScope,uiBeta]);
  const indicateTab=useCallback((path:string)=>{
   if(uiBeta&&path!==location.pathname)haptic('select');
   if(!baseMotion)return;
@@ -460,21 +527,34 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    if(event.ctrlKey||event.metaKey||event.altKey)return;
    if(event.key==='?'){event.preventDefault();setShortcuts(true);}
    else if(!immersive&&/^[1-6]$/.test(event.key)&&destinations[Number(event.key)-1]){
-    event.preventDefault();prepareKeyboardNavigation();const {to}=destinations[Number(event.key)-1];indicateTab(to);warm.current(to);navigate(to);
+    if(event.defaultPrevented||(v8Navigation&&hasOpenLayer()))return;
+    event.preventDefault();
+    const {to}=destinations[Number(event.key)-1];
+    if(nativeBrowser&&to===browserPath){lastBrowserTab();return;}
+    prepareKeyboardNavigation();indicateTab(to);warm.current(to);navigate(to);
    }
    else if(!immersive&&event.key.toLowerCase()==='n'&&capture){event.preventDefault();window.dispatchEvent(new Event('v7:capture'));}
    else if(!immersive&&event.key.toLowerCase()==='f'){event.preventDefault();navigate(entry?'/focus':'/?quick=1');}
   };
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
- },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations]);
- function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest('[data-v7-search-opener]'))searchModule.warm();}
- const tabs=<nav ref={tabbar} aria-label="Main navigation" className={v8?'v7-tabbar v8-shell-nav':'v7-tabbar'} data-labels={v8?undefined:labelsFit?'all':'selected'} style={{'--v7-tab-index':Math.max(0,active),'--v7-tab-count':destinations.length} as CSSProperties}>
+ },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations,v8Navigation,nativeBrowser,lastBrowserTab]);
+ function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest('[data-v7-search-opener]'))searchSource.warm();}
+ const tabs=<nav ref={tabbar} aria-label="Main navigation" className={v8?'v7-tabbar v8-shell-nav':'v7-tabbar'}
+  data-os-navigation={osNavigation??undefined} data-labels={v8||osNavigation==='B'?undefined:labelsFit?'all':'selected'}
+  style={{'--v7-tab-index':Math.max(0,active),'--v7-tab-count':destinations.length} as CSSProperties}>
   {!v8&&active>=0&&<span className="v7-tab-pill" aria-hidden="true"/>}
-  {destinations.map(({to,label,Icon},index)=><Link key={label} to={to} className={v8?'v7-tab v8-shell-tab':'v7-tab'} data-v7-state="tab" aria-label={osNavigation?label:undefined} aria-description={label==='Study'&&due>0?due+' cards due':undefined} aria-current={index===active?'page':undefined} aria-keyshortcuts={screens&&wide?String(index+1):undefined}>
-   <span className="v7-tab-icon"><Icon aria-hidden="true"/>{(label==='Review'||label==='Study')&&due>0&&<span className="v7-tab-pip" aria-label={due+' cards due'}>{due>99?'99+':due}</span>}</span>
-   {screens&&<ShortcutHint keys={String(index+1)}/>}
-   <span className="v7-tab-label">{label}</span>
-  </Link>)}
+  {destinations.map(({to,label,Icon},index)=>{
+   const tab:DockTabProps={to,label,Icon,v8,active:index===active,named:Boolean(osNavigation),
+    hint:screens?String(index+1):undefined,keyShortcut:screens&&wide?String(index+1):undefined,
+    due:label==='Review'||label==='Study'?due:0};
+   if(v8Navigation&&label==='More')return <MoreDockTab key={label} {...tab}/>;
+   if(nativeBrowser&&label==='Browser')return <NativeBrowserDockTab key={label} tab={tab}
+    scope={recordingScope} lastTab={lastBrowserTab}
+    newTab={()=>{if(recordingScope===recentSessionForMountedView())setNewBrowserTab({scope:recordingScope,key:location.key});}}/>;
+   const choices=!v8Navigation?undefined:label==='Study'?studyDockShortcuts(navigate):
+    label==='Money'&&isFlagOn('money')?moneyDockShortcuts(navigate):undefined;
+   return <WorkspaceDockTab key={label} {...tab} choices={choices}/>;
+  })}
  </nav>;
  const lifeTask=/^\/life\/(?!activity\/?$)[^/]+/.test(location.pathname);
  return <UniversalBarProvider onOpen={v8?openUniversalBar:undefined} fallbackOpen={openUniversalFallback}><SnackbarProvider enabled={v8}>
@@ -483,6 +563,9 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   onFocusCapture={event=>{intent.warmLink(event.target);warmSearch(event.target);}} onClickCapture={event=>{
    openWorkspaceBrowserLink(event,recordingScope,true);
    if(event.defaultPrevented)return;
+   const tab=event.target instanceof Element?event.target.closest('.v7-tab'):null;
+   if(tab?.hasAttribute('data-dock-held')&&event.detail>0)return;
+   if(tab?.hasAttribute('data-dock-native')&&ordinaryLinkClick(event))return;
    const link=remember(event);
    if(link)routePending.current?.preview(link.hash.slice(1).split(/[?#]/,1)[0]);
    const previous=routeTrigger.current;
@@ -508,9 +591,13 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending ref={routePending} shell={shell} trigger={routeTrigger} tabs={destinations} immediate={foundations}/>}</>}
   <Fragment key={colours}>{children}</Fragment>
   {searching?.key===key&&searching.scope===navigationScope&&<LazyOverlay key={key} title={searching.moneyOnly?'Search Money':'Search'} full className="v7-search-dialog"
-   onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule}
+   onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchSource}
    bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly}}/>}
-  {!immersive&&<Dock className={v8?`v7-dock v8-shell-dock ${wide?'v8-shell-shared-rail':'v8-shell-mobile v8-shell-fixed'}`:'v7-dock'} navigation v8={v8?{rail:wide,routeKey:location.key}:undefined} role="complementary" aria-label="App controls">
+  {nativeBrowser&&newBrowserTab?.key===location.key&&newBrowserTab.scope===mountedScope&&
+   <NewBrowserTab scope={newBrowserTab.scope} onClose={()=>setNewBrowserTab(current=>current===newBrowserTab?null:current)}
+    returnTarget={()=>tabbar.current?.querySelector('a[data-dock-native]')??null}/>}
+  {!immersive&&<Dock className={v8?`v7-dock v8-shell-dock ${wide?'v8-shell-shared-rail':'v8-shell-mobile v8-shell-fixed'}`:'v7-dock'} navigation
+   workspaceNavigation={Boolean(osNavigation)} v8={v8?{rail:wide,routeKey:location.key}:undefined} role="complementary" aria-label="App controls">
    <div className="v7-rail-head"><Link to="/" className={v8?'v7-rail-brand v8-shell-brand':'v7-rail-brand'} aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link>
     {v8?<UniversalBarSlot placeholder="Search" command="⌘ K"/>:<button type="button" data-v7-search-opener="" onClick={openSearch} aria-keyshortcuts={screens?'Control+K Meta+K':undefined}><Search aria-hidden="true"/><span>Search</span>{screens?<ShortcutHint keys="⌘ / Ctrl K"/>:<kbd>⌘ / Ctrl K</kbd>}</button>}</div>
    <div className={v8?'v7-dock-row v8-shell-rail-content':'v7-dock-row'}>

@@ -262,8 +262,9 @@ function LifeTodaySetting(){
 
 function BetaNavigation(){
  const option=useOsNavigation();
+ if(!option)return null;
  return <Group title="Main navigation" note="Choose the five destinations shown on this device.">
-  <RadioGroup label="Main navigation layout" value={option??'A'} options={[
+  <RadioGroup label="Main navigation layout" value={option} options={[
    {value:'A',children:'Option A · Life and Progress'},
    {value:'B',children:'Option B · Browser and More'},
   ]} onChange={value=>setOsNavigation(value==='B'?'B':'A')}/>

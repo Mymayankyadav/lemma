@@ -1,13 +1,22 @@
-import {useLayoutEffect,useRef,useState,type ComponentPropsWithoutRef,type RefObject} from 'react';
+import {useCallback,useLayoutEffect,useRef,useState,type ComponentPropsWithoutRef,type MouseEvent,type PointerEvent,type RefObject} from 'react';
 import {createPortal} from 'react-dom';
-import {ChevronLeft,ChevronRight} from 'lucide-react';
+import {ChevronLeft,ChevronRight,Ellipsis,type LucideIcon} from 'lucide-react';
+import {Link,useLocation} from 'react-router';
+import {ShortcutHint} from '../KeyHints';
+import {IconButton} from '../v8/Controls';
 import './dock.css';
 import {observeBottomBar} from './bottomChrome';
-import {hasOpenLayer} from './layers';
+import {ChoiceSurface} from './ChoiceSurface';
+import {handoffLayer,hasOpenLayer} from './layers';
 
-type Props = ComponentPropsWithoutRef<'div'> & {inset?: 'page' | 'edge';navigation?:boolean;v8?:{rail:boolean;routeKey:string}};
+type Props = ComponentPropsWithoutRef<'div'> & {
+ inset?: 'page' | 'edge';
+ navigation?:boolean;
+ workspaceNavigation?:boolean;
+ v8?:{rail:boolean;routeKey:string};
+};
 
-export function Dock({className,inset='page',navigation=false,v8,...props}:Props){
+export function Dock({className,inset='page',navigation=false,workspaceNavigation=false,v8,...props}:Props){
  const bar=useRef<HTMLDivElement>(null);
  const rail=v8?.rail??false,routeKey=v8?.routeKey;
  useLayoutEffect(()=>!rail&&bar.current?observeBottomBar(bar.current):undefined,[rail]);
@@ -47,9 +56,235 @@ export function Dock({className,inset='page',navigation=false,v8,...props}:Props
   };
  },[rail,routeKey]);
  return <>
+  {workspaceNavigation&&<style href="lemma-workspace-dock" precedence="components">{workspaceDockStyles}</style>}
   {navigation&&!v8&&<div className="v7-dock-fade" aria-hidden="true"/>}
   <div ref={bar} data-surface-role="S1" data-v7-layer="overlay" {...props} className={['v7-pinned-dock',className].filter(Boolean).join(' ')} data-inset={inset} data-v7-navigation={navigation&&!v8||undefined}/>
  </>;
+}
+
+const workspaceDockStyles = `
+ .v7-tabbar[data-os-navigation="B"] .v7-tab {
+  min-inline-size:48px;
+  min-block-size:48px;
+ }
+ .v7-tabbar[data-os-navigation] .workspace-dock-attention {
+  display:inline-flex;
+  align-items:center;
+  gap:3px;
+  font:600 .75rem/1 var(--v8-sans, var(--v7-sans));
+  font-variant-numeric:tabular-nums;
+ }
+ .workspace-dock-attention > span {
+  inline-size:6px;
+  block-size:6px;
+  flex:none;
+  border:1px solid var(--v8-accent, var(--v7-role-action-bg));
+  background:var(--v8-accent, var(--v7-role-action-bg));
+  border-radius:50%;
+ }
+ .v7-tabbar[data-os-navigation] .v7-tab-icon:has(.workspace-dock-attention) { display:flex; gap:2px; }
+ [data-dock-shortcut-group] {
+  position:relative;
+  display:grid;
+  min-inline-size:48px;
+  flex:1 0 auto;
+ }
+ [data-dock-shortcut-group] > a { -webkit-touch-callout:none; user-select:none; }
+ .v7-tabbar [data-dock-shortcut-trigger] {
+  position:absolute;
+  z-index:1;
+  inset-block-start:50%;
+  left:50%;
+  transform:translate(-50%, -50%);
+  inline-size:48px;
+  block-size:48px;
+  opacity:0;
+  pointer-events:none;
+ }
+ .v7-tabbar [data-dock-shortcut-trigger]:is(:focus, [aria-expanded="true"]) {
+  opacity:1;
+  pointer-events:auto;
+  background:var(--v8-overlay);
+  outline-offset:-3px;
+ }
+ @media (width >= 900px) {
+  .v7-tabbar [data-dock-shortcut-trigger] {
+   left:auto;
+   inset-inline-end:0;
+   transform:translateY(-50%);
+  }
+ }
+ html[data-v7]:not([data-v8]) .v7-tabbar[data-os-navigation="B"] .v7-tab-icon:has(.v7-tab-pip) {
+  display:flex;
+  gap:2px;
+ }
+ html[data-v7]:not([data-v8]) .v7-tabbar[data-os-navigation="B"] .v7-tab-pip {
+  position:static;
+  inline-size:auto;
+  min-inline-size:18px;
+  block-size:auto;
+  min-block-size:18px;
+  padding:2px 4px;
+ }
+ @media (width < 700px) {
+  html[data-v7]:not([data-v8]) .v7-dock:has(.v7-tabbar[data-os-navigation="B"]) {
+   inset-inline:var(--v7-space-1);
+  }
+  html[data-v7]:not([data-v8]) .v7-tabbar[data-os-navigation="B"] {
+   grid-template-columns:repeat(var(--v7-tab-count, 5), minmax(min-content, 1fr));
+   block-size:auto;
+   min-block-size:64px;
+   overflow-x:auto;
+   padding-inline:var(--v7-space-1);
+  }
+  html[data-v7]:not([data-v8]) .v7-tabbar[data-os-navigation="B"] .v7-tab-pill { display:none; }
+  html[data-v7]:not([data-v8]) .v7-tabbar[data-os-navigation="B"] .v7-tab[data-tab-destination],
+  html[data-v7]:not([data-v8]) .v7-tabbar[data-os-navigation="B"]:not([data-tab-pending]) .v7-tab[aria-current="page"] {
+   background:var(--v7-role-selection-subtle);
+  }
+ }
+ @media (width >= 700px) {
+  html[data-v7]:not([data-v8]) .v7-tabbar[data-os-navigation="B"] .v7-tab-label {
+   position:static;
+   clip-path:none;
+   inline-size:auto;
+   block-size:auto;
+   overflow:visible;
+   white-space:normal;
+   overflow-wrap:anywhere;
+  }
+ }
+`;
+
+export type DockShortcut = {label:string;onChoose:()=>void};
+
+type WorkspaceDockTabProps = {
+ to:string;
+ label:string;
+ Icon:LucideIcon;
+ v8?:boolean;
+ active?:boolean;
+ named?:boolean;
+ hint?:string;
+ keyShortcut?:string;
+ due?:number;
+ attention?:number;
+ choices?:readonly DockShortcut[];
+ onActivate?:(event:MouseEvent<HTMLAnchorElement>)=>void;
+};
+
+const holdDelay = 400;
+const holdSlop = 10;
+type Hold = {pointerId:number;x:number;y:number;timer:number};
+
+export function WorkspaceDockTab({to,label,Icon,v8,active,named,hint,keyShortcut,due=0,attention=0,choices,onActivate}:WorkspaceDockTabProps){
+ const {key:routeKey}=useLocation();
+ const [open,setOpen]=useState(false);
+ const opener=useRef<HTMLButtonElement>(null);
+ const pending=useRef<Hold|null>(null);
+ const cancelHold=useCallback((pointerId?:number)=>{
+  const hold=pending.current;
+  if(!hold||(pointerId!==undefined&&pointerId!==hold.pointerId))return;
+  window.clearTimeout(hold.timer);
+  pending.current=null;
+ },[]);
+ useLayoutEffect(()=>{
+  setOpen(false);
+  return cancelHold;
+ },[routeKey,cancelHold]);
+
+ function openMenu(){
+  opener.current?.focus({preventScroll:true});
+  setOpen(true);
+ }
+ function startHold(event:PointerEvent<HTMLAnchorElement>){
+  if(!event.isPrimary)return;
+  const link=event.currentTarget;
+  link.removeAttribute('data-dock-held');
+  if(event.button!==0||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+  cancelHold();
+  pending.current={
+   pointerId:event.pointerId,x:event.clientX,y:event.clientY,
+   timer:window.setTimeout(()=>{
+    pending.current=null;
+    link.setAttribute('data-dock-held','');
+    openMenu();
+   },holdDelay),
+  };
+ }
+ function move(event:PointerEvent<HTMLAnchorElement>){
+  const hold=pending.current;
+  if(hold&&Math.hypot(event.clientX-hold.x,event.clientY-hold.y)>holdSlop)cancelHold(event.pointerId);
+ }
+ function activate(event:MouseEvent<HTMLAnchorElement>){
+  const link=event.currentTarget,held=link.hasAttribute('data-dock-held');
+  link.removeAttribute('data-dock-held');
+  if(held&&event.detail>0){
+   event.preventDefault();
+   event.stopPropagation();
+   return;
+  }
+  onActivate?.(event);
+ }
+
+ const menuLabel=label+' shortcuts';
+ const canOpen=Boolean(v8&&choices?.length);
+ const description=label==='Study'&&due>0?due+' cards due':attention>0?
+  `${attention} ${attention===1?'item needs':'items need'} you`:undefined;
+ const link=<Link to={to} className={v8?'v7-tab v8-shell-tab':'v7-tab'} data-v7-state="tab"
+  data-dock-native={Boolean(onActivate)||undefined} aria-label={named?label:undefined} aria-description={description}
+  aria-current={active?'page':undefined} aria-keyshortcuts={keyShortcut}
+  onClick={canOpen||onActivate?activate:undefined} draggable={canOpen?false:undefined}
+  onPointerDown={canOpen?startHold:undefined} onPointerMove={canOpen?move:undefined}
+  onPointerUp={canOpen?event=>cancelHold(event.pointerId):undefined}
+  onPointerCancel={canOpen?event=>cancelHold(event.pointerId):undefined}
+  onPointerLeave={canOpen?event=>cancelHold(event.pointerId):undefined}
+  onContextMenu={canOpen?event=>{
+   event.preventDefault();
+   cancelHold();
+   if(event.currentTarget.hasAttribute('data-dock-held'))return;
+   event.currentTarget.setAttribute('data-dock-held','');
+   openMenu();
+  }:undefined}
+  onKeyDown={canOpen?event=>{
+   if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')){
+    event.preventDefault();
+    event.stopPropagation();
+    cancelHold();
+    openMenu();
+   }
+  }:undefined}>
+   <span className="v7-tab-icon"><Icon aria-hidden="true"/>
+    {due>0&&<span className="v7-tab-pip" aria-label={due+' cards due'}>{due>99?'99+':due}</span>}
+    {attention>0&&<span className="workspace-dock-attention" aria-hidden="true"><span/>{attention}</span>}
+   </span>
+   {hint&&<ShortcutHint keys={hint}/>}
+   <span className="v7-tab-label">{label}</span>
+  </Link>;
+ if(!canOpen)return link;
+
+ return <div data-dock-shortcut-group="">
+  {link}
+  <IconButton ref={opener} label={menuLabel} data-dock-shortcut-trigger="" aria-haspopup="menu"
+   aria-expanded={open} onClick={()=>{cancelHold();setOpen(value=>!value);}}
+   onKeyDown={event=>{
+    if(event.key==='ArrowDown'){
+     event.preventDefault();
+     openMenu();
+    }
+   }}><Ellipsis/></IconButton>
+  <ChoiceSurface open={open} title={menuLabel} role="menu" anchor={()=>opener.current}
+   onClose={()=>setOpen(false)} className="v8-action-popover">
+   <div className="v8-action-menu">
+    {choices?.map((choice,index)=><button type="button" key={choice.label} role="menuitem"
+     className="v8-control v8-menu-item" tabIndex={index===0?0:-1} data-v7-autofocus={index===0?'true':undefined}
+     onClick={()=>handoffLayer(()=>{
+      setOpen(false);
+      choice.onChoose();
+     })}>{choice.label}</button>)}
+   </div>
+  </ChoiceSurface>
+ </div>;
 }
 
 type TabEdgesProps={nav:HTMLElement|RefObject<HTMLElement|null>;label:string;outside?:boolean};
@@ -62,7 +297,12 @@ export function ScrollTabEdges({nav,label,outside=false}:TabEdgesProps){
   const row=nav instanceof HTMLElement?nav:nav.current,start=before.current,end=after.current;
   const widthSource=outside?row?.parentElement:row;
   if(!row||!start||!end||!widthSource)return;
-  const tabs=()=>Array.from(row.children).filter((child):child is HTMLAnchorElement=>child instanceof HTMLAnchorElement);
+  const tabs=()=>Array.from(row.children).filter((child):child is HTMLElement=>
+   child instanceof HTMLElement&&(child instanceof HTMLAnchorElement||child.hasAttribute('data-dock-shortcut-group')));
+  const tabFor=(item:Element|null)=>{
+   const tab=item?.closest('[data-dock-shortcut-group]')??item?.closest('a');
+   return tab?.parentElement===row?tab:null;
+  };
   const direction=()=>getComputedStyle(row).direction==='rtl'?-1:1;
   const bounds=()=>{
    const box=row.getBoundingClientRect();
@@ -93,8 +333,7 @@ export function ScrollTabEdges({nav,label,outside=false}:TabEdgesProps){
    if(!first||!last){start.hidden=end.hidden=true;return;}
    const span=Math.max(first.right,last.right)-Math.min(first.left,last.left);
    start.hidden=end.hidden=span<=widthSource.clientWidth+1;
-   const focus=row.ownerDocument.activeElement;
-   reveal(focus&&links.includes(focus as HTMLAnchorElement)?focus:row.querySelector('a[aria-current="page"]'));
+   reveal(tabFor(row.ownerDocument.activeElement)??tabFor(row.querySelector('a[aria-current="page"]')));
    update();
   }
   move.current=physicalStep=>{
@@ -105,7 +344,8 @@ export function ScrollTabEdges({nav,label,outside=false}:TabEdgesProps){
   row.setAttribute('data-v8-scroll-tabs','');
   initialize();
   const focus=(event:FocusEvent)=>{
-   if(event.target instanceof HTMLAnchorElement){reveal(event.target);update();}
+   const tab=event.target instanceof Element?tabFor(event.target):null;
+   if(tab){reveal(tab);update();}
   };
   const size=typeof ResizeObserver==='undefined'?null:new ResizeObserver(initialize);
   const observeTabs=()=>{size?.observe(widthSource);tabs().forEach(tab=>size?.observe(tab));};

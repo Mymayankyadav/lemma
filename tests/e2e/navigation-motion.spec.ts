@@ -144,6 +144,8 @@ async function recordRouteStages(page:Page){
 
 for(const width of [390,1440])test('a cold route keeps Today behind an immediate destination shell at '+width+' px',async({page})=>{
  await enableSurfaceBeta(page);
+ // The retained Option A choice keeps Progress a direct dock route in this transition audit.
+ await page.addInitScript(()=>localStorage.setItem('lemma.os-navigation','A'));
  await page.setViewportSize({width,height:900});
  let release!:()=>void;
  const hold=new Promise<void>(resolve=>{release=resolve;});
@@ -173,6 +175,7 @@ for(const width of [390,1440])test('a cold route keeps Today behind an immediate
 
 for(const width of [390,1440])test('a warm route never paints a loading marker at '+width+' px',async({page})=>{
  await enableSurfaceBeta(page);
+ await page.addInitScript(()=>localStorage.setItem('lemma.os-navigation','A'));
  await page.setViewportSize({width,height:900});
  await page.goto(at('/'));
  await progressLink(page).click();

@@ -1,7 +1,10 @@
 import {isFlagOn} from '../flags';
+import {Navigate,useLocation,type RouteObject} from 'react-router';
 import {createLazyModule} from './lazyModule';
 import {lazyRoute} from './lazyRoute';
+import {useSurfaceBeta} from './surfaceBeta';
 import {v7Modules} from './v7/routeScreens';
+import {v8WorkspaceNavigationEnabled} from './v7/routeKinds';
 import {libraryChunk} from './v7/libraryChunk';
 import {moneyRoutes} from '../features/money/routes';
 import {readerRoutes} from '../features/reader/read/routes';
@@ -15,6 +18,28 @@ const prepareLibrary=(screen:'paths'|'path'|'cards'|'card')=>split
  :undefined;
 const preparePaths=prepareLibrary('paths'),preparePath=prepareLibrary('path');
 const prepareCards=prepareLibrary('cards'),prepareCard=prepareLibrary('card');
+const notFound=createLazyModule(()=>import('./v7/NotFoundV7'));
+function BrowserDestinationRedirect(){
+ const {search}=useLocation();
+ return <Navigate to={'/browser'+search} replace/>;
+}
+const browserDestinationRedirect=createLazyModule(async()=>({default:BrowserDestinationRedirect}));
+
+function withV8Navigation(fallback:RouteObject, chunk:Parameters<typeof lazyRoute>[1]):RouteObject{
+ const updated=lazyRoute(fallback.path!,chunk);
+ const pick=()=>v8WorkspaceNavigationEnabled()?updated:fallback;
+ return {...fallback,
+  Component(){
+   useSurfaceBeta();
+   const Screen=pick().Component!;
+   return <Screen/>;
+  },
+  loader(args){
+   const load=pick().loader;
+   return typeof load==='function'?load(args):null;
+  },
+ };
+}
 
 /** The canonical route inventory from design.md §6. */
 export const screenRoutes=[
@@ -41,8 +66,10 @@ export const screenRoutes=[
  lazyRoute('/life/activity',createLazyModule(()=>import('../features/life/Page'))),
  lazyRoute('/life/mail',createLazyModule(()=>import('../features/life/Mail'))),
  lazyRoute('/life/money',createLazyModule(()=>import('../features/life/Page'))),
- lazyRoute('/life/browser',createLazyModule(()=>import('../features/life/NavigationPages').then(module=>({default:module.BrowserPage})))),
- lazyRoute('/more',createLazyModule(()=>import('../features/life/NavigationPages').then(module=>({default:module.MorePage})))),
+ withV8Navigation(lazyRoute('/life/browser',createLazyModule(()=>import('../features/life/NavigationPages').then(module=>({default:module.BrowserPage})))),browserDestinationRedirect),
+ withV8Navigation(lazyRoute('/more',createLazyModule(()=>import('../features/life/NavigationPages').then(module=>({default:module.MorePage})))),v7Modules.more),
+ // Like the Reader library, this route uses AppShell's v7 fallback classification.
+ ...(v7?[{...withV8Navigation(lazyRoute('/browser',notFound),v7Modules.browser),handle:{notFound:true}}]:[]),
  lazyRoute('/insights/life',createLazyModule(()=>import('../features/life/Progress'))),
  lazyRoute('/life/weekly',createLazyModule(()=>import('../features/life/brief/Page'))),
  ...readerRoutes(),

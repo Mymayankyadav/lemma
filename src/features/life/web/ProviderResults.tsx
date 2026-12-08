@@ -1,30 +1,20 @@
 import {useQuery} from '@tanstack/react-query';
 import {Link} from 'react-router';
-import {liveClient} from '../../../data/live/client';
 import {getMode} from '../../../data/mode';
 import {Button} from '../../../ui/v7/components';
+import {listWebActivity, type WebActivity} from './activity';
 import {httpUrl} from './collections';
 
-type WebResult = {id: string; title: string; summary: string; external_url: string; source_kind: string; source_label: string};
 const fixture = [
-  {id: 'paper', title: 'Notes on compact spaces', summary: 'A saved arXiv query result.', external_url: 'https://arxiv.org/abs/0000.01234', source_kind: 'arxiv', source_label: 'arXiv'},
-  {id: 'video', title: 'Topology lecture series', summary: 'A public YouTube search result.', external_url: 'https://www.youtube.com/results?search_query=topology', source_kind: 'youtube', source_label: 'YouTube'},
+  {id: 'paper', title: 'Notes on compact spaces', summary: 'A saved arXiv query result.', external_url: 'https://arxiv.org/abs/0000.01234', source_label: 'arXiv'},
+  {id: 'video', title: 'Topology lecture series', summary: 'A public YouTube search result.', external_url: 'https://www.youtube.com/results?search_query=topology', source_label: 'YouTube'},
 ];
 
 export function ProviderResults() {
   const demo = getMode() === 'demo';
-  const query = useQuery({
+  const query = useQuery<Omit<WebActivity, 'occurred_at'>[]>({
     queryKey: ['life-web-results', demo],
-    queryFn: async () => {
-      if (demo) return fixture;
-      const {data, error} = await liveClient().from('life_activity_index_v')
-        .select('id,title,summary,external_url,source_kind,source_label')
-        .eq('kind', 'web').eq('dismissed', false).not('external_url', 'is', null)
-        .in('source_kind', ['youtube', 'arxiv', 'github'])
-        .order('occurred_at', {ascending: false}).order('id').limit(36);
-      if (error) throw new Error('Web results could not be loaded.');
-      return data as unknown as WebResult[];
-    },
+    queryFn: () => demo ? fixture : listWebActivity(36, {providerResultsOnly: true}),
   });
   return <section className="life-feed-group" aria-label="Web results">
     <h2>Web results</h2>

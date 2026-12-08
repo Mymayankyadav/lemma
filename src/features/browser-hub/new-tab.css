@@ -1,0 +1,16 @@
+.workspace-new-tab label {
+  display: grid;
+  gap: 8px;
+  color: var(--v8-secondary);
+  font-weight: 600;
+}
+
+.workspace-new-tab input {
+  inline-size: 100%;
+  padding-inline: 12px;
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-control-radius);
+  background: var(--v8-card);
+  color: var(--v8-ink);
+  font: inherit;
+}

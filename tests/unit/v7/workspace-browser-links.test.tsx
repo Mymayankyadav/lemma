@@ -2,18 +2,20 @@ import React,{act,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {createRoot,type Root} from 'react-dom/client';
 import {Link,MemoryRouter,useLocation} from 'react-router';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
+import {platformPort} from '../../../src/platform/port';
 
-const browser=vi.hoisted(()=>({enabled:true,available:true,open:vi.fn(),toast:vi.fn()}));
-vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'&&browser.enabled}));
+const browser=vi.hoisted(()=>({enabled:true,available:true,dock:false,open:vi.fn(),toast:vi.fn()}));
+vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'?browser.enabled:browser.dock&&['osNav','v8Look'].includes(flag)}));
 vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,openBrowser:browser.open}));
 vi.mock('../../../src/ui/Toast',()=>({clearToasts:vi.fn(),toast:browser.toast}));
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:{projects:[],due:0,pendingProposals:0}}),useSettings:()=>({data:undefined})}));
 vi.mock('../../../src/app/surfaceBeta',async importOriginal=>({...await importOriginal<typeof import('../../../src/app/surfaceBeta')>(),useSurfaceBeta:()=>false}));
 vi.mock('../../../src/app/BootReady',()=>({default:()=>null}));
 vi.mock('../../../src/app/OfflineBanner',()=>({default:()=>null}));
-vi.mock('../../../src/app/v7/focus',()=>({useActiveFocus:()=>({entry:null}),useFocusChangeListener:()=>{},useNow:()=>0}));
+vi.mock('../../../src/app/v7/focus',()=>({useActiveFocus:()=>({entry:null}),useFocusChangeListener:()=>{},useNow:()=>Date.now()}));
 vi.mock('../../../src/app/v7/subjectColours',()=>({useSubjectColours:()=>''}));
 vi.mock('../../../src/app/v7/useMinWidth',()=>({useMinWidth:()=>false}));
 vi.mock('../../../src/app/v7/useRoutePresentation',()=>({useRoutePresentation:()=>({motion:false,alternate:false,travel:'none'})}));
@@ -23,11 +25,9 @@ vi.mock('../../../src/app/v7/signatureTransition',()=>({useActiveRouteSignature:
 vi.mock('../../../src/ui/v7/grounds',()=>({useRouteGround:()=>{}}));
 vi.mock('../../../src/ui/v7/useHapticsSetting',()=>({useHapticsSetting:()=>{}}));
 vi.mock('../../../src/features/home/v7/useLifeWorkspaceDeviceCommands',()=>({useLifeWorkspaceDeviceCommands:()=>{}}));
-vi.mock('../../../src/ui/v7/Sheet',()=>({Sheet:()=>null}));
-
 import V7Shell from '../../../src/app/v7/V7Shell';
 
-let host:HTMLDivElement,portal:HTMLDivElement,root:Root,handled:boolean|undefined,previousUrl:string;
+let host:HTMLDivElement,portal:HTMLDivElement,root:Root,cache:QueryClient,handled:boolean|undefined,previousUrl:string;
 function suppressNavigation(event:Event){
  handled=event.defaultPrevented;
  event.preventDefault();
@@ -35,12 +35,14 @@ function suppressNavigation(event:Event){
 beforeEach(()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  previousUrl=window.location.href;
- browser.enabled=true;browser.available=true;browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
+ browser.enabled=true;browser.available=true;browser.dock=false;browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
+ cache=new QueryClient({defaultOptions:{queries:{retry:false}}});
  host=document.createElement('div');portal=document.createElement('div');document.body.append(host,portal);root=createRoot(host);
  document.addEventListener('click',suppressNavigation);
 });
 afterEach(async()=>{
  await act(async()=>root.unmount());
+ cache.clear();
  document.removeEventListener('click',suppressNavigation);
  host.remove();portal.remove();
  window.history.replaceState(null,'',previousUrl);
@@ -48,7 +50,9 @@ afterEach(async()=>{
  vi.restoreAllMocks();
 });
 async function render(children:ReactNode){
- await act(async()=>root.render(<MemoryRouter initialEntries={['/fixture']}><V7Shell immersive capture={false}>{children}</V7Shell></MemoryRouter>));
+ await act(async()=>root.render(<QueryClientProvider client={cache}>
+  <MemoryRouter initialEntries={['/fixture']}><V7Shell immersive={!browser.dock} capture={false}>{children}</V7Shell></MemoryRouter>
+ </QueryClientProvider>));
 }
 async function click(target:Element,options:MouseEventInit={}){
  handled=undefined;
@@ -198,5 +202,30 @@ describe('OS-L39 workspace browser links',()=>{
   await click(oldLink);
   expect(handled).toBe(true);
   expect(browser.open).toHaveBeenCalledTimes(1);
+ });
+});
+
+describe('OS-L51 Watch Claude dock shortcut',()=>{
+ it.each([true,false])('rechecks the live native session before opening, still active: %s',async stillActive=>{
+  browser.dock=true;
+  window.history.replaceState(null,'','?demo=0');
+  publishAuth({id:'owner-a'});
+  vi.spyOn(platformPort.life,'supports').mockImplementation(method=>method==='browserSessions');
+  const session={id:'active-session',kind:'watch',state:'active',task:'Reading',endsAt:new Date(Date.now()+60_000).toISOString()} as const;
+  const read=vi.spyOn(platformPort.life,'browserSessions').mockResolvedValue({ok:true,sessions:[session]});
+  await render(<CurrentRoute/>);
+  await act(async()=>new Promise<void>(resolve=>setTimeout(resolve,0)));
+  await click(host.querySelector('button[aria-label="Browser shortcuts"]')!);
+  const watch=()=>[...document.body.querySelectorAll('[role="menuitem"]')].find(button=>button.textContent==='Watch Claude');
+  expect(watch()).toBeTruthy();
+  if(!stillActive)read.mockResolvedValue({ok:true,sessions:[{...session,endsAt:'2000-01-01T00:00:00.000Z'}]});
+  await click(watch()!);
+  expect(read.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/fixture');
+  if(stillActive)expect(browser.open).toHaveBeenCalledExactlyOnceWith();
+  else {
+   expect(browser.open).not.toHaveBeenCalled();
+   expect(browser.toast).toHaveBeenCalledExactlyOnceWith('No Claude session is active.');
+  }
  });
 });
