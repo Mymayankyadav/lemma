@@ -27,6 +27,13 @@ describe('Lemma bar intent', () => {
     expect(parseSearchIntent('14 * 2', 'money')).toMatchObject({ kind: 'math', privateMoney: true, answer: { title: '28' } });
     expect(parseSearchIntent('eigenvalues').kind).toBe('text');
   });
+  it('uses the full financial answer grammar as a privacy boundary in every scope', () => {
+    for (const query of ['last paid to Uber', 'current balance in Cash', 'received from Employer this month', 'spending allowance', 'available balance']) {
+      for (const scope of ['all', 'web', 'ask', 'tabs', 'browser', 'lemma', 'money'] as const) {
+        expect(parseSearchIntent(query, scope, dec8), `${scope}: ${query}`).toMatchObject({ kind: 'money', privateMoney: true });
+      }
+    }
+  });
 });
 
 describe('deterministic Answers', () => {

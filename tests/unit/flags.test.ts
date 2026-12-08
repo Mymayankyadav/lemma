@@ -4,9 +4,9 @@ import {setShellRoot} from '../../src/app/shellRoot'
 
 describe('feature flags',()=>{
  it('enables Build features for Beta devices and preserves explicit test overrides',()=>{
-  const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true}
+  const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,...money,universalSearch:true,captureMenu:true,oauthConsent:true,reader:true,browserLinks:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
+   .toEqual({...FLAG_DEFAULTS,...money,captureMenu:true,oauthConsent:true,reader:true,browserLinks:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
   for(const name of Object.keys(money))expect(FLAG_DEFAULTS[name as keyof typeof money],name).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
   expect(FLAG_DEFAULTS.captureMenu).toBe(false)

@@ -57,3 +57,19 @@ test('OS-F5 flag off retains the existing search sheet',async({page})=>{
  await expect(page.getByRole('dialog',{name:'Search',exact:true})).toBeVisible();
  await expect(page.getByRole('group',{name:'Search scopes'})).toHaveCount(0);
 });
+
+test('OS-F5 Spend search uses Money answers and command Undo is outside the closed modal',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,money,universalSearch#/money/spend');
+ await page.locator('main [data-money-search]').click();
+ const bar=page.getByRole('dialog',{name:'Lemma bar'}),field=bar.getByRole('combobox',{name:'Search'});
+ await expect(bar.getByRole('button',{name:'Money',exact:true})).toHaveAttribute('aria-pressed','true');
+ await field.fill('current balance');
+ await expect(bar.getByRole('option',{name:/Money answer/}).first()).toBeVisible();
+ await bar.getByRole('button',{name:'All',exact:true}).click();
+ await field.fill('/task Greenhouse filter');
+ await field.press('Enter');
+ await expect(bar).toBeHidden();
+ await page.getByRole('button',{name:'Undo',exact:true}).click();
+ await expect(page.getByText('Undone',{exact:true})).toBeVisible();
+});

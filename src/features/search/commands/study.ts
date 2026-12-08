@@ -2,6 +2,25 @@ import type { QueueFilter } from '../../../data/types';
 import { isFlagOn } from '../../../flags';
 import type { SearchCommand } from './types';
 
+async function undoStartedReview(run: { id: string; version: number }, assertCurrent: () => void) {
+  const { getMode, getDemoProfile } = await import('../../../data/mode');
+  assertCurrent();
+  if (getMode() !== 'demo') {
+    const { getReviewRunApi } = await import('../../../data/review-runs');
+    assertCurrent();
+    await getReviewRunApi().abandonRun(run.id, run.version);
+    return;
+  }
+  // The v6 demo adapter has a separate run representation and no abandon method.
+  // Remove only the untouched round created by this command, preserving other runs.
+  const key = 'lemma.v6.demo.review-runs.v1' + (getDemoProfile() === 'first-use' ? '.first-use' : '');
+  const stored = sessionStorage.getItem(key);
+  const snapshot = stored ? JSON.parse(stored) as { schema: number; runs: { id: string; version: number; position: number }[] } : null;
+  const current = snapshot?.schema === 1 && Array.isArray(snapshot.runs) ? snapshot.runs.find(item => item.id === run.id) : null;
+  if (!current || current.version !== run.version || current.position !== 0) throw Error('This review has changed. Its progress was kept.');
+  sessionStorage.setItem(key, JSON.stringify({ ...snapshot, runs: snapshot!.runs.filter(item => item.id !== run.id) }));
+}
+
 export const timerCommand: SearchCommand = {
   name: 'timer', usage: '/timer 25',
   preview(args) {
@@ -80,7 +99,7 @@ export const reviewCommand: SearchCommand = {
         const to = `/review/run?run=${encodeURIComponent(run.id)}`;
         context.navigate(to);
         return { message: 'Review started', async undo() {
-          await review.pauseRun(run);
+          await undoStartedReview(run, context.assertCurrent);
           context.assertCurrent();
           if (context.getLocation() === to) context.navigate(previous, { replace: true });
         } };

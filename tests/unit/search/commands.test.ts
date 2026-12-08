@@ -9,7 +9,7 @@ import { publishAuth } from '../../../src/data/authBoundary';
 import { previewSearchCommands, registerSearchCommand, runSearchCommand } from '../../../src/features/search/commands';
 import { deadlinePreview } from '../../../src/features/search/commands/workspace';
 import { getDeadlineApi } from '../../../src/data/deadlines';
-import { getRun, resumeRun } from '../../../src/features/review-run/v6/adapter';
+import { advanceSkip, getRun, resumeRun } from '../../../src/features/review-run/v6/adapter';
 
 function navigation() {
   let to = '/calendar';
@@ -81,15 +81,24 @@ describe('command previews and reversible execution', () => {
     expect(previewSearchCommands('/log ₹250 lunch', { money: { enabled: true, locked: true, snapshot } })[0].execute).toBeUndefined();
   });
 
-  it('starts an actual review round and pauses it on Undo', async () => {
+  it('starts an actual review round and removes its untouched draft on Undo', async () => {
     const context = navigation();
     const result = await runSearchCommand(previewSearchCommands('/review')[0], context);
     const active = await resumeRun();
     expect(active?.items.length).toBeGreaterThan(0);
     expect(context.getLocation()).toBe(`/review/run?run=${active?.id}`);
     await result.undo();
-    expect((await getRun(active!.id))?.status).toBe('paused');
+    expect(await getRun(active!.id)).toBeNull();
+    expect(await resumeRun()).toBeNull();
     expect(context.getLocation()).toBe('/calendar');
+  });
+
+  it('keeps review progress if the new round changed before Undo', async () => {
+    const result = await runSearchCommand(previewSearchCommands('/review')[0], navigation());
+    const active = (await resumeRun())!;
+    const progressed = await advanceSkip(active, active.items[0].id, 'Card unavailable');
+    await expect(result.undo()).rejects.toThrow('progress was kept');
+    expect(await getRun(active.id)).toEqual(progressed);
   });
 
   it('opens the real Reader library and restores the prior page on Undo', async () => {

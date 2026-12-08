@@ -1,4 +1,6 @@
 import { parseSearchAnswer, type SearchAnswer } from './answers';
+import { civilDay } from './dates';
+import { parseMoneyIntent } from './moneyIntent';
 import type { SearchProviderContext, SearchScope } from './types';
 
 export interface SearchIntent extends SearchProviderContext {
@@ -40,7 +42,9 @@ export function parseSearchIntent(raw: string, scope: SearchScope = 'all', now =
     scope = requestedScope;
     query = query.slice(prefix[0].length).trim();
   }
-  const context = { query, scope, privateMoney: scope === 'money' || looksLikeMoneyQuery(query),
+  // The answer grammar is also a privacy boundary. Every supported financial
+  // phrase stays local even when the Money flag is off or the snapshot is locked.
+  const context = { query, scope, privateMoney: scope === 'money' || looksLikeMoneyQuery(query) || parseMoneyIntent(query, civilDay(now)) !== null,
     ...(requestedScope && prefix ? { prefix: prefix[1].toLowerCase() } : {}) };
   if (!query) return { ...context, kind: 'empty' };
   if (/^\/[a-z]*(?:\s|$)/i.test(query) || /^\/[a-z]+[\w-]*\b/i.test(query)) return { ...context, kind: 'command' };

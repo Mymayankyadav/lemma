@@ -45,7 +45,8 @@ beforeEach(()=>{
 });
 
 describe('OS-L44 S-14 private Money search',()=>{
- it.each(['spent on food in November','balance','last payment to Uber','can I afford ₹2,000 headphones','/log ₹250 lunch'])(
+ it.each(['spent on food in November','balance','last payment to Uber','can I afford ₹2,000 headphones','/log ₹250 lunch',
+  'last paid to Uber','current balance in Cash','received from Employer this month','spending allowance','available balance'])(
   'does not send %s to the index, native suggestions, web or Ask',async query=>{
    f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();
    const opened=vi.spyOn(window,'open').mockReturnValue(null);
@@ -55,7 +56,17 @@ describe('OS-L44 S-14 private Money search',()=>{
    await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
    expect(opened).not.toHaveBeenCalled();
    expect([...host.querySelectorAll('[role="option"]')].some(row=>row.textContent?.includes('Search the web'))).toBe(false);
+   expect([...host.querySelectorAll('[role="option"]')].some(row=>row.textContent?.includes('Ask Claude'))).toBe(false);
   });
+ it.each(['disabled','locked','loading'] as const)('keeps every parsed Money phrase local when Money is %s',async state=>{
+  f.universal=true;f.money=state!=='disabled';f.locked=state==='locked';f.pending=state==='loading';
+  const opened=vi.spyOn(window,'open').mockReturnValue(null);
+  await render('@web last paid to Uber');
+  const field=host.querySelector('input')!;
+  await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();expect(opened).not.toHaveBeenCalled();
+  expect(host.querySelectorAll('[role="option"]')).toHaveLength(0);
+ });
  it('waits for the local snapshot before classifying a bare payee',async()=>{
   f.universal=true;f.money=true;f.pending=true;
   await render('Chai');expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();

@@ -137,10 +137,14 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
      },
      invalidate:keys=>{for(const key of keys)void client.invalidateQueries({queryKey:[key]});},
     });
-    if(session===recentSession())toast(outcome.message,{action:{label:'Undo',onClick:async()=>{
-     if(session!==recentSession())return;
-     try{await outcome.undo();toast('Undone');}catch{toast('Could not undo this change.',{tone:'danger'});}
-    }},duration:8000});
+    if(session===recentSession()){
+     // The app-level Undo toast must be outside a closed modal to be reachable.
+     onClose?.();
+     toast(outcome.message,{action:{label:'Undo',onClick:async()=>{
+      if(session!==recentSession())return;
+      try{await outcome.undo();toast('Undone');}catch{toast('Could not undo this change.',{tone:'danger'});}
+     }},duration:8000});
+    }
    }
    if(session===recentSession()){
     rememberSearchRow(row,session);setHistoryRevision(value=>value+1);

@@ -14,8 +14,6 @@ import {surfaceBetaEnabled} from './app/surfaceBetaPreference';
  * never honour overrides, so rolling a flag back there is a reviewed PR that changes its default.
  */
 export const FLAG_DEFAULTS = {
-  /** OS-L44: the Lemma bar unifies search; Build defaults off outside Beta testing devices. */
-  universalSearch: false,
   /** OS-L29: Reader is available to Beta testing devices as reader surfaces land. */
   reader: false,
   /** OS-L39: workspace links and Search can open the Android browser on Beta testing devices. */
@@ -38,6 +36,8 @@ export const FLAG_DEFAULTS = {
   osNav: false,
   /** OS-L24: optional morning brief and weekly review. */
   lifeBriefing: false,
+  /** OS-L44: the Lemma bar unifies search; Build defaults off outside Beta testing devices. */
+  universalSearch: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
@@ -110,9 +110,10 @@ export const FLAG_DEFAULTS = {
   oauthConsent: false,
 } as const satisfies Record<string, boolean>;
 /** Beta testing devices get features in Build. */
-const betaDefaults = {...FLAG_DEFAULTS, universalSearch:true, reader:true, browserLinks:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
+const betaDefaults = {...FLAG_DEFAULTS, reader:true, browserLinks:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
+Object.assign(betaDefaults, {universalSearch:true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */
