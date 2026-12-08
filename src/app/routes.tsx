@@ -41,7 +41,9 @@ export const screenRoutes=[
  lazyRoute('/atlas',v7?v7Modules.atlas:createLazyModule(()=>import('../features/atlas/Page'))),
  lazyRoute('/insights',v7?v7Modules.progress:createLazyModule(()=>import('../features/insights/Page'))),
  lazyRoute('/settings',v7?v7Modules.settings:createLazyModule(()=>import('../features/settings/Page'))),
- ...(isFlagOn('v8Look')?[lazyRoute('/connections',createLazyModule(()=>import('../features/security/ConnectionsPage')))]:[]),
+ // The router is created once. The alias and its fallback follow the current Beta preference.
+ {...lazyRoute('/connections',createLazyModule(()=>import('../features/security/ConnectionsPage'))),
+  handle:{get notFound(){return !isFlagOn('v8Look');}}},
  lazyRoute('/sign-in',v7?v7Modules.signIn:createLazyModule(()=>import('../features/sign-in/Page'))),
  lazyRoute('/kit',v7?v7Modules.kit:createLazyModule(()=>import('../features/kit/Page'))),
  ...moneyRoutes(),
