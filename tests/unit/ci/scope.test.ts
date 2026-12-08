@@ -13,6 +13,31 @@ const NEXT_DONE=NEXT.replace(/## N1[\s\S]*?(?=\n## N)/,'')
 const base=(over={})=>({title:'N1 fix it',body:line1(),files:[{filename:'src/a.ts',status:'modified',patch:'@@\n+x'}],baseNext:NEXT,headNext:NEXT_DONE,openPrs:[],protectedCfg:PROT,now:NOW,...over})
 const rules=(ctx:any)=>evaluateScope(ctx).failures.map((f:any)=>f.rule)
 
+describe('OS-L25: android/ is frozen in core',()=>{
+ const androidFile=[{filename:'android/app/src/main/java/A.java',status:'modified',patch:'@@\n+x'}]
+ const bug={title:'bug #12 x',issue:{state:'open',isPr:false,labels:['bug','confirmed']},files:androidFile}
+ const port='Forward-port: https://github.com/Mymayankyadav/lemma-android/pull/31'
+ it('fails a feature PR that changes android/',()=>{
+  const r=evaluateScope(base({files:androidFile}))
+  expect(r.failures.map((f:any)=>f.rule)).toContain('ANDROID-FROZEN')
+  expect(r.failures.find((f:any)=>f.rule==='ANDROID-FROZEN').msg).toContain('lemma-android')
+ })
+ it('fails a renamed-out android file too',()=>{
+  expect(rules(base({files:[{filename:'src/Moved.java',previous_filename:'android/Moved.java',status:'renamed'}]}))).toContain('ANDROID-FROZEN')
+ })
+ it('lets a bug or incident fix change android/ only with a forward-port line',()=>{
+  expect(rules(base(bug))).toContain('ANDROID-FORWARD-PORT')
+  expect(rules(base({...bug,body:line1()+'\n'+port}))).toEqual([])
+  expect(rules(base({...bug,body:line1()+'\nForward-port: https://github.com/someone/else/pull/31'}))).toContain('ANDROID-FORWARD-PORT')
+  const incident={title:'incident #7 x',issue:{state:'open',isPr:false,labels:['incident']},files:androidFile}
+  expect(rules(base({...incident,body:line1()+'\n'+port}))).toEqual([])
+ })
+ it('leaves rules: PRs and PRs outside android/ alone',()=>{
+  expect(rules(base({title:'rules: x',body:'Agent: owner-setup · Item: rules',files:androidFile}))).not.toContain('ANDROID-FROZEN')
+  expect(rules(base({files:[{filename:'src/android-ish.ts',status:'modified',patch:'@@\n+x'}]}))).toEqual([])
+ })
+})
+
 describe('scope check',()=>{
  it('classifies titles',()=>{
   expect(classifyTitle('N2 split').split).toBe(true)

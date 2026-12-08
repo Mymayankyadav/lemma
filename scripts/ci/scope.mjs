@@ -173,6 +173,19 @@ export function evaluateScope(ctx) {
     const hit = files.filter((f) => matchesAny(f.filename, prot.paths) || (f.previous_filename && matchesAny(f.previous_filename, prot.paths)));
     if (hit.length) failures.push(fail('PROTECTED-PATH', `This PR changes protected path(s): ${hit.map((f) => f.filename).join(', ')}.`,
       'only a PR titled "rules:" may change AGENTS.md, .github/**, ci/**, scripts/ci/**, budget/threshold files or the test-runner configs (see ci/protected.json). Remove those changes, or write a one-line note for Control in the PR body.'));
+    // OS-L25 (rules, 8 Dec 2026): the Android app lives in lemma-android. Core's android/** takes only bug and incident
+    // fixes, each linked to its forward-port there; every other change belongs in lemma-android.
+    const androidHit = files.filter((f) => f.filename.startsWith('android/') || f.previous_filename?.startsWith('android/'));
+    if (androidHit.length && !isCi) {
+      const list = androidHit.map((f) => f.filename).join(', ');
+      if (kind !== 'bug' && kind !== 'incident') {
+        failures.push(fail('ANDROID-FROZEN', `Core's android/ is frozen (OS-L25); this PR changes ${list}.`,
+          'build Android changes in lemma-android instead. Only a "bug #<n>" or "incident #<n>" PR may change core\'s android/, with a forward-port line.'));
+      } else if (!/^Forward-port: https:\/\/github\.com\/Mymayankyadav\/lemma-android\/pull\/\d+[ \t]*$/m.test(ctx.body || '')) {
+        failures.push(fail('ANDROID-FORWARD-PORT', `This ${kind} fix changes core's frozen android/ (${list}) without naming its lemma-android forward-port.`,
+          'open the same fix in lemma-android first, then add the PR body line "Forward-port: https://github.com/Mymayankyadav/lemma-android/pull/<n>".'));
+      }
+    }
     // v4: a board task changes only paths in its spec's Scope (docs/current/<ID>.md always allowed)
     if (task) {
       // an in-flight PR may keep its note under its legacy id (docs/current/N309.md, docs/current/bug-1816.md)
