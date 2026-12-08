@@ -127,7 +127,7 @@ export function mountedFindHits(root: HTMLElement, book: ReaderBook, sectionId: 
     const before = range.startContainer.textContent?.slice(Math.max(0, range.startOffset - 50), range.startOffset) ?? '';
     const after = range.endContainer.textContent?.slice(range.endOffset, range.endOffset + 60) ?? '';
     const page = book.pdf && layer === 'original' ?
-      Number(range.startContainer.parentElement?.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage) || section.pageFrom : undefined;
+      Number(range.startContainer.parentElement?.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage) || section.pageFrom || undefined : undefined;
     return {
       id: ['find', sectionId, layer, occurrence].join(':'),
       kind: layer === 'original' ? 'section' : 'layer',
