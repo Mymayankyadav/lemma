@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
+import { authOwner } from '../../../src/data/authBoundary';
+import { setMoneyApiForTests } from '../../../src/data/money';
 import type { MoneyCommand, MoneyProposal, MoneySnapshot } from '../../../src/data/money/contract';
 import { createDemoMoneyApi } from '../../../src/data/money/demo';
 import { buildMoneyPersona, moneyId } from '../../../src/data/money/persona';
@@ -54,6 +56,83 @@ it('merges every queue source once and replaces duplicate versions and uncategor
   expect(merged.some(item => item.type === 'suggestion' && item.row.refId === categorisedByProposal.id)).toBe(false);
   snapshot.proposals = snapshot.proposals.map(row => ({...row, status: 'rejected'}));
   expect(mergeReviewQueue(snapshot, [collision], false).some(item => item.type === 'suggestion' && item.row.refId === categorisedByProposal.id)).toBe(true);
+});
+
+it.each(['older watermark', 'expired'] as const)('keeps category review available when a pending proposal is stale (%s)', reason => {
+  const snapshot = buildMoneyPersona();
+  snapshot.mode = 'live';
+  const entry = Object.assign(uncategorisedEntry(snapshot), { entryNo: 26 });
+  snapshot.entries = [entry];
+  snapshot.wishlist = [];
+  const olderProposal = { ...pendingProposal(snapshot, { items: [{ entryNo: 26, categoryKey: 'food' }] }), kind: 'categorise' };
+  const proposal = { ...olderProposal, version: 2 };
+  if (reason === 'older watermark') proposal.snapshotHash = 'older-snapshot';
+  else proposal.expiresAt = new Date(Date.now() - 1).toISOString();
+  snapshot.proposals = [olderProposal, proposal];
+  const categoryId = snapshot.categories[0].id;
+  const suggestion: MoneyReviewItem = { id: moneyId(5005), version: 1, refId: entry.id, kind: 'category_uncertain',
+    label: 'Confirm category', detail: '', priority: 1, dueOn: null, status: 'open', meta: { categoryId }, watermark: snapshot.watermark };
+
+  const [staleProposal, currentSuggestion] = mergeReviewQueue(snapshot, [suggestion], false);
+  expect(staleProposal).toMatchObject({ type: 'proposal', row: { id: proposal.id, version: 2 } });
+  expect(makeReviewChange(staleProposal, snapshot, 'approve')).toBeNull();
+  expect(makeReviewChange(staleProposal, snapshot, 'reject')?.command?.operation).toBe('reject');
+  expect(currentSuggestion).toMatchObject({ type: 'suggestion', row: { id: suggestion.id } });
+  expect(makeReviewChange(currentSuggestion, snapshot, 'approve')?.command).toMatchObject({ operation: 'accept', patch: { categoryId } });
+  expect(mergeReviewQueue(snapshot, [suggestion], false).map(reviewKey)).toEqual([
+    `proposal:${proposal.id}`, `suggestion:${suggestion.id}`,
+  ]);
+
+  const staleSuggestion = { ...suggestion, version: 2, watermark: 'older-snapshot' };
+  expect(mergeReviewQueue(snapshot, [suggestion, staleSuggestion], false).map(reviewKey)).toEqual([
+    `proposal:${proposal.id}`, `suggestion:${staleSuggestion.id}`, `entry:${entry.id}`,
+  ]);
+});
+
+it('keeps the uncategorised entry after rejecting its stale suggestion', async () => {
+  const snapshot = { ...buildMoneyPersona(), mode: 'live' as const, proposals: [], wishlist: [] };
+  const entry = { ...uncategorisedEntry(snapshot), merchantText: 'Entry awaiting a category' };
+  snapshot.entries = [entry];
+  const suggestion: MoneyReviewItem = { id: moneyId(5010), version: 1, refId: entry.id, kind: 'category_uncertain',
+    label: 'Old category suggestion', detail: '', priority: 1, dueOn: null, status: 'open', meta: {}, watermark: 'older-snapshot' };
+  let open = true;
+  const command = vi.fn(async (request: MoneyCommand): Promise<MoneyReceipt> => {
+    open = false;
+    return { operationId: request.operationId, status: 'applied', changed: [{ resource: 'money_review_items', id: suggestion.id, version: 2 }],
+      actionNo: null, conflict: null };
+  });
+  const url = window.location.href;
+  window.history.replaceState(null, '', '/?demo=0');
+  setMoneyApiForTests({ ...createDemoMoneyApi(), mode: 'live', command, reviewQueue: async () => open ? [suggestion] : [] });
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const client = new QueryClient();
+  client.setQueryData(['money', authOwner(), 'review-deck'], [suggestion]);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider>
+      <MoneyPrivacyProvider blur={false}><MoneyReviewQueue snapshot={snapshot} initialId={suggestion.id}/></MoneyPrivacyProvider>
+    </SnackbarProvider></MemoryRouter></QueryClientProvider>));
+    const reject = () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Reject');
+    expect(reject()).toBeDefined();
+    expect(host.textContent).toContain(entry.merchantText);
+
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    await act(async () => reject()!.click());
+    const remainedDuringUndo = host.textContent?.includes(entry.merchantText);
+    await act(async () => vi.advanceTimersByTimeAsync(reviewUndoMs));
+    expect(command).toHaveBeenCalledWith(expect.objectContaining({ resource: 'money_review_items', operation: 'dismiss',
+      expectedVersion: suggestion.version, target: { id: suggestion.id } }));
+    expect(remainedDuringUndo).toBe(true);
+    expect(host.textContent).toContain(entry.merchantText);
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    host.remove();
+    setMoneyApiForTests();
+    window.history.replaceState(null, '', url);
+  }
 });
 
 it('computes the safe-to-spend impact from the existing cash and reserve projections', () => {

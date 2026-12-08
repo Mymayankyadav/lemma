@@ -71,6 +71,12 @@ Three independent self-review rounds covered the complete diff against `main`. T
 - Playwright passed 103 cases across `tests/e2e/os-f6`, `tests/e2e/money-entry-decisions.spec.ts`, and `tests/e2e/v8-foundation.spec.ts`. The Money matrix produced 200 captures at 390×844 and 1180×820 in day and night. Chromium 156 was available in the workspace. The pinned Playwright browser download returned HTTP 403.
 - The static Chromium design check passed with the existing limits. The scope check passed on all 83 changed paths.
 
+### Continuation by `codex-C-OS-F6-6`
+
+Self-review found that an expired categorisation proposal or one with an older watermark could hide the entry's current suggestion. The queue now applies its approval checks to the latest version before hiding another row. Rejecting a stale suggestion also keeps the uncategorised entry available. The three new `os-l53-review.test.tsx` regressions fail before their fixes and pass with them.
+
+The authenticated SQL recheck confirmed that a terminal proposal decision cannot be undone through `money_command` and a pending bank debit cannot be posted or reversed through that API. The two server changes below still require Control to update Scope or provide the commands upstream.
+
 ### Notes for Control
 
 - Terminal proposal decisions reach the server after the five-second cancellation window. Immediate Approve and Reject with exact Undo require a version-checked inverse that restores the proposal and its financial effects.

@@ -13,7 +13,7 @@ import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { formText } from './forms';
 import { hiddenAmount, maskMoney, moneyDate, parseRupees } from './format';
-import { makeReviewChange, mergeReviewQueue, proposalEntryNos, reviewImpact, reviewImpactNote, reviewKey, reviewMinor, reviewObject, reviewText,
+import { canApproveProposal, isCurrentReviewSuggestion, makeReviewChange, mergeReviewQueue, proposalEntryNos, reviewImpact, reviewImpactNote, reviewKey, reviewMinor, reviewObject, reviewText,
   reviewUndoMs, reviewVersionKey, runReviewChange, suggestionPatch, type ReviewPatch, type ReviewQueueItem } from './reviewQueueModel';
 import './reviewQueue.css';
 import { readReviewClassification } from './reviewClassification';
@@ -104,9 +104,9 @@ function describeReview(item: ReviewQueueItem, snapshot: MoneySnapshot) {
 
 function canApprove(item: ReviewQueueItem, snapshot: MoneySnapshot) {
   switch (item.type) {
-    case 'proposal': return item.row.snapshotHash === snapshot.watermark && Date.parse(item.row.expiresAt) > Date.now();
+    case 'proposal': return canApproveProposal(item.row, snapshot);
     case 'investment': return item.row.watermark === snapshot.watermark;
-    case 'suggestion': return (!item.row.watermark || item.row.watermark === snapshot.watermark) && !!suggestionPatch(item.row, snapshot);
+    case 'suggestion': return isCurrentReviewSuggestion(item.row, snapshot) && !!suggestionPatch(item.row, snapshot);
     case 'entry': return item.row.status === 'posted';
     case 'wishlist': return true;
   }
@@ -197,7 +197,7 @@ function ReviewEditor({ item, snapshot, busy, close, decide }: { item: ReviewQue
   const current = item.type === 'entry' ? item.row : snapshot.entries.find(row => row.id === insight?.refId);
   const editableEntry = item.type === 'entry' && item.row.status === 'posted';
   const editableSuggestion = insight && ['category_uncertain', 'series_confirm', 'reconcile_difference'].includes(insight.kind);
-  const stale = item.type === 'proposal' ? !canApprove(item, snapshot) : !!(insight?.watermark && insight.watermark !== snapshot.watermark);
+  const stale = item.type === 'proposal' ? !canApprove(item, snapshot) : insight !== null && !isCurrentReviewSuggestion(insight, snapshot);
   const editable = editableEntry || editableSuggestion || proposed.length > 0 || !!proposal;
   const returnPath = item.type === 'wishlist' ? '/money/wishlist' : item.type === 'investment' ? `/money/invest/plans/${item.row.id}` : current ? `/money/spend/e/${current.id}` : null;
 
@@ -316,6 +316,7 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
     const current = () => generation === authGeneration() && scope === reviewScope();
     const key = reviewVersionKey(item);
     const backingEntry = decision === 'reject' && item.type === 'suggestion' && item.row.kind === 'category_uncertain'
+      && isCurrentReviewSuggestion(item.row, snapshot)
       ? snapshot.entries.find(row => row.id === item.row.refId) : undefined;
     const backingKey = backingEntry ? reviewVersionKey({ type: 'entry', row: backingEntry }) : null;
     const rememberedKeys = [change.remember && key, backingKey].filter((value): value is string => !!value);

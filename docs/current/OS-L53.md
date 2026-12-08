@@ -40,3 +40,5 @@ Purchase-only policy proposals now keep the cash forecast unchanged and explain 
 The PR review follow-up shares the current bill and recurrence read between Overview and Bills. `os-l54-commitments.test.tsx` verifies that Overview shows the same current bill and inferred recurring payment when historical rows fill the snapshot.
 
 The continuation also checks inferred and paid recurring bills in demo Overview. Cancelling Log returns to the same path, query string, and anchor when it resumes the originating view. `os-f6-money.spec.ts` verifies this from a merchant link and checks that the merchant filter stays active.
+
+The queue picks the latest version of each item before deciding whether it covers an uncategorised entry. A proposal with an older watermark or expired deadline stays available to reject and leaves a current suggestion visible. If the suggestion is stale too, the entry remains available before and after rejecting the suggestion. `os-l53-review.test.tsx` verifies all three cases.

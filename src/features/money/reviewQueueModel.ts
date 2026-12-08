@@ -23,21 +23,23 @@ export function reviewVersionKey(item: ReviewQueueItem) {
   return `${reviewKey(item)}:${item.row.version}`;
 }
 
+export function canApproveProposal(proposal: MoneyProposal, snapshot: MoneySnapshot) {
+  return proposal.status === 'pending' && proposal.snapshotHash === snapshot.watermark && Date.parse(proposal.expiresAt) > Date.now();
+}
+
+export function isCurrentReviewSuggestion(row: MoneyReviewItem, snapshot: MoneySnapshot) {
+  return !row.watermark || row.watermark === snapshot.watermark;
+}
+
 export function mergeReviewQueue(snapshot: MoneySnapshot, suggestions: readonly MoneyReviewItem[], invest: boolean): ReviewQueueItem[] {
   const uncategorised = new Set(snapshot.categories.filter(category => category.label === 'Uncategorised').map(category => category.id));
-  const suggestedEntries = new Set(suggestions.filter(row => row.kind === 'category_uncertain').map(row => row.refId));
-  const proposals = snapshot.proposals.filter(row => row.status === 'pending');
-  const proposedEntries = new Set(proposals.flatMap(proposalEntryNos));
-  const entryNumbers = new Map(snapshot.entries.map(row => [row.id, Number(reviewObject(row).entryNo)]));
   const today = moneyViewDate(snapshot);
   const items: ReviewQueueItem[] = [
-    ...proposals.map(row => ({ type: 'proposal' as const, row })),
+    ...snapshot.proposals.filter(row => row.status === 'pending').map(row => ({ type: 'proposal' as const, row })),
     ...(invest ? (snapshot.investPlans ?? []).filter(row => row.status === 'proposed').map(row => ({ type: 'investment' as const, row })) : []),
-    ...suggestions.filter(row => row.kind !== 'category_uncertain' || !proposedEntries.has(entryNumbers.get(row.refId)!))
-      .map(row => ({ type: 'suggestion' as const, row })),
+    ...suggestions.map(row => ({ type: 'suggestion' as const, row })),
     ...snapshot.entries.filter(row => row.status === 'draft' || (
-      row.status === 'posted' && row.kind === 'expense' && (!row.categoryId || uncategorised.has(row.categoryId)) &&
-      !suggestedEntries.has(row.id) && !proposedEntries.has(Number(reviewObject(row).entryNo))
+      row.status === 'posted' && row.kind === 'expense' && (!row.categoryId || uncategorised.has(row.categoryId))
     )).map(row => ({ type: 'entry' as const, row })),
     ...snapshot.wishlist.filter(row => row.status === 'waiting' && row.checkOn <= today).map(row => ({ type: 'wishlist' as const, row })),
   ];
@@ -46,7 +48,20 @@ export function mergeReviewQueue(snapshot: MoneySnapshot, suggestions: readonly 
     const key = reviewKey(item);
     if ((unique.get(key)?.row.version ?? 0) < item.row.version) unique.set(key, item);
   }
-  return [...unique.values()];
+
+  // Stale records stay available for dismissal. Only a current proposal or
+  // suggestion can stand in for an entry, using the version the queue shows.
+  const merged = [...unique.values()];
+  const proposedEntries = new Set(merged.flatMap(item => item.type === 'proposal' && canApproveProposal(item.row, snapshot)
+    ? proposalEntryNos(item.row) : []));
+  const suggestedEntries = new Set(merged.flatMap(item => item.type === 'suggestion' && item.row.kind === 'category_uncertain'
+    && isCurrentReviewSuggestion(item.row, snapshot) ? [item.row.refId] : []));
+  const entryNumbers = new Map(snapshot.entries.map(row => [row.id, Number(reviewObject(row).entryNo)]));
+  return merged.filter(item => {
+    if (item.type === 'suggestion' && item.row.kind === 'category_uncertain') return !proposedEntries.has(entryNumbers.get(item.row.refId)!);
+    if (item.type === 'entry' && item.row.status === 'posted') return !suggestedEntries.has(item.row.id) && !proposedEntries.has(Number(reviewObject(item.row).entryNo));
+    return true;
+  });
 }
 
 export type ReviewPatch = Record<string, unknown>;
@@ -141,7 +156,7 @@ export function makeReviewChange(item: ReviewQueueItem, snapshot: MoneySnapshot,
   const approve = decision === 'approve';
   switch (item.type) {
     case 'proposal':
-      if (approve && (item.row.snapshotHash !== snapshot.watermark || !(Date.parse(item.row.expiresAt) > Date.now()))) return null;
+      if (approve && !canApproveProposal(item.row, snapshot)) return null;
       if (approve && edits?.proposalPatch) {
         const commands = editedProposalCommands(item.row, reviewObject(edits.proposalPatch), snapshot.mode);
         return commands ? { command: commands[0], followUp: commands.slice(1) } : null;
@@ -154,7 +169,7 @@ export function makeReviewChange(item: ReviewQueueItem, snapshot: MoneySnapshot,
     case 'wishlist': return { command: commandFor(item.row, 'money_wishlist', approve ? 'answer_check' : 'drop', approve ? { answer: 'yes' } : {}) };
     case 'suggestion': {
       const row = item.row;
-      if (approve && row.watermark && row.watermark !== snapshot.watermark) return null;
+      if (approve && !isCurrentReviewSuggestion(row, snapshot)) return null;
       const patch = approve ? edits ?? suggestionPatch(row, snapshot) : {};
       if (!patch) return null;
       const command = commandFor(row, 'money_review_items', approve ? 'accept' : 'dismiss', patch);
