@@ -1,5 +1,6 @@
 // Generate Day/Night/HC CSS and Figma variable interchange from one DTCG source.
 import {readFileSync,writeFileSync} from 'node:fs';
+import {generateV8Tokens} from './generate-v8-tokens.mjs';
 const generate=function generate(document){
  // Each of the eight subject families has a stroke and tile. Keep the source roles and named palette in sync.
  for(const [family,name] of Object.entries(document.subjectPalette.familyAssignments))for(const [mode,theme] of [['day','light'],['night','dark']])for(const [suffix,part] of [['','stroke'],['-subtle','tile']]){
@@ -106,7 +107,7 @@ const generate=function generate(document){
 };
 const source=JSON.parse(readFileSync('src/ui/v7/design-tokens.json','utf8'));
 const result=generate(source);
-const outputs=[['src/ui/v7/tokens.css',result.css],['src/ui/v7/figma-variables.json',result.figma],['src/styles/palette.css',result.palette],['src/styles/colourThemes.ts',result.themes]];
+const outputs=[['src/ui/v7/tokens.css',result.css],['src/ui/v7/figma-variables.json',result.figma],['src/styles/palette.css',result.palette+'\n'+generateV8Tokens(source)],['src/styles/colourThemes.ts',result.themes]];
 if(process.argv.includes('--check')){let bad=false;for(const [path,value] of outputs){if(readFileSync(path,'utf8')!==value){console.error(path+' is out of date');bad=true;}}if(bad)process.exit(1);}else for(const [path,value] of outputs)writeFileSync(path,value);
 
 // Keep the reviewable, standalone token sheet beside the generated CSS and Figma values.

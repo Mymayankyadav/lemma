@@ -101,6 +101,24 @@
 :where(html[data-v7]) [data-connector-address] {font-family:var(--v7-mono);}
 :where(html[data-v7]) .v7-settings .text-title-s {font:600 var(--v7-type-reading)/1.35 var(--v7-sans);}
 
+html[data-v8] .v7-settings :is(.v7-colour-theme, .v7-theme-card) {
+ min-inline-size: 0;
+ border-color: var(--v8-control);
+ overflow-wrap: anywhere;
+}
+
+html[data-v8] .v7-settings :is(.v7-colour-theme, .v7-theme-card)[aria-checked="true"] {
+ border-color: var(--v8-accent);
+}
+
+html[data-v8] .v7-settings :is(.v7-settings-row small, .v7-set-value) {
+ overflow: visible;
+ overflow-wrap: anywhere;
+ white-space: normal;
+}
+
+html[data-v8] .v7-settings .v8-switch { inline-size: 100%; }
+
 /* N220 (Owner report) · explanations behind (i) tips; the Inbox-only kinds as chips. */
 /* The (i) follows the label's last word, even when the label wraps. */
 :where(html[data-v7]) .v7-set-label > .v7-info {margin-inline-start:var(--v7-space-2);}

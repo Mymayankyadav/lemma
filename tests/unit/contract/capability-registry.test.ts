@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {readFileSync,readdirSync} from 'node:fs';
 import {readerCapabilities} from '../../fixtures/reader/capability-registry';
+import {lifeCapabilities,lifeCapabilityExtensions} from '../../fixtures/life/capability-registry';
 
 type Classification='owner-editable'|'command-managed'|'derived'|'credential';
 type ColumnRecord={
@@ -173,14 +174,39 @@ function inventoryDocs():Map<string,Inventory>{
     expect(typeof parsed.columns).toBe('object');
     docs.set(parsed.table,parsed as Inventory);
   }
-  for(const inventory of readerCapabilities){
+  for(const inventory of [...readerCapabilities,...lifeCapabilities]){
     expect(docs.has(inventory.table)).toBe(false);
     expect(inventory.version).toBe(1);
     docs.set(inventory.table,inventory);
   }
+  for(const [table,columns] of Object.entries(lifeCapabilityExtensions)){
+    const inventory=docs.get(table);
+    expect(inventory).toBeDefined();
+    for(const [column,entry] of Object.entries(columns)){
+      expect(inventory!.columns).not.toHaveProperty(column);
+      inventory!.columns[column]=entry;
+    }
+  }
   return docs;
 }
 describe('N40 complete capability registry',()=>{
+  it('documents every Life action field without weakening missing-column or stale-column checks',()=>{
+    const schema=columnsFromMigrations(migrationSources());
+    const inventories=inventoryDocs();
+    const tables=[...lifeCapabilities.map(row=>row.table),...Object.keys(lifeCapabilityExtensions)];
+    const actual=new Map(tables.map(table=>[table,schema.get(table)!]));
+    const classified=new Map(tables.map(table=>[table,inventories.get(table)!]));
+    expect(()=>enforceCoverage(actual,classified)).not.toThrow();
+    expect(inventories.get('life_collections')?.columns.version.classification).toBe('derived');
+    expect(inventories.get('life_saved_change_undo')?.columns.inverse.exportPolicy).toContain('excluded');
+    const withoutAction=new Map(classified);
+    const row=inventories.get('life_row_actions')!;
+    withoutAction.set(row.table,{...row,columns:Object.fromEntries(Object.entries(row.columns).filter(([key])=>key!=='action'))});
+    expect(()=>enforceCoverage(actual,withoutAction)).toThrow('Unclassified column life_row_actions.action');
+    const extraColumn=new Map(classified);
+    extraColumn.set(row.table,{...row,columns:{...row.columns,nonexistent:row.columns.action}});
+    expect(()=>enforceCoverage(actual,extraColumn)).toThrow('Stale/nonexistent column life_row_actions.nonexistent');
+  });
   it('keeps trusted receipt provenance in the v1 owner-table inventory',()=>{
     const receipt=JSON.parse(readFileSync(
       'docs/v6/capability-registry/command_receipts.json','utf8')) as Inventory;
