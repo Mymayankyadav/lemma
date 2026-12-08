@@ -267,16 +267,20 @@
     cursor: pointer;
   }
 
-  .money-cash-day-target:is(:hover, :focus-visible) {
+  .money-cash-day-target:focus-visible {
     background: color-mix(in srgb, var(--v8-accent) 10%, transparent);
+    outline: 2px solid var(--v8-focus);
+    outline-offset: -2px;
   }
 
-  .money-cash-day-target:focus-visible { outline: 2px solid var(--v8-focus); outline-offset: -2px; }
+  @media (hover: hover) {
+    .money-cash-day-target:hover { background: color-mix(in srgb, var(--v8-accent) 10%, transparent); }
+  }
 
   .money-cash-day-table thead {
     position: sticky;
     inset-block-start: 0;
-    z-index: 1;
+    z-index: var(--v7-z-sticky);
     background: var(--v8-card);
   }
 

@@ -11,7 +11,7 @@
   .v8-money-page .v8-app-bar {
     position: sticky;
     top: 0;
-    z-index: 6;
+    z-index: calc(var(--v7-z-sticky) + 2);
     background: var(--v8-page);
   }
   .v8-money-page .v7-card {
@@ -51,20 +51,20 @@
   .v8-money-page .money-task-action {
     position: sticky;
     bottom: var(--dock-safe-area, 96px);
-    z-index: 4;
+    z-index: var(--v7-z-sticky);
     background: var(--v8-page);
     padding-block: 12px;
   }
   .v8-money-page .money-form > button[type='submit'] {
     position: sticky;
     bottom: var(--dock-safe-area, 96px);
-    z-index: 3;
+    z-index: calc(var(--v7-z-sticky) - 1);
     box-shadow: 0 0 0 8px var(--v8-card);
   }
   .v8-money-segments {
     position: sticky;
     top: 56px;
-    z-index: 5;
+    z-index: calc(var(--v7-z-sticky) + 1);
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;

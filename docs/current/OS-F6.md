@@ -36,6 +36,8 @@ Money section segments use route links with `aria-current`. The v8 foundation su
 
 `tests/e2e/v8-foundation.spec.ts` checks masked and revealed amounts in the new Overview figures, Bills summary, Entries day headings and shared row value slots. It also opens the forecast details and checks the selected Invest tab at 320 px and 200% text. All six Money cases and the isolated Life dock retry passed. The focused Money unit rerun passed 88 tests in four files.
 
+Money's sticky bars, tabs and row headings use the foundation stacking tokens. The forecast chart applies hover styling on hover-capable devices and retains visible keyboard focus. The Chromium static style gate passed with the existing limits.
+
 ### Independent self-review
 
 Round 1: fresh reviewer on `e6263887c3bca1e5b2542f04fbec4d48ab913b09` against main `8115552cdbc8ef367f2f76d5ac0287bb293ce59d`. Eight findings: missing proposal evidence; inactive ordinary Edit/fake draft approval; volatile delayed writes; dropped split metadata; reservation impact; recurring week totals; missing Saved payees navigation; lost Entries context when cancelling Log.
