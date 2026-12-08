@@ -135,7 +135,7 @@ html[data-v8] .settings-search {
  min-inline-size:0;
  position:sticky;
  inset-block-start:0;
- z-index:2;
+ z-index:var(--v7-z-sticky);
  border-radius:var(--v8-control-radius);
  background:var(--v8-page);
 }

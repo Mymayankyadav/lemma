@@ -104,6 +104,12 @@ For `codex-C-OS-L56-1`, the first fresh reviewer found two blockers. The search 
 - `V7_GOLDEN=1 npm run e2e -- tests/e2e/settings.spec.ts tests/e2e/look-9b-settings.spec.ts tests/e2e/life-security.spec.ts tests/e2e/life-site-access.spec.ts tests/e2e/life-capture-settings.spec.ts tests/e2e/v7-golden.spec.ts` verified **49** legacy cases across the main run and the targeted hub-scroll rerun. This includes **16** v7 golden captures. The hub-scroll test explicitly selects `-v8Look` and preserves its original assertions.
 - `node tests/mcp/sql/settings-typed.mjs` passed against pinned PGlite. `node contracts/generate.mjs --check` passed. The published scope and merge-conflict checks passed with all 90 paths within scope.
 
+### UI design gate follow-up
+
+The fast gate on `719abe5f` flagged a raw stacking value in the Settings search and an unguarded hover rule on Security links. Settings now uses `--v7-z-sticky`. Security applies the hover background on hover-capable devices and keeps its keyboard focus style. The existing design limits were retained. `npm run audit:ui:gates -- tests/e2e/ui-design-lint.spec.ts --project=chromium --grep 'static style rules$' --workers=1` passed, as did the ratchet comparison against `origin/main` and the build with Playwright flag overrides.
+
+The Chromium follow-up passed **33 cases** on the CSS changes, including all 11 v8 workflows, the canonical alias and legacy hub-scroll tests, and 20 refreshed Settings, search, Security and Connections captures at both viewport sizes in both colour modes. The 220-image capture archive includes those refreshed images.
+
 ### Completion
 
 **Nothing left.** The two ordered approvals and review of the captures against the v8 reference images follow Ready.
