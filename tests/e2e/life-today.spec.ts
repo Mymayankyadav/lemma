@@ -165,7 +165,8 @@ test('Today shows four Life highlights without Money and can hide the card', asy
 
 test('a Beta workspace with no study path still shows the Life card and Morning brief', async ({page}) => {
   await setBetaTesting(page);
-  await page.goto('/lemma/?demo=first-use&flags=v7Shell,v6Shell,life,lifeBriefing#/');
+  // Exercise Life alongside the v7 first-run checklist.
+  await page.goto('/lemma/?demo=first-use&flags=v7Shell,v6Shell,life,lifeBriefing,-v8Look#/');
   await expect(page.getByRole('heading', {name: 'Welcome to Lemma', level: 1})).toBeVisible();
   await expect(page.getByRole('region', {name: 'Life', exact: true}).getByText('Notebook delivery')).toBeVisible();
   await page.getByRole('button', {name: 'Morning brief'}).click();
