@@ -160,16 +160,18 @@ for (const view of ['forecast', 'bills', 'accounts', 'spend', 'invest']) {
     await page.setViewportSize({width: 320, height: 844});
     await openV8Area(page, `/money/${view}`, 'day', `${V8_FLAGS},captureMenu`);
     await page.locator('html').evaluate(node => {node.style.fontSize = '200%';});
-    const slots = '#main-content :is(.money-row-trailing, .money-forecast-level-copy)';
-    const values = page.locator(`${slots} :is(.money-mask, .money-number, .money-grade):visible`);
+    if (view === 'forecast') await page.getByText('Forecast details', {exact: true}).click();
+    const slotSelector = ':is(.money-row-trailing, .money-forecast-level-copy, .v8-list-value, ' +
+      '.money-answer-strip dd, .money-commitment-summary dd, .money-dense-day-heading)';
+    const values = page.locator(`#main-content ${slotSelector} :is(.money-mask, .money-number, .money-grade):visible`);
     const expectValuesFit = async () => {
       expect(await values.count()).toBeGreaterThan(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-      const overflow = await values.evaluateAll(elements => elements.filter(element => {
-        const slot = element.closest('.money-row-trailing, .money-forecast-level-copy')!.getBoundingClientRect();
+      const overflow = await values.evaluateAll((elements, selector) => elements.filter(element => {
+        const slot = element.closest(selector)!.getBoundingClientRect();
         const value = element.getBoundingClientRect();
         return value.left < slot.left - 1 || value.right > slot.right + 1;
-      }).map(element => element.textContent?.trim()));
+      }).map(element => element.textContent?.trim()), slotSelector);
       expect(overflow).toEqual([]);
     };
     await expectValuesFit();

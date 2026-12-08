@@ -30,6 +30,12 @@ All product changes use `v8Look` (default off, enabled by Beta testing in OS-L50
 - `npm run e2e -- tests/e2e/money tests/e2e/os-f6` verified **193 cases across 10 suites** on the production build with the workspace Chromium 156 executable. The parallel run passed 174 cases. The 19 cases that timed out passed with one worker using the same build and test limits. Playwright produced **200 distinct OS-F6 captures**, at 390×844 and 1180×820 in day and night.
 - Android device tests not runnable here (no KVM). The Kite and journal browser suites exercise the native bridge with synthetic fixtures.
 
+### Foundation accessibility follow-up
+
+Money section segments use route links with `aria-current`. The v8 foundation supplies scroll controls and keeps the current link visible when available width or text size changes. The section segments still collapse on downward scrolling.
+
+`tests/e2e/v8-foundation.spec.ts` checks masked and revealed amounts in the new Overview figures, Bills summary, Entries day headings and shared row value slots. It also opens the forecast details and checks the selected Invest tab at 320 px and 200% text. All six Money cases and the isolated Life dock retry passed. The focused Money unit rerun passed 88 tests in four files.
+
 ### Independent self-review
 
 Round 1: fresh reviewer on `e6263887c3bca1e5b2542f04fbec4d48ab913b09` against main `8115552cdbc8ef367f2f76d5ac0287bb293ce59d`. Eight findings: missing proposal evidence; inactive ordinary Edit/fake draft approval; volatile delayed writes; dropped split metadata; reservation impact; recurring week totals; missing Saved payees navigation; lost Entries context when cancelling Log.

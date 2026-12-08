@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { EvidenceGrade } from '../../data/money/contract';
 import { isFlagOn } from '../../flags';
-import { ListRow, Segmented } from '../../ui/v8';
+import { ListRow } from '../../ui/v8';
 import { hiddenAmount, maskMoney, moneyClock, moneyDate, moneyText } from './format';
 import { toast } from '../../ui/Toast';
 import { amountCheckName, amountPasskeyOfferDeclined, amountPasskeySupport, concealAmounts, confirmAmountPasskey, declineAmountPasskeyOffer,
@@ -171,7 +171,6 @@ export function MoneyTabs(props: MoneyTabProps) {
 }
 
 function MoneySegments({ label, links, current }: MoneyTabProps) {
-  const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const previous = useRef(0);
   useEffect(() => {
@@ -184,10 +183,10 @@ function MoneySegments({ label, links, current }: MoneyTabProps) {
     window.addEventListener('scroll', scroll, { passive: true });
     return () => window.removeEventListener('scroll', scroll);
   }, []);
-  return <nav className="v8-money-segments" aria-label={label} data-collapsed={collapsed || undefined}
+  return <nav className="money-tabs v8-segmented v8-money-segments" aria-label={label} data-collapsed={collapsed || undefined}
     onFocusCapture={() => setCollapsed(false)}>
-    <Segmented label={label} value={current} options={links.map(link => ({ value: link.to, label: link.label }))}
-      onChange={to => { setCollapsed(false); void navigate(to); }}/>
+    {links.map(({ to, label: tab }) => <Link key={to} to={to} className="v8-control v8-segment"
+      aria-current={to === current ? 'page' : undefined} onClick={() => setCollapsed(false)}><span>{tab}</span></Link>)}
   </nav>;
 }
 
