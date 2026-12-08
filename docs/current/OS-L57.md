@@ -1,6 +1,6 @@
 ## OS-L57 — Life and mail actions
 
-Task: OS-L57 · Agent: codex-C-OS-L57-5
+Task: OS-L57 · Agent: codex-C-OS-L57-7
 
 PR #2064 was implemented by `chat-739281#q8mz` on the OS-L50 stack. The
 builders merged `main` after OS-L50 #2058 landed at `6af24b095c8f` and
@@ -331,9 +331,54 @@ The previous builder recorded these results before the final continuation fixes.
 - Typecheck, lint, contracts, token generation, kit, the browser build, PWA
   verification, and scope passed. GitHub reported the branch mergeable.
 
+## C-OS-L57-7 rework
+
+- **Snooze.** A short-retention provider result can use the Next week preset.
+  When the default wake would outlive the row, the sheet offers a wake one hour
+  before expiry and shows the actual date and time. The SQL retention limit
+  stays in force. A Chromium regression opens a Dec 7 arXiv result on Dec 8,
+  checks the server request's Dec 14 wake, and undoes it. The SQL fixture also
+  exercises ingestion and the expiry boundary.
+- **Mail.** The Unread filter runs before pagination for Gmail and IMSc. Opening
+  an indexed message records that it was read in Life and removes it from the
+  filtered list without closing the detail. The index explains that each mail
+  provider manages its own read status. Tests cover direct entry, reload and
+  first-party access.
+- **Delivery.** Owners can turn on Add to Today until delivered from the indexed
+  detail. An active follow ends when the indexed delivery records confirmation,
+  the owner turns it off or marks the item Done, or the source expires. Separate
+  mail messages need an existing shared resource identity to confirm the same
+  delivery. The owner-only Today snapshot carries the active follow separately
+  from the ordinary highlight rows.
+- **Web.** The result menu opens Ask Claude with a prompt that asks the owner
+  for the link. A collection reference can be marked Prepared, Read or Unread.
+  A confirmed link open marks the reference Read. Progress stays with its
+  identity through reorder and Undo. The existing MCP collection response
+  retains its original fields.
+- **CI.** Memory Keep Undo refreshes the Saved memories query before restoring
+  the suggestion. The browser case checks each list separately and verifies
+  persistence and restoration. Two Life stacking values use the existing z-index
+  tokens, and the shared design lint passes with the original budgets.
+
+The C-7 Chromium run passed 212 Life and foundation checks, including all 132
+capture cases. The four rework-specific unit files passed 48 tests. The full
+migration Snooze and Today suites passed on PGlite, and the Life data suite
+passed on PostgreSQL 17. All 16 flag-off v7 captures matched `6af24b095c8f`
+pixel for pixel. The static style rules and additive migration check passed.
+
+Independent self-review found that the followed delivery leaked into flag-off
+Today and that the completion check missed common confirmations. The SQL now
+returns the follow separately, and regressions cover retained ordinary rows,
+the flag-aware row selector, shared delivery identity, common confirmations,
+and owner-only access.
+
 ## Completion
 
-Nothing left to implement for OS-L57. Life opens links through the workspace
-link handler. OS-L48 #2056 owns the
-`miniBrowser` flag and the mini-browser surface. On the current base the handler
-uses its existing fallback.
+Life opens links through the workspace handler. OS-L48 #2056 owns the
+`miniBrowser` flag and the mini-browser surface. The handler uses its existing
+fallback on this base.
+
+The remaining live delivery step is to use `lifeTodayRows` in
+`src/features/home/v7/LifeTodayCard.tsx`. The helper picks the followed item
+when `v8Look` is on and preserves the standard rows when it is off. The Today
+renderer needs to be added to OS-L57's Scope before that change can land.

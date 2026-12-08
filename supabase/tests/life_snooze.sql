@@ -67,6 +67,16 @@ select life_test.ok(not exists(select 1 from public.life_activity_triage_v)
   and exists(select 1 from public.life_mail_triage_v where subject = 'Owner seminar mail'
     and external_url = 'https://seminars.lemma.test/reading'),
   'future snooze hides only its v8 row and keeps the legacy index and linked mail');
+select life_test.ok((select unread from public.life_mail_triage_v where subject = 'Owner seminar mail'),
+  'an older indexed mail row is unread in Life until it is opened');
+select life_test.denies($q$update public.life_mail_messages set read_in_life_at = now()$q$);
+select public.life_mark_mail_read('57010000-0000-4000-8000-000000000003');
+select public.life_mark_mail_read('57010000-0000-4000-8000-000000000003');
+select life_test.ok((select not unread from public.life_mail_triage_v where subject = 'Owner seminar mail')
+  and not exists(select 1 from public.life_mail_triage_v where unread)
+  and exists(select 1 from public.life_mail_index_v where subject = 'Owner seminar mail'),
+  'opening mail updates the unread projection while preserving the indexed message');
+select life_test.denies($q$select public.life_mark_mail_read('57010000-0000-4000-8000-000000000004')$q$,'P0002');
 select life_test.ok((select snoozed_until from public.life_next_snooze_v) =
   (select (request->>'until')::timestamptz from life_triage_test where label = 'snooze activity'),
   'owner wake query returns the stored release time');
@@ -97,6 +107,7 @@ select life_test.ok(not exists(select 1 from public.life_row_actions)
 select life_test.denies((select format('select public.life_undo_triage(%L)',result->>'actionNo')
   from life_triage_test where label = 'snooze activity'),'P0002');
 select life_test.claim('owner',true);
+select life_test.denies($q$select public.life_mark_mail_read('57010000-0000-4000-8000-000000000003')$q$);
 select life_test.ok(not exists(select 1 from public.life_mail_triage_v)
   and not exists(select 1 from public.life_row_actions),'OAuth cannot read the first-party feed or state');
 select life_test.ok(not exists(select 1 from public.action_changes where table_name = 'life_row_actions'),
@@ -112,6 +123,7 @@ select life_test.ok(exists(select 1 from public.actions a join life_triage_test 
 begin;
 select life_test.claim('owner');
 set local role service_role;
+select life_test.denies($q$select public.life_mark_mail_read('57010000-0000-4000-8000-000000000003')$q$);
 select life_test.denies('select * from public.life_row_actions');
 select life_test.denies('select * from public.life_calendar_details');
 select life_test.denies($q$select public.life_triage_command('{"operationId":"57010000-0000-4000-8000-000000000015",
@@ -598,10 +610,17 @@ grant select on rotation_ids to authenticated;
 begin;
 set local role authenticated;
 select life_test.claim('owner');
+select life_test.denies(format('select public.life_triage_command(%L)',jsonb_build_object(
+  'operationId',gen_random_uuid(),'kind','activity','action','snooze','id',a.id,
+  'until',to_char((a.expires_at+interval '1 second') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))), '22023')
+  from public.life_activity_triage_v a join rotation_ids using (id)
+  where dedupe_key = 'arxiv:os57-due';
 with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind','activity','action','snooze',
-  'id',(select id from rotation_ids where dedupe_key = 'arxiv:os57-due'),
-  'until',to_char((statement_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) p)
+  'id',a.id,'until',to_char((a.expires_at-interval '1 hour') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) p
+  from public.life_activity_triage_v a join rotation_ids using (id) where dedupe_key = 'arxiv:os57-due')
 insert into life_triage_test select 'rotate due',p,public.life_triage_command(p) from request;
+select life_test.ok((select result->>'status' = 'applied' from life_triage_test where label = 'rotate due'),
+  'the retention-limited wake is accepted for an expiring arXiv result');
 commit;
 
 begin;
@@ -805,6 +824,62 @@ select life_test.ok((select count(*) = 500 from public.life_collection_rows wher
   'capacity refusal does not mutate the collection');
 commit;
 
+-- Reading progress is first-party and follows the reference through slot changes.
+insert into public.life_proposals(user_id,id,kind,title,payload) values
+  (life_test.id('owner'),'57a70000-0000-4000-8000-000000000001','collection','Study references','{"rows":[]}');
+insert into public.life_collections(user_id,id,proposal_id,title,columns) values
+  (life_test.id('owner'),'57a70000-0000-4000-8000-000000000002','57a70000-0000-4000-8000-000000000001',
+    'Study references','[]');
+insert into public.life_collection_rows(user_id,collection_id,position,title,url,data,reference_id) values
+  (life_test.id('owner'),'57a70000-0000-4000-8000-000000000002',1,'Closed sets','https://reading.lemma.test/closed','{}',
+    '57a70000-0000-4000-8000-000000000003'),
+  (life_test.id('owner'),'57a70000-0000-4000-8000-000000000002',7,'Continuity',null,'{}',
+    '57a70000-0000-4000-8000-000000000004');
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(public.life_collection_reference_status('57a70000-0000-4000-8000-000000000002',
+  '57a70000-0000-4000-8000-000000000003','read',true),'the owner can record an opened reference');
+select life_test.ok(public.life_collection_reference_status('57a70000-0000-4000-8000-000000000002',
+  '57a70000-0000-4000-8000-000000000003','prepared',true),'the owner can prepare a reference');
+select life_test.denies($q$update public.life_collection_rows set prepared_at=now()$q$);
+select life_test.claim('owner',true);
+select life_test.denies($q$select public.life_collection_reference_status('57a70000-0000-4000-8000-000000000002',
+  '57a70000-0000-4000-8000-000000000003','prepared',false)$q$);
+select life_test.claim('other');
+select life_test.denies($q$select public.life_collection_reference_status('57a70000-0000-4000-8000-000000000002',
+  '57a70000-0000-4000-8000-000000000003','read',false)$q$,'P0002');
+select life_test.claim('owner');
+select life_test.ok(public.life_collection_change('{"operationId":"57a70000-0000-4000-8000-000000000005",
+  "id":"57a70000-0000-4000-8000-000000000002","version":1,"change":"move","position":1,"toPosition":7}')->>'status'
+    = 'applied','reference status does not advance the structural version');
+select life_test.ok(exists(select 1 from public.life_collection_rows where reference_id = '57a70000-0000-4000-8000-000000000003'
+  and position = 7 and read_at is not null and prepared_at is not null)
+  and exists(select 1 from public.life_collection_rows where reference_id = '57a70000-0000-4000-8000-000000000004'
+  and position = 1 and read_at is null and prepared_at is null),'both reference statuses follow the moved row');
+select life_test.ok(public.life_collection_change('{"operationId":"57a70000-0000-4000-8000-000000000006",
+  "id":"57a70000-0000-4000-8000-000000000002","version":2,"change":"remove","position":7}')->>'status'
+    = 'applied','the owner can remove a prepared reference');
+select life_test.ok(public.life_undo_saved_change('57a70000-0000-4000-8000-000000000006'),'the owner can restore it');
+select life_test.ok(exists(select 1 from public.life_collection_rows where reference_id = '57a70000-0000-4000-8000-000000000003'
+  and position = 7 and read_at is not null and prepared_at is not null),'Undo restores the same reference with its progress');
+commit;
+
+begin;
+select life_test.claim('owner');
+set local role service_role;
+select life_test.denies($q$select public.life_collection_reference_status('57a70000-0000-4000-8000-000000000002',
+  '57a70000-0000-4000-8000-000000000003','read',false)$q$);
+commit;
+
+with result as (
+  select lemma_life.mcp_get(life_test.id('owner'),
+    '{"handle":"collection:57a70000-0000-4000-8000-000000000002","part":"body"}',now())#>'{value,item,rows,1}' as row
+)
+select life_test.ok(row->>'title' = 'Closed sets' and not (row ?| array['reference_id','read_at','prepared_at']),
+  'Life MCP returns the existing collection fields without exposing owner progress') from result;
+
 -- PostgreSQL counts Unicode code points. A title edit must not trim or shorten
 -- an existing body at the valid boundary, including its surrounding spaces.
 insert into public.memories(user_id,id,title,body,updated_at) values
@@ -827,6 +902,105 @@ select life_test.ok(exists(select 1 from public.life_memory_index_v where id = '
   and title = 'Unicode notes' and body = '  🙂'||repeat('a',7999)||'  '),
   'Unicode Undo restores the exact original memory');
 commit;
+
+-- Following a delivery changes the existing Today card under owner scope.
+select life_test.ok(lemma_life.delivery_complete('Notebook delivered',null)
+  and lemma_life.delivery_complete('Notebook parcel','Your Amazon package has been delivered.')
+  and lemma_life.delivery_complete(null,'Your parcel has been delivered and is ready for pickup.'),
+  'plain confirmation, a carrier name and a pickup detail all end a delivery');
+select life_test.ok(not lemma_life.delivery_complete('Will the parcel be delivered today?',null)
+  and not lemma_life.delivery_complete('Notebook parcel','Your parcel will be delivered by Friday.')
+  and not lemma_life.delivery_complete(null,'Your package was not delivered today.')
+  and not lemma_life.delivery_complete('Notebook to be delivered today',null),
+  'an estimate, negative status or question is not confirmed delivery');
+insert into public.life_activity_items(user_id,id,dedupe_key,kind,title,summary,occurred_at,expires_at) values
+  (life_test.id('owner'),'57140000-0000-4000-8000-000000000001','today-newer-delivery','delivery','Newer ordinary delivery',
+    'On the way',statement_timestamp(),statement_timestamp()+interval '14 days'),
+  (life_test.id('owner'),'57140000-0000-4000-8000-000000000002','today-older-delivery','order','Older followed delivery',
+    'On the way',statement_timestamp()-interval '10 days',statement_timestamp()+interval '14 days'),
+  (life_test.id('owner'),'57140000-0000-4000-8000-000000000005','today-delivery-mail','mail','Notebook parcel',
+    'On the way',statement_timestamp(),statement_timestamp()+interval '14 days');
+insert into public.life_mail_messages(user_id,id,message_key,dedupe_key,subject,snippet,expires_at) values
+  (life_test.id('owner'),'57140000-0000-4000-8000-000000000003','today-delivery-mail','today-delivery-mail',
+    'Notebook parcel','Your parcel will be delivered by Friday.',statement_timestamp()+interval '14 days'),
+  (life_test.id('owner'),'57140000-0000-4000-8000-000000000004','today-not-delivery','today-not-delivery',
+    'Mail delivery subsystem','Undelivered mail',statement_timestamp()+interval '14 days');
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(public.life_workspace_home(false,false) #>> '{life,rows,0,title}' = 'Newer ordinary delivery',
+  'Today uses its ordinary highlight before an explicit selection');
+select life_test.ok(public.life_today_delivery_pin('mail','57140000-0000-4000-8000-000000000003') is false,
+  'a delivery promise is an eligible unselected delivery');
+select life_test.denies($q$select public.life_set_today_delivery_pin('mail','57140000-0000-4000-8000-000000000004',true)$q$,'22023');
+select life_test.ok(public.life_set_today_delivery_pin('mail','57140000-0000-4000-8000-000000000003',true)
+  and public.life_set_today_delivery_pin('mail','57140000-0000-4000-8000-000000000003',true),
+  'switching on twice records the same selection');
+select life_test.ok(public.life_workspace_home(false,false) #>> '{life,rows,0,title}' = 'Newer ordinary delivery'
+  and public.life_workspace_home(false,false) #>> '{life,followed_delivery,id}' = '57140000-0000-4000-8000-000000000005'
+  and public.life_workspace_home(false,false) #>> '{life,followed_delivery,title}' = 'Notebook parcel'
+  and public.life_workspace_home(false,false) #>> '{life,followed_delivery,detail}' = 'Following delivery',
+  'Today includes the selected mail without replacing the legacy rows or projecting the snippet');
+select life_test.denies($q$select count(*) from public.life_today_delivery_pins$q$);
+select life_test.denies($q$update public.life_today_delivery_pins set followed_at = statement_timestamp()$q$);
+select life_test.claim('other');
+select life_test.ok(public.life_today_delivery_pin('mail','57140000-0000-4000-8000-000000000003') is null,
+  'another owner cannot read the selection');
+select life_test.denies($q$select public.life_set_today_delivery_pin('mail','57140000-0000-4000-8000-000000000003',true)$q$,'22023');
+select life_test.claim('owner',true);
+select life_test.ok(public.life_today_delivery_pin('mail','57140000-0000-4000-8000-000000000003') is null,
+  'OAuth cannot read a first-party selection');
+select life_test.denies($q$select public.life_set_today_delivery_pin('mail','57140000-0000-4000-8000-000000000003',false)$q$);
+select life_test.claim('owner');
+select life_test.ok(not public.life_set_today_delivery_pin('mail','57140000-0000-4000-8000-000000000003',false),
+  'switching off removes the selection');
+select life_test.ok(public.life_workspace_home(false,false) #>> '{life,followed_delivery,title}' is null,
+  'switching off removes the optional highlight');
+select life_test.ok(public.life_set_today_delivery_pin('mail','57140000-0000-4000-8000-000000000003',true),
+  'the owner can follow the delivery again');
+commit;
+begin;
+set local role service_role;
+select life_test.claim('owner');
+select life_test.ok(lemma_life.home_card() -> 'followed_delivery' is null,
+  'a service session projecting the ordinary card does not expose an owner follow');
+select life_test.denies($q$select public.life_set_today_delivery_pin('mail','57140000-0000-4000-8000-000000000003',false)$q$);
+commit;
+update public.life_activity_items set summary = 'Notebook delivered.' where id = '57140000-0000-4000-8000-000000000005';
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(public.life_workspace_home(false,false) #>> '{life,followed_delivery,title}' is null,
+  'an explicitly confirmed related activity ends the selected mail delivery');
+commit;
+delete from public.life_activity_items where id = '57140000-0000-4000-8000-000000000005';
+update public.life_mail_messages set snippet = 'Your Amazon package has been delivered and is ready for pickup.'
+  where id = '57140000-0000-4000-8000-000000000003';
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(public.life_today_delivery_pin('mail','57140000-0000-4000-8000-000000000003') is null
+  and public.life_workspace_home(false,false) #>> '{life,followed_delivery,title}' is null,
+  'explicit provider completion stops the Today highlight');
+select life_test.ok(public.life_set_today_delivery_pin('activity','57140000-0000-4000-8000-000000000002',true),
+  'a retained activity can be followed outside the ordinary Today window');
+select life_test.ok(public.life_workspace_home(false,false) #>> '{life,followed_delivery,title}' = 'Older followed delivery',
+  'Today uses the retained activity while it is still valid');
+commit;
+update public.life_activity_items set expires_at = statement_timestamp()-interval '1 second'
+  where id = '57140000-0000-4000-8000-000000000002';
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(public.life_today_delivery_pin('activity','57140000-0000-4000-8000-000000000002') is null
+  and public.life_workspace_home(false,false) #>> '{life,followed_delivery,title}' is null,
+  'expiry stops the selection without postponing the source retention deadline');
+commit;
+delete from public.life_activity_items where id = '57140000-0000-4000-8000-000000000002';
+delete from public.life_mail_messages where id = '57140000-0000-4000-8000-000000000003';
+select life_test.ok(not exists(select 1 from public.life_today_delivery_pins where target_id in
+  ('57140000-0000-4000-8000-000000000002','57140000-0000-4000-8000-000000000003')),
+  'source deletion cascades to both selection kinds');
 
 -- An account purge with an active sync lease is cleanup, never rotation. It
 -- must erase triage without recreating private journal entries during the sweep.

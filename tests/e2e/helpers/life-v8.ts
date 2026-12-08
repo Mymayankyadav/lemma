@@ -1,4 +1,4 @@
-import {expect, type Page} from '@playwright/test';
+import {expect, type Locator, type Page} from '@playwright/test';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './live-tutor';
 
 export const LIFE_V8_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,life,lifeBriefing,osNav,browserLinks,-captureMenu';
@@ -25,8 +25,8 @@ export async function openLifeV8(page: Page, path = '/life/mail', mode: 'day' | 
   await page.evaluate(() => document.fonts.ready);
 }
 
-export function lifeRow(page: Page, title: string) {
-  return page.locator('.v8-list-row').filter({has: page.getByRole('button', {name: `Actions for ${title}`, exact: true})});
+export function lifeRow(page: Page, title: string, within: Page | Locator = page) {
+  return within.locator('.v8-list-row').filter({has: page.getByRole('button', {name: `Actions for ${title}`, exact: true})});
 }
 
 export async function openLifeMenu(page: Page, title: string) {
@@ -34,8 +34,8 @@ export async function openLifeMenu(page: Page, title: string) {
   return page.getByRole('menu');
 }
 
-export async function swipeLifeRow(page: Page, title: string, direction: 'left' | 'right') {
-  const target = lifeRow(page, title).locator('.v8-list-main');
+export async function swipeLifeRow(page: Page, title: string, direction: 'left' | 'right', within: Page | Locator = page) {
+  const target = lifeRow(page, title, within).locator('.v8-list-main');
   await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
   expect(box).not.toBeNull();
@@ -88,7 +88,8 @@ export async function seedLifeCollection(page: Page) {
     localStorage.setItem('lemma.example.life-collections.v1', JSON.stringify([{
       id: 'demo-reading-collection', title: 'Analysis reading list', rows: [
         {position: 1, title: 'Sequences and limits', url: 'https://arxiv.org/abs/2601.00001', note: 'Course reading'},
-        {position: 2, title: 'Compactness notes', url: 'https://www.imsc.res.in/notes', note: 'Seminar preparation'},
+        {position: 2, title: 'Compactness notes', url: 'https://www.imsc.res.in/notes', note: 'Seminar preparation',
+          prepared_at: '2026-12-07T09:00:00Z'},
       ],
     }]));
   });

@@ -247,6 +247,12 @@ html[data-v8] .life-collection-row {
   min-inline-size: 0;
 }
 
+html[data-v8] .life-collection-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v7-space-1);
+}
+
 html[data-v8] .life-collection-drag {
   touch-action: none;
   cursor: grab;
@@ -260,7 +266,7 @@ html[data-v8] .life-v8-rows [data-reorder-target] {
 
 html[data-v8] .life-collection-start {
   position: sticky;
-  z-index: 1;
+  z-index: calc(var(--v7-z-base) + 1);
   inset-block-end: var(--dock-safe-area, 96px);
   display: flex;
   justify-content: center;

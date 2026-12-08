@@ -1,10 +1,13 @@
 import {useEffect, useRef} from 'react';
 import {useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryKey} from '@tanstack/react-query';
+import {authGeneration} from '../../data/authBoundary';
 import {
   getLifeMail, getLifeReviewQueue, LIFE_PAGE_SIZE, listActivity, listMail, listNeedsReview, type ActivityGroup, type ActivityItem,
   type LifeReviewQueue, type MailFilter, type MailMessage,
 } from '../../data/life/feed';
+import {markLifeMailRead} from '../../data/life/mailRead';
 import {nextLifeSnooze} from '../../data/life/rowActions';
+import {getDemoProfile, getMode} from '../../data/mode';
 import {listMemoryProposals} from './memory/memories';
 import {listLifeInbox} from './web/collections';
 
@@ -64,6 +67,26 @@ export function useLifeMailMessage(demo: boolean, id: string) {
       .flatMap(([, data]) => visibleLifeRows(data)).find(row => row.id === id),
     initialDataUpdatedAt: 0,
   });
+}
+
+export async function markLifeMailOpened(client: QueryClient, demo: boolean, id: string) {
+  const generation = authGeneration(), profile = getDemoProfile();
+  const sameAccount = () => demo ? getMode() === 'demo' && getDemoProfile() === profile
+    : getMode() === 'live' && authGeneration() === generation;
+  await markLifeMailRead(demo, id);
+  if (!sameAccount()) return;
+  const list = mailKey(demo), detail = [...detailKey(demo), id] as const;
+  await Promise.all([client.cancelQueries({queryKey: list}), client.cancelQueries({queryKey: detail})]);
+  if (!sameAccount()) return;
+  for (const [key, cache] of client.getQueriesData<InfiniteData<MailMessage[]>>({queryKey: list})) {
+    if (!cache?.pages.some(page => page.some(row => row.id === id && row.unread))) continue;
+    const pages = key[2] === 'Unread'
+      ? cache.pages.map(page => page.filter(row => row.id !== id))
+      : cache.pages.map(page => page.map(row => row.id === id ? {...row, unread: false} : row));
+    client.setQueryData(key, {...cache, pages});
+  }
+  client.setQueryData<MailMessage | null>(detail, row => row?.unread ? {...row, unread: false} : row);
+  await client.invalidateQueries({queryKey: list});
 }
 
 export function useLifeNeedsReview(demo: boolean) {

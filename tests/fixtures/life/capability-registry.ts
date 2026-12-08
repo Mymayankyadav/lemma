@@ -23,6 +23,10 @@ const columns = {
     derived: ['user_id', 'revision', 'memory_version', 'collection_version', 'expires_at', 'undone_at'],
     'command-managed': ['operation_id', 'resource', 'item_id', 'action', 'inverse'],
   },
+  life_today_delivery_pins: {
+    derived: ['user_id', 'activity_id', 'message_id', 'followed_at'],
+    'command-managed': ['target_kind', 'target_id'],
+  },
 } as const;
 
 const policies: Record<keyof typeof columns, Policy> = {
@@ -56,6 +60,12 @@ const policies: Record<keyof typeof columns, Policy> = {
     exportPolicy: 'Private inverse payloads are excluded from browser reads and exports; ordinary receipts contain only an operation ID.',
     deletionPolicy: 'Inverse is cleared on Undo. Rows expire after 15 minutes and the one-minute cleanup job purges them; owner deletion cascades.',
   },
+  life_today_delivery_pins: {
+    appPath: 'src/data/life/todayDelivery.ts: first-party delivery follow/unfollow RPCs and owner Today snapshot.',
+    mcpPath: 'First-party only. No direct browser or MCP table access.',
+    exportPolicy: 'Retained as a transient selection in Today. No separate export projection.',
+    deletionPolicy: 'Owner account deletion, deletion of the activity or indexed mail, and explicit unfollow remove the selection.',
+  },
 };
 
 export const lifeCapabilities = Object.entries(columns).map(([table, groups]) => ({
@@ -65,7 +75,24 @@ export const lifeCapabilities = Object.entries(columns).map(([table, groups]) =>
     fields.map(field => [field, {classification: classification as LifeColumnKind, ...policies[table as keyof typeof columns]}]))),
 }));
 
+const collectionReferenceProgress = {
+  classification: 'command-managed' as LifeColumnKind,
+  appPath: 'src/features/life/web/collections.ts: first-party reference status changes through life_collection_reference_status.',
+  mcpPath: 'Private first-party progress is excluded from Life MCP collection rows.',
+  exportPolicy: 'Excluded from the declared collection CSV columns.',
+  deletionPolicy: 'Removed with the reference. Collection removal Undo restores its progress.',
+};
+
 export const lifeCapabilityExtensions = {
+  life_mail_messages: {
+    read_in_life_at: {
+      classification: 'command-managed' as LifeColumnKind,
+      appPath: 'src/data/life/mailRead.ts: first-party mark-read RPC records opening an indexed message in Life.',
+      mcpPath: 'First-party owner read only through the Life mail index. MCP input and output omit this field.',
+      exportPolicy: 'Mail open state is part of the retained first-party mail index and is excluded from MCP projections.',
+      deletionPolicy: 'Removes the flag with the indexed message on owner deletion, source rotation or expiration.',
+    },
+  },
   life_collections: {
     version: {
       classification: 'derived' as LifeColumnKind,
@@ -74,5 +101,14 @@ export const lifeCapabilityExtensions = {
       exportPolicy: 'Internal concurrency metadata is excluded from the collection CSV, which exports declared columns and reference order.',
       deletionPolicy: 'Removed with its collection; Undo advances the revision so older changes cannot overwrite later edits.',
     },
+  },
+  life_collection_rows: {
+    reference_id: {
+      ...collectionReferenceProgress,
+      classification: 'derived' as LifeColumnKind,
+      appPath: 'Database-assigned identity for first-party progress and guarded Reference changes, independent of order.',
+    },
+    read_at: collectionReferenceProgress,
+    prepared_at: collectionReferenceProgress,
   },
 };

@@ -155,14 +155,44 @@ create view public.life_activity_triage_v with (security_invoker = true) as
     and (r.action is null or (r.action = 'snooze' and r.snoozed_until <= statement_timestamp()));
 grant select on public.life_activity_triage_v to authenticated;
 
+-- Life records whether the owner opened the indexed message here. The source
+-- mailbox stays read-only and its read state is independent.
+alter table public.life_mail_messages add column read_in_life_at timestamptz;
+
+create function public.life_mark_mail_read(p_message_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare owner_id uuid := lemma_life.first_party_owner();
+begin
+  if owner_id is null or pg_catalog.current_setting('role',true) is distinct from 'authenticated' then
+    raise exception 'First-party Life owner required' using errcode = '42501';
+  end if;
+  update public.life_mail_messages m set read_in_life_at = statement_timestamp()
+    where (m.user_id,m.id) = (owner_id,p_message_id) and m.expires_at > statement_timestamp()
+      and m.read_in_life_at is null;
+  if not found and not exists (select 1 from public.life_mail_messages m
+    where (m.user_id,m.id) = (owner_id,p_message_id) and m.expires_at > statement_timestamp()) then
+    raise exception 'Indexed message unavailable' using errcode = 'P0002';
+  end if;
+end
+$$;
+revoke all on function public.life_mark_mail_read(uuid) from public,anon,authenticated,service_role;
+grant execute on function public.life_mark_mail_read(uuid) to authenticated;
+
+create function lemma_life.classify_triage_mail(p_activity_kind text,p_subject text,p_snippet text)
+returns text language sql immutable set search_path = '' as $$
+  select case when p_activity_kind in ('seminar','deadline','order','delivery') then p_activity_kind
+    when concat_ws(' ',p_subject,p_snippet) ~* '\m(delivery|delivered|parcel|shipment)\M'
+      and concat_ws(' ',p_subject,p_snippet) !~* '(delivery status notification|mail delivery subsystem|undelivered mail)'
+      then 'delivery' else coalesce(p_activity_kind,'mail') end
+$$;
+revoke all on function lemma_life.classify_triage_mail(text,text,text) from public,anon,authenticated,service_role;
+grant execute on function lemma_life.classify_triage_mail(text,text,text) to authenticated;
+
 create view public.life_mail_triage_v with (security_invoker = true) as
   select m.id,m.subject,m.snippet,mm.sender,m.received_at,m.expires_at,coalesce(mm.important,false) as important,
-    s.label as source_label,s.kind as source_kind,
+    s.label as source_label,s.kind as source_kind,m.read_in_life_at is null as unread,
     concat_ws(' ',m.subject,m.snippet,mm.sender,s.label) as search_text,
-    case when a.kind in ('seminar','deadline','order','delivery') then a.kind
-      when concat_ws(' ',m.subject,m.snippet) ~* '\m(delivery|delivered|parcel|shipment)\M'
-        and concat_ws(' ',m.subject,m.snippet) !~* '(delivery status notification|mail delivery subsystem|undelivered mail)'
-        then 'delivery' else coalesce(a.kind,'mail') end as mail_kind,
+    lemma_life.classify_triage_mail(a.kind,m.subject,m.snippet) as mail_kind,
     a.id as activity_id,a.kind as activity_kind,a.title as activity_title,a.summary as activity_summary,a.occurred_at as activity_at,
     am.external_url,am.schedule_precision,am.schedule_date,r.snoozed_until
   from public.life_mail_messages m
@@ -669,6 +699,77 @@ $$;
 revoke all on function public.life_memory_change(jsonb) from public, anon, authenticated, service_role;
 grant execute on function public.life_memory_change(jsonb) to authenticated;
 
+alter table public.life_collection_rows
+  add column reference_id uuid not null default gen_random_uuid(),
+  add column read_at timestamptz,
+  add column prepared_at timestamptz;
+create unique index life_collection_rows_reference on public.life_collection_rows(user_id,collection_id,reference_id);
+
+create function public.life_collection_reference_status(p_collection uuid, p_reference uuid, p_status text, p_value boolean)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.first_party_owner();
+begin
+  if owner_id is null or pg_catalog.current_setting('role',true) is distinct from 'authenticated' then
+    raise exception 'First-party Life owner required' using errcode = '42501';
+  end if;
+  if p_collection is null or p_reference is null or p_value is null or p_status is null
+    or p_status not in ('read','prepared') then
+    raise exception 'Invalid reference status' using errcode = '22023';
+  end if;
+
+  -- Reorder holds this same lock while replacing the position slots.
+  perform 1 from public.life_collections c where (c.user_id,c.id) = (owner_id,p_collection) for update;
+  if not found then raise exception 'Collection not found' using errcode = 'P0002'; end if;
+  perform pg_catalog.set_config('lemma.source','app',true);
+  perform pg_catalog.set_config('lemma.tool','life_collection_reference_status',true);
+  perform pg_catalog.set_config('lemma.summary','Updated Life reference status',true);
+  update public.life_collection_rows r set
+    read_at = case when p_status <> 'read' then r.read_at
+      when p_value then coalesce(r.read_at,statement_timestamp()) else null end,
+    prepared_at = case when p_status <> 'prepared' then r.prepared_at
+      when p_value then coalesce(r.prepared_at,statement_timestamp()) else null end
+    where (r.user_id,r.collection_id,r.reference_id) = (owner_id,p_collection,p_reference);
+  if not found then raise exception 'Reference not found' using errcode = 'P0002'; end if;
+  return true;
+end
+$$;
+revoke all on function public.life_collection_reference_status(uuid, uuid, text, boolean) from public, anon, authenticated, service_role;
+grant execute on function public.life_collection_reference_status(uuid, uuid, text, boolean) to authenticated;
+
+-- Keep private reading progress out of the existing collection response.
+create or replace function lemma_life.mcp_get(p_owner uuid,p_args jsonb,p_at timestamptz)
+returns jsonb language plpgsql stable set search_path = '' as $$
+declare
+  item jsonb;
+  item_body text;
+  item_id uuid;
+  item_kind text := pg_catalog.split_part(p_args->>'handle',':',1);
+  id_text text := pg_catalog.split_part(p_args->>'handle',':',2);
+begin
+  if not pg_catalog.pg_input_is_valid(id_text,'uuid') then return '{"code":"refused"}'::jsonb; end if;
+  item_id := id_text::uuid;
+  select to_jsonb(i) - 'id' - 'search_text' || pg_catalog.jsonb_build_object('handle',i.kind || ':' || i.id),i.search_text
+    into item,item_body
+    from lemma_life.mcp_items(p_owner,p_at) i where (i.id,i.kind) = (item_id,item_kind);
+  if item is null then return '{"code":"refused"}'::jsonb; end if;
+  if p_args->>'part' = 'body' then
+    if item_kind = 'mail' then return '{"code":"needs_phone"}'::jsonb; end if;
+    if item_kind in ('activity','page','memory','capture') and item_body is not null then
+      item := item || pg_catalog.jsonb_build_object('body',item_body);
+    elsif item_kind = 'collection' then
+      item := item || pg_catalog.jsonb_build_object('rows',coalesce((
+        select jsonb_agg(to_jsonb(r) - 'user_id' - 'collection_id' order by r.position)
+        from (select user_id,collection_id,position,title,url,note,data,number_text from public.life_collection_rows
+          where (user_id,collection_id) = (p_owner,item_id)
+            and not lemma_life.mcp_sensitive_text(concat_ws(' ',title,url,note,data::text,number_text::text))
+          order by position limit 20) r),'[]'::jsonb));
+    end if;
+  end if;
+  return pg_catalog.jsonb_build_object('value',pg_catalog.jsonb_build_object('item',item,'untrusted',true));
+end
+$$;
+
 -- The caller holds the owner collection lock. Rotate only the existing slots
 -- in the chosen span and preserve each typed JSON cell in PostgreSQL.
 create function lemma_life.move_collection_row(p_owner uuid, p_collection uuid, p_from integer, p_to integer)
@@ -683,15 +784,16 @@ begin
   with removed as (
     delete from public.life_collection_rows r where (r.user_id,r.collection_id) = (p_owner,p_collection)
       and r.position between least(p_from,p_to) and greatest(p_from,p_to)
-      returning r.position,r.title,r.url,r.note,r.data
+      returning r.position,r.title,r.url,r.note,r.data,r.reference_id,r.read_at,r.prepared_at
   ) select pg_catalog.jsonb_agg(removed) into moved from removed;
-  insert into public.life_collection_rows(user_id,collection_id,position,title,url,note,data)
+  insert into public.life_collection_rows(user_id,collection_id,position,title,url,note,data,reference_id,read_at,prepared_at)
     select p_owner,p_collection,
       case when r.position = p_from then p_to
         when p_from < p_to then lag(r.position) over (order by r.position)
         else lead(r.position) over (order by r.position) end,
-      r.title,r.url,r.note,r.data
-    from pg_catalog.jsonb_to_recordset(moved) r(position integer,title text,url text,note text,data jsonb);
+      r.title,r.url,r.note,r.data,r.reference_id,r.read_at,r.prepared_at
+    from pg_catalog.jsonb_to_recordset(moved) r(position integer,title text,url text,note text,data jsonb,
+      reference_id uuid,read_at timestamptz,prepared_at timestamptz);
 end
 $$;
 revoke all on function lemma_life.move_collection_row(uuid, uuid, integer, integer) from public, anon, authenticated, service_role;
@@ -780,7 +882,8 @@ begin
     inverse := pg_catalog.jsonb_build_object('position',destination,'toPosition',affected);
   else
     delete from public.life_collection_rows r where (r.user_id,r.collection_id,r.position) = (owner_id,target_id,affected)
-      returning pg_catalog.jsonb_build_object('position',r.position,'title',r.title,'url',r.url,'note',r.note,'data',r.data) into inverse;
+      returning pg_catalog.jsonb_build_object('position',r.position,'title',r.title,'url',r.url,'note',r.note,'data',r.data,
+        'referenceId',r.reference_id,'readAt',r.read_at,'preparedAt',r.prepared_at) into inverse;
     if not found then raise exception 'Collection reference changed' using errcode = '40001'; end if;
   end if;
   update public.life_collections c set version = saved_version + 1 where (c.user_id,c.id) = (owner_id,target_id);
@@ -845,8 +948,9 @@ begin
     elsif saved.action = 'move' then
       perform lemma_life.move_collection_row(owner_id,saved.item_id,(prior->>'position')::integer,(prior->>'toPosition')::integer);
     else
-      insert into public.life_collection_rows(user_id,collection_id,position,title,url,note,data)
-        values(owner_id,saved.item_id,(prior->>'position')::integer,prior->>'title',prior->>'url',prior->>'note',prior->'data');
+      insert into public.life_collection_rows(user_id,collection_id,position,title,url,note,data,reference_id,read_at,prepared_at)
+        values(owner_id,saved.item_id,(prior->>'position')::integer,prior->>'title',prior->>'url',prior->>'note',prior->'data',
+          coalesce((prior->>'referenceId')::uuid,gen_random_uuid()),(prior->>'readAt')::timestamptz,(prior->>'preparedAt')::timestamptz);
     end if;
     update public.life_collections c set version = collection_version + 1 where (c.user_id,c.id) = (owner_id,saved.item_id);
   end if;
@@ -857,3 +961,163 @@ end
 $$;
 revoke all on function public.life_undo_saved_change(uuid) from public, anon, authenticated, service_role;
 grant execute on function public.life_undo_saved_change(uuid) to authenticated;
+
+-- Selections follow the indexed resource's lifecycle and carry no provider data.
+create table public.life_today_delivery_pins (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  target_kind text not null check (target_kind in ('activity','mail')),
+  target_id uuid not null,
+  activity_id uuid generated always as (case when target_kind = 'activity' then target_id end) stored,
+  message_id uuid generated always as (case when target_kind = 'mail' then target_id end) stored,
+  followed_at timestamptz not null default statement_timestamp(),
+  primary key (user_id,target_kind,target_id),
+  foreign key (user_id,activity_id) references public.life_activity_items(user_id,id) on delete cascade,
+  foreign key (user_id,message_id) references public.life_mail_messages(user_id,id) on delete cascade
+);
+alter table public.life_today_delivery_pins enable row level security;
+revoke all on table public.life_today_delivery_pins from public,anon,authenticated,service_role;
+
+-- Accept explicit completion in the stored index, not promised delivery dates.
+create function lemma_life.delivery_complete(p_title text,p_summary text)
+returns boolean language sql immutable set search_path = '' as $$
+  select exists(select 1 from (values(p_title),(p_summary)) as lines(content)
+    cross join lateral pg_catalog.regexp_split_to_table(lines.content,'(?<=[.!?·])[[:space:]]+') as sentence(content)
+    where sentence.content ~* '\mdelivered(?:[.!·,:]|[[:space:]]*$|[[:space:]]+(?:to|at|on|today|yesterday|and)\M)'
+      and sentence.content !~* '\m(?:will|would|should|could|can|cannot|may|might|must|not|never|if|when|until|once|before|after|expected|estimated|scheduled|due|unable|failed|being|to[[:space:]]+be)\M.*\mdelivered\M'
+      and sentence.content !~ '\?[[:space:]]*$')
+$$;
+revoke all on function lemma_life.delivery_complete(text,text) from public,anon,authenticated,service_role;
+
+-- Explicit owner predicates also fence calls from definer functions. The
+-- pending Snooze/Done state applies to the selected row, as it does in Life.
+create function lemma_life.today_delivery_candidate(p_owner uuid,p_kind text,p_id uuid)
+returns table(id uuid,title text,occurred_at timestamptz)
+language sql stable set search_path = '' as $$
+  select item.id,item.title,item.occurred_at
+  from (
+    select a.id,a.title,a.occurred_at
+    from public.life_activity_items a
+    where p_kind = 'activity' and (a.user_id,a.id) = (p_owner,p_id)
+      and a.kind in ('delivery','order') and not a.dismissed and a.expires_at > statement_timestamp()
+      and not lemma_life.delivery_complete(a.title,a.summary)
+    union all
+    select coalesce(a.id,m.id),m.subject,m.received_at
+    from public.life_mail_messages m
+    left join public.life_activity_items a on (a.user_id,a.dedupe_key) = (m.user_id,m.dedupe_key)
+      and a.expires_at > statement_timestamp()
+    where p_kind = 'mail' and (m.user_id,m.id) = (p_owner,p_id) and m.expires_at > statement_timestamp()
+      and lemma_life.classify_triage_mail(a.kind,m.subject,m.snippet) in ('delivery','order')
+      and not lemma_life.delivery_complete(m.subject,m.snippet)
+      and not lemma_life.delivery_complete(a.title,a.summary)
+  ) item
+  where not exists (select 1 from public.life_row_actions r
+    where (r.user_id,r.target_kind,r.target_id) = (p_owner,p_kind,p_id)
+      and (r.action in ('done','dismiss') or r.snoozed_until > statement_timestamp()))
+$$;
+revoke all on function lemma_life.today_delivery_candidate(uuid,text,uuid) from public,anon,authenticated,service_role;
+
+create function public.life_today_delivery_pin(p_kind text,p_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  with owner_scope as (select lemma_life.first_party_owner() as id
+    where pg_catalog.current_setting('role',true) = 'authenticated')
+  select exists(select 1 from public.life_today_delivery_pins p
+    where (p.user_id,p.target_kind,p.target_id) = (o.id,p_kind,p_id))
+  from owner_scope o
+  where exists(select 1 from lemma_life.today_delivery_candidate(o.id,p_kind,p_id))
+$$;
+revoke all on function public.life_today_delivery_pin(text,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.life_today_delivery_pin(text,uuid) to authenticated;
+
+create function public.life_set_today_delivery_pin(p_kind text,p_id uuid,p_enabled boolean)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.first_party_owner();
+begin
+  if owner_id is null or pg_catalog.current_setting('role',true) is distinct from 'authenticated' then
+    raise exception 'First-party Life owner required' using errcode = '42501';
+  end if;
+  if p_kind is null or p_kind not in ('activity','mail') or p_id is null or p_enabled is null then
+    raise exception 'Invalid Today delivery selection' using errcode = '22023';
+  end if;
+  if p_enabled then
+    if not exists(select 1 from lemma_life.today_delivery_candidate(owner_id,p_kind,p_id)) then
+      raise exception 'Delivery is no longer available' using errcode = '22023';
+    end if;
+    insert into public.life_today_delivery_pins(user_id,target_kind,target_id) values(owner_id,p_kind,p_id)
+      on conflict(user_id,target_kind,target_id) do nothing;
+  else
+    delete from public.life_today_delivery_pins where (user_id,target_kind,target_id) = (owner_id,p_kind,p_id);
+  end if;
+  return p_enabled;
+end
+$$;
+revoke all on function public.life_set_today_delivery_pin(text,uuid,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.life_set_today_delivery_pin(text,uuid,boolean) to authenticated;
+
+-- Supply the most recent active selection separately from the legacy rows.
+create or replace function lemma_life.home_card()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.first_party_owner();
+  owner_zone text;
+  today date;
+  rows jsonb;
+  followed_delivery jsonb;
+begin
+  if owner_id is null then return null; end if;
+  owner_zone := coalesce((select time_zone from public.settings where user_id = owner_id), 'UTC');
+  today := (statement_timestamp() at time zone owner_zone)::date;
+  if pg_catalog.current_setting('role',true) = 'authenticated' then
+    select jsonb_build_object('id',item.id,'kind','delivery','title',item.title,'detail','Following delivery',
+      'at',item.occurred_at,'minutes',null,'schedule_precision',null,'schedule_date',null,'measured_on',null)
+      into followed_delivery
+      from public.life_today_delivery_pins p
+      cross join lateral lemma_life.today_delivery_candidate(owner_id,p.target_kind,p.target_id) item
+      where p.user_id = owner_id
+      order by p.followed_at desc,p.target_kind,p.target_id limit 1;
+  end if;
+  with candidates as (
+    (select 1 as priority,'delivery' as kind,a.id,a.title,a.summary,a.occurred_at,null::integer as minutes,null::text as precision,null::date as schedule_date,null::date as measured_on
+      from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
+        and a.kind in ('delivery','order') and a.expires_at > statement_timestamp()
+        and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp() + interval '7 days'
+      order by a.occurred_at desc,a.id limit 1)
+    union all
+    (select 2,a.kind,a.id,a.title,a.summary,a.occurred_at,null::integer,meta.schedule_precision,meta.schedule_date,null::date
+      from public.life_activity_items a left join lemma_life.sync_activity_metadata meta
+        on (meta.user_id,meta.activity_id)=(a.user_id,a.id)
+      where a.user_id = owner_id and not a.dismissed
+        and a.kind in ('seminar','deadline') and meta.schedule_precision is distinct from 'unknown'
+        and a.expires_at > statement_timestamp()
+        and case when meta.schedule_date is not null then meta.schedule_date between today and today + 7
+          else a.occurred_at >= case when meta.schedule_precision = 'date'
+            then today::timestamp at time zone owner_zone else statement_timestamp() end
+          and a.occurred_at <= statement_timestamp() + interval '7 days' end
+      order by case when meta.schedule_date is not null then
+        (meta.schedule_date + case when a.kind = 'deadline' then time '23:59' else time '09:00' end) at time zone owner_zone
+        else a.occurred_at end,a.id limit 1)
+    union all
+    (select 3,'mail',a.id,a.title,''::text,a.occurred_at,null::integer,null::text,null::date,null::date
+      from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
+        and a.kind = 'mail' and a.expires_at > statement_timestamp()
+        and not exists (select from public.life_mail_messages m join lemma_life.sync_mail_metadata meta
+          on (meta.user_id,meta.message_id)=(m.user_id,m.id)
+          where (m.user_id,m.dedupe_key)=(a.user_id,a.dedupe_key) and not meta.important)
+        and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp()
+      order by a.occurred_at desc,a.id limit 1)
+    union all
+    (select 4,'sleep',null::uuid,case when h.day = today - 1 then 'Last night’s sleep' else 'Sleep' end,
+      '',null::timestamptz,h.sleep_minutes,null::text,null::date,h.day
+      from public.life_health_daily h where h.user_id = owner_id and h.day between today - 7 and today - 1
+        and h.sleep_minutes is not null order by h.day desc limit 1)
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id',coalesce(id::text,'sleep'),'kind',kind,'title',title,
+    'detail',summary,'at',occurred_at,'minutes',minutes,'schedule_precision',precision,'schedule_date',schedule_date,
+    'measured_on',measured_on) order by priority),'[]'::jsonb)
+    into rows from candidates;
+  if followed_delivery is not null then
+    return jsonb_build_object('rows',rows,'followed_delivery',followed_delivery);
+  end if;
+  return jsonb_build_object('rows',rows);
+end
+$$;

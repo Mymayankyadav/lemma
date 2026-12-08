@@ -1,10 +1,11 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {BookOpen, ExternalLink, FolderPlus, Globe, GitFork, Play, Trash2} from 'lucide-react';
+import {BookOpen, ExternalLink, FolderPlus, Globe, GitFork, Play, Sparkles, Trash2} from 'lucide-react';
 import {useEffect, useRef, useState, type PointerEvent} from 'react';
 import {Link} from 'react-router';
 import {liveClient} from '../../../data/live/client';
 import {getDemoProfile, getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
+import {chatLink} from '../../../lib/chat';
 import {formatShortDate} from '../../../lib/format';
 import {Button} from '../../../ui/v7/components';
 import {Banner, ListRow, Sheet, Skeleton, useUndo} from '../../../ui/v8';
@@ -62,6 +63,10 @@ function WebResultRow({result, disabled, add, remove}: {
           row.current?.querySelector<HTMLButtonElement>('.life-workspace-link')?.click();
         }},
         {label: 'Add to collection', icon: <FolderPlus/>, disabled, onClick: add},
+        {label: 'Ask Claude', icon: <Sparkles/>, disabled, onClick: () => {
+          window.open(chatLink('claude', 'Help me decide how to use a web result in my study. Ask me for the link first.'),
+            '_blank', 'noopener,noreferrer');
+        }},
         {label: 'Remove', icon: <Trash2/>, disabled, destructive: true, onClick: remove},
       ]}/>
   </li>;
