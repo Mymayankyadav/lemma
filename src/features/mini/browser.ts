@@ -4,7 +4,7 @@ import {readDeviceSession, subscribeDeviceSession} from '../../data/deviceSessio
 import {getDemoProfile, getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {
-  browserPeek, browserPeekAvailable, browserPeekContext, openBrowser, resolveBrowserPeekAvailable,
+  browserPeek, browserPeekAvailable, browserPeekContext, canObserveBrowserPeekState, openBrowser, resolveBrowserPeekAvailable,
   subscribeBrowserPeekContextReady, subscribeBrowserPeekState, useBrowserPeekAvailable, type BrowserOpenResult, type BrowserPeekContextResult,
 } from '../../platform/browser';
 import type {BrowserPeekOptions, BrowserPeekState} from '../../platform/bridge';
@@ -53,7 +53,7 @@ function disposePeek() {
 }
 
 function keepPeekWhileVisible() {
-  if (!peekObservers.size && (!peek || !miniBrowserAvailable())) disposePeek();
+  if (!peekObservers.size && (!peek || !isFlagOn('miniBrowser') || !canObserveBrowserPeekState())) disposePeek();
 }
 
 function updatePeek(state: BrowserPeekState | null) {
@@ -66,7 +66,7 @@ function connectPeek() {
   const session = browserSession();
   if (peekSession === session) return;
   disposePeek();
-  if (!miniBrowserAvailable()) return;
+  if (!isFlagOn('miniBrowser') || !canObserveBrowserPeekState()) return;
   peekSession = session;
   const stopSession = subscribeSession(() => {
     if (session === browserSession()) return;
@@ -74,12 +74,17 @@ function connectPeek() {
     if (peekObservers.size) connectPeek();
   });
   const stopBridge = subscribeBrowserPeekState(state => {
-    if (peekSession !== session || session !== browserSession() || !miniBrowserAvailable()) return;
+    if (peekSession !== session || session !== browserSession() || !isFlagOn('miniBrowser')) return;
     updatePeek(state?.mode === 'full' ? null : state);
     keepPeekWhileVisible();
   });
   disconnectPeek = () => { stopSession(); stopBridge(); };
 }
+
+// Native replays metadata once on document load. Start observing as soon as this
+// feature loads, before a lazy shell commits or asynchronous discovery finishes.
+// activePeek exposes the session-bound buffer only after capability succeeds.
+if (typeof window !== 'undefined') connectPeek();
 
 function observePeek(notify: () => void) {
   peekObservers.add(notify);
@@ -97,7 +102,8 @@ function activePeek(): BrowserPeekState | null {
 
 export function useBrowserPeekState(): BrowserPeekState | null {
   const available = useMiniBrowserAvailable();
-  return useSyncExternalStore(available ? observePeek : noSubscribe, available ? activePeek : noSnapshot, noSnapshot);
+  const observe = isFlagOn('miniBrowser') && canObserveBrowserPeekState();
+  return useSyncExternalStore(observe ? observePeek : noSubscribe, available ? activePeek : noSnapshot, noSnapshot);
 }
 
 /** Read the selected text only after the owner asks to review context from the current tab. */

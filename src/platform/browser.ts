@@ -1,6 +1,8 @@
 import {useSyncExternalStore} from 'react';
 import type {BrowserPeekContext, BrowserPeekContextReady, BrowserPeekOptions, BrowserPeekSetOptions, BrowserPeekState, NativeBrowserActionResult} from './bridge';
-import {browserPeekCapabilitySnapshot, platformPort, subscribeBrowserPeekCapability} from './port';
+import {browserPeekCapabilitySnapshot, canObserveBrowserPeekState, platformPort, subscribeBrowserPeekCapability} from './port';
+
+export {canObserveBrowserPeekState} from './port';
 
 function lifeSupports(method: 'browserOpen' | 'browserSettingsOpen'): boolean {
   try {
@@ -80,7 +82,7 @@ export function subscribeBrowserPeekContextReady(accept: (event: BrowserPeekCont
 }
 
 export function subscribeBrowserPeekState(accept: (state: BrowserPeekState | null) => void): () => void {
-  if (!browserPeekAvailable()) return () => {};
+  if (!canObserveBrowserPeekState()) return () => {};
   try {
     const listener = platformPort.life.addListener('browserPeekState', accept);
     return () => {

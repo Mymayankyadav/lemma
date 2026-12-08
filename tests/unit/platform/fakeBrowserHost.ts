@@ -8,7 +8,7 @@ export function fakeBrowserHost(options: {methods?: string[]; platform?: string;
   if (advertised.includes('browserPeek') && !advertised.includes('lifeCapabilities')) advertised.push('lifeCapabilities');
   const headers = [{name: 'LemmaLife', methods: advertised.map(name =>
     name === 'addListener' || name === 'removeListener' ? {name} : {name, rtype: 'promise'})}];
-  const capabilities = vi.fn(async () => ({ok: true, bridgeVersion: 4, enabled: true,
+  const capabilities = vi.fn(async (): Promise<unknown> => ({ok: true, bridgeVersion: 4, enabled: true,
     capabilities: {miniBrowser: {available: options.miniEnabled ?? true, permission: 'not-needed'}}}));
   const nativePromise = vi.fn(async (_plugin: string, method: string, _options: unknown): Promise<unknown> => {
     if (method === 'browserPeek') return {ok: true, shown: true, tabId: 'tab-1'};

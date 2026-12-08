@@ -3,7 +3,8 @@ import {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import fixtures from '../../fixtures/mini-browser/a24-contract.json';
-import {platformPort} from '../../../src/platform/port';
+import {browserPeekCapabilitySnapshot, platformPort} from '../../../src/platform/port';
+import {publishAuth} from '../../../src/data/authBoundary';
 import {subscribeBrowserPeekState} from '../../../src/platform/browser';
 import {TutorBrowserContext} from '../../../src/features/tutor/TutorBrowserContext';
 import {MiniBrowserPrompt} from '../../../src/features/mini/MiniBrowserPrompt';
@@ -33,6 +34,7 @@ it.each(fixtures.capabilities)('honors the published native resource state: $nam
   const original = capacitor.nativePromise;
   const capabilities = vi.fn(async () => fixture.result);
   capacitor.nativePromise = (plugin, method, options) => method === 'lifeCapabilities' ? capabilities() : original(plugin, method, options);
+  expect(await platformPort.life.supports('browserPeek')).toBe(false);
   expect(await platformPort.life.supports('browserPeek')).toBe(false);
   expect(capabilities).toHaveBeenCalledTimes(1);
   expect(bridge.nativePromise).not.toHaveBeenCalled();
@@ -91,6 +93,35 @@ it('treats a failed capability handshake as unavailable and preserves the legacy
   bridge.capabilities.mockRejectedValueOnce(new Error('native capability unavailable'));
   await expect(openMiniBrowser({url: paper.url!, from: 'reader'})).resolves.toBe('opened');
   expect(bridge.nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserOpen', {url: paper.url});
+});
+
+it.each(['sign_in_required', 'state_changed'])('retries %s on the next activation without retrying on render', async error => {
+  const bridge = fakeBrowserHost();
+  bridge.capabilities.mockResolvedValueOnce({ok: false, error});
+  expect(await platformPort.life.supports('browserPeek')).toBe(false);
+  for (let render = 0; render < 3; render++) expect(browserPeekCapabilitySnapshot()).toBe(false);
+  await Promise.resolve();
+  expect(bridge.capabilities).toHaveBeenCalledTimes(1);
+  expect(await platformPort.life.supports('browserPeek')).toBe(true);
+  expect(browserPeekCapabilitySnapshot()).toBe(true);
+  expect(bridge.capabilities).toHaveBeenCalledTimes(2);
+});
+
+it.each(['ready', 'disabled', 'owner-changed'])('buffers a one-shot restored state until discovery is %s', async outcome => {
+  const bridge = fakeBrowserHost();
+  let finish!: (reply: unknown) => void;
+  bridge.capabilities.mockReturnValueOnce(new Promise(resolve => {finish = resolve;}));
+  const add = vi.fn(() => true);
+  await act(async () => root.render(<TutorBrowserContext draft="Existing draft" limit={5000} disabled={false} onAdd={add}/>));
+  await act(async () => emit('browserPeekState', paper));
+  expect(host.textContent).not.toContain('Send page to tutor');
+  expect(bridge.nativePromise).not.toHaveBeenCalled();
+  if (outcome === 'owner-changed') await act(async () => publishAuth({id: 'different-fixture-owner'}));
+  await act(async () => finish({ok: true, bridgeVersion: 4, enabled: true,
+    capabilities: {miniBrowser: {available: outcome !== 'disabled', permission: 'not-needed'}}}));
+  expect(host.textContent?.includes('Send page to tutor')).toBe(outcome === 'ready');
+  expect(bridge.nativePromise).not.toHaveBeenCalled();
+  expect(add).not.toHaveBeenCalled();
 });
 
 it('preserves A24’s shown-false/null-tab reply without inventing a tab', async () => {

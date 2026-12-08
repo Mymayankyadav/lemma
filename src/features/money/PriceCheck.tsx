@@ -21,11 +21,15 @@ type Mode = MoneySnapshot['mode'];
 function lookupItemName(name: string) {
   // Match Money capture's amount spelling, including alternatives left in a
   // purchase title after its first price was moved to the separate price field.
-  const amount = '-?\\d[\\d,]*(?:\\.\\d+)?(?:\\s*(?:lakh|lac|crore|cr|k|l)\\b)?';
+  const amount = '[+−–-]?\\s*\\d[\\d,]*(?:\\.\\d+)?(?:\\s*(?:lakh|lac|crore|cr|k|l)\\b)?';
   const item = name.split(' · ', 1)[0].normalize('NFKC').replace(/[०-९]/g, digit => String(digit.charCodeAt(0) - 0x0966));
-  const withoutPrices = item.replace(new RegExp('\\b(?:or|for|at|paid|spent|cost)\\s+(?:(?:₹|rs\\.?|inr)\\s*)?' + amount + '(?![\\d.,])', 'gi'), '')
+  // Mask complete currency ranges first, before a prefix-only pass could leave
+  // their upper amount behind. Capture may already have removed the lower end.
+  const withoutPrices = maskMoney(item)
+    .replace(new RegExp(hiddenAmount + '(?:\\s*(?:lakh|lac|crore|cr|k|l)\\b)?(?:\\s*[−–-]\\s*' + amount + ')?', 'gi'), '')
+    .replace(new RegExp('\\b(?:or|for|at|paid|spent|cost)\\s+(?:(?:₹|rs\\.?|inr)\\s*)?' + amount + '(?![\\d.,])', 'gi'), '')
     .replace(new RegExp('(?:₹|\\b(?:rs\\.?|inr))\\s*' + amount + '(?![\\d.,])', 'gi'), '');
-  return maskMoney(withoutPrices).replaceAll(hiddenAmount, '').replace(/\s+/g, ' ').trim();
+  return withoutPrices.replace(/\b(?:or|for|at|paid|spent|cost)\s*$/i, '').replace(/\s+/g, ' ').trim();
 }
 
 export function priceCheckAvailable() {
