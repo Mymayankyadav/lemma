@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {FileText} from 'lucide-react';
+import {isFlagOn} from '../../../flags';
 import {Link,useSearchParams} from 'react-router';
 import {createLazyModule} from '../../../app/lazyModule';
 import LazyOverlay from '../../../app/v7/LazyOverlay';
@@ -20,6 +21,10 @@ export default function SourcesV7({projectId,sources,focusSourceId}: {projectId:
   const [selected,setSelected]=useState<string|null>(null);
   const [manageSource,setManageSource]=useState<string|null>();
   const [readerDirty,setReaderDirty]=useState(false);
+  const [search,setSearch]=useState('');
+  const searchable=isFlagOn('v8Look')&&sources.length>10;
+  const term=searchable?search.trim().toLocaleLowerCase():'';
+  const visible=sources.filter(item=>!term||[item.title,item.short,item.filename].some(value=>value?.toLocaleLowerCase().includes(term)));
   const source=sources.find(item=>item.id===(focusSourceId??selected));
   const followsUrl=!!source&&source.id===focusSourceId;
   const historyEntry=followsUrl&&typeof window!=='undefined'&&window.history.state?.idx>0;
@@ -34,7 +39,9 @@ export default function SourcesV7({projectId,sources,focusSourceId}: {projectId:
   return <>
     {!sources.length?<EmptyMoment title="No sources yet" action={{label:'Add source',onClick:()=>setManageSource(null)}}/>:
       <section aria-label="Sources" className="v7-path-source-list">
-        <ul>{sources.map(item=>{
+        {searchable&&<input type="search" className="v7-field v8-list-search" aria-label="Search sources" placeholder="Search sources"
+          value={search} onChange={event=>setSearch(event.currentTarget.value)}/>}
+        {visible.length?<ul>{visible.map(item=>{
           const summary=stats.data?.find(row=>row.sourceId===item.id);
           const progress=summary&&item.pageCount!=null?`${summary.transcribed} of ${item.pageCount} pages transcribed`
             :summary&&summary.transcribed>0?`${summary.transcribed} pages transcribed`
@@ -50,7 +57,7 @@ export default function SourcesV7({projectId,sources,focusSourceId}: {projectId:
               {status}<Link className="v7-button v7-ghost v7-small min-h-11" to={libraryBookHref(item.id)} aria-label={'Read '+item.title}>Read</Link>
             </div>:status}
           </li>;
-        })}</ul>
+        })}</ul>:<EmptyMoment title="No matching sources" action={{label:'Clear search',onClick:()=>setSearch('')}}/>}
         <Button small onClick={()=>setManageSource(null)}>Manage sources</Button>
       </section>}
     {source&&<Sheet key={source.id} open title={source.title} focusTitle historyEntry={historyEntry} dirty={readerDirty} onClose={closeReader}>

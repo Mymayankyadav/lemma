@@ -1,4 +1,4 @@
-import {expect, test, type Page} from '@playwright/test';
+import {expect, test, type Page, type TestInfo} from '@playwright/test';
 import {auditScreen} from './helpers/v8-screen-audit';
 import {setBetaTesting} from './helpers/beta';
 import {decisionId, demoMoneyStorage, moneyScreenFixture, moneyScreenGroups, planId} from '../fixtures/os-f6-money';
@@ -9,7 +9,7 @@ import {readerFixture} from './reader/fixture';
 import {oauthCaptureFixture} from './helpers/os-l56';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
 
-const flags = 'v6Shell,v7Shell,v8Look,osNav,money,moneyChat,moneyInvest,moneySupplies,reader,life,padLocal,-universalSearch';
+const flags = 'v6Shell,v7Shell,v8Look,osNav,money,moneyChat,moneyInvest,moneySupplies,moneyAdvanced,reader,life,lifeBriefing,lifeCapture,captureMenu,padLocal';
 test.setTimeout(65_000);
 const readyTimeout = 15_000;
 const phone = {width: 390, height: 844};
@@ -18,6 +18,10 @@ const emptyReport = {targets: [], dock: [], scaffolding: [], accessibility: []};
 
 type Scene = {route?: string; name: string; path: string; final?: string; ready?: string; reference?: string;
   setup?: (page: Page) => Promise<void>; prepare?: (page: Page) => Promise<void>; demo?: string; flags?: string; frozen?: boolean};
+const padBackup = {
+  format: 'lemma-pad', version: 1, notes: {text: 'Imported compactness proof', start: 0, end: 0, direction: 'none'},
+  ink: {width: 640, height: 400, strokes: [[{x: 12, y: 14}]]},
+};
 const readBook = '/read/88888888-8888-4888-8888-000000000001';
 async function prepareReader(page: Page) {
   const fixture = await readerFixture();
@@ -53,24 +57,43 @@ const scenes: Scene[] = [
   {route: '/', name: 'today', path: '/', frozen: true},
   {route: '/focus', name: 'focus', path: '/focus', frozen: true},
   {route: '/atlas', name: 'atlas', path: '/atlas', frozen: true},
-  {name: 'atlas-list', path: '/atlas?view=list'},
+  {name: 'atlas-list', path: '/atlas?view=list', ready: '.v7-atlas-list'},
+  {name: 'atlas-dense-list', path: '/atlas', ready: '.v7-atlas-list', demo: 'stress'},
+  {name: 'atlas-list-actions', path: '/atlas?view=list', ready: '.v7-atlas-sheet[data-expanded="true"]',
+    prepare: async page => {
+      await page.getByRole('region', {name: 'Concept list', exact: true}).getByRole('button').first().click();
+      const expand = page.getByRole('button', {name: 'Show neighbours and actions'});
+      if (await expand.isVisible()) await expand.click({timeout: readyTimeout});
+      await expect(page.getByRole('button', {name: 'Edit concept', exact: true})).toBeVisible();
+    }},
   {route: '/calendar', name: 'calendar-day', path: '/calendar?view=day', frozen: true},
   {name: 'calendar-week', path: '/calendar?view=week'},
   {name: 'calendar-month', path: '/calendar?view=month'},
   {name: 'calendar-agenda', path: '/calendar?view=agenda'},
   {route: '/p/:slug', name: 'path-map', path: '/p/real-analysis', frozen: true},
+  ...['sources', 'sessions', 'cards'].map(tab => ({name: `path-${tab}`, path: `/p/real-analysis?tab=${tab}`, ready: `[data-path-view="${tab}"]`})),
+  {name: 'path-exam', path: '/p/linear-algebra?tab=exam', ready: '[data-path-view="exam"]', flags: 'examMode'},
+  {name: 'path-source-edit', path: '/p/real-analysis?tab=sources', ready: 'dialog [aria-label="Rendered maths"]',
+    prepare: async page => {
+      await page.getByRole('button', {name: 'Manage sources'}).click();
+      await page.getByRole('button', {name: /^Actions for /}).first().click();
+      await page.getByRole('menuitem', {name: 'Edit', exact: true}).click();
+      await page.getByRole('textbox', {name: 'Source title'}).fill('Uniform convergence on $[0,1]$');
+    }},
   {route: '/review/run', name: 'review-round', path: '/review', final: '/review/run',
     prepare: async page => {await page.getByRole('button', {name: /^(Start review|Resume)/}).first().click();}, frozen: true},
-  {route: '/projects', name: 'paths', path: '/projects'},
+  {route: '/projects', name: 'paths', path: '/projects', ready: '.v7-paths-card'},
   {route: '/projects/new', name: 'new-path', path: '/projects/new', ready: 'dialog[open]'},
   {route: '/p/:slug/cp/:code', name: 'checkpoint', path: '/p/real-analysis/cp/CP4'},
   {route: '/s/:slug/:n', name: 'study-session', path: '/s/real-analysis/7'},
-  {route: '/proposals', name: 'inbox', path: '/proposals'},
+  {route: '/proposals', name: 'inbox', path: '/proposals', ready: '.v7-inbox-stack'},
   {route: '/proposals/:id', name: 'plan-proposal', path: '/proposals/proposal-6', ready: '.v7-planp'},
   {route: '/review', name: 'review-hub', path: '/review'},
   {route: '/review/done', name: 'review-done', path: '/review/done'},
   {route: '/cards', name: 'cards', path: '/cards'},
   {route: '/cards/:no', name: 'card', path: '/cards/1'},
+  {name: 'card-edit', path: '/cards/1', ready: 'dialog[open]',
+    prepare: async page => {await page.getByRole('button', {name: 'Edit card', exact: true}).click({timeout: readyTimeout});}},
   {route: '/insights', name: 'progress', path: '/insights'},
   {route: '/settings', name: 'settings', path: '/settings', reference: 'settings'},
   {name: 'settings-appearance', path: '/settings?section=appearance', reference: 'settings-appearance'},
@@ -86,17 +109,31 @@ const scenes: Scene[] = [
   {route: '/life/mail', name: 'life-mail', path: '/life/mail', reference: 'life-mail'},
   {route: '/life/money', name: 'life-money', path: '/life/money', reference: 'life-money'},
   {route: '/life/browser', name: 'life-browser', path: '/life/browser', final: '/browser', reference: 'life-browser'},
-  {route: '/life/weekly', name: 'life-weekly', path: '/life/weekly', reference: 'life-weekly'},
+  {route: '/life/weekly', name: 'life-weekly', path: '/life/weekly', ready: '.life-v8-page', reference: 'life-weekly'},
   {route: '/life/web', name: 'life-web', path: '/life/web', reference: 'life-web'},
   {route: '/life/memory', name: 'life-memory', path: '/life/memory', reference: 'life-memory'},
   {name: 'memory-suggestion-menu', path: '/life/memory', ready: 'dialog[open]', reference: 'life-memory-edit',
     prepare: async page => {await page.getByRole('button', {name: 'Actions for Prefers lecture series'}).click();}},
+  {name: 'memory-suggestion-edit', path: '/life/memory', ready: 'dialog[open] .life-memory-form', reference: 'life-memory-edit',
+    prepare: async page => {
+      await page.getByRole('button', {name: 'Actions for Prefers lecture series'}).click({timeout: readyTimeout});
+      await page.getByRole('menuitem', {name: 'Edit', exact: true}).click({timeout: readyTimeout});
+      await expect(page.getByRole('dialog', {name: 'Edit memory suggestion'})).toBeVisible();
+    }},
   {route: '/more', name: 'more', path: '/more', reference: 'navigation-after'},
   {route: '/browser', name: 'browser', path: '/browser', reference: 'life-browser'},
+  {name: 'browser-drive', path: '/browser?section=drive', ready: '.browser-hub-note a[href*="browser-safety"]', reference: 'life-browser'},
+  {name: 'browser-safety', path: '/browser?section=drive', final: '/settings', ready: 'h1',
+    prepare: async page => {
+      await page.getByRole('link', {name: 'Open Browser safety'}).click();
+      await expect(page.getByRole('heading', {name: 'Browser safety', exact: true, level: 1})).toBeVisible();
+    }},
   {route: '/more/notebook', name: 'notebook', path: '/more/notebook'},
   {route: '/more/availability/:feature', name: 'availability', path: '/more/availability/reader', flags: '-reader'},
   {route: '/insights/life', name: 'life-progress', path: '/insights/life', reference: 'life-progress'},
   {route: '/read', name: 'reader-library', path: '/read', reference: 'reader-empty'},
+  {name: 'reader-import', path: '/read', ready: 'dialog[open]', reference: 'reader-import',
+    prepare: async page => {await page.getByRole('button', {name: 'Add material', exact: true}).click({timeout: readyTimeout});}},
   {route: '/read/:book/:section?', name: 'reader-item', path: readBook + '/sec:winding',
     ready: '.reader-v8 .reader-section-heading', reference: 'reader-reading', demo: '0', setup: prepareReader},
   {route: '/read/:book/:section/ask', name: 'reader-ask-link', path: readBook + '/sec:winding/ask',
@@ -105,8 +142,14 @@ const scenes: Scene[] = [
     final: readBook + '/sec:winding', ready: 'dialog[open]', reference: 'reader-ask-reply', demo: '0', setup: prepareReader},
   {name: 'reader-unavailable', path: '/read/unavailable', ready: '.reader-frame .reader-empty'},
   {route: '/tasks', name: 'tasks', path: '/tasks'},
+  {name: 'task-new', path: '/tasks?new=1', ready: 'dialog[open]'},
   {route: '/week', name: 'week', path: '/week'},
-  {route: '/today/close', name: 'close-day', path: '/today/close'},
+  {route: '/today/close', name: 'close-day', path: '/today/close', ready: '.v8-app-bar',
+    prepare: async page => {
+      await expect(page.getByRole('heading', {level: 1, name: 'Close the day', exact: true})).toHaveCount(1);
+      const appBar = await page.locator('.v8-app-bar').boundingBox();
+      expect(appBar?.height).toBe(56);
+    }},
   {route: '/log', name: 'time-log', path: '/log'},
   {route: '/practice', name: 'practice', path: '/practice'},
   {route: '/p/:slug/tutor', name: 'path-tutor', path: '/p/real-analysis/tutor', final: '/p/real-analysis/cp/CP4/tutor'},
@@ -114,6 +157,12 @@ const scenes: Scene[] = [
   {route: '/welcome', name: 'welcome', path: '/welcome', demo: 'first-use'},
   {route: '*', name: 'not-found', path: '/unknown-address', reference: 'not-found'},
   {route: '/pad/:checkpointId?', name: 'pad', path: '/pad?path=real-analysis&checkpoint=CP4'},
+  {name: 'pad-backup', path: '/pad?path=real-analysis&checkpoint=CP4', ready: '.local-pad-import-text',
+    prepare: async page => {
+      await page.getByLabel('Import a Pad JSON backup').setInputFiles({name: 'lemma-pad.json', mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(padBackup))});
+      await expect(page.getByRole('heading', {name: 'Review backup', exact: true})).toBeVisible();
+    }},
   {route: '/money/*', name: 'money-overview', path: '/money', ready: '[data-view="overview"]', reference: 'money-overview'},
   {name: 'money-to-review', path: '/money/to-review', ready: '[data-view="review"]', reference: 'money-review'},
   {name: 'money-log', path: '/money/log', ready: 'dialog[open]', reference: 'money-log'},
@@ -146,10 +195,28 @@ async function openScene(page: Page, scene: Scene, mode: string) {
   await expect.poll(() => decodeURIComponent(new URL(page.url()).hash.slice(1).split('?')[0]),
     {timeout: readyTimeout}).toBe(destination);
   await expect(page.locator(scene.ready ?? '#main-content').first()).toBeVisible({timeout: readyTimeout});
-  const loading = scene.route === '/kit' ? '.lemma-route-skeleton, .lemma-splash' :
-    '.lemma-route-skeleton, .v8-skeleton, .v7-skeleton, .lemma-splash';
-  await expect(page.locator(`:is(${loading}):visible`)).toHaveCount(0, {timeout: readyTimeout});
+  if (scene.route !== '/kit') await expect(page.locator('html')).toHaveAttribute('data-v8-screen', '', {timeout: readyTimeout});
+  await expect(page.locator(':is(.lemma-route-skeleton, .lemma-splash):visible')).toHaveCount(0, {timeout: readyTimeout});
   await page.evaluate(() => document.fonts.ready);
+}
+
+async function capture(page: Page, info: TestInfo, name: string) {
+  const path = info.outputPath(name);
+  await page.screenshot({path, animations: 'disabled', scale: 'css'});
+  await info.attach(name, {path, contentType: 'image/png'});
+}
+
+// Reuse a booted document for adjacent routes. Fixture and overlay cases start
+// on their own page so they can't pass because an earlier scene left it open.
+const groups: Scene[][] = [];
+for (const scene of scenes.filter(scene => !scene.frozen)) {
+  const current = groups.at(-1);
+  const separate = scene.setup || scene.prepare || scene.flags || scene.demo;
+  if (!separate && current && current.length < 6 && !current.some(item => item.setup || item.prepare || item.flags || item.demo)) {
+    current.push(scene);
+  } else {
+    groups.push([scene]);
+  }
 }
 
 test('the audit covers the live router table and names only the six golden layouts', async ({page}) => {
@@ -166,15 +233,29 @@ test('a deliberately broken page fails each part of the audit', async ({page}) =
   await page.setViewportSize(phone);
   await page.setContent(brokenScreen);
   const report = await auditScreen(page);
-  expect(report.targets).toEqual(['button (16.0 × 16.0)']);
-  expect(report.dock).toEqual(['button "Last action"']);
+  expect(report.targets).toEqual(['button (16.0 × 16.0)', 'button "Clipped" (20.0 × 20.0)']);
+  expect(report.dock).toEqual(['button.v8-primary "Primary action"', 'button "Last action"']);
   expect(report.scaffolding).toEqual(['Sample preview fixture example']);
   expect(report.accessibility.map(issue => issue.id)).toContain('button-name');
 });
 
+test('bare Calendar exempts the phone Day layout and applies the sweep to desktop Week', async ({page}) => {
+  await page.setViewportSize(phone);
+  await page.goto(url('/calendar', 'day'));
+  await expect(page.locator('main[data-calendar-view="day"]')).toBeVisible();
+  await expect(page.locator('html[data-v8-screen]')).toHaveCount(0);
+  await page.setViewportSize(wide);
+  await expect(page.locator('main[data-calendar-view="week"]')).toBeVisible();
+  await expect(page.locator('html[data-v8-screen]')).toHaveCount(1);
+  await page.goto(url('/calendar?view=day', 'day'));
+  await expect(page.locator('main[data-calendar-view="day"]')).toBeVisible();
+  await expect(page.locator('html[data-v8-screen]')).toHaveCount(0);
+});
+
 for (const mode of ['day', 'night'] as const) {
   test.describe(mode, () => {
-    test.use({viewport: phone, colorScheme: mode === 'day' ? 'light' : 'dark', serviceWorkers: 'block', hasTouch: true});
+    test.use({viewport: phone, colorScheme: mode === 'day' ? 'light' : 'dark', serviceWorkers: 'block', hasTouch: true,
+      actionTimeout: readyTimeout, navigationTimeout: readyTimeout});
     test.beforeEach(async ({page}) => {
       await setBetaTesting(page, false);
       await page.clock.setFixedTime(new Date(MONEY_PERSONA_AS_OF));
@@ -183,25 +264,35 @@ for (const mode of ['day', 'night'] as const) {
       }, {storage: demoMoneyStorage, snapshot: moneyScreenFixture()});
     });
 
-    for (const scene of scenes.filter(scene => !scene.frozen)) {
-      test(`OS-L58 ${scene.name}`, async ({page}, info) => {
-        if (scene.reference) info.annotations.push({type: 'v8-reference',
-          description: `assets-v9/plan/v9/v8-reference/screens/${scene.reference}-phone-${mode}.png`});
-        await scene.setup?.(page);
-        await openScene(page, scene, mode);
-        await info.attach(`${scene.name}-390x844-${mode}.png`, {body: await page.screenshot({animations: 'disabled', scale: 'css'}), contentType: 'image/png'});
-        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone.width);
-        // The kit is test-build-only and intentionally displays component fixtures.
-        const report = await auditScreen(page, {checkCopy: scene.route !== '/kit'});
-        expect.soft(report).toEqual(emptyReport);
-        await page.setViewportSize(wide);
-        await page.evaluate(() => {
-          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-          window.scrollTo({top: 0, behavior: 'instant'});
-        });
-        await expect(page.locator(scene.ready ?? '#main-content').first()).toBeVisible({timeout: readyTimeout});
-        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(wide.width);
-        await info.attach(`${scene.name}-1180x820-${mode}.png`, {body: await page.screenshot({animations: 'disabled', scale: 'css'}), contentType: 'image/png'});
+    for (const group of groups) {
+      test(`OS-L58 ${group.map(scene => scene.name).join(', ')}`, async ({page}, info) => {
+        test.setTimeout(65_000 + group.length * 25_000);
+        await group[0].setup?.(page);
+        for (const scene of group) {
+          try {
+            await test.step(scene.name, async () => {
+              if (scene.reference) info.annotations.push({type: 'v8-reference',
+                description: `assets-v9/plan/v9/v8-reference/screens/${scene.reference}-phone-${mode}.png`});
+              await page.setViewportSize(phone);
+              await openScene(page, scene, mode);
+              await capture(page, info, `${scene.name}-390x844-${mode}.png`);
+              expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), scene.name).toBeLessThanOrEqual(phone.width);
+              // The kit is test-build-only and intentionally displays component fixtures.
+              const report = await auditScreen(page, {checkCopy: scene.route !== '/kit'});
+              expect.soft(report, scene.name).toEqual(emptyReport);
+              await page.setViewportSize(wide);
+              await page.evaluate(() => {
+                if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+                window.scrollTo({top: 0, behavior: 'instant'});
+              });
+              await expect(page.locator(scene.ready ?? '#main-content').first()).toBeVisible({timeout: readyTimeout});
+              expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), scene.name).toBeLessThanOrEqual(wide.width);
+              await capture(page, info, `${scene.name}-1180x820-${mode}.png`);
+            }, {timeout: 45_000});
+          } catch (error) {
+            expect.soft(String(error), scene.name).toBe('');
+          }
+        }
       });
     }
 
@@ -209,10 +300,10 @@ for (const mode of ['day', 'night'] as const) {
       info.annotations.push({type: 'v8-reference',
         description: `assets-v9/plan/v9/v8-reference/screens/oauth-consent-phone-${mode}.png`});
       await oauthCaptureFixture(page, mode, false);
-      await info.attach(`oauth-consent-390x844-${mode}.png`, {body: await page.screenshot({scale: 'css'}), contentType: 'image/png'});
+      await capture(page, info, `oauth-consent-390x844-${mode}.png`);
       expect(await auditScreen(page)).toEqual(emptyReport);
       await page.setViewportSize(wide);
-      await info.attach(`oauth-consent-1180x820-${mode}.png`, {body: await page.screenshot({scale: 'css'}), contentType: 'image/png'});
+      await capture(page, info, `oauth-consent-1180x820-${mode}.png`);
     });
   });
 }

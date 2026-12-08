@@ -1,4 +1,5 @@
 import {useId,useState} from 'react';
+import {isFlagOn} from '../../../flags';
 import type {CheckpointView,PlanChangeOp} from '../../../data/types';
 import {Button} from '../../../ui/v7/components';
 
@@ -39,7 +40,7 @@ export function CheckpointEdit({text,onChange,checkpoints}:{text:string;onChange
   <details><summary>Advanced (JSON)</summary>
    <label className="v7-field-group" htmlFor={id}>Full draft payload</label>
    <textarea id={id} className="v7-field" rows={7} value={text} onChange={e=>onChange(e.target.value)}/>
-   <p>Example rename</p><pre>{JSON.stringify({ops:[{op:'update',code:'CP1',title:'Foundations'}]},null,2)}</pre>
+   {!isFlagOn('v8Look')&&<><p>Example rename</p><pre>{JSON.stringify({ops:[{op:'update',code:'CP1',title:'Foundations'}]},null,2)}</pre></>}
   </details>
  </div>;
 }

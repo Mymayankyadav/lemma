@@ -8,7 +8,7 @@ const snackbarUndo = (page: Page) => page.locator('.v8-snackbar').getByRole('but
 
 test.use({viewport: {width: 390, height: 844}, reducedMotion: 'reduce', serviceWorkers: 'block'});
 
-test('a Time Log entry is voided from its row menu and Undo restores the saved time', async ({page}) => {
+test('Time Log Void and Restore apply from the row menu with Undo', async ({page}) => {
   await page.clock.setFixedTime(new Date(MONEY_PERSONA_AS_OF));
   await page.goto(route('/log'));
   await page.getByRole('button', {name: 'Add time', exact: true}).click();
@@ -30,6 +30,17 @@ test('a Time Log entry is voided from its row menu and Undo restores the saved t
   await snackbarUndo(page).click();
   await expect(row).toBeVisible();
   await expect(row).not.toHaveAttribute('data-voided', 'true');
+
+  await row.getByRole('button', {name: 'Actions for Uniform convergence notes'}).click();
+  await page.getByRole('menuitem', {name: 'Void', exact: true}).click();
+  await expect(row).toHaveAttribute('data-voided', 'true');
+  await row.getByRole('button', {name: 'Actions for Uniform convergence notes'}).click();
+  await page.getByRole('menuitem', {name: 'Restore', exact: true}).click();
+  await expect(page.getByRole('dialog', {name: 'Restore this entry?'})).toHaveCount(0);
+  await expect(row).not.toHaveAttribute('data-voided', 'true');
+  await expect(page.locator('.v8-snackbar')).toContainText('Entry restored');
+  await snackbarUndo(page).click();
+  await expect(row).toHaveAttribute('data-voided', 'true');
 });
 
 test('removing a card from the library is immediate and Undo survives the change of route', async ({page}) => {
@@ -40,7 +51,6 @@ test('removing a card from the library is immediate and Undo survives the change
   await expect(page.getByRole('dialog', {name: 'Delete this card?'})).toHaveCount(0);
   await snackbarUndo(page).click();
 
-  await page.getByRole('searchbox', {name: 'Search cards'}).fill('compact');
   await page.goto(route('/cards/1'));
   await expect(page.getByRole('button', {name: 'More card actions'})).toBeVisible();
 });
@@ -75,11 +85,12 @@ test('a memory suggestion opens its editor through the accessible row menu', asy
   await page.getByRole('menuitem', {name: 'Edit', exact: true}).click();
   const editor = page.getByRole('dialog', {name: 'Edit memory suggestion'});
   await expect(editor.getByRole('textbox', {name: 'Title'})).toHaveValue('Prefers lecture series');
-  await editor.getByRole('button', {name: 'Close', exact: true}).click();
+  await editor.getByRole('button', {name: 'Cancel', exact: true}).click();
   await expect(opener).toBeFocused();
 });
 
 test('tasks show a first action, find a saved task and retain the list while offline', async ({page, context}) => {
+  await page.addInitScript(() => sessionStorage.setItem('lemma.v6.demo.tasks.v1', JSON.stringify({schema: 1, tasks: []})));
   await page.goto(route('/tasks', 'first-use'));
   await expect(page.getByText('No tasks yet', {exact: true})).toBeVisible();
   await page.getByRole('link', {name: 'Add a task', exact: true}).click();

@@ -108,7 +108,7 @@ function StudyDefaultsV8({settings, part = 'all'}: Omit<StudyDefaultsProps, 'v7'
     {part !== 'tutor' && <>
       <SettingsGroup title="Math shortcuts">
         <SettingText id="math-shortcuts" label="KaTeX macros" multiline value={current.macros} onSave={macros => update({macros})}/>
-        <div aria-label="Math notation" className="lemma-math" dangerouslySetInnerHTML={{__html: renderMarkdown('$\\R \\quad \\norm{x}$', {macros: current.macros})}}/>
+        <div role="group" aria-label="Math notation" className="lemma-math" dangerouslySetInnerHTML={{__html: renderMarkdown('$\\R \\quad \\norm{x}$', {macros: current.macros})}}/>
       </SettingsGroup>
       <SettingsGroup title="Memory model tuning" id="review-tuning">
         <p className="v8-settings-note">Tuning uses your review history to adjust how cards are scheduled.</p>

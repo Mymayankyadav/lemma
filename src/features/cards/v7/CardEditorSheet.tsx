@@ -1,4 +1,5 @@
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
+import {isFlagOn} from '../../../flags';
 import {useLayoutEffect,useMemo,useRef,useState,type ComponentType} from 'react';
 import {ChevronRight} from 'lucide-react';
 import {useProject,useProjects,useSettings} from '../../../data/hooks';
@@ -78,7 +79,7 @@ export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submit
    {scrollCue&&<span className="v7-editor-key-cue" aria-hidden="true"><ChevronRight/></span>}
   </div>
  </div>;
- const preview=(front.trim()||back.trim())?<section className="v7-editor-preview" aria-label="Live preview">
+ const preview=(front.trim()||back.trim())?<section className="v7-editor-preview" aria-label={isFlagOn('v8Look')?'Rendered card':'Live preview'}>
   {front.trim()&&<div className="v7-editor-front"><MathText source={front}/></div>}
   {front.trim()&&back.trim()&&<hr/>}
   {back.trim()&&<div className="v7-editor-back"><MathText source={back}/></div>}

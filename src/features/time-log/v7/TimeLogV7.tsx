@@ -91,22 +91,27 @@ export default function TimeLogV7(){
    setAdding(false);setIntent('');refreshAfterWrite();notify('Time added',{tone:'success'});
   }catch(error){setProblem(error instanceof Error?error.message:'Could not add the time.');}finally{setBusy(false);}
  }
- async function voidEntry(entry:StudyEntryRecord){
+ async function changeVoidState(entry:StudyEntryRecord){
   if(busy)return;
+  const restoring=Boolean(entry.voidedAt);
+  const change=restoring?'restore':'void', reverse=restoring?'void':'restore';
+  const write=async(action:typeof change,version:number)=>action==='void'
+   ?api.voidStudyEntry(entry.id,version):api.restoreStudyEntry(entry.id,version);
   setBusy(true);
   const generation=authGeneration();
   try{
-   const result=await api.voidStudyEntry(entry.id,entry.version);
+   const result=await write(change,entry.version);
    if(v8&&generation!==authGeneration())return;
    setVoiding(null);refreshAfterWrite();
-   const restore=async()=>{
+   const revert=async()=>{
     if(v8&&generation!==authGeneration())return;
-    await api.restoreStudyEntry(entry.id,result.record.version);
+    await write(reverse,result.record.version);
     if(!v8||generation===authGeneration())refreshAfterWrite();
    };
-   if(v8)undo({message:'Entry voided',apply:()=>{},revert:restore,onError:()=>notify('Could not restore the entry',{tone:'danger'})});
-   else notify('Entry voided',{tone:'success',action:{label:'Undo',onClick:()=>{void restore().catch(()=>notify('Could not restore the entry',{tone:'danger'}));}}});
-  }catch{notify('Could not void the entry',{tone:'danger'});}finally{setBusy(false);}
+   const onError=()=>notify('Could not '+reverse+' the entry',{tone:'danger'});
+   if(v8)undo({message:restoring?'Entry restored':'Entry voided',apply:()=>{},revert,onError});
+   else notify('Entry voided',{tone:'success',action:{label:'Undo',onClick:()=>{void revert().catch(onError);}}});
+  }catch{notify('Could not '+change+' the entry',{tone:'danger'});}finally{setBusy(false);}
  }
  const weekTotal=rows.filter(entry=>!entry.voidedAt).reduce((sum,entry)=>sum+focusMinutes(entry),0);
  return <main id="main-content" className="v7-page v7-log" aria-label="Time log">
@@ -138,10 +143,10 @@ export default function TimeLogV7(){
      {entry.rating!==null&&<span className="v7-log-dots" role="img" aria-label={'Rated '+entry.rating+' of 5'}>{[1,2,3,4,5].map(n=><i key={n} data-on={n<=(entry.rating??0)||undefined}/>)}</span>}
      {entry.voidedAt&&<StatusBadge tone="warning">Voided · not counted</StatusBadge>}
     </div>
-    <RowMenu label={'Actions for '+entry.intent} title={entry.intent} items={entry.voidedAt?[{label:'Restore',icon:<RotateCcw aria-hidden="true"/>,onClick:()=>setEditing(entry)}]:[
+    <RowMenu label={'Actions for '+entry.intent} title={entry.intent} items={entry.voidedAt?[{label:'Restore',icon:<RotateCcw aria-hidden="true"/>,onClick:()=>{if(v8)void changeVoidState(entry);else setEditing(entry);}}]:[
      {label:'Edit',icon:<Pencil aria-hidden="true"/>,onClick:()=>setEditing(entry)},
      {label:'Split',icon:<Scissors aria-hidden="true"/>,onClick:()=>setEditing(entry)},
-     {label:'Void',icon:<Ban aria-hidden="true"/>,onClick:()=>{if(v8)void voidEntry(entry);else setVoiding(entry);}},
+     {label:'Void',icon:<Ban aria-hidden="true"/>,onClick:()=>{if(v8)void changeVoidState(entry);else setVoiding(entry);}},
     ]}/>
    </li>;})}</ul></section>):term?<EmptyMoment title="No matching entries" action={{label:'Clear search',onClick:()=>setQuery('')}}/>
     :<EmptyMoment title="No study time this week" action={v8?{label:'Add time',onClick:()=>setAdding(true)}:undefined}>
@@ -149,7 +154,7 @@ export default function TimeLogV7(){
     </EmptyMoment>)}
   {editing&&<EntrySheetV7 key={editing.id+'-'+editing.version} entry={editing} busy={busy} onClose={()=>setEditing(null)} onChange={async()=>{setEditing(null);refreshAfterWrite();}}/>}
   <Sheet open={!!voiding} onClose={()=>setVoiding(null)} title={voiding?'Void “'+voiding.intent+'”?':'Void entry'}
-   footer={<><Button variant="ghost" onClick={()=>setVoiding(null)}>Keep entry</Button><Button variant="primary" destructive loading={busy} onClick={()=>{if(voiding)void voidEntry(voiding);}}>Void entry</Button></>}>
+   footer={<><Button variant="ghost" onClick={()=>setVoiding(null)}>Keep entry</Button><Button variant="primary" destructive loading={busy} onClick={()=>{if(voiding)void changeVoidState(voiding);}}>Void entry</Button></>}>
    <p>Its time stops counting. You can restore it from the log.</p>
   </Sheet>
   <Sheet open={adding} onClose={()=>setAdding(false)} title="Add time" footer={<Button variant="primary" loading={busy} onClick={()=>{void addTime();}}>Add time</Button>}>

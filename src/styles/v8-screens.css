@@ -30,6 +30,15 @@ html[data-v8-screen] .katex[data-math-scroll] {
   align-content: center;
 }
 
+html[data-v8-screen] .lemma-math:not(.lemma-tex-inline) .katex:not(.katex-display .katex) {
+  overflow-y: hidden;
+}
+
+html[data-v8-screen] .lemma-math:not(.lemma-tex-inline) .katex:not(.katex-display .katex, [data-math-scroll]) {
+  overflow: clip;
+  overflow-clip-margin: 0.3em;
+}
+
 html[data-v8-screen] .v7-heatmap-frame {
   width: calc(var(--v7-space-5) + var(--v7-space-2) + var(--v7-heat-weeks) * 48px + (var(--v7-heat-weeks) - 1) * var(--v7-ring));
   max-inline-size: none;

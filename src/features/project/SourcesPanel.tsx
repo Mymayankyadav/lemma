@@ -3,7 +3,7 @@ import {isFlagOn} from '../../flags';
 import V6Sources from './sources-v6/V6Sources';
 import {Tex} from '../../ui/Tex';
 import {MathPreview} from '../../ui/MathPreview';
-import {Check,FileText,Plus,Trash2} from 'lucide-react';
+import {Check,FileText,Pencil,Plus,Trash2} from 'lucide-react';
 import {useAddSource,useDeleteSource,useUpdateSource,useSourceTranscriptionStats} from '../../data/hooks';
 import {SourceTranscriptionView} from './SourceTranscriptionView';
 import type {IngestProgress,Source,SourceKind} from '../../data/types';
@@ -11,6 +11,7 @@ import {cancelIngest,isSourceFile,resetIngestCancellation} from '../../pdf/inges
 import {visibleUploadQueue} from './uploadQueue';
 import {useToast} from '../../ui/Toast';
 import {Button, Picker} from '../../ui/v7/components';
+import {ActionMenu} from '../../ui/v8/ActionMenu';
 import './sources-surfaces.css';
 
 type QueueEntry={id:number;file:File|null;name:string;bytes:number;pagesRead:number;phase:'queued'|'reading'|'uploading'|'saving'|'ready'|'failed'|'cancelled';progress:IngestProgress|null;error:string|null};
@@ -34,6 +35,7 @@ export function V7SourcesManager(props:{projectId:string;sources:Source[];focusS
 }
 function LegacySourcesPanel({projectId,sources,focusSourceId,v7=false}:{projectId:string;sources:Source[];focusSourceId?:string|null;v7?:boolean}){
  const Control=v7?Button:'button', manager=useRef<HTMLElement|null>(null);
+ const v8=v7&&isFlagOn('v8Look');
  const add=useAddSource(),update=useUpdateSource(),remove=useDeleteSource(),notify=useToast();
  const transcriptStats=useSourceTranscriptionStats(projectId);
  const summary=new Map((transcriptStats.data??[]).map(item=>[item.sourceId,item]));
@@ -92,6 +94,12 @@ function LegacySourcesPanel({projectId,sources,focusSourceId,v7=false}:{projectI
   try{await remove.mutateAsync(source.id);setConfirm(null);notify('Source deleted (undo available in history)',{tone:'success'})}
   catch(error){notify(error instanceof Error?error.message:'Could not delete source',{tone:'danger'})}
  }
+ function editSource(source:Source){
+  setEditing(source.id);setTitle(source.title);setKind(source.kind??'other');setConfirm(null);
+ }
+ function confirmDelete(source:Source){
+  setConfirm(source.id);setEditing(null);
+ }
  function cancel(entry:QueueEntry){
   cancelled.current.add(entry.id);
   if(entry.file)cancelIngest(entry.file);
@@ -145,8 +153,13 @@ function LegacySourcesPanel({projectId,sources,focusSourceId,v7=false}:{projectI
       <p className="text-label source-text-secondary">{source.pageCount??'—'} pages · {new Date(source.addedAt??source.createdAt).toLocaleDateString('en-GB',{day:'numeric',month:'short'})} · {source.status}</p>
       {source.planCheckedAt===null&&<span data-source-new className="text-label font-semibold source-text-secondary">New · not yet used in a plan</span>}
      </div>
-     <Control type="button" data-source-edit className="min-h-11 min-w-11 px-2 text-label source-text-secondary" onClick={()=>{setEditing(source.id);setTitle(source.title);setKind(source.kind??'other');setConfirm(null)}}>Edit</Control>
-     <Control type="button" aria-label={'Delete '+source.title} className="flex size-11 items-center justify-center source-text-secondary" onClick={()=>{setConfirm(source.id);setEditing(null)}}><Trash2 size={17}/></Control>
+     {v8?<ActionMenu label={'Actions for '+source.title} items={[
+      {label:'Edit',icon:<Pencil/>,onClick:()=>editSource(source)},
+      {label:'Delete',icon:<Trash2/>,destructive:true,onClick:()=>confirmDelete(source)},
+     ]}/>:<>
+      <Control type="button" data-source-edit className="min-h-11 min-w-11 px-2 text-label source-text-secondary" onClick={()=>editSource(source)}>Edit</Control>
+      <Control type="button" aria-label={'Delete '+source.title} className="flex size-11 items-center justify-center source-text-secondary" onClick={()=>confirmDelete(source)}><Trash2 size={17}/></Control>
+     </>}
     </div>
     {editing===source.id&&<div className="flex flex-col gap-2">
      <label className="text-label source-text-secondary">Title<input aria-label="Source title" value={title} onChange={e=>setTitle(e.target.value)} maxLength={150} className="mt-1 min-h-11 w-full rounded-ctl border source-control p-2 source-text-primary"/></label>

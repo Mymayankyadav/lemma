@@ -33,7 +33,7 @@ const emptyActions: Record<SyncedSection, {label: string; to: string}> = {
   recent: {label: 'Manage integrations', to: '/settings?section=integrations'},
   collections: {label: 'Open Web collections', to: '/life/web'},
   memories: {label: 'Open Memory', to: '/life/memory'},
-  drive: {label: 'Open Browser settings', to: '/settings?section=browser'},
+  drive: {label: 'Open Browser safety', to: '/settings?section=security&view=browser-safety'},
 };
 
 function isSynced(section: Section): section is SyncedSection {

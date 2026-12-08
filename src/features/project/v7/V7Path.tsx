@@ -43,6 +43,7 @@ import {kitSubject} from '../../atlas/v7/model';
 import {currentStudyStep,dueTotal,lineEnd,nodeSize,nodeText,shortDate,stageCount,stageLabel,type NodeState} from './pathModel';
 import './path.css';
 import {isFlagOn} from '../../../flags';
+import {syncV8Appearance} from '../../../styles/v8Appearance';
 import {cardMode} from '../../../data/exam/contract';
 import {getExamApi} from '../../../data/exam/queries';
 import {usePathExam} from '../../exam/usePathExam';
@@ -125,16 +126,23 @@ function StageSummary({stage,active,minutes}:{stage:ProgressStage;active:boolean
  </span>;
 }
 function SessionRows({slug,sessions}:{slug:string;sessions:SessionSummary[]}){
+ const v8=isFlagOn('v8Look'),[search,setSearch]=useState('');
  if(!sessions.length)return <EmptyMoment title="No sessions yet">Continue with your tutor to start an evidence trail.</EmptyMoment>;
- const sorted=[...sessions].sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)||b.number-a.number).slice(0,40);
- return <ul className="v7-path-sessions" aria-label="Sessions">{sorted.map(session=><li key={session.id}>
+ const term=search.trim().toLocaleLowerCase();
+ const sorted=sessions.filter(session=>!term||`Session ${session.number} ${session.goal??''}`.toLocaleLowerCase().includes(term))
+  .sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)||b.number-a.number).slice(0,40);
+ return <>
+  {v8&&sessions.length>10&&<input type="search" className="v7-field v8-list-search" aria-label="Search sessions" placeholder="Search sessions"
+   value={search} onChange={event=>setSearch(event.currentTarget.value)}/>}
+  {sorted.length?<ul className="v7-path-sessions" aria-label="Sessions">{sorted.map(session=><li key={session.id}>
   <Link className="v7-target" data-v7-state="row" to={'/s/'+encodeURIComponent(slug)+'/'+session.number}>
    <span><strong>{'Session '+session.number+' · '+(session.minutes===null?session.display:formatMinutes(session.minutes))+' · '+(session.client==='chatgpt'?'ChatGPT':session.client==='claude'?'Claude':'Other')}</strong>
     <small>{shortDate(session.startedAt)}</small></span>
    <em>{session.goal}</em>
    {session.goalMet==='yes'?<Chip kind="status">Goal met</Chip>:<Chip>{session.goalMet==='partial'?'Partly met':session.display==='ended'?'Ended':'Open'}</Chip>}
   </Link>
- </li>)}</ul>;
+  </li>)}</ul>:<EmptyMoment title="No matching sessions" action={{label:'Clear search',onClick:()=>setSearch('')}}/>}
+ </>;
 }
 function GoalLine({goal}:{goal:string}){
  const [open,setOpen]=useState(false),[overflow,setOverflow]=useState(false);
@@ -230,6 +238,9 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
  const animatePanel=sectionMotion&&panelVisit.changedTab;
  useEffect(()=>{if(tab==='Sources')sourcesModule.warm();},[tab]);
  const online=useOnline(),data=query.data,cps=useMemo(()=>data?.checkpoints??[],[data]);
+ const pathView=tab==='Plan'&&cps.length?'map':tab.toLowerCase();
+ const v8=isFlagOn('v8Look');
+ useLayoutEffect(()=>{if(v8)syncV8Appearance();},[v8,slug,pathView]);
  useEffect(()=>examEnabled&&online?afterPaintOnIdle(examSetupModule.warm):undefined,[examEnabled,online]);
  const waitingForExam=examEnabled&&online&&!!exam.owner&&(exam.loading||exam.evidencePending);
  // The active exam panel sits above the tabs. Commit them together so late exam data cannot move the Plan.
@@ -315,7 +326,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
   if(value.startsWith('Ideas'))next.set('cards','ideas');else {next.delete('cards');next.delete('idea');}
   setParams(next);
  }
- return <main id="main-content" ref={pathRoot} className={'v7-page v7-path '+klass} aria-label="Path">
+ return <main id="main-content" ref={pathRoot} className={'v7-page v7-path '+klass} aria-label="Path" data-path-view={v8?pathView:undefined}>
   <DetailHeader title={project.title} back="/projects" compact={<><Emblem subject={subject} seed={project.id} size={24} tier="glyph" animate={false}/><ProgressRing done={data.done} total={data.total}/></>}
    extraAction={<MoreActions label="More path actions" title={project.title} items={[
    {label:'Switch path',hint:'Open another path in the same place',icon:<MEANING_ICON.switchPath aria-hidden="true"/>,onClick:()=>setSwitcher(true)},

@@ -3,6 +3,7 @@ import {useId,useState,type FormEvent} from 'react';
 import {Button,Field,Sheet} from '../../../ui/v7/components';
 import {AtlasChoice} from '../v7/AtlasChoice';
 import {getApi} from '../../../data';
+import {isFlagOn} from '../../../flags';
 import type {AtlasGraph} from '../../../data/types';
 import type {AtlasLinkKind,AtlasMergeImpact,AtlasMergePreview} from '../../../data/api';
 
@@ -140,9 +141,9 @@ export default function AtlasCommands({graph,sourceId,onClose,onSaved,kit=false}
    {(mode==='link'||mode==='unlink')&&<AtlasChoice label="Link type" value={kind} disabled={busy}
     options={[{id:'prereq',name:'Prerequisite'},{id:'related',name:'Related'}]} onChange={value=>setKind(value as AtlasLinkKind)}/>}
    {mode==='merge'&&<>
-    <Button disabled={busy||!targetId} onClick={()=>void inspect()}>Preview merge impact</Button>
+    <Button disabled={busy||!targetId} onClick={()=>void inspect()}>{isFlagOn('v8Look')?'Review merge impact':'Preview merge impact'}</Button>
     {preview&&preview.keepId===targetId&&<section aria-label="Server merge impact" className="v7-form-stack">
-     <p className="v7-supporting">Verified preview · source v{preview.sourceVersion}, kept v{preview.keepVersion}</p>
+     <p className="v7-supporting">{isFlagOn('v8Look')?'Versions verified':'Verified preview'} · source v{preview.sourceVersion}, kept v{preview.keepVersion}</p>
      <MergeImpact className="v7-atlas-impact" impact={preview.impact}/>
      <MergeProtection preview={preview}/>
      {!mergeBlocked(preview)&&<p className="v7-supporting">Merge reassigns the listed references and removes the source idea. You can undo it in History.</p>}

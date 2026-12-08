@@ -1770,7 +1770,7 @@ export function TutorComposer(props: Props) {
     {/* N221 (Owner): an equation in the answer is edited here: its rendering updates as the LaTeX changes. */}
     {equationEdit && <Sheet open onClose={closeEquation} title="Equation">
       <div className="tutor-equation-edit">
-        <div className="tutor-equation-preview" aria-label="Preview"><MathText source={equationEdit.tex.trim() ? '$' + equationEdit.tex + '$' : ''}/></div>
+        <div className="tutor-equation-preview" aria-label={isFlagOn('v8Look')?'Rendered equation':'Preview'}><MathText source={equationEdit.tex.trim() ? '$' + equationEdit.tex + '$' : ''}/></div>
         <EquationLatexField value={equationEdit.tex} acceptedSpans={equationEdit.acceptedSpans}
           remainingSlots={equationEdit.remainingSlots}
           onChange={(tex, spans) => setEquationEdit({...equationEdit, tex, acceptedSpans: spans, error: undefined})}

@@ -14,7 +14,10 @@ it('reports targets, dock overlap, and scaffolding on a broken page', async () =
   // jsdom does not lay out boxes. The Playwright test runs this fixture with real geometry and axe.
   const rectangles = new Map<Element, DOMRect>([
     [document.querySelector('main button')!, new DOMRect(0, 0, 16, 16)],
-    [document.querySelector('main button + button')!, new DOMRect(50, 780, 100, 48)],
+    [document.querySelector('main > button:last-child')!, new DOMRect(50, 780, 100, 48)],
+    [document.querySelector('.clipper')!, new DOMRect(0, 50, 20, 20)],
+    [document.querySelector('.clipper button')!, new DOMRect(0, 50, 48, 48)],
+    [document.querySelector('.v8-primary')!, new DOMRect(155, 780, 100, 48)],
     [document.querySelector('.v8-shell-dock')!, new DOMRect(16, 762, 358, 70)],
     [document.querySelector('nav button')!, new DOMRect(16, 762, 48, 48)],
     [document.querySelector('p')!, new DOMRect(0, 100, 180, 22)],
@@ -35,8 +38,8 @@ it('reports targets, dock overlap, and scaffolding on a broken page', async () =
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {callback(0); return 1;});
   try {
     expect(await measureScreen()).toEqual({
-      targets: ['button (16.0 × 16.0)'],
-      dock: ['button "Last action"'],
+      targets: ['button (16.0 × 16.0)', 'button "Clipped" (20.0 × 20.0)'],
+      dock: ['button.v8-primary "Primary action"', 'button "Last action"'],
       scaffolding: ['Sample preview fixture example'],
     });
   } finally {

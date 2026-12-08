@@ -142,8 +142,8 @@ export function Appearance({settings}: {settings: Settings}) {
       data-settings-preview-night={colourThemes.some(candidate => candidate.id === theme && candidate.mode === 'night') || undefined}>
       <h2>Theme colours</h2>
       <div className="settings-preview-card">
-        <strong>Continue your next step</strong>
-        <p>Pick up where you left off in your study path.</p>
+        <strong>{colourThemes.find(candidate => candidate.id === theme)?.name}</strong>
+        <p>Text on the card surface</p>
       </div>
     </section>
     <div className="settings-appearance-card">
