@@ -4,9 +4,7 @@ import {createRoot} from 'react-dom/client';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {useLifeMailFeed, useLifeSnoozeWake, visibleLifeRows} from '../../src/features/life/LifeQueries';
 
-const {reads, server} = vi.hoisted(() => ({
-  reads: [] as string[], server: {wake: 0, lag: 500, releaseOnWakeRead: false, holdWake: null as Promise<void> | null},
-}));
+const {reads, server} = vi.hoisted(() => ({reads: [] as string[], server: {wake: 0, lag: 500, wakeReadDelay: 0}}));
 vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from: (table: string) => {
   const pending = () => Date.now() - server.lag < server.wake;
   const query = {
@@ -14,8 +12,9 @@ vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from: (table: 
     order: () => query,
     maybeSingle: async () => {
       reads.push(table);
-      if (server.holdWake) await server.holdWake;
-      if (server.releaseOnWakeRead && Date.now() >= server.wake) server.lag = 0;
+      if (server.wakeReadDelay) {
+        await new Promise(resolve => setTimeout(resolve, server.wakeReadDelay));
+      }
       return {data: {snoozed_until: pending() ? new Date(server.wake).toISOString() : null}, error: null};
     },
     range: async () => {
@@ -31,8 +30,7 @@ beforeEach(() => {
   vi.useFakeTimers({now: new Date('2026-12-08T08:00:00Z')});
   server.wake = Date.now() + 1_000;
   server.lag = 500;
-  server.releaseOnWakeRead = false;
-  server.holdWake = null;
+  server.wakeReadDelay = 0;
 });
 
 afterEach(() => {
@@ -77,11 +75,11 @@ it('rechecks an unchanged live wake timestamp until the server releases the snoo
 });
 
 it('refreshes the feed after the server crosses the deadline during the wake check', async () => {
-  server.releaseOnWakeRead = true;
+  server.wakeReadDelay = 600;
   await withMailFeed(async (host, cache) => {
-    await act(async () => vi.advanceTimersByTimeAsync(900));
+    await act(async () => vi.advanceTimersByTimeAsync(1_010));
     expect(host.textContent).not.toContain('Returned parcel');
-    await act(async () => vi.advanceTimersByTimeAsync(120));
+    await act(async () => vi.advanceTimersByTimeAsync(610));
     expect(cache.getQueryData(['life-v8-next-snooze', false])).toBeNull();
     expect(host.textContent).toContain('Returned parcel');
   });
@@ -89,9 +87,10 @@ it('refreshes the feed after the server crosses the deadline during the wake che
 
 it('reads the first feed after a deadline crossed during the initial wake check', async () => {
   server.wake = Date.now();
-  server.releaseOnWakeRead = true;
+  server.wakeReadDelay = 600;
   await withMailFeed(async (host, cache) => {
-    await act(async () => vi.advanceTimersByTimeAsync(20));
+    expect(reads).toEqual(['life_next_snooze_v']);
+    await act(async () => vi.advanceTimersByTimeAsync(620));
     expect(cache.getQueryData(['life-v8-next-snooze', false])).toBeNull();
     expect(host.textContent).toContain('Returned parcel');
   });
@@ -101,8 +100,7 @@ it('returns a snoozed row when a background refresh observes the wake before its
   await withMailFeed(async (host, cache) => {
     await act(async () => vi.advanceTimersByTimeAsync(500));
     expect(cache.getQueryData(['life-v8-next-snooze', false])).toBe(new Date(server.wake).toISOString());
-    let release!: () => void;
-    server.holdWake = new Promise<void>(resolve => {release = resolve;});
+    server.wakeReadDelay = 100;
     let refreshing!: Promise<void>;
     await act(async () => {
       refreshing = cache.invalidateQueries();
@@ -112,12 +110,11 @@ it('returns a snoozed row when a background refresh observes the wake before its
     // PostgreSQL reaches the deadline while the browser is still waiting for its timer.
     server.lag = -600;
     await act(async () => {
-      release();
+      await vi.advanceTimersByTimeAsync(100);
       await refreshing;
       await vi.advanceTimersByTimeAsync(20);
     });
     expect(cache.getQueryData(['life-v8-next-snooze', false])).toBeNull();
-    await act(async () => vi.advanceTimersByTimeAsync(100));
     expect(Date.now()).toBeLessThan(server.wake);
     expect(host.textContent).toContain('Returned parcel');
   });

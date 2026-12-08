@@ -292,22 +292,88 @@ create trigger lemma_log_change after insert or update or delete on public.life_
   for each row execute function public.log_change();
 insert into public.lemma_undo_tables(table_name) values ('life_calendar_details');
 
--- Keep the two new journal resources inside Life's first-party read boundary.
--- Both owner snapshot and keyset exports use this catalog, including Study's
--- service-role export. Every existing export keeps its projection and access.
-create or replace view lemma_export_private.resources as
-  select registered.table_name,registered.owner_column,registered.redact_columns
-  from (
-    select u.table_name,'user_id'::text owner_column,array['connector_secret']::text[] redact_columns
-    from public.lemma_undo_tables u
-    where not exists (select 1 from lemma_export_private.additional_tables x where x.table_name = u.table_name)
-    union all
-    select x.table_name,x.owner_column,array['connector_secret']::text[] || x.redact_columns
-    from lemma_export_private.additional_tables x
-  ) registered
-  where registered.table_name not in ('life_row_actions','life_calendar_details')
+-- Life's new journal resources belong in first-party exports only.
+create view lemma_export_private.resources_for_owner_export as
+  select table_name,owner_column,redact_columns from lemma_export_private.resources
+  where table_name not in ('life_row_actions','life_calendar_details')
     or (pg_catalog.current_setting('role',true) = 'authenticated'
       and (select lemma_life.first_party_owner()) is not null);
+
+-- Keep the existing keyset and receipt-redaction contracts for all resources.
+create or replace function lemma_export_private.keyset_page(p_owner uuid,p_table text,p_cursor text,p_limit integer)
+returns jsonb language plpgsql stable security definer set search_path='' as $page$
+declare
+  resource lemma_export_private.resources%rowtype;
+  keys text;
+  key_count integer;
+  after_key jsonb;
+  rows jsonb;
+  next_key text;
+begin
+  if p_owner is null then raise exception 'Owner required'; end if;
+  if p_limit is null or p_limit not between 1 and 100 then raise exception 'Export page limit must be 1..100'; end if;
+  if p_table is null then
+    select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('table_name',r.table_name)
+      order by r.table_name),'[]'::jsonb),max(r.table_name) into rows,next_key
+    from (select table_name from lemma_export_private.resources_for_owner_export
+      where p_cursor is null or table_name>p_cursor order by table_name limit p_limit) r;
+  else
+    select * into resource from lemma_export_private.resources_for_owner_export where table_name=p_table;
+    if not found then raise exception 'Resource not registered for owner export'; end if;
+    if p_cursor is not null then
+      after_key:=p_cursor::jsonb;
+      if pg_catalog.jsonb_typeof(after_key) is distinct from 'array' then raise exception 'Malformed owner export cursor'; end if;
+    end if;
+    select pg_catalog.string_agg(pg_catalog.format('t.%I',a.attname),',' order by k.ord),count(*)::integer
+      into keys,key_count
+    from pg_catalog.pg_index i join pg_catalog.pg_class c on c.oid=i.indrelid
+    join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+    cross join lateral pg_catalog.unnest(i.indkey) with ordinality k(attnum,ord)
+    join pg_catalog.pg_attribute a on a.attrelid=c.oid and a.attnum=k.attnum
+    where n.nspname='public' and c.relname=resource.table_name and i.indisprimary and k.ord<=i.indnkeyatts;
+    if keys is null then raise exception 'Registered resource lacks a primary key'; end if;
+    if not exists (select 1 from pg_catalog.pg_attribute a
+      join pg_catalog.pg_class c on c.oid=a.attrelid join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+      where n.nspname='public' and c.relname=resource.table_name and a.attname=resource.owner_column and not a.attisdropped)
+      then raise exception 'Registered resource lacks owner column'; end if;
+    if after_key is not null and pg_catalog.jsonb_array_length(after_key)<>key_count then raise exception 'Export cursor arity mismatch'; end if;
+    execute pg_catalog.format($query$
+      with page as (
+        select case when $5='command_receipts' and pg_catalog.jsonb_typeof(pg_catalog.to_jsonb(t)->'result')='object'
+          then pg_catalog.jsonb_set(pg_catalog.to_jsonb(t)-$4::text[],'{result}',
+            (pg_catalog.to_jsonb(t)->'result')-array['_request','_request_sha256'])
+          else pg_catalog.to_jsonb(t)-$4::text[] end payload,
+          pg_catalog.jsonb_build_array(%1$s) keyset
+        from public.%2$I t where t.%3$I=$1
+          and ($2::jsonb is null or pg_catalog.jsonb_build_array(%1$s)>$2::jsonb)
+        order by keyset limit $3
+      )
+      select coalesce(pg_catalog.jsonb_agg(payload order by keyset),'[]'::jsonb),
+        (select keyset::text from page order by keyset desc limit 1) from page
+      $query$,keys,resource.table_name,resource.owner_column)
+      into rows,next_key using p_owner,after_key,p_limit,resource.redact_columns,resource.table_name;
+  end if;
+  return pg_catalog.jsonb_build_object('rows',rows,'nextCursor',next_key);
+end
+$page$;
+
+-- A portable snapshot still reads all visible resources in one statement.
+create or replace function lemma_export_private.snapshot_data(p_owner uuid) returns jsonb
+language plpgsql stable security definer set search_path='' as $snapshot$
+declare statement text; snapshot jsonb;
+begin
+  if p_owner is null then raise exception 'Owner required'; end if;
+  select 'select jsonb_object_agg(name,rows) from ('||pg_catalog.string_agg(pg_catalog.format(
+    'select %1$L::text name,(select coalesce(jsonb_agg(case
+       when %1$L=''command_receipts'' and jsonb_typeof(to_jsonb(t)->''result'')=''object''
+       then jsonb_set(to_jsonb(t)-%2$L::text[],''{result}'',(to_jsonb(t)->''result'')-array[''_request'',''_request_sha256''])
+       else to_jsonb(t)-%2$L::text[] end),''[]''::jsonb) from public.%3$I t where t.%4$I=$1) rows',
+    table_name,redact_columns,table_name,owner_column),' union all ' order by table_name)||') snapshot'
+    into statement from lemma_export_private.resources_for_owner_export;
+  execute statement into snapshot using p_owner;
+  return snapshot;
+end
+$snapshot$;
 
 create function public.life_save_calendar(p jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
