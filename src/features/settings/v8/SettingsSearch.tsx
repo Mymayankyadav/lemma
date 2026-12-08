@@ -28,12 +28,13 @@ import {useTutorInputPreferences} from '../../tutor/input/inputPreferences';
 import {useWritingAidPersonalization} from '../../tutor/writingAid/personalization';
 import {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
 import {activityPresetsQuery} from '../v6/Activities';
-import {busyCalendarsQuery} from '../v7/PhoneSettings';
+import {busyCalendarsQuery, useNativeNotificationLabels} from '../v7/PhoneSettings';
 import {appearanceEffects} from './Appearance';
 import {useAppearancePreferences} from './appearancePreferences';
 import {captureTokenRows, ownerCaptureTokenQuery} from './captureTokenMetadata';
 import {useOwnerIntegrations} from './ownerIntegrations';
 import {planningGoalsQuery} from './PlanningGoals';
+import {browserNotificationLabel} from './SettingsPreferences';
 import {buildSettingsIndex, searchSettings, type SearchSetting, type SettingsIndexContext} from './settingsIndex';
 import {useSettingsUi} from './settingsUi';
 import {captureSettingsOwner} from './settingsOwnerWrite';
@@ -51,6 +52,7 @@ function useCaptureDeviceSearch(enabled: boolean) {
 export function useSettingsIndex(source: Settings | undefined, subjects: readonly Subject[] | undefined, beta: boolean, searchActive: boolean, securitySearchActive: boolean) {
   const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration), demo = getMode() === 'demo';
   const life = isFlagOn('life'), native = isNative();
+  const nativeNotifications = useNativeNotificationLabels(native && searchActive);
   const protection = useScreenProtection(securitySearchActive, true);
   const allowSecurityRecordNames = !protection.port.android || protection.state === 'ready';
   const canReadSearchScopes = securitySearchActive && allowSecurityRecordNames;
@@ -89,6 +91,8 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
     settings, subjects, goals: goals.data, activities: activities.data, integrations: integrations.data, weeklyCapacity: capacity.data,
     life, captureTokens, captureDevices, beta, osNavigation, tutorChat, agenda, exam: isFlagOn('examMode'), atlas: isFlagOn('atlasV3'), atlasValues: atlas.data?.settings,
     demo, pad: isFlagOn('padLocal'), native, allowSecurityRecordNames, serverReminders: native && !demo && serverDelivers(), appearance: preferences,
+    notificationPermission: native ? nativeNotifications.permission : browserNotificationLabel(),
+    exactAlarmAccess: native ? nativeNotifications.alarms : undefined,
     moneyChat: isFlagOn('money') && isFlagOn('moneyChat'), nativePlanning: {calendarSync, busyCalendars: Array.isArray(busyCalendars) ? busyCalendars : [],
       calendars: calendars.data,
       studyMode: studyMode.data && studyMode.data.enabled && studyMode.data.access},
@@ -146,9 +150,13 @@ const visible = (element: HTMLElement) => !element.closest('[hidden], [inert], [
 const normalized = (value: string | null | undefined) => value?.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 
 export function findSettingsTarget(root: HTMLElement, entry: SearchSetting) {
-  const anchors = root.querySelectorAll<HTMLElement>('[data-setting-id]');
-  const anchor = [...anchors].find(item => item.dataset.settingId === entry.anchor && visible(item));
-  if (anchor) return anchor;
+  const anchors = [...root.querySelectorAll<HTMLElement>('[data-setting-id]')];
+  const anchor = anchors.find(item => item.dataset.settingId === entry.anchor && visible(item));
+  if (anchor) {
+    const fallback = anchor.dataset.settingFallback;
+    if (fallback && !anchor.childElementCount) return anchors.find(item => item.dataset.settingId === fallback && visible(item));
+    return anchor;
+  }
   const match = (element: HTMLElement) => visible(element) && (normalized(element.getAttribute('aria-label')) === normalized(entry.focusLabel) ||
     normalized(element.textContent) === normalized(entry.focusLabel) ||
     (element instanceof HTMLLabelElement && normalized(element.firstChild?.textContent) === normalized(entry.focusLabel)));

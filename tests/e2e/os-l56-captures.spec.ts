@@ -157,5 +157,5 @@ test('OS-L56 legacy aliases resolve to one source per concept', async ({page}) =
   await expect(page.locator('[data-setting-id="review-tuning"]')).toHaveAttribute('data-setting-highlighted', '');
   await openSettingsV8(page, '/connections');
   await expect(page).toHaveURL(/section=security.*view=connections/);
-  await expect(page.getByRole('heading', {name: 'Active Life chat grants'})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Active Life chat grants', exact: true})).toBeVisible();
 });

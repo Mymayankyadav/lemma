@@ -17,6 +17,12 @@ import {writeDevicePref} from '../../../src/platform/device';
 import {platformPort} from '../../../src/platform/port';
 import {SnackbarProvider} from '../../../src/ui/v8';
 
+const modelPlatform = vi.hoisted(() => ({android: false}));
+vi.mock('../../../src/features/tutor/writingAid/decoder/androidPack', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../src/features/tutor/writingAid/decoder/androidPack')>();
+  return {...actual, get webModelInstall() {return !modelPlatform.android;}};
+});
+
 let host: HTMLDivElement, root: Root, cache: QueryClient, router: ReturnType<typeof createMemoryRouter> | undefined;
 const outside = '/outside';
 const settingsIndex = '/settings';
@@ -170,6 +176,49 @@ describe('Search against rendered Settings controls', () => {
     expect(button('Model health')?.getAttribute('aria-expanded')).toBe('true');
     await settle(() => expect(button('Diagnostic key')?.hasAttribute('data-setting-highlighted')).toBe(true));
     expect(document.activeElement).toBe(button('Diagnostic key'));
+  });
+
+  it('opens the faster typing opt-in when Android has no suggestion model row', async () => {
+    modelPlatform.android = true;
+    history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,-typeaheadV2');
+    try {
+      await render();
+      await search('Suggestion model');
+      await click(await findResult('suggestion-model'));
+      await settle(() => expect(anchored('faster-typing')?.hasAttribute('data-setting-highlighted')).toBe(true));
+      expect(anchored('suggestion-model')?.childElementCount).toBe(0);
+      const optIn = anchored('faster-typing')?.querySelector<HTMLButtonElement>('[role="switch"]');
+      expect(document.activeElement).toBe(optIn);
+      await click(optIn!);
+      await settle(() => expect(anchored('suggestion-model')?.hasAttribute('data-setting-highlighted')).toBe(true));
+      expect(anchored('suggestion-model')?.textContent).toContain('Optional FP16 model');
+    } finally {
+      modelPlatform.android = false;
+    }
+  });
+
+  it.each([
+    {native: false, id: 'system-notification-settings', label: 'System notification settings', value: 'Blocked'},
+    {native: true, id: 'notification-permission', label: 'Notifications', value: 'Allowed'},
+    {native: true, id: 'on-time-alarms', label: 'On-time alarms', value: 'Within a minute'},
+  ])('shows the current $label status in search and on the destination', async ({native, id, label, value}) => {
+    if (native) {
+      vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+      vi.spyOn(platformPort, 'native').mockResolvedValue({
+        notificationStatus: async () => ({permission: 'granted', exactAlarms: false, channelsBlocked: []}),
+      } as Awaited<ReturnType<typeof platformPort.native>>);
+    } else {
+      vi.stubGlobal('Notification', {permission: 'denied'});
+    }
+    await render();
+    await search(label);
+    const link = await findResult(id);
+    await settle(() => expect(link.querySelector('small:last-child')?.textContent).toBe(value));
+    await click(link);
+    await settle(() => {
+      expect(anchored(id)?.hasAttribute('data-setting-highlighted')).toBe(true);
+      expect(anchored(id)?.textContent).toContain(value);
+    });
   });
 
   it('focuses the archived goals count and opens the matching Restore goal action', async () => {

@@ -145,6 +145,11 @@ const scheduleOptions = [
   {value: 'live', label: 'As things happen'}, {value: 'daily', label: 'Daily summary'}, {value: 'weekly', label: 'Weekly digest'},
 ] as const;
 
+export function browserNotificationLabel() {
+  if (typeof Notification === 'undefined') return 'Unavailable in this browser';
+  return Notification.permission === 'granted' ? 'Allowed' : Notification.permission === 'denied' ? 'Blocked' : 'Ask first';
+}
+
 export function ReminderPreferences({settings}: {settings: Settings}) {
   const {settings: current, update} = useAutoSaveSettings(settings);
   const snackbar = useSnackbar();
@@ -239,8 +244,7 @@ export function ReminderPreferences({settings}: {settings: Settings}) {
       <p className="v8-settings-note">{rows.inbox.join(' · ')}</p>
     </SettingsGroup>}
     {!app && <SettingsGroup title="On this device">
-      <SettingLink id="system-notification-settings" label="System notification settings" value={typeof Notification === 'undefined' ? 'Unavailable in this browser' :
-        Notification.permission === 'granted' ? 'Allowed' : Notification.permission === 'denied' ? 'Blocked' : 'Ask first'}
+      <SettingLink id="system-notification-settings" label="System notification settings" value={browserNotificationLabel()}
         leading={<ExternalLink size={18}/>} onOpen={() => setBrowserHelp(true)}/>
       <Sheet open={browserHelp} onClose={() => setBrowserHelp(false)} title="System notification settings" cancelLabel="Done" initialDetent="peek">
         <p>Open your browser’s site settings for Lemma to manage notification permission. You can also choose how your browser alerts you in your device’s notification settings.</p>

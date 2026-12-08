@@ -95,6 +95,8 @@ export type SettingsIndexContext = {
   moneyChat?: boolean;
   nativePlanning?: {studyMode?: boolean; calendarSync: boolean; busyCalendars: readonly string[]; calendars?: readonly DeviceCalendar[]};
   serverReminders: boolean;
+  notificationPermission?: string;
+  exactAlarmAccess?: string;
   appearance: ReturnType<typeof resolveAppearancePreferences>;
   effects: ReturnType<typeof appearanceEffects>;
   muted: boolean;
@@ -319,7 +321,7 @@ const reminderAliases: Record<(typeof REMINDER_KINDS)[number][0], string> = {
   plan: 'time blocks calendar plan', rhythm: 'study habit cadence',
 };
 
-function reminderRows({settings, native, serverReminders, exam}: SettingsIndexContext) {
+function reminderRows({settings, native, serverReminders, exam, notificationPermission, exactAlarmAccess}: SettingsIndexContext) {
   const prefs: NotifyPrefs = settings?.notify ?? {};
   const quiet = reminderQuietHours(prefs);
   const categories = reminderKindRows(native, serverReminders);
@@ -340,15 +342,16 @@ function reminderRows({settings, native, serverReminders, exam}: SettingsIndexCo
     row('quiet-hours-end', 'Quiet hours end', 'sleep do not disturb silence ends', quiet?.end, 'Quiet hours', 'Ends'),
     row('digest-day', 'Digest day', 'weekly digest weekday', weekdays[prefs.digest?.weekday ?? 0], 'Weekly digest', 'Day'),
     row('digest-time', 'Digest time', 'weekly digest local hour', prefs.digest?.time ?? '09:00', 'Weekly digest', 'Time'),
-    row('system-notification-settings', native ? 'Open system notification settings' : 'System notification settings', 'Android browser push channel device permission'),
+    row('system-notification-settings', native ? 'Open system notification settings' : 'System notification settings',
+      'Android browser push channel device permission', notificationPermission),
     ...(exam && (!native || serverReminders) ? [
       row('reminder-kind-examMorning', 'Morning of the exam', 'exam reminder test morning', switchValue(prefs.kinds?.examMorning ?? false), 'Exam reminders'),
       row('reminder-kind-examFollowup', 'Ask how the exam went', 'exam follow-up result reminder', switchValue(prefs.kinds?.examFollowup ?? false), 'Exam reminders'),
     ] : []),
     ...(serverReminders ? [row('send-test-reminder', 'Send a test reminder', 'test notification push')] : []),
     ...(native ? [
-      row('notification-permission', 'Notifications', 'permission Android app notify', undefined, 'On this phone'),
-      row('on-time-alarms', 'On-time alarms', 'exact alarms device', undefined, 'On this phone'),
+      row('notification-permission', 'Notifications', 'permission Android app notify', notificationPermission, 'On this phone'),
+      row('on-time-alarms', 'On-time alarms', 'exact alarms device', exactAlarmAccess, 'On this phone'),
     ] : []),
   ];
 }

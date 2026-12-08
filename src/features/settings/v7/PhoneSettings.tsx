@@ -22,17 +22,29 @@ import {SettingLink,SettingSwitch,SettingsGroup} from '../v8/SettingControls';
 import {settingsValuesEqual,SettingsSaveError,useSettingsAutoSave} from '../v8/useSettingsAutoSave';
 
 /** Re-read a native status now and whenever the learner comes back from system settings. */
-function useStatus<T>(read:()=>Promise<T>):[T|null,()=>void]{
+function useStatus<T>(read:()=>Promise<T>,enabled=true):[T|null,()=>void]{
  const [value,setValue]=useState<T|null>(null);
  const revision=useRef(0);
  const refresh=useCallback(()=>{const request=++revision.current;
   void read().then(result=>{if(request===revision.current)setValue(result);},()=>{if(request===revision.current)setValue(null);});
  },[read]);
- useEffect(()=>{refresh();const onShow=()=>{if(document.visibilityState==='visible')refresh();};
-  document.addEventListener('visibilitychange',onShow);return ()=>{revision.current++;document.removeEventListener('visibilitychange',onShow);};},[refresh]);
+ useEffect(()=>{if(!enabled)return;
+  refresh();const onShow=()=>{if(document.visibilityState==='visible')refresh();};
+  document.addEventListener('visibilitychange',onShow);return ()=>{revision.current++;document.removeEventListener('visibilitychange',onShow);};},[enabled,refresh]);
  return [value,refresh];
 }
 const permissionWord=(value:PermissionWord|undefined)=>value==='granted'?'Allowed':value==='denied'?'Off':'Not asked yet';
+const readNotificationStatus=async()=>(await platformPort.native()).notificationStatus();
+
+export function useNativeNotificationLabels(enabled=true){
+ const [status,refresh]=useStatus(readNotificationStatus,enabled);
+ return {
+  permission:status?permissionWord(status.permission):'Checking permission…',
+  alarms:status?(status.exactAlarms?'Allowed':'Within a minute'):'Checking alarm access…',
+  channelsBlocked:!!status?.channelsBlocked.length,
+  refresh,
+ };
+}
 
 export const busyCalendarSettingPrefix='busy-calendar-';
 export const deviceCalendarLabel=(item:DeviceCalendar)=>item.name+(item.account&&item.account!==item.name?' · '+item.account:'');
@@ -121,12 +133,10 @@ function LegacyPhonePlanning(){
 }
 
 function V8PhoneReminders({remindersEnabled}:{remindersEnabled:boolean}){
- const read=useCallback(async()=>(await platformPort.native()).notificationStatus(),[]);
- const [status,refresh]=useStatus(read),snackbar=useSnackbar();
- const permission=status?permissionWord(status.permission):'Checking permission…';
+ const {permission,alarms,channelsBlocked,refresh}=useNativeNotificationLabels(),snackbar=useSnackbar();
  return <SettingsGroup title="On this phone">
   <p className="v8-settings-note" data-setting-id="notification-permission">Notifications · {permission}
-   {!!status?.channelsBlocked.length&&' · Some notification kinds are off in Android settings'}</p>
+   {channelsBlocked&&' · Some notification kinds are off in Android settings'}</p>
   <SettingLink id="system-notification-settings" label="Open system notification settings" onOpen={()=>{
    void platformPort.native().then(native=>native.openNotificationSettings({})).then(refresh,
     ()=>snackbar.show({message:'Could not open Android notification settings.'}));
@@ -136,7 +146,7 @@ function V8PhoneReminders({remindersEnabled}:{remindersEnabled:boolean}){
     void platformPort.native().then(native=>native.openExactAlarmSettings()).then(refresh,
      ()=>snackbar.show({message:'Could not open Android alarm settings.'}));
    }}>On-time alarms</button>
-   <p className="v8-settings-note">{!status?'Checking alarm access…':status.exactAlarms?'Allowed':'Within a minute'}</p>
+   <p className="v8-settings-note">{alarms}</p>
   </div>
  </SettingsGroup>;
 }

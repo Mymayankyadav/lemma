@@ -70,7 +70,9 @@ export function WritingAid() {
   return <SettingsGroup title="Writing aid" id="writing-aid">
     <SettingSwitch id="faster-typing" label="Try faster typing" checked={fasterTyping} disabled={!available}
       onChange={next => change(fasterTyping, next, value => setFasterWritingAid(value, scopeKey))} />
-    <div className="writing-aid-settings" data-setting-id="suggestion-model"><AndroidModelSettings canInstall={expanded} /></div>
+    <div className="writing-aid-settings" data-setting-id="suggestion-model" data-setting-fallback="faster-typing">
+      <AndroidModelSettings canInstall={expanded} />
+    </div>
     {full && <>
       <div className="settings-writing-mode" data-setting-id="suggestion-mode">
         <span>Suggestion mode</span>
