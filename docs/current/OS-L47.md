@@ -45,6 +45,8 @@ no model call.
 - Complete Deep reports have a bounded 2 MiB MCP input allowance after the
   persisted Research flag is checked. Other operations keep the existing
   32 KiB limit, and generated Markdown still has its independent 256 KiB cap.
+  Flag-filtered tool discovery is immediately stale, so the same connected
+  chat discovers Research when Start in Claude enables the account flag.
 - Reports contain Summary, Findings, Disagreements, What could not be verified,
   and Sources. Every finding and disagreement cites exact text from a read
   source belonging to that run. Numbered citations use text-fragment links;
@@ -68,7 +70,7 @@ no model call.
   document limit. The arXiv path keeps
   its prior input limit and behavior.
 - The default-off `researchRuns` flag has an OS-L47 comment and is enabled in
-  `betaDefaults`. Library links to Life › Research, with a paginated run list,
+  `betaDefaults`. Both v7 and v8 Library views link to Life › Research, with a paginated run list,
   question setup and run detail showing phase, elapsed/page budgets, sources
   and their “used for” text. Pause, Resume, Stop and confirmed Delete use a
   first-party authenticated endpoint. Start in Claude saves the Edge opt-in
@@ -101,39 +103,95 @@ the command registry in OS-F5; its checked branch has not supplied that registry
 yet. The row is ready for that registry to consume, while Library navigation
 and setup already work independently.
 
+Main's OS-L55 Reader update (`a9958887`) is merged. The shared Library conflict
+was resolved by retaining its v8 workspace and adding the flagged Research
+entry, report shelf and report-management link in both Library variants.
+
+## Self-review
+
+Three fresh reviewers who wrote none of the implementation reviewed the whole
+diff against main. All in-scope findings were fixed by the builder with
+regressions and pushed; no fourth round was started.
+
+- Round 1: fixed leading Markdown indentation and the input allowance for a
+  complete Deep report. The Life navigation scope gap was left explicit.
+- Round 2: fixed all nine in-scope blockers: positive phone-approved site
+  authority; minimal inactive-run MCP receipts; private-run exclusion from
+  legacy export; private-note exclusion from Undo history; report deadline
+  enforcement; atomic shelf/report publication and refusal; omitted HTML head
+  closure; multiline Setext headings; and bounded discovery with long IDs.
+  Also fixed JSON-escaping expansion near the Markdown import limit. The
+  Life navigation scope gap remained outside the allowed files.
+- Round 3: fixed the first-use tool-discovery cache failure with a regression
+  that first failed and then passed for flag changes on the same authorization.
+  The reviewer verified the correction at `8ef15030` and the OS-L55 integration.
+  Its only remaining blocker is the Life navigation scope gap below.
+
 ## Verification
 
-- `npm run contracts:gen` — passed; generated Research types are current.
-- `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot` —
+Final checks were run after the third review on code head `8ef15030`:
+
+- `npm run contracts:gen` — passed with no generated diff.
+- `node --import tsx --test tests/mcp/life/*.test.mjs` — 112 passed,
+  including the full Deep report, inactive-run privacy, discovery size/cache,
+  browser safety, grant signatures, Stop and audit ordering.
+- Affected Vitest command below — 287 passed in 11 files, including both Library
+  variants, Research screens/controls, Markdown import/rendering, flags,
+  contracts and capability registry.
+- `node tests/mcp/sql/research.mjs` — passed against PGlite with the complete
+  current-main migration chain. It exercises effective ACLs, owner isolation,
+  site authority/revocation, page/time limits, private export/journal exclusion,
+  atomic report rejection/publication, shared-shelf Undo, redo and deletion.
+- `npm run typecheck` — passed.
+- Strict Edge TypeScript check of `research.ts` and `life-profile.ts` — passed
+  (`tsc --noEmit --target ES2024 --module ESNext --moduleResolution bundler
+  --allowImportingTsExtensions --lib ES2024,DOM,DOM.Iterable --skipLibCheck --strict`).
+- `node scripts/ci/lint.mjs` — 3,353 files passed.
+- Migration additivity (`sqlFindings` against main's existing functions) — no
+  findings; `git diff --check` — passed.
+
+```sh
+TZ=UTC LEMMA_PERF=off npm test -- --run \
+  tests/unit/research \
+  tests/unit/reader/research-markdown.test.ts \
+  tests/unit/reader/import-edge.test.ts \
+  tests/unit/reader/reading-text-citations.test.ts \
+  tests/unit/reader/library-page.test.tsx \
+  tests/unit/reader/library-model.test.ts \
+  tests/unit/reader/v8-library.test.tsx \
+  tests/unit/flags.test.ts \
+  tests/unit/contract/capability-registry.test.ts \
+  tests/unit/contracts/osl1-contracts.test.ts \
+  --maxWorkers=2 --reporter=dot
+```
+
+Earlier session verification:
+
+- Full implementation baseline, before the later main merges and self-review
+  fixes: `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot` —
   772 files passed; 6,466 tests passed and one skipped.
-- Contract generation/fixture and capability-registry tests — 48 passed.
-- `node --import tsx --test tests/mcp/life/*.test.mjs` — 108 passed, including
-  a full 80-source Deep report sent through the real dispatcher.
-- `node tests/mcp/sql/research.mjs` — passed against PGlite with the full
-  migration chain. It also has a concurrent final-page reservation check for
-  the native PostgreSQL fixture used by CI.
 - `node tests/mcp/sql/reader-commands.mjs` and
   `node tests/mcp/sql/reader-access.mjs` — passed.
-- Existing Reader history, owner export registry and account-deletion SQL
-  regressions — passed.
-- Affected Research, flags and Library unit tests — 87 passed in six files.
-- Markdown and existing Reader import unit tests — 140 passed in two files,
-  including leading space/tab indentation rendered as code after import.
-- Reader text/citation unit tests — 11 passed, including the persisted report.
-- Typecheck, targeted Edge TypeScript, lint, migration additivity and
-  `git diff --check` — passed during implementation; final checks follow review.
+- `node tests/mcp/sql/reader-history.mjs`,
+  `node tests/mcp/sql/export-registry.mjs` and
+  `node tests/mcp/sql/account-delete.mjs` — passed after the report-binding fix.
 
-Fresh self-review results and final affected checks are recorded before Ready.
 The MCP Research test is registered in `tests/mcp/sql/life-mcp.mjs`; the existing
-SQL gate also discovers `tests/mcp/sql/research.mjs`.
+SQL gate discovers `tests/mcp/sql/research.mjs`.
 
-The environment has no Docker or Deno runtime. Chromium installation returned
-HTTP 403 from the Playwright CDN. Browser e2e, smoke/screenshots, the Docker
-GoTrue/PostgreSQL harness and the production Deno wire check cannot run here;
-the Node, PGlite and unit checks run locally. No dependency or CI file changed.
+Not runnable here: Chromium e2e/smoke/screenshots (Playwright download returned
+HTTP 403), Docker-backed GoTrue/PostgreSQL integration (no Docker), deployed
+Deno wire checks (no Deno), and the native PostgreSQL concurrent-final-page
+branch (no `NOTIF_TEST_DATABASE_URL`). Node, PGlite and unit checks ran locally.
+No dependency or CI file changed. These unavailable suites do not hold Ready;
+CI's fast-gate/pr-gate runs the applicable checks on the pushed head.
+
+## Exact remaining gap
 
 Known gap for Control: the required Life → Research navigation entry needs a
 flag-gated link in both variants of `src/features/life/Layout.tsx`, a file
 outside OS-L47's Scope. The screens and controls are complete and reachable
-from Library. A one-file scope exception has been requested from the owner;
-the branch keeps the listed Scope until that exception is granted.
+from Library. A one-file scope exception was requested from the owner and has not been
+approved in this session. The final reviewer confirmed this as the only open
+blocking finding. Per the three-round limit, the branch is posted Ready with
+this exact gap in Notes for Control; no out-of-scope file was changed.
