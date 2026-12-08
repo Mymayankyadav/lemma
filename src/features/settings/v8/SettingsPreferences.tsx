@@ -16,7 +16,7 @@ import {reminderKindRows} from '../v7/reminderKinds';
 import {SettingLink, SettingSelect, SettingSlider, SettingStepper, SettingSwitch, SettingTime, SettingsGroup} from './SettingControls';
 import {useAutoSaveSettings} from './useAutoSaveSettings';
 import {SettingsSaveError} from './useSettingsAutoSave';
-import {defaultReminderQuietHours, reminderQuietHours} from './reminderQuietHours';
+import {reminderQuietHours, withDefaultReminderQuietHours} from './reminderQuietHours';
 import {captureSettingsOwner, isSettingsOwnerCurrent, settingsOwnerClient} from './settingsOwnerWrite';
 import {WeekdayCapacitySettings} from './WeekdayCapacitySettings';
 
@@ -161,7 +161,10 @@ export function ReminderPreferences({settings}: {settings: Settings}) {
   const disabled = !enabled;
   const app = isNative(), server = app && getMode() === 'live' && serverDelivers();
   const rows = reminderKindRows(app, server);
-  const quiet = reminderQuietHours(value);
+  const {range: quiet, serverOnly} = reminderQuietHours(value, app, server);
+  const quietNote = enabled && (!quiet || quiet.start === quiet.end) ? 'No quiet hours set.' :
+    serverOnly ? 'Server reminders pause during these hours. Change either time to apply quiet hours to time blocks on this phone.' :
+      'Pause reminders during these hours.';
   const digest = {weekday: 0 as NonNullable<NotifyPrefs['digest']>['weekday'], time: '09:00', ...value.digest};
 
   function toggleReminders(on: boolean) {
@@ -169,7 +172,7 @@ export function ReminderPreferences({settings}: {settings: Settings}) {
     masterChoice.current = on;
     void update(current => ({notify: {enabled: on,
       ...(on && (!current.notify?.mode || current.notify.mode === 'off') ? {mode: 'daily'} : {}),
-      ...(on && !current.notify?.quiet ? {quiet: defaultReminderQuietHours} : {}),
+      ...(on ? {quiet: withDefaultReminderQuietHours(current.notify?.quiet)} : {}),
     }})).then(saved => { if (saved && on && masterChoice.current && isSettingsOwnerCurrent(scope)) void requestNotificationPermission(); });
   }
 
@@ -213,13 +216,13 @@ export function ReminderPreferences({settings}: {settings: Settings}) {
       <SettingSwitch id="reminder-kind-examFollowup" label="Ask how the exam went" checked={value.kinds?.examFollowup === true} disabled={disabled}
         onChange={examFollowup => void update({notify: {kinds: {examFollowup}}})}/>
     </SettingsGroup>}
-    <SettingsGroup title="Quiet hours" id="quiet-hours" note={enabled && (!quiet || quiet.start === quiet.end) ? 'No quiet hours set.' : 'Pause reminders during these hours.'}>
+    <SettingsGroup title="Quiet hours" id="quiet-hours" note={quietNote}>
       <div className="v8-setting-grid">
         <SettingTime id="quiet-hours-start" label="Starts" value={quiet?.start ?? ''} disabled={disabled} onChange={start => void update(current => ({
-          notify: {quiet: {start, end: current.notify?.quiet?.end ?? defaultReminderQuietHours.end}},
+          notify: {quiet: {...withDefaultReminderQuietHours(current.notify?.quiet), start}},
         }))}/>
         <SettingTime id="quiet-hours-end" label="Ends" value={quiet?.end ?? ''} disabled={disabled} onChange={end => void update(current => ({
-          notify: {quiet: {start: current.notify?.quiet?.start ?? defaultReminderQuietHours.start, end}},
+          notify: {quiet: {...withDefaultReminderQuietHours(current.notify?.quiet), end}},
         }))}/>
       </div>
     </SettingsGroup>

@@ -34,6 +34,12 @@ export type ConnectionAction = 'suspend' | 'resume' | 'revoke';
 
 export const emptySnapshot: SecuritySnapshot = {stopped: false, sessions: [], connections: [], phones: []};
 
+export function phoneStatus(phone: Phone, sessions: readonly LiveSession[]): string {
+  if (phone.revokedAt) return 'Revoked';
+  if (sessions.some(session => session.deviceId === phone.id)) return 'In session';
+  return phone.reachable ? 'Reachable' : 'No recent activity';
+}
+
 export async function securityRpc<T>(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const owner = authOwner();
   const generation = authGeneration();

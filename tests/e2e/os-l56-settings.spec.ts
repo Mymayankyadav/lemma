@@ -9,10 +9,13 @@ async function chooseRadio(control: Locator) {
   await expect(control).toBeChecked();
 }
 
-test('OS-L56 search finds a synonym, shows its breadcrumb, and highlights the actual row', async ({page}) => {
+test('OS-L56 search finds a synonym and the Starts label, then highlights that control', async ({page}) => {
   await openSettingsV8(page, '/settings');
-  await page.getByRole('searchbox', {name: 'Search settings'}).fill('quiet hours');
+  const search = page.getByRole('searchbox', {name: 'Search settings'});
   const result = page.locator('a[href*="setting=quiet-hours-start"]');
+  await search.fill('do not disturb');
+  await expect(result).toBeVisible();
+  await search.fill('quiet hours starts');
   await expect(result).toContainText('Settings');
   await expect(result).toContainText('Reminders');
   await result.click();
@@ -20,7 +23,7 @@ test('OS-L56 search finds a synonym, shows its breadcrumb, and highlights the ac
   const row = page.locator('[data-setting-id="quiet-hours-start"]');
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute('data-setting-highlighted', '');
-  await expect(row.locator('input[type=time]')).toHaveValue(/\d{2}:\d{2}/);
+  await expect(row.getByLabel('Starts', {exact: true})).toHaveValue(/\d{2}:\d{2}/);
 });
 
 test('OS-L56 Appearance previews independent palettes, saves 200% text, and offers Undo', async ({page}) => {

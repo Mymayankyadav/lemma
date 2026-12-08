@@ -69,7 +69,7 @@ export function SettingSelect<T extends string | number>({id, label, value, opti
   </label>;
 }
 
-export const validSettingTime = (value: string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+export const validSettingTime = (value: unknown): value is string => typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 
 export function SettingTime({id, label, value, disabled, onChange}: LabeledControl & {
   value: string; onChange: (next: string) => void;

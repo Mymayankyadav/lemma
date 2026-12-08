@@ -12,7 +12,7 @@ import type {DeviceCalendar} from '../../../platform/bridge';
 import {colourThemes} from '../../../styles/colourThemes';
 import type {useTutorInputPreferences} from '../../tutor/input/inputPreferences';
 import type {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
-import type {SecuritySnapshot} from '../../security/data';
+import {phoneStatus, type SecuritySnapshot} from '../../security/data';
 import {browserFillSettings, passwordFillSitePrefix, passwordFillSites} from '../../security/BrowserSafety';
 import type {RuleSnapshot} from '../../security/rules/model';
 import {scopedTutorGrantSettingId, type ScopedTutorGrant} from '../../security/tutorGrants';
@@ -323,7 +323,9 @@ const reminderAliases: Record<(typeof REMINDER_KINDS)[number][0], string> = {
 
 function reminderRows({settings, native, serverReminders, exam, notificationPermission, exactAlarmAccess}: SettingsIndexContext) {
   const prefs: NotifyPrefs = settings?.notify ?? {};
-  const quiet = reminderQuietHours(prefs);
+  const {range: quiet, serverOnly} = reminderQuietHours(prefs, native, serverReminders);
+  const quietHoursValue = quiet && quiet.start !== quiet.end
+    ? `${quiet.start} – ${quiet.end}${serverOnly ? ' (server reminders)' : ''}` : 'No quiet hours set';
   const categories = reminderKindRows(native, serverReminders);
   const row = (id: string, label: string, synonyms: string, value?: string, group?: string, focusLabel?: string) =>
     setting('reminders', id, label, synonyms, {group, value, label: focusLabel});
@@ -336,8 +338,7 @@ function reminderRows({settings, native, serverReminders, exam, notificationPerm
     ...(categories.proposalsSwitch ? [row('reminder-card-proposals', 'New card proposals', 'approve review cards tutor proposals', switchValue(prefs.approveCards ?? false), 'Remind me about')] : []),
     ...(categories.inbox.length ? [row('reminders-inbox-only', 'In your Inbox on this phone', categories.inbox.join(' '), categories.inbox.join(' · '))] : []),
     row('due-threshold', 'When cards due reach', 'due threshold notify number flashcards', `${prefs.dueThreshold ?? 10} cards`, 'Remind me about'),
-    row('quiet-hours', 'Quiet hours', 'sleep do not disturb silence mute hours', quiet && quiet.start !== quiet.end
-      ? `${quiet.start} – ${quiet.end}` : 'No quiet hours set'),
+    row('quiet-hours', 'Quiet hours', 'sleep do not disturb silence mute hours', quietHoursValue),
     row('quiet-hours-start', 'Quiet hours start', 'sleep do not disturb silence begins', quiet?.start, 'Quiet hours', 'Starts'),
     row('quiet-hours-end', 'Quiet hours end', 'sleep do not disturb silence ends', quiet?.end, 'Quiet hours', 'Ends'),
     row('digest-day', 'Digest day', 'weekly digest weekday', weekdays[prefs.digest?.weekday ?? 0], 'Weekly digest', 'Day'),
@@ -389,6 +390,8 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
   const fillSites = fill ? passwordFillSites(security?.browserRules) : [];
   const deviceProtection = native ? 'screen lock' : 'passkey';
   const connectionActions = {active: 'revoke', suspended: 'resume revoke', revoked: ''};
+  const connectionStatus = {active: 'Active', suspended: 'Suspended', revoked: 'Revoked'};
+  const snapshot = security?.snapshot;
   const browserRow = (id: string, label: string, synonyms: string, value?: string) =>
     setting('security', id, label, synonyms, {params: {view: 'browser-safety'}, group: 'Browser safety', value});
   return [
@@ -419,11 +422,11 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     ] : []),
     // Android search can index exact records only while it holds an acknowledged secure-window lease.
     ...(life && mayReadRecords ? [
-      ...(security?.snapshot?.connections ?? []).map(connection => row(`connection-${connection.id}`, connection.label,
+      ...(snapshot?.connections ?? []).map(connection => row(`connection-${connection.id}`, connection.label,
         `chat connection grant AI access ${connectionActions[connection.state]}`,
-        'connections', connection.state === 'active' ? 'Active' : connection.state === 'suspended' ? 'Suspended' : 'Revoked')),
-      ...(security?.snapshot?.phones ?? []).map(phone => row(`security-device-${phone.id}`, phone.label, 'Android phone registered device',
-        'devices', phone.revokedAt ? 'Revoked' : phone.reachable ? 'Reachable' : 'No recent activity')),
+        'connections', connection.state === 'active' && !connection.scopes.length ? 'No active permissions' : connectionStatus[connection.state])),
+      ...(snapshot?.phones ?? []).map(phone => row(`security-device-${phone.id}`, phone.label, 'Android phone registered device',
+        'devices', phoneStatus(phone, snapshot?.sessions ?? []))),
       ...(security?.siteRows ?? []).map(site => row(`site-access-${site.origin}`, site.origin, 'Claude site access revoke visited domain rules',
         'sites', site.status === 'active' ? 'Active' : site.status)),
       ...fillSites.map(({site, decision}) => browserRow(`${passwordFillSitePrefix}${site.target}`, new URL(site.target).host,
@@ -518,11 +521,13 @@ export function searchSettings(rows: readonly SearchSetting[], input: string): S
   const query = normalize(input), terms = query.split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
   return rows.flatMap(row => {
-    const label = normalize(row.label), description = normalize(`${row.synonyms} ${row.value ?? ''}`);
+    const labels = [normalize(row.label), normalize(row.focusLabel ?? '')];
+    const labelIncludes = (term: string) => labels.some(label => label.includes(term));
+    const description = normalize(`${row.synonyms} ${row.value ?? ''}`);
     const breadcrumb = normalize(row.breadcrumb.join(' '));
-    if (!terms.every(term => label.includes(term) || description.includes(term) || breadcrumb.includes(term))) return [];
-    const rank = label === query ? 0 : label.startsWith(query) ? 1 : label.includes(query) ? 2 :
-      terms.every(term => label.includes(term)) ? 3 : description.includes(query) ? 4 : terms.every(term => description.includes(term)) ? 5 : 6;
+    if (!terms.every(term => labelIncludes(term) || description.includes(term) || breadcrumb.includes(term))) return [];
+    const rank = labels.includes(query) ? 0 : labels.some(label => label.startsWith(query)) ? 1 : labelIncludes(query) ? 2 :
+      terms.every(labelIncludes) ? 3 : description.includes(query) ? 4 : terms.every(term => description.includes(term)) ? 5 : 6;
     const sectionPenalty = rank >= 4 && row.id.startsWith('section-') ? 1 : 0;
     return [{row, rank: rank + sectionPenalty}];
   }).sort((left, right) => left.rank - right.rank).map(result => result.row);

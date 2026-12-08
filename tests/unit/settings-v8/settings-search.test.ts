@@ -95,6 +95,8 @@ describe('Settings search coverage', () => {
     expect(searchSettings(rows, 'FÓNT SCALE')[0]).toMatchObject({id: 'text-size', value: '175%', breadcrumb: ['Settings', 'Appearance']});
     expect(searchSettings(rows, 'reminders')[0]).toMatchObject({id: 'section-reminders', value: 'Daily summary'});
     expect(searchSettings(rows, 'quiet hours start')[0]).toMatchObject({id: 'quiet-hours-start', value: '23:30', breadcrumb: ['Settings', 'Reminders', 'Quiet hours']});
+    expect(searchSettings(rows, 'quiet hours starts')[0]).toMatchObject({id: 'quiet-hours-start', focusLabel: 'Starts',
+      href: '/settings?section=reminders&setting=quiet-hours-start'});
     expect(searchSettings(rows, 'linear algebra glyph')[0]).toMatchObject({id: 'subject-algebra-example-glyph', anchor: 'subject-glyph', value: 'λ'});
     expect(searchSettings(rows, 'deep proofs cycles')[0]).toMatchObject({id: 'activity-cycles-preset-one', anchor: 'activity-cycles', value: '4'});
     expect(searchSettings(rows, 'arxiv search queries')[0]).toMatchObject({id: 'integration-arxiv-config', value: 'cat:math.GN'});
@@ -137,6 +139,20 @@ describe('Settings search coverage', () => {
     expect(searchSettings(rows, `Revoke ${origin}`)[0]).toMatchObject({id: `site-access-${origin}`, value: 'Active'});
   });
 
+  it('reports expired connection permissions and active phone sessions', () => {
+    const security = fixture.security!;
+    const snapshot = security.snapshot!;
+    const [phone] = snapshot.phones;
+    const rows = buildSettingsIndex({...fixture, native: false, security: {...security,
+      snapshot: {
+        ...snapshot, connections: snapshot.connections.map(connection => ({...connection, scopes: []})),
+        sessions: [{id: 'session-one', mode: 'watch', expiresAt: '2026-12-08T12:00:00Z', deviceId: phone.id, device: phone.label}],
+      },
+    }});
+    expect(searchSettings(rows, 'Revoke Study assistant')[0]).toMatchObject({id: 'connection-demo-chat', value: 'No active permissions'});
+    expect(searchSettings(rows, 'Tablet')[0]).toMatchObject({id: 'security-device-demo-phone', value: 'In session'});
+  });
+
   it('reports the effective writing aids when Strict or an unavailable workspace disables a saved preference', () => {
     const strict = {...fixture.writing, surfaces: {...fixture.writing.surfaces, ghost: true}};
     const rows = buildSettingsIndex({...fixture, writing: strict});
@@ -147,10 +163,22 @@ describe('Settings search coverage', () => {
     expect(searchSettings(unavailable, 'keyboard word suggestions')[0]).toMatchObject({id: 'writing-aid-words', value: 'Off'});
   });
 
-  it('reports the absence of quiet hours on an already enabled legacy account', () => {
-    const rows = buildSettingsIndex({...fixture, settings: {...fixture.settings!, notify: {enabled: true, mode: 'daily'}}});
-    expect(rows.find(row => row.id === 'quiet-hours')?.value).toBe('No quiet hours set');
-    expect(rows.find(row => row.id === 'quiet-hours-start')?.value).toBeUndefined();
-    expect(rows.find(row => row.id === 'quiet-hours-end')?.value).toBeUndefined();
+  it.each([
+    {native: false, serverReminders: false, range: '22:00 – 07:00', start: '22:00', end: '07:00'},
+    {native: true, serverReminders: true, range: '22:00 – 07:00 (server reminders)', start: '22:00', end: '07:00'},
+    {native: true, serverReminders: false, range: 'No quiet hours set', start: undefined, end: undefined},
+  ])('reports effective quiet hours ($native, $serverReminders)', ({native, serverReminders, range, start, end}) => {
+    const rows = buildSettingsIndex({...fixture, native, serverReminders,
+      settings: {...fixture.settings!, notify: {enabled: true, mode: 'daily'}}});
+    expect(rows.find(row => row.id === 'quiet-hours')?.value).toBe(range);
+    expect(rows.find(row => row.id === 'quiet-hours-start')?.value).toBe(start);
+    expect(rows.find(row => row.id === 'quiet-hours-end')?.value).toBe(end);
+  });
+
+  it('reports the server fallback for only an invalid endpoint from legacy settings', () => {
+    const settings = {...fixture.settings!, notify: {enabled: true, mode: 'daily', quiet: {start: '23:30', end: 'invalid'}}} as Settings;
+    const rows = buildSettingsIndex({...fixture, native: false, settings});
+    expect(rows.find(row => row.id === 'quiet-hours')?.value).toBe('23:30 – 07:00');
+    expect(searchSettings(rows, 'quiet hours ends')[0]).toMatchObject({id: 'quiet-hours-end', value: '07:00'});
   });
 });

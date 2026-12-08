@@ -19,7 +19,7 @@ import {SecurityLink} from './SecurityLink';
 import {TutorGrants} from './TutorGrants';
 import {WhatItSaw} from './WhatItSaw';
 import {useConnectionRevocation} from './connectionRevocation';
-import {securityRpc, type SecuritySnapshot} from './data';
+import {phoneStatus, securityRpc, type SecuritySnapshot} from './data';
 import type {securityPlatform} from './platform';
 import {currentSecurityOwner, useLifeGrants, useSecurityOverview} from './queries';
 import {securityHref, securityView} from './routes';
@@ -138,9 +138,7 @@ function Devices({overview, android}: {overview: ReturnType<typeof useSecurityOv
     {overview.isError && <Banner kind="error" title="Could not load phones" onRetry={() => void overview.refetch()}/>}
     {snapshot?.phones.length === 0 && <p>No Android phone is registered.</p>}
     {!!snapshot?.phones.length && <ul className="v8-security-records">{snapshot.phones.map(phone => <li key={phone.id} data-setting-id={`security-device-${phone.id}`}>
-      <ListRow title={<bdi>{phone.label}</bdi>} leading={<Smartphone/>}
-        subtitle={phone.revokedAt ? 'Revoked' : snapshot.sessions.some(session => session.deviceId === phone.id) ? 'In session' :
-          phone.reachable ? 'Reachable' : 'No recent activity'}/>
+      <ListRow title={<bdi>{phone.label}</bdi>} leading={<Smartphone/>} subtitle={phoneStatus(phone, snapshot.sessions)}/>
     </li>)}</ul>}
     <p>{android ? 'Site approvals use your Android screen lock.' : 'Use the Android app and its lock to approve broader site access.'}</p>
   </section>;
