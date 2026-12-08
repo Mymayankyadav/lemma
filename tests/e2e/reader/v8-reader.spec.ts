@@ -17,7 +17,8 @@ async function select(passage: Locator, text: string, lower = false) {
       const range = document.createRange(); range.setStart(node, start); range.setEnd(node, start + quote.length);
       if (lower) {
         const scroller = element.closest<HTMLElement>('[data-reader-scroll]')!;
-        scroller.scrollTop += range.getBoundingClientRect().top - window.innerHeight * 0.65;
+        // This scroll can collapse the header before the selected bounds are read.
+        scroller.scrollTop += range.getBoundingClientRect().top - window.innerHeight * 0.72;
       }
       document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));

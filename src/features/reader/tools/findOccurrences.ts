@@ -25,8 +25,15 @@ function shared(left: string, right: string, backwards = false) {
   return letters;
 }
 
-/** Pair duplicate occurrences, keeping transcription matches absent from native PDF text. */
-export function mergeOriginalOccurrences(hits: ReaderSearchHit[], query: string) {
+function anchorKey({bookId, sectionId, layer, anchor}: ReaderSearchHit) {
+  return JSON.stringify([bookId, sectionId, layer, anchor]);
+}
+
+/** Pair duplicate occurrences, keeping label aliases and transcription-only matches. */
+export function mergeOriginalOccurrences(ranked: ReaderSearchHit[], query: string) {
+  const expandedAnchors = new Set(ranked.filter(hit =>
+    (hit.kind === 'section' || hit.kind === 'layer') && hit.anchor && hit.occurrence !== undefined).map(anchorKey));
+  const hits = ranked.filter(hit => hit.kind !== 'label' || !hit.anchor || !expandedAnchors.has(anchorKey(hit)));
   const native = hits.filter(hit => hit.layer === 'original' && hit.kind === 'page' && hit.occurrence !== undefined && hit.page);
   if (!native.length) return hits;
   const texts = hits.filter(hit => hit.layer === 'original' && hit.kind === 'section' && hit.occurrence !== undefined && hit.page);

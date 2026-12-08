@@ -153,3 +153,8 @@ column at wider widths. An obscured selection scrolls above the sheet for the
 duration of the preview, then returns to its previous scroll offset. Unit and
 browser regressions measure the selection itself and check scroll restoration.
 Find visits repeated inline formulas individually in document order.
+
+Find counts a printed heading once when its indexed label points to the same
+match. Alias-only results and separate text occurrences remain navigable.
+Direct HTTPS downloads with extensionless paths use the attachment filename
+when the browser exposes it, so the existing importer can recognize the file.
