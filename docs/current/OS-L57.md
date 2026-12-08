@@ -1,6 +1,6 @@
 ## OS-L57 — Life and mail actions
 
-Task: OS-L57 · Agent: codex-C-OS-L57-7
+Task: OS-L57 · Agent: codex-C-OS-L57-8
 
 PR #2064 was implemented by `chat-739281#q8mz` on the OS-L50 stack. The
 builders merged `main` after OS-L50 #2058 landed at `6af24b095c8f` and
@@ -387,13 +387,31 @@ Round 3 reproduced a Browser render crash in the v6 shell, which does not
 provide the Snackbar context. The v8 Browser collection now provides the
 context locally, and the cross-route test runs in both shells.
 
+## C-OS-L57-8 live Today verification
+
+The existing Life-owned Today preference hook projects the followed delivery
+into the active owner and generation workspace query. Today uses the same
+snapshot request, renderer and layout. The row accessor checks the current
+account and `v8Look` even when a canceled refetch restores a cached snapshot.
+The standard Home query and the workspace freshness timestamp and serialized
+response keep their original values.
+
+The live Chromium regression first reproduced the missing highlight on
+`13686cb1`. It now enables Add to Today from the indexed Mail detail, checks
+the pin RPC, confirms the followed delivery and sleep row on Today, then
+observes the ordinary delivery return on the 30-second workspace refresh.
+Demo and live flag-off browser cases also passed. New unit tests verify the
+owner-scoped cache, timestamp, serialization and cancellation behavior.
+
+All 965 affected unit tests in 65 files passed, covering Life, Today, Settings,
+the UI kit and workspace links. The Snooze, Today and receipt SQL suites passed
+on pinned PGlite. Typecheck, lint, generated contracts, kit and the static style
+gate passed. A fresh independent whole-diff review found no blocking finding.
+
 ## Completion
+
+Nothing left for OS-L57.
 
 Life opens links through the workspace handler. OS-L48 #2056 owns the
 `miniBrowser` flag and the mini-browser surface. The handler uses its existing
 fallback on this base.
-
-The remaining live delivery step is to use `lifeTodayRows` in
-`src/features/home/v7/LifeTodayCard.tsx`. The helper picks the followed item
-when `v8Look` is on and preserves the standard rows when it is off. The Today
-renderer needs to be added to OS-L57's Scope before that change can land.

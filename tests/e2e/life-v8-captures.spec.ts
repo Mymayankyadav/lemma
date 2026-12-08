@@ -13,6 +13,13 @@ const scenes: Scene[] = [
   {family: 'life-mail', route: '/life/mail'},
   {family: 'life-mail-deadline', route: '/life/mail?message=deadline'},
   {family: 'life-mail-delivery', route: '/life/mail?message=delivery'},
+  {family: 'life-today-followed-delivery', route: '/life/mail?message=delivery', reference: 'today-after', prepare: async page => {
+    const follow = page.getByRole('switch', {name: 'Add to Today until delivered', exact: true});
+    await follow.click();
+    await expect(follow).toBeChecked();
+    await page.goto(lifeRoute('/', false, '-money'));
+    await expect(page.getByRole('list', {name: 'Life highlights'})).toContainText('Following delivery');
+  }},
   {family: 'life-mail-seminar', route: '/life/mail?message=seminar'},
   {family: 'life-memory', route: '/life/memory'},
   {family: 'life-memory-dismissed', route: '/life/memory', prepare: async page => {
