@@ -148,6 +148,18 @@ test('OS-L47 Research discovery keeps the privacy and quoting boundaries within 
   }
 });
 
+test('flag changes invalidate discovery immediately on the same connector authorization',async () => {
+  let enabled = false;
+  const p = profile({researchEnabled:async () => enabled});
+  for (const next of [false,true,false]) {
+    enabled = next;
+    const {result} = await (await serveLife(request('tools/list',{}, {version:modern}),p)).json();
+    assert.equal(result.cacheScope,'private');
+    assert.equal(result.ttlMs,0,'the next chat must refetch a list filtered by mutable owner flags');
+    assert.equal(result.tools.some(tool => tool.name === 'research'),enabled);
+  }
+});
+
 test('discovery bounds encoded IDs and preserves the exact accepted step shapes',async () => {
   for (const enabled of [false,true]) for (const version of [modern,legacy]) {
     const p = profile({researchEnabled:async () => enabled});

@@ -290,7 +290,10 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     const research = await profile.researchEnabled?.(caller,req.signal).catch(() => false) === true;
     const tools = (Object.keys(lifeTools) as LifeTool[]).sort().filter(name => research || name !== 'research')
       .map(listedTool);
-    const response = result({tools, ...(modern ? cache : {})});
+    // The owner can enable Research immediately before returning to the same
+    // chat authorization. There is no listChanged transport to invalidate an
+    // older list, so a flag-filtered discovery result must be immediately stale.
+    const response = result({tools, ...(modern ? {...cache,ttlMs:profile.researchEnabled ? 0 : cache.ttlMs} : {})});
     if (new TextEncoder().encode(await response.clone().text()).byteLength > 8_000) {
       return fail(-32603,'Tool discovery exceeds its response limit',503);
     }
