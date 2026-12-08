@@ -113,7 +113,12 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
   if (!enabled) return <SearchSheet {...props}/>;
   const extra = !isFlagOn('browserLinks') || !browserAvailable() ? webUrl(query) : null;
   return <div ref={host} style={{display: 'contents'}} data-mini-browser-from="search"
-    onInputCapture={event => { if (event.target instanceof HTMLInputElement && event.target.matches('[role="combobox"]')) {setQuery(event.target.value); setError(false);} }}
+    onChange={event => {
+      if (event.target instanceof HTMLInputElement && event.target.matches('[role="combobox"]')) {
+        setQuery(event.target.value);
+        setError(false);
+      }
+    }}
     onKeyDownCapture={keys} onPointerDownCapture={startPress}
     onPointerUpCapture={cancelPress} onPointerCancelCapture={cancelPress}
     onPointerLeave={cancelPress} onPointerMoveCapture={event => {

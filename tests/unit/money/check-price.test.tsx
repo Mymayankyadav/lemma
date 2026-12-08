@@ -240,6 +240,10 @@ describe.each([
   {price: '₹2000−3000', title: 'desk lamp for −3000'},
   {price: '2000–3000', title: 'desk lamp –3000'},
   {price: '2000 to 3000', title: 'desk lamp to 3000'},
+  {price: '2000 up to 3000', title: 'desk lamp up to 3000'},
+  {price: '2000 through 3000', title: 'desk lamp through 3000'},
+  {price: '2000 thru 3000', title: 'desk lamp thru 3000'},
+  {price: '२००० से ३०००', title: 'desk lamp से 3000'},
 ])('Check price after capture of $price', ({price, title}) => {
 it.each(['purchase decision', 'wishlist'])('keeps prices out of a capture-created %s lookup', async surface => {
   const question = `Should I buy a desk lamp for ${price} from Fixture Books?`;
@@ -256,7 +260,9 @@ it.each(['purchase decision', 'wishlist'])('keeps prices out of a capture-create
 });
 });
 
-it.each(['₹2000–3000', '₹2k–3k', '₹2k', '₹2000 to 3000', 'for 2000 to 3000'])('keeps a saved %s price out of a wishlist lookup', async price => {
+it.each([
+  '₹2000–3000', '₹2k–3k', '₹2k', '₹2000 to 3000', 'for 2000 to 3000', 'between 2000 and 3000', 'between ₹2000 and ₹3000',
+])('keeps a saved %s price out of a wishlist lookup', async price => {
   const {container, native, visit, findButton, switchFor} = mountMoney({wishTitle: `desk lamp ${price} · Fixture Books`});
   await visit('/money/settings'); await click(switchFor('Google Search')); await visit('/money/wishlist');
   await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]

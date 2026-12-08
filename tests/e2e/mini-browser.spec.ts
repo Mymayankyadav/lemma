@@ -6,12 +6,12 @@ type MiniHost = {
 };
 type MiniWindow = Window & {__miniHost: MiniHost};
 
-async function fakeNativeHost(page: Page) {
+async function fakeNativeHost(page: Page, baseURL: string) {
   // Serve the built app at the actual trusted Capacitor origin. No bridge
   // security guard is disabled to make the fixture work.
   await page.route('https://localhost/**', async route => {
     const url = new URL(route.request().url());
-    const response = await route.fetch({url: 'http://localhost:4173' + url.pathname + url.search});
+    const response = await route.fetch({url: new URL(url.pathname + url.search, baseURL).href});
     await route.fulfill({response});
   });
   await page.addInitScript(() => {
@@ -50,9 +50,9 @@ async function fakeNativeHost(page: Page) {
   });
 }
 
-test('OS-L48: a 390×844 native workspace keeps focused work usable through dock, keyboard strip, and restore', async ({page}) => {
+test('OS-L48: a 390×844 native workspace keeps focused work usable through dock, keyboard strip, and restore', async ({page, baseURL}) => {
   await page.setViewportSize({width: 390, height: 844});
-  await fakeNativeHost(page);
+  await fakeNativeHost(page, baseURL!);
   await page.goto('https://localhost/lemma/?demo=1&flags=v7Shell,v6Shell,miniBrowser,browserLinks#/');
   await page.locator('#lemma-native-welcome').getByRole('button', {name: 'Continue', exact: true}).click();
   const shell = page.locator('.v7-shell');
@@ -61,6 +61,7 @@ test('OS-L48: a 390×844 native workspace keeps focused work usable through dock
   const search = page.getByRole('dialog', {name: 'Search', exact: true});
   const input = search.getByRole('combobox', {name: 'Search', exact: true});
   await input.fill('arxiv.org');
+  await expect(search.getByRole('option', {name: 'Go to arxiv.org', exact: true})).toBeVisible();
   await input.press('Alt+Enter');
   await expect.poll(() => page.evaluate(() => (window as MiniWindow).__miniHost.calls.filter(call => call.method === 'browserPeek'))).toEqual([
     {method: 'browserPeek', options: {url: 'https://arxiv.org/', mode: 'float', from: 'search'}},
