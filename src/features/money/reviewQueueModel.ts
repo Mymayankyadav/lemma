@@ -6,6 +6,7 @@ import { makeMoneyCommand, minor } from '../../data/money/value';
 import { moneyViewDate } from './format';
 import { reserveDecision } from './forecastPresentation';
 import { editedProposalCommands } from './proposalEditor';
+import { restoreClassificationCommand } from './reviewClassification';
 
 type ReviewRecord = { id: string; version: number };
 export type ReviewQueueItem =
@@ -190,8 +191,9 @@ export function makeReviewChange(item: ReviewQueueItem, snapshot: MoneySnapshot,
         if (!Array.isArray(splits) || !splits.length) return null;
         const command = makeMoneyCommand(resource, 'classify', { splits }, row.classificationId, row.classificationVersion);
         return { command, inverse: receipt => {
-          if (!receipt.actionNo) throw new Error('Missing classification journal receipt');
-          return makeMoneyCommand(resource, 'restore', { actionNo: receipt.actionNo }, command.target.id, updatedVersion(receipt, command));
+          const inverse = restoreClassificationCommand(command.target.id, receipt);
+          if (!inverse) throw new Error('Missing classification journal receipt');
+          return inverse;
         } };
       }
       const command = commandFor(row, 'money_entries', 'classify', edits);

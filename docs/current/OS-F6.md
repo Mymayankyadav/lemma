@@ -77,7 +77,7 @@ Self-review found that an expired categorisation proposal or one with an older w
 
 The authenticated SQL recheck confirmed that a terminal proposal decision cannot be undone through `money_command` and a pending bank debit cannot be posted or reversed through that API. The two server changes below still require Control to update Scope or provide the commands upstream.
 
-The same SQL review reproduced loss of existing split notes and tags when accepting a category suggestion. The queue now prevents that command from overwriting recorded details. It opens the full editor for a proposal and offers the ledger entry link for a suggestion. The category suggestion command still needs complete, version-checked splits and an inverse as part of the server work below.
+The same SQL review reproduced loss of existing split notes and tags when accepting a category suggestion. The queue now prevents that command from overwriting recorded details. It opens the full editor for a proposal and offers the ledger entry link for a suggestion. The last self-review verified that the linked category editor needed the same protection and that older suggestions needed a lookup beyond the 50-entry snapshot. Both paths have regression coverage. The category suggestion command still needs complete, version-checked splits and an inverse as part of the server work below.
 
 ### Notes for Control
 

@@ -10,6 +10,7 @@ import { moneyId } from '../../../src/data/money/persona';
 import type { MoneyReviewItem } from '../../../src/data/money/review';
 import { CategorisationProposalEditor } from '../../../src/features/money/CategorisationProposalEditor';
 import { MoneyPrivacyProvider } from '../../../src/features/money/components';
+import * as pendingMoney from '../../../src/features/money/pendingMoneyChanges';
 import { canApproveOriginalCategorisation, editedProposalCommands, readCategorisationProposal } from '../../../src/features/money/proposalEditor';
 import { MoneyReviewQueue } from '../../../src/features/money/ReviewQueue';
 import { SnackbarProvider } from '../../../src/ui/v8';
@@ -85,6 +86,35 @@ it.each(['approve', 'edit'] as const)('keeps recorded split details when a categ
     expect(host.querySelector(`dialog a[href$="/money/spend/e/${suggestion.refId}"]`)).not.toBeNull();
     expect(host.querySelector('.money-review-list')?.textContent).toContain(suggestion.label);
   } finally { await act(async () => root.unmount()); client.clear(); host.remove(); }
+});
+
+it('approves a current suggestion for an entry outside the recent snapshot', async () => {
+  const { snapshot, classifications, drink, auth } = fixture();
+  const entry = snapshot.entries.find(row => row.id === classifications[0].entry_id)!;
+  snapshot.entries = [];
+  snapshot.proposals = [];
+  classifications[0].splits = [{ categoryId: drink.id, amountBaseMinor: 10_000 }];
+  const suggestion: MoneyReviewItem = { id: moneyId(5013), version: 3, refId: entry.id, kind: 'category_uncertain', label: 'Older entry category',
+    detail: '', priority: 1, dueOn: null, status: 'open', meta: { categoryId: drink.id }, watermark: snapshot.watermark };
+  const getEntry = vi.fn(async () => entry);
+  setMoneyApiForTests({ ...createDemoMoneyApi(), mode: 'live', getEntry, reviewQueue: async () => [suggestion] });
+  const stage = vi.spyOn(pendingMoney, 'stageMoneyChange').mockRejectedValue(new Error('Stop before persisting the command'));
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(['money', authOwner(), 'review-deck'], [suggestion]);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider>
+      <MoneyPrivacyProvider blur={false}><MoneyReviewQueue snapshot={snapshot} initialId={suggestion.id}/></MoneyPrivacyProvider>
+    </SnackbarProvider></MemoryRouter></QueryClientProvider>));
+    const approve = [...host.querySelectorAll('button')].find(row => row.textContent === 'Approve')!;
+    await act(async () => approve.click());
+    expect(getEntry).toHaveBeenCalledWith(entry.id);
+    expect(auth.client.from).toHaveBeenCalledWith('money_classifications');
+    expect(stage).toHaveBeenCalledWith(expect.objectContaining({ commands: [expect.objectContaining({ resource: 'money_review_items',
+      operation: 'accept', target: { id: suggestion.id }, expectedVersion: suggestion.version, patch: { categoryId: drink.id } })] }));
+  } finally { await act(async () => root.unmount()); client.clear(); host.remove(); stage.mockRestore(); }
 });
 
 it('opens the lossless editor when direct proposal approval would drop recorded split details', async () => {

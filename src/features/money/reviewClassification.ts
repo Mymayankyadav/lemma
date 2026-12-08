@@ -64,6 +64,11 @@ export function undoClassificationCommand(row: Classification, receipt: MoneyRec
   return version ? makeClassificationCommand(row, row.splits, version) : null;
 }
 
+export function restoreClassificationCommand(id: string, receipt: MoneyReceipt) {
+  const version = receipt.changed.find(change => change.resource === classificationResource && change.id === id)?.version;
+  return version && receipt.actionNo ? makeMoneyCommand(classificationResource, 'restore', { actionNo: receipt.actionNo }, id, version) : null;
+}
+
 export function editedSplitClassification(row: Classification, entry: Entry, edits: {id: number; categoryId: string; amountMinor: number}[]) {
   const original = verifiedSplits(row, entry);
   if (original.length > 1 && original.length !== entry.splits.length) throw new Error('The entry changed. Refresh before editing its splits.');

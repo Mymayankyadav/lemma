@@ -23,7 +23,7 @@ import { moneyClock, moneyDate, moneyText, moneyViewDate, parseRupees } from './
 import { ForecastCeiling } from './ForecastCeiling';
 import { monthRange } from './entryLedgerModel';
 import { editedSplitClassification, makeClassificationCommand, readCompleteReviewClassification, readReplacementEntryNote, replacementClassification,
-  uncategorisedCategoryId, undoClassificationCommand } from './reviewClassification';
+  replaceReviewCategory, restoreClassificationCommand, uncategorisedCategoryId, undoClassificationCommand } from './reviewClassification';
 import { announcePendingMoneyChange, pendingMoneyScope, stageMoneyChange } from './pendingMoneyChanges';
 
 export const categoryName = (snapshot: MoneySnapshot, id: string | null) => snapshot.categories.find(row => row.id === id)?.label ?? 'Uncategorised';
@@ -557,17 +557,42 @@ function restoreCategory(row: Entry, receipt: { changed: { resource: string; id:
 
 function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }) {
   const [editor, setEditor] = useState<'category' | 'note' | 'split' | 'reverse' | null>(null), navigate = useNavigate();
+  const [readingCategory, setReadingCategory] = useState(false);
+  const categorySubmitting = useRef(false);
   const action = useMoneyAction();
   const { hidden } = useMoneyPrivacy();
   const account = snapshot.accounts.find(account => account.id === row.accountId);
   const editable = row.status === 'posted' && row.kind !== 'opening';
   const categorisable = editable && row.kind !== 'transfer' && row.kind !== 'reversal';
+  const keepClassification = snapshot.mode === 'live' && isFlagOn('v8Look');
   function edit(kind: NonNullable<typeof editor>) { action.setError(null); setEditor(kind); }
   async function classify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (categorySubmitting.current || action.busy) return;
     const categoryId = formText(new FormData(event.currentTarget), 'categoryId') || null;
-    const result = await action.doCommand(updateCategory(row, { categoryId }), { label: 'Category updated', undo: receipt => restoreCategory(row, receipt) });
-    if (result) setEditor(null);
+    if (!keepClassification) {
+      const result = await action.doCommand(updateCategory(row, { categoryId }), { label: 'Category updated', undo: receipt => restoreCategory(row, receipt) });
+      if (result) setEditor(null);
+      return;
+    }
+    const generation = authGeneration();
+    categorySubmitting.current = true;
+    setReadingCategory(true);
+    action.setError(null);
+    try {
+      const original = await readCompleteReviewClassification(row);
+      if (generation !== authGeneration()) return;
+      const category = categoryId ?? await uncategorisedCategoryId(snapshot.categories, row.kind === 'income' ? 'income' : 'expense');
+      if (generation !== authGeneration()) return;
+      const command = makeClassificationCommand(original, replaceReviewCategory(original, row, category));
+      const result = await action.doCommand(command, { label: 'Category updated', undo: receipt => restoreClassificationCommand(original.id, receipt) });
+      if (result) setEditor(null);
+    } catch (error) {
+      if (generation === authGeneration()) action.setError(error instanceof Error ? error.message : 'Could not load the complete entry.');
+    } finally {
+      categorySubmitting.current = false;
+      setReadingCategory(false);
+    }
   }
   async function note(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const noteText = formText(new FormData(event.currentTarget), 'noteText');
@@ -606,10 +631,11 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
     {editable && <div className="money-actions"><Button onClick={() => edit('reverse')}>Reverse…</Button>
       {row.kind !== 'transfer' && row.kind !== 'reversal' && <MoneyLink to={`/money/spend/e/${row.id}/replace`}>Replace…</MoneyLink>}</div>}
     {row.kind === 'expense' && row.status === 'posted' && <MoneyLink to="/money/receipt" state={{ entryId: row.id }}>Attach receipt</MoneyLink>}
-    {editor === 'category' && <Sheet open title="Change category" onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet">
-      <form className="money-form" onSubmit={classify}><SelectField label="Category" name="categoryId" defaultValue={row.categoryId ?? ''}><option value="">Uncategorised</option>
+    {editor === 'category' && <Sheet open title="Change category" onClose={() => { if (!categorySubmitting.current && !action.busy) setEditor(null); }} className="money-sheet">
+      <form className="money-form" onSubmit={classify}><SelectField label={keepClassification && row.splits.length > 1 ? 'First split category' : 'Category'}
+        name="categoryId" defaultValue={row.categoryId ?? ''}><option value="">Uncategorised</option>
         {snapshot.categories.map(category => <option key={category.id} value={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>
-        {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Save category</Button>
+        {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={readingCategory || action.busy}>Save category</Button>
       </form>
     </Sheet>}
     {editor === 'note' && <Sheet open title="Edit note" onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet">

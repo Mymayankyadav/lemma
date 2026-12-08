@@ -7,7 +7,7 @@ import {publishAuth} from '../../../src/data/authBoundary';
 import {setMoneyApiForTests} from '../../../src/data/money';
 import {createDemoMoneyApi} from '../../../src/data/money/demo';
 import {moneyId} from '../../../src/data/money/persona';
-import {LogSpend, SplitEditor} from '../../../src/features/money/Spend';
+import {EntryDetail, LogSpend, SplitEditor} from '../../../src/features/money/Spend';
 import {MoneySnackbarProvider} from '../../../src/features/money/actions';
 import {MoneyPrivacyProvider} from '../../../src/features/money/components';
 import {uncategorisedCategoryId} from '../../../src/features/money/reviewClassification';
@@ -173,6 +173,45 @@ it('preserves each retained live split’s complete classification and undoes at
     expect(sent.mock.calls[1][0]).toMatchObject({resource: 'money_classifications', operation: 'classify', expectedVersion: 10,
       target: {id: row.classificationId}, patch: {splits: original}});
   } finally {await act(async () => root.unmount()); client.clear(); host.remove();}
+});
+
+it('changes the category from the live entry detail and can restore all original splits', async () => {
+  const snapshot = moneyScreenFixture(); snapshot.mode = 'live';
+  const [food, travel, other] = snapshot.categories;
+  const original = [
+    {categoryId: food.id, amountBaseMinor: 7000, noteText: 'First note', tags: ['morning']},
+    {categoryId: travel.id, amountBaseMinor: 5000, noteText: 'Second note', tags: ['night']},
+  ];
+  const row = {...snapshot.entries.find(entry => entry.kind === 'expense')!, amountMinor: -12000, classificationId: moneyId(838),
+    classificationVersion: 9, categoryId: food.id, splits: original.map(({categoryId, amountBaseMinor}) => ({categoryId, amountMinor: amountBaseMinor}))};
+  snapshot.entries = [row];
+  const query = {eq: read.eq, single: read.single};
+  read.select.mockReturnValue(query); read.eq.mockReturnValue(query);
+  read.single.mockResolvedValue({data: {id: row.classificationId, version: 9, splits: original}, error: null});
+  const api = createDemoMoneyApi();
+  const sent = vi.spyOn(api, 'command').mockImplementation(async command => ({operationId: command.operationId, status: 'applied',
+    changed: [{resource: 'money_classifications', id: row.classificationId, version: command.expectedVersion + 1}], actionNo: 88, conflict: null}));
+  setMoneyApiForTests(api);
+  const url = window.location.href;
+  window.history.replaceState(null, '', '/?flags=money,v8Look');
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host), client = new QueryClient();
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider><MoneySnackbarProvider>
+      <MoneyPrivacyProvider blur={false}><EntryDetail snapshot={snapshot} id={row.id}/></MoneyPrivacyProvider>
+    </MoneySnackbarProvider></SnackbarProvider></MemoryRouter></QueryClientProvider>));
+    const category = [...host.querySelectorAll('button.v8-list-main')].find(control => control.querySelector('.v8-list-title')?.textContent === 'Category')!;
+    await act(async () => category.click());
+    const select = host.querySelector<HTMLSelectElement>('select[name="categoryId"]')!;
+    await act(async () => { select.value = other.id; select.dispatchEvent(new Event('change', {bubbles: true})); });
+    await act(async () => button(host, 'Save category').click());
+    expect(sent.mock.calls[0][0]).toMatchObject({resource: 'money_classifications', operation: 'classify', target: {id: row.classificationId},
+      expectedVersion: 9, patch: {splits: [{...original[0], categoryId: other.id}, original[1]]}});
+    await act(async () => button(host, 'Undo').click());
+    expect(sent.mock.calls[1][0]).toMatchObject({resource: 'money_classifications', operation: 'restore', target: {id: row.classificationId},
+      expectedVersion: 10, patch: {actionNo: 88}});
+  } finally {await act(async () => root.unmount()); client.clear(); host.remove(); window.history.replaceState(null, '', url);}
 });
 
 it.each(['account', 'classification'] as const)('does not apply the Split write after the %s changes during the read', async change => {

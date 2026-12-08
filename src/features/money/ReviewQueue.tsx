@@ -327,9 +327,10 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
           if (!current()) return;
           if (!keepsDetails) { setEditing(reviewVersionKey(item)); return; }
         } else if (categorySuggestion) {
-          const entry = snapshot.entries.find(row => row.id === item.row.refId && row.status === 'posted');
-          const recorded = entry && item.row.watermark && isCurrentReviewSuggestion(item.row, snapshot)
-            ? await readCompleteReviewClassification(entry) : null;
+          const entry = item.row.watermark && isCurrentReviewSuggestion(item.row, snapshot)
+            ? snapshot.entries.find(row => row.id === item.row.refId) ?? await getMoneyApi().getEntry(item.row.refId) : null;
+          if (!current()) return;
+          const recorded = entry?.id === item.row.refId && entry.status === 'posted' ? await readCompleteReviewClassification(entry) : null;
           if (!current()) return;
           if (!recorded || !keepsClassificationDetails(recorded.splits)) {
             show({ message: 'Open the ledger entry to keep its splits, notes and tags when changing its category.' });
