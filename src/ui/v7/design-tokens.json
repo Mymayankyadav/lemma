@@ -4878,5 +4878,43 @@
         }
       }
     }
+  },
+  "v8": {
+    "$description": "OS-L50 semantic roles from the Lemma beta palette, shared by all six colour themes.",
+    "role": {
+      "page": {"$type": "color", "$value": "{role.surface.page}"},
+      "card": {"$type": "color", "$value": "{role.surface.raised}"},
+      "raised": {"$type": "color", "$value": "{role.surface.raised}"},
+      "overlay": {"$type": "color", "$value": "{role.surface.overlay}"},
+      "border": {"$type": "color", "$value": "{role.border.subtle}"},
+      "control": {"$type": "color", "$value": "{role.border.default}"},
+      "ink": {"$type": "color", "$value": "{role.text.primary}"},
+      "secondary": {"$type": "color", "$value": "{role.text.secondary}"},
+      "muted": {"$type": "color", "$value": "{role.text.tertiary}"},
+      "link": {"$type": "color", "$value": "{role.link.fg}"},
+      "accent": {"$type": "color", "$value": "{role.action.bg}"},
+      "on-accent": {"$type": "color", "$value": "{role.text.on-action}"},
+      "hover": {"$type": "color", "$value": "{role.state.hover}"},
+      "focus": {"$type": "color", "$value": "{role.focus.ring}"}
+    },
+    "highContrast": {
+      "control": {"$type": "color", "$value": "{role.border.strong}"},
+      "secondary": {"$type": "color", "$value": "{role.text.primary}"},
+      "muted": {"$type": "color", "$value": "{role.text.primary}"}
+    },
+    "foundation": {
+      "radius": {"$type": "dimension", "$value": "16px"},
+      "control-radius": {"$type": "dimension", "$value": "12px"},
+      "title-size": {"$type": "dimension", "$value": "2.5rem"},
+      "card-title-size": {"$type": "dimension", "$value": "1.375rem"},
+      "serif": {"$type": "fontFamily", "$value": "\"Lemma v7 Newsreader\", Newsreader, Georgia, serif"},
+      "sans": {"$type": "fontFamily", "$value": "\"Lemma v7 Instrument Sans\", \"Instrument Sans\", system-ui, sans-serif"}
+    },
+    "compact": {
+      "title-size": {"$type": "dimension", "$value": "2rem"},
+      "card-title-size": {"$type": "dimension", "$value": "1.25rem"}
+    },
+    "day": {"shadow": {"$type": "shadow", "$value": "0 1px 2px rgb(20 20 19 / 6%)"}},
+    "night": {"shadow": {"$type": "shadow", "$value": "inset 0 1px rgb(255 255 255 / 5%)"}}
   }
 }

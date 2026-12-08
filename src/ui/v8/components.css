@@ -1,0 +1,655 @@
+:where(html[data-v8]) :is(.v8-app-bar, .v8-sheet, .v8-snackbar, .v8-list-row, .v8-banner, .v8-progress-row, .v8-no-results, .v8-control) {
+  color: var(--v8-ink);
+  font-family: var(--v8-sans);
+  overflow-wrap: anywhere;
+}
+
+:where(html[data-v8]) .v8-visually-hidden,
+:where(html[data-v8]) .v8-control-input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:where(html[data-v8]) .v8-control {
+  box-sizing: border-box;
+  min-inline-size: 48px;
+  min-block-size: 48px;
+  max-inline-size: 100%;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: var(--v8-control-radius);
+  background: transparent;
+  color: var(--v8-ink);
+  font-size: 1rem;
+  line-height: 1.25;
+  text-align: start;
+  cursor: pointer;
+}
+
+:where(html[data-v8]) .v8-control:where(:disabled, :has(> input:disabled)) {
+  cursor: default;
+  opacity: .55;
+}
+
+:where(html[data-v8]) .v8-control:is([aria-pressed="true"], [aria-checked="true"], :has(> input:checked)) {
+  border-color: var(--v8-accent);
+  background: color-mix(in srgb, var(--v8-accent) 10%, var(--v8-card));
+  color: var(--v8-link);
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  :where(html[data-v8]) .v8-control:hover:not(:disabled, :has(> input:disabled)) {
+    background-color: var(--v8-hover);
+  }
+
+  :where(html[data-v8]) .v8-primary:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--v8-accent), var(--v8-ink) 10%);
+  }
+}
+
+:where(html[data-v8]) .v8-control:active:not(:disabled, :has(> input:disabled)) {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--v8-ink) 12%, transparent);
+}
+
+:where(html[data-v8]) .v8-control:where(:focus-visible, :has(> input:focus-visible)) {
+  outline: 2px solid var(--v8-focus);
+  outline-offset: 2px;
+}
+
+:where(html[data-v8]) .v8-icon {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+}
+
+:where(html[data-v8]) .v8-icon > svg {
+  inline-size: 20px;
+  block-size: 20px;
+}
+
+:where(html[data-v8]) .v8-icon-button {
+  display: inline-grid;
+  flex: 0 0 48px;
+  place-items: center;
+  inline-size: 48px;
+  padding: 0;
+  border-color: var(--v8-control);
+}
+
+:where(html[data-v8]) .v8-icon-button[aria-pressed="true"] svg {
+  stroke-width: 2.5;
+}
+
+:where(html[data-v8]) :is(.v8-switch, .v8-checkbox, .v8-chip, .v8-segment, .v8-action-button, .v8-menu-item) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+:where(html[data-v8]) :is(.v8-switch, .v8-checkbox, .v8-chip) {
+  border-color: var(--v8-control);
+}
+
+:where(html[data-v8]) .v8-switch {
+  justify-content: space-between;
+}
+
+:where(html[data-v8]) .v8-switch-state {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--v8-secondary);
+}
+
+:where(html[data-v8]) .v8-switch-track {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  inline-size: 36px;
+  block-size: 22px;
+  padding: 2px;
+  border: 1px solid var(--v8-control);
+  border-radius: 100px;
+  background: var(--v8-page);
+}
+
+:where(html[data-v8]) .v8-switch-track > span {
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 50%;
+  background: var(--v8-control);
+}
+
+:where(html[data-v8]) .v8-switch[aria-checked="true"] .v8-switch-track {
+  justify-content: flex-end;
+  border-color: var(--v8-accent);
+  background: var(--v8-accent);
+}
+
+:where(html[data-v8]) .v8-switch[aria-checked="true"] .v8-switch-track > span {
+  background: var(--v8-on-accent);
+}
+
+:where(html[data-v8]) .v8-checkbox-mark {
+  box-sizing: border-box;
+  display: inline-grid;
+  flex: 0 0 20px;
+  place-items: center;
+  block-size: 20px;
+  border: 1px solid var(--v8-control);
+  border-radius: 4px;
+  color: transparent;
+}
+
+:where(html[data-v8]) .v8-control-input:checked + .v8-checkbox-mark {
+  border-color: var(--v8-accent);
+  background: var(--v8-accent);
+  color: var(--v8-on-accent);
+}
+
+:where(html[data-v8]) .v8-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--v8-control);
+  border-radius: var(--v8-radius);
+  background: var(--v8-page);
+}
+
+:where(html[data-v8]) .v8-segment {
+  flex: 1 1 auto;
+  justify-content: center;
+  text-align: center;
+}
+
+:where(html[data-v8]) .v8-action-button {
+  color: var(--v8-link);
+  font-weight: 600;
+}
+
+:where(html[data-v8]) .v8-primary {
+  justify-content: center;
+  background: var(--v8-accent);
+  color: var(--v8-on-accent);
+  text-align: center;
+}
+
+:where(html[data-v8]) .v8-app-bar {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 56px;
+  padding: 3px 4px;
+  border-block-end: 1px solid var(--v8-border);
+  background: var(--v8-page);
+}
+
+:where(html[data-v8]) .v8-app-bar-back {
+  border-color: transparent;
+}
+
+:where(html[data-v8]) .v8-app-bar-heading {
+  flex: 1;
+  min-inline-size: 0;
+  padding-inline: 4px;
+}
+
+:where(html[data-v8]) .v8-app-bar-eyebrow {
+  display: block;
+  color: var(--v8-secondary);
+  font-size: .75rem;
+  line-height: 1.2;
+}
+
+:where(html[data-v8]) .v8-app-bar-title {
+  margin: 0;
+  font: 650 1.125rem/1.2 var(--v8-sans);
+}
+
+:where(html[data-v8]) .v8-app-bar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+:where(html[data-v8]) .v8-action-popover {
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+  background: var(--v8-overlay);
+  box-shadow: var(--v8-shadow);
+}
+
+:where(html[data-v8]) .v8-action-menu {
+  display: grid;
+  padding: 4px;
+}
+
+:where(html[data-v8]) .v8-menu-item {
+  inline-size: 100%;
+  font-weight: 550;
+}
+
+:where(html[data-v8]) .v8-menu-item[data-v8-danger] {
+  color: var(--v7-role-status-danger, var(--v8-ink));
+}
+
+:where(html[data-v8]) .v8-list-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 48px;
+  border-block-end: 1px solid var(--v8-border);
+  background: var(--v8-card);
+}
+
+:where(html[data-v8]) .v8-list-row > .v8-icon-button {
+  border-color: transparent;
+}
+
+:where(html[data-v8]) .v8-list-gesture {
+  position: relative;
+  flex: 1 1 0;
+  align-self: stretch;
+  min-inline-size: 0;
+}
+
+:where(html[data-v8]) .v8-list-gesture[data-v8-swipe] {
+  touch-action: pan-y pinch-zoom;
+}
+
+:where(html[data-v8]) .v8-list-gesture[data-v8-revealing] {
+  overflow: clip;
+  background: var(--v8-accent);
+  user-select: none;
+}
+
+:where(html[data-v8]) .v8-list-swipe-action {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding-inline: 12px;
+  color: var(--v8-on-accent);
+  font-size: .875rem;
+  font-weight: 650;
+  pointer-events: none;
+}
+
+:where(html[data-v8]) .v8-list-gesture[data-v8-revealing="left"] .v8-list-swipe-action {
+  justify-content: flex-end;
+}
+
+:where(html[data-v8]) .v8-list-main {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  min-block-size: 48px;
+  block-size: 100%;
+  padding: 4px 8px;
+  background: var(--v8-card);
+  transform: translateX(var(--v8-swipe-offset, 0));
+}
+
+:where(html[data-v8]) .v8-list-leading {
+  display: inline-grid;
+  flex: 0 0 36px;
+  place-items: center;
+  min-block-size: 36px;
+  border-radius: var(--v8-control-radius);
+  background: var(--v8-page);
+  color: var(--v8-secondary);
+}
+
+:where(html[data-v8]) .v8-list-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-inline-size: 0;
+  line-height: 1.2;
+}
+
+:where(html[data-v8]) .v8-list-title,
+:where(html[data-v8]) .v8-progress-title {
+  font-weight: 650;
+}
+
+:where(html[data-v8]) .v8-list-subtitle,
+:where(html[data-v8]) .v8-feedback-detail {
+  color: var(--v8-secondary);
+  font-size: .875rem;
+}
+
+:where(html[data-v8]) .v8-list-value {
+  min-inline-size: 0;
+  max-inline-size: 45%;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+:where(html[data-v8]) .v8-sheet {
+  --v8-sheet-size: 54dvh;
+  box-sizing: border-box;
+  position: fixed;
+  inset: auto 0 0;
+  inline-size: min(100%, 38rem);
+  max-inline-size: 100%;
+  block-size: clamp(min(190px, 95dvh), calc(var(--v8-sheet-size) + var(--v8-sheet-drag, 0px)), calc(100dvh - env(safe-area-inset-top)));
+  max-block-size: 100dvh;
+  margin: 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius) var(--v8-radius) 0 0;
+  background: var(--v8-overlay);
+  box-shadow: var(--v8-shadow);
+}
+
+:where(html[data-v8]) .v8-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+:where(html[data-v8]) .v8-sheet[data-v8-detent="peek"] {
+  --v8-sheet-size: min(42dvh, 240px);
+}
+
+:where(html[data-v8]) .v8-sheet[data-v8-detent="full"] {
+  --v8-sheet-size: calc(100dvh - max(8px, env(safe-area-inset-top)));
+}
+
+:where(html[data-v8]) .v8-sheet::backdrop {
+  background: rgb(22 18 17 / 42%);
+}
+
+:where(html[data-v8]) .v8-sheet-header {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+}
+
+:where(html[data-v8]) .v8-sheet-handle {
+  display: grid;
+  flex: 0 0 48px;
+  place-items: center;
+  align-self: center;
+  inline-size: 64px;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+:where(html[data-v8]) .v8-sheet-handle:active {
+  cursor: grabbing;
+}
+
+:where(html[data-v8]) .v8-sheet-handle > span {
+  inline-size: 32px;
+  block-size: 4px;
+  border-radius: 100px;
+  background: var(--v8-control);
+}
+
+:where(html[data-v8]) .v8-sheet-title {
+  margin: 0 16px;
+  font: 650 var(--v8-card-title-size)/1.2 var(--v8-sans);
+}
+
+:where(html[data-v8]) .v8-sheet-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px;
+}
+
+:where(html[data-v8]) .v8-sheet-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px max(8px, env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--v8-border);
+}
+
+:where(html[data-v8]) .v8-sheet-footer > .v8-primary {
+  margin-inline-start: auto;
+}
+
+@media (min-width: 900px) {
+  :where(html[data-v8]) .v8-sheet {
+    --v8-sheet-size: 420px;
+    inset: 0;
+    inline-size: clamp(200px, calc(var(--v8-sheet-size) + var(--v8-sheet-drag, 0px)), 100vw);
+    block-size: 100dvh;
+    margin-inline: auto 0;
+    border-radius: 0;
+    padding-block-start: env(safe-area-inset-top);
+  }
+
+  :where(html[data-v8]) .v8-sheet[data-v8-detent="peek"] {
+    --v8-sheet-size: 320px;
+  }
+
+  :where(html[data-v8]) .v8-sheet[data-v8-detent="full"] {
+    --v8-sheet-size: 560px;
+  }
+
+  :where(html[data-v8]) .v8-sheet-header {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  :where(html[data-v8]) .v8-sheet-handle > span {
+    inline-size: 4px;
+    block-size: 32px;
+  }
+}
+
+:where(html[data-v8]) .v8-snackbar {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: calc(var(--v7-z-dock, 20) + 2);
+  inset: auto 12px var(--dock-safe-area, 96px);
+  max-inline-size: 420px;
+  margin-inline: auto;
+  pointer-events: none;
+}
+
+:where(html[data-v8]) .v8-snackbar[data-v8-visible] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+  min-block-size: 56px;
+  padding: 4px 8px 4px 16px;
+  border: 1px solid var(--v8-control);
+  border-radius: var(--v8-radius);
+  background: var(--v8-raised);
+  box-shadow: var(--v8-shadow);
+  pointer-events: auto;
+}
+
+:where(html[data-v8]) .v8-snackbar-message {
+  flex: 1 1 120px;
+  min-inline-size: 0;
+}
+
+:where(html[data-v8]) .v8-snackbar .v8-action-button {
+  margin-inline-start: auto;
+}
+
+:where(html[data-v8]) .v8-skeleton-row {
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  min-block-size: 48px;
+  padding: 6px 8px;
+  border-block-end: 1px solid var(--v8-border);
+}
+
+:where(html[data-v8]) .v8-skeleton-row > span {
+  inline-size: 64%;
+  block-size: .75rem;
+  border-radius: 100px;
+  background: var(--v8-border);
+}
+
+:where(html[data-v8]) .v8-skeleton-row > span:last-child {
+  inline-size: 42%;
+  block-size: .625rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(html[data-v8]:not([data-motion="reduced"])) .v8-skeleton-row > span {
+    animation: v8-skeleton-pulse 1.6s ease-in-out infinite alternate;
+  }
+
+  :where(html[data-v8]:not([data-motion="reduced"])) .v8-sheet:not([data-v8-dragging]) {
+    transition: block-size .18s ease-out, inline-size .18s ease-out;
+  }
+}
+
+@keyframes v8-skeleton-pulse {
+  from { opacity: .62; }
+  to { opacity: 1; }
+}
+
+:where(html[data-v8]) :is(.v8-progress-row, .v8-banner) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+  background: var(--v8-card);
+}
+
+:where(html[data-v8]) :is(.v8-progress-copy, .v8-banner-status) {
+  flex: 1 1 160px;
+  min-inline-size: 0;
+}
+
+:where(html[data-v8]) :is(.v8-progress-row, .v8-banner) > button {
+  margin-inline-start: auto;
+}
+
+:where(html[data-v8]) .v8-progress-copy {
+  display: grid;
+  gap: 4px;
+}
+
+:where(html[data-v8]) .v8-progress-track {
+  block-size: 8px;
+  overflow: hidden;
+  border: 1px solid var(--v8-control);
+  border-radius: 100px;
+  background: var(--v8-page);
+}
+
+:where(html[data-v8]) .v8-progress-track > span {
+  display: block;
+  inline-size: 32%;
+  block-size: 100%;
+  background: var(--v8-accent);
+}
+
+:where(html[data-v8]) .v8-banner-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:where(html[data-v8]) .v8-no-results {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+  background: var(--v8-card);
+}
+
+:where(html[data-v8]) .v8-no-results-title {
+  margin: 0;
+  font-weight: 650;
+}
+
+:where(html[data-v8]) .v8-no-results-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+:where(html[data-v8]) .v8-universal-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  padding: 4px 12px;
+  border-color: var(--v8-control);
+  border-radius: 100px;
+  background: var(--v8-card);
+}
+
+:where(html[data-v8]) .v8-universal-placeholder {
+  flex: 1;
+  min-inline-size: 0;
+  color: var(--v8-secondary);
+}
+
+:where(html[data-v8]) .v8-universal-command {
+  padding: 2px 6px;
+  border: 1px solid var(--v8-control);
+  border-radius: 100px;
+  background: var(--v8-page);
+  color: var(--v8-secondary);
+  font-size: .8125rem;
+  font-weight: 650;
+  text-align: center;
+}
+
+@media (forced-colors: active) {
+  :where(html[data-v8]) .v8-control:is([aria-pressed="true"], [aria-checked="true"], :has(> input:checked)) {
+    border-color: Highlight;
+  }
+
+  :where(html[data-v8]) :is(.v8-switch-track, .v8-checkbox-mark, .v8-sheet-handle > span, .v8-progress-track > span) {
+    forced-color-adjust: none;
+    border-color: ButtonText;
+    background: ButtonFace;
+    color: transparent;
+  }
+
+  :where(html[data-v8]) :is(.v8-switch-track > span, .v8-sheet-handle > span, .v8-progress-track > span) {
+    background: ButtonText;
+  }
+
+  :where(html[data-v8]) :is(.v8-switch[aria-checked="true"] .v8-switch-track, .v8-control-input:checked + .v8-checkbox-mark) {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  :where(html[data-v8]) .v8-switch[aria-checked="true"] .v8-switch-track > span {
+    background: HighlightText;
+  }
+}

@@ -1,0 +1,101 @@
+import {createRequire} from 'node:module';
+import {expect, test, type Page} from '@playwright/test';
+import type {AxeResults} from 'axe-core';
+import {expectDockClearance, expectNoPaperGrid, openV8Area, V8_FLAGS} from './helpers/v8-foundation';
+
+const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
+const areas = [
+  {name: 'kit', route: '/kit'},
+  {name: 'Money overview', route: '/money'},
+  {name: 'Settings', route: '/settings'},
+  {name: 'Life', route: '/life'},
+  {name: 'Reader library', route: '/read'},
+] as const;
+
+async function expectAccessible(page: Page) {
+  await page.addScriptTag({path: axePath});
+  const violations = await page.evaluate(async () => {
+    const axe = (window as unknown as {axe: {run: () => Promise<AxeResults>}}).axe;
+    const {violations} = await axe.run();
+    return violations.filter(item => item.impact === 'serious' || item.impact === 'critical')
+      .map(item => ({id: item.id, impact: item.impact, nodes: item.nodes.map(node => node.target)}));
+  });
+  expect(violations).toEqual([]);
+}
+
+for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) {
+  for (const mode of ['day', 'night'] as const) {
+    test.describe(`OS-L50 ${viewport.width}×${viewport.height} ${mode}`, () => {
+      test.use({viewport, colorScheme: mode === 'day' ? 'light' : 'dark', reducedMotion: 'reduce'});
+      for (const area of areas) {
+        test(`${area.name}: no grid, final action clear of dock, accessible`, async ({page}, testInfo) => {
+          await openV8Area(page, area.route, mode);
+          await expectNoPaperGrid(page);
+          await expectAccessible(page);
+          await expectDockClearance(page, area.name !== 'kit');
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+          await page.screenshot({path: testInfo.outputPath('page.png'), fullPage: true, animations: 'disabled'});
+        });
+      }
+    });
+  }
+}
+
+for (const mode of ['day', 'night'] as const) {
+  test(`OS-L50 at 320 px and 200% text: ${mode}`, async ({page}) => {
+    await page.setViewportSize({width: 320, height: 844});
+    for (const area of areas) {
+      await openV8Area(page, area.route, mode);
+      await page.locator('html').evaluate(node => {node.style.fontSize = '200%';});
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), area.name).toBeLessThanOrEqual(320);
+      const clipped = await page.locator('#main-content').evaluate(main => Array.from(main.querySelectorAll('h1,h2,h3,button,label')).filter(node => {
+        const style = getComputedStyle(node), box = node.getBoundingClientRect();
+        if (style.display === 'none' || style.visibility === 'hidden' || !box.width || !box.height) return false;
+        return (style.overflowY === 'hidden' || style.overflowY === 'clip') && node.scrollHeight > node.clientHeight + 1;
+      }).map(node => node.textContent?.trim()));
+      expect(clipped, `${area.name}: enlarged labels must not be clipped`).toEqual([]);
+    }
+  });
+}
+
+test('OS-L50 Muted background applies immediately and stays plain after reload', async ({page}) => {
+  await openV8Area(page, '/settings?section=appearance', 'day');
+  const control = page.getByRole('switch', {name: /Muted background/});
+  await expect(control).toBeChecked();
+  await expect(page.getByRole('radio', {name: /^(Graph|Dot|Ruled|Stars)$/})).toHaveCount(0);
+  await control.click();
+  await expect(control).not.toBeChecked();
+  const background = () => page.evaluate(() => getComputedStyle(document.body, '::before').backgroundImage);
+  await expect.poll(background).toBe('none');
+  await page.reload();
+  await expect(control).not.toBeChecked();
+  await expect.poll(background).toBe('none');
+  await control.click();
+  await expect(control).toBeChecked();
+  await expect.poll(background).toContain('/grounds/');
+});
+
+test('OS-L50 no grounds in Reduce effects, high contrast or forced colours', async ({page}) => {
+  await openV8Area(page, '/settings?section=appearance', 'day');
+  const reduce = page.getByRole('switch', {name: /Reduce effects/});
+  await reduce.check();
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body, '::before').backgroundImage)).toBe('none');
+  await reduce.uncheck();
+  await page.locator('html').evaluate(node => node.setAttribute('data-contrast', 'high'));
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body, '::before').backgroundImage)).toBe('none');
+  await page.locator('html').evaluate(node => node.removeAttribute('data-contrast'));
+  await page.emulateMedia({forcedColors: 'active'});
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body, '::before').backgroundImage)).toBe('none');
+});
+
+test('OS-L50 flag-off leaves no v8 attribute or class on the existing app', async ({page}) => {
+  await openV8Area(page, '/settings', 'day');
+  await page.goto(`/lemma/?demo=1&flags=${V8_FLAGS},-v8Look#/settings`);
+  await expect(page.locator('#main-content')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-v8', '');
+  const changed = await page.evaluate(() => Array.from(document.querySelectorAll('*')).filter(node =>
+    Array.from(node.classList).some(name => name.startsWith('v8-')) ||
+    Array.from(node.attributes).some(attr => attr.name === 'data-v8' || attr.name.startsWith('data-v8-')),
+  ).map(node => node.outerHTML.slice(0, 200)));
+  expect(changed).toEqual([]);
+});

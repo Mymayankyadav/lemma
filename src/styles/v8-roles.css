@@ -1,0 +1,83 @@
+/* The retained screens and body portals consume the same roles as new v8 components. */
+html[data-v8],
+html[data-v8] :where([data-v7], [data-v8-theme]) {
+  --bg-page: var(--v8-page);
+  --bg-card: var(--v8-card);
+  --bg-hover: var(--v8-hover);
+  --border: var(--v8-border);
+  --control-edge: var(--v8-control);
+  --text-primary: var(--v8-ink);
+  --text-secondary: var(--v8-secondary);
+  --text-muted: var(--v8-muted);
+  --accent: var(--v8-accent);
+  --on-accent: var(--v8-on-accent);
+  --link: var(--v8-link);
+  --font-ui: var(--v8-sans);
+  --font-display: var(--v8-serif);
+  --v7-role-surface-page: var(--v8-page);
+  --v7-role-surface-raised: var(--v8-card);
+  --v7-role-surface-lifted: var(--v8-raised);
+  --v7-role-surface-overlay: var(--v8-overlay);
+  --v7-role-border-subtle: var(--v8-border);
+  --v7-role-border-default: var(--v8-control);
+  --v7-role-text-primary: var(--v8-ink);
+  --v7-role-text-secondary: var(--v8-secondary);
+  --v7-role-text-tertiary: var(--v8-muted);
+  --v7-role-text-on-action: var(--v8-on-accent);
+  --v7-role-link-fg: var(--v8-link);
+  --v7-role-action-bg: var(--v8-accent);
+  --v7-role-focus-ring: var(--v8-focus);
+  --v7-role-state-hover: var(--v8-hover);
+  --v7-radius-3: var(--v8-radius);
+  --v7-radius-2: var(--v8-control-radius);
+  --v7-shadow-1: var(--v8-shadow);
+  --v7-sans: var(--v8-sans);
+  --v7-serif: var(--v8-serif);
+}
+
+html[data-v8] {
+  background-color: var(--v8-page);
+  color: var(--v8-ink);
+  font-family: var(--v8-sans);
+}
+
+html[data-v8] body {
+  font-family: var(--v8-sans);
+  color: var(--v8-ink);
+}
+
+html[data-v8] :focus-visible { outline-color: var(--v8-focus); }
+
+html[data-v8] :is(.v7-page, .reader-frame, .oauth-card) :is(h1, h2, h3, p) {
+  overflow-wrap: anywhere;
+}
+
+html[data-v8] :is(.reader-library-heading h1, [data-v8-overview-title]) {
+  font: 400 var(--v8-title-size)/1.15 var(--v8-serif);
+}
+
+html[data-v8] [data-v8-card-title] {
+  font: 500 var(--v8-card-title-size)/1.3 var(--v8-serif);
+}
+
+html[data-v8] :is(.reader-book-list, .reader-preparation, .reader-add, .reader-job, .life-data-list > li) {
+  border-radius: var(--v8-radius);
+}
+
+html[data-v8] :is(.v7-detail-title, .v7-settings-pane-title, .reader-toolbar, .reader-details-header, .oauth-card h1, .oauth-brand) {
+  font-family: var(--v8-sans);
+}
+
+html[data-v8] .oauth-card {
+  box-sizing: border-box;
+  border-radius: var(--v8-radius);
+  box-shadow: var(--v8-shadow);
+}
+
+html[data-v8] .oauth-card button:not(.oauth-primary) { border-color: var(--v8-control); }
+html[data-v8] .oauth-card button { min-block-size: 48px; border-radius: var(--v8-control-radius); }
+html[data-v8] .oauth-card :focus-visible { outline-color: var(--v8-focus); }
+
+@media (forced-colors: active) {
+  html[data-v8], html[data-v8] [data-v8-theme] { --v8-focus: Highlight; }
+}
