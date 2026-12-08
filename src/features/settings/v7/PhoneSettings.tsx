@@ -38,7 +38,7 @@ export const busyCalendarSettingPrefix='busy-calendar-';
 export const deviceCalendarLabel=(item:DeviceCalendar)=>item.name+(item.account&&item.account!==item.name?' · '+item.account:'');
 
 export function busyCalendarsQuery(generation:number){
- return {queryKey:['settings-busy-calendars',generation] as const,queryFn:async()=>{
+ return {queryKey:['settings-busy-calendars',generation] as const,networkMode:'always' as const,queryFn:async()=>{
   const {calendars}=await (await platformPort.native()).calendarList();
   return Array.isArray(calendars)?calendars:[];
  }};

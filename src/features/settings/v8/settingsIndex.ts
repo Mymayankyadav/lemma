@@ -384,6 +384,8 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
   const mayReadRecords = allowSecurityRecordNames ?? !native;
   const fill = security?.browserRules?.browserSafety;
   const fillSites = fill ? passwordFillSites(security?.browserRules) : [];
+  const deviceProtection = native ? 'screen lock' : 'passkey';
+  const connectionActions = {active: 'revoke', suspended: 'resume revoke', revoked: ''};
   const browserRow = (id: string, label: string, synonyms: string, value?: string) =>
     setting('security', id, label, synonyms, {params: {view: 'browser-safety'}, group: 'Browser safety', value});
   return [
@@ -398,7 +400,7 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     row('replace-connector-address', 'Replace address', 'revoke Tutor rotate new connector secret', 'connections'),
     row('site-access', 'Sites Claude may use', 'website permissions domains AI idle lookup grants', 'sites', security?.sites, disabledLifeAnchor),
     row('devices', 'Devices', 'phone registered paired device sessions', 'devices', security?.devices, disabledLifeAnchor),
-    row('passkeys', 'Passkeys', 'PIN screen lock fingerprint biometric authentication', 'passkeys', security?.passkeys),
+    row('passkeys', 'Passkeys', `set up ${deviceProtection} remove ${deviceProtection} PIN screen lock fingerprint biometric authentication`, 'passkeys', security?.passkeys),
     row('blocked-for-ai', 'Blocked for AI', 'password codes PIN cards sensitive payments excluded', 'blocked'),
     ...(moneyChat ? [row('money-chat-grants', 'Money chat grants', 'money AI chat permissions scopes expiry disconnect', 'connections')] : []),
     ...(life ? [
@@ -414,17 +416,18 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     ] : []),
     // Android search can index exact records only while it holds an acknowledged secure-window lease.
     ...(life && mayReadRecords ? [
-      ...(security?.snapshot?.connections ?? []).map(connection => row(`connection-${connection.id}`, connection.label, 'chat connection grant AI access',
+      ...(security?.snapshot?.connections ?? []).map(connection => row(`connection-${connection.id}`, connection.label,
+        `chat connection grant AI access ${connectionActions[connection.state]}`,
         'connections', connection.state === 'active' ? 'Active' : connection.state === 'suspended' ? 'Suspended' : 'Revoked')),
       ...(security?.snapshot?.phones ?? []).map(phone => row(`security-device-${phone.id}`, phone.label, 'Android phone registered device',
         'devices', phone.revokedAt ? 'Revoked' : phone.reachable ? 'Reachable' : 'No recent activity')),
-      ...(security?.siteRows ?? []).map(site => row(`site-access-${site.origin}`, site.origin, 'Claude site access visited domain rules',
+      ...(security?.siteRows ?? []).map(site => row(`site-access-${site.origin}`, site.origin, 'Claude site access revoke visited domain rules',
         'sites', site.status === 'active' ? 'Active' : site.status)),
       ...fillSites.map(({site, decision}) => browserRow(`${passwordFillSitePrefix}${site.target}`, new URL(site.target).host,
         `${site.target} password fill site passkey`, switchValue(decision === 'passkey'))),
     ] : []),
     ...(mayReadRecords ? (security?.tutorGrants ?? []).map(grant => setting('security', scopedTutorGrantSettingId(grant), grant.title,
-      `${grant.kind} tutor grant revoke ${grant.pathTitle} handoff access expiry`, {params: {view: 'connections'}, group: 'Scoped tutor grants',
+      `${grant.kind} revoke tutor grant for ${grant.pathTitle} handoff access expiry`, {params: {view: 'connections'}, group: 'Scoped tutor grants',
         value: `${grant.pathTitle} · Expires ${formatDateTime(grant.expiresAt)}`})) : []),
   ];
 }

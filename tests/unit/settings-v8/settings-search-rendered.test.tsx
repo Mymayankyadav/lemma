@@ -1,4 +1,4 @@
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {onlineManager, QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {createMemoryRouter, RouterProvider} from 'react-router';
@@ -282,6 +282,32 @@ describe('Search against rendered Settings controls', () => {
     expect(anchored('money-chat-grants')?.getAttribute('href')).toBe('/money/connections');
   }, 15_000);
 
+  it.each([
+    {native: false, saved: false, label: 'Set up passkey'},
+    {native: false, saved: true, label: 'Remove passkey'},
+    {native: true, saved: false, label: 'Set up screen lock'},
+    {native: true, saved: true, label: 'Remove screen lock'},
+  ])('finds $label and focuses the matching device protection action', async ({native, saved, label}) => {
+    if (native) {
+      vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+      vi.spyOn(platformPort.life, 'supports').mockImplementation(method => method === 'setSecureWindow');
+      vi.spyOn(platformPort.life, 'setSecureWindow').mockResolvedValue({ok: true});
+    }
+    cache.setQueryData(['security-passkeys', authGeneration(), true], {available: true, saved});
+    await render();
+    await search(label);
+    const link = await findResult('passkeys');
+    expect(link.querySelector('small:last-child')?.textContent).toBe(saved ? 'Set up' : 'Available on this device');
+    await click(link);
+    const control = await settle(() => {
+      const row = anchored('passkeys');
+      expect(row?.hasAttribute('data-setting-highlighted')).toBe(true);
+      return row!.querySelector('button');
+    });
+    expect(control?.textContent).toBe(label);
+    expect(document.activeElement).toBe(control);
+  });
+
   it('searches the actual Android planning controls and reports their device values', async () => {
     vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
     vi.spyOn(platformPort, 'native').mockResolvedValue({
@@ -310,7 +336,7 @@ describe('Search against rendered Settings controls', () => {
     }
   });
 
-  it('opens the exact Android calendar switch from its name and reports whether it blocks time', async () => {
+  it('finds and opens the exact Android calendar switch while offline', async () => {
     vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
     vi.spyOn(platformPort, 'native').mockResolvedValue({
       studyModeStatus: async () => ({access: true, enabled: false, active: false}),
@@ -322,20 +348,26 @@ describe('Search against rendered Settings controls', () => {
     } as Awaited<ReturnType<typeof platformPort.native>>);
     writeDevicePref('calendarSync', true);
     writeDevicePref('busyCalendars', ['work']);
-    await render();
-    await search('Work calendar');
-    const link = await findResult('busy-calendar-work');
-    expect(link.querySelector('strong')?.textContent).toBe('Work calendar · Work');
-    expect(link.querySelector('small:last-child')?.textContent).toBe('On');
-    await click(link);
-    const calendar = await settle(() => {
-      const row = anchored('busy-calendar-work');
-      expect(row?.hasAttribute('data-setting-highlighted')).toBe(true);
-      return row!.querySelector('[role="switch"]');
-    });
-    expect(calendar?.getAttribute('aria-checked')).toBe('true');
-    expect(document.activeElement).toBe(calendar);
-    expect(anchored('busy-calendar-travel')?.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+    const wasOnline = onlineManager.isOnline();
+    onlineManager.setOnline(false);
+    try {
+      await render();
+      await search('Work calendar');
+      const link = await findResult('busy-calendar-work');
+      expect(link.querySelector('strong')?.textContent).toBe('Work calendar · Work');
+      expect(link.querySelector('small:last-child')?.textContent).toBe('On');
+      await click(link);
+      const calendar = await settle(() => {
+        const row = anchored('busy-calendar-work');
+        expect(row?.hasAttribute('data-setting-highlighted')).toBe(true);
+        return row!.querySelector('[role="switch"]');
+      });
+      expect(calendar?.getAttribute('aria-checked')).toBe('true');
+      expect(document.activeElement).toBe(calendar);
+      expect(anchored('busy-calendar-travel')?.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+    } finally {
+      onlineManager.setOnline(wasOnline);
+    }
   });
 
   it('finds the actual connected provider actions, authorisation controls, capacity actions and scheduling value', async () => {
@@ -595,7 +627,7 @@ describe('Security search on Android', () => {
     await act(async () => {acknowledge({ok: true}); await pending;});
     for (const grant of [fixture, exam]) {
       await open(settingsIndex);
-      await search(grant.title);
+      await search(`Revoke tutor grant for ${grant.title}`);
       const id = scopedTutorGrantSettingId(grant), link = await findResult(id);
       expect(link.textContent).toContain(`${grant.pathTitle} · Expires`);
       await click(link);

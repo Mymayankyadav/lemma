@@ -122,6 +122,20 @@ describe('Settings search coverage', () => {
     expect(app.some(row => row.id === 'reminder-card-proposals')).toBe(false);
   });
 
+  it('finds the connection and site rows by their action labels', () => {
+    const security = fixture.security!;
+    const snapshot = security.snapshot!;
+    const origin = 'https://catalogue.example.invalid';
+    const rows = buildSettingsIndex({...fixture, native: false, security: {...security,
+      snapshot: {...snapshot, connections: snapshot.connections.map(connection => ({...connection, state: 'suspended'}))},
+      siteRows: [{origin, source: 'installed', level: 'read-only', duration: 'installed', since: recordTimes.createdAt, grant_id: null, status: 'active'}],
+    }});
+    for (const query of ['Resume Study assistant', 'Revoke Study assistant']) {
+      expect(searchSettings(rows, query)[0]).toMatchObject({id: 'connection-demo-chat', value: 'Suspended'});
+    }
+    expect(searchSettings(rows, `Revoke ${origin}`)[0]).toMatchObject({id: `site-access-${origin}`, value: 'Active'});
+  });
+
   it('reports the effective writing aids when Strict or an unavailable workspace disables a saved preference', () => {
     const strict = {...fixture.writing, surfaces: {...fixture.writing.surfaces, ghost: true}};
     const rows = buildSettingsIndex({...fixture, writing: strict});
