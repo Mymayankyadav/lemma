@@ -1,6 +1,6 @@
 ## OS-L51 — Browser navigation
 
-Task: OS-L51 · Agent: chat-638204#r8mz
+Task: OS-L51 · Agent: codex-C-OS-L51-1
 
 ### What changed
 
@@ -10,9 +10,9 @@ OS-L50's `v8Look` controls the new Browser destination, More screen and shortcut
 
 Browser opens `/browser` on the website and iPad. A saved `/life/browser` link redirects there with its section query when the v8 navigation is enabled. The top Lemma bar uses the existing Search sheet and route results; its explicit Search the web action opens a separate browser tab. The destination has no iframe or sample rows, including in demo mode. Collections, memories, Drive tasks and recent web activity use existing owner-scoped Life data, with loading, retry and empty states. Caches follow the signed-in session. Tabs, bookmarks, history, downloads and pinned answers explain that their data remains on the phone. Pinned answers currently have Android local persistence and no synced reader in core.
 
-Saved web links are normal safe HTTP(S) anchors with `target="_blank"` and `rel="noopener noreferrer"`. They expose the ordinary external-link contract for OS-L49's shared Open beside handler. That independently gated task has not landed, so the combined flag-on behavior is not verified here. The search action remains an explicit new tab. No unsupported pop-out API or new flag is introduced by this task.
+Saved web links use HTTP(S) anchors with `target="_blank"` and `rel="noopener noreferrer"`. Open beside depends on the shared OS-L49 handler in PR #2057. Web search opens its own tab.
 
-On an Android host advertising the browser bridge with `browserLinks` on, the dock opens `openBrowser()` without a URL, resuming the last tab. A native unsupported reply falls back to `/browser`; validation or policy refusal stays in place with a retry message. The Browser shortcut menu offers New tab and Last tab. Watch Claude is available only after a successful native read confirms an unexpired active local session, and it rechecks before opening. Owner changes invalidate pending UI actions. Pending native replies and Watch verification are also tied to their original route visit, so later navigation cannot be redirected, launch the native browser, or show an old error. The installed Android facade currently returns `unsupported` for session discovery, so Watch is omitted on that host; see the exact capability gap below.
+On an Android host advertising the browser bridge with `browserLinks` on, the dock calls `openBrowser()` to resume the last tab. An `unsupported` reply falls back to `/browser`. Validation or policy refusal shows a retry message. The Browser shortcut menu offers New tab and Last tab. Watch Claude requires a verified active local session and rechecks it before opening. Pending replies and Watch checks expire when the owner changes or leaves the current route visit. Returning with Back starts a fresh visit even when the history entry keeps its key. The installed Android facade returns `unsupported` for session discovery, so that host omits Watch Claude.
 
 New tab uses an explicit native handoff: open Lemma Browser without a URL, then choose Tabs → New tab. The installed bridge has no atomic new-tab operation or personal tab-capacity read. Its URL launcher can replace the selected tab's address at the 24-tab limit, so this shortcut never sends a URL. The native tab control enforces capacity. No unsupported native request is invented.
 
@@ -22,7 +22,7 @@ The Notebook overview displays existing quick notes, New note through the existi
 
 Independently disabled Money and Reader features keep named availability pages with a link to Beta settings. The optional device Pad link is present only when that route is enabled. More remains reachable from a saved Notebook URL after switching to Option A. Valid `/browser/` URLs use the same search adapter and dock selection as `/browser`.
 
-Study shortcuts open Start review, Cards and Atlas; Money shortcuts open Log money and Check a purchase. Long press, the keyboard menu button, Shift+F10 and the context-menu key reach the same menu. Escape returns focus. Menu buttons become visible on keyboard focus while the resting dock keeps the foundation's compact layout. Scrolling and focus reveal wrapped destinations at 200% text. The shared v8 rail begins at 900 px and uses the same order. Study's visible badge and accessible count use the same due count and `99+` display convention as the Study header.
+Study shortcuts open Start review, Cards and Atlas. Money shortcuts open Log money and Check a purchase. Long press, the keyboard menu button, Shift+F10 and the context-menu key reach the same menu. A release from the opening touch gesture cannot activate an item in that menu. Escape returns focus. Menu buttons become visible on keyboard focus while the resting dock keeps the foundation's compact layout. Scrolling and focus reveal wrapped destinations at 200% text. The shared v8 rail begins at 900 px and uses the same order. Study's visible badge and accessible count use the same due count and `99+` display convention as the Study header.
 
 ### Done-line verification
 
@@ -30,58 +30,44 @@ Study shortcuts open Start review, Cards and Atlas; Money shortcuts open Log mon
 | --- | --- |
 | Default B; explicit A retained; `osNav` off unchanged | `tests/unit/v7/os-navigation-preference.test.ts`; `tests/e2e/os-navigation.spec.ts` tests both layouts, persisted Settings choice and flag-off navigation. |
 | Exactly five Option B links plus separate Capture | The release-audit cases in `os-navigation.spec.ts` retain 320/700/1100 px checks and add v8 coverage at 390/700/1100 px. |
-| Android last tab and native refusals | `tests/unit/platform/browser.test.ts`; `os-l51-native-fixture.test.ts` verifies the actual E2E fixture against the real adapter; `tests/e2e/os-l51-browser.spec.ts` covers 390/700/1100 px and wide keyboard navigation. |
+| Android last tab and native refusals | `tests/unit/platform/browser.test.ts`; `os-l51-native-fixture.test.ts` verifies the E2E fixture against the real adapter. `workspace-browser-links.test.tsx` covers stale replies after Back returns to the launch entry. `tests/e2e/os-l51-browser.spec.ts` covers 390/700/1100 px and wide keyboard navigation. |
 | Website/iPad Browser; no frames or samples; real synced data | `tests/unit/v8/browser-destination.test.tsx` covers demo isolation, real data, safe links, errors/retry, phone-only sections and account changes; `os-l51-browser.spec.ts` covers website/iPad and the old Browser link. |
 | Lemma results in place, web search in another tab | `tests/unit/v8/browser-search.test.tsx` mounts the real Search sheet and router; `os-l51-browser.spec.ts` observes the separate browser page and the unchanged Lemma route. |
+| Saved Browser links | `browser-destination.test.tsx` checks safe new-tab anchors. Open beside requires OS-L49's `popOut` flag and shared link handler. |
 | More destinations, counts and owner boundaries | `tests/unit/v7/navigation-attention.test.tsx` covers the Browser card, eight links, exact Life/Security counts, stale/expired requests, account changes, feature-off reads and partial-source retry. `tests/unit/v8/more-browser.test.tsx` covers current native replies and deferred replies after Study, Drive or query navigation. |
 | Notebook reference | `tests/unit/v8/notebook.test.tsx` reads existing notes, creates a note through the existing editor, and verifies Back to More and the separate device Pad link. The capture matrix includes the overview and editor. |
-| Long press and keyboard/screen-reader equivalents | `tests/unit/v7/os-l51-dock.test.tsx`; `os-navigation.spec.ts` checks a real touch hold, menu-button focus, Escape, review start and purchase flow. `workspace-browser-links.test.tsx` and `browser-sessions.test.ts` cover verified native Watch discovery, expiry, owner changes and rejection of another phone's synced session. `browser-new-tab.test.tsx` verifies that the native handoff cannot navigate over the current page. Two native capability gaps remain below. |
+| Long press and keyboard/screen-reader equivalents | `tests/unit/v7/os-l51-dock.test.tsx` checks that releasing onto a shortcut leaves the menu open and a new tap works. `os-navigation.spec.ts` checks a real touch hold, menu-button focus, Escape, review start and the purchase flow. `workspace-browser-links.test.tsx` and `browser-sessions.test.ts` cover verified local Watch discovery, expiry, owner changes and rejection of another phone's synced session. `browser-new-tab.test.tsx` verifies the native handoff. Two native capability gaps remain below. |
 | Independent flags and equivalent Browser routes | `navigation-availability.test.tsx`, `navigation-attention.test.tsx`, `notebook.test.tsx` and `os-l51-browser.spec.ts` cover Money/Reader off, Pad off, Notebook → More after switching to A, and `/browser/`. |
-| Shared rail, target size, readable labels and Study badge | `os-navigation.spec.ts` checks order, geometry, 48 px targets, 12 px labels, the shared Study count, 200% text and keyboard access to overflowing links. |
+| Shared rail, target size, readable labels and Study badge | `os-navigation.spec.ts` checks order, geometry, 48 px targets, 12 px labels, the shared Study count, 200% text and keyboard access to overflowing links. `v8-foundation.spec.ts` checks the enlarged active tab beside a running Focus session for explicit A (Calendar) and default B (More). |
 | Day/night captures at 390×844 and 1180×820 | `tests/e2e/os-l51-captures.spec.ts` writes attached captures for both navigation options, More, Browser, Beta Settings, Money/Reader availability, Notebook and its editor, Study/Money/Android Browser menus, Browser search and New tab. Page captures name their v8 reference; v9 §11 takes precedence for Browser. |
 | Flag-off regression coverage | Existing v7 tests remain; dedicated `osNav`/`v8Look` off cases retain the original routes, ordinary links and look. |
 
-### Tests and self-review
+### Integration and self-review
 
-Self-review: 3; findings fixed per round: 7, 3, 1; last round: three blocking findings, one fixed and two native capability gaps still open. Every reviewer was fresh and authored none of the implementation. Review stopped at the three-round cap.
+OS-L50 merged in PR #2058. Merge commit `e6531615` brings `origin/main` at `6af24b09` into the existing OS-L51 branch. The merged foundation supplies the shared visual tokens, styles and fixtures. The final diff has 48 paths, all inside OS-L51's Scope.
 
-Round 1 reported nine findings. Seven scoped fixes cover partial Life counts, shell rollback routing, the More/Notebook references, Android fixture detection/onboarding, a real search-result E2E, the overlay capture matrix, and restoration of the flag-off reading-focus audit alongside v8. The New tab handoff avoids the native URL launcher's tab replacement at capacity; it does not claim direct creation.
+The continuation used three independent self-review rounds. The first reproduced delayed Android dock replies after Back revisited the launch entry. Both regression cases failed first and passed with the per-visit guard. The second verified that fix. The third compared the More, Notebook and both dock choices with the v8 references, including the wide rail. Browser follows v9 §11. Reviewers confirmed the three external capability gaps below.
 
-Round 2 reported four findings: the same New tab gap, cross-device Watch selection, unavailable destination links, and trailing-slash Browser handling. The last three were fixed with regression coverage. The unverified owner-wide Watch fallback was removed because the WebView device key does not identify the native Browser device.
+Chromium also reproduced a touch release moving focus to Atlas and selecting it immediately after the Study menu opened. The dock suppresses the synthesized mouse events from that release. The regression checks that the first shortcut keeps focus and that the next deliberate tap activates its chosen item. The availability capture fixtures now open the intended route with each feature disabled and verify its URL.
 
-Round 3 reported the two native gaps and a delayed-action navigation race. The race is fixed: a More response cannot replace newer Study, Drive or query navigation, and a stale Watch verification cannot launch the native browser or show an old message. Eight new regression cases failed before the fix; the complete focused run then passed 94 tests in 14 files, including the two current-response controls. The fix was pushed before integration of OS-L50's final review fixes. No fourth review was started.
+### Tests run
 
-After integrating the final base, its inherited tablet-keyboard fixture was updated to assert both explicit A → Calendar and default B → Money; the production route behavior already matched the specification.
-
-The final implementation also merges OS-L50 head `3fd7d632612b14ecf000281ff289d41010042af4`, retaining its 700 px tablet keyboard behavior while the visual rail begins at 900 px. All task changes are behind the specified flags; inherited OS-L50 files are the only expected scope report exceptions.
-
-Tests run:
-
-- `npm ci --no-audit --no-fund` — passed.
-- `TZ=UTC npm run build` — passed on the final integrated implementation. This runs `tsc -b`, Vite, the PWA release checks and the 55-asset/Day/Night contrast checks.
-- `node scripts/ci/lint.mjs` — passed, 3,288 files.
-- `TZ=UTC npm test -- tests/unit/v8 tests/unit/v7/navigation-attention.test.tsx tests/unit/v7/workspace-browser-links.test.tsx tests/unit/app/routes-lazy.test.ts tests/unit/platform/os-l51-native-fixture.test.ts --maxWorkers=3` — 94 tests in 14 files passed after all third-round fixes.
-- `TZ=UTC npm test -- --maxWorkers=4` — 791 files completed: 790 passed and one inherited tablet-keyboard fixture failed because it expected the former default A. Tests: 6,603 passed, one failed and one existing skip. That fixture was corrected to cover explicit A and default B; the focused rerun below passes.
-- `TZ=UTC npm test -- tests/unit/v8/shell.test.tsx tests/unit/v7/os-navigation-preference.test.ts tests/unit/v7/workspace-browser-links.test.tsx --maxWorkers=2` — 52 tests in three files passed, including both tablet navigation choices.
-- `npx playwright test tests/e2e/os-navigation.spec.ts tests/e2e/os-l51-browser.spec.ts tests/e2e/os-l51-captures.spec.ts tests/e2e/ui-audit-shell.spec.ts --list` — 100 tests discovered; discovery is not an execution pass.
-- `git diff --check` — passed.
-
-An earlier complete unit run passed 6,572 tests and hit one environment assertion requiring UTC, while this host defaults to Asia/Calcutta. Its two-test file passed with `TZ=UTC`; the final full run above uses the same required timezone. The initial affected run passed 1,346 tests and exposed one inherited OS-L50 static Settings assertion; the later OS-L50 base corrects it.
-
-Unavailable suites, per the permitted environment exception:
-
-- Playwright execution, screenshot generation, smoke/affected E2E and UI browser audits: `npx playwright install chromium` received HTTP 403; `/usr/bin/chromium` points to an absent `/usr/lib/chromium/chromium`. Capture tests are included for CI; no local captures or visual-comparison pass are claimed, and no approved golden was overwritten.
-- SQL integration: local PostgreSQL/Docker and the isolated CI SQL harness are absent. No SQL source was changed. CI's fast-gate can run the remaining suites on the pushed head.
+- `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot` ran the full non-timing unit suite. The run reported 785 files and 6,574 tests passed. Test or setup timeouts affected five files. An isolated one-worker run of those five files passed all 28 tests.
+- Affected unit runs covered 133 tests in 18 files. The parallel run passed 125, and the shell suite passed all 14 on rerun. On the final touch handler, the dock, native Browser links and shell suites passed all 57 tests.
+- `TZ=UTC VITE_ALLOW_FLAG_OVERRIDES=1 VITE_FLAGS=-v6Shell,-v7Shell npm run build` passed TypeScript, Vite, PWA artifact validation and the 55-asset Day/Night contrast checks.
+- `TZ=UTC LEMMA_PERF=off npm run e2e` passed 166 distinct cases across the original run and one-worker reruns using the installed Chromium. Suites covered `os-navigation`, `os-l51-browser`, `os-l51-captures`, `navigation-motion`, `ui-audit-shell` and `v8-foundation`. The one-worker reruns cover earlier timeouts, the corrected availability fixtures, the real touch release with keyboard focus preserved, and the active dock tab at 200% text in both choices.
+- All 56 OS-L51 captures were generated at the requested dimensions in Day and Night, and their PNG dimensions were verified.
+- `node scripts/ci/lint.mjs` passed across 3,287 files. `git diff --check` passed.
+- Device tests not runnable here (no KVM). Chromium uses the fake Android port. SQL integration uses CI's PostgreSQL harness.
 
 ### Remaining
 
-The two exact unfinished behaviors are direct native New tab creation and active local-session discovery on the installed Android host, detailed below. The scoped handoff and verified-session path are implemented and tested; neither is presented as completing the missing native capabilities. Combined Open beside verification and browser captures remain as explicitly recorded integration/environment limits.
-
-Stacked on OS-L50, PR #2058. Waiting for base: #2058. Ready is withheld while that base is unmerged. Once it merges, the continuation must fetch and merge `origin/main` without rebasing or force-pushing, resolve any conflicts, rerun the tests, push and then post Ready.
+Direct native New tab creation, installed-host Watch Claude discovery, and Browser's Open beside integration depend on the capabilities below.
 
 ### Notes for Control
 
 - **B2, native New tab:** direct creation needs an atomic native bridge operation that creates or refuses without reusing the selected tab. This PR supplies the safe native Tabs → New tab handoff within core's allowed scope. The current [bridge contract](https://github.com/Mymayankyadav/lemma-android/blob/ab4a68ead0ebfdf92849cd91dac2d5c2635cc8d4/bridge/web/contract.ts) has no such operation, and [capacity instrumentation](https://github.com/Mymayankyadav/lemma-android/blob/ab4a68ead0ebfdf92849cd91dac2d5c2635cc8d4/app/browser/src/androidTest/java/io/github/mymayankyadav/lemma/browser/BrowserEntryInstrumentation.java) verifies URL launches replace the selected tab at capacity.
 - **B2, installed-host Watch discovery:** [LifeBridgeFacade](https://github.com/Mymayankyadav/lemma-android/blob/ab4a68ead0ebfdf92849cd91dac2d5c2635cc8d4/android/app/src/main/java/io/github/mymayankyadav/lemma/bridge/LifeBridgeFacade.java) advertises `browserSessions` but returns `unsupported`. No exposed read attests the native Life device ID. Account-wide rows can belong to another phone, and the WebView's `lemma.deviceKey` is not the native signing-key registration. This PR shows Watch only for verified local native sessions; the installed host needs its advertised discovery implemented.
 - The named Notebook overview is at `/more/notebook`; existing `/pad` URLs retain their standalone offline/auth behavior. Moving the overview to exact `/pad` requires coordinating the excluded App.tsx route and the device Pad family.
-- Open beside remains pending integration with OS-L49's shared handler (PR #2057). Browser saved links already use safe ordinary external anchors; the combined `popOut`-on behavior has not been verified on this head.
+- **B2, Open beside:** the `/browser` saved links use ordinary external anchors. OS-L49 needs to supply the `popOut` flag and shared handler through [PR #2057](https://github.com/Mymayankyadav/lemma/pull/2057).
+- `pr-gate` covers TypeScript and lint, affected unit and Chromium E2E tests, smoke, UI audit and SQL. `full-e2e` runs the full Playwright suite. The OS-L51 diff has zero `.github/` paths.
