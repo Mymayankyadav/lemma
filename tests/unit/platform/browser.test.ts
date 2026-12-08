@@ -1,6 +1,11 @@
+// @vitest-environment-options {"url":"https://localhost/lemma/"}
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {browserAvailable, openBrowser} from '../../../src/platform/browser';
+import {
+  browserAvailable, browserPeek, browserPeekAvailable, browserPeekClose, browserPeekContext, browserPeekSet,
+  browserSettingsAvailable, browserSettingsOpen, openBrowser, subscribeBrowserPeekState,
+} from '../../../src/platform/browser';
 import {platformPort} from '../../../src/platform/port';
+import {fakeBrowserHost} from './fakeBrowserHost';
 
 const url = 'https://arxiv.org/search/?query=topology';
 const browserOpen = {name: 'browserOpen', rtype: 'promise'};
@@ -77,5 +82,136 @@ describe('the browser adapter', () => {
     await expect(openBrowser(url)).resolves.toBe('failed');
     await expect(openBrowser(url)).resolves.toBe('failed');
     expect(nativePromise).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe('the mini browser bridge', () => {
+  const open = {url, mode: 'dock', from: 'reader'} as const;
+
+  it('dispatches only the exact requests required by the advertised bridge', async () => {
+    const {nativePromise} = fakeBrowserHost();
+    const context = {title: 'Topology', url, selection: 'A selected phrase'};
+    expect(browserPeekAvailable()).toBe(true);
+    expect(browserSettingsAvailable()).toBe(true);
+    expect(nativePromise).not.toHaveBeenCalled();
+    await expect(browserPeek(open)).resolves.toBe('opened');
+    await expect(browserPeekSet({mode: 'float', size: 'large'})).resolves.toBe('opened');
+    await expect(browserPeekSet({mode: 'bubble'})).resolves.toBe('opened');
+    await expect(browserPeekClose()).resolves.toBe('opened');
+    await expect(browserSettingsOpen()).resolves.toBe('opened');
+    nativePromise.mockResolvedValueOnce(context);
+    await expect(browserPeekContext()).resolves.toEqual(context);
+    expect(nativePromise.mock.calls).toEqual([
+      ['LemmaLife', 'browserPeek', {url, mode: 'dock', from: 'reader'}],
+      ['LemmaLife', 'browserPeekSet', {mode: 'float', size: 'large'}],
+      ['LemmaLife', 'browserPeekSet', {mode: 'bubble'}],
+      ['LemmaLife', 'browserPeekClose', {}],
+      ['LemmaLife', 'browserSettingsOpen', {}],
+      ['LemmaLife', 'browserPeekContext', {}],
+    ]);
+  });
+
+  it('checks every capability independently and does not confuse proxy methods with advertisements', async () => {
+    const {nativePromise, nativeCallback, headers} = fakeBrowserHost({methods: ['browserOpen', 'addListener']});
+    headers[0].methods.push({name: 'browserPeek', rtype: 'callback'});
+    const listener = vi.fn();
+    const unsubscribe = subscribeBrowserPeekState(listener);
+    expect(platformPort.life.supports('addListener')).toBe(false);
+    expect(browserPeekAvailable()).toBe(false);
+    expect(browserSettingsAvailable()).toBe(false);
+    await expect(browserPeek(open)).resolves.toBe('unsupported');
+    await expect(browserPeekSet({mode: 'dock'})).resolves.toBe('unsupported');
+    await expect(browserPeekClose()).resolves.toBe('unsupported');
+    await expect(browserSettingsOpen()).resolves.toBe('unsupported');
+    await expect(browserPeekContext()).resolves.toBeNull();
+    unsubscribe();
+    expect(nativePromise).not.toHaveBeenCalled();
+    expect(nativeCallback).not.toHaveBeenCalled();
+  });
+
+  it.each(['web', 'ios'])('leaves the %s host untouched even if it advertises the newer methods', async platform => {
+    const {nativePromise, nativeCallback} = fakeBrowserHost({platform});
+    expect(browserPeekAvailable()).toBe(false);
+    expect(browserSettingsAvailable()).toBe(false);
+    subscribeBrowserPeekState(vi.fn())();
+    await expect(browserPeek(open)).resolves.toBe('unsupported');
+    await expect(browserSettingsOpen()).resolves.toBe('unsupported');
+    expect(nativePromise).not.toHaveBeenCalled();
+    expect(nativeCallback).not.toHaveBeenCalled();
+  });
+
+  it('keeps the new methods and event on the trusted Lemma workspace path', async () => {
+    const {nativePromise, nativeCallback} = fakeBrowserHost();
+    const before = window.location.href;
+    try {
+      window.history.replaceState(null, '', '/external');
+      expect(browserPeekAvailable()).toBe(false);
+      expect(browserSettingsAvailable()).toBe(false);
+      subscribeBrowserPeekState(vi.fn())();
+      await expect(browserPeekContext()).resolves.toBeNull();
+      expect(nativePromise).not.toHaveBeenCalled();
+      expect(nativeCallback).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, '', before);
+    }
+  });
+
+  it('allows only an explicit unsupported reply to take the unsupported path', async () => {
+    const {nativePromise} = fakeBrowserHost();
+    nativePromise.mockRejectedValueOnce(new Error('disconnected'))
+      .mockResolvedValueOnce({ok: false, error: 'unsupported'})
+      .mockResolvedValueOnce({ok: false, error: 'policy_denied'})
+      .mockResolvedValueOnce({shown: false, tabId: 'tab-1'})
+      .mockResolvedValueOnce({shown: true})
+      .mockResolvedValueOnce({shown: true, tabId: 7});
+    await expect(browserPeek(open)).resolves.toBe('failed');
+    await expect(browserPeek(open)).resolves.toBe('unsupported');
+    for (let attempt = 0; attempt < 4; attempt++) await expect(browserPeek(open)).resolves.toBe('failed');
+    await expect(browserPeek({...open, url: 'javascript:void(0)'})).resolves.toBe('failed');
+    expect(nativePromise).toHaveBeenCalledTimes(6);
+  });
+
+  it('refuses unreadable commands and malformed or unsafe context results', async () => {
+    const {nativePromise} = fakeBrowserHost();
+    nativePromise.mockRejectedValueOnce(new Error('disconnected'))
+      .mockResolvedValueOnce({ok: false, error: 'policy_denied'})
+      .mockResolvedValueOnce({title: 'Topology', url, selection: 42})
+      .mockResolvedValueOnce({title: 'Topology', url: 'data:text/plain,content'})
+      .mockResolvedValueOnce({title: 'Topology', url})
+      .mockRejectedValueOnce(new Error('no page'));
+    await expect(browserSettingsOpen()).resolves.toBe('failed');
+    await expect(browserPeekClose()).resolves.toBe('failed');
+    await expect(browserPeekContext()).resolves.toBeNull();
+    await expect(browserPeekContext()).resolves.toBeNull();
+    await expect(browserPeekContext()).resolves.toEqual({title: 'Topology', url});
+    await expect(browserPeekContext()).resolves.toBeNull();
+  });
+
+  it('parses native state events and unregisters the listener without reading context', () => {
+    const {nativePromise, nativeCallback, emitBrowserPeekState} = fakeBrowserHost();
+    const listener = vi.fn();
+    const unsubscribe = subscribeBrowserPeekState(listener);
+    const state = {mode: 'dock', tabId: 'tab-1', title: 'Topology', url, loading: false, claude: 'watch'};
+    expect(nativeCallback).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'addListener', {eventName: 'browserPeekState'}, expect.any(Function));
+    emitBrowserPeekState(null);
+    emitBrowserPeekState({...state, mode: 'unexpected'});
+    emitBrowserPeekState({...state, claude: 'drive'});
+    emitBrowserPeekState({...state, loading: 'false'});
+    emitBrowserPeekState({...state, tabId: ''});
+    expect(listener).not.toHaveBeenCalled();
+    for (const mode of ['float', 'dock', 'bubble', 'full']) {
+      emitBrowserPeekState({...state, mode, selection: 'Never part of the state event'});
+      expect(listener).toHaveBeenLastCalledWith({...state, mode});
+    }
+    emitBrowserPeekState({mode: 'none', tabId: null});
+    expect(listener).toHaveBeenLastCalledWith(null);
+    unsubscribe();
+    unsubscribe();
+    expect(nativeCallback).toHaveBeenCalledTimes(2);
+    expect(nativeCallback).toHaveBeenLastCalledWith('LemmaLife', 'removeListener', {eventName: 'browserPeekState', callbackId: '1'});
+    nativeCallback.mock.calls[0][3]?.(state);
+    emitBrowserPeekState(state);
+    expect(listener).toHaveBeenCalledTimes(5);
+    expect(nativePromise).not.toHaveBeenCalled();
   });
 });

@@ -21,19 +21,20 @@
   user-select: none;
 }
 
-.reader-passage-actions button {
+.reader-passage-actions :is(button, a) {
   min-height: var(--v7-touch);
   padding: 0 10px;
   border-radius: var(--v7-radius-2);
   font-weight: 650;
   font-size: var(--v7-type-supporting);
 }
+.reader-passage-actions a { display: flex; align-items: center; color: inherit; text-decoration: none; }
 
 .reader-passage-actions button:disabled { opacity: .5; cursor: default; }
 .reader-passage-action-status { flex-basis: 100%; margin: 0; padding: 4px 10px; font-size: var(--v7-type-supporting); }
 
 @media (hover: hover) {
-  .reader-passage-actions button:not(:disabled):hover,
+  .reader-passage-actions :is(button:not(:disabled), a):hover,
   .reader-thread-list button:hover {
     background: var(--v7-role-state-hover);
   }

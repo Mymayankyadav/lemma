@@ -1,6 +1,7 @@
 import {Check} from 'lucide-react';
 import {createContext, useContext, useEffect, useRef, type ReactNode} from 'react';
 import {tutorMessageKey, type TutorMessageRef} from '../../data/tutor/manual-api';
+import {TutorMessageLookup} from './TutorMessageLookup';
 
 export type TutorSelectedMessage = {message: TutorMessageRef; text: string};
 export const TutorSelection = createContext<{
@@ -24,13 +25,15 @@ export function TutorChatMessage({message, text, children, latest}: TutorSelecte
   }
   const kind = message.kind === 'reply' ? 'Tutor reply' : 'Your message';
   return <div className={'msg ' + (message.kind === 'reply' ? 'a' : 'u')} data-tutor-message={key}
+    data-tutor-lookup-source="" data-mini-browser-from="tutor"
     data-latest-reply={latest || undefined} data-followup={message.kind === 'followup' ? '' : undefined}
     data-selected={checked || undefined} tabIndex={selection ? 0 : undefined}
     role={active ? 'checkbox' : undefined} aria-checked={active ? checked : undefined}
     aria-label={active ? kind + ': ' + text.slice(0, 120) : undefined}
     onPointerDown={event => {
       suppressClick.current = false;
-      if (!selection || active || event.button !== 0 || !event.isPrimary) return;
+      if (!selection || active || event.button !== 0 || !event.isPrimary ||
+          (event.target as Element).closest('[data-tutor-message-lookup],dialog')) return;
       endPress();
       const {clientX: x, clientY: y, pointerId: pointer} = event;
       const timer = window.setTimeout(() => {
@@ -47,7 +50,7 @@ export function TutorChatMessage({message, text, children, latest}: TutorSelecte
     }}
     onPointerUp={endPress} onPointerCancel={endPress} onPointerLeave={endPress}
     onContextMenu={event => {
-      if (!selection || (!active && (event.target as Element).closest('a'))) return;
+      if (!selection || (!active && (event.target as Element).closest('a,[data-tutor-message-lookup],dialog'))) return;
       event.preventDefault();
       endPress();
       pick();
@@ -67,5 +70,6 @@ export function TutorChatMessage({message, text, children, latest}: TutorSelecte
     {active && <span className="tutor-message-check" aria-hidden="true">{checked && <Check size={14}/>}</span>}
     {message.kind === 'reply' && <span className="who" aria-hidden="true">Tutor</span>}
     <div className="bd" inert={active}>{children}</div>
+    {!active && <TutorMessageLookup text={text}/>}
   </div>;
 }

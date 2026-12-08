@@ -5,9 +5,11 @@ import {Link,MemoryRouter,useLocation} from 'react-router';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 
-const browser=vi.hoisted(()=>({enabled:true,available:true,open:vi.fn(),toast:vi.fn()}));
-vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'&&browser.enabled}));
+const browser=vi.hoisted(()=>({enabled:true,available:true,open:vi.fn(),toast:vi.fn(),miniEnabled:false,peekAvailable:true,peek:vi.fn()}));
+vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'?browser.enabled:flag==='miniBrowser'&&browser.miniEnabled}));
 vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,openBrowser:browser.open}));
+vi.mock('../../../src/features/mini/browser',()=>({miniBrowserAvailable:()=>browser.peekAvailable,openMiniBrowser:browser.peek}));
+vi.mock('../../../src/features/mini/MiniBrowserPrompt',()=>({MiniBrowserPrompt:()=>null}));
 vi.mock('../../../src/ui/Toast',()=>({clearToasts:vi.fn(),toast:browser.toast}));
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:{projects:[],due:0,pendingProposals:0}}),useSettings:()=>({data:undefined})}));
 vi.mock('../../../src/app/surfaceBeta',async importOriginal=>({...await importOriginal<typeof import('../../../src/app/surfaceBeta')>(),useSurfaceBeta:()=>false}));
@@ -35,7 +37,7 @@ function suppressNavigation(event:Event){
 beforeEach(()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  previousUrl=window.location.href;
- browser.enabled=true;browser.available=true;browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
+ browser.enabled=true;browser.available=true;browser.miniEnabled=false;browser.peekAvailable=true;browser.peek.mockReset().mockResolvedValue('opened');browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
  host=document.createElement('div');portal=document.createElement('div');document.body.append(host,portal);root=createRoot(host);
  document.addEventListener('click',suppressNavigation);
 });
@@ -47,8 +49,8 @@ afterEach(async()=>{
  publishAuth(null);
  vi.restoreAllMocks();
 });
-async function render(children:ReactNode){
- await act(async()=>root.render(<MemoryRouter initialEntries={['/fixture']}><V7Shell immersive capture={false}>{children}</V7Shell></MemoryRouter>));
+async function render(children:ReactNode,path='/fixture'){
+ await act(async()=>root.render(<MemoryRouter initialEntries={[path]}><V7Shell immersive capture={false}>{children}</V7Shell></MemoryRouter>));
 }
 async function click(target:Element,options:MouseEventInit={}){
  handled=undefined;
@@ -198,5 +200,81 @@ describe('OS-L39 workspace browser links',()=>{
   await click(oldLink);
   expect(handled).toBe(true);
   expect(browser.open).toHaveBeenCalledTimes(1);
+ });
+});
+
+
+describe('OS-L48 workspace mini-browser links',()=>{
+ beforeEach(()=>{browser.miniEnabled=true;});
+ it.each([
+  ['Today','/','other'],['notes','/notes','other'],['cards','/cards/1','other'],['sources','/p/analysis','other'],
+  ['Tutor','/p/analysis/cp/CP1/tutor','tutor'],['Reader','/read/book','reader'],['Money','/money/wishlist','money'],
+ ])('routes %s links through the mini browser with the correct source',async(label,path,from)=>{
+  await render(<a href="https://example.org/reference">{label}</a>,path);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(true);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url:'https://example.org/reference',from});
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+ it('uses a marked source inside a shell-owned portal',async()=>{
+  await render(createPortal(<section data-mini-browser-from="reader"><a href="https://doi.org/10.1000/example">Reference</a></section>,portal));
+  await click(portal.querySelector('a')!);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url:'https://doi.org/10.1000/example',from:'reader'});
+ });
+ it('works independently of browserLinks and retains the legacy-native fallback seam',async()=>{
+  browser.enabled=false;browser.peekAvailable=false;
+  await render(<a href="https://example.org">Read</a>);
+  await click(host.querySelector('a')!);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url:'https://example.org/',from:'other'});
+ });
+ it('supports a peek-only host without a legacy browserOpen',async()=>{
+  browser.available=false;
+  await render(<a href="https://example.org">Read</a>);
+  await click(host.querySelector('a')!);
+  expect(browser.peek).toHaveBeenCalledTimes(1);
+ });
+ it.each(['altKey','ctrlKey','metaKey','shiftKey'] as const)('preserves mini-browser %s navigation',async modifier=>{
+  await render(<a href="https://example.org">Read</a>);
+  await click(host.querySelector('a')!,{[modifier]:true});
+  expect(handled).toBe(false);expect(browser.peek).not.toHaveBeenCalled();
+ });
+ it.each(['/lemma/#/cards','mailto:reader@example.org','javascript:void(0)'])('does not capture mini-browser non-external target %s',async href=>{
+  await render(<a href={href}>Read</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(false);expect(browser.peek).not.toHaveBeenCalled();
+ });
+ it('retains current web navigation without either native capability',async()=>{
+  browser.available=false;browser.peekAvailable=false;
+  await render(<a href="https://example.org">Read</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(false);expect(browser.peek).not.toHaveBeenCalled();
+ });
+ it('falls back once with the original attributes after an unsupported mini/native adapter',async()=>{
+  browser.peek.mockResolvedValueOnce('unsupported');
+  const fallback=vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){fallback(this.href,this.target,this.rel,this.getAttribute('referrerpolicy'));});
+  await render(<a href="https://example.org" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Read</a>);
+  await click(host.querySelector('a')!);
+  expect(fallback).toHaveBeenCalledExactlyOnceWith('https://example.org/','_blank','noopener noreferrer','no-referrer');
+  expect(browser.toast).not.toHaveBeenCalled();
+ });
+ it('does not bypass native refusal or dispatch duplicate opens inside router cards',async()=>{
+  browser.peek.mockResolvedValueOnce('failed');
+  const fallback=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  await render(<><Link to="/cards/1"><span dangerouslySetInnerHTML={{__html:'<a href="https://example.org">Paper</a>'}}/></Link><CurrentRoute/></>);
+  await click(host.querySelector('a a')!);
+  expect(browser.peek).toHaveBeenCalledTimes(1);expect(fallback).not.toHaveBeenCalled();
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/fixture');
+  expect(browser.toast).toHaveBeenCalledTimes(1);
+ });
+ it('drops an asynchronous fallback after sign-out',async()=>{
+  window.history.replaceState(null,'','?demo=0');publishAuth({id:'owner-a'});
+  let resolve!:(value:'unsupported')=>void;
+  browser.peek.mockImplementationOnce(()=>new Promise<'unsupported'>(done=>{resolve=done;}));
+  const fallback=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  await render(<a href="https://example.org/private">Read</a>);
+  await click(host.querySelector('a')!);
+  await act(async()=>{publishAuth(null);resolve('unsupported');});
+  expect(fallback).not.toHaveBeenCalled();expect(browser.toast).not.toHaveBeenCalled();
  });
 });

@@ -13,6 +13,7 @@ import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, Show
 import { useMoneyAction } from './actions';
 import { DecisionProof } from './Decisions';
 import { handoffId, handoffUnlockMs, RecordedHandoff, UnknownHandoff, useHandoffSession, useHandoffStatus } from './handoffStatus';
+import { CheckPrice, priceCheckAvailable } from './PriceCheck';
 
 function safeOrders(output: MoneyReceipt['result'], approved: Extract<InvestmentLeg, { symbol: string }>[]): AcceptedBrokerLeg[] | null {
   if (output?.channel !== 'kite_basket' || !Array.isArray(output.orders) || output.orders.length !== approved.length) return null;
@@ -132,7 +133,10 @@ function BoundKiteBasket({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot
   if (!eligible) return <MoneyEmpty title="A current accepted order plan is required" action={<MoneyLink to="/money/invest/plans">See investment plans</MoneyLink>}>Review the symbols, quantities and limit prices in a new plan before opening Kite.</MoneyEmpty>;
   return <div className="money-stack"><ShowAmounts/>
     <div className="v7-card money-list"><MoneyRow leading={<Shield/>} title={`${legs.length} ${legs.length === 1 ? 'limit order' : 'limit orders'}`}
-      meta="Provider review uses exactly the accepted order details" trailing={<Amount minor={legs.reduce((sum, leg) => sum + leg.priceMinor * leg.quantity, 0)}/>}/></div>
+      meta="Provider review uses exactly the accepted order details" trailing={<Amount minor={legs.reduce((sum, leg) => sum + leg.priceMinor * leg.quantity, 0)}/>}/>
+      {priceCheckAvailable() && legs.map((leg, index) => <MoneyRow key={`${leg.symbol}-${index}`} title={leg.symbol}
+        trailing={<CheckPrice name={leg.symbol} mode={snapshot.mode}/>}/>)}
+    </div>
     {proof && <div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot}/></div>}
     {basket || submittedId ? <div className="v7-card money-stack">
       <p>Review and confirm each order on Kite’s own screen.</p>

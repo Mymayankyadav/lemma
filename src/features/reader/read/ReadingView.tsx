@@ -2,6 +2,10 @@ import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useStat
 import {Link, useNavigate} from 'react-router';
 import {BookOpen, Bookmark, ChevronLeft, ChevronRight, List, Search, SquarePen, X} from 'lucide-react';
 import {Dock} from '../../../ui/v7/Dock';
+import {recentSessionForMountedView} from '../../../ui/v7/recentScope';
+import {MiniBrowserPrompt} from '../../mini/MiniBrowserPrompt';
+import {handleWorkspaceBrowserLink} from '../../mini/workspaceLinks';
+import {useMiniBrowserLayout} from '../../mini/useMiniBrowserLayout';
 import {
   bookReadPercent, chapterFor, LAYER_TITLE, READER_LAYERS, sectionCount, sectionPath, siblingSections,
   type ReaderBook, type ReadingLayer, type ReadingPosition, type ReadingAnchor, type ReadingSection,
@@ -85,6 +89,7 @@ export default function ReadingView(props: Props) {
   const pdfReady = renderedPdfPage !== undefined;
   const [saveError, setSaveError] = useState(false);
   const [passageStatus, setPassageStatus] = useState('');
+  const [browserScope] = useState(recentSessionForMountedView);
   const [editor, setEditor] = useState<EditPassage | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const originalHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -114,6 +119,7 @@ export default function ReadingView(props: Props) {
     timePaused: !readingVisible, knownPositionTime: book.position?.updatedAt,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
+  useMiniBrowserLayout(session.root);
   const marks = useReaderMarks({book, ownerId: props.ownerId, sourceVersion: props.sourceVersion,
     index, section, layer, page, root: session.root, targetMark: props.mark,
     content, loadSection: props.loadSection, loadPdf});
@@ -331,8 +337,11 @@ export default function ReadingView(props: Props) {
         </button> : <span/>}
   </nav>;
 
-  return <div ref={session.root} className="reader-view" data-layout={layout} onClickCapture={event => {
+  return <div ref={session.root} className="reader-view" data-layout={layout} data-mini-browser-from="reader"
+    onClick={event => handleWorkspaceBrowserLink(event, {scope: browserScope, from: 'reader', miniOnly: true})}
+    onClickCapture={event => {
     if (event.target instanceof Element && event.target.closest('a[href^="#/read/"]')) session.flush();
+    handleWorkspaceBrowserLink(event, {scope: browserScope, from: 'reader', miniOnly: true, nestedOnly: true});
   }}>
     <header className="reader-top">
       <div className="reader-identity">
@@ -458,5 +467,6 @@ export default function ReadingView(props: Props) {
         onSave={message => {setEditor(null); setPassageStatus(message);}}/>
     </ReaderDialog>}
     {sheet !== 'original' && selectionActions}
+    <MiniBrowserPrompt/>
   </div>;
 }

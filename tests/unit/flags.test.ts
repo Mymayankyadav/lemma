@@ -6,7 +6,7 @@ describe('feature flags',()=>{
  it('enables Build features for Beta devices and preserves explicit test overrides',()=>{
   const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,...money,captureMenu:true,oauthConsent:true,reader:true,browserLinks:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
+   .toEqual({...FLAG_DEFAULTS,...money,captureMenu:true,oauthConsent:true,reader:true,browserLinks:true,miniBrowser:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
   for(const name of Object.keys(money))expect(FLAG_DEFAULTS[name as keyof typeof money],name).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
   expect(FLAG_DEFAULTS.captureMenu).toBe(false)
@@ -19,6 +19,8 @@ describe('feature flags',()=>{
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-reader'}).reader).toBe(false)
   expect(FLAG_DEFAULTS.browserLinks).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-browserLinks'}).browserLinks).toBe(false)
+  expect(FLAG_DEFAULTS.miniBrowser).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-miniBrowser'}).miniBrowser).toBe(false)
   expect(resolveFlags({allowOverrides:false,search:'?flags=money'}).money).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-money'}).money).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-life,-lifeCapture,-osNav,-lifeBriefing'}))

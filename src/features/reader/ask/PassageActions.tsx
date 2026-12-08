@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Dock } from '../../../ui/v7/Dock';
+import {studyLookupAvailable, studyLookupUrl} from '../../mini/studyLookup';
+import {doiUrl} from '../read/doi';
 import { askActions, canHighlightPassage, type AskIntent, type Passage } from './model';
 import { selectedPassage } from './anchors';
 
@@ -38,19 +40,21 @@ export default function PassageActions({ root, section, sending = false, onAsk, 
   }, [root, section]);
 
   if (!passage) return null;
+  function clearSelection() {
+    setPassage(null);
+    root.current?.ownerDocument.getSelection()?.removeAllRanges();
+  }
   function choose(run: (chosen: Passage) => void) {
     if (!passage) return;
     run(passage);
-    setPassage(null);
-    root.current?.ownerDocument.getSelection()?.removeAllRanges();
+    clearSelection();
   }
   return <Dock className="reader-passage-actions fixed" role="group" aria-label="Selected passage actions" aria-keyshortcuts="Shift+F10"
     onMouseDown={event => event.preventDefault()}
     onKeyDown={event => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        root.current?.ownerDocument.getSelection()?.removeAllRanges();
-        setPassage(null);
+        clearSelection();
       }
     }}>
     {askActions.map((action, index) => <button key={action.intent} ref={index === 0 ? firstAction : undefined} type="button"
@@ -60,6 +64,8 @@ export default function PassageActions({ root, section, sending = false, onAsk, 
       onClick={() => choose(chosen => onEdit(chosen, 'highlight'))}>Highlight</button>
     <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'note'))}>Note</button>
     <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'card'))}>Card</button>
+    {studyLookupAvailable() && <a href={doiUrl(passage.anchor.exact) ?? studyLookupUrl(passage.anchor.exact)}
+      target="_blank" rel="noopener noreferrer" onClick={clearSelection}>Look up</a>}
     {(sending || !canHighlightPassage(passage)) && <p className="reader-passage-action-status" role="status">
       {sending ? 'Sending your question. Wait before asking about another passage.' : 'Select up to 500 characters to highlight.'}
     </p>}

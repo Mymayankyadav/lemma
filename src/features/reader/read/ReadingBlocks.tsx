@@ -14,6 +14,8 @@ import {sectionPath, type ReadingLayer} from '../shared/readingModel';
 import {ReaderFigure as InteractiveFigure} from '../../../reader/figures';
 import ReaderReferenceLink from '../tools/ReaderReferenceLink';
 import type {OpenReaderPeek} from '../tools/ReaderReferencePeek';
+import {studyLookupAvailable} from '../../mini/studyLookup';
+import {doiLinks, doiUrl} from './doi';
 import '../../../ui/math.css';
 import 'katex/dist/katex.min.css';
 
@@ -24,6 +26,7 @@ type Context = {
   primary: boolean;
   layer: ReadingLayer;
   onReference?: OpenReaderPeek;
+  linkDois: boolean;
 };
 
 function MathText({tex, display, macros}: {
@@ -47,24 +50,39 @@ function MathML({source, display}: {source: string; display?: boolean}) {
     data-math-scroll={display ? '' : undefined} dangerouslySetInnerHTML={{__html: html}}/>;
 }
 
+function externalReadingLink(href: string, text: ReactNode) {
+  return <a href={href} target="_blank" rel="noopener noreferrer">{text}</a>;
+}
+
+function withDoiLinks(text: string) {
+  const links = doiLinks(text);
+  if (!links.length) return text;
+  let last = 0;
+  return <>{links.map(({index, label, url}) => {
+    const before = text.slice(last, index);
+    last = index + label.length;
+    return <Fragment key={index}>{before}{externalReadingLink(url, label)}</Fragment>;
+  })}{text.slice(last)}</>;
+}
+
 function Inline({values, context}: {values: ReaderInline[]; context: Context}) {
   return values.map((value, index) => {
     let node: ReactNode;
     switch (value.type) {
-      case 'text': node = value.text; break;
+      case 'text': node = context.linkDois ? withDoiLinks(value.text) : value.text; break;
       case 'code': node = <code>{value.text}</code>; break;
       case 'math': node = <MathText tex={value.tex} macros={context.content.macros} display={value.display}/>; break;
       case 'mathml': node = <MathML source={value.mathml} display={value.display}/>; break;
       case 'emphasis': node = <em><Inline values={value.content} context={context}/></em>; break;
       case 'strong': node = <strong><Inline values={value.content} context={context}/></strong>; break;
       case 'link': {
-        const text = <Inline values={value.content} context={context}/>;
-        const external = /^(?:https?:|mailto:)/i.test(value.href);
+        const text = <Inline values={value.content} context={{...context, linkDois: false}}/>;
+        const external = /^(?:https?:|mailto:)/i.test(value.href) ? value.href : context.linkDois ? doiUrl(value.href) : undefined;
         const local = context.content.localReferences && resolveTarget(context.content.localReferences.names, value.href);
         const reference = local ?? resolveTarget(context.references.names, value.href);
         node = reference ? <ReaderReferenceLink book={context.book} target={reference} layer={local ? context.layer : 'original'}
           onReference={context.onReference}>{text}</ReaderReferenceLink> :
-          external ? <a href={value.href} target="_blank" rel="noopener noreferrer">{text}</a> : text;
+          external ? externalReadingLink(external, text) : <Inline values={value.content} context={context}/>;
         break;
       }
       case 'reference': {
@@ -74,11 +92,13 @@ function Inline({values, context}: {values: ReaderInline[]; context: Context}) {
         const target = local ?? (!localRefs && value.target ? locationTarget(context.references.sections, value.target) : undefined) ??
           resolveTarget(context.references.names, value.key);
         const label = value.style === 'footnote' ? 'Footnote ' + value.text : undefined;
-        const body = value.content ? <Inline values={value.content} context={context}/> : value.text;
+        const external = !target && context.linkDois && doiUrl(value.key);
+        const body = value.content ? <Inline values={value.content} context={target || external ? {...context, linkDois: false} : context}/> :
+          !target && !external && context.linkDois ? withDoiLinks(value.text) : value.text;
         const text = target ? value.style === 'footnote'
           ? <Link to={sectionPath(context.book, target, local ? context.layer : 'original')} aria-label={label}>{body}</Link>
           : <ReaderReferenceLink book={context.book} target={target} layer={local ? context.layer : 'original'}
-            onReference={context.onReference}>{body}</ReaderReferenceLink> : body;
+            onReference={context.onReference}>{body}</ReaderReferenceLink> : external ? externalReadingLink(external, body) : body;
         node = value.style === 'footnote' ? <sup>{text}</sup> : text;
         break;
       }
@@ -228,7 +248,8 @@ export function ReadingHeading({book, content, references, onReference}: {
   book: string; content: ReadingBlocksContent; references: ReadingReferences; onReference?: OpenReaderPeek;
 }) {
   const first = content.blocks[0];
-  return first?.type === 'heading' ? <Inline values={first.content} context={{book, content, references, primary: true, layer: 'original', onReference}}/> : null;
+  return first?.type === 'heading' ? <Inline values={first.content}
+    context={{book, content, references, primary: true, layer: 'original', onReference, linkDois: studyLookupAvailable()}}/> : null;
 }
 
 export function ReadingBlocks({book, content, references, primary = true, omitHeading = false, layer = 'original', onReference}: {
@@ -239,7 +260,7 @@ export function ReadingBlocks({book, content, references, primary = true, omitHe
   return <>
     {primary && heading && content.figures.get(heading.id)?.map(figure =>
       <div key={figure.id} data-reader-block={figure.id}><Figure entry={figure}/></div>)}
-    <BlockList blocks={blocks} context={{book, content, references, primary, layer, onReference}}/>
+    <BlockList blocks={blocks} context={{book, content, references, primary, layer, onReference, linkDois: studyLookupAvailable()}}/>
     {primary && content.unplacedFigures.map(figure => <div key={figure.id} data-reader-block={primary ? figure.id : undefined}
       data-reader-anchor={primary ? figure.id : undefined} tabIndex={primary ? -1 : undefined}>
       <Figure entry={figure}/>

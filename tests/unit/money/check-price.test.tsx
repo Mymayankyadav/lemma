@@ -1,0 +1,209 @@
+// @vitest-environment-options {"url":"https://localhost/lemma/"}
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { publishAuth } from '../../../src/data/authBoundary';
+import { setMoneyApiForTests } from '../../../src/data/money';
+import { createDemoMoneyApi } from '../../../src/data/money/demo';
+import { buildMoneyPersona, moneyId } from '../../../src/data/money/persona';
+import MoneyPage from '../../../src/features/money/Page';
+import { clearToasts, ToastHost } from '../../../src/ui/Toast';
+
+const owner = 'price-check-fixture-owner';
+const wishName = 'Gel pens & blue #2';
+const decisionName = 'Desk lamp / warm';
+const supplyName = 'Oat milk + vanilla';
+const symbol = 'FIXTURE-B';
+const decisionId = moneyId(801);
+const planId = moneyId(802);
+
+function snapshotFixture() {
+  const snapshot = buildMoneyPersona();
+  snapshot.mode = 'live';
+  snapshot.payees = [{ id: moneyId(803), version: 1, label: 'Fixture payee', source: 'saved' }];
+  snapshot.wishlist = [{ id: moneyId(804), version: 1, title: `${wishName} ₹8,765`, amountMinor: 876_500,
+    checkOn: '2026-11-30', addedOn: '2026-11-28', status: 'waiting' }];
+  snapshot.decisions = [{ id: decisionId, version: 1, title: decisionName, kind: 'purchase', code: 'D-PRICE', status: 'chosen',
+    verdict: 'buy', summary: 'Decision for Fixture payee with a ₹98,765 balance', amountMinor: 123_400, currency: 'INR',
+    asOf: snapshot.asOf, expiresAt: snapshot.asOf, watermark: snapshot.watermark, grade: 'reported', chosenKey: 'buy',
+    facts: [], options: [], rules: [], assumptions: [], questions: [], evidenceIds: [] }];
+  snapshot.supplies[0].label = supplyName;
+  snapshot.shoppingList = [{ id: moneyId(805), version: 1, title: '', supplyId: snapshot.supplies[0].id,
+    status: 'needed', quantity: '79', neededOn: '2026-11-30' }];
+  snapshot.investPlans = [{ id: planId, version: 1, status: 'accepted', kind: 'rebalance', watermark: snapshot.watermark,
+    createdAt: snapshot.asOf, legs: [
+      { symbol: 'FIXTURE-A', exchange: 'NSE', side: 'SELL', quantity: 8, priceMinor: 443_210 },
+      { symbol, exchange: 'BSE', side: 'BUY', quantity: 17, priceMinor: 532_100 },
+    ] }];
+  return snapshot;
+}
+
+let unmount: (() => Promise<void>) | undefined;
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  publishAuth({ id: owner });
+});
+afterEach(async () => {
+  await unmount?.();
+  unmount = undefined;
+  setMoneyApiForTests();
+  clearToasts();
+  publishAuth(null);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/lemma/');
+});
+
+function mountMoney({ enabled = true, peek = true, platform = 'android' } = {}) {
+  const flags = `money,moneySupplies,moneyInvest,moneyExecute,${enabled ? 'miniBrowser' : '-miniBrowser'}`;
+  window.history.replaceState(null, '', `/lemma/?demo=0&flags=${flags}`);
+  const native = vi.fn(async (_plugin: string, method: string, _options: { url: string }): Promise<unknown> =>
+    method === 'browserPeek' ? { shown: true, tabId: 'test-tab' } : { ok: true });
+  vi.stubGlobal('androidBridge', { postMessage: vi.fn() });
+  vi.stubGlobal('Capacitor', {
+    isNativePlatform: () => platform !== 'web', getPlatform: () => platform, nativePromise: native,
+    PluginHeaders: [{ name: 'LemmaLife', methods: [
+      { name: 'browserOpen', rtype: 'promise' }, ...(peek ? [{ name: 'browserPeek', rtype: 'promise' }] : []),
+    ] }],
+  });
+  const snapshot = snapshotFixture();
+  const moneyCommand = vi.fn();
+  const kitePlanDecision = vi.fn();
+  setMoneyApiForTests({ ...createDemoMoneyApi(), mode: 'live', snapshot: async () => snapshot,
+    command: moneyCommand, kitePlanDecision, executionStatus: async () => null });
+  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  query.setQueryData(['money', owner, 'snapshot'], snapshot);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  unmount = async () => { await act(async () => root.unmount()); query.clear(); container.remove(); };
+  const visit = async (path: string) => {
+    await act(async () => root.render(<QueryClientProvider client={query}>
+      <MemoryRouter key={path} initialEntries={[path]}><MoneyPage/><ToastHost/></MemoryRouter>
+    </QueryClientProvider>));
+    await flushQueryNotifications();
+  };
+  const findButton = (label: string) => [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === label);
+  const switchFor = (label: string) => [...container.querySelectorAll('label')].find(node => node.textContent?.trim() === label)
+    ?.querySelector<HTMLInputElement>('[role="switch"]');
+  return { container, native, moneyCommand, kitePlanDecision, visit, findButton, switchFor };
+}
+
+const click = async (node: HTMLElement | undefined | null) => {
+  expect(node).toBeTruthy();
+  await act(async () => node!.click());
+};
+const flushQueryNotifications = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+
+const surfaces = [
+  { label: 'wishlist', path: '/money/wishlist', row: wishName, name: wishName, original: 'Check again' },
+  { label: 'purchase decision', path: `/money/d/${decisionId}`, name: decisionName, original: 'Check with today’s evidence' },
+  { label: 'shopping list', path: '/money/supplies/list', row: supplyName, name: supplyName, original: 'Mark bought' },
+  { label: 'Kite basket', path: `/money/invest/plans/${planId}/basket`, name: symbol, original: 'Check affordability and orders' },
+];
+
+describe.each([{ flag: 'on', enabled: true }, { flag: 'off', enabled: false }])('Check price with the flag $flag', ({ enabled }) => {
+  it.each(surfaces)('checks the $label entry point', async ({ path, row, name, original }) => {
+    const { container, native, moneyCommand, kitePlanDecision, visit, findButton, switchFor } = mountMoney({ enabled });
+    await visit('/money/settings');
+    expect(Boolean(switchFor('Google Search'))).toBe(enabled);
+    if (enabled) await click(switchFor('Google Search'));
+    await visit(path);
+    if (row) {
+      const item = [...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
+        .find(button => button.querySelector('.money-row-title')?.textContent?.startsWith(row));
+      await click(item);
+    }
+    await vi.waitFor(async () => {
+      await flushQueryNotifications();
+      expect(findButton(original)).toBeDefined();
+    });
+    const action = container.querySelector<HTMLButtonElement>(`button[aria-label="Check price for ${name}"]`);
+    expect(Boolean(action)).toBe(enabled);
+    if (!enabled) expect(findButton('Check price')).toBeUndefined();
+    expect(native).not.toHaveBeenCalled();
+    if (enabled) {
+      await click(action);
+      expect(native).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {
+        url: expect.any(String), mode: 'float', from: 'money',
+      });
+      const url = new URL(native.mock.calls[0][2].url);
+      expect(url.origin + url.pathname).toBe('https://www.google.com/search');
+      expect([...url.searchParams]).toEqual([['q', name]]);
+      expect(url.hash).toBe('');
+      expect(url.username + url.password).toBe('');
+    }
+    expect(moneyCommand).not.toHaveBeenCalled();
+    expect(kitePlanDecision).not.toHaveBeenCalled();
+  });
+});
+
+it('lets the Owner choose a destination when multiple shopping sites are selected', async () => {
+  const { native, visit, findButton, switchFor } = mountMoney();
+  await visit('/money/settings');
+  await click(switchFor('Amazon India'));
+  await click(switchFor('Flipkart'));
+  await visit(`/money/d/${decisionId}`);
+  await click(findButton('Check price'));
+  expect(findButton('Amazon India')).toBeDefined();
+  expect(findButton('Google Search')).toBeUndefined();
+  expect(native).not.toHaveBeenCalled();
+  await click(findButton('Flipkart'));
+  expect(native).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {
+    url: 'https://www.flipkart.com/search?q=Desk+lamp+%2F+warm', from: 'money', mode: 'float',
+  });
+});
+
+it('requires a destination selected by the current Owner', async () => {
+  const { container, native, visit, findButton, switchFor } = mountMoney();
+  await visit('/money/settings');
+  await click(switchFor('Amazon India'));
+  await act(async () => publishAuth({ id: 'another-fixture-owner' }));
+  await vi.waitFor(async () => {
+    await flushQueryNotifications();
+    expect(switchFor('Amazon India')?.checked).toBe(false);
+  });
+  await visit(`/money/d/${decisionId}`);
+  await click(findButton('Check price'));
+  const settings = [...container.querySelectorAll('a')].find(link => link.textContent === 'Choose shopping sites');
+  expect(settings?.getAttribute('href')).toBe('/money/settings');
+  expect(native).not.toHaveBeenCalled();
+});
+
+it('uses the full native browser when the host only supports browserOpen', async () => {
+  const { native, visit, findButton, switchFor } = mountMoney({ peek: false });
+  await visit('/money/settings');
+  await click(switchFor('Amazon India'));
+  await visit(`/money/d/${decisionId}`);
+  await click(findButton('Check price'));
+  expect(native).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserOpen', {
+    url: 'https://www.amazon.in/s?k=Desk+lamp+%2F+warm',
+  });
+});
+
+it('reports a refused browser launch without trying the legacy browser or opening a web window', async () => {
+  const { container, native, visit, findButton, switchFor } = mountMoney();
+  const webOpen = vi.spyOn(window, 'open');
+  native.mockResolvedValueOnce({ ok: false, error: 'policy_denied' });
+  await visit('/money/settings');
+  await click(switchFor('Amazon India'));
+  await visit(`/money/d/${decisionId}`);
+  await click(findButton('Check price'));
+  expect(native).toHaveBeenCalledTimes(1);
+  expect(native.mock.calls[0][1]).toBe('browserPeek');
+  expect(webOpen).not.toHaveBeenCalled();
+  expect(container.textContent).toContain('Could not open the browser');
+  expect(findButton('Check price')?.disabled).toBe(false);
+});
+
+it.each(['web', 'ios'])('leaves the %s Money screens unchanged', async platform => {
+  const { native, visit, findButton, switchFor } = mountMoney({ platform });
+  await visit('/money/settings');
+  expect(switchFor('Google Search')).toBeUndefined();
+  await visit(`/money/d/${decisionId}`);
+  expect(findButton('Check price')).toBeUndefined();
+  expect(native).not.toHaveBeenCalled();
+});

@@ -1,8 +1,9 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {ChevronLeft, ChevronRight} from 'lucide-react';
-import {getDocument, GlobalWorkerOptions, TextLayer} from 'pdfjs-dist/legacy/build/pdf.mjs';
-import type {PDFDocumentProxy, PDFPageProxy} from 'pdfjs-dist';
+import {AnnotationType, getDocument, GlobalWorkerOptions, TextLayer} from 'pdfjs-dist/legacy/build/pdf.mjs';
+import type {PageViewport, PDFDocumentProxy, PDFPageProxy} from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import {studyLookupAvailable} from '../../mini/studyLookup';
 import './pdfText.css';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -27,6 +28,31 @@ function useWidth() {
     return () => observer.disconnect();
   }, []);
   return {ref, width};
+}
+
+function addWebLinks(frame: HTMLElement, viewport: PageViewport, annotations: readonly unknown[]) {
+  for (const value of annotations) {
+    if (!value || typeof value !== 'object') continue;
+    const {annotationType, url, rect, overlaidText} = value as Record<string, unknown>;
+    if (annotationType !== AnnotationType.LINK || typeof url !== 'string' || !/^https?:\/\//i.test(url) ||
+        !Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)) continue;
+    let destination: URL;
+    try {destination = new URL(url);} catch {continue;}
+    if (destination.username || destination.password) continue;
+    const [x1, y1] = viewport.convertToViewportPoint(rect[0], rect[1]);
+    const [x2, y2] = viewport.convertToViewportPoint(rect[2], rect[3]);
+    const left = Math.max(0, Math.min(x1, x2)), right = Math.min(viewport.width, Math.max(x1, x2));
+    const top = Math.max(0, Math.min(y1, y2)), bottom = Math.min(viewport.height, Math.max(y1, y2));
+    if (!(right > left && bottom > top)) continue;
+    const link = frame.ownerDocument.createElement('a');
+    link.className = 'reader-pdf-web-link';
+    link.href = destination.href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label', typeof overlaidText === 'string' && overlaidText.trim() ? overlaidText : destination.href);
+    Object.assign(link.style, {left: left + 'px', top: top + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px'});
+    frame.append(link);
+  }
 }
 
 export default function PdfOriginal({loadUrl, page, onPage, label, onReady}: PageProps) {
@@ -82,6 +108,7 @@ function PdfPage({pdf, number, label, onReady}: {pdf: PDFDocumentProxy; number: 
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [painted, setPainted] = useState<HTMLElement | null>(null);
+  const webLinks = studyLookupAvailable();
 
   useEffect(() => {
     if (painted && status === 'ready') return onReady?.(painted, number);
@@ -132,11 +159,16 @@ function PdfPage({pdf, number, label, onReady}: {pdf: PDFDocumentProxy; number: 
         const quarterTurn = viewport.rotation % 180 !== 0;
         selectable.style.width = Math.floor(quarterTurn ? viewport.height : viewport.width) + 'px';
         selectable.style.height = Math.floor(quarterTurn ? viewport.width : viewport.height) + 'px';
+        const annotations = webLinks ? page.getAnnotations({intent: 'display'}).catch(() => []) : null;
         await Promise.all([paint.promise, text.render()]);
         if (!removed) {
           mount.replaceChildren(frame);
           setPainted(frame);
           setStatus('ready');
+        }
+        if (annotations) {
+          const links = await annotations;
+          if (!removed) addWebLinks(frame, viewport, links);
         }
       } catch {
         if (!removed) {
@@ -150,7 +182,7 @@ function PdfPage({pdf, number, label, onReady}: {pdf: PDFDocumentProxy; number: 
       paint?.cancel();
       text?.cancel();
     };
-  }, [attempt, number, pdf, ref, width, label]);
+  }, [attempt, number, pdf, ref, width, label, webLinks]);
 
   return <>
     {status === 'loading' && <p className="reader-support" role="status">Loading page {number}…</p>}

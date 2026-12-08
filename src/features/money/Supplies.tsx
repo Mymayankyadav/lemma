@@ -9,6 +9,7 @@ import { Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, Priva
 import { useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField, useMoneyCaptureDraft } from './forms';
 import { moneyViewDate, moneyDate } from './format';
+import { CheckPrice } from './PriceCheck';
 import { SupplyRowGesture } from './SupplyRowGesture';
 import { SupplyHistory } from './SupplyHistory';
 import './assets.css';
@@ -280,6 +281,7 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
     </Sheet>}
     {editing && <Sheet open title={editing.title || 'Shopping item'} onClose={() => { if (!action.busy) setEditing(null); }} className="money-sheet">
       <div className="money-stack">{action.error && <MoneyError>{action.error}</MoneyError>}
+        <CheckPrice name={editing.title.trim() || supplies.find(item => item.id === editing.supplyId)?.label || ''} mode={snapshot.mode}/>
         <div className="money-actions"><Button variant="primary" loading={action.busy} onClick={() => void update(editing, 'mark_bought')}>Mark bought</Button><Button disabled={action.busy} onClick={() => void update(editing, 'remove')}>Remove from list</Button></div>
       </div>
     </Sheet>}

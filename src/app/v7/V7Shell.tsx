@@ -9,7 +9,9 @@ import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useStat
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useLifeWorkspaceDeviceCommands} from '../../features/home/v7/useLifeWorkspaceDeviceCommands';
 import {peekCaptureText} from '../../platform/share';
-import {browserAvailable,openBrowser} from '../../platform/browser';
+import {handleWorkspaceBrowserLink} from '../../features/mini/workspaceLinks';
+import {MiniBrowserPrompt} from '../../features/mini/MiniBrowserPrompt';
+import {useMiniBrowserLayout} from '../../features/mini/useMiniBrowserLayout';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
 import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings} from 'lucide-react';
@@ -52,7 +54,7 @@ import type {CaptureKind} from './captureModel';
 import {useOsNavigation} from './osNavPreference';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
-const searchModule=createLazyModule(()=>import('./SearchSheet'));
+const searchModule=createLazyModule(()=>import('../../features/search/MiniBrowserSearch'));
 
 /** PLAN §6.1: floating tab bar, session row, capture button and the three header kinds. */
 export const classicTabs=[
@@ -263,34 +265,9 @@ function OfflineSetupNotice(){
 }
 
 /** One delegated click handler also receives links rendered in the shell's React portals. */
-function openWorkspaceBrowserLink(event:MouseEvent<HTMLDivElement>,scope:string,nestedOnly=false){
- if(event.defaultPrevented||event.button!==0||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!isFlagOn('browserLinks'))return;
- const target=event.target instanceof Element?event.target:event.target instanceof Node?event.target.parentElement:null;
- const link=target?.closest('a[href]');
- if(!link||link.hasAttribute('download'))return;
- // Rich text can contain an anchor inside a card's router Link. Claim that click
- // during capture so the outer Link sees preventDefault before it can navigate.
- if(nestedOnly&&!link.parentElement?.closest('a[href]'))return;
- let url:URL;
- try{url=new URL(link.getAttribute('href')!,link.baseURI);}catch{return;}
- if(!['http:','https:'].includes(url.protocol)||url.origin===window.location.origin||!browserAvailable())return;
- event.preventDefault();
- if(scope!==recentSessionForMountedView())return;
- const attributes=['target','rel','referrerpolicy'].map(name=>[name,link.getAttribute(name)] as const);
- void openBrowser(url.href).then(result=>{
-  if(result==='opened'||scope!==recentSessionForMountedView())return;
-  if(result==='unsupported'){
-   // Community and older hosts can advertise the method before enabling the
-   // browser. Preserve their normal external navigation without replaying the
-   // original control's handlers or re-entering the shell's delegation.
-   const fallback=document.createElement('a');fallback.href=url.href;fallback.hidden=true;
-   for(const [name,value] of attributes)if(value!==null)fallback.setAttribute(name,value);
-   try{document.body.append(fallback);fallback.click();return;}
-   catch{/* Show the retry message if the ordinary navigation could not start. */}
-   finally{fallback.remove();}
-  }
-  toast('Could not open Lemma’s browser. Try again.',{tone:'danger'});
- });
+function openWorkspaceBrowserLink(event:MouseEvent<HTMLDivElement>,scope:string,path:string,nestedOnly=false){
+ const from=/\/tutor(?:\/|$)/.test(path)?'tutor':path.startsWith('/read')?'reader':path.startsWith('/money')?'money':'other';
+ handleWorkspaceBrowserLink(event,{scope,from,nestedOnly});
 }
 
 /** Wraps every v7 route except the kit. Immersive screens provide their own navigation and actions. */
@@ -318,6 +295,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  },[baseMotion,beta,destinations,compactToday]);
  useFocusChangeListener(compactToday);
  const shell=useRef<HTMLDivElement>(null),routeTrigger=useRef<HTMLAnchorElement|null>(null);
+ useMiniBrowserLayout(shell);
  const routePending=useRef<RoutePendingHandle>(null);
  const signature=!!useActiveRouteSignature();
  const presentation=useRoutePresentation(shell,location.pathname,location.key,navigation,baseMotion,signature);
@@ -459,10 +437,10 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
  },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations]);
  function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest('[data-v7-search-opener]'))searchModule.warm();}
- return <div ref={shell} className="v7-shell" data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onClick={event=>openWorkspaceBrowserLink(event,recordingScope)} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
+ return <div ref={shell} className="v7-shell" data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onClick={event=>openWorkspaceBrowserLink(event,recordingScope,location.pathname)} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
   onPointerDownCapture={event=>{if(event.button===0){intent.warmLink(event.target);warmSearch(event.target);}}}
   onFocusCapture={event=>{intent.warmLink(event.target);warmSearch(event.target);}} onClickCapture={event=>{
-   openWorkspaceBrowserLink(event,recordingScope,true);
+   openWorkspaceBrowserLink(event,recordingScope,location.pathname,true);
    if(event.defaultPrevented)return;
    const link=remember(event);
    if(link)routePending.current?.preview(link.hash.slice(1).split(/[?#]/,1)[0]);
@@ -483,6 +461,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   data-session={entry?'true':'false'} data-route-motion={presentation.motion}
   data-route-alternate={presentation.alternate&&presentation.motion?'':undefined} data-travel={presentation.travel}>
   <BootReady/>
+  <MiniBrowserPrompt/>
   <OfflineBanner/>
   {location.pathname==='/settings'&&<OfflineSetupNotice/>}
   {baseMotion&&<div ref={announcement} className="v7-sr-only" aria-live="polite"/>}

@@ -24,6 +24,7 @@ import { SharedPurchaseImage } from './SharedPurchaseImage';
 import { SavedDecisionOptions, useSavedDecisionOptions } from './SavedDecisionOptions';
 import { detectDecisionKind, readDecisionQuestion } from './decisionQuestion';
 import { Experiments } from './Experiments';
+import { CheckPrice } from './PriceCheck';
 
 const verdictLabels: Record<ProofCard['verdict'], string> = { buy: 'Buy', wait: 'Wait', skip: 'Skip', blocked: 'Protected limit', needs_input: 'Check one detail' };
 type AskKind = EvaluateRequest['kind'];
@@ -118,6 +119,7 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
         : <Button key={option.key} disabled={busy} onClick={() => onChoose(option)}>{option.label}</Button>)}
     </div>}
     {!current && proof.status === 'evaluated' && <p className="money-meta">This proof has expired or the underlying figures have changed. Check again with the latest evidence.</p>}
+    {proof.kind === 'purchase' && <CheckPrice name={proof.title} mode={snapshot.mode}/>}
     <footer className="money-proof-footer"><Link className="money-action" to={`/money/d/${proof.id}`}><span>{engine} · {moneyDate(proof.asOf)} {moneyClock(proof.asOf)}</span><ChevronRight size={16} aria-hidden="true"/></Link></footer>
   </article>;
 }
@@ -478,6 +480,7 @@ export function Wishlist({ snapshot }: { snapshot: MoneySnapshot }) {
     {active && <Sheet open title={<PrivateText>{active.title}</PrivateText>} onClose={() => { if (!action.busy) setActive(null); }} className="money-sheet">
       <div className="money-stack"><p><Amount minor={active.amountMinor}/> · Review {moneyDate(active.checkOn)}</p>{action.error && <MoneyError>{action.error}</MoneyError>}
         <Button variant="primary" onClick={() => { setMoneyCaptureText(`₹${active.amountMinor / 100} ${active.title}`); navigate('/money/ask', { state: { backTo: '/money/wishlist' } }); }}>Check again</Button>
+        <CheckPrice name={active.title} mode={snapshot.mode}/>
         <div className="money-actions"><Button disabled={action.busy} onClick={() => void mark('mark_bought')}>Mark bought</Button><Button disabled={action.busy} variant="ghost" onClick={() => void mark('drop')}>Drop item</Button></div>
       </div>
     </Sheet>}

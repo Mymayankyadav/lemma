@@ -21,6 +21,7 @@ import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
 import { PreferenceOrder } from './PreferenceOrder';
+import { ShoppingSitesSettings } from './PriceCheck';
 
 function DeviceIntake() {
   const read = useDeviceIntakeStatus(true), status = read.data;
@@ -285,6 +286,7 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
         <Switch label="Count expected income" checked={settings.countExpectedIncome} onChange={value => void update({ countExpectedIncome: value })} disabled={action.busy} info="Income expected during your forecast horizon can affect safe to spend."/>
       </div></MoneySection>
     </div>
+    <ShoppingSitesSettings mode={snapshot.mode}/>
     <MoneySection title="Engine"><div className="v7-card money-list">
       <MoneyRow title={`Served engine · ${settings.engine === 'advanced' ? 'Advanced' : 'Simple'}`} leading={<Shield/>}
         meta={<PrivateText>{snapshot.forecast?.calibration.note ?? 'A cash forecast is awaiting current account balances and commitments.'}</PrivateText>}/>
