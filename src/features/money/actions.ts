@@ -2,6 +2,7 @@ import { createContext, createElement, useContext, useEffect, useRef, useState, 
 import { authGeneration, onAccountChange } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { MoneyCommand, MoneyReceipt } from '../../data/money/contract';
+import { makeMoneyCommand } from '../../data/money/value';
 import { useRefreshMoney } from '../../data/money/queries';
 import { useToast } from '../../ui/Toast';
 import { useSnackbar } from '../../ui/v8';
@@ -84,4 +85,15 @@ export function useMoneyAction() {
   }
 
   return { busy, error, setError, doCommand, refresh };
+}
+
+export function setMoneyRuleEnabled(action: ReturnType<typeof useMoneyAction>,
+  resource: 'money_policies' | 'money_category_rules', rule: {id: string; version: number; enabled: boolean}, enabled: boolean) {
+  return action.doCommand(makeMoneyCommand(resource, 'update', {enabled}, rule.id, rule.version), {
+    label: enabled ? 'Rule turned on' : 'Rule turned off',
+    undo: receipt => {
+      const changed = receipt.changed.find(row => row.resource === resource && row.id === rule.id);
+      return changed ? makeMoneyCommand(resource, 'update', {enabled: rule.enabled}, rule.id, changed.version) : null;
+    },
+  });
 }

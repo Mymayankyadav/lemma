@@ -8,7 +8,7 @@ import './v8Ask.css';
 const suggestions = [
   {question: 'Explain simply', intent: 'explain'},
   {question: 'Why is this true?', intent: 'question'},
-  {question: 'Give an example', intent: 'example'},
+  {question: 'Show a worked case', intent: 'example'},
   {question: 'Where is this used?', intent: 'question'},
 ] as const;
 

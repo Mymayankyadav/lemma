@@ -9,6 +9,7 @@ import type {SectionContent} from '../shared/readingContent';
 import {indexSections, resolveReadingVisit, siblingSections, type ReadingPosition, type ProgressChange, type ReaderBook} from '../shared/readingModel';
 import {getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
+import {AppBar, Skeleton} from '../../../ui/v8';
 import {legacyAskTarget} from './routes';
 import {useReadAlong, type ReadAlong} from '../ask/useReadAlong';
 import {loadCitationTargets} from '../ask/citations';
@@ -22,7 +23,16 @@ import {CrashPlanReading, PlanPage, useCrashPlanNavigation} from '../plan/PlanPa
 import {PlanParagraphVisit} from '../plan/PlanParagraphVisit';
 import {canFinishCrashPlanSection, rememberCrashPlanReading, resumeCrashPlanReading, saveCrashPlanReading} from '../plan/planData';
 
-function Empty({message, onRetry, children}: {message: string; onRetry?: () => void; children?: ReactNode}) {
+function Empty({message, onRetry, children, loading}: {message: string; onRetry?: () => void; children?: ReactNode; loading?: boolean}) {
+  if (isFlagOn('v8Look')) return <div className="reader-unavailable">
+    <AppBar title="Reader"/>
+    <div className="reader-empty">
+      {loading ? <Skeleton label={message}/> : <p role="status">{message}</p>}
+      {onRetry ? <button type="button" className="v8-control v8-action-button" onClick={onRetry}>Try again</button> :
+        !loading && <Link className="v8-control v8-action-button" to="/read">Open Library</Link>}
+      {children}
+    </div>
+  </div>;
   return <div className="reader-empty">
     <h1>Reader</h1>
     <p role="status">{message}</p>
@@ -108,7 +118,7 @@ function ReadingPage({bookId, sectionId, owner, sharing}: ReadingPageProps) {
   // A saved position should choose the initial bare-route visit only. Autosaving must not move the reader.
   return <ReaderFrame>{demo ? <Empty message="Open your signed-in library to read a book."/> :
     !hasOpened && bookQuery.isError ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
-    !hasOpened ? <Empty message="Opening book…"/> :
+    !hasOpened ? <Empty message="Opening book…" loading/> :
     !book || book.ownerId !== owner || !sharing ? <Empty message="Book unavailable."/> :
     legacyAsk ? <Navigate to={legacyAskTarget(bookId, undefined, location.search, true)} state={location.state} replace/> :
     query.get('plan') !== '1' && (query.has('checkId') || query.has('questionId')) ?

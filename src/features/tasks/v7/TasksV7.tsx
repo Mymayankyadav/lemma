@@ -46,7 +46,7 @@ const merge=(old:TaskRecord[],next:readonly TaskRecord[])=>{
 
 /** PLAN §6.6: tasks as To do / Doing / Done, one card per group, rows with chips, swipe right to complete. */
 export default function TasksV7(){
- const room=isFlagOn('v7Room'),repair=useStudyUi();
+ const room=isFlagOn('v7Room'),v8=isFlagOn('v8Look'),repair=useStudyUi();
  const segmentMotion=useBaseSurfaceMotion();
  const navigate=useNavigate(),notify=useToast(),home=useHome(),settings=useSettings();
  const location=useLocation(),initialDraft=readCapturedTaskDraft(location.state);
@@ -71,7 +71,7 @@ export default function TasksV7(){
  },[reload]);
  useEffect(()=>{const again=()=>setReload(value=>value+1);window.addEventListener('focus',again);return()=>window.removeEventListener('focus',again);},[]);
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system),[home.data]);
- const [pathQuery,setPathQuery]=useState('');
+ const [pathQuery,setPathQuery]=useState(''),[query,setQuery]=useState('');
  const look=useMemo(()=>new Map(projects.map(project=>[project.id,{title:project.title,klass:subjectClass(kitSubject(project.subject.name))}])),[projects]);
  const put=useCallback((record:TaskRecord)=>setPage(old=>({...old,rows:merge(old.rows,[record])})),[]);
  const add=useCallback((record:TaskRecord)=>setPage(old=>({...old,rows:merge(old.rows,[record]),
@@ -142,7 +142,10 @@ export default function TasksV7(){
   }catch(error){setMessage(error instanceof Error?error.message:'Could not save the task order.');setReload(value=>value+1);}
   finally{setBusy(false);}
  }
- const visible=useMemo(()=>applyFilter(rows,filter,now,zone),[rows,filter,now,zone]);
+ const term=v8?query.trim().toLocaleLowerCase():'';
+ const visible=useMemo(()=>applyFilter(rows,filter,now,zone).filter(task=>!term||
+  [task.title,task.body,task.projectId?look.get(task.projectId)?.title:undefined]
+   .some(value=>value?.toLocaleLowerCase().includes(term))),[rows,filter,now,zone,term,look]);
  // B3: the same predicate as the shared overdue count (open tasks past their due day or instant).
  const overdueCount=useMemo(()=>rows.filter(task=>isOverdue(task,now,zone)).length,[rows,now,zone]);
  const board=useMinWidth(900);
@@ -153,7 +156,7 @@ export default function TasksV7(){
  // A1: a task added after the list loaded rises in; the loaded list itself never animates.
  const enter=useEnterMarks(rows.map(task=>task.id),phase==='ready');
  const rowFor=(task:TaskRecord,list:readonly TaskRecord[])=><TaskRow key={task.id} enter={enter(task.id)} task={task} list={list} now={now} zone={zone} busy={busy} look={task.projectId?look.get(task.projectId)??null:null}
-  onChange={change} onEdit={setEditing} onDelete={remove} onReorder={reorder} board={board} onMove={move}
+  onChange={change} onEdit={setEditing} onDelete={remove} onReorder={term?undefined:reorder} board={board} onMove={move}
   onSchedule={()=>navigate('/calendar?view=day&quick=1&task='+encodeURIComponent(task.id)+(task.estimateMinutes?'&len='+task.estimateMinutes:''))}/>;
  // N157 · U1 (S12): from 900 px the three states are three columns; a task moves between them by dragging its handle or
  // with Left and Right on the handle (and still from its ⋯ menu).
@@ -163,12 +166,15 @@ export default function TasksV7(){
  };
  const filterTitle=filter.projectId?look.get(filter.projectId)?.title??'Path':'All paths';
  return <main id="main-content" className="v7-page v7-tk" aria-label="Tasks">
-  <HubHeader title={room?'Tasks':'Calendar'}>
+  <HubHeader title={room||v8?'Tasks':'Calendar'} titleFollowsTab={!v8}>
    <nav className="v7-hub-tabs" aria-label="Calendar sections"><Link to="/calendar">Schedule</Link><Link to="/tasks" aria-current="page">Tasks</Link></nav>
   </HubHeader>
   {overdue.total>0&&<Link className="v7-tk-overdue" to="/calendar?view=day&overdue=1" aria-label={overdue.total+' overdue. Triage'}>
    <StatusBadge tone="warning">{overdue.total} overdue</StatusBadge><span className="v7-meta">{room?overdueParts(overdue):'Tasks, deadlines and practice'} · Triage</span>
   </Link>}
+  {v8&&total>0&&<input type="search" className="v7-field v8-list-search" value={query}
+   placeholder={cursor?'Search loaded tasks':'Search tasks'} aria-label={cursor?'Search loaded tasks':'Search tasks'}
+   onChange={event=>setQuery(event.currentTarget.value)}/>}
   <div className="v7-tk-bar">
    {!board&&<Segmented label="Task status" options={[...segments]} value={segment} onChange={value=>setSegment(value as Segment)}/>}
   </div>
@@ -189,7 +195,11 @@ export default function TasksV7(){
    {(()=>{
     const todoBlock=groups.length?groups.map(group=><section key={group.key} className="v7-tk-card" aria-label={group.label}>
      <h2 className="v7-eyebrow">{group.label} · {group.items.length}</h2><ul>{group.items.map(task=>rowFor(task,group.items))}</ul></section>)
-     :<EmptyMoment art={total===0?undefined:'tasks'} title={total===0?'No tasks yet':'Nothing to do here'}>{total===0?'Use Capture to add one; it lands here.':'Tasks that match this view will appear here.'}</EmptyMoment>;
+     :<EmptyMoment art={total===0?undefined:'tasks'} title={total===0?'No tasks yet':term?'No matching tasks':'Nothing to do here'}
+       action={v8&&total===0?{label:'Add a task',to:'/tasks?new=1'}:term?{label:'Clear search',onClick:()=>setQuery('')}:undefined}>
+      {!v8?(total===0?'Use Capture to add one; it lands here.':'Tasks that match this view will appear here.'):
+       term&&cursor?'Load more tasks to search more results.':undefined}
+     </EmptyMoment>;
     const doingBlock=doing.length?<section className="v7-tk-card" aria-label="Doing"><h2 className="v7-eyebrow">Doing · {doing.length}</h2><ul>{doing.map(task=>rowFor(task,doing))}</ul></section>:<EmptyMoment title="Nothing in progress">Move a task here from its ⋯ menu when you start it.</EmptyMoment>;
     const doneBlock=<>{done.length?<section className="v7-tk-card" aria-label="Done"><h2 className="v7-eyebrow">Done · {done.length}</h2><ul>{done.map(task=>rowFor(task,done))}</ul></section>:<EmptyMoment title="Nothing completed yet">Finished tasks gather here.</EmptyMoment>}
     {cancelled.length>0&&<Disclosure label={'Cancelled ('+cancelled.length+')'}><section className="v7-tk-card" aria-label="Cancelled"><ul>{cancelled.map(task=>rowFor(task,cancelled))}</ul></section></Disclosure>}</>;
@@ -217,7 +227,7 @@ export default function TasksV7(){
 
 interface RowProps{enter:EnterMark;task:TaskRecord;list:readonly TaskRecord[];now:Date;zone:string;busy:boolean;look:{title:string;klass:string}|null;
  onChange:(task:TaskRecord,patch:TaskPatch,done?:TaskFeedback)=>Promise<void>;onEdit:(task:TaskRecord)=>void;onDelete:(task:TaskRecord)=>Promise<void>;onSchedule:()=>void;
- onReorder:(list:readonly TaskRecord[],from:string,to:string)=>Promise<void>;board?:boolean;onMove?:(task:TaskRecord,status:TaskRecord['status'])=>void}
+ onReorder?:(list:readonly TaskRecord[],from:string,to:string)=>Promise<void>;board?:boolean;onMove?:(task:TaskRecord,status:TaskRecord['status'])=>void}
 const columns:TaskRecord['status'][]=['backlog','in_progress','completed'];
 function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,onSchedule,onReorder,board=false,onMove}:RowProps){
  const uiBeta=useSurfaceBeta();
@@ -266,14 +276,14 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
   setDx(0);
   if(intent==='complete')complete();else if(intent==='reveal')setRevealed(value=>!value);
  };
- const swap=(up:boolean)=>{const other=list[index+(up?-1:1)];if(other)void onReorder(list,task.id,other.id);};
+ const swap=(up:boolean)=>{const other=list[index+(up?-1:1)];if(other)void onReorder?.(list,task.id,other.id);};
  const items=[
   ...(!closed?[{label:'Schedule',icon:<CalendarPlus aria-hidden="true"/>,onClick:onSchedule}]:[]),
   {label:'Edit',icon:<Pencil aria-hidden="true"/>,onClick:()=>onEdit(task)},
   ...(task.status==='backlog'?[{label:'Move to Doing',icon:<Play aria-hidden="true"/>,onClick:()=>{void onChange(task,{status:'in_progress'});}}]:[]),
   ...(task.status==='in_progress'?[{label:'Move to To do',icon:<RotateCcw aria-hidden="true"/>,onClick:()=>{void onChange(task,{status:'backlog'});}}]:[]),
-  ...(!closed&&index>0?[{label:'Move up',icon:<ChevronUp aria-hidden="true"/>,onClick:()=>swap(true)}]:[]),
-  ...(!closed&&index>=0&&index<list.length-1?[{label:'Move down',icon:<ChevronDown aria-hidden="true"/>,onClick:()=>swap(false)}]:[]),
+  ...(!closed&&onReorder&&index>0?[{label:'Move up',icon:<ChevronUp aria-hidden="true"/>,onClick:()=>swap(true)}]:[]),
+  ...(!closed&&onReorder&&index>=0&&index<list.length-1?[{label:'Move down',icon:<ChevronDown aria-hidden="true"/>,onClick:()=>swap(false)}]:[]),
   ...(!closed?[{label:'Cancel task',icon:<Ban aria-hidden="true"/>,onClick:()=>{void onChange(task,{status:'cancelled'},{message:'Task cancelled',undo:{status:task.status}});}}]:[]),
   ...(task.status==='cancelled'?[{label:'Reopen',icon:<RotateCcw aria-hidden="true"/>,onClick:reopen}]:[]),
   {label:'Delete task',icon:<Trash2 aria-hidden="true"/>,onClick:()=>{void onDelete(task);}},
@@ -293,7 +303,7 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
       {look&&<span className="v7-tk-path">{(done&&task.completedAt)||(task.priority==='high'&&!closed)||estimate?' · ':''}<SubjectGlyph klass={look.klass}/>{look.title}</span>}</span>
     </p>
    </div>
-   {!closed&&(list.length>1||board)&&<button type="button" className="v7-tk-reorder" disabled={busy} aria-label={(board?'Move ':'Reorder ')+task.title}
+   {!closed&&onReorder&&(list.length>1||board)&&<button type="button" className="v7-tk-reorder" disabled={busy} aria-label={(board?'Move ':'Reorder ')+task.title}
     title={board?'Drag to reorder or to another column; Up/Down reorder, Left/Right change column':'Drag to reorder; Up/Down also move this task'}
     onPointerDown={event=>{event.currentTarget.setPointerCapture(event.pointerId);}}
     onPointerUp={event=>{

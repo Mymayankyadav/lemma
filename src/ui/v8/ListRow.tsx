@@ -1,4 +1,4 @@
-import {useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode} from 'react';
+import {useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject} from 'react';
 import {ActionMenu, type MenuAction} from './ActionMenu';
 import {useUndo, type UndoOperation} from './Snackbar';
 
@@ -25,11 +25,13 @@ export interface ListRowProps {
   actions?: readonly ListRowAction[];
   swipe?: Readonly<Partial<Record<Direction, SwipeAction>>>;
   menuLabel?: string;
+  menuTriggerRef?: RefObject<HTMLButtonElement | null>;
 }
 
-export function ListRow({title, subtitle, leading, value, onOpen, actions = [], swipe, menuLabel}: ListRowProps) {
+export function ListRow({title, subtitle, leading, value, onOpen, actions = [], swipe, menuLabel, menuTriggerRef}: ListRowProps) {
   const runUndo = useUndo();
-  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const ownTrigger = useRef<HTMLButtonElement>(null);
+  const menuTrigger = menuTriggerRef ?? ownTrigger;
   const gesture = useRef<{pointerId: number; x: number; y: number} | null>(null);
   const suppressClick = useRef(false);
   const [offset, setOffset] = useState(0);

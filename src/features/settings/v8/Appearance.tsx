@@ -138,9 +138,9 @@ export function Appearance({settings}: {settings: Settings}) {
       <h2>Theme mode</h2>
       <Segmented label="Theme mode" value={preferences.mode} options={modeOptions} onChange={next => {setPreview(undefined); change('mode', next);}} />
     </div>
-    <section aria-label="Appearance preview" className="settings-appearance-preview" data-v8-theme={theme}
+    <section aria-label="Theme colours" className="settings-appearance-preview" data-v8-theme={theme}
       data-settings-preview-night={colourThemes.some(candidate => candidate.id === theme && candidate.mode === 'night') || undefined}>
-      <h2>Appearance preview</h2>
+      <h2>Theme colours</h2>
       <div className="settings-preview-card">
         <strong>Continue your next step</strong>
         <p>Pick up where you left off in your study path.</p>

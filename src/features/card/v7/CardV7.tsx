@@ -23,6 +23,7 @@ import {MathText} from '../../../ui/MathText';
 import {formatInterval,formatShortDate,ownerZone} from '../../../lib/format';
 import {clientName,noteKindText} from '../../../lib/labels';
 import {useToast} from '../../../ui/Toast';
+import {useUndo} from '../../../ui/v8';
 import {kitSubject} from '../../atlas/v7/model';
 import {CardEditorSheet} from '../../cards/v7/CardEditorSheet';
 import type {EditorValue} from '../../cards/Editor';
@@ -40,6 +41,7 @@ const confidenceWord={sure:'Sure',unsure:'Unsure',guess:'Guess'} as const;
  *  and a sticky bar: "Review now" when the card is due, and "Edit card" (V38). */
 export default function CardV7({selectedNo}:{selectedNo?:number}={}){
  const studyRepair=useStudyUi();
+ const v8=isFlagOn('v8Look'),undo=useUndo();
  const signature=useSignatureElement('review'),sharedNavigation=useSignatureNavigation();
  const {no='0'}=useParams(),number=selectedNo??Number(no),query=useCard(number),projects=useProjects(),settings=useSettings(),notify=useToast(),navigate=useNavigate();
  const update=useUpdateNote(),status=useSetNoteStatus(),add=useAddComment(),dismiss=useDismissComment();
@@ -70,7 +72,7 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
  const recall=recallNow(card,settings.data,now),target=settings.data?.desiredRetention??.9;
  const intervals=new Map(series?.dots.map(dot=>[dot.at,dot.intervalDays])??[]);
  async function setNoteStatus(next:'active'|'suspended'|'deleted'){
-  if(!note)return;
+  if(!note||status.isPending)return;
   const adapter=getApi(),ownerId=authOwner(),generation=authGeneration();
   const current=()=>adapter===getApi()&&ownerId===authOwner()&&generation===authGeneration();
   const {noteNo,noteId,status:previous}=note;
@@ -79,6 +81,19 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
    await status.mutateAsync({noteNo,status:next,scope});
    if(!current())return;
    setDeleting(false);
+   if(v8){
+    if(next==='deleted')navigate('/cards');
+    undo({
+     message:next==='deleted'?'Card deleted':next==='suspended'?'Card paused':'Card resumed',
+     apply:()=>{},
+     revert:async()=>{
+      if(!current())return;
+      await status.mutateAsync({noteNo,status:previous,scope:{adapter,guard:{...scope.guard,expectedStatus:next}}});
+     },
+     onError:()=>{if(current())notify('Could not restore the card.',{tone:'danger'});},
+    });
+    return;
+   }
    if(next!=='deleted'){
     notify(next==='suspended'?'Card paused':'Card resumed',{tone:'success'});
     return;
@@ -171,7 +186,8 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
   </Dock>
   <ActionSheet open={more} onClose={()=>setMore(false)} title="This card" label="Card actions" items={[
    {label:paused?'Resume card':'Pause card',hint:paused?'Bring it back into reviews':'Keep it out of reviews until you resume',icon:paused?<Play aria-hidden="true"/>:<Pause aria-hidden="true"/>,onClick:()=>{void setNoteStatus(paused?'active':'suspended');}},
-   {label:'Delete card',hint:'Its review history is kept',destructive:true,icon:<Trash2 aria-hidden="true"/>,onClick:()=>setDeleting(true)},
+   {label:'Delete card',hint:'Its review history is kept',destructive:true,icon:<Trash2 aria-hidden="true"/>,
+    onClick:()=>{if(v8)void setNoteStatus('deleted');else setDeleting(true);}},
   ]}/>
   <Sheet surfaceRole="S5" open={deleting} onClose={()=>setDeleting(false)} title="Delete this card?" footer={<><Button variant="ghost" onClick={()=>setDeleting(false)}>Keep card</Button><Button variant="primary" destructive loading={status.isPending} onClick={()=>{void setNoteStatus('deleted');}}>Delete card</Button></>}>
    <p>Its review history is kept, but it leaves your reviews and the library.</p>

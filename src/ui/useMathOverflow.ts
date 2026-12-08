@@ -8,11 +8,13 @@ export function useMathOverflow(ref: RefObject<HTMLElement | null>, html: string
     const formulas = [...root.querySelectorAll<HTMLElement>('.katex-display, .katex:not(.katex-display .katex)')];
     if (!formulas.length) return;
     function measure() {
+      const v8 = root!.ownerDocument.documentElement.hasAttribute('data-v8-screen');
       for (const formula of formulas) {
         const {overflowX, overflowY} = getComputedStyle(formula);
-        const scrollsX = (overflowX === 'auto' || overflowX === 'scroll') && formula.scrollWidth > formula.clientWidth;
+        const scrollsX = (overflowX === 'auto' || overflowX === 'scroll') && formula.scrollWidth - formula.clientWidth > (v8 ? 1 : 0);
         // Inline subscripts sometimes overflow a line box vertically when overflow-x also makes overflow-y automatic.
-        const scrollsY = (overflowY === 'auto' || overflowY === 'scroll') && formula.scrollHeight > formula.clientHeight;
+        const scrollsY = (!v8 || formula.matches('.katex-display')) &&
+          (overflowY === 'auto' || overflowY === 'scroll') && formula.scrollHeight > formula.clientHeight;
         if (scrollsX || scrollsY) {
           formula.tabIndex = 0;
           formula.dataset.mathScroll = '';

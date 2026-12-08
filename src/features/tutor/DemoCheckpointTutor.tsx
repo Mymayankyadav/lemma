@@ -281,7 +281,7 @@ function TutorEntry(props:EntryProps & {live:boolean;readOnly:boolean}) {
   if(props.page)return <TutorBody key={String(props.readOnly)} {...props}/>
   return <section className="v7-learn-card" aria-label={props.live?'Checkpoint tutor':'Manual tutor preview'}>
     <Button onClick={()=>setOpen(true)}>{props.live?'Open checkpoint tutor':'Open manual tutor'}</Button>
-    <Sheet title={props.live?'Checkpoint tutor':'Manual tutor'} eyebrow={props.live?undefined:'Demo preview'} open={open} onClose={()=>setOpen(false)}>
+    <Sheet title={props.live?'Checkpoint tutor':'Manual tutor'} eyebrow={props.live||isFlagOn('v8Look')?undefined:'Demo preview'} open={open} onClose={()=>setOpen(false)}>
       {open && <TutorBody key={String(props.readOnly)} {...props}/>}
     </Sheet>
   </section>
@@ -742,7 +742,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
           <label className="tutor-context-field">Page<input className="v7-field" type="number" inputMode="numeric" min={1} step={1} value={sourcePage} disabled={busy}
             onChange={e=>{setSourcePage(e.currentTarget.value);setSourcePreview(undefined)}}/></label>
           <Button disabled={busy||!Number.isInteger(Number(sourcePage))||Number(sourcePage)<1}
-            onClick={()=>void action(async()=>setSourcePreview(await session?.api.previewSource!(Number(sourcePage))))}>Preview page</Button>
+            onClick={()=>void action(async()=>setSourcePreview(await session?.api.previewSource!(Number(sourcePage))))}>{isFlagOn('v8Look')?'Read page excerpt':'Preview page'}</Button>
         </div>
         {sourcePreview&&<section aria-label="Source excerpt preview"><p style={{whiteSpace:'pre-wrap'}}>{sourcePreview.excerpt}</p>
           <Button disabled={busy} onClick={async()=>{await question.flush();await sourceDraft.change(JSON.stringify(sourcePreview));setSourcePreview(undefined)}}>Add source excerpt</Button>
@@ -761,7 +761,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         {preview?.kind==='too-long'&&<p role="alert">Select a shorter excerpt before adding it.</p>}
         {preview?.kind==='preview'&&<section aria-label="Local excerpt preview">
           <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{preview.text}</p>
-          <Button disabled={busy} onClick={()=>setPreview(undefined)}>Cancel excerpt preview</Button>
+          <Button disabled={busy} onClick={()=>setPreview(undefined)}>{isFlagOn('v8Look')?'Close excerpt':'Cancel excerpt preview'}</Button>
           <Button disabled={busy} onClick={async()=>{
             await question.flush()
             await attachedLocal.change(addLocalTutorExcerpt(preview).text)
@@ -1000,7 +1000,7 @@ function ReplyEditor({draftKey,live,busy,completed,readOnly=false,onConfirm}:{
       onChange={e=>draft.change(e.currentTarget.value)} readOnly={readOnly} disabled={busy||Boolean(preview)}/>
     {draft.unsaved&&<p role="alert">This draft may not survive a reload.</p>}
     {!preview&&!completed&&!readOnly&&<Button disabled={busy||!draft.text.trim()}
-      onClick={()=>setPreview({body:draft.text,id:crypto.randomUUID()})}>Preview import</Button>}
+      onClick={()=>setPreview({body:draft.text,id:crypto.randomUUID()})}>{isFlagOn('v8Look')?'Review import':'Preview import'}</Button>}
     {preview&&<section aria-label="Import preview">
       <p>Imported by you</p>
       <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{preview.body}</p>

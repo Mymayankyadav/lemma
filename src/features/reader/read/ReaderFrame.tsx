@@ -3,7 +3,8 @@ import {useSettings} from '../../../data/hooks';
 import {applyAppearance} from '../../../styles/appearance';
 import {loadShellFonts} from '../../../app/shellFonts';
 import {isFlagOn} from '../../../flags';
-import {SnackbarProvider} from '../../../ui/v8';
+import {Banner, SnackbarProvider} from '../../../ui/v8';
+import {useOnline} from '../../../ui/v7/savedCopy';
 import {readerLayout, READER_WIDE_WIDTH} from '../shared/readingModel';
 import '../../../ui/v7/tokens.css';
 import './reader.css';
@@ -33,6 +34,7 @@ function watchTheme(notify: () => void) {
 
 export default function ReaderFrame({children}: {children: ReactNode}) {
   const v8 = isFlagOn('v8Look');
+  const offline = !useOnline();
   const [theme, family, contrast, beta] = useSyncExternalStore(watchTheme, readAppearanceKey, () => 'graph|||').split('|');
   const settings = useSettings();
   const mode = settings.data?.ui?.mode, familyPreference = settings.data?.ui?.family;
@@ -41,7 +43,10 @@ export default function ReaderFrame({children}: {children: ReactNode}) {
   }, [mode, familyPreference]);
   useLayoutEffect(() => { loadShellFonts(true); }, []);
   return <div className="reader-frame" data-v7="" data-theme={theme || 'graph'} data-colour-theme={family || undefined}
-    data-contrast={contrast || undefined} data-v7-beta={beta === 'true' ? '' : undefined}>
-    {v8 ? <SnackbarProvider>{children}</SnackbarProvider> : children}
+    data-contrast={contrast || undefined} data-v7-beta={beta === 'true' ? '' : undefined} data-reader-offline={v8 && offline || undefined}>
+    {v8 ? <SnackbarProvider>
+      {offline && <Banner kind="offline" title="You’re offline" detail="Saved reading is available. Sync and Claude need a connection."/>}
+      {children}
+    </SnackbarProvider> : children}
   </div>;
 }

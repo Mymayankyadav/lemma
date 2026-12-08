@@ -141,12 +141,14 @@ function CardInboxEnd({plans}:{plans:number}){
 /** PLAN §6.10 Inbox: a triage stack for cards (swipe, buttons or keys), a list view for batches, and plan cards. */
 export default function InboxV7(){
  const uiBeta=useSurfaceBeta();
+ const v8=isFlagOn('v8Look');
  const studyRepair=useStudyUi();
  const repair=studyRepair;
  const query=useProposals(),projects=useProjects(),settings=useSettings();
  const [params,setParams]=useSearchParams(),tab=params.get('tab')==='plan'?'plan':'cards',list=params.get('view')==='list';
  const [order,setOrder]=useState<string[]>([]),[editing,setEditing]=useState<Proposal|null>(null),[batch,setBatch]=useState<Proposal[]|null>(null);
  const [selected,setSelected]=useState<ReadonlySet<string>>(()=>new Set());
+ const [search,setSearch]=useState('');
  // AW6: Lemma's Haptics switch lives in settings.ui (this read settings.haptics, which is never set, so the switch was ignored).
  const haptics=useHapticsSetting();
  const onUndo=useCallback((ids:string[])=>setOrder(previous=>[...ids,...previous.filter(id=>!ids.includes(id))]),[]);
@@ -199,6 +201,12 @@ export default function InboxV7(){
  function setTab(value:string){const next=new URLSearchParams(params);if(value.startsWith('Plans'))next.set('tab','plan');else next.delete('tab');setParams(next);}
  function toggleList(){const next=new URLSearchParams(params);if(list)next.delete('view');else next.set('view','list');setParams(next);setSelected(new Set());}
  const titleOf=(slug:string)=>bySlug.get(slug)?.title??slug;
+ const term=v8?search.trim().toLocaleLowerCase():'';
+ const matches=(proposal:Proposal)=>!term||[titleOf(proposal.projectSlug),isCardProposal(proposal)?faces(proposal).front:proposal.reason]
+  .some(text=>text?.toLocaleLowerCase().includes(term));
+ const results=queue.filter(matches),matchingPlans=plans.filter(matches);
+ const noMatch=<div className="v7-inbox-empty"><h2>No matching proposals</h2>
+  <Button onClick={()=>setSearch('')}>Clear search</Button></div>;
  const tabs=['Cards '+cards.length,'Plans '+plans.length];
  const screens=uiBeta;
  return <main id="main-content" className="v7-page v7-inbox" aria-label="Inbox">
@@ -208,6 +216,9 @@ export default function InboxV7(){
   <section id="v7-inbox-panel" role="tabpanel" aria-label={tab==='plan'?'Plans':'Cards'} className="v7-inbox-panel">
    {query.isPending&&<Skeleton/>}
    {query.isError&&<div role="alert" className="v7-inbox-empty"><p>Erratum: proposals didn’t load. Try again.</p><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}
+   {v8&&query.isSuccess&&(tab==='plan'?plans.length>0:list&&queue.length>0)&&
+    <input type="search" className="v7-field v8-list-search" aria-label="Search proposals" placeholder="Search proposals"
+     value={search} onChange={event=>{setSearch(event.currentTarget.value);setSelected(new Set());}}/>}
    {query.isSuccess&&tab==='cards'&&!list&&(top?<div className={desk?'v7-inbox-desk':'v7-inbox-panel'}>
     {desk&&<ol className="v7-inbox-queue" aria-label="Queue">{queue.map(p=><li key={p.id}>
      <ProposalQueueButton proposal={p} title={titleOf(p.projectSlug)} current={p.id===top.id}
@@ -224,13 +235,14 @@ export default function InboxV7(){
      <span><button type="button" className="v7-inbox-round" data-kind="edit" aria-label="Edit" aria-keyshortcuts={screens?'E':undefined} onClick={()=>setEditing(top)}><Pencil aria-hidden="true"/>{screens&&<ShortcutHint keys="E"/>}</button><small aria-hidden="true">Edit</small></span>
      <span><button type="button" className="v7-inbox-round" data-kind="approve" aria-label="Approve" aria-keyshortcuts={screens?'A ArrowRight':undefined} onClick={()=>act('approve')}><Check aria-hidden="true"/>{screens&&<ShortcutHint keys="A / →"/>}</button><small aria-hidden="true">Approve</small></span>
     </div>
-    {peers.length>1&&<Button variant={screens?'secondary':'ghost'} className="v7-inbox-all" aria-haspopup="dialog" onClick={()=>setBatch(peers)}>
-     {screens?`Review ${peers.length} cards from Session ${top.sessionNumber}`:`Approve all ${peers.length} from Session ${top.sessionNumber}`}
+    {peers.length>1&&<Button variant={screens?'secondary':'ghost'} className="v7-inbox-all" aria-haspopup={v8?undefined:'dialog'}
+     onClick={()=>{if(v8)act('approve',peers);else setBatch(peers);}}>
+     {v8?`Approve ${peers.length} cards from Session ${top.sessionNumber}`:screens?`Review ${peers.length} cards from Session ${top.sessionNumber}`:`Approve all ${peers.length} from Session ${top.sessionNumber}`}
     </Button>}
     {!screens&&<p className="v7-fine-pointer-hint">Keys: A or Right approves, R or Left rejects, E edits, Up skips to the end.</p>}
    </div></div>:<div className="v7-inbox-empty v7-inbox-zero"><Illustration name="inbox" className="v7-inbox-zero-art"/>{cardEnd}</div>)}
-   {query.isSuccess&&tab==='cards'&&list&&(queue.length?<>
-    {groupBySession(queue,titleOf).map(group=><section key={group.key} className="v7-inbox-group" aria-label={group.label}>
+   {query.isSuccess&&tab==='cards'&&list&&(results.length?<>
+    {groupBySession(results,titleOf).map(group=><section key={group.key} className="v7-inbox-group" aria-label={group.label}>
      <h2 className="v7-eyebrow">{group.label} · {group.items.length}</h2>
      <ul>{group.items.map(p=>{const front=firstProposalFrontLine(faces(p).front);return <li key={p.id}>
       <Checkbox accessibleName={spokenMath(front)||'Card proposal'} label={<MathText source={front} cloze={isCloze(p)?{ord:1,revealed:true}:undefined}/>}
@@ -241,9 +253,10 @@ export default function InboxV7(){
      <Button disabled={!selected.size} onClick={()=>{act('reject',queue.filter(p=>selected.has(p.id)));setSelected(new Set());}}>{'Reject '+selected.size}</Button>
      <Button variant="primary" disabled={!selected.size} onClick={()=>{act('approve',queue.filter(p=>selected.has(p.id)));setSelected(new Set());}}>{'Approve '+selected.size}</Button>
     </div>}
-   </>:<div className="v7-inbox-empty v7-inbox-zero"><Illustration name="inbox" className="v7-inbox-zero-art"/>{cardEnd}</div>)}
-   {query.isSuccess&&tab==='plan'&&(plans.length?<ul className="v7-inbox-plans">{plans.map(p=><PlanCard key={p.id} proposal={p} project={bySlug.get(p.projectSlug)} onDecide={action=>act(action,[p])}/>)}</ul>
-    :<div className="v7-inbox-empty v7-inbox-zero"><Illustration name="inbox" className="v7-inbox-zero-art"/><h2>No plan changes</h2><p>When your tutor proposes a plan or a change, it appears here.</p></div>)}
+   </>:term&&queue.length?noMatch:<div className="v7-inbox-empty v7-inbox-zero"><Illustration name="inbox" className="v7-inbox-zero-art"/>{cardEnd}</div>)}
+   {query.isSuccess&&tab==='plan'&&(matchingPlans.length?<ul className="v7-inbox-plans">{matchingPlans.map(p=><PlanCard key={p.id} proposal={p} project={bySlug.get(p.projectSlug)} onDecide={action=>act(action,[p])}/>)}</ul>
+    :term&&plans.length?noMatch:<div className="v7-inbox-empty v7-inbox-zero"><Illustration name="inbox" className="v7-inbox-zero-art"/><h2>No plan changes</h2><p>When your tutor proposes a plan or a change, it appears here.</p>
+      {v8&&<Link className="v7-button v7-secondary" to="/projects">Open Paths</Link>}</div>)}
   </section>
   {isFlagOn('money')&&<MoneyInbox/>}
   {(isFlagOn('life')||isFlagOn('lifeCapture'))&&<LifeInbox collections={isFlagOn('life')} captures={isFlagOn('lifeCapture')}/>}

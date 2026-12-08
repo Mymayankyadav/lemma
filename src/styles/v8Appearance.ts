@@ -11,6 +11,15 @@ function address() {
   return {pathname, search};
 }
 
+function hasGoldenLayout(pathname: string, search: string) {
+  const path = pathname.replace(/\/$/, '') || '/';
+  const view = new URLSearchParams(search).get('view');
+  return path === '/' || path === '/focus' || path === '/review/run' ||
+    (path === '/atlas' && view !== 'list') ||
+    (path === '/calendar' && !['week', 'month', 'agenda'].includes(view ?? '')) ||
+    /^\/p\/[^/]+$/.test(path);
+}
+
 /** Appearance belongs to the document, including routes outside AppShell. */
 export function syncV8Appearance(pathname?: string, search = '') {
   if (typeof document === 'undefined') return;
@@ -20,8 +29,12 @@ export function syncV8Appearance(pathname?: string, search = '') {
   applyPaper();
   if (enabled) {
     const route = pathname === undefined ? address() : {pathname, search};
+    root.toggleAttribute('data-v8-screen', route.pathname !== '/kit' && !hasGoldenLayout(route.pathname, route.search));
     applyV8RouteGround(route.pathname, route.search);
-  } else clearV8RouteGround();
+  } else {
+    root.removeAttribute('data-v8-screen');
+    clearV8RouteGround();
+  }
 }
 
 let started = false;

@@ -5,6 +5,7 @@ import {useNewPath} from '../../new-project/useNewPath';
 import {Button,Field,Stepper} from '../../../ui/v7/components';
 import {useToast} from '../../../ui/Toast';
 import {getMode} from '../../../data/mode';
+import {isFlagOn} from '../../../flags';
 import '../../../ui/v7/room.css';
 
 const steps=['What are you studying?','Your rhythm','Connect your tutor'] as const;
@@ -48,7 +49,7 @@ export default function RoomWelcome(){
    <p>Name the subject or question you want to work on. Your tutor can shape the path with you later.</p>
    <Field label="What are you studying?" placeholder="e.g. Abstract Algebra" value={path.name} onChange={event=>path.setName(event.target.value)} disabled={path.saving}/>
    <Button variant="primary" loading={path.saving} disabled={!path.name.trim()} onClick={()=>{void create();}}>Create path</Button>
-   <a className="v7-button v7-ghost" href="?demo=1&flags=v7Shell,v6Shell,v7Room#/"><span>Explore the example</span></a>
+   {!isFlagOn('v8Look')&&<a className="v7-button v7-ghost" href="?demo=1&flags=v7Shell,v6Shell,v7Room#/"><span>Explore the example</span></a>}
   </section>}
   {step===1&&<section className="v7-welcome-body" aria-label={steps[1]}>
    <p>Start with a daily minimum you can keep. You can change it in Settings.</p>

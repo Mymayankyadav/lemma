@@ -5,12 +5,13 @@ import type { Envelope, MoneyPolicy, MoneySnapshot, Obligation, RecurringSeries 
 import { makeMoneyCommand } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
 import { Button, Sheet } from '../../ui/v7/components';
-import { Checkbox, ListRow, Sheet as V8Sheet, type SheetProps } from '../../ui/v8';
+import { Checkbox, ListRow, Sheet as V8Sheet, Switch, type SheetProps } from '../../ui/v8';
+import { useOnline } from '../../ui/v7/savedCopy';
 import { MoneyField as Field } from './MoneyField';
 import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { CategoryRules } from './CategoryRules';
 import { accountName } from './Accounts';
-import { useMoneyAction } from './actions';
+import { setMoneyRuleEnabled, useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField } from './forms';
 import { moneyViewDate, moneyDate, parseRupees } from './format';
 import { ObligationRow } from './Overview';
@@ -149,6 +150,7 @@ export function Rules({ snapshot }: { snapshot: MoneySnapshot }) {
   const selected = editing === 'new' ? null : editing;
   const [kind, setKind] = useState<MoneyPolicy['kind']>('purchase_cap');
   const action = useMoneyAction();
+  const v8 = isFlagOn('v8Look'), online = useOnline();
   const { hidden } = useMoneyPrivacy();
   function edit(policy: MoneyPolicy | 'new') { action.setError(null); setKind(policy === 'new' ? 'purchase_cap' : policy.kind); setEditing(policy); }
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -157,17 +159,29 @@ export function Rules({ snapshot }: { snapshot: MoneySnapshot }) {
     const label = formText(form, 'label'), limitMinor = parseRupees(formText(form, 'limitMinor')), days = Number(formText(form, 'days'));
     if (!label || (kind === 'cooldown' ? !Number.isInteger(days) || days < 1 : limitMinor == null || limitMinor < 0)) { action.setError('Enter the rule and its limit.'); return; }
     const result = await action.doCommand(makeMoneyCommand('money_policies', selected ? 'update' : 'create', { label, kind,
-      effect: formText(form, 'effect'), enabled: form.get('enabled') === 'on', limitMinor: kind === 'cooldown' ? null : limitMinor,
+      effect: formText(form, 'effect'), ...(!v8 || !selected ? {enabled: form.get('enabled') === 'on'} : {}),
+      limitMinor: kind === 'cooldown' ? null : limitMinor,
       categoryId: formText(form, 'categoryId') || null, days: kind === 'cooldown' ? days : null }, selected?.id, selected?.version), { label: 'Rule saved' });
     if (result) setEditing(null);
   }
   return <div className="money-stack">
     <div className="money-between"><ShowAmounts/><Button onClick={() => edit('new')}><Plus size={18} aria-hidden="true"/> New rule</Button></div>
-    {snapshot.policies.length ? <div className="v7-card money-list">{snapshot.policies.map(row => <MoneyRow key={row.id} leading={row.effect === 'block' ? <Shield/> : <Scale/>}
-      title={<PrivateText>{row.label}</PrivateText>} meta={`${policyLabels[row.kind] ?? row.kind.replaceAll('_', ' ')} · ${row.effect === 'block' ? 'Blocks in Lemma' : 'Advice'} · ${row.enabled ? 'On' : 'Off'}`}
-      onClick={Object.hasOwn(policyLabels, row.kind) ? () => edit(row) : undefined}
-      trailing={row.limitMinor != null ? <Amount minor={row.limitMinor}/> : row.days ? `${row.days} days` : undefined}/>)}</div>
+    {snapshot.policies.length ? <div className="v7-card money-list">{snapshot.policies.map(row => {
+      const editable = Object.hasOwn(policyLabels, row.kind);
+      const control = <MoneyRow key={row.id} leading={row.effect === 'block' ? <Shield/> : <Scale/>}
+        title={<PrivateText>{row.label}</PrivateText>} meta={[
+          policyLabels[row.kind] ?? row.kind.replaceAll('_', ' '), row.effect === 'block' ? 'Blocks in Lemma' : 'Advice',
+          !v8 || !editable ? row.enabled ? 'On' : 'Off' : null,
+        ].filter(Boolean).join(' · ')}
+        onClick={editable ? () => edit(row) : undefined}
+        trailing={row.limitMinor != null ? <Amount minor={row.limitMinor}/> : row.days ? `${row.days} days` : undefined}/>;
+      return v8 && editable ? <div className="money-rule-control" key={row.id}>{control}
+        <Switch label="Rule active" checked={row.enabled} disabled={!online || action.busy}
+          onChange={enabled => {void setMoneyRuleEnabled(action, 'money_policies', row, enabled);}}/>
+      </div> : control;
+    })}</div>
       : <MoneyEmpty title="No rules yet">Set a spending limit or give a purchase a few days.</MoneyEmpty>}
+    {v8 && action.error && !editing && <MoneyError>{action.error}</MoneyError>}
     <CategoryRules snapshot={snapshot}/>
     {editing && <Sheet open title={selected ? 'Edit rule' : 'New rule'} onClose={() => { if (!action.busy) setEditing(null); }} className="money-sheet">
       <form className="money-form" onSubmit={save}>
@@ -179,7 +193,7 @@ export function Rules({ snapshot }: { snapshot: MoneySnapshot }) {
           : <Field key={`limit-${hidden}`} label="Limit (₹)" name="limitMinor" inputMode="decimal" defaultValue={!hidden && selected?.limitMinor != null ? String(selected.limitMinor / 100) : ''} required/>}
         {kind !== 'cooldown' && hidden && selected?.limitMinor != null && <ShowAmounts>Show current limit</ShowAmounts>}
         {kind === 'category_cap' && <SelectField label="Category" name="categoryId" defaultValue={selected?.categoryId ?? ''} required><option value="">Choose category</option>{snapshot.categories.map(row => <option key={row.id} value={row.id}><PrivateText>{row.label}</PrivateText></option>)}</SelectField>}
-        <label className="money-check"><input type="checkbox" name="enabled" defaultChecked={selected?.enabled ?? true}/> Rule on</label>
+        {(!v8 || !selected) && <label className="money-check"><input type="checkbox" name="enabled" defaultChecked={selected?.enabled ?? true}/> Rule on</label>}
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit" loading={action.busy}>Save rule</Button>
       </form>
     </Sheet>}

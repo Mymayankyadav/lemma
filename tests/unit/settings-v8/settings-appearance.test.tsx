@@ -99,7 +99,7 @@ describe('Appearance', () => {
     await select(bySetting('day-colour-theme'), 'catppuccin-latte');
     expect(document.documentElement.dataset.colourTheme).toBe('catppuccin-latte');
     await select(bySetting('night-colour-theme'), 'warm-graphite-oled');
-    expect(host.querySelector('[aria-label="Appearance preview"]')?.getAttribute('data-v8-theme')).toBe('warm-graphite-oled');
+    expect(host.querySelector('[aria-label="Theme colours"]')?.getAttribute('data-v8-theme')).toBe('warm-graphite-oled');
     expect(document.documentElement.dataset.colourTheme).toBe('catppuccin-latte');
     await select(bySetting('theme-mode'), 'auto');
     await act(async () => {night = true; dark.dispatchEvent(new Event('change'));});

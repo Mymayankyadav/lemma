@@ -31,6 +31,10 @@ html:has(#main-content .reader-frame) {
   color: var(--reader-text);
   font: 400 var(--v7-type-body)/1.52 var(--v7-sans);
 }
+.reader-frame[data-reader-offline] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
 .reader-frame :where(button, a, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--v7-role-focus-ring);
   outline-offset: -2px;

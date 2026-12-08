@@ -26,7 +26,7 @@ test('OS-L56 Appearance previews independent palettes, saves 200% text, and offe
   const modes = page.getByRole('radiogroup', {name: 'Theme mode'});
   await chooseRadio(modes.getByRole('radio', {name: 'Day', exact: true}));
   await chooseRadio(page.getByRole('group', {name: 'Day colour theme'}).getByRole('radio', {name: 'Catppuccin Latte', exact: true}));
-  const preview = page.getByRole('region', {name: 'Appearance preview'});
+  const preview = page.getByRole('region', {name: 'Theme colours'});
   await expect(preview).toHaveAttribute('data-v8-theme', 'catppuccin-latte');
   await chooseRadio(page.getByRole('group', {name: 'Night colour theme'}).getByRole('radio', {name: 'Warm Graphite OLED', exact: true}));
   await expect(preview).toHaveAttribute('data-v8-theme', 'warm-graphite-oled');
@@ -193,6 +193,6 @@ test('OS-L56 flag off keeps legacy Settings and its existing controls', async ({
   await expect(page.locator('#main-content')).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-v8', '');
   await expect(page.getByRole('searchbox', {name: 'Search settings'})).toHaveCount(0);
-  await expect(page.getByRole('region', {name: 'Appearance preview'})).toHaveCount(0);
+  await expect(page.getByRole('region', {name: 'Theme colours'})).toHaveCount(0);
   await expect(page.getByRole('switch', {name: 'High contrast'})).toHaveCount(0);
 });

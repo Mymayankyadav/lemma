@@ -182,9 +182,6 @@ html[data-v8] .reader-v8-details-contents ol { margin-block: 0 12px; padding-inl
 html[data-v8] .reader-v8-empty { gap: 12px; }
 html[data-v8] .reader-v8-empty form { display: grid; justify-items: start; gap: 4px; inline-size: 100%; }
 html[data-v8] .reader-v8-empty form label { inline-size: 100%; }
-html[data-v8] .reader-v8-empty .reader-v8-example-link { padding-inline: 0; }
-html[data-v8] .reader-v8-example { border-inline-start: 2px solid var(--v8-border); padding-inline-start: 12px; }
-html[data-v8] .reader-v8-example h3 { margin-block: 0 6px; }
 
 html[data-v8] .reader-v8-empty-icon {
   display: grid;

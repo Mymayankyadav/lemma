@@ -58,7 +58,7 @@ function LegacyWelcome(){
    <Field label="Name" placeholder="e.g. Abstract Algebra" value={path.name} onChange={event=>path.setName(event.target.value)} disabled={path.saving}/>
    <p className="v7-meta">Your tutor fills in the subject, goal and plan. You can add sources from the path later.</p>
    <Button variant="primary" loading={path.saving} disabled={!path.name.trim()} onClick={()=>{void createPath();}}>Create path</Button>
-   <a className="v7-button v7-ghost" href="?demo=1#/"><span>Use the example</span></a>
+   {!isFlagOn('v8Look')&&<a className="v7-button v7-ghost" href="?demo=1#/"><span>Use the example</span></a>}
   </section>}
   {step===2&&<section className="v7-welcome-body" aria-label={steps[2]}>
    <Stepper label="Daily minimum" unit="h" format={n=>n===0?'None':formatDuration(n*60)} value={hours} min={0} max={12} onChange={setHours}/>

@@ -3,7 +3,7 @@ import {Bookmark, Check, Pencil} from 'lucide-react';
 import {useRef, useState} from 'react';
 import {isFlagOn} from '../../../flags';
 import {Button} from '../../../ui/v7/components';
-import {Banner, IconButton, ListRow, Skeleton, useUndo, type UndoOperation} from '../../../ui/v8';
+import {Banner, ListRow, Skeleton, useUndo, type UndoOperation} from '../../../ui/v8';
 import {useLifeStoredUndo} from '../storedUndo';
 import {LifeEmpty, LifeStatus} from '../LifeStates';
 import {LifeWorkspaceLink} from '../links';
@@ -75,12 +75,37 @@ export function MemoryProposals(props: ProposalProps) {
   return isFlagOn('v8Look') ? <MemorySuggestions {...props}/> : <LegacyMemoryProposals demo={props.demo}/>;
 }
 
+function MemorySuggestion({proposal, disabled, keep, dismiss, edit}: {
+  proposal: MemoryProposal;
+  disabled: boolean;
+  keep: UndoOperation;
+  dismiss: UndoOperation;
+  edit: (trigger: HTMLButtonElement | null) => void;
+}) {
+  const runUndo = useUndo();
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <li className="life-v8-card life-memory-suggestion">
+    <LifeStatus icon={Bookmark}>{proposal.payload.source === 'From browsing' ? 'From browsing' : 'Suggested memory'}</LifeStatus>
+    <ListRow title={proposal.title} subtitle={<span className="life-data-copy">{proposalText(proposal)}</span>}
+      menuTriggerRef={trigger} actions={[{label: 'Edit', icon: <Pencil/>, disabled, onClick: () => edit(trigger.current)}]}
+      swipe={{right: {label: 'Keep memory', icon: <Check/>, disabled, undo: keep},
+        left: {label: 'Dismiss', disabled, undo: dismiss}}}/>
+    {typeof proposal.payload.source_url === 'string' && <LifeWorkspaceLink url={proposal.payload.source_url}>Source</LifeWorkspaceLink>}
+    <div className="life-controls">
+      <button type="button" className="v8-control v8-action-button v8-primary" disabled={disabled}
+        onClick={() => runUndo(keep)}><Check size={18} aria-hidden="true"/>Keep memory</button>
+      <button type="button" className="v8-control v8-action-button" disabled={disabled}
+        onClick={() => runUndo(dismiss)}>Dismiss</button>
+    </div>
+  </li>;
+}
+
 function MemorySuggestions({demo, offline, categories, onCreate}: ProposalProps) {
   const cache = useQueryClient();
   const runUndo = useUndo();
   const key = ['life-memory-proposals', demo] as const;
   const proposals = useQuery({queryKey: key, queryFn: () => listMemoryProposals(demo)});
-  const [editor, setEditor] = useState<{proposal: MemoryProposal; trigger: HTMLElement} | null>(null);
+  const [editor, setEditor] = useState<{proposal: MemoryProposal; trigger: HTMLButtonElement | null} | null>(null);
   const {busy, operation} = useLifeStoredUndo(demo, key);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -111,25 +136,12 @@ function MemorySuggestions({demo, offline, categories, onCreate}: ProposalProps)
     {rows?.length === 0 && !busy && <LifeEmpty title="No suggestions waiting"
       action={offline ? {label: 'View activity', to: '/life'} : {label: 'Add a memory', onClick: onCreate}}/>}
     {rows && rows.length > 0 && <ul className="life-v8-card-list" aria-label="Memory suggestions">
-      {rows.map(proposal => <li key={proposal.id} className="life-v8-card life-memory-suggestion">
-        <LifeStatus icon={Bookmark}>{proposal.payload.source === 'From browsing' ? 'From browsing' : 'Suggested memory'}</LifeStatus>
-        <ListRow title={proposal.title} subtitle={<span className="life-data-copy">{proposalText(proposal)}</span>}
-          swipe={{right: {label: 'Keep memory', icon: <Check/>, disabled, undo: decision(proposal, true)},
-            left: {label: 'Dismiss', disabled, undo: decision(proposal, false)}}}/>
-
-        {typeof proposal.payload.source_url === 'string' && <LifeWorkspaceLink url={proposal.payload.source_url}>Source</LifeWorkspaceLink>}
-        <div className="life-controls">
-          <button type="button" className="v8-control v8-action-button v8-primary" disabled={disabled}
-            onClick={() => runUndo(decision(proposal, true))}><Check size={18} aria-hidden="true"/>Keep memory</button>
-          <IconButton label="Edit" disabled={disabled} onClick={event => setEditor({proposal, trigger: event.currentTarget})}><Pencil/></IconButton>
-          <button type="button" className="v8-control v8-action-button" disabled={disabled}
-            onClick={() => runUndo(decision(proposal, false))}>Dismiss</button>
-        </div>
-      </li>)}
+      {rows.map(proposal => <MemorySuggestion key={proposal.id} proposal={proposal} disabled={disabled}
+        keep={decision(proposal, true)} dismiss={decision(proposal, false)} edit={trigger => setEditor({proposal, trigger})}/>)}
     </ul>}
     {editor && <MemoryEditor key={editor.proposal.id} heading="Edit memory suggestion" action="Keep edited memory"
       initial={{title: editor.proposal.title, body: proposalText(editor.proposal), categoryId: null}} categories={categories} disabled={disabled}
       onClose={() => setEditor(null)} onSave={edit => runUndo(decision(editor.proposal, true, edit))}
-      returnTarget={() => editor.trigger.isConnected ? editor.trigger : heading.current}/>}
+      returnTarget={() => editor.trigger?.isConnected ? editor.trigger : heading.current}/>}
   </section>;
 }

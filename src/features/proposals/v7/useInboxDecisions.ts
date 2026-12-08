@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {useApproveProposal,useRejectProposal} from '../../../data/hooks';
 import type {NoteKind,NoteType,Proposal} from '../../../data/types';
 import {useToast} from '../../../ui/Toast';
+import {isFlagOn} from '../../../flags';
 import {applySelectedDecisions} from '../v6/Selection';
 import type {Decision} from './inboxModel';
 
@@ -47,7 +48,7 @@ export function useInboxDecisions({onUndo,onSettled}:{onUndo:(ids:string[])=>voi
   const entry:Pending={ids,action,edit,dismiss:()=>{}};
   waiting.current.add(entry);
   const message=ids.length===1?(action==='approve'?'Approved':'Rejected'):(action==='approve'?ids.length+' approved':ids.length+' rejected');
-  entry.dismiss=notify(message,{duration:WINDOW,onExpire:()=>settle(entry),action:{label:'Undo',onClick:()=>{
+  entry.dismiss=notify(message,{duration:isFlagOn('v8Look')?5000:WINDOW,onExpire:()=>settle(entry),action:{label:'Undo',onClick:()=>{
    if(!waiting.current.delete(entry))return;
    release(ids);onUndo(ids);
   }}});

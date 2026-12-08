@@ -1,11 +1,12 @@
 import {useInfiniteQuery} from '@tanstack/react-query';
 import {Bookmark, ChevronDown, Download, ExternalLink, FolderOpen, Globe, History, NotebookPen, Pin, Smartphone, Workflow} from 'lucide-react';
-import {useSyncExternalStore, type ReactNode} from 'react';
+import {useDeferredValue, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {Link, useSearchParams} from 'react-router';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
+import {useOnline} from '../../ui/v7/savedCopy';
 import {AppBar, Banner, ListRow, Skeleton, UniversalBarSlot} from '../../ui/v8';
 import {loadBrowserPage, type BrowserItem, type SyncedSection} from './data';
 import './browser-hub.css';
@@ -28,6 +29,12 @@ const groups: readonly {label: string; items: readonly Section[]}[] = [
   {label: 'Assistant', items: ['pins', 'memories', 'drive']},
   {label: 'On your phone', items: ['tabs', 'bookmarks', 'history', 'downloads']},
 ];
+const emptyActions: Record<SyncedSection, {label: string; to: string}> = {
+  recent: {label: 'Manage integrations', to: '/settings?section=integrations'},
+  collections: {label: 'Open Web collections', to: '/life/web'},
+  memories: {label: 'Open Memory', to: '/life/memory'},
+  drive: {label: 'Open Browser settings', to: '/settings?section=browser'},
+};
 
 function isSynced(section: Section): section is SyncedSection {
   return 'empty' in sections[section];
@@ -58,24 +65,39 @@ function BrowserRows({items}: {items: BrowserItem[]}) {
 
 function SyncedSectionRows({section}: {section: SyncedSection}) {
   const scope = useSyncExternalStore(subscribeRecentSession, recentSession, recentSession);
+  const online = useOnline();
+  const [search, setSearch] = useState('');
+  const term = useDeferredValue(search.trim());
   const query = useInfiniteQuery({
-    queryKey: ['browser-hub', scope, section],
+    queryKey: ['browser-hub', scope, section, term],
     initialPageParam: 0,
-    queryFn: ({pageParam, signal}) => loadBrowserPage(section, pageParam, signal),
+    queryFn: ({pageParam, signal}) => loadBrowserPage(section, pageParam, signal, term),
     getNextPageParam: page => page.nextOffset,
   });
   const rows = query.data?.pages.flatMap(page => page.items) ?? [];
   const label = sections[section].label.toLowerCase();
-  if (query.isPending) return <Skeleton rows={3} label={`Loading ${label}…`}/>;
   return <>
-    {query.isError && <Banner kind="error" title={`${sections[section].label} could not be loaded`}
+    <input type="search" className="v7-field v8-list-search" placeholder={`Search ${label}`} aria-label={`Search ${label}`}
+      maxLength={240} value={search} onChange={event => setSearch(event.currentTarget.value)}/>
+    {query.isPending && online && <Skeleton rows={3} label={`Loading ${label}…`}/>}
+    {!query.data && !online && <p className="browser-hub-note">Connect to load {label}.</p>}
+    {query.isError && online && <Banner kind="error" title={`${sections[section].label} could not be loaded`}
       onRetry={() => {void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch());}}/>}
-    {rows.length ? <BrowserRows items={rows}/> : query.isSuccess && <p className="browser-hub-note">{sections[section].empty}</p>}
+    {rows.length ? <BrowserRows items={rows}/> : query.isSuccess && (term ? <div className="browser-hub-note">
+      <p>No matching {label}.</p><button type="button" className="v8-control v8-action-button" onClick={() => setSearch('')}>Clear search</button>
+    </div> : <BrowserEmpty section={section}/>)}
     {query.hasNextPage && !query.isFetchNextPageError && <button type="button" className="v8-control v8-action-button browser-hub-more"
       disabled={query.isFetching} onClick={() => {void query.fetchNextPage();}}>
       {query.isFetchingNextPage ? 'Loading…' : `Load more ${label}`}
     </button>}
   </>;
+}
+
+function BrowserEmpty({section}: {section: SyncedSection}) {
+  const {label, to} = emptyActions[section];
+  return <div className="browser-hub-note"><p>{sections[section].empty}</p>
+    <Link className="v8-control v8-action-button" to={to}>{label}</Link>
+  </div>;
 }
 
 function SectionContent({section}: {section: Section}): ReactNode {
@@ -84,8 +106,8 @@ function SectionContent({section}: {section: Section}): ReactNode {
     <p>Life is turned off on this device.</p>
     <Link className="v8-control v8-action-button" to="/settings?section=advanced">Open Beta settings</Link>
   </div>;
-  if (getMode() === 'demo') return <p className="browser-hub-note">{sections[section].empty}</p>;
-  return <SyncedSectionRows section={section}/>;
+  if (getMode() === 'demo') return <BrowserEmpty section={section}/>;
+  return <SyncedSectionRows key={section} section={section}/>;
 }
 
 export default function BrowserHubPage() {

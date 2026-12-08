@@ -1,5 +1,6 @@
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {useStudyUi} from '../../data/StudyUiRelease';
+import {isFlagOn} from '../../flags';
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { bounded } from "../charts/types";
 import { formatDay } from "../../lib/format";
@@ -71,7 +72,7 @@ function usePlotMetrics(hasData: boolean) {
 }
 export function Chart({ title, heading: Heading = "h2", data, series, kind = "bars", area = false, target, format = String, summary: suppliedSummary, compact = false, animate=false, totalFormat = format }: ChartProps) {
  const uiBeta=useSurfaceBeta();
-  const studyRepair=useStudyUi(),screens=uiBeta,htmlMarks=screens;
+  const v8=isFlagOn('v8Look'),studyRepair=useStudyUi(),screens=uiBeta,htmlMarks=screens||v8;
   const [selected, setSelected] = useState<number | null>(null), id = useId();
   const [scrollLeft,setScrollLeft]=useState(0);
   const {ref: measureRef, caption, width:viewportWidth, captionSize} = usePlotMetrics(data.length > 0);
@@ -94,14 +95,14 @@ export function Chart({ title, heading: Heading = "h2", data, series, kind = "ba
   // N125: the axis gutter fits its widest tick label ("40 min" was clipped to "0 min" in a fixed 40-unit gutter).
   const left = Math.max(40, Math.ceil(Math.max(...ticks.map(tick => textWidth(format(tick)))) * 1.15) + 12);
   const height = compact ? 150 : 224, bottom = compact ? 116 : 180, top = compact ? 20 : 36, plotHeight = bottom - top;
-  const direct=!screens&&series.length>1&&series.length<=3;
+  const direct=!htmlMarks&&series.length>1&&series.length<=3;
   // F06: a target line is labelled at the right edge, outside the data, so it never overprints a value.
   const targetShown = target !== undefined && target >= 0 && target <= maximum;
   const targetGutter = targetShown
     ? Math.max(52, Math.ceil(Math.max(textWidth("Goal"), textWidth(format(target!))) * 1.15) + 12)
     : 24;
   const right=Math.max(direct?102:0,targetGutter);
-  const width=htmlMarks?Math.max(viewportWidth,left+right+data.length*minimumMark):viewportWidth;
+  const width=htmlMarks?Math.max(viewportWidth,left+right+data.length*(v8?48:minimumMark)):viewportWidth;
   const plotRight=width-right;
   const group = (plotRight - left) / Math.max(1, data.length), bar = group * .5;
   const point = (index: number) => left + group * (index + .5);
@@ -174,7 +175,7 @@ export function Chart({ title, heading: Heading = "h2", data, series, kind = "ba
     <span ref={caption} className="v7-chart-caption-probe" aria-hidden="true" />
     <div className="v7-chart-heading"><Heading id={id} className="v7-headline">{title}</Heading></div>
     <p id={`${id}-summary`} className="v7-chart-summary v7-sr-only">{summary}</p>
-    {(screens||!!data.length&&series.length>3)&&<ul className="v7-chart-legend" role="list" aria-label={`${title} legend`} data-mark={kind === 'line'?'line':'bar'}>
+    {(htmlMarks||!!data.length&&series.length>3)&&<ul className="v7-chart-legend" role="list" aria-label={`${title} legend`} data-mark={kind === 'line'?'line':'bar'}>
       {series.map((item,index)=>{
         const subject=item.subject??subjectFor(item.label);
         return <li key={item.label}>{subject&&<SubjectMark subject={subject}/>}<span>{item.label}</span><i style={{background:color(index)}} aria-hidden="true"/></li>;
@@ -254,7 +255,7 @@ export function heatmapIndexAt({x, y, width, height, gapX = 0, gapY = 0, weeks, 
 }
 export function Heatmap({ title, heading: Heading = "h2", data: all, format = String }: { title: string; heading?: "h2" | "h3"; data: { date: string; value: number }[]; format?: (value: number) => string }) {
  const uiBeta=useSurfaceBeta();
-  const screens=uiBeta,htmlMarks=screens;
+  const screens=uiBeta,htmlMarks=screens||isFlagOn('v8Look');
   const id = useId(), [selected, setSelected] = useState<number | null>(null);
   const data = heatmapDays(all), scroller = useRef<HTMLDivElement>(null);
   const activeDays = data.filter(item => item.value > 0).length, today = new Date().toLocaleDateString("en-CA");
