@@ -420,8 +420,9 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
     if (type === 'Transfer' && !transferTarget) { action.setError('Choose a different destination account.'); return; }
     if (replace && !reasonText) { action.setError('Enter a reason for the replacement.'); return; }
     const generation = authGeneration();
-    let retainedSplits: Record<string, unknown>[] | null = sheet && replace && replace.amountMinor === raw.amountMinor && replace.categoryId === raw.categoryId ? replace.splits : null;
-    if (sheet && replace && snapshot.mode === 'live') {
+    const preserveReplacement = sheet || isFlagOn('v8Look');
+    let retainedSplits: Record<string, unknown>[] | null = preserveReplacement && replace && replace.amountMinor === raw.amountMinor && replace.categoryId === raw.categoryId ? replace.splits : null;
+    if (preserveReplacement && replace && snapshot.mode === 'live') {
       submitting.current = true;
       try {
         const [classification, originalNote] = await Promise.all([

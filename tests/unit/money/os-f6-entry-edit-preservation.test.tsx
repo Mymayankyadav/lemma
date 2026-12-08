@@ -40,11 +40,13 @@ it.each([
   {case: 'merchant alone', splitNote: 'Apartment', edit: null, ledgerNote: 'January deposit'},
   {case: 'shown split note', splitNote: 'Apartment', edit: 'Apartment 4B', ledgerNote: 'January deposit'},
   {case: 'shown ledger note', splitNote: null, edit: 'February deposit', ledgerNote: 'February deposit'},
-])('preserves the other notes and metadata when editing the $case of a live entry', async ({splitNote, edit, ledgerNote}) => {
+  {case: 'merchant alone from the replacement page', splitNote: 'Apartment', edit: null, ledgerNote: 'January deposit', page: true},
+])('preserves the other notes and metadata when editing the $case of a live entry', async ({splitNote, edit, ledgerNote, page}) => {
   const snapshot = moneyScreenFixture(); snapshot.mode = 'live';
   const row = {...snapshot.entries.find(entry => entry.kind === 'expense')!, amountMinor: -12000, noteText: splitNote ?? 'January deposit',
     classificationId: moneyId(831), classificationVersion: 7, categoryId: snapshot.categories[0].id,
     splits: [{categoryId: snapshot.categories[0].id, amountMinor: 7000}, {categoryId: snapshot.categories[1].id, amountMinor: 5000}]};
+  snapshot.entries = snapshot.entries.map(entry => entry.id === row.id ? row : entry);
   const complete = [{categoryId: row.categoryId, amountBaseMinor: 7000, ...(splitNote === null ? {} : {noteText: splitNote}), tags: ['first']},
     {categoryId: snapshot.categories[1].id, amountBaseMinor: 5000, noteText: 'Second note', tags: ['second']}];
   const query = {eq: read.eq, single: read.single};
@@ -54,12 +56,15 @@ it.each([
   const api = createDemoMoneyApi(), saved = vi.fn();
   const sent = vi.spyOn(api, 'command').mockImplementation(async command => ({operationId: command.operationId, status: 'applied', changed: [], actionNo: null, conflict: null}));
   setMoneyApiForTests(api);
+  const url = window.location.href;
+  if (page) window.history.replaceState(null, '', '/?flags=money,v8Look');
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host), client = new QueryClient();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   try {
-    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider><MoneyPrivacyProvider blur={false}>
-      <LogSpend snapshot={snapshot} replace={row} sheet onClose={() => {}} onSaved={saved}/>
+    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={page ? [`/money/spend/e/${row.id}/replace`] : ['/']}>
+      <SnackbarProvider><MoneyPrivacyProvider blur={false}>
+      {page ? <EntryDetail snapshot={snapshot} id={row.id} replace/> : <LogSpend snapshot={snapshot} replace={row} sheet onClose={() => {}} onSaved={saved}/>}
     </MoneyPrivacyProvider></SnackbarProvider></MemoryRouter></QueryClientProvider>));
     await act(async () => {
       fill(host, 'merchantText', 'Updated merchant');
@@ -70,7 +75,7 @@ it.each([
         note.dispatchEvent(new Event('input', {bubbles: true}));
       }
     });
-    await act(async () => button(host, 'Replace').click());
+    await act(async () => button(host, page ? 'Replace entry' : 'Replace').click());
     expect(read.select).toHaveBeenCalledWith('id,version,splits');
     expect(read.eq).toHaveBeenCalledWith('user_id', 'owner');
     expect(read.eq).toHaveBeenCalledWith('id', row.classificationId);
@@ -85,8 +90,11 @@ it.each([
       merchantText: 'Updated merchant', noteText: ledgerNote, categoryId: null,
     }});
     expect(sent.mock.calls[0][0].patch.splits).toEqual(splits);
-    expect(saved).toHaveBeenCalled();
-  } finally {await act(async () => root.unmount()); client.clear(); host.remove();}
+    if (!page) expect(saved).toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount()); client.clear(); host.remove();
+    if (page) window.history.replaceState(null, '', url);
+  }
 });
 
 it('uses the canonical Uncategorised ID when the empty category chip is selected and keeps the prior metadata', async () => {

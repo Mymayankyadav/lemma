@@ -44,4 +44,6 @@ The continuation verifies the Entries and Bills reads in a live-shaped browser s
 
 Live replacement reads the original ledger description and the complete split classification. A note edit updates the field the editor showed, and unrelated edits preserve both. The unit and browser regressions and `money-interactions.mjs` verify that “January deposit” survives a merchant correction or a change to its distinct “Apartment” split note.
 
+The v8 entry detail’s Replace page now uses the same preservation checks as the Entries Edit sheet. `os-f6-entry-edit-preservation.test.tsx` verifies that a merchant-only change from that page keeps the original ledger description and both splits, including their notes and tags.
+
 Entries counts a movement restored by reversing a reversal on its new posting date. Restored transfers stay out of spending totals. Historical links outside the loaded date window provide context for the current posting, and the linked audit records remain available. The Entries unit test checks the totals and filters. Both browser suites cover reversal Undo, the audit link, and a restored live debit with an older original.
