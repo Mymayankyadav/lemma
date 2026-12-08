@@ -2,7 +2,9 @@ import { CalendarDays, ChevronRight, Hourglass, Landmark, Package, Plus, Receipt
 import { Link, useNavigate } from 'react-router';
 import type { MoneySnapshot } from '../../data/money/contract';
 import { ListRow } from '../../ui/v8';
-import { Amount, PrivateText } from './components';
+import { Amount, MoneyError, MoneyLoading, PrivateText } from './components';
+import { useBillCommitments } from './billCommitments';
+import { usePendingBill } from './BillsOverview';
 import { Forecast } from './Forecast';
 import { ForecastCeiling } from './ForecastCeiling';
 import { moneyDate } from './format';
@@ -15,18 +17,22 @@ export function AnswerOverview({ snapshot, invest, supplies, proposals, reviewCo
   const navigate = useNavigate();
   const { balanceMinor, reserveMinor, safeToSpendMinor, dailyMinor, allowanceMinor, horizonOn } = moneyOverviewFigures(snapshot);
   const needs = moneyOverviewNeeds(snapshot);
+  const pendingBill = usePendingBill(snapshot.mode);
+  const bills = useBillCommitments(snapshot, pendingBill);
   const notices = snapshot.notices.filter(notice => /^\/money(?:\/|$)/.test(notice.href) &&
     (proposals || !notice.href.includes('inbox')) &&
     (!reviewCount || !/^\/money\/(?:inbox|proposals|review|to-review)(?:\/|$)/.test(notice.href)));
   const waiting = needs.wishlist[0];
-  const showNeeds = Boolean(needs.bills.length || needs.decisions.length || waiting || notices.length || reviewCount);
+  const showNeeds = Boolean(bills.needs.length || needs.decisions.length || waiting || notices.length || reviewCount);
   const next = <section className="money-answer-needs" aria-label="Needs you">
     <h2>Needs you</h2>
+    {bills.loading && <MoneyLoading/>}
+    {bills.error && <MoneyError retry={bills.retry}>Could not load current bills.</MoneyError>}
     {showNeeds ? <div className="money-answer-list">
-      {needs.bills.slice(0, 3).map(row => <ListRow key={row.id} title={<PrivateText>{row.label}</PrivateText>}
+      {bills.needs.slice(0, 3).map(row => <ListRow key={row.id} title={<PrivateText>{row.label}</PrivateText>}
         leading={<CalendarDays/>} subtitle={moneyDate(row.dueOn)} value={<Amount minor={row.amountMinor}/>}
         onOpen={() => void navigate('/money/bills')}/>)}
-      {needs.bills.length > 3 && <ListRow title="All bills" value={<ChevronRight size={18} aria-hidden="true"/>}
+      {bills.needs.length > 3 && <ListRow title="All bills" value={<ChevronRight size={18} aria-hidden="true"/>}
         onOpen={() => void navigate('/money/bills')}/>}
       {needs.decisions.slice(0, 3).map(row => <ListRow key={row.id} title={<PrivateText>{row.title}</PrivateText>}
         leading={<Hourglass/>} subtitle="Decision waiting" onOpen={() => void navigate(`/money/d/${row.id}`)}/>)}
@@ -36,7 +42,7 @@ export function AnswerOverview({ snapshot, invest, supplies, proposals, reviewCo
         leading={<ReceiptText/>} onOpen={() => void navigate('/money/to-review')}/>}
       {notices.slice(0, 3).map(notice => <ListRow key={notice.id} title={<PrivateText>{notice.label}</PrivateText>}
         subtitle={<PrivateText>{notice.detail}</PrivateText>} onOpen={() => void navigate(notice.href)}/>)}
-    </div> : <p className="money-meta">No bills or decisions need your attention.</p>}
+    </div> : !bills.incomplete && <p className="money-meta">No bills or decisions need your attention.</p>}
   </section>;
   return <div className="money-answer-overview">
     <dl className="money-answer-strip" data-has-allowance={allowanceMinor !== undefined || undefined} aria-label="Cash overview">
