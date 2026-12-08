@@ -12,6 +12,7 @@ import type {HomeSummary} from '../../../data/types';
 import {isFlagOn} from '../../../flags';
 import {isOverdue} from '../../tasks/v7/tasksModel';
 import type {CheckpointSources} from './scheduledCheckpoint';
+import {withTodayNeedsYou} from './todayNeedsYouRequest';
 
 type Row = Record<string, unknown>;
 type WireSnapshot = {
@@ -53,7 +54,7 @@ export function adaptLifeWorkspaceHome(data: unknown, includeMoney: boolean): Ho
 export async function readLifeWorkspaceHome(): Promise<HomeSummary> {
   const owner = authOwner(), generation = authGeneration();
   const args = {p_include_money: isFlagOn('money'), p_include_exam: isFlagOn('examMode')};
-  const {data, error} = await liveClient().rpc('life_workspace_home', args);
+  const {data, error} = await withTodayNeedsYou(liveClient().rpc('life_workspace_home', args));
   if (authSignedOut() || authOwner() !== owner || authGeneration() !== generation) {
     throw new LemmaError('auth', 'Reopen Today for this account.');
   }

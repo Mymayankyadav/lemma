@@ -1,0 +1,243 @@
+import {useQueryClient, type QueryClient} from '@tanstack/react-query';
+import {Activity, CheckCircle2, Clock3, ShieldAlert, Square, X} from 'lucide-react';
+import {useCallback, useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
+import {useNavigate} from 'react-router';
+import {authGeneration, authOwner, onAccountChange} from '../../../data/authBoundary';
+import {getDemoProfile, getMode} from '../../../data/mode';
+import {useRefreshMoney} from '../../../data/money/queries';
+import type {HomeSummary} from '../../../data/types';
+import {isFlagOn} from '../../../flags';
+import {useWideSurface} from '../../../ui/v7/ChoiceSurface';
+import {MEANING_ICON} from '../../../ui/v7/meanings';
+import {SheetHost} from '../../../ui/v7/Sheet';
+import {ListRow, Sheet, useSnackbar, useUndo} from '../../../ui/v8';
+import {useAmountsRevealed} from '../../money/amountReveal';
+import {useMoneyLocked} from '../../money/appLock';
+import {pendingReadingPosition} from '../../reader/shared/positionCache';
+import {indexSections, type ReaderBook} from '../../reader/shared/readingModel';
+import {denyTodayApproval, markTodayBillPaid, openTodayApproval, openTodayBrowser, stopTodayDrive, todayActionScope} from './todayNeedsYouActions';
+import {buildTodayNeedsYou, todayMailCalendar, todayNeedsYouLimit, type NeedsYouRow, type TodayReading} from './todayNeedsYouModel';
+import './todayNeedsYou.css';
+
+const status = {
+  approval: {label: 'Waiting', icon: ShieldAlert},
+  drive: {label: 'Running', icon: Activity},
+  bill: {label: 'Bill', icon: Clock3},
+  mail: {label: 'Mail deadline', icon: MEANING_ICON.deadline},
+  review: {label: 'Review', icon: MEANING_ICON.review},
+  research: {label: 'Report ready', icon: CheckCircle2},
+  reading: {label: 'In progress', icon: MEANING_ICON.study},
+};
+
+interface Props {
+  home: HomeSummary;
+  day: string;
+  zone: string;
+  now: number;
+  hideLife: boolean;
+  onRefresh: () => void | Promise<unknown>;
+  onStartReview: () => void | Promise<unknown>;
+}
+
+/** Use the owner's already-open Reader data when the next position has yet to reach Home. */
+function cachedReading(client: QueryClient, owner: string | null): TodayReading | null {
+  if (!owner) return null;
+  let newest: TodayReading | null = null, lastRead = 0;
+  for (const [, book] of client.getQueriesData<ReaderBook & {ownerId: string}>({queryKey: ['reader-book', owner]})) {
+    if (!book || book.ownerId !== owner) continue;
+    const position = pendingReadingPosition(owner, book.id, book.position);
+    if (!position || position.updatedAt <= lastRead || !book.sections.some(section => section.id === position.sectionId)) continue;
+    const finished = new Set(book.progress.filter(row => row.layer === position.layer && ['done', 'skimmed'].includes(row.state))
+      .map(row => row.sectionId));
+    if (indexSections(book.sections).contents.every(({section}) => finished.has(section.id))) continue;
+    newest = {id: book.id, title: book.title, sectionId: position.sectionId, layer: position.layer};
+    lastRead = position.updatedAt;
+  }
+  return newest;
+}
+
+export default function TodayNeedsYou(props: Props) {
+  const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration);
+  return <NeedsYouList key={`${generation}:${getMode()}:${getDemoProfile()}`} {...props}/>;
+}
+
+function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}: Props) {
+  const client = useQueryClient(), navigate = useNavigate(), heading = useId();
+  const runUndo = useUndo(), {show} = useSnackbar();
+  const amountsRevealed = useAmountsRevealed(), moneyLocked = useMoneyLocked(), refreshMoney = useRefreshMoney();
+  const readerEnabled = isFlagOn('reader');
+  const [showAll, setShowAll] = useState(false);
+  const wide = useWideSurface();
+  const [allHost, setAllHost] = useState<HTMLDialogElement | null>(null);
+  const bindAllHost = useCallback((node: HTMLDivElement | null) => setAllHost(node?.closest('dialog') ?? null), []);
+  const [handoff, setHandoff] = useState<{key: string; kind: 'approval' | 'drive'} | null>(null);
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
+  const pending = useRef(new Set<string>());
+  const all = buildTodayNeedsYou(home, {day, zone, now, hideLife, moneyEnabled: isFlagOn('money'), moneyLocked, amountsRevealed,
+    readerEnabled, localReading: readerEnabled && !home.needsYou?.reading ? cachedReading(client, authOwner()) : null});
+  const rows = all.filter(row => !removed.has(row.key));
+  const source = home.needsYou;
+
+  // Once the new snapshot catches up, let a later cross-device change take precedence.
+  useEffect(() => {
+    if (!source) return;
+    const present = new Set([
+      ...source.approvals.map(row => `approval:${row.id}`), ...source.bills.map(row => `bill:${row.id}`),
+      ...source.drive.map(row => `drive:${row.id}`),
+    ]);
+    setRemoved(previous => {
+      const kept = [...previous].filter(key => present.has(key));
+      return kept.length === previous.size ? previous : new Set(kept);
+    });
+  }, [source]);
+
+  function setRemovedRow(key: string, remove: boolean) {
+    setRemoved(previous => {
+      const next = new Set(previous);
+      if (remove) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
+
+  function refresh(kind: NeedsYouRow['kind']) {
+    void Promise.resolve().then(kind === 'bill' ? refreshMoney : onRefresh).catch(() => {});
+  }
+
+  function reversible(row: NeedsYouRow, message: string, error: string, apply: () => Promise<() => Promise<void>>) {
+    if (pending.current.has(row.key)) return;
+    const current = todayActionScope();
+    let restore: (() => Promise<void>) | undefined;
+    let reversing = false;
+    runUndo({message, apply: async () => {
+      setShowAll(false);
+      pending.current.add(row.key);
+      setRemovedRow(row.key, true);
+      try {
+        restore = await apply();
+      } catch (cause) {
+        if (current()) setRemovedRow(row.key, false);
+        throw cause;
+      } finally {
+        pending.current.delete(row.key);
+        if (current()) refresh(row.kind);
+      }
+    }, revert: async () => {
+      if (!current() || !restore) return;
+      reversing = true;
+      try {
+        await restore();
+        if (current()) setRemovedRow(row.key, false);
+      } finally {
+        if (current()) refresh(row.kind);
+      }
+    }, onError: () => { if (current()) show({message: reversing ? 'Could not undo the change.' : error}); }});
+  }
+
+  async function stop(row: Extract<NeedsYouRow, {kind: 'drive'}>) {
+    if (pending.current.has(row.key)) return;
+    const current = todayActionScope();
+    pending.current.add(row.key);
+    setShowAll(false);
+    setRemovedRow(row.key, true);
+    try {
+      await stopTodayDrive(row.item);
+      if (current()) show({message: 'Drive stopped.'});
+    } catch {
+      if (current()) {
+        setRemovedRow(row.key, false);
+        show({message: 'Could not stop Drive. Try again.'});
+      }
+    } finally {
+      pending.current.delete(row.key);
+      if (current()) refresh(row.kind);
+    }
+  }
+
+  async function openPhone(row: Extract<NeedsYouRow, {kind: 'approval' | 'drive'}>) {
+    if (pending.current.has(row.key)) return;
+    const current = todayActionScope();
+    pending.current.add(row.key);
+    try {
+      const opened = await (row.kind === 'approval' ? openTodayApproval(row.item) : openTodayBrowser(row.item.id));
+      if (!opened && current()) {
+        setShowAll(false);
+        setHandoff({key: row.key, kind: row.kind});
+      }
+    } catch {
+      if (current()) {
+        show({message: row.kind === 'approval' ? 'Could not open that approval. Refresh Today and try again.' : 'Could not open Drive. Try again.'});
+        refresh(row.kind);
+      }
+    } finally {
+      pending.current.delete(row.key);
+    }
+  }
+
+  function openCalendar(item: Extract<NeedsYouRow, {kind: 'mail'}>['item']) {
+    const draft = todayMailCalendar(item, zone);
+    if (draft) void navigate(draft.to, {state: draft.state});
+    else show({message: 'This deadline could not be added. Open Mail to check its date.'});
+  }
+
+  function rowActions(row: NeedsYouRow) {
+    switch (row.kind) {
+      case 'approval':
+        return {label: 'Open', primary: () => void openPhone(row), menu: [{label: 'Deny', destructive: true, icon: <X/>,
+          onClick: () => reversible(row, 'Approval denied.', 'Could not deny the approval. Try again.', () => denyTodayApproval(row.item))}]};
+      case 'drive':
+        return {label: 'Watch', primary: () => void openPhone(row), menu: [{label: 'Stop', destructive: true, icon: <Square/>, onClick: () => void stop(row)}]};
+      case 'bill':
+        return {label: 'Mark paid', primary: () => reversible(row, 'Bill marked paid.', 'Could not mark the bill paid. Try again.', () => markTodayBillPaid(row.item)),
+          menu: [{label: 'Open bills', onClick: () => void navigate('/money/bills')}]};
+      case 'mail':
+        return {label: 'Add to calendar', primary: () => openCalendar(row.item), menu: [{label: 'Open Mail', onClick: () => void navigate('/life/mail')}]};
+      case 'review':
+        return {label: 'Start', primary: () => void onStartReview(), menu: [{label: 'Open Review', onClick: () => void navigate('/review')}]};
+      case 'research':
+        return {label: 'Open report', primary: () => void navigate(`/read/${encodeURIComponent(row.item.reportId)}`),
+          menu: [{label: 'Open Reader library', onClick: () => void navigate('/read')}]};
+      case 'reading':
+        // A bare visit lets the Reader restore the newest server or on-device position and its anchor.
+        return {label: 'Continue reading', primary: () => void navigate(`/read/${encodeURIComponent(row.item.id)}`),
+          menu: [{label: 'Open Reader library', onClick: () => void navigate('/read')}]};
+    }
+  }
+
+  function list(items: readonly NeedsYouRow[]) {
+    return <ul className="v8-today-needs-list">{items.map(row => {
+      const {label, primary, menu} = rowActions(row), {label: state, icon: Icon} = status[row.kind];
+      return <li key={row.key} data-needs-kind={row.kind}>
+        <ListRow title={<span className="v8-today-needs-title"><span>{row.title}</span>
+          <span className="v8-today-needs-status"><Icon size={14} aria-hidden="true"/>{state}</span></span>}
+          subtitle={row.detail} value={<button className="v8-control v8-action-button v8-today-needs-action" type="button" onClick={primary}><span>{label}</span></button>}
+          actions={menu} menuLabel={`Actions for ${row.title}`}/>
+      </li>;
+    })}</ul>;
+  }
+
+  if (!rows.length) return null;
+  const phoneRow = handoff && rows.find(row => row.key === handoff.key);
+  return <>
+    <section className="v8-today-needs" aria-labelledby={heading}>
+      <h2 id={heading}>Needs you</h2>
+      {list(rows.slice(0, todayNeedsYouLimit))}
+      {rows.length > todayNeedsYouLimit && <button className="v8-control v8-action-button" type="button" aria-haspopup="dialog"
+        onClick={() => setShowAll(true)}>See all ({rows.length})</button>}
+    </section>
+    <Sheet open={showAll} onClose={() => setShowAll(false)} title="Needs you" cancelLabel="Done">
+      <div ref={bindAllHost}>
+        {/* Desktop popovers must belong to the modal instead of its inert background. */}
+        <SheetHost.Provider value={wide ? allHost : null}>{list(rows)}</SheetHost.Provider>
+      </div>
+    </Sheet>
+    <Sheet open={Boolean(phoneRow)} onClose={() => setHandoff(null)} initialDetent="peek" title="Open on your phone" cancelLabel="Done">
+      {phoneRow && handoff && <div className="v8-today-needs-handoff">
+        <strong>{phoneRow.title}</strong>
+        <p>{handoff.kind === 'approval'
+          ? 'Open Lemma Browser on the phone running this session to review the pending request.'
+          : 'Open Lemma Browser on the phone running this Drive task to watch it.'}</p>
+      </div>}
+    </Sheet>
+  </>;
+}

@@ -16,7 +16,9 @@ test.use({locale:'en-IN',timezoneId:'Asia/Kolkata',viewport:{width:390,height:84
 test('Today exposes the plan, time ruler and the first-run steps',async({page})=>{
   await setBetaTesting(page);
   await page.clock.setFixedTime(NOW);
-  await page.goto(pageAt('/'));
+  // This scenario covers the v7 three-step introduction.
+  const today=pageAt('/','-v8Look');
+  await page.goto(today);
   const hero=page.getByRole('region',{name:'Your next step'});
   await expect(hero).toBeVisible({timeout:12000});
   await expect(hero.getByRole('list',{name:'Study loop'})).toContainText('Checks');
@@ -31,7 +33,7 @@ test('Today exposes the plan, time ruler and the first-run steps',async({page})=
   await ruler.press('ArrowRight');
   await expect(time.getByText('Plan updated for', {exact:false})).toBeVisible();
   expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('lemma.demo.capacity-overrides')??'{}')['2026-11-09'])).toBeGreaterThan(0);
-  await page.goto(pageAt('/').replace('demo=1','demo=first-use'));
+  await page.goto(today.replace('demo=1','demo=first-use'));
   await expect(page.getByRole('heading',{name:'Welcome to Lemma'})).toBeVisible();
   const setup=page.getByRole('region',{name:'Get started'});
   await expect(setup.getByRole('progressbar',{name:'Setup progress'})).toHaveAttribute('aria-valuenow','0');
@@ -71,7 +73,8 @@ test('Today preserves whole study loop labels with larger text',async({page})=>{
 
 test('Today offers evening, late-night and running-session actions',async({page})=>{
   await setBetaTesting(page);
-  const today=pageAt('/');
+  // The late-night greeting belongs to the v7 header.
+  const today=pageAt('/','-v8Look');
   const hero=page.getByRole('region',{name:'Your next step'});
   await page.clock.setFixedTime(new Date('2026-11-09T21:15:00+05:30'));
   await page.goto(today);

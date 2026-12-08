@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import {readFile, readdir} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
+import {authJwt} from './fixtures/auth-jwt.mjs';
+
+const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
+const db = new PGlite();
+const migration = '20261222061900_today_needs_you.sql';
+const migrations = new URL('../../../supabase/migrations/', import.meta.url);
+const q = async (sql, args) => (await db.query(sql, args)).rows[0];
+const load = async name => db.exec(await readFile(new URL(name, migrations), 'utf8'));
+const owner = '52000000-0000-4000-8000-000000000001';
+const session = '52000000-0000-4000-8000-000000000002';
+
+async function home() {
+  await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({
+    sub: owner, session_id: session, iss: 'https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1',
+    role: 'authenticated', aud: 'authenticated', is_anonymous: false,
+  })]);
+  await db.exec('set role authenticated');
+  try {
+    return await q(`select public.home_summary() as plain,public.exam_home_summary() as exam,
+      public.money_home_summary(true) as money,public.life_workspace_home(true,true) as workspace`);
+  } finally { await db.exec('reset role'); }
+}
+
+try {
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth; create schema extensions;
+    create table auth.users(id uuid primary key);
+    create table auth.sessions(id uuid primary key,user_id uuid,oauth_client_id uuid,not_after timestamptz);
+    create function auth.uid() returns uuid language sql as $$
+      select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid
+    $$;
+    create function extensions.gen_random_bytes(n int) returns bytea language sql as $$select decode(repeat('00',n),'hex')$$;
+    grant usage on schema auth to authenticated, service_role;
+    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+  `);
+  await db.exec(authJwt);
+  await db.exec(oauthProviderSchemaSql);
+  const files = (await readdir(migrations)).filter(file => file.endsWith('.sql') && !file.includes('_storage')).sort();
+  assert.ok(files.includes(migration));
+  for (const file of files) if (file !== migration) await load(file);
+  await db.query('insert into auth.users(id) values ($1)', [owner]);
+  await db.query('insert into auth.sessions(id,user_id) values ($1,$2)', [session, owner]);
+  await db.query(`insert into public.settings(user_id,connector_secret,time_zone)
+    values ($1,repeat('1',48),'UTC')`, [owner]);
+  await db.query(`with subject as (
+    insert into public.subjects(user_id,name,glyph,hue) values ($1,'Logic','L','cyan') returning id
+  ), path as (
+    insert into public.projects(user_id,subject_id,slug,title,goal,status)
+    select $1,id,'logic','Logic','Write proofs','active' from subject returning id
+  ), note as (
+    insert into public.notes(user_id,project_id,front,back) select $1,id,'Question','Answer' from path returning id
+  )
+  insert into public.cards(user_id,note_id,ord,state,due) select $1,id,1,2,now()-interval '1 day' from note`, [owner]);
+
+  const before = await home();
+  assert.equal(before.plain.due, 1);
+  assert.equal(before.plain.projects[0].slug, 'logic');
+  await load(migration);
+  const withoutClock = value => JSON.parse(JSON.stringify(value, (key, item) => key === 'asOf' ? undefined : item));
+  assert.deepEqual(withoutClock(await home()), withoutClock(before), 'an old request keeps every field and value');
+  await q("select set_config('request.headers','{\"prefer\":\"lemma-today-needs-you=v8.life.money.reader\"}',false)");
+  const after = await home();
+  for (const [key, summary] of Object.entries(after)) {
+    const {needsYou, ...original} = summary;
+    assert.deepEqual(withoutClock(original), withoutClock(before[key]));
+    assert.deepEqual(needsYou.approvals, []);
+    assert.equal(needsYou.reading, null);
+  }
+  await db.exec(await readFile(new URL('../../../supabase/tests/today_needs_you.sql', import.meta.url), 'utf8'));
+  console.log('PASS Today preserves old summary fields and projects owner-scoped v8 work with reversible actions.');
+} finally { await db.close(); }

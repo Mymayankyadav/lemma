@@ -8,6 +8,7 @@ import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from
 import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ComponentProps,type CSSProperties,type MouseEvent,type PointerEvent,type ReactNode,type RefObject} from 'react';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useLifeWorkspaceDeviceCommands} from '../../features/home/v7/useLifeWorkspaceDeviceCommands';
+import {openTodayLemmaBar} from '../../features/home/v7/lemmaBar';
 import {peekCaptureText} from '../../platform/share';
 import {browserAvailable,openBrowser} from '../../platform/browser';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
@@ -54,6 +55,7 @@ import {useOsNavigation} from './osNavPreference';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
+const searchOpeners='[data-v7-search-opener], [data-today-lemma-bar] .v8-universal-bar';
 
 /** PLAN §6.1: floating tab bar, session row, capture button and the three header kinds. */
 export const classicTabs=[
@@ -380,9 +382,9 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  useLifeWorkspaceDeviceCommands();
  useEffect(()=>{if(typeof reduceEffects==='boolean')applyReduceEffects(reduceEffects);},[reduceEffects]);
  useEffect(()=>{
-  if(location.pathname!=='/'||!settings.data||!home.data||uiBeta)return;
+  if(location.pathname!=='/'||!settings.data||!home.data||uiBeta||v8)return;
   if(needsWelcome(settings.data.ui,home.data.projects.filter(project=>!project.system).length))navigate('/welcome',{replace:true});
- },[location.pathname,settings.data,home.data,navigate,uiBeta]);
+ },[location.pathname,settings.data,home.data,navigate,uiBeta,v8]);
  // Restore only on return to the source history entry, never on an ordinary link to the same URL.
  useLayoutEffect(()=>{
   if(previousKey.current===key)return;
@@ -404,7 +406,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  function searchOpener(){
   const opener=searching?.opener;
   if(opener?.isConnected&&opener!==document.body&&opener.getClientRects().length>0)return opener;
-  return [...document.querySelectorAll<HTMLElement>('[data-v7-search-opener]')].find(candidate=>candidate.getClientRects().length>0)??null;
+  return [...document.querySelectorAll<HTMLElement>(searchOpeners)].find(candidate=>candidate.getClientRects().length>0)??null;
  }
  useEffect(()=>{
   if(!location.state?.v7SearchFocus||location.state.v7SearchDestination||navigation==='POP')return;
@@ -435,10 +437,12 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   intent.warm(item.to);
   navigate(item.to,{state:{v7SearchFocus:true,v7SearchDestination:item.group==='Settings'}});
  }
- const openUniversalFallback:NonNullable<ComponentProps<typeof UniversalBarProvider>['fallbackOpen']>=({query},opener)=>{
-  setSearching(current=>current?.key===key&&current.scope===navigationScope?current:{
+ const openUniversalFallback:NonNullable<ComponentProps<typeof UniversalBarProvider>['fallbackOpen']>=({kind,query},opener)=>{
+  const openSheet=()=>setSearching(current=>current?.key===key&&current.scope===navigationScope?current:{
    key,scope:navigationScope,opener,initial:query?{query,activeId:null,expanded:[]}:undefined,
   });
+  if(v8&&kind==='search'&&opener.closest('[data-today-lemma-bar]'))openTodayLemmaBar(opener,openSheet);
+  else openSheet();
  };
  // A route outside the five destinations (Inbox, Settings) highlights none of them; the Library link shows where you are.
  const due=home.data?.due??0,active=destinations.findIndex(tab=>tab.match(location.pathname));
@@ -467,7 +471,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   };
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
  },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations]);
- function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest('[data-v7-search-opener]'))searchModule.warm();}
+ function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest(searchOpeners))searchModule.warm();}
  const tabs=<nav ref={tabbar} aria-label="Main navigation" className={v8?'v7-tabbar v8-shell-nav':'v7-tabbar'} data-labels={v8?undefined:labelsFit?'all':'selected'} style={{'--v7-tab-index':Math.max(0,active),'--v7-tab-count':destinations.length} as CSSProperties}>
   {!v8&&active>=0&&<span className="v7-tab-pill" aria-hidden="true"/>}
   {destinations.map(({to,label,Icon},index)=><Link key={label} to={to} className={v8?'v7-tab v8-shell-tab':'v7-tab'} data-v7-state="tab" aria-label={osNavigation?label:undefined} aria-description={label==='Study'&&due>0?due+' cards due':undefined} aria-current={index===active?'page':undefined} aria-keyshortcuts={screens&&wide?String(index+1):undefined}>

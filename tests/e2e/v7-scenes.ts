@@ -98,7 +98,7 @@ export async function openScene(page:Page,shot:Shot,scheme:"light"|"dark",size:{
 }
 
 export const redesignShots: Shot[] = [
- {beta:true,name:"today-next-step",hash:"/",flags:"v7Ruler"},
+ {beta:true,name:"today-next-step",hash:"/",flags:"v7Ruler,-v8Look"},
  {beta:true,name:"atlas-map",hash:"/atlas",prepare:async page=>{await page.locator(".v7-atlas-sky[data-drawn-extent]").waitFor();}},
  {beta:true,name:"atlas-list",hash:"/atlas?view=list"},
  {beta:true,name:"atlas-peek",hash:"/atlas",prepare:async page=>{
@@ -135,8 +135,8 @@ export const redesignShots: Shot[] = [
   await expect(page.getByText("Nothing due",{exact:true})).toBeVisible();
  }},
  {beta:true,name:"progress-empty",hash:"/insights",demo:"first-use"},
- {beta:true,name:"today-first-run",hash:"/",demo:"first-use"},
- {beta:true,name:"offline",hash:"/",prepare:async page=>{
+ {beta:true,name:"today-first-run",hash:"/",demo:"first-use",flags:"-v8Look"},
+ {beta:true,name:"offline",hash:"/",flags:"-v8Look",prepare:async page=>{
   await page.evaluate(()=>{
    Object.defineProperty(navigator,"onLine",{configurable:true,value:false});
    dispatchEvent(new Event("offline"));
