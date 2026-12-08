@@ -10,36 +10,42 @@ export function nextChromeState(previous: {top: number; travel: number; collapse
   return {top: nextTop, travel, collapsed};
 }
 
-export function useReaderChrome(scroller: RefObject<HTMLDivElement | null>, enabled: boolean, paused: boolean) {
+export function useReaderChrome(
+  scroller: RefObject<HTMLDivElement | null>, enabled: boolean, paused: boolean, secondary?: RefObject<HTMLElement | null>,
+) {
   const [collapsed, setCollapsed] = useState(false);
-  const movement = useRef({top: 0, travel: 0, collapsed: false});
+  const current = useRef(false);
+  const movements = useRef(new Map<HTMLElement, ReturnType<typeof nextChromeState>>());
   const reveal = useCallback(() => {
-    movement.current.travel = 0;
-    movement.current.collapsed = false;
+    current.current = false;
+    for (const movement of movements.current.values()) {movement.travel = 0; movement.collapsed = false;}
     setCollapsed(false);
   }, []);
   useLayoutEffect(() => {
-    const element = scroller.current;
-    if (!enabled || !element) return;
-    movement.current.top = element.scrollTop;
-    movement.current.travel = 0;
-    const scroll = () => {
+    const elements = [scroller.current, secondary?.current].filter((element): element is HTMLElement => !!element);
+    if (!enabled || !elements.length) return;
+    movements.current = new Map(elements.map(element => [element, {top: element.scrollTop, travel: 0, collapsed: current.current}]));
+    const scroll = (event: Event) => {
+      const element = event.currentTarget as HTMLElement;
+      const previous = movements.current.get(element)!;
       if (paused) {
-        movement.current = {...movement.current, top: element.scrollTop, travel: 0};
+        movements.current.set(element, {...previous, top: element.scrollTop, travel: 0});
         return;
       }
-      movement.current = nextChromeState(movement.current, element.scrollTop);
-      setCollapsed(movement.current.collapsed);
+      const movement = nextChromeState({...previous, collapsed: current.current}, element.scrollTop);
+      movements.current.set(element, movement);
+      current.current = movement.collapsed;
+      setCollapsed(movement.collapsed);
     };
     const keyboard = (event: KeyboardEvent) => {
       if (event.key === 'Tab' && !paused) reveal();
     };
-    element.addEventListener('scroll', scroll, {passive: true});
-    element.ownerDocument.addEventListener('keydown', keyboard);
+    for (const element of elements) element.addEventListener('scroll', scroll, {passive: true});
+    elements[0].ownerDocument.addEventListener('keydown', keyboard);
     return () => {
-      element.removeEventListener('scroll', scroll);
-      element.ownerDocument.removeEventListener('keydown', keyboard);
+      for (const element of elements) element.removeEventListener('scroll', scroll);
+      elements[0].ownerDocument.removeEventListener('keydown', keyboard);
     };
-  }, [enabled, paused, scroller, reveal]);
+  }, [enabled, paused, scroller, secondary, reveal]);
   return {collapsed: enabled && collapsed, reveal};
 }

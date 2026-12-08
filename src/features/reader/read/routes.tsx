@@ -3,6 +3,7 @@ import {isFlagOn} from '../../../flags';
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {createLazyModule} from '../../../app/lazyModule';
 import {lazyRoute} from '../../../app/lazyRoute';
+import NotFoundV7 from '../../../app/v7/NotFoundV7';
 
 export function legacyAskTarget(book: string, section: string | undefined, search: string, v8: boolean) {
   const query = new URLSearchParams(search);
@@ -15,6 +16,7 @@ function LegacyAsk() {
   useSurfaceBeta();
   const {book = '', section} = useParams();
   const location = useLocation();
+  if (!isFlagOn('v8Look')) return isFlagOn('v7Shell') ? <NotFoundV7/> : <Navigate to="/" replace/>;
   return <Navigate to={isFlagOn('reader') ? legacyAskTarget(book, section, location.search, isFlagOn('v8Look')) : '/'}
     state={location.state} replace/>;
 }
@@ -24,8 +26,8 @@ export function readerRoutes() {
   const Reader = route.Component!;
   const enabled = () => isFlagOn('reader');
   return [
-    ...['/read/:book/:section/ask', '/read/:book/:section/ask-reply']
-      .map(path => ({path, Component: LegacyAsk})),
+    ...(isFlagOn('v8Look') ? ['/read/:book/:section/ask', '/read/:book/:section/ask-reply']
+      .map(path => ({path, Component: LegacyAsk, handle: {notFound: true}})) : []),
     {
     ...route,
     Component() {

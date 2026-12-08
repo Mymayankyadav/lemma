@@ -161,10 +161,10 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
     } finally {connector.close();}
   });
 
-  test('Topology captures cover Ask, returned answer, Contents, Marks and native PDF Find', async ({page, context}, testInfo) => {
+  test('Topology captures cover previous/next, Ask, returned answer, Contents, Marks and native PDF Find', async ({page, context}, testInfo) => {
     test.setTimeout(120_000);
     const quote = 'A compact set admits a finite subcover.';
-    const fixture = await readerFixture({textbookTools: true});
+    const fixture = await readerFixture({textbookTools: true, topologySections: true});
     const connector = fakeReaderConnector(fixture.ids.pdf, fixture.pdfSection.id, fixture.pdfSection.id,
       {citationPage: 2, attachments: false, answer: 'Compactness lets us select finitely many sets from any covering family.'});
     await fixture.install(page); await connector.install(page);
@@ -173,6 +173,16 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
     try {
       await page.goto(v8Url(fixture.ids.pdf, fixture.pdfSection.id));
       const reading = page.locator('.reader-section-scroll');
+      await expect(page.getByRole('heading', {name: 'Compactness', exact: true})).toBeVisible();
+      await page.getByRole('link', {name: 'Previous section, Open sets', exact: true}).click();
+      await expect(page.getByRole('heading', {name: 'Open sets', exact: true})).toBeVisible();
+      await capture(page, testInfo, 'reader-topology-previous', layout.name, mode);
+      await page.getByRole('link', {name: 'Next section, Compactness', exact: true}).click();
+      await expect(page.getByRole('heading', {name: 'Compactness', exact: true})).toBeVisible();
+      await page.getByRole('link', {name: 'Next section, Continuity', exact: true}).click();
+      await expect(page.getByRole('heading', {name: 'Continuity', exact: true})).toBeVisible();
+      await capture(page, testInfo, 'reader-topology-next', layout.name, mode);
+      await page.getByRole('link', {name: 'Previous section, Compactness', exact: true}).click();
       await expect(page.getByRole('heading', {name: 'Compactness', exact: true})).toBeVisible();
       const popup = page.waitForEvent('popup');
       await page.getByRole('button', {name: 'Read with Claude', exact: true}).click();
@@ -214,6 +224,12 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await marks.getByRole('button', {name: 'Close', exact: true}).click();
 
       await page.getByRole('button', {name: 'Find', exact: true}).click();
+      await page.getByRole('searchbox', {name: 'Find text'}).fill('compact set');
+      await expect(page.getByRole('button', {name: 'Next match'})).toBeEnabled();
+      await page.getByRole('button', {name: 'Next match'}).click();
+      await expect(reading.locator('[data-reader-search-match]')).toContainText('A compact set');
+      await expect(page.getByRole('dialog', {name: 'Original page', exact: true})).toHaveCount(0);
+      await expect(page.getByRole('searchbox', {name: 'Find text'})).toHaveValue('compact set');
       await page.getByRole('searchbox', {name: 'Find text'}).fill('every open cover');
       await expect(page.getByRole('button', {name: 'Next match'})).toBeEnabled();
       await page.getByRole('button', {name: 'Next match'}).click();

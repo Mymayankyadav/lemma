@@ -11,6 +11,7 @@ five-action toolbar; Ask and Explain draft a question in the shared Sheet; saved
 answers attach to their quoted passage. The title, layer tabs and bottom tools
 collapse while reading, and display preferences reflow the existing surface.
 Contents, Marks and Find use the existing indexed Reader data and commands.
+The wide Original PDF pane and the text pane both drive the collapsing chrome.
 Library and import use the shared v8 components and the existing source flows.
 
 Everything is selected by the existing `v8Look` flag. The flag-off Reader,
@@ -38,8 +39,10 @@ MCP endpoint, Reader command contract or flag definition was added.
 for 390×844 and 1180×820, day and night. The matrix covers Reader/reading,
 selection, Ask, answer, collapsed chrome, Contents, Marks, Find, display,
 Explained, previous/next section, original PDF, Library, empty Library, import
-and pending source preparation. Topology has dedicated Ask, returned answer,
-Contents, Marks and native PDF Find captures at both sizes and themes.
+and pending source preparation. Topology has dedicated previous/next section,
+Ask, returned answer, Contents, Marks and native PDF Find captures at both sizes
+and themes. Its Find flow also checks the visible transcribed-text result when
+the native PDF spells the term differently.
 Flag-off captures and behavior are included.
 
 Chromium is unavailable in this environment. Its Playwright download returned
@@ -54,17 +57,20 @@ capture suites are committed for the fast gate to execute on this head.
 - Ask/margin focused checks: 24 tests passed across seven suites.
 - Contents/Marks/Find focused checks: 41 tests passed across three suites.
 - Library focused checks: 172 tests passed across eight suites.
-- Integrated Reader/foundation run before review fixes: 861 tests passed in
+- Integrated Reader/foundation run after the first review fixes: 872 tests passed in
   73 files (`npm test -- tests/unit/reader tests/unit/ui/v8- tests/unit/v8 --maxWorkers=2`).
-- Typecheck and the production build passed after integrating OS-L50's build fix.
-- Review regression checks and the expanded capture-suite discovery are being
-  recorded before the next fresh independent review.
+- Typecheck, production build, PWA checks and asset lint passed after the first
+  review fixes. Repository lint passed (3,280 files); contract output was unchanged.
+- Second-review focused regressions: 33 tests passed across the reading-entry,
+  original-search API and v8 reading-workspace files.
+- Playwright discovers 22 cases in the two new fixture suites, including both
+  Topology previous/next targets. Execution still requires Chromium in CI.
 
 ### Self-review
 
-Round 1 of fresh-subagent review is complete. The scoped fixes and their
-regression tests are implemented; a new fresh reviewer will review the full
-diff against `main` using `REVIEW.md`'s blocking list.
+Rounds 1 and 2 of fresh-subagent review are complete. The scoped fixes and their
+regression tests are implemented; the third and final fresh reviewer will
+review the full diff against `main` using `REVIEW.md`'s blocking list.
 
 ### Notes for Control
 

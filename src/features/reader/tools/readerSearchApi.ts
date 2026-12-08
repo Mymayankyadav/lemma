@@ -196,7 +196,6 @@ export async function expandReaderFindHits(owner: string, query: string, hits: R
     if (hit.kind === 'label' || hit.kind === 'answer' || hit.occurrence !== undefined) {expanded.push(hit); continue;}
     const key = JSON.stringify([hit.bookId, hit.sectionId, hit.layer]);
     if (visited.has(key)) continue;
-    visited.add(key);
     try {
       if (!books.has(hit.bookId)) books.set(hit.bookId, await liveReader.book(hit.bookId));
       verify();
@@ -208,8 +207,15 @@ export async function expandReaderFindHits(owner: string, query: string, hits: R
       if (!sections.has(sectionKey)) sections.set(sectionKey, await liveReader.section(book, section));
       verify();
       const blocks = sections.get(sectionKey)?.[hit.layer]?.blocks;
-      if (blocks) expanded.push(...readingFindHits(book, section.id, hit.layer, blocks, query)
-        .map(match => ({...match, ...(book.pdf && hit.excerpt ? {excerpt: hit.excerpt} : {})})));
+      if (blocks) {
+        const matches = readingFindHits(book, section.id, hit.layer, blocks, query);
+        if (matches.length) visited.add(key);
+        // The index also matches separated words and hidden Markdown such as
+        // link destinations. Keep its verified quote/excerpt when the rendered
+        // text has no literal occurrence to expand.
+        expanded.push(...(matches.length ? matches
+          .map(match => ({...match, ...(book.pdf && hit.excerpt ? {excerpt: hit.excerpt} : {})})) : [hit]));
+      }
     } catch {verify(); partial = true;}
   }
   return {hits: expanded, partial};

@@ -53,6 +53,39 @@ it.each([false, true])('expands repeated phrases in unopened generated sections 
   expect(second.ranges[0].startOffset).toBe(text.lastIndexOf('finite subcover'));
 });
 
+it.each([
+  {query: 'bound continuity', text: 'The bound holds and continuity follows.', quote: 'bound holds and continuity'},
+  {query: 'hilbert-space', text: 'Read [the theorem](https://example.invalid/hilbert-space).', quote: 'hilbert-space'},
+])('keeps indexed context or hidden Markdown reviewable when literal expansion is empty: $query', async ({query, text, quote}) => {
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown('# Explanation\n\n' + text, builder);
+  const book: LiveReadingBook = {ownerId: 'owner', id: 'book', title: 'Book', returnTo: '/', pdf: false,
+    pageCount: 1, structureVersion: 1, position: null, progress: [],
+    source: {filename: 'book.md', storage_path: null, has_text: true, outline: [], projects: null, version: 1},
+    sections: [{id: 'unopened', parentId: null, ord: 0, kind: 'section', title: 'Unopened', minutes: {}}]};
+  reads.book.mockResolvedValue(book);
+  reads.section.mockResolvedValue({explained: {blocks: builder.document.sections.flatMap(section => section.blocks)}});
+  const row: ReaderSearchHit = {id: 'indexed-context', bookId: book.id, bookTitle: book.title, sectionId: 'unopened',
+    sectionTitle: 'Unopened', layer: 'explained', kind: 'layer', snippet: text, quote, rank: 70};
+  const result = await expandReaderFindHits('owner', query, [row], new AbortController().signal);
+  expect(result).toEqual({hits: [row], partial: false});
+  const pages: ReaderSearchHit[] = [1, 2].map(page => ({...row, id: 'page-' + page, kind: 'page', page}));
+  expect((await expandReaderFindHits('owner', query, pages, new AbortController().signal)).hits).toEqual(pages);
+  const host = document.createElement('div');
+  host.innerHTML = '<article class="reader-section"><div data-reader-mark-layer="explained"><p data-reader-anchor="body"></p></div></article>';
+  host.querySelector('p')!.textContent = query === 'bound continuity' ? text : 'Read the theorem.';
+  if (query === 'hilbert-space') {
+    const excerpt = document.createElement('div');
+    excerpt.dataset.readerSearchExcerpt = '';
+    excerpt.textContent = text;
+    host.append(excerpt);
+  }
+  const match = findReaderSearchMatch(host, {hit: result.hits[0], query});
+  expect(match).toBeDefined();
+  if (query === 'bound continuity') expect(match!.ranges[0].toString()).toBe(quote);
+  else expect(match!.element.dataset.readerSearchExcerpt).toBe('');
+});
+
 it('searches the extracted native document without reparsing its PDF storage carrier', async () => {
   const builder = new DocumentBuilder('latex');
   buildLatex(builder, String.raw`\begin{document}\section{Attached chapter}The recovered native phrase is available.\end{document}`, 'main.tex');

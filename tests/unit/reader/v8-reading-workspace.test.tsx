@@ -237,6 +237,36 @@ it('opens a non-modal wide PDF and synchronizes its viewport with the reading te
   expect(scroller()).toBe(text);
 });
 
+it.each([false, true])('keeps a transcribed PDF Find occurrence in the visible reading article (wide=%s)', async wide => {
+  boundary.wide = wide;
+  const hit = {id: 'transcribed', bookId: book.id, bookTitle: book.title, sectionId: section.id, sectionTitle: section.title,
+    kind: 'section' as const, layer: 'original' as const, page: 2, anchor: 'paragraph', occurrence: 0,
+    quote: 'compact set', snippet: 'A compact set admits a finite subcover.', rank: 85};
+  const transcribed: SectionContent = {...content, original: {...content.original,
+    blocks: [{type: 'paragraph', id: 'paragraph', page: 2, content: [{type: 'text', text: hit.snippet}]}]}};
+  await render({book: {...book, pdf: true, pageCount: 3}, content: transcribed, page: 2, openPdf: true,
+    findSession: {query: 'compact set', scope: 'book', bookId: book.id, hitKey: hit.id}, searchFocus: {hit, query: 'compact set'}});
+  await act(async () => {});
+  expect(host.querySelector('dialog[open]')).toBeNull();
+  expect(host.querySelector('.reader-v8-original-pane')).toBeNull();
+  expect(scroller().querySelector('[data-reader-search-match]')?.textContent).toContain('A compact set');
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Find text"]')?.value).toBe('compact set');
+});
+
+it('collapses and restores chrome from the wide PDF when its transcription has no scroll range', async () => {
+  boundary.wide = true;
+  await render({book: {...book, pdf: true, pageCount: 3}, page: 2});
+  await act(async () => button('Original page').click());
+  const text = scroller(), original = host.querySelector<HTMLElement>('.reader-v8-original-pane')!;
+  Object.defineProperties(text, {scrollHeight: {configurable: true, value: 640}, clientHeight: {configurable: true, value: 640}});
+  Object.defineProperties(original, {scrollHeight: {configurable: true, value: 1800}, clientHeight: {configurable: true, value: 600}});
+  await act(async () => {original.scrollTop = 200; original.dispatchEvent(new Event('scroll'));});
+  expect(text.scrollTop).toBe(0);
+  expect(host.querySelector('.reader-v8')?.getAttribute('data-chrome-collapsed')).toBe('true');
+  await act(async () => {original.scrollTop = 180; original.dispatchEvent(new Event('scroll'));});
+  expect(host.querySelector('.reader-v8')?.getAttribute('data-chrome-collapsed')).toBe('false');
+});
+
 it('redirects legacy Ask URLs to the reading context, retaining the layer, page and anchor without sending', () => {
   expect(legacyAskTarget('book', 'section', '?layer=explained&page=3&anchor=p2', true))
     .toBe('/read/book/section?layer=explained&page=3&anchor=p2&ask=1');

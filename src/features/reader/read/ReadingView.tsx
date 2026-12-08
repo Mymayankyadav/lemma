@@ -89,10 +89,12 @@ export default function ReadingView(props: Props) {
   const v8 = isFlagOn('v8Look');
   const layout = useReaderLayout();
   const wide = layout === 'wide';
-  const [openSheet, setSheet] = useState<Sheet | null>(() => !wide && book.pdf && props.openPdf ? 'original' : null);
+  const findInText = v8 && !!props.findSession && !!props.searchFocus &&
+    (props.searchFocus.hit.kind === 'section' || props.searchFocus.hit.kind === 'layer');
+  const [openSheet, setSheet] = useState<Sheet | null>(() => !wide && book.pdf && props.openPdf && !findInText ? 'original' : null);
   const [v8AskOpen, setV8AskOpen] = useState(v8 && !!props.askOnOpen);
   const [v8FindOpen, setV8FindOpen] = useState(v8 && !!props.findSession);
-  const [v8OriginalOpen, setV8OriginalOpen] = useState(v8 && wide && book.pdf && (props.openPdf || restore?.pdfOffset !== undefined));
+  const [v8OriginalOpen, setV8OriginalOpen] = useState(v8 && wide && book.pdf && !findInText && (props.openPdf || restore?.pdfOffset !== undefined));
   const [answerRequest, setAnswerRequest] = useState<{passage: Passage; id: number} | null>(null);
   const originalPane = useRef<HTMLElement>(null);
   const sheet = wide && (openSheet === 'original' || openSheet === 'contents') ? null : openSheet;
@@ -138,7 +140,8 @@ export default function ReadingView(props: Props) {
     timePaused: !readingVisible, knownPositionTime: book.position?.updatedAt,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
-  const chrome = useReaderChrome(session.scroller, v8, !!sheet || asking || !!editor || !!highlighting);
+  const chrome = useReaderChrome(session.scroller, v8, !!sheet || asking || !!editor || !!highlighting,
+    splitOriginal ? originalPane : undefined);
   const display = useReaderDisplay(session.scroller, v8);
   useReaderPaneSync(session.scroller, originalPane, splitOriginal, asking || !!editor || !!sheet || finding);
   const marks = useReaderMarks({book, ownerId: props.ownerId, sourceVersion: props.sourceVersion,
@@ -179,8 +182,8 @@ export default function ReadingView(props: Props) {
   useEffect(() => {
     if (!content || resumedPdf.current) return;
     resumedPdf.current = true;
-    if (book.pdf && restore?.pdfOffset !== undefined && !wide && !inlinePdf) setSheet('original');
-  }, [book.pdf, content, restore, wide, inlinePdf]);
+    if (book.pdf && restore?.pdfOffset !== undefined && !wide && !inlinePdf && !findInText) setSheet('original');
+  }, [book.pdf, content, restore, wide, inlinePdf, findInText]);
 
   useLayoutEffect(() => {
     if (props.focus === 'layer') {
