@@ -2,7 +2,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {MemoryRouter} from 'react-router';
-import {afterEach, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {setMoneyApiForTests} from '../../../src/data/money';
 import {createDemoMoneyApi} from '../../../src/data/money/demo';
@@ -14,9 +14,16 @@ import {uncategorisedCategoryId} from '../../../src/features/money/reviewClassif
 import {SnackbarProvider} from '../../../src/ui/v8';
 import {moneyScreenFixture} from '../../fixtures/os-f6-money';
 
-const read = vi.hoisted(() => ({single: vi.fn(), maybeSingle: vi.fn(), eq: vi.fn(), select: vi.fn(), current: vi.fn()}));
+const read = vi.hoisted(() => ({single: vi.fn(), maybeSingle: vi.fn(), eq: vi.fn(), select: vi.fn(), current: vi.fn(),
+  noteSelect: vi.fn(), noteEq: vi.fn(), noteSingle: vi.fn()}));
 vi.mock('../../../src/data/money/session', () => ({getMoneyOwnerSession: async () => ({owner: 'owner', assertCurrent: read.current,
-  client: {from: () => ({select: read.select})}})}));
+  client: {from: (table: string) => ({select: table === 'money_entries' ? read.noteSelect : read.select})}})}));
+beforeEach(() => {
+  const query = {eq: read.noteEq, single: read.noteSingle};
+  read.noteSelect.mockReturnValue(query);
+  read.noteEq.mockReturnValue(query);
+  read.noteSingle.mockResolvedValue({data: {description_text: null}, error: null});
+});
 afterEach(() => {setMoneyApiForTests(); vi.unstubAllGlobals();});
 
 function fill(host: HTMLElement, name: string, value: string) {
@@ -29,16 +36,17 @@ function button(host: HTMLElement, label: string) {
   return [...host.querySelectorAll<HTMLButtonElement>('button')].find(control => control.textContent === label)!;
 }
 
-it('reads complete owner classification before submitting a merchant-only edit of a live split entry', async () => {
+it('preserves the original ledger note and all split metadata when editing a live merchant', async () => {
   const snapshot = moneyScreenFixture(); snapshot.mode = 'live';
-  const row = {...snapshot.entries.find(entry => entry.kind === 'expense')!, amountMinor: -12000,
+  const row = {...snapshot.entries.find(entry => entry.kind === 'expense')!, amountMinor: -12000, noteText: 'Apartment',
     classificationId: moneyId(831), classificationVersion: 7, categoryId: snapshot.categories[0].id,
     splits: [{categoryId: snapshot.categories[0].id, amountMinor: 7000}, {categoryId: snapshot.categories[1].id, amountMinor: 5000}]};
-  const complete = [{categoryId: row.categoryId, amountBaseMinor: 7000, noteText: 'First note', tags: ['first']},
+  const complete = [{categoryId: row.categoryId, amountBaseMinor: 7000, noteText: 'Apartment', tags: ['first']},
     {categoryId: snapshot.categories[1].id, amountBaseMinor: 5000, noteText: 'Second note', tags: ['second']}];
   const query = {eq: read.eq, single: read.single};
   read.select.mockReturnValue(query); read.eq.mockReturnValue(query);
   read.single.mockResolvedValue({data: {id: row.classificationId, version: 7, splits: complete}, error: null});
+  read.noteSingle.mockResolvedValue({data: {description_text: 'January deposit'}, error: null});
   const api = createDemoMoneyApi(), saved = vi.fn();
   const sent = vi.spyOn(api, 'command').mockImplementation(async command => ({operationId: command.operationId, status: 'applied', changed: [], actionNo: null, conflict: null}));
   setMoneyApiForTests(api);
@@ -57,10 +65,14 @@ it('reads complete owner classification before submitting a merchant-only edit o
     expect(read.select).toHaveBeenCalledWith('id,version,splits');
     expect(read.eq).toHaveBeenCalledWith('user_id', 'owner');
     expect(read.eq).toHaveBeenCalledWith('id', row.classificationId);
+    expect(read.noteSelect).toHaveBeenCalledWith('description_text');
+    expect(read.noteEq).toHaveBeenCalledWith('user_id', 'owner');
+    expect(read.noteEq).toHaveBeenCalledWith('id', row.id);
+    expect(read.noteEq).toHaveBeenCalledWith('version', row.version);
     expect(read.current).toHaveBeenCalled();
     expect(sent).toHaveBeenCalledOnce();
     expect(sent.mock.calls[0][0]).toMatchObject({resource: 'money_entries', operation: 'replace', patch: {
-      merchantText: 'Updated merchant', categoryId: null, splits: complete,
+      merchantText: 'Updated merchant', noteText: 'January deposit', categoryId: null, splits: complete,
     }});
     expect(saved).toHaveBeenCalled();
   } finally {await act(async () => root.unmount()); client.clear(); host.remove();}

@@ -51,13 +51,16 @@ async function deviceRecords(page: Page) {
   });
 }
 
-test('Entries finds a private original ledger note when the display note comes from a split', async ({page}) => {
-  const {owner, payload, snapshot} = await start(page);
+test('Entries searches and preserves the original ledger note alongside a split note', async ({page}) => {
+  const {owner, payload, snapshot, writes} = await start(page);
   const entry = snapshot.entries.find(row => row.id === moneyId(23))!;
   entry.merchantText = 'Rent transfer';
   entry.noteText = 'Apartment';
   entry.classificationId = moneyId(1899);
+  entry.classificationVersion = 1;
+  const splits = [{categoryId: entry.categoryId, amountBaseMinor: -entry.amountMinor, noteText: 'Apartment', tags: ['rent']}];
   payload.money_entries = [{id: entry.id, description_text: 'January deposit'}];
+  payload.money_classifications = [{id: entry.classificationId, version: entry.classificationVersion, splits}];
   const ledgerReads: string[] = [];
   page.on('request', request => {
     if (/\/rest\/v1\/(?:rpc\/money_entries_page|money_entries)(?:\?|$)/.test(request.url())) {
@@ -82,6 +85,16 @@ test('Entries finds a private original ledger note when the display note comes f
   expect(ledgerReads).toHaveLength(readsBeforeTyping);
   expect(ledgerReads.join(' ')).not.toMatch(/deposit|apartment|unmatched/i);
   expect(page.url()).not.toMatch(/deposit|apartment|unmatched/i);
+
+  await field.fill('deposit');
+  await page.locator('.money-dense-entry').filter({has: rent}).getByRole('button', {name: 'Entry actions'}).click();
+  await page.getByRole('menuitem', {name: 'Edit', exact: true}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit entry', exact: true});
+  await editor.getByLabel('Merchant or item').fill('Rent payment');
+  await editor.getByLabel('Reason for replacement').fill('Correct merchant name');
+  await editor.getByRole('button', {name: 'Replace', exact: true}).click();
+  await expect.poll(() => writes[0]).toMatchObject({operation: 'replace', target: {id: entry.id},
+    patch: {merchantText: 'Rent payment', noteText: 'January deposit', splits}});
 });
 
 test('Bills and Overview look past paid history and page through current commitments', async ({page}) => {

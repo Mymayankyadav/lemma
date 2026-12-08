@@ -1330,6 +1330,14 @@ try {
   const legacySearch = await single('select money_entries_page($1::jsonb) value', [{fromOn: day, toOn: day, text: 'deposit'}]);
   assert.equal(legacySearch.items.find(row => row.id === deposit).noteText, 'Apartment');
   assert.equal(await single('select description_text value from money_entries where user_id=$1 and id=$2', [other, deposit]), 'January deposit');
+  const correctedDeposit = await applied(command('money_entries', 'replace', deposit, 1, {
+    accountId: searchAccount, valueOn: day, amountMinor: -15000, merchantText: 'Rent payment', reasonText: 'Correct merchant',
+    noteText: 'January deposit', splits: [{categoryId: rent, amountBaseMinor: 15000, noteText: 'Apartment'}],
+  }));
+  const replacement = correctedDeposit.changed.at(-1).id;
+  assert.equal(await single('select description_text value from money_entries where user_id=$1 and id=$2', [other, replacement]), 'January deposit');
+  const replacementRead = await single('select money_entry_read($1) value', [replacement]);
+  assert.equal((replacementRead.entry ?? replacementRead).noteText, 'Apartment');
 
   const dueBill = randomUUID(), otherBill = randomUUID(), billOwner = randomUUID();
   await db.exec('reset role');

@@ -33,6 +33,15 @@ export async function readCompleteReviewClassification(entry: Entry) {
   return row;
 }
 
+export async function readReplacementEntryNote(entry: Entry): Promise<string> {
+  const session = await getMoneyOwnerSession();
+  const { data, error } = await session.client.from('money_entries').select('description_text')
+    .eq('user_id', session.owner).eq('id', entry.id).eq('version', entry.version).single();
+  session.assertCurrent();
+  if (error || !data) throw new Error('Could not load the original entry note. Refresh before editing it.');
+  return data.description_text ?? '';
+}
+
 // The ledger RPC supports this resource and checks its own version. The app's
 // existing MoneyCommand union only lists resources used by its other callers.
 const classificationResource = 'money_classifications' as MoneyCommand['resource'];

@@ -22,7 +22,7 @@ import { formText, MoneyAmountField, MoneyChoice, MoneyDateChoices, MoneyTaskAct
 import { moneyClock, moneyDate, moneyText, moneyViewDate, parseRupees } from './format';
 import { ForecastCeiling } from './ForecastCeiling';
 import { monthRange } from './entryLedgerModel';
-import { editedSplitClassification, makeClassificationCommand, readCompleteReviewClassification, replacementClassification,
+import { editedSplitClassification, makeClassificationCommand, readCompleteReviewClassification, readReplacementEntryNote, replacementClassification,
   uncategorisedCategoryId, undoClassificationCommand } from './reviewClassification';
 import { announcePendingMoneyChange, pendingMoneyScope, stageMoneyChange } from './pendingMoneyChanges';
 
@@ -424,11 +424,17 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
     if (sheet && replace && snapshot.mode === 'live') {
       submitting.current = true;
       try {
-        const classification = await readCompleteReviewClassification(replace);
+        const noteChanged = typedNote !== null && typedNote.trim() !== replace.noteText.trim();
+        const [classification, originalNote] = await Promise.all([
+          readCompleteReviewClassification(replace), noteChanged ? null : readReplacementEntryNote(replace),
+        ]);
         if (generation !== authGeneration()) { submitting.current = false; return; }
+        // The editor can show a split note in place of the original description.
+        // Carry both forward when changing only the merchant, account or amount.
+        raw.noteText = noteChanged ? typedNote.trim() : originalNote ?? '';
         const targetCategoryId = raw.categoryId ?? (classification.splits.length === 1 ? await uncategorisedCategoryId(snapshot.categories, kind) : null);
         retainedSplits = replacementClassification(classification, replace, { amountMinor: raw.amountMinor,
-          categoryId: targetCategoryId, ...(typedNote !== null ? {noteText: raw.noteText} : {}) });
+          categoryId: targetCategoryId, ...(noteChanged ? {noteText: raw.noteText} : {}) });
       } catch (error) {
         submitting.current = false;
         if (generation === authGeneration()) action.setError(error instanceof Error ? error.message : 'Could not load the complete entry.');
