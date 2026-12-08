@@ -118,8 +118,11 @@
 }
 
 .browser-hub-external :is(.v8-list-title, .v8-list-value) { color: var(--v8-link); }
-.browser-hub-external:hover .v8-list-title { text-decoration: underline; }
 .browser-hub-more { justify-self: start; }
+
+@media (hover: hover) {
+  .browser-hub-external:hover .v8-list-title { text-decoration: underline; }
+}
 
 @media (min-width: 700px) {
   .browser-hub-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr); }

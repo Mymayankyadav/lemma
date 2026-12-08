@@ -117,15 +117,11 @@ const workspaceDockStyles = `
  }
  html[data-v7]:not([data-v8]) .v7-tabbar[data-os-navigation="B"] .v7-tab-icon:has(.v7-tab-pip) {
   display:flex;
+  align-items:center;
   gap:2px;
  }
  html[data-v7]:not([data-v8]) .v7-tabbar[data-os-navigation="B"] .v7-tab-pip {
   position:static;
-  inline-size:auto;
-  min-inline-size:18px;
-  block-size:auto;
-  min-block-size:18px;
-  padding:2px 4px;
  }
  @media (width < 700px) {
   html[data-v7]:not([data-v8]) .v7-dock:has(.v7-tabbar[data-os-navigation="B"]) {

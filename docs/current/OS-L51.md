@@ -1,6 +1,6 @@
 ## OS-L51 — Browser navigation
 
-Task: OS-L51 · Agent: codex-C-OS-L51-1
+Task: OS-L51 · Agent: codex-C-OS-L51-2
 
 ### What changed
 
@@ -46,7 +46,7 @@ Study shortcuts open Start review, Cards and Atlas. Money shortcuts open Log mon
 
 OS-L50 merged in PR #2058. Merge commit `e6531615` brings `origin/main` at `6af24b09` into the existing OS-L51 branch. The merged foundation supplies the shared visual tokens, styles and fixtures. The final diff has 48 paths, all inside OS-L51's Scope.
 
-The continuation used three independent self-review rounds. The first reproduced delayed Android dock replies after Back revisited the launch entry. Both regression cases failed first and passed with the per-visit guard. The second verified that fix. The third compared the More, Notebook and both dock choices with the v8 references, including the wide rail. Browser follows v9 §11. Reviewers confirmed the three external capability gaps below.
+The first continuation used three independent self-review rounds. The first reproduced delayed Android dock replies after Back revisited the launch entry. Both regression cases failed first and passed with the per-visit guard. The second verified that fix. The third compared the More, Notebook and both dock choices with the v8 references, including the wide rail. Browser follows v9 §11. Reviewers confirmed the three external capability gaps below.
 
 Chromium also reproduced a touch release moving focus to Atlas and selecting it immediately after the Study menu opened. The dock suppresses the synthesized mouse events from that release. The regression checks that the first shortcut keeps focus and that the next deliberate tap activates its chosen item. The availability capture fixtures now open the intended route with each feature disabled and verify its URL.
 
@@ -59,6 +59,17 @@ Chromium also reproduced a touch release moving focus to Atlas and selecting it 
 - All 56 OS-L51 captures were generated at the requested dimensions in Day and Night, and their PNG dimensions were verified.
 - `node scripts/ci/lint.mjs` passed across 3,287 files. `git diff --check` passed.
 - Device tests not runnable here (no KVM). Chromium uses the fake Android port. SQL integration uses CI's PostgreSQL harness.
+
+### Rework verification
+
+The fast gate exposed an Option B sizing override that grew the v7 Study badge from the shared 24×18 geometry to about 29.3×18. The dock now reuses the shared badge sizing. The Browser and More hover rules are gated on hover-capable input. More uses a separate keyboard row highlight and an inset focus outline.
+
+- Both original large-text platform tests reproduced the badge failure at 130% and 200% before the fix. A system Chromium rerun passed 53 cases in `v7-platform-audit`, `os-navigation`, `os-l51-browser` and the eight Browser and More cases from `os-l51-captures`. The captures were checked at 390×844 and 1180×820 in Day and Night. A focused Browser check confirmed More's 2 px keyboard outline at both widths.
+- `TZ=UTC LEMMA_UI_AUDIT_BASE_URL=http://127.0.0.1:4178/lemma/ npm run audit:ui:gates -- --project=chromium tests/e2e/ui-design-lint.spec.ts -g 'static style rules'` passed. The static test reads the source and runs the existing design ratchet.
+- `TZ=UTC LEMMA_PERF=off npm test` passed all 82 selected unit cases in `os-navigation-preference`, `navigation-attention`, `os-l51-dock`, `workspace-browser-links`, `shell`, `browser-destination` and `more-browser` with one worker.
+- The test build passed TypeScript, Vite, PWA artifact verification and Day/Night contrast checks. `node scripts/ci/lint.mjs` and `git diff --check` passed.
+
+One fresh self-review found no new blocker in the CSS changes and confirmed that each formal Rework finding below still requires upstream work. [Rework verdict](https://github.com/Mymayankyadav/lemma/pull/2061#issuecomment-7528013705)
 
 ### Remaining
 
