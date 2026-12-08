@@ -17,6 +17,9 @@ the asynchronous `platformPort.life.supports('browserPeek')` through the platfor
 browser helper. The advertised method and A24's version-4 `lifeCapabilities`
 response must both enable the native mini resource. UI subscribers update when
 that reply arrives; a resource-off host does not offer Mini/Ask choices.
+Valid capability replies are cached. A transient startup refusal is retried on
+the next activation, and successful native session changes refresh discovery
+for mounted views without repeated render-time requests.
 A missing or explicitly unsupported mini opener uses the existing
 `openBrowser(url)`. If neither method is available, existing external links keep
 ordinary navigation and new native-only controls remain absent on web and iPad.
@@ -47,7 +50,8 @@ when a fallback is required. It also fences asynchronous work after sign-out.
   basket items offer **Check price**. Money settings stores the owner's chosen
   shopping-site IDs on this device; no site is preselected. Only the selected
   item name or symbol goes into the search query. The Store suffix in persisted
-  purchase/wishlist titles and inline INR amounts are removed. No payment,
+  purchase/wishlist titles, inline INR amounts, price alternatives, and complete
+  or capture-truncated price ranges are removed. No payment,
   trade, order, or Money mutation is triggered.
 - Today, notes, cards, sources, and other workspace anchors use the same shell
   handler, with a source marker where applicable and `other` otherwise.
@@ -63,7 +67,10 @@ start the review directly. Neither path can bypass native consent. The review's
 **Add to draft** appends quoted page data to the existing
 composer without sending it. Cancel, destination changes, account changes, and
 stale tab/URL replies cannot add unwanted context. The native state observer
-survives navigation while the mini window remains open.
+starts before asynchronous discovery, buffers a document-load replay for the
+current session, and exposes it only after capability succeeds. Disabled hosts
+and account changes cannot reveal the buffered page. The observer survives
+navigation while the mini window remains open.
 
 Docked layout uses the WebView's ordinary resize. It reads `--lemma-peek`
 (`dock-bottom`, `dock-side`, or `none`), avoids subtracting native dimensions a
@@ -75,7 +82,7 @@ the already-focused control when it is outside the resized viewport.
 | Specification requirement | Test/evidence |
 | --- | --- |
 | Default-off flag, OS-L48 doc comment, beta default on | `tests/unit/flags.test.ts` checks production, beta, and explicit disable. |
-| A24 bridge methods/event and present/absent/error adapter paths | `tests/unit/platform/browser.test.ts` checks exact dispatch, per-method capability detection, trusted origin/path, web/iPad absence, refusals, malformed replies, state parsing, and listener cleanup. `tests/unit/mini/browser.test.tsx` checks source/mode mapping and fallback behavior. `tests/unit/platform/mini-browser-native-contract.test.tsx` consumes the pinned A24 fixtures for native capabilities, window events, null close, and consent. |
+| A24 bridge methods/event and present/absent/error adapter paths | `tests/unit/platform/browser.test.ts` checks exact dispatch, per-method capability detection, trusted origin/path, web/iPad absence, refusals, malformed replies, state parsing, and listener cleanup. `tests/unit/mini/browser.test.tsx` checks source/mode mapping and fallback behavior. `tests/unit/platform/mini-browser-native-contract.test.tsx` consumes the pinned A24 fixtures for native capabilities, window events, null close, and consent; it also verifies retry after startup refusals and session-bound state replay while discovery is pending. `tests/unit/platform/mini-browser-session.test.ts` exercises capability recovery through the real native session adapter. |
 | Tutor lookup and links, including checkpoint/inline Tutor | `tests/unit/tutor/mini-browser.test.tsx` and `tests/unit/pad/pad-tutor-handoff.test.tsx` mount real surfaces with a fake native bridge and verify links, edited lookup terms, old-host fallback, and flag-off behavior. |
 | Reader selection, references, and DOIs | `tests/unit/reader/mini-browser.test.tsx` mounts ReadingView/PdfOriginal, tests selected terms, external references, bare DOIs, local previews, PDF URI annotations, standalone Ask, and flag-off/web/iPad paths. |
 | Check price on every listed Money surface | `tests/unit/money/check-price.test.tsx` checks wishlist, purchase decision, shopping list, and Kite with the flag on and off, chosen sites, owner isolation, old-host fallback, and terminal refusals. |
@@ -83,30 +90,70 @@ the already-focused control when it is outside the resized viewport.
 | Three preference values and native Browser settings row | `tests/unit/settings/browser-settings.test.tsx` and `tests/unit/mini/browser.test.tsx` check the mounted setting, persisted choices, Ask/Cancel, the exact settings bridge call, and errors. |
 | Reviewed Send page to tutor with no early read or automatic send | `tests/unit/tutor/mini-browser.test.tsx` verifies no context call on state observation, one read on the chip tap, plain-data review, edited selection, Add to draft, unchanged send count, and stale/cancelled review responses. The real Pad handoff test covers the inline composer. |
 | Native state handling and focused docked resize | `tests/unit/mini/browser.test.tsx` covers float/dock/bubble/full/closed transitions and stale context. `tests/unit/mini/layout.test.tsx` checks both dock orientations, ordinary resize, retained focus, close, and flag off. `tests/e2e/mini-browser.spec.ts` supplies the 390×844 fake-native dock/keyboard-strip/restore scenario. |
-| Money data stays out of URLs | The Money entry tests assert the complete native dispatch and URL query, including persisted purchase/wishlist titles containing separate Store/payee text and a Kite item whose symbol is the sole query value; no payee, quantity, price, amount, exchange, side, other item, or financial command is included. |
+| Money data stays out of URLs | The Money entry tests assert the complete native dispatch and URL query, including persisted purchase/wishlist titles containing separate Store/payee text, real capture-parser output with alternative or range prices, saved compact currency ranges, and a Kite item whose symbol is the sole query value; no payee, quantity, price, amount, exchange, side, other item, or financial command is included. |
+
+### Self-review
+
+Three fresh GPT-6.2 Sol Max reviewers independently reviewed the whole diff
+against the specification and REVIEW.md. None wrote implementation code. The
+builder fixed each reported blocker with regression coverage and pushed after
+each round:
+
+1. Three findings: persisted Money merchant suffixes, ordinary Search link
+   preferences, and PDF text selection beneath URI annotations.
+2. Six findings: A24 window state delivery/null close, native context consent,
+   capability discovery, Money price alternatives, Search Escape state, and a
+   workspace task title mistaken for a legacy web-result row.
+3. Three findings: retry after transient native discovery refusal, upper INR
+   range amounts leaking from capture/saved titles, and restored native state
+   arriving while capability discovery is pending.
+
+Round three reported three blockers; all three were fixed. No reported finding
+remains open. Review stopped at the required three-round cap; there was no
+fourth review or claim that the third review originally returned no findings.
 
 ### Tests run
 
-Before self-review:
+- `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=4` — all 779 test files passed: 6,593 tests passed and one existing conditional skip in `tests/unit/look-0.test.ts`. The final run uses UTC, as the existing editor-data timezone assertion requires.
+- `TZ=UTC LEMMA_PERF=off npm test -- tests/unit/platform/mini-browser-native-contract.test.tsx tests/unit/platform/mini-browser-session.test.ts tests/unit/platform/browser.test.ts tests/unit/platform/port.test.ts tests/unit/mini tests/unit/money/check-price.test.tsx --maxWorkers=4` — all 77 tests in 7 files passed after the final fixes.
+- `npx tsc -b` — passed after the final code changes.
+- `npm run contracts:gen && npm run build && node scripts/ci/lint.mjs && git diff --check` — passed after the final code changes, including the PWA release artifacts, all 55 brand assets, and lint of 3,256 files.
+- SQL/MCP local variants — 117 entry scripts passed using the existing CI-pinned PGlite/pg test harness. No project dependency or lockfile was changed. PostgreSQL-specific concurrency branches remain for CI.
+- `npx playwright test tests/e2e/mini-browser.spec.ts --list` — discovers the required 390×844 Chromium scenario. The actual `LEMMA_PERF=off npx playwright test tests/e2e/mini-browser.spec.ts --workers=1` attempt stopped before assertions because the pinned Chromium executable is absent.
 
-- `npm test -- tests/unit/money --maxWorkers=4` — 34 files, 236 tests passed.
-- `npm test -- tests/unit/platform tests/unit/mini tests/unit/settings tests/unit/flags.test.ts tests/unit/v7/insight-edges.test.ts --maxWorkers=4` — 18 files, 143 tests passed.
-- `npm test -- tests/unit/v7/workspace-browser-links.test.tsx tests/unit/v7/mini-browser-search.test.tsx tests/unit/mini/layout.test.tsx --maxWorkers=3` — 3 files, 69 tests passed.
-- `npm test -- tests/unit/v7/search-browser.test.tsx` — the 12 existing Search browser cases passed as part of the integration run.
-- `npm test -- tests/unit/reader/mini-browser.test.tsx tests/unit/tutor/mini-browser.test.tsx tests/unit/pad/pad-tutor-handoff.test.tsx` — 25 tests passed.
-- `npm run typecheck` — passed, including the final PDF annotation addition.
-- `npm run build` — passed, including PWA release-artifact and brand asset checks.
-- `npm run contracts:gen`, `node scripts/ci/lint.mjs`, and `git diff --check` — passed.
-- `npx playwright test tests/e2e/mini-browser.spec.ts --list` — discovers the required Chromium scenario. Execution is unavailable here: the pinned browser is absent, the download server returns HTTP 403, and `/usr/bin/chromium` is a launcher whose `/usr/lib/chromium/chromium` binary is absent. CI's fast-gate runs browser tests on the Ready head. No test was skipped or weakened.
+The affected selector requires all unit tests, 279 affected Playwright specs,
+the separate smoke specs, and SQL because flags, shared fixtures, and V7Shell
+changed. No test was skipped or weakened by this PR.
 
-First self-review regression checks: the three affected suites failed before
-their fixes (9 failed, 29 passed), then passed with the fixes (38/38). The real
-Search preference integration suite also passed (18/18). Second self-review
-regressions failed before their fixes (9 failed, 31 passed). Updated native,
-Tutor, Reader, Pad, settings, Search and layout checks passed (104/104), followed
-by Money/workspace/legacy-port checks (72/72) and expanded native/settings checks
-(12/12). The final post-review affected-test results and self-review record will
-be added before Ready.
+Regression evidence: round one failed before fixes (9 failed, 29 passed), then
+passed (38/38), with the additional real Search preference suite passing
+(18/18). Round two failed before fixes (9 failed, 31 passed), then the native,
+Tutor, Reader, Pad, settings, Search, layout, Money, workspace, and legacy-port
+checks passed. Round three failed before fixes (8 failed, 28 passed), then all
+77 focused checks above passed, including native session recovery, buffered
+state after capability discovery, owner/disabled-host fences, and captured and
+saved price ranges.
+
+Unavailable here; CI fast-gate runs the applicable checks on the Ready head:
+
+- **Chromium:** the required mini-browser Playwright scenario, the affected
+  Playwright suite, smoke suite, and browser UI audit cannot execute. The single
+  browser download attempt returned HTTP 403. The system Chromium path is only
+  a launcher; its binary is absent. No install retries were made.
+- **Docker:** `tests/mcp/sql/life-data.mjs`,
+  `tests/mcp/sql/life-embedding.mjs`, and `tests/mcp/sql/life-mcp.mjs` were
+  attempted but hit `spawnSync docker ENOENT`. The last suite passed 97 of 98
+  internal cases before its Docker-dependent GoTrue OAuth case could not run.
+- **PostgreSQL 17 / Docker:** the following entry scripts could not run:
+  `tests/mcp/notif1a-concurrency.mjs`, `tests/mcp/notif1b-concurrency.mjs`,
+  `tests/mcp/sql/life-01-access.mjs`, `tests/mcp/sql/life-oauth-consent.mjs`,
+  `tests/mcp/sql/first-study-concurrency.mjs`,
+  `tests/mcp/sql/n239-relationship-concurrency.mjs`,
+  `tests/mcp/sql/n299-path-delete-concurrency.mjs`,
+  `tests/mcp/sql/n303-quick-capture-concurrency.mjs`, and
+  `tests/mcp/sql/reader-concurrency.mjs`.
+- **Android:** device tests not runnable here (no KVM). Native implementation
+  and the Android web pin belong to A24/A3; this PR changes core only.
 
 ### Built against / Notes for Control
 
@@ -121,11 +168,14 @@ and native-tap-only context consent. This follows the latest Control note
 allowing A24 and OS-L48 to build in parallel; the Android window and web pin are
 outside this task.
 
-No new dependency, migration, protected path, native window, Drive capability,
-or Private mode was added.
+GitHub reports a merge conflict after main advanced. AGENTS.md says agents do
+not update a branch from main for the sake of merging and that a merge conflict
+is not a review blocker. No main merge or force push was performed.
+
+No self-review finding remains open. No new dependency, migration, protected
+path, native window, Drive capability, or Private mode was added.
 
 ### Remaining
 
-Nothing left in the core implementation. The fresh self-review and final
-post-review test run are the remaining Ready steps; local Chromium execution is
-unavailable for the environment reason above.
+Nothing left in the core implementation. The exact local verification gaps
+are listed under Tests run; they do not hold Ready under BUILDER.md.
