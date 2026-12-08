@@ -3,8 +3,10 @@ import { AsOf } from '../../ui/v7/AsOf';
 import { Button, Sheet, Skeleton } from '../../ui/v7/components';
 import { ChevronRight, Eye, EyeOff, TriangleAlert } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import type { EvidenceGrade } from '../../data/money/contract';
+import { isFlagOn } from '../../flags';
+import { ListRow, Segmented } from '../../ui/v8';
 import { hiddenAmount, maskMoney, moneyClock, moneyDate, moneyText } from './format';
 import { toast } from '../../ui/Toast';
 import { amountCheckName, amountPasskeyOfferDeclined, amountPasskeySupport, concealAmounts, confirmAmountPasskey, declineAmountPasskeyOffer,
@@ -162,7 +164,34 @@ export function MoneyVisibility() {
   return <button type="button" data-money-visibility="" aria-label={label} title={label} onClick={hidden ? reveal : conceal}><Icon aria-hidden="true"/></button>;
 }
 
-export function MoneyTabs({ label, links, current }: { label: string; links: readonly { to: string; label: string }[]; current: string }) {
+type MoneyTabProps = { label: string; links: readonly { to: string; label: string }[]; current: string };
+
+export function MoneyTabs(props: MoneyTabProps) {
+  return isFlagOn('v8Look') && props.label !== 'Money' ? <MoneySegments {...props}/> : <LegacyMoneyTabs {...props}/>;
+}
+
+function MoneySegments({ label, links, current }: MoneyTabProps) {
+  const navigate = useNavigate();
+  const [collapsed, setCollapsed] = useState(false);
+  const previous = useRef(0);
+  useEffect(() => {
+    function scroll() {
+      const next = Math.max(0, window.scrollY);
+      if (next < 48 || next < previous.current - 12) setCollapsed(false);
+      else if (next > 96 && next > previous.current) setCollapsed(true);
+      previous.current = next;
+    }
+    window.addEventListener('scroll', scroll, { passive: true });
+    return () => window.removeEventListener('scroll', scroll);
+  }, []);
+  return <nav className="v8-money-segments" aria-label={label} data-collapsed={collapsed || undefined}
+    onFocusCapture={() => setCollapsed(false)}>
+    <Segmented label={label} value={current} options={links.map(link => ({ value: link.to, label: link.label }))}
+      onChange={to => { setCollapsed(false); void navigate(to); }}/>
+  </nav>;
+}
+
+function LegacyMoneyTabs({ label, links, current }: MoneyTabProps) {
   const nav = useRef<HTMLElement>(null);
   const secondary = label !== 'Money';
   const [more, setMore] = useState(false);
@@ -194,14 +223,30 @@ export function MoneyTabs({ label, links, current }: { label: string; links: rea
 }
 
 export function MoneyLink({ to, children, primary = false, state }: { to: string; children: ReactNode; primary?: boolean; state?: unknown }) {
-  return <Link to={to} state={state} data-v7-state="button" className={`v7-button v7-${primary ? 'primary' : 'secondary'} money-link-button`}>
+  const { pathname } = useLocation();
+  const nextState = isFlagOn('v8Look') && to === '/money/log'
+    ? { ...(state && typeof state === 'object' ? state : {}), moneyBackground: pathname, moneyReturnTo: pathname } : state;
+  return <Link to={to} state={nextState} data-v7-state="button" className={`v7-button v7-${primary ? 'primary' : 'secondary'} money-link-button`}>
     <span className="v7-button-label">{children}</span>
   </Link>;
 }
 
-export function MoneyRow({ title, meta, trailing, leading, leadingLabel, to, onClick }: {
+type MoneyRowProps = {
   title: ReactNode; meta?: ReactNode; trailing?: ReactNode; leading?: ReactNode; leadingLabel?: string; to?: string; onClick?: () => void;
-}) {
+};
+
+export function MoneyRow(props: MoneyRowProps) {
+  return isFlagOn('v8Look') ? <V8MoneyRow {...props}/> : <LegacyMoneyRow {...props}/>;
+}
+
+function V8MoneyRow({ title, meta, trailing, leading, leadingLabel, to, onClick }: MoneyRowProps) {
+  const navigate = useNavigate();
+  return <ListRow title={title} subtitle={meta} value={trailing}
+    leading={leadingLabel ? <span aria-label={leadingLabel}>{leading}</span> : leading}
+    onOpen={to ? () => { void navigate(to); } : onClick}/>;
+}
+
+function LegacyMoneyRow({ title, meta, trailing, leading, leadingLabel, to, onClick }: MoneyRowProps) {
   const content = <>{leading && <span className="money-row-leading" aria-hidden={leadingLabel ? undefined : 'true'}>{leading}</span>}
     <span className="money-row-copy"><span className="money-row-title">{title}</span>{meta && <span className="money-meta">{meta}</span>}</span>
     {trailing && <span className="money-row-trailing">{trailing}</span>}

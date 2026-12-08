@@ -7,6 +7,7 @@ import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { ImportBatch, ImportProof, ImportRow, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
+import { isFlagOn } from '../../flags';
 import { Button, Field, Picker, Sheet } from '../../ui/v7/components';
 import { ProofEnd } from '../../ui/v7/ProofEnd';
 import { useOnline } from '../../ui/v7/savedCopy';
@@ -134,7 +135,7 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
       </fieldset>}
       {!online && <p className="money-meta">Connect to the internet to import a statement.</p>}
       {error && <MoneyError>{error}</MoneyError>}
-      <Button type="submit" variant="primary" loading={busy} disabled={!online || !file}><FileUp size={18} aria-hidden="true"/> Preview statement</Button>
+      <Button type="submit" variant="primary" loading={busy} disabled={!online || !file}><FileUp size={18} aria-hidden="true"/> {isFlagOn('v8Look') ? 'Review statement' : 'Preview statement'}</Button>
     </form> : <MoneyEmpty title="Add a statement account first" action={<MoneyLink to="/money/accounts/new" primary>Add account</MoneyLink>}>Choose the account whose balance this statement explains.</MoneyEmpty>}
     {result && !result.valid && !!result.proofs.length && <MoneySection title="Proof"><div className="v7-card money-list">{proofRows(importProofs(result))}</div></MoneySection>}
     {!!snapshot.imports.length && <MoneySection title="Recent imports"><div className="v7-card money-list">{[...snapshot.imports].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 30).map(batch => <MoneyRow key={batch.id} title={<PrivateText>{batch.fileName}</PrivateText>}
@@ -143,6 +144,7 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
 }
 
 export function ImportDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: string }) {
+  const navigate = useNavigate();
   const [reviewing, setReviewing] = useState<ImportRow | null>(null);
   const [rollback, setRollback] = useState(false);
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
@@ -168,8 +170,17 @@ export function ImportDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: st
   });
   const needsReview = summary ? summary.reviewCount > 0 : batch.status === 'needs_review';
   async function command(operation: 'commit' | 'rollback', patch: Record<string, unknown> = {}) {
-    const result = await action.doCommand(makeMoneyCommand('money_import_batches', operation, patch, id, batch!.version), { label: operation === 'commit' ? 'Statement committed' : 'Import rolled back' });
-    if (result) setRollback(false);
+    const result = await action.doCommand(makeMoneyCommand('money_import_batches', operation, patch, id, batch!.version), {
+      label: operation === 'commit' ? 'Statement committed' : 'Import rolled back',
+      ...(isFlagOn('v8Look') && operation === 'commit' ? { undo: (receipt: import('../../data/money/contract').MoneyReceipt) => {
+        const changed = receipt.changed.find(row => row.resource === 'money_import_batches' && row.id === id);
+        return changed ? makeMoneyCommand('money_import_batches', 'rollback', { reason: 'Undo statement commit' }, id, changed.version) : null;
+      } } : {}),
+    });
+    if (result) {
+      setRollback(false);
+      if (isFlagOn('v8Look') && operation === 'commit') void navigate('/money/spend', { replace: true });
+    }
   }
   async function resolve(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

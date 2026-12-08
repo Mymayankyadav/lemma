@@ -1,16 +1,35 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { getMoneyApi } from '../../data/money/api';
-import type { MoneyProposal } from '../../data/money/contract';
+import type { MoneyProposal, MoneySnapshot } from '../../data/money/contract';
 import { useMoneySnapshot, useRefreshMoney } from '../../data/money/queries';
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button } from '../../ui/v7/components';
 import { isFlagOn } from '../../flags';
 import { useMoneyLocked } from '../../features/money/appLock';
 import { MoneyLink } from '../../features/money/components';
+import { useMoneyReviewQueue } from '../../features/money/ReviewQueue';
 
 /** Separate Money rows share the Inbox surface, without granting the study approval path access. */
 export default function MoneyInbox() {
+  return isFlagOn('v8Look') ? <MoneyReviewLink/> : <LegacyMoneyInbox/>;
+}
+
+function MoneyReviewLink() {
+  const locked = useMoneyLocked();
+  const query = useMoneySnapshot(!locked);
+  if (locked || !query.data) return <section className="v7-card" aria-label="Money review"><MoneyLink to="/money/to-review">Money to review</MoneyLink></section>;
+  return <MoneyReviewCount snapshot={query.data}/>;
+}
+
+function MoneyReviewCount({ snapshot }: { snapshot: MoneySnapshot }) {
+  const { items, pending, error } = useMoneyReviewQueue(snapshot);
+  return <section className="v7-card" aria-label="Money review">
+    <MoneyLink to="/money/to-review">Money to review{!pending && !error && ` · ${items.length}`}</MoneyLink>
+  </section>;
+}
+
+function LegacyMoneyInbox() {
   const locked = useMoneyLocked();
   const query = useMoneySnapshot(!locked), refresh = useRefreshMoney();
   const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState('');

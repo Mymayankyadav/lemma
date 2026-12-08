@@ -6,15 +6,15 @@ import { purchaseWhatIf } from '../../../supabase/functions/_shared/money/foreca
 import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import { parseMoneyCapture } from '../../data/money/capture';
-import type { Entry, EntryPage, EntryQuery, EvidenceGrade, MoneyCommand, MoneySnapshot } from '../../data/money/contract';
-import { canQueueMoneyCommand, queueMoneyCommand } from '../../data/money/outbox';
+import type { Entry, EntryPage, EntryQuery, EvidenceGrade, MoneyCommand, MoneyReceipt, MoneySnapshot } from '../../data/money/contract';
+import { canQueueMoneyCommand, discardMoneyCommand, moneyOutboxBinding, queueMoneyCommand } from '../../data/money/outbox';
 import { civilDate, makeMoneyCommand, merchantLookupName } from '../../data/money/value';
 import { Button, Field, Segmented, Sheet } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { useToast } from '../../ui/Toast';
+import { Chip, Segmented as V8Segmented, Sheet as V8Sheet } from '../../ui/v8';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
-import { useMoneyAction } from './actions';
+import { commandApplied, useMoneyAction, useMoneyNotice } from './actions';
 import { InsightReview, useInsightReview } from './InsightReview';
 import { OfflineEntries } from './OfflineEntries';
 import { formText, MoneyAmountField, MoneyChoice, MoneyDateChoices, MoneyTaskAction, SelectField, shiftMoneyDay, TextareaField, useMoneyCaptureDraft } from './forms';
@@ -295,34 +295,45 @@ function captureMerchant(merchant: string, accountLabel: string | undefined, rec
     ? stripDate(remaining.replace(/(?:[,·–—-]|\b(?:via|on|with))?\s*$/i, '')) : title;
 }
 
-function EntryChoices({ label, choices, selected, onChange }: {
-  label: string; choices: { id: string; label: string }[]; selected: string; onChange: (value: string) => void;
+function EntryChoices({ label, choices, selected, onChange, sheet = false }: {
+  label: string; choices: { id: string; label: string }[]; selected: string; onChange: (value: string) => void; sheet?: boolean;
 }) {
   const [more, setMore] = useState(false);
+  const Choice = sheet ? Chip : MoneyChoice;
   const quick = choices.slice(0, 3);
   const current = choices.find(choice => choice.id === selected);
   if (current && !quick.some(choice => choice.id === selected)) quick[quick.length - 1] = current;
   function select(id: string) { onChange(id); setMore(false); }
+  const allChoices = <div className="money-choices">
+    {choices.map(choice => <Choice key={choice.id} selected={selected === choice.id} onClick={() => select(choice.id)}><PrivateText>{choice.label}</PrivateText></Choice>)}
+  </div>;
   return <fieldset className="money-choice-field">
     <legend>{label}</legend>
     <div className="money-choices">
-      {quick.map(choice => <MoneyChoice key={choice.id} selected={selected === choice.id} onClick={() => select(choice.id)}><PrivateText>{choice.label}</PrivateText></MoneyChoice>)}
-      {choices.length > quick.length && <MoneyChoice aria-haspopup="dialog" aria-label={`More choices for ${label.toLowerCase()}`} onClick={() => setMore(true)}>More…</MoneyChoice>}
+      {quick.map(choice => <Choice key={choice.id} selected={selected === choice.id} onClick={() => select(choice.id)}><PrivateText>{choice.label}</PrivateText></Choice>)}
+      {choices.length > quick.length && <Choice aria-haspopup="dialog" aria-label={`More choices for ${label.toLowerCase()}`} onClick={() => setMore(true)}>More…</Choice>}
     </div>
-    {more && <Sheet open title={label} onClose={() => setMore(false)} className="money-sheet"><div className="money-choices">
-      {choices.map(choice => <MoneyChoice key={choice.id} selected={selected === choice.id} onClick={() => select(choice.id)}><PrivateText>{choice.label}</PrivateText></MoneyChoice>)}
-    </div></Sheet>}
+    {more && (sheet ? <V8Sheet open title={label} onClose={() => setMore(false)}>{allChoices}</V8Sheet> :
+      <Sheet open title={label} onClose={() => setMore(false)} className="money-sheet">{allChoices}</Sheet>)}
   </fieldset>;
 }
 
-export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; replace?: Entry }) {
+function undoCreatedEntry(command: MoneyCommand, receipt: MoneyReceipt) {
+  const changed = receipt.changed.find(row => row.resource === 'money_entries' && row.id === command.target.id);
+  return changed ? makeMoneyCommand('money_entries', 'reverse', { reasonText: 'Undo entry' }, changed.id, changed.version) : null;
+}
+
+export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }: {
+  snapshot: MoneySnapshot; replace?: Entry; sheet?: boolean; onClose?: () => void; onSaved?: (valueOn: string) => void;
+}) {
   const { state } = useLocation(), navigate = useNavigate();
   const { hidden } = useMoneyPrivacy();
   const action = useMoneyAction();
   const online = useOnline();
-  const toast = useToast();
+  const notify = useMoneyNotice();
   const attempt = useRef<{ patch: string; command: MoneyCommand } | null>(null);
   const submitting = useRef(false);
+  const sheetForm = useRef<HTMLFormElement>(null);
   const [savingOffline, setSavingOffline] = useState(false);
   const today = moneyViewDate(snapshot);
   const captureDraft = useMoneyCaptureDraft(replace ? null : '/money/log');
@@ -374,6 +385,17 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     .map(id => ({ id, label: categoryName(snapshot, id) }));
   const transferTarget = toAccountId === accountId ? '' : toAccountId;
 
+  function closeSheet() {
+    if (submitting.current) return;
+    if (onClose) onClose();
+    else void navigate('/money', { replace: true });
+  }
+
+  function changeType(value: LogMode) {
+    setType(value);
+    action.setError(null);
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
@@ -397,16 +419,36 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     const generation = authGeneration();
     const canQueue = snapshot.mode === 'live' && canQueueMoneyCommand(command);
     submitting.current = true;
-    const showEntryMonth = () => navigate('/money/spend', { replace: true, state: { moneyEntryOn: valueOn } });
+    const showEntryMonth = () => {
+      if (sheet && onSaved) onSaved(valueOn);
+      else void navigate('/money/spend', { replace: true, state: { moneyEntryOn: valueOn } });
+    };
     async function saveOffline() {
       if (!canQueue) { action.setError('Connect to save this entry.'); return; }
       if (generation !== authGeneration()) return;
       setSavingOffline(true);
       action.setError(null);
       try {
+        const binding = sheet ? moneyOutboxBinding() : null;
         await queueMoneyCommand(command);
         if (generation !== authGeneration()) return;
-        toast('Entry saved on this device. Review pending entries in Spend.');
+        notify('Entry saved on this device. Review pending entries in Spend.', binding ? {
+          action: { label: 'Undo', onClick: async () => {
+            if (generation !== authGeneration() || moneyOutboxBinding() !== binding) return;
+            try {
+              await discardMoneyCommand(`${binding}:${command.operationId}`);
+              if (generation !== authGeneration() || !navigator.onLine) return;
+              // Replay can be in flight as connectivity returns. Use the original operation ID before reversing.
+              const receipt = await getMoneyApi().command(command);
+              if (generation !== authGeneration()) return;
+              const undo = commandApplied(receipt) && undoCreatedEntry(command, receipt);
+              if (!undo || !commandApplied(await getMoneyApi().command(undo))) throw new Error('Undo rejected');
+              if (generation === authGeneration()) await action.refresh();
+            } catch {
+              if (generation === authGeneration()) notify('Could not undo the entry', { tone: 'danger' });
+            }
+          } },
+        } : undefined);
         showEntryMonth();
       } catch { if (generation === authGeneration()) action.setError('Could not queue this entry. Keep the details here and try again when connected.'); }
       finally { setSavingOffline(false); }
@@ -414,31 +456,35 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     try {
       if (snapshot.mode === 'live' && !navigator.onLine) { await saveOffline(); return; }
       const receipt = await action.doCommand(command, { label: replace ? 'Entry replaced' : type === 'Transfer' ? 'Transfer added' : type === 'Received' ? 'Money received' : 'Spend logged',
-        ...(!replace ? { undo: () => makeMoneyCommand('money_entries', 'reverse', { reasonText: 'Undo entry' }, command.target.id, 1) } : {}) });
+        ...(!replace ? { undo: (result: MoneyReceipt) => sheet ? undoCreatedEntry(command, result) :
+          makeMoneyCommand('money_entries', 'reverse', { reasonText: 'Undo entry' }, command.target.id, 1) } : {}) });
       if (generation !== authGeneration()) return;
       if (receipt) showEntryMonth();
       else if (canQueue && !navigator.onLine) await saveOffline();
     } finally { submitting.current = false; }
   }
-  if (!accounts.length) return <MoneyEmpty title="Add an account to log money" action={<MoneyLink to="/money/accounts/new" primary>Add account</MoneyLink>}>Choose the account where this entry belongs.</MoneyEmpty>;
+  const title = replace ? 'Replace entry' : 'Log money';
+  if (!accounts.length) {
+    const empty = <MoneyEmpty title="Add an account to log money" action={<MoneyLink to="/money/accounts/new" primary>Add account</MoneyLink>}>Choose the account where this entry belongs.</MoneyEmpty>;
+    return sheet ? <V8Sheet open title={title} onClose={closeSheet}>{empty}</V8Sheet> : empty;
+  }
   const amount = amountDraft !== null && amountDraft > 0 ? moneyText(amountDraft, { detail: amountDraft % 100 !== 0 }) : '';
   const button = replace ? 'Replace entry' : type === 'Transfer' ? (amount ? `Move ${amount}` : 'Move money')
     : `Add ${amount ? amount + ' ' : ''}${type === 'Received' ? 'income' : 'spend'}`;
-  return <form className="money-form money-task-form" onSubmit={save}>
-    <div className="v7-card money-form money-log-fields">
+  const types: LogMode[] = replace ? ['Spent', 'Received'] : ['Spent', 'Received', 'Transfer'];
+  const fields = <>
     {replace && hidden && <ShowAmounts>Show original amount</ShowAmounts>}
     <MoneyAmountField name="amount" inputMode="decimal" autoComplete="off" enterKeyHint="done"
       hint={capture.warnings.find(warning => warning.startsWith('More than one amount'))}
       required autoFocus={!replace} maxLength={24} value={amountText} onChange={event => setTypedAmount(event.target.value)}/>
-    <Segmented label="Entry type" options={replace ? ['Spent', 'Received'] : ['Spent', 'Received', 'Transfer']} value={type} onChange={value => {
-      setType(value as LogMode); action.setError(null);
-    }}/>
-    {type !== 'Transfer' && <EntryChoices label="Category" choices={categoryChoices} selected={categoryId}
+    {sheet ? <V8Segmented label="Entry type" options={types.map(value => ({ value, label: value }))} value={type} onChange={changeType}/> :
+      <Segmented label="Entry type" options={types} value={type} onChange={value => changeType(value as LogMode)}/>}
+    {type !== 'Transfer' && <EntryChoices sheet={sheet} label="Category" choices={categoryChoices} selected={categoryId}
       onChange={value => setCategoryOverride(previous => ({ ...previous, [type]: value }))}/>}
-    <EntryChoices label={type === 'Transfer' ? 'From account' : 'Account'} choices={accountChoices} selected={accountId}
+    <EntryChoices sheet={sheet} label={type === 'Transfer' ? 'From account' : 'Account'} choices={accountChoices} selected={accountId}
       onChange={value => setAccountOverride(previous => ({ ...previous, [type]: value }))}/>
-    {type === 'Transfer' && <EntryChoices label="To account" choices={accountChoices.filter(choice => choice.id !== accountId)} selected={transferTarget} onChange={setToAccountId}/>}
-    <MoneyDateChoices label="Date" name="valueOn" today={today} value={selectedDay ?? today} onChange={setSelectedDay} required/>
+    {type === 'Transfer' && <EntryChoices sheet={sheet} label="To account" choices={accountChoices.filter(choice => choice.id !== accountId)} selected={transferTarget} onChange={setToAccountId}/>}
+    <MoneyDateChoices v8={sheet} label="Date" name="valueOn" today={today} value={selectedDay ?? today} onChange={setSelectedDay} required/>
     <details className="money-entry-optional" open={Boolean(replace || capture.noteText)}>
       <summary>{type === 'Transfer' ? 'Add note' : 'Add merchant or note'}</summary>
       <div className="money-form">
@@ -452,7 +498,14 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     {impact && <p className="money-meta">Estimated safe today after this <ForecastCeiling minor={impact.afterMinor} daily/></p>}
     {action.error && <MoneyError>{action.error}</MoneyError>}
     {snapshot.mode === 'live' && !online && <p className="money-meta">{replace || type === 'Transfer' ? 'Connect to save this change.' : 'This entry will stay on this device until it can sync.'}</p>}
-    </div>
+  </>;
+  if (sheet) return <V8Sheet open title={title} onClose={closeSheet} initialDetent="full"
+    primary={{ label: replace ? 'Replace' : 'Save', onClick: () => sheetForm.current?.requestSubmit(),
+      disabled: action.busy || savingOffline || !amountText.trim() }}>
+    <form ref={sheetForm} className="money-form money-log-sheet" onSubmit={save}>{fields}</form>
+  </V8Sheet>;
+  return <form className="money-form money-task-form" onSubmit={save}>
+    <div className="v7-card money-form money-log-fields">{fields}</div>
     <MoneyTaskAction><Button type="submit" variant="primary" loading={action.busy || savingOffline} disabled={!amountText.trim()}>{button}</Button></MoneyTaskAction>
   </form>;
 }

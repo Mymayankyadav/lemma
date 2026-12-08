@@ -1,0 +1,153 @@
+@layer v7 {
+  .money-answer-overview {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .money-answer-strip, .money-answer-chart, .money-answer-list, .money-answer-forecast-details {
+    min-width: 0;
+    background: var(--v8-card);
+    border: 1px solid var(--v8-border);
+    border-radius: var(--v8-radius);
+  }
+
+  .money-answer-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    margin: 0;
+  }
+
+  .money-answer-strip[data-has-allowance] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .money-answer-strip > div {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    padding: 12px;
+  }
+
+  .money-answer-strip > div + div {
+    border-inline-start: 1px solid var(--v8-border);
+  }
+
+  .money-answer-strip[data-has-allowance] > div:nth-child(3) {
+    border-inline-start: 0;
+  }
+
+  .money-answer-strip[data-has-allowance] > div:nth-child(n + 3) {
+    border-block-start: 1px solid var(--v8-border);
+  }
+
+  .money-answer-strip dt, .money-answer-strip .money-answer-context {
+    font: 600 .8125rem/1.35 var(--v8-sans);
+    color: var(--v8-secondary);
+  }
+
+  .money-answer-strip dd {
+    margin: 0;
+    font: 600 clamp(1rem, 4vw, 1.5rem)/1.2 var(--v8-sans);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .money-answer-strip .money-answer-ceiling :is(dt, dd):not(.money-answer-context) {
+    color: var(--v8-link);
+  }
+
+  .money-answer-daily {
+    margin: -8px 0 0;
+  }
+
+  .money-answer-chart, .money-answer-needs {
+    display: grid;
+    min-width: 0;
+    gap: 12px;
+  }
+
+  .money-answer-chart {
+    padding: 16px;
+  }
+
+  .money-answer-chart h2, .money-answer-needs h2 {
+    margin: 0;
+    font: 650 var(--v8-card-title-size)/1.3 var(--v8-sans);
+  }
+
+  .money-answer-forecast-details > summary {
+    display: list-item;
+    min-block-size: 48px;
+    padding: 12px 16px;
+    line-height: 24px;
+    cursor: pointer;
+  }
+
+  .money-answer-forecast-details > div {
+    padding: 0 16px 16px;
+  }
+
+  .money-answer-list {
+    overflow: clip;
+  }
+
+  .money-answer-list > * + * {
+    border-block-start: 1px solid var(--v8-border);
+  }
+
+  .money-answer-actions {
+    position: sticky;
+    z-index: 1;
+    inset-block-end: var(--dock-safe-area);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: 8px;
+    padding-block: 8px;
+    background: var(--v8-page);
+  }
+
+  .money-answer-actions a {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+  }
+
+  .money-answer-day {
+    display: grid;
+    margin: 0;
+  }
+
+  .money-answer-day > div {
+    display: flex;
+    min-block-size: 48px;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    border-block-end: 1px solid var(--v8-border);
+  }
+
+  .money-answer-day dd {
+    margin: 0;
+    font-weight: 650;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (min-width: 540px) {
+    .money-answer-strip[data-has-allowance] {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .money-answer-strip[data-has-allowance] > div:nth-child(3) {
+      border-inline-start: 1px solid var(--v8-border);
+    }
+
+    .money-answer-strip[data-has-allowance] > div:nth-child(n + 3) {
+      border-block-start: 0;
+    }
+  }
+}

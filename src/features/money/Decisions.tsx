@@ -8,7 +8,8 @@ import type { DecisionOutcome, EvaluateRequest, MoneySnapshot, ProofCard, ProofO
 import { civilDate, makeMoneyCommand, moneyToday } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
 import { isNative } from '../../platform/native';
-import { Button, Field, Sheet } from '../../ui/v7/components';
+import { Button, Sheet } from '../../ui/v7/components';
+import { MoneyField as Field } from './MoneyField';
 import { Disclosure } from '../../ui/v7/Disclosure';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, factText, useMoneyPrivacy } from './components';

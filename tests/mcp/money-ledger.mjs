@@ -60,12 +60,22 @@ try {
   assert.equal((await run(command('money_accounts', 'update', bank, 2, { label: 'Stale' }))).status, 'conflict');
 
   await query("select set_config('lemma.source','claude',false)");
+  const category = (await query("select id from money_categories where key='other'"))[0].id;
+  const classified = (await query("select id from money_categories where key='food.chai'"))[0].id;
+  const originalSplits = [{ categoryId: category, amountBaseMinor: 12000, noteText: 'Lobby tea', tags: ['morning'] }];
   const manual = await run(command('money_entries', 'create_manual', expense, 0, {
-    accountId: bank, valueOn: '2026-06-01', amountMinor: -12000, merchantText: 'Tea',
+    accountId: bank, valueOn: '2026-06-01', amountMinor: -12000, merchantText: 'Tea', splits: originalSplits,
   }));
   assert.equal(manual.status, 'applied', manual.message);
   assert.deepEqual((await query('select created_via,created_by_client from money_entries where id=$1', [expense]))[0],
     { created_via: 'app', created_by_client: null });
+  const classification = (await query('select id,version from money_classifications where entry_id=$1', [expense]))[0];
+  const changed = await run(command('money_classifications', 'classify', classification.id, classification.version, { categoryId: classified }));
+  assert.equal(changed.status, 'applied', changed.message);
+  assert.equal((await query('select splits from money_classifications where id=$1', [classification.id]))[0].splits[0].categoryId, classified);
+  const restored = await run(command('money_classifications', 'restore', classification.id, changed.changed[0].version, { actionNo: changed.actionNo }));
+  assert.equal(restored.status, 'applied', restored.message);
+  assert.deepEqual((await query('select splits from money_classifications where id=$1', [classification.id]))[0].splits, originalSplits);
   const reverse = await run(command('money_entries', 'reverse', expense, 1, { reasonText: 'Duplicate entry' }));
   assert.equal(reverse.status, 'applied', reverse.message);
   const balance = async (id, date) => Number((await query('select money_balance_at($1,$2) as n', [id, date]))[0].n);

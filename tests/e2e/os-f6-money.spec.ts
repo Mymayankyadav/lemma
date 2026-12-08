@@ -1,0 +1,233 @@
+import {expect, test, type Page, type TestInfo} from '@playwright/test';
+import {buildMoneyPersona, MONEY_PERSONA_AS_OF} from '../../src/data/money/persona';
+import type {MoneySnapshot} from '../../src/data/money/contract';
+import {demoMoneyStorage, entryPath, moneyScreenFixture, moneyScreenGroups, proposalId, reviewPath, scaffolding, statementId} from '../fixtures/os-f6-money';
+import {setBetaTesting} from './helpers/beta';
+
+type Mode = 'day' | 'night';
+const moneyFlags = 'v7Shell,v6Shell,money,moneySupplies,moneyInvest,moneyChat,moneyAdvanced,captureMenu';
+const moneyPage = (page: Page) => page.locator('main.money-page:not([data-view="loading"])');
+const moneyUrl = (path: string, enabled = true) => `/lemma/?demo=1&flags=${moneyFlags},${enabled ? 'v8Look' : '-v8Look'}#${path}`;
+const logAction = (page: Page) => moneyPage(page).getByRole('link', {name: 'Log money', exact: true})
+  .or(moneyPage(page).getByRole('button', {name: 'Log money', exact: true}));
+
+async function prepare(page: Page, mode: Mode = 'day', snapshot?: MoneySnapshot) {
+  await setBetaTesting(page);
+  await page.clock.setFixedTime(new Date(MONEY_PERSONA_AS_OF));
+  await page.addInitScript(({mode, snapshot, demoStorageKey}) => {
+    localStorage.setItem('lemma.ui', JSON.stringify({mode}));
+    if (snapshot && !sessionStorage.getItem(demoStorageKey)) {
+      sessionStorage.setItem(demoStorageKey, JSON.stringify({state: snapshot}));
+    }
+  }, {mode, snapshot, demoStorageKey: demoMoneyStorage});
+}
+
+async function openMoney(page: Page, path: string, enabled = true) {
+  await page.goto(moneyUrl(path, enabled));
+  await expect(moneyPage(page)).toBeVisible();
+  await expect(moneyPage(page)).not.toHaveAttribute('data-view', 'unavailable');
+  if (enabled) await expect(page.locator('html')).toHaveAttribute('data-v8', '');
+  else await expect(page.locator('html')).not.toHaveAttribute('data-v8', '');
+}
+
+const redirects = [
+  ['/money/overview', '/money'],
+  ['/money/outlook', '/money'],
+  ['/money/cash-outlook', '/money'],
+  ['/money/forecast', '/money'],
+  ['/money/forecast/chart', '/money'],
+  ['/money/spend/forecast', '/money'],
+  ['/money/review', reviewPath],
+  ['/money/to-check', reviewPath],
+  ['/money/inbox', reviewPath],
+  ['/money/proposals', reviewPath],
+  ['/money/spend/review', reviewPath],
+  ...['inbox', 'proposals'].flatMap(segment => ['', '/approval-preview', '/reviewed', '/preview'].map(suffix =>
+    [`/money/${segment}/${proposalId}${suffix}`, reviewPath])),
+  ['/money/spend/bills', '/money/bills'],
+  ['/money/spend/envelopes', '/money/budgets'],
+  ['/money/spend/rules', '/money/rules'],
+  ['/money/imports', '/money/import'],
+  ['/money/accounts/new/preview', '/money/accounts'],
+  ['/money/log/preview', '/money/spend'],
+  ['/money/log/created', '/money/spend'],
+  [`${entryPath}/replace/preview`, entryPath],
+  [`${entryPath}/corrected`, entryPath],
+  ['/money/invest/add/preview', '/money/invest'],
+  ['/money/supplies/add/preview', '/money/supplies'],
+  ['/money/receipt/preview', '/money/spend'],
+  ['/money/import/preview', '/money/import'],
+  ['/money/import/preview/duplicates', '/money/import'],
+  ...['commit', 'committed', 'duplicates'].map(suffix => [`/money/import/${statementId}/${suffix}`, `/money/import/${statementId}`]),
+  ['/money/invest/import/preview', '/money/invest/import'],
+  ['/money/invest/kite/preview', '/money/invest/kite'],
+  ['/money/connections/preview', '/money/connections'],
+  ['/money/sample', '/money'],
+  ['/money/decisions/fixture', '/money'],
+];
+
+test('OS-L53 retired Money URLs replace the route with their canonical destination', async ({page}) => {
+  test.setTimeout(90_000);
+  const snapshot = moneyScreenFixture();
+  snapshot.settings.blurAmounts = false;
+  await prepare(page, 'day', snapshot);
+  for (const [oldPath, path] of redirects) await test.step(oldPath, async () => {
+    await page.goto(moneyUrl(oldPath));
+    await expect(page).toHaveURL(url => url.hash === `#${path}`);
+    await expect(moneyPage(page)).toBeVisible();
+    if (oldPath.includes(proposalId)) {
+      await expect(page.getByRole('dialog', {name: 'Weekend reserve'})).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+    if (oldPath.includes(statementId)) {
+      await expect(moneyPage(page).getByRole('heading', {name: 'Statement rows'})).toBeVisible();
+    }
+  });
+});
+
+test('OS-L53 Money surfaces render without demonstration scaffolding', async ({page}) => {
+  test.setTimeout(90_000);
+  await prepare(page, 'day', moneyScreenFixture());
+  const screens = [
+    ['money-overview', '/money', 'overview'], ['money-review', reviewPath, 'review'], ['money-log', '/money/log', 'overview'],
+    ...Object.values(moneyScreenGroups).flat(),
+  ];
+  for (const [, path, view] of screens) await test.step(path, async () => {
+    await openMoney(page, path);
+    await expect(moneyPage(page)).toHaveAttribute('data-view', view);
+    await expect(moneyPage(page), path).not.toContainText(scaffolding, {useInnerText: true});
+    for (const dialog of await page.getByRole('dialog').all()) {
+      await expect(dialog, path).not.toContainText(scaffolding, {useInnerText: true});
+    }
+  });
+});
+
+test('OS-L53 Log money opens from Money and Capture, saves, and offers Undo', async ({page}) => {
+  const snapshot = buildMoneyPersona();
+  snapshot.settings.blurAmounts = false;
+  await prepare(page, 'day', snapshot);
+  await openMoney(page, '/money');
+  const dialog = page.getByRole('dialog', {name: 'Log money', exact: true});
+  await logAction(page).click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(url => url.hash === '#/money');
+
+  await page.goto(moneyUrl('/'));
+  await page.getByRole('button', {name: 'Capture', exact: true}).click();
+  await page.getByRole('menu', {name: 'Add'}).getByRole('menuitem', {name: /^(Log money|Spend)$/}).click();
+  await expect(dialog).toBeVisible();
+  const amount = dialog.getByLabel('Amount (₹)', {exact: true});
+  await expect(amount).toHaveAttribute('inputmode', 'decimal');
+  await expect(dialog.locator('input[name="valueOn"]')).toHaveValue('2026-11-28');
+  await expect(dialog.getByRole('button', {name: 'Today', exact: true})).toBeVisible();
+  await expect(dialog.getByRole('button', {name: 'Chai & eating out', exact: true})).toBeVisible();
+  await amount.fill('46.25');
+  await dialog.getByRole('button', {name: /^(Save|Add ₹46\.25 spend)$/}).click();
+  await expect(dialog).toHaveCount(0);
+  const savedEntries = () => page.evaluate(key => {
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? '{}') as {state?: MoneySnapshot};
+    return (saved.state?.entries ?? []).filter(row => row.amountMinor === -4_625);
+  }, demoMoneyStorage);
+  await expect.poll(async () => (await savedEntries()).map(row => row.status)).toEqual(['posted']);
+  await expect.poll(async () => (await savedEntries())[0]?.valueOn).toBe('2026-11-28');
+  await page.getByRole('button', {name: 'Undo', exact: true}).click();
+  await expect.poll(async () => (await savedEntries()).filter(row => row.status === 'posted')).toEqual([]);
+});
+
+test('OS-L53 v8 off uses the legacy forecast, review, and full-page Log routes', async ({page}) => {
+  await prepare(page);
+  await openMoney(page, '/money/forecast', false);
+  await expect(page).toHaveURL(url => url.hash === '#/money/forecast');
+  await expect(moneyPage(page)).toHaveAttribute('data-view', 'forecast');
+  await openMoney(page, '/money/spend/review', false);
+  await expect(page).toHaveURL(url => url.hash === '#/money/spend/review');
+  await expect(moneyPage(page)).toHaveAttribute('data-view', 'review');
+  await openMoney(page, '/money/log', false);
+  await expect(page).toHaveURL(url => url.hash === '#/money/log');
+  await expect(moneyPage(page).getByLabel('Amount (₹)', {exact: true})).toBeVisible();
+  await expect(page.getByRole('dialog', {name: 'Log money', exact: true})).toHaveCount(0);
+});
+
+test('OS-L53 the Money app bar preserves search scope for click and the keyboard shortcut', async ({page}) => {
+  await prepare(page);
+  await openMoney(page, '/money');
+  const search = page.getByRole('dialog', {name: 'Search Money', exact: true});
+  await moneyPage(page).getByRole('button', {name: 'Search', exact: true}).click();
+  await expect(search).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await expect(search).toBeVisible();
+});
+
+async function capture(page: Page, testInfo: TestInfo, screen: string) {
+  await page.evaluate(() => document.fonts.ready);
+  const width = page.viewportSize()?.width ?? 390;
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  const path = testInfo.outputPath(`${screen}.png`);
+  await page.screenshot({path, scale: 'css', animations: 'disabled'});
+  await testInfo.attach(screen, {path, contentType: 'image/png'});
+}
+
+const captureViewports = [{width: 390, height: 844}, {width: 1180, height: 820}];
+const modes = ['day', 'night'] as const;
+
+for (const viewport of captureViewports) for (const mode of modes) {
+  test.describe(`OS-L53 ${viewport.width}×${viewport.height} ${mode}`, () => {
+    test.use({viewport, colorScheme: mode === 'day' ? 'light' : 'dark', reducedMotion: 'reduce'});
+
+    test('answer-first overview and forecast day breakdown', async ({page}, testInfo) => {
+      await prepare(page, mode);
+      await openMoney(page, '/money');
+      await page.getByRole('button', {name: 'Show amounts', exact: true}).click();
+      await expect(page.getByText('Safe to spend', {exact: true}).first()).toBeVisible();
+      await capture(page, testInfo, 'money-overview-chart');
+      await page.getByRole('button', {name: /^cash on /i}).first().click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await capture(page, testInfo, 'money-forecast-day');
+    });
+
+    test('review queue and item sheet', async ({page}, testInfo) => {
+      await prepare(page, mode, moneyScreenFixture());
+      await openMoney(page, reviewPath);
+      const row = page.getByRole('button', {name: /Metro fare/});
+      await expect(row).toHaveCount(1);
+      await capture(page, testInfo, 'money-review');
+      await row.click();
+      const dialog = page.getByRole('dialog', {name: 'Metro fare'});
+      await expect(dialog.getByRole('button', {name: 'Approve', exact: true})).toBeVisible();
+      await expect(dialog.getByRole('button', {name: 'Edit', exact: true})).toBeVisible();
+      await expect(dialog.getByRole('button', {name: 'Reject', exact: true})).toBeVisible();
+      await expect(dialog).toContainText(/safe to spend after this/i);
+      await capture(page, testInfo, 'money-review-sheet');
+    });
+
+    test('Log sheet', async ({page}, testInfo) => {
+      await prepare(page, mode);
+      await openMoney(page, '/money');
+      await logAction(page).click();
+      const dialog = page.getByRole('dialog', {name: 'Log money', exact: true});
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel('Amount (₹)', {exact: true}).fill('46.25');
+      await capture(page, testInfo, 'money-log');
+    });
+
+    for (const [group, screens] of Object.entries(moneyScreenGroups)) {
+      test(`${group} destinations`, async ({page}, testInfo) => {
+        test.setTimeout(90_000);
+        const snapshot = moneyScreenFixture();
+        snapshot.settings.blurAmounts = false;
+        await prepare(page, mode, snapshot);
+        for (const [family, path, view] of screens) await test.step(family, async () => {
+          await openMoney(page, path);
+          await expect(moneyPage(page)).toHaveAttribute('data-view', view);
+          await expect(moneyPage(page).locator('.money-loading')).toHaveCount(0);
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await capture(page, testInfo, family);
+        });
+      });
+    }
+  });
+}

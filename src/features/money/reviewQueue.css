@@ -1,0 +1,96 @@
+.money-review-queue {
+  display: grid;
+  gap: 12px;
+}
+
+.money-review-count {
+  margin: 0;
+  color: var(--v8-secondary);
+  font-size: var(--v8-text-small, .875rem);
+}
+
+.money-review-list {
+  margin: 0;
+  padding: 0;
+  overflow: clip;
+  list-style: none;
+  background: var(--v8-card);
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+}
+
+.money-review-list > li + li {
+  border-block-start: 1px solid var(--v8-border);
+}
+
+.money-review-sheet,
+.money-review-editor {
+  display: grid;
+  gap: 12px;
+}
+
+.money-review-sheet :is(p, ul, blockquote),
+.money-review-editor :is(p, ul, blockquote) {
+  margin: 0;
+}
+
+.money-review-sheet blockquote,
+.money-review-editor blockquote {
+  padding-block: 6px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--v8-border);
+  color: var(--v8-secondary);
+}
+
+.money-review-source,
+.money-review-impact,
+.money-review-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.money-review-source {
+  color: var(--v8-secondary);
+}
+
+.money-review-source :is(.money-number, .money-mask) {
+  margin-inline-start: auto;
+}
+
+.money-review-impact {
+  padding: 12px;
+  border-radius: var(--v8-control-radius);
+  background: var(--v8-hover);
+  font-weight: 650;
+}
+
+.money-review-buttons > button {
+  border-color: var(--v8-control);
+}
+
+.money-review-editor > label {
+  display: grid;
+  gap: 4px;
+}
+
+.money-review-editor :is(input:not([type='checkbox']), select) {
+  box-sizing: border-box;
+  min-block-size: 48px;
+  min-inline-size: 0;
+  inline-size: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--v8-control);
+  border-radius: var(--v8-control-radius);
+  background: var(--v8-card);
+  color: var(--v8-ink);
+  font: inherit;
+}
+
+.money-review-editor fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

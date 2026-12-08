@@ -1,7 +1,9 @@
 import { CalendarDays } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { clearMoneyCaptureDraft, readMoneyCaptureDraft, type MoneyCaptureRoute } from '../../data/money/capture';
+import { isFlagOn } from '../../flags';
 import { Dock } from '../../ui/v7/Dock';
+import { Chip } from '../../ui/v8';
 import { moneyDate } from './format';
 import './transactions.css';
 
@@ -46,10 +48,11 @@ export function MoneyChoice({ selected, className = '', ...props }: ComponentPro
   return <button type="button" className={`money-choice ${className}`} data-v7-state="chip" aria-pressed={selected} {...props}/>;
 }
 
-export function MoneyDateChoices({ label, name, today, value: controlled, defaultValue = '', onChange, min, max, optional = false, required = false, readOnly = false }: {
+export function MoneyDateChoices({ label, name, today, value: controlled, defaultValue = '', onChange, min, max, optional = false, required = false, readOnly = false, v8 = false }: {
   label: string; name: string; today: string; value?: string; defaultValue?: string; onChange?: (value: string) => void;
-  min?: string; max?: string; optional?: boolean; required?: boolean; readOnly?: boolean;
+  min?: string; max?: string; optional?: boolean; required?: boolean; readOnly?: boolean; v8?: boolean;
 }) {
+  const Choice = v8 ? Chip : MoneyChoice;
   const native = useRef<HTMLInputElement>(null), trigger = useRef<HTMLSpanElement>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [fallback, setFallback] = useState(false);
@@ -79,12 +82,12 @@ export function MoneyDateChoices({ label, name, today, value: controlled, defaul
   return <fieldset className="money-date-choices" aria-describedby={error ? feedback : undefined}>
     <legend>{label}{optional && ' (optional)'}</legend>
     {readOnly ? <><span>{moneyDate(value)}</span><input type="hidden" name={name} value={value}/></> : <div className="money-choices">
-      {within(today) && <MoneyChoice selected={value === today} onClick={() => choose(today)}>Today</MoneyChoice>}
-      {within(yesterday) && <MoneyChoice selected={value === yesterday} onClick={() => choose(yesterday)}>Yesterday</MoneyChoice>}
+      {within(today) && <Choice selected={value === today} onClick={() => choose(today)}>Today</Choice>}
+      {within(yesterday) && <Choice selected={value === yesterday} onClick={() => choose(yesterday)}>Yesterday</Choice>}
       <span ref={trigger} className="money-date-trigger">
-        <MoneyChoice selected={custom} aria-label={custom ? `Change ${label.toLowerCase()}, ${moneyDate(value)}` : `Pick ${label.toLowerCase()}`} onClick={pick}>
+        <Choice selected={custom} aria-label={custom ? `Change ${label.toLowerCase()}, ${moneyDate(value)}` : `Pick ${label.toLowerCase()}`} onClick={pick}>
           <CalendarDays size={15} aria-hidden="true"/>{custom ? moneyDate(value) : 'Pick…'}
-        </MoneyChoice>
+        </Choice>
         <input ref={native} tabIndex={fallback ? undefined : -1} aria-hidden={fallback ? undefined : true} aria-label={`${label} picker`}
           className={fallback ? 'v7-field' : 'money-date-native'} type="date" name={name} min={min} max={max} value={value} required={required}
           onInvalid={event => {
@@ -93,7 +96,7 @@ export function MoneyDateChoices({ label, name, today, value: controlled, defaul
             trigger.current?.querySelector('button')?.focus();
           }} onBlur={() => setFallback(false)} onChange={event => { const day = event.target.value; if (day || optional || !required) choose(day, !fallback); }}/>
       </span>
-      {optional && value && <MoneyChoice onClick={() => choose('')}>Clear date</MoneyChoice>}
+      {optional && value && <Choice onClick={() => choose('')}>Clear date</Choice>}
     </div>}
     {error && <p id={feedback} role="alert" className="money-error">{error}</p>}
   </fieldset>;
@@ -116,7 +119,8 @@ export function MoneyTaskAction({ children }: { children: ReactNode }) {
       window.removeEventListener('resize', align);
     };
   }, []);
-  return <Dock inset="edge" className="money-task-action" style={{ bottom: keyboardOffset }}><div>{children}</div></Dock>;
+  const bottom = isFlagOn('v8Look') ? `max(${keyboardOffset}px, var(--dock-safe-area, 0px))` : keyboardOffset;
+  return <Dock inset="edge" className="money-task-action" style={{ bottom }}><div>{children}</div></Dock>;
 }
 
 /** Read while rendering, then consume only after the destination has mounted. */

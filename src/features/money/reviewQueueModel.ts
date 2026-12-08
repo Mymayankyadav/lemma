@@ -1,0 +1,198 @@
+import { purchaseWhatIf, safeToSpend } from '../../../supabase/functions/_shared/money/forecast';
+import type { Entry, MoneyCommand, MoneyProposal, MoneyReceipt, MoneySnapshot, WishlistItem } from '../../data/money/contract';
+import type { InvestmentPlan } from '../../data/money/investment-report';
+import type { MoneyReviewItem } from '../../data/money/review';
+import { makeMoneyCommand, minor } from '../../data/money/value';
+import { moneyViewDate } from './format';
+import { reserveDecision } from './forecastPresentation';
+
+type ReviewRecord = { id: string; version: number };
+export type ReviewQueueItem =
+  | { type: 'proposal'; row: MoneyProposal }
+  | { type: 'investment'; row: InvestmentPlan }
+  | { type: 'suggestion'; row: MoneyReviewItem }
+  | { type: 'entry'; row: Entry }
+  | { type: 'wishlist'; row: WishlistItem };
+
+export function reviewKey(item: ReviewQueueItem) {
+  return `${item.type}:${item.row.id}`;
+}
+
+export function reviewVersionKey(item: ReviewQueueItem) {
+  return `${reviewKey(item)}:${item.row.version}`;
+}
+
+export function mergeReviewQueue(snapshot: MoneySnapshot, suggestions: readonly MoneyReviewItem[], invest: boolean): ReviewQueueItem[] {
+  const uncategorised = new Set(snapshot.categories.filter(category => category.label === 'Uncategorised').map(category => category.id));
+  const suggestedEntries = new Set(suggestions.filter(row => row.kind === 'category_uncertain').map(row => row.refId));
+  const proposals = snapshot.proposals.filter(row => row.status === 'pending');
+  const proposedEntries = new Set(proposals.flatMap(proposalEntryNos));
+  const today = moneyViewDate(snapshot);
+  const items: ReviewQueueItem[] = [
+    ...proposals.map(row => ({ type: 'proposal' as const, row })),
+    ...(invest ? (snapshot.investPlans ?? []).filter(row => row.status === 'proposed').map(row => ({ type: 'investment' as const, row })) : []),
+    ...suggestions.map(row => ({ type: 'suggestion' as const, row })),
+    ...snapshot.entries.filter(row => row.status === 'draft' || (
+      row.status === 'posted' && row.kind === 'expense' && (!row.categoryId || uncategorised.has(row.categoryId)) &&
+      !suggestedEntries.has(row.id) && !proposedEntries.has(Number(reviewObject(row).entryNo))
+    )).map(row => ({ type: 'entry' as const, row })),
+    ...snapshot.wishlist.filter(row => row.status === 'waiting' && row.checkOn <= today).map(row => ({ type: 'wishlist' as const, row })),
+  ];
+  const unique = new Map<string, ReviewQueueItem>();
+  for (const item of items) {
+    const key = reviewKey(item);
+    if ((unique.get(key)?.row.version ?? 0) < item.row.version) unique.set(key, item);
+  }
+  return [...unique.values()];
+}
+
+export type ReviewPatch = Record<string, unknown>;
+export function reviewText(value: unknown) {
+  return typeof value === 'string' ? value : '';
+}
+
+export function reviewObject(value: unknown): ReviewPatch {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as ReviewPatch : {};
+}
+
+export function reviewMinor(value: unknown) {
+  try { return value == null ? null : minor(value); } catch { return null; }
+}
+
+export function proposalEntryNos(proposal: MoneyProposal) {
+  if (proposal.kind !== 'categorise' || !Array.isArray(proposal.patch.items)) return [];
+  return [...new Set(proposal.patch.items.map(row => Number(reviewObject(row).entryNo)).filter(value => Number.isSafeInteger(value) && value > 0))];
+}
+
+export function suggestionPatch(item: MoneyReviewItem, snapshot: MoneySnapshot): ReviewPatch | null {
+  switch (item.kind) {
+    case 'category_uncertain': {
+      const categoryId = reviewText(item.meta.categoryId) || reviewText(item.meta.suggestedCategoryId);
+      return snapshot.categories.some(category => category.id === categoryId) ? { categoryId } : null;
+    }
+    case 'match_uncertain': {
+      const entryId = reviewText(item.meta.entryId) || reviewText(item.meta.targetEntryId);
+      return entryId ? { entryId } : null;
+    }
+    case 'series_confirm': {
+      const cadence = reviewText(reviewObject(item.meta.series ?? item.meta).cadence);
+      return ['weekly', 'monthly', 'yearly'].includes(cadence) ? { cadence } : null;
+    }
+    case 'reconcile_difference': return null;
+    case 'duplicate_suspect': return {};
+  }
+}
+
+export function reviewImpact(snapshot: MoneySnapshot, item: ReviewQueueItem) {
+  const safe = snapshot.safeToSpend;
+  if (safe?.value == null || safe.grade === 'missing' || safe.grade === 'stale') return null;
+  const afterExpense = (amountMinor: number) => purchaseWhatIf({ safeToSpendMinor: safe.value!, amountMinor })?.afterMinor ?? null;
+  if (item.type === 'entry' && item.row.status === 'draft' && item.row.kind === 'expense') return afterExpense(Math.abs(item.row.amountMinor));
+  if (item.type === 'suggestion' && item.row.kind === 'series_confirm') return null;
+  if (item.type !== 'proposal') return safe.value;
+  const { row } = item;
+  const patch = row.patch.patch ? reviewObject(row.patch.patch) : row.patch;
+  const amount = reviewMinor(patch.amountMinor);
+  const reserve = reviewMinor(patch.reserveMinor ?? (patch.kind === 'reserve' ? patch.limitMinor : null));
+  if (reserve != null && reserve >= 0) {
+    const calculation = reserveDecision(snapshot, snapshot.settings.certainty, safe.value);
+    if (calculation) return safeToSpend([calculation.decision.minimumMinor], reserve);
+    if (reserve >= snapshot.settings.reserveMinor) return afterExpense(reserve - snapshot.settings.reserveMinor);
+    if (safe.value > 0) return safeToSpend([safe.value + snapshot.settings.reserveMinor], reserve);
+    return null;
+  }
+  const expense = row.patch.resource === 'money_entries' && amount != null && amount < 0 ||
+    ['expense', 'bill', 'card_due'].includes(reviewText(patch.kind) || row.kind);
+  if (expense && amount !== null) return afterExpense(Math.abs(amount));
+  if (row.kind === 'series_confirm') return null;
+  return safe.value;
+}
+
+type Inverse = (receipt: MoneyReceipt) => MoneyCommand;
+export type ReviewChange = { command: MoneyCommand; inverse?: Inverse; remember?: boolean } | { command?: undefined; remember: true };
+
+function updatedVersion(receipt: MoneyReceipt, command: MoneyCommand) {
+  const version = receipt.changed.find(change => change.resource === command.resource && change.id === command.target.id)?.version;
+  if (!version) throw new Error('Missing updated Money version');
+  return version;
+}
+
+function commandFor(row: ReviewRecord, resource: MoneyCommand['resource'], operation: string, patch: ReviewPatch = {}) {
+  return makeMoneyCommand(resource, operation, patch, row.id, row.version);
+}
+
+export function makeReviewChange(item: ReviewQueueItem, snapshot: MoneySnapshot, decision: 'approve' | 'reject', edits?: ReviewPatch): ReviewChange | null {
+  const approve = decision === 'approve';
+  switch (item.type) {
+    case 'proposal':
+      if (approve && (item.row.snapshotHash !== snapshot.watermark || !(Date.parse(item.row.expiresAt) > Date.now()))) return null;
+      return { command: commandFor(item.row, 'money_proposals', decision, edits) };
+    case 'investment':
+      if (!approve) return { remember: true };
+      if (item.row.watermark !== snapshot.watermark) return null;
+      return { command: commandFor(item.row, 'invest_plans', 'accept') };
+    case 'wishlist': return { command: commandFor(item.row, 'money_wishlist', approve ? 'answer_check' : 'drop', approve ? { answer: 'yes' } : {}) };
+    case 'suggestion': {
+      const row = item.row;
+      if (approve && row.watermark && row.watermark !== snapshot.watermark) return null;
+      const patch = approve ? edits ?? suggestionPatch(row, snapshot) : {};
+      if (!patch) return null;
+      const command = commandFor(row, 'money_review_items', approve ? 'accept' : 'dismiss', patch);
+      return !approve && row.status === 'open' ? { command, inverse: receipt => makeMoneyCommand(command.resource, 'reopen', {}, row.id, updatedVersion(receipt, command)) } : { command };
+    }
+    case 'entry': {
+      const row = item.row;
+      if (!approve || row.status === 'draft') return { remember: true };
+      const categoryId = reviewText(edits?.categoryId);
+      if (!snapshot.categories.some(category => category.id === categoryId)) return null;
+      if (snapshot.mode === 'live' && row.classificationId && row.classificationVersion) {
+        // Address the versioned classification directly so its complete prior splits are journaled.
+        const resource = 'money_classifications' as MoneyCommand['resource'];
+        const [first, ...others] = row.splits;
+        const splits = [{ categoryId, amountMinor: first?.amountMinor ?? -row.amountMinor, noteText: row.noteText }, ...others];
+        const command = makeMoneyCommand(resource, 'classify', { splits }, row.classificationId, row.classificationVersion);
+        return { command, inverse: receipt => {
+          if (!receipt.actionNo) throw new Error('Missing classification journal receipt');
+          return makeMoneyCommand(resource, 'restore', { actionNo: receipt.actionNo }, command.target.id, updatedVersion(receipt, command));
+        } };
+      }
+      const command = commandFor(row, 'money_entries', 'classify', edits);
+      return { command, inverse: receipt => makeMoneyCommand(command.resource, 'classify',
+        row.splits.length ? { splits: row.splits } : { categoryId: row.categoryId }, row.id, updatedVersion(receipt, command)) };
+    }
+  }
+}
+
+export const reviewUndoMs = 5_000;
+
+/** Make an invertible write now, or hold an irreversible write until the Undo window closes. */
+export function runReviewChange<T>({ apply, revert, expired, finished, failed }: {
+  apply: () => T | Promise<T>;
+  revert?: (result: T) => void | Promise<void>;
+  expired?: () => void;
+  finished: (undone: boolean) => void;
+  failed: (undo: boolean) => void;
+}) {
+  let available = true;
+  const deferred = () => Promise.resolve().then(apply);
+  const applying = revert ? deferred() : null;
+  const timer = setTimeout(() => {
+    available = false;
+    expired?.();
+    if (applying) void applying.then(() => finished(false), () => undefined);
+    else void deferred().then(() => finished(false), () => failed(false));
+  }, reviewUndoMs);
+  void applying?.catch(() => {
+    available = false;
+    clearTimeout(timer);
+    failed(false);
+  });
+  return () => {
+    if (!available) return false;
+    available = false;
+    clearTimeout(timer);
+    if (applying && revert) void applying.then(result => Promise.resolve(revert(result)).then(() => finished(true)), () => undefined).catch(() => failed(true));
+    else finished(true);
+    return true;
+  };
+}
