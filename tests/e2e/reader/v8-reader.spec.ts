@@ -3,6 +3,7 @@ import {fakeReaderConnector} from './ask-connector';
 import {readerFixture, readerUrl} from './fixture';
 
 const phrase = 'The total number of turns is the winding number.';
+const compactness = 'A compact set admits a finite subcover.';
 const v8Url = (book: string, section?: string, query = '') => readerUrl(book, section, query).replace('flags=reader,', 'flags=reader,v8Look,');
 const layoutCases = [{name: 'phone', width: 390, height: 844}, {name: 'wide', width: 1180, height: 820}] as const;
 
@@ -34,6 +35,19 @@ async function revealControls(page: Page) {
   if (await reveal.count()) await reveal.click();
 }
 
+async function expectHalfHeightAsk(ask: Locator, reading: Locator, scroll: number) {
+  await expect(ask).toBeVisible();
+  await expect(ask).toHaveAttribute('data-v8-detent', 'half');
+  const viewport = ask.page().viewportSize()!;
+  const sheet = (await ask.boundingBox())!;
+  const reader = (await reading.boundingBox())!;
+  expect(sheet.height).toBeCloseTo(viewport.height * 0.54, 0);
+  expect(sheet.y + sheet.height).toBeCloseTo(viewport.height, 0);
+  expect(sheet.y - reader.y).toBeGreaterThanOrEqual(48);
+  if (viewport.width >= 900) expect(sheet.x + sheet.width).toBeCloseTo(viewport.width, 0);
+  expect(await reading.evaluate(element => element.scrollTop)).toBe(scroll);
+}
+
 for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) test.describe(`OS-L55 ${layout.name} ${mode}`, () => {
   test.use({viewport: {width: layout.width, height: layout.height}, hasTouch: layout.name === 'phone',
     colorScheme: mode === 'day' ? 'light' : 'dark', reducedMotion: 'reduce', serviceWorkers: 'block', deviceScaleFactor: 1});
@@ -48,8 +62,10 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
     try {
       await page.goto(v8Url(fixture.ids.latex, fixture.winding.id));
       const reading = page.locator('.reader-section-scroll');
+      const passage = reading.getByText(phrase, {exact: false}).first();
       await expect(page.locator('.reader-v8')).toBeVisible();
       await expect(page.getByRole('heading', {name: 'The winding number', exact: true})).toBeVisible();
+      await expect(passage).toBeVisible();
       await expect(page.getByRole('radiogroup', {name: 'Reading layer'})).toBeVisible();
       await expect(page.getByRole('navigation', {name: 'Book contents'})).toHaveCount(layout.name === 'wide' ? 1 : 0);
       expect(connector.turns()).toHaveLength(0);
@@ -78,7 +94,6 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await expect(sharing.getByText('Claude is reading with you')).toBeVisible({timeout: 10_000});
       await sharing.getByRole('button', {name: 'Close', exact: true}).click();
 
-      const passage = reading.getByText(phrase, {exact: false}).first();
       await select(passage, phrase);
       const toolbar = page.getByRole('group', {name: 'Selected passage actions'});
       for (const name of ['Ask', 'Explain', 'Highlight', 'Make a card']) await expect(toolbar.getByRole('button', {name, exact: true})).toBeVisible();
@@ -92,9 +107,8 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await capture(page, testInfo, 'reader-selection', layout.name, mode);
       await toolbar.getByRole('button', {name: 'Explain', exact: true}).click();
       const ask = page.getByRole('dialog', {name: 'Ask Claude', exact: true});
-      await expect(ask).toHaveAttribute('data-v8-detent', 'half');
+      await expectHalfHeightAsk(ask, reading, scroll);
       await expect(ask.locator('blockquote')).toHaveText(phrase);
-      expect(await reading.evaluate(element => element.scrollTop)).toBe(scroll);
       expect(connector.turns()).toHaveLength(0);
       await ask.getByRole('button', {name: 'Why is this true?', exact: true}).click();
       expect(connector.turns()).toHaveLength(0);
@@ -134,6 +148,10 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Highlight', exact: true}).click();
       const colours = page.getByRole('dialog', {name: 'Highlight passage'});
       for (const name of ['Yellow', 'Pink', 'Green', 'Blue']) await expect(colours.getByRole('button', {name, exact: true})).toBeVisible();
+      const swatches = await colours.locator('[data-mark-colour]').evaluateAll(elements =>
+        elements.map(element => getComputedStyle(element).backgroundColor));
+      expect(new Set(swatches).size).toBe(4);
+      expect(swatches).not.toContain('rgba(0, 0, 0, 0)');
       await colours.getByRole('button', {name: 'Blue', exact: true}).click();
       await expect(colours).toHaveCount(0);
       await revealControls(page);
@@ -154,10 +172,12 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       for (const [family, sectionId] of [['reader-previous', fixture.cauchy.id], ['reader-next', fixture.example.id]]) {
         await page.goto(v8Url(fixture.ids.latex, sectionId));
         await expect(page.locator('.reader-section-heading h1')).toBeVisible();
+        await expect(reading.locator('.reader-mark-blocks > *').first()).toBeVisible();
         await capture(page, testInfo, family, layout.name, mode);
       }
       await page.goto(v8Url(fixture.ids.pdf, fixture.pdfSection.id, '?layer=original'));
       await expect(page.getByRole('heading', {name: 'Compactness', exact: true})).toBeVisible();
+      await expect(reading.getByText(compactness, {exact: true})).toBeVisible();
       await capture(page, testInfo, 'reader', layout.name, mode);
       await page.getByRole('button', {name: 'Original page', exact: true}).click();
       await expect(page.getByRole('img', {name: 'Original PDF page 2'})).toBeVisible();
@@ -168,7 +188,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
 
   test('Topology captures cover previous/next, Ask, returned answer, Contents, Marks and native PDF Find', async ({page, context}, testInfo) => {
     test.setTimeout(120_000);
-    const quote = 'A compact set admits a finite subcover.';
+    const quote = compactness;
     const fixture = await readerFixture({textbookTools: true, topologySections: true});
     const connector = fakeReaderConnector(fixture.ids.pdf, fixture.pdfSection.id, fixture.pdfSection.id,
       {citationPage: 2, attachments: false, answer: 'Compactness lets us select finitely many sets from any covering family.'});
@@ -181,11 +201,13 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await expect(page.getByRole('heading', {name: 'Compactness', exact: true})).toBeVisible();
       await page.getByRole('link', {name: 'Previous section, Open sets', exact: true}).click();
       await expect(page.getByRole('heading', {name: 'Open sets', exact: true})).toBeVisible();
+      await expect(reading.getByText('A topology specifies which sets are open.', {exact: false})).toBeVisible();
       await capture(page, testInfo, 'reader-topology-previous', layout.name, mode);
       await page.getByRole('link', {name: 'Next section, Compactness', exact: true}).click();
       await expect(page.getByRole('heading', {name: 'Compactness', exact: true})).toBeVisible();
       await page.getByRole('link', {name: 'Next section, Continuity', exact: true}).click();
       await expect(page.getByRole('heading', {name: 'Continuity', exact: true})).toBeVisible();
+      await expect(reading.getByText('Continuous images of compact spaces are compact.', {exact: false})).toBeVisible();
       await capture(page, testInfo, 'reader-topology-next', layout.name, mode);
       await page.getByRole('link', {name: 'Previous section, Compactness', exact: true}).click();
       await expect(page.getByRole('heading', {name: 'Compactness', exact: true})).toBeVisible();
@@ -197,8 +219,10 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await sharing.getByRole('button', {name: 'Close', exact: true}).click();
       const passage = reading.getByText(quote, {exact: false}).first();
       await select(passage, quote);
+      const scroll = await reading.evaluate(element => element.scrollTop);
       await page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Ask', exact: true}).click();
       const ask = page.getByRole('dialog', {name: 'Ask Claude', exact: true});
+      await expectHalfHeightAsk(ask, reading, scroll);
       await ask.getByRole('button', {name: 'Why is this true?', exact: true}).click();
       expect(connector.turns()).toHaveLength(0);
       await capture(page, testInfo, 'reader-topology-ask', layout.name, mode);

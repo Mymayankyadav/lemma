@@ -1,6 +1,6 @@
 ## OS-L55 — Reader tools in the reading workspace
 
-Task: OS-L55 · Agent: codex-C-OS-L55-1
+Task: OS-L55 · Agent: codex-C-OS-L55-2
 
 Built on OS-L50, then merged `origin/main` at its squash commit `6af24b09`
 after PR #2058 landed. The merge took the shipped foundation's versions of
@@ -16,6 +16,13 @@ Contents, Marks and Find use the existing indexed Reader data and commands.
 The wide Original PDF pane and the text pane both drive the collapsing chrome.
 Library and import use the shared v8 components and the existing source flows.
 
+The fast-gate repair reuses the Reader's existing four-colour mark palette,
+expresses its overlay offsets relative to the shared stacking token, and keeps
+hover styling on hover-capable devices. The wide Ask Sheet opens half-height
+against the bottom and inline-end edges, keeping the upper reading area visible.
+The router registers legacy Ask paths at startup and checks Beta at navigation
+time, so the redirects work after the owner turns on Beta in Settings.
+
 Everything is selected by the existing `v8Look` flag. The flag-off Reader,
 Library and import retain their existing components. No dependency, migration,
 MCP endpoint, Reader command contract or flag definition was added.
@@ -25,7 +32,7 @@ MCP endpoint, Reader command contract or flag definition was added.
 | Spec requirement | Implementation | Verification |
 | --- | --- | --- |
 | Selection toolbar | `ask/PassageActions.tsx`: Ask, Explain, Look up, Highlight, Make a card; positioned at the selected range; Shift+F10, ContextMenu and Escape; native-dialog selection supported. Look up uses the existing external-link handler, with an optional OS-L48 opener adapter. | `v8-ask.test.tsx`: five actions, range geometry, keyboard focus and action dispatch; `v8-reader.spec.ts`: fixture selection and toolbar captures. |
-| Ask sheet | `ask/AskSheet.tsx` and `read/ReadingView.tsx`: shared half-detent Sheet, quote, suggestion chips and composer. Opening or choosing a chip only drafts; Send or Open Claude requires a tap. The shared foundation adapts the Sheet to the side at wide widths. Legacy `/ask` and `/ask-reply` reader URLs redirect to the reading context without taking over existing section anchors. | `v8-ask.test.tsx`; `v8-reading-workspace.test.tsx`: preserved DOM/scroll, no dispatch on open/chips, redirect parameters, explicit Send, and a PDF Sheet that remains mounted and tracked while asking; `reading-entry.test.tsx`: real Ask/ask-reply sections with the flag on and off. |
+| Ask sheet | `ask/AskSheet.tsx` and `read/ReadingView.tsx`: shared half-detent Sheet, quote, suggestion chips and composer. The Reader anchors Ask low on the inline-end side at wide widths. Opening or choosing a chip only drafts; Send or Open Claude requires a tap. Legacy `/ask` and `/ask-reply` reader URLs redirect to the reading context without taking over existing section anchors. | `v8-ask.test.tsx` and `v8-reading-workspace.test.tsx`: scroll and dispatch checks. `v8-reader.spec.ts`: both Ask and Explain keep the reading position and expose the upper reading area, with a measured half-height panel at both widths. `reading-entry.test.tsx`: Ask/ask-reply routes with the flag on and off. |
 | Margin answers | `ask/MarginAnswers.tsx`: range restoration including legacy mark anchors, remeasurement on reflow, phone markers and a margin column from 900 px. Reused answers include Written by Claude, source/page chips, Follow up, Save as note and Make a card. Return to the passage and answer reveals the pinned answer and opens its drawer on phone. | `v8-margin.test.tsx`: repeated-quote anchoring after reflow, resolved source citation, all actions and return directly from Ask; existing Ask citation/anchor suites; `v8-reader.spec.ts`: fixture reply and margin captures. |
 | Collapsing chrome and display | `read/useReaderChrome.ts`, `ReaderDisplay.tsx`, `readerV8.css`: collapse after downward reading, reveal after 12 px upward or keyboard navigation, bottom tools, reading-size/font/spacing/margins/theme settings, and segmented layers. Missing layers offer Write with Claude and draft without dispatch. | `v8-reading-workspace.test.tsx`: scroll directions, frozen chrome while asking, display choices, persisted/sanitized settings and missing-layer Send; `v8-reader.spec.ts`: collapse/return and display captures. |
 | Contents | `tools/ReaderContents.tsx`: full hierarchy with filtering, layer minutes and availability, section states and chapter progress. Completion uses the same reading entries as book progress; supplemental references remain visible in the tree. Permanent left pane at 900 px. | `v8-tools.test.tsx`: full tree, state/time data and 100% chapter completion after normal traversal; `v8-reading-workspace.test.tsx`: wide pane; fixture Contents capture at both dimensions. |
@@ -43,15 +50,17 @@ selection, Ask, answer, collapsed chrome, Contents, Marks, Find, display,
 Explained, previous/next section, original PDF, Library, empty Library, Library
 search, import and pending source preparation. Topology has dedicated
 previous/next section, Ask, returned answer, Contents, Marks and native PDF
-Find captures at both sizes and themes. Its Find flow also checks the visible
-transcribed-text result when the native PDF spells the term differently.
+Find captures at both sizes and themes. The reading captures wait for the
+section text, including Compactness, before taking screenshots. The Topology
+Find flow also checks the visible transcribed result when the native PDF
+spells the term differently.
 
 Local Chromium produced 27 captures per v8 viewport and theme, plus five
 flag-off captures. The test report attaches the PNGs for comparison with the
 [v8 reference images](https://github.com/Mymayankyadav/lemma-control/tree/assets-v9/plan/v9/v8-reference/screens)
 and the [Reader review notes](https://github.com/Mymayankyadav/lemma-control/blob/main/plan/v9/reviews/reader.md).
 
-### Tests run
+### Prior post-merge verification
 
 - `npm run contracts:gen`: passed, with no generated changes.
 - `node scripts/ci/lint.mjs`: passed (3,281 files).
@@ -71,6 +80,22 @@ and the [Reader review notes](https://github.com/Mymayankyadav/lemma-control/blo
   and theme, the original Ask flow, and Crash plans.
 - `git diff --check origin/main...HEAD`: passed. All 55 paths match the spec's
   scope.
+
+### Fast-gate continuation verification
+
+- The Chromium `static style rules` test reproduced the reported violations
+  on `f669490c` and passed with the scoped CSS changes. The observed counts
+  match the recorded limits of 124 hex colours, 118 stacking values and 43
+  hover rules.
+- `v8-reader.spec.ts` checks the rendered height and placement for both Ask
+  and Explain, verifies the retained scroll offset, and waits for the actual
+  passage before capturing Compactness. The old wide panel measured 788 px
+  against the half-detent target of about 443 px at 1180×820. All 22 Reader and
+  Library browser cases passed with the CSS changes and produced 113 screenshots.
+- `reading-entry.test.tsx` reproduces both missing redirects with a router
+  initialized before Beta is enabled. Both redirects pass with the fix. The
+  same suite checks the flag-off not-found screen and imported section
+  anchors named `ask` or `ask-reply`.
 
 ### Self-review
 
@@ -92,15 +117,20 @@ browser fixtures now exercise the visible segmented controls, confirm the
 matched Explained passage, and wait for PDF rendering before asserting the
 native text highlight.
 
+The fast-gate continuation's first independent review found the two legacy
+Ask redirects missing after enabling Beta on a running app. The fix registers
+the routes independently of the startup preference and preserves the flag-off
+fallback inside the handler.
+
 ### Notes for Control
 
 - The repository's `pr-gate` runs typecheck, lint, affected unit and Chromium
   coverage, smoke e2e and SQL. The full Chromium suite runs on `main`.
   The PR diff has zero workflow changes.
-- The referenced source-manager/source-reader screens belong to
-  `src/features/project/SourcesPanel.tsx` and `SourceTranscriptionView.tsx`,
-  outside OS-L55's scope. Their existing routes are
-  retained; this PR implements the Reader-owned Library/import/preparation UI.
+- The `source-manager` and `source-reader` targets enter through
+  `src/features/project/v7/SourcesV7.tsx` and render `SourcesPanel.tsx` or
+  `SourceTranscriptionView.tsx`. The review's scope question needs Control to
+  widen OS-L55 or assign the two targets to a Path Sources task.
 - OS-L48's mini-browser PR #2056 is open. The external Look up link works
   independently, and the toolbar has an `onLookUp` adapter for the opener.
 - Direct document URLs must be readable under the browser's cross-origin
