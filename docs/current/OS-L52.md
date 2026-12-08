@@ -1,8 +1,8 @@
 ## OS-L52 — Today: the Lemma bar and Needs you
 
-Task: OS-L52 · Agent: chat-491857#zw61
+Task: OS-L52 · Agent: codex-C-OS-L52-1
 
-Stacked on OS-L50, PR #2058 (`task/OS-L50-v8-foundation`), starting at `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b` and merged forward to `174ddf4fa66a213a2e96aa603bc50abf49098711`.
+Built on OS-L50, PR #2058, from `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b` through `174ddf4fa66a213a2e96aa603bc50abf49098711`. After OS-L50 landed as `6af24b095c8ff04e70d6c8c76bb26e0453a3cc08`, this branch merged `origin/main`, took the published foundation, and kept the Today integration in the shared shell.
 
 ### What changed
 
@@ -33,7 +33,7 @@ Built against: OS-F5 #2053 at `9faa732889405e94c6f681b1eea217e16192b463`; OS-L47
 | Existing Home requests; compatible and owner-only SQL | Twelve data tests exercise actual Supabase request builders, source preferences, old summaries, both offline persistence paths, demo reload/Undo and account-profile separation. `tests/mcp/sql/today-needs-you.mjs` applies the real migration history, compares every existing field in Home/exam/Money/workspace summaries before and after, and runs `supabase/tests/today_needs_you.sql` with two owners, OAuth, both approval-result reading paths, native Stop transport, stopped-session fences and real Money action history. |
 | Loading, cached error with Retry, one first-use action, hidden Life | Two executable state unit tests cover shared skeletons, cached Retry and the single first-use action. The browser suite covers these states and hidden Life. |
 | Flag-off unchanged; requests <= 3 and DOM <= 1,500 | Four live-fixture budget cases exercise flag on/off at phone and desktop sizes without changing thresholds. Existing v7-specific scene fixtures explicitly opt out of `v8Look` and retain their assertions. |
-| Candidate captures | `tests/e2e/v8-today.spec.ts` defines all six required families at 390x844 and 1180x820 in day/night: 24 candidate PNGs under `docs/v7/golden-candidates/v8/`. Approved goldens are untouched. |
+| Candidate captures | `tests/e2e/v8-today.spec.ts` produced 24 candidate PNGs under `docs/v7/golden-candidates/v8/`. They cover `today-after`, `today-connected`, `today-empty`, `today-loading`, `today-error` and `life-today-hidden` at 390×844 and 1180×820, in day and night. |
 
 ### Tests run
 
@@ -66,7 +66,14 @@ Built against: OS-F5 #2053 at `9faa732889405e94c6f681b1eea217e16192b463`; OS-L47
 - Final `node scripts/ci/lint.mjs`: **3,274 files OK**. Whitespace checks passed. `TZ=UTC NODE_OPTIONS=--max-old-space-size=3072 npm run typecheck` passed.
 - Final production pipeline completed in separate commands: `TZ=UTC NODE_OPTIONS=--max-old-space-size=3072 npx vite build` passed, then `TZ=UTC npm run postbuild` passed. PWA artifacts were verified and **55 assets** passed lint, including Day/Night mark contrast. A combined build attempt was interrupted during the environment reset; all its checking/build stages then passed separately on the final code.
 - Playwright discovers 33 new cases, including 24 captures; 94 cases across the new and affected legacy suites.
-- Chromium execution is unavailable: the installed launcher points to a missing binary and the one Playwright installation attempt returned HTTP 403. Browser assertions, request/DOM measurements and PNG generation have not run locally.
+
+### Validation after merging main
+
+- The same 14-file Vitest command passed all 103 tests on the merged branch.
+- `node tests/mcp/sql/today-needs-you.mjs` passed against the full migration history with the repository CI version of the isolated PGlite harness.
+- `TZ=UTC LEMMA_PERF=off npm run e2e -- --config /workspace/.lemma-playwright.config.mts --workers=3 --reporter=list tests/e2e/v8-today.spec.ts` passed all 33 cases using system Chromium. It built the app with flag overrides enabled and verified the 3-request and 1,500-node budgets at both sizes with `v8Look` on and off.
+- Visually compared all 12 phone captures with the six v8 family references in both modes. The captures show the bar above Needs you, the published Today overview, one primary first-use step, shared loading skeletons and cached content under the Retry banner. Reviewed the 12 desktop captures for the same states and ordering.
+- The repository lint passed, and the local scope evaluator reported zero failures and zero warnings, including its protected-path and additive migration checks.
 
 ### Self-review
 
@@ -76,11 +83,9 @@ Round 2: two blockers. Added a native-launch fallback and closed the false-denia
 
 Round 3, final: the fresh reviewer inspected the entire diff at `ead9c283c11c5037f7aa7a32c108753a073fe52a`, ran all 43 tests in the five task-specific suites and the real SQL replay, and checked current Android sources. It reported two B1(1)/B2 findings: the claimed-request Done gap and a wrong-phone launch in the round-2 fallback. The builder removed automatic generic launching when the selected session is unknown, kept the phone handoff, and added regressions for both Open and Watch plus the explicitly labelled local launch. Both exact companion gaps below remain. No fourth review was started, as instructed.
 
+The continuation checked the merged diff against the spec and review rubric. The shell keeps main's keyboard handling alongside the Today search adapter. The feature and migration match the reviewed implementation. The two companion gaps still apply to current Android main.
+
 ### Notes for Control
 
-- Browser captures and their visual comparison remain for an environment with Chromium. No candidate or approved PNG is represented as generated locally.
 - Exact remaining behavior gap: web Deny with Undo cannot cancel an already-claimed Android approval. Android main `ab4a68ead0ebfdf92849cd91dac2d5c2635cc8d4`, `CommandGateway.java:691–714`, checks only local lifetime after claim; `SiteAccessCoordinator.java:335–355` journals the grant before Core accepts its result and retains it for recovery. Existing native Revoke targets an installed origin or an already-known grant, and global Stop cancels unrelated work and cannot be undone. Completing this case requires a companion contract that prevents a chat-origin grant from activating after Core refusal and defines reopening after Undo. No Android file or existing security contract was changed outside Scope. Today instead directs claimed requests to phone Deny and never represents them as denied on the website.
 - Exact remaining behavior gap: installed Android cannot select the requested approval/Drive session through the web bridge. `LifeBridgeFacade.java:50–61,201–218` returns `unsupported` for `browserSessions`; `BrowserEntry.java:44–59` builds a generic local MAIN intent without the selected session/request. Today therefore provides the phone handoff and an explicit local-browser choice instead of silently opening the wrong phone and suppressing instructions. A companion endpoint/bridge that opens the exact enrolled phone and session/request is required to fulfill the direct Open/Watch behavior.
-- The three-review limit is reached and final validation is complete. Remaining: the two native integration gaps above, browser execution/captures, and integration after the base merges. Ready remains held while the stacked base is open. After #2058 merges, fetch and merge `origin/main` (no rebase or force-push), resolve conflicts, rerun the tests and publish. The remaining native findings stay visible for Control.
-
-Waiting for base: #2058
