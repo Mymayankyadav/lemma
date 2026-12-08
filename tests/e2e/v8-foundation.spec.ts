@@ -235,6 +235,20 @@ test('OS-L50 Muted background applies immediately and stays plain after reload',
   await expect.poll(background).toContain('/grounds/');
 });
 
+for (const scene of [
+  {name: 'Calendar Week', route: '/calendar?view=week', ground: 'tidal-almanac', mode: 'day'},
+  {name: 'Close day', route: '/today/close', ground: 'a-settled-roost', mode: 'night'},
+] as const) {
+  test(`OS-L50 ${scene.name} lets Quiet Grounds show around its content`, async ({page}) => {
+    await openV8Area(page, scene.route, scene.mode);
+    await expect(page.locator('html')).toHaveAttribute('data-v8-ground', scene.ground);
+    const artwork = await page.evaluate(() => getComputedStyle(document.body, '::before').backgroundImage);
+    expect(artwork).toContain(`/${scene.ground}/`);
+    await expect(page.locator('#main-content')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expectNoPaperGrid(page);
+  });
+}
+
 test('OS-L50 keeps Quiet Grounds when saved notes leave the main shell', async ({page}) => {
   await openV8Area(page, '/settings?section=data', 'day');
   await page.getByRole('link', {name: 'Open saved notes', exact: true}).click();

@@ -163,3 +163,11 @@ Reviewer checks passed for the production build, generated tokens, lint, all 46 
 The generated palette includes the scoped v8 colours and the lifted picker surface. Dock styles use the shared motion timing, named stacking values and hover media queries. The dock clearance test waits for the down and up scrolls separately before measuring the last control. The Beta helper sets the device preference. Existing v7 fixtures specify their look in their URLs, which keeps hash navigation in the same document and preserves the demo scheduling preference. The large-text audit measures the populated Today action after the fonts load.
 
 The continuation self-review found clipped amounts on narrow Money pages and an incorrect asset path in the standalone consent test. Shared v8 styles keep Forecast's confidence choices and Money row values within their columns, and browser regressions measure the values with the amounts hidden and revealed on Forecast, Bills, Accounts, Entries and Portfolio. The standalone consent case checks its actual Night palette and `span-study` asset.
+
+### Rework validation
+
+The Night Tasks picker and its hovered option pass the existing contrast assertions in `palette-grid.spec.ts`. The Agenda Diagnostics test keeps its scheduler decision across hash navigation. `check-kit.mjs` and the static design audit pass with 124 raw hex colours, 118 stacking values and 43 unguarded hover rules, at the existing limits.
+
+The first self-review for `codex-C-OS-L50-2` found that Focus, the review round and Atlas covered their assigned grounds. Their fullscreen surfaces now let the ground show through. Atlas blends the canvas only while Quiet Grounds are active, with a plain canvas in forced colours. The six day and night checks failed on `99af7838` and passed after the fix. The refreshed candidates show `constant-period`, `counterprint` and `branch-atlas` on those screens. The final capture run verified all twelve 390 × 844 candidates at 2×.
+
+The second self-review found the same opaque page surface on Calendar Week. Close day shared the issue. Both now show their assigned `tidal-almanac` and `a-settled-roost` grounds around their controls. The two Chromium regressions in `v8-foundation.spec.ts` failed on `440bbc7d` and passed after the fix.
