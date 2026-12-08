@@ -3,10 +3,18 @@ import {FLAG_DEFAULTS,resolveFlags,isFlagOn,resolveEffectiveShell,currentEffecti
 import {setShellRoot} from '../../src/app/shellRoot'
 
 describe('feature flags',()=>{
+ it('OS-L50 keeps v8Look off in production, on in Beta, and honors permitted overrides',()=>{
+  expect(FLAG_DEFAULTS.v8Look).toBe(false)
+  expect(resolveFlags({allowOverrides:false,search:'?flags=v8Look',envFlags:'v8Look'}).v8Look).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-v8Look'}).v8Look).toBe(true)
+  expect(resolveFlags({allowOverrides:true,search:'?flags=v8Look'}).v8Look).toBe(true)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-v8Look'}).v8Look).toBe(false)
+  expect(resolveFlags({allowOverrides:true,envFlags:'v8Look',search:'?flags=-v8Look'}).v8Look).toBe(false)
+ })
  it('enables Build features for Beta devices and preserves explicit test overrides',()=>{
   const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,...money,captureMenu:true,oauthConsent:true,reader:true,browserLinks:true,miniBrowser:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
+   .toEqual({...FLAG_DEFAULTS,...money,v8Look:true,captureMenu:true,oauthConsent:true,reader:true,browserLinks:true,miniBrowser:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
   for(const name of Object.keys(money))expect(FLAG_DEFAULTS[name as keyof typeof money],name).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
   expect(FLAG_DEFAULTS.captureMenu).toBe(false)

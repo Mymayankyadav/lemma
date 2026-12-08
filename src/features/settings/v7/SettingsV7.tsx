@@ -11,7 +11,7 @@ import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {setHapticsEnabled} from '../../../ui/v7/haptics';
 import {applyReduceEffects,REDUCE_EFFECTS_ATTR} from '../../../ui/v7/effects';
 import {Link,useLocation,useNavigate,useNavigationType,useSearchParams} from 'react-router';
-import {Bell,CalendarClock,ChevronRight,Copy,Database,Eye,EyeOff,Globe,LogOut,MessageCircle,Palette,RefreshCw,Shapes} from 'lucide-react';
+import {Bell,CalendarClock,ChevronRight,Copy,Database,Eye,EyeOff,Globe,LogOut,MessageCircle,Palette,RefreshCw,Search,Shapes} from 'lucide-react';
 import {useRotateConnectorSecret,useSettings,useSignOut,useSubjects,useUpdateSettings,useUpdateSubject} from '../../../data/hooks';
 import type {Settings,Subject as DataSubject,UiPreferences} from '../../../data/types';
 import {getMode} from '../../../data/mode';
@@ -19,9 +19,12 @@ import {usePlanRelease} from '../../../data/usePlanRelease';
 import {applyAppearance,readAppearance,resolveColourTheme,useSystemNight} from '../../../styles/appearance';
 import {colourThemes,type ColourFamily,type ColourThemeId} from '../../../styles/colourThemes';
 import {setSurfaceBeta,useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
-import {DetailHeader,HubHeader} from '../../../app/v7/PageHeaders';
+import {DetailHeader,HubHeader,openSearch} from '../../../app/v7/PageHeaders';
+import {useDetailBack} from '../../../app/v7/useDetailBack';
 import {chooseForSession,chosenColours,effectiveColours} from '../../../app/v7/subjectColours';
-import {Button,Field,Sheet,Skeleton,Switch} from '../../../ui/v7/components';
+import {Button,Field,Sheet,Skeleton,Switch as LegacySwitch} from '../../../ui/v7/components';
+import {AppBar} from '../../../ui/v8/AppBar';
+import {Switch as V8Switch} from '../../../ui/v8/Controls';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {SubjectMark,subjectClass,subjects as kitSubjects,type Subject} from '../../../ui/v7/Subject';
 import {Emblem} from '../../../ui/v7/Emblem';
@@ -43,7 +46,7 @@ import {isFlagOn} from '../../../flags';
 import {useBrowserPeekAvailable,browserSettingsAvailable} from '../../../platform/browser';
 import {browserLinkLabels,useBrowserLinkPreference} from '../../mini/browserPreferences';
 import {BrowserSettings} from './BrowserSettings';
-import {PAPERS,SKIES,choosePaper,chooseSky,readPaper,readSky,type Paper,type Sky} from '../../../ui/v7/paper';
+import {PAPERS,SKIES,chooseMutedBackground,choosePaper,chooseSky,readMutedBackground,readPaper,readSky,type Paper,type Sky} from '../../../ui/v7/paper';
 // AW3: the app's version and updates, only inside the Android app.
 const LifeIntegrations=retryNamed(()=>import('./LifeIntegrations'),module=>module.default);
 const PhoneAbout=retryNamed(()=>import('./PhoneSettings'),module=>module.PhoneAbout);
@@ -101,8 +104,18 @@ function PaperChoice(){
   <p className="v7-meta">Each theme keeps its own background. Reduce effects hides the pattern.</p>
  </div>;
 }
+
+function MutedBackgroundChoice(){
+ const [muted,setMuted]=useState(readMutedBackground);
+ return <div className="v7-settings-card">
+  <V8Switch label="Muted background" checked={muted} onChange={value=>{chooseMutedBackground(value);setMuted(value);}}/>
+  <p className="v7-meta">Quiet grounds add muted artwork to each page.</p>
+ </div>;
+}
+
 function Appearance({settings}:{settings:Settings}){
  const update=useUpdateSettings(),notify=useToast();
+ const v8=isFlagOn('v8Look'),Switch=v8?V8Switch:LegacySwitch;
  const [mode,setMode]=useState<Mode>(()=>(settings.ui?.mode as Mode|undefined)??readAppearance().mode);
  const [family,setFamily]=useState<ColourFamily>(()=>settings.ui?.family??readAppearance().family??'warm');
  const saving=useRef(false);
@@ -150,6 +163,7 @@ function Appearance({settings}:{settings:Settings}){
   </section>
   <RadioGroup label="Theme" className="v7-theme-cards" value={mode} onChange={value=>{void choose(value);}}
    options={(['auto','day','night'] as const).map(value=>({value,className:'v7-theme-card',disabled:update.isPending,children:<ThemeCard mode={value}/> }))}/>
+  {v8&&<MutedBackgroundChoice/>}
   <div className="v7-settings-card">
    <Switch label="Reduce effects" checked={flag('reduceEffects')} onChange={value=>{void toggle('reduceEffects',value);}}/>
    <p className="v7-meta">No movement, blur or glow.</p>
@@ -158,7 +172,7 @@ function Appearance({settings}:{settings:Settings}){
    <Switch label="Sounds" checked={flag('sounds')} onChange={value=>{void toggle('sounds',value);}}/>
    <p className="v7-meta">A pencil tick when you grade, a page turn when a round ends, a low chime when you close the day.</p>
   </div>
-  {isFlagOn('v7Paper')&&<PaperChoice/>}
+  {!v8&&isFlagOn('v7Paper')&&<PaperChoice/>}
  </div>;
 }
 function SubjectSheet({subject,taken,current,onClose}:{subject:DataSubject;taken:Map<Subject,string>;current:Subject;onClose:()=>void}){
@@ -220,9 +234,9 @@ function Tutor({settings,released}:{settings:Settings;released:boolean}){
   </Group>}
   <WritingAidSettings/>
   <Group title="Math input beta">
-   <li className="v7-set-switch"><Switch label="Draw single symbols" checked={input.recognition}
+   <li className="v7-set-switch"><LegacySwitch label="Draw single symbols" checked={input.recognition}
     onChange={enabled=>{if(!setTutorRecognition(enabled))notify('Could not save math input settings.',{tone:'danger'});}}/></li>
-   <li className="v7-set-switch"><Switch label="Automatic insertion when qualified" checked={input.automatic} disabled={!input.recognition}
+   <li className="v7-set-switch"><LegacySwitch label="Automatic insertion when qualified" checked={input.automatic} disabled={!input.recognition}
     onChange={enabled=>{if(!setTutorAutomatic(enabled))notify('Could not save math input settings.',{tone:'danger'});}}/></li>
    <InfoRow label="Choose a match" hint="Draw one symbol, then tap a match."/>
   </Group>
@@ -267,6 +281,7 @@ function SettingsCard({children}:{children:ReactNode}){return <div className="v7
 export default function SettingsV7(){
  const uiBeta=useSurfaceBeta();
  const [params,setParams]=useSearchParams(),navigate=useNavigate(),settings=useSettings(),subjects=useSubjects(),signOut=useSignOut();
+ const backToSettings=useDetailBack('/settings');
  const tutorReleased=usePlanRelease('tutorThreads');
  const osNavigation=useOsNavigation();
  const lifeEnabled=isFlagOn('life');
@@ -352,8 +367,9 @@ export default function SettingsV7(){
  </main>;
  const title=titleFor(section);
  return <main key={panelKey} id="main-content" className="v7-page v7-settings" aria-label={title} {...panelMotion}>
-  <DetailHeader title={title} back="/settings"/>
-  <h1 ref={heading} tabIndex={-1} className="v7-learn-title">{title}</h1>
+  {isFlagOn('v8Look')
+   ?<AppBar title={title} eyebrow="Settings" headingRef={heading} onBack={backToSettings} actions={[{label:'Search',icon:<Search/>,onClick:openSearch}]}/>
+   :<><DetailHeader title={title} back="/settings"/><h1 ref={heading} tabIndex={-1} className="v7-learn-title">{title}</h1></>}
   {content(section)}
  </main>;
 }

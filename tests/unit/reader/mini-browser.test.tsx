@@ -129,6 +129,28 @@ it('opens only the selected phrase, external references, and DOIs in the dock fr
   expect(bridge.nativePromise).toHaveBeenCalledTimes(3);
 });
 
+it.each([true, false])('preserves the v8 Reader toolbar with the mini browser enabled=%s', async enabled => {
+  window.history.replaceState(null, '', `/lemma/?flags=reader,v8Look,${enabled ? 'miniBrowser' : '-miniBrowser'},-browserLinks`);
+  const bridge = fakeBrowserHost();
+  await render();
+  await selectQuote();
+  const lookup = link('Look up')!;
+  expect(lookup.closest('.reader-v8-selection-toolbar')).toBeTruthy();
+  expect(bridge.nativePromise).not.toHaveBeenCalled();
+  if (enabled) {
+    await click(lookup);
+    expect(bridge.nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {
+      url: 'https://www.google.com/search?q=field+%26+ring', mode: 'dock', from: 'reader',
+    });
+    expect(document.getSelection()!.rangeCount).toBe(0);
+  } else {
+    expect(lookup.href).toBe('https://en.wikipedia.org/w/index.php?search=field+%26+ring');
+    lookup.addEventListener('click', event => event.preventDefault(), {once: true});
+    await click(lookup);
+    expect(bridge.nativePromise).not.toHaveBeenCalled();
+  }
+});
+
 it.each(['flag off', 'web', 'ios'])('preserves old Reader controls and links when the mini browser is unavailable (%s)', async variant => {
   if (variant === 'flag off') window.history.replaceState(null, '', '/lemma/?flags=reader,-miniBrowser,browserLinks');
   const bridge = fakeBrowserHost({platform: variant === 'flag off' ? 'android' : variant});

@@ -4,9 +4,11 @@ import {createRoot,type Root} from 'react-dom/client';
 import {Link,MemoryRouter,useLocation} from 'react-router';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
+import {LifeWorkspaceLink} from '../../../src/features/life/links';
 
-const browser=vi.hoisted(()=>({enabled:true,available:true,open:vi.fn(),toast:vi.fn(),miniEnabled:false,peekAvailable:true,peek:vi.fn()}));
-vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'?browser.enabled:flag==='miniBrowser'&&browser.miniEnabled}));
+const browser=vi.hoisted(()=>({enabled:true,available:true,v8:false,open:vi.fn(),toast:vi.fn(),miniEnabled:false,peekAvailable:true,peek:vi.fn()}));
+vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>
+ flag==='browserLinks'&&browser.enabled||flag==='v8Look'&&browser.v8||flag==='miniBrowser'&&browser.miniEnabled}));
 vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,openBrowser:browser.open}));
 vi.mock('../../../src/features/mini/browser',()=>({miniBrowserAvailable:()=>browser.peekAvailable,openMiniBrowser:browser.peek}));
 vi.mock('../../../src/features/mini/MiniBrowserPrompt',()=>({MiniBrowserPrompt:()=>null}));
@@ -37,7 +39,8 @@ function suppressNavigation(event:Event){
 beforeEach(()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  previousUrl=window.location.href;
- browser.enabled=true;browser.available=true;browser.miniEnabled=false;browser.peekAvailable=true;browser.peek.mockReset().mockResolvedValue('opened');browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
+ browser.enabled=true;browser.available=true;browser.v8=false;browser.miniEnabled=false;browser.peekAvailable=true;
+ browser.peek.mockReset().mockResolvedValue('opened');browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
  host=document.createElement('div');portal=document.createElement('div');document.body.append(host,portal);root=createRoot(host);
  document.addEventListener('click',suppressNavigation);
 });
@@ -203,7 +206,6 @@ describe('OS-L39 workspace browser links',()=>{
  });
 });
 
-
 describe('OS-L48 workspace mini-browser links',()=>{
  beforeEach(()=>{browser.miniEnabled=true;});
  it.each([
@@ -276,5 +278,93 @@ describe('OS-L48 workspace mini-browser links',()=>{
   await click(host.querySelector('a')!);
   await act(async()=>{publishAuth(null);resolve('unsupported');});
   expect(fallback).not.toHaveBeenCalled();expect(browser.toast).not.toHaveBeenCalled();
+ });
+});
+
+describe('OS-L57 Life workspace links', () => {
+ it('shows the canonical host and waits for confirmation before the shell opens the link', async () => {
+  browser.v8 = true;
+  await render(<LifeWorkspaceLink url="https://bücher.de:8443/reading?source=mail#chapter">Open course notes</LifeWorkspaceLink>);
+  const trigger = host.querySelector('[aria-haspopup="dialog"]')!;
+  expect(trigger.querySelector('bdi')?.textContent).toBe('xn--bcher-kva.de:8443');
+  expect(host.querySelector('a[href]')).toBeNull();
+  await click(trigger);
+  const guard = document.querySelector<HTMLDialogElement>('dialog[open]')!;
+  expect(guard.querySelector('h2')?.textContent).toBe('Open external link');
+  expect(guard.querySelector('bdi')?.textContent).toBe('xn--bcher-kva.de:8443');
+  expect(browser.open).not.toHaveBeenCalled();
+  await click(Array.from(guard.querySelectorAll('button')).find(button => button.textContent === 'Open link')!);
+  expect(browser.open).toHaveBeenCalledExactlyOnceWith('https://xn--bcher-kva.de:8443/reading?source=mail#chapter');
+  expect(document.querySelector('dialog[open]')).toBeNull();
+ });
+
+ it('opens a confirmed Life link in the mini browser when both beta flags are on', async () => {
+  browser.v8 = true;
+  browser.miniEnabled = true;
+  const url = 'https://reader.invalid/notes';
+  await render(<LifeWorkspaceLink url={url}>Course notes</LifeWorkspaceLink>, '/life/mail');
+  await click(host.querySelector('[aria-haspopup="dialog"]')!);
+  const guard = document.querySelector<HTMLDialogElement>('dialog[open]')!;
+  expect(guard.querySelector('bdi')?.textContent).toBe('reader.invalid');
+  expect(browser.peek).not.toHaveBeenCalled();
+  await click(Array.from(guard.querySelectorAll('button')).find(button => button.textContent === 'Open link')!);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url, from:'other'});
+  expect(browser.open).not.toHaveBeenCalled();
+  expect(document.querySelector('dialog[open]')).toBeNull();
+ });
+
+ it('cancels confirmation without opening and returns focus to the source', async () => {
+  browser.v8 = true;
+  await render(<LifeWorkspaceLink url="https://reader.invalid/notes">Course notes</LifeWorkspaceLink>);
+  const trigger = host.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!;
+  trigger.focus();
+  await click(trigger);
+  const guard = document.querySelector<HTMLDialogElement>('dialog[open]')!;
+  await click(Array.from(guard.querySelectorAll('button')).find(button => button.textContent === 'Cancel')!);
+  expect(document.querySelector('dialog[open]')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+
+ it.each(['javascript:alert(1)', 'data:text/html,<h1>Unsafe</h1>', '//reader.invalid/', 'https:/reader.invalid',
+  'https://trusted.invalid@reader.invalid/', 'https://@reader.invalid/', 'https://trusted.invalid\\reader.invalid',
+  'https://reader.in\nvalid/', 'https://[reader.invalid'])('renders rejected destination %j as text', async url => {
+  browser.v8 = true;
+  await render(<LifeWorkspaceLink url={url}>Course notes</LifeWorkspaceLink>);
+  expect(host.textContent).toContain('Course notes');
+  expect(host.querySelector('.life-workspace-link')).toBeNull();
+  expect(host.querySelector('a[href]')).toBeNull();
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+
+ it('retains the ordinary external target when the workspace adapter is unavailable', async () => {
+  browser.v8 = true;
+  browser.available = false;
+  const anchors: {href: string; target: string; rel: string; handled: boolean}[] = [];
+  // The harness records whether the shell handled the click before it blocks navigation.
+  function record(event: Event) {
+   const link = event.target;
+   if (link instanceof HTMLAnchorElement) anchors.push({href: link.href, target: link.target, rel: link.rel, handled: handled === true});
+  }
+  document.addEventListener('click', record);
+  try {
+   await render(<LifeWorkspaceLink url="https://reader.invalid/notes">Course notes</LifeWorkspaceLink>);
+   await click(host.querySelector('[aria-haspopup="dialog"]')!);
+   await click(Array.from(document.querySelectorAll('dialog[open] button')).find(button => button.textContent === 'Open link')!);
+   expect(anchors).toEqual([{href: 'https://reader.invalid/notes', target: '_blank', rel: 'noopener noreferrer', handled: false}]);
+   expect(browser.open).not.toHaveBeenCalled();
+  } finally {
+   document.removeEventListener('click', record);
+  }
+ });
+
+ it('preserves direct workspace anchor behavior with the v8 look off', async () => {
+  await render(<LifeWorkspaceLink url="https://reader.invalid/notes">Course notes</LifeWorkspaceLink>);
+  const link = host.querySelector('a[href]')!;
+  expect(link.textContent).toBe('Course notes');
+  expect(link.getAttribute('rel')).toBe('noreferrer');
+  await click(link);
+  expect(document.querySelector('dialog[open]')).toBeNull();
+  expect(browser.open).toHaveBeenCalledExactlyOnceWith('https://reader.invalid/notes');
  });
 });

@@ -14,6 +14,8 @@ import {surfaceBetaEnabled} from './app/surfaceBetaPreference';
  * never honour overrides, so rolling a flag back there is a reviewed PR that changes its default.
  */
 export const FLAG_DEFAULTS = {
+  /** OS-L50: v8 roles, Quiet Grounds, shared components and dock; opt in on Beta testing devices. */
+  v8Look: false,
   /** OS-L29: Reader is available to Beta testing devices as reader surfaces land. */
   reader: false,
   /** OS-L39: workspace links and Search can open the Android browser on Beta testing devices. */
@@ -110,7 +112,7 @@ export const FLAG_DEFAULTS = {
   oauthConsent: false,
 } as const satisfies Record<string, boolean>;
 /** Beta testing devices get features in Build. */
-const betaDefaults = {...FLAG_DEFAULTS, reader:true, browserLinks:true, miniBrowser:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
+const betaDefaults = {...FLAG_DEFAULTS, v8Look:true, reader:true, browserLinks:true, miniBrowser:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 
@@ -175,4 +177,12 @@ export function resolveEffectiveShell(flags: Pick<Record<FlagName, boolean>, 'v6
 
 export function currentEffectiveShell(): EffectiveShell {
   return resolveEffectiveShell(activeFlags());
+}
+
+// OS-L50: consent is a separate HTML entry without AppShell. Load only its visual
+// foundation here; OAuth authorization and policy remain owned by the consent entry.
+if (typeof window !== 'undefined' && /\/oauth\/consent\/?$/.test(window.location.pathname) && isFlagOn('v8Look')) {
+  void import('./styles/v8-consent').then(({setupV8ConsentAppearance}) => {
+    if (isFlagOn('v8Look')) setupV8ConsentAppearance();
+  }).catch(() => {/* The existing consent page remains usable if optional styling cannot load. */});
 }

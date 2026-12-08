@@ -1,7 +1,7 @@
 ## OS-L48 · Mini browser in the workspace
 
-Agent: `chat-445115#7bra`. Continued PR #2056 on
-`task/OS-L48-mini-browser`; no second PR was opened.
+PR #2056 on `task/OS-L48-mini-browser`. Initial implementation by
+`chat-445115#7bra`. Merge continuation by `codex-C-OS-L48-5`.
 
 ### What changed
 
@@ -168,9 +168,13 @@ and native-tap-only context consent. This follows the latest Control note
 allowing A24 and OS-L48 to build in parallel; the Android window and web pin are
 outside this task.
 
-GitHub reports a merge conflict after main advanced. AGENTS.md says agents do
-not update a branch from main for the sake of merging and that a merge conflict
-is not a review blocker. No main merge or force push was performed.
+Order C-OS-L48-5 merged `origin/main` at `a9958887dd29` into the PR branch.
+The v8 shell, Reader selection toolbar, muted background settings and Life
+link confirmation stay in place. With both flags enabled, the Reader toolbar
+opens lookups docked and a confirmed Life link uses the mini browser. The v8
+Reader keeps its Wikipedia lookup when the mini browser is off. No
+PR-specific workflow was present. The repository's `pr-gate` and `full-e2e`
+own the checks.
 
 No self-review finding remains open. No new dependency, migration, protected
 path, native window, Drive capability, or Private mode was added.
