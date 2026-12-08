@@ -24,7 +24,7 @@ function lookupItemName(name: string) {
   const amount = '[+−–-]?\\s*\\d[\\d,]*(?:\\.\\d+)?(?:\\s*(?:lakh|lac|crore|cr|k|l)\\b)?';
   const amountEnd = '(?![\\p{L}\\p{N}.,])';
   const maskedOrBare = '(?:' + hiddenAmount + '|' + amount + ')';
-  const rangeSeparator = '(?:[−–—-]\\s*|(?:(?:up\\s+)?to|through|thru|से)\\s+)';
+  const rangeSeparator = '(?:[−–—-]\\s*|(?:(?:up[\\s-]*)?to|through|thru|से)\\s+)';
   const item = name.split(' · ', 1)[0].normalize('NFKC').replace(/[०-९]/g, digit => String(digit.charCodeAt(0) - 0x0966));
   // Mask complete currency ranges first. Capture and masking can also leave a
   // bare upper amount after the range separator.
@@ -33,7 +33,8 @@ function lookupItemName(name: string) {
     .replace(new RegExp(hiddenAmount + '(?:\\s*(?:lakh|lac|crore|cr|k|l)\\b)?(?:\\s*[−–-]\\s*' + amount + ')?', 'gi'), '')
     .replace(new RegExp('\\b(?:or|for|at|paid|spent|cost)\\s+(?:(?:₹|rs\\.?|inr)\\s*)?' + amount + '(?![\\d.,])', 'gi'), '')
     .replace(new RegExp('(?:₹|\\b(?:rs\\.?|inr))\\s*' + amount + '(?![\\d.,])', 'gi'), '')
-    .replace(new RegExp('(?:^|\\s)' + rangeSeparator + amount + amountEnd, 'giu'), ' ');
+    .replace(new RegExp('(?:^|\\s)' + rangeSeparator + amount + amountEnd, 'giu'), ' ')
+    .replace(new RegExp('(?:^|\\s)[~/]\\s*' + amount + '\\s*$', 'iu'), '');
   return withoutPrices.replace(/\b(?:or|for|at|paid|spent|cost)\s*$/i, '').replace(/\s+/g, ' ').trim();
 }
 
