@@ -15,21 +15,26 @@ async function changed(name: string, args: Record<string, unknown>) {
   if (await securityRpc<boolean>(name, args) !== true) throw new Error('The item has changed.');
 }
 
-/** Open native Browser when available; hand off a known different session. */
+export function canOpenTodayLocalBrowser() {
+  return platformPort.life.supports('browserOpen');
+}
+
+/** Explicitly open this phone's generic Browser, without claiming a session. */
+export async function openTodayLocalBrowser() {
+  if (!canOpenTodayLocalBrowser()) return false;
+  return (await platformPort.life.browserOpen({}).catch(() => ({ok: false}))).ok;
+}
+
+/** Automatic navigation requires evidence that this phone has the session. */
 export async function openTodayBrowser(sessionId: string) {
   const current = todayActionScope();
-  if (!platformPort.life.supports('browserOpen')) return false;
-  if (platformPort.life.supports('browserSessions')) {
-    const result = await platformPort.life.browserSessions();
-    if (!current()) return false;
-    if (result.ok && !result.sessions.some(session => session.id === sessionId && session.state !== 'ended')) return false;
-    // The installed LifeBridgeFacade exposes browserSessions but currently
-    // returns unsupported. Its working browserOpen still opens the native
-    // session surface; enumeration must not disable that navigation path.
-    if (!result.ok && !['unsupported', 'unavailable'].includes(result.error)) return false;
-  }
-  if (!current()) return false;
-  return (await platformPort.life.browserOpen({}).catch(() => ({ok: false}))).ok;
+  if (!canOpenTodayLocalBrowser() || !platformPort.life.supports('browserSessions')) return false;
+  const result = await platformPort.life.browserSessions();
+  // The installed bridge currently returns unsupported here and browserOpen
+  // opens only a generic local Browser. Preserve the phone handoff when the
+  // selected session cannot be verified; another enrolled phone may own it.
+  if (!current() || !result.ok || !result.sessions.some(session => session.id === sessionId && session.state !== 'ended')) return false;
+  return openTodayLocalBrowser();
 }
 
 export async function openTodayApproval(item: TodayApproval) {

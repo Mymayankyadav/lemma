@@ -244,13 +244,18 @@ describe('Today Needs you', () => {
     expect(button('Undo')).toBeUndefined();
   });
 
-  it.each(['Watch', 'Open'])('launches %s when the installed Android bridge cannot enumerate sessions', async action => {
+  it.each(['Watch', 'Open'])('keeps %s on the phone handoff when the installed bridge cannot locate the selected session', async action => {
     fake.native = true;
     fake.browserSessions.mockResolvedValueOnce({ok: false, error: 'unsupported'});
     await mount();
     await click(action, preview()!);
+    expect(fake.browserOpen).not.toHaveBeenCalled();
+    const sheet = host.querySelector('dialog[open]');
+    expect(sheet?.textContent).toContain(action === 'Open'
+      ? 'Open Lemma Browser on the phone running this session' : 'Open Lemma Browser on the phone running this Drive task');
+    await click('Open Browser on this phone', sheet!);
     expect(fake.browserOpen).toHaveBeenCalledExactlyOnceWith({});
-    expect(host.querySelector('dialog[open]')).toBeNull();
+    expect(host.querySelector('dialog[open]')).not.toBeNull();
     if (action === 'Open') expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_open_approval',
       {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
   });

@@ -15,7 +15,8 @@ import {useAmountsRevealed} from '../../money/amountReveal';
 import {useMoneyLocked} from '../../money/appLock';
 import {pendingReadingPosition} from '../../reader/shared/positionCache';
 import {indexSections, type ReaderBook} from '../../reader/shared/readingModel';
-import {denyTodayApproval, markTodayBillPaid, openTodayApproval, openTodayBrowser, stopTodayDrive, todayActionScope} from './todayNeedsYouActions';
+import {canOpenTodayLocalBrowser, denyTodayApproval, markTodayBillPaid, openTodayApproval, openTodayBrowser, openTodayLocalBrowser,
+  stopTodayDrive, todayActionScope} from './todayNeedsYouActions';
 import {buildTodayNeedsYou, todayMailCalendar, todayNeedsYouLimit, type NeedsYouRow, type TodayReading} from './todayNeedsYouModel';
 import './todayNeedsYou.css';
 
@@ -187,6 +188,17 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
     }
   }
 
+  async function openBrowserHere() {
+    if (pending.current.has('local-browser')) return;
+    const current = todayActionScope();
+    pending.current.add('local-browser');
+    try {
+      if (!await openTodayLocalBrowser() && current()) show({message: 'Could not open Lemma Browser on this phone.'});
+    } finally {
+      pending.current.delete('local-browser');
+    }
+  }
+
   function openCalendar(item: Extract<NeedsYouRow, {kind: 'mail'}>['item']) {
     const draft = todayMailCalendar(item, zone);
     if (draft) void navigate(draft.to, {state: draft.state});
@@ -258,6 +270,8 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
         <p>{handoff.deny ? 'Deny the pending request in Lemma Browser on the phone running this session.' : handoff.kind === 'approval'
           ? 'Open Lemma Browser on the phone running this session to review the pending request.'
           : 'Open Lemma Browser on the phone running this Drive task to watch it.'}</p>
+        {canOpenTodayLocalBrowser() && <button className="v8-control v8-action-button" type="button"
+          onClick={() => void openBrowserHere()}>Open Browser on this phone</button>}
       </div>}
     </Sheet>
   </>;
