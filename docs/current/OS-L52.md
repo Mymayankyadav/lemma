@@ -71,8 +71,11 @@ Built against: OS-F5 #2053 at `9faa732889405e94c6f681b1eea217e16192b463`; OS-L47
 
 - The same 14-file Vitest command passed all 103 tests on the merged branch.
 - `node tests/mcp/sql/today-needs-you.mjs` passed against the full migration history with the repository CI version of the isolated PGlite harness.
+- `node tests/mcp/sql/life-today.mjs` passed with the same harness, including the civil-date and workspace-boot regressions.
 - `TZ=UTC LEMMA_PERF=off npm run e2e -- --config /workspace/.lemma-playwright.config.mts --workers=3 --reporter=list tests/e2e/v8-today.spec.ts` passed all 33 cases using system Chromium. It built the app with flag overrides enabled and verified the 3-request and 1,500-node budgets at both sizes with `v8Look` on and off.
 - Visually compared all 12 phone captures with the six v8 family references in both modes. The captures show the bar above Needs you, the published Today overview, one primary first-use step, shared loading skeletons and cached content under the Retry banner. Reviewed the 12 desktop captures for the same states and ordering.
+- The four v7 Today capture cases in `tests/e2e/v7-screens.spec.ts` passed on this branch and main. All 12 PNG frames matched byte for byte. The Life Today civil-date case passed on a single-worker rerun.
+- A production Vite build with the default flag configuration passed PWA validation and all 55 asset checks.
 - The repository lint passed, and the local scope evaluator reported zero failures and zero warnings, including its protected-path and additive migration checks.
 
 ### Self-review
