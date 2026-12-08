@@ -1,6 +1,6 @@
 ## OS-F6 — Money: one review sheet, an answer-first overview, a fast Log sheet and dense Entries
 
-Task: OS-F6 · Agent: chat-313383#7ous
+Task: OS-F6 · Agent: codex-C-OS-F6-1
 
 PR: https://github.com/Mymayankyadav/lemma/pull/2059 · Branch: `task/OS-F6-money`
 
@@ -15,20 +15,20 @@ All product changes use `v8Look` (default off, enabled by Beta testing in OS-L50
 
 - Stacked start: OS-L50 #2058, `task/OS-L50-v8-foundation`, initial `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b`.
 - Normal two-parent foundation update: merge `63aa8caa880f3ff174440241afbfa06b677744ae`, containing OS-L50 `174ddf4fa66a213a2e96aa603bc50abf49098711`.
+- OS-L50 merged into `main` at `6af24b095c8ff04e70d6c8c76bb26e0453a3cc08`. The published two-parent merge `a177519bcfa19b6c64136754322b8cf9afb8f09b` incorporates it and matches the locally tested tree.
 - OS-F5 #2053 / OS-L44: `9faa732889405e94c6f681b1eea217e16192b463` (no Money parser yet). Entries retains the existing text behavior with one tested optional parser adapter, as the spec directs.
 - OS-L48 #2056: `f5bae8e3bb9b1722b1653a4bd2f1411f62d8176a` (claim only). Check price has four documented insertion slots; no placeholder executable action was added.
 
-### Verification
+### Post-merge verification
 
 - `npm run contracts:gen`: passed; generated files unchanged.
-- `npm run typecheck`: passed.
-- `npm run build`: passed, including PWA release artifact and asset lint checks.
-- `npx vitest run tests/unit/money tests/unit/v7/n302-capture-menu.test.tsx tests/unit/v7/os-l53-capture-menu.test.tsx tests/unit/v7/search-privacy.test.tsx`: **48 files, 383 tests passed** after the round-three corrections.
-- `node scripts/ci/lint.mjs`: **3,300 files passed**.
-- `PGLITE_MODULE=<scratch PGlite module> node tests/mcp/money-ledger.mjs`: passed, including full classification Undo restoration and edited replacement preservation of split notes/tags.
-- `PGLITE_MODULE=<scratch PGlite module> node tests/mcp/money-interactions.mjs`: passed, including the real proposal conflict guard, one-effect idempotency, and final approval failure retaining the pending replacement.
-- Chromium: **185 distinct cases verified**, including **134 flag-off cases and 51 v8 cases**. The full eight-suite run passed 181 cases and found four overly strict label locators in the new live-editor captures; all four passed after switching to their accessible role/name. The final rebuilt application then passed all **10 affected review/editor/journal cases** after preserving the foundation checkbox layout. The browser evidence includes **200 distinct Money captures** at 390×844 and 1180×820, in day and night.
-- The standard Chromium download failed with HTTP 403. A separate scratch-only Chromium 158 executable runs Playwright successfully. No repository dependency or test assertion was changed to accommodate it. Synthetic native fixtures render Kite without sending a payment/order command.
+- `npm run typecheck` and `VITE_ALLOW_FLAG_OVERRIDES=1 VITE_FLAGS=-v6Shell,-v7Shell npm run build` passed, including the PWA artifact and asset checks.
+- `npm test -- --maxWorkers=2` passed **423 tests in 53 files**. The selection covered `tests/unit/money`, the Capture and search privacy tests, the flags test, and the shared v8 ListRow, Sheet, Snackbar and shell tests.
+- `node scripts/ci/lint.mjs` passed across **3,301 files**.
+- `node tests/mcp/money-ledger.mjs` passed with scratch PGlite, including full classification Undo and replacement split notes and tags.
+- `node tests/mcp/money-interactions.mjs` passed with scratch PGlite, including proposal version conflicts, idempotency, and preserving a pending replacement when approval fails.
+- `npm run e2e -- tests/e2e/money tests/e2e/os-f6` verified **193 cases across 10 suites** on the production build with the workspace Chromium 156 executable. The parallel run passed 174 cases. The 19 cases that timed out passed with one worker using the same build and test limits. Playwright produced **200 distinct OS-F6 captures**, at 390×844 and 1180×820 in day and night.
+- Android device tests not runnable here (no KVM). The Kite and journal browser suites exercise the native bridge with synthetic fixtures.
 
 ### Independent self-review
 
@@ -44,10 +44,10 @@ The final-round implementation is in `4a7206fee340f4c7c8610ceaf6301a90e9d73ae2`.
 
 The live journal now shares the existing Money outbox's owner deletion boundary and non-extractable encryption key. Account changes clear decoded state and timers. Offline Log captures only enter the automatic outbox after Undo expires. Split writes use the authoritative classification version and inverse; live categorisation edits preserve recorded/proposed notes and tags, check owner/version/watermark, and retain a replacement for fresh review if its source changes while it is created. Regression coverage is in `os-f6-entry-edit-preservation`, `os-f6-categorisation-proposal`, `os-f6-pending-changes`, `os-l53-review`, `os-l54-commitments`, `os-l54-verdicts` and `os-f6-live-journal`.
 
-### Status
+The continuation checked the merged diff against both member specs and `REVIEW.md`. The 25 conflicted foundation files took the versions from `main`. The obsolete `v8-tokens.css` was removed because the merged foundation supplies its roles and tokens in `v8-roles.css`. The local scope check passed on all 81 changed paths.
 
-Both members have been built in this one PR, all three independent review rounds are complete, and final production/browser validation has finished. **Exact open Done gaps / Notes for Control:** terminal decisions and bills are durably accepted locally, then written after their five-second Undo expiry. The current APIs have no inverse that can satisfy both an immediate server write and exact Undo. Source-pending bank facts also cannot be posted/discarded by the available commands, so Approve is disabled and Later does not claim rejection. These limitations require a Control decision or backend work outside the task scope; no unsupported command, hidden double debit or out-of-scope backend change is used. The stacked base remains unmerged at the latest check (OS-L50 head `440bbc7df4be5814133e3f58526cdc52b57ed70a`), so the PR has no `ready` label or Ready comment.
+### Notes for Control
 
-Continuation after #2058 merges: fetch main, merge `origin/main` into this branch without rebase or force-push, resolve any conflicts, rerun the required checks, push, then post Ready in the Builder format. Both members and the three-round review history stay in this PR.
-
-Waiting for base: #2058
+- Terminal proposal decisions and bill actions are saved on the device immediately. The original versioned command reaches the server after the five-second Undo window. Immediate server writes with exact Undo require inverse commands outside this task's scope.
+- Source-pending bank facts are reviewable with Approve disabled and Later available. Posting or discarding these facts requires an API command outside this task's scope.
+- `.github/` matches `main`. The repository's `pr-gate` runs the affected unit and Chromium checks, and its SQL job discovers both Money suites through `tests/mcp/sql/money.mjs`. Main CI runs the full browser suite.
