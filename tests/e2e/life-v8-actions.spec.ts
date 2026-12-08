@@ -221,9 +221,11 @@ test('unconfirmed Done survives a Life tab change, retries the same operation an
   await expect(page.getByRole('button', {name: 'Retry confirmation', exact: true})).toBeVisible();
   await page.getByRole('navigation', {name: 'Life pages', exact: true}).getByRole('link', {name: 'Web', exact: true}).click();
   await page.getByRole('button', {name: 'Retry confirmation', exact: true}).click();
+  const undo = page.getByRole('button', {name: 'Undo confirmed change', exact: true});
+  await expect(undo).toBeVisible();
   expect(writes).toHaveLength(2);
   expect(writes[1]).toEqual(writes[0]);
-  await page.getByRole('button', {name: 'Undo confirmed change', exact: true}).click();
+  await undo.click();
   await page.getByRole('navigation', {name: 'Life pages', exact: true}).getByRole('link', {name: 'Mail', exact: true}).click();
   await expect(lifeRow(page, 'Topology seminar')).toBeVisible();
 });

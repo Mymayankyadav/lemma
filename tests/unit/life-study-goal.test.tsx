@@ -73,6 +73,8 @@ describe('Life weekly study goals', () => {
       window: {start: '2026-12-07T00:00:00.000Z', end: '2026-12-14T00:00:00.000Z'}}}/>);
     expect((html.match(/data-extreme="Highest"/g) ?? [])).toHaveLength(2);
     expect((html.match(/data-extreme="Lowest"/g) ?? [])).toHaveLength(1);
+    expect(html).toContain('<small>High</small>');
+    expect(html).toContain('<small>Low</small>');
     expect((html.match(/class="life-week-chart-goal"/g) ?? [])).toHaveLength(2);
     expect(html).toContain('block-size:50%');
     expect(html).toContain('aria-label="No data"');

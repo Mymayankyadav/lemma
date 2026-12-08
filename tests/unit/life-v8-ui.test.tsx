@@ -8,7 +8,6 @@ import {nextLifeSnooze} from '../../src/data/life/rowActions';
 import {getMoneyApi} from '../../src/data/money/api';
 import {getStudyApi, setStudyApiForTests} from '../../src/data/study';
 import {emptyStudyApi} from '../../src/data/study/contract';
-import {createDemoStudyApi} from '../../src/data/study/demo';
 import {lifeSnoozeOptions} from '../../src/features/life/LifeActionSheets';
 import Mail from '../../src/features/life/Mail';
 import LifeActivity from '../../src/features/life/Page';
@@ -204,7 +203,6 @@ describe('v8 Life mail actions', () => {
   });
 
   it('opens the same menu by long press and keyboard and makes a real calendar block with Undo', async () => {
-    setStudyApiForTests(createDemoStudyApi());
     await renderMail();
     const title = 'Algebraic topology seminar';
     const target = row(title)!.querySelector<HTMLButtonElement>('.v8-list-main')!;
@@ -219,12 +217,16 @@ describe('v8 Life mail actions', () => {
     const date = sheet.querySelector<HTMLInputElement>('input[type="date"]')!.value;
     const range = {start: date + 'T00:00:00Z', end: '2026-12-10T00:00:00Z'};
     expect(dayKey(new Date(range.start), 'UTC')).toBe(date);
+    const api = getStudyApi();
+    await act(async () => {
+      expect((await api.listCalendarBlocks(range)).some(block => block.title === title)).toBe(false);
+    });
     await click(button(sheet, 'Add to calendar'));
     expect(dialog('Add to calendar')).toBeUndefined();
     expect(host.querySelector('.v8-snackbar')?.textContent).toContain('Added to calendar');
-    expect((await getStudyApi().listCalendarBlocks(range)).some(block => block.title === title)).toBe(true);
+    expect((await api.listCalendarBlocks(range)).some(block => block.title === title)).toBe(true);
     await click(button(host, 'Undo'));
-    expect((await getStudyApi().listCalendarBlocks(range)).some(block => block.title === title)).toBe(false);
+    expect((await api.listCalendarBlocks(range)).some(block => block.title === title)).toBe(false);
     await act(async () => {
       target.focus();
       target.dispatchEvent(new KeyboardEvent('keydown', {key: 'F10', shiftKey: true, bubbles: true, cancelable: true}));

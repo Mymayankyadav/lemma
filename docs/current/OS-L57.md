@@ -2,10 +2,10 @@
 
 Task: OS-L57 · Agent: codex-C-OS-L57-3
 
-PR #2064 originally stacked on OS-L50, PR #2058. The continuation merged the
-landed foundation squash commit `6af24b095c8ff04e70d6c8c76bb26e0453a3cc08`
-from `origin/main`. The only conflict was the OS-L50 handoff note, resolved to
-the landed copy. The PR diff is confined to the OS-L57 scope.
+PR #2064 was implemented by `chat-739281#q8mz` on the OS-L50 stack. The
+builders merged `main` after OS-L50 #2058 landed at `6af24b095c8f` and
+resolved the single foundation conflict by taking the merged OS-L50 note.
+The continuation integrates the other builder's changes from `f6efdaa4`.
 All new screen behavior is behind OS-L50's default-off `v8Look` flag. The
 existing flag-off Life, Mail, Memory, Web, Progress and weekly paths remain.
 
@@ -160,11 +160,13 @@ Playwright discovers 148 new checks: 16 behavior/state cases and 132 captures
 the web-result menu and collection picker, saved Calendar details, unconfirmed
 and recovered writes, and seeded current study goals on Progress/Weekly.
 
-The first builder's environment could only discover the browser cases. This
-continuation uses the installed Chromium through the workspace's Playwright
-config. Each capture includes the reference link for the independent reviewer.
+The continuation ran the browser checks and capture matrix with the system
+Chromium and the workspace Playwright launcher configuration. The capture
+check includes the native daily-table disclosure when measuring the final
+control on Life Progress. Reviewers can use the reference links attached to
+the captures for the design comparison.
 
-## Verification record
+## Pre-merge verification record
 
 - Dependency installation passed without adding a package or changing the lockfile.
 - `TZ=UTC npm run typecheck` passed on the final task implementation.
@@ -203,8 +205,8 @@ config. Each capture includes the reference link for the independent reviewer.
   Today and Life sync cases. The unchanged `life_09_collections.sql` assertions
   passed in a fully migrated PGlite fallback. The legacy `life-data.mjs` wrapper
   cannot run because Docker is not installed (`spawnSync docker ENOENT`).
-- The original environment discovered the Chromium cases without executing
-  them. The continuation runs Chromium as described in the verification below.
+- The original builder verified browser discovery. The merged-branch browser
+  results are recorded below.
 - `node scripts/v7/check-kit.mjs` passes after foundation integration. The earlier
   inherited raw-colour failure was resolved by OS-L50's generated-token changes.
 
@@ -228,16 +230,42 @@ were fixed by the builder with regressions: authoritative Gmail uncertainty;
 delayed-success Undo; terminal recovery release; unknown category access;
 review-queue totals and independent windows; and collection search before paging.
 The full-window Undo tests include Keep, Dismiss, edited Keep and early Undo.
-No reported finding remains open. Stopped at three rounds; these corrections
-were tested and were not sent through a fourth self-review.
-The landed foundation includes the token, consent and Quiet Grounds follow-ups.
+The original builder finished the three implementation rounds and tested the
+last corrections. The `codex-C-OS-L57-1` post-merge reviewer read the complete scoped diff
+and checked its OS-L50 integration. The reviewer found a browser assertion that
+could run ahead of the confirmation RPC. The test now waits for the confirmed
+Undo control before comparing the intercepted request and retry payloads. The
+Calendar/Undo unit case also waits for the real Calendar adapter and verifies
+the block is absent before saving.
 
-The first continuation review found three blockers. The new regressions cover
-a wake boundary crossed between server reads, Task creation Undo after another
-device's edit, and Life-only resources exposed by Study and OAuth exports.
-All three reproduced before the fixes.
+The first `codex-C-OS-L57-3` continuation review found three blockers. The
+regressions cover a wake boundary crossed between server reads, Task creation
+Undo after another device's edit, and Life-only resources exposed by Study and
+OAuth exports. All three reproduced before the fixes.
+
+## Post-merge verification
+
+The previous builder recorded these results before the final continuation fixes.
+
+- The scoped integration run passed 809 tests across 27 files. The Calendar
+  and study-goal rerun passed all 33 tests on `8c62dc63`. Progress and Weekly
+  use compact High and Low labels so the status fits inside each chart column
+  at 390 px.
+- The Life Snooze and Life Today tests passed against the migration history in
+  PGlite. The Life data, access, OAuth consent and embedding suites passed on
+  disposable PostgreSQL containers. The Life MCP gateway passed all 98 Node
+  tests, followed by the PostgreSQL fixtures and concurrent Lookup checks.
+- The four Life Playwright specs passed 162 distinct checks after the Progress
+  dock-check fix and targeted rerun. This covers 16 interaction and state cases,
+  14 existing Life and Today cases, and 132 captures. The final build reran all
+  eight Progress and Weekly captures and the lost-confirmation recovery case.
+  The OS-L50 foundation suite passed 21 dock, accessibility and flag-off checks.
+- Typecheck, lint, contract generation, kit and token checks, the Playwright
+  build with PWA validation, and the 55-asset lint passed. The scope and
+  additive-migration checks passed against the merged `main`.
 
 ## Completion
 
-OS-L50 is merged into the existing PR branch. Continuation verification is
-recorded below.
+Life opens links through the workspace link handler. OS-L48 #2056 owns the
+`miniBrowser` flag and the mini-browser surface. On the current base the handler
+uses its existing fallback.

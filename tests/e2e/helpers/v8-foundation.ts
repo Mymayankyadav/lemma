@@ -102,7 +102,7 @@ export async function expectNoPaperGrid(page: Page) {
 
 /** Scroll to the real end of the page, then compare the last control with visible chrome. */
 export async function expectDockClearance(page: Page, hasDock = true) {
-  const last = page.locator('#main-content').locator('a:visible,button:visible,input:visible,select:visible,textarea:visible,summary:visible').last();
+  const last = page.locator('#main-content').locator('a:visible,button:visible,input:visible,select:visible,summary:visible,textarea:visible').last();
   await expect(last).toBeVisible();
   await last.scrollIntoViewIfNeeded();
   await page.evaluate(async () => {
