@@ -58,6 +58,31 @@ test('OS-F5 flag off retains the existing search sheet',async({page})=>{
  await expect(page.getByRole('group',{name:'Search scopes'})).toHaveCount(0);
 });
 
+test('OS-F5 phone expanded groups scroll inside the bar and keep the footer reachable',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.addInitScript(()=>{
+  const pins=Array.from({length:20},(_,n)=>({id:'scroll-fixture-'+n,group:'Lemma',title:'Pinned scroll fixture '+n,
+   score:.7,remember:true,action:{type:'navigate',to:'/settings?section=privacy'}}));
+  localStorage.setItem('lemma.v7.search-history:v2:["demo","default"]',JSON.stringify({recents:[],pins,openCounts:{}}));
+ });
+ await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,universalSearch#/');
+ await expect(page.getByRole('main')).toBeVisible();
+ await page.keyboard.press('Control+k');
+ const bar=page.getByRole('dialog',{name:'Lemma bar'}),pane=bar.locator('.lemma-bar-results');
+ await bar.getByRole('button',{name:'Show all 20',exact:true}).click();
+ await expect(bar.getByRole('option')).toHaveCount(20);
+ const geometry=await pane.evaluate(node=>({height:node.clientHeight,content:node.scrollHeight}));
+ expect(geometry.height).toBeGreaterThan(0);
+ expect(geometry.height).toBeLessThan(844);
+ expect(geometry.content).toBeGreaterThan(geometry.height);
+ await expect(bar.locator('.lemma-bar-footer')).toBeInViewport();
+ await pane.hover();
+ await page.mouse.wheel(0,3000);
+ await expect.poll(()=>pane.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
+ await expect(bar.getByRole('option').last()).toBeInViewport();
+ await expect(bar.locator('.lemma-bar-footer')).toBeInViewport();
+});
+
 test('OS-F5 Spend search uses Money answers and command Undo is outside the closed modal',async({page})=>{
  await page.setViewportSize({width:390,height:844});
  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,money,universalSearch#/money/spend');

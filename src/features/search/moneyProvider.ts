@@ -130,16 +130,18 @@ export function moneyProvider(query: string, access: MoneySearchAccess | undefin
   const snapshot = access.snapshot;
   const hidden = access.hidden ?? snapshot?.settings.blurAmounts ?? true;
   const options = { invest: !!access.invest, supplies: !!access.supplies, chat: !!access.chat };
-  const maskedSnapshot = snapshot && hidden !== snapshot.settings.blurAmounts
-    ? { ...snapshot, settings: { ...snapshot.settings, blurAmounts: hidden } } : snapshot;
-  const items = moneySearchItems(maskedSnapshot, hidden ? '' : query, options);
+  // Match the local source text before masking. Hiding a label must never change
+  // whether its query is private; only the returned display rows are masked.
+  const searchableSnapshot = snapshot?.settings.blurAmounts
+    ? { ...snapshot, settings: { ...snapshot.settings, blurAmounts: false } } : snapshot;
+  const items = moneySearchItems(searchableSnapshot, query, options);
   if (snapshot) {
     const add = (id: string, title: string, to: string, parent: string): SearchItem =>
-      ({id: `money:${id}`, group: 'Money', title: safeLabel(title, hidden), to, parent});
+      ({id: `money:${id}`, group: 'Money', title, to, parent});
     items.push(...snapshot.envelopes.map(row => add(`budget:${row.id}`, row.label, '/money/budgets', 'Budget')),
       ...snapshot.obligations.filter(row => row.status === 'scheduled' && row.kind !== 'income')
-        .map(row => add(`bill:${row.id}`, row.label, '/money/bills', `${amountLabel(row.amountMinor, hidden)} · Bill`)),
-      ...snapshot.wishlist.filter(row => row.status !== 'dropped').map(row => add(`wishlist:${row.id}`, row.title, '/money/wishlist', `${amountLabel(row.amountMinor, hidden)} · Wishlist`)),
+        .map(row => add(`bill:${row.id}`, row.label, '/money/bills', `${amountLabel(row.amountMinor, false)} · Bill`)),
+      ...snapshot.wishlist.filter(row => row.status !== 'dropped').map(row => add(`wishlist:${row.id}`, row.title, '/money/wishlist', `${amountLabel(row.amountMinor, false)} · Wishlist`)),
       ...(snapshot.payees ?? []).map(row => add(`payee:${row.id}`, row.label, '/money/spend', 'Saved payee')));
   }
   const matches = query.length < 2 ? [] : items.flatMap(item => {
@@ -151,8 +153,8 @@ export function moneyProvider(query: string, access: MoneySearchAccess | undefin
   const matchesAmount = queriedAmount !== null && snapshot?.entries.some(entry =>
     entry.kind !== 'opening' && Math.abs(entry.amountMinor) === Math.abs(queriedAmount));
   const privateMatch = matches.some(item => item.id.split(':').length > 2) || !!matchesAmount;
-  const localRows = matches.map(item => moneyRow(item.id.slice('money:'.length), item.title, item.to, {
-    subtitle: item.parent, score: fold(item.title) === fold(query) ? .86 : .65,
+  const localRows = matches.map(item => moneyRow(item.id.slice('money:'.length), safeLabel(item.title, hidden), item.to, {
+    subtitle: item.parent ? safeLabel(item.parent, hidden) : undefined, score: fold(item.title) === fold(query) ? .86 : .65,
   }));
   if (!snapshot || !privateMoney) return { rows: localRows, privateMatch };
   const today = localWallParts(snapshot.asOf, snapshot.settings.timeZone).day;

@@ -92,7 +92,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  }
  function chooseScope(next:SearchScope){
   // Clearing a prefixed chip must also clear the textual prefix, so it truly returns to All.
-  if(intent.scope!==scope)updateQuery(intent.query);
+  if(intent.prefix)updateQuery(intent.query);
   setScope(next);setActiveId(null);setExpanded(new Set());setError('');
  }
  function pin(row:SearchRow){

@@ -26,7 +26,8 @@ describe('Lemma bar intent', () => {
     expect(parseSearchIntent('/log ₹250 lunch')).toMatchObject({ kind: 'command', privateMoney: true });
   });
   it('reserves financial wording or a Money scope for the device even when unrecognised', () => {
-    for (const input of ['spent on food in November', 'How much can I afford', 'PAYMENT', 'what bills are due?', '₹30 pizza', '@web next bills']) {
+    for (const input of ['spent on food in November', 'How much can I afford', 'PAYMENT', 'what bills are due?', '₹30 pizza', '@web next bills',
+      'Office reimbursement 125 /-', '125 /-']) {
       expect(parseSearchIntent(input).privateMoney, input).toBe(true);
     }
     expect(parseSearchIntent('an unknown request', 'money')).toMatchObject({ kind: 'money', privateMoney: true });

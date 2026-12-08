@@ -40,6 +40,16 @@ beforeEach(()=>{
 afterEach(async()=>{await act(async()=>root.unmount());client.clear();host.remove();publishAuth(null);vi.useRealTimers();vi.restoreAllMocks();});
 
 describe('OS-L44 mounted Lemma bar',()=>{
+ it('replaces a typed All prefix when another scope chip is selected',async()=>{
+  await render('@all orchid');
+  f.rpc.mockClear();
+  const web=[...host.querySelectorAll('button')].find(button=>button.textContent==='Web')!;
+  await act(async()=>web.click());
+  expect(field().value).toBe('orchid');
+  expect(web.getAttribute('aria-pressed')).toBe('true');
+  expect(f.rpc).not.toHaveBeenCalled();
+  expect(options().some(row=>row.dataset.group==='Web')).toBe(true);
+ });
  it('announces group totals, limits to four, and expands the complete matching group',async()=>{
   f.rpc.mockResolvedValue(Array.from({length:6},(_,n)=>doc(n)));
   await render('orchid');

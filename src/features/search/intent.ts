@@ -1,6 +1,7 @@
 import { parseSearchAnswer, type SearchAnswer } from './answers';
 import { civilDay } from './dates';
 import { parseMoneyIntent } from './moneyIntent';
+import { maskMoney } from '../money/format';
 import type { SearchProviderContext, SearchScope } from './types';
 
 export interface SearchIntent extends SearchProviderContext {
@@ -28,7 +29,8 @@ export function searchAddress(query: string): string | undefined {
 // This privacy check is independent of the Money flag, app lock, snapshot, and choice of scope.
 // A Money question can be incomplete or unsupported without becoming a network search.
 export function looksLikeMoneyQuery(query: string): boolean {
-  return /[₹$€£]|\b(?:inr|rs\.?)\s*\d|\b\d[\d,.]*\s*(?:rupees?|inr|lakh|crore)\b/i.test(query)
+  return maskMoney(query) !== query
+    || /[₹$€£]|\b(?:inr|rs\.?)\s*\d|\b\d[\d,.]*\s*(?:rupees?|inr|lakh|crore)\b/i.test(query)
     || /^\/log(?:\s|$)/i.test(query)
     || /^(?:(?:how much(?: money)?|what(?:'s| is| are| were)|show(?: me)?|when (?:is|was|did)|where did)\s+)?(?:(?:did|do|can|should|have)\s+i\s+)?(?:(?:i|my|the|our|total)\s+)*(?:money|finances?|spend(?:ing)?|spent|earn(?:ed|ings)?|income|expense[s]?|budget[s]?|payee[s]?|bill[s]?|balances?|transactions?|safe[- ]to[- ]spend|available funds|next (?:bills?|dues?|payments?)|upcoming (?:bills?|dues?|payments?)|last (?:payments?|transactions?)|paid|payment[s]?)\b/i.test(query)
     || /\b(?:afford|safe[- ]to[- ]spend|account balance|credit card dues?|bills? (?:are |is )?due|how much .{0,40}\b(?:spend|spent|paid|earn|earned|received))\b/i.test(query);

@@ -1,6 +1,7 @@
 /* OS-L44. The bar is scoped to its default-off overlay and shares the current colour tokens. */
 .lemma-bar-dialog.v7-sheet{width:min(640px,calc(100vw - 32px));max-height:calc(100dvh - 64px);}
 .lemma-bar-dialog>.v7-sheet-body{padding:0;overflow:hidden;display:flex;min-height:0;}
+.lemma-bar-dialog>.v7-sheet-body>div{display:flex;flex:1;min-width:0;min-height:0;}
 .lemma-bar{display:flex;flex-direction:column;min-width:0;min-height:0;width:100%;color:var(--v7-role-text-primary);}
 .lemma-bar-entry{flex:none;padding:0 20px 12px;background:var(--v7-role-surface-overlay);border-bottom:1px solid var(--v7-role-border-subtle);}
 .lemma-bar-field-wrap{display:flex;align-items:center;gap:10px;min-height:56px;}

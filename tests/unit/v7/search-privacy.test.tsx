@@ -46,7 +46,8 @@ beforeEach(()=>{
 
 describe('OS-L44 S-14 private Money search',()=>{
  it.each(['spent on food in November','balance','last payment to Uber','can I afford ₹2,000 headphones','/log ₹250 lunch',
-  'last paid to Uber','current balance in Cash','received from Employer this month','spending allowance','available balance'])(
+  'last paid to Uber','current balance in Cash','received from Employer this month','spending allowance','available balance',
+  'Office reimbursement 125 /-','125 /-'])(
   'does not send %s to the index, native suggestions, web or Ask',async query=>{
    f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();
    const opened=vi.spyOn(window,'open').mockReturnValue(null);
@@ -81,6 +82,22 @@ describe('OS-L44 S-14 private Money search',()=>{
   expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();expect(opened).not.toHaveBeenCalled();
   expect(host.querySelector('[role="listbox"]')?.textContent).not.toContain('250');
  });
+ it.each([false,true].flatMap(hidden=>['Office reimbursement 125 /-','125 /-'].map(query=>({hidden,query}))))(
+  'classifies raw Money notes before masking when hidden=$hidden and query=$query',async({hidden,query})=>{
+   f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();f.snapshot.settings.blurAmounts=hidden;
+   const entry=f.snapshot.entries.find(row=>row.kind==='expense')!;
+   entry.amountMinor=-12500;entry.merchantText='Private vendor 125 /-';entry.noteText='Office reimbursement 125 /-';
+   const opened=vi.spyOn(window,'open').mockReturnValue(null);
+   await render(query);
+   const list=host.querySelector('[role="listbox"]')!;
+   expect(list.textContent).toContain('Private vendor');
+   expect(list.querySelector('[data-group="Web"]')).toBeNull();
+   expect(list.querySelector('[data-group="Ask"]')).toBeNull();
+   if(hidden)expect(list.innerHTML).not.toContain('125');
+   else expect(list.textContent).toContain('125 /-');
+   await act(async()=>host.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
+   expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();expect(opened).not.toHaveBeenCalled();
+  });
  it('waits for the local snapshot before classifying a bare payee',async()=>{
   f.universal=true;f.money=true;f.pending=true;
   await render('Chai');expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();
@@ -128,6 +145,15 @@ describe('OS-L44 S-14 private Money search',()=>{
   await render('eigenvalues',true);expect(f.rpc).not.toHaveBeenCalled();
   const all=[...host.querySelectorAll('button')].find(button=>button.textContent==='All')!;
   await act(async()=>all.click());
+  expect(f.rpc).toHaveBeenCalledWith('eigenvalues',expect.anything());
+ });
+ it('clears a typed Money prefix even when the opener already selected Money',async()=>{
+  f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();
+  await render('@money eigenvalues',true);expect(f.rpc).not.toHaveBeenCalled();
+  const all=[...host.querySelectorAll('button')].find(button=>button.textContent==='All')!;
+  await act(async()=>all.click());
+  expect(host.querySelector('input')!.value).toBe('eigenvalues');
+  expect(all.getAttribute('aria-pressed')).toBe('true');
   expect(f.rpc).toHaveBeenCalledWith('eigenvalues',expect.anything());
  });
 });
