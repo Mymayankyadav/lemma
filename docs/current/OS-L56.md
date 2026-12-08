@@ -1,12 +1,12 @@
 ## OS-L56 — Settings, consent and Security
 
-Task: OS-L56 · Agent: chat-273191#ffki
+Task: OS-L56 · Agent: codex-C-OS-L56-3
 
-Built on `task/OS-L50-v8-foundation` (PR #2058), beginning at `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b` and merging foundation fixes through `2b0a828ecf4cb0aaa7692512f0a03b0c34d15653` without rebasing. The latest base includes generated-palette, large-text, capture-fixture and standalone-consent role fixes. The new surfaces use OS-L50's default-off, Beta-on `v8Look` flag and its shared AppBar, Sheet, Snackbar, controls, roles and dock clearance. The legacy settings, consent and Security branches remain available with that flag off.
+Built on OS-L50 (PR #2058), which merged into `main` at `6af24b095c8ff04e70d6c8c76bb26e0453a3cc08`. The OS-L56 branch incorporates that commit through merge `9c45a89c`. The new surfaces use OS-L50's default-off, Beta-on `v8Look` flag and its shared AppBar, Sheet, Snackbar, controls, roles and dock clearance. The legacy settings, consent and Security branches remain available with that flag off.
 
 ### What changed
 
-- Settings now has a label and synonym index, breadcrumbs, current values and stable row links. Search follows the destination and focuses/highlights its row after asynchronous content arrives. It includes conditional controls and dynamic subjects, study goals, activities, provider configurations, named capture devices and Security records. Capture devices use the same paginated, owner-scoped metadata cache as their management screen, with status and expiry and no bearer token in the index. On Android, exact Security and capture-device records enter the index only after secure-window acknowledgement; search and its protected destinations share a window-protection lease and serialize release/acquisition through the native bridge.
+- Settings now has a label and synonym index, breadcrumbs, current values and stable row links. Search follows the destination and focuses/highlights its row after asynchronous content arrives. It includes conditional controls and dynamic subjects, study goals, activities, provider configurations, named capture devices and Security records. Individual goal Archive and Restore actions, focus presets, the Diagnostic key and named Android calendar switches are searchable and focus their actual controls. Capture devices use the same paginated, owner-scoped metadata cache as their management screen, with status and expiry. On Android, exact Security and capture-device records enter the index only after secure-window acknowledgement. Search and its protected destinations share a window-protection lease and serialize release/acquisition through the native bridge.
 - Safety check reads the same connection, site, device and passkey queries as Security. Loading, unavailable and empty states are distinguished; each status leads to its canonical control.
 - `ConsentDetails` supplies the same five sections to OAuth, Life connection grants, website site access, Study tutor connections, data integrations and capture tokens: **Can read · Can propose · Cannot · Expires · Revoke**. OAuth still submits the existing six scope IDs; approval labels describe the actual selection. The default browser scope discloses its permitted-page reading under **Can read** and its approved Drive capability under **Can propose**, with one unchanged checkbox. It says **Allow selected access**. A purely read-only selection says **Allow read-only**. Deny remains a separate action.
 - Security owns active Life grants and scoped checkpoint/exam Tutor grants with their actual expiry and revocation, Revoke all Life and Tutor grants, site access, devices, passkeys, site rules, browser safety, and What Claude saw. The aggregate action verifies both grant families and reports partial failures without claiming that everything was revoked. Scoped Tutor revocation also works when the Life feature is off. Money links to its existing grant manager and identifies that scope. `/connections` lands there. Integration setup links there for connected grants; Gmail disconnect remains confirmed because reconnecting needs new Google consent. Public-source follows can be restored without creating private account grants.
@@ -26,13 +26,13 @@ The global connection Undo remains actionable after ordinary navigation: it retu
 
 Website site access remains strictly **view and revoke**. It has no grant, enable, broaden, expiry extension or restoring Undo action. Its existing exact-target revoke RPC, phone acknowledgement handling and owner fencing are retained. Revoke all uses the existing Life Stop and versioned Tutor revoke operations after app-lock confirmation; its label and disclosure name that exact coverage. Private connector addresses and Money permissions retain their separate existing controls. Passkeys are the existing device protection for Money amounts; the UI does not imply that they are a new account sign-in credential.
 
-No OAuth scope, backend permission semantics, migration, dependency, backup implementation or protected CI file is changed by OS-L56. Changes from OS-L50 appear in the diff while its stacked base is open.
+The merged comparison contains only the OS-L56 feature, tests and this record. The existing gate and full E2E workflow run the checks from the repository's shared CI configuration.
 
 ### Done-line evidence
 
 | Done line | Implementation and verification |
 | --- | --- |
-| Search every settings row, current values, breadcrumb and highlighted destination | `v8/settingsIndex.ts`, `SettingsSearch.tsx`, `SettingsV8.tsx`; rendered target tests including the Safety card, archived goals, Browser Safety, Money, native calendar values, protected scoped Tutor grants and named capture devices; `os-l56-settings.spec.ts` synonym and named-device search-to-row cases. |
+| Search every settings row, current values, breadcrumb and highlighted destination | `v8/settingsIndex.ts`, `SettingsSearch.tsx`, `SettingsV8.tsx`; rendered target tests include the Safety card, specific goal archive and restore buttons, the Diagnostic key, Browser Safety, Money, named Android calendar switches, protected scoped Tutor grants and named capture devices. `os-l56-settings.spec.ts` exercises synonym and named-device search-to-row. |
 | Safety check from real Security data | `security/SafetyCheck.tsx`, shared query hooks; `v8-grants.test.tsx` independent connection/site/device/passkey status and error case. |
 | One consent component; unchanged meaning; website revoke-only | `oauth-consent/ConsentDetails.tsx`; `v8-consent.test.tsx` read-only, default Browser page-read disclosure, denied, unavailable, failed and flag-off states; `v8-grants.test.tsx` exact five sections and absence of website grant controls; existing OAuth PKCE/recovery E2E assertions retained. |
 | Security grants, expiry, Undo, Revoke all, audit, passkeys; canonical links | `SecurityV8.tsx`, `ConnectionGrants.tsx`, `connectionRevocation.ts`, `Passkeys.tsx`; live expiry, suspension/Undo, concurrent finalization, failure retry, lost acknowledgement, same-owner recovery, changed grants, delayed acknowledgement, superseding suspension, explicit restoration, review timeout and Today bootstrap regressions; `tutor-grants.test.tsx` owner/export/revoke/count/catalog cases; canonical route inventory and browser alias case. |
@@ -45,9 +45,7 @@ No OAuth scope, backend permission semantics, migration, dependency, backup impl
 
 `tests/e2e/os-l56-captures.spec.ts` captures every changed canonical screen at **390×844** and **1180×820**, each in **day** and **night**, with `v8Look` enabled. Every case records the corresponding existing `assets-v9/plan/v9/v8-reference/screens/<family>-phone-<mode>.png` reference and attaches its PNG. The matrix covers the hub/search, Appearance, reminders/OS settings, planning/capacity/goals, activities and their editor/creation form, subjects and their editor, private Tutor connector, scoped Tutor grants and their revoke confirmation, and address replacement, Advanced/diagnostics, data/backup/capture/deletion, every integration provider in both followed and initial-form states, canonical public-source revoke/Undo, and Gmail disconnect, empty/granted Security, Connections/existing suspension/Resume/restore review/Revoke all, site access and its confirmation, devices/passkeys/audit/site rules/browser safety/blocked controls, and unavailable/ready OAuth. Aliases are tested against their shared source instead of duplicating implementations. Connected-state captures assert populated provider values; Security-granted and Revoke-all captures assert a real scoped Tutor grant; the issued-capture-device state asserts its named, active, highlighted metadata row. The Gmail consent case maps to `oauth-consent-ready`; Life PKCE uses the OAuth layout reference with an explicit context annotation. Existing approved goldens are unchanged.
 
-Local Chromium execution is unavailable: Playwright's download returned HTTP 403, and `/usr/bin/chromium` points to an absent `/usr/lib/chromium/chromium`. Capture definitions can be discovered locally; **no local screenshots or visual-comparison pass are claimed**. CI/review must execute the matrix and the existing flag-off captures.
-
-### Verification status
+### Verification before the OS-L50 merge
 
 - Dependencies installed successfully with `npm ci --no-audit --no-fund`. No dependency or approved golden was added or changed.
 - The final integrated source, including all three rounds' fixes and the latest foundation merge, passed `TZ=UTC NODE_OPTIONS=--max-old-space-size=3072 npm run build`: icons, TypeScript, Vite, PWA and 55 brand-asset checks.
@@ -55,7 +53,7 @@ Local Chromium execution is unavailable: Playwright's download returned HTTP 403
 - The final canonical affected run after the latest foundation merge passed **331 tests in 43 files**, including actual LiveAdapter/TanStack/offline owner and pinned SDK transport tests, typed deletion, native reminder scheduling, search/destination/native-protection cases, Tutor contracts and partial bulk revocation, Undo after navigation, suspension/Resume/recovery, the default Browser disclosure, token contrast and existing flag-off Settings/consent regressions.
 - `node scripts/ci/lint.mjs` passed on the final integrated source (**3322 files**); `node scripts/v7/generate-tokens.mjs --check` and `git diff --check` passed. The OS-L56 delta against the inherited foundation is **88 files, all within Scope**.
 - Playwright discovery finds **234 cases without errors**: 220 captures, eleven workflow/alias cases and three OAuth cases, including complete real PKCE variants with v8 both on and off. The workflow cases also cover a named capture-device search, global Undo after leaving Security, and aggregate Life/Tutor revocation.
-- Chromium could not be installed (HTTP 403; installed wrapper has no browser binary). Browser workflows, captures and visual comparisons are not claimed as executed. The real PKCE integration variants also require Docker/database fixtures, which are absent; local PostgreSQL tools are unavailable. CI must execute those suites.
+- The initial workspace lacked working Chromium and the disposable OAuth fixture runtime. The continuation uses Chromium 156 and the local Docker fixture.
 
 The final affected test command was:
 
@@ -71,7 +69,7 @@ TZ=UTC LEMMA_PERF=off npm test -- \
   --maxWorkers=1 --silent
 ```
 
-### Self-review
+### Initial self-review
 
 Round one reviewed the entire published diff against main and reported eleven blockers. All eleven were fixed with regression coverage, including the foundation’s malformed-hash bootstrap regression, incorporated from its reviewed head.
 
@@ -81,10 +79,23 @@ A fresh third reviewer independently reviewed the complete published diff at `82
 
 Self-review: **3 rounds; findings fixed per round: 11, 5, 5; last round: 5 blocking findings, all fixed with regression coverage; stopped at the three-round cap.** No reported blocking finding remains open.
 
+### Continuation self-review
+
+Three fresh reviewers checked the diff against merged `main`. Round one identified missing search destinations for individual goal actions, the Diagnostic key, and named Android calendars. Round two found the offline calendar regression and missing passkey and screen-lock action names. Round three identified missing notification statuses and the hidden Android Suggestion model destination. Each finding was fixed with regression coverage. Search now reads the same permission labels as Reminders and focuses Try faster typing until the package controls are visible.
+
+The continuation also verified exact grant action searches and preserved the other builder's follow-up commits. The Connections alias follows the current Beta preference without reloading. Its browser tests select the exact grants heading, including when the empty-state heading is present.
+
+### Verification after the OS-L50 merge
+
+- `TZ=UTC NODE_OPTIONS=--max-old-space-size=3072 npm run build` passed on `cf1a2117`, including TypeScript, Vite, PWA artifacts and 55 brand asset checks. The build with the standard Playwright flag overrides passed as well.
+- The affected Vitest command above passed **346 tests in 43 files** with one worker. The rendered tests cover offline calendar search, current notification status, the suggestion-model fallback, and exact grant and passkey actions alongside the Settings, Security and OAuth regressions.
+- `node tests/mcp/sql/life-oauth-consent.mjs` passed against a disposable PostgreSQL 17 fixture, covering fixed scopes, owner authority, bounded grants, retry and replacement behavior, consent review and Stop.
+- `node scripts/ci/lint.mjs`, `node scripts/v7/generate-tokens.mjs --check` and `git diff --check` passed. All 90 changed paths are in the OS-L56 scope. The `.github/` tree matches `main`.
+- Chromium 156 passed all **108 flag-off v7 golden and screen capture cases**. The test wrote its candidate images to a separate working directory. The first v8 run captured all 220 screenshots and exposed one ambiguous selector in the separate Connections alias test. Both alias tests now select the exact heading.
+- The refreshed v8 matrix passed **221 cases** on `cf1a2117`, producing 220 screenshots and covering the canonical aliases. The capture fixture now treats offline installation as unavailable so Settings captures are free of the service worker warning introduced by blocked registration.
+- Chromium passed all **45 workflow cases** across `os-l56-settings.spec.ts`, `oauth-consent.spec.ts`, `settings.spec.ts`, `look-9b-settings.spec.ts`, `life-security.spec.ts` and `life-capture-settings.spec.ts`. The concurrent run passed 37. Seven passed on isolated retry, including the real PKCE flow with `v8Look` on and off and the PostgreSQL-backed browser safety and audit tests. The remaining v7 hub-scroll test passed once it explicitly selected the v7 Settings surface while Beta testing was on. Its scroll assertions and time limits are unchanged.
+- The final test-only follow-up at `730c48f4` passed **30 Chromium cases**. It covered 28 captures at both viewports and in both colour modes with the updated offline fixture, the canonical alias test and the legacy hub-scroll test. Android bridge behavior was exercised with unit fixtures. Device tests are unavailable here because the environment has no KVM.
+
 ### Completion
 
-**Nothing left to implement.** Every Done line has its implementation and regression coverage recorded above. All 21 reported blockers across the three fresh self-review rounds are fixed. No reported finding remains open under Notes for Control. The final integrated tests, build, lint, generated-token and scope checks pass. Browser execution, captures/visual comparison and the live PKCE/database fixture remain for CI and the ordered reviewers because the required runtimes are unavailable here.
-
-Waiting for base: #2058
-
-Ready is deliberately withheld while that base is unmerged. Once it merges, the continuation must run `git fetch origin main && git merge origin/main` without rebase or force-push, resolve any conflicts, rerun the tests, push, then add `ready` and post the exact Ready comment for that head. The task requires two ordered approvals.
+**Nothing left.** The two ordered approvals and review of the captures against the v8 reference images follow Ready.
