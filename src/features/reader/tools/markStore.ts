@@ -45,7 +45,7 @@ export async function listBookMarks(owner: string, source: string, signal: Abort
   return rows;
 }
 
-export async function saveReaderMark(owner: string, command: MarkCommand) {
+async function commitReaderMark(owner: string, command: MarkCommand) {
   const {verify} = markAccount(owner);
   const receipt = await reader.command(command).catch(error => {
     verify();
@@ -56,7 +56,21 @@ export async function saveReaderMark(owner: string, command: MarkCommand) {
   if (receipt.status === 'conflict') throw new LemmaError('conflict', 'This mark changed. Refresh it before saving.');
   const changed = receipt.changed[0];
   if (!changed || receipt.actionNo <= 0) throw new LemmaError('server', 'The reader did not confirm the mark.');
-  return changed;
+  return {changed, actionNo: receipt.actionNo, verify};
+}
+
+export async function saveReaderMark(owner: string, command: MarkCommand) {
+  return (await commitReaderMark(owner, command)).changed;
+}
+
+export async function deleteReaderMark(owner: string, command: Extract<MarkCommand, {operation: 'delete'}>) {
+  const {actionNo, verify} = await commitReaderMark(owner, command);
+  return async () => {
+    verify();
+    const receipt = await reader.undo(actionNo);
+    verify();
+    if (receipt.undone !== actionNo || receipt.changes < 1) throw new LemmaError('server', 'The reader did not restore the mark.');
+  };
 }
 
 /** A pending card proposal uses the same owner policy, journal and approval path as other Inbox cards. */

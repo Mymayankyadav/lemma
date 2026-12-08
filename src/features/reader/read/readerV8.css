@@ -1,0 +1,97 @@
+/* OS-L55 consumes the foundation's roles; these rules only lay out the Reader. */
+.reader-v8 {
+  --reader-page: var(--v8-page);
+  --reader-card: var(--v8-card);
+  --reader-text: var(--v8-ink);
+  --reader-muted: var(--v8-secondary);
+  --reader-rule: var(--v8-border);
+  --reader-accent: var(--v8-link);
+  --reader-active: var(--v8-accent);
+  --reader-passage-dock-bottom: max(76px, calc(68px + env(safe-area-inset-bottom)));
+  position: relative;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--reader-page);
+  color: var(--reader-text);
+  font-family: var(--v8-sans);
+}
+.reader-v8[data-layout="wide"] { grid-template-rows: auto minmax(0, 1fr) auto; }
+.reader-v8 :is(.reader-icon, .reader-control, .reader-text-button) { min-height: 48px; min-width: 48px; }
+.reader-v8-chrome { position: relative; z-index: 2; background: var(--reader-page); }
+.reader-v8-header-content { overflow: hidden; max-height: 180px; }
+.reader-v8 .v8-app-bar { padding-inline: 8px; }
+.reader-v8 .v8-app-bar-heading { min-width: 0; }
+.reader-v8 .v8-app-bar-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-v8-layers { padding: 4px 16px 10px; }
+.reader-v8-layers .v8-segmented { width: min(100%, 440px); margin-inline: auto; }
+.reader-v8-layers .v8-segment { flex: 1; justify-content: center; }
+.reader-v8-progress { height: 3px; background: var(--v8-border); }
+.reader-v8-progress > span { display: block; height: 100%; background: var(--v8-accent); }
+.reader-v8[data-chrome-collapsed="true"] .reader-v8-header-content { max-height: 0; visibility: hidden; }
+.reader-v8-reveal {
+  position: absolute; top: 3px; right: 12px; z-index: 3;
+  display: grid; place-items: center; width: 48px; height: 48px;
+  background: var(--v8-card); border: 1px solid var(--v8-control); border-radius: var(--v8-control-radius);
+  color: var(--v8-ink); box-shadow: var(--v8-shadow);
+}
+.reader-v8 .reader-panes { grid-template-rows: auto minmax(0, 1fr); }
+.reader-v8 .reader-section-scroll { grid-column: 1; grid-row: 2; scrollbar-gutter: stable; }
+.reader-v8-find-slot { min-width: 0; grid-row: 1; grid-column: 1; z-index: 2; }
+.reader-v8 .reader-section {
+  display: block; padding: 24px var(--reader-reading-margin, 20px) 32px;
+  max-width: 46rem; min-width: 0;
+  font: 400 var(--reader-reading-size, 18px)/var(--reader-reading-leading, 1.7) var(--reader-reading-font, var(--v8-serif));
+}
+.reader-v8 .reader-section > * + * { margin-block-start: 18px; }
+.reader-v8 .reader-section :is(.reader-block, .reader-mark-blocks) { font: inherit; }
+.reader-v8 .reader-section .reader-block p { font: inherit; margin-block: 0 1em; }
+.reader-v8 .reader-section-heading { margin-block-end: 20px; }
+.reader-v8 .reader-section-heading h1 { font: 500 1.6em/1.15 var(--reader-reading-font, var(--v8-serif)); }
+.reader-v8 .reader-section-heading p { color: var(--v8-link); font: 600 .78rem/1.5 var(--v8-sans); letter-spacing: 0; text-transform: none; }
+.reader-v8 .reader-section h2 { font-family: var(--reader-reading-font, var(--v8-serif)); font-size: 1.15em; }
+.reader-v8 :is(.reader-attribution, .reader-support, .reader-written-meta, .reader-travel, .reader-v8-selection-hint) { font-family: var(--v8-sans); }
+.reader-v8 .reader-v8-selection-hint { color: var(--v8-secondary); font-size: .875rem; line-height: 1.5; }
+.reader-v8 :is(.reader-theorem, .reader-proof, .reader-illustration) { border-radius: var(--v8-radius); }
+.reader-v8 .reader-equation { padding: 12px; border-radius: var(--v8-radius); background: var(--v8-card); }
+.reader-v8-tools {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  max-height: 96px; min-height: 0; overflow: hidden;
+  padding: 4px 8px max(6px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--v8-border); background: var(--v8-card);
+}
+.reader-v8-tools > button {
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px;
+  min-height: 52px; padding: 4px; border-radius: var(--v8-control-radius);
+  color: var(--v8-secondary); font: 500 .75rem/1.4 var(--v8-sans);
+}
+.reader-v8-tools > button:first-child { color: var(--v8-link); }
+.reader-v8-tools > button:is(:hover, :focus-visible) { background: var(--v8-hover); }
+.reader-v8[data-chrome-collapsed="true"] .reader-v8-tools { max-height: 0; padding-block: 0; border: 0; visibility: hidden; }
+.reader-v8-display { display: grid; gap: 20px; }
+.reader-v8-display fieldset { margin: 0; padding: 0; border: 0; }
+.reader-v8-display legend { font-weight: 600; }
+.reader-v8-display-size { display: flex; align-items: center; gap: 16px; }
+.reader-v8-display .v8-segmented { flex-wrap: wrap; }
+.reader-v8-highlight-colours { display: flex; flex-wrap: wrap; gap: 8px; }
+.reader-v8-highlight-colours [data-mark-colour] { display: inline-block; inline-size: 18px; block-size: 18px; border-radius: 50%; border: 1px solid currentColor; }
+.reader-v8 [data-mark-colour="yellow"] { background: #ecd36f; }
+.reader-v8 [data-mark-colour="pink"] { background: #df9db8; }
+.reader-v8 [data-mark-colour="blue"] { background: #8bb9dd; }
+.reader-v8 [data-mark-colour="green"] { background: #9bbf88; }
+@media (min-width: 900px) {
+  .reader-v8 .reader-panes { grid-template-columns: minmax(210px, 23%) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .reader-v8 .reader-contents-pane { grid-row: 1 / 4; grid-column: 1; background: var(--v8-card); }
+  .reader-v8 .reader-section-scroll { grid-column: 2; grid-row: 2; }
+  .reader-v8-find-slot { grid-column: 2; }
+  .reader-v8 .reader-travel { grid-row: 3; grid-column: 2; }
+  .reader-v8 .reader-v8-layers { padding-inline: 24px; }
+  .reader-v8-tools { grid-template-columns: repeat(5, minmax(72px, 112px)); justify-content: center; }
+  .reader-v8[data-original-open] .reader-panes { grid-template-columns: minmax(180px, 20%) minmax(0, 1fr) minmax(260px, 36%); }
+  .reader-v8[data-original-open] .reader-v8-find-slot { grid-column: 2 / 4; }
+  .reader-v8 .reader-v8-original-pane { grid-column: 3; grid-row: 2 / 4; min-width: 0; overflow: auto; padding: 12px; }
+  .reader-v8-original-pane > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .reader-v8-original-pane .reader-v8-margin { margin-inline-end: 0; }
+}
+.reader-v8-pdf-find { position: sticky; top: -12px; z-index: 2; background: var(--v8-card); margin-bottom: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .reader-v8-header-content, .reader-v8-tools { transition: max-height 140ms ease, padding 140ms ease; }
+}
