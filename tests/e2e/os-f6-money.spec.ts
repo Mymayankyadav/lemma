@@ -1,5 +1,5 @@
 import {expect, test, type Page, type TestInfo} from '@playwright/test';
-import {buildMoneyPersona, MONEY_PERSONA_AS_OF} from '../../src/data/money/persona';
+import {buildMoneyPersona, MONEY_PERSONA_AS_OF, moneyId} from '../../src/data/money/persona';
 import type {MoneySnapshot} from '../../src/data/money/contract';
 import {demoMoneyStorage, entryPath, moneyScreenFixture, moneyScreenGroups, proposalId, reviewPath, scaffolding, statementId} from '../fixtures/os-f6-money';
 import {setBetaTesting} from './helpers/beta';
@@ -179,6 +179,21 @@ test('OS-L53 cancelling Log retains the budget category, date range and local En
   await expect(filters.getByRole('button', {name: 'Stationery', exact: true})).toBeVisible();
   await expect(filters.locator('button').first()).toHaveText(period!);
   await expect(entryRow(page, 'Chai')).toHaveCount(0);
+});
+
+test('OS-L53 cancelling Log returns to the merchant-filtered Entries link', async ({page}) => {
+  const path = `/money/spend?merchant=${moneyId(24)}#ledger-2026-11-28`;
+  await prepare(page);
+  await openMoney(page, path);
+  const merchantFilter = page.getByRole('button', {name: /Clear merchant filter Chai/});
+  await expect(merchantFilter).toBeVisible();
+  await expect(entryRow(page, 'Groceries')).toHaveCount(0);
+  await page.getByRole('complementary', {name: 'App controls'}).getByRole('button', {name: 'Log money', exact: true}).click();
+  await expect(page.getByRole('dialog', {name: 'Log money', exact: true})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(url => url.hash === `#${path}`);
+  await expect(merchantFilter).toBeVisible();
+  await expect(entryRow(page, 'Groceries')).toHaveCount(0);
 });
 
 test('OS-L53 the Money app bar preserves search scope for click and the keyboard shortcut', async ({page}) => {

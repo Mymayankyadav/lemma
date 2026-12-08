@@ -283,8 +283,10 @@ function MoneyPageContent() {
   return <MoneyPrivacyProvider key={viewKey} blur={query.data.settings.blurAmounts !== false}>
     <MoneyRoute snapshot={query.data} path={displayedPath} entryState={logOpen ? previous?.state : undefined}/>
     {logOpen && <LogSpend snapshot={query.data} sheet onClose={() => {
-      void navigate(moneySheetReturnPath(state?.moneyReturnTo, previous?.pathname ?? '/money'), { replace: true,
-        state: previous ? { ...previous.state, moneyLogResumeKey: previous.state?.moneyLogResumeKey ?? previous.key } : undefined });
+      const returnPath = moneySheetReturnPath(state?.moneyReturnTo, background);
+      const origin = previous?.pathname === returnPath ? previous : null;
+      void navigate({ pathname: returnPath, search: origin?.search, hash: origin?.hash }, { replace: true,
+        state: origin ? { ...origin.state, moneyLogResumeKey: origin.state?.moneyLogResumeKey ?? origin.key } : undefined });
     }} onSaved={valueOn => { void navigate('/money/spend', { replace: true, state: { moneyEntryOn: valueOn } }); }}/>}
   </MoneyPrivacyProvider>;
 }
