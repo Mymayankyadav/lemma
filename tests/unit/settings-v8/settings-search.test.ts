@@ -22,7 +22,8 @@ const fixture: SettingsIndexContext = {
   writingFull: true, writingExpanded: true, writingPersonalization: true,
   subjects: [{id: 'algebra-example', name: 'Linéar Algebra', position: 0, glyph: 'λ', hue: 'amber'}],
   goals: [goal], activities: [activity], weeklyCapacity: [0, 90, 30, 60, 90, 30, 0],
-  integrations: [{provider: 'arxiv', status: 'ready', syncedAt: null, config: {queries: ['cat:math.GN']}}],
+  integrations: [{provider: 'arxiv', status: 'ready', syncedAt: null, config: {queries: ['cat:math.GN']}},
+    {provider: 'gmail', status: 'needs_auth', syncedAt: null, config: {}}],
   security: {connections: '1 active connection', devices: '1 registered phone', passkeys: 'Set up', sites: 'No sites with access',
     snapshot: {stopped: false, sessions: [], connections: [{id: 'demo-chat', label: 'Study assistant', state: 'active', scopes: ['life.items.read'], lastUse: null}],
       phones: [{id: 'demo-phone', label: 'Tablet', revokedAt: null, createdAt: recordTimes.createdAt, reachable: true}]}},
@@ -41,7 +42,8 @@ const expectedControls = {
     'activity-focus-minutes-preset-one', 'activity-break-minutes-preset-one', 'activity-long-break-minutes-preset-one', 'activity-cycles-preset-one',
     'activity-order-preset-one', 'activity-archive-preset-one'],
   planning: ['scheduling-algorithm', 'exam-card-creation', 'daily-minimum', 'day-starts', 'day-ends', 'daily-intention', 'week-start', 'time-display',
-    'weekly-capacity', 'capacity-0', 'capacity-1', 'capacity-2', 'capacity-3', 'capacity-4', 'capacity-5', 'capacity-6', 'gap-between-blocks',
+    'weekly-capacity', 'capacity-0', 'capacity-1', 'capacity-2', 'capacity-3', 'capacity-4', 'capacity-5', 'capacity-6', 'capacity-copy-monday',
+    'capacity-weekdays', 'capacity-weekends', 'capacity-copy-last-week', 'gap-between-blocks',
     'longest-stretch', 'study-mode', 'calendar-sync', 'busy-calendars', 'study-goals', 'add-goal', 'goal-goal-one', 'goal-period-goal-one',
     'goal-target-goal-one', 'goal-subject-goal-one', 'goal-starts-goal-one', 'goal-ends-goal-one'],
   reminders: ['allow-reminders', 'reminder-schedule', 'preferred-study-time', 'reminder-daily-cap', 'reminder-kind-due',
@@ -52,10 +54,12 @@ const expectedControls = {
   subjects: ['subject-algebra-example', 'subject-algebra-example-name', 'subject-algebra-example-glyph', 'subject-algebra-example-colour'],
   data: ['account', 'sign-out', 'device-notes', 'backup', 'delete-account', 'capture-tokens', 'capture-device', 'create-capture-token',
     'app-version', 'check-for-updates', 'release-notes'],
-  security: ['connections', 'tutor-connector', 'tutor-connector-status', 'connector-address', 'replace-connector-address', 'site-access', 'devices', 'passkeys',
-    'audit', 'what-claude-saw', 'site-rules', 'browser-safety', 'blocked-for-ai', 'live-sessions', 'revoke-all', 'connection-demo-chat', 'security-device-demo-phone'],
+  security: ['connections', 'tutor-connector', 'tutor-connector-status', 'tutor-grants', 'connector-address', 'replace-connector-address', 'site-access', 'devices', 'passkeys',
+    'audit', 'what-claude-saw', 'site-rules', 'browser-safety', 'blocked-for-ai', 'live-sessions', 'revoke-all', 'integration-gmail-grant',
+    'integration-gmail-revoke', 'integration-arxiv-grant', 'integration-arxiv-revoke', 'manage-integration-grants'],
   integrations: ['integration-gmail', 'review-gmail-access', 'integration-youtube', 'integration-youtube-config', 'integration-arxiv',
-    'integration-arxiv-config', 'integration-github', 'integration-github-config', 'manage-integration-grants'],
+    'integration-arxiv-config', 'integration-github', 'integration-github-config', 'all-integrations', 'set-up-integration', 'follow-youtube', 'follow-github',
+    'gmail-consent-allow', 'gmail-consent-deny'],
   advanced: ['beta-testing', 'main-navigation', 'diagnostics', 'copy-diagnostics', 'decision-details', 'schedule-details', 'knowledge-by-area',
     'model-health', 'atlas-tuning', 'mastery-threshold', 'stretch-share', 'plan-first-minimum-minutes', 'card-quota-share', 'card-share-of-a-block',
     'card-weight-in-exam-utility', 'ask-confidence-before-problems'],
@@ -89,8 +93,13 @@ describe('Settings search coverage', () => {
     expect(searchSettings(rows, 'linear algebra glyph')[0]).toMatchObject({id: 'subject-algebra-example-glyph', anchor: 'subject-glyph', value: 'λ'});
     expect(searchSettings(rows, 'deep proofs cycles')[0]).toMatchObject({id: 'activity-cycles-preset-one', anchor: 'activity-cycles', value: '4'});
     expect(searchSettings(rows, 'arxiv search queries')[0]).toMatchObject({id: 'integration-arxiv-config', value: 'cat:math.GN'});
-    expect(searchSettings(rows, 'study assistant')[0]).toMatchObject({id: 'connection-demo-chat', value: 'Active'});
+    const web = buildSettingsIndex({...fixture, native: false});
+    expect(searchSettings(web, 'study assistant')[0]).toMatchObject({id: 'connection-demo-chat', value: 'Active'});
+    expect(searchSettings(web, 'tablet')[0]).toMatchObject({id: 'security-device-demo-phone', value: 'Reachable'});
+    expect(searchSettings(rows, 'study assistant')).toEqual([]);
+    expect(searchSettings(rows, 'tablet')).toEqual([]);
     expect(searchSettings(rows, 'weekly capacity Monday')[0]).toMatchObject({id: 'capacity-1', href: '/settings?section=planning&capacity=1&setting=capacity-1'});
+    expect(searchSettings(rows, 'scheduling algorithm')[0]).toMatchObject({id: 'scheduling-algorithm', value: 'New'});
     expect(searchSettings(rows, 'grant console web search database name')).toEqual([]);
   });
 

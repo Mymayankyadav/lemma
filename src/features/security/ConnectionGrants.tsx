@@ -9,6 +9,7 @@ import type {useConnectionRevocation} from './connectionRevocation';
 import type {LifeGrant, useLifeGrants, useSecurityOverview} from './queries';
 import {securityView} from './routes';
 import {SecurityLink} from './SecurityLink';
+import {ConnectionRestore} from './ConnectionRestore';
 
 type Props = {
   overview: ReturnType<typeof useSecurityOverview>;
@@ -72,7 +73,7 @@ export function ConnectionGrants({overview, permissions, revocation, demo}: Prop
 
   return <section className="v8-security-panel" aria-labelledby="v8-security-grants" data-setting-id="connections" id="connection-grants">
     <div className="v8-security-row">
-      <h2 id="v8-security-grants">Active grants</h2>
+      <h2 id="v8-security-grants">Active Life chat grants</h2>
       {count > 0 && <p>{amount(count, 'grant')}{expiring > 0 && ` · ${expiring} expiring within 2 days`}</p>}
     </div>
     {loading && <Skeleton label="Loading active grants…"/>}
@@ -81,8 +82,8 @@ export function ConnectionGrants({overview, permissions, revocation, demo}: Prop
     {revocation.error && <p className="v8-security-error" role="alert">{revocation.error}</p>}
     {loaded && count === 0 && <div className="v8-security-card v8-security-empty">
       <ShieldCheck aria-hidden="true"/>
-      <h3>No active chat grants</h3>
-      <p>When a chat has access, its permissions and expiration appear here.</p>
+      <h3>No active Life chat grants</h3>
+      <p>When a Life chat has access, its permissions and expiration appear here.</p>
     </div>}
     {connections.map(client => {
       const grants = grantsByClient.get(client.id);
@@ -104,5 +105,8 @@ export function ConnectionGrants({overview, permissions, revocation, demo}: Prop
       primary={{label: 'Confirm revoke', onClick: () => {void revocation.revokePermanently(confirm); setConfirm(null);}}}>
       <p>Disconnect <strong><bdi>{confirm.label}</bdi></strong>. A new authorization is required to reconnect.</p>
     </Sheet>}
+    {revocation.restoreReview && <ConnectionRestore review={revocation.restoreReview}
+      pending={revocation.isWorking(revocation.restoreReview.connection.id)}
+      confirm={() => void revocation.confirmRestore()} cancel={revocation.cancelRestore}/>}
   </section>;
 }

@@ -34,6 +34,7 @@ import {providerNames, securityTitles, settingSections, settingsGroups, settings
 
 const LifeIntegrations = retryNamed(() => import('../v7/LifeIntegrations'), module => module.default);
 const PhoneAbout = retryNamed(() => import('../v7/PhoneSettings'), module => module.PhoneAbout);
+const integrationsIndex = '/settings?section=integrations';
 
 const aliases: Readonly<Record<string, {section: SettingSection; view?: string; setting?: string}>> = {
   beta: {section: 'advanced'}, connector: {section: 'security', view: 'connections', setting: 'tutor-connector'},
@@ -101,10 +102,17 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   const eyebrow = selectedSubject ? 'Settings › Subjects' : securityView ? 'Settings › Security' : providerTitle ? 'Settings › Integrations' : diagnostics ? 'Settings › Advanced' :
     section && selectedGroup?.title !== selectedTitle ? `Settings › ${selectedGroup?.title}` : section ? 'Settings' : undefined;
   const backFallback = selectedSubject ? '/settings?section=subjects' : securityView ? '/settings?section=security' :
-    providerTitle ? '/settings?section=integrations' : diagnostics ? '/settings?section=advanced' : section ? '/settings' : '/';
-  const back = useDetailBack(backFallback);
+    diagnostics ? '/settings?section=advanced' : section ? '/settings' : '/';
+  const detailBack = useDetailBack(backFallback);
+  function back() {
+    if (!providerTitle) {detailBack(); return;}
+    // Only the provider picker knows that the previous entry is the list. Search and direct links return to the list explicitly.
+    if (location.state?.fromIntegrationsIndex === true) go(-1);
+    else go(integrationsIndex, {replace: true});
+  }
   const targetId = params.get('setting') ?? (section === 'study' && params.get('advanced') === '1' ? 'review-tuning' : null);
-  const {rows, context} = useSettingsIndex(settings.data, subjects.data, beta, Boolean(query.trim() || targetId));
+  const securitySearchActive = Boolean(((split || !shown) && query.trim()) || (section === 'security' && targetId));
+  const {rows, context} = useSettingsIndex(settings.data, subjects.data, beta, Boolean(query.trim() || targetId), securitySearchActive);
   const target = rows.find(row => row.id === targetId);
   useSettingsTarget(page, target, location.key);
   const setHeading = useCallback((node: HTMLHeadingElement | null) => {

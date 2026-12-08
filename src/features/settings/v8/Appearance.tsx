@@ -1,6 +1,4 @@
-import {useQueryClient} from '@tanstack/react-query';
 import {useEffect, useId, useRef, useState} from 'react';
-import {useUpdateSettings} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
 import type {Settings, UiPreferences} from '../../../data/types';
 import {useSystemNight} from '../../../styles/appearance';
@@ -8,12 +6,13 @@ import {colourThemes, type ColourThemeId} from '../../../styles/colourThemes';
 import {applyReduceEffects, REDUCE_EFFECTS_ATTR} from '../../../ui/v7/effects';
 import {setHapticsEnabled} from '../../../ui/v7/haptics';
 import {chooseMutedBackground} from '../../../ui/v7/paper';
-import {Segmented, Switch, useSnackbar, useUndo} from '../../../ui/v8';
+import {Banner, Segmented, Switch, useSnackbar, useUndo} from '../../../ui/v8';
 import {
   activeColourTheme, previewTextSize, refreshAppearancePreferences, textSizeRange, themeModeLabels,
   useAppearancePreferences, writeAppearancePreference, type StoredAppearance,
 } from './appearancePreferences';
 import {restoreChangedSettings, settingsValuesEqual, useSettingsAutoSave} from './useSettingsAutoSave';
+import {useSettingsUiEditor} from './settingsUi';
 
 const EFFECT_LABELS = {
   reduceEffects: 'Reduce effects and motion', haptics: 'Haptics', chime: 'Phase chime', sounds: 'Sounds',
@@ -29,26 +28,16 @@ export function appearanceEffects(ui: UiPreferences | null | undefined, stored: 
     return typeof ui?.[key] === 'boolean' ? ui[key] as boolean : fallback;
   }
   return {
-    reduceEffects: value('reduceEffects', document.documentElement.hasAttribute(REDUCE_EFFECTS_ATTR)),
+    reduceEffects: value('reduceEffects', getMode() === 'demo' && document.documentElement.hasAttribute(REDUCE_EFFECTS_ATTR)),
     haptics: value('haptics', true), chime: value('chime'), sounds: value('sounds'),
   };
 }
 
-function useEffects(settings: Settings, stored: StoredAppearance) {
-  const update = useUpdateSettings(), cache = useQueryClient();
+function useDemoEffects(settings: Settings, stored: StoredAppearance) {
   return useSettingsAutoSave({
     value: appearanceEffects(settings.ui, stored), equal: settingsValuesEqual, restore: restoreChangedSettings,
-    persist: async (next, previous) => {
-      const changed = effectKeys.filter(key => next[key] !== previous[key]);
-      if (getMode() === 'demo') {
-        for (const key of changed) writeAppearancePreference(key, next[key]);
-      } else {
-        const current = cache.getQueryData<Settings>(['settings']) ?? settings;
-        const patch = Object.fromEntries(changed.map(key => [key, next[key]]));
-        await update.mutateAsync({ui: {...current.ui, ...patch}});
-      }
-      if (changed.includes('reduceEffects')) applyReduceEffects(next.reduceEffects);
-      if (changed.includes('haptics')) setHapticsEnabled(next.haptics);
+    persist: (next, previous) => {
+      for (const key of effectKeys) if (next[key] !== previous[key]) writeAppearancePreference(key, next[key]);
     },
   });
 }
@@ -105,12 +94,29 @@ function TextSize({value, onChange}: {value: number; onChange: (value: number) =
 }
 
 export function Appearance({settings}: {settings: Settings}) {
-  const {preferences, stored, muted} = useAppearancePreferences(getMode() === 'demo' ? undefined : settings.ui);
-  const effects = useEffects(settings, stored);
+  const demo = getMode() === 'demo';
+  const account = useSettingsUiEditor();
+  const {preferences, stored, muted} = useAppearancePreferences(demo ? undefined : account.ui);
+  const example = useDemoEffects(settings, stored);
+  const effects = demo ? example.value : appearanceEffects(account.ui, stored);
+  const effectsReady = demo || (!account.isPending && !account.isError);
   const undo = useUndo(), snackbar = useSnackbar();
   const systemNight = useSystemNight();
   const [preview, setPreview] = useState<'day' | 'night' | undefined>();
   const theme = preview === 'day' ? preferences.dayTheme : preview === 'night' ? preferences.nightTheme : activeColourTheme(preferences, systemNight);
+
+  useEffect(() => {
+    if (effectsReady) {
+      applyReduceEffects(effects.reduceEffects);
+      setHapticsEnabled(effects.haptics);
+    }
+  }, [effectsReady, effects.reduceEffects, effects.haptics]);
+
+  function changeEffect(key: keyof typeof EFFECT_LABELS, value: boolean) {
+    if (!effectsReady) return;
+    if (demo) void example.save(current => ({...current, [key]: value}));
+    else void account.save(current => ({...current, [key]: value}));
+  }
 
   function change<K extends keyof typeof preferences>(key: K, value: (typeof preferences)[K]) {
     if (value === preferences[key]) return;
@@ -146,16 +152,17 @@ export function Appearance({settings}: {settings: Settings}) {
     </div>
     <div className="settings-appearance-card">
       <TextSize value={preferences.textSize} onChange={value => change('textSize', value)} />
-      <div data-setting-id="reduce-motion"><Switch label={EFFECT_LABELS.reduceEffects} checked={effects.value.reduceEffects}
-        onChange={reduceEffects => {void effects.save(current => ({...current, reduceEffects}));}} /></div>
+      <div data-setting-id="reduce-motion"><Switch label={EFFECT_LABELS.reduceEffects} checked={effects.reduceEffects} disabled={!effectsReady}
+        onChange={value => changeEffect('reduceEffects', value)} /></div>
       <div data-setting-id="high-contrast"><Switch label="High contrast" checked={preferences.highContrast} onChange={value => change('highContrast', value)} /></div>
       <div data-setting-id="muted-background"><Switch label="Muted background" checked={muted} onChange={toggleMuted} /></div>
     </div>
     <div className="settings-appearance-card">
       <h2>Sound and touch</h2>
+      {!demo && account.isError && <Banner kind="error" title="Could not load appearance preferences" onRetry={() => void account.refetch()}/>}
       {(['haptics', 'chime', 'sounds'] as const).map(key => <div key={key} data-setting-id={key === 'chime' ? 'phase-chime' : key}>
-        <Switch label={EFFECT_LABELS[key]} checked={effects.value[key]}
-          onChange={value => {void effects.save(current => ({...current, [key]: value}));}} />
+        <Switch label={EFFECT_LABELS[key]} checked={effects[key]} disabled={!effectsReady}
+          onChange={value => changeEffect(key, value)} />
       </div>)}
     </div>
   </div>;

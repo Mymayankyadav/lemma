@@ -130,10 +130,10 @@ export function WeekdayCapacitySettings({settings, requested = false, onOpen, ic
             asWeek(current, minimum).map((previous, at) => index === at ? minutes : previous))}/>)}</div>
         <p className="v8-settings-note">Weekly total <strong>{formatDuration(total)}</strong></p>
         <div className="v8-settings-actions">
-          <button type="button" className="v8-control" disabled={copying} onClick={() => void save(current => Array<number>(7).fill(asWeek(current, minimum)[1]))}>Copy Monday to all</button>
-          <button type="button" className="v8-control" disabled={copying} onClick={() => void save(current => asWeek(current, minimum).map((minutes, index) => index >= 1 && index <= 5 ? 60 : minutes))}>Weekdays 1 h</button>
-          <button type="button" className="v8-control" disabled={copying} onClick={() => void save(current => asWeek(current, minimum).map((minutes, index) => index === 0 || index === 6 ? 120 : minutes))}>Weekends 2 h</button>
-          <button type="button" className="v8-control" disabled={pending || copying} onClick={() => void copyLastWeek()}>Copy last week</button>
+          <button type="button" className="v8-control" data-setting-id="capacity-copy-monday" disabled={copying} onClick={() => void save(current => Array<number>(7).fill(asWeek(current, minimum)[1]))}>Copy Monday to all</button>
+          <button type="button" className="v8-control" data-setting-id="capacity-weekdays" disabled={copying} onClick={() => void save(current => asWeek(current, minimum).map((minutes, index) => index >= 1 && index <= 5 ? 60 : minutes))}>Weekdays 1 h</button>
+          <button type="button" className="v8-control" data-setting-id="capacity-weekends" disabled={copying} onClick={() => void save(current => asWeek(current, minimum).map((minutes, index) => index === 0 || index === 6 ? 120 : minutes))}>Weekends 2 h</button>
+          <button type="button" className="v8-control" data-setting-id="capacity-copy-last-week" disabled={pending || copying} onClick={() => void copyLastWeek()}>Copy last week</button>
         </div>
       </>}
     </div>}

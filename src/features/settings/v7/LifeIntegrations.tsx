@@ -1,8 +1,7 @@
-import {useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {Link, useSearchParams} from 'react-router';
+import {Link, useLocation, useNavigate, useSearchParams} from 'react-router';
 import {isProvider, normalizeConfig, type Config, type Provider} from '../../../../supabase/functions/life-sync/providers';
-import {authGeneration, onAccountChange} from '../../../data/authBoundary';
 import {changeIntegration, confirmGmailConnection, integrationQueryKey, integrations, readIntegrations, rememberGmailConfirmation, type IntegrationState} from '../../../data/life/integrations';
 import {getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
@@ -12,6 +11,7 @@ import {Sheet, Skeleton, useSnackbar, useUndo} from '../../../ui/v8';
 import {formatDateTime} from '../../../lib/format';
 import {ConsentDetails} from '../../oauth-consent/ConsentDetails';
 import {SettingLink, SettingText, SettingsGroup} from '../v8/SettingControls';
+import {useIntegrationSession, useOwnerIntegrations} from '../v8/ownerIntegrations';
 import {SettingsSaveError, useSettingsAutoSave} from '../v8/useSettingsAutoSave';
 import '../../life/web/life.css';
 
@@ -136,32 +136,17 @@ function IntegrationConsent({provider, children, revoke}: {provider: Provider; c
   const details = permissionDetails[provider];
   return <ConsentDetails canRead={details.read} canPropose="Nothing" cannot={details.cannot}
     expires={provider === 'gmail' ? 'When you disconnect or Google revokes access' : 'When you stop following the source'}
-    revoke={revoke ?? <Link to={grantsPath}>Settings › Security › Connections</Link>}>
+    revoke={revoke ?? <Link to={grantsPath} data-setting-id="integration-revoke-path">Settings › Security › Connections</Link>}>
     {children}
   </ConsentDetails>;
-}
-
-function useIntegrationSession() {
-  const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration);
-  const mode = getMode(), demo = mode === 'demo';
-  return {demo, generation, isCurrent: () => generation === authGeneration() && mode === getMode()};
-}
-
-function useOwnerIntegrations(demo: boolean, generation: number, isCurrent: () => boolean) {
-  return useQuery({queryKey: [...integrationQueryKey(demo), generation], queryFn: async () => {
-    if (!isCurrent()) throw new Error('Account changed');
-    const integrations = await readIntegrations(demo);
-    if (!isCurrent()) throw new Error('Account changed');
-    return integrations;
-  }});
 }
 
 function V8LifeIntegrations() {
   const {demo, generation, isCurrent} = useIntegrationSession();
   const cache = useQueryClient();
   const key = integrationQueryKey(demo);
-  const query = useOwnerIntegrations(demo, generation, isCurrent);
-  const [params, setParams] = useSearchParams();
+  const query = useOwnerIntegrations();
+  const [params, setParams] = useSearchParams(), location = useLocation(), navigate = useNavigate();
   const selected = params.get('provider'), provider = isProvider(selected) ? selected : null;
   const returned = params.get('gmail');
   const consent = provider === 'gmail' && params.get('consent') === '1';
@@ -181,25 +166,28 @@ function V8LifeIntegrations() {
     } else setNotice('Gmail could not connect. Try again.');
     const next = new URLSearchParams(params);
     next.delete('gmail');next.delete('consent');next.set('provider', 'gmail');
-    setParams(next, {replace: true});
-  }, [cache, demo, generation, returned, params, setParams]);
+    setParams(next, {replace: true, state: location.state});
+  }, [cache, demo, generation, returned, params, setParams, location.state]);
 
   function select(nextProvider: Provider | null, nextConsent = false) {
+    if (!nextProvider && location.state?.fromIntegrationsIndex) {void navigate(-1);return;}
     const next = new URLSearchParams(params);
+    if (nextProvider !== provider) next.delete('setting');
     if (nextProvider) next.set('provider', nextProvider);
     else next.delete('provider');
     if (nextConsent) next.set('consent', '1');
     else next.delete('consent');
-    setParams(next, {replace: true});
+    const pushProvider = !!nextProvider && !provider;
+    setParams(next, {replace: !pushProvider, state: pushProvider ? {...location.state, fromIntegrationsIndex: true} : location.state});
   }
 
   return <section className="v7-settings-body" aria-label="Life integrations">
-    <Link className="v8-control" to={grantsPath}>Manage grants in Security</Link>
+    <Link className="v8-control" to={grantsPath} data-setting-id="manage-integration-grants">Manage grants in Security</Link>
     {notice && <p role="status">{notice}</p>}
     {query.isPending && <Skeleton label="Loading integrations" rows={4}/>}
     {query.isError && <p role="alert">{query.error.message} <button type="button" className="v8-control" onClick={() => void query.refetch()}>Retry</button></p>}
     {query.isSuccess && (provider ? <>
-      <div><button type="button" className="v8-control" onClick={() => select(null)}>All integrations</button></div>
+      <div><button type="button" className="v8-control" data-setting-id="all-integrations" onClick={() => select(null)}>All integrations</button></div>
       <SettingsGroup title={integrations[provider].label} id={`integration-${provider}`}>
         {provider === 'gmail' ? <GmailAccess key={generation} state={query.data.find(row => row.provider === provider)}
           consent={consent} setConsent={open => select(provider, open)}/> :
@@ -207,7 +195,7 @@ function V8LifeIntegrations() {
       </SettingsGroup>
     </> : <SettingsGroup title="Mail and public sources">
       {providerNames.map(name => <SettingLink key={name} id={`integration-${name}`} label={integrations[name].label}
-        value={integrations[name].detail} onOpen={() => select(name)}/>)}
+        value={statusText[query.data.find(row => row.provider === name)?.status ?? 'disconnected']} onOpen={() => select(name)}/>)}
     </SettingsGroup>)}
   </section>;
 }
@@ -227,13 +215,13 @@ function GmailAccess({state, consent, setConsent}: {state?: IntegrationState; co
     if (isCurrent()) {setConsent(false);refetch();}
   }});
   return <>
-    {state?.status === 'ready' && <Link className="v8-control" to="/life/mail">Open Life Mail</Link>}
+    {state?.status === 'ready' && <Link className="v8-control" to="/life/mail" data-setting-id="open-life-mail">Open Life Mail</Link>}
     {!consent && state?.status !== 'ready' && <div className="v8-settings-actions">
-      <button type="button" className="v8-control v8-primary" onClick={() => setConsent(true)}>Review Gmail access</button>
+      <button type="button" className="v8-control v8-primary" data-setting-id="review-gmail-access" onClick={() => setConsent(true)}>Review Gmail access</button>
     </div>}
     <IntegrationConsent provider="gmail">{consent && <div className="v8-settings-actions">
-      <button type="button" className="v8-control" disabled={action.isPending} onClick={() => setConsent(false)}>Deny</button>
-      <button type="button" className="v8-control v8-primary" disabled={action.isPending} onClick={() => action.mutate()}>Allow read-only</button>
+      <button type="button" className="v8-control" data-setting-id="gmail-consent-deny" disabled={action.isPending} onClick={() => setConsent(false)}>Deny</button>
+      <button type="button" className="v8-control v8-primary" data-setting-id="gmail-consent-allow" disabled={action.isPending} onClick={() => action.mutate()}>Allow read-only</button>
     </div>}</IntegrationConsent>
     {(error || action.error) && <p role="alert">{error || action.error?.message}</p>}
   </>;
@@ -288,7 +276,8 @@ function PublicSource({provider, state}: {provider: Exclude<Provider, 'gmail'>; 
             <input className="v8-control v8-setting-input" value={draft} maxLength={sourceLimits[provider]}
               required onChange={event => setDraft(event.currentTarget.value)}/>}
         </label>
-        <div className="v8-settings-actions"><button type="submit" className="v8-control v8-primary" disabled={!draft.trim() || follow.isPending}>Follow source</button></div>
+        <div className="v8-settings-actions"><button type="submit" className="v8-control v8-primary" data-setting-id={`follow-${provider}`}
+          disabled={!draft.trim() || follow.isPending}>Follow source</button></div>
         {follow.error && <p role="alert">{follow.error.message}</p>}
       </form>}
   </>;
@@ -303,7 +292,7 @@ function ProviderGrants() {
   const {demo, generation, isCurrent} = useIntegrationSession();
   const cache = useQueryClient(), snackbar = useSnackbar(), undo = useUndo();
   const key = integrationQueryKey(demo);
-  const query = useOwnerIntegrations(demo, generation, isCurrent);
+  const query = useOwnerIntegrations();
   const [confirmation, setConfirmation] = useState<number | null>(null);
   const lock = useRef<Provider | null>(null);
   const [busy, setBusy] = useState<Provider | null>(null);
@@ -332,20 +321,22 @@ function ProviderGrants() {
   const rows = query.data?.filter(row => row.status !== 'disconnected') ?? [];
   const gmail = rows.find(row => row.provider === 'gmail');
   return <div id="life-integration-grants">
-    <SettingsGroup title="Data integrations">
+    <SettingsGroup title="Data integrations" id="integration-grants">
       {query.isPending && <Skeleton label="Loading data integrations" rows={3}/>}
       {query.isError && <p role="alert">{query.error.message} <button className="v8-control" type="button" onClick={() => void query.refetch()}>Retry</button></p>}
       {query.isSuccess && !rows.length && <p>No data integrations connected.</p>}
-      {rows.map(row => <section key={row.provider} className="v8-settings-integration-grant" aria-label={`${integrations[row.provider].label} access`}>
+      {rows.map(row => <section key={row.provider} className="v8-settings-integration-grant" data-setting-id={`integration-${row.provider}-grant`}
+        aria-label={`${integrations[row.provider].label} access`}>
         <h3>{integrations[row.provider].label}</h3>
         <p className="v8-settings-note">{statusText[row.status]}{row.syncedAt && ` · Last synced ${formatDateTime(row.syncedAt)}`}</p>
         <IntegrationConsent provider={row.provider} revoke="Use the action below."/>
         <div className="v8-settings-actions"><button type="button" className="v8-control v8-settings-danger" disabled={busy !== null}
+          data-setting-id={`integration-${row.provider}-revoke`}
           onClick={() => row.provider === 'gmail' ? setConfirmation(generation) : void disconnect(row)}>
           {row.provider === 'gmail' ? 'Disconnect Gmail' : `Stop following ${integrations[row.provider].label}`}
         </button></div>
       </section>)}
-      <Link className="v8-control" to="/settings?section=integrations">Set up an integration</Link>
+      <Link className="v8-control" to="/settings?section=integrations" data-setting-id="set-up-integration">Set up an integration</Link>
     </SettingsGroup>
     <Sheet open={!!gmail && confirmation === generation} onClose={() => {if (busy !== 'gmail') setConfirmation(null);}}
       title="Disconnect Gmail?" cancelLabel="Keep Gmail connected" primary={{label: 'Disconnect Gmail', disabled: busy !== null,

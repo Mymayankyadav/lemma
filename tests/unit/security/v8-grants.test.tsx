@@ -7,7 +7,8 @@ import type {SiteAccessEntry} from '../../../src/contracts';
 import {publishAuth} from '../../../src/data/authBoundary';
 import type {Connection, SecuritySnapshot} from '../../../src/features/security/data';
 import type {LifeGrant} from '../../../src/features/security/queries';
-import {connectionUndoWindow} from '../../../src/features/security/connectionRevocation';
+import {connectionRestoreWindow, connectionUndoWindow} from '../../../src/features/security/connectionRevocation';
+import {bootConnectionRevocations} from '../../../src/features/security/revocationRecovery';
 import {SecurityCentre} from '../../../src/features/security/SecurityCentre';
 import {SafetyCheck} from '../../../src/features/security/SafetyCheck';
 
@@ -16,6 +17,7 @@ vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({rpc, from})
 vi.mock('../../../src/data/mode', () => ({getMode: () => 'live'}));
 vi.mock('../../../src/flags', () => ({isFlagOn: (name: string) => ['v8Look', 'life'].includes(name)}));
 vi.mock('../../../src/features/settings/v8/TutorConnector', () => ({TutorConnector: () => null}));
+vi.mock('../../../src/features/security/TutorGrants', () => ({TutorGrants: () => null}));
 vi.mock('../../../src/features/settings/v7/LifeIntegrations', () => ({LifeIntegrationGrants: () => null}));
 
 const scope = 'life.context.read';
@@ -122,7 +124,7 @@ const button = (name: string, container: ParentNode = host) => [...container.que
 const actions = () => rpc.mock.calls.filter(([name]) => name === 'life_security_connection').map(([, args]) => [args.p_client, args.p_action]);
 const waitFor = (assertion: () => void) => vi.waitFor(async () => {await act(async () => {}); assertion();});
 
-test('Security displays live expiry and Undo restores only the suspended connection', async () => {
+test('Security displays live expiry and Undo requires fresh explicit consent to restore the connection', async () => {
   await mount('connections');
   await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
   const details = host.querySelector('.consent-details')!;
@@ -134,6 +136,12 @@ test('Security displays live expiry and Undo restores only the suspended connect
   expect(actions()).toEqual([[active.id, 'suspend']]);
   expect(button('Undo')).toBeDefined();
   await act(async () => button('Undo')!.click());
+  expect(actions()).toEqual([[active.id, 'suspend']]);
+  const review = host.querySelector('dialog')!;
+  expect(review.textContent).toContain('This is a new decision to resume this connection');
+  expect([...review.querySelectorAll('dt')].map(row => row.textContent)).toEqual(['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke']);
+  expect(review.querySelector('time')?.dateTime).toBe(expiry);
+  await act(async () => button('Restore existing access')!.click());
   await waitFor(() => expect(connections[0]).toMatchObject({state: 'active', scopes: [scope]}));
   expect(grants[0].expires_at).toBe(expiry);
   expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'resume']]);
@@ -186,16 +194,80 @@ test('recovery honors a later acknowledged deadline recorded by another tab', as
   expect(connections[0].state).toBe('revoked');
 });
 
-test('a lost response for a committed suspension is recovered from the live connection state', async () => {
+test('a lost suspension response recovers restrictively without manufacturing an Undo acknowledgement', async () => {
   lostSuspensionReply = true;
   await mount('connections');
   await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
   await act(async () => button('Revoke First chat')!.click());
   expect(connections[0].state).toBe('suspended');
-  expect(button('Undo')).toBeDefined();
+  expect(button('Undo')).toBeUndefined();
+  await act(async () => {await vi.advanceTimersByTimeAsync(connectionUndoWindow + 10);});
+  expect(connections[0].state).toBe('revoked');
+  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'revoke']]);
+});
+
+test('Undo cannot silently override an independent suspension with identical grants and policy generation', async () => {
+  await mount('connections');
+  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke First chat')!.click());
+  // Another owner device issues suspend. The existing RPC exposes no revision
+  // or originating operation, so every observable field is unchanged.
+  connections = connections.map(client => ({...client, state: 'suspended', scopes: []}));
   await act(async () => button('Undo')!.click());
-  expect(connections[0].state).toBe('active');
-  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'resume']]);
+  expect(actions()).toEqual([[active.id, 'suspend']]);
+  expect(connections[0].state).toBe('suspended');
+  expect(host.querySelector('dialog')?.textContent).toContain('Another device may have stopped it');
+  await act(async () => button('Keep access stopped')!.click());
+  await act(async () => {await vi.advanceTimersByTimeAsync(10);});
+  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'revoke']]);
+  expect(connections[0].state).toBe('revoked');
+});
+
+test('normal app startup on Today finishes a durable revoke without mounting Security', async () => {
+  connections = [{...active, state: 'suspended', scopes: []}];
+  const key = `lemma.security.pending-revocation.${owner}:${active.id}`;
+  localStorage.setItem(key, JSON.stringify({operation: 'reload-fixture', client: active.id, policyGeneration: 1,
+    grantIds: ['first-grant'], finishAt: Date.now() - 1}));
+  window.history.replaceState(null, '', '/#/');
+  const stop = bootConnectionRevocations();
+  try {
+    await waitFor(() => expect(connections[0].state).toBe('revoked'));
+    expect(host.textContent).toBe('');
+    expect(actions()).toEqual([[active.id, 'revoke']]);
+    expect(localStorage.getItem(key)).toBeNull();
+  } finally {stop();}
+});
+
+test('an abandoned restoration review expires with access stopped and a terminal revoke', async () => {
+  await mount('connections');
+  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke First chat')!.click());
+  await act(async () => button('Undo')!.click());
+  expect(host.querySelector('dialog')).not.toBeNull();
+  await act(async () => {await vi.advanceTimersByTimeAsync(connectionRestoreWindow + 10);});
+  expect(connections[0].state).toBe('revoked');
+  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'revoke']]);
+  expect(host.querySelector('dialog')).toBeNull();
+});
+
+test('startup recovery fences owner changes and retries a suspended revoke when the owner returns', async () => {
+  connections = [{...active, state: 'suspended', scopes: []}];
+  const key = `lemma.security.pending-revocation.${owner}:${active.id}`;
+  localStorage.setItem(key, JSON.stringify({operation: 'owner-fixture', client: active.id, policyGeneration: 1,
+    grantIds: ['first-grant'], finishAt: Date.now() - 1}));
+  publishAuth({id: 'other-owner'});
+  const stop = bootConnectionRevocations();
+  try {
+    await act(async () => {});
+    expect(actions()).toEqual([]);
+    expect(localStorage.getItem(key)).not.toBeNull();
+    publishAuth({id: owner});
+    await waitFor(() => expect(connections[0].state).toBe('revoked'));
+    expect(rpc.mock.calls.filter(([name]) => name === 'life_security_connection')[0][1].p_expected_owner).toBe(owner);
+  } finally {stop();}
 });
 
 test('reopening Security recovers a pending hard revoke for the same owner without recreating Undo', async () => {
@@ -258,7 +330,7 @@ test('Revoke all uses the existing Stop RPC and clears the active grants', async
   await act(async () => button('Revoke all Life access')!.click());
   expect(rpc.mock.calls.filter(([name]) => name === 'life_security_stop')).toEqual([['life_security_stop', {p_expected_owner: owner}]]);
   expect(grants).toEqual([]);
-  await waitFor(() => expect(host.textContent).toContain('No active chat grants'));
+  await waitFor(() => expect(host.textContent).toContain('No active Life chat grants'));
 });
 
 test('web site access shows the common disclosure with only its exact revocation action', async () => {

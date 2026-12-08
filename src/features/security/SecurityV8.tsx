@@ -1,7 +1,8 @@
-import {useRef, useState, type FormEvent} from 'react';
+import {Suspense, useRef, useState, type FormEvent} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {ClipboardList, Globe, KeyRound, Link2, LockKeyhole, Monitor, ShieldCheck, Smartphone, WalletCards} from 'lucide-react';
 import {Link} from 'react-router';
+import {retryNamed} from '../../app/lazyModule';
 import {authGeneration} from '../../data/authBoundary';
 import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
@@ -11,11 +12,11 @@ import {Sheet} from '../../ui/v8/Sheet';
 import {useSnackbar} from '../../ui/v8/Snackbar';
 import {hasMoneyWebPin, unlockMoneyWeb} from '../money/appLock';
 import {TutorConnector} from '../settings/v8/TutorConnector';
-import {LifeIntegrationGrants} from '../settings/v7/LifeIntegrations';
 import {BrowserSafety} from './BrowserSafety';
 import {ConnectionGrants} from './ConnectionGrants';
 import {Passkeys} from './Passkeys';
 import {SecurityLink} from './SecurityLink';
+import {TutorGrants} from './TutorGrants';
 import {WhatItSaw} from './WhatItSaw';
 import {useConnectionRevocation} from './connectionRevocation';
 import {securityRpc, type SecuritySnapshot} from './data';
@@ -25,6 +26,8 @@ import {securityHref, securityView} from './routes';
 import {SiteAccess} from './rules/SiteAccess';
 import {SiteRules} from './rules/SiteRules';
 import './security-v8.css';
+
+const LifeIntegrationGrants = retryNamed(() => import('../settings/v7/LifeIntegrations'), module => module.LifeIntegrationGrants);
 
 type Props = {view: string | null; generation: number; port: ReturnType<typeof securityPlatform>};
 
@@ -146,16 +149,20 @@ export function SecurityV8({view, generation, port}: Props) {
 
   const grants = life ? <ConnectionGrants overview={overview} permissions={permissions} revocation={revocation} demo={demo}/> : lifeUnavailable;
   const revokeAll = life && <RevokeAll generation={generation} port={port} demo={demo} stopped={!!overview.data?.stopped}/>;
+  const tutorGrants = <TutorGrants generation={generation} demo={demo}/>;
+  const moneyGrants = moneyChat && <div className="v8-security-links">
+    <SecurityLink to="/money/connections" title="Money chat grants" icon={<WalletCards/>}
+      status="Review Money scopes and expiry or disconnect a chat in Money"/>
+  </div>;
 
   return <div className="v7-settings-body v8-security">
     {view === 'connections' ? <>
       {grants}
       {revokeAll}
+      {tutorGrants}
       <TutorConnector/>
-      {life && <LifeIntegrationGrants/>}
-      {moneyChat && <div className="v8-security-links">
-        <SecurityLink to="/money/connections" title="Money chat grants" icon={<WalletCards/>} status="Money permissions and expiration"/>
-      </div>}
+      {life && <Suspense fallback={<Skeleton label="Loading data integrations…"/>}><LifeIntegrationGrants/></Suspense>}
+      {moneyGrants}
     </> : view === 'passkeys' ? <Passkeys generation={generation} demo={demo}/>
       : view === 'devices' ? life ? <Devices overview={overview} android={port.android}/> : lifeUnavailable
       : view === 'sites' ? life ? <SiteAccess generation={generation} demo={demo}/> : lifeUnavailable
@@ -164,6 +171,8 @@ export function SecurityV8({view, generation, port}: Props) {
       : view === 'rules' || view === 'browser-safety' ? lifeUnavailable : <>
         {grants}
         {revokeAll}
+        {tutorGrants}
+        {moneyGrants}
         {life && <Sessions snapshot={overview.data} pending={overview.isPending}/>}
         <section className="v8-security-panel" aria-label="Security controls">
           <h2>Access controls</h2>

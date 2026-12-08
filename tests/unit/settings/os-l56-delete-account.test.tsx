@@ -7,12 +7,13 @@ import {authOwner, publishAuth} from '../../../src/data/authBoundary';
 import {DELETE_CONFIRMATION} from '../../../src/features/settings/v6/DeleteAccount';
 import {DataAccount} from '../../../src/features/settings/v7/DataAccount';
 
-const mocks = vi.hoisted(() => ({count: vi.fn(), from: vi.fn(), invoke: vi.fn(), runBackup: vi.fn(), signOut: vi.fn()}));
-vi.mock('../../../src/flags', () => ({isFlagOn: (key: string) => key === 'v8Look'}));
+const mocks = vi.hoisted(() => ({count: vi.fn(), from: vi.fn(), rpc: vi.fn(), invoke: vi.fn(), runBackup: vi.fn(), signOut: vi.fn()}));
+vi.mock('../../../src/flags', () => ({isFlagOn: (key: string) => key === 'v8Look' || key === 'padLocal'}));
 vi.mock('../../../src/data/hooks', () => ({useAuth: () => ({data: {email: 'owner@example.invalid'}})}));
 vi.mock('../../../src/features/settings/v6/Export', () => ({useBackup: () => ({app: false, busy: false, run: mocks.runBackup})}));
 vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({
   from: mocks.from,
+  rpc: mocks.rpc,
   functions: {invoke: mocks.invoke},
   auth: {getUser: async () => ({data: {user: {id: authOwner()}}, error: null}), signOut: mocks.signOut},
 })}));
@@ -35,10 +36,24 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/lemma/?demo=0');
   publishAuth({id: 'synthetic-settings-owner'});
   mocks.invoke.mockReset().mockResolvedValue({error: {status: 503}, data: null});
-  mocks.count.mockReset().mockImplementation(async (table: string) => ({count: table === 'cards' ? 1240 : 2, error: null}));
+  mocks.count.mockReset().mockImplementation(async (table: string) => ['money_grants', 'tutor_grants', 'exam_tutor_grants'].includes(table) ?
+    {count: null, error: {code: '42501', message: 'permission denied'}} : {count: table === 'cards' ? 1240 : 2, error: null});
   mocks.from.mockReset().mockImplementation((table: string) => ({select: (selection: string, options: unknown) => ({
-    eq: (column: string, owner: string) => mocks.count(table, selection, options, column, owner),
+    eq: (column: string, owner: string) => ({abortSignal: () => mocks.count(table, selection, options, column, owner)}),
   })}));
+  mocks.rpc.mockReset().mockImplementation((name: string, args?: {p_table: string; p_cursor: string | null; p_limit: number}) => ({
+    abortSignal: async () => {
+      if (name === 'money_snapshot') return {data: {connections: Array.from({length: 50}, (_, index) => ({id: `money-${index}`}))}, error: null};
+      if (name === 'lemma_export_page' && args?.p_limit === 100 && args.p_cursor === null &&
+        ['tutor_grants','exam_tutor_grants'].includes(args.p_table)) {
+        const count = args.p_table === 'tutor_grants' ? 3 : 2;
+        return {data: {rows: Array.from({length: count}, (_, index) => ({user_id: 'synthetic-settings-owner',
+          id: `${args.p_table}-${index}`, turn_id: `turn-${index}`, revoked_at: index === 0 ? '2026-01-02T00:00:00Z' : null,
+          expires_at: '2099-01-01T00:00:00Z'})), nextCursor: null}, error: null};
+      }
+      return {data: null, error: {code: '42501', message: 'permission denied'}};
+    },
+  }));
   host = document.createElement('div');document.body.append(host);root = createRoot(host);
   cache = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: 0}}});
 });
@@ -58,7 +73,17 @@ describe('OS-L56 Delete account confirmation', () => {
     await vi.waitFor(() => expect(host.querySelector('[aria-label="Data that will be deleted"]')?.textContent).toContain('Cards1,240'));
     expect(mocks.count).toHaveBeenCalledWith('cards', '*', {head: true, count: 'exact'}, 'user_id', 'synthetic-settings-owner');
     expect(mocks.count).toHaveBeenCalledWith('money_entries', '*', {head: true, count: 'exact'}, 'user_id', 'synthetic-settings-owner');
-    expect(host.querySelector('[aria-label="Data that will be deleted"]')?.textContent).toContain('Access grants8');
+    const summary = host.querySelector('[aria-label="Data that will be deleted"]');
+    expect(summary?.textContent).toContain('Life chat grants2');
+    expect(summary?.textContent).toContain('Site access grants2');
+    expect(summary?.textContent).toContain('Tutor grants5');
+    expect(summary?.textContent).toContain('Money chat grantsAt least 50');
+    expect(mocks.rpc).toHaveBeenCalledWith('money_snapshot');
+    expect(mocks.rpc).toHaveBeenCalledWith('lemma_export_page', {p_table: 'tutor_grants', p_cursor: null, p_limit: 100});
+    expect(mocks.rpc).toHaveBeenCalledWith('lemma_export_page', {p_table: 'exam_tutor_grants', p_cursor: null, p_limit: 100});
+    expect(mocks.from).not.toHaveBeenCalledWith('money_grants');
+    expect(mocks.from).not.toHaveBeenCalledWith('tutor_grants');
+    expect(mocks.from).not.toHaveBeenCalledWith('exam_tutor_grants');
     expect(button('Delete account permanently').disabled).toBe(true);
     await type(DELETE_CONFIRMATION);
     expect(button('Delete account permanently').disabled).toBe(true);
@@ -87,5 +112,12 @@ describe('OS-L56 Delete account confirmation', () => {
     expect(confirmation().value).toBe('');
     expect(button('Delete account permanently').disabled).toBe(true);
     expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
+  it('keeps the saved notes route and link label available in the v8 account page', async () => {
+    await render();
+    const saved = host.querySelector('[data-setting-id="device-notes"] a');
+    expect(saved?.textContent).toBe('Open saved notes');
+    expect(saved?.getAttribute('href')).toBe('/pad');
   });
 });

@@ -38,12 +38,12 @@ export function TutorConnector() {
     } catch { /* The confirmation keeps the error beside its action. */ }
   }
 
-  return <SettingsGroup title="Study tutor connector" id="tutor-connector">
+  return <SettingsGroup title="Private MCP connector address" id="tutor-connector">
     {settings.isPending ? <Skeleton label="Loading the tutor connector" rows={2} /> : settings.isError ?
       <Banner kind="error" title="Connector address unavailable" onRetry={() => {void settings.refetch();}} /> : <>
       <p className="settings-secondary" data-setting-id="tutor-connector-status">{tutorConnectorStatus(settings.data)}</p>
       {url && <div className="settings-tutor-address" data-setting-id="connector-address">
-        <p>Use this private address in your chat app’s MCP connector settings.</p>
+        <p>Anyone with this private address can use the Lemma workspace tools. Share it only with a chat app you trust.</p>
         <ConnectorAddress value={revealed ? url : url.replace(/\/[^/]+$/, '/••••••')} />
         <div className="settings-subject-glyphs">
           <button type="button" className="v8-control v8-action-button" aria-pressed={revealed} onClick={() => setRevealed(value => !value)}>
@@ -52,17 +52,17 @@ export function TutorConnector() {
             <span className="v8-icon" aria-hidden="true"><Copy /></span>Copy address</button>
         </div>
       </div>}
-      <ConsentDetails canRead="Study paths, checkpoints, and study records available to the connector."
-        canPropose="Study plans, review cards, and changes for you to approve. A connected tutor can also reply to a checkpoint handoff."
-        cannot="Approve its own study proposals or access another learner’s workspace."
-        expires="The private address works until it is replaced."
-        revoke="Replace the address here to invalidate the old one, then reconnect the chats you want to keep using." />
+      <ConsentDetails canRead="Workspace records the connector can access, including paths, sources, cards, tasks, calendar and study history."
+        canPropose="Draft study plans, cards and changes. The address also allows direct additions, edits and deletions, and lets the chat approve or reject proposals."
+        cannot="Delete your Lemma account or use this address as a Money or Life Browser grant."
+        expires="The address stays valid until you replace it."
+        revoke="Replace the address to disconnect chats using the old one. The change can take up to a minute to reach existing connections." />
       {url && <button type="button" className="v8-control v8-action-button settings-outlined" data-setting-id="replace-connector-address"
         onClick={() => {rotate.reset(); setReplacing(true);}}>Replace address</button>}
     </>}
     <Sheet open={replacing} title="Replace connector address" onClose={() => {if (!rotate.isPending) setReplacing(false);}}
       primary={{label: 'Replace address', onClick: () => {void replaceAddress();}, disabled: rotate.isPending}}>
-      <p>Chats using the old address will lose access. Use the new address to reconnect your tutor.</p>
+      <p>Chats using the old address will lose workspace access within a minute. Reconnect only the chats you want to keep using.</p>
       {rotate.isError && <p role="alert">Could not replace the connector address. Try again.</p>}
     </Sheet>
   </SettingsGroup>;

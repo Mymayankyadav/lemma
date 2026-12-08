@@ -25,8 +25,10 @@ export async function openSettingsV8(page: Page, route: string, mode: 'day' | 'n
 }
 
 /** Network fixture for rendering real owner screens; it never sends a credential or write to a service. */
-export async function settingsOwnerFixture(page: Page) {
-  const {owner, payload} = await prepareLiveTutor(page);
+export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean} = {}) {
+  const {owner, payload, projectId, cpId, threadId} = await prepareLiveTutor(page);
+  const turnId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const tutorGrantId = '99999999-9999-4999-8999-999999999999';
   const client = '77777777-7777-4777-8777-777777777777';
   const phone = '88888888-8888-4888-8888-888888888888';
   let state: 'active' | 'suspended' | 'revoked' = 'active';
@@ -44,7 +46,26 @@ export async function settingsOwnerFixture(page: Page) {
     money_transactions: 4, money_entries: 4, life_items: 5, life_clients: 1, life_capture_tokens: 0};
   await page.route('**/rest/v1/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.split('/rest/v1/')[1];
+    if (['tutor_grants', 'exam_tutor_grants', 'money_grants'].includes(path)) {
+      return route.fulfill({status: 403, json: {message: 'permission denied for table'}});
+    }
     if (request.method() === 'HEAD') return route.fulfill({status: 200, headers: {'content-range': `0-0/${countByTable[path] ?? 0}`}, body: ''});
+    if (path === 'rpc/lemma_export_page') {
+      const {p_table} = request.postDataJSON();
+      const rows: Record<string, unknown[]> = {
+        tutor_grants: options.tutor ? [{id: tutorGrantId, user_id: owner, turn_id: turnId,
+          expires_at: '2026-12-08T08:30:00Z', revoked_at: null}] : [],
+        tutor_turns: options.tutor ? [{id: turnId, user_id: owner, thread_id: threadId, version: 1}] : [],
+        tutor_threads: options.tutor ? [{id: threadId, user_id: owner, project_id: projectId, checkpoint_id: cpId}] : [],
+        exam_tutor_grants: [], exam_tutor_turns: [], exam_tutor_threads: [],
+      };
+      expect(p_table in rows).toBe(true);
+      return route.fulfill({json: {rows: rows[p_table], nextCursor: null}});
+    }
+    if (path === 'rpc/money_snapshot') return route.fulfill({json: {connections: []}});
+    if (path === 'settings' && url.searchParams.get('select') === 'ui,version') {
+      return route.fulfill({json: {ui: {}, version: 1}});
+    }
     if (path === 'rpc/life_security_overview') return route.fulfill({json: snapshot()});
     if (path === 'life_policy') return route.fulfill({json: {enabled: true, generation: 1}});
     if (path === 'life_grants') return route.fulfill({json: grants()});

@@ -1,10 +1,14 @@
 import {isFlagOn} from '../flags';
+import {parsePath} from 'react-router';
 import {SURFACE_BETA_CHANGED} from '../app/surfaceBetaPreference';
 import {applyPaper} from '../ui/v7/paper';
 import {applyV8RouteGround,clearV8RouteGround} from '../ui/v7/grounds';
 
 function address() {
-  return new URL(window.location.hash.slice(1) || '/', window.location.origin);
+  // A hash-router path is not a URL authority. Even unusual paths such as //[
+  // must reach the router's Not found page rather than fail during appearance boot.
+  const {pathname = '/', search = ''} = parsePath(window.location.hash.slice(1) || '/');
+  return {pathname, search};
 }
 
 /** Appearance belongs to the document, including routes outside AppShell. */

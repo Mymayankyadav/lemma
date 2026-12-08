@@ -5,6 +5,7 @@ import type {GoalRecord} from '../../../data/study-goals';
 import type {PresetRecord} from '../../../data/presets';
 import type {SiteAccessEntry} from '../../../contracts';
 import type {AtlasSettings} from '../../../../supabase/functions/_shared/adaptive/policy';
+import {requestedAlgorithm} from '../../../../supabase/functions/_shared/agenda/contract';
 import {cardModes} from '../../../data/exam/contract';
 import {formatDuration} from '../../../lib/format';
 import {colourThemes} from '../../../styles/colourThemes';
@@ -81,6 +82,7 @@ export type SettingsIndexContext = {
   demo: boolean;
   pad: boolean;
   native: boolean;
+  allowSecurityRecordNames?: boolean;
   serverReminders: boolean;
   appearance: ReturnType<typeof resolveAppearancePreferences>;
   effects: ReturnType<typeof appearanceEffects>;
@@ -238,7 +240,8 @@ function planningRows(ctx: SettingsIndexContext) {
     setting('planning', id, label, synonyms, {group, params, value});
   const total = typeof weeklyCapacity === 'number' ? weeklyCapacity * 7 : weeklyCapacity?.reduce((sum, value) => sum + value, 0);
   return [
-    ...(agenda ? [row('scheduling-algorithm', 'Scheduling algorithm', 'calendar agenda planner legacy adaptive', settings?.schedulingAlgorithm === 'new' ? 'New' : 'Legacy', 'Scheduling')] : []),
+    ...(agenda ? [row('scheduling-algorithm', 'Scheduling algorithm', 'calendar agenda planner legacy adaptive',
+      requestedAlgorithm(settings?.schedulingAlgorithm, agenda) === 'new' ? 'New' : 'Legacy', 'Scheduling')] : []),
     ...(exam ? [row('exam-card-creation', 'Card creation during exam prep', 'exam mode flashcards', cardModes.find(option => option.value === (planning?.exam_card_mode ?? 'later'))?.label, 'Scheduling')] : []),
     row('daily-minimum', 'Daily minimum', 'study availability target minimum minutes per day', duration(planning?.daily_minimum_minutes ?? 20), 'Your day'),
     row('day-starts', 'Day starts', 'start working hours availability open early', planning?.window_start ?? '08:00', 'Your day'),
@@ -247,8 +250,14 @@ function planningRows(ctx: SettingsIndexContext) {
     row('week-start', 'Week starts on', 'first weekday weekly calendar', weekdays[settings?.weekStart ?? 1], 'Calendar'),
     row('time-display', 'Time display', '24-hour 12-hour clock format AM PM', (settings?.clock24h ?? true) ? '24-hour' : '12-hour', 'Calendar'),
     row('weekly-capacity', 'Weekly study capacity', 'weekday minutes available study time weekend weekly capacity', total == null ? 'Set weekday minutes' : `${duration(total)} a week`, 'Study availability'),
-    ...weekdays.map((day, i) => row(`capacity-${i}`, `${day} capacity`, 'weekly capacity weekday minutes',
+    ...weekdays.map((day, i) => row(`capacity-${i}`, `${day} capacity`, `${day} weekly capacity weekday minutes`,
       duration((typeof weeklyCapacity === 'number' ? weeklyCapacity : weeklyCapacity?.[i]) ?? (planning?.daily_minimum_minutes ?? 20)), 'Weekly capacity', {capacity: '1'})),
+    ...[
+      ['capacity-copy-monday', 'Copy Monday to all', 'same Monday minutes every day copy weekly capacity'],
+      ['capacity-weekdays', 'Weekdays 1 h', 'one hour Monday to Friday quick fill weekly capacity'],
+      ['capacity-weekends', 'Weekends 2 h', 'two hours Saturday and Sunday quick fill weekly capacity'],
+      ['capacity-copy-last-week', 'Copy last week', 'repeat previous week availability weekly capacity'],
+    ].map(([id, label, synonyms]) => row(id, label, synonyms, undefined, 'Weekly capacity', {capacity: '1'})),
     row('gap-between-blocks', 'Gap between blocks', 'calendar buffer break spacing', duration(planning?.gap_minutes ?? 10), 'Advanced planning'),
     row('longest-stretch', 'Longest stretch of study', 'maximum consecutive minutes uninterrupted', duration(planning?.max_consecutive_minutes ?? 120), 'Advanced planning'),
     ...(native ? [
@@ -336,14 +345,15 @@ function accountRows(ctx: SettingsIndexContext) {
   ];
 }
 
-function securityRows({settings, life, security}: SettingsIndexContext) {
+function securityRows({settings, life, native, allowSecurityRecordNames, security}: SettingsIndexContext) {
   const row = (id: string, label: string, synonyms: string, view?: string, value?: string, anchor?: string) =>
     setting('security', id, label, synonyms, {params: view ? {view} : undefined, value, anchor});
   const disabledLifeAnchor = life ? undefined : 'settings-section-heading';
   return [
     setting('home', 'safety-check', 'Safety check', 'access status check safety account protection'),
     row('connections', 'Connections', 'chat grants privileges authorized scopes access', 'connections', security?.connections, disabledLifeAnchor),
-    row('tutor-connector', 'Study tutor connector', 'setup connect account Claude ChatGPT MCP integration tutor URL', 'connections', tutorConnectorStatus(settings)),
+    row('tutor-connector', 'Private MCP connector address', 'Study tutor connector setup connect account Claude ChatGPT MCP integration tutor URL', 'connections', tutorConnectorStatus(settings)),
+    row('tutor-grants', 'Scoped tutor grants', 'study tutor grant checkpoint exam access handoff revoke expiry bearer', 'connections'),
     row('tutor-connector-status', 'Last connector activity', 'tutor linked Claude ChatGPT connection status last used', 'connections', tutorConnectorStatus(settings)),
     row('connector-address', 'Connector address', 'MCP URL show hide copy private secret address', 'connections'),
     row('replace-connector-address', 'Replace address', 'revoke Tutor rotate new connector secret', 'connections'),
@@ -358,6 +368,9 @@ function securityRows({settings, life, security}: SettingsIndexContext) {
       row('browser-safety', 'Browser safety', 'watch drive lookup secure mode safeguards', 'browser-safety'),
       row('live-sessions', 'Live sessions', 'active watch drive lookup expires'),
       row('revoke-all', 'Revoke all', 'stop AI access cancel grants sign out all', 'connections'),
+    ] : []),
+    // Android search can index exact records only while it holds an acknowledged secure-window lease.
+    ...(life && (allowSecurityRecordNames ?? !native) ? [
       ...(security?.snapshot?.connections ?? []).map(connection => row(`connection-${connection.id}`, connection.label, 'chat connection grant AI access',
         'connections', connection.state === 'active' ? 'Active' : connection.state === 'suspended' ? 'Suspended' : 'Revoked')),
       ...(security?.snapshot?.phones ?? []).map(phone => row(`security-device-${phone.id}`, phone.label, 'Android phone registered device',
@@ -373,16 +386,37 @@ const providerStates = {ready: 'Connected', disconnected: 'Disconnected', needs_
 
 function integrationRows(ctx: SettingsIndexContext) {
   if (!ctx.life) return [];
-  return [setting('integrations', 'manage-integration-grants', 'Manage grants in Security', 'connections revoke disconnect providers scope'),
+  const grants = {view: 'connections'};
+  return [
+    setting('security', 'manage-integration-grants', 'Manage grants in Security', 'data integrations connections revoke disconnect providers scope',
+      {params: grants, anchor: 'integration-grants', group: 'Connections'}),
+    setting('integrations', 'all-integrations', 'All integrations', 'all providers connections mail public sources', {anchor: 'settings-section-heading'}),
+    setting('integrations', 'set-up-integration', 'Set up an integration', 'new connections configure provider sources add integration', {anchor: 'settings-section-heading'}),
     ...(Object.entries(providerNames) as [keyof typeof providerNames, string][]).flatMap(([provider, label]) => {
     const state = ctx.integrations?.find(row => row.provider === provider);
     const id = `integration-${provider}`, params = {provider};
-    return [setting('integrations', id, label, `${provider} follow source sync connect disconnect sign in`, {params, value: providerStates[state?.status ?? 'disconnected']}),
+    const connected = !!state && state.status !== 'disconnected';
+    const status = ctx.integrations ? providerStates[state?.status ?? 'disconnected'] : undefined;
+    return [setting('integrations', id, label, `${provider} follow source sync connect disconnect sign in`, {params, value: status}),
+      ...(connected ? [
+        setting('security', `${id}-grant`, `${label} access`, `${provider} integration grant permissions consent`,
+          {params: grants, group: 'Data integrations', value: status}),
+        setting('security', `${id}-revoke`, provider === 'gmail' ? 'Disconnect Gmail' : `Stop following ${label}`,
+          `${provider} revoke remove integration disconnect stop following`, {params: grants, group: 'Data integrations', value: status}),
+      ] : []),
       ...(provider === 'gmail' ? [
         state?.status === 'ready' ? setting('integrations', 'open-life-mail', 'Open Life Mail', 'view Gmail indexed mail', {params, group: label}) :
           setting('integrations', 'review-gmail-access', 'Review Gmail access', 'authorize mail read only allow deny scope', {params, group: label}),
-      ] : [setting('integrations', `${id}-config`, provider === 'github' ? 'GitHub username' : provider === 'arxiv' ? 'Search queries, one per line' : 'Search query',
-        `${provider} config public source follow search account`, {params, group: label, value: state?.config.login ?? state?.config.queries?.join(' · ') ?? 'Not configured'})]),
+        ...(state?.status !== 'ready' ? [
+          setting('integrations', 'gmail-consent-allow', 'Allow read-only', 'accept Gmail consent authorize mail read only', {params: {...params, consent: '1'}, group: label}),
+          setting('integrations', 'gmail-consent-deny', 'Deny Gmail access', 'deny decline Gmail consent reject mail', {params: {...params, consent: '1'}, group: label}),
+        ] : []),
+      ] : [
+        setting('integrations', `${id}-config`, provider === 'github' ? 'GitHub username' : provider === 'arxiv' ? 'Search queries, one per line' : 'Search query',
+          `${provider} config public source follow search account`, {params, group: label, value: state?.config.login ?? state?.config.queries?.join(' · ') ?? 'Not configured'}),
+        ...(!connected ? [setting('integrations', `follow-${provider}`, `Follow ${label}`, `${provider} follow source connect public`,
+          {params, group: label, label: 'Follow source'})] : []),
+      ]),
     ];
   })];
 }

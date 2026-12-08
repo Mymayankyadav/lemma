@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, useSyncExternalStore, type FormEvent} from 'react';
+import {useRef, useState, useSyncExternalStore, type FormEvent} from 'react';
 import {useMutation, useQueryClient} from '@tanstack/react-query';
 import {ChevronRight, Monitor, ShieldCheck, Smartphone} from 'lucide-react';
 import {Link, useSearchParams} from 'react-router';
@@ -12,9 +12,10 @@ import {hasMoneyWebPin, unlockMoneyWeb} from '../money/appLock';
 import {BrowserSafety} from './BrowserSafety';
 import {WhatItSaw} from './WhatItSaw';
 import {securityRpc, type Connection, type ConnectionAction} from './data';
-import {securityPlatform} from './platform';
+import type {securityPlatform} from './platform';
 import {useSecurityOverview} from './queries';
 import {securityHref} from './routes';
+import {useScreenProtection} from './screenProtection';
 import {SecurityV8} from './SecurityV8';
 import {SiteRules} from './rules/SiteRules';
 import './security.css';
@@ -30,31 +31,13 @@ const blockedClasses = [
   ['Payments', 'You start and complete payments in your UPI app.'],
 ] as const;
 
-function useScreenProtection() {
-  const [port] = useState(securityPlatform);
-  const [state, setState] = useState<'checking' | 'ready' | 'unavailable'>(port.android ? 'checking' : 'ready');
-  useEffect(() => {
-    let active = true;
-    void port.protect(true).then(() => {
-      if (active) setState('ready');
-    }, () => {
-      if (active) setState('unavailable');
-    });
-    return () => {
-      active = false;
-      void port.protect(false).catch(() => {});
-    };
-  }, [port]);
-  return {state, port};
-}
-
 export function SecurityCentre() {
   const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration);
   const [params] = useSearchParams();
-  const {state, port} = useScreenProtection();
   const v8 = isFlagOn('v8Look');
-  if (state === 'checking') return v8 ? <V8Skeleton label="Protecting this screen…"/> : <Skeleton/>;
+  const {state, port} = useScreenProtection(true, v8);
   if (state === 'unavailable') return <p role="alert">Update the app to protect this screen.</p>;
+  if (state !== 'ready') return v8 ? <V8Skeleton label="Protecting this screen…"/> : <Skeleton/>;
   if (v8) return <SnackbarProvider><SecurityV8 key={generation} generation={generation} view={params.get('view')} port={port}/></SnackbarProvider>;
   return <Centre key={generation} generation={generation} view={params.get('view')} port={port}/>;
 }

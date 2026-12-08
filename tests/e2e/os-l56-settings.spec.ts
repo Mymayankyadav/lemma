@@ -98,15 +98,23 @@ test('OS-L56 Delete account shows real counts and requires the exact phrase and 
   expect(fixture.deletions).toEqual([]);
 });
 
-test('OS-L56 Security Revoke immediately stops access and Undo restores the same connection', async ({page}) => {
+test('OS-L56 Security Revoke stops access and Undo restores it after explicit permission review', async ({page}) => {
   const fixture = await settingsOwnerFixture(page);
   await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true);
-  await expect(page.getByRole('heading', {name: 'Active grants'})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Active Life chat grants'})).toBeVisible();
   await expect(page.getByText('2 grants · 2 expiring within 2 days')).toBeVisible();
   await page.getByRole('button', {name: 'Revoke Claude', exact: true}).click();
   await expect.poll(() => fixture.actions).toEqual(['suspend']);
   expect(fixture.state()).toBe('suspended');
   await page.getByRole('button', {name: 'Undo', exact: true}).click();
+  const restore = page.getByRole('dialog', {name: 'Restore connection access?'});
+  await expect(restore).toBeVisible();
+  expect(fixture.actions).toEqual(['suspend']);
+  expect(fixture.state()).toBe('suspended');
+  for (const label of ['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke']) {
+    await expect(restore.locator('dt').filter({hasText: new RegExp(`^${label}$`)})).toBeVisible();
+  }
+  await restore.getByRole('button', {name: 'Restore existing access'}).click();
   await expect.poll(() => fixture.actions).toEqual(['suspend', 'resume']);
   await expect(page.getByRole('button', {name: 'Revoke Claude', exact: true})).toBeEnabled();
   expect(fixture.state()).toBe('active');

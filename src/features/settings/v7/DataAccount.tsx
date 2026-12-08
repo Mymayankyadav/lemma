@@ -120,7 +120,7 @@ function V8DataAccount({demo,onSignOut,signingOut}:AccountProps){
   </SettingsGroup>
   <SettingsGroup title={padAvailable?'Local notes and backup':'Backup'}>
    {padAvailable&&<div className="v8-settings-actions" data-setting-id="device-notes">
-    <Link className="v8-control" to="/pad"><FileText size={18} aria-hidden="true"/>Open saved Pad notes</Link>
+    <Link className="v8-control" to="/pad"><FileText size={18} aria-hidden="true"/>Open saved notes</Link>
    </div>}
    <div data-setting-id="backup">
     <p className="v8-settings-note">Export a JSON copy of your workspace{!demo&&padAvailable?' and saved Pad notes on this device':''}.</p>

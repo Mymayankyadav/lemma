@@ -6,7 +6,6 @@ import {useOsNavigation} from '../../../app/v7/osNavPreference';
 import {authGeneration, authOwner, onAccountChange} from '../../../data/authBoundary';
 import {useAtlasModel} from '../../../data/adaptive/atlas-api';
 import {useStyles} from '../../../data/hooks';
-import {integrationQueryKey, readIntegrations} from '../../../data/life/integrations';
 import {getMode} from '../../../data/mode';
 import {readWeekdayMinutes, weekdayOwner} from '../../../data/study-weekdays';
 import type {Settings, Subject} from '../../../data/types';
@@ -19,6 +18,7 @@ import {IconButton} from '../../../ui/v8';
 import {useHideLifeOnToday} from '../../life/todayPreference';
 import {usePasskeyStatus} from '../../security/Passkeys';
 import {useSecurityOverview} from '../../security/queries';
+import {useScreenProtection} from '../../security/screenProtection';
 import {useSiteAccess} from '../../security/rules/SiteAccess';
 import {useTutorInputPreferences} from '../../tutor/input/inputPreferences';
 import {useWritingAidPersonalization} from '../../tutor/writingAid/personalization';
@@ -26,23 +26,29 @@ import {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
 import {activityPresetsQuery} from '../v6/Activities';
 import {appearanceEffects} from './Appearance';
 import {useAppearancePreferences} from './appearancePreferences';
+import {useOwnerIntegrations} from './ownerIntegrations';
 import {planningGoalsQuery} from './PlanningGoals';
 import {buildSettingsIndex, searchSettings, type SearchSetting, type SettingsIndexContext} from './settingsIndex';
+import {useSettingsUi} from './settingsUi';
 
-export function useSettingsIndex(settings: Settings | undefined, subjects: readonly Subject[] | undefined, beta: boolean, searchActive: boolean) {
+export function useSettingsIndex(source: Settings | undefined, subjects: readonly Subject[] | undefined, beta: boolean, searchActive: boolean, securitySearchActive: boolean) {
   const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration), demo = getMode() === 'demo';
   const life = isFlagOn('life'), native = isNative();
+  const protection = useScreenProtection(life && securitySearchActive, true);
+  const allowSecurityRecordNames = !protection.port.android || protection.state === 'ready';
   const tutorChat = usePlanRelease('tutorThreads'), agenda = usePlanRelease('atlasAgendaV1');
   const styles = useStyles();
   const atlas = useAtlasModel();
   const goals = useQuery({...planningGoalsQuery(generation), enabled: searchActive});
   const activities = useQuery({...activityPresetsQuery(generation), enabled: searchActive});
-  const integrations = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo), enabled: life});
+  const integrations = useOwnerIntegrations(life);
   const owner = weekdayOwner();
   const capacity = useQuery({queryKey: ['study-weekdays', owner], queryFn: readWeekdayMinutes, enabled: searchActive && !!owner});
   const security = useSecurityOverview(generation, demo, life);
   const sites = useSiteAccess(generation, demo, life && (demo || !!authOwner()));
   const passkeys = usePasskeyStatus(generation, demo);
+  const {ui} = useSettingsUi();
+  const settings = source && !demo ? {...source, ui} : source;
   const {preferences, stored, muted} = useAppearancePreferences(demo ? undefined : settings?.ui);
   const math = useTutorInputPreferences(), writing = useWritingAidPreferences(), personalization = useWritingAidPersonalization();
   const osNavigation = useOsNavigation(), hideLife = useHideLifeOnToday(), systemNight = useSystemNight();
@@ -54,7 +60,7 @@ export function useSettingsIndex(settings: Settings | undefined, subjects: reado
   const context: SettingsIndexContext = {
     settings, subjects, goals: goals.data, activities: activities.data, integrations: integrations.data, weeklyCapacity: capacity.data,
     life, captureTokens: isFlagOn('lifeCapture'), beta, osNavigation, tutorChat, agenda, exam: isFlagOn('examMode'), atlas: isFlagOn('atlasV3'), atlasValues: atlas.data?.settings,
-    demo, pad: isFlagOn('padLocal'), native, serverReminders: native && serverDelivers(), appearance: preferences,
+    demo, pad: isFlagOn('padLocal'), native, allowSecurityRecordNames, serverReminders: native && serverDelivers(), appearance: preferences,
     effects: appearanceEffects(settings?.ui, stored), muted, systemNight, hideLife, math, writing,
     writingFull: isFlagOn('writingAidSettings'), writingExpanded: writing.fasterTyping || isFlagOn('typeaheadV2'),
     writingPersonalization: personalization.enabled,
@@ -64,7 +70,7 @@ export function useSettingsIndex(settings: Settings | undefined, subjects: reado
       sites: !life ? 'Life access is off' : sites.isError ? 'Status unavailable' : granted === undefined ? 'Checking…' : `${granted} ${granted === 1 ? 'site' : 'sites'} with access`,
       passkeys: passkeys.isError ? 'Status unavailable' : !passkeys.data ? 'Checking…' : passkeys.data.saved ? 'Set up' :
         passkeys.data.available ? 'Available on this device' : 'Unavailable on this device',
-      snapshot: security.data, siteRows: sites.data?.sites,
+      snapshot: allowSecurityRecordNames ? security.data : undefined, siteRows: allowSecurityRecordNames ? sites.data?.sites : undefined,
     },
   };
   return {rows: buildSettingsIndex(context), context};

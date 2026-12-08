@@ -2,7 +2,7 @@ import {expect, test, type Page} from '@playwright/test';
 import {oauthCaptureFixture, openSettingsV8, settingsOwnerFixture} from './helpers/os-l56';
 
 type Screen = {
-  name: string; reference: string; route: string; live?: boolean;
+  name: string; reference: string; route: string; live?: boolean; tutor?: boolean;
   prepare?: (page: Page) => Promise<void>;
 };
 
@@ -34,7 +34,7 @@ const screens: Screen[] = [
   {name: 'subjects', reference: 'settings-subjects', route: '/settings?section=subjects'},
   {name: 'subject-edit', reference: 'settings-subject-analysis', route: '/settings?section=subjects&subject=subject-analysis'},
   {name: 'tutor', reference: 'settings-tutor', route: '/settings?section=tutor'},
-  {name: 'study-consent', reference: 'oauth-consent-study', route: '/settings?section=security&view=connections&setting=tutor-connector'},
+  {name: 'private-tutor-connector', reference: 'settings-tutor-connect', route: '/settings?section=security&view=connections&setting=tutor-connector'},
   {name: 'replace-tutor-address', reference: 'settings-tutor-connect', route: '/settings?section=security&view=connections&setting=tutor-connector',
     prepare: async page => {await page.getByRole('button', {name: 'Replace address', exact: true}).click();
       await expect(page.getByRole('dialog', {name: 'Replace connector address'})).toBeVisible();}},
@@ -48,7 +48,7 @@ const screens: Screen[] = [
       const sheet = page.getByRole('dialog', {name: 'Delete your account?'});
       await expect(sheet.locator('dl[aria-label="Data that will be deleted"]')).toBeVisible();}},
   {name: 'integrations', reference: 'settings-integrations', route: '/settings?section=integrations'},
-  {name: 'gmail-consent', reference: 'settings-integrations', route: '/settings?section=integrations&provider=gmail&consent=1'},
+  {name: 'gmail-consent', reference: 'oauth-consent-ready', route: '/settings?section=integrations&provider=gmail&consent=1'},
   {name: 'gmail-connected', reference: 'settings-integrations-connected', route: '/settings?section=integrations&provider=gmail', live: true},
   {name: 'youtube', reference: 'settings-integrations-youtube', route: '/settings?section=integrations&provider=youtube'},
   {name: 'arxiv', reference: 'settings-integrations-arxiv', route: '/settings?section=integrations&provider=arxiv'},
@@ -56,6 +56,15 @@ const screens: Screen[] = [
   {name: 'security-empty', reference: 'settings-security', route: '/settings?section=security'},
   {name: 'security-granted', reference: 'settings-security-granted', route: '/settings?section=security', live: true},
   {name: 'connections', reference: 'connections', route: '/connections', live: true},
+  {name: 'scoped-tutor-grant', reference: 'oauth-consent-study', route: '/settings?section=security&view=connections&setting=tutor-grants', live: true, tutor: true,
+    prepare: async page => {await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();}},
+  {name: 'scoped-tutor-revoke', reference: 'oauth-consent-study', route: '/settings?section=security&view=connections&setting=tutor-grants', live: true, tutor: true,
+    prepare: async page => {await page.getByRole('button', {name: 'Revoke tutor grant for Implications'}).click();
+      await expect(page.getByRole('dialog', {name: 'Revoke tutor grant?'})).toBeVisible();}},
+  {name: 'connection-restore', reference: 'connections', route: '/settings?section=security&view=connections', live: true,
+    prepare: async page => {await page.getByRole('button', {name: 'Revoke Claude', exact: true}).click();
+      await page.getByRole('button', {name: 'Undo', exact: true}).click();
+      await expect(page.getByRole('dialog', {name: 'Restore connection access?'})).toBeVisible();}},
   {name: 'revoke-all', reference: 'settings-security-granted', route: '/settings?section=security&view=connections', live: true,
     prepare: async page => {await page.getByRole('button', {name: 'Revoke all', exact: true}).click();
       await expect(page.getByRole('dialog', {name: 'Revoke all Life chat access'})).toBeVisible();}},
@@ -81,7 +90,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
       for (const screen of screens) {
         test(screen.name, async ({page}, testInfo) => {
           testInfo.annotations.push({type: 'v8-reference', description: `assets-v9/plan/v9/v8-reference/screens/${screen.reference}-phone-${mode}.png`});
-          if (screen.live) await settingsOwnerFixture(page);
+          if (screen.live) await settingsOwnerFixture(page, {tutor: screen.tutor});
           await openSettingsV8(page, screen.route, mode, screen.live);
           await screen.prepare?.(page);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
@@ -91,9 +100,11 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
         });
       }
       for (const unavailable of [true, false]) {
-        const family = unavailable ? 'oauth-consent' : 'oauth-consent-ready';
+        const family = unavailable ? 'oauth-consent' : 'oauth-life-consent';
         test(family, async ({page}, testInfo) => {
-          testInfo.annotations.push({type: 'v8-reference', description: `assets-v9/plan/v9/v8-reference/screens/${family}-phone-${mode}.png`});
+          testInfo.annotations.push({type: 'v8-reference', description: `assets-v9/plan/v9/v8-reference/screens/oauth-consent-phone-${mode}.png`});
+          if (!unavailable) testInfo.annotations.push({type: 'reference-context', description:
+            'Life PKCE uses the OAuth layout and the real unchanged Life scope controls. oauth-consent-ready is the Gmail review captured separately.'});
           await oauthCaptureFixture(page, mode, unavailable);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
           const path = testInfo.outputPath(`${family}-${viewport.width}-${mode}.png`);
@@ -114,5 +125,5 @@ test('OS-L56 legacy aliases resolve to one source per concept', async ({page}) =
   await expect(page.locator('[data-setting-id="review-tuning"]')).toHaveAttribute('data-setting-highlighted', '');
   await openSettingsV8(page, '/connections');
   await expect(page).toHaveURL(/section=security.*view=connections/);
-  await expect(page.getByRole('heading', {name: 'Active grants'})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Active Life chat grants'})).toBeVisible();
 });
