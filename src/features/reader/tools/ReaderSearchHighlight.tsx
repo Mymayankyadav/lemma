@@ -2,8 +2,8 @@ import {useLayoutEffect, useState, type RefObject} from 'react';
 import type {SectionContent} from '../shared/readingContent';
 import type {ReaderBook, ReadingLayer} from '../shared/readingModel';
 import {
-  isGeneratedSearchHit, isReaderLabelQuery, isSearchTex, labelTarget, numberedHeadingAnchor, searchSpans,
-  taggedEquationAnchor, type ReaderSearchFocus, type ReaderSearchHit, type SearchSpan,
+  isGeneratedSearchHit, isReaderLabelQuery, isSearchTex, labelTarget, numberedHeadingAnchor,
+  pdfSearchTexts, pdfTextMatches, searchSpans, taggedEquationAnchor, type ReaderSearchFocus, type ReaderSearchHit, type SearchSpan,
 } from './search';
 import {revealMarkRange} from './markSurfaces';
 import './readerSearch.css';
@@ -36,12 +36,9 @@ export function ReaderSearchPassage({focus, fallback = false, v8 = false}: {focu
 
 type Match = {element: HTMLElement; ranges: Range[]; inline?: boolean; contexts?: Map<Range, {before: string; after: string}>};
 
-function textMatch(
-  element: HTMLElement, query: string, pdf: boolean, page?: number, wholeWords = false,
-  joinedPdf = false, wholeLine = false, startWithin?: HTMLElement,
-): Match | undefined {
+function readerTextWalker(element: HTMLElement, pdf: boolean, page?: number) {
   const originalArticle = element.matches('.reader-section[data-reader-mark-layer="original"]');
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+  return element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(node) {
       const parent = node.nodeType === Node.ELEMENT_NODE ? node as HTMLElement : node.parentElement;
       const physicalPage = Number(parent?.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage);
@@ -56,6 +53,13 @@ function textMatch(
       return node.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
     },
   });
+}
+
+function textMatch(
+  element: HTMLElement, query: string, pdf: boolean, page?: number, wholeWords = false,
+  joinedPdf = false, wholeLine = false, startWithin?: HTMLElement,
+): Match | undefined {
+  const walker = readerTextWalker(element, pdf, page);
   let value = '';
   let previousBlock: Element | null | undefined;
   let previousDisplay: Element | null | undefined, lastMath: number | undefined;
@@ -111,6 +115,25 @@ function textMatch(
     ? textMatch(element, query, true, page, wholeWords, true, wholeLine, startWithin) : undefined;
   const passage = ranges[0].startContainer.parentElement?.closest<HTMLElement>('[data-reader-anchor]');
   return {element: startWithin ?? passage ?? element, ranges, contexts};
+}
+
+function findPdfOccurrence(element: HTMLElement, query: string, occurrence: number): Match | undefined {
+  const walker = readerTextWalker(element, true);
+  const runs: {node: Node; str: string; hasEOL: boolean}[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof HTMLBRElement) runs.push({node, str: '', hasEOL: true});
+    else if (node instanceof Text && node.data) runs.push({node, str: node.data, hasEOL: false});
+  }
+  const matches = pdfTextMatches(pdfSearchTexts(runs), query);
+  const current = matches[occurrence];
+  if (!current) return;
+  const ranges = [current, ...matches.filter(match => match !== current)].map(({first, last}) => {
+    const range = element.ownerDocument.createRange();
+    range.setStart(runs[first.run].node, first.offset);
+    range.setEnd(runs[last.run].node, last.offset);
+    return range;
+  });
+  return {element, ranges};
 }
 
 function readerSearchSection(root: HTMLElement, layer: ReadingLayer) {
@@ -192,12 +215,12 @@ export function findReaderSearchMatch(
     const declaration = textMatch(pdf, hit.quote, true, undefined, false, false, true);
     if (declaration) return declaration;
   }
-  if (pdf && !nativeLabel) for (const term of tagQuote ? [tagQuote, ...terms] : terms) {
+  if (pdf && !nativeLabel && hit.occurrence !== undefined) {
+    const match = findPdfOccurrence(pdf, query, hit.occurrence);
+    if (match) return match;
+  } else if (pdf && !nativeLabel) for (const term of tagQuote ? [tagQuote, ...terms] : terms) {
     const match = textMatch(pdf, term, true, undefined, term !== query && !isSearchTex(query));
-    if (match) {
-      const current = hit.occurrence !== undefined ? match.ranges[hit.occurrence] : undefined;
-      return current ? {...match, ranges: [current, ...match.ranges.filter(range => range !== current)]} : match;
-    }
+    if (match) return match;
   }
   function matchElement(element: HTMLElement, term: string, startWithin?: HTMLElement): Match | undefined {
     const match = textMatch(element, term, false, physicalPage, term !== query && !isSearchTex(query), false, false, startWithin);

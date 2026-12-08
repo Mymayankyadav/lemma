@@ -37,7 +37,7 @@ MCP endpoint, Reader command contract or flag definition was added.
 | Collapsing chrome and display | `read/useReaderChrome.ts`, `ReaderDisplay.tsx`, `readerV8.css`: collapse after downward reading, reveal after 12 px upward or keyboard navigation, bottom tools, reading-size/font/spacing/margins/theme settings, and segmented layers. Missing layers offer Write with Claude and draft without dispatch. | `v8-reading-workspace.test.tsx`: scroll directions, frozen chrome while asking, display choices, persisted/sanitized settings and missing-layer Send; `v8-reader.spec.ts`: collapse/return and display captures. |
 | Contents | `tools/ReaderContents.tsx`: full hierarchy with filtering, layer minutes and availability, section states and chapter progress. Completion uses the same reading entries as book progress; supplemental references remain visible in the tree. Permanent left pane at 900 px. | `v8-tools.test.tsx`: full tree, state/time data and 100% chapter completion after normal traversal; `v8-reading-workspace.test.tsx`: wide pane; fixture Contents capture at both dimensions. |
 | Marks | `tools/ReaderMarks.tsx`: four colours, passage quote, jump, card proposal, swipe or menu delete and shared Undo backed by the exact journal action. | `v8-tools.test.tsx`: colour filters, jump/card, deletion/Undo and failed-write rollback; existing Marks suites; fixture Marks capture. |
-| Find | `tools/ReaderSearch.tsx`: slim find bar, book/library scopes, count and previous/next. Session state survives cross-section navigation. Existing APIs expand indexed content into separate occurrences before a section is opened, retaining full-text and hidden-Markdown fallback excerpts. Native PDF matches are counted and highlighted individually; context pairs duplicate occurrences while retaining transcription-only matches. Generated result rows and excerpts carry Written by Claude. | `v8-tools.test.tsx`: scopes, counts, repeated matches, navigation, four distinct Topology matches across both representations and attribution; `original-search-api.test.ts`: unopened occurrences and indexed-context fallbacks; `pdf-search.test.ts`: native occurrences and partial transcription overlap; `v8-reading-workspace.test.tsx`: native/transcribed navigation and attributed excerpts at both widths. |
+| Find | `tools/ReaderSearch.tsx`: slim find bar, book/library scopes, count and previous/next. Session state survives cross-section navigation. Existing APIs expand indexed content into separate occurrences before a section is opened, retaining fallback excerpts. Native Find shares a physical text-run ordering between indexing and highlighting. It preserves both intact and split matches on the same page and pairs duplicate transcribed matches by context. Generated excerpts carry Written by Claude. | `v8-tools.test.tsx`: scopes, counts, navigation and attribution. `original-search-api.test.ts`: unopened occurrences and indexed fallbacks. `pdf-search.test.ts`: intact and split matches on the same native page, exact highlight ranges and partial transcription overlap. `v8-reading-workspace.test.tsx`: navigation at both widths. |
 | Original PDF | `read/ReadingView.tsx` and `useReaderPaneSync.ts`: a synchronized PDF pane beside the text at 900 px and wider; phone uses the existing Sheet. Both keep native text search and selection available. | `v8-reading-workspace.test.tsx`: mounted reading surface, synchronized scrolling, original-pane dismissal, native Find and scrolling the actual phone Sheet body; fixture Original PDF and Topology Find captures. |
 | Library and import | `library/V8Library.tsx`, `V8AddBook.tsx`: one primary action, per-row saved minutes left and layer chips, dock clearance, contextual row actions, upcoming plans, files/photos/arXiv/direct HTTPS entry. URL downloads use the browser's CORS policy, omit credentials/referrer and enforce the existing size limit, then enter the file import pipeline. Library search attributes generated layers and saved answers using the same rule as Reader Find. | `v8-library.test.tsx`: real estimates, available layers, one primary, pending transcription, plans, removal/Undo and flag-off; `v8-library-url.test.ts`: URL validation/bounds; `v8-library.spec.ts`: populated/empty/import/pending captures, search attribution and direct document import. |
 | Existing APIs; explicit owner action | Ask uses `usePassageAsk`/`readerApi`; Marks use the Reader command and journal Undo; Library uses existing file/arXiv/source/progress commands. Reading/display/selection and draft suggestions do not write an Ask turn. | New no-dispatch tests plus the existing Reader account, session, Ask, mark, import, source and plan suites. |
@@ -86,7 +86,7 @@ and the [Reader review notes](https://github.com/Mymayankyadav/lemma-control/blo
 - The Chromium `static style rules` test reproduced the reported violations
   on `f669490c` and passed with the scoped CSS changes. The observed counts
   match the recorded limits of 124 hex colours, 118 stacking values and 43
-  hover rules.
+  hover rules. All 303 cases in the affected Chromium UI-audit shard passed.
 - `v8-reader.spec.ts` checks the rendered height and placement for both Ask
   and Explain, verifies the retained scroll offset, and waits for the actual
   passage before capturing Compactness. The old wide panel measured 788 px
@@ -95,7 +95,13 @@ and the [Reader review notes](https://github.com/Mymayankyadav/lemma-control/blo
 - `reading-entry.test.tsx` reproduces both missing redirects with a router
   initialized before Beta is enabled. Both redirects pass with the fix. The
   same suite checks the flag-off not-found screen and imported section
-  anchors named `ask` or `ask-reply`.
+  anchors named `ask` or `ask-reply`. A Chromium check enabled Beta in Settings
+  and opened an old Ask link in the same document.
+- `pdf-search.test.ts` reproduced the missing split occurrence and now verifies
+  the count, document order and highlighted range for each native match.
+- The affected Reader, shared v8 and flag unit suites passed 960 tests in 77
+  files. The 13 targeted Chromium redirect and legacy Reader cases passed,
+  including the six flag-off reading captures and accessibility audits.
 
 ### Self-review
 
@@ -120,7 +126,9 @@ native text highlight.
 The fast-gate continuation's first independent review found the two legacy
 Ask redirects missing after enabling Beta on a running app. The fix registers
 the routes independently of the startup preference and preserves the flag-off
-fallback inside the handler.
+fallback inside the handler. The second review found that native Find dropped
+split-run matches on pages with intact matches. Indexing and highlighting now
+deduplicate the same physical text runs and keep each match in reading order.
 
 ### Notes for Control
 
