@@ -263,6 +263,7 @@ html[data-v8] .reader-v8-text-link {
   display: inline-flex;
   align-items: center;
   min-block-size: 48px;
+  text-decoration: underline;
 }
 html[data-v8] .reader-v8-import-error { color: var(--v7-role-status-danger, var(--v8-ink)); }
 
