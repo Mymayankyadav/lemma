@@ -1,4 +1,4 @@
-import {BookOpen, Lock, NotebookText, Pencil, Trash2} from 'lucide-react';
+import {BookOpen, CircleHelp, Lock, NotebookText, Pencil, Trash2} from 'lucide-react';
 import {useEffect, useRef, useState, type PointerEvent} from 'react';
 import {ListRow, useUndo} from '../../../ui/v8';
 import {LifeStatus} from '../LifeStates';
@@ -7,7 +7,7 @@ import {MemoryEditor} from './Editor';
 import {applySavedMemoryChange, type Category, type Memory} from './memories';
 
 function SavedMemoryRow({memory, chatReadable, disabled, edit, remove}: {
-  memory: Memory; chatReadable: boolean; disabled: boolean;
+  memory: Memory; chatReadable: boolean | undefined; disabled: boolean;
   edit: (trigger: HTMLElement | null) => void; remove: () => void;
 }) {
   const row = useRef<HTMLLIElement>(null);
@@ -55,7 +55,9 @@ function SavedMemoryRow({memory, chatReadable, disabled, edit, remove}: {
     }}>
     <ListRow title={memory.title} leading={<NotebookText/>} onOpen={disabled ? undefined : openEditor} subtitle={<>
       <span className="life-data-copy life-memory-body">{memory.body}</span>
-      <LifeStatus icon={chatReadable ? BookOpen : Lock}>{chatReadable ? 'Chats can read this' : 'Only you'}</LifeStatus>
+      <LifeStatus icon={chatReadable === undefined ? CircleHelp : chatReadable ? BookOpen : Lock}>
+        {chatReadable === undefined ? 'Chat access unavailable' : chatReadable ? 'Chats can read this' : 'Only you'}
+      </LifeStatus>
       {memory.source_label && <span className="life-memory-source">{memory.source_label}</span>}
     </>} actions={[
       {label: 'Edit memory', icon: <Pencil/>, disabled, onClick: openEditor},
@@ -65,7 +67,7 @@ function SavedMemoryRow({memory, chatReadable, disabled, edit, remove}: {
 }
 
 export function SavedMemories({memories, chatReadable, demo, offline, categories}: {
-  memories: Memory[]; chatReadable: boolean; demo: boolean; offline: boolean; categories: Category[];
+  memories: Memory[]; chatReadable: boolean | undefined; demo: boolean; offline: boolean; categories: Category[];
 }) {
   const runUndo = useUndo();
   const {busy, operation} = useLifeStoredUndo(demo, ['life-memories', demo]);
@@ -75,13 +77,13 @@ export function SavedMemories({memories, chatReadable, demo, offline, categories
   return <>
     <ul className="life-v8-card-list life-v8-rows">{memories.map(memory => <SavedMemoryRow key={memory.id} memory={memory}
       chatReadable={chatReadable} disabled={disabled} edit={trigger => setEditor({memory, trigger})}
-      remove={() => runUndo(operation('Memory deleted', () => applySavedMemoryChange(demo, memory, {type: 'delete'})))}/>)}</ul>
+      remove={() => runUndo(operation('Memory deleted', () => applySavedMemoryChange(demo, memory, {type: 'delete'}), 'memory:' + memory.id))}/>)}</ul>
     {editor && <MemoryEditor heading="Edit memory" action="Save changes" disabled={disabled} categories={categories}
       initial={{title: editor.memory.title, body: editor.memory.body, categoryId: editor.memory.category_id}}
       returnTarget={() => editor.trigger?.isConnected ? editor.trigger : document.getElementById('life-saved-memory')}
       onClose={() => setEditor(null)} onSave={edit => {
         setEditor(null);
-        runUndo(operation('Memory updated', () => applySavedMemoryChange(demo, editor.memory, {type: 'edit', ...edit})));
+        runUndo(operation('Memory updated', () => applySavedMemoryChange(demo, editor.memory, {type: 'edit', ...edit}), 'memory:' + editor.memory.id));
       }}/>}
   </>;
 }

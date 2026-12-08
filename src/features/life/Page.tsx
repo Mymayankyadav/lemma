@@ -15,7 +15,7 @@ import {Banner, Skeleton} from '../../ui/v8';
 import {LifeActionSheets} from './LifeActionSheets';
 import {useLifeActions} from './LifeActions';
 import {LifeItemRow} from './LifeItem';
-import {refreshLifeFeeds, useLifeActivityFeed, useLifeNeedsReview, useLifeSnoozeWake, visibleLifeRows} from './LifeQueries';
+import {refreshLifeFeeds, useLifeActivityFeed, useLifeNeedsReview, useLifeReviewQueue, useLifeSnoozeWake, visibleLifeRows} from './LifeQueries';
 import {LifeReconnect, LifeSourceStatus} from './LifeSources';
 import {LifeEmpty, LifeStatus, useLifeOffline} from './LifeStates';
 import {LifeGate, LifePanel} from './Layout';
@@ -115,15 +115,17 @@ function ActivityListV8() {
   const deliveries = useLifeActivityFeed(demo, zone, 'deliveries', demo || !!settings.data);
   const week = useLifeActivityFeed(demo, zone, 'week', demo || !!settings.data);
   const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
-  const proposals = useLifeNeedsReview(demo);
+  const proposals = useLifeReviewQueue(demo);
   const actions = useLifeActions(demo, zone);
   useLifeSnoozeWake(demo);
   const touchStart = useRef<{x: number; y: number}>(null);
   const needsConnection = (sources.data ?? []).filter(source => source.status === 'needs_auth' || source.status === 'error');
-  const needsReview = proposals.data?.filter(row => row.kind !== 'collection') ?? [];
-  const readingLists = proposals.data?.filter(row => row.kind === 'collection') ?? [];
+  const needsReview = proposals.data?.items.filter(row => row.kind !== 'collection') ?? [];
+  const readingLists = proposals.data?.items.filter(row => row.kind === 'collection') ?? [];
   const changedReadingList = demo && getDemoProfile() !== 'first-use';
-  const needsCount = needsConnection.length + needsReview.length + Number(changedReadingList);
+  const visibleNeedsCount = needsConnection.length + needsReview.length + Number(changedReadingList);
+  const needsCount = proposals.data?.memoryCount !== undefined && proposals.data.otherCount !== undefined
+    ? needsConnection.length + proposals.data.memoryCount + proposals.data.otherCount + Number(changedReadingList) : undefined;
   const rows = [...visibleLifeRows(deliveries.data), ...visibleLifeRows(week.data)];
   const hasWeekItems = rows.length > 0 || readingLists.length > 0;
   const feeds = [deliveries, week];
@@ -166,13 +168,13 @@ function ActivityListV8() {
       const down = touch.clientY - start.y;
       if (down > 64 && down > Math.abs(touch.clientX - start.x) * 1.3) refresh();
     }}>
-      {offline && <Banner kind="offline" detail={needsCount || hasWeekItems
+      {offline && <Banner kind="offline" detail={visibleNeedsCount || hasWeekItems
         ? 'Showing activity already loaded on this device.' : 'Reconnect to load your activity.'}/>}
       {!offline && failed && <Banner kind="error" title="Some activity could not be loaded" onRetry={retry}/>}
       <section className="life-v8-feed-group" aria-labelledby="life-needs-you">
-        <h3 id="life-needs-you">Needs you {needsCount > 0 && <span className="life-v8-count">{needsCount}</span>}</h3>
+        <h3 id="life-needs-you">Needs you {!!needsCount && <span className="life-v8-count">{needsCount}</span>}</h3>
         {loadingNeeds && !offline && <Skeleton label="Loading items that need you" rows={2}/>}
-        {needsCount > 0 && <ul className="life-v8-feed-list" role="list">
+        {visibleNeedsCount > 0 && <ul className="life-v8-feed-list" role="list">
           {needsConnection.map(source => <li className="life-v8-inline-row" key={source.provider}>
             <span className="life-v8-inline-icon"><Mail size={18} aria-hidden="true"/></span>
             <div className="life-v8-inline-copy">
@@ -199,7 +201,9 @@ function ActivityListV8() {
               to={row.kind === 'memory' ? '/life/memory' : '/proposals'}>Review</Link>
           </li>)}
         </ul>}
-        {sources.isSuccess && proposals.isSuccess && !needsCount && <p className="life-v8-muted">You’re caught up.</p>}
+        {needsCount !== undefined && needsCount > visibleNeedsCount &&
+          <Link className="v8-control v8-action-button" to="/proposals">Review all pending items</Link>}
+        {sources.isSuccess && proposals.isSuccess && !visibleNeedsCount && <p className="life-v8-muted">You’re caught up.</p>}
       </section>
       <section className="life-v8-feed-group" aria-labelledby="life-this-week">
         <h3 id="life-this-week">This week</h3>

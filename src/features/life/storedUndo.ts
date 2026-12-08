@@ -19,6 +19,8 @@ export function useLifeStoredUndo(demo: boolean, queryKey: QueryKey) {
     const scope = authGeneration();
     const current = () => pending.current() && (demo || scope === authGeneration());
     let receipt: Receipt | undefined;
+    let dismissConfirmed: (() => boolean) | undefined;
+    let reverted = false;
 
     async function commit(action: () => Promise<void>) {
       if (!current()) return;
@@ -35,24 +37,39 @@ export function useLifeStoredUndo(demo: boolean, queryKey: QueryKey) {
       }
     }
 
+    const failed = (error: unknown) => {
+      if (!current()) return;
+      snackbar.show({message: error instanceof Error ? error.message : 'Could not save this change.'});
+      void cache.invalidateQueries({queryKey});
+    };
+    const revert = () => commit(async () => {
+      if (!receipt || reverted) return;
+      dismissConfirmed?.();
+      await receipt.undo();
+      reverted = true;
+    });
+
     return {
-      message,
-      apply: () => commit(async () => {
-        if (pending.has(resource)) throw new Error('Confirm the earlier change before updating this item.');
-        try {receipt = await write();}
-        catch (error) {
-          pending.remember(error, resource, message, write);
-          throw error;
-        }
-      }),
-      revert: () => commit(async () => {await receipt?.undo();}),
-      onError: error => {
-        if (!current()) return;
-        snackbar.show({message: error instanceof Error ? error.message : 'Could not save this change.'});
-        void cache.invalidateQueries({queryKey});
+      message: 'Saving change…',
+      apply: async () => {
+        await commit(async () => {
+          if (pending.has(resource)) throw new Error('Confirm the earlier change before updating this item.');
+          try {receipt = await write();}
+          catch (error) {
+            pending.remember(error, resource, message, write);
+            throw error;
+          }
+        });
+        // ListRow permits Undo while a write is pending. Give the confirmed
+        // receipt a fresh full window even when that first notice expired.
+        if (current() && receipt) dismissConfirmed = snackbar.show({message, action: {
+          label: 'Undo', onClick: () => {void revert().catch(failed);},
+        }});
       },
+      revert,
+      onError: failed,
     };
   }
 
-  return {busy: busy || refreshing || pending.entries.length > 0, operation};
+  return {busy: busy || refreshing, operation};
 }

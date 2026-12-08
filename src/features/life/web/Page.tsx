@@ -6,7 +6,7 @@ import {openSearch} from '../../../app/v7/PageHeaders';
 import {getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
 import {LifeGate, LifePanel} from '../Layout';
-import {useLifeNeedsReview, useLifeSnoozeWake} from '../LifeQueries';
+import {useLifeReviewQueue, useLifeSnoozeWake} from '../LifeQueries';
 import {LifeEmpty, LifeStatus, useLifeOffline} from '../LifeStates';
 import {LifeWorkspaceLink} from '../links';
 import {Button} from '../../../ui/v7/components';
@@ -16,11 +16,11 @@ import {COLLECTION_PAGE_SIZE, collectionCell, httpUrl, listCollections} from './
 import {ProviderResults} from './ProviderResults';
 import './life.css';
 
-function useCollections(editable = false) {
+function useCollections(editable = false, search = '', enabled = true) {
   const demo = getMode() === 'demo';
-  const queryKey = editable ? ['life-collections', demo, 'editable'] as const : ['life-collections', demo] as const;
-  const collections = useInfiniteQuery({queryKey, initialPageParam: 0,
-    queryFn: ({pageParam}) => listCollections(demo, pageParam, editable),
+  const queryKey = editable ? ['life-collections', demo, 'editable', search] as const : ['life-collections', demo] as const;
+  const collections = useInfiniteQuery({queryKey, initialPageParam: 0, enabled,
+    queryFn: ({pageParam}) => listCollections(demo, pageParam, editable, search),
     getNextPageParam: (last, _pages, offset) => last.length > COLLECTION_PAGE_SIZE ? offset + COLLECTION_PAGE_SIZE : undefined,
   });
   const visibleCollections = collections.data?.pages.flatMap(page => page.slice(0, COLLECTION_PAGE_SIZE));
@@ -68,14 +68,16 @@ export function CollectionList() {
 function WebV8() {
   const navigate = useNavigate();
   const demo = getMode() === 'demo';
-  const {collections, visibleCollections} = useCollections(true);
   const offline = useLifeOffline();
-  const proposals = useLifeNeedsReview(demo);
-  useLifeSnoozeWake(demo);
-  const waiting = proposals.data?.filter(row => row.kind === 'collection').length;
-  const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const term = search.trim().toLocaleLowerCase();
+  const destinations = useCollections(true);
+  const searched = useCollections(true, term, !offline);
+  const {collections, visibleCollections} = offline && !searched.visibleCollections ? destinations : searched;
+  const proposals = useLifeReviewQueue(demo);
+  useLifeSnoozeWake(demo);
+  const waiting = proposals.data?.collectionCount;
+  const [selected, setSelected] = useState<string | null>(null);
   const collection = visibleCollections?.find(row => row.id === selected);
   const matches = visibleCollections?.filter(item => item.title.toLocaleLowerCase().includes(term));
 
@@ -93,10 +95,10 @@ function WebV8() {
       {collections.isPending && !offline && <Skeleton label="Loading collections" rows={2}/>}
       {collections.isError && !offline && <Banner kind="error" title="Collections could not be loaded"
         onRetry={() => {void (collections.isFetchNextPageError ? collections.fetchNextPage() : collections.refetch());}}/>}
-      {visibleCollections?.length === 0 && <LifeEmpty title="No saved collections"
+      {!term && visibleCollections?.length === 0 && <LifeEmpty title="No saved collections"
         detail={waiting ? `${waiting} ${waiting === 1 ? 'collection is' : 'collections are'} waiting in the Inbox.` : undefined}
         action={{label: 'Open Inbox', to: '/proposals'}}/>}
-      {!!visibleCollections?.length && matches?.length === 0 && <LifeEmpty title="No matching collections"
+      {!!term && matches?.length === 0 && <LifeEmpty title={offline ? 'No matches in loaded collections' : 'No matching collections'}
         action={{label: 'Clear search', onClick: () => setSearch('')}}/>}
       {!!matches?.length && <ul className="life-v8-card-list life-v8-rows">{matches.map(item => <li key={item.id}>
         <ListRow title={item.title} subtitle={`${item.rows.length} ${item.rows.length === 1 ? 'reference' : 'references'}`} leading={<FolderOpen/>}
@@ -108,11 +110,11 @@ function WebV8() {
       {collections.hasNextPage && <button type="button" className="v8-control v8-action-button"
         disabled={collections.isFetchingNextPage || offline} onClick={() => {void collections.fetchNextPage();}}>Load more collections</button>}
     </section>
-    <ProviderResults offline={offline} term={term} onClear={() => setSearch('')} collections={visibleCollections}
-      collectionsLoading={collections.isPending} collectionsFailed={collections.isError}
-      reloadCollections={() => {void collections.refetch();}}
-      moreCollections={collections.hasNextPage ? () => {void collections.fetchNextPage();} : undefined}
-      loadingMore={collections.isFetchingNextPage}/>
+    <ProviderResults offline={offline} term={term} onClear={() => setSearch('')} collections={destinations.visibleCollections}
+      collectionsLoading={destinations.collections.isPending} collectionsFailed={destinations.collections.isError}
+      reloadCollections={() => {void destinations.collections.refetch();}}
+      moreCollections={destinations.collections.hasNextPage ? () => {void destinations.collections.fetchNextPage();} : undefined}
+      loadingMore={destinations.collections.isFetchingNextPage}/>
   </LifePanel>;
 }
 

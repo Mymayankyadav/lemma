@@ -80,6 +80,7 @@ export function LifePendingWrites() {
       } else {
         const receipt = await entry.retry();
         if (!pending.current()) return;
+        entry = {...entry, receipt};
         // Keep the recovered receipt visible even if this route unmounts.
         pending.update(entry.id, {receipt, working: false});
         snackbar.show({message: entry.message, action: {label: 'Undo', onClick: () => {
@@ -88,7 +89,17 @@ export function LifePendingWrites() {
       }
       await pending.refresh();
     } catch (error) {
-      pending.update(entry.id, {working: false, error: error instanceof Error ? error.message : 'Could not confirm this change.'});
+      if (!pending.current()) return;
+      const message = error instanceof Error ? error.message : 'Could not confirm this change.';
+      if (undo || entry.receipt || error instanceof LifeUnconfirmedCommand) {
+        pending.update(entry.id, {working: false, error: message});
+      } else {
+        // A definitive rejection cannot become a receipt by retrying forever.
+        // Release only this resource and read its current state from the server.
+        pending.update(entry.id, null);
+        snackbar.show({message});
+        await pending.refresh();
+      }
     }
   }
 

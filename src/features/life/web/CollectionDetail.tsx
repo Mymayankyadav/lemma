@@ -74,7 +74,7 @@ export function CollectionDetail({collection, demo, offline, back}: {collection:
       const receipt = await applyCollectionChange(demo, collection, {type: 'move', position, toPosition: to});
       if (trigger) refocus.current = {to, trigger};
       return receipt;
-    }));
+    }, 'collection:' + collection.id));
   }
 
   function start(event: PointerEvent<HTMLButtonElement>, position: number) {
@@ -151,7 +151,7 @@ export function CollectionDetail({collection, demo, offline, back}: {collection:
                 {label: 'Move up', icon: <ArrowUp/>, disabled: disabled || before === undefined, onClick: () => move(row.position, before)},
                 {label: 'Move down', icon: <ArrowDown/>, disabled: disabled || after === undefined, onClick: () => move(row.position, after)},
               ]} swipe={{left: {label: 'Remove reference', icon: <Trash2/>, disabled, destructive: true,
-                undo: operation('Reference removed', () => applyCollectionChange(demo, collection, {type: 'remove', position: row.position}))}}}/>
+                undo: operation('Reference removed', () => applyCollectionChange(demo, collection, {type: 'remove', position: row.position}), 'collection:' + collection.id)}}}/>
             {rows.length > 1 && <IconButton label={`Reorder ${title}`} className="life-collection-drag" disabled={disabled}
               aria-keyshortcuts="ArrowUp ArrowDown" onPointerDown={event => start(event, row.position)}
               onPointerMove={track} onPointerUp={drop} onPointerCancel={cancel} onLostPointerCapture={cancel}

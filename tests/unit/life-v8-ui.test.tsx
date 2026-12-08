@@ -10,6 +10,7 @@ import {getStudyApi, setStudyApiForTests} from '../../src/data/study';
 import {emptyStudyApi} from '../../src/data/study/contract';
 import {lifeSnoozeOptions} from '../../src/features/life/LifeActionSheets';
 import Mail from '../../src/features/life/Mail';
+import LifeActivity from '../../src/features/life/Page';
 import LifeMoney from '../../src/features/life/Money';
 import LifeMemory from '../../src/features/life/memory/Page';
 import {loadMemories, listMemoryProposals} from '../../src/features/life/memory/memories';
@@ -112,6 +113,20 @@ afterEach(async () => {
 });
 
 describe('v8 Life mail actions', () => {
+  it('renders the full pending Memory count and its inline Review independently of newer capture rows', async () => {
+    const key = ['life-needs-review', true, 'v8'];
+    queries.setQueryDefaults(key, {staleTime: Infinity});
+    queries.setQueryData(key, {memoryCount: 13, collectionCount: 14, otherCount: 12, items: [
+      ...Array.from({length: 10}, (_, i) => ({id: 'capture' + i, title: 'New capture ' + i, kind: 'capture'})),
+      {id: 'older-memory', title: 'Earlier memory suggestion', kind: 'memory'},
+    ]});
+    await renderLife('/life', <LifeActivity/>);
+    expect(host.querySelector('nav[aria-label="Life pages"] a[aria-label="Memory"]')?.textContent).toBe('Memory13');
+    const memory = [...host.querySelectorAll('.life-v8-inline-row')].find(item => item.textContent?.includes('Earlier memory suggestion'));
+    expect(memory?.querySelector('a')?.getAttribute('href')).toBe('/life/memory');
+    expect(host.textContent).toContain('Review all pending items');
+  });
+
   it('commits swipe Done and restores the indexed row with Undo', async () => {
     await renderMail();
     expect(row('Problem set 6')).toBeTruthy();
@@ -358,6 +373,37 @@ describe('v8 saved Life content', () => {
     expect((await loadMemories(true, 0, true))[0]).toMatchObject({title: 'Unicode notes', body});
   });
 
+  it('does not claim a categorized memory is private while its category access is unavailable', async () => {
+    localStorage.setItem('lemma.example.life-memories.v1', JSON.stringify({categories: [], memories: [
+      {id: 'access-memory', title: 'Shared notes', body: 'Saved text', category_id: 'shared'},
+    ]}));
+    await renderLife('/life/memory', <LifeMemory/>);
+    expect(row('Shared notes')?.textContent).toContain('Chat access unavailable');
+    expect(row('Shared notes')?.textContent).not.toContain('Only you');
+    await act(async () => {queries.setQueryData(['life-memory-categories', true], [{id: 'shared', label: 'Study', chat_readable: true}]);});
+    await settle();
+    expect(row('Shared notes')?.textContent).toContain('Chats can read this');
+    await act(async () => {queries.setQueryData(['life-memory-categories', true], [{id: 'shared', label: 'Study', chat_readable: false}]);});
+    await settle();
+    expect(row('Shared notes')?.textContent).toContain('Only you');
+  });
+
+  it('finds a saved collection beyond the first page without loading earlier unrelated pages', async () => {
+    localStorage.setItem('lemma.example.life-collections.v1', JSON.stringify(Array.from({length: 25}, (_, i) =>
+      ({id: 'collection' + i, title: i === 24 ? 'Unique theorem collection' : 'Other collection ' + i, rows: []}))));
+    await renderLife('/life/web', <LifeWeb/>);
+    expect(host.textContent).not.toContain('Unique theorem collection');
+    const search = host.querySelector('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Unique theorem');
+      search.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    await settle();
+    expect(host.textContent).toContain('Unique theorem collection');
+    expect(host.textContent).not.toContain('No matching collections');
+    expect(host.textContent).not.toContain('Other collection 0');
+  });
+
   it('deletes a saved memory from the long-press menu and restores it with Undo', async () => {
     await renderLife('/life/memory', <LifeMemory/>);
     const trigger = row(memory)!.querySelector<HTMLButtonElement>('.v8-list-main')!;
@@ -477,6 +523,13 @@ describe('v8 Life review regressions', () => {
       columns: [{name: 'Pages', key: 'pages', type: 'number'}], rows: []}]));
     await renderLife('/life/web', <LifeWeb/>);
     const title = 'Notes on compact spaces';
+    const search = host.querySelector('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'compact');
+      search.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    await settle();
+    expect(host.textContent).toContain('No matching collections');
     const link = row(title)!.querySelector<HTMLButtonElement>('.life-workspace-link')!;
     await act(async () => pointer(link, 'pointerdown', 160));
     await settle(510);

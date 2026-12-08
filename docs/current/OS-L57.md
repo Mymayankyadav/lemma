@@ -62,6 +62,8 @@ the existing workspace/native/browser fallback remains the handler's decision.
 Invalid protocols, credential-bearing URLs and malformed links cannot open.
 Prefill skips URLs damaged by Gmail's address/account redaction and selects an
 intact alternative when available; it never reconstructs the removed content.
+Indexed seminar/deadline uncertainty remains authoritative: prefill does not
+infer a rejected schedule again from the shortened mail excerpt.
 
 Memory suggestions support swipe Keep/Dismiss and button Keep, Edit and Dismiss
 with immediate Undo, including
@@ -103,6 +105,17 @@ provenance, content and timestamps. Collection Undo preserves typed values and
 their exact stored order, with a parent-version check against subsequent edits.
 Memory editing counts Unicode characters consistently with the database and
 preserves an unchanged body exactly when only its title or category changes.
+Missing category metadata is shown as unavailable rather than claiming that
+the memory is private. Confirmed stored writes receive a full Undo window even
+after a slow response; an early Undo request is honored once. Definitive retry
+rejections refresh the resource and release its pending entry, while ambiguous
+responses remain recoverable without disabling unrelated items.
+
+The v8 review queue gives Memory, collections and other proposals independent
+bounded windows and exact pending totals. Older memory suggestions therefore
+retain their inline Review action and badge behind newer captures. Collection
+title search filters the index before pagination; the Add to collection picker
+retains its unfiltered destinations and offline search identifies its loaded subset.
 
 ## Done-line evidence
 
@@ -167,6 +180,12 @@ capture suites therefore require CI. No local image comparison is claimed.
 - Second-round full SQL replay passed, including actual Study `mcp_commit`
   denial, first-party Undo, Unicode preservation, and account purge during a
   live provider lease.
+- Third-round focused regression run: six files and 87 tests passed. A subsequent
+  interaction run passed three files and 46 tests, including early Undo during
+  a delayed success and the separate legacy/v8 review-query contracts.
+- The second full-unit attempt was interrupted by the tool runtime after 17
+  completed files and 321 passing tests; no exit status or full-suite summary
+  survived. A fresh final-code verification run is recorded in the PR.
 - `PGLITE_MODULE=... node tests/mcp/sql/life-snooze.mjs` passed full migration
   replay and all new owner, rotation, Calendar, Memory and Collection assertions.
 - The same runtime with `node tests/mcp/sql/life-today.mjs` passed unchanged
@@ -193,10 +212,19 @@ boundary, touch capture transfer, links damaged by redaction, and Unicode body
 preservation during a title-only memory edit. A third fresh reviewer examines
 the resulting whole diff; this is the final self-review under the three-round cap.
 
+Round 3 completed the whole 121-path diff against main on `303905ab`, including
+all 58 task paths and inherited foundation changes. Its six blocking findings
+were fixed by the builder with regressions: authoritative Gmail uncertainty;
+delayed-success Undo; terminal recovery release; unknown category access;
+review-queue totals and independent windows; and collection search before paging.
+The full-window Undo tests include Keep, Dismiss, edited Keep and early Undo.
+No reported finding remains open. Stopped at three rounds; these corrections
+were tested and were not sent through a fourth self-review.
+
 ## Completion
 
-Implementation and second-round corrections are complete; the final independent
-self-review is in progress. Ready is withheld while the required foundation is
+Nothing left to implement. All three self-review rounds and their corrections
+are complete. Ready is withheld while the required foundation is
 unmerged. After #2058 merges, fetch and merge `origin/main` (no rebase or
 force-push), rerun tests, push and post Ready for that resulting head.
 

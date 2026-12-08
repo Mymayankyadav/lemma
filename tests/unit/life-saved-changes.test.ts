@@ -6,7 +6,7 @@ import {applySavedMemoryChange, loadMemories} from '../../src/features/life/memo
 import {applyCollectionChange, listCollections, type Collection} from '../../src/features/life/web/collections';
 
 const {from, query, rpc} = vi.hoisted(() => {
-  const query = {select: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn()};
+  const query = {select: vi.fn().mockReturnThis(), ilike: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn()};
   return {from: vi.fn(() => query), query, rpc: vi.fn()};
 });
 vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from, rpc})}));
@@ -35,6 +35,17 @@ beforeEach(() => {
 });
 
 describe('Saved Life memory changes', () => {
+  it('filters live collection titles literally before pagination and leaves the legacy request unchanged', async () => {
+    query.range.mockResolvedValue({data: [], error: null});
+    await listCollections(false, 20, true, '  50%_notes  ');
+    expect(query.ilike).toHaveBeenCalledWith('title', '%50\\%\\_notes%');
+    expect(query.range).toHaveBeenCalledWith(20, 40);
+    expect(query.ilike.mock.invocationCallOrder[0]).toBeLessThan(query.range.mock.invocationCallOrder[0]);
+    query.ilike.mockClear();
+    await listCollections(false, 0, false, 'Ignored in legacy');
+    expect(query.ilike).not.toHaveBeenCalled();
+  });
+
   it('persists edited wording and category and restores the full visible record on Undo', async () => {
     const [prior] = await loadMemories(true, 0, true);
     const edit = await applySavedMemoryChange(true, prior,

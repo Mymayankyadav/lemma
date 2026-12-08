@@ -1,8 +1,8 @@
 import {useEffect} from 'react';
 import {useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryKey} from '@tanstack/react-query';
 import {
-  getLifeMail, LIFE_PAGE_SIZE, listActivity, listMail, listNeedsReview, type ActivityGroup, type ActivityItem,
-  type MailFilter, type MailMessage,
+  getLifeMail, getLifeReviewQueue, LIFE_PAGE_SIZE, listActivity, listMail, listNeedsReview, type ActivityGroup, type ActivityItem,
+  type LifeReviewQueue, type MailFilter, type MailMessage,
 } from '../../data/life/feed';
 import {nextLifeSnooze} from '../../data/life/rowActions';
 import {listMemoryProposals} from './memory/memories';
@@ -54,6 +54,20 @@ export function useLifeNeedsReview(demo: boolean) {
         ...collections.map(({id, title}) => ({id, title, kind: 'collection'})),
         ...memory.map(({id, title}) => ({id, title, kind: 'memory'})),
       ];
+    },
+  });
+}
+
+export function useLifeReviewQueue(demo: boolean) {
+  return useQuery<LifeReviewQueue>({
+    queryKey: ['life-needs-review', demo, 'v8'],
+    queryFn: async () => {
+      if (!demo) return getLifeReviewQueue();
+      const [collections, memory] = await Promise.all([listLifeInbox(true, ['collection'], 0), listMemoryProposals(true)]);
+      return {memoryCount: memory.length, collectionCount: collections.length, otherCount: 0, items: [
+        ...collections.map(({id, title}) => ({id, title, kind: 'collection'})),
+        ...memory.map(({id, title}) => ({id, title, kind: 'memory'})),
+      ]};
     },
   });
 }

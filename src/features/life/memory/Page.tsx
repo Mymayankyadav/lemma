@@ -97,7 +97,7 @@ function LifeMemory() {
           const group = categoryList.find(item => item.id === id);
           return <div key={id ?? 'uncategorized'} className="life-v8-group">
             <h3>{group?.label ?? (id ? 'Category' : 'Uncategorized')}</h3>
-            <SavedMemories memories={rows} categories={categoryList} demo={demo} offline={offline} chatReadable={group?.chat_readable === true}/>
+            <SavedMemories memories={rows} categories={categoryList} demo={demo} offline={offline} chatReadable={id ? group?.chat_readable : false}/>
           </div>;
         })}
         {memories.isSuccess && visible.length === 0 && !memories.hasNextPage && <LifeEmpty

@@ -192,6 +192,20 @@ export async function getLifeMail(demo: boolean, id: string): Promise<MailMessag
 }
 
 export type LifeProposal = {id: string; title: string; kind: string};
+export type LifeReviewQueue = {items: LifeProposal[]; memoryCount?: number; collectionCount?: number; otherCount?: number};
+
+/** Each kind gets its own window; totals describe the entire pending queue. */
+export async function getLifeReviewQueue(): Promise<LifeReviewQueue> {
+  const pages = await Promise.all(['memory', 'collection', 'other'].map(kind => {
+    let query = liveClient().from('life_proposals').select('id,title,kind', {count: 'exact'}).eq('status', 'pending');
+    query = kind === 'other' ? query.not('kind', 'in', '(memory,collection)') : query.eq('kind', kind);
+    return query.order('created_at', {ascending: false}).order('id').limit(10);
+  }));
+  if (pages.some(page => page.error)) throw new Error('Items waiting for review could not be loaded.');
+  const totals = pages.map(page => Number.isSafeInteger(page.count) && page.count! >= 0 ? page.count! : undefined);
+  return {items: pages.flatMap(page => page.data ?? []), memoryCount: totals[0], collectionCount: totals[1], otherCount: totals[2]};
+}
+
 export async function listNeedsReview(demo: boolean): Promise<LifeProposal[]> {
   if (demo) return [];
   // The two Activity groups need independent limits: a busy memory queue must

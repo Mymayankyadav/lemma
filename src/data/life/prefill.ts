@@ -134,6 +134,10 @@ export function lifeActionDraft(row: ActivityItem | MailMessage, zone: string): 
     schedule = exactSchedule(activity.occurred_at, zone);
   } else if (precision === 'date' && activity?.schedule_date && isLifeCivilDate(activity.schedule_date)) {
     schedule = {date: activity.schedule_date, time: ''};
+  } else if (precision === 'unknown' && (kind === 'seminar' || kind === 'deadline')) {
+    // The indexer examined the original message and rejected its schedule.
+    // A redacted/truncated excerpt cannot overturn that authoritative result.
+    schedule = {date: '', time: ''};
   } else {
     schedule = scheduleInText(texts, reference, zone, typed, !precision);
   }

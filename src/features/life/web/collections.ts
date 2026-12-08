@@ -48,12 +48,15 @@ export async function listLifeInbox(demo: boolean, kinds: ('collection' | 'captu
   return (data ?? []).map(row => row.item as LifeInboxItem);
 }
 
-export async function listCollections(demo: boolean, offset: number, v8 = false): Promise<Collection[]> {
-  if (demo) return demoCollections().slice(offset, offset + COLLECTION_PAGE_SIZE + 1)
+export async function listCollections(demo: boolean, offset: number, v8 = false, search = ''): Promise<Collection[]> {
+  const term = v8 ? search.trim().slice(0, 240) : '';
+  if (demo) return demoCollections().filter(row => row.title.toLocaleLowerCase().includes(term.toLocaleLowerCase()))
+    .slice(offset, offset + COLLECTION_PAGE_SIZE + 1)
     .map(row => v8 ? {...row, version: row.version ?? 1} : row);
   const collections = liveClient().from('life_collections');
-  const query = v8 ? collections.select('id,title,columns,version,rows:life_collection_rows(position,title,url,note,data,number_text)') :
+  let query = v8 ? collections.select('id,title,columns,version,rows:life_collection_rows(position,title,url,note,data,number_text)') :
     collections.select('id,title,columns,rows:life_collection_rows(position,title,url,note,data,number_text)');
+  if (term) query = query.ilike('title', '%' + term.replace(/[\\%_]/g, '\\$&') + '%');
   const {data, error} = await query
     .order('created_at', {ascending: false}).order('id')
     .order('position', {referencedTable: 'rows'}).range(offset, offset + COLLECTION_PAGE_SIZE);

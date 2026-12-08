@@ -7,7 +7,7 @@ import NotFoundV7 from '../../app/v7/NotFoundV7';
 import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {AppBar, SnackbarProvider, type AppBarAction, type MenuAction} from '../../ui/v8';
-import {useLifeMailFeed, useLifeNeedsReview, visibleLifeRows} from './LifeQueries';
+import {useLifeMailFeed, useLifeReviewQueue, visibleLifeRows} from './LifeQueries';
 import {LifePendingWrites} from './pendingWrites';
 import './web/life.css';
 import './life-v8.css';
@@ -53,10 +53,11 @@ function LifePanelV8({page, label, children, counts, onBack, actions, menu}: Lif
 function LifeTabsV8({page, counts}: {page: LifePage; counts?: LifePanelProps['counts']}) {
   const demo = getMode() === 'demo';
   const important = useLifeMailFeed(demo, 'Important');
-  const proposals = useLifeNeedsReview(demo);
+  const proposals = useLifeReviewQueue(demo);
   const values: Partial<Record<LifePage, number>> = {
     mail: important.data ? visibleLifeRows(important.data).length : undefined,
-    memory: proposals.data?.filter(row => row.kind === 'memory').length,
+    memory: proposals.data?.memoryCount,
+    web: proposals.data?.collectionCount,
     ...counts,
   };
   return <nav className="life-v8-tabs" aria-label="Life pages">

@@ -183,6 +183,19 @@ const seminar = fixture('seminar', 'Algebraic topology seminar', 'Room 327. Read
 
 describe('Life action prefill', () => {
   it.each([
+    ['Registration deadline', 'The materials are dated 2026-12-04 at 08:00. The deadline will be announced later.'],
+    ['Seminar December 8, 2026 at 4 pm UTC', 'Seminar December 8, 2026 at 4 pm EST.'],
+  ])('preserves the real Gmail indexer’s rejected schedule for %s', (subject, snippet) => {
+    const observed = new Date('2026-12-08T08:00:00Z');
+    const indexed = indexGmail({id: 'ambiguous-schedule', internalDate: String(observed.getTime()),
+      payload: {headers: [{name: 'Subject', value: subject}]}, snippet}, observed)!;
+    expect(indexed.event).toBeUndefined();
+    expect(indexed.at).toBeUndefined();
+    const message = fixture(indexed.kind as 'deadline' | 'seminar', indexed.title, indexed.summary!, {schedule_precision: 'unknown'});
+    expect(lifeActionDraft(message, 'UTC')).toMatchObject({title: indexed.title, date: '', time: ''});
+  });
+
+  it.each([
     ['https://parcels.lemma.test/123456789012', ''],
     ['https://parcels.lemma.test/123456789012 or https://parcels.lemma.test/lookup', 'https://parcels.lemma.test/lookup'],
     ['https://parcels.lemma.test/track?email=person@example.test&id=AB12', ''],
@@ -217,7 +230,7 @@ describe('Life action prefill', () => {
 
   it('leaves unconfirmed times empty and does not mistake unrelated dates for due dates', () => {
     const uncertain = fixture('seminar', 'Visiting lecture', 'Seminar on 12 Nov 2026 at 2 PM IST', {schedule_precision: 'unknown'});
-    expect(lifeActionDraft(uncertain, 'Asia/Kolkata')).toMatchObject({date: '2026-11-12', time: ''});
+    expect(lifeActionDraft(uncertain, 'Asia/Kolkata')).toMatchObject({date: '', time: ''});
     const exactText = fixture('seminar', 'Visiting lecture', 'Seminar on 2026-11-12 at 14:00 UTC+05:30');
     expect(lifeActionDraft(exactText, 'Europe/London')).toMatchObject({date: '2026-11-12', time: '08:30'});
     const conflicting = fixture('deadline', 'Different notices', 'Due 2026-11-12 or 2026-11-13', {schedule_precision: 'unknown'});
