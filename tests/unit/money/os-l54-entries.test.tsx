@@ -87,6 +87,8 @@ it('OS-L54 computes daily spend and income from the full matching day without tr
 });
 
 it('OS-L54 Delete hides the row immediately, Undo restores it, and expiry records a ledger reversal', async () => {
+  const previousUrl = window.location.href;
+  window.history.replaceState(null, '', '/?demo=1&flags=money,v8Look');
   vi.useFakeTimers();
   vi.setSystemTime(new Date(MONEY_PERSONA_AS_OF));
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -142,5 +144,6 @@ it('OS-L54 Delete hides the row immediately, Undo restores it, and expiry record
     await act(async () => root.unmount());
     host.remove();
     client.clear();
+    window.history.replaceState(null, '', previousUrl);
   }
 });

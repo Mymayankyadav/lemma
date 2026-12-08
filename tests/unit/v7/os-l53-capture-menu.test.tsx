@@ -37,7 +37,8 @@ describe('OS-L53 Capture menu', () => {
       expect(document.querySelector('[role="menu"]')).toBeNull();
       expect(pick).not.toHaveBeenCalled();
       expect(JSON.parse(host.querySelector('output')!.textContent!)).toEqual({
-        path: '/money/log', search: '', state: {moneyReturnTo: returnTo, moneyBackground: background},
+        path: '/money/log', search: '', state: {moneyReturnTo: returnTo, moneyBackground: background,
+          moneyBackgroundLocation: {pathname: returnTo, search: start.includes('?') ? '?selected=private' : '', hash: '', key: 'default', state: null}},
       });
     } finally {
       await act(async () => root.unmount());

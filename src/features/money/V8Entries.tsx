@@ -5,20 +5,19 @@ import {useLocation, useNavigate} from 'react-router';
 import {authGeneration} from '../../data/authBoundary';
 import {getMoneyApi} from '../../data/money';
 import type {Entry, EvidenceGrade, MoneySnapshot} from '../../data/money/contract';
-import {useRefreshMoney} from '../../data/money/queries';
 import {moneySessionKey} from '../../data/money/session';
 import {getDemoProfile} from '../../data/mode';
 import {useOnline} from '../../ui/v7/savedCopy';
 import {Chip, IconButton, Sheet, useSnackbar, type MenuAction} from '../../ui/v8';
 import {accountName} from './Accounts';
-import {commandApplied} from './actions';
 import {Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, PrivateText} from './components';
 import {deleteEntryCommand, entryRange, groupLedgerDays, initialLedgerScope, ledgerEntries, ledgerWindow, monthRange, readLedgerWindow, type LedgerScope} from './entryLedgerModel';
 import {entrySearchFilters} from './entrySearchAdapter';
 import {formText, MoneyDateChoices, SelectField, shiftMoneyDay} from './forms';
 import {moneyDate, moneyViewDate} from './format';
 import {OfflineEntries} from './OfflineEntries';
-import {reviewUndoMs, runReviewChange} from './reviewQueueModel';
+import {reviewUndoMs} from './reviewQueueModel';
+import {cancelPendingMoneyChange, pendingMoneyScope, stageMoneyChange, usePendingMoneyChanges} from './pendingMoneyChanges';
 import {categoryName, EntryRow, grades, kindNames, LogSpend, periodLabel, SplitEditor} from './Spend';
 import './v8-entries.css';
 
@@ -71,13 +70,14 @@ function SwipeEntry({actions, revealed, reveal, close, children}: {
   </div>;
 }
 
-export function V8Entries({snapshot, searchOpen = false, onCloseSearch}: {snapshot: MoneySnapshot; searchOpen?: boolean; onCloseSearch?: () => void}) {
+export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextState}: {snapshot: MoneySnapshot; searchOpen?: boolean; onCloseSearch?: () => void;
+  contextState?: Parameters<typeof initialLedgerScope>[2]}) {
   const location = useLocation();
   const navigate = useNavigate();
   const today = moneyViewDate(snapshot);
   const currentMonth = {fromOn: monthRange(today).fromOn, toOn: today};
   const lastMonth = monthRange(shiftMoneyDay(currentMonth.fromOn, -1));
-  const [scope, setScope] = useState(() => initialLedgerScope(snapshot, location.search, location.state));
+  const [scope, setScope] = useState(() => initialLedgerScope(snapshot, location.search, contextState ?? location.state));
   const [query, setQuery] = useState('');
   const [visible, setVisible] = useState(pageSize);
   const [filter, setFilter] = useState<FilterKind | null>(null);
@@ -88,12 +88,13 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch}: {snapsh
   const searchField = useRef<HTMLInputElement>(null);
   const dateForm = useRef<HTMLFormElement>(null);
   const online = useOnline();
-  const refresh = useRefreshMoney();
   const {show} = useSnackbar();
   const client = useQueryClient();
   const deleteBinding = deleteScope(snapshot.mode);
   const deleteKey = ['money', deleteBinding, 'entry-deletions'] as const;
   const {data: removed} = useQuery({queryKey: deleteKey, queryFn: skipToken, initialData: () => new Set<string>()});
+  const pendingChanges = usePendingMoneyChanges().filter(row => row.kind === 'entry');
+  const pendingIds = new Set([...(removed ?? []), ...pendingChanges.filter(row => row.status !== 'conflict').map(row => row.commands[0].target.id)]);
   const loadedRange = ledgerWindow(today, scope);
   const read = useQuery({
     queryKey: ['money', deleteBinding, 'entry-window', loadedRange],
@@ -105,10 +106,20 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch}: {snapsh
   });
   const parsed = entrySearchFilters(query, snapshot);
   const ledger = snapshot.mode === 'live' ? read.data ?? snapshot.entries : snapshot.entries;
-  const entries = ledgerEntries(ledger, scope, parsed, snapshot.mode, removed);
+  const entries = ledgerEntries(ledger, scope, parsed, snapshot.mode, pendingIds);
   const {days, totals} = groupLedgerDays(entries);
   const visibleIds = new Set(entries.slice(0, visible).map(row => row.id));
   const canWrite = Boolean(deleteBinding && (online || snapshot.mode === 'demo'));
+
+  useEffect(() => {
+    const applied = (event: Event) => {
+      const result = (event as CustomEvent<{scope: string; kind: string; ids: string[]}>).detail;
+      if (result?.kind !== 'entry' || result.scope !== pendingMoneyScope()) return;
+      client.setQueryData(deleteKey, (previous: Set<string> | undefined) => new Set([...(previous ?? []), ...result.ids]));
+    };
+    window.addEventListener('lemma:money-pending-applied', applied);
+    return () => window.removeEventListener('lemma:money-pending-applied', applied);
+  }, [client, deleteBinding]);
 
   useEffect(() => {
     if (searchOpen) {
@@ -148,7 +159,6 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch}: {snapsh
     const pending = client.getQueryData<Set<string>>(deleteKey);
     if (!canWrite || pending?.has(row.id)) return;
     const generation = authGeneration();
-    const api = getMoneyApi();
     const command = deleteEntryCommand(row);
     const current = () => generation === authGeneration() && deleteBinding === deleteScope(snapshot.mode);
     client.setQueryData(deleteKey, new Set([...(pending ?? []), row.id]));
@@ -160,26 +170,16 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch}: {snapsh
       next.delete(row.id);
       client.setQueryData(deleteKey, next);
     };
-    let dismiss = () => false;
-    const undo = runReviewChange({
-      apply: async () => {
-        if (!current()) return;
-        const result = await api.command(command);
-        if (!current()) return;
-        if (!commandApplied(result)) {
-          if (result.status === 'conflict') await refresh();
-          throw new Error('The entry could not be deleted.');
-        }
-        await refresh();
-      },
-      expired: () => { dismiss(); },
-      finished: undone => { if (undone || !current()) restore(); },
-      failed: () => {
-        restore();
-        if (current()) show({message: 'Could not delete the entry. Try again.'});
-      },
+    void stageMoneyChange({commands: [command], kind: 'entry', refs: [`entry:${row.id}:${row.version}`],
+      message: 'Entry deletion saved on this device.'}).then(staged => {
+      restore(); // The durable record now owns optimistic hiding, including after a reload.
+      if (current()) show({message: 'Entry deleted', durationMs: reviewUndoMs, action: {label: 'Undo', onClick: async () => {
+        if (current() && await cancelPendingMoneyChange(staged.id)) restore();
+      }}});
+    }).catch(() => {
+      restore();
+      if (current()) show({message: 'Could not delete the entry. Try again.'});
     });
-    dismiss = show({message: 'Entry deleted', durationMs: reviewUndoMs, action: {label: 'Undo', onClick: () => { if (current()) undo(); }}});
   }
 
   function entryActions(row: Entry): MenuAction[] {

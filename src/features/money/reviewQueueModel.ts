@@ -5,6 +5,7 @@ import type { MoneyReviewItem } from '../../data/money/review';
 import { makeMoneyCommand, minor } from '../../data/money/value';
 import { moneyViewDate } from './format';
 import { reserveDecision } from './forecastPresentation';
+import { editedProposalCommands } from './proposalEditor';
 
 type ReviewRecord = { id: string; version: number };
 export type ReviewQueueItem =
@@ -93,6 +94,8 @@ export function reviewImpact(snapshot: MoneySnapshot, item: ReviewQueueItem) {
   const { row } = item;
   const patch = row.patch.patch ? reviewObject(row.patch.patch) : row.patch;
   const amount = reviewMinor(patch.amountMinor);
+  if (row.patch.resource === 'money_reservations' && row.patch.operation === 'create' && amount != null && amount >= 0)
+    return afterExpense(amount);
   const reserve = reviewMinor(patch.reserveMinor ?? (patch.kind === 'reserve' ? patch.limitMinor : null));
   if (reserve != null && reserve >= 0) {
     const calculation = reserveDecision(snapshot, snapshot.settings.certainty, safe.value);
@@ -109,7 +112,7 @@ export function reviewImpact(snapshot: MoneySnapshot, item: ReviewQueueItem) {
 }
 
 type Inverse = (receipt: MoneyReceipt) => MoneyCommand;
-export type ReviewChange = { command: MoneyCommand; inverse?: Inverse; remember?: boolean } | { command?: undefined; remember: true };
+export type ReviewChange = { command: MoneyCommand; followUp?: MoneyCommand[]; inverse?: Inverse; remember?: boolean } | { command?: undefined; remember: true };
 
 function updatedVersion(receipt: MoneyReceipt, command: MoneyCommand) {
   const version = receipt.changed.find(change => change.resource === command.resource && change.id === command.target.id)?.version;
@@ -126,6 +129,10 @@ export function makeReviewChange(item: ReviewQueueItem, snapshot: MoneySnapshot,
   switch (item.type) {
     case 'proposal':
       if (approve && (item.row.snapshotHash !== snapshot.watermark || !(Date.parse(item.row.expiresAt) > Date.now()))) return null;
+      if (approve && edits?.proposalPatch) {
+        const commands = editedProposalCommands(item.row, reviewObject(edits.proposalPatch));
+        return commands ? { command: commands[0], followUp: commands.slice(1) } : null;
+      }
       return { command: commandFor(item.row, 'money_proposals', decision, edits) };
     case 'investment':
       if (!approve) return { remember: true };
@@ -142,14 +149,17 @@ export function makeReviewChange(item: ReviewQueueItem, snapshot: MoneySnapshot,
     }
     case 'entry': {
       const row = item.row;
-      if (!approve || row.status === 'draft') return { remember: true };
+      if (!approve) return { remember: true };
+      // A pending bank fact is not a draft capture. There is no command to post it;
+      // making another manual entry would count the same debit twice.
+      if (row.status === 'draft') return null;
       const categoryId = reviewText(edits?.categoryId);
       if (!snapshot.categories.some(category => category.id === categoryId)) return null;
       if (snapshot.mode === 'live' && row.classificationId && row.classificationVersion) {
         // Address the versioned classification directly so its complete prior splits are journaled.
         const resource = 'money_classifications' as MoneyCommand['resource'];
-        const [first, ...others] = row.splits;
-        const splits = [{ categoryId, amountMinor: first?.amountMinor ?? -row.amountMinor, noteText: row.noteText }, ...others];
+        const splits = edits?.completeSplits;
+        if (!Array.isArray(splits) || !splits.length) return null;
         const command = makeMoneyCommand(resource, 'classify', { splits }, row.classificationId, row.classificationVersion);
         return { command, inverse: receipt => {
           if (!receipt.actionNo) throw new Error('Missing classification journal receipt');

@@ -1,17 +1,35 @@
 import { addDays, dayNumber, weekday } from '../../../supabase/functions/_shared/money/stats';
-import type { Obligation } from '../../data/money/contract';
+import type { Obligation, RecurringSeries } from '../../data/money/contract';
 
-export function groupBillCommitments(rows: readonly Obligation[], today: string) {
+export function groupBillCommitments(rows: readonly Obligation[], today: string, series: readonly RecurringSeries[] = []) {
   const ordered = [...rows].sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   const through = addDays(today, 7);
   const needs = ordered.filter(row => row.status === 'scheduled' && row.kind !== 'income' && !row.autopay && row.dueOn <= through);
   const dueIds = new Set(needs.map(row => row.id));
   const other = ordered.filter(row => !dueIds.has(row.id));
   const week = ordered.filter(row => row.status === 'scheduled' && row.dueOn >= today && row.dueOn <= through);
+  // Use the recorded recurrence and the same explicit-occurrence dedup as
+  // forecast_events. A paid or skipped occurrence also replaces its series date.
+  const occurrences = series.filter(row => row.status === 'active').flatMap(row => {
+    const start = new Date(`${row.nextOn}T00:00:00Z`);
+    const current = new Date(`${today}T00:00:00Z`);
+    const first = Math.max(0, row.cadence === 'weekly' ? Math.floor((dayNumber(today) - dayNumber(row.nextOn)) / 7) :
+      row.cadence === 'monthly' ? (current.getUTCFullYear() - start.getUTCFullYear()) * 12 + current.getUTCMonth() - start.getUTCMonth() :
+        current.getUTCFullYear() - start.getUTCFullYear());
+    return Array.from({ length: 3 }, (_, offset) => {
+      const cycle = first + offset;
+      if (row.cadence === 'weekly') return addDays(row.nextOn, 7 * cycle);
+      const month = start.getUTCMonth() + (row.cadence === 'monthly' ? cycle : cycle * 12);
+      const last = new Date(Date.UTC(start.getUTCFullYear(), month + 1, 0)).getUTCDate();
+      return new Date(Date.UTC(start.getUTCFullYear(), month, Math.min(start.getUTCDate(), last))).toISOString().slice(0, 10);
+    }).filter(on => on >= today && on <= through && !rows.some(explicit => explicit.seriesId === row.id && explicit.dueOn === on))
+      .map(on => ({ ...row, dueOn: on }));
+  });
+  const upcoming = [...week, ...occurrences];
   return {
     needs, other, through,
-    inMinor: week.filter(row => row.kind === 'income').reduce((total, row) => total + Math.abs(row.amountMinor), 0),
-    outMinor: week.filter(row => row.kind !== 'income').reduce((total, row) => total + Math.abs(row.amountMinor), 0),
+    inMinor: upcoming.filter(row => row.kind === 'income').reduce((total, row) => total + Math.abs(row.amountMinor), 0),
+    outMinor: upcoming.filter(row => row.kind !== 'income').reduce((total, row) => total + Math.abs(row.amountMinor), 0),
   };
 }
 

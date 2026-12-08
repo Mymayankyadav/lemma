@@ -90,3 +90,11 @@
     .v8-money-segments { transition: none; }
   }
 }
+.money-pending-changes {
+  padding: 12px;
+  margin-block: 8px;
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+  background: var(--v8-card);
+}
+.money-pending-changes p { margin: 0; flex: 1; }

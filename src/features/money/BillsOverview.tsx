@@ -4,17 +4,15 @@ import { dayNumber } from '../../../supabase/functions/_shared/money/stats';
 import { authGeneration, authOwner } from '../../data/authBoundary';
 import { readDeviceSession } from '../../data/deviceSession';
 import { getDemoProfile, getMode } from '../../data/mode';
-import { getMoneyApi } from '../../data/money';
 import type { MoneySnapshot, Obligation, RecurringSeries } from '../../data/money/contract';
-import { useRefreshMoney } from '../../data/money/queries';
 import { makeMoneyCommand } from '../../data/money/value';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { ListRow, useSnackbar } from '../../ui/v8';
-import { commandApplied } from './actions';
 import { Amount, MoneyEmpty, MoneyLink, MoneySection, PrivateText } from './components';
 import { groupBillCommitments } from './commitmentsPresentation';
 import { moneyDate, moneyViewDate } from './format';
-import { reviewUndoMs, runReviewChange } from './reviewQueueModel';
+import { reviewUndoMs } from './reviewQueueModel';
+import { cancelPendingMoneyChange, stageMoneyChange, usePendingMoneyChanges } from './pendingMoneyChanges';
 import { SupplyRowGesture } from './SupplyRowGesture';
 import './v8-commitments.css';
 
@@ -35,45 +33,39 @@ function billScope(mode: MoneySnapshot['mode']) {
 export function useBillActions(snapshot: MoneySnapshot) {
   const { show } = useSnackbar();
   const online = useOnline();
-  const refresh = useRefreshMoney();
   const scope = billScope(snapshot.mode);
-  const pending = useSyncExternalStore(subscribe, () => pendingBills.get(scope), () => undefined);
+  const preparing = useSyncExternalStore(subscribe, () => pendingBills.get(scope), () => undefined);
+  const durable = usePendingMoneyChanges().find(row => row.kind === 'bill' && row.status !== 'conflict');
+  const saved = durable?.commands[0];
+  const pending = preparing ?? (saved ? { id: saved.target.id, version: saved.expectedVersion,
+    status: saved.operation === 'skip' ? 'skipped' as const : 'paid' as const } : undefined);
   const offline = snapshot.mode === 'live' && !online;
 
   function change(row: Obligation, operation: BillOperation) {
-    if (pendingBills.has(scope) || row.status !== 'scheduled' || offline) return false;
+    if (pending || pendingBills.has(scope) || row.status !== 'scheduled' || offline) return false;
     const generation = authGeneration();
     const current = () => generation === authGeneration() && scope === billScope(getMode());
     const action = makeMoneyCommand('money_obligations', operation, {}, row.id, row.version);
     pendingBills.set(scope, { id: row.id, version: row.version, status: operation === 'skip' ? 'skipped' : 'paid' });
     subscribers.forEach(listener => listener());
 
-    let dismiss: (() => boolean) | undefined;
     const finish = () => {
       pendingBills.delete(scope);
       subscribers.forEach(listener => listener());
-      dismiss?.();
     };
-    // The command API has no transition back to scheduled. Keep the versioned write cancellable through Undo.
-    const undo = runReviewChange({
-      apply: async () => {
-        if (!current()) return;
-        const receipt = await getMoneyApi().command(action);
-        if (!current()) return;
-        await refresh().catch(() => undefined);
-        if (!commandApplied(receipt)) throw new Error('Commitment changed');
-      },
-      expired: () => { dismiss?.(); },
-      finished: finish,
-      failed: () => {
-        finish();
-        if (current()) show({ message: 'Could not save this commitment. Try again.' });
-      },
-    });
-    dismiss = show({
-      message: operation === 'skip' ? 'Commitment skipped' : row.kind === 'income' ? 'Income marked received' : 'Marked paid',
-      durationMs: reviewUndoMs,
-      action: { label: 'Undo', onClick: () => { if (current()) undo(); } },
+    // There is no server transition back to scheduled. Persist the exact command
+    // before showing success, so closing the tab cannot discard this decision.
+    void stageMoneyChange({ commands: [action], kind: 'bill', refs: [`bill:${row.id}:${row.version}`],
+      message: 'Commitment change saved on this device.' }).then(staged => {
+      finish();
+      if (!current()) return;
+      show({ message: operation === 'skip' ? 'Commitment skipped' : row.kind === 'income' ? 'Income marked received' : 'Marked paid',
+        durationMs: reviewUndoMs, action: { label: 'Undo', onClick: async () => {
+          if (current()) await cancelPendingMoneyChange(staged.id);
+        } } });
+    }).catch(() => {
+      finish();
+      if (current()) show({ message: 'Could not save this commitment. Try again.' });
     });
     return true;
   }
@@ -88,7 +80,7 @@ export function BillsOverview({ snapshot, series, actions, edit, openSeries, cre
   const { pending, disabled, change } = actions;
   const rows = pending ? snapshot.obligations.map(row => row.id === pending.id && row.version === pending.version
     ? { ...row, status: pending.status } : row) : snapshot.obligations;
-  const { needs, other, through, inMinor, outMinor } = groupBillCommitments(rows, today);
+  const { needs, other, through, inMinor, outMinor } = groupBillCommitments(rows, today, series);
 
   function listRow(row: Obligation, needsAttention = false) {
     const scheduled = row.status === 'scheduled';

@@ -23,7 +23,7 @@ function V8CaptureMenu({onPick,onClose,items,...props}:CaptureMenuProps){
  const navigate=useNavigate(),location=useLocation();
  function pick(choice:CaptureMenuChoice){
   if(choice==='spend'){
-   handoffLayer(()=>{onClose();void navigate('/money/log',{state:{moneyReturnTo:location.pathname,moneyBackground:location.pathname.startsWith('/money')?location.pathname:'/money'}});});
+   handoffLayer(()=>{onClose();void navigate('/money/log',{state:{moneyReturnTo:location.pathname,moneyBackground:location.pathname.startsWith('/money')?location.pathname:'/money',moneyBackgroundLocation:location}});});
   }else onPick(choice);
  }
  return <CaptureMenuContent {...props} onClose={onClose} onPick={pick} items={items.map(item=>item.id==='spend'?{...item,label:'Log money'}:item)}/>;

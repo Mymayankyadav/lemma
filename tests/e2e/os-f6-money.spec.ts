@@ -14,7 +14,7 @@ const entryRow = (page: Page, title: string) => page.locator('.money-dense-entry
 
 async function prepare(page: Page, mode: Mode = 'day', snapshot?: MoneySnapshot) {
   await setBetaTesting(page);
-  await page.clock.setFixedTime(new Date(MONEY_PERSONA_AS_OF));
+  await page.clock.install({time: new Date(MONEY_PERSONA_AS_OF)});
   await page.addInitScript(({mode, snapshot, demoStorageKey}) => {
     localStorage.setItem('lemma.ui', JSON.stringify({mode}));
     if (snapshot && !sessionStorage.getItem(demoStorageKey)) {
@@ -157,6 +157,28 @@ test('OS-L53 v8 off uses the legacy forecast, review, and full-page Log routes',
   await expect(page).toHaveURL(url => url.hash === '#/money/log');
   await expect(moneyPage(page).getByLabel('Amount (₹)', {exact: true})).toBeVisible();
   await expect(page.getByRole('dialog', {name: 'Log money', exact: true})).toHaveCount(0);
+});
+
+test('OS-L53 cancelling Log retains the budget category, date range and local Entries search', async ({page}) => {
+  const snapshot = moneyScreenFixture(); snapshot.settings.blurAmounts = false;
+  await prepare(page, 'day', snapshot);
+  await openMoney(page, '/money/budgets');
+  await page.locator('.money-budget-card button').filter({hasText: 'Stationery'}).click();
+  const filters = page.getByRole('group', {name: 'Entry filters'});
+  await expect(filters.getByRole('button', {name: 'Stationery', exact: true})).toBeVisible();
+  const period = await filters.locator('button').first().textContent();
+  const search = page.getByRole('searchbox', {name: 'Search entries'});
+  await search.fill('Notebooks');
+  await expect(entryRow(page, 'Notebooks')).toBeVisible();
+  await page.getByRole('complementary', {name: 'App controls'}).getByRole('button', {name: 'Log money', exact: true}).click();
+  await expect(page.getByRole('dialog', {name: 'Log money', exact: true})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', {name: 'Log money', exact: true})).toHaveCount(0);
+  await expect(page).toHaveURL(url => url.hash === '#/money/spend');
+  await expect(search).toHaveValue('Notebooks');
+  await expect(filters.getByRole('button', {name: 'Stationery', exact: true})).toBeVisible();
+  await expect(filters.locator('button').first()).toHaveText(period!);
+  await expect(entryRow(page, 'Chai')).toHaveCount(0);
 });
 
 test('OS-L53 the Money app bar preserves search scope for click and the keyboard shortcut', async ({page}) => {

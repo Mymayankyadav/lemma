@@ -62,7 +62,8 @@ try {
   await query("select set_config('lemma.source','claude',false)");
   const category = (await query("select id from money_categories where key='other'"))[0].id;
   const classified = (await query("select id from money_categories where key='food.chai'"))[0].id;
-  const originalSplits = [{ categoryId: category, amountBaseMinor: 12000, noteText: 'Lobby tea', tags: ['morning'] }];
+  const originalSplits = [{ categoryId: category, amountBaseMinor: 7000, noteText: 'Lobby tea', tags: ['morning'] },
+    { categoryId: category, amountBaseMinor: 5000, noteText: 'Afternoon tea', tags: ['friends'] }];
   const manual = await run(command('money_entries', 'create_manual', expense, 0, {
     accountId: bank, valueOn: '2026-06-01', amountMinor: -12000, merchantText: 'Tea', splits: originalSplits,
   }));
@@ -70,9 +71,12 @@ try {
   assert.deepEqual((await query('select created_via,created_by_client from money_entries where id=$1', [expense]))[0],
     { created_via: 'app', created_by_client: null });
   const classification = (await query('select id,version from money_classifications where entry_id=$1', [expense]))[0];
-  const changed = await run(command('money_classifications', 'classify', classification.id, classification.version, { categoryId: classified }));
+  const beforeReview = (await query('select splits from money_classifications where id=$1', [classification.id]))[0].splits;
+  const reviewedSplits = beforeReview.map((split, index) => index === 0 ? { ...split, categoryId: classified } : split);
+  const changed = await run(command('money_classifications', 'classify', classification.id, classification.version, { splits: reviewedSplits }));
   assert.equal(changed.status, 'applied', changed.message);
-  assert.equal((await query('select splits from money_classifications where id=$1', [classification.id]))[0].splits[0].categoryId, classified);
+  assert.deepEqual((await query('select splits from money_classifications where id=$1', [classification.id]))[0].splits, reviewedSplits,
+    'review changes the selected category without losing any split notes, tags, amounts, or other categories');
   const restored = await run(command('money_classifications', 'restore', classification.id, changed.changed[0].version, { actionNo: changed.actionNo }));
   assert.equal(restored.status, 'applied', restored.message);
   assert.deepEqual((await query('select splits from money_classifications where id=$1', [classification.id]))[0].splits, originalSplits);

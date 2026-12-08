@@ -74,7 +74,7 @@ describe('OS-L54 Bills', () => {
   });
 
   it('marks a bill paid immediately in the view, restores it on Undo, and saves a confirmed change once', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const snapshot = buildMoneyPersona();
     const bill = billRow(801, {});
     snapshot.obligations = [bill];
@@ -114,7 +114,7 @@ describe('OS-L54 Bills', () => {
   it.each([{ endX: 184, status: 'Paid' }, { endX: 36, status: 'Skipped' }])(
     'offers the same Undo for a swipe that shows $status',
     async ({ endX, status }) => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       const snapshot = buildMoneyPersona();
       snapshot.obligations = [billRow(801, {})];
       const { host, close } = await mount(<Bills snapshot={snapshot}/>);

@@ -60,7 +60,7 @@ it('computes the safe-to-spend impact from the existing cash and reserve project
 });
 
 it.each(['approve', 'reject'] as const)('restores the %s review in the undo window and otherwise commits the actual proposal', async decision => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   const snapshot = buildMoneyPersona();
   const proposal = pendingProposal(snapshot, { resource: 'money_wishlist', operation: 'add', target: { id: moneyId(5007) },
     expectedVersion: 0, patch: { title: 'Pencil supplies', amountMinor: 67_890, checkOn: '2026-12-01' } });
@@ -91,7 +91,7 @@ it.each(['approve', 'reject'] as const)('restores the %s review in the undo wind
 });
 
 it('classifies a posted entry immediately and undoes it against the receipt version', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   const snapshot = buildMoneyPersona();
   const row = uncategorisedEntry(snapshot);
   const api = createDemoMoneyApi({ storage: { getItem: () => JSON.stringify({ state: snapshot }), setItem: () => {} } });
@@ -124,10 +124,11 @@ it('uses the live classification journal and latest receipt for lossless Undo', 
   row.classificationVersion = 3;
   row.noteText = 'A note from the ledger';
   const categoryId = snapshot.categories[0].id;
-  const change = makeReviewChange({ type: 'entry', row }, snapshot, 'approve', { categoryId })!;
+  const completeSplits = [{ categoryId, amountBaseMinor: -row.amountMinor, noteText: row.noteText, tags: ['keep'] }];
+  const change = makeReviewChange({ type: 'entry', row }, snapshot, 'approve', { categoryId, completeSplits })!;
   if (!change.command || !change.inverse) throw new Error('Expected a journaled classification');
   expect(change.command).toMatchObject({ resource: 'money_classifications', operation: 'classify', target: { id: row.classificationId }, expectedVersion: 3,
-    patch: { splits: [{ categoryId, amountMinor: -row.amountMinor, noteText: row.noteText }] } });
+    patch: { splits: completeSplits } });
   expect(change.inverse({ operationId: change.command.operationId, status: 'applied', conflict: null, actionNo: 17,
     changed: [{ resource: 'money_classifications', id: row.classificationId, version: 4 }] })).toMatchObject({
     resource: 'money_classifications', operation: 'restore', target: { id: row.classificationId }, expectedVersion: 4, patch: { actionNo: 17 },
@@ -135,7 +136,7 @@ it('uses the live classification journal and latest receipt for lossless Undo', 
 });
 
 it('does not leave an Undo action active past expiry while its write is pending', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   const expired = vi.fn(), finished = vi.fn();
   const pending = Promise.withResolvers<void>();
   const undo = runReviewChange({ apply: () => pending.promise, expired, finished, failed: vi.fn() });
