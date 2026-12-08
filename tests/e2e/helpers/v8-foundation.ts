@@ -55,7 +55,7 @@ export async function expectDockClearance(page: Page, hasDock = true) {
   await last.scrollIntoViewIfNeeded();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   // Returning slightly upward reveals an auto-hidden dock while keeping the final row in view.
-  await page.evaluate(() => window.scrollBy(0, -24));
+  await page.evaluate(() => window.scrollBy(0, -12));
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   const measure = await last.evaluate(element => {
     const row = element.getBoundingClientRect();

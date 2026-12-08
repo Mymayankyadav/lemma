@@ -451,6 +451,11 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    if(event.target instanceof HTMLElement&&event.target.closest('input,textarea,select,[contenteditable],dialog'))return;
    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
     event.preventDefault();
+    if(v8&&openUniversalBar){
+     const trigger=Array.from(shell.current?.querySelectorAll<HTMLButtonElement>('.v8-universal-bar')??[])
+      .find(button=>button.getClientRects().length>0);
+     if(trigger){openUniversalBar({kind:'search'},trigger);return;}
+    }
     if(/^\/money(?:\/|$)/.test(location.pathname)){
      shell.current?.querySelector<HTMLButtonElement>('main [data-money-search]')?.click();
     }else window.dispatchEvent(new CustomEvent('v7:search'));
@@ -470,7 +475,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    else if(!immersive&&event.key.toLowerCase()==='f'){event.preventDefault();navigate(entry?'/focus':'/?quick=1');}
   };
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
- },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations]);
+ },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations,v8,openUniversalBar]);
  function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest(searchOpeners))searchModule.warm();}
  const tabs=<nav ref={tabbar} aria-label="Main navigation" className={v8?'v7-tabbar v8-shell-nav':'v7-tabbar'} data-labels={v8?undefined:labelsFit?'all':'selected'} style={{'--v7-tab-index':Math.max(0,active),'--v7-tab-count':destinations.length} as CSSProperties}>
   {!v8&&active>=0&&<span className="v7-tab-pill" aria-hidden="true"/>}
@@ -525,13 +530,13 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    <LibraryNav life={Boolean(osNavigation)} route={location.pathname+location.search} pending={home.data?.pendingProposals??0}/>
    <Link className="v7-rail-settings" to="/settings" data-v7-state="row"><Settings aria-hidden="true"/><span>Settings</span></Link>
   </Dock>}
-  {v8&&<PageTabEdges shell={shell}/>}
   {/* OS-L48 mounts the mini-browser chip and bubble here. The empty slot takes no layout space. */}
   {v8&&<div className="v8-shell-mini-browser-slot"/>}
   <Sheet open={shortcuts} onClose={()=>setShortcuts(false)} title="Keyboard shortcuts" footer={<Button variant="primary" onClick={()=>setShortcuts(false)}>Done</Button>}>
    <dl className="v7-shortcuts">{[['⌘ / Ctrl K','Search'],['N','Capture'],['1–'+destinations.length,'Switch destinations'],['F','Start or return to focus'],['Space','Pause focus / reveal answer'],['1–4','Grade an answer'],['U','Undo last answer'],['Esc','Close the top layer'],['?','Show shortcuts']].map(([key,label])=><div key={key}><dt><kbd>{key}</kbd></dt><dd>{label}</dd></div>)}</dl>
   </Sheet>
  </div>
+ {v8&&/^\/(?:life|money)(?:\/|$)/.test(location.pathname)&&<PageTabEdges shell={shell}/>}
  </SnackbarProvider></UniversalBarProvider>;
 }
 
