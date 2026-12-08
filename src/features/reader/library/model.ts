@@ -51,10 +51,11 @@ export interface SectionSummary {
   anchor?: string | null;
   pageFrom?: number | null;
   pageTo?: number | null;
+  minutes?: Partial<Record<Layer, number>>;
 }
 export interface LayerSummary { sectionId: string; layer: WrittenLayer; author: string; stale: boolean }
-export interface ProgressSummary { sourceId?: string; sectionId: string; layer: Layer; state: string; readAt?: string | null }
-export interface PositionSummary { sourceId: string; layer: Layer; readAt: string }
+export interface ProgressSummary { sourceId?: string; sectionId: string; layer: Layer; state: string; readAt?: string | null; secondsRead?: number }
+export interface PositionSummary { sourceId: string; sectionId?: string; layer: Layer; readAt: string }
 
 export interface LibraryData {
   sources: readonly LibrarySource[];
@@ -86,6 +87,10 @@ export interface LibraryBook {
   scanPageCount: number | null;
   preparationOperationId?: string;
   lastRead: string | null;
+  currentSection?: SectionSummary;
+  currentLayer: Layer;
+  minutesLeft: number | null;
+  unreadSections: readonly SectionSummary[];
   progress: number;
   written: ReadonlySet<Layer>;
   preparation: { total: number; explained: number; crash: number; next: number | null };
@@ -194,7 +199,11 @@ function savedBooks(data: LibraryData): LibraryBook[] {
       .sort((a, b) => compareReadTimes(a.readAt ?? '', b.readAt ?? '')).at(-1);
     const lastRead = [position?.readAt, latest?.readAt].flatMap(value => value ? [value] : []).sort(compareReadTimes).at(-1) ?? null;
     const currentLayer = position?.layer ?? latest?.layer ?? 'original';
-    const read = new Set(progressRows.filter(row => row.layer === currentLayer && (row.state === 'done' || row.state === 'skimmed')).map(row => row.sectionId));
+    const layerProgress = new Map(progressRows.filter(row => row.layer === currentLayer).map(row => [row.sectionId, row]));
+    const unreadSections = units.filter(section => !['done', 'skimmed'].includes(layerProgress.get(section.id)?.state ?? ''));
+    const timed = unreadSections.filter(section => (section.minutes?.[currentLayer] ?? 0) > 0);
+    const estimate = timed.reduce((total, section) => total + Math.max(1 / 60,
+      section.minutes![currentLayer]! - (layerProgress.get(section.id)?.secondsRead ?? 0) / 60), 0);
     const written = new Set<Layer>(sections.length ? ['original'] : []);
     for (const section of sections) for (const layer of layers.get(section.id) ?? []) written.add(layer.layer);
 
@@ -223,13 +232,15 @@ function savedBooks(data: LibraryData): LibraryBook[] {
     const physicalPages = sections.reduce((last, section) => Math.max(last, section.pageTo ?? section.pageFrom ?? 0), 0);
     const stamp = preparationStamp((preparations.get(source.id) ?? []).map(section => section.anchor));
     return {
-      source, kind, sections, chapters, lastRead, written,
+      source, kind, sections, chapters, lastRead, written, currentLayer, unreadSections,
+      currentSection: sections.find(section => section.id === position?.sectionId) ?? sections.find(section => section.id === latest?.sectionId),
+      minutesLeft: scanPageCount === 0 || !units.length ? null : unreadSections.length === 0 ? 0 : timed.length ? Math.ceil(estimate) : null,
       theoremCount: sections.filter(section => theoremKinds.has(section.kind)).length,
       pageCount: stamp?.physicalPageCount ?? (sourceUploadKind(source) !== 'pdf' && physicalPages > 0 ? physicalPages : source.pageCount),
       awaitingTranscription: scanPageCount === 0,
       scanPageCount,
       preparationOperationId: stamp?.operationId,
-      progress: units.length ? Math.round(100 * units.filter(section => read.has(section.id)).length / units.length) : 0,
+      progress: units.length ? Math.round(100 * (units.length - unreadSections.length) / units.length) : 0,
       preparation: {
         total: chapters.length,
         explained: chapters.filter(chapter => complete(chapter, 'explained')).length,

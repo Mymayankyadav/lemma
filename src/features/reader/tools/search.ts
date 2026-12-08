@@ -16,10 +16,16 @@ export type ReaderSearchHit = ReadingTarget & {
   snippet: string;
   excerpt?: string;
   quote?: string;
+  occurrence?: number;
   rank: number;
 };
 
 export type ReaderSearchFocus = {hit: ReaderSearchHit; query: string};
+export type ReaderFindSession = {query: string; scope: 'book' | 'library'; bookId: string; sourceVersion?: number; hitKey: string};
+
+export function readerSearchHitKey(hit: ReaderSearchHit) {
+  return JSON.stringify([hit.bookId, hit.kind, hit.id]);
+}
 export type SearchSpan = {start: number; end: number};
 
 function unwrappedTex(query: string) {
@@ -131,7 +137,7 @@ export function rankedSearchHits(hits: readonly ReaderSearchHit[]) {
   const unique = new Map<string, ReaderSearchHit>();
   const targets = new Set<string>();
   for (const hit of [...hits].sort((a, b) => b.rank - a.rank)) {
-    const id = JSON.stringify([hit.bookId, hit.kind, hit.id]);
+    const id = readerSearchHitKey(hit);
     const label = JSON.stringify([hit.bookId, hit.sectionId, hit.layer]);
     if (unique.has(id) || (hit.kind === 'label' && targets.has(label))) continue;
     if (hit.kind === 'label') targets.add(label);

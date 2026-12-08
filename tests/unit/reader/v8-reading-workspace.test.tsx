@@ -1,0 +1,203 @@
+import {act, type ComponentProps} from 'react';
+import {createRoot, type Root} from 'react-dom/client';
+import {MemoryRouter} from 'react-router';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {publishAuth} from '../../../src/data/authBoundary';
+import {SnackbarProvider} from '../../../src/ui/v8';
+import ReadingView from '../../../src/features/reader/read/ReadingView';
+import {indexSections, type ReaderBook} from '../../../src/features/reader/shared/readingModel';
+import type {SectionContent} from '../../../src/features/reader/shared/readingContent';
+import type {ReadAlong} from '../../../src/features/reader/ask/useReadAlong';
+import {defaultReaderDisplay, readReaderDisplay, READER_DISPLAY_KEY} from '../../../src/features/reader/read/ReaderDisplay';
+import {nextChromeState} from '../../../src/features/reader/read/useReaderChrome';
+import {legacyAskTarget} from '../../../src/features/reader/read/routes';
+
+const boundary = vi.hoisted(() => ({v8: true, wide: false, ask: vi.fn(), read: vi.fn(async () => []), marks: vi.fn(async () => [])}));
+vi.mock('../../../src/flags', async original => ({...await original<typeof import('../../../src/flags')>(),
+  isFlagOn: (flag: string) => flag === 'v8Look' ? boundary.v8 : flag === 'reader',
+}));
+vi.mock('../../../src/features/reader/ask/readerApi', async original => ({
+  ...await original<typeof import('../../../src/features/reader/ask/readerApi')>(), askTurn: boundary.ask, readThread: boundary.read,
+}));
+vi.mock('../../../src/features/reader/tools/markStore', async original => ({
+  ...await original<typeof import('../../../src/features/reader/tools/markStore')>(), listBookMarks: boundary.marks,
+}));
+vi.mock('../../../src/features/reader/read/PdfOriginal', async () => {
+  const {useEffect, useRef} = await import('react');
+  return {default: ({onReady, page}: {onReady: (frame: HTMLElement, page: number) => (() => void); page: number}) => {
+    const frame = useRef<HTMLDivElement>(null);
+    useEffect(() => onReady(frame.current!, page), [onReady, page]);
+    return <><div className="reader-pdf-bar"><button type="button">Next page</button></div>
+      <div ref={frame} className="fixture-pdf-frame" data-reader-passage="original" data-reader-page={page}>
+        <p>A compact set has a finite subcover.</p>
+      </div></>;
+  }};
+});
+
+const section = {id: 'section', parentId: null, ord: 1, title: 'Winding number', kind: 'section', label: '1.2', minutes: {original: 3}};
+const book: ReaderBook = {id: 'book', title: 'Complex Analysis', returnTo: '/read', pdf: false, pageCount: null,
+  structureVersion: 1, progress: [], position: null, sections: [section]};
+const content: SectionContent = {references: {names: new Map(), sections: new Map()}, original: {
+  blocks: [{type: 'paragraph', id: 'paragraph', content: [{type: 'text', text: 'The winding number is locally constant.'}]}],
+  assets: {}, macros: {}, figures: new Map(), unplacedFigures: [],
+}};
+const sharing: ReadAlong = {
+  attached: true, canStart: false, canStop: true, activity: [], activityError: false, busy: null, error: '', needsEnable: false,
+  restoring: false, refreshError: false, handoff: undefined, phase: 'listening', code: undefined, chatUrl: undefined, undoing: undefined,
+  start: async () => {}, enableAndStart: async () => {}, openChat: async () => {}, focusChat: () => false,
+  stop: async () => {}, undo: async () => {}, retry: () => {},
+};
+let host: HTMLDivElement, root: Root, client: QueryClient;
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class {observe() {} unobserve() {} disconnect() {}});
+  vi.stubGlobal('matchMedia', (query: string) => ({matches: query.includes('900') && boundary.wide, media: query,
+    addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => true}));
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {configurable: true, value: function (this: HTMLDialogElement) {this.open = true;}},
+    close: {configurable: true, value: function (this: HTMLDialogElement) {this.open = false;}},
+  });
+  boundary.v8 = true; boundary.wide = false;
+  boundary.ask.mockReset().mockResolvedValue(1);
+  localStorage.clear(); sessionStorage.clear(); publishAuth({id: 'owner'});
+  client = new QueryClient({defaultOptions: {queries: {retry: false}}});
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  client?.clear(); host?.remove(); publishAuth(null); document.getSelection()?.removeAllRanges();
+  vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+
+async function render(overrides: Partial<ComponentProps<typeof ReadingView>> = {}) {
+  await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider>
+    <ReadingView ownerId="owner" book={book} index={indexSections(book.sections)} section={section} layer="original"
+      sharing={sharing} content={content} restore={null} openPdf={false} error={false} retry={() => {}}
+      loadPdf={async () => null} loadSection={async () => content} savePosition={async () => {}} saveProgress={async () => {}}
+      {...overrides}/>
+  </SnackbarProvider></MemoryRouter></QueryClientProvider>));
+}
+const button = (text: string, scope: ParentNode = host) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find(row => row.textContent === text)!;
+const scroller = () => host.querySelector<HTMLDivElement>('.reader-section-scroll')!;
+async function select() {
+  await act(async () => {
+    const range = document.createRange(); range.selectNodeContents(host.querySelector('.reader-mark-blocks p')!);
+    document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+}
+
+it('keeps the same reading surface and scroll position through the half-height Ask sheet without sending on open or suggestion', async () => {
+  await render();
+  const reading = scroller();
+  await act(async () => {reading.scrollTop = 187; reading.dispatchEvent(new Event('scroll'));});
+  await select();
+  await act(async () => button('Ask', host.querySelector('.reader-v8-selection-toolbar')!).click());
+  const sheet = host.querySelector('dialog[open]')!;
+  expect(sheet.getAttribute('data-v8-detent')).toBe('half');
+  expect(sheet.querySelector('blockquote')?.textContent).toBe('The winding number is locally constant.');
+  expect(scroller()).toBe(reading); expect(reading.scrollTop).toBe(187);
+  expect(host.querySelector('.reader-v8')?.getAttribute('data-chrome-collapsed')).toBe('true');
+  await act(async () => button('Why is this true?', sheet).click());
+  expect(sheet.querySelector('input')?.value).toBe('Why is this true?');
+  expect(boundary.ask).not.toHaveBeenCalled();
+  await act(async () => button('Back to reading', sheet).click());
+  expect(host.querySelector('dialog[open]')).toBeNull();
+  expect(scroller()).toBe(reading); expect(reading.scrollTop).toBe(187);
+  expect(boundary.ask).not.toHaveBeenCalled();
+});
+
+it('offers a missing layer as a draft and sends only after the explicit Send action', async () => {
+  await render({layer: 'crash'});
+  await act(async () => button('Write with Claude').click());
+  const sheet = host.querySelector('dialog[open]')!;
+  expect(sheet.querySelector('input')?.value).toContain('Write the Crash layer');
+  expect(boundary.ask).not.toHaveBeenCalled();
+  await act(async () => button('Send', sheet).click());
+  expect(boundary.ask).toHaveBeenCalledTimes(1);
+  expect(boundary.ask.mock.calls[0][1].patch).toMatchObject({section_id: 'section', layer: 'crash'});
+});
+
+it('keeps the PDF Sheet and its tracked page position mounted while asking about a PDF selection', async () => {
+  const savePosition = vi.fn(async () => {});
+  await render({book: {...book, pdf: true, pageCount: 9}, page: 2, openPdf: true, savePosition});
+  await act(async () => {});
+  const original = host.querySelector<HTMLDialogElement>('dialog[open]')!;
+  const viewport = original.querySelector<HTMLElement>('.v8-sheet-body')!;
+  const frame = original.querySelector<HTMLElement>('.fixture-pdf-frame')!;
+  expect(viewport.hasAttribute('data-reader-scroll')).toBe(true);
+  expect(frame.dataset.readerPdfPage).toBe('2');
+  vi.spyOn(viewport, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 380, 400));
+  vi.spyOn(frame, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -viewport.scrollTop, 380, 1000));
+  await act(async () => {
+    viewport.scrollTop = 183; viewport.dispatchEvent(new Event('scroll'));
+    const range = document.createRange(); range.selectNodeContents(frame.querySelector('p')!);
+    document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  await act(async () => button('Ask', original).click());
+  const ask = [...host.querySelectorAll('dialog[open]')].find(dialog => dialog.querySelector('h2')?.textContent === 'Ask Claude')!;
+  expect(ask.querySelector('blockquote')?.textContent).toBe('A compact set has a finite subcover.');
+  expect(original.isConnected).toBe(true); expect(original.open).toBe(true);
+  expect(original.querySelector('.v8-sheet-body')).toBe(viewport); expect(viewport.scrollTop).toBe(183);
+  await act(async () => button('Back to reading', ask).click());
+  expect(original.isConnected).toBe(true); expect(viewport.scrollTop).toBe(183);
+  await act(async () => window.dispatchEvent(new Event('pagehide')));
+  expect(savePosition).toHaveBeenLastCalledWith(expect.objectContaining({anchor: expect.objectContaining({page: 2, pdfOffset: 0.183})}));
+  expect(boundary.ask).not.toHaveBeenCalled();
+});
+
+it('collapses chrome on reading down and restores it after a small upward movement or a keyboard Tab', async () => {
+  await render();
+  const reading = scroller();
+  const chrome = host.querySelector('.reader-v8')!;
+  const scroll = (top: number) => act(async () => {reading.scrollTop = top; reading.dispatchEvent(new Event('scroll'));});
+  await scroll(120); expect(chrome.getAttribute('data-chrome-collapsed')).toBe('true');
+  expect(host.querySelector('.reader-v8-tools')?.hasAttribute('inert')).toBe(true);
+  await scroll(108); expect(chrome.getAttribute('data-chrome-collapsed')).toBe('false');
+  await scroll(200); expect(chrome.getAttribute('data-chrome-collapsed')).toBe('true');
+  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab'})));
+  expect(chrome.getAttribute('data-chrome-collapsed')).toBe('false');
+  expect(nextChromeState({top: 200, travel: 0, collapsed: true}, 194).collapsed).toBe(true);
+});
+
+it('keeps Contents permanently available at 900px and larger and exposes all display controls', async () => {
+  boundary.wide = true;
+  await render();
+  expect(host.querySelector('.reader-contents-pane nav[aria-label="Book contents"]')).toBeTruthy();
+  await act(async () => button('Display').click());
+  const display = host.querySelector('dialog[open]')!;
+  expect([...display.querySelectorAll('[role="radiogroup"]')].map(group => group.getAttribute('aria-label')))
+    .toEqual(['Font', 'Line spacing', 'Margins', 'Reading theme']);
+  await act(async () => display.querySelector<HTMLButtonElement>('[aria-label="Larger text"]')!.click());
+  expect(host.querySelector<HTMLElement>('.reader-v8')!.style.getPropertyValue('--reader-reading-size')).toBe('19px');
+  expect(JSON.parse(localStorage.getItem(READER_DISPLAY_KEY)!)).toMatchObject({size: 19});
+  expect(readReaderDisplay('{broken')).toEqual(defaultReaderDisplay);
+  expect(readReaderDisplay('{"size":900,"font":"unknown","theme":"evil"}')).toMatchObject({size: 28, font: 'serif', theme: 'app'});
+});
+
+it('keeps the legacy controls and DOM when v8Look is off', async () => {
+  boundary.v8 = false;
+  await render();
+  expect(host.querySelector('.reader-top')).toBeTruthy();
+  expect(host.querySelector('.reader-askbar')).toBeTruthy();
+  expect(host.querySelector('.reader-v8')).toBeNull();
+  expect(host.querySelector('.reader-v8-margin-layout')).toBeNull();
+  expect(host.querySelector('[role="group"][aria-label="Reading layer"]')).toBeTruthy();
+  await select();
+  const actions = host.querySelector('.reader-passage-actions')!;
+  expect(button('Visualise', actions)).toBeTruthy();
+  expect(button('Note', actions)).toBeTruthy();
+  expect(button('Card', actions)).toBeTruthy();
+});
+
+it('redirects legacy Ask URLs to the reading context, retaining the layer, page and anchor without sending', () => {
+  expect(legacyAskTarget('book', 'section', '?layer=explained&page=3&anchor=p2', true))
+    .toBe('/read/book/section?layer=explained&page=3&anchor=p2&ask=1');
+  expect(legacyAskTarget('book', undefined, '', true)).toBe('/read/book?ask=1');
+  expect(legacyAskTarget('book', 'section', '?layer=original', false)).toBe('/read/book/section?layer=original');
+  expect(boundary.ask).not.toHaveBeenCalled();
+});

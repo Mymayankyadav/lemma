@@ -14,7 +14,7 @@ import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import {PROGRESS_FLUSH_MS} from '../shared/readingPosition';
 import ReaderFrame from './ReaderFrame';
 import ReadingView from './ReadingView';
-import type {ReaderSearchFocus} from '../tools/search';
+import type {ReaderFindSession, ReaderSearchFocus} from '../tools/search';
 import BookMarksAccess from '../tools/BookMarksAccess';
 import {CrashPlanReading, PlanPage, useCrashPlanNavigation} from '../plan/PlanPage';
 import {PlanParagraphVisit} from '../plan/PlanParagraphVisit';
@@ -115,6 +115,7 @@ function ReadingPage({bookId, sectionId, owner, sharing}: ReadingPageProps) {
     <Visit key={location.key} entry={location.key} book={book} index={index} sectionId={sectionId} query={query}
       focus={(location.state as {readerFocus?: 'layer' | 'heading'} | null)?.readerFocus}
       searchFocus={(location.state as {readerSearch?: ReaderSearchFocus} | null)?.readerSearch}
+      findSession={(location.state as {readerFind?: ReaderFindSession} | null)?.readerFind}
       sharing={sharing} bookKey={bookKey} queryClient={queryClient}/>}
   </ReaderFrame>;
 }
@@ -128,12 +129,13 @@ type VisitProps = {
   sharing: ReadAlong;
   focus?: 'layer' | 'heading';
   searchFocus?: ReaderSearchFocus;
+  findSession?: ReaderFindSession;
   bookKey: readonly unknown[];
   queryClient: ReturnType<typeof useQueryClient>;
   pinnedContent?: SectionContent;
 };
 
-function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKey, queryClient, pinnedContent, sharing}: VisitProps) {
+function Visit({book, entry, index, sectionId, query, focus, searchFocus, findSession, bookKey, queryClient, pinnedContent, sharing}: VisitProps) {
   // The navigation entry owns the initial position, even as autosaving updates the book cache.
   const [visitedTarget] = useState(() => !pinnedContent && window.history.state?.readerVisitedTarget === entry);
   const [visit] = useState(() => resolveReadingVisit(index, book.position, sectionId, query, visitedTarget));
@@ -231,6 +233,7 @@ function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKe
       sourceVersion={book.source.version} index={index} section={section} layer={visit.layer} content={sectionContent}
       restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
       searchFocus={visitedTarget ? undefined : searchFocus} mark={visitedTarget ? undefined : query.get('mark') ?? undefined}
+      findSession={findSession} askOnOpen={query.get('ask') === '1'}
       loadPdf={loadPdf} loadSection={loadSection} loadPageTargets={loadPageTargets} error={content.isError && !sectionContent}
       retry={() => {void content.refetch();}} savePosition={savePosition} saveProgress={saveReaderProgress}/>
   </CrashPlanReading>;

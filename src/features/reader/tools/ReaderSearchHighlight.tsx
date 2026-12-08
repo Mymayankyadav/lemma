@@ -1,10 +1,15 @@
 import {useLayoutEffect, useState, type RefObject} from 'react';
 import type {SectionContent} from '../shared/readingContent';
-import {isSearchTex, labelTarget, numberedHeadingAnchor, searchSpans, taggedEquationAnchor, type ReaderSearchFocus, type SearchSpan} from './search';
+import type {ReaderBook, ReadingLayer} from '../shared/readingModel';
+import {
+  isReaderLabelQuery, isSearchTex, labelTarget, numberedHeadingAnchor, searchSpans,
+  taggedEquationAnchor, type ReaderSearchFocus, type ReaderSearchHit, type SearchSpan,
+} from './search';
 import {revealMarkRange} from './markSurfaces';
 import './readerSearch.css';
 
 const highlightName = 'reader-search-result';
+const currentHighlightName = 'reader-v8-find-current';
 
 export function SearchText({value, query, quote}: {value: string; query: string; quote?: string}) {
   const spans = searchSpans(value, query, quote);
@@ -105,6 +110,31 @@ function textMatch(
   return {element: startWithin ?? passage ?? element, ranges};
 }
 
+function readerSearchSection(root: HTMLElement, layer: ReadingLayer) {
+  return root.querySelector<HTMLElement>('.reader-section[data-reader-mark-layer="' + layer + '"], ' +
+    '.reader-section [data-reader-mark-layer="' + layer + '"]');
+}
+
+/** Expand repeated words in the loaded reading surface into separately visitable hits. */
+export function mountedFindHits(root: HTMLElement, book: ReaderBook, sectionId: string, layer: ReadingLayer, query: string): ReaderSearchHit[] {
+  if (isReaderLabelQuery(query) || isSearchTex(query)) return [];
+  const section = book.sections.find(item => item.id === sectionId);
+  const surface = readerSearchSection(root, layer);
+  const ranges = surface && textMatch(surface, query, false)?.ranges;
+  if (!section || !ranges || ranges.length < 2) return [];
+  return ranges.map((range, occurrence) => {
+    const quote = range.toString();
+    const before = range.startContainer.textContent?.slice(Math.max(0, range.startOffset - 50), range.startOffset) ?? '';
+    const after = range.endContainer.textContent?.slice(range.endOffset, range.endOffset + 60) ?? '';
+    return {
+      id: ['find', sectionId, layer, occurrence].join(':'),
+      kind: layer === 'original' ? 'section' : 'layer',
+      bookId: book.id, bookTitle: book.title, sectionId, sectionTitle: section.title,
+      layer, occurrence, quote, snippet: before + quote + after, rank: 85,
+    };
+  });
+}
+
 export function findReaderSearchMatch(
   root: HTMLElement, {hit, query}: ReaderSearchFocus, content?: SectionContent, pdfBook = false,
 ): Match | undefined {
@@ -113,8 +143,15 @@ export function findReaderSearchMatch(
     const saved = root.querySelector<HTMLElement>('[data-reader-saved-answer]');
     return saved ? {element: saved, ranges: [], inline: true} : undefined;
   }
-  const section = root.querySelector<HTMLElement>('.reader-section[data-reader-mark-layer="' + hit.layer + '"], ' +
-    '.reader-section [data-reader-mark-layer="' + hit.layer + '"]');
+  const section = readerSearchSection(root, hit.layer);
+  if (section && hit.occurrence !== undefined) {
+    const matches = textMatch(section, query, false)?.ranges ?? [];
+    const current = matches[hit.occurrence];
+    if (current) {
+      const element = current.startContainer.parentElement?.closest<HTMLElement>('[data-reader-anchor],h1') ?? section;
+      return {element, ranges: [current, ...matches.filter(range => range !== current)]};
+    }
+  }
   const nativeLabel = pdfBook && hit.layer === 'original' && hit.kind === 'label' && hit.page !== undefined && !hit.anchor;
   const physicalPage = pdfBook && (hit.kind === 'page' || nativeLabel) ? hit.page : undefined;
   const tagQuote = hit.quote && /^\\tag\*?\s*\{\s*[\p{L}\p{N}.]+\s*\}$/u.test(hit.quote) ? hit.quote : undefined;
@@ -194,7 +231,7 @@ export function findReaderSearchMatch(
 }
 
 export function useReaderSearchHighlight(
-  root: RefObject<HTMLElement | null>, focus?: ReaderSearchFocus, content?: SectionContent, pdfBook = false,
+  root: RefObject<HTMLElement | null>, focus?: ReaderSearchFocus, content?: SectionContent, pdfBook = false, v8 = false,
 ) {
   const [fallback, setFallback] = useState(false);
   useLayoutEffect(() => {
@@ -206,6 +243,7 @@ export function useReaderSearchHighlight(
     const clear = () => {
       marked?.removeAttribute('data-reader-search-match');
       highlights?.delete(highlightName);
+      if (v8) highlights?.delete(currentHighlightName);
     };
     const paint = () => {
       clear();
@@ -216,7 +254,15 @@ export function useReaderSearchHighlight(
         (!match || match.element.hasAttribute('data-reader-search-excerpt'))));
       if (!match) return;
       const canPaint = !!(highlights && typeof Highlight === 'function' && match.ranges.length);
-      if (canPaint && highlights) highlights.set(highlightName, new Highlight(...match.ranges));
+      if (canPaint && highlights) {
+        const [current, ...others] = match.ranges;
+        highlights.set(highlightName, new Highlight(...(v8 ? others : match.ranges)));
+        if (v8) {
+          const highlight = new Highlight(current);
+          highlight.priority = 2;
+          highlights.set(currentHighlightName, highlight);
+        }
+      }
       marked = match.element;
       marked.dataset.readerSearchMatch = canPaint || match.inline ? 'text' : 'block';
       if (visited === marked) return;
@@ -226,8 +272,10 @@ export function useReaderSearchHighlight(
       }
       if (match.ranges.length) revealMarkRange(match.ranges[0]);
       else marked.scrollIntoView?.({block: 'center', inline: 'nearest'});
-      const focusable = marked.closest<HTMLElement>('[tabindex]');
-      focusable?.focus({preventScroll: true});
+      if (!v8 || !surface.querySelector('.reader-v8-find')) {
+        const focusable = marked.closest<HTMLElement>('[tabindex]');
+        focusable?.focus({preventScroll: true});
+      }
     };
     paint();
     // PDF.js attaches the selectable layer after the initial reader render.
@@ -237,6 +285,6 @@ export function useReaderSearchHighlight(
       observer.disconnect();
       clear();
     };
-  }, [root, focus, content, pdfBook]);
+  }, [root, focus, content, pdfBook, v8]);
   return fallback;
 }
