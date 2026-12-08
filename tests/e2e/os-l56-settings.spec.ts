@@ -214,7 +214,7 @@ test('OS-L56 Connections alias follows Beta testing without a reload', async ({p
   await page.locator('html[data-v8=""]').waitFor();
   await page.evaluate(() => {location.hash = '/connections';});
   await page.waitForURL(/section=security&view=connections/);
-  await page.getByRole('heading', {name: 'Active Life chat grants'}).waitFor();
+  await page.getByRole('heading', {name: 'Active Life chat grants', exact: true}).waitFor();
 
   await page.evaluate(() => {location.hash = '/settings?section=advanced';});
   await beta.waitFor();
