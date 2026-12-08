@@ -1,10 +1,62 @@
-import {expect, type Page} from '@playwright/test';
+import {expect, type Locator, type Page} from '@playwright/test';
 import {setBetaTesting} from './beta';
 import {NOW} from '../v7-scenes';
 
 export const V8_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,reader,life,money,-captureMenu';
 
-export async function openV8Area(page: Page, route: string, mode: 'day' | 'night') {
+/** Resolve the browser's rendered colours, including the actual pressed overlay. */
+export async function renderedContrast(target:Locator,options:{property?:'color'|'borderTopColor'|'backgroundColor';backgroundSelector?:string;pressed?:boolean}={}){
+  return target.evaluate((element,{property='color',backgroundSelector,pressed})=>{
+    const face=backgroundSelector?element.closest(backgroundSelector):element;
+    if(!face)throw new Error('Missing background surface');
+    const foreground=getComputedStyle(element)[property],style=getComputedStyle(face);
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+    const context=canvas.getContext('2d')!;
+    const luminance=()=>{
+      const rgb=Array.from(context.getImageData(0,0,1,1).data).slice(0,3).map(value=>{
+        const channel=value/255;return channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4;
+      });
+      return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
+    };
+    context.fillStyle=style.backgroundColor;context.fillRect(0,0,1,1);
+    if(pressed){
+      if(!face.matches(':active'))throw new Error('Control must be pressed');
+      const overlay=style.boxShadow.match(/rgba?\([^)]*\)|color\([^)]*\)|#[0-9a-f]{3,8}/i)?.[0];
+      if(!overlay)throw new Error('Missing rendered pressed overlay');
+      context.fillStyle=overlay;context.fillRect(0,0,1,1);
+    }
+    const background=luminance();
+    context.clearRect(0,0,1,1);context.fillStyle=foreground;context.fillRect(0,0,1,1);
+    const ink=luminance();
+    return {foreground,background:style.backgroundColor,shadow:style.boxShadow,
+      ratio:(Math.max(ink,background)+.05)/(Math.min(ink,background)+.05)};
+  },options);
+}
+
+export async function expectSelectedTabFits(tab:Locator){
+  await expect(tab).toBeVisible();
+  await expect.poll(()=>tab.evaluate(link=>{
+    const row=link.closest('[data-v8-scroll-tabs]')!;
+    const viewport=row.getBoundingClientRect();
+    let left=viewport.left,right=viewport.right;
+    const rtl=getComputedStyle(row).direction==='rtl';
+    for(const edge of row.querySelectorAll<HTMLButtonElement>(':scope > .v8-shell-tab-scroll-button:not([hidden])')){
+      const box=edge.getBoundingClientRect();
+      if((edge.dataset.v8TabEdge==='start')!==rtl)left=Math.max(left,box.right);
+      else right=Math.min(right,box.left);
+    }
+    const boxes=[link.getBoundingClientRect()];
+    const walker=document.createTreeWalker(link,NodeFilter.SHOW_TEXT);
+    while(walker.nextNode())if(walker.currentNode.textContent?.trim()){
+      const range=document.createRange();range.selectNodeContents(walker.currentNode);
+      boxes.push(...Array.from(range.getClientRects()));
+    }
+    return boxes.filter(box=>box.width>0&&(box.left<left-1||box.right>right+1))
+      .map(box=>({left:box.left,right:box.right,trackLeft:left,trackRight:right}));
+  }),{message:'The selected tab and its label fit between the visible edges'}).toEqual([]);
+}
+
+export async function openV8Area(page: Page, route: string, mode: 'day' | 'night', flags = V8_FLAGS) {
   await setBetaTesting(page, true);
   await page.addInitScript(mode => {
     localStorage.setItem('lemma.ui', JSON.stringify({mode}));
@@ -13,7 +65,7 @@ export async function openV8Area(page: Page, route: string, mode: 'day' | 'night
     localStorage.removeItem('lemma.v7.reduce-effects');
   }, mode);
   await page.clock.setFixedTime(NOW);
-  await page.goto(`/lemma/?demo=1&flags=${V8_FLAGS}#${route}`);
+  await page.goto(`/lemma/?demo=1&flags=${flags}#${route}`);
   await expect(page.locator('html')).toHaveAttribute('data-v8', '');
   await expect(page.locator('#main-content')).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Loading screen…', exact: true})).toHaveCount(0);
@@ -26,7 +78,7 @@ export async function expectNoPaperGrid(page: Page) {
   const patterns = await page.evaluate(() => {
     const found: string[] = [];
     const candidates = [document.documentElement, document.body, ...document.querySelectorAll(
-      '.ground,.graph-ground,.v7-page,.v7-paper,.v7-letterhead,.v7-card,.v7-atlas-sky,.reader-frame,.money-page,.life-page,.oauth-card',
+      '.ground,.graph-ground,.v7-page,.v7-paper,.v7-letterhead,.v7-card,.v7-atlas-sky,.reader-frame,.money-page,.life-page,.oauth-card,.local-pad-paper,.local-pad-ink',
     )];
     for (const node of candidates) for (const pseudo of [null, '::before', '::after']) {
       const style = getComputedStyle(node, pseudo);
@@ -53,10 +105,13 @@ export async function expectDockClearance(page: Page, hasDock = true) {
   const last = page.locator('#main-content').locator('a:visible,button:visible,input:visible,select:visible,textarea:visible').last();
   await expect(last).toBeVisible();
   await last.scrollIntoViewIfNeeded();
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  // Returning slightly upward reveals an auto-hidden dock while keeping the final row in view.
-  await page.evaluate(() => window.scrollBy(0, -12));
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await page.evaluate(async () => {
+    window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'});
+    // Separate the two scroll events so the auto-hide handler observes each direction.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    window.scrollBy({top: -12, behavior: 'instant'});
+  });
+  if (hasDock) await expect(page.locator('.v8-shell-dock')).toBeInViewport();
   const measure = await last.evaluate(element => {
     const row = element.getBoundingClientRect();
     const chrome = Array.from(document.querySelectorAll('[data-v7-navigation],.v8-shell-dock,.v8-shell-rail')).filter(node => {

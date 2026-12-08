@@ -107,7 +107,7 @@ const generate=function generate(document){
 };
 const source=JSON.parse(readFileSync('src/ui/v7/design-tokens.json','utf8'));
 const result=generate(source);
-const outputs=[['src/ui/v7/tokens.css',result.css],['src/ui/v7/figma-variables.json',result.figma],['src/styles/palette.css',result.palette],['src/styles/colourThemes.ts',result.themes],['src/styles/v8-tokens.css',generateV8Tokens(source)]];
+const outputs=[['src/ui/v7/tokens.css',result.css],['src/ui/v7/figma-variables.json',result.figma],['src/styles/palette.css',result.palette+'\n'+generateV8Tokens(source)],['src/styles/colourThemes.ts',result.themes]];
 if(process.argv.includes('--check')){let bad=false;for(const [path,value] of outputs){if(readFileSync(path,'utf8')!==value){console.error(path+' is out of date');bad=true;}}if(bad)process.exit(1);}else for(const [path,value] of outputs)writeFileSync(path,value);
 
 // Keep the reviewable, standalone token sheet beside the generated CSS and Figma values.
