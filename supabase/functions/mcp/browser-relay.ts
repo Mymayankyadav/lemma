@@ -1,6 +1,7 @@
 import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-gateway.ts';
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
+import {projectMediaInfo} from './browser-cobrowse-wire.ts';
 import {isBrowserOwnerStepProjection, isBrowserStepProjection, isSecureFillStep, isStoredBrowserSafetyResult, phoneBrowserArgs,
   storedResultForBrowserCommand, validDeviceCommand, validSiteAccessResult, validBrowserViewStep} from './browser-wire.ts';
 
@@ -76,7 +77,8 @@ export async function requestBrowserSite(db: LifeDatabase, caller: OAuthCaller, 
 export async function readBrowserWithSiteAccess(db: LifeDatabase, caller: OAuthCaller, key: string, args: JsonObject,
   signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
   const browser = await relayBrowser(db,caller,key,'browser_read',args,signal,clock,notify);
-  if (typeof args.session !== 'string' || ('code' in browser && (browser.code === 'denied' || browser.code === 'expired'))) return browser;
+  if (args.op === 'media_info' || typeof args.session !== 'string' ||
+      ('code' in browser && (browser.code === 'denied' || browser.code === 'expired'))) return browser;
   const receipt = await lifeRpc(db,'life_site_access_answers',{
     ...lifeCallerArgs(caller),p_session:args.session,
   },signal).catch(() => null);
@@ -156,9 +158,15 @@ function releaseCobrowseResult(outcome: LifeCallResult, command: JsonObject, obs
   const status = 'value' in outcome ? outcome.value.status : outcome.code;
   if (!release || release.session !== command.session_id || status !== observed.outcome ||
       !sameJson(release.payload,observed.payload)) return browserCode(outcome);
-  // Both the signed phone receipt and the committed release must agree. Never
-  // forward an unvalidated database projection or arbitrary extra fields.
-  const details = {session:command.session_id,payload:observed.payload,untrusted:true};
+  // Bind the exact signed phone payload to the audited release before
+  // omitting potentially URL-bearing display text from the chat projection.
+  let payload = observed.payload;
+  if (command.kind === 'media_info') {
+    const media = isObject(payload) && payload.kind === 'media_info' ? projectMediaInfo({media:payload.media}) : null;
+    if (!media) return browserCode(outcome);
+    payload = {kind:'media_info',...media};
+  }
+  const details = {session:command.session_id,payload,untrusted:true};
   return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
 }
 

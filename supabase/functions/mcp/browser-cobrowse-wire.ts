@@ -117,9 +117,32 @@ function isLicenceLink(kind: string, value: string) {
 }
 
 export function validMediaInfo(wire: unknown): wire is MediaInfoV2 {
-  if (!matchesInput(mediaSchema,wire)) return false;
-  return (wire as MediaInfoV2).media.every(({title,licence,site_download_links,captions}) =>
-    (licence.url === undefined || isLicenceLink(licence.kind,licence.url)) &&
-    [title,licence.label,...site_download_links.map(link => link.text),...captions.map(track => track.lang)]
-      .every(label => label === undefined || !containsMediaLink(label)));
+  return matchesInput(mediaSchema,wire);
+}
+
+function safeMediaLabel(label: string | undefined): string | undefined {
+  return label !== undefined && !containsMediaLink(label) ? label : undefined;
+}
+
+/** Release only safe display data from the closed, signed media projection. */
+export function projectMediaInfo(wire: unknown): MediaInfoV2 | null {
+  if (!validMediaInfo(wire)) return null;
+  return {media:wire.media.map(({element_id,kind,title,duration_s,current_s,source,site_download_links,licence,captions,app_link}) => {
+    const safeTitle = safeMediaLabel(title);
+    const safeLicenceLabel = safeMediaLabel(licence.label);
+    return {
+      element_id,kind,source,app_link,
+      ...(safeTitle !== undefined && {title:safeTitle}),
+      ...(duration_s !== undefined && {duration_s}),
+      ...(current_s !== undefined && {current_s}),
+      site_download_links:site_download_links.map(({element_id,text}) => ({
+        element_id,text:safeMediaLabel(text) ?? 'Site download option',
+      })),
+      licence:{kind:licence.kind,
+        ...(safeLicenceLabel !== undefined && {label:safeLicenceLabel}),
+        ...(licence.url !== undefined && isLicenceLink(licence.kind,licence.url) && {url:licence.url}),
+      },
+      captions:captions.map(({lang,kind}) => ({kind,lang:safeMediaLabel(lang) ?? 'und'})),
+    };
+  })};
 }

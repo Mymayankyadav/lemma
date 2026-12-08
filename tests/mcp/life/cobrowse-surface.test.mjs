@@ -3,10 +3,10 @@ import test from 'node:test';
 import commands from '../../../contracts/v1/device-command.fixtures.json' with {type:'json'};
 import views from '../../../contracts/v2/browser-view-step.fixtures.json' with {type:'json'};
 import media from '../../../contracts/v2/media-info.fixtures.json' with {type:'json'};
+import siteAccess from '../../../contracts/v2/site-access-request.fixtures.json' with {type:'json'};
 import catalog from '../../fixtures/cobrowse/tools-list.json' with {type:'json'};
 import {serveLife,lifeInstructions} from '../../../supabase/functions/mcp/life-profile.ts';
-import {relayBrowser} from '../../../supabase/functions/mcp/browser-relay.ts';
-import {matchesInput} from '../../../supabase/functions/mcp/life-schema.ts';
+import {readBrowserWithSiteAccess,relayBrowser} from '../../../supabase/functions/mcp/browser-relay.ts';
 import {owner,client,authSession,session,jpegBase64} from './cobrowse-fixture.mjs';
 
 const resource = 'https://example.invalid/functions/v1/mcp/life';
@@ -48,10 +48,6 @@ test('S-11 tools/list matches its snapshot for both protocols and carries the co
     assert.match(result.instructions,/Never save streams or protected media; suggest legitimate options only\./u);
     assert.match(result.instructions,/Never advise ways around protection\./u);
   }
-  const act = catalog.find(tool => tool.name === 'browser_act').inputSchema;
-  for (const step of views.valid) assert.equal(matchesInput(act,{session,steps:[step]}),true,step.kind);
-  assert.equal(matchesInput(act,{session,steps:Array(6).fill(views.valid[0])}),false);
-  assert.equal(matchesInput(act,{session,steps:[{kind:'evaluate',script:'fixture'}]}),false);
 });
 
 test('compact discovery retains strict server variants, bounds and target semantics before dispatch', async () => {
@@ -118,6 +114,28 @@ test('media_info accepts its optional tab and resolves the caller’s sole attac
   }
 });
 
+test('an explicit-session media read leaves pending site-access answers for the next ordinary browser read', async () => {
+  const command = {...commands.valid[0],kind:'media_info',protocol_version:2,session_id:session,
+    correlation_id:key,args:{}};
+  const payload = {kind:'media_info',...media.valid[0]};
+  const signed = {protocol_version:2,command_id:command.command_id,completed_at:command.issued_at,outcome:'done',payload};
+  let delivered = false;
+  const calls = [];
+  const db = {async rpc(name) {
+    calls.push(name);
+    if (name === 'life_cobrowse_begin') return {data:{command},error:null};
+    if (name === 'life_cobrowse_poll') return {data:{state:'result',result:signed},error:null};
+    if (name === 'life_cobrowse_release') return {data:{value:{status:'done',session,payload}},error:null};
+    assert.equal(name,'life_site_access_answers');
+    delivered = true;
+    return {data:{answers:[siteAccess.validResults.find(result => result.status === 'granted')]},error:null};
+  }};
+  assert.deepEqual(await readBrowserWithSiteAccess(db,caller,key,{op:'media_info',session},signal,clock),
+    {value:{status:'done',session,payload,untrusted:true}});
+  assert.equal(delivered,false);
+  assert.deepEqual(calls,['life_cobrowse_begin','life_cobrowse_poll','life_cobrowse_release']);
+});
+
 test('only capture can add a JPEG content item and malformed image results fail closed', async () => {
   const capture = {op:'capture',capture_id:session};
   const image = {mimeType:'image/jpeg',data:jpegBase64};
@@ -154,13 +172,20 @@ test('five full Unicode view answers fit the bounded MCP envelope', async () => 
   assert.equal(response.status,200);
   assert.equal((await response.json()).result.structuredContent.status,'done');
   assert.equal(calls,1);
+  const literal = request('tools/call',{name:'browser_act',arguments:{session,steps}});
+  const escaped = (await literal.text()).replace(/[\u007f-\uffff]/g,unit => '\\u'+unit.charCodeAt(0).toString(16).padStart(4,'0'));
+  assert.ok(Buffer.byteLength(escaped) > 128*1024);
+  const escapedResponse = await serveLife(new Request(resource,{method:'POST',headers:literal.headers,body:escaped}),p);
+  assert.equal(escapedResponse.status,200);
+  assert.equal((await escapedResponse.json()).result.structuredContent.status,'done');
+  assert.equal(calls,2);
   const oversized = new Request(resource,{method:'POST',headers:{Authorization:'Bearer fixture.access.token',
     'Content-Type':'application/json','MCP-Protocol-Version':legacy,
   },body:JSON.stringify({jsonrpc:'2.0',id:71,method:'tools/call',params:{name:'browser_act',
-    arguments:{session,steps:[{kind:'say',text:'x'.repeat(128*1024)}]},
+    arguments:{session,steps:[{kind:'say',text:'x'.repeat(256*1024)}]},
   }})});
   assert.equal((await serveLife(oversized,p)).status,413);
-  assert.equal(calls,1);
+  assert.equal(calls,2);
 });
 
 test('view relay binds its queued command to the requested session, correlation and exact steps', async () => {

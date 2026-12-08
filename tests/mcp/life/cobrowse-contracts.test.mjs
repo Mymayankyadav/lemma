@@ -9,7 +9,7 @@ import turnFixtures from '../../../contracts/v2/handoff-turn.fixtures.json' with
 import siteRule from '../../../contracts/v2/site-rule.schema.json' with {type:'json'};
 import siteRuleFixtures from '../../../contracts/v2/site-rule.fixtures.json' with {type:'json'};
 import {browserContractSchemas} from '../../../supabase/functions/mcp/browser-contract-schema.ts';
-import {validHandoffTurn,validMediaInfo,validOwnerCapture} from '../../../supabase/functions/mcp/browser-cobrowse-wire.ts';
+import {projectMediaInfo,validHandoffTurn,validMediaInfo,validOwnerCapture} from '../../../supabase/functions/mcp/browser-cobrowse-wire.ts';
 import {phoneBrowserArgs,phonePayload,resultForBrowserCommand,validBrowserViewStep,validDeviceCommand,
   validDeviceResult} from '../../../supabase/functions/mcp/browser-wire.ts';
 import {matchesInput} from '../../../supabase/functions/mcp/life-schema.ts';
@@ -83,8 +83,12 @@ test('the hand-off and media fixtures use the relay validators with closed proje
   checkFixtures(validMediaInfo,mediaFixtures);
   const {media:[direct]} = mediaFixtures.valid[0];
   const source = 'https://media.example.invalid/lecture.mp4';
-  assert.equal(validMediaInfo({media:[{...direct,title:source}]}),false);
-  assert.equal(validMediaInfo({media:[{...direct,licence:{...direct.licence,url:source}}]}),false);
+  const wire = {media:[{...direct,title:source,licence:{...direct.licence,url:source}}]};
+  assert.equal(validMediaInfo(wire),true);
+  const [projected] = projectMediaInfo(wire).media;
+  assert.equal(projected.title,undefined);
+  assert.equal(projected.licence.url,undefined);
+  assert.equal(projected.source,direct.source);
 });
 
 test('the media-save site rule uses the v2 wire shape and the existing exact origin bounds', () => {

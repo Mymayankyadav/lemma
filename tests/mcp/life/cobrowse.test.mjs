@@ -7,6 +7,7 @@ import turnFixtures from '../../../contracts/v2/handoff-turn.fixtures.json' with
 import viewFixtures from '../../../contracts/v2/browser-view-step.fixtures.json' with {type:'json'};
 import {validMediaInfo,validOwnerCapture} from '../../../supabase/functions/mcp/browser-cobrowse-wire.ts';
 import {relayBrowser} from '../../../supabase/functions/mcp/browser-relay.ts';
+import {storeSignedPhoneResult} from '../../../supabase/functions/mcp/browser-result-store.ts';
 import {matchesCaptureJpeg,readCobrowse} from '../../../supabase/functions/mcp/life-cobrowse.ts';
 import {verifyPhoneResult} from '../../../supabase/functions/mcp/life-device-result.ts';
 import {serveLife} from '../../../supabase/functions/mcp/life-profile.ts';
@@ -219,7 +220,7 @@ const baseCommand = {...commands.valid.find(command => command.kind === 'act'),s
   correlation_id:key,device_id:device};
 const clock = {now:() => 0,wait:async () => assert.fail('A terminal phone result is ready')};
 
-function relayFixture({command,reply,denial,commit = Promise.resolve(),releaseError = null}) {
+function relayFixture({command,reply,denial,commit = Promise.resolve(),releaseError = null,releasePayload = reply?.payload}) {
   const seen = [];
   const db = {async rpc(name,args) {
     seen.push(name);
@@ -231,7 +232,7 @@ function relayFixture({command,reply,denial,commit = Promise.resolve(),releaseEr
     if (name === 'life_cobrowse_poll') return {data:{state:'result',result:reply},error:null};
     assert.equal(name,'life_cobrowse_release');
     await commit;
-    const details = {session,payload:reply.payload};
+    const details = {session,payload:releasePayload};
     const data = !args.p_valid ? {code:'refused'} : reply.outcome === 'done'
       ? {value:{status:'done',...details}} : {code:reply.outcome,details};
     return {data,error:releaseError};
@@ -265,54 +266,101 @@ test('view batches use the dedicated relay, honor session denials and release si
   }
 });
 
-test('media metadata follows signed validation and the audited relay without direct URLs', async () => {
-  const command = {...baseCommand,protocol_version:2,kind:'media_info',args:{tab_ref:'lesson-tab'}};
-  const media = mediaFixtures.valid[0];
-  const signed = signDeviceResults(owner,command);
-  const reply = {protocol_version:2,command_id:command.command_id,completed_at:command.issued_at,
-    outcome:'done',payload:{kind:'media_info',...media}};
-  const args = {op:'media_info',tab:'lesson-tab',session};
-  const call = db => relayBrowser(db,caller,key,'browser_read',args,signal,clock);
+const mediaCommand = {...baseCommand,protocol_version:2,kind:'media_info',args:{tab_ref:'lesson-tab'}};
+const mediaArgs = {op:'media_info',tab:'lesson-tab',session};
+const callMedia = db => relayBrowser(db,caller,key,'browser_read',mediaArgs,signal,clock);
+
+function phoneMediaResult(media, outcome = 'done') {
+  return {protocol_version:2,command_id:mediaCommand.command_id,completed_at:mediaCommand.issued_at,
+    outcome,payload:{kind:'media_info',media}};
+}
+
+async function storeMediaResult(wire, expectedStatus = 204) {
+  const signed = signDeviceResults(owner,mediaCommand);
+  const input = JSON.stringify(wire);
+  let stored;
+  const db = {async rpc(name,args) {
+    assert.equal(args.p_owner,owner);
+    assert.equal(args.p_auth_session,authSession);
+    assert.equal(args.p_command,wire.command_id);
+    if (name === 'life_phone_result_authority') return {data:signed.authority,error:null};
+    assert.equal(name,'life_record_phone_result');
+    assert.equal(args.p_outcome,wire.outcome);
+    assert.deepEqual(args.p_payload,wire.payload);
+    stored = {...wire,payload:args.p_payload};
+    return {data:true,error:null};
+  }};
+  const status = await storeSignedPhoneResult(db,{p_owner:owner,p_auth_session:authSession},input,signed.signResult(input),signal);
+  assert.equal(status,expectedStatus);
+  return stored;
+}
+
+test('safe media metadata follows signed validation and the audited relay', async () => {
+  const signed = signDeviceResults(owner,mediaCommand);
+  const reply = phoneMediaResult(mediaFixtures.valid[0].media);
   const exact = JSON.stringify(reply);
   assert.deepEqual((await verifyPhoneResult(owner,signed.authority,exact,signed.signResult(exact))).payload,reply.payload);
   const {promise:commit,resolve:recordAudit} = Promise.withResolvers();
-  const {db,seen} = relayFixture({command,reply,commit});
+  const {db,seen} = relayFixture({command:mediaCommand,reply,commit});
   let resolved = false;
-  const result = call(db).then(value => {resolved = true; return value;});
+  const result = callMedia(db).then(value => {resolved = true; return value;});
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(seen,['life_cobrowse_begin','life_cobrowse_poll','life_cobrowse_release']);
   assert.equal(resolved,false);
   recordAudit();
   assert.deepEqual(await result,{value:{status:'done',session,payload:reply.payload,untrusted:true}});
-  await assert.rejects(call(relayFixture({command,reply,releaseError:'receipt failed'}).db),/transaction failed/i);
+  await assert.rejects(callMedia(relayFixture({command:mediaCommand,reply,releaseError:'receipt failed'}).db),/transaction failed/i);
   for (const invalid of mediaFixtures.invalid) assert.equal(validMediaInfo(invalid),false);
+});
+
+test('media projection preserves successful reads with ambiguous labels and keeps source URLs out of MCP', async () => {
+  const [mediaItem] = mediaFixtures.valid[0].media;
+  const {title:_title,...withoutTitle} = mediaItem;
   const directURL = 'https://media.example.invalid/file.mp4';
-  const [mediaItem] = media.media;
-  assert.equal(validMediaInfo({media:[{...mediaItem,title:'Audio / video lesson 1/2',
-    licence:{kind:'cc',label:'CC BY 4.0'},site_download_links:[{element_id:'pm:download',text:'Want a copy? Download the MP4.'}]}]}),true);
-  const relativeLinks = ['media/lecture','media%2Flecture','play?lesson=42','?lesson=42','play%3Flesson%3D42','play?autoplay'];
-  for (const item of [
-    ...relativeLinks.flatMap(label => [
-      {...mediaItem,title:'Play '+label},
-      {...mediaItem,licence:{...mediaItem.licence,label}},
-      {...mediaItem,site_download_links:[{element_id:'pm:download',text:label}]},
-    ]),
-    {...mediaItem,title:directURL},
-    {...mediaItem,licence:{...mediaItem.licence,url:directURL}},
-    {...mediaItem,site_download_links:[{element_id:'pm:download',text:directURL}]},
-    {...mediaItem,title:'Source: assets/lesson.mp4?key=fixture'},
-    {...mediaItem,title:'Play assets/lesson.MP4.'},
-    {...mediaItem,licence:{...mediaItem.licence,label:'../streams/lesson.m3u8'}},
-    {...mediaItem,site_download_links:[{element_id:'pm:download',text:'Download assets%2Flesson%2Em4a'}]},
-    {...mediaItem,captions:[{lang:'captions.vtt',kind:'captions'}]},
-    {...mediaItem,title:'Download /v/fixture'},
-    {...mediaItem,title:'Download assets/channel/manifest'},
-  ]) {
-    const altered = {...reply,payload:{kind:'media_info',media:[item]}};
-    const json = JSON.stringify(altered);
-    assert.equal(await verifyPhoneResult(owner,signed.authority,json,signed.signResult(json)),null);
-    assert.deepEqual(await call(relayFixture({command,reply:altered}).db),{code:'refused'});
+  const ambiguousTitles = ['AC/DC live at River Plate','Audio/video overview'];
+  const unsafeReferences = ['media/lecture','media%2Flecture','play?lesson=42','?lesson=42','play%3Flesson%3D42',
+    'play?autoplay',directURL,'assets/lesson.mp4?key=fixture','assets/lesson.MP4.','../streams/lesson.m3u8',
+    'assets%2Flesson%2Em4a','captions.vtt','/v/fixture','assets/channel/manifest'];
+  const clean = {...mediaItem,title:'Audio / video lesson 1/2',
+    site_download_links:[{element_id:'pm:download',text:'Want a copy? Download the MP4.'}]};
+  const receipt = phoneMediaResult([
+    clean,...ambiguousTitles.map(title => ({...clean,title})),
+    ...unsafeReferences.map(reference => ({...mediaItem,title:'Play '+reference,
+      licence:{...mediaItem.licence,label:reference,url:directURL},
+      site_download_links:[{element_id:'pm:download',text:reference}],captions:[{lang:reference,kind:'captions'}],
+    })),
+  ]);
+  const stored = await storeMediaResult(receipt);
+  const {db} = relayFixture({command:mediaCommand,reply:stored});
+  const response = await serveLife(mcpRequest('tools/call',{name:'browser_read',arguments:mediaArgs}),{
+    ...profile,call:(actor,_requestKey,tool,args,abort) => relayBrowser(db,actor,key,tool,args,abort,clock),
+  });
+  const {result} = await response.json();
+  assert.equal(result.isError,undefined);
+  assert.equal(result.structuredContent.status,'done');
+  assert.equal(result.structuredContent.untrusted,true);
+  assert.deepEqual(JSON.parse(result.content[0].text),result.structuredContent);
+  assert.deepEqual(result.structuredContent.payload,{kind:'media_info',media:[
+    clean,...ambiguousTitles.map(() => ({...withoutTitle,site_download_links:clean.site_download_links})),
+    ...unsafeReferences.map(() => ({...withoutTitle,licence:{kind:'cc'},
+      site_download_links:[{element_id:'pm:download',text:'Site download option'}],captions:[{lang:'und',kind:'captions'}],
+    })),
+  ]});
+  for (const withheld of [...ambiguousTitles,...unsafeReferences]) assert.ok(!result.content[0].text.includes(withheld));
+  // The raw audit and phone payload must still agree even when both disputed
+  // labels would disappear from the final projection.
+  const releasePayload = {kind:'media_info',media:[...stored.payload.media]};
+  releasePayload.media[1] = {...releasePayload.media[1],title:'media/different'};
+  assert.deepEqual(await callMedia(relayFixture({command:mediaCommand,reply:stored,releasePayload}).db),{code:'refused'});
+});
+
+test('empty signed media interruptions keep their audited status', async () => {
+  for (const code of ['refused','paused','stale_ref']) {
+    const reply = await storeMediaResult(phoneMediaResult([],code));
+    assert.deepEqual(await callMedia(relayFixture({command:mediaCommand,reply}).db),
+      {code,details:{session,payload:{kind:'media_info',media:[]},untrusted:true}});
   }
+  assert.equal(await storeMediaResult(phoneMediaResult(mediaFixtures.valid[0].media,'paused'),400),undefined);
 });
 
 test('tools/list publishes both co-browsing boundaries and fits the 8,000-character budget', async () => {

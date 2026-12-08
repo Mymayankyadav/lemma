@@ -13,9 +13,9 @@ const clientCapabilitiesKey = 'io.modelcontextprotocol/clientCapabilities';
 const serverInfo = {name: 'lemma-life', version: '1.0.0'};
 const tasksId = 'io.modelcontextprotocol/tasks';
 const cache = {ttlMs: 86_400_000, cacheScope: 'private'};
-// Five view answers can contain 20,000 Unicode characters. Bound the full
-// UTF-8 envelope while allowing those documented per-step limits.
-const bodyLimit = 128 * 1024;
+// Five view answers can contain 20,000 Unicode code points. Standard JSON
+// surrogate escapes use up to twelve ASCII bytes per point before parsing.
+const bodyLimit = 256 * 1024;
 export const lifeTools = {
   access: {description: 'Check, request or stop Life access.', inputSchema: {
     type:'object', oneOf:[
