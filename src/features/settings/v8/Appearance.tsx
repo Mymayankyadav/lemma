@@ -143,7 +143,6 @@ export function Appearance({settings}: {settings: Settings}) {
       <h2>Theme colours</h2>
       <div className="settings-preview-card">
         <strong>{colourThemes.find(candidate => candidate.id === theme)?.name}</strong>
-        <p>Text on the card surface</p>
       </div>
     </section>
     <div className="settings-appearance-card">

@@ -7,7 +7,7 @@ import { getDemoProfile, getMode } from '../../data/mode';
 import type { MoneySnapshot, Obligation, RecurringSeries } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { ListRow, useSnackbar } from '../../ui/v8';
+import { ListRow, Switch, useSnackbar } from '../../ui/v8';
 import { Amount, MoneyEmpty, MoneyLink, MoneySection, PrivateText } from './components';
 import { groupBillCommitments, type PendingBill } from './commitmentsPresentation';
 import { moneyDate, moneyViewDate } from './format';
@@ -75,9 +75,10 @@ export function useBillActions(snapshot: MoneySnapshot) {
   return { pending, disabled: Boolean(pending) || offline, change };
 }
 
-export function BillsOverview({ snapshot, series, actions, edit, openSeries, create }: {
+export function BillsOverview({ snapshot, series, actions, edit, openSeries, create, toggleDisabled, toggleAutopay }: {
   snapshot: MoneySnapshot; series: RecurringSeries[]; actions: ReturnType<typeof useBillActions>;
   edit: (row: Obligation) => void; openSeries: (row: RecurringSeries) => void; create: () => void;
+  toggleDisabled: boolean; toggleAutopay: (row: Obligation, value: boolean) => void;
 }) {
   const today = moneyViewDate(snapshot);
   const { pending, disabled, change } = actions;
@@ -106,6 +107,8 @@ export function BillsOverview({ snapshot, series, actions, edit, openSeries, cre
         onFinished={() => change(row, 'skip')}>{main}</SupplyRowGesture> : main}
       {needsAttention && <button type="button" className="v8-control v8-action-button money-commitment-paid"
         onClick={() => change(row, 'mark_paid')} disabled={disabled}>{paidLabel}</button>}
+      {scheduled && !income && row.version > 0 && <Switch label="Pays automatically" checked={row.autopay}
+        disabled={disabled || toggleDisabled} onChange={value => toggleAutopay(row, value)}/>}
     </div>;
   }
 

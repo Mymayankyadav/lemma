@@ -439,7 +439,7 @@ export default function V7CalendarDay(){
    onClose={closeEntry} onChanged={refresh} onEdit={entry=>{const next=new URLSearchParams(params);next.delete('logged');setParams(next,{replace:true});setEditingEntry(entry);}}/></Suspense>}
   {editingEntry&&<Suspense fallback={null}><EntrySheetV7 key={editingEntry.id+'-'+editingEntry.version} entry={editingEntry} busy={false} onClose={()=>{setEditingEntry(null);restoreFocus();}}
    onChange={async()=>{setEditingEntry(null);refresh();notify('Session updated',{tone:'success'});}}/></Suspense>}
-  <BlockSheetActions v7 showLaunchers={false} blocks={blocks} date={date} zone={zone} ready={ready&&(!handoff||reduced||handoffReady===location.key)} startingMinutes={blockMinutes} onRefresh={refresh} onClosed={restoreFocus}/>
+  <BlockSheetActions v7 deleteWithUndo={isFlagOn('v8Look')&&view!=='day'} showLaunchers={false} blocks={blocks} date={date} zone={zone} ready={ready&&(!handoff||reduced||handoffReady===location.key)} startingMinutes={blockMinutes} onRefresh={refresh} onClosed={restoreFocus}/>
  </main>;
 }
 

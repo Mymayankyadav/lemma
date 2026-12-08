@@ -193,15 +193,17 @@ export default function TasksV7(){
   {phase==='error'&&<div role="alert" className="v7-tk-empty"><p>{message||'Erratum: tasks didn’t load. Try again.'}</p><Button onClick={()=>setReload(value=>value+1)}>Retry</Button></div>}
   {phase==='ready'&&<>
    {(()=>{
+    const searchEmpty=term?<EmptyMoment title="No matching tasks" action={{label:'Clear search',onClick:()=>setQuery('')}}>
+     {cursor?'Load more tasks to search more results.':undefined}
+    </EmptyMoment>:null;
     const todoBlock=groups.length?groups.map(group=><section key={group.key} className="v7-tk-card" aria-label={group.label}>
      <h2 className="v7-eyebrow">{group.label} · {group.items.length}</h2><ul>{group.items.map(task=>rowFor(task,group.items))}</ul></section>)
-     :<EmptyMoment art={total===0?undefined:'tasks'} title={total===0?'No tasks yet':term?'No matching tasks':'Nothing to do here'}
-       action={v8&&total===0?{label:'Add a task',to:'/tasks?new=1'}:term?{label:'Clear search',onClick:()=>setQuery('')}:undefined}>
-      {!v8?(total===0?'Use Capture to add one; it lands here.':'Tasks that match this view will appear here.'):
-       term&&cursor?'Load more tasks to search more results.':undefined}
+     :searchEmpty??<EmptyMoment art={total===0?undefined:'tasks'} title={total===0?'No tasks yet':'Nothing to do here'}
+       action={v8&&total===0?{label:'Add a task',to:'/tasks?new=1'}:undefined}>
+      {!v8?(total===0?'Use Capture to add one; it lands here.':'Tasks that match this view will appear here.'):undefined}
      </EmptyMoment>;
-    const doingBlock=doing.length?<section className="v7-tk-card" aria-label="Doing"><h2 className="v7-eyebrow">Doing · {doing.length}</h2><ul>{doing.map(task=>rowFor(task,doing))}</ul></section>:<EmptyMoment title="Nothing in progress">Move a task here from its ⋯ menu when you start it.</EmptyMoment>;
-    const doneBlock=<>{done.length?<section className="v7-tk-card" aria-label="Done"><h2 className="v7-eyebrow">Done · {done.length}</h2><ul>{done.map(task=>rowFor(task,done))}</ul></section>:<EmptyMoment title="Nothing completed yet">Finished tasks gather here.</EmptyMoment>}
+    const doingBlock=doing.length?<section className="v7-tk-card" aria-label="Doing"><h2 className="v7-eyebrow">Doing · {doing.length}</h2><ul>{doing.map(task=>rowFor(task,doing))}</ul></section>:searchEmpty??<EmptyMoment title="Nothing in progress">Move a task here from its ⋯ menu when you start it.</EmptyMoment>;
+    const doneBlock=<>{done.length?<section className="v7-tk-card" aria-label="Done"><h2 className="v7-eyebrow">Done · {done.length}</h2><ul>{done.map(task=>rowFor(task,done))}</ul></section>:term&&cancelled.length>0?null:searchEmpty??<EmptyMoment title="Nothing completed yet">Finished tasks gather here.</EmptyMoment>}
     {cancelled.length>0&&<Disclosure label={'Cancelled ('+cancelled.length+')'}><section className="v7-tk-card" aria-label="Cancelled"><ul>{cancelled.map(task=>rowFor(task,cancelled))}</ul></section></Disclosure>}</>;
     const column=segment==='To do'?todoBlock:segment==='Doing'?doingBlock:doneBlock;
     return board?<div className="v7-tk-board">

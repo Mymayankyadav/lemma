@@ -89,11 +89,17 @@ export function useMoneyAction() {
 
 export function setMoneyRuleEnabled(action: ReturnType<typeof useMoneyAction>,
   resource: 'money_policies' | 'money_category_rules', rule: {id: string; version: number; enabled: boolean}, enabled: boolean) {
-  return action.doCommand(makeMoneyCommand(resource, 'update', {enabled}, rule.id, rule.version), {
-    label: enabled ? 'Rule turned on' : 'Rule turned off',
+  return updateMoneyToggle(action, resource, rule, 'enabled', enabled, enabled ? 'Rule turned on' : 'Rule turned off');
+}
+
+export function updateMoneyToggle<K extends 'enabled' | 'autopay' | 'hard'>(action: ReturnType<typeof useMoneyAction>,
+  resource: 'money_policies' | 'money_category_rules' | 'money_obligations' | 'money_envelopes',
+  row: {id: string; version: number} & Record<K, boolean>, key: K, next: boolean, label: string) {
+  return action.doCommand(makeMoneyCommand(resource, 'update', {[key]: next}, row.id, row.version), {
+    label,
     undo: receipt => {
-      const changed = receipt.changed.find(row => row.resource === resource && row.id === rule.id);
-      return changed ? makeMoneyCommand(resource, 'update', {enabled: rule.enabled}, rule.id, changed.version) : null;
+      const changed = receipt.changed.find(change => change.resource === resource && change.id === row.id);
+      return changed ? makeMoneyCommand(resource, 'update', {[key]: row[key]}, row.id, changed.version) : null;
     },
   });
 }

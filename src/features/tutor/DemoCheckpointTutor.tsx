@@ -744,7 +744,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
           <Button disabled={busy||!Number.isInteger(Number(sourcePage))||Number(sourcePage)<1}
             onClick={()=>void action(async()=>setSourcePreview(await session?.api.previewSource!(Number(sourcePage))))}>{isFlagOn('v8Look')?'Read page excerpt':'Preview page'}</Button>
         </div>
-        {sourcePreview&&<section aria-label="Source excerpt preview"><p style={{whiteSpace:'pre-wrap'}}>{sourcePreview.excerpt}</p>
+        {sourcePreview&&<section aria-label={isFlagOn('v8Look')?'Source excerpt':'Source excerpt preview'}><p style={{whiteSpace:'pre-wrap'}}>{sourcePreview.excerpt}</p>
           <Button disabled={busy} onClick={async()=>{await question.flush();await sourceDraft.change(JSON.stringify(sourcePreview));setSourcePreview(undefined)}}>Add source excerpt</Button>
         </section>}
       </Disclosure>}
@@ -756,10 +756,10 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         <textarea id={selectionId} className="v7-field" rows={3} value={selectedLocal} disabled={busy} placeholder="Paste the text you selected"
           onChange={e=>{setSelectedLocal(e.currentTarget.value);setPreview(undefined)}}/>
         <Button disabled={busy||!selectedLocal.trim()} onClick={()=>setPreview(previewLocalTutorExcerpt(selectedLocal))}>
-          Preview excerpt
+          {isFlagOn('v8Look')?'Review excerpt':'Preview excerpt'}
         </Button>
         {preview?.kind==='too-long'&&<p role="alert">Select a shorter excerpt before adding it.</p>}
-        {preview?.kind==='preview'&&<section aria-label="Local excerpt preview">
+        {preview?.kind==='preview'&&<section aria-label={isFlagOn('v8Look')?'Excerpt to attach':'Local excerpt preview'}>
           <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{preview.text}</p>
           <Button disabled={busy} onClick={()=>setPreview(undefined)}>{isFlagOn('v8Look')?'Close excerpt':'Cancel excerpt preview'}</Button>
           <Button disabled={busy} onClick={async()=>{

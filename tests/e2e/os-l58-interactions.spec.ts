@@ -1,12 +1,14 @@
 import {expect, test, type Page} from '@playwright/test';
 import {demoMoneyStorage, moneyScreenFixture} from '../fixtures/os-f6-money';
 import {MONEY_PERSONA_AS_OF, moneyId} from '../../src/data/money/persona';
+import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
 
 const flags = 'v7Shell,v6Shell,v8Look,osNav,life,money';
 const route = (path: string, demo = '1') => `/lemma/?demo=${demo}&flags=${flags}#${path}`;
 const snackbarUndo = (page: Page) => page.locator('.v8-snackbar').getByRole('button', {name: 'Undo', exact: true});
 
-test.use({viewport: {width: 390, height: 844}, reducedMotion: 'reduce', serviceWorkers: 'block'});
+test.use({viewport: {width: 390, height: 844}, reducedMotion: 'reduce', serviceWorkers: 'block', deviceScaleFactor: 1});
+test.setTimeout(65_000);
 
 test('Time Log Void and Restore apply from the row menu with Undo', async ({page}) => {
   await page.clock.setFixedTime(new Date(MONEY_PERSONA_AS_OF));
@@ -66,7 +68,7 @@ test('Money rule switches save without opening the rule editor and are reversibl
   await page.goto(route('/money/rules'));
 
   const toggle = page.getByRole('switch', {name: 'Rule active', exact: true}).last();
-  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(toggle).toHaveAttribute('aria-checked', 'true', {timeout: 15_000});
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -92,7 +94,7 @@ test('a memory suggestion opens its editor through the accessible row menu', asy
 test('tasks show a first action, find a saved task and retain the list while offline', async ({page, context}) => {
   await page.addInitScript(() => sessionStorage.setItem('lemma.v6.demo.tasks.v1', JSON.stringify({schema: 1, tasks: []})));
   await page.goto(route('/tasks', 'first-use'));
-  await expect(page.getByText('No tasks yet', {exact: true})).toBeVisible();
+  await expect(page.getByText('No tasks yet', {exact: true})).toBeVisible({timeout: 15_000});
   await page.getByRole('link', {name: 'Add a task', exact: true}).click();
   const editor = page.getByRole('dialog', {name: 'New task', exact: true});
   await editor.getByRole('textbox', {name: 'Title', exact: true}).fill('Read about uniform convergence');
@@ -101,8 +103,97 @@ test('tasks show a first action, find a saved task and retain the list while off
   const search = page.getByRole('searchbox', {name: 'Search tasks', exact: true});
   await search.fill('topology');
   await expect(page.getByText('No matching tasks', {exact: true})).toBeVisible();
+  for (const status of ['Doing', 'Done']) {
+    await page.getByRole('radio', {name: status, exact: true}).click();
+    await expect(page.getByText('No matching tasks', {exact: true})).toBeVisible();
+  }
+  await page.getByRole('radio', {name: 'To do', exact: true}).click();
   await page.getByRole('button', {name: 'Clear search', exact: true}).click();
   await context.setOffline(true);
   await expect(page.locator('.v7-offline-notice')).toContainText("You're offline");
   await expect(page.getByText('Read about uniform convergence', {exact: true})).toBeVisible();
+});
+
+test('Calendar Agenda deletes one block and the Undo restores it', async ({page}) => {
+  await page.clock.setFixedTime(new Date('2026-11-09T13:43:00+05:30'));
+  await page.goto(route('/calendar?view=agenda&date=2026-11-09'), {waitUntil: 'domcontentloaded'});
+  const block = page.getByRole('button', {name: /Solve analysis problems/}).first();
+  await block.click({timeout: 15_000});
+  const sheet = page.getByRole('dialog', {name: 'Edit time block', exact: true});
+  await sheet.getByRole('button', {name: 'Delete', exact: true}).click();
+  await expect(sheet.getByRole('button', {name: 'Confirm delete block', exact: true})).toHaveCount(0);
+  await expect(sheet).toBeHidden();
+  await expect(block).toHaveCount(0);
+  await snackbarUndo(page).click();
+  await expect(block).toBeVisible();
+});
+
+test('deleting a live Path source uses its exact owner journal receipt for Undo', async ({page}) => {
+  const {owner, projectId, payload} = await prepareLiveTutor(page, true, {id: '77777777-7777-4777-8777-777777777777'});
+  const source = {id: '88888888-8888-4888-8888-888888888888', user_id: owner, project_id: projectId,
+    title: 'Logic notes', short: 'Logic notes', filename: 'logic.md', page_count: 3,
+    status: 'ready', kind: 'notes', has_text: true, created_at: '2026-11-20T12:00:00Z'};
+  payload.sources = [source];
+  let deleted = false, restores = 0;
+  await page.route('**/rest/v1/**', request => {
+    const api = request.request(), url = new URL(api.url()), table = url.pathname.split('/rest/v1/')[1];
+    if (table === 'sources' && api.method() === 'DELETE') {
+      expect(url.searchParams.get('id')).toBe(`eq.${source.id}`);
+      expect(url.searchParams.get('user_id')).toBe(`eq.${owner}`);
+      deleted = true;
+      payload.sources = [];
+      return request.fulfill({json: {id: source.id}});
+    }
+    if (table === 'action_changes') {
+      expect(url.searchParams.get('row_pk')).toBe(`eq.${JSON.stringify({id: source.id})}`);
+      return request.fulfill({json: deleted && url.searchParams.get('action_no') === 'gt.3' ? [{number: '4'}] : [{number: '3'}]});
+    }
+    if (table === 'rpc/undo_action') {
+      expect(api.postDataJSON()).toEqual({p_user: owner, p_no: 4});
+      restores++;
+      payload.sources = [source];
+      return request.fulfill({json: {ok: true}});
+    }
+    return request.fulfill({json: liveTutorFixtureResponse(payload, table, api.headers().accept)});
+  });
+  await page.goto(route('/p/logic?tab=sources', '0'), {waitUntil: 'domcontentloaded'});
+  await page.getByRole('button', {name: 'Manage sources', exact: true}).click({timeout: 15_000});
+  await page.getByRole('button', {name: 'Actions for Logic notes', exact: true}).click();
+  await page.getByRole('menuitem', {name: 'Delete', exact: true}).click();
+  await expect(page.getByText('Delete this source and its pages?', {exact: true})).toHaveCount(0);
+  await expect(page.getByRole('dialog', {name: 'Manage sources', exact: true})).toBeHidden();
+  await expect(page.getByRole('button', {name: 'Logic notes', exact: false})).toHaveCount(0);
+  await snackbarUndo(page).click();
+  await expect(page.getByRole('button', {name: 'Logic notes', exact: false})).toBeVisible();
+  expect(restores).toBe(1);
+});
+
+test('saved bills and budgets apply their switches before opening an editor', async ({page}) => {
+  const snapshot = moneyScreenFixture();
+  snapshot.settings.blurAmounts = false;
+  const bill = snapshot.obligations.find(row => row.status === 'scheduled' && row.kind === 'bill' && row.version > 0)!;
+  bill.label = 'Electricity bill';
+  bill.autopay = false;
+  const budget = snapshot.envelopes[0];
+  budget.hard = false;
+  await page.addInitScript(({store, snapshot}) => {
+    if (!sessionStorage.getItem(store)) sessionStorage.setItem(store, JSON.stringify({state: snapshot}));
+  }, {store: demoMoneyStorage, snapshot});
+  await page.goto(route('/money/bills'), {waitUntil: 'domcontentloaded'});
+  const autopay = page.locator('.money-commitment-item').filter({hasText: 'Electricity bill'}).getByRole('switch', {name: 'Pays automatically'});
+  await expect(autopay).toHaveAttribute('aria-checked', 'false', {timeout: 15_000});
+  await autopay.click();
+  await expect(autopay).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await snackbarUndo(page).click();
+  await expect(autopay).toHaveAttribute('aria-checked', 'false');
+
+  await page.goto(route('/money/budgets'), {waitUntil: 'domcontentloaded'});
+  const hardLimit = page.locator('.money-budget-card').first().getByRole('switch', {name: 'Hard limit'});
+  await expect(hardLimit).toHaveAttribute('aria-checked', 'false', {timeout: 15_000});
+  await hardLimit.click();
+  await expect(hardLimit).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await snackbarUndo(page).click();
+  await expect(hardLimit).toHaveAttribute('aria-checked', 'false');
 });

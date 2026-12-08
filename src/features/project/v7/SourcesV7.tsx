@@ -69,6 +69,6 @@ export default function SourcesV7({projectId,sources,focusSourceId}: {projectId:
         }}>Manage this source</Button>
     </Sheet>}
     {manageSource!==undefined&&<LazyOverlay title="Manage sources" onClose={()=>setManageSource(undefined)}
-      source={sourcesManager} bodyProps={{projectId,sources,focusSourceId:manageSource}}/>}
+      source={sourcesManager} bodyProps={{projectId,sources,focusSourceId:manageSource,onRemoved:()=>setManageSource(undefined)}}/>}
   </>;
 }

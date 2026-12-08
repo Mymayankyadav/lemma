@@ -1,5 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {isFlagOn} from '../../flags';
+import {useQueryClient} from '@tanstack/react-query';
+import {authGeneration,authOwner} from '../../data/authBoundary';
+import {getMode} from '../../data/mode';
 import V6Sources from './sources-v6/V6Sources';
 import {Tex} from '../../ui/Tex';
 import {MathPreview} from '../../ui/MathPreview';
@@ -12,6 +15,7 @@ import {visibleUploadQueue} from './uploadQueue';
 import {useToast} from '../../ui/Toast';
 import {Button, Picker} from '../../ui/v7/components';
 import {ActionMenu} from '../../ui/v8/ActionMenu';
+import {useUndo} from '../../ui/v8/Snackbar';
 import './sources-surfaces.css';
 
 type QueueEntry={id:number;file:File|null;name:string;bytes:number;pagesRead:number;phase:'queued'|'reading'|'uploading'|'saving'|'ready'|'failed'|'cancelled';progress:IngestProgress|null;error:string|null};
@@ -30,13 +34,15 @@ function SourceUploadProgress({progress,label}:{progress:IngestProgress;label:st
 export function SourcesPanel(props:{projectId:string;sources:Source[];focusSourceId?:string|null}){
  return isFlagOn('v6Shell')?<V6Sources {...props} manage={<LegacySourcesPanel {...props}/>}/>:<LegacySourcesPanel {...props}/>;
 }
-export function V7SourcesManager(props:{projectId:string;sources:Source[];focusSourceId?:string|null}){
+export function V7SourcesManager(props:{projectId:string;sources:Source[];focusSourceId?:string|null;onRemoved?:()=>void}){
  return <LegacySourcesPanel {...props} v7/>;
 }
-function LegacySourcesPanel({projectId,sources,focusSourceId,v7=false}:{projectId:string;sources:Source[];focusSourceId?:string|null;v7?:boolean}){
+function LegacySourcesPanel({projectId,sources,focusSourceId,onRemoved,v7=false}:{projectId:string;sources:Source[];focusSourceId?:string|null;onRemoved?:()=>void;v7?:boolean}){
  const Control=v7?Button:'button', manager=useRef<HTMLElement|null>(null);
  const v8=v7&&isFlagOn('v8Look');
+ const liveRemoval=v8&&getMode()==='live';
  const add=useAddSource(),update=useUpdateSource(),remove=useDeleteSource(),notify=useToast();
+ const cache=useQueryClient(),undo=useUndo(),removing=useRef(false);
  const transcriptStats=useSourceTranscriptionStats(projectId);
  const summary=new Map((transcriptStats.data??[]).map(item=>[item.sourceId,item]));
  const picker=useRef<HTMLInputElement>(null),running=useRef(false),id=useRef(0),cancelled=useRef(new Set<number>());
@@ -100,6 +106,31 @@ function LegacySourcesPanel({projectId,sources,focusSourceId,v7=false}:{projectI
  function confirmDelete(source:Source){
   setConfirm(source.id);setEditing(null);
  }
+ async function removeWithUndo(source:Source){
+  const owner=authOwner(),generation=authGeneration();
+  if(!owner||removing.current)return;
+  removing.current=true;
+  const current=()=>generation===authGeneration()&&owner===authOwner();
+  const refresh=()=>Promise.all([['project'],['projects'],['home'],['source-transcript-stats'],['source-transcript-page'],
+   ['reader-library'],['reader-library-plans']].map(queryKey=>cache.invalidateQueries({queryKey})));
+  const onError=()=>{if(current())notify('Could not update this source.',{tone:'danger'});};
+  try{
+   const {removeLibraryBook,undoLibraryRemoval}=await import('../reader/library/libraryActions');
+   if(!current())return;
+   const action=await removeLibraryBook(source.id,owner);
+   if(!current())return;
+   const updated=refresh();
+   onRemoved?.();
+   if(!action)notify('Source deleted. Undo is available in History.',{tone:'success'});
+   else undo({message:'Source deleted',apply:()=>{},revert:async()=>{
+    if(!current())return;
+    await undoLibraryRemoval(action,owner);
+    if(current())await refresh();
+   },onError});
+   await updated;
+  }catch{onError();}
+  finally{removing.current=false;}
+ }
  function cancel(entry:QueueEntry){
   cancelled.current.add(entry.id);
   if(entry.file)cancelIngest(entry.file);
@@ -155,7 +186,7 @@ function LegacySourcesPanel({projectId,sources,focusSourceId,v7=false}:{projectI
      </div>
      {v8?<ActionMenu label={'Actions for '+source.title} items={[
       {label:'Edit',icon:<Pencil/>,onClick:()=>editSource(source)},
-      {label:'Delete',icon:<Trash2/>,destructive:true,onClick:()=>confirmDelete(source)},
+      {label:'Delete',icon:<Trash2/>,destructive:true,onClick:()=>{if(liveRemoval)void removeWithUndo(source);else confirmDelete(source);}},
      ]}/>:<>
       <Control type="button" data-source-edit className="min-h-11 min-w-11 px-2 text-label source-text-secondary" onClick={()=>editSource(source)}>Edit</Control>
       <Control type="button" aria-label={'Delete '+source.title} className="flex size-11 items-center justify-center source-text-secondary" onClick={()=>confirmDelete(source)}><Trash2 size={17}/></Control>

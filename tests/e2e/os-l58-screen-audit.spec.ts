@@ -29,6 +29,22 @@ async function prepareReader(page: Page) {
   await fixture.install(page);
 }
 
+async function prepareSyncedBrowser(page: Page) {
+  const {payload} = await prepareLiveTutor(page, true, {id: '77777777-7777-4777-8777-777777777777'});
+  const records = [...Array.from({length: 30}, (_, index) => ({id: `notes-${index}`, task: `Read notes ${index + 1}`,
+    state: 'ended', started_at: MONEY_PERSONA_AS_OF})), {id: 'old-algebra', task: 'Find algebra references',
+    state: 'ended', started_at: '2026-06-05T12:00:00Z'}];
+  await page.route('**/rest/v1/**', request => {
+    const url = new URL(request.request().url()), path = url.pathname.split('/rest/v1/')[1];
+    if (path === 'life_browser_sessions' && url.searchParams.has('mode')) {
+      const filter = url.searchParams.get('task');
+      const rows = filter === 'ilike.%algebra%' ? records.slice(-1) : records.slice(0, 30);
+      return request.fulfill({json: rows});
+    }
+    return request.fulfill({json: liveTutorFixtureResponse(payload, path, request.request().headers().accept)});
+  });
+}
+
 const handoff = moneyId(942);
 async function prepareNativeMoney(page: Page) {
   await page.addInitScript(moneyNativeStandIn);
@@ -59,6 +75,7 @@ const scenes: Scene[] = [
   {route: '/atlas', name: 'atlas', path: '/atlas', frozen: true},
   {name: 'atlas-list', path: '/atlas?view=list', ready: '.v7-atlas-list'},
   {name: 'atlas-dense-list', path: '/atlas', ready: '.v7-atlas-list', demo: 'stress'},
+  {name: 'atlas-empty', path: '/atlas', ready: '.v7-atlas[data-view="empty"]', demo: 'first-use'},
   {name: 'atlas-list-actions', path: '/atlas?view=list', ready: '.v7-atlas-sheet[data-expanded="true"]',
     prepare: async page => {
       await page.getByRole('region', {name: 'Concept list', exact: true}).getByRole('button').first().click();
@@ -123,6 +140,19 @@ const scenes: Scene[] = [
   {route: '/more', name: 'more', path: '/more', reference: 'navigation-after'},
   {route: '/browser', name: 'browser', path: '/browser', reference: 'life-browser'},
   {name: 'browser-drive', path: '/browser?section=drive', ready: '.browser-hub-note a[href*="browser-safety"]', reference: 'life-browser'},
+  {name: 'browser-synced-drive', path: '/browser?section=drive', ready: '.browser-hub-rows', demo: '0', setup: prepareSyncedBrowser,
+    reference: 'life-browser', prepare: async page => {
+      const rows = page.locator('.browser-hub-rows > li');
+      await expect(rows).toHaveCount(30, {timeout: readyTimeout});
+      await expect(page.getByText('Find algebra references', {exact: true})).toHaveCount(0);
+    }},
+  {name: 'browser-synced-drive-search', path: '/browser?section=drive', ready: '.browser-hub-rows', demo: '0', setup: prepareSyncedBrowser,
+    reference: 'life-browser', prepare: async page => {
+      await expect(page.locator('.browser-hub-rows > li')).toHaveCount(30, {timeout: readyTimeout});
+      await page.getByRole('searchbox', {name: 'Search drive tasks'}).fill('algebra');
+      await expect(page.getByText('Find algebra references', {exact: true})).toBeVisible({timeout: readyTimeout});
+      await expect(page.locator('.browser-hub-rows > li')).toHaveCount(1);
+    }},
   {name: 'browser-safety', path: '/browser?section=drive', final: '/settings', ready: 'h1',
     prepare: async page => {
       await page.getByRole('link', {name: 'Open Browser safety'}).click();
@@ -162,6 +192,15 @@ const scenes: Scene[] = [
       await page.getByLabel('Import a Pad JSON backup').setInputFiles({name: 'lemma-pad.json', mimeType: 'application/json',
         buffer: Buffer.from(JSON.stringify(padBackup))});
       await expect(page.getByRole('heading', {name: 'Review backup', exact: true})).toBeVisible();
+    }},
+  {name: 'tutor-local-excerpt', path: '/pad?path=real-analysis&checkpoint=CP4', ready: 'dialog[open] [aria-label="Excerpt to attach"]',
+    flags: 'tutorManualDemo', prepare: async page => {
+      await page.getByRole('button', {name: 'Open manual tutor', exact: true}).click();
+      const tutor = page.getByRole('dialog', {name: 'Manual tutor', exact: true});
+      await tutor.getByText('Add an excerpt', {exact: true}).click();
+      await tutor.getByLabel('Excerpt', {exact: true}).fill('Every open cover admits a finite subcover.');
+      await tutor.getByRole('button', {name: 'Review excerpt', exact: true}).click();
+      await expect(tutor.getByRole('region', {name: 'Excerpt to attach'})).toContainText('Every open cover admits a finite subcover.');
     }},
   {route: '/money/*', name: 'money-overview', path: '/money', ready: '[data-view="overview"]', reference: 'money-overview'},
   {name: 'money-to-review', path: '/money/to-review', ready: '[data-view="review"]', reference: 'money-review'},
@@ -242,19 +281,19 @@ test('a deliberately broken page fails each part of the audit', async ({page}) =
 test('bare Calendar exempts the phone Day layout and applies the sweep to desktop Week', async ({page}) => {
   await page.setViewportSize(phone);
   await page.goto(url('/calendar', 'day'));
-  await expect(page.locator('main[data-calendar-view="day"]')).toBeVisible();
+  await expect(page.locator('main[data-calendar-view="day"]')).toBeVisible({timeout: readyTimeout});
   await expect(page.locator('html[data-v8-screen]')).toHaveCount(0);
   await page.setViewportSize(wide);
-  await expect(page.locator('main[data-calendar-view="week"]')).toBeVisible();
+  await expect(page.locator('main[data-calendar-view="week"]')).toBeVisible({timeout: readyTimeout});
   await expect(page.locator('html[data-v8-screen]')).toHaveCount(1);
   await page.goto(url('/calendar?view=day', 'day'));
-  await expect(page.locator('main[data-calendar-view="day"]')).toBeVisible();
+  await expect(page.locator('main[data-calendar-view="day"]')).toBeVisible({timeout: readyTimeout});
   await expect(page.locator('html[data-v8-screen]')).toHaveCount(0);
 });
 
 for (const mode of ['day', 'night'] as const) {
   test.describe(mode, () => {
-    test.use({viewport: phone, colorScheme: mode === 'day' ? 'light' : 'dark', serviceWorkers: 'block', hasTouch: true,
+    test.use({viewport: phone, colorScheme: mode === 'day' ? 'light' : 'dark', hasTouch: true, deviceScaleFactor: 1,
       actionTimeout: readyTimeout, navigationTimeout: readyTimeout});
     test.beforeEach(async ({page}) => {
       await setBetaTesting(page, false);

@@ -9,13 +9,14 @@ const action = 'min-h-11 rounded-ctl border border-edge px-3 text-label font-sem
 const DeferredBlockSheet=retryLazy(()=>import('./BlockSheet'));
 
 /** Isolated N27 controls; N26 owns the surrounding Agenda/Day/Week/Month switcher and ranges. */
-export default function BlockSheetActions({blocks,date,zone,ready,onRefresh,showLaunchers=true,onClosed,v7=false,startingMinutes,editor:BlockSheet=DeferredBlockSheet}:{
+export default function BlockSheetActions({blocks,date,zone,ready,onRefresh,showLaunchers=true,onClosed,v7=false,deleteWithUndo=false,startingMinutes,editor:BlockSheet=DeferredBlockSheet}:{
  blocks:CalendarBlockRecord[];date:string;zone:string;ready:boolean;onRefresh:()=>void;
  showLaunchers?:boolean;
  startingMinutes?:number;
  editor?:ComponentType<BlockSheetProps>;
  /** The v7 calendar draws the sheet with the kit. */
  v7?:boolean;
+ deleteWithUndo?:boolean;
  /** N121: the Calendar page restores focus to whatever opened the dialog (grid, events list, menu). */
  onClosed?:()=>void;
 }) {
@@ -57,7 +58,7 @@ export default function BlockSheetActions({blocks,date,zone,ready,onRefresh,show
   });
  };
  return <>
-  {selected!==undefined&&<Suspense fallback={null}><BlockSheet v7={v7} draft={draft} initialTitle={params.get('title')??undefined} initialTaskId={params.get('task')??undefined} initialMinutes={startingMinutes??(Number(params.get('len'))||undefined)} key={(selected?.id??'new')+':'+(draft?location.key:params.get('start')??'')} block={selected}
+  {selected!==undefined&&<Suspense fallback={null}><BlockSheet v7={v7} deleteWithUndo={deleteWithUndo} draft={draft} initialTitle={params.get('title')??undefined} initialTaskId={params.get('task')??undefined} initialMinutes={startingMinutes??(Number(params.get('len'))||undefined)} key={(selected?.id??'new')+':'+(draft?location.key:params.get('start')??'')} block={selected}
    initialStart={params.get('start')??undefined} date={date} zone={zone} onRefresh={onRefresh} onClose={close}/></Suspense>}
  </>;
 }

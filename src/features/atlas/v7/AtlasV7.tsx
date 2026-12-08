@@ -254,10 +254,11 @@ export default function AtlasV7(){
  const dense=!!model&&atlasTooDense(model.stars.length,model.edges.length);
  const view=urlView==='list'||(dense&&urlView!=='map')?'list':'map';
  const mapVisible=atlasView==='map'&&view==='map';
+ const displayedView=!model||query.error?'status':!model.stars.length?'empty':mapVisible?'map':'list';
  const v8=isFlagOn('v8Look');
  useLayoutEffect(()=>{
   if(v8)syncV8Appearance();
- },[v8,mapVisible]);
+ },[v8,displayedView]);
  const [layout,setLayout]=useState<{result:LayoutResult;source:LayoutSource}|null>(null);
  const geometry=useMemo(()=>model?layoutInput(model,'lemma-atlas',
   typeof innerWidth==='number'&&innerWidth>0?Math.min(2,innerHeight/innerWidth):1):null,[model]);
@@ -485,11 +486,11 @@ export default function AtlasV7(){
    </div>
   </div>}
  </header>;
- if(query.isPending)return <main id="main-content" className="v7-atlas" aria-label="Atlas" aria-busy="true">{header}
+ if(query.isPending)return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-view={v8?displayedView:undefined} aria-busy="true">{header}
   <p role="status" className="v7-atlas-state">Loading the Atlas…</p></main>;
- if(query.error||!model)return <main id="main-content" className="v7-atlas" aria-label="Atlas">{header}
+ if(query.error||!model)return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-view={v8?displayedView:undefined}>{header}
   <div className="v7-atlas-state" role="alert"><ErrorEmblem/><Button onClick={()=>{void query.refetch();}}>Retry loading the Atlas</Button></div></main>;
- if(model.stars.length===0)return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-view={mapVisible?'map':'list'} data-options={!screens&&optionsShown||undefined} data-atlas-layer={view==='list'||dialog!==null||undefined}>{header}
+ if(model.stars.length===0)return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-view={v8?displayedView:view} data-options={!screens&&optionsShown||undefined} data-atlas-layer={view==='list'||dialog!==null||undefined}>{header}
   <div className="v7-atlas-state"><EmptyMoment art="atlas" title="No concepts yet"
    action={home.data?.projects.some(path=>!path.system)?{label:'New concept',onClick:()=>setDialog('new')}
     :{label:'Start a path',to:'/projects/new'}}/></div>
