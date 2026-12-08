@@ -1,7 +1,7 @@
 import React,{act,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {createRoot,type Root} from 'react-dom/client';
-import {Link,MemoryRouter,useLocation} from 'react-router';
+import {Link,MemoryRouter,useLocation,useNavigate} from 'react-router';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
@@ -59,6 +59,32 @@ async function click(target:Element,options:MouseEventInit={}){
  await act(async()=>target.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,button:0,...options})));
 }
 function CurrentRoute(){return <output data-route="">{useLocation().pathname}</output>;}
+
+describe('OS-L51 native Browser dock launch',()=>{
+ it.each(['unsupported','failed'] as const)('discards a delayed %s reply when Back revisits the launch entry',async result=>{
+  browser.dock=true;
+  let respond!:(outcome:'unsupported'|'failed')=>void;
+  browser.open.mockImplementationOnce(()=>new Promise<'unsupported'|'failed'>(resolve=>{respond=resolve;}));
+  function HistoryLinks(){
+   const navigate=useNavigate();
+   return <><Link to="/review" data-study>Study</Link><button type="button" data-back onClick={()=>{void navigate(-1);}}>Back</button><CurrentRoute/></>;
+  }
+  await render(<HistoryLinks/>);
+  const browserLink=()=>host.querySelector('nav[aria-label="Main navigation"] a[href="/browser"]')!;
+  await click(browserLink());
+  expect(browser.open).toHaveBeenCalledExactlyOnceWith();
+  await click(host.querySelector('[data-study]')!);
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/review');
+  await click(host.querySelector('[data-back]')!);
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/fixture');
+
+  await act(async()=>respond(result));
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/fixture');
+  expect(browser.toast).not.toHaveBeenCalled();
+  await click(browserLink());
+  expect(browser.open).toHaveBeenCalledTimes(2);
+ });
+});
 
 describe('OS-L39 workspace browser links',()=>{
  it.each(['https://arxiv.org/abs/1234.5678?view=full#page=2','http://example.org/paper','//example.org/paper'])('opens the external link %s once through Lemma’s browser',async href=>{

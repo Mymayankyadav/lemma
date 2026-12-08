@@ -395,18 +395,23 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const wide=useMinWidth(v8?900:700);
  const keyboardWide=useMinWidth(700);
  const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide||v8||osNavigation==='B',!immersive,Boolean(entry),capture,osNavigation);
- const browserOpening=useRef(false),currentRoute=useRef(location.key);
- currentRoute.current=location.key;
+ const browserOpening=useRef(false),browserVisit=useRef<object|null>(null);
+ useLayoutEffect(()=>{
+  if(!nativeBrowser)return;
+  browserVisit.current={};
+  return()=>{browserVisit.current=null;};
+ },[location.key,nativeBrowser]);
  const lastBrowserTab=useCallback(()=>{
-  if(browserOpening.current||recordingScope!==recentSessionForMountedView()||currentRoute.current!==location.key)return;
+  const openedFrom=browserVisit.current;
+  if(browserOpening.current||!openedFrom||recordingScope!==recentSessionForMountedView())return;
   browserOpening.current=true;
   if(uiBeta)haptic('select');
   void openBrowser().then(result=>{
-   if(recordingScope!==recentSessionForMountedView()||currentRoute.current!==location.key)return;
+   if(recordingScope!==recentSessionForMountedView()||browserVisit.current!==openedFrom)return;
    if(result==='unsupported')void navigate(browserPath);
    else if(result==='failed')toast('Could not open Lemma’s browser. Try again.',{tone:'danger'});
   }).finally(()=>{browserOpening.current=false;});
- },[location.key,navigate,recordingScope,uiBeta]);
+ },[navigate,recordingScope,uiBeta]);
  const indicateTab=useCallback((path:string)=>{
   if(uiBeta&&path!==location.pathname)haptic('select');
   if(!baseMotion)return;
