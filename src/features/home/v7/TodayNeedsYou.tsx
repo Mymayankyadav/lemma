@@ -16,7 +16,7 @@ import {useMoneyLocked} from '../../money/appLock';
 import {pendingReadingPosition} from '../../reader/shared/positionCache';
 import {indexSections, type ReaderBook} from '../../reader/shared/readingModel';
 import {canOpenTodayLocalBrowser, denyTodayApproval, markTodayBillPaid, openTodayLocalBrowser,
-  stopTodayDrive, todayActionScope, wakeTodayApproval} from './todayNeedsYouActions';
+  stopTodayDrive, todayActionScope, wakeTodayApproval, wakeTodayDrive} from './todayNeedsYouActions';
 import {buildTodayNeedsYou, todayMailCalendar, todayNeedsYouLimit, type NeedsYouRow, type TodayReading} from './todayNeedsYouModel';
 import './todayNeedsYou.css';
 
@@ -174,14 +174,17 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
     pending.current.add(row.key);
     try {
       if (row.kind === 'approval') await wakeTodayApproval(row.item);
+      else await wakeTodayDrive(row.item);
       if (current()) {
         setShowAll(false);
         setHandoff({key: row.key, kind: row.kind, deny});
       }
     } catch {
       if (current()) {
-        show({message: 'Could not open that approval. Refresh Today and try again.'});
-        refresh('approval');
+        setShowAll(false);
+        const item = row.kind === 'approval' ? 'approval' : 'Drive task';
+        show({message: `Could not open that ${item}. Refresh Today and try again.`});
+        refresh(row.kind);
       }
     } finally {
       pending.current.delete(row.key);
@@ -268,7 +271,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
       {phoneRow && handoff && <div className="v8-today-needs-handoff">
         <strong>{phoneRow.title}</strong>
         <p>{handoff.deny ? 'Deny the pending request in Lemma Browser on the phone running this session.' : handoff.kind === 'approval'
-          ? 'Open Lemma Browser on the phone running this session to review the pending request.'
+          ? 'Open Lemma Browser on the phone running this session to approve or deny the pending request.'
           : 'Open Lemma Browser on the phone running this Drive task to watch it.'}</p>
         {canOpenTodayLocalBrowser() && <button className="v8-control v8-action-button" type="button"
           onClick={() => void openBrowserHere()}>Open Browser on this phone</button>}

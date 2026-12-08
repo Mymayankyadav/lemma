@@ -99,6 +99,7 @@ beforeEach(() => {
   fake.command.mockReset().mockResolvedValue({status: 'applied', actionNo: 45});
   fake.browserOpen.mockReset().mockResolvedValue({ok: true});
   fake.browserSessions.mockReset().mockResolvedValue({ok: true, sessions: [{id: drive.id, state: 'active'}]});
+  fake.refresh.mockReset();
   fake.locked = fake.native = fake.revealed = false;
   client = new QueryClient();
   host = document.createElement('div');
@@ -175,7 +176,7 @@ describe('Today Needs you', () => {
     expect(fake.browserOpen).not.toHaveBeenCalled();
     const handoff = host.querySelector('dialog[open]');
     expect(handoff?.querySelector('strong')?.textContent).toBe(approval.host);
-    expect(handoff?.textContent).toContain('Open Lemma Browser on the phone running this session');
+    expect(handoff?.textContent).toContain('Open Lemma Browser on the phone running this session to approve or deny the pending request.');
     expect(button('Approve')).toBeUndefined();
   });
 
@@ -210,15 +211,21 @@ describe('Today Needs you', () => {
 
   it('keeps a raced phone claim visible and offers phone Deny after the server refuses the web action', async () => {
     fake.rpc.mockResolvedValueOnce({data: false, error: null});
-    await mount();
+    const other = {...approval, id: 'other-command', requestId: 'other-approval', host: 'other.example'};
+    await mount(snapshot({approvals: [other, approval]}));
     await menu(approval.host, 'Deny');
-    expect(states(preview())).toContain('approval');
+    expect(preview()?.textContent).toContain(approval.host);
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_approval',
+      {p_approval_id: approval.id, p_operation_id: expect.any(String), p_undo: false, p_expected_owner: 'test-owner'});
+    expect(fake.refresh).toHaveBeenCalledTimes(1);
     expect(host.textContent).not.toContain('Approval denied.');
     expect(button('Undo')).toBeUndefined();
     await click('Open', host.querySelector('.v8-snackbar')!);
-    expect(fake.rpc).toHaveBeenLastCalledWith('today_needs_you_open_approval',
+    expect(fake.rpc).toHaveBeenNthCalledWith(2, 'today_needs_you_open_approval',
       {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
-    expect(host.querySelector('dialog[open]')?.textContent).toContain('Deny the pending request in Lemma Browser on the phone running this session.');
+    const handoff = host.querySelector('dialog[open]');
+    expect(handoff?.querySelector('strong')?.textContent).toBe(approval.host);
+    expect(handoff?.textContent).toContain('Deny the pending request in Lemma Browser on the phone running this session.');
   });
 
   it('keeps the overflow menu inside the desktop See all dialog and makes Undo reachable when it closes', async () => {
@@ -234,7 +241,7 @@ describe('Today Needs you', () => {
     expect(states(preview())[0]).toBe('approval');
   });
 
-  it('keeps Watch on the selected Drive task handoff and sends its session ID to Stop', async () => {
+  it('wakes the selected Drive session for Watch and sends the same session ID to Stop', async () => {
     fake.native = true;
     const other = {...drive, id: 'other-drive', task: 'Read the other list'};
     await mount(snapshot({drive: [other, drive]}));
@@ -242,11 +249,12 @@ describe('Today Needs you', () => {
     expect(selected).toBeDefined();
     await click('Watch', selected);
     expect(fake.browserOpen).not.toHaveBeenCalled();
-    expect(fake.rpc).not.toHaveBeenCalled();
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_watch_drive', {p_session_id: drive.id, p_expected_owner: 'test-owner'});
     expect(host.querySelector('dialog[open] strong')?.textContent).toBe(drive.task);
     await click('Done');
     await menu(drive.task, 'Stop');
-    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_stop_drive', {p_session_id: drive.id, p_expected_owner: 'test-owner'});
+    expect(fake.rpc).toHaveBeenCalledTimes(2);
+    expect(fake.rpc).toHaveBeenNthCalledWith(2, 'today_needs_you_stop_drive', {p_session_id: drive.id, p_expected_owner: 'test-owner'});
     expect(preview()?.textContent).not.toContain(drive.task);
     expect(host.textContent).toContain('Life stopped on your devices.');
     expect(button('Undo')).toBeUndefined();
@@ -266,6 +274,8 @@ describe('Today Needs you', () => {
     expect(host.querySelector('dialog[open]')).not.toBeNull();
     if (action === 'Open') expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_open_approval',
       {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
+    else expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_watch_drive',
+      {p_session_id: drive.id, p_expected_owner: 'test-owner'});
   });
 
   it('hands off Watch to the connected phone when this device has a different session', async () => {
@@ -275,6 +285,16 @@ describe('Today Needs you', () => {
     await click('Watch', preview()!);
     expect(fake.browserOpen).not.toHaveBeenCalled();
     expect(host.querySelector('dialog[open]')?.textContent).toContain('Open Lemma Browser on the phone running this Drive task');
+  });
+
+  it('refreshes Today when the selected Drive session has ended before Watch', async () => {
+    fake.rpc.mockResolvedValueOnce({data: false, error: null});
+    await mount();
+    await click('Watch', preview()!);
+    expect(host.querySelector('dialog[open]')).toBeNull();
+    expect(host.textContent).toContain('Could not open that Drive task. Refresh Today and try again.');
+    expect(fake.browserOpen).not.toHaveBeenCalled();
+    expect(fake.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('marks paid through the versioned Money command and undoes against its receipt', async () => {

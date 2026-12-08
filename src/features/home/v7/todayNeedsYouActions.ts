@@ -25,9 +25,13 @@ export async function openTodayLocalBrowser() {
   return (await platformPort.life.browserOpen({}).catch(() => ({ok: false}))).ok;
 }
 
-/** Wake the enrolled phone for this approval's existing queued command. */
+/** Wake the enrolled phone for this approval's existing command. */
 export async function wakeTodayApproval(item: TodayApproval) {
   if (getMode() === 'live') await changed('today_needs_you_open_approval', {p_approval_id: item.id});
+}
+
+export async function wakeTodayDrive(item: TodayDrive) {
+  if (getMode() === 'live') await changed('today_needs_you_watch_drive', {p_session_id: item.id});
 }
 
 export async function denyTodayApproval(item: TodayApproval) {

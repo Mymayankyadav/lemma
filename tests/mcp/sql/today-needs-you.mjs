@@ -5,7 +5,7 @@ import {authJwt} from './fixtures/auth-jwt.mjs';
 
 const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const db = new PGlite();
-const migration = '20261222061900_today_needs_you.sql';
+const todayMigrations = ['20261222061900_today_needs_you.sql', '20261222061901_today_needs_you_phone_wake.sql'];
 const migrations = new URL('../../../supabase/migrations/', import.meta.url);
 const q = async (sql, args) => (await db.query(sql, args)).rows[0];
 const load = async name => db.exec(await readFile(new URL(name, migrations), 'utf8'));
@@ -20,7 +20,8 @@ async function home() {
   await db.exec('set role authenticated');
   try {
     return await q(`select public.home_summary() as plain,public.exam_home_summary() as exam,
-      public.money_home_summary(true) as money,public.life_workspace_home(true,true) as workspace`);
+      public.money_home_summary(true) as money,public.life_workspace_home(true,true) as workspace,
+      public.life_workspace_boot('today-sql-boot','Today SQL boot','web',true,true)->'home' as boot`);
   } finally { await db.exec('reset role'); }
 }
 
@@ -40,8 +41,8 @@ try {
   await db.exec(authJwt);
   await db.exec(oauthProviderSchemaSql);
   const files = (await readdir(migrations)).filter(file => file.endsWith('.sql') && !file.includes('_storage')).sort();
-  assert.ok(files.includes(migration));
-  for (const file of files) if (file !== migration) await load(file);
+  assert.ok(todayMigrations.every(file => files.includes(file)));
+  for (const file of files) if (!todayMigrations.includes(file)) await load(file);
   await db.query('insert into auth.users(id) values ($1)', [owner]);
   await db.query('insert into auth.sessions(id,user_id) values ($1,$2)', [session, owner]);
   await db.query(`insert into public.settings(user_id,connector_secret,time_zone)
@@ -59,7 +60,7 @@ try {
   const before = await home();
   assert.equal(before.plain.due, 1);
   assert.equal(before.plain.projects[0].slug, 'logic');
-  await load(migration);
+  for (const file of todayMigrations) await load(file);
   const withoutClock = value => JSON.parse(JSON.stringify(value, (key, item) => key === 'asOf' ? undefined : item));
   assert.deepEqual(withoutClock(await home()), withoutClock(before), 'an old request keeps every field and value');
   await q("select set_config('request.headers','{\"prefer\":\"lemma-today-needs-you=v8.life.money.reader\"}',false)");
