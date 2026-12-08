@@ -1,6 +1,6 @@
 import {Activity, BookOpen, CalendarDays, ChartColumn, ChevronRight, Globe, ListTodo, NotebookPen, Search, Settings, ShieldCheck, Workflow, type LucideIcon} from 'lucide-react';
-import {useRef, type MouseEvent} from 'react';
-import {Link, useNavigate} from 'react-router';
+import {useLayoutEffect, useRef, type MouseEvent} from 'react';
+import {Link, useLocation, useNavigate} from 'react-router';
 import {openSearch} from '../../app/v7/PageHeaders';
 import {AppBar, Banner, ListRow} from '../../ui/v8';
 import {attentionText, useNavigationAttention} from './navigationAttention';
@@ -30,14 +30,20 @@ const destinations: readonly {
 function MoreDestinations() {
   const counts = useNavigationAttention();
   const navigate = useNavigate(), scope = recentSession(), opening = useRef(false);
+  const location = useLocation(), visit = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    visit.current = {};
+    return () => {visit.current = null;};
+  }, [location.key]);
   function openNativeBrowser(event: MouseEvent<HTMLAnchorElement>) {
     if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || !isFlagOn('browserLinks') || !browserAvailable()) return;
     event.preventDefault();
-    if (opening.current || scope !== recentSession()) return;
+    const openedFrom = visit.current;
+    if (opening.current || !openedFrom || scope !== recentSession()) return;
     opening.current = true;
     void openBrowser().then(result => {
-      if (scope !== recentSession()) return;
+      if (scope !== recentSession() || visit.current !== openedFrom) return;
       if (result === 'unsupported') void navigate('/browser');
       else if (result === 'failed') toast('Could not open Lemma’s browser. Try again.', {tone: 'danger'});
     }).finally(() => {opening.current = false;});

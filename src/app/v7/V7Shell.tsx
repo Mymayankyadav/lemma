@@ -320,14 +320,21 @@ function ordinaryLinkClick(event:MouseEvent){
 function NativeBrowserDockTab({tab,scope,lastTab,newTab}:{
  tab:DockTabProps;scope:string;lastTab:()=>void;newTab:()=>void;
 }){
+ const location=useLocation(),visit=useRef<object|null>(null);
+ useLayoutEffect(()=>{
+  visit.current={};
+  return()=>{visit.current=null;};
+ },[location.key]);
  const enabled=scope===recentSession();
  const active=useQuery({queryKey:['workspace-browser-session',scope],enabled,
   queryFn:()=>activeBrowserUntil(scope),refetchInterval:5_000});
  const now=useNow(enabled&&active.data?1_000:null);
  const choices:DockShortcut[]=[{label:'New tab',onChoose:newTab},{label:'Last tab',onChoose:lastTab}];
  if(enabled&&(active.data??0)>now)choices.push({label:'Watch Claude',onChoose:()=>{
+  const openedFrom=visit.current;
+  if(!openedFrom)return;
   void activeBrowserUntil(scope).then(until=>{
-   if(scope!==recentSession())return;
+   if(scope!==recentSession()||visit.current!==openedFrom)return;
    if(until>Date.now())lastTab();
    else {void active.refetch();toast('No Claude session is active.');}
   });
@@ -390,7 +397,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const browserOpening=useRef(false),currentRoute=useRef(location.key);
  currentRoute.current=location.key;
  const lastBrowserTab=useCallback(()=>{
-  if(browserOpening.current||recordingScope!==recentSessionForMountedView())return;
+  if(browserOpening.current||recordingScope!==recentSessionForMountedView()||currentRoute.current!==location.key)return;
   browserOpening.current=true;
   if(uiBeta)haptic('select');
   void openBrowser().then(result=>{

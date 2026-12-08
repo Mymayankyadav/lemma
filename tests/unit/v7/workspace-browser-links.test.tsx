@@ -206,6 +206,29 @@ describe('OS-L39 workspace browser links',()=>{
 });
 
 describe('OS-L51 Watch Claude dock shortcut',()=>{
+ it.each([true,false])('discards delayed Watch verification after navigation, still active: %s',async stillActive=>{
+  browser.dock=true;
+  window.history.replaceState(null,'','?demo=0');
+  publishAuth({id:'owner-a'});
+  vi.spyOn(platformPort.life,'supports').mockImplementation(method=>method==='browserSessions');
+  const session={id:'active-session',kind:'watch',state:'active',task:'Reading',endsAt:new Date(Date.now()+60_000).toISOString()} as const;
+  const read=vi.spyOn(platformPort.life,'browserSessions').mockResolvedValue({ok:true,sessions:[session]});
+  await render(<><Link to="/review" data-study>Study</Link><CurrentRoute/></>);
+  await act(async()=>new Promise<void>(resolve=>setTimeout(resolve,0)));
+  await click(host.querySelector('button[aria-label="Browser shortcuts"]')!);
+  const watch=[...document.body.querySelectorAll('[role="menuitem"]')].find(button=>button.textContent==='Watch Claude')!;
+  expect(watch).toBeTruthy();
+  let respond!:(response:Awaited<ReturnType<typeof platformPort.life.browserSessions>>)=>void;
+  read.mockImplementationOnce(()=>new Promise(resolve=>{respond=resolve;}));
+  await click(watch);
+  expect(browser.open).not.toHaveBeenCalled();
+  await click(host.querySelector('[data-study]')!);
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/review');
+  await act(async()=>respond({ok:true,sessions:stillActive?[session]:[]}));
+  expect(browser.open).not.toHaveBeenCalled();
+  expect(browser.toast).not.toHaveBeenCalled();
+ });
+
  it.each([true,false])('rechecks the live native session before opening, still active: %s',async stillActive=>{
   browser.dock=true;
   window.history.replaceState(null,'','?demo=0');
