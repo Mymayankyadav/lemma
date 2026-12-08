@@ -113,3 +113,27 @@ it('reads the first feed after a deadline crossed during the initial wake check'
     expect(host.textContent).toContain('Returned parcel');
   });
 });
+
+it('returns a snoozed row when a background refresh observes the wake before its timer runs', async () => {
+  await withMailFeed(async (host, cache) => {
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(cache.getQueryData(['life-v8-next-snooze', false])).toBe(new Date(server.wake).toISOString());
+    server.wakeReadDelay = 100;
+    let refreshing!: Promise<void>;
+    await act(async () => {
+      refreshing = cache.invalidateQueries();
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(host.textContent).not.toContain('Returned parcel');
+    // PostgreSQL reaches the deadline while the browser is still waiting for its timer.
+    server.lag = -600;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+      await refreshing;
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(cache.getQueryData(['life-v8-next-snooze', false])).toBeNull();
+    expect(Date.now()).toBeLessThan(server.wake);
+    expect(host.textContent).toContain('Returned parcel');
+  });
+});

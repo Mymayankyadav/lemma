@@ -33,7 +33,9 @@ explicit item deletion and TTL purge still clean it up. An early browser clock
 retries the due read until the server acknowledges the wake boundary.
 The first feed read shares the initial wake check. Refreshes read the server's
 wake state before fetching rows, including when the deadline falls between
-those requests. The Life tabs keep the scheduler active on Money and Memory.
+those requests. A background refresh that observes the deadline before the
+timer also refreshes the rows from the new server state. The Life tabs keep
+the scheduler active on Money and Memory.
 
 Task and Calendar actions open an OS-L50 Sheet prefilled with title, date, time,
 place and a validated HTTP(S) link. Date-only deadlines retain their civil date;
@@ -132,7 +134,7 @@ retains its unfiltered destinations and offline search identifies its loaded sub
 | Requirement | Evidence |
 | --- | --- |
 | Done/Snooze/Undo and equivalent row actions | `tests/unit/life-actions.test.ts`, `tests/unit/life-v8-ui.test.tsx`, SQL triage/Undo cases in `supabase/tests/life_snooze.sql`, and swipe/menu/long-press cases in `tests/e2e/life-v8-actions.spec.ts` |
-| Snooze hidden until its time, then returned | `life-snooze-clock.test.tsx` covers browser/server clock skew and crossing the deadline during initial and scheduled reads; `life-actions.test.ts` verifies exact boundaries and Undo; SQL uses actual sync claim/finish for rotation, due return, recurrence and cleanup; phone case advances a picked Snooze without reload |
+| Snooze hidden until its time, then returned | `life-snooze-clock.test.tsx` covers browser/server clock skew and crossing the deadline during initial, scheduled and background reads; `life-actions.test.ts` verifies exact boundaries and Undo; SQL uses actual sync claim/finish for rotation, due return, recurrence and cleanup; phone case advances a picked Snooze without reload |
 | Prefilled task/calendar save with Undo | Deadline, normal Gmail delivery and seminar parser tests; actual Task/Calendar creation; `life-actions.test.ts` exercises the live adapter's creation guard with a later edit; `life-calendar-details.test.ts` checks edited metadata, remount, rescheduling, deletion and Undo; mounted reader regression; phone Sheet/save cases |
 | Lost acknowledgement recovery | `life-write-recovery.test.tsx` commits and drops the response, hides the row, remounts Life, retries the same operation ID and undoes exactly once; covers Mail, saved Memory, owner switching, malformed responses and past Snooze replay; browser recovery case |
 | Mail search and delivery classification | `life-actions.test.ts` uses the real Gmail indexer, literal wildcard search and pagination ordering; mounted Mail search case and SQL delivery/bounce/search projections |
@@ -242,6 +244,10 @@ The first `codex-C-OS-L57-3` continuation review found three blockers. The
 regressions cover a wake boundary crossed between server reads, Task creation
 Undo after another device's edit, and Life-only resources exposed by Study and
 OAuth exports. All three reproduced before the fixes.
+The second review found that a background refresh could release a snooze on
+the server before the browser timer without refreshing the cached row. A new
+regression holds the wake response until after the feed read and confirms the
+row returns while the browser timer is still pending.
 
 ## Post-merge verification
 

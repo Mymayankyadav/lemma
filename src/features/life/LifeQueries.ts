@@ -1,4 +1,4 @@
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
 import {useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryKey} from '@tanstack/react-query';
 import {
   getLifeMail, getLifeReviewQueue, LIFE_PAGE_SIZE, listActivity, listMail, listNeedsReview, type ActivityGroup, type ActivityItem,
@@ -102,13 +102,16 @@ export function visibleLifeRows<T extends {id: string}>(data: InfiniteData<T[]> 
   return [...rows.values()];
 }
 
+async function refreshLifeRows(client: QueryClient, demo: boolean) {
+  const queries = [mailKey(demo), activityKey(demo), detailKey(demo), ['life-web-results', demo], ['life-brief-v8', demo]];
+  // An in-flight feed can still be carrying a snapshot from before the wake.
+  await Promise.all(queries.map(queryKey => client.cancelQueries({queryKey})));
+  await Promise.all(queries.map(queryKey => client.invalidateQueries({queryKey})));
+}
+
 export async function refreshLifeFeeds(client: QueryClient, demo: boolean) {
-  // If the server acknowledges the deadline on this read, every subsequent
-  // feed read sees the item as due, even if our clock reached it first.
   await client.invalidateQueries({queryKey: snoozeKey(demo)});
-  await Promise.all([mailKey(demo), activityKey(demo), detailKey(demo),
-    ['life-web-results', demo], ['life-brief-v8', demo]]
-    .map(queryKey => client.invalidateQueries({queryKey})));
+  await refreshLifeRows(client, demo);
 }
 
 export async function cancelLifeReads(client: QueryClient, demo: boolean, kind: 'mail' | 'activity') {
@@ -119,8 +122,16 @@ export async function cancelLifeReads(client: QueryClient, demo: boolean, kind: 
 export function useLifeSnoozeWake(demo: boolean) {
   const client = useQueryClient();
   const {data} = useQuery(snoozeQuery(demo));
+  const previousWake = useRef<string | null>(null);
   useEffect(() => {
     const wake = data ? Date.parse(data) : NaN;
+    const previous = previousWake.current;
+    if (data !== undefined) previousWake.current = data;
+    // A background refetch can acknowledge the wake before our timer runs.
+    // Read the feeds again after that acknowledgment to release the due rows.
+    if (previous && (data === null || wake > Date.parse(previous))) {
+      void refreshLifeRows(client, demo);
+    }
     if (!Number.isFinite(wake)) return;
     let timer: number;
     let disposed = false;
@@ -134,14 +145,14 @@ export function useLifeSnoozeWake(demo: boolean) {
         return;
       }
       refreshing = true;
-      void refreshLifeFeeds(client, demo).catch(() => undefined).finally(() => {
+      const queryKey = snoozeKey(demo);
+      void client.invalidateQueries({queryKey}, {cancelRefetch: false}).catch(() => undefined).finally(() => {
         refreshing = false;
         // PostgreSQL decides when a snooze is due. A browser clock ahead of
         // the server can receive the identical wake timestamp on this read;
         // retry until the server acknowledges it instead of relying on a
         // structurally unchanged query value to re-run this effect.
-        const next = client.getQueryData<string | null>(snoozeKey(demo));
-        if (!disposed && next && Date.parse(next) <= Date.now()) {
+        if (!disposed && client.getQueryData(queryKey) === data) {
           timer = window.setTimeout(check, 1_500);
         }
       });
