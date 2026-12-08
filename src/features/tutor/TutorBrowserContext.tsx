@@ -1,12 +1,12 @@
-import {useId, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {useCallback, useId, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {Globe} from 'lucide-react';
 import {authGeneration, onAccountChange} from '../../data/authBoundary';
 import type {BrowserPeekContext} from '../../platform/bridge';
 import {Button, Sheet} from '../../ui/v7/components';
-import {readBrowserPeekContext, useBrowserPeekState} from '../mini/browser';
+import {onMiniBrowserContextReady, readBrowserPeekContext, useBrowserPeekState} from '../mini/browser';
 import './tutor-browser.css';
 
-type Review = {generation: number} & ({status: 'loading' | 'failed'} | {status: 'ready'; context: BrowserPeekContext});
+type Review = {generation: number} & ({status: 'loading' | 'failed' | 'consent'} | {status: 'ready'; context: BrowserPeekContext});
 
 function contextText({title, url, selection}: BrowserPeekContext): string {
   // Keep page content in a quoted data block. Escape delimiters used by the
@@ -39,7 +39,7 @@ export function TutorBrowserContext({draft, limit, disabled, onAdd}: {
     setPreview(null);
   }
 
-  async function readPage() {
+  const readPage = useCallback(async () => {
     if (!peek || peek.mode === 'full' || disabled || reading.current || generation !== authGeneration()) return;
     const id = ++request.current;
     reading.current = true;
@@ -48,8 +48,15 @@ export function TutorBrowserContext({draft, limit, disabled, onAdd}: {
     const context = await readBrowserPeekContext();
     if (id !== request.current || generation !== authGeneration()) return;
     reading.current = false;
-    setPreview(context ? {generation, status: 'ready', context} : {generation, status: 'failed'});
-  }
+    setPreview(context === 'consent_required' ? {generation, status: 'consent'} :
+      context ? {generation, status: 'ready', context} : {generation, status: 'failed'});
+  }, [peek, disabled, generation]);
+
+  useLayoutEffect(() => {
+    if (!peek || disabled) return;
+    // This event follows an explicit native Send action. State events never read page data.
+    return onMiniBrowserContextReady(destination => {if (destination === 'tutor') void readPage();});
+  }, [peek, disabled, readPage]);
 
   const context = review?.status === 'ready' ? review.context : null;
   const excerpt = context ? contextText(context) : null;
@@ -65,6 +72,7 @@ export function TutorBrowserContext({draft, limit, disabled, onAdd}: {
     </>}>
       {review.status === 'loading' && <p role="status">Reading page context…</p>}
       {review.status === 'failed' && <p role="alert">Could not read this page. Close this review and try again.</p>}
+      {review.status === 'consent' && <p role="status">In the mini browser, choose Send to tutor to allow this page to be shared. It will appear here for review.</p>}
       {context && <>
         <dl className="tutor-browser-page-details">
           <dt>Title</dt><dd>{context.title || 'Untitled page'}</dd>

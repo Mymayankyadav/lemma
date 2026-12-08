@@ -1,11 +1,16 @@
 import {isFlagOn} from '../../flags';
 import {browserAvailable} from '../../platform/browser';
-import {miniBrowserAvailable} from './browser';
+import {miniBrowserAvailable, useMiniBrowserAvailable} from './browser';
 
 export const STUDY_LOOKUP_LIMIT = 500;
 
 export function studyLookupAvailable(): boolean {
   return isFlagOn('miniBrowser') && (miniBrowserAvailable() || browserAvailable());
+}
+
+export function useStudyLookupAvailable(): boolean {
+  const mini = useMiniBrowserAvailable();
+  return isFlagOn('miniBrowser') && (mini || browserAvailable());
 }
 
 export function studyLookupQuery(text: string): string {

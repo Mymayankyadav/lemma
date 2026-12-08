@@ -14,7 +14,7 @@ import {sectionPath, type ReadingLayer} from '../shared/readingModel';
 import {ReaderFigure as InteractiveFigure} from '../../../reader/figures';
 import ReaderReferenceLink from '../tools/ReaderReferenceLink';
 import type {OpenReaderPeek} from '../tools/ReaderReferencePeek';
-import {studyLookupAvailable} from '../../mini/studyLookup';
+import {useStudyLookupAvailable} from '../../mini/studyLookup';
 import {doiLinks, doiUrl} from './doi';
 import '../../../ui/math.css';
 import 'katex/dist/katex.min.css';
@@ -248,19 +248,21 @@ export function ReadingHeading({book, content, references, onReference}: {
   book: string; content: ReadingBlocksContent; references: ReadingReferences; onReference?: OpenReaderPeek;
 }) {
   const first = content.blocks[0];
+  const linkDois = useStudyLookupAvailable();
   return first?.type === 'heading' ? <Inline values={first.content}
-    context={{book, content, references, primary: true, layer: 'original', onReference, linkDois: studyLookupAvailable()}}/> : null;
+    context={{book, content, references, primary: true, layer: 'original', onReference, linkDois}}/> : null;
 }
 
 export function ReadingBlocks({book, content, references, primary = true, omitHeading = false, layer = 'original', onReference}: {
   book: string; content: ReadingBlocksContent; references: ReadingReferences; primary?: boolean; omitHeading?: boolean; layer?: ReadingLayer; onReference?: OpenReaderPeek;
 }) {
+  const linkDois = useStudyLookupAvailable();
   const heading = omitHeading && content.blocks[0]?.type === 'heading' ? content.blocks[0] : undefined;
   const blocks = heading ? content.blocks.slice(1) : content.blocks;
   return <>
     {primary && heading && content.figures.get(heading.id)?.map(figure =>
       <div key={figure.id} data-reader-block={figure.id}><Figure entry={figure}/></div>)}
-    <BlockList blocks={blocks} context={{book, content, references, primary, layer, onReference, linkDois: studyLookupAvailable()}}/>
+    <BlockList blocks={blocks} context={{book, content, references, primary, layer, onReference, linkDois}}/>
     {primary && content.unplacedFigures.map(figure => <div key={figure.id} data-reader-block={primary ? figure.id : undefined}
       data-reader-anchor={primary ? figure.id : undefined} tabIndex={primary ? -1 : undefined}>
       <Figure entry={figure}/>

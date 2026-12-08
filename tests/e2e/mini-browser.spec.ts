@@ -15,33 +15,27 @@ async function fakeNativeHost(page: Page) {
     await route.fulfill({response});
   });
   await page.addInitScript(() => {
-    const listeners = new Map<string, (state: unknown) => void>();
     const calls: {method: string; options: unknown}[] = [];
-    let next = 0;
     let state: Record<string, unknown> | null = null;
-    const publish = () => {for (const listener of listeners.values()) listener(state ?? {mode: 'none', tabId: ''});};
+    const publish = () => window.dispatchEvent(new CustomEvent('browserPeekState', {detail: state ??
+      {mode: null, tabId: null, title: null, url: null, loading: false, claude: 'none'}}));
     Object.assign(window, {
       androidBridge: {postMessage: () => undefined},
       Capacitor: {
         isNativePlatform: () => true, getPlatform: () => 'android',
         PluginHeaders: [{name: 'LemmaLife', methods: [
-          ...['browserOpen', 'browserPeek', 'browserPeekSet', 'browserPeekClose', 'browserPeekContext', 'browserSettingsOpen'].map(name => ({name, rtype: 'promise'})),
-          {name: 'addListener'}, {name: 'removeListener'},
+          ...['lifeCapabilities', 'browserOpen', 'browserPeek', 'browserPeekSet', 'browserPeekClose', 'browserPeekContext', 'browserSettingsOpen'].map(name => ({name, rtype: 'promise'})),
         ]}],
         nativePromise: async (_plugin: string, method: string, options: Record<string, unknown>) => {
           calls.push({method, options});
+          if (method === 'lifeCapabilities') return {ok: true, bridgeVersion: 4, enabled: true,
+            capabilities: {miniBrowser: {available: true, permission: 'not-needed'}}};
           if (method === 'browserPeek') {
             state = {mode: options.mode, tabId: 'fixture-tab', title: 'Reference page', url: options.url, loading: false, claude: 'none'};
-            publish(); return {shown: true, tabId: 'fixture-tab'};
+            publish(); return {ok: true, shown: true, tabId: 'fixture-tab'};
           }
           if (method === 'browserPeekContext') return {title: 'Reference page', url: 'https://arxiv.org/', selection: 'A selected phrase'};
           return {ok: true};
-        },
-        nativeCallback: (_plugin: string, method: string, options: {eventName?: string; callbackId?: string}, callback?: (data: unknown) => void) => {
-          if (method === 'removeListener') {listeners.delete(options.callbackId ?? ''); return '';}
-          const id = 'listener-' + ++next;
-          if (options.eventName === 'browserPeekState' && callback) {listeners.set(id, callback); if (state) queueMicrotask(() => callback(state));}
-          return id;
         },
       },
       __miniHost: {

@@ -26,6 +26,11 @@ export type BrowserPeekState = {
   readonly claude: 'none' | 'watch';
 };
 export type BrowserPeekContext = {readonly title: string; readonly url: string; readonly selection?: string};
+export type BrowserPeekContextReady = {readonly destination: 'tutor' | 'notes'};
+export type BrowserPeekEvents = {
+  browserPeekState: BrowserPeekState | null;
+  browserPeekContextReady: BrowserPeekContextReady;
+};
 type NativeBrowserFailure = {readonly ok: false; readonly error: string};
 export type NativeBrowserActionResult = {readonly ok: true} | NativeBrowserFailure;
 
@@ -195,12 +200,12 @@ export interface LemmaNativePlugin {
 /** Android's separate LemmaLife plugin. */
 export interface LemmaLifePlugin {
   browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<NativeBrowserActionResult>;
-  browserPeek(options: BrowserPeekOptions): Promise<{readonly shown: boolean; readonly tabId: string} | NativeBrowserFailure>;
+  browserPeek(options: BrowserPeekOptions): Promise<{readonly shown: true; readonly tabId: string} | {readonly shown: false; readonly tabId: null} | NativeBrowserFailure>;
   browserPeekSet(options: BrowserPeekSetOptions): Promise<NativeBrowserActionResult>;
   browserPeekClose(): Promise<NativeBrowserActionResult>;
   browserPeekContext(): Promise<BrowserPeekContext | NativeBrowserFailure>;
   browserSettingsOpen(): Promise<NativeBrowserActionResult>;
-  addListener(event: 'browserPeekState', handler: (state: BrowserPeekState | null) => void): {remove: () => void};
+  addListener<Event extends keyof BrowserPeekEvents>(event: Event, handler: (state: BrowserPeekEvents[Event]) => void): {remove: () => void};
   browserSessions(): Promise<NativeBrowserSessionsResult>;
   setSecureWindow(options: {enabled: boolean}): Promise<{ok: boolean}>;
   confirmAppLock(): Promise<{authenticated: boolean}>;

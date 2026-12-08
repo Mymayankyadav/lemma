@@ -13,7 +13,7 @@ import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, Show
 import { useMoneyAction } from './actions';
 import { DecisionProof } from './Decisions';
 import { handoffId, handoffUnlockMs, RecordedHandoff, UnknownHandoff, useHandoffSession, useHandoffStatus } from './handoffStatus';
-import { CheckPrice, priceCheckAvailable } from './PriceCheck';
+import { CheckPrice, usePriceCheckAvailable } from './PriceCheck';
 
 function safeOrders(output: MoneyReceipt['result'], approved: Extract<InvestmentLeg, { symbol: string }>[]): AcceptedBrokerLeg[] | null {
   if (output?.channel !== 'kite_basket' || !Array.isArray(output.orders) || output.orders.length !== approved.length) return null;
@@ -34,6 +34,7 @@ export function KiteBasket(props: { snapshot: MoneySnapshot; id: string }) {
 }
 
 function BoundKiteBasket({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot; id: string; sessionKey: string | null }) {
+  const canCheckPrice = usePriceCheckAvailable();
   const action = useMoneyAction(), online = useOnline();
   const { hidden } = useMoneyPrivacy();
   const [checkedProof, setProof] = useState<ProofCard | null>(null), [busy, setBusy] = useState(false);
@@ -134,7 +135,7 @@ function BoundKiteBasket({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot
   return <div className="money-stack"><ShowAmounts/>
     <div className="v7-card money-list"><MoneyRow leading={<Shield/>} title={`${legs.length} ${legs.length === 1 ? 'limit order' : 'limit orders'}`}
       meta="Provider review uses exactly the accepted order details" trailing={<Amount minor={legs.reduce((sum, leg) => sum + leg.priceMinor * leg.quantity, 0)}/>}/>
-      {priceCheckAvailable() && legs.map((leg, index) => <MoneyRow key={`${leg.symbol}-${index}`} title={leg.symbol}
+      {canCheckPrice && legs.map((leg, index) => <MoneyRow key={`${leg.symbol}-${index}`} title={leg.symbol}
         trailing={<CheckPrice name={leg.symbol} mode={snapshot.mode}/>}/>)}
     </div>
     {proof && <div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot}/></div>}

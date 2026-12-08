@@ -3,6 +3,7 @@ import React, {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
+import {platformPort} from '../../../src/platform/port';
 import {miniBrowserAvailable, openMiniBrowser, readBrowserPeekContext, useBrowserPeekState} from '../../../src/features/mini/browser';
 import {setBrowserLinkPreference} from '../../../src/features/mini/browserPreferences';
 import {MiniBrowserPrompt} from '../../../src/features/mini/MiniBrowserPrompt';
@@ -52,6 +53,7 @@ describe('the workspace mini browser', () => {
   it.each([['tutor', 'dock'], ['reader', 'dock'], ['money', 'float'], ['search', 'float'], ['other', 'float']] as const)(
     'opens a %s link in %s mode by default', async (from, mode) => {
       const {nativePromise} = fakeBrowserHost();
+      await platformPort.life.supports('browserPeek');
       expect(miniBrowserAvailable()).toBe(true);
       await expect(openMiniBrowser({url, from})).resolves.toBe('opened');
       expect(nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {url, from, mode});
@@ -146,14 +148,16 @@ describe('the workspace mini browser', () => {
     await act(async () => emitBrowserPeekState({...state, mode: 'full'}));
     expect(host.querySelector('output')?.textContent).toBe('closed');
     await act(async () => emitBrowserPeekState(state));
-    await act(async () => emitBrowserPeekState({mode: 'none', tabId: null}));
+    await act(async () => emitBrowserPeekState({mode: null, tabId: null, title: null, url: null, loading: false, claude: 'none'}));
     expect(host.querySelector('output')?.textContent).toBe('closed');
     expect(nativePromise).not.toHaveBeenCalled();
   });
 
   it('reads page context on request and drops pending reads after a tab or owner changes', async () => {
-    const {nativePromise, nativeCallback, emitBrowserPeekState} = fakeBrowserHost();
+    const {nativePromise, emitBrowserPeekState} = fakeBrowserHost();
+    const register = vi.spyOn(window, 'addEventListener');
     await act(async () => root.render(<PromptWithState/>));
+    const receive = register.mock.calls.find(([event]) => event === 'browserPeekState')![1] as EventListener;
     await act(async () => emitBrowserPeekState(state));
     expect(nativePromise).not.toHaveBeenCalled();
     const context = {...page, selection: 'Review this text'};
@@ -171,9 +175,10 @@ describe('the workspace mini browser', () => {
     nativePromise.mockReturnValueOnce(new Promise(resolve => {finish = resolve;}));
     const previousOwner = readBrowserPeekContext();
     await act(async () => publishAuth({id: 'owner-b'}));
-    await act(async () => nativeCallback.mock.calls[0][3]?.(state));
+    await act(async () => receive(new CustomEvent('browserPeekState', {detail: state})));
     expect(host.querySelector('output')?.textContent).toBe('closed');
     finish(context);
     await expect(previousOwner).resolves.toBeNull();
+    register.mockRestore();
   });
 });

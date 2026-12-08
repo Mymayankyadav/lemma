@@ -1,7 +1,8 @@
-import type {BrowserPeekContext, BrowserPeekOptions, BrowserPeekSetOptions, BrowserPeekState, NativeBrowserActionResult} from './bridge';
-import {platformPort} from './port';
+import {useSyncExternalStore} from 'react';
+import type {BrowserPeekContext, BrowserPeekContextReady, BrowserPeekOptions, BrowserPeekSetOptions, BrowserPeekState, NativeBrowserActionResult} from './bridge';
+import {browserPeekCapabilitySnapshot, platformPort, subscribeBrowserPeekCapability} from './port';
 
-function lifeSupports(method: Parameters<typeof platformPort.life.supports>[0]): boolean {
+function lifeSupports(method: 'browserOpen' | 'browserSettingsOpen'): boolean {
   try {
     return platformPort.life.supports(method);
   } catch {
@@ -10,7 +11,12 @@ function lifeSupports(method: Parameters<typeof platformPort.life.supports>[0]):
 }
 
 export const browserAvailable = () => lifeSupports('browserOpen');
-export const browserPeekAvailable = () => lifeSupports('browserPeek');
+export const browserPeekAvailable = browserPeekCapabilitySnapshot;
+export const resolveBrowserPeekAvailable = () => platformPort.life.supports('browserPeek');
+const unavailable = () => false;
+const noSubscribe = () => () => {};
+export const useBrowserPeekAvailable = (enabled = true) => useSyncExternalStore(
+  enabled ? subscribeBrowserPeekCapability : noSubscribe, enabled ? browserPeekAvailable : unavailable, unavailable);
 export const browserSettingsAvailable = () => lifeSupports('browserSettingsOpen');
 
 export type BrowserOpenResult = 'opened' | 'unsupported' | 'failed';
@@ -39,8 +45,8 @@ function isBrowserPage(url: string): boolean {
   }
 }
 
-export function browserPeek(options: BrowserPeekOptions): Promise<BrowserOpenResult> {
-  if (!browserPeekAvailable()) return Promise.resolve('unsupported');
+export async function browserPeek(options: BrowserPeekOptions): Promise<BrowserOpenResult> {
+  if (!await resolveBrowserPeekAvailable()) return 'unsupported';
   if (!isBrowserPage(options.url)) return Promise.resolve('failed');
   return browserAction(async () => {
     const result = await platformPort.life.browserPeek(options);
@@ -54,13 +60,23 @@ export const browserPeekClose = () => browserAction(() => platformPort.life.brow
 export const browserSettingsOpen = () => browserAction(() => platformPort.life.browserSettingsOpen());
 
 /** Call only from a user action to review page context. */
-export async function browserPeekContext(): Promise<BrowserPeekContext | null> {
+export type BrowserPeekContextResult = BrowserPeekContext | 'consent_required' | null;
+export async function browserPeekContext(): Promise<BrowserPeekContextResult> {
   try {
     const context = await platformPort.life.browserPeekContext();
+    if ('ok' in context && context.error === 'consent_required') return 'consent_required';
     return 'ok' in context || !isBrowserPage(context.url) ? null : context;
   } catch {
     return null;
   }
+}
+
+export function subscribeBrowserPeekContextReady(accept: (event: BrowserPeekContextReady) => void): () => void {
+  if (!browserPeekAvailable()) return () => {};
+  try {
+    const listener = platformPort.life.addListener('browserPeekContextReady', accept);
+    return () => { try {listener.remove();} catch { /* A disconnected host has no further events. */ } };
+  } catch {return () => {};}
 }
 
 export function subscribeBrowserPeekState(accept: (state: BrowserPeekState | null) => void): () => void {

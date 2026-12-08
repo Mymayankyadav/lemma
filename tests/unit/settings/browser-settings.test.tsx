@@ -77,6 +77,15 @@ it('can open native browser settings independently of the mini-browser capabilit
   expect(nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserSettingsOpen', {});
 });
 
+it('hides mini choices when the installed native resource is disabled', async () => {
+  const {nativePromise, capabilities} = fakeBrowserHost({miniEnabled: false});
+  await mount('/settings?section=browser');
+  expect(capabilities).toHaveBeenCalledTimes(1);
+  expect(settingsRow()).toBeUndefined();
+  await click(button('Open browser settings'));
+  expect(nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserSettingsOpen', {});
+});
+
 it('keeps the browser destination hidden when the flag is off, including a direct route', async () => {
   const {nativePromise, nativeCallback} = fakeBrowserHost();
   window.history.replaceState(null, '', '/lemma/?flags=-miniBrowser');

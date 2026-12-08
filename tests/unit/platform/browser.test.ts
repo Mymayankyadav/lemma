@@ -91,6 +91,7 @@ describe('the mini browser bridge', () => {
   it('dispatches only the exact requests required by the advertised bridge', async () => {
     const {nativePromise} = fakeBrowserHost();
     const context = {title: 'Topology', url, selection: 'A selected phrase'};
+    expect(await platformPort.life.supports('browserPeek')).toBe(true);
     expect(browserPeekAvailable()).toBe(true);
     expect(browserSettingsAvailable()).toBe(true);
     expect(nativePromise).not.toHaveBeenCalled();
@@ -187,12 +188,15 @@ describe('the mini browser bridge', () => {
     await expect(browserPeekContext()).resolves.toBeNull();
   });
 
-  it('parses native state events and unregisters the listener without reading context', () => {
+  it('parses native state events and unregisters the listener without reading context', async () => {
     const {nativePromise, nativeCallback, emitBrowserPeekState} = fakeBrowserHost();
+    await platformPort.life.supports('browserPeek');
+    const register = vi.spyOn(window, 'addEventListener'), unregister = vi.spyOn(window, 'removeEventListener');
     const listener = vi.fn();
     const unsubscribe = subscribeBrowserPeekState(listener);
     const state = {mode: 'dock', tabId: 'tab-1', title: 'Topology', url, loading: false, claude: 'watch'};
-    expect(nativeCallback).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'addListener', {eventName: 'browserPeekState'}, expect.any(Function));
+    expect(register).toHaveBeenCalledWith('browserPeekState', expect.any(Function));
+    const receive = register.mock.calls.find(([event]) => event === 'browserPeekState')![1] as EventListener;
     emitBrowserPeekState(null);
     emitBrowserPeekState({...state, mode: 'unexpected'});
     emitBrowserPeekState({...state, claude: 'drive'});
@@ -203,15 +207,16 @@ describe('the mini browser bridge', () => {
       emitBrowserPeekState({...state, mode, selection: 'Never part of the state event'});
       expect(listener).toHaveBeenLastCalledWith({...state, mode});
     }
-    emitBrowserPeekState({mode: 'none', tabId: null});
+    emitBrowserPeekState({mode: null, tabId: null, title: null, url: null, loading: false, claude: 'none'});
     expect(listener).toHaveBeenLastCalledWith(null);
     unsubscribe();
     unsubscribe();
-    expect(nativeCallback).toHaveBeenCalledTimes(2);
-    expect(nativeCallback).toHaveBeenLastCalledWith('LemmaLife', 'removeListener', {eventName: 'browserPeekState', callbackId: '1'});
-    nativeCallback.mock.calls[0][3]?.(state);
+    expect(unregister).toHaveBeenCalledWith('browserPeekState', receive);
+    expect(nativeCallback).not.toHaveBeenCalled();
+    receive(new CustomEvent('browserPeekState', {detail: state}));
     emitBrowserPeekState(state);
     expect(listener).toHaveBeenCalledTimes(5);
     expect(nativePromise).not.toHaveBeenCalled();
+    register.mockRestore(); unregister.mockRestore();
   });
 });

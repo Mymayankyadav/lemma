@@ -1,33 +1,28 @@
 import {vi} from 'vitest';
 
-const methods = ['browserOpen', 'browserPeek', 'browserPeekSet', 'browserPeekClose', 'browserPeekContext', 'browserSettingsOpen',
-  'addListener', 'removeListener'];
+const methods = ['lifeCapabilities', 'browserOpen', 'browserPeek', 'browserPeekSet', 'browserPeekClose', 'browserPeekContext', 'browserSettingsOpen'];
 
-export function fakeBrowserHost(options: {methods?: string[]; platform?: string} = {}) {
+export function fakeBrowserHost(options: {methods?: string[]; platform?: string; miniEnabled?: boolean} = {}) {
   const platform = options.platform ?? 'android';
-  const headers = [{name: 'LemmaLife', methods: (options.methods ?? methods).map(name =>
+  const advertised = [...(options.methods ?? methods)];
+  if (advertised.includes('browserPeek') && !advertised.includes('lifeCapabilities')) advertised.push('lifeCapabilities');
+  const headers = [{name: 'LemmaLife', methods: advertised.map(name =>
     name === 'addListener' || name === 'removeListener' ? {name} : {name, rtype: 'promise'})}];
+  const capabilities = vi.fn(async () => ({ok: true, bridgeVersion: 4, enabled: true,
+    capabilities: {miniBrowser: {available: options.miniEnabled ?? true, permission: 'not-needed'}}}));
   const nativePromise = vi.fn(async (_plugin: string, method: string, _options: unknown): Promise<unknown> => {
-    if (method === 'browserOpen') return {ok: true};
-    if (method === 'browserPeek') return {shown: true, tabId: 'tab-1'};
+    if (method === 'browserPeek') return {ok: true, shown: true, tabId: 'tab-1'};
+    if (method === 'browserPeekContext') return {ok: false, error: 'consent_required'};
+    return {ok: true};
   });
-  let sequence = 0;
-  const listeners = new Map<string, (payload: unknown) => void>();
-  const nativeCallback = vi.fn((_plugin: string, method: string, payload: {eventName: string; callbackId?: string},
-    accept?: (payload: unknown) => void) => {
-    const id = String(++sequence);
-    if (payload.eventName === 'browserPeekState') {
-      if (method === 'addListener' && accept) listeners.set(id, accept);
-      if (method === 'removeListener' && payload.callbackId) listeners.delete(payload.callbackId);
-    }
-    return id;
-  });
+  const nativeCallback = vi.fn();
   vi.stubGlobal('androidBridge', {postMessage: vi.fn()});
   vi.stubGlobal('Capacitor', {
-    getPlatform: () => platform, isNativePlatform: () => platform !== 'web', PluginHeaders: headers, nativePromise, nativeCallback,
+    getPlatform: () => platform, isNativePlatform: () => platform !== 'web', PluginHeaders: headers,
+    nativePromise: (plugin: string, method: string, args: unknown) => method === 'lifeCapabilities' ? capabilities() : nativePromise(plugin, method, args), nativeCallback,
   });
   return {
-    nativePromise, nativeCallback, headers,
-    emitBrowserPeekState: (payload: unknown) => [...listeners.values()].forEach(accept => accept(payload)),
+    nativePromise, nativeCallback, capabilities, headers,
+    emitBrowserPeekState: (payload: unknown) => window.dispatchEvent(new CustomEvent('browserPeekState', {detail: payload})),
   };
 }

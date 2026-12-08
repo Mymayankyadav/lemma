@@ -26,7 +26,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => {
-    bridge?.emitBrowserPeekState({mode: 'none'});
+    bridge?.emitBrowserPeekState({mode: null, tabId: null, title: null, url: null, loading: false, claude: 'none'});
     await Promise.resolve();
     root.unmount();
   });
@@ -151,7 +151,7 @@ it('reads on the chip tap, reviews plain page data, and adds it as quoted materi
   await click(button('Send')!);
   expect(onSend).toHaveBeenCalledExactlyOnceWith(next);
 
-  await act(async () => bridge!.emitBrowserPeekState({mode: 'none'}));
+  await act(async () => bridge!.emitBrowserPeekState({mode: null, tabId: null, title: null, url: null, loading: false, claude: 'none'}));
   expect(button('Send page to tutor')).toBeUndefined();
 });
 

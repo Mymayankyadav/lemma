@@ -13,7 +13,10 @@ available. The bridge declarations and transport cover `browserPeek`,
 workspace origin and advertised capabilities.
 
 `src/features/mini/browser.ts` is the small A24 integration adapter. It uses
-`platformPort.life.supports('browserPeek')` through the platform browser helper.
+the asynchronous `platformPort.life.supports('browserPeek')` through the platform
+browser helper. The advertised method and A24's version-4 `lifeCapabilities`
+response must both enable the native mini resource. UI subscribers update when
+that reply arrives; a resource-off host does not offer Mini/Ask choices.
 A missing or explicitly unsupported mini opener uses the existing
 `openBrowser(url)`. If neither method is available, existing external links keep
 ordinary navigation and new native-only controls remain absent on web and iPad.
@@ -51,9 +54,13 @@ when a fallback is required. It also fences asynchronous work after sign-out.
 - Search supports **Alt+Enter** and a long-press/context menu **Open in mini
   browser** action on web results. Workspace result selection is unchanged.
 
-The **Send page to tutor** chip follows native state. State observation never
-calls the context method. Tapping the chip requests title, URL, and selection,
-shows a review, and **Add to draft** appends quoted page data to the existing
+The **Send page to tutor** chip follows A24's `window` CustomEvents, including
+the closed payload with null page fields. State observation never calls the
+context method. Tapping the chip requests title, URL, and selection. A24 can
+require a native **Send to tutor** tap; the review explains that step and handles
+the published `browserPeekContextReady` event. The native Send action can also
+start the review directly. Neither path can bypass native consent. The review's
+**Add to draft** appends quoted page data to the existing
 composer without sending it. Cancel, destination changes, account changes, and
 stale tab/URL replies cannot add unwanted context. The native state observer
 survives navigation while the mini window remains open.
@@ -68,7 +75,7 @@ the already-focused control when it is outside the resized viewport.
 | Specification requirement | Test/evidence |
 | --- | --- |
 | Default-off flag, OS-L48 doc comment, beta default on | `tests/unit/flags.test.ts` checks production, beta, and explicit disable. |
-| A24 bridge methods/event and present/absent/error adapter paths | `tests/unit/platform/browser.test.ts` checks exact dispatch, per-method capability detection, trusted origin/path, web/iPad absence, refusals, malformed replies, state parsing, and listener cleanup. `tests/unit/mini/browser.test.tsx` checks source/mode mapping and fallback behavior. |
+| A24 bridge methods/event and present/absent/error adapter paths | `tests/unit/platform/browser.test.ts` checks exact dispatch, per-method capability detection, trusted origin/path, web/iPad absence, refusals, malformed replies, state parsing, and listener cleanup. `tests/unit/mini/browser.test.tsx` checks source/mode mapping and fallback behavior. `tests/unit/platform/mini-browser-native-contract.test.tsx` consumes the pinned A24 fixtures for native capabilities, window events, null close, and consent. |
 | Tutor lookup and links, including checkpoint/inline Tutor | `tests/unit/tutor/mini-browser.test.tsx` and `tests/unit/pad/pad-tutor-handoff.test.tsx` mount real surfaces with a fake native bridge and verify links, edited lookup terms, old-host fallback, and flag-off behavior. |
 | Reader selection, references, and DOIs | `tests/unit/reader/mini-browser.test.tsx` mounts ReadingView/PdfOriginal, tests selected terms, external references, bare DOIs, local previews, PDF URI annotations, standalone Ask, and flag-off/web/iPad paths. |
 | Check price on every listed Money surface | `tests/unit/money/check-price.test.tsx` checks wishlist, purchase decision, shopping list, and Kite with the flag on and off, chosen sites, owner isolation, old-host fallback, and terminal refusals. |
@@ -93,20 +100,26 @@ Before self-review:
 - `npx playwright test tests/e2e/mini-browser.spec.ts --list` — discovers the required Chromium scenario. Execution is unavailable here: the pinned browser is absent, the download server returns HTTP 403, and `/usr/bin/chromium` is a launcher whose `/usr/lib/chromium/chromium` binary is absent. CI's fast-gate runs browser tests on the Ready head. No test was skipped or weakened.
 
 First self-review regression checks: the three affected suites failed before
-their fixes (9 failed, 29 passed), then passed with the fixes (38/38). The new real
-Search preference integration suite also passed (18/18). The final post-review
-affected-test results and self-review record will be added before Ready.
+their fixes (9 failed, 29 passed), then passed with the fixes (38/38). The real
+Search preference integration suite also passed (18/18). Second self-review
+regressions failed before their fixes (9 failed, 31 passed). Updated native,
+Tutor, Reader, Pad, settings, Search and layout checks passed (104/104), followed
+by Money/workspace/legacy-port checks (72/72) and expanded native/settings checks
+(12/12). The final post-review affected-test results and self-review record will
+be added before Ready.
 
 ### Built against / Notes for Control
 
 Built against `Mymayankyadav/lemma-android#29` at
-`1e93ce2c9dcfab6d85faf2dc1eca07da1116df92`, the A24 specification, and v9 plan
-`05`/`07 §6`. That native head contains its task note and has not published code
-or contract fixtures. The adapter implements the published method/state shapes;
-quick sizes use `small|medium|large`, and a `mode: none` event without an active
-tab clears state. These two details could not be compared to unpublished native
-fixtures. This follows the latest Control note allowing A24 and OS-L48 to build
-in parallel; the Android window and web pin are outside this task.
+`135f72b997e78b6300f2a2d8a13ed14cd01b83be`, the A24 specification, and v9 plan
+`05`/`07 §6`. A24 published implementation and fixtures during this session;
+the adapter and fake hosts were updated to that exact head. The relevant
+fixtures, with provenance, are pinned at
+`tests/fixtures/mini-browser/a24-contract.json`: asynchronous native capability
+detection, `small|medium|large` sizes, window state delivery, null closed state,
+and native-tap-only context consent. This follows the latest Control note
+allowing A24 and OS-L48 to build in parallel; the Android window and web pin are
+outside this task.
 
 No new dependency, migration, protected path, native window, Drive capability,
 or Private mode was added.

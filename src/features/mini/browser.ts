@@ -1,18 +1,28 @@
-import {useSyncExternalStore} from 'react';
+import {useEffect, useSyncExternalStore} from 'react';
 import {authGeneration} from '../../data/authBoundary';
 import {readDeviceSession, subscribeDeviceSession} from '../../data/deviceSession';
 import {getDemoProfile, getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {
-  browserPeek, browserPeekAvailable, browserPeekContext, openBrowser, subscribeBrowserPeekState, type BrowserOpenResult,
+  browserPeek, browserPeekAvailable, browserPeekContext, openBrowser, resolveBrowserPeekAvailable,
+  subscribeBrowserPeekContextReady, subscribeBrowserPeekState, useBrowserPeekAvailable, type BrowserOpenResult, type BrowserPeekContextResult,
 } from '../../platform/browser';
-import type {BrowserPeekContext, BrowserPeekOptions, BrowserPeekState} from '../../platform/bridge';
+import type {BrowserPeekOptions, BrowserPeekState} from '../../platform/bridge';
 import {readBrowserLinkPreference, type BrowserLinkPreference} from './browserPreferences';
 
 export type {BrowserPeekContext, BrowserPeekState} from '../../platform/bridge';
 
 export function miniBrowserAvailable(): boolean {
   return isFlagOn('miniBrowser') && browserPeekAvailable();
+}
+
+export const useMiniBrowserAvailable = () => useBrowserPeekAvailable(isFlagOn('miniBrowser'));
+
+export function onMiniBrowserContextReady(accept: (destination: 'tutor' | 'notes') => void) {
+  const session = browserSession();
+  return subscribeBrowserPeekContextReady(event => {
+    if (session === browserSession() && miniBrowserAvailable()) accept(event.destination);
+  });
 }
 
 function browserSession() {
@@ -86,12 +96,12 @@ function activePeek(): BrowserPeekState | null {
 }
 
 export function useBrowserPeekState(): BrowserPeekState | null {
-  const available = miniBrowserAvailable();
+  const available = useMiniBrowserAvailable();
   return useSyncExternalStore(available ? observePeek : noSubscribe, available ? activePeek : noSnapshot, noSnapshot);
 }
 
 /** Read the selected text only after the owner asks to review context from the current tab. */
-export async function readBrowserPeekContext(): Promise<BrowserPeekContext | null> {
+export async function readBrowserPeekContext(): Promise<BrowserPeekContextResult> {
   const page = activePeek();
   if (!page) return null;
   const session = browserSession();
@@ -137,14 +147,20 @@ function observePrompt(notify: () => void) {
 
 const readPrompt = () => prompt;
 export function useMiniBrowserPrompt(): BrowserPrompt | null {
-  const available = miniBrowserAvailable();
-  return useSyncExternalStore(available ? observePrompt : noSubscribe, available ? readPrompt : noSnapshot, noSnapshot);
+  const available = useMiniBrowserAvailable();
+  useEffect(() => {if (available && peekObservers.size) connectPeek();}, [available]);
+  // Register the choice surface before the asynchronous native capability reply.
+  // No prompt is published until openMiniBrowser verifies that reply.
+  const enabled = isFlagOn('miniBrowser');
+  return useSyncExternalStore(enabled ? observePrompt : noSubscribe, enabled ? readPrompt : noSnapshot, noSnapshot);
 }
 
 /** A supplied mode is an explicit destination, as with Search's “Open in mini browser.” */
 export async function openMiniBrowser({url, from, mode}: Omit<BrowserPeekOptions, 'mode'> & {mode?: BrowserPeekOptions['mode']}): Promise<BrowserOpenResult> {
-  if (!miniBrowserAvailable()) return openBrowser(url);
   const session = browserSession();
+  const available = isFlagOn('miniBrowser') && await resolveBrowserPeekAvailable();
+  if (session !== browserSession()) return 'opened';
+  if (!available) return openBrowser(url);
   prompt?.choose(null);
   const preference = mode ? 'mini' : readBrowserLinkPreference();
   if (preference === 'ask' && !promptObservers.size) return 'failed';

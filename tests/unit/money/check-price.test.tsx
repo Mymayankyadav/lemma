@@ -9,6 +9,7 @@ import { setMoneyApiForTests } from '../../../src/data/money';
 import { createDemoMoneyApi } from '../../../src/data/money/demo';
 import { buildMoneyPersona, moneyId } from '../../../src/data/money/persona';
 import MoneyPage from '../../../src/features/money/Page';
+import {readDecisionQuestion} from '../../../src/features/money/decisionQuestion';
 import { clearToasts, ToastHost } from '../../../src/ui/Toast';
 
 const owner = 'price-check-fixture-owner';
@@ -58,19 +59,28 @@ afterEach(async () => {
   window.history.replaceState(null, '', '/lemma/');
 });
 
-function mountMoney({ enabled = true, peek = true, platform = 'android' } = {}) {
+function mountMoney({ enabled = true, peek = true, platform = 'android', question = '' } = {}) {
   const flags = `money,moneySupplies,moneyInvest,moneyExecute,${enabled ? 'miniBrowser' : '-miniBrowser'}`;
   window.history.replaceState(null, '', `/lemma/?demo=0&flags=${flags}`);
   const native = vi.fn(async (_plugin: string, method: string, _options: { url: string }): Promise<unknown> =>
     method === 'browserPeek' ? { shown: true, tabId: 'test-tab' } : { ok: true });
   vi.stubGlobal('androidBridge', { postMessage: vi.fn() });
   vi.stubGlobal('Capacitor', {
-    isNativePlatform: () => platform !== 'web', getPlatform: () => platform, nativePromise: native,
+    isNativePlatform: () => platform !== 'web', getPlatform: () => platform,
+    nativePromise: (plugin: string, method: string, options: {url: string}) => method === 'lifeCapabilities'
+      ? Promise.resolve({ok: true, bridgeVersion: 4, enabled: true, capabilities: {miniBrowser: {available: peek, permission: 'not-needed'}}})
+      : native(plugin, method, options),
     PluginHeaders: [{ name: 'LemmaLife', methods: [
-      { name: 'browserOpen', rtype: 'promise' }, ...(peek ? [{ name: 'browserPeek', rtype: 'promise' }] : []),
+      { name: 'browserOpen', rtype: 'promise' }, ...(peek ? [{ name: 'browserPeek', rtype: 'promise' }, {name: 'lifeCapabilities', rtype: 'promise'}] : []),
     ] }],
   });
   const snapshot = snapshotFixture();
+  if (question) {
+    const parsed = readDecisionQuestion(question, 'purchase', snapshot.categories, '2026-12-09');
+    const title = [parsed.title, parsed.store].filter(Boolean).join(' · ').slice(0, 200);
+    snapshot.decisions[0].title = title;
+    snapshot.wishlist[0].title = title;
+  }
   const moneyCommand = vi.fn();
   const kitePlanDecision = vi.fn();
   setMoneyApiForTests({ ...createDemoMoneyApi(), mode: 'live', snapshot: async () => snapshot,
@@ -221,4 +231,18 @@ it.each(surfaces.slice(0, 2))('never includes the separate store/payee saved in 
   expect([...url.searchParams]).toEqual([['q', name]]);
   expect(decodeURIComponent(url.href)).not.toContain(storePayee);
   expect(url.search).not.toContain('8765');
+});
+
+it.each(['purchase decision', 'wishlist'])('keeps price alternatives out of a capture-created %s lookup', async surface => {
+  const question = 'Should I buy a desk lamp for 2k or 3k from Fixture Books?';
+  const parsed = readDecisionQuestion(question, 'purchase', [], '2026-12-09');
+  expect(parsed).toMatchObject({title: 'desk lamp or 3k', store: 'Fixture Books', amount: '2000'});
+  const {container, native, visit, findButton, switchFor} = mountMoney({question});
+  await visit('/money/settings'); await click(switchFor('Google Search'));
+  await visit(surface === 'wishlist' ? '/money/wishlist' : `/money/d/${decisionId}`);
+  if (surface === 'wishlist') await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
+    .find(button => button.querySelector('.money-row-title')?.textContent?.startsWith('desk lamp')));
+  await click(findButton('Check price'));
+  expect(native).toHaveBeenCalledTimes(1);
+  expect([...new URL(native.mock.calls[0][2].url).searchParams]).toEqual([['q', 'desk lamp']]);
 });

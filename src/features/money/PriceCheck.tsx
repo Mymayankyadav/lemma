@@ -6,7 +6,7 @@ import { isFlagOn } from '../../flags';
 import { browserAvailable } from '../../platform/browser';
 import { toast } from '../../ui/Toast';
 import { Button, Sheet, Switch } from '../../ui/v7/components';
-import { miniBrowserAvailable, openMiniBrowser } from '../mini/browser';
+import { miniBrowserAvailable, openMiniBrowser, useMiniBrowserAvailable } from '../mini/browser';
 import { MoneyError, MoneyLink, MoneySection } from './components';
 import { hiddenAmount, maskMoney } from './format';
 
@@ -18,8 +18,23 @@ const shoppingSites = [
 type ShoppingSite = typeof shoppingSites[number];
 type Mode = MoneySnapshot['mode'];
 
+function lookupItemName(name: string) {
+  // Match Money capture's amount spelling, including alternatives left in a
+  // purchase title after its first price was moved to the separate price field.
+  const amount = '-?\\d[\\d,]*(?:\\.\\d+)?(?:\\s*(?:lakh|lac|crore|cr|k|l)\\b)?';
+  const item = name.split(' · ', 1)[0].normalize('NFKC').replace(/[०-९]/g, digit => String(digit.charCodeAt(0) - 0x0966));
+  const withoutPrices = item.replace(new RegExp('\\b(?:or|for|at|paid|spent|cost)\\s+(?:(?:₹|rs\\.?|inr)\\s*)?' + amount + '(?![\\d.,])', 'gi'), '')
+    .replace(new RegExp('(?:₹|\\b(?:rs\\.?|inr))\\s*' + amount + '(?![\\d.,])', 'gi'), '');
+  return maskMoney(withoutPrices).replaceAll(hiddenAmount, '').replace(/\s+/g, ' ').trim();
+}
+
 export function priceCheckAvailable() {
   return isFlagOn('miniBrowser') && (miniBrowserAvailable() || browserAvailable());
+}
+
+export function usePriceCheckAvailable() {
+  const mini = useMiniBrowserAvailable();
+  return isFlagOn('miniBrowser') && (mini || browserAvailable());
 }
 
 function shoppingSitesKey(mode: Mode) {
@@ -36,7 +51,8 @@ function readShoppingSites(key: string): ShoppingSite[] {
 }
 
 export function ShoppingSitesSettings({ mode }: { mode: Mode }) {
-  if (!priceCheckAvailable()) return null;
+  const available = usePriceCheckAvailable();
+  if (!available) return null;
   const key = shoppingSitesKey(mode);
   return key ? <ShoppingSiteChoices key={key} storageKey={key}/> : null;
 }
@@ -65,12 +81,13 @@ export function CheckPrice({ name, mode }: { name: string; mode: Mode }) {
   const [choosing, setChoosing] = useState(false);
   const [opening, setOpening] = useState(false);
   const pending = useRef(false);
-  if (!priceCheckAvailable()) return null;
+  const available = usePriceCheckAvailable();
+  if (!available) return null;
   const key = shoppingSitesKey(mode);
   const generation = authGeneration();
   // Purchase titles (also copied into wishlists) persist "item · store".
   // Keep only the item, then remove any inline rupee amount before searching.
-  const itemName = maskMoney(name.split(' · ', 1)[0]).replaceAll(hiddenAmount, '').trim();
+  const itemName = lookupItemName(name);
   if (!key || !itemName) return null;
   const sites = readShoppingSites(key);
 

@@ -3,7 +3,7 @@ import {ChevronLeft, ChevronRight} from 'lucide-react';
 import {AnnotationType, getDocument, GlobalWorkerOptions, TextLayer} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type {PageViewport, PDFDocumentProxy, PDFPageProxy} from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
-import {studyLookupAvailable} from '../../mini/studyLookup';
+import {useStudyLookupAvailable} from '../../mini/studyLookup';
 import './pdfText.css';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -127,7 +127,7 @@ function PdfPage({pdf, number, label, onReady}: {pdf: PDFDocumentProxy; number: 
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [painted, setPainted] = useState<HTMLElement | null>(null);
-  const webLinks = studyLookupAvailable();
+  const webLinks = useStudyLookupAvailable();
 
   useEffect(() => {
     if (painted && status === 'ready') return onReady?.(painted, number);

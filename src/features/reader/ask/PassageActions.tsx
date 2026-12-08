@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Dock } from '../../../ui/v7/Dock';
-import {studyLookupAvailable, studyLookupUrl} from '../../mini/studyLookup';
+import {useStudyLookupAvailable, studyLookupUrl} from '../../mini/studyLookup';
 import {doiUrl} from '../read/doi';
 import { askActions, canHighlightPassage, type AskIntent, type Passage } from './model';
 import { selectedPassage } from './anchors';
@@ -12,6 +12,7 @@ export default function PassageActions({ root, section, sending = false, onAsk, 
   onAsk: (passage: Passage, question: string, intent: AskIntent) => void;
   onEdit: (passage: Passage, action: PassageEdit) => void;
 }) {
+  const lookupAvailable = useStudyLookupAvailable();
   const [passage, setPassage] = useState<Passage | null>(null);
   const firstAction = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -64,7 +65,7 @@ export default function PassageActions({ root, section, sending = false, onAsk, 
       onClick={() => choose(chosen => onEdit(chosen, 'highlight'))}>Highlight</button>
     <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'note'))}>Note</button>
     <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'card'))}>Card</button>
-    {studyLookupAvailable() && <a href={doiUrl(passage.anchor.exact) ?? studyLookupUrl(passage.anchor.exact)}
+    {lookupAvailable && <a href={doiUrl(passage.anchor.exact) ?? studyLookupUrl(passage.anchor.exact)}
       target="_blank" rel="noopener noreferrer" onClick={clearSelection}>Look up</a>}
     {(sending || !canHighlightPassage(passage)) && <p className="reader-passage-action-status" role="status">
       {sending ? 'Sending your question. Wait before asking about another passage.' : 'Select up to 500 characters to highlight.'}

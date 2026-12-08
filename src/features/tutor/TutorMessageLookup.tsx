@@ -1,13 +1,13 @@
 import {useRef, useState} from 'react';
 import {Search} from 'lucide-react';
 import {Button, Field, Sheet} from '../../ui/v7/components';
-import {STUDY_LOOKUP_LIMIT, studyLookupAvailable, studyLookupQuery, studyLookupUrl} from '../mini/studyLookup';
+import {STUDY_LOOKUP_LIMIT, useStudyLookupAvailable, studyLookupQuery, studyLookupUrl} from '../mini/studyLookup';
 import './tutor-browser.css';
 
 export function TutorMessageLookup({text}: {text: string}) {
   const [query, setQuery] = useState<string | null>(null);
   const search = useRef<HTMLAnchorElement>(null);
-  if (!studyLookupAvailable() || !text.trim()) return null;
+  if (!useStudyLookupAvailable() || !text.trim()) return null;
 
   return <>
     <Button variant="ghost" small data-tutor-message-lookup="" aria-haspopup="dialog"

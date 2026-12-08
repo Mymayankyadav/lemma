@@ -197,5 +197,5 @@ test.each([false, true])('the Pad checkpoint tutor respects the mini-browser fla
   await click('Add to draft');
   expect(field('Question').value).toContain('The disputed definition.');
   expect(commands()).toHaveLength(0);
-  await act(async () => bridge.emitBrowserPeekState({mode: 'none'}));
+  await act(async () => bridge.emitBrowserPeekState({mode: null, tabId: null, title: null, url: null, loading: false, claude: 'none'}));
 });

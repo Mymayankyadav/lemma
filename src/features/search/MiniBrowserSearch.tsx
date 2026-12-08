@@ -5,7 +5,7 @@ import {browserAvailable} from '../../platform/browser';
 import {Button} from '../../ui/v7/Controls';
 import {Sheet} from '../../ui/v7/Sheet';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
-import {miniBrowserAvailable, openMiniBrowser} from '../mini/browser';
+import {openMiniBrowser, useMiniBrowserAvailable} from '../mini/browser';
 
 type Props = ComponentProps<typeof SearchSheet>;
 const bareHostname = /^(?:[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.)+\p{L}(?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.?$/u;
@@ -28,7 +28,8 @@ export default function MiniBrowserSearch(props: Props) {
 }
 
 function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
-  const enabled = isFlagOn('miniBrowser') && (miniBrowserAvailable() || browserAvailable());
+  const miniAvailable = useMiniBrowserAvailable();
+  const enabled = isFlagOn('miniBrowser') && (miniAvailable || browserAvailable());
   const host = useRef<HTMLDivElement>(null), mounted = useRef(false), opening = useRef(false);
   const press = useRef<{timer: number; x: number; y: number; target: HTMLElement; url: string} | null>(null);
   const suppressClick = useRef<HTMLElement | null>(null);
@@ -57,6 +58,9 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
       const url = webUrl(explicit);
       return url && url.origin !== window.location.origin ? {url: url.href, opener: item} : null;
     }
+    // The legacy web row is a direct listbox child. Workspace results live in
+    // groups and can have arbitrary titles, including "Go to example.org".
+    if (item.parentElement?.getAttribute('role') !== 'listbox') return null;
     const field = root.querySelector<HTMLInputElement>('[role="combobox"]');
     const url = webUrl(field?.value ?? '');
     return url && item.textContent?.trim() === 'Go to ' + url.host ? {url: url.href, opener: item} : null;
@@ -75,6 +79,9 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
   }
 
   function keys(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape' && event.target instanceof HTMLInputElement && event.target.matches('[role="combobox"]')) {
+      setQuery(''); setMenu(null); cancelPress(); suppressClick.current = null;
+    }
     if (!enabled || event.defaultPrevented || event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.shiftKey) return;
     let target = event.target instanceof Element ? event.target : null;
     if (target?.matches('[role="combobox"]')) {

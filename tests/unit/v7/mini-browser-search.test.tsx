@@ -5,8 +5,9 @@ import {publishAuth} from '../../../src/data/authBoundary';
 import MiniBrowserSearch from '../../../src/features/search/MiniBrowserSearch';
 
 const bridge = vi.hoisted(() => ({mini: true, legacy: true, open: vi.fn(), peek: vi.fn()}));
+const tasks = vi.hoisted(() => ({items: [] as {id: string; title: string}[]}));
 vi.mock('../../../src/platform/browser', () => ({browserAvailable: () => bridge.legacy, openBrowser: bridge.open}));
-vi.mock('../../../src/features/mini/browser', () => ({miniBrowserAvailable: () => bridge.mini, openMiniBrowser: bridge.peek}));
+vi.mock('../../../src/features/mini/browser', () => ({useMiniBrowserAvailable: () => bridge.mini, openMiniBrowser: bridge.peek}));
 vi.mock('../../../src/data/money/queries', () => ({useMoneySnapshot: () => ({})}));
 vi.mock('../../../src/features/money/appLock', () => ({useMoneyLocked: () => false}));
 vi.mock('../../../src/data/StudyUiRelease', () => ({useStudyUi: () => false}));
@@ -15,7 +16,7 @@ vi.mock('../../../src/data/hooks', () => {
   return {useHome: () => ({data}), useAtlas: () => ({})};
 });
 vi.mock('../../../src/data', () => ({getApi: () => ({getProject: async () => null, searchCards: async () => []})}));
-vi.mock('../../../src/data/tasks', () => ({getTaskApi: () => ({listTasks: async () => ({items: []})})}));
+vi.mock('../../../src/data/tasks', () => ({getTaskApi: () => ({listTasks: async () => ({items: tasks.items})})}));
 vi.mock('../../../src/ui/v7/Sheet', () => ({Sheet: ({open, title, children, onClose}: {open: boolean; title: string; children: ReactNode; onClose: () => void}) =>
   open ? <div role="dialog" aria-label={title}>{children}<button onClick={onClose}>Close</button></div> : null}));
 
@@ -36,6 +37,7 @@ beforeEach(() => {
   previousUrl = location.href;
   history.replaceState(null, '', '?flags=miniBrowser,browserLinks');
   bridge.mini = true; bridge.legacy = true;
+  tasks.items = [];
   bridge.open.mockReset().mockResolvedValue('opened'); bridge.peek.mockReset().mockResolvedValue('opened'); onPick.mockReset();
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
@@ -120,5 +122,30 @@ describe('OS-L48 search mini browser entry points', () => {
     await act(async () => {publishAuth({id: 'owner-b'});});
     await act(async () => vi.advanceTimersByTime(600));
     expect(host.querySelector('[role="dialog"]')).toBeNull(); expect(field().value).toBe(''); expect(bridge.peek).not.toHaveBeenCalled();
+  });
+  it('clears a peek-only web result when Escape clears the Search field', async () => {
+    history.replaceState(null, '', '?flags=miniBrowser,-browserLinks'); bridge.legacy = false;
+    await render('');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), 'arxiv.org');
+      field().dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    expect(host.querySelector('[data-web-url]')?.textContent).toBe('Go to arxiv.org');
+    await act(async () => field().dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true})));
+    expect(field().value).toBe('');
+    expect(host.querySelector('[data-web-url]')).toBeNull();
+    await key(false);
+    expect(bridge.peek).not.toHaveBeenCalled();
+  });
+  it.each(['click', 'Enter'])('keeps a task named like a web result as a task on %s', async activation => {
+    tasks.items = [{id: 'fixture-task', title: 'Go to arxiv.org'}];
+    await render('arxiv.org', 'task:fixture-task');
+    const task = host.querySelector<HTMLElement>('[aria-labelledby="v7-search-group-tasks"] .v7-search-row')!;
+    expect(task.textContent).toBe('Go to arxiv.org');
+    if (activation === 'click') await act(async () => task.click());
+    else await key(false);
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({id: 'task:fixture-task', to: '/tasks'}), expect.any(Object));
+    expect(bridge.peek).not.toHaveBeenCalled();
+    expect(bridge.open).not.toHaveBeenCalled();
   });
 });
