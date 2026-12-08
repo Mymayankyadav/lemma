@@ -121,6 +121,7 @@ export async function startConsentStack({migrations = consentMigrations, browser
       viteCache = await mkdtemp(join(process.cwd(), 'node_modules', '.vite-lemma-consent-'))
       vite = await createVite({
         cacheDir: viteCache,
+        optimizeDeps: {entries: ['oauth/consent/index.html']},
         server: {middlewareMode: true, hmr: false, ws: false},
         define: {'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(origin), 'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(anonKey)},
       })

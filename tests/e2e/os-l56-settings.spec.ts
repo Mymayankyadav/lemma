@@ -1,6 +1,8 @@
 import {expect, test, type Locator} from '@playwright/test';
 import {openSettingsV8, OS_L56_CAPTURE_DEVICE, OS_L56_FLAGS, settingsOwnerFixture, waitForSettingsV8} from './helpers/os-l56';
 
+test.use({serviceWorkers: 'block'});
+
 async function chooseRadio(control: Locator) {
   await control.focus();
   await control.press('Space');
@@ -196,4 +198,30 @@ test('OS-L56 flag off keeps legacy Settings and its existing controls', async ({
   await expect(page.getByRole('searchbox', {name: 'Search settings'})).toHaveCount(0);
   await expect(page.getByRole('region', {name: 'Appearance preview'})).toHaveCount(0);
   await expect(page.getByRole('switch', {name: 'High contrast'})).toHaveCount(0);
+});
+
+test('OS-L56 Connections alias follows Beta testing without a reload', async ({page}) => {
+  await page.goto('/lemma/?demo=1&flags=v6Shell,v7Shell#/connections');
+  const notFound = page.getByRole('heading', {name: 'Page not found'});
+  await notFound.waitFor();
+  const openedAt = await page.evaluate(() => performance.timeOrigin);
+  const beta = page.getByRole('switch', {name: 'Beta testing', exact: true});
+
+  await page.evaluate(() => {location.hash = '/settings?section=advanced';});
+  await beta.waitFor();
+  await expect(beta).not.toBeChecked();
+  await beta.press('Space');
+  await page.locator('html[data-v8=""]').waitFor();
+  await page.evaluate(() => {location.hash = '/connections';});
+  await page.waitForURL(/section=security&view=connections/);
+  await page.getByRole('heading', {name: 'Active Life chat grants'}).waitFor();
+
+  await page.evaluate(() => {location.hash = '/settings?section=advanced';});
+  await beta.waitFor();
+  await expect(beta).toBeChecked();
+  await beta.press('Space');
+  await page.locator('html:not([data-v8])').waitFor();
+  await page.evaluate(() => {location.hash = '/connections';});
+  await notFound.waitFor();
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(openedAt);
 });

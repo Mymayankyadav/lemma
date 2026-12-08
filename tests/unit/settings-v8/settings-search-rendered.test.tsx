@@ -6,6 +6,8 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {SiteAccessList} from '../../../src/contracts';
 import {getApi} from '../../../src/data';
 import {authGeneration} from '../../../src/data/authBoundary';
+// Load the real demo adapter before route interactions start.
+import '../../../src/data/demo/entry';
 import {changeIntegration} from '../../../src/data/life/integrations';
 import {getGoalApi} from '../../../src/data/study-goals';
 import type {SecuritySnapshot} from '../../../src/features/security/data';
@@ -121,7 +123,7 @@ function renderedRows(region: HTMLElement) {
 }
 
 describe('Search against rendered Settings controls', () => {
-  it('opens the actual focus preset and review tuning controls from their labels', async () => {
+  it('opens and highlights the selected focus preset from its label', async () => {
     await render();
     await search('25 minutes focus, 5 minutes break');
     const focusPreset = await findResult('focus-preset-25');
@@ -132,8 +134,10 @@ describe('Search against rendered Settings controls', () => {
       expect(preset?.getAttribute('aria-pressed')).toBe('true');
       expect(preset?.hasAttribute('data-setting-highlighted')).toBe(true);
     });
+  });
 
-    await open(settingsIndex);
+  it('opens and highlights the review tuning action from its label', async () => {
+    await render();
     await search('Tune to my reviews');
     await click(await findResult('tune-to-my-reviews'));
     await settle(() => {
