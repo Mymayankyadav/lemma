@@ -1,5 +1,6 @@
 import {expect, test, type Page} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
+import {NOW} from './v7-scenes';
 
 const route = (path: string, flags = '') => '/lemma/?demo=1&flags=v7Shell,v6Shell,-v8Look,' + flags + '#' + path;
 const nav = (page: Page) => page.getByRole('navigation', {name: 'Main navigation'});
@@ -198,6 +199,7 @@ test.describe('Touch shortcuts', () => {
 
 test('Study’s keyboard menu keeps the dock compact, returns focus and starts review', async ({page}) => {
   await setBetaTesting(page);
+  await page.clock.setFixedTime(NOW);
   await page.goto(route('/review', v8Flags));
   const study = nav(page).getByRole('link', {name: 'Study', exact: true});
   const review = page.getByRole('navigation', {name: 'Study sections'}).getByRole('link', {name: 'Review', exact: true});
