@@ -6,7 +6,8 @@ import {authJwt} from './fixtures/auth-jwt.mjs';
 const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 async function run(researchInstalled) {
 const db = new PGlite();
-const todayMigrations = ['20261222061900_today_needs_you.sql', '20261222061901_today_needs_you_phone_wake.sql'];
+const todayMigrations = ['20261222061900_today_needs_you.sql', '20261222061901_today_needs_you_phone_wake.sql',
+  '20261222061902_today_needs_you_research_reports.sql'];
 const migrations = new URL('../../../supabase/migrations/', import.meta.url);
 const q = async (sql, args) => (await db.query(sql, args)).rows[0];
 const load = async name => db.exec(await readFile(new URL(name, migrations), 'utf8'));
@@ -73,14 +74,21 @@ try {
     assert.equal(needsYou.reading, null);
   }
   if (researchInstalled && !(await q("select to_regclass('public.life_research_runs') as relation")).relation) {
-    // Model an independently deployed relation with its own required fields.
-    // The shared SQL fixture must neither recreate it nor insert incomplete rows.
-    await db.exec(`create table public.life_research_runs (
-      user_id uuid,run_id uuid,question text,state text,report jsonb,finished_at timestamptz,
-      required_marker text not null
-    )`);
-    await db.query(`insert into public.life_research_runs values ($1,gen_random_uuid(),
-      'Installed fixture must survive','done','{}',now(),'Keep this deployment field')`, [owner]);
+    // Pin the sibling's actual storage schema, including its required fields,
+    // generated owner column, foreign keys, RLS and ACLs. It is not the JSON wire.
+    await db.exec(await readFile(new URL('../../fixtures/today-needs-you/research-runs.sql', import.meta.url), 'utf8'));
+  }
+  if (researchInstalled) {
+    const {id: book} = await q(`insert into public.sources(user_id,project_id,title,short,status,page_count)
+      select $1,id,'Published report','report','ready',10 from public.projects where user_id=$1 and slug='logic'
+      returning id`, [owner]);
+    await db.query(`insert into public.reader_sections(user_id,id,source_id,ord,kind,title,structure_version)
+      values ($1,gen_random_uuid(),$2,0,'chapter','Summary',1)`, [owner, book]);
+    const {id: run} = await q(`insert into public.life_research_runs(owner_id,question,depth,budget,state,phase,report_md,reader_ref,deadline_at)
+      values ($1,'Actual completed run','quick','{"pages":10,"minutes":5}','done','writing','## Summary',$2,now()+interval '5 minutes')
+      returning id`, [owner, book]);
+    for (const summary of Object.values(await home())) assert.deepEqual(summary.needsYou.research,
+      [{id: run, question: 'Actual completed run', reportId: book}], 'each Home entry point projects a completed run under published OS-L47 storage');
   }
   const researchRows = () => db.query('select to_jsonb(r) as row from public.life_research_runs r order by to_jsonb(r)::text');
   const installedBefore = researchInstalled ? (await researchRows()).rows : null;

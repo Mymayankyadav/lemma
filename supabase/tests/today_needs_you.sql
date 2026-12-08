@@ -6,7 +6,7 @@ select name,gen_random_uuid() as owner_id,gen_random_uuid() as user_session,gen_
   gen_random_uuid() as chat_session,gen_random_uuid() as client_id,gen_random_uuid() as phone,gen_random_uuid() as phone_key,
   gen_random_uuid() as drive_id,gen_random_uuid() as untouched_drive,gen_random_uuid() as grant_id,gen_random_uuid() as grant_request,
   gen_random_uuid() as site_request,gen_random_uuid() as subject_id,gen_random_uuid() as project_id,gen_random_uuid() as book,
-  gen_random_uuid() as reading_section,gen_random_uuid() as deadline,gen_random_uuid() as date_only,gen_random_uuid() as bill
+  gen_random_uuid() as reading_section,gen_random_uuid() as research_id,gen_random_uuid() as deadline,gen_random_uuid() as date_only,gen_random_uuid() as bill
 from (values ('Owner'),('Other')) fixture(name);
 grant select on today_owners to authenticated,service_role;
 
@@ -416,18 +416,21 @@ select to_regclass('public.life_research_runs') is null as synthetic;
 grant select on today_research_fixture to authenticated;
 do $$begin
   if (select synthetic from today_research_fixture) then
-    create table public.life_research_runs (user_id uuid, run_id uuid, question text, state text, report jsonb, finished_at timestamptz);
-    insert into public.life_research_runs
-    select owner_id,gen_random_uuid(),name||' report','done',jsonb_build_object('reader_ref',book),now() from today_owners
-    union all select owner_id,gen_random_uuid(),'Running report','running',jsonb_build_object('reader_ref',book),now() from today_owners
-    union all select a.owner_id,gen_random_uuid(),'Foreign Reader report','done',jsonb_build_object('reader_ref',b.book),now()
+    -- OS-L47 storage uses owner_id, a generated user_id, and top-level reader_ref.
+    -- Its public JSON wire separately nests the same reference under report.
+    create table public.life_research_runs (owner_id uuid,user_id uuid generated always as (owner_id) stored,
+      id uuid,question text,state text,reader_ref uuid,updated_at timestamptz);
+    insert into public.life_research_runs(owner_id,id,question,state,reader_ref,updated_at)
+    select owner_id,research_id,name||' report','done',book,now() from today_owners
+    union all select owner_id,gen_random_uuid(),'Running report','running',book,now() from today_owners
+    union all select a.owner_id,gen_random_uuid(),'Foreign Reader report','done',b.book,now()
       from today_owners a cross join today_owners b where a.owner_id <> b.owner_id;
   end if;
 end$$;
 set local role authenticated;
 select pg_temp.today_assert(case when synthetic then
-    jsonb_array_length(pg_temp.today_data()->'research') = 1
-    and pg_temp.today_data()->'research' @> '[{"question":"Owner report"}]'
+    pg_temp.today_data()->'research' = (select jsonb_build_array(jsonb_build_object(
+      'id',research_id,'question','Owner report','reportId',book)) from today_owners where name='Owner')
   else pg_temp.today_data()->'research' = '[]'::jsonb end,
   'only a finished owner run with an accessible Reader report appears; a new owner has no installed runs')
 from today_research_fixture;

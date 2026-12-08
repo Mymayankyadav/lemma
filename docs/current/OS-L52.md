@@ -2,7 +2,7 @@
 
 Task: OS-L52 · Agent: chat-731846#n4xq
 
-This continues PR #2060 on `task/OS-L52-today-needs-you`. OS-L50 #2058 merged as `6af24b095c8ff04e70d6c8c76bb26e0453a3cc08`; this branch already contains that published foundation. Built against: OS-F5 #2053 at `9faa732889405e94c6f681b1eea217e16192b463`; OS-L47 #2054 at `f4e70dbd6dd5e84737bb3fb52e094cfe4387fd8f`.
+This continues PR #2060 on `task/OS-L52-today-needs-you`. OS-L50 #2058 merged as `6af24b095c8ff04e70d6c8c76bb26e0453a3cc08`; this branch already contains that published foundation. Built against: OS-F5 #2053 at `9faa732889405e94c6f681b1eea217e16192b463`; OS-L47 #2054 at `dbf1ad0b96cfca6d308cc90cc89741f9472c5cde`.
 
 ### Accepted phone contract
 
@@ -19,6 +19,8 @@ Needs you shows up to five rows, then **See all (N)**, ordered as approvals, run
 Mark paid and Undo use Money's versioned command and exact receipt. Demo payments use the shared Money ledger and preserve unrelated edits and receipts. Stop uses the existing global Life Stop and native wake. Calendar handoff opens a prefilled draft. Continue reading restores the owner's bookmark or carries the progress-only book's section and layer. Loading uses shared skeletons; an error retains cached Today beneath a slim Retry banner; first use has one next step.
 
 Overlapping phone wakes keep the most recently selected handoff and discard older success/error completions. Demo payment stages a complete reversible checkpoint before changing the shared ledger; once established, its complete state remains available in memory if storage fills, including subsequent edits and command receipts. The cold workspace-error path observes the existing owner-cleared Home cache and its timestamp without a new request, responds to late cache hydration, and removes the fallback on sign-out.
+
+Demo Deny/Undo and Stop also retain successful changes in memory when storage reads still work but writes fail. That pending state takes precedence over the unchanged stale saved value, remains scoped to the demo profile, and yields when the saved copy changes or is cleared. Completed research runs use OS-L47's actual top-level `reader_ref` storage column through the compatible helper replacement in `20261222061902_today_needs_you_research_reports.sql`; the prior projection aliases, owner filter, Reader access checks and missing-table behavior remain supported.
 
 The compatible `home_summary()` replacement in `20261222061900_today_needs_you.sql` adds its owner-only projection only when the existing Home/workspace request opts in. All old fields and values remain. The adapter nests private candidates under `life.needsYou`, so the existing study-cache redaction removes them from durable and tab-handoff snapshots. No new first-paint request is added.
 
@@ -39,14 +41,15 @@ This continuation adds Watch's selected-session wake and a compatible approval-w
 
 - Focused action tests: 25 passed. The new selected Watch wake, Watch failure, explicit phone-approval copy and out-of-order wake regressions fail before the corresponding fixes.
 - First-review regressions: 34 passed across the action, demo Money and real-hook cache suites. Seven added regression cases failed before the fixes and passed afterward, covering older wake success/error, initial storage failure, payment commit failure, later in-memory Undo, cold cached errors and late owner-cache hydration.
+- Second-review regressions: 46 passed across the action, data projection, demo Money and demo storage suites. Both absent/stale-key cases failed before the demo fix. The updated research projection assertion failed before the additive helper fix; the replay now passes with the table absent and with the exact pinned OS-L47 migration installed, including a positive completed run and exact report ID through all five Home entry points.
 - Focused state/adapter tests: 5 passed.
 - `TZ=UTC NODE_OPTIONS=--max-old-space-size=3072 npm run typecheck` — passed.
 - `TZ=UTC NODE_OPTIONS=--max-old-space-size=3072 npm run build` — passed, including TypeScript, Vite, PWA validation and asset lint.
 - `node scripts/ci/lint.mjs` and `git diff --check` — passed.
 - `TZ=UTC LEMMA_PERF=off npm run e2e -- --list tests/e2e/v8-today.spec.ts` — all 33 cases discovered.
 - Before the first review, the combined affected unit command passed **104 tests in 14 files**. The command below now includes the cache regressions and will be rerun after independent review.
-- `node tests/mcp/sql/today-needs-you.mjs` and `node tests/mcp/sql/life-today.mjs` with CI's PGlite 0.5.13 — both passed. The claimed-command wake assertion failed without the follow-up migration and passed with it. The fixture also verifies exact session selection across two enrolled phones and idle Drive with no queued command. The Today replay now runs with research absent and independently installed, including an extra required deployment field and a sentinel row; both pass, and the installed case failed with `42P07` before the fixture fix.
-- Local scope/additive-migration checks — **52 paths in scope**, no protected-path changes, no non-additive migration operations and no new test skips.
+- `node tests/mcp/sql/today-needs-you.mjs` and `node tests/mcp/sql/life-today.mjs` with CI's PGlite 0.5.13 — both passed. The claimed-command wake assertion failed without the follow-up migration and passed with it. The fixture also verifies exact session selection across two enrolled phones and idle Drive with no queued command. The Today replay runs with research absent and independently installed, including the published required fields and a completed run; both pass. The installed case also failed with `42P07` before the first-round fixture fix.
+- Local scope/additive-migration checks — **55 paths in scope**, no protected-path changes, no non-additive migration operations and no new test skips.
 
 The combined affected command is:
 
@@ -58,6 +61,7 @@ TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 \
   tests/unit/home/today-v8-cache.test.tsx \
   tests/unit/home/today-lemma-bar.test.ts \
   tests/unit/data/today-needs-you.test.ts \
+  tests/unit/data/today-demo-storage.test.ts \
   tests/unit/home/life-workspace-boot.test.ts \
   tests/unit/home/life-workspace-reentry.test.tsx \
   tests/unit/v7/n156-icons.test.tsx \
@@ -81,6 +85,8 @@ node tests/mcp/sql/life-today.mjs
 ### Self-review
 
 Round 1: a fresh subagent reviewed the entire diff against `main`, the current spec and `REVIEW.md`. It reported four blockers: stale phone-wake completions replacing a newer selection, demo payment without a reliable inverse after storage failure, loss of cached Home on the first workspace error, and a research fixture colliding with an installed relation. The builder fixed all four with failing-before/passing-after regressions. A new independent review and the final affected tests follow on the published fixes; reviewers receive no builder finding list.
+
+Round 2: a different fresh subagent reviewed the full published diff and reported two blockers: the research projection used the JSON wire's nested report field instead of the published storage column, and demo Deny/Undo/Stop discarded pending memory state when writes failed but reads succeeded. The builder fixed both with regressions, pinned the exact OS-L47 storage migration as a test fixture, and verified its content against the upstream commit. The second reviewer independently passed 111 tests in 15 files and both SQL harnesses, and inspected all 24 captures. The third, final independent review and final affected test run are next.
 
 ### Notes for Control
 
