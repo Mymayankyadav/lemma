@@ -60,8 +60,19 @@ The continuation checked the merged diff against both member specs and `REVIEW.m
 - Entries loads original notes alongside the classified entries in each owner-scoped ledger page. The live-shaped privacy test searches both the original note and the split note and checks for requests, URLs and query-key contents while typing.
 - Split uses the sheet footer for Save. The capture tests check the tappable area of the first amount field on initial open, and the classification regressions verify saving and Undo.
 
+### Continuation by `codex-C-OS-F6-5`
+
+The branch includes the four in-scope fixes published on `c29930682bbb4ceff57b4bb7dda40fae92af2c3e`. Browser regressions exercise the shared Bills read past the first page, the private original note and split note, and the first tap in Split across the four viewport and theme combinations. PGlite verifies the capped snapshot, application-role isolation, and the original description before and after replacement.
+
+Three independent self-review rounds covered the complete diff against `main`. The first reproduced the merchant link losing its filter on Log cancel and a live deletion reappearing after leaving Money. The second reproduced loss of the original note on a merchant-only edit and missing spending after Undo reversed a reversal. The third found the restored row type lost during day grouping and a distinct ledger description overwritten when editing the visible split note. All six have fixes and regression coverage.
+
+- The verification build at `8669d566a6dbfcdb95e899581874b46a7bd2e653` passed TypeScript, PWA artifact validation, asset lint, and repository lint. `npm run contracts:gen` left the checkout clean.
+- Vitest passed 417 tests in 53 files covering Money, Capture, flags, search privacy, and the shared v8 controls. Both Money SQL suites passed with the repository's pinned PGlite version.
+- Playwright passed 103 cases across `tests/e2e/os-f6`, `tests/e2e/money-entry-decisions.spec.ts`, and `tests/e2e/v8-foundation.spec.ts`. The Money matrix produced 200 captures at 390×844 and 1180×820 in day and night. Chromium 156 was available in the workspace. The pinned Playwright browser download returned HTTP 403.
+- The static Chromium design check passed with the existing limits. The scope check passed on all 83 changed paths.
+
 ### Notes for Control
 
-- Terminal proposal decisions and bill actions are saved on the device immediately. The original versioned command reaches the server after the five-second Undo window. Immediate server writes with exact Undo require inverse commands outside this task's scope.
-- Source-pending bank facts are reviewable with Approve disabled and Later available. Posting or discarding these facts requires an API command outside this task's scope.
-- `.github/` matches `main`. The repository's `pr-gate` runs the affected unit and Chromium checks, and its SQL job discovers both Money suites through `tests/mcp/sql/money.mjs`. Main CI runs the full browser suite.
+- Terminal proposal decisions reach the server after the five-second cancellation window. Immediate Approve and Reject with exact Undo require a version-checked inverse that restores the proposal and its financial effects.
+- Pending bank evidence needs an audited, version-checked Approve, Edit and Reject command with Undo that resolves the original entry and preserves a single ledger debit. Current matching commands link to entries already posted. Both server changes require a scope decision from Control before Ready.
+- The task workflow checks covered Money unit tests, the Playwright behavior and capture matrix, and the ledger and proposal SQL suites. The repository's `pr-gate` runs the affected unit and Chromium checks, and its SQL job discovers both Money suites through `tests/mcp/sql/money.mjs`. Main CI runs the full browser suite. The scope check confirms that the diff contains no workflow files.
