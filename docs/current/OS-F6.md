@@ -73,7 +73,7 @@ Three independent self-review rounds covered the complete diff against `main`. T
 
 ### Continuation by `codex-C-OS-F6-6`
 
-Self-review found that an expired categorisation proposal or one with an older watermark could hide the entry's current suggestion. The queue now applies its approval checks to the latest version before hiding another row. Rejecting a stale suggestion also keeps the uncategorised entry available. The three new `os-l53-review.test.tsx` regressions fail before their fixes and pass with them.
+Self-review found that an expired categorisation proposal or one with an older watermark could hide the entry's current suggestion. The queue now applies its approval checks to the latest version before hiding another row. Rejecting a stale suggestion also keeps the uncategorised entry available. The second round reproduced an open sheet keeping its Approve button after expiry. The queue now refreshes its rows and controls at each proposal deadline. Four new `os-l53-review.test.tsx` regressions fail before their fixes and pass with them.
 
 The authenticated SQL recheck confirmed that a terminal proposal decision cannot be undone through `money_command` and a pending bank debit cannot be posted or reversed through that API. The two server changes below still require Control to update Scope or provide the commands upstream.
 

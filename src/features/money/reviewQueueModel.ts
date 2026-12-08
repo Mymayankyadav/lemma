@@ -23,15 +23,15 @@ export function reviewVersionKey(item: ReviewQueueItem) {
   return `${reviewKey(item)}:${item.row.version}`;
 }
 
-export function canApproveProposal(proposal: MoneyProposal, snapshot: MoneySnapshot) {
-  return proposal.status === 'pending' && proposal.snapshotHash === snapshot.watermark && Date.parse(proposal.expiresAt) > Date.now();
+export function canApproveProposal(proposal: MoneyProposal, snapshot: MoneySnapshot, now = Date.now()) {
+  return proposal.status === 'pending' && proposal.snapshotHash === snapshot.watermark && Date.parse(proposal.expiresAt) > now;
 }
 
 export function isCurrentReviewSuggestion(row: MoneyReviewItem, snapshot: MoneySnapshot) {
   return !row.watermark || row.watermark === snapshot.watermark;
 }
 
-export function mergeReviewQueue(snapshot: MoneySnapshot, suggestions: readonly MoneyReviewItem[], invest: boolean): ReviewQueueItem[] {
+export function mergeReviewQueue(snapshot: MoneySnapshot, suggestions: readonly MoneyReviewItem[], invest: boolean, now = Date.now()): ReviewQueueItem[] {
   const uncategorised = new Set(snapshot.categories.filter(category => category.label === 'Uncategorised').map(category => category.id));
   const today = moneyViewDate(snapshot);
   const items: ReviewQueueItem[] = [
@@ -52,7 +52,7 @@ export function mergeReviewQueue(snapshot: MoneySnapshot, suggestions: readonly 
   // Stale records stay available for dismissal. Only a current proposal or
   // suggestion can stand in for an entry, using the version the queue shows.
   const merged = [...unique.values()];
-  const proposedEntries = new Set(merged.flatMap(item => item.type === 'proposal' && canApproveProposal(item.row, snapshot)
+  const proposedEntries = new Set(merged.flatMap(item => item.type === 'proposal' && canApproveProposal(item.row, snapshot, now)
     ? proposalEntryNos(item.row) : []));
   const suggestedEntries = new Set(merged.flatMap(item => item.type === 'suggestion' && item.row.kind === 'category_uncertain'
     && isCurrentReviewSuggestion(item.row, snapshot) ? [item.row.refId] : []));

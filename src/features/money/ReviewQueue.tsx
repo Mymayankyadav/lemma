@@ -58,6 +58,18 @@ function rememberReview(scope: string, key: string) {
 }
 
 export function useMoneyReviewQueue(snapshot: MoneySnapshot, enabled = true) {
+  const [expiryRevision, setExpiryRevision] = useState(0);
+  const now = Date.now();
+  const nextExpiry = enabled ? snapshot.proposals.reduce((earliest, proposal) => canApproveProposal(proposal, snapshot, now)
+    ? Math.min(earliest, Date.parse(proposal.expiresAt)) : earliest, Infinity) : Infinity;
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    // A proposal can last 30 days, longer than a browser timer can wait.
+    const delay = Math.min(2_147_483_647, Math.max(0, nextExpiry - Date.now()));
+    const timer = setTimeout(() => setExpiryRevision(revision => revision + 1), delay);
+    return () => clearTimeout(timer);
+  }, [nextExpiry, expiryRevision]);
+
   const suggestions = useQuery({
     queryKey: ['money', snapshot.mode === 'live' ? authOwner() : 'demo', 'review-deck'],
     queryFn: () => getMoneyApi().reviewQueue?.() ?? Promise.resolve([]), retry: false,
@@ -69,7 +81,7 @@ export function useMoneyReviewQueue(snapshot: MoneySnapshot, enabled = true) {
   const durable = usePendingMoneyChanges().filter(row => row.kind === 'review' && row.status !== 'conflict');
   const durableKeys = new Set(durable.flatMap(row => row.refs));
   const remembered = enabled ? readLocalReviews(scope) : null;
-  const items = enabled ? mergeReviewQueue(snapshot, suggestions.data ?? [], isFlagOn('moneyInvest')).filter(item =>
+  const items = enabled ? mergeReviewQueue(snapshot, suggestions.data ?? [], isFlagOn('moneyInvest'), now).filter(item =>
     !pendingKeys?.has(reviewVersionKey(item)) && !durableKeys.has(reviewVersionKey(item)) && !remembered?.has(reviewVersionKey(item))) : [];
   return { items, busy: !!pendingKeys || durable.length > 0, pending: enabled && snapshot.mode === 'live' && suggestions.isPending,
     error: suggestions.isError, retry: () => { void suggestions.refetch(); } };

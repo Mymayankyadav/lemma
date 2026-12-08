@@ -135,6 +135,41 @@ it('keeps the uncategorised entry after rejecting its stale suggestion', async (
   }
 });
 
+it('reveals the current suggestion when the open proposal reaches its deadline', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const snapshot = { ...buildMoneyPersona(), mode: 'live' as const, wishlist: [] };
+  const entry = Object.assign(uncategorisedEntry(snapshot), { entryNo: 26 });
+  snapshot.entries = [entry];
+  const proposal = { ...pendingProposal(snapshot, { items: [{ entryNo: 26, categoryKey: 'food' }] }),
+    kind: 'categorise', expiresAt: new Date(Date.now() + 2_000).toISOString() };
+  snapshot.proposals = [proposal];
+  const suggestion: MoneyReviewItem = { id: moneyId(5011), version: 1, refId: entry.id, kind: 'category_uncertain',
+    label: 'Current suggested category', detail: '', priority: 1, dueOn: null, status: 'open',
+    meta: { categoryId: snapshot.categories[0].id }, watermark: snapshot.watermark };
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(['money', authOwner(), 'review-deck'], [suggestion]);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider>
+      <MoneyPrivacyProvider blur={false}><MoneyReviewQueue snapshot={snapshot} initialId={proposal.id}/></MoneyPrivacyProvider>
+    </SnackbarProvider></MemoryRouter></QueryClientProvider>));
+    const approve = () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Approve');
+    expect(approve()?.disabled).toBe(false);
+    expect(host.textContent).not.toContain(suggestion.label);
+
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(approve()?.disabled).toBe(true);
+    expect(host.textContent).toContain(suggestion.label);
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    host.remove();
+  }
+});
+
 it('computes the safe-to-spend impact from the existing cash and reserve projections', () => {
   const snapshot = buildMoneyPersona();
   const expense = { ...pendingProposal(snapshot, { amountMinor: -6_000 }), kind: 'expense' };
