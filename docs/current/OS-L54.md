@@ -26,7 +26,7 @@ Built after OS-L53 in the same OS-F6 PR. All new Money presentation uses the exi
 
 Read the control v9 review and the v8 `money-spend`, `money-entry*`, `money-bills`, `money-budgets`, `money-decision`, `money-wishlist`, `money-shopping-list` and `money-kite-basket` families on `assets-v9`. The v9 fixes take precedence. The existing five legacy Money browser suites explicitly select `-v8Look`, leaving their assertions unchanged.
 
-Targeted Entries/privacy, Bills/Budgets, verdict and handoff unit tests pass. The bundle's consolidated test results, captures and fresh independent self-review are recorded in `docs/current/OS-F6.md` and the PR body when verification finishes.
+Targeted Entries/privacy, Bills/Budgets, verdict and handoff unit tests pass. The bundle's completed test results, 200 distinct Money captures and all three independent self-review rounds are recorded in `docs/current/OS-F6.md` and the PR body.
 
 ### Status
 

@@ -70,7 +70,7 @@
   border-color: var(--v8-control);
 }
 
-.money-review-editor > label {
+.money-review-editor > label:not(.v8-checkbox) {
   display: grid;
   gap: 4px;
   min-block-size: 48px;

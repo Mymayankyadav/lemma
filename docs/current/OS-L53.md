@@ -21,7 +21,7 @@ Built first in the OS-F6 bundle, on OS-L50 PR #2058 at `7cf9fe4b378663a96c7f4ac9
 
 Read the v9 Money review and the v8 `money-overview`, `money-review`, `money-log` and `money-spend` reference images on control's `assets-v9` branch. The v9 fixes take precedence over their prototype layouts. Approved Study/Today goldens are unchanged.
 
-`tests/e2e/os-f6-money.spec.ts` includes 390×844 and 1180×820, day and night, with `v8Look` on. It records each changed canonical Money screen plus the review, Log and forecast breakdown sheets (172 image outputs in the initial L53 matrix). Playwright test discovery succeeds. The standard Playwright Chromium download returned HTTP 403. A separate scratch-only Chromium 158 executable successfully runs the unchanged Playwright cases; no repository dependency was added. Redirect, Log Save/Undo, search opener, product-copy and initial phone capture cases pass locally. The full matrix is recorded with the final bundle verification.
+`tests/e2e/os-f6-money.spec.ts` includes 390×844 and 1180×820, day and night, with `v8Look` on. The three OS-F6 browser suites record each changed canonical Money screen plus review, Log, forecast breakdown and live categorisation sheets. The final bundle verification covers 200 distinct captures and 185 distinct browser cases. The standard Playwright Chromium download returned HTTP 403; a separate scratch-only Chromium 158 executable runs the suites successfully, without a repository dependency change. The final targeted run verifies the shared checkbox's square mark and 48 px target in the new editor.
 
 ### Status
 

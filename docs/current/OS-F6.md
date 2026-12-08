@@ -18,7 +18,7 @@ All product changes use `v8Look` (default off, enabled by Beta testing in OS-L50
 - OS-F5 #2053 / OS-L44: `9faa732889405e94c6f681b1eea217e16192b463` (no Money parser yet). Entries retains the existing text behavior with one tested optional parser adapter, as the spec directs.
 - OS-L48 #2056: `f5bae8e3bb9b1722b1653a4bd2f1411f62d8176a` (claim only). Check price has four documented insertion slots; no placeholder executable action was added.
 
-### Verification so far
+### Verification
 
 - `npm run contracts:gen`: passed; generated files unchanged.
 - `npm run typecheck`: passed.
@@ -27,7 +27,7 @@ All product changes use `v8Look` (default off, enabled by Beta testing in OS-L50
 - `node scripts/ci/lint.mjs`: **3,300 files passed**.
 - `PGLITE_MODULE=<scratch PGlite module> node tests/mcp/money-ledger.mjs`: passed, including full classification Undo restoration and edited replacement preservation of split notes/tags.
 - `PGLITE_MODULE=<scratch PGlite module> node tests/mcp/money-interactions.mjs`: passed, including the real proposal conflict guard, one-effect idempotency, and final approval failure retaining the pending replacement.
-- Chromium on the second correction head: **45 v8 cases and 134 flag-off cases passed**, including the responsive Money matrix (196 distinct captures). The final correction head adds account-deletion and offline reconnect/Undo browser regressions; its run is in progress.
+- Chromium: **185 distinct cases verified**, including **134 flag-off cases and 51 v8 cases**. The full eight-suite run passed 181 cases and found four overly strict label locators in the new live-editor captures; all four passed after switching to their accessible role/name. The final rebuilt application then passed all **10 affected review/editor/journal cases** after preserving the foundation checkbox layout. The browser evidence includes **200 distinct Money captures** at 390×844 and 1180×820, in day and night.
 - The standard Chromium download failed with HTTP 403. A separate scratch-only Chromium 158 executable runs Playwright successfully. No repository dependency or test assertion was changed to accommodate it. Synthetic native fixtures render Kite without sending a payment/order command.
 
 ### Independent self-review
@@ -40,10 +40,14 @@ Round 2: a new independent reviewer examined `f3521c5a04e8ad2143adec395d50cce6b6
 
 Round 3 (final): a third fresh reviewer examined `c5cbbc004a669e2903b7833dc1bbed2485b8f2c1` against the same main and reported ten blocking findings. Eight are corrected in full: permanent account deletion of the journal; full Split save/Undo annotations; offline Log Undo with no ledger side effect; the fallback Uncategorised choice; purchase-rule cash-impact explanation; actions for inferred recurring bills; Shopping list proof quantity mismatch; and Wishlist hard-cap rationale. The editable-categorisation portion of the ordinary-review-actions finding is also corrected. The two remaining API requirements are listed below. No fourth review was started.
 
+The final-round implementation is in `4a7206fee340f4c7c8610ceaf6301a90e9d73ae2`. Final browser validation also corrected the new capture selector and excluded the shared checkbox from the generic form-label grid rule. Its regression checks retain the square mark and a touch target of at least 48 px.
+
 The live journal now shares the existing Money outbox's owner deletion boundary and non-extractable encryption key. Account changes clear decoded state and timers. Offline Log captures only enter the automatic outbox after Undo expires. Split writes use the authoritative classification version and inverse; live categorisation edits preserve recorded/proposed notes and tags, check owner/version/watermark, and retain a replacement for fresh review if its source changes while it is created. Regression coverage is in `os-f6-entry-edit-preservation`, `os-f6-categorisation-proposal`, `os-f6-pending-changes`, `os-l53-review`, `os-l54-commitments`, `os-l54-verdicts` and `os-f6-live-journal`.
 
 ### Status
 
-Both members have been built in this one PR, and all three independent review rounds are complete. Final production/browser validation is in progress. **Exact open Done gaps / Notes for Control:** terminal decisions and bills are durably accepted locally, then written after their five-second Undo expiry. The current APIs have no inverse that can satisfy both an immediate server write and exact Undo. Source-pending bank facts also cannot be posted/discarded by the available commands, so Approve is disabled and Later does not claim rejection. These limitations require a Control decision or backend work outside the task scope; no unsupported command, hidden double debit or out-of-scope backend change is used. The stacked base remains unmerged at the latest check, so the PR has no `ready` label or Ready comment.
+Both members have been built in this one PR, all three independent review rounds are complete, and final production/browser validation has finished. **Exact open Done gaps / Notes for Control:** terminal decisions and bills are durably accepted locally, then written after their five-second Undo expiry. The current APIs have no inverse that can satisfy both an immediate server write and exact Undo. Source-pending bank facts also cannot be posted/discarded by the available commands, so Approve is disabled and Later does not claim rejection. These limitations require a Control decision or backend work outside the task scope; no unsupported command, hidden double debit or out-of-scope backend change is used. The stacked base remains unmerged at the latest check (OS-L50 head `440bbc7df4be5814133e3f58526cdc52b57ed70a`), so the PR has no `ready` label or Ready comment.
+
+Continuation after #2058 merges: fetch main, merge `origin/main` into this branch without rebase or force-push, resolve any conflicts, rerun the required checks, push, then post Ready in the Builder format. Both members and the three-round review history stay in this PR.
 
 Waiting for base: #2058
