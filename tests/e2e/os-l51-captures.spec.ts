@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test';
-import {expectNoPaperGrid, openV8Area} from './helpers/v8-foundation';
+import {expectNoPaperGrid, openV8Area, V8_FLAGS} from './helpers/v8-foundation';
 import {installOsL51AndroidBrowser} from './helpers/os-l51-android';
 
 const references = 'https://github.com/Mymayankyadav/lemma-control/blob/assets-v9/plan/v9/v8-reference/screens/';
@@ -28,12 +28,10 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
             {id: '7a47b28c-bb1a-4bcb-bf28-04d850d1fa0a', body: 'Plants for the north window\nTry a moth orchid near the window. Check the roots and leaves at the nursery.',
               attachments: [], status: 'open', outcome: null, resolvedAt: null, version: 1, createdAt: '2026-12-08T09:00:00Z'},
           ])));
-          await openV8Area(page, surface.name === 'more-notebook' ? '/more' : surface.route, mode);
+          const flags = 'disabled' in surface ? `${V8_FLAGS},-${surface.disabled}` : V8_FLAGS;
+          await openV8Area(page, surface.name === 'more-notebook' ? '/more' : surface.route, mode, flags);
           if ('disabled' in surface) {
-            const url = new URL(page.url());
-            url.searchParams.set('flags', url.searchParams.get('flags') + ',-' + surface.disabled);
-            url.hash = surface.route;
-            await page.goto(url.toString());
+            expect(new URL(page.url()).hash).toBe('#' + surface.route);
             await expect(page.getByText(surface.disabled === 'money' ? 'Money is turned off on this device.' : 'Reader is turned off on this device.', {exact: true})).toBeVisible();
             await expect(page.locator('html')).toHaveAttribute('data-v8', '');
           }
