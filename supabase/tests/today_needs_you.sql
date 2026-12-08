@@ -409,17 +409,28 @@ select pg_temp.today_assert(pg_temp.today_data()->'bills' = '[]'::jsonb,'Money h
 reset role;
 
 -- The sibling PR's table is independently deployed. Simulate its published
--- run state and Reader reference without creating a runtime dependency.
-create table public.life_research_runs (user_id uuid, run_id uuid, question text, state text, report jsonb, finished_at timestamptz);
-insert into public.life_research_runs
-select owner_id,gen_random_uuid(),name||' report','done',jsonb_build_object('reader_ref',book),now() from today_owners
-union all select owner_id,gen_random_uuid(),'Running report','running',jsonb_build_object('reader_ref',book),now() from today_owners
-union all select a.owner_id,gen_random_uuid(),'Foreign Reader report','done',jsonb_build_object('reader_ref',b.book),now()
-  from today_owners a cross join today_owners b where a.owner_id <> b.owner_id;
+-- run state and Reader reference only when absent. An installed relation may
+-- have its own required fields; this fixture must not change its schema or data.
+create temporary table today_research_fixture as
+select to_regclass('public.life_research_runs') is null as synthetic;
+grant select on today_research_fixture to authenticated;
+do $$begin
+  if (select synthetic from today_research_fixture) then
+    create table public.life_research_runs (user_id uuid, run_id uuid, question text, state text, report jsonb, finished_at timestamptz);
+    insert into public.life_research_runs
+    select owner_id,gen_random_uuid(),name||' report','done',jsonb_build_object('reader_ref',book),now() from today_owners
+    union all select owner_id,gen_random_uuid(),'Running report','running',jsonb_build_object('reader_ref',book),now() from today_owners
+    union all select a.owner_id,gen_random_uuid(),'Foreign Reader report','done',jsonb_build_object('reader_ref',b.book),now()
+      from today_owners a cross join today_owners b where a.owner_id <> b.owner_id;
+  end if;
+end$$;
 set local role authenticated;
-select pg_temp.today_assert(jsonb_array_length(pg_temp.today_data()->'research') = 1
-  and pg_temp.today_data()->'research' @> '[{"question":"Owner report"}]',
-  'only a finished owner run with an accessible Reader report appears');
+select pg_temp.today_assert(case when synthetic then
+    jsonb_array_length(pg_temp.today_data()->'research') = 1
+    and pg_temp.today_data()->'research' @> '[{"question":"Owner report"}]'
+  else pg_temp.today_data()->'research' = '[]'::jsonb end,
+  'only a finished owner run with an accessible Reader report appears; a new owner has no installed runs')
+from today_research_fixture;
 select set_config('request.headers','{"prefer":"lemma-today-needs-you=v8.reader"}',true);
 select pg_temp.today_assert(pg_temp.today_data()->'research' = '[]'::jsonb and pg_temp.today_data()#>>'{reading,title}' = 'Owner book',
   'Reader still projects a book when the Life sources are off');

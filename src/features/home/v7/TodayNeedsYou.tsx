@@ -74,6 +74,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
   const [handoff, setHandoff] = useState<{key: string; kind: 'approval' | 'drive'; deny?: boolean} | null>(null);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const pending = useRef(new Set<string>());
+  const handoffRequest = useRef(0);
   const all = buildTodayNeedsYou(home, {day, zone, now, hideLife, moneyEnabled: isFlagOn('money'), moneyLocked, amountsRevealed,
     readerEnabled, localReading: readerEnabled && !home.life?.needsYou?.reading ? cachedReading(client, authOwner()) : null});
   const rows = all.filter(row => !removed.has(row.key));
@@ -170,17 +171,18 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
 
   async function showPhoneHandoff(row: Extract<NeedsYouRow, {kind: 'approval' | 'drive'}>, deny = false) {
     if (pending.current.has(row.key)) return;
+    const request = ++handoffRequest.current;
     const current = todayActionScope();
     pending.current.add(row.key);
     try {
       if (row.kind === 'approval') await wakeTodayApproval(row.item);
       else await wakeTodayDrive(row.item);
-      if (current()) {
+      if (current() && request === handoffRequest.current) {
         setShowAll(false);
         setHandoff({key: row.key, kind: row.kind, deny});
       }
     } catch {
-      if (current()) {
+      if (current() && request === handoffRequest.current) {
         setShowAll(false);
         const item = row.kind === 'approval' ? 'approval' : 'Drive task';
         show({message: `Could not open that ${item}. Refresh Today and try again.`});

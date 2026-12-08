@@ -18,6 +18,8 @@ Needs you shows up to five rows, then **See all (N)**, ordered as approvals, run
 
 Mark paid and Undo use Money's versioned command and exact receipt. Demo payments use the shared Money ledger and preserve unrelated edits and receipts. Stop uses the existing global Life Stop and native wake. Calendar handoff opens a prefilled draft. Continue reading restores the owner's bookmark or carries the progress-only book's section and layer. Loading uses shared skeletons; an error retains cached Today beneath a slim Retry banner; first use has one next step.
 
+Overlapping phone wakes keep the most recently selected handoff and discard older success/error completions. Demo payment stages a complete reversible checkpoint before changing the shared ledger; once established, its complete state remains available in memory if storage fills, including subsequent edits and command receipts. The cold workspace-error path observes the existing owner-cleared Home cache and its timestamp without a new request, responds to late cache hydration, and removes the fallback on sign-out.
+
 The compatible `home_summary()` replacement in `20261222061900_today_needs_you.sql` adds its owner-only projection only when the existing Home/workspace request opts in. All old fields and values remain. The adapter nests private candidates under `life.needsYou`, so the existing study-cache redaction removes them from durable and tab-handoff snapshots. No new first-paint request is added.
 
 This continuation adds Watch's selected-session wake and a compatible approval-wake update. The native receiver treats `command_pending` as a polling wake and subsequently fetches and validates authoritative commands; the wake itself creates no command, grant, claim, or session change. Drive wakes carry the selected `session_id`, including when the running session has no queued commands. Approval wakes retain the selected command `id` and `version`, including for a still-valid claimed request. The selected item stays visible in the handoff; these wakes do not claim exact native routing. The original migration is unchanged.
@@ -29,21 +31,22 @@ This continuation adds Watch's selected-session wake and a compatible approval-w
 | Full-width 48 px bar, retained date/Settings, overlay/Search adapter | `V7Today.tsx`, `lemmaBar.ts`, `V7Shell.tsx`; `today-lemma-bar.test.ts` covers OS-F5 absent, off and on; `v8-today.spec.ts` checks width, height and Search focus return. |
 | Seven sources, urgency order, five rows and See all, actions and Undo | `todayNeedsYouModel.ts`, `TodayNeedsYou.tsx`, `todayNeedsYouActions.ts`; `today-needs-you.test.tsx` covers ordering, limits, expiry, every action, exact selected wake/Stop targets, queued Deny/Undo, claimed/raced phone handoff, failed actions, privacy and account boundaries. `today-demo-money.test.ts` verifies the shared ledger and receipt-bound Undo. |
 | Existing requests, compatible Home and owner-only projection | `today-needs-you.test.ts` exercises actual request builders, opt-in preferences, legacy summaries, both offline-cache paths and demo/account isolation. `today-needs-you.mjs` replays the migration history and compares old Home/exam/Money/workspace fields. `today_needs_you.sql` exercises owner/OAuth isolation, actual wake payloads/topics, Deny/Undo, claim orderings, native Stop and real Money history. |
-| Loading, cached Retry, first use, hidden Life | `today-v8-states.test.tsx` and the corresponding `v8-today.spec.ts` states; shared Skeleton and Banner components. |
+| Loading, cached Retry, first use, hidden Life | `today-v8-states.test.tsx`, `today-v8-cache.test.tsx` and the corresponding `v8-today.spec.ts` states; shared Skeleton and Banner components. The cache regression exercises the real Home hook, failed cold workspace fetch, preserved timestamp/content, successful Retry, late hydration and auth cache clearing with no standard Home request. |
 | Flag off unchanged; at most 3 requests and 1,500 DOM nodes | `v8-today.spec.ts` has four unchanged-budget cases covering both widths and both flag settings. Four legacy Today cases in `v7-screens.spec.ts` verify the frozen path. No protected threshold or test configuration changed. |
 | Day/night captures at 390x844 and 1180x820 | All 24 committed PNG candidates cover `today-after`, `today-connected`, `today-empty`, `today-loading`, `today-error`, and `life-today-hidden`. This continuation decoded them, compared all 12 phone candidates with the named `assets-v9` references, and inspected all 12 desktop candidates. |
 
 ### Tests run in this continuation
 
-- Focused action tests: 23 passed. The new selected Watch wake, Watch failure and explicit phone-approval copy regressions fail before the corresponding fixes.
+- Focused action tests: 25 passed. The new selected Watch wake, Watch failure, explicit phone-approval copy and out-of-order wake regressions fail before the corresponding fixes.
+- First-review regressions: 34 passed across the action, demo Money and real-hook cache suites. Seven added regression cases failed before the fixes and passed afterward, covering older wake success/error, initial storage failure, payment commit failure, later in-memory Undo, cold cached errors and late owner-cache hydration.
 - Focused state/adapter tests: 5 passed.
 - `TZ=UTC NODE_OPTIONS=--max-old-space-size=3072 npm run typecheck` — passed.
 - `TZ=UTC NODE_OPTIONS=--max-old-space-size=3072 npm run build` — passed, including TypeScript, Vite, PWA validation and asset lint.
 - `node scripts/ci/lint.mjs` and `git diff --check` — passed.
 - `TZ=UTC LEMMA_PERF=off npm run e2e -- --list tests/e2e/v8-today.spec.ts` — all 33 cases discovered.
-- Combined affected unit command below — **104 passed in 14 files**.
-- `node tests/mcp/sql/today-needs-you.mjs` and `node tests/mcp/sql/life-today.mjs` with CI's PGlite 0.5.13 — both passed. The claimed-command wake assertion failed without the follow-up migration and passed with it. The fixture also verifies exact session selection across two enrolled phones and idle Drive with no queued command.
-- Local scope/additive-migration checks — **51 paths in scope**, no protected-path changes, no non-additive migration operations and no new test skips.
+- Before the first review, the combined affected unit command passed **104 tests in 14 files**. The command below now includes the cache regressions and will be rerun after independent review.
+- `node tests/mcp/sql/today-needs-you.mjs` and `node tests/mcp/sql/life-today.mjs` with CI's PGlite 0.5.13 — both passed. The claimed-command wake assertion failed without the follow-up migration and passed with it. The fixture also verifies exact session selection across two enrolled phones and idle Drive with no queued command. The Today replay now runs with research absent and independently installed, including an extra required deployment field and a sentinel row; both pass, and the installed case failed with `42P07` before the fixture fix.
+- Local scope/additive-migration checks — **52 paths in scope**, no protected-path changes, no non-additive migration operations and no new test skips.
 
 The combined affected command is:
 
@@ -52,6 +55,7 @@ TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 \
   tests/unit/home/today-needs-you.test.tsx \
   tests/unit/home/today-demo-money.test.ts \
   tests/unit/home/today-v8-states.test.tsx \
+  tests/unit/home/today-v8-cache.test.tsx \
   tests/unit/home/today-lemma-bar.test.ts \
   tests/unit/data/today-needs-you.test.ts \
   tests/unit/home/life-workspace-boot.test.ts \
@@ -76,7 +80,7 @@ node tests/mcp/sql/life-today.mjs
 
 ### Self-review
 
-Fresh independent review of the whole diff against `main`, the current spec and `REVIEW.md` is in progress. The reviewer receives no builder findings. The result, fixes and final test results will be recorded before Ready.
+Round 1: a fresh subagent reviewed the entire diff against `main`, the current spec and `REVIEW.md`. It reported four blockers: stale phone-wake completions replacing a newer selection, demo payment without a reliable inverse after storage failure, loss of cached Home on the first workspace error, and a research fixture colliding with an installed relation. The builder fixed all four with failing-before/passing-after regressions. A new independent review and the final affected tests follow on the published fixes; reviewers receive no builder finding list.
 
 ### Notes for Control
 

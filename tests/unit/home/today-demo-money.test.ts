@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, expect, it} from 'vitest';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {getDemoMoneyApi, getMoneyApi, makeMoneyCommand, todayCardFromSnapshot} from '../../../src/data/money';
 import {createDemoMoneyApi} from '../../../src/data/money/demo';
 import {demoTodayNeedsYou} from '../../../src/data/demo/todayNeedsYou';
@@ -10,7 +10,7 @@ beforeEach(() => {
   getDemoMoneyApi();
   window.history.replaceState({}, '', '/?demo=1');
 });
-afterEach(() => {sessionStorage.clear(); window.history.replaceState({}, '', '/');});
+afterEach(() => {vi.restoreAllMocks(); sessionStorage.clear(); window.history.replaceState({}, '', '/');});
 
 async function currentBill() {
   const snapshot = await getMoneyApi().snapshot();
@@ -66,4 +66,39 @@ it('does not apply an old demo Undo after the profile changes', async () => {
   await expect(undo()).rejects.toThrow('changed');
   expect((await api.snapshot()).obligations.find(row => row.id === bill.id)?.status).toBe('paid');
   expect((await getMoneyApi().snapshot()).obligations.find(row => row.id === bill.id)?.status).toBe('scheduled');
+});
+
+it('refuses Mark paid before changing the ledger when its reversible checkpoint cannot be saved', async () => {
+  const api = getMoneyApi(), bill = await currentBill(), before = await api.snapshot();
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {throw new DOMException('Quota exceeded', 'QuotaExceededError');});
+  await expect(markTodayBillPaid(bill)).rejects.toThrow();
+  expect(await api.snapshot()).toEqual(before);
+});
+
+it('does not change the ledger if storage fills while the first payment is being committed', async () => {
+  const api = getMoneyApi(), bill = await currentBill(), before = await api.snapshot();
+  const setItem = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key, value) {
+    if (key === 'lemma.money-demo.v1:default' && JSON.parse(value).state?.obligations.some((row: {id: string; status: string}) =>
+      row.id === bill.id && row.status === 'paid')) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    setItem.call(this, key, value);
+  });
+  await expect(markTodayBillPaid(bill)).rejects.toThrow();
+  expect(await api.snapshot()).toEqual(before);
+});
+
+it('keeps Undo and other Money receipts in memory if storage becomes unavailable after payment', async () => {
+  const api = getMoneyApi(), bill = await currentBill();
+  const undo = await markTodayBillPaid(bill);
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {throw new DOMException('Quota exceeded', 'QuotaExceededError');});
+  const other = (await api.snapshot()).obligations.find(row => row.id !== bill.id)!;
+  const edit = makeMoneyCommand('money_obligations', 'update', {label: 'Keep this edit'}, other.id, other.version);
+  const receipt = await api.command(edit);
+  await undo();
+  const restored = await api.snapshot();
+  expect(restored.obligations.find(row => row.id === bill.id)).toMatchObject({status: 'scheduled', version: bill.version + 2});
+  expect(restored.obligations.find(row => row.id === other.id)?.label).toBe('Keep this edit');
+  expect(await api.command(edit)).toEqual(receipt);
+  await undo();
+  expect(await api.snapshot()).toEqual(restored);
 });

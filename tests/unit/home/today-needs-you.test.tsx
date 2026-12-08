@@ -297,6 +297,19 @@ describe('Today Needs you', () => {
     expect(fake.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, false])('keeps the latest phone handoff when an earlier wake finishes with %s', async accepted => {
+    let finishFirst!: (result: {data: boolean; error: null}) => void;
+    fake.rpc.mockImplementationOnce(() => new Promise(resolve => {finishFirst = resolve;}));
+    await mount();
+    await click('Open', preview()!.querySelector('[data-needs-kind="approval"]')!);
+    await click('Watch', preview()!.querySelector('[data-needs-kind="drive"]')!);
+    expect(host.querySelector('dialog[open] strong')?.textContent).toBe(drive.task);
+    await act(async () => finishFirst({data: accepted, error: null}));
+    expect(host.querySelector('dialog[open] strong')?.textContent).toBe(drive.task);
+    expect(host.textContent).not.toContain('Could not open that approval');
+    expect(fake.refresh).not.toHaveBeenCalled();
+  });
+
   it('marks paid through the versioned Money command and undoes against its receipt', async () => {
     await mount();
     await click('See all (7)');

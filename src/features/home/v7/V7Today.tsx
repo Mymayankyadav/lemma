@@ -6,14 +6,16 @@ import {Disclosure} from '../../../ui/v7/Disclosure';
 import {formatClock,formatShortDate} from '../../../lib/format';
 import {NextStep,TodayFirstRun,TodayUpNext} from './NextStep';
 import {retryLazy,retryNamed} from '../../../app/lazyModule';
-import {Suspense,useEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
+import {Suspense,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties} from 'react';
 import {haptic} from '../../../ui/v7/haptics';
 import {Link,useNavigate,useSearchParams} from 'react-router';
 import {Check,ChevronRight,CircleAlert,Inbox,ListChecks,Pause,Play,Settings} from 'lucide-react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {readWeekdayMinutes,weekdayOwner} from '../../../data/study-weekdays';
-import {useQuery} from '@tanstack/react-query';
+import {notifyManager,useQuery,useQueryClient} from '@tanstack/react-query';
 import {useHome,useSettings} from '../../../data/hooks';
+import {authOwner,authSignedOut} from '../../../data/authBoundary';
+import type {HomeSummary} from '../../../data/types';
 import {getMode} from '../../../data/mode';
 import {getStudyApi} from '../../../data/study';
 import {getTaskApi,type TaskRecord} from '../../../data/tasks';
@@ -59,6 +61,17 @@ function SubjectChip({subject,name}:{subject:Subject;name:string}){
  return <span className={'v7-tag '+subjectClass(subject)}><SubjectMark subject={subject}/><span>{name}</span></span>;
 }
 
+/** The workspace observer drops placeholder data on a cold error. Observe the
+ * existing owner-cleared Home cache without issuing another Home request. */
+function useCachedHome(enabled:boolean){
+ const client=useQueryClient();
+ const subscribe=useCallback((changed:()=>void)=>enabled?client.getQueryCache().subscribe(notifyManager.batchCalls(event=>{
+  if(event.query.queryKey.length===1&&event.query.queryKey[0]==='home')changed();
+ })):()=>{},[client,enabled]);
+ const snapshot=useCallback(()=>enabled?client.getQueryState<HomeSummary>(['home']):undefined,[client,enabled]);
+ return useSyncExternalStore(subscribe,snapshot,snapshot);
+}
+
 function TodayAppBar({date,pending,firstRun}:{date:string;pending:number;firstRun:boolean}){
  const update=useDevicePrefValue<number|null>('updateAvailable',null);
  return <div className="v8-today-header">
@@ -76,12 +89,14 @@ function TodayAppBar({date,pending,firstRun}:{date:string;pending:number;firstRu
 
 /** PLAN §6.2: Today decides what to do now, in one glance. */
 export default function V7Today(){
- const home=useHome(),settings=useSettings(),navigate=useNavigate(),notify=useToast();
+ const workspaceHome=useHome(),settings=useSettings(),navigate=useNavigate(),notify=useToast();
  const readingIntent=useReadingIntent();
  const online=useOnline(),canLoad=online||getMode()==='demo';
  const desktop=useMinWidth(1100),beta=useSurfaceBeta(),v8=isFlagOn('v8Look');
  const lifeEnabled=isFlagOn('life'),hideLife=useHideLifeOnToday();
- const compactToday=lifeEnabled&&getMode()!=='demo'&&home.data?.todayWorkspace!==null;
+ const compactToday=lifeEnabled&&getMode()!=='demo'&&workspaceHome.data?.todayWorkspace!==null;
+ const cachedHome=useCachedHome(v8&&compactToday&&workspaceHome.isError&&!workspaceHome.data&&!authSignedOut()&&!!authOwner());
+ const home=cachedHome?.data?{...workspaceHome,data:cachedHome.data,dataUpdatedAt:cachedHome.dataUpdatedAt}:workspaceHome;
  const workspace=home.data?.todayWorkspace;
  const money=isFlagOn('money')?home.data?.money:undefined;
  const {entry,remember}=useActiveFocus(compactToday);

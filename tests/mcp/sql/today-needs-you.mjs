@@ -4,6 +4,7 @@ import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-sche
 import {authJwt} from './fixtures/auth-jwt.mjs';
 
 const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
+async function run(researchInstalled) {
 const db = new PGlite();
 const todayMigrations = ['20261222061900_today_needs_you.sql', '20261222061901_today_needs_you_phone_wake.sql'];
 const migrations = new URL('../../../supabase/migrations/', import.meta.url);
@@ -71,6 +72,22 @@ try {
     assert.deepEqual(needsYou.approvals, []);
     assert.equal(needsYou.reading, null);
   }
+  if (researchInstalled && !(await q("select to_regclass('public.life_research_runs') as relation")).relation) {
+    // Model an independently deployed relation with its own required fields.
+    // The shared SQL fixture must neither recreate it nor insert incomplete rows.
+    await db.exec(`create table public.life_research_runs (
+      user_id uuid,run_id uuid,question text,state text,report jsonb,finished_at timestamptz,
+      required_marker text not null
+    )`);
+    await db.query(`insert into public.life_research_runs values ($1,gen_random_uuid(),
+      'Installed fixture must survive','done','{}',now(),'Keep this deployment field')`, [owner]);
+  }
+  const researchRows = () => db.query('select to_jsonb(r) as row from public.life_research_runs r order by to_jsonb(r)::text');
+  const installedBefore = researchInstalled ? (await researchRows()).rows : null;
   await db.exec(await readFile(new URL('../../../supabase/tests/today_needs_you.sql', import.meta.url), 'utf8'));
-  console.log('PASS Today preserves old summary fields and projects owner-scoped v8 work with reversible actions.');
+  if (researchInstalled) assert.deepEqual((await researchRows()).rows, installedBefore, 'the fixture leaves an installed research relation intact');
+  console.log(`PASS Today preserves old summary fields and owner-scoped reversible actions (research ${researchInstalled ? 'installed' : 'optional'}).`);
 } finally { await db.close(); }
+}
+await run(false);
+await run(true);
