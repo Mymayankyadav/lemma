@@ -1,13 +1,14 @@
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {act, createRef} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
-import {createMemoryRouter, RouterProvider} from 'react-router';
+import {createHashRouter, createMemoryRouter, Link, RouterProvider} from 'react-router';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import AppShell from '../../../src/app/AppShell';
 import {setSurfaceBeta} from '../../../src/app/surfaceBeta';
 import V8Kit from '../../../src/features/kit/V8Kit';
 import {Dock, ScrollTabEdges} from '../../../src/ui/v7/Dock';
 import {SnackbarProvider, UniversalBarProvider} from '../../../src/ui/v8';
+import {bootV8Appearance,syncV8Appearance} from '../../../src/styles/v8Appearance';
 
 vi.mock('../../../src/data/hooks', () => {
   const home = {data: {projects: [], due: 0, pendingProposals: 0}};
@@ -88,6 +89,39 @@ it('adds v8 chrome only while the flag is on without changing destinations', asy
 function rect(left: number, width: number): DOMRect {
   return {left, right: left + width, top: 0, bottom: 48, x: left, y: 0, width, height: 48, toJSON: () => ({left, width})};
 }
+
+it('keeps the document appearance when navigating from Settings to the sibling Pad route',async()=>{
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look#/settings');
+  const router=createHashRouter([
+    {element:<AppShell/>,children:[{path:'/settings',element:<main id="main-content"><Link to="/pad">Open saved notes</Link></main>}]},
+    {path:'/pad',element:<main id="main-content" className="local-pad-page"><textarea className="local-pad-paper" aria-label="Notes"/></main>},
+  ]);
+  try{
+    await act(async()=>root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+    await act(async()=>vi.dynamicImportSettled());
+    expect(document.documentElement.dataset.v8Ground).toBe('bindery-press');
+    await act(async()=>host.querySelector<HTMLAnchorElement>('a[href="#/pad"]')!.click());
+    expect(router.state.location.pathname).toBe('/pad');
+    expect(host.querySelector('.local-pad-paper')).not.toBeNull();
+    expect(document.documentElement.hasAttribute('data-v8')).toBe(true);
+    expect(document.documentElement.dataset.v8Ground).toBe('spline-bed');
+    expect(document.documentElement.dataset.v7Paper).toBe('plain');
+  }finally{router.dispose();}
+});
+
+it('initializes a cold Pad entry and removes the document appearance when the flag is off',()=>{
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look#/pad/checkpoint');
+  localStorage.setItem('lemma.v7.paper','graph');
+  bootV8Appearance();
+  expect(document.documentElement.hasAttribute('data-v8')).toBe(true);
+  expect(document.documentElement.dataset.v8Ground).toBe('spline-bed');
+  expect(document.documentElement.dataset.v7Paper).toBe('plain');
+  history.replaceState({},'','/?demo=1&flags=v7Shell,-v8Look#/pad/checkpoint');
+  syncV8Appearance();
+  expect(document.documentElement.hasAttribute('data-v8')).toBe(false);
+  expect(document.documentElement.dataset.v8Ground).toBeUndefined();
+  expect(document.documentElement.dataset.v7Paper).toBe('graph');
+});
 
 it('keeps the selected tab visible and scrolls in both directions and on keyboard focus', async () => {
   const nav = createRef<HTMLElement>();
