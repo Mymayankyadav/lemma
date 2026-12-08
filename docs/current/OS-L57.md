@@ -1,6 +1,6 @@
 ## OS-L57 — Life and mail actions
 
-Task: OS-L57 · Agent: codex-C-OS-L57-1
+Task: OS-L57 · Agent: codex-C-OS-L57-3
 
 PR #2064 was implemented by `chat-739281#q8mz` on the OS-L50 stack. The
 builders merged `main` after OS-L50 #2058 landed at `6af24b095c8f` and
@@ -256,6 +256,9 @@ The final continuation review verified the bounded wake retry, the journal and
 cached export guards, and compatibility for the three replaced export helpers.
 The regressions reproduced the missing retry and the journal access gap before
 the fixes. The follow-up reviewer found no blocking findings.
+The third `codex-C-OS-L57-3` whole-diff review found no blockers on `2ee979d2`.
+The integrated follow-up adds the transient read retry, cached export
+authorization and focus-refresh regression.
 
 ## Post-merge verification
 
@@ -282,6 +285,26 @@ The previous builder recorded these results before the final continuation fixes.
   fixes and the final review changes, the same 27 focused files passed all
   813 tests, including the wake retry and legacy brief. Full-migration Snooze
   and Today SQL suites passed with the new journal and cached export assertions.
+
+### C-OS-L57-3 verification
+
+- The full unit run during branch reconciliation passed 6,630 tests and
+  skipped the conditional compiler test. The legacy brief mock and chart test
+  failed during that run. Both passed after the corresponding test and source
+  changes were integrated. The 27 affected files passed 814 tests on
+  `369c7147`. Five files covering the latest changes passed 78 tests on
+  `d7443ef1`, including all six Snooze clock cases and both earlier failures.
+- Chromium passed 162 Life checks, including 132 responsive captures. The
+  production build rerun passed all 16 Life interactions and eight refreshed
+  Progress and Weekly captures. The existing flag-off golden suite passed all
+  16 captures. The latest production build passed timed Snooze, loading and
+  offline cases. All five flag-off iPad Today audit cases passed on the serial
+  and isolated reruns.
+- The Life Snooze and Today SQL suites and the existing receipt export suite
+  passed against the full migration history with PGlite. The Life data suite
+  passed against disposable PostgreSQL 17.
+- Typecheck, lint, generated contracts, kit and token checks, the browser
+  build, PWA verification, brand asset lint and `git diff --check` passed.
 
 ## Completion
 
