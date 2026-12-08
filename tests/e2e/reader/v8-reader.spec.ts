@@ -67,7 +67,8 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await revealControls(page);
       await expect(page.getByRole('radio', {name: 'Explained', exact: true})).toBeChecked();
       await capture(page, testInfo, 'reader-explained', layout.name, mode);
-      await page.getByRole('radio', {name: 'Original', exact: true}).check();
+      await page.getByRole('radiogroup', {name: 'Reading layer'}).getByText('Original', {exact: true}).click();
+      await expect(page.getByRole('radio', {name: 'Original', exact: true})).toBeChecked();
       await expect(page.getByRole('heading', {name: 'The winding number', exact: true})).toBeVisible();
 
       const popup = page.waitForEvent('popup');
@@ -144,7 +145,8 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await page.getByRole('button', {name: 'Display', exact: true}).click();
       const display = page.getByRole('dialog', {name: 'Display', exact: true});
       await display.getByRole('button', {name: 'Larger text'}).click();
-      await display.getByRole('radio', {name: 'Sans', exact: true}).check();
+      await display.getByRole('radiogroup', {name: 'Font'}).getByText('Sans', {exact: true}).click();
+      await expect(display.getByRole('radio', {name: 'Sans', exact: true})).toBeChecked();
       await expect(display.locator('output')).toHaveText('19 px');
       await capture(page, testInfo, 'reader-display', layout.name, mode);
       await display.getByRole('button', {name: 'Done', exact: true}).click();
