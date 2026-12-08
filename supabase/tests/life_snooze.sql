@@ -1002,6 +1002,68 @@ select life_test.ok(not exists(select 1 from public.life_today_delivery_pins whe
   ('57140000-0000-4000-8000-000000000002','57140000-0000-4000-8000-000000000003')),
   'source deletion cascades to both selection kinds');
 
+-- Gmail saves each update under its own message key, even for one shipment.
+begin;
+insert into public.life_sources(user_id,id,kind,label,enabled) values
+  (life_test.id('owner'),'57150000-0000-4000-8000-000000000001','gmail','Separate owner mailbox',true),
+  (life_test.id('other'),'57050000-0000-4000-8000-000000000001','gmail','Other Gmail',true);
+insert into public.life_activity_items(user_id,id,source_id,dedupe_key,kind,title,summary,occurred_at,expires_at) values
+  (life_test.id('owner'),'57150000-0000-4000-8000-000000000002','57050000-0000-4000-8000-000000000001',
+    'gmail:notebook-shipped','mail','Notebook parcel','Your parcel has shipped. Tracking reference: NBOOK-482163.',
+    now()-interval '2 days',now()+interval '14 days');
+insert into public.life_mail_messages(user_id,id,source_id,message_key,dedupe_key,subject,snippet,received_at,expires_at) values
+  (life_test.id('owner'),'57150000-0000-4000-8000-000000000003','57050000-0000-4000-8000-000000000001',
+    'gmail:notebook-shipped','gmail:notebook-shipped','Notebook parcel','Your parcel has shipped. Tracking reference: NBOOK-482163.',
+    now()-interval '2 days',now()+interval '14 days');
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(public.life_set_today_delivery_pin('mail','57150000-0000-4000-8000-000000000003',true),
+  'an indexed Gmail dispatch can be followed');
+select life_test.ok(public.life_workspace_home(false,false) #>> '{life,followed_delivery,id}' = '57150000-0000-4000-8000-000000000002',
+  'Today follows the original indexed shipment');
+
+reset role;
+insert into public.life_mail_messages(user_id,source_id,message_key,dedupe_key,subject,snippet,received_at,expires_at) values
+  (life_test.id('owner'),'57050000-0000-4000-8000-000000000001','gmail:notebook-unrelated','gmail:notebook-unrelated',
+    'Notebook parcel delivered','Tracking number: NBOOK-492163.',now()-interval '1 day',now()+interval '14 days'),
+  (life_test.id('owner'),'57050000-0000-4000-8000-000000000001','gmail:notebook-old','gmail:notebook-old',
+    'Notebook parcel delivered','Tracking number: NBOOK-482163.',now()-interval '3 days',now()+interval '14 days'),
+  (life_test.id('owner'),'57050000-0000-4000-8000-000000000001','gmail:notebook-expected','gmail:notebook-expected',
+    'Notebook parcel status','Your parcel will be delivered by Friday. Tracking number: NBOOK-482163.',
+    now()-interval '1 day',now()+interval '14 days'),
+  (life_test.id('owner'),'57150000-0000-4000-8000-000000000001','gmail:notebook-other-mailbox','gmail:notebook-other-mailbox',
+    'Notebook parcel delivered','Tracking number: NBOOK-482163.',now()-interval '1 day',now()+interval '14 days'),
+  (life_test.id('other'),'57050000-0000-4000-8000-000000000001','gmail:notebook-delivered','gmail:notebook-delivered',
+    'Notebook parcel delivered','Tracking number: NBOOK-482163.',now()-interval '1 day',now()+interval '14 days');
+set local role authenticated;
+select life_test.ok(public.life_today_delivery_pin('mail','57150000-0000-4000-8000-000000000003') is true
+  and public.life_workspace_home(false,false) #>> '{life,followed_delivery,id}' = '57150000-0000-4000-8000-000000000002',
+  'an unrelated, earlier, in-transit or other-mailbox update leaves the followed shipment active');
+
+reset role;
+insert into public.life_mail_messages(user_id,source_id,message_key,dedupe_key,subject,snippet,received_at,expires_at) values
+  (life_test.id('owner'),'57050000-0000-4000-8000-000000000001','gmail:notebook-delivered','gmail:notebook-delivered',
+    'Notebook parcel delivered','Tracking number: nbook-482163.',now()-interval '12 hours',now()+interval '14 days');
+set local role authenticated;
+select life_test.ok(public.life_today_delivery_pin('mail','57150000-0000-4000-8000-000000000003') is null
+  and public.life_workspace_home(false,false) #>> '{life,followed_delivery,id}' is null
+  and public.life_workspace_home(false,false) #>> '{life,rows,0,title}' = 'Newer ordinary delivery',
+  'a separate confirmed Gmail delivery for the same tracking reference ends the follow');
+select life_test.denies($q$select public.life_set_today_delivery_pin('mail','57150000-0000-4000-8000-000000000003',true)$q$,'22023');
+rollback;
+
+select life_test.ok(
+  lemma_life.delivery_tracking_reference('Tracking number is 482163',null) = '482163'
+  and lemma_life.delivery_tracking_reference(null,rpad('Tracking reference: NBOOK-482163. ',200,'x')) = 'nbook-482163',
+  'complete tracking references survive ordinary sentence and field boundaries');
+select life_test.ok(
+  lemma_life.delivery_tracking_reference('Tracking reference: NBOOK-482 [phone or account number].',null) is null
+  and lemma_life.delivery_tracking_reference('Tracking reference: NBOOK-482.163',null) is null
+  and lemma_life.delivery_tracking_reference(null,lpad(' Tracking reference: NBOOK-482',200,'x')) is null
+  and lemma_life.delivery_tracking_reference(
+    'Tracking number: NBOOK-482163. Tracking ID: OTHER-482163.',null) is null,
+  'partial, masked and ambiguous tracking references cannot clear a delivery follow');
+
 -- An account purge with an active sync lease is cleanup, never rotation. It
 -- must erase triage without recreating private journal entries during the sweep.
 begin;

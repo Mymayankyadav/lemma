@@ -988,6 +988,27 @@ returns boolean language sql immutable set search_path = '' as $$
 $$;
 revoke all on function lemma_life.delivery_complete(text,text) from public,anon,authenticated,service_role;
 
+-- Gmail keys identify messages. Compare an intact, explicitly labelled
+-- tracking reference when the later message has a different key.
+create function lemma_life.delivery_tracking_reference(p_subject text,p_snippet text)
+returns text language sql immutable set search_path = '' as $$
+  with references_found as (
+    select pg_catalog.lower(match.parts[1] collate pg_catalog."C") as reference
+    from (values (p_subject,240),(p_snippet,200)) as field(value,max_length)
+    cross join lateral pg_catalog.regexp_matches(field.value,
+      '\mtracking(?:[[:blank:]]+(?:number|no\.?|id|code|reference|ref\.?))?'
+        || '(?:[[:blank:]]*[:=#][[:blank:]]*|[[:blank:]]+is[[:blank:]]+|[[:blank:]]+)'
+        || '([a-z0-9][a-z0-9-]{3,38}[a-z0-9])(?![.:]?[[:space:]]*\[)($|[[:space:],;!?()]|[.:](?![a-z0-9]))',
+      'gi') as match(parts)
+    where match.parts[1] ~ '[0-9]'
+      and (match.parts[1] ~ '[a-zA-Z]' or match.parts[1] ~ '^[0-9]{6,}$')
+      -- At the field limit an explicit delimiter proves the token survived.
+      and (match.parts[2] <> '' or char_length(field.value) < field.max_length)
+  )
+  select case when min(reference) = max(reference) then min(reference) end from references_found
+$$;
+revoke all on function lemma_life.delivery_tracking_reference(text,text) from public,anon,authenticated,service_role;
+
 -- Explicit owner predicates also fence calls from definer functions. The
 -- pending Snooze/Done state applies to the selected row, as it does in Life.
 create function lemma_life.today_delivery_candidate(p_owner uuid,p_kind text,p_id uuid)
@@ -1009,6 +1030,16 @@ language sql stable set search_path = '' as $$
       and lemma_life.classify_triage_mail(a.kind,m.subject,m.snippet) in ('delivery','order')
       and not lemma_life.delivery_complete(m.subject,m.snippet)
       and not lemma_life.delivery_complete(a.title,a.summary)
+      and not exists (
+        select 1 from public.life_mail_messages confirmation
+        where (confirmation.user_id,confirmation.source_id) = (m.user_id,m.source_id)
+          and m.message_key like 'gmail:%' and confirmation.message_key like 'gmail:%'
+          and confirmation.received_at > m.received_at
+          and confirmation.expires_at > statement_timestamp()
+          and lemma_life.delivery_tracking_reference(confirmation.subject,confirmation.snippet)
+            = lemma_life.delivery_tracking_reference(m.subject,m.snippet)
+          and lemma_life.delivery_complete(confirmation.subject,confirmation.snippet)
+      )
   ) item
   where not exists (select 1 from public.life_row_actions r
     where (r.user_id,r.target_kind,r.target_id) = (p_owner,p_kind,p_id)

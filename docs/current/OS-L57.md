@@ -1,6 +1,6 @@
 ## OS-L57 — Life and mail actions
 
-Task: OS-L57 · Agent: codex-C-OS-L57-8
+Task: OS-L57 · Agent: codex-C-OS-L57-9
 
 PR #2064 was implemented by `chat-739281#q8mz` on the OS-L50 stack. The
 builders merged `main` after OS-L50 #2058 landed at `6af24b095c8f` and
@@ -142,7 +142,7 @@ retains its unfiltered destinations and offline search identifies its loaded sub
 | Prefilled task/calendar save with Undo | Deadline, normal Gmail delivery and seminar parser tests; actual Task/Calendar creation; `life-actions.test.ts` exercises the live adapter's creation guard with a later edit; `life-calendar-details.test.ts` checks edited metadata, remount, rescheduling, deletion and Undo; mounted reader regression; phone Sheet/save cases |
 | Lost acknowledgement recovery | `life-write-recovery.test.tsx` commits and drops the response, hides the row, remounts Life, retries the same operation ID and undoes exactly once; covers Mail, saved Memory, owner switching, malformed responses and past Snooze replay; browser recovery case |
 | Mail search and delivery classification | `life-actions.test.ts` uses the real Gmail indexer, literal wildcard search and pagination ordering; mounted Mail search case and SQL delivery/bounce/search projections |
-| Follow a delivery on v8 Today | `life-today-delivery.spec.ts` exercises the live Mail switch, the Today workspace request and the next refresh after delivery. `life-today-preference.test.tsx` covers cache isolation and cancellation. SQL covers eligible selection, completion and owner access. |
+| Follow a delivery on v8 Today | `life-today-delivery.spec.ts` exercises the live Mail switch, the Today workspace request and the next refresh after delivery. `life-today-preference.test.tsx` covers cache isolation and cancellation. SQL covers eligible selection, owner access, and separate Gmail confirmations for the same and different tracking references. |
 | Goal charts and next-week planning | `life-study-goal.test.tsx` tests differing report/goal windows, pagination, travel time zones, DST pace and tied/zero/missing extrema; mounted weekly 0% and Tuesday-next-week route regression |
 | Unified landing and inline actions | `/life/activity` redirect and Reconnect/Review controls in `Page.tsx`/`LifeSources.tsx`; activity browser case and both route captures |
 | Workspace links and real host disclosure | `tests/unit/v7/workspace-browser-links.test.tsx` mounts the actual shell handler, tests confirmed/cancelled links and fallback behavior; web collection browser case checks the real anchor and canonical host |
@@ -416,9 +416,51 @@ Typecheck, lint, generated contracts, kit, the static style gate, the app build,
 PWA verification and asset lint passed. A fresh independent whole-diff review
 found no blocking finding.
 
+## C-OS-L57-9 separate Gmail delivery confirmations
+
+A later Gmail confirmation can end a Today follow when the dispatch and
+confirmation share one complete tracking reference in the existing redacted
+mail index. The match uses the same owner and Gmail source, distinct original
+message keys, and the existing delivery-completion check. The lookup uses the
+existing Today workspace request.
+
+`supabase/tests/life_snooze.sql` reproduced the failure on `2a02b6a`. The
+regression sends an unrelated confirmation and checks that the dispatch
+remains followed, then sends the matching confirmation with a different Gmail
+message key and checks that the follow ends. Older, in-transit, foreign-owner
+and other-mailbox controls preserve the original follow. The parser tests cover
+case, a complete reference in a capped field, and partial, masked and ambiguous
+tokens. The existing Gmail indexer retains the synthetic references used by
+the main regression.
+
+The full Life Snooze and Today migration suites passed on PGlite 0.5.13. The
+same Snooze migration and fixture replay passed on disposable PostgreSQL 17.12.
+All 965 affected unit tests passed. Chromium passed 11 Today and delivery
+checks, plus eight Mail and Today delivery captures across 390×844 and
+1180×820 in both themes. Typecheck, lint, generated contracts, kit and static
+style checks passed.
+
+## Known gaps (Harden)
+
+- A masked or grouped tracking reference can leave a follow active after a
+  separate Gmail confirmation. Follow a dispatch with `Tracking number:
+  123456789012`, then sync a later message confirming that delivery with the
+  same number. The index replaces both numbers with its account-number marker.
+  With `482-163` in both messages, the index retains the grouped digits and the
+  matcher leaves the follow active. Done, Off and expiry still end the follow.
+- Whitespace-grouped alphanumeric codes can share a parsed prefix. Follow a
+  Gmail dispatch with `Tracking number: NBOOK-482 163.` and then sync a later
+  confirmation for a different parcel with `Tracking number: NBOOK-482 164.`
+  in the same mailbox. Both parse as `nbook-482`, so Today hides the followed
+  dispatch while its selection stays stored.
+- A confirmation with the subject `Notebook parcel delivered via courier` and
+  only the matching tracking reference in its snippet leaves the follow active.
+  The existing completion heuristic recognizes the simpler `Notebook parcel
+  delivered.` fixture.
+
 ## Completion
 
-Nothing left for OS-L57.
+Nothing left for OS-L57's blocking rework.
 
 Life opens links through the workspace handler. OS-L48 #2056 owns the
 `miniBrowser` flag and the mini-browser surface. The handler uses its existing
