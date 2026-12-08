@@ -51,7 +51,9 @@ export async function saveLifeAction(
     verify();
     return {undo: async () => {
       verify();
-      await api.deleteTask(record.id, record.version);
+      // Tasks start at version 1. The live adapter reads the record after the
+      // command, so record.version can already include another device's edit.
+      await api.deleteTask(record.id, 1);
       verify();
     }};
   }

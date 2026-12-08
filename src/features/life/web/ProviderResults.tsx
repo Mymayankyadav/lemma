@@ -10,7 +10,7 @@ import {Button} from '../../../ui/v7/components';
 import {Banner, ListRow, Sheet, Skeleton, useUndo} from '../../../ui/v8';
 import {applyLifeRowAction} from '../../../data/life/rowActions';
 import {demoWebResults, visibleDemoWebResults, type WebResult} from '../../../data/life/webResults';
-import {refreshLifeFeeds} from '../LifeQueries';
+import {refreshLifeFeeds, waitForLifeSnoozeCheck} from '../LifeQueries';
 import {useLifeStoredUndo} from '../storedUndo';
 import {LifeWorkspaceLink} from '../links';
 import {LifeEmpty} from '../LifeStates';
@@ -77,10 +77,12 @@ export function ProviderResults({offline = false, term = '', onClear, collection
 
 function useResults(v8: boolean) {
   const demo = getMode() === 'demo';
+  const client = useQueryClient();
   const query = useQuery({
     queryKey: ['life-web-results', demo, v8],
     queryFn: async () => {
       if (demo) return v8 ? getDemoProfile() === 'first-use' ? [] : visibleDemoWebResults() : [...demoWebResults];
+      if (v8) await waitForLifeSnoozeCheck(client, demo);
       let request = liveClient().from(v8 ? 'life_activity_triage_v' : 'life_activity_index_v')
         .select(v8 ? 'id,title,summary,external_url,source_kind,source_label,occurred_at' : 'id,title,summary,external_url,source_kind,source_label')
         .eq('kind', 'web');

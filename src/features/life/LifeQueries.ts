@@ -12,19 +12,39 @@ const mailKey = (demo: boolean) => ['life-v8-mail', demo] as const;
 const activityKey = (demo: boolean) => ['life-v8-activity', demo] as const;
 const detailKey = (demo: boolean) => ['life-v8-mail-message', demo] as const;
 const snoozeKey = (demo: boolean) => ['life-v8-next-snooze', demo] as const;
+const snoozeQuery = (demo: boolean) => ({queryKey: snoozeKey(demo), queryFn: () => nextLifeSnooze(demo), retry: false as const});
+
+export async function waitForLifeSnoozeCheck(client: QueryClient, demo: boolean) {
+  if (demo) return;
+  const query = snoozeQuery(demo);
+  const state = client.getQueryState(query.queryKey);
+  // Share a cold or in-flight wake check. A feed read that starts before the
+  // check could miss a just-due item even when no future wake is scheduled.
+  if (state?.data === undefined || state.fetchStatus === 'fetching') {
+    await client.fetchQuery({...query, staleTime: 0}).catch(() => undefined);
+  }
+}
 
 export function useLifeMailFeed(demo: boolean, filter: MailFilter, search = '') {
+  const client = useQueryClient();
   return useInfiniteQuery({
     queryKey: [...mailKey(demo), filter, search], initialPageParam: 0,
-    queryFn: ({pageParam}) => listMail(demo, filter, pageParam, true, search),
+    queryFn: async ({pageParam}) => {
+      await waitForLifeSnoozeCheck(client, demo);
+      return listMail(demo, filter, pageParam, true, search);
+    },
     getNextPageParam: nextPage,
   });
 }
 
 export function useLifeActivityFeed(demo: boolean, zone: string, group: ActivityGroup, enabled: boolean) {
+  const client = useQueryClient();
   return useInfiniteQuery({
     queryKey: [...activityKey(demo), zone, group], initialPageParam: 0, enabled,
-    queryFn: ({pageParam}) => listActivity(demo, group, pageParam, zone, true),
+    queryFn: async ({pageParam}) => {
+      await waitForLifeSnoozeCheck(client, demo);
+      return listActivity(demo, group, pageParam, zone, true);
+    },
     getNextPageParam: nextPage,
   });
 }
@@ -37,7 +57,10 @@ export function useLifeMailMessage(demo: boolean, id: string) {
   const client = useQueryClient();
   return useQuery({
     queryKey: [...detailKey(demo), id],
-    queryFn: () => getLifeMail(demo, id),
+    queryFn: async () => {
+      await waitForLifeSnoozeCheck(client, demo);
+      return getLifeMail(demo, id);
+    },
     initialData: () => client.getQueriesData<InfiniteData<MailMessage[]>>({queryKey: mailKey(demo)})
       .flatMap(([, data]) => visibleLifeRows(data)).find(row => row.id === id),
     initialDataUpdatedAt: 0,
@@ -81,7 +104,10 @@ export function visibleLifeRows<T extends {id: string}>(data: InfiniteData<T[]> 
 }
 
 export async function refreshLifeFeeds(client: QueryClient, demo: boolean) {
-  await Promise.all([mailKey(demo), activityKey(demo), detailKey(demo), snoozeKey(demo),
+  // If the server acknowledges the deadline on this read, every subsequent
+  // feed read sees the item as due, even if our clock reached it first.
+  await client.invalidateQueries({queryKey: snoozeKey(demo)});
+  await Promise.all([mailKey(demo), activityKey(demo), detailKey(demo),
     ['life-web-results', demo], ['life-brief-v8', demo]]
     .map(queryKey => client.invalidateQueries({queryKey})));
 }
@@ -93,7 +119,7 @@ export async function cancelLifeReads(client: QueryClient, demo: boolean, kind: 
 
 export function useLifeSnoozeWake(demo: boolean) {
   const client = useQueryClient();
-  const {data} = useQuery({queryKey: snoozeKey(demo), queryFn: () => nextLifeSnooze(demo)});
+  const {data} = useQuery(snoozeQuery(demo));
   useEffect(() => {
     const wake = data ? Date.parse(data) : NaN;
     if (!Number.isFinite(wake)) return;

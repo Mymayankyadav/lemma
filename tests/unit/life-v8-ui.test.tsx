@@ -8,6 +8,7 @@ import {nextLifeSnooze} from '../../src/data/life/rowActions';
 import {getMoneyApi} from '../../src/data/money/api';
 import {getStudyApi, setStudyApiForTests} from '../../src/data/study';
 import {emptyStudyApi} from '../../src/data/study/contract';
+import {createDemoStudyApi} from '../../src/data/study/demo';
 import {lifeSnoozeOptions} from '../../src/features/life/LifeActionSheets';
 import Mail from '../../src/features/life/Mail';
 import LifeActivity from '../../src/features/life/Page';
@@ -203,6 +204,7 @@ describe('v8 Life mail actions', () => {
   });
 
   it('opens the same menu by long press and keyboard and makes a real calendar block with Undo', async () => {
+    setStudyApiForTests(createDemoStudyApi());
     await renderMail();
     const title = 'Algebraic topology seminar';
     const target = row(title)!.querySelector<HTMLButtonElement>('.v8-list-main')!;

@@ -292,6 +292,23 @@ create trigger lemma_log_change after insert or update or delete on public.life_
   for each row execute function public.log_change();
 insert into public.lemma_undo_tables(table_name) values ('life_calendar_details');
 
+-- Keep the two new journal resources inside Life's first-party read boundary.
+-- Both owner snapshot and keyset exports use this catalog, including Study's
+-- service-role export. Every existing export keeps its projection and access.
+create or replace view lemma_export_private.resources as
+  select registered.table_name,registered.owner_column,registered.redact_columns
+  from (
+    select u.table_name,'user_id'::text owner_column,array['connector_secret']::text[] redact_columns
+    from public.lemma_undo_tables u
+    where not exists (select 1 from lemma_export_private.additional_tables x where x.table_name = u.table_name)
+    union all
+    select x.table_name,x.owner_column,array['connector_secret']::text[] || x.redact_columns
+    from lemma_export_private.additional_tables x
+  ) registered
+  where registered.table_name not in ('life_row_actions','life_calendar_details')
+    or (pg_catalog.current_setting('role',true) = 'authenticated'
+      and (select lemma_life.first_party_owner()) is not null);
+
 create function public.life_save_calendar(p jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
