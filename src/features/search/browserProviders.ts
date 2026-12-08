@@ -15,6 +15,7 @@ export const browserSearchProviders: readonly SearchProvider[] = [
   {
     id: 'browser',
     budgetMs: 50,
+    localOnly: true,
     providesSavedLinks: true,
     async search({query, scope, kind, privateMoney}, signal) {
       if (signal.aborted || privateMoney || !query || (kind !== 'text' && kind !== 'url') ||

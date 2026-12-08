@@ -115,3 +115,21 @@ it('has the same results as the base Lemma bar if neither native provider is adv
   expect(absent()).toEqual(base());
   expect(nativePromise).not.toHaveBeenCalled();
 });
+
+it.each(['@tabs garden', '@browser garden'])('searches local phone data for %s while an offline Money snapshot is pending', async query => {
+  const nativePromise = phone(10, 10);
+  const visible = observe(query, {deferExternal: true, money: {enabled: true, locked: false}});
+  await vi.advanceTimersByTimeAsync(30);
+  expect(nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserSearchLocal', {q: 'garden', limit: 50});
+  expect(visible().some(row => row.title === tab.title)).toBe(true);
+  expect(visible().some(row => row.group === 'Web' || row.group === 'Ask')).toBe(false);
+  expect(accountSearch).not.toHaveBeenCalled();
+});
+
+it('still keeps recognized Money text out of phone providers while offline', async () => {
+  const nativePromise = phone(10, 10);
+  const visible = observe('@tabs current balance in Cash', {deferExternal: true, money: {enabled: true, locked: false}});
+  await vi.advanceTimersByTimeAsync(30);
+  expect(nativePromise).not.toHaveBeenCalled();expect(accountSearch).not.toHaveBeenCalled();
+  expect(visible()).toEqual([]);
+});

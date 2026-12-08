@@ -19,3 +19,5 @@ Built against `Mymayankyadav/lemma-android#28` at `4ea4fa3ca14067c151bf01e4bf320
 All 66 tests across the seven files passed locally. `npm run typecheck`, `node scripts/ci/lint.mjs` and `git diff --check` passed. The fixture copy matches the pinned A23 JSON (with a trailing blank line removed).
 
 The pinned Browser open method accepts a destination URL, and native suggestions return text strings. Configured-engine search submission requires a destination or query action from A23/B28. On the pinned head, Search the web and suggestion selection use the Google destination through the browser adapter. Android device tests require the canary build and are not runnable here (no KVM).
+
+Independent self-review added an offline cold-start regression. Explicit Browser and `@tabs` scopes can invoke the on-device provider while the Money snapshot is pending; RPC, web suggestions and Web/Ask remain blocked until local privacy classification is available. Recognized financial phrases remain excluded from every provider. The three new engine tests use the real phone adapter with a fake native transport and pass.
