@@ -238,6 +238,8 @@ describe.each([
   {price: '2k or 3k', title: 'desk lamp or 3k'},
   {price: '₹2000–3000', title: 'desk lamp for –3000'},
   {price: '₹2000−3000', title: 'desk lamp for −3000'},
+  {price: '2000–3000', title: 'desk lamp –3000'},
+  {price: '2000 to 3000', title: 'desk lamp to 3000'},
 ])('Check price after capture of $price', ({price, title}) => {
 it.each(['purchase decision', 'wishlist'])('keeps prices out of a capture-created %s lookup', async surface => {
   const question = `Should I buy a desk lamp for ${price} from Fixture Books?`;
@@ -254,7 +256,7 @@ it.each(['purchase decision', 'wishlist'])('keeps prices out of a capture-create
 });
 });
 
-it.each(['₹2000–3000', '₹2k–3k', '₹2k'])('keeps a saved %s price out of a wishlist lookup', async price => {
+it.each(['₹2000–3000', '₹2k–3k', '₹2k', '₹2000 to 3000', 'for 2000 to 3000'])('keeps a saved %s price out of a wishlist lookup', async price => {
   const {container, native, visit, findButton, switchFor} = mountMoney({wishTitle: `desk lamp ${price} · Fixture Books`});
   await visit('/money/settings'); await click(switchFor('Google Search')); await visit('/money/wishlist');
   await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
@@ -262,4 +264,15 @@ it.each(['₹2000–3000', '₹2k–3k', '₹2k'])('keeps a saved %s price out o
   await click(findButton('Check price'));
   expect(native).toHaveBeenCalledTimes(1);
   expect([...new URL(native.mock.calls[0][2].url).searchParams]).toEqual([['q', 'desk lamp']]);
+});
+
+it('retains model numbers and size units in the item name', async () => {
+  const item = 'USB-C to 3.5mm adapter X-3000';
+  const {container, native, visit, findButton, switchFor} = mountMoney({wishTitle: item});
+  await visit('/money/settings'); await click(switchFor('Google Search')); await visit('/money/wishlist');
+  await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
+    .find(button => button.querySelector('.money-row-title')?.textContent === item));
+  await click(findButton('Check price'));
+  expect(native).toHaveBeenCalledTimes(1);
+  expect([...new URL(native.mock.calls[0][2].url).searchParams]).toEqual([['q', item]]);
 });

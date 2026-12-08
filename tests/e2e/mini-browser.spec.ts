@@ -54,6 +54,7 @@ test('OS-L48: a 390×844 native workspace keeps focused work usable through dock
   await page.setViewportSize({width: 390, height: 844});
   await fakeNativeHost(page);
   await page.goto('https://localhost/lemma/?demo=1&flags=v7Shell,v6Shell,miniBrowser,browserLinks#/');
+  await page.locator('#lemma-native-welcome').getByRole('button', {name: 'Continue', exact: true}).click();
   const shell = page.locator('.v7-shell');
   await expect(shell).toBeVisible();
   await page.getByRole('navigation', {name: 'Page actions'}).getByRole('button', {name: 'Search', exact: true}).click();
