@@ -36,6 +36,15 @@ try {
   await f.q(`insert into public.deadlines(user_id,title,kind,due_kind,due_date)
     values ($1,'Orchid seminar','seminar','date',current_date+1)`, [owner.owner]);
   assert.equal((await query('orchid semin', ['deadline'])).length, 1);
+  const [timedDeadline] = await f.q(`insert into public.deadlines(user_id,title,kind,due_kind,due_at)
+    values ($1,'Orchid timed deadline','other','instant','2030-11-22T22:00:00Z') returning id`, [owner.owner]);
+  await f.q("update public.settings set time_zone='Asia/Kolkata' where user_id=$1", [owner.owner]);
+  assert.equal((await query('orchid timed', ['deadline']))[0].url, '/calendar?view=day&date=2030-11-23');
+  await f.q("update public.settings set time_zone='America/New_York' where user_id=$1", [owner.owner]);
+  assert.equal((await query('orchid timed', ['deadline']))[0].url, '/calendar?view=day&date=2030-11-22');
+  await f.q("update public.deadlines set due_at='2030-12-01T18:00:00Z' where id=$1", [timedDeadline.id]);
+  assert.equal((await query('orchid timed', ['deadline']))[0].url, '/calendar?view=day&date=2030-12-01');
+  await f.q("update public.settings set time_zone='UTC' where user_id=$1", [owner.owner]);
   await f.q(`insert into public.proposals(user_id,project_id,kind,payload,reason,origin)
     values ($1,$2,'card','{"front":"Orchid prompt"}','Greenhouse observations','claude')`, [owner.owner, owner.project]);
   assert.equal((await query('orchid prompt', ['proposal'])).length, 1);
@@ -132,10 +141,11 @@ try {
   const typedProposal = randomUUID();
   await f.q(`insert into public.life_proposals(user_id,id,kind,title,payload)
     values ($1,$2,'collection','Typed nursery links',$3::jsonb)`, [owner.owner, typedProposal, JSON.stringify({
-      columns: [{name: 'Title', key: 'title', type: 'text'}, {name: 'Product page', key: 'product_page', type: 'url'},
+      columns: [{name: 'Title', key: 'title', type: 'text'}, {name: 'Paper name', key: 'paper_name', type: 'text'}, {name: 'Product page', key: 'product_page', type: 'url'},
         {name: 'Reference', type: 'url'}],
       rows: [{title: 'Typed orchid vendor', product_page: 'https://botany.example/odontoglossum?token=Neverindextypedtoken'},
-        {title: 'Named URL fallback', Reference: 'https://botany.example/miltoniopsis'}],
+        {title: 'Named URL fallback', Reference: 'https://botany.example/miltoniopsis'},
+        {paper_name: 'Phalaenopsis Orchard', product_page: 'https://vendor.example/55', Reference: 'https://reference.example/sarracenia?token=Neverindexsecondarytoken'}],
     })]);
   await f.q("select set_config('request.jwt.claims',$1,false)", [JSON.stringify(claims)]);
   let typedCollection;
@@ -149,7 +159,15 @@ try {
   assert.equal(typedLink.url, 'https://botany.example/odontoglossum?token=Neverindextypedtoken');
   assert.equal(typedLink.host, 'botany.example');
   assert.equal((await lifeSearch(claims, 'milton', ['collection_row']))[0].url, 'https://botany.example/miltoniopsis');
+  for (const term of ['phalaenopsis', 'sarracenia']) {
+    const [cellMatch] = await lifeSearch(claims, term, ['collection_row']);
+    assert.equal(cellMatch.ref_id, `${owner.owner}:${typedCollection}:3`);
+    assert.equal(cellMatch.title, 'Phalaenopsis Orchard');
+    assert.equal(cellMatch.url, 'https://vendor.example/55');
+    assert.equal(cellMatch.host, 'vendor.example');
+  }
   assert.deepEqual(await lifeSearch(claims, 'neverindextypedtoken', ['collection_row']), []);
+  assert.deepEqual(await lifeSearch(claims, 'neverindexsecondarytoken', ['collection_row']), []);
   assert.deepEqual(await lifeSearch({...claims, client_id: randomUUID()}, 'odontog', ['collection_row']), []);
   await f.q('delete from public.life_collections where user_id=$1 and id=$2', [owner.owner, typedCollection]);
   assert.deepEqual(await lifeSearch(claims, 'odontog', ['collection_row']), []);

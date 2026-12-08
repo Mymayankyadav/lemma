@@ -90,6 +90,10 @@ declare
   parent_slug text;
   link text;
   link_path text;
+  collection_columns jsonb;
+  column_spec jsonb;
+  cell_text text;
+  collection_links text := '';
 begin
   doc.owner_id := (item->>'user_id')::uuid;
   doc.ref_id := item->>'id';
@@ -155,7 +159,8 @@ begin
       end;
     when 'public.deadlines'::regclass then
       doc.kind := 'deadline';
-      doc.url := '/calendar?view=day' || coalesce('&date=' || (item->>'due_date'), '');
+      doc.url := '/calendar?view=day&date=' || coalesce(item->>'due_date',
+        to_char((item->>'due_at')::timestamptz at time zone 'UTC', 'YYYY-MM-DD'));
     when 'public.projects'::regclass then
       doc.kind := 'project';
       doc.body := item->>'goal';
@@ -173,21 +178,30 @@ begin
     when 'public.life_collection_rows'::regclass then
       doc.kind := 'collection_row';
       doc.ref_id := doc.owner_id::text || ':' || (item->>'collection_id') || ':' || (item->>'position');
-      -- Typed collections keep links in declared URL cells, whose keys need not
-      -- be "url". Use the first valid URL in column order for the row's destination.
-      select c.created_at, coalesce(nullif(item->>'url', ''), (
-        select item->'data'->>coalesce(column_spec.value->>'key', column_spec.value->>'name')
-        from jsonb_array_elements(c.columns) with ordinality as column_spec(value, position)
-        where column_spec.value->>'type' = 'url'
-          and (item->'data'->>coalesce(column_spec.value->>'key', column_spec.value->>'name'))
-            ~* '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$'
-          and strpos(item->'data'->>coalesce(column_spec.value->>'key', column_spec.value->>'name'), chr(92)) = 0
-        order by column_spec.position limit 1
-      )) into doc.updated_at, link
+      -- Index the cells the collection displays. The first URL is the primary
+      -- destination; every declared URL contributes safe hostname/path words.
+      select c.created_at, c.columns into doc.updated_at, collection_columns
       from public.life_collections c
       where (c.user_id, c.id) = (doc.owner_id, (item->>'collection_id')::uuid);
-      doc.title := coalesce(doc.title, link, 'Collection row');
+      link := nullif(item->>'url', '');
+      doc.title := nullif(btrim(doc.title), '');
       doc.body := item->>'note';
+      for column_spec in select value from jsonb_array_elements(coalesce(collection_columns, '[]'::jsonb)) loop
+        cell_text := item->'data'->>coalesce(column_spec->>'key', column_spec->>'name');
+        if column_spec->>'type' = 'url' then
+          if cell_text ~* '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$' and strpos(cell_text, chr(92)) = 0 then
+            link := coalesce(link, cell_text);
+            link_path := regexp_replace(split_part(split_part(cell_text, '?', 1), '#', 1), '^https?://', '', 'i');
+            collection_links := left(concat_ws(' ', nullif(collection_links, ''), left(link_path, 384),
+              left(regexp_replace(link_path, '[^[:alnum:]]+', ' ', 'g'), 384)), 2000);
+          end if;
+        elsif column_spec->>'type' in ('text', 'string', 'number', 'boolean') then
+          if column_spec->>'type' in ('text', 'string') then doc.title := coalesce(doc.title, nullif(left(btrim(cell_text), 240), '')); end if;
+          doc.body := left(concat_ws(' ', nullif(doc.body, ''), nullif(cell_text, '')), 2000);
+        end if;
+      end loop;
+      doc.title := coalesce(doc.title, link, 'Collection row');
+      doc.body := left(concat_ws(' ', nullif(collection_links, ''), nullif(doc.body, '')), 2000);
       doc.url := '/life/web?collection=' || (item->>'collection_id');
     when 'public.quick_captures'::regclass then
       doc.kind := 'capture';
@@ -387,9 +401,12 @@ begin
     select ranked.kind, ranked.ref_id, ranked.title,
       ts_headline('simple'::regconfig, coalesce(nullif(ranked.body, ''), ranked.title), terms,
         'StartSel=«, StopSel=», MaxWords=24, MinWords=8, MaxFragments=1'),
-      ranked.url, ranked.host, ranked.updated_at, ranked.rank
+      case when deadline.due_kind = 'instant' then '/calendar?view=day&date=' || to_char(
+        deadline.due_at at time zone coalesce(owner_settings.time_zone, 'UTC'), 'YYYY-MM-DD')
+        else ranked.url end,
+      ranked.host, ranked.updated_at, ranked.rank
     from (
-      select d.kind, d.ref_id, d.title, d.body, d.url, d.host, d.updated_at,
+      select d.owner_id, d.kind, d.ref_id, d.title, d.body, d.url, d.host, d.updated_at,
         least(1, ts_rank_cd(array[0.025,0.05,0.2,1.0]::real[], d.tsv, terms, 32)
           + case when isfinite(d.updated_at) and d.updated_at > statement_timestamp() - interval '30 days'
             then 0.1 * (1 - greatest(0, extract(epoch from (statement_timestamp() - d.updated_at))) / 2592000)
@@ -399,6 +416,10 @@ begin
       order by rank desc, d.updated_at desc, d.kind, d.ref_id
       limit least(100, greatest(0, coalesce(lim, 40)))
     ) ranked
+    -- Resolve a timed deadline's day in the Calendar's current account timezone,
+    -- including after a settings change. Both reads retain invoker RLS.
+    left join public.deadlines deadline on ranked.kind = 'deadline' and deadline.user_id = ranked.owner_id and deadline.id::text = ranked.ref_id
+    left join public.settings owner_settings on owner_settings.user_id = deadline.user_id
     order by ranked.rank desc, ranked.updated_at desc, ranked.kind, ranked.ref_id;
 end
 $search$;

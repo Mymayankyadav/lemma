@@ -23,4 +23,6 @@ Saved collection rows, captures and web activity match by saved hostname and pat
 
 Independent self-review also exercised the existing typed collection command. The projection now selects declared URL cells by their key (or name), preserving column order, and keeps query tokens out of searchable text. The regression in `tests/mcp/sql/search-index.mjs` approves a collection through `life_save_collection`, verifies path/host lookup for both key shapes, checks first-party access, and verifies cascade deletion. The real-migration PGlite acceptance suite passed after the fix.
 
+The second independent review extended typed-row coverage to custom text fields and multiple links in one row. Declared text, number and boolean cells are searchable; every declared URL contributes hostname/path words without query tokens, with the first URL retained as the row's primary destination. Timed deadlines now open their actual day, resolved through invoker-RLS reads in the current Calendar account timezone, including after a timezone change. Regression fixtures exercise both source shapes through the real migrations. The updated 50,000-document timing smoke returned 40 results in 71.2 ms (non-blocking).
+
 Nothing left for the deployed source schema.
