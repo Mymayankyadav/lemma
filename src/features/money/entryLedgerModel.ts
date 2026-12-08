@@ -1,4 +1,5 @@
 import type {Entry, MoneyApi, MoneySnapshot} from '../../data/money/contract';
+import {getMoneyOwnerSession} from '../../data/money/session';
 import {civilDate, makeMoneyCommand, merchantLookupName} from '../../data/money/value';
 import {authGeneration} from '../../data/authBoundary';
 import {shiftMoneyDay} from './forms';
@@ -7,6 +8,7 @@ import type {EntrySearchFilters} from './entrySearchAdapter';
 
 export type EntryRange = {fromOn: string; toOn: string};
 export type LedgerScope = EntryRange & Omit<EntrySearchFilters, 'minMinor' | 'maxMinor' | 'text'> & {periodSelected?: boolean};
+type LedgerEntry = Entry & {originalDescription?: string};
 
 export function monthRange(on: string): EntryRange {
   const fromOn = `${on.slice(0, 7)}-01`;
@@ -47,17 +49,41 @@ export function ledgerWindow(today: string, scope: EntryRange): EntryRange {
   return scope.fromOn >= recent.fromOn && scope.toOn <= recent.toOn ? recent : {fromOn: scope.fromOn, toOn: scope.toOn};
 }
 
-/** This read is independent of the search field. Only a date range and cursor reach Money's existing API. */
-export async function readLedgerWindow(api: MoneyApi, range: EntryRange, signal: AbortSignal): Promise<Entry[]> {
+async function readOriginalDescriptions(session: Awaited<ReturnType<typeof getMoneyOwnerSession>>, ids: string[], signal: AbortSignal) {
+  const {data, error} = await session.client.from('money_entries').select('id,description_text')
+    .eq('user_id', session.owner).in('id', ids).abortSignal(signal);
+  signal.throwIfAborted();
+  session.assertCurrent();
+  if (error) throw new Error('Could not load the original entry descriptions.');
+  const descriptions = new Map<string, string>();
+  for (const row of data ?? []) {
+    if (typeof row.description_text === 'string') descriptions.set(row.id, row.description_text);
+  }
+  return descriptions;
+}
+
+/** Load a date window and its search data independently of the search field. */
+export async function readLedgerWindow(api: MoneyApi, range: EntryRange, signal: AbortSignal): Promise<LedgerEntry[]> {
   const generation = authGeneration();
-  const rows = new Map<string, Entry>();
+  signal.throwIfAborted();
+  const session = api.mode === 'live' ? await getMoneyOwnerSession() : null;
+  const rows = new Map<string, LedgerEntry>();
   const cursors = new Set<string>();
   let cursor: string | undefined;
   do {
     signal.throwIfAborted();
     if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
+    session?.assertCurrent();
     const page = await api.listEntries({...range, cursor, limit: 50});
-    for (const row of page.items) rows.set(row.id, row);
+    signal.throwIfAborted();
+    session?.assertCurrent();
+    // A classification can replace the original description in the display projection.
+    const classifiedIds = page.items.filter(row => row.classificationId).map(row => row.id);
+    const descriptions = session && classifiedIds.length ? await readOriginalDescriptions(session, classifiedIds, signal) : null;
+    for (const row of page.items) {
+      const originalDescription = descriptions?.get(row.id);
+      rows.set(row.id, originalDescription === undefined ? row : {...row, originalDescription});
+    }
     cursor = page.nextCursor ?? undefined;
     if (cursor && cursors.has(cursor)) throw new Error('The ledger returned a repeated page.');
     if (cursor) cursors.add(cursor);
@@ -67,10 +93,12 @@ export async function readLedgerWindow(api: MoneyApi, range: EntryRange, signal:
   return [...rows.values()];
 }
 
-export function matchesEntry(row: Entry, filters: EntrySearchFilters, mode: MoneySnapshot['mode']) {
+export function matchesEntry(row: LedgerEntry, filters: EntrySearchFilters, mode: MoneySnapshot['mode']) {
   const amount = Math.abs(row.amountMinor);
   const merchant = row.merchantText.trim().toLocaleLowerCase('en-IN');
-  const contents = `${row.merchantText} ${row.noteText}`.toLocaleLowerCase('en-IN');
+  const text = filters.text?.toLocaleLowerCase('en-IN');
+  const textMatches = !text || `${row.merchantText} ${row.noteText}`.toLocaleLowerCase('en-IN').includes(text)
+    || (row.originalDescription !== undefined && `${row.originalDescription} ${row.merchantText}`.toLocaleLowerCase('en-IN').includes(text));
   return (!filters.fromOn || row.valueOn >= filters.fromOn)
     && (!filters.toOn || row.valueOn <= filters.toOn)
     && (!filters.accountId || row.accountId === filters.accountId || mode === 'live' && row.postings.some(posting => posting.accountId === filters.accountId))
@@ -78,12 +106,12 @@ export function matchesEntry(row: Entry, filters: EntrySearchFilters, mode: Mone
     && (!filters.kind || row.kind === filters.kind)
     && (!filters.grade || row.grade === filters.grade)
     && (!filters.merchantName || merchant === filters.merchantName.toLocaleLowerCase('en-IN'))
-    && (!filters.text || contents.includes(filters.text.toLocaleLowerCase('en-IN')))
+    && textMatches
     && (filters.minMinor === undefined || amount >= filters.minMinor)
     && (filters.maxMinor === undefined || amount <= filters.maxMinor);
 }
 
-export function ledgerEntries(rows: readonly Entry[], scope: LedgerScope, parsed: EntrySearchFilters, mode: MoneySnapshot['mode'], removed?: ReadonlySet<string>) {
+export function ledgerEntries(rows: readonly LedgerEntry[], scope: LedgerScope, parsed: EntrySearchFilters, mode: MoneySnapshot['mode'], removed?: ReadonlySet<string>) {
   const {fromOn, toOn, periodSelected, ...manual} = scope;
   const date = periodSelected ? {fromOn, toOn} : {fromOn: parsed.fromOn ?? fromOn, toOn: parsed.toOn ?? toOn};
   // A reversal stays available through the existing Reversal filter and the entry's audit detail.
