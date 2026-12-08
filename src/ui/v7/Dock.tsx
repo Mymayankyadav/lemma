@@ -255,8 +255,10 @@ export function WorkspaceDockTab({to,label,Icon,v8,active,named,hint,keyShortcut
 
  return <div data-dock-shortcut-group="" onPointerDownCapture={event=>{
   if(event.isPrimary)linkElement.current?.removeAttribute('data-dock-held');
+ }} onMouseDownCapture={event=>{
+  // A touch release can send mouse events to the newly opened menu.
+  if(linkElement.current?.hasAttribute('data-dock-held'))event.preventDefault();
  }} onClickCapture={event=>{
-  // Releasing a touch hold can click the newly opened sheet, including a menu item.
   const link=linkElement.current;
   if(event.detail>0&&link?.hasAttribute('data-dock-held')){
    link.removeAttribute('data-dock-held');

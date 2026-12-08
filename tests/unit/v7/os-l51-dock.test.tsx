@@ -141,9 +141,13 @@ describe('OS-L51 dock shortcuts', () => {
     expect(atlas).toBeDefined();
 
     pointer(atlas, 'pointerup');
+    const mouseDown = new MouseEvent('mousedown', {button:0, detail:1, bubbles:true, cancelable:true});
+    flushSync(() => atlas.dispatchEvent(mouseDown));
+    expect(mouseDown.defaultPrevented).toBe(true);
     click(atlas, 1);
     expect(picked).not.toHaveBeenCalled();
     expect(menu()).not.toBeNull();
+    expect(document.activeElement).toBe(rows()[0]);
 
     pointer(atlas, 'pointerdown');
     pointer(atlas, 'pointerup');
