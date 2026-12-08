@@ -34,6 +34,9 @@ no model call.
   Never-ask origins, owner exclusions, private addresses and action URLs are
   refused. HTML becomes bounded plain text with classified fields redacted.
   Injection-classified pages are quarantined with no text or quotes to cite.
+- Complete Deep reports have a bounded 2 MiB MCP input allowance after the
+  persisted Research flag is checked. Other operations keep the existing
+  32 KiB limit, and generated Markdown still has its independent 256 KiB cap.
 - Reports contain Summary, Findings, Disagreements, What could not be verified,
   and Sources. Every finding and disagreement cites exact text from a read
   source belonging to that run. Numbered citations use text-fragment links;
@@ -46,7 +49,8 @@ no model call.
   with Research enabled. It validates the owned Path, enforces the existing
   import quota and uses an idempotent service writer. The parser handles ATX
   and Setext headings, ignores headings inside fenced or indented code, and
-  splits long Unicode content without losing characters. The arXiv path keeps
+  preserves leading code indentation and splits long Unicode content without
+  losing characters. The arXiv path keeps
   its prior input limit and behavior.
 - The default-off `researchRuns` flag has an OS-L47 comment and is enabled in
   `betaDefaults`. Library links to Life › Research, with a paginated run list,
@@ -88,7 +92,8 @@ and setup already work independently.
 - `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot` —
   772 files passed; 6,466 tests passed and one skipped.
 - Contract generation/fixture and capability-registry tests — 48 passed.
-- `node --import tsx --test tests/mcp/life/*.test.mjs` — 107 passed.
+- `node --import tsx --test tests/mcp/life/*.test.mjs` — 108 passed, including
+  a full 80-source Deep report sent through the real dispatcher.
 - `node tests/mcp/sql/research.mjs` — passed against PGlite with the full
   migration chain. It also has a concurrent final-page reservation check for
   the native PostgreSQL fixture used by CI.
@@ -97,7 +102,8 @@ and setup already work independently.
 - Existing Reader history, owner export registry and account-deletion SQL
   regressions — passed.
 - Affected Research, flags and Library unit tests — 87 passed in six files.
-- Markdown and existing Reader import unit tests — 139 passed in two files.
+- Markdown and existing Reader import unit tests — 140 passed in two files,
+  including leading space/tab indentation rendered as code after import.
 - Reader text/citation unit tests — 11 passed, including the persisted report.
 - Typecheck, targeted Edge TypeScript, lint, migration additivity and
   `git diff --check` — passed during implementation; final checks follow review.
@@ -111,5 +117,8 @@ HTTP 403 from the Playwright CDN. Browser e2e, smoke/screenshots, the Docker
 GoTrue/PostgreSQL harness and the production Deno wire check cannot run here;
 the Node, PGlite and unit checks run locally. No dependency or CI file changed.
 
-Nothing left in the OS-L47 implementation scope. The command registry adapter
-and the existing-route mount are described above for Control.
+Known gap for Control: the required Life → Research navigation entry needs a
+flag-gated link in both variants of `src/features/life/Layout.tsx`, a file
+outside OS-L47's Scope. The screens and controls are complete and reachable
+from Library. A one-file scope exception has been requested from the owner;
+the branch keeps the listed Scope until that exception is granted.

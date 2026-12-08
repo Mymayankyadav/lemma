@@ -114,6 +114,48 @@ test('MCP dispatches the ordinary lifecycle and audits a malformed or disabled c
   assert.equal(lifecycle.length,6);
 });
 
+test('a complete Deep report crosses the wire while unrelated, disabled and unbounded requests retain their limits',async () => {
+  const sources = Array.from({length:80},(_,index) => ({...evidence,
+    id:`50000000-0000-4000-8000-${(index + 1).toString(16).padStart(12,'0')}`,
+    title:`Public survey ${index + 1}`,url:`https://science.example.test/survey/${index + 1}`,
+    excerpt:`Survey ${index + 1} measured tree cover annually using the same public sampling method and plot boundaries.`,
+  }));
+  const findings = Array.from({length:20},(_,index) => ({
+    text:`Finding ${index + 1}. ` + 'The public survey used comparable plot boundaries and measured canopy cover over time. '.repeat(13),
+    citations:sources.slice(index * 4,index * 4 + 4).map(source => ({source_id:source.id,quote:source.excerpt})),
+  }));
+  const report = {summary:'Compare the eighty public surveys.',findings,disagreements:[],
+    unverified:['The data does not establish why the canopy changed.']};
+  assert.ok(new TextEncoder().encode(await lifeCall('report',report).text()).byteLength > 32 * 1024);
+  let admissions = 0, writes = 0, published;
+  const db = researchDb(async (op,args) => {
+    if (op === 'report_context') return {ok:true,run:{...run,depth:'deep',budget:{pages:80,minutes:45},sources}};
+    assert.equal(op,'report');
+    writes++;
+    published = args;
+    return {ok:true,action_no:42,run:{...run,report:{reader_ref:readerId}}};
+  },async args => {admissions++;assert.equal(args.p_valid_arguments,true);return {outcome:'allowed'};});
+  const profile = gateway(db,neverNetwork);
+  const accepted = await invoke(profile,'report',report);
+  assert.equal(accepted.result.structuredContent.action_no,42);
+  assert.equal(accepted.result.structuredContent.run.report.reader_ref,readerId);
+  assert.equal(writes,1);
+  assert.equal(published.source_ids.length,80);
+  assert.ok(new TextEncoder().encode(published.markdown).byteLength < 256 * 1024);
+  assert.ok(published.markdown.includes('[\\[80\\]](<'));
+  assert.ok(published.sections.some(section => section.title === 'Findings'));
+
+  const disabled = await serveLife(lifeCall('report',report),{...profile,researchEnabled:async () => false});
+  assert.equal(disabled.status,413);
+  const unrelated = new Request(resource,{method:'POST',headers:lifeCall('status').headers,
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'life_context',arguments:{padding:'x'.repeat(33_000)}}})});
+  assert.equal((await serveLife(unrelated,profile)).status,413);
+  const tooLarge = await serveLife(lifeCall('report',{...report,summary:'x'.repeat(2 * 1024 * 1024)}),profile);
+  assert.equal(tooLarge.status,413);
+  assert.equal(admissions,1);
+  assert.equal(writes,1);
+});
+
 test('public pages use a pinned GET without credentials and cache the classified excerpt within a run',async () => {
   const events = [];
   const requests = [];

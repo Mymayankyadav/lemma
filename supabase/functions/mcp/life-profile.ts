@@ -14,6 +14,9 @@ const serverInfo = {name: 'lemma-life', version: '1.0.0'};
 const tasksId = 'io.modelcontextprotocol/tasks';
 const cache = {ttlMs: 86_400_000, cacheScope: 'private'};
 const bodyLimit = 32 * 1024;
+// OS-L47 reports can cite all 80 Deep sources in one write. This bounds even
+// fully JSON-escaped operation input; the rendered document has its own 256 KiB cap.
+const researchBodyLimit = 2 * 1024 * 1024;
 export const lifeTools = {
   access: {description: 'Check, request or stop Life access.', inputSchema: {
     type:'object', oneOf:[
@@ -107,7 +110,8 @@ export const resourceMetadataPath = (resource: string) => {
   return url.origin + '/.well-known/oauth-protected-resource' + url.pathname;
 };
 
-export async function readLifeRequest(body: ReadableStream<Uint8Array> | null, limit = bodyLimit): Promise<unknown> {
+export async function readLifeRequest(body: ReadableStream<Uint8Array> | null, limit = bodyLimit,
+  extendLimit?: () => Promise<number>): Promise<unknown> {
   if (!body) return null;
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8', {fatal: true});
@@ -118,6 +122,11 @@ export async function readLifeRequest(body: ReadableStream<Uint8Array> | null, l
       const {done, value} = await reader.read();
       if (done) return parseLifeJson(text + decoder.decode());
       size += value.byteLength;
+      if (size > limit && extendLimit) {
+        const extend = extendLimit;
+        extendLimit = undefined;
+        limit = await extend();
+      }
       if (size > limit) throw new RangeError('Request size exceeded');
       text += decoder.decode(value, {stream: true});
     }
@@ -186,7 +195,14 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     Response.json({jsonrpc: '2.0', id, error: {code, message, ...(data ? {data} : {})}}, {status, headers});
   let body: unknown;
   let impreciseNumbers: JsonNumberPrecisionError | undefined;
-  try { body = await readLifeRequest(req.body); }
+  let expanded = false;
+  try {
+    body = await readLifeRequest(req.body,bodyLimit,async () => {
+      if (await profile.researchEnabled?.(caller,req.signal).catch(() => false) !== true) return bodyLimit;
+      expanded = true;
+      return researchBodyLimit;
+    });
+  }
   catch (error) {
     if (error instanceof JsonNumberPrecisionError) {
       body = error.value;
@@ -194,6 +210,10 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     } else return error instanceof RangeError ? fail(-32600, 'Request is too large', 413) : fail(-32700, 'Invalid JSON', 400);
   }
   if (!isObject(body)) return fail(-32600, 'Invalid request', 400);
+  if (expanded && (body.method !== 'tools/call' || !isObject(body.params) || body.params.name !== 'research' ||
+      !isObject(body.params.arguments) || body.params.arguments.op !== 'report')) {
+    return fail(-32600, 'Request is too large', 413);
+  }
   const {jsonrpc, method, params = {}, id: requestId} = body;
   if (!impreciseNumbers?.invalidId && (typeof requestId === 'string' ||
       (typeof requestId === 'number' && Number.isSafeInteger(requestId)))) id = requestId;

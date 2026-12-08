@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
+import { marked } from 'marked';
 import { markdownSections, MAX_MARKDOWN_BYTES, MAX_MARKDOWN_SECTIONS } from '../../../supabase/functions/reader-import/markdown';
 import { readerImport } from '../../../supabase/functions/reader-import/handler';
 
@@ -41,6 +42,18 @@ describe('OS-L47 Markdown Reader sections', () => {
     expect(rows[1].body).toContain('    ## also code');
     expect(rows[2].body).toContain('## not a heading either');
     expect(rows[2].parent_id).toBe(rows[1].id);
+  });
+
+  it('preserves a leading indented code block in the stored Markdown body', async () => {
+    for (const prefix of ['', '# Methods\n\n']) {
+      for (const indent of ['    ', '\t']) {
+        const code = `${indent}const values = [1, 2];\n${indent}values.map(value => value * 2);`;
+        const [row] = await markdownSections(prefix + code + '\n\n', 'Report', operationId);
+        expect(row.body).toBe(code);
+        expect(marked.parse(row.body)).toBe(marked.parse(code));
+        expect(marked.parse(row.body)).toContain('<pre><code>');
+      }
+    }
   });
 
   it('bounds long sections without losing text or splitting a Unicode character', async () => {

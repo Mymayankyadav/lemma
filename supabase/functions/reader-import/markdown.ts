@@ -24,6 +24,13 @@ interface Draft {
   parent: number | null;
 }
 
+function sectionBody(lines: string[]): string {
+  let start = 0, end = lines.length;
+  while (start < end && /^[\t ]*$/.test(lines[start])) start++;
+  while (end > start && /^[\t ]*$/.test(lines[end - 1])) end--;
+  return lines.slice(start, end).join('\n');
+}
+
 function boundedParts(body: string): string[] {
   if (!body) return [''];
   const parts: string[] = [];
@@ -103,7 +110,7 @@ export async function markdownSections(markdown: string, title = 'Research repor
   const rows: MarkdownSection[] = [];
   const draftIds = await Promise.all(drafts.map((_, index) => sectionId(identity, index)));
   for (const [index, draft] of drafts.entries()) {
-    const parts = boundedParts(draft.lines.join('\n').trim());
+    const parts = boundedParts(sectionBody(draft.lines));
     for (const [part, body] of parts.entries()) {
       if (rows.length >= MAX_MARKDOWN_SECTIONS) throw new MarkdownProblem('The Markdown document needs too many sections.');
       const id = part ? await sectionId(identity, drafts.length + rows.length) : draftIds[index];
