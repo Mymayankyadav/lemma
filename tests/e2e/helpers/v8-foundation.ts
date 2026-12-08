@@ -26,7 +26,7 @@ export async function expectNoPaperGrid(page: Page) {
   const patterns = await page.evaluate(() => {
     const found: string[] = [];
     const candidates = [document.documentElement, document.body, ...document.querySelectorAll(
-      '.ground,.graph-ground,.v7-page,.v7-paper,.v7-letterhead,.v7-card,.v7-atlas-sky,.reader-frame,.money-page,.life-page,.oauth-card',
+      '.ground,.graph-ground,.v7-page,.v7-paper,.v7-letterhead,.v7-card,.v7-atlas-sky,.reader-frame,.money-page,.life-page,.oauth-card,.local-pad-paper,.local-pad-ink',
     )];
     for (const node of candidates) for (const pseudo of [null, '::before', '::after']) {
       const style = getComputedStyle(node, pseudo);

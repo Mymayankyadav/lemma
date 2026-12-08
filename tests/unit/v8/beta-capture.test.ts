@@ -20,3 +20,13 @@ it.each([['v8Look',true],['-v8Look',false]] as const)('keeps an explicit %s capt
  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:location.search}).v8Look).toBe(expected);
  expect(new URL(location.href).searchParams.get('flags')).toBe(`v7Shell,${flag}`);
 });
+
+it('does not rewrite an ordinary no-flags navigation such as Use the example',()=>{
+ history.replaceState({kept:true},'','/?demo=1#/');
+ const address=location.href;
+ initializeBetaCapture(true);
+ expect(location.href).toBe(address);
+ expect(location.search).toBe('?demo=1');
+ expect(history.state).toEqual({kept:true});
+ expect(localStorage.getItem('lemma.v7.beta-testing')).toBe('1');
+});

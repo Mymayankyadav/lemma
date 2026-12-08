@@ -123,8 +123,15 @@ Browser execution is unavailable in this environment: Playwright Chromium downlo
 
 The consent entry loads the same generated styles through URL assets, keeping `flags.ts` usable by the Node build configuration. `tests/unit/v8/consent-config.test.ts` exercises the real Vite configuration and consent bootstrap. `tests/unit/v8/beta-capture.test.ts` verifies that existing capture helpers keep the established flag-off baseline while explicit v8 captures remain enabled.
 
-Focused component, migration, token and shell tests pass. The complete unit suite, production build and fresh independent review are being finalized; exact command results will be recorded before Ready.
+Completed verification:
+
+- `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=4 --reporter=dot`: 778 files passed; 6,506 tests passed and one existing skipped test on the integrated implementation head.
+- First-review fixes: 52 tests pass across `tests/unit/v8`, `v8-paper` and `v8-token-contrast`, including the new sibling-Pad/cold-entry and no-flags-navigation regressions.
+- `node scripts/v7/generate-tokens.mjs --check`, `node scripts/ci/lint.mjs`, and `git diff --check` pass.
+- Playwright discovers 40 cases. The foundation suite now also checks primary-action hover contrast, standalone Pad navigation/reload, and actual Reader format-label bounds at 320 px and 200% text.
+
+The first fresh review reported four blocking findings, now fixed with regression tests: primary-hover contrast, document appearance across the sibling Pad route, Reader format reflow, and preservation of ordinary no-flags URLs in the capture helper. A new fresh review and the final verification commands follow on the pushed fixes.
 
 ### Remaining verification
 
-No implementation is intentionally deferred. The exact environment gap is browser execution: the 25 foundation checks, 12 golden-candidate captures, and existing v7 golden/capture runs require CI's Chromium. Consequently the twelve candidate images have not been generated locally and still require capture and Owner approval. Approved goldens remain untouched.
+No implementation is intentionally deferred. The exact environment gap is browser execution: the 28 foundation checks, 12 golden-candidate captures, and existing v7 golden/capture runs require CI's Chromium. Consequently the twelve candidate images have not been generated locally and still require capture and Owner approval. Approved goldens remain untouched.

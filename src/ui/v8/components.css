@@ -45,7 +45,7 @@
 }
 
 @media (hover: hover) {
-  :where(html[data-v8]) .v8-control:hover:not(:disabled, :has(> input:disabled)) {
+  :where(html[data-v8]) .v8-control:hover:not(.v8-primary, :disabled, :has(> input:disabled)) {
     background-color: var(--v8-hover);
   }
 

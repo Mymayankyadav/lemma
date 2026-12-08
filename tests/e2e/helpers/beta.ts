@@ -4,6 +4,8 @@ import type {BrowserContext,Page} from '@playwright/test';
 export function initializeBetaCapture(enabled:boolean){
  localStorage.setItem('lemma.v7.beta-testing',enabled?'1':'0');
  const url=new URL(window.location.href),flags=(url.searchParams.get('flags')??'').split(',').map(flag=>flag.trim()).filter(Boolean);
+ // Product links without test overrides keep their exact address and defaults.
+ if(!url.searchParams.has('flags'))return;
  if(flags.some(flag=>flag==='v8Look'||flag==='-v8Look'))return;
  url.searchParams.set('flags',[...flags,'-v8Look'].join(','));
  history.replaceState(history.state,'',url);
