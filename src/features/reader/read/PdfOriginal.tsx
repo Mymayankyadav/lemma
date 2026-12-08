@@ -31,6 +31,7 @@ function useWidth() {
 }
 
 function addWebLinks(frame: HTMLElement, viewport: PageViewport, annotations: readonly unknown[]) {
+  const targets: {link: HTMLAnchorElement; left: number; right: number; top: number; bottom: number}[] = [];
   for (const value of annotations) {
     if (!value || typeof value !== 'object') continue;
     const {annotationType, url, rect, overlaidText} = value as Record<string, unknown>;
@@ -50,9 +51,27 @@ function addWebLinks(frame: HTMLElement, viewport: PageViewport, annotations: re
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.setAttribute('aria-label', typeof overlaidText === 'string' && overlaidText.trim() ? overlaidText : destination.href);
-    Object.assign(link.style, {left: left + 'px', top: top + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px'});
+    // Keyboard links remain focusable, but pointer gestures reach the text layer.
+    Object.assign(link.style, {pointerEvents: 'none', left: left + 'px', top: top + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px'});
     frame.append(link);
+    targets.push({link, left, right, top, bottom});
   }
+  if (!targets.length) return;
+  frame.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.detail !== 1 ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        (event.target instanceof Element && event.target.closest('a')) ||
+        !frame.ownerDocument.getSelection()?.isCollapsed) return;
+    const bounds = frame.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const x = (event.clientX - bounds.left) * viewport.width / bounds.width;
+    const y = (event.clientY - bounds.top) * viewport.height / bounds.height;
+    const picked = targets.find(target => x >= target.left && x <= target.right && y >= target.top && y <= target.bottom);
+    if (!picked) return;
+    event.preventDefault();
+    event.stopPropagation();
+    picked.link.click();
+  });
 }
 
 export default function PdfOriginal({loadUrl, page, onPage, label, onReady}: PageProps) {

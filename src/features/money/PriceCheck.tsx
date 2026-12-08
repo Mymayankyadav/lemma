@@ -68,8 +68,9 @@ export function CheckPrice({ name, mode }: { name: string; mode: Mode }) {
   if (!priceCheckAvailable()) return null;
   const key = shoppingSitesKey(mode);
   const generation = authGeneration();
-  // Only the item name goes into the request. Strip inline rupee amounts from free-text names, too.
-  const itemName = maskMoney(name).replaceAll(hiddenAmount, '').trim();
+  // Purchase titles (also copied into wishlists) persist "item · store".
+  // Keep only the item, then remove any inline rupee amount before searching.
+  const itemName = maskMoney(name.split(' · ', 1)[0]).replaceAll(hiddenAmount, '').trim();
   if (!key || !itemName) return null;
   const sites = readShoppingSites(key);
 

@@ -45,12 +45,13 @@ afterEach(async () => {
 });
 
 describe('OS-L48 search mini browser entry points', () => {
-  it('Alt+Enter opens the selected web result in float mode and leaves ordinary Enter unchanged', async () => {
+  it('Alt+Enter opens explicitly while ordinary Enter follows the preference adapter', async () => {
     await render(); await key();
     expect(bridge.peek).toHaveBeenCalledExactlyOnceWith({url: 'https://arxiv.org/', from: 'search', mode: 'float'});
     expect(bridge.open).not.toHaveBeenCalled(); expect(onPick).not.toHaveBeenCalled();
     await key(false);
-    expect(bridge.open).toHaveBeenCalledExactlyOnceWith('https://arxiv.org/');
+    expect(bridge.peek).toHaveBeenLastCalledWith({url: 'https://arxiv.org/', from: 'search'});
+    expect(bridge.open).not.toHaveBeenCalled();
   });
   it('does not turn a selected workspace result into a web lookup', async () => {
     await render('arxiv.org', 'path:reading-list'); await key();
@@ -88,7 +89,7 @@ describe('OS-L48 search mini browser entry points', () => {
     const action = host.querySelector<HTMLElement>('[data-web-url]')!;
     expect(action.textContent).toBe('Go to example.org');
     await act(async () => action.click());
-    expect(bridge.peek).toHaveBeenCalledExactlyOnceWith({url: 'https://example.org/paper', from: 'search', mode: 'float'});
+    expect(bridge.peek).toHaveBeenCalledExactlyOnceWith({url: 'https://example.org/paper', from: 'search'});
   });
   it('keeps the legacy-native fallback available when peek is absent', async () => {
     bridge.mini = false;

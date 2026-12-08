@@ -25,7 +25,8 @@ The device-local preference `lemma.mini-browser.open-links` supports Mini browse
 (the default), Full browser, and Ask each time. Settings has a Browser section
 and a row that calls `browserSettingsOpen()`. A pending Ask choice is cancelled
 on session changes. Explicit Search mini-browser actions use floating mode;
-ordinary Tutor and Reader lookups use docked mode and respect the preference.
+ordinary Search Enter/click honors the preference. Tutor and Reader lookups use
+docked mode and respect the preference.
 
 The shared link policy is called by `V7Shell.tsx`'s
 `openWorkspaceBrowserLink` and by standalone Reader/inline Tutor surfaces.
@@ -36,13 +37,15 @@ when a fallback is required. It also fences asynchronous work after sign-out.
 - Tutor messages offer **Look it up**, with the chosen terms reviewed before the
   lookup. Answer links use `from: tutor` in both workspace and inline Pad tutors.
 - Reader selection actions offer **Look up**. External references, plain DOIs,
-  DOI links, and safe external PDF URI annotations use `from: reader`. Local
+  DOI links, and safe external PDF URI annotations use `from: reader`. PDF links
+  preserve the selectable text layer for drag and long-press selection. Local
   theorem/bookmark previews keep their existing behavior.
 - Money wishlist, purchase decisions, shopping items, and individual Kite
   basket items offer **Check price**. Money settings stores the owner's chosen
   shopping-site IDs on this device; no site is preselected. Only the selected
-  item name or symbol goes into the search query, with inline INR amounts
-  removed. No payment, trade, order, or Money mutation is triggered.
+  item name or symbol goes into the search query. The Store suffix in persisted
+  purchase/wishlist titles and inline INR amounts are removed. No payment,
+  trade, order, or Money mutation is triggered.
 - Today, notes, cards, sources, and other workspace anchors use the same shell
   handler, with a source marker where applicable and `other` otherwise.
 - Search supports **Alt+Enter** and a long-press/context menu **Open in mini
@@ -69,11 +72,11 @@ the already-focused control when it is outside the resized viewport.
 | Tutor lookup and links, including checkpoint/inline Tutor | `tests/unit/tutor/mini-browser.test.tsx` and `tests/unit/pad/pad-tutor-handoff.test.tsx` mount real surfaces with a fake native bridge and verify links, edited lookup terms, old-host fallback, and flag-off behavior. |
 | Reader selection, references, and DOIs | `tests/unit/reader/mini-browser.test.tsx` mounts ReadingView/PdfOriginal, tests selected terms, external references, bare DOIs, local previews, PDF URI annotations, standalone Ask, and flag-off/web/iPad paths. |
 | Check price on every listed Money surface | `tests/unit/money/check-price.test.tsx` checks wishlist, purchase decision, shopping list, and Kite with the flag on and off, chosen sites, owner isolation, old-host fallback, and terminal refusals. |
-| Workspace links and Search actions | `tests/unit/v7/workspace-browser-links.test.tsx` extends the original external/same-origin/modifier/portal/nested-router/fallback cases with mini behavior and source mapping. `tests/unit/v7/mini-browser-search.test.tsx` checks Alt+Enter, long press, cancellation, context menu, legacy and peek-only hosts, flag off, and auth changes. |
+| Workspace links and Search actions | `tests/unit/v7/workspace-browser-links.test.tsx` extends the original external/same-origin/modifier/portal/nested-router/fallback cases with mini behavior and source mapping. `tests/unit/v7/mini-browser-search.test.tsx` checks Alt+Enter, long press, cancellation, context menu, legacy and peek-only hosts, flag off, and auth changes. `tests/unit/v7/mini-browser-search-preferences.test.tsx` mounts the real adapter and Ask prompt to verify ordinary Enter/click for every preference on full-capability and peek-only hosts. |
 | Three preference values and native Browser settings row | `tests/unit/settings/browser-settings.test.tsx` and `tests/unit/mini/browser.test.tsx` check the mounted setting, persisted choices, Ask/Cancel, the exact settings bridge call, and errors. |
 | Reviewed Send page to tutor with no early read or automatic send | `tests/unit/tutor/mini-browser.test.tsx` verifies no context call on state observation, one read on the chip tap, plain-data review, edited selection, Add to draft, unchanged send count, and stale/cancelled review responses. The real Pad handoff test covers the inline composer. |
 | Native state handling and focused docked resize | `tests/unit/mini/browser.test.tsx` covers float/dock/bubble/full/closed transitions and stale context. `tests/unit/mini/layout.test.tsx` checks both dock orientations, ordinary resize, retained focus, close, and flag off. `tests/e2e/mini-browser.spec.ts` supplies the 390×844 fake-native dock/keyboard-strip/restore scenario. |
-| Money data stays out of URLs | The Money entry tests assert the complete native dispatch and URL query, including a Kite item whose symbol is the sole query value; no quantity, price, amount, exchange, side, other item, or financial command is included. |
+| Money data stays out of URLs | The Money entry tests assert the complete native dispatch and URL query, including persisted purchase/wishlist titles containing separate Store/payee text and a Kite item whose symbol is the sole query value; no payee, quantity, price, amount, exchange, side, other item, or financial command is included. |
 
 ### Tests run
 
@@ -89,8 +92,10 @@ Before self-review:
 - `npm run contracts:gen`, `node scripts/ci/lint.mjs`, and `git diff --check` — passed.
 - `npx playwright test tests/e2e/mini-browser.spec.ts --list` — discovers the required Chromium scenario. Execution is unavailable here: the pinned browser is absent, the download server returns HTTP 403, and `/usr/bin/chromium` is a launcher whose `/usr/lib/chromium/chromium` binary is absent. CI's fast-gate runs browser tests on the Ready head. No test was skipped or weakened.
 
-The final post-review affected-test results and self-review record will be added
-before Ready.
+First self-review regression checks: the three affected suites failed before
+their fixes (9 failed, 29 passed), then passed with the fixes (38/38). The new real
+Search preference integration suite also passed (18/18). The final post-review
+affected-test results and self-review record will be added before Ready.
 
 ### Built against / Notes for Control
 

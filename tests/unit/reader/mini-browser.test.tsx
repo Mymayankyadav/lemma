@@ -16,7 +16,12 @@ vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
   getDocument: pdfjs.load,
   GlobalWorkerOptions: {},
   AnnotationType: {LINK: 2},
-  TextLayer: class {async render() {} cancel() {}},
+  TextLayer: class {
+    container: HTMLElement;
+    constructor({container}: {container: HTMLElement}) {this.container = container;}
+    async render() {const span = document.createElement('span'); span.textContent = '10.1234/abc(42)'; this.container.append(span);}
+    cancel() {}
+  },
 }));
 
 const selection = 'field & ring';
@@ -191,6 +196,20 @@ it.each([false, true])('opens safe original PDF link annotations according to th
   expect(targets[0].href).toBe(doiUrl);
   expect(targets[0].getAttribute('aria-label')).toBe('Paper DOI');
   expect([targets[0].style.left, targets[0].style.top, targets[0].style.height]).toEqual(['12px', '458px', '12px']);
-  await click(targets[0]);
+  // Link affordances cannot cover the PDF's selectable spans in pointer hit testing.
+  expect(targets[0].style.pointerEvents).toBe('none');
+  const frame = targets[0].closest<HTMLElement>('.reader-pdf-page')!;
+  const text = frame.querySelector<HTMLElement>('.textLayer span')!;
+  expect(text.textContent).toBe('10.1234/abc(42)');
+  vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({left: 0, top: 0, width: 360, height: 500} as DOMRect);
+  const range = document.createRange(); range.selectNodeContents(text);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  await act(async () => text.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0, detail: 1, clientX: 20, clientY: 460})));
+  expect(document.getSelection()!.toString()).toBe('10.1234/abc(42)');
+  expect(bridge.nativePromise).not.toHaveBeenCalled();
+  document.getSelection()!.removeAllRanges();
+  await act(async () => text.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, button: 0, detail: 1, clientX: 20, clientY: 460})));
   expect(bridge.nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {url: doiUrl, mode: 'dock', from: 'reader'});
+  await click(targets[0]);
+  expect(bridge.nativePromise).toHaveBeenCalledTimes(2);
 });

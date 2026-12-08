@@ -17,6 +17,7 @@
 .reader-pdf-web-link {
   position: absolute;
   display: block;
+  pointer-events: none;
 }
 .reader-pdf-web-link:focus-visible {
   outline: 2px solid var(--v7-role-focus-ring);

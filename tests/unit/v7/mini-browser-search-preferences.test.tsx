@@ -1,0 +1,87 @@
+// @vitest-environment-options {"url":"https://localhost/lemma/"}
+import {act} from 'react';
+import {createRoot, type Root} from 'react-dom/client';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {publishAuth} from '../../../src/data/authBoundary';
+import {setBrowserLinkPreference, type BrowserLinkPreference} from '../../../src/features/mini/browserPreferences';
+import {MiniBrowserPrompt} from '../../../src/features/mini/MiniBrowserPrompt';
+import MiniBrowserSearch from '../../../src/features/search/MiniBrowserSearch';
+import {fakeBrowserHost} from '../platform/fakeBrowserHost';
+
+vi.mock('../../../src/data/money/queries', () => ({useMoneySnapshot: () => ({})}));
+vi.mock('../../../src/features/money/appLock', () => ({useMoneyLocked: () => false}));
+vi.mock('../../../src/data/StudyUiRelease', () => ({useStudyUi: () => false}));
+vi.mock('../../../src/data/hooks', () => {
+  const data = {projects: []};
+  return {useHome: () => ({data}), useAtlas: () => ({})};
+});
+vi.mock('../../../src/data', () => ({getApi: () => ({getProject: async () => null, searchCards: async () => []})}));
+vi.mock('../../../src/data/tasks', () => ({getTaskApi: () => ({listTasks: async () => ({items: []})})}));
+
+const url = 'https://example.org/paper';
+let host: HTMLDivElement, root: Root;
+const onPick = vi.fn();
+const field = () => host.querySelector<HTMLInputElement>('[role="combobox"]')!;
+const row = () => [...host.querySelectorAll<HTMLElement>('.v7-search-row')].find(item => item.textContent?.startsWith('Go to '))!;
+const key = (altKey = false) => act(async () => {
+  field().dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', altKey, bubbles: true, cancelable: true}));
+});
+const render = () => act(async () => root.render(<><MiniBrowserPrompt/>
+  <MiniBrowserSearch onPick={onPick} initial={{query: url, activeId: null, expanded: []}}/>
+</>));
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  history.replaceState(null, '', '/lemma/?flags=miniBrowser,browserLinks');
+  document.documentElement.setAttribute('data-v7', '');
+  localStorage.clear();
+  publishAuth({id: 'search-fixture'});
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => {root.unmount(); publishAuth(null);});
+  host.remove();
+  document.documentElement.removeAttribute('data-v7');
+  vi.unstubAllGlobals();
+});
+
+const choices: {preference: BrowserLinkPreference; choice?: string; full: boolean}[] = [
+  {preference: 'mini', full: false},
+  {preference: 'full', full: true},
+  {preference: 'ask', choice: 'Mini browser', full: false},
+  {preference: 'ask', choice: 'Full browser', full: true},
+];
+
+describe.each([false, true])('Search preferences with a peek-only host=%s', peekOnly => {
+  describe.each(['Enter', 'click'])('ordinary %s', activation => {
+    it.each(choices)('honors $preference (choice=$choice) through the native adapter', async ({preference, choice, full}) => {
+      const bridge = fakeBrowserHost(peekOnly ? {methods: ['browserPeek']} : {});
+      setBrowserLinkPreference(preference);
+      await render();
+      if (activation === 'Enter') await key();
+      else await act(async () => row().click());
+      if (choice) {
+        expect(bridge.nativePromise).not.toHaveBeenCalled();
+        const dialog = host.querySelector('dialog[open]')!;
+        expect(dialog.querySelector('h2')?.textContent).toBe('Open link in');
+        const button = [...dialog.querySelectorAll('button')].find(item => item.textContent === choice)!;
+        await act(async () => button.click());
+      }
+      const method = full && !peekOnly ? 'browserOpen' : 'browserPeek';
+      const options = method === 'browserOpen' ? {url} : {url, from: 'search', mode: full ? 'full' : 'float'};
+      expect(bridge.nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', method, options);
+      expect(onPick).not.toHaveBeenCalled();
+      expect(host.querySelector('dialog[open]')).toBeNull();
+    });
+  });
+});
+
+it.each(['full', 'ask'] as const)('Alt+Enter remains an explicit mini choice with preference %s', async preference => {
+  const bridge = fakeBrowserHost();
+  setBrowserLinkPreference(preference);
+  await render();
+  await key(true);
+  expect(bridge.nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {url, from: 'search', mode: 'float'});
+  expect(host.querySelector('dialog[open]')).toBeNull();
+});

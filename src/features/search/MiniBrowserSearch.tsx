@@ -62,20 +62,20 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
     return url && item.textContent?.trim() === 'Go to ' + url.host ? {url: url.href, opener: item} : null;
   }
 
-  async function open(url: string) {
+  async function open(url: string, explicitMini = false) {
     if (!current() || opening.current) return;
     opening.current = true;
     suppressClick.current = null;
     setError(false);
     setMenu(null);
     try {
-      const outcome = await openMiniBrowser({url, from: 'search', mode: 'float'});
+      const outcome = await openMiniBrowser({url, from: 'search', ...(explicitMini ? {mode: 'float' as const} : {})});
       if (current() && outcome !== 'opened') setError(true);
     } finally { opening.current = false; }
   }
 
   function keys(event: KeyboardEvent<HTMLDivElement>) {
-    if (!enabled || event.defaultPrevented || event.key !== 'Enter' || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!enabled || event.defaultPrevented || event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.shiftKey) return;
     let target = event.target instanceof Element ? event.target : null;
     if (target?.matches('[role="combobox"]')) {
       const id = target.getAttribute('aria-activedescendant');
@@ -85,7 +85,7 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
     if (!picked) return;
     event.preventDefault();
     event.stopPropagation();
-    void open(picked.url);
+    void open(picked.url, event.altKey);
   }
 
   function startPress(event: PointerEvent<HTMLDivElement>) {
@@ -122,7 +122,13 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
       const target = event.target;
       if (target instanceof Node && suppressClick.current?.contains(target)) {
         event.preventDefault(); event.stopPropagation(); suppressClick.current = null;
+        return;
       }
+      if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const picked = result(target instanceof Element ? target : null);
+      if (!picked) return;
+      event.preventDefault(); event.stopPropagation();
+      void open(picked.url);
     }}>
     <SearchSheet {...props}/>
     {extra && <div className="v7-search-group" role="group" aria-label="Web">
@@ -132,7 +138,7 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
     {error && <p className="v7-alert" role="alert">Couldn’t open Lemma’s browser. Try again.</p>}
     <Sheet open={menu !== null} title="Web result" onClose={() => {suppressClick.current = null; setMenu(null);}} returnTarget={() => menu?.opener ?? null}>
       {menu && <><p style={{overflowWrap: 'anywhere'}}>{menu.url}</p>
-        <Button onClick={() => { void open(menu.url); }} aria-keyshortcuts="Alt+Enter">Open in mini browser</Button></>}
+        <Button onClick={() => { void open(menu.url, true); }} aria-keyshortcuts="Alt+Enter">Open in mini browser</Button></>}
     </Sheet>
   </div>;
 }

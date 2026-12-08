@@ -14,6 +14,7 @@ import { clearToasts, ToastHost } from '../../../src/ui/Toast';
 const owner = 'price-check-fixture-owner';
 const wishName = 'Gel pens & blue #2';
 const decisionName = 'Desk lamp / warm';
+const storePayee = 'Fixture Books';
 const supplyName = 'Oat milk + vanilla';
 const symbol = 'FIXTURE-B';
 const decisionId = moneyId(801);
@@ -23,9 +24,9 @@ function snapshotFixture() {
   const snapshot = buildMoneyPersona();
   snapshot.mode = 'live';
   snapshot.payees = [{ id: moneyId(803), version: 1, label: 'Fixture payee', source: 'saved' }];
-  snapshot.wishlist = [{ id: moneyId(804), version: 1, title: `${wishName} ₹8,765`, amountMinor: 876_500,
+  snapshot.wishlist = [{ id: moneyId(804), version: 1, title: `${wishName} ₹8,765 · ${storePayee}`, amountMinor: 876_500,
     checkOn: '2026-11-30', addedOn: '2026-11-28', status: 'waiting' }];
-  snapshot.decisions = [{ id: decisionId, version: 1, title: decisionName, kind: 'purchase', code: 'D-PRICE', status: 'chosen',
+  snapshot.decisions = [{ id: decisionId, version: 1, title: `${decisionName} · ${storePayee}`, kind: 'purchase', code: 'D-PRICE', status: 'chosen',
     verdict: 'buy', summary: 'Decision for Fixture payee with a ₹98,765 balance', amountMinor: 123_400, currency: 'INR',
     asOf: snapshot.asOf, expiresAt: snapshot.asOf, watermark: snapshot.watermark, grade: 'reported', chosenKey: 'buy',
     facts: [], options: [], rules: [], assumptions: [], questions: [], evidenceIds: [] }];
@@ -206,4 +207,18 @@ it.each(['web', 'ios'])('leaves the %s Money screens unchanged', async platform 
   await visit(`/money/d/${decisionId}`);
   expect(findButton('Check price')).toBeUndefined();
   expect(native).not.toHaveBeenCalled();
+});
+
+
+it.each(surfaces.slice(0, 2))('never includes the separate store/payee saved in a $label title', async ({path, row, name}) => {
+  const {container, native, visit, findButton, switchFor} = mountMoney();
+  await visit('/money/settings'); await click(switchFor('Google Search')); await visit(path);
+  if (row) await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
+    .find(button => button.querySelector('.money-row-title')?.textContent?.startsWith(row)));
+  await click(findButton('Check price'));
+  expect(native).toHaveBeenCalledTimes(1);
+  const url = new URL(native.mock.calls[0][2].url);
+  expect([...url.searchParams]).toEqual([['q', name]]);
+  expect(decodeURIComponent(url.href)).not.toContain(storePayee);
+  expect(url.search).not.toContain('8765');
 });
