@@ -39,7 +39,7 @@ const endsLater = <T extends {expiresAt: string}>(items: readonly T[], now: numb
 
 export function buildTodayNeedsYou(home: HomeSummary, options: Options): NeedsYouRow[] {
   const {now, day, zone, hideLife, moneyEnabled, moneyLocked, amountsRevealed, readerEnabled, localReading} = options;
-  const data = home.needsYou;
+  const data = home.life?.needsYou;
   const money = moneyEnabled && home.money && !home.money.hidden ? home.money : null;
   const moneyHidden = Boolean(money?.blurAmounts && !amountsRevealed);
   const moneyDay = data?.billDay ?? null;

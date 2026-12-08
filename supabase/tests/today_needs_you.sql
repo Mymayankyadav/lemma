@@ -111,7 +111,7 @@ reset role;
 
 create temporary table today_commands as
 select o.name,o.owner_id,o.phone,o.drive_id,o.untouched_drive,r.command_id,
-  gen_random_uuid() as denial,gen_random_uuid() as second_denial
+  gen_random_uuid() as denial,gen_random_uuid() as second_denial,gen_random_uuid() as third_denial
 from today_owners o join lemma_life.site_access_requests r on (r.user_id,r.request_id) = (o.owner_id,o.site_request);
 grant select on today_commands to authenticated,service_role;
 
@@ -121,6 +121,21 @@ create schema realtime;
 create temporary table today_wakes(payload jsonb,event text,topic text,private boolean);
 create function realtime.send(jsonb,text,text,boolean) returns void language sql as $$
   insert into pg_temp.today_wakes values ($1,$2,$3,$4)
+$$;
+
+-- Keep the real Stop/push integration and capture only its HTTP transport.
+create schema net;
+create schema vault;
+create table vault.decrypted_secrets(name text,decrypted_secret text);
+insert into vault.decrypted_secrets values ('push_shared_secret','fixture-only-push-secret');
+create temporary table today_stop_wakes(url text,body jsonb);
+create function net.http_post(url text,body jsonb default '{}'::jsonb,params jsonb default '{}'::jsonb,
+  headers jsonb default '{}'::jsonb,timeout_milliseconds integer default 1000)
+returns bigint language plpgsql as $$
+begin
+  insert into pg_temp.today_stop_wakes values (url,body);
+  return 1;
+end
 $$;
 
 set local role authenticated;
@@ -205,19 +220,53 @@ select pg_temp.today_assert(public.life_site_access_answers(owner_id,oauth_id,ch
   'the requesting chat receives the existing refusal wire shape') from today_owners where name = 'Owner';
 set local role authenticated;
 select pg_temp.today_identity('Owner');
-select pg_temp.today_assert(not public.today_needs_you_approval(owner_id,command_id,second_denial,true),
-  'Undo cannot reopen a refusal the requesting chat consumed') from today_commands where name = 'Owner';
-select pg_temp.today_assert(public.today_needs_you_stop_drive(owner_id,drive_id),'Stop ends only the selected Drive')
+select pg_temp.today_assert(public.today_needs_you_approval(owner_id,command_id,second_denial,true),
+  'owner Undo still works after the normal answer-poll path observed the refusal') from today_commands where name = 'Owner';
+reset role;
+select pg_temp.today_assert(r.answer is null and r.answered_at is null and r.delivered_at is null,
+  'Undo clears the exact refusal and its old delivery marker together')
+from lemma_life.site_access_requests r join today_commands c on (r.user_id,r.command_id)=(c.owner_id,c.command_id) where c.name='Owner';
+set local role authenticated;
+select pg_temp.today_assert(public.today_needs_you_approval(owner_id,command_id,third_denial,false),'owner can deny again')
+from today_commands where name='Owner';
+set local role service_role;
+select pg_temp.today_assert(public.life_site_access_request(owner_id,oauth_id,chat_session,
+  extract(epoch from now()+interval '4 minutes')::bigint,drive_id,gen_random_uuid(),site_request,
+  jsonb_build_object('origin','https://owner.example.org','level','read-only','reason','Read course notes'))
+  #>>'{value,status}' = 'refused','the ordinary same-ID repeat reads the refusal') from today_owners where name='Owner';
+set local role authenticated;
+select pg_temp.today_assert(public.today_needs_you_approval(owner_id,command_id,third_denial,true),
+  'owner Undo behaves identically after the same-ID result path') from today_commands where name='Owner';
+set local role service_role;
+select pg_temp.today_assert(public.life_site_access_request(owner_id,oauth_id,chat_session,
+  extract(epoch from now()+interval '4 minutes')::bigint,drive_id,gen_random_uuid(),site_request,
+  jsonb_build_object('origin','https://owner.example.org','level','read-only','reason','Read course notes'))
+  #>>'{value,status}' = 'pending','the chat sees the reopened, ungranted request after Undo') from today_owners where name='Owner';
+set local role authenticated;
+select pg_temp.today_assert(public.today_needs_you_stop_drive(owner_id,drive_id),'one Stop ends the owner''s Life activity')
   from today_commands where name = 'Owner';
 reset role;
 select pg_temp.today_assert(s.state = 'ended' and s.end_reason = 'stopped' and c.status = 'cancelled'
   and exists (select from public.life_browser_events e where (e.user_id,e.session_id,e.kind) = (a.owner_id,a.drive_id,'stopped'))
-  and exists (select from public.life_browser_sessions d where (d.user_id,d.id,d.state) = (a.owner_id,a.untouched_drive,'paused')),
-  'Stop fences claimed commands, audits the stop and leaves another session intact')
+  and exists (select from public.life_browser_sessions d where (d.user_id,d.id,d.state) = (a.owner_id,a.untouched_drive,'ended')),
+  'Stop fences claimed commands, audits and ends all of this owner''s sessions')
 from today_commands a join public.life_browser_sessions s on (s.user_id,s.id)=(a.owner_id,a.drive_id)
 join public.life_device_commands c on (c.user_id,c.id)=(a.owner_id,a.command_id) where a.name = 'Owner';
-select pg_temp.today_assert(count(*) = 3,'the denial and Undo history contains exactly three owner actions')
+select pg_temp.today_assert(count(*) = 6,'the denial and Undo history contains exactly six owner actions')
 from lemma_life.site_access_audit where tool = 'today_needs_you_approval';
+select pg_temp.today_assert(count(*)=1 and bool_and(w.body = jsonb_build_object('lifeStop',jsonb_build_object('owner',o.owner_id,'epoch','1'))),
+  'Stop queues the existing native stop wake with the newly revoked generation') from today_stop_wakes w cross join today_owners o where o.name='Owner';
+select pg_temp.today_assert(not p.enabled and p.generation=1 and not exists (
+  select from public.life_grants g where g.user_id=o.owner_id and g.revoked_at is null),
+  'Stop revokes the owner policy and grants so the phone can verify the wake')
+from today_owners o join public.life_policy p on p.user_id=o.owner_id where o.name='Owner';
+select pg_temp.today_assert(p.enabled and s.state='active','Stop never affects another owner')
+from today_owners o join public.life_policy p on p.user_id=o.owner_id
+join public.life_browser_sessions s on (s.user_id,s.id)=(o.owner_id,o.drive_id) where o.name='Other';
+set local role authenticated;
+select pg_temp.today_assert(not public.today_needs_you_approval(owner_id,command_id,third_denial,true),
+  'Undo cannot resurrect a stopped session') from today_commands where name='Owner';
+reset role;
 
 create temporary table today_paid(owner_id uuid,bill uuid,receipt jsonb);
 grant insert,select,delete on today_paid to authenticated;

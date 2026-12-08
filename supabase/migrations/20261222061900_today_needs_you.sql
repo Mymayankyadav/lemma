@@ -385,11 +385,13 @@ begin
   refusal := jsonb_build_object('request_id',pending.request_id,'status','refused','reason','declined');
 
   if p_undo then
-    -- An expired, delivered, replaced or cancelled request cannot be
-    -- reopened. This only clears our exact pending refusal, never a grant.
-    if prior.command_id is null or pending.delivered_at is not null or pending.answer is distinct from refusal
+    -- Owner Undo restores only this exact, still-current refusal. Both chat
+    -- result paths may already have observed it: clear their delivery marker
+    -- consistently so a later phone decision can be delivered. No grant,
+    -- cancelled command, expired binding or stopped session is restored.
+    if prior.command_id is null or pending.answer is distinct from refusal
       then return false; end if;
-    update lemma_life.site_access_requests set answer = null,answered_at = null
+    update lemma_life.site_access_requests set answer = null,answered_at = null,delivered_at = null
       where (user_id,command_id,answered_at) = (owner_id,p_approval_id,prior.denied_at);
     if not found then return false; end if;
     update lemma_life.today_approval_denials set undone_at = changed_at
@@ -418,24 +420,20 @@ create function public.today_needs_you_stop_drive(p_expected_owner uuid,p_sessio
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare
   owner_id uuid := lemma_life.require_owner(p_expected_owner);
-  active_generation bigint;
-  stopped_at timestamptz;
+  policy public.life_policy;
+  session public.life_browser_sessions;
 begin
-  select p.generation into active_generation from public.life_policy p where p.user_id = owner_id and p.enabled for update;
+  select * into policy from public.life_policy p where p.user_id = owner_id for update;
   if not found then return false; end if;
-  stopped_at := clock_timestamp();
-  update public.life_browser_sessions s set ended_at = stopped_at,end_reason = 'stopped'
-    where (s.user_id,s.id,s.generation) = (owner_id,p_session_id,active_generation) and s.mode = 'drive'
-      and s.state in ('active','paused','handed_over') and s.expires_at > stopped_at;
-  if not found then
-    return exists (select from public.life_browser_sessions s where (s.user_id,s.id,s.generation) = (owner_id,p_session_id,active_generation)
-      and s.mode = 'drive' and s.end_reason = 'stopped');
-  end if;
-  insert into public.life_browser_events(user_id,session_id,kind,created_at)
-    values (owner_id,p_session_id,'stopped',stopped_at);
-  update public.life_device_commands set cancelled_at = stopped_at
-    where (user_id,session_id,generation) = (owner_id,p_session_id,active_generation)
-      and status in ('queued','claimed');
+  select * into session from public.life_browser_sessions s where (s.user_id,s.id) = (owner_id,p_session_id) and s.mode = 'drive';
+  if not found then return false; end if;
+  if session.ended_at is not null then return session.end_reason = 'stopped'; end if;
+  if not policy.enabled or session.generation <> policy.generation or session.expires_at <= clock_timestamp()
+    or session.state not in ('active','paused','handed_over') then return false; end if;
+  -- The established Stop advances the policy generation, cancels all work,
+  -- revokes its grants and wakes the phone to close its native windows too.
+  -- RULES invariant 8: one Stop ends everything, including in-flight Drive.
+  perform lemma_life.stop_for_owner(owner_id);
   return true;
 end
 $$;

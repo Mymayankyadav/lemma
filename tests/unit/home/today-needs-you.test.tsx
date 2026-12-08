@@ -11,6 +11,7 @@ import BlockSheetActions from '../../../src/features/calendar/block-sheet/BlockS
 import TodayNeedsYou from '../../../src/features/home/v7/TodayNeedsYou';
 import {buildTodayNeedsYou} from '../../../src/features/home/v7/todayNeedsYouModel';
 import {cachePendingPosition} from '../../../src/features/reader/shared/positionCache';
+import {indexSections, resolveReadingVisit} from '../../../src/features/reader/shared/readingModel';
 import {SnackbarProvider} from '../../../src/ui/v8';
 
 const fake = vi.hoisted(() => ({
@@ -43,7 +44,7 @@ const fact = {unit: 'INR_minor', grade: 'confirmed', value: 500000, asOf: expire
 
 function snapshot(fields: Partial<Candidates> = {}, due = 9, privacy: Partial<MoneyTodayCard> = {}): HomeSummary {
   return {resume: null, pendingProposals: 0, projects: [], due,
-    needsYou: {approvals: [approval], drive: [drive], bills: [bill], mailDeadlines: [mail], research: [research], reading, ...fields},
+    life: {rows: [], needsYou: {approvals: [approval], drive: [drive], bills: [bill], mailDeadlines: [mail], research: [research], reading, ...fields}},
     money: {availableNow: {...fact, basis: []}, safeToSpend: null, urgent: null, hidden: false, blurAmounts: false, asOf: expiresAt, ...privacy},
   };
 }
@@ -274,7 +275,7 @@ describe('Today Needs you', () => {
 
   it.each([
     {action: 'Open report', url: '/read/report-one'},
-    {action: 'Continue reading', url: '/read/book-one'},
+    {action: 'Continue reading', url: '/read/book-one/section-one?layer=explained'},
   ])('routes $action to the Reader entry from the summary', async ({action, url}) => {
     await mount();
     await click('See all (7)');
@@ -290,5 +291,16 @@ describe('Today Needs you', () => {
     await mount(snapshot({approvals: [], drive: [], reading: null}));
     await click('Continue reading', preview()!);
     expect(locationText()).toBe('/read/book-one');
+  });
+
+  it('opens the progress-only section and layer through the real Reader resolver', async () => {
+    const sections = ['chapter-one', 'chapter-two'].map((id, ord) => ({id, ord, parentId: null,
+      kind: 'chapter', title: id, minutes: {}}));
+    await mount(snapshot({approvals: [], drive: [], reading: {...reading, sectionId: 'chapter-two'}}));
+    await click('Continue reading', preview()!);
+    const route = new URL(locationText()!, 'https://lemma.test');
+    const visit = resolveReadingVisit(indexSections(sections), null, route.pathname.split('/')[3], route.searchParams);
+    expect(visit.section?.id).toBe('chapter-two');
+    expect(visit.layer).toBe('explained');
   });
 });

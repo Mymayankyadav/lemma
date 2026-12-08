@@ -12,7 +12,7 @@ import type {HomeSummary} from '../../../data/types';
 import {isFlagOn} from '../../../flags';
 import {isOverdue} from '../../tasks/v7/tasksModel';
 import type {CheckpointSources} from './scheduledCheckpoint';
-import {withTodayNeedsYou} from './todayNeedsYouRequest';
+import {adaptTodayNeedsYou, withTodayNeedsYou} from './todayNeedsYouRequest';
 
 type Row = Record<string, unknown>;
 type WireSnapshot = {
@@ -47,8 +47,8 @@ export function adaptLifeWorkspaceHome(data: unknown, includeMoney: boolean): Ho
     throw new Error('Today’s workspace could not be loaded.');
   }
   const {todayWorkspace, ...home} = data as Omit<HomeSummary, 'todayWorkspace'> & {todayWorkspace: WireSnapshot | null};
-  return {...home, money: includeMoney ? normalizeMoneyTodayCard(home.money) : undefined,
-    todayWorkspace: todayWorkspace ? adaptDay(todayWorkspace, new Date()) : null};
+  return adaptTodayNeedsYou({...home, money: includeMoney ? normalizeMoneyTodayCard(home.money) : undefined,
+    todayWorkspace: todayWorkspace ? adaptDay(todayWorkspace, new Date()) : null});
 }
 
 export async function readLifeWorkspaceHome(): Promise<HomeSummary> {

@@ -60,11 +60,9 @@ export async function stopTodayDrive(item: TodayDrive) {
 export async function markTodayBillPaid(item: TodayBill) {
   const current = todayActionScope();
   if (getMode() === 'demo') {
-    const {changeDemoTodayNeedsYou} = await import('../../../data/demo/todayNeedsYou');
-    if (!current() || !changeDemoTodayNeedsYou('mark-paid', item.id)) throw new Error('The bill has changed.');
-    return async () => {
-      if (!current() || !changeDemoTodayNeedsYou('undo-mark-paid', item.id)) throw new Error('The bill has changed.');
-    };
+    const {markDemoTodayBillPaid} = await import('../../../data/demo/todayMoney');
+    if (!current()) throw new Error('The signed-in account changed.');
+    return markDemoTodayBillPaid(getMoneyApi(), item, current);
   }
   const receipt = await getMoneyApi().command(makeMoneyCommand('money_obligations', 'mark_paid', {}, item.id, item.version));
   if (!commandApplied(receipt)) throw new Error('The bill has changed.');

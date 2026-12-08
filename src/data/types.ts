@@ -312,9 +312,8 @@ export interface TodayNeedsYou {
  reading: {id: string; title: string; sectionId: string; layer: 'original' | 'explained' | 'crash'} | null
 }
 export interface HomeSummary {
- needsYou?:TodayNeedsYou
  todayWorkspace?:import('../features/home/v7/readLifeTodayDay').LifeTodayWorkspace|null
- life?:import('./life/today').LifeTodaySummary|null
+ life?:(import('./life/today').LifeTodaySummary & {needsYou?:TodayNeedsYou})|null
  money?:import('./money/contract').MoneyTodayCard
  exam?:{sittings:import('./exam/contract').ExamHomeSitting[]}
  resume: {projectSlug: string; projectTitle: string; glyph: Glyph; checkpointCode: string | null; checkpointTitle: string | null

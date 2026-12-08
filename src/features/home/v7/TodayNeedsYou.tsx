@@ -74,9 +74,9 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const pending = useRef(new Set<string>());
   const all = buildTodayNeedsYou(home, {day, zone, now, hideLife, moneyEnabled: isFlagOn('money'), moneyLocked, amountsRevealed,
-    readerEnabled, localReading: readerEnabled && !home.needsYou?.reading ? cachedReading(client, authOwner()) : null});
+    readerEnabled, localReading: readerEnabled && !home.life?.needsYou?.reading ? cachedReading(client, authOwner()) : null});
   const rows = all.filter(row => !removed.has(row.key));
-  const source = home.needsYou;
+  const source = home.life?.needsYou;
 
   // Once the new snapshot catches up, let a later cross-device change take precedence.
   useEffect(() => {
@@ -142,7 +142,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
     setRemovedRow(row.key, true);
     try {
       await stopTodayDrive(row.item);
-      if (current()) show({message: 'Drive stopped.'});
+      if (current()) show({message: 'Life stopped on your devices.'});
     } catch {
       if (current()) {
         setRemovedRow(row.key, false);
@@ -197,10 +197,17 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
       case 'research':
         return {label: 'Open report', primary: () => void navigate(`/read/${encodeURIComponent(row.item.reportId)}`),
           menu: [{label: 'Open Reader library', onClick: () => void navigate('/read')}]};
-      case 'reading':
-        // A bare visit lets the Reader restore the newest server or on-device position and its anchor.
-        return {label: 'Continue reading', primary: () => void navigate(`/read/${encodeURIComponent(row.item.id)}`),
+      case 'reading': {
+        const owner = authOwner();
+        const book = owner ? client.getQueryData<ReaderBook & {ownerId: string}>(['reader-book', owner, row.item.id]) : null;
+        const position = owner ? pendingReadingPosition(owner, row.item.id, book?.ownerId === owner ? book.position : null) : null;
+        const route = `/read/${encodeURIComponent(row.item.id)}`;
+        // A cached or pending bookmark owns its anchor. Progress-only Home rows
+        // have no bookmark for Reader to restore, so carry their section and layer.
+        const destination = position ? route : `${route}/${encodeURIComponent(row.item.sectionId)}?layer=${row.item.layer}`;
+        return {label: 'Continue reading', primary: () => void navigate(destination),
           menu: [{label: 'Open Reader library', onClick: () => void navigate('/read')}]};
+      }
     }
   }
 

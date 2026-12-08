@@ -1729,8 +1729,7 @@ export class DemoAdapter implements LemmaApi {
     const needsYou=isFlagOn('v8Look')&&currentEffectiveShell()==='v7'?
       (await import('./todayNeedsYou')).demoTodayNeedsYou(lifeEnabled,moneySnapshot,this.firstUse,new Date(this.now())):undefined;
     return {
-      exam, money, life,
-      ...(needsYou ? {needsYou} : {}),
+      exam, money, life: needsYou ? {...(life ?? {rows: []}), needsYou} : life,
       resume:
         p && cp
           ? {

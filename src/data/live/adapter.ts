@@ -15,7 +15,7 @@ import { decodeCardPageCursor, encodeCardPageCursor, uuidCardPageId } from '../c
 import {pathForecast} from '../path-review-forecast'
 import {SOURCE_SEARCH_LIMIT,sourceSearchFilter,sourceSearchTerm} from '../source-search'
 import {backupSourceOriginals,sha256Hex} from './source-backup'
-import {withTodayNeedsYou} from '../../features/home/v7/todayNeedsYouRequest'
+import {adaptTodayNeedsYou,withTodayNeedsYou} from '../../features/home/v7/todayNeedsYouRequest'
 
 type HomeReviewOutlook={
  decks:import('../types').DeckNode[]
@@ -440,13 +440,13 @@ export class LiveAdapter implements LemmaApi {
   if(isFlagOn('money')){
    const result=checked(await withTodayNeedsYou(db.rpc('money_home_summary',{p_include_exam:isFlagOn('examMode')&&currentEffectiveShell()==='v7'}))) as import('../types').HomeSummary
    const {normalizeMoneyTodayCard}=await import('../money/api')
-   return {...result,money:normalizeMoneyTodayCard(result.money)}
+   return adaptTodayNeedsYou({...result,money:normalizeMoneyTodayCard(result.money)})
   }
   if(isFlagOn('examMode')&&currentEffectiveShell()==='v7'){
    const result=await withTodayNeedsYou(db.rpc('exam_home_summary'))
-   if(!result.error||!['PGRST202','42883'].includes(result.error.code))return checked(result) as import('../types').HomeSummary
+   if(!result.error||!['PGRST202','42883'].includes(result.error.code))return adaptTodayNeedsYou(checked(result) as import('../types').HomeSummary)
   }
-  return checked(await withTodayNeedsYou(db.rpc('home_summary'))) as import('../types').HomeSummary
+  return adaptTodayNeedsYou(checked(await withTodayNeedsYou(db.rpc('home_summary'))) as import('../types').HomeSummary)
  }
  async listSubjects(...args: Parameters<LemmaApi['listSubjects']>): ReturnType<LemmaApi['listSubjects']> {
   const db=liveClient(),uid=await owner(db)
