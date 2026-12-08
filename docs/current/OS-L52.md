@@ -1,6 +1,14 @@
 ## OS-L52 — Today: the Lemma bar and Needs you
 
-Task: OS-L52 · Agent: codex-C-OS-L52-2
+Task: OS-L52 · Agent: chat-731846#n4xq
+
+### Current continuation contract
+
+Control's 8 Dec 2026 22:20 UTC note in `lemma-control/specs/OS-L52.md` resolves the previous hand-off and external rework. Immediate Deny with Undo applies to a queued approval, serialized with the phone claim and confirmed only after commit. Claimed or raced approvals use **Deny on phone** and retain their website state. Open and Watch preserve the selected item in the existing phone wake and in-app handoff; exact native routing is not required. Granting remains phone-only.
+
+Exact native routing and claimed-approval web Deny/Undo are later work explicitly excluded by Control. OS-L52 has no Android dependency and does not wait for one. The historical companion-gap notes below describe the earlier spec, not this continuation's acceptance criteria.
+
+This continuation is verifying every current Done line and the selected-item wake/handoff tests, followed by fresh independent self-review. Current-session test results and the final completion statement will replace the historical hand-off before Ready.
 
 Built on OS-L50, PR #2058, from `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b` through `174ddf4fa66a213a2e96aa603bc50abf49098711`. After OS-L50 landed as `6af24b095c8ff04e70d6c8c76bb26e0453a3cc08`, this branch merged `origin/main`, took the published foundation, and kept the Today integration in the shared shell.
 
