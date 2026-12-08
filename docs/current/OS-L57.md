@@ -1,6 +1,6 @@
 ## OS-L57 — Life and mail actions
 
-Task: OS-L57 · Agent: codex-C-OS-L57-3
+Task: OS-L57 · Agent: codex-C-OS-L57-5
 
 PR #2064 was implemented by `chat-739281#q8mz` on the OS-L50 stack. The
 builders merged `main` after OS-L50 #2058 landed at `6af24b095c8f` and
@@ -37,7 +37,8 @@ wake state before fetching rows, including when the deadline falls between
 those requests. A background refresh that observes the deadline before the
 timer also refreshes the rows from the new server state. The Life tabs keep
 the scheduler active on Money and Memory. The wake query uses the app's bounded
-retries for transient failures.
+retries for transient failures. On tab focus, a stale feed waits for the shared
+wake check before fetching rows, including when its observer refetches first.
 
 Task and Calendar actions open an OS-L50 Sheet prefilled with title, date, time,
 place and a validated HTTP(S) link. Date-only deadlines retain their civil date;
@@ -137,7 +138,7 @@ retains its unfiltered destinations and offline search identifies its loaded sub
 | Requirement | Evidence |
 | --- | --- |
 | Done/Snooze/Undo and equivalent row actions | `tests/unit/life-actions.test.ts`, `tests/unit/life-v8-ui.test.tsx`, SQL triage/Undo cases in `supabase/tests/life_snooze.sql`, and swipe/menu/long-press cases in `tests/e2e/life-v8-actions.spec.ts` |
-| Snooze hidden until its time, then returned | `life-snooze-clock.test.tsx` covers browser/server clock skew and crossing the deadline during initial, scheduled and background reads; `life-actions.test.ts` verifies exact boundaries and Undo; SQL uses actual sync claim/finish for rotation, due return, recurrence and cleanup; phone case advances a picked Snooze without reload |
+| Snooze hidden until its time, then returned | `life-snooze-clock.test.tsx` covers clock skew, transient read failures, initial and scheduled wakes, background reads and tab focus; `life-actions.test.ts` verifies exact boundaries and Undo; SQL exercises rotation, due return, recurrence and cleanup; the phone case advances a picked Snooze without reload |
 | Prefilled task/calendar save with Undo | Deadline, normal Gmail delivery and seminar parser tests; actual Task/Calendar creation; `life-actions.test.ts` exercises the live adapter's creation guard with a later edit; `life-calendar-details.test.ts` checks edited metadata, remount, rescheduling, deletion and Undo; mounted reader regression; phone Sheet/save cases |
 | Lost acknowledgement recovery | `life-write-recovery.test.tsx` commits and drops the response, hides the row, remounts Life, retries the same operation ID and undoes exactly once; covers Mail, saved Memory, owner switching, malformed responses and past Snooze replay; browser recovery case |
 | Mail search and delivery classification | `life-actions.test.ts` uses the real Gmail indexer, literal wildcard search and pagination ordering; mounted Mail search case and SQL delivery/bounce/search projections |
@@ -252,13 +253,23 @@ the server before the browser timer without refreshing the cached row. A new
 regression holds the wake response until after the feed read and confirms the
 row returns while the browser timer is still pending.
 
-The final continuation review verified the bounded wake retry, the journal and
+A continuation review verified the bounded wake retry, the journal and
 cached export guards, and compatibility for the three replaced export helpers.
 The regressions reproduced the missing retry and the journal access gap before
 the fixes. The follow-up reviewer found no blocking findings.
 The third `codex-C-OS-L57-3` whole-diff review found no blockers on `2ee979d2`.
 The integrated follow-up adds the transient read retry, cached export
 authorization and focus-refresh regression.
+
+The `codex-C-OS-L57-5` continuation ran three independent rounds. The first
+found a due row could stay hidden when the server crossed the deadline between
+two reads. A delayed-response regression covers the fix. The second found the
+new export filter replaced a base view. A new catalog view and compatible
+export helper replacements preserve the existing projections and redaction.
+The third reproduced the Snooze race on tab focus and verified the fix using
+the installed query runtime. The legacy brief test checks that flag-off reads
+skip the Snooze query. The Calendar UI test waits for the observed save and
+Undo to finish. All reported findings were resolved.
 
 ## Post-merge verification
 
@@ -305,6 +316,20 @@ The previous builder recorded these results before the final continuation fixes.
   passed against disposable PostgreSQL 17.
 - Typecheck, lint, generated contracts, kit and token checks, the browser
   build, PWA verification, brand asset lint and `git diff --check` passed.
+
+### C-OS-L57-5 verification
+
+- The affected Life, shared v8, workspace link and capability registry unit
+  suites passed all 815 tests across 27 files, including six Snooze clock cases.
+- All 16 Life actions and states passed in system Chromium, covering touch
+  swipe, keyboard, saved-record Undo, recovery, loading, empty and offline.
+  The 132-case capture matrix and 16 flag-off golden captures passed under
+  the integration verification above. Four legacy browser cases passed on
+  the serial rerun after their loading assertions timed out in parallel.
+- The Life Snooze and Today migration tests and the receipt export checks
+  passed in PGlite. The legacy Life data tests passed in PostgreSQL 17.
+- Typecheck, lint, contracts, token generation, kit, the browser build, PWA
+  verification, and scope passed. GitHub reported the branch mergeable.
 
 ## Completion
 
