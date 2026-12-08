@@ -10,7 +10,7 @@ import {useLifeReviewQueue} from '../LifeQueries';
 import {LifeEmpty, LifeStatus, useLifeOffline} from '../LifeStates';
 import {LifeWorkspaceLink} from '../links';
 import {Button} from '../../../ui/v7/components';
-import {Banner, ListRow, Skeleton} from '../../../ui/v8';
+import {Banner, ListRow, Skeleton, SnackbarProvider} from '../../../ui/v8';
 import {CollectionDetail, exportCollection} from './CollectionDetail';
 import {COLLECTION_PAGE_SIZE, collectionCell, httpUrl, listCollections, type CollectionRow} from './collections';
 import {ProviderResults} from './ProviderResults';
@@ -30,7 +30,9 @@ function useCollections(editable = false, search = '', enabled = true) {
 
 export function CollectionList() {
   const offline = useLifeOffline();
-  return isFlagOn('v8Look') ? <BrowserCollectionsV8 offline={offline}/> : <CollectionListing offline={offline}/>;
+  return isFlagOn('v8Look')
+    ? <SnackbarProvider><BrowserCollectionsV8 offline={offline}/></SnackbarProvider>
+    : <CollectionListing offline={offline}/>;
 }
 
 function BrowserCollectionsV8({offline}: {offline: boolean}) {

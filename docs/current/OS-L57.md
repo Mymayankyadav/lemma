@@ -372,6 +372,9 @@ The full unit run on the rework passed 6,646 tests in 789 files, with the
 existing conditional JVM test skipped. After the Browser progress fix, all 826
 affected unit tests passed in 29 files. A 15-case Chromium rerun passed,
 including the new cross-route reference test and eight collection captures.
+The final seven-case Chromium run verified the cross-route flow in both shells,
+four Browser captures and live flag-off Today. The memory gate regression also
+passed three consecutive runs.
 
 Independent self-review found that the followed delivery leaked into flag-off
 Today and that the completion check missed common confirmations. The SQL now
@@ -380,6 +383,9 @@ the flag-aware row selector, shared delivery identity, common confirmations,
 and owner-only access. Round 2 also found that confirming a link through the
 Browser route left its Web collection reference unread. A shared progress
 handler and the cross-route Chromium case cover that fix.
+Round 3 reproduced a Browser render crash in the v6 shell, which does not
+provide the Snackbar context. The v8 Browser collection now provides the
+context locally, and the cross-route test runs in both shells.
 
 ## Completion
 
