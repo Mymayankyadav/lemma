@@ -55,7 +55,7 @@
     background: var(--v8-page);
     padding-block: 12px;
   }
-  .v8-money-page .money-form > button[type='submit'] {
+  .v8-money-page .money-form > button[type='submit']:not(.v8-sheet *) {
     position: sticky;
     bottom: var(--dock-safe-area, 96px);
     z-index: calc(var(--v7-z-sticky) - 1);

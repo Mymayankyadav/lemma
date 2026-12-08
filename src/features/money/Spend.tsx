@@ -623,12 +623,14 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
 
 export function SplitEditor({ row, snapshot, close, sheet = false }: { row: Entry; snapshot: MoneySnapshot; close: () => void; sheet?: boolean }) {
   const nextId = useRef(row.splits.length + 2);
+  const formRef = useRef<HTMLFormElement>(null);
   const submitting = useRef(false);
   const [loading, setLoading] = useState(false);
   const [parts, setParts] = useState(() => row.splits.length > 1
     ? row.splits.map((split, id) => ({ ...split, id })) : [{ id: 0, categoryId: row.categoryId ?? '', amountMinor: 0 }, { id: 1, categoryId: '', amountMinor: 0 }]);
   const { hidden } = useMoneyPrivacy();
   const action = useMoneyAction();
+  const saving = loading || action.busy;
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || action.busy) return;
@@ -662,16 +664,18 @@ export function SplitEditor({ row, snapshot, close, sheet = false }: { row: Entr
     }
   }
   function dismiss() { if (!submitting.current && !action.busy) close(); }
-  const form = <form className="money-form" onSubmit={save}><p>Entry total <Amount minor={Math.abs(row.amountMinor)} detail/></p>{hidden && <ShowAmounts/>}
+  const form = <form ref={formRef} className="money-form" onSubmit={save}><p>Entry total <Amount minor={Math.abs(row.amountMinor)} detail/></p>{hidden && <ShowAmounts/>}
       {parts.map((part, index) => <div key={part.id} className="money-form-columns">
         <SelectField name={`category-${part.id}`} label={`Category ${index + 1}`} defaultValue={part.categoryId} required><option value="">Choose category</option>{snapshot.categories.map(category => <option key={category.id} value={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>
         <Field key={String(hidden)} name={`amount-${part.id}`} label={`Amount ${index + 1} (₹)`} inputMode="decimal" defaultValue={!hidden && part.amountMinor ? String(Math.abs(part.amountMinor) / 100) : ''} required/>
         {parts.length > 2 && <Button variant="ghost" onClick={() => setParts(old => old.filter(item => item.id !== part.id))}>Remove part {index + 1}</Button>}
       </div>)}
       <Button onClick={() => { const part = { id: nextId.current++, categoryId: '', amountMinor: 0 }; setParts(old => [...old, part]); }} disabled={parts.length >= 50}>Add a split</Button>
-      {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={loading || action.busy}>Save split</Button>
+      {action.error && <MoneyError>{action.error}</MoneyError>}
+      {sheet ? <button type="submit" hidden disabled={saving}/> : <Button type="submit" variant="primary" loading={saving}>Save split</Button>}
     </form>;
-  return sheet ? <V8Sheet open title="Split this entry" onClose={dismiss}>{form}</V8Sheet> :
+  return sheet ? <V8Sheet open title="Split this entry" onClose={dismiss}
+    primary={{label: saving ? 'Saving…' : 'Save split', disabled: saving, onClick: () => formRef.current?.requestSubmit()}}>{form}</V8Sheet> :
     <Sheet open title="Split this entry" onClose={dismiss} className="money-sheet">{form}</Sheet>;
 }
 

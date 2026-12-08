@@ -338,7 +338,14 @@ for (const viewport of captureViewports) for (const mode of modes) {
       await page.keyboard.press('Escape');
       await row.getByRole('button', {name: 'Entry actions'}).click();
       await menu.getByRole('menuitem', {name: 'Split'}).click();
-      await expect(page.getByRole('dialog', {name: 'Split this entry'})).toBeVisible();
+      const split = page.getByRole('dialog', {name: 'Split this entry'});
+      const firstAmount = split.getByLabel('Amount 1 (₹)', {exact: true});
+      await expect(split.locator('.v8-sheet-footer').getByRole('button', {name: 'Save split', exact: true})).toBeVisible();
+      await expect(firstAmount).toBeInViewport({ratio: 1});
+      expect(await firstAmount.evaluate(input => {
+        const box = input.getBoundingClientRect();
+        return input.ownerDocument.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === input;
+      })).toBe(true);
       await capture(page, testInfo, 'money-entry-split-sheet');
       await page.keyboard.press('Escape');
       await page.getByRole('group', {name: 'Entry filters'}).getByRole('button', {name: 'All categories'}).click();
