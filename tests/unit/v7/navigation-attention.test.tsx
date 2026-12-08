@@ -109,6 +109,20 @@ afterEach(async () => {
 });
 
 describe('More attention', () => {
+  it('keeps the More return destination available to a device using Option A', async () => {
+    localStorage.setItem('lemma.os-navigation', 'A');
+    await render();
+    expect(host.querySelector('h1')?.textContent).toBe('More');
+    expect(row('Notebook').getAttribute('href')).toBe('/more/notebook');
+  });
+
+  it('explains where to enable Reader while its independent flag is off', async () => {
+    history.replaceState(null, '', '/?demo=0&flags=osNav,v8Look,life,-reader');
+    await render();
+    expect(row('Reader').getAttribute('href')).toBe('/more/availability/reader');
+    expect(row('Reader').textContent).toContain('Reader is turned off on this device');
+  });
+
   it.each(['connections', 'reviews'] as const)('retains known Life attention when the %s read fails, then retries', async unavailable => {
     connectionsUnavailable = unavailable === 'connections';
     reviewsUnavailable = unavailable === 'reviews';

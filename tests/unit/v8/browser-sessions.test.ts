@@ -38,14 +38,16 @@ afterEach(() => {
 });
 
 describe('active Browser sessions', () => {
-  it.each([true, false])('uses existing owner-scoped sessions when native discovery is unsupported (advertised: %s)', async advertised => {
+  it('does not treat another phone’s synced session as a verified local session', async () => {
+    db.read.mockResolvedValue({data: [{device_id: 'another-phone', expires_at: new Date(until).toISOString()}], error: null});
+    expect(await activeBrowserUntil(recentSession())).toBe(0);
+    expect(db.from).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('omits unverified sessions when native discovery is unsupported (advertised: %s)', async advertised => {
     vi.mocked(platformPort.life.supports).mockReturnValue(advertised);
-    expect(await activeBrowserUntil(recentSession())).toBe(until);
-    expect(db.from).toHaveBeenCalledWith('life_browser_sessions');
-    expect(db.filters).toEqual(expect.arrayContaining([
-      ['eq', 'user_id', 'owner-a'], ['eq', 'state', 'active'], ['is', 'ended_at', null],
-      ['in', 'mode', ['watch', 'drive']], ['gt', 'expires_at', expect.any(String)],
-    ]));
+    expect(await activeBrowserUntil(recentSession())).toBe(0);
+    expect(db.from).not.toHaveBeenCalled();
   });
 
   it('uses supported native results without consulting synced data', async () => {
@@ -62,18 +64,20 @@ describe('active Browser sessions', () => {
     expect(db.from).not.toHaveBeenCalled();
   });
 
-  it('rechecks a synced session and rejects an expired result', async () => {
+  it('rechecks a native session and rejects an expired result', async () => {
     const scope = recentSession();
+    const session = {id: 'active', kind: 'watch', state: 'active', task: 'Read', endsAt: new Date(until).toISOString()} as const;
+    vi.mocked(platformPort.life.browserSessions).mockResolvedValue({ok: true, sessions: [session]});
     expect(await activeBrowserUntil(scope)).toBe(until);
-    db.read.mockResolvedValue({data: [{expires_at: '2000-01-01T00:00:00.000Z'}], error: null});
+    vi.mocked(platformPort.life.browserSessions).mockResolvedValue({ok: true, sessions: [{...session, endsAt: '2000-01-01T00:00:00.000Z'}]});
     expect(await activeBrowserUntil(scope)).toBe(0);
-    expect(db.read).toHaveBeenCalledTimes(2);
+    expect(platformPort.life.browserSessions).toHaveBeenCalledTimes(2);
   });
 
-  it('discards a synced result when the account changes during the read', async () => {
-    db.read.mockImplementation(async () => {
+  it('discards a native result when the account changes during the read', async () => {
+    vi.mocked(platformPort.life.browserSessions).mockImplementation(async () => {
       publishAuth({id: 'owner-b'});
-      return {data: [{expires_at: new Date(until).toISOString()}], error: null};
+      return {ok: true, sessions: [{id: 'active', kind: 'watch', state: 'active', task: 'Read', endsAt: new Date(until).toISOString()}]};
     });
     expect(await activeBrowserUntil(recentSession())).toBe(0);
   });

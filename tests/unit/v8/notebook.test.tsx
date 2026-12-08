@@ -10,7 +10,7 @@ vi.mock('../../../src/ui/Toast', () => ({useToast: () => () => {}}));
 let host: HTMLDivElement, root: Root, cache: QueryClient;
 beforeEach(() => {
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
-  history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,osNav');
+  history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,osNav,padLocal');
   sessionStorage.removeItem('lemma.v7.demo.quick-captures.v1');
   setQuickCaptureApiForTests(null);
   host = document.body.appendChild(document.createElement('div'));
@@ -25,6 +25,13 @@ afterEach(async () => {
   history.replaceState(null, '', '/');
 });
 const render = () => act(async () => root.render(<QueryClientProvider client={cache}><MemoryRouter><Notebook/></MemoryRouter></QueryClientProvider>));
+
+test('Notebook does not offer a device Pad route when that feature is off', async () => {
+  history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,osNav,-padLocal');
+  await render();
+  expect(host.querySelector('a[href="/pad"]')).toBeNull();
+  expect(host.querySelector('a[href="/more"]')?.textContent).toBe('Back to More');
+});
 
 test('Notebook displays existing quick notes and preserves the separate device Pad link', async () => {
   await getQuickCaptureApi().save({id: 'ac46db5a-220d-493e-9b43-55aef194b676', body: 'Plants for the north window\nCheck the roots at the nursery.', files: []});

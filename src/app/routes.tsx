@@ -71,6 +71,7 @@ export const screenRoutes=[
  // Like the Reader library, this route uses AppShell's v7 fallback classification.
  ...(v7?[{...withV8Navigation(lazyRoute('/browser',notFound),v7Modules.browser),handle:{notFound:true}}]:[]),
  ...(v7?[{...withV8Navigation(lazyRoute('/more/notebook',notFound),v7Modules.notebook),handle:{notFound:true}}]:[]),
+ ...(v7?[{...withV8Navigation(lazyRoute('/more/availability/:feature',notFound),v7Modules.availability),handle:{notFound:true}}]:[]),
  lazyRoute('/insights/life',createLazyModule(()=>import('../features/life/Progress'))),
  lazyRoute('/life/weekly',createLazyModule(()=>import('../features/life/brief/Page'))),
  ...readerRoutes(),

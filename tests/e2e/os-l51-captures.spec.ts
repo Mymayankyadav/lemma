@@ -10,6 +10,8 @@ const surfaces = [
   {name: 'more-notebook', route: '/more/notebook', reference: 'more-notebook', option: 'B'},
   {name: 'browser', route: '/browser', reference: 'life-browser', option: 'B'},
   {name: 'beta-navigation', route: '/settings?section=beta', reference: 'navigation-after', option: 'B'},
+  {name: 'money-unavailable', route: '/more/availability/money', reference: 'more', option: 'B', disabled: 'money'},
+  {name: 'reader-unavailable', route: '/more/availability/reader', reference: 'more', option: 'B', disabled: 'reader'},
 ] as const;
 
 for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) {
@@ -27,6 +29,14 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
               attachments: [], status: 'open', outcome: null, resolvedAt: null, version: 1, createdAt: '2026-12-08T09:00:00Z'},
           ])));
           await openV8Area(page, surface.name === 'more-notebook' ? '/more' : surface.route, mode);
+          if ('disabled' in surface) {
+            const url = new URL(page.url());
+            url.searchParams.set('flags', url.searchParams.get('flags') + ',-' + surface.disabled);
+            url.hash = surface.route;
+            await page.goto(url.toString());
+            await expect(page.getByText(surface.disabled === 'money' ? 'Money is turned off on this device.' : 'Reader is turned off on this device.', {exact: true})).toBeVisible();
+            await expect(page.locator('html')).toHaveAttribute('data-v8', '');
+          }
           if (surface.name === 'more-notebook') {
             await page.getByRole('navigation', {name: 'More destinations'})
               .getByRole('link', {name: 'Notebook', exact: true}).click();

@@ -10,6 +10,7 @@ import {getQuickCaptureApi} from '../../data/quick-captures';
 import {attachmentSummary} from '../../data/quick-captures/model';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
 import {AppBar, Banner, Skeleton} from '../../ui/v8';
+import {isFlagOn} from '../../flags';
 import './notebook.css';
 
 const capture = createLazyModule(() => import('../../app/v7/QuickCaptureSheet'));
@@ -56,7 +57,7 @@ export default function Notebook() {
     {notes.data && notes.data.total > notes.data.items.length && <p>Showing your latest {notes.data.items.length} quick notes.</p>}
     <div className="workspace-notebook-links">
       <Link to="/more" className="v8-control v8-action-button"><ArrowLeft aria-hidden="true"/>Back to More</Link>
-      <Link to="/pad" className="v8-control v8-action-button">Open device Pad</Link>
+      {isFlagOn('padLocal') && <Link to="/pad" className="v8-control v8-action-button">Open device Pad</Link>}
     </div>
     {editing === scope && <LazyOverlay key={scope} title="New note" source={capture} onClose={close}
       returnTarget={() => opener.current} bodyProps={{onClose: close}}/>}

@@ -11,7 +11,7 @@ import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useLifeWorkspaceDeviceCommands} from '../../features/home/v7/useLifeWorkspaceDeviceCommands';
 import {peekCaptureText} from '../../platform/share';
 import {browserAvailable,openBrowser} from '../../platform/browser';
-import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
+import {Link,matchPath,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
 import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings,Wallet} from 'lucide-react';
 import {MEANING_ICON} from '../../ui/v7/meanings';
@@ -77,15 +77,17 @@ const studyTab = {to: '/review', label: 'Study', Icon: GraduationCap,
 const lifeTab = {to: '/life', label: 'Life', Icon: Activity,
  match: (path: string) => path.startsWith('/life') || path.startsWith('/money')};
 const optionA = [classicTabs[0], studyTab, classicTabs[3], lifeTab, classicTabs[4]];
-const moneyTab = {to: '/money', label: 'Money', Icon: Wallet, match: (path: string) => /^\/money(?:\/|$)/.test(path)};
+const moneyTab = {to: '/money', label: 'Money', Icon: Wallet,
+ match: (path: string) => /^\/money(?:\/|$)/.test(path)||!!matchPath('/more/availability/money',path)||!!matchPath('/life/money',path)};
 const browserPath='/browser';
 const legacyBrowserPath='/life/browser';
-const optionB = (browserTo:string) => [classicTabs[0], studyTab, moneyTab,
- {to: browserTo, label: 'Browser', Icon: Globe, match: (path: string) => path===browserTo||path===legacyBrowserPath},
+const optionB = (browserTo:string,moneyTo='/money') => [classicTabs[0], studyTab, {...moneyTab,to:moneyTo},
+ {to: browserTo, label: 'Browser', Icon: Globe, match: (path: string) => !!matchPath(browserTo,path)||!!matchPath(legacyBrowserPath,path)},
  {to: '/more', label: 'More', Icon: Ellipsis,
   match: (path: string) => /^\/(?:more|life|settings|read|pad)(?:\/|$)/.test(path) || classicTabs[3].match(path) || classicTabs[4].match(path)},
 ];
 const optionBV7=optionB(legacyBrowserPath),optionBV8=optionB(browserPath);
+const optionBV7MoneyOff=optionB(legacyBrowserPath,'/life/money'),optionBV8MoneyOff=optionB(browserPath,'/more/availability/money');
 const emptySubjects: [] = [];
 const lifeLinks = [
  ['/life','Activity'], ['/life/mail','Mail'], ['/life/memory','Memory'], ['/life/web','Web'], ['/settings?section=security','Security'],
@@ -320,7 +322,7 @@ function NativeBrowserDockTab({tab,scope,lastTab,newTab}:{
 }){
  const enabled=scope===recentSession();
  const active=useQuery({queryKey:['workspace-browser-session',scope],enabled,
-  queryFn:({signal})=>activeBrowserUntil(scope,signal),refetchInterval:5_000});
+  queryFn:()=>activeBrowserUntil(scope),refetchInterval:5_000});
  const now=useNow(enabled&&active.data?1_000:null);
  const choices:DockShortcut[]=[{label:'New tab',onChoose:newTab},{label:'Last tab',onChoose:lastTab}];
  if(enabled&&(active.data??0)>now)choices.push({label:'Watch Claude',onChoose:()=>{
@@ -344,9 +346,10 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const uiBeta=useSurfaceBeta(),osNavigation=useOsNavigation();
  const v8=isFlagOn('v8Look');
  const v8Navigation=v8WorkspaceNavigationEnabled();
- const destinations=osNavigation==='B'?(v8Navigation?optionBV8:optionBV7):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
+ const moneyEnabled=isFlagOn('money');
+ const destinations=osNavigation==='B'?(v8Navigation?(moneyEnabled?optionBV8:optionBV8MoneyOff):(moneyEnabled?optionBV7:optionBV7MoneyOff)):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
- const searchSource=v8Navigation&&location.pathname===browserPath?browserSearchModule:searchModule;
+ const searchSource=v8Navigation&&matchPath(browserPath,location.pathname)?browserSearchModule:searchModule;
  const nativeBrowser=!immersive&&v8Navigation&&osNavigation==='B'&&isFlagOn('browserLinks')&&browserAvailable();
  const compactToday=location.pathname==='/'&&isFlagOn('life')&&getMode()!=='demo';
  const {entry}=useActiveFocus(compactToday&&home.data?.todayWorkspace!==null);

@@ -145,6 +145,32 @@ test('OS-L51 a saved legacy Browser link reaches the v8 destination without samp
   await expect(page.getByRole('heading', {name: 'Recent AI activity', exact: true})).toHaveCount(0);
 });
 
+test('OS-L51 a trailing-slash Browser URL keeps web search and the active dock destination', async ({page}) => {
+  await page.goto(address('/browser/'));
+  await expect(mainNavigation(page).getByRole('link', {name: 'Browser', exact: true})).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', {name: 'Search Lemma or the web…', exact: true}).click();
+  await expect(page.getByRole('dialog', {name: 'Search', exact: true})
+    .getByRole('button', {name: 'Search the web', exact: true})).toBeVisible();
+});
+
+test('OS-L51 independently disabled destinations retain an explicit availability path', async ({page}) => {
+  await page.goto(address('/review', ',-money,-reader,-padLocal'));
+  await mainNavigation(page).getByRole('link', {name: 'Money', exact: true}).click();
+  await expect(page.getByText('Money is turned off on this device.', {exact: true})).toBeVisible();
+  await expect(mainNavigation(page).getByRole('link', {name: 'Money', exact: true})).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', {name: 'Open Beta settings', exact: true})).toHaveAttribute('href', /#\/settings\?section=beta$/);
+  await mainNavigation(page).getByRole('link', {name: 'More', exact: true}).click();
+  await page.getByRole('navigation', {name: 'More destinations'}).getByRole('link', {name: 'Reader', exact: true}).click();
+  await expect(page.getByText('Reader is turned off on this device.', {exact: true})).toBeVisible();
+  await page.getByRole('link', {name: 'Back to More', exact: true}).click();
+  await page.getByRole('navigation', {name: 'More destinations'}).getByRole('link', {name: 'Notebook', exact: true}).click();
+  await expect(page.getByRole('link', {name: 'Open device Pad', exact: true})).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem('lemma.os-navigation', 'A'));
+  await page.reload();
+  await page.getByRole('link', {name: 'Back to More', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'More', exact: true})).toBeVisible();
+});
+
 test('OS-L51 v8 off retains the existing Browser screen and v7 dock', async ({page}) => {
   await page.goto(address('/review', ',-v8Look'));
   await mainNavigation(page).getByRole('link', {name: 'Browser', exact: true}).click();

@@ -1,9 +1,7 @@
 import {Activity, BookOpen, CalendarDays, ChartColumn, ChevronRight, Globe, ListTodo, NotebookPen, Search, Settings, ShieldCheck, Workflow, type LucideIcon} from 'lucide-react';
 import {useRef, type MouseEvent} from 'react';
 import {Link, useNavigate} from 'react-router';
-import NotFoundV7 from '../../app/v7/NotFoundV7';
 import {openSearch} from '../../app/v7/PageHeaders';
-import {useOsNavigation} from '../../app/v7/osNavPreference';
 import {AppBar, Banner, ListRow} from '../../ui/v8';
 import {attentionText, useNavigationAttention} from './navigationAttention';
 import {browserAvailable, openBrowser} from '../../platform/browser';
@@ -61,9 +59,10 @@ function MoreDestinations() {
     <nav className="workspace-more-list" aria-label="More destinations">
       {destinations.map(({to, label, subtitle, Icon, attention}) => {
         const count = attention ? counts[attention] : 0;
-        return <Link key={to} to={to} className="workspace-more-link" aria-label={label}
+        const readerOff = label === 'Reader' && !isFlagOn('reader');
+        return <Link key={to} to={readerOff ? '/more/availability/reader' : to} className="workspace-more-link" aria-label={label}
           aria-description={count > 0 ? attentionText(count) : undefined}>
-          <ListRow title={label} subtitle={subtitle} leading={<Icon size={18}/>} value={
+          <ListRow title={label} subtitle={readerOff ? 'Reader is turned off on this device' : subtitle} leading={<Icon size={18}/>} value={
             <span className="workspace-more-value" aria-hidden="true">
               {count > 0 && <span className="workspace-more-count"><span className="workspace-more-dot"/>{count}</span>}
               <ChevronRight size={16}/>
@@ -76,5 +75,5 @@ function MoreDestinations() {
 }
 
 export default function More() {
-  return useOsNavigation() === 'B' ? <MoreDestinations/> : <NotFoundV7/>;
+  return <MoreDestinations/>;
 }
