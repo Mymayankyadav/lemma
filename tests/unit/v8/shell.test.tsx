@@ -123,6 +123,32 @@ it('initializes a cold Pad entry and removes the document appearance when the fl
   expect(document.documentElement.dataset.v7Paper).toBe('graph');
 });
 
+it.each([['#//','first-terrace'],['#//[','bindery-press']])('keeps unusual hash-router path %s available to the Not found route',(hash,ground)=>{
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look'+hash);
+  expect(()=>bootV8Appearance()).not.toThrow();
+  expect(document.documentElement.hasAttribute('data-v8')).toBe(true);
+  expect(document.documentElement.dataset.v8Ground).toBe(ground);
+});
+
+it('retains tablet navigation keys below the visual rail breakpoint',async()=>{
+  vi.stubGlobal('matchMedia',(query:string)=>({matches:Number(query.match(/min-width:\s*(\d+)/)?.[1]??Infinity)<=800,
+    media:query,onchange:null,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent(){return true;}}));
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look');
+  setSurfaceBeta(true);
+  const router=createMemoryRouter([{element:<AppShell/>,children:[
+    {path:'/settings',element:<main id="main-content"><h1>Settings</h1></main>},
+    {path:'/calendar',element:<main id="main-content"><h1>Calendar</h1></main>},
+  ]}],{initialEntries:['/settings']});
+  try{
+    await act(async()=>root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+    await act(async()=>vi.dynamicImportSettled());
+    const key=new KeyboardEvent('keydown',{key:'3',bubbles:true,cancelable:true});
+    await act(async()=>window.dispatchEvent(key));
+    expect(key.defaultPrevented).toBe(true);
+    expect(router.state.location.pathname).toBe('/calendar');
+  }finally{router.dispose();vi.unstubAllGlobals();}
+});
+
 it('keeps the selected tab visible and scrolls in both directions and on keyboard focus', async () => {
   const nav = createRef<HTMLElement>();
   const labels = ['Today', 'Paths', 'Review', 'Calendar'];

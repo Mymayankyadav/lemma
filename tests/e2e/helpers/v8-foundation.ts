@@ -1,8 +1,60 @@
-import {expect, type Page} from '@playwright/test';
+import {expect, type Locator, type Page} from '@playwright/test';
 import {setBetaTesting} from './beta';
 import {NOW} from '../v7-scenes';
 
 export const V8_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,reader,life,money,-captureMenu';
+
+/** Resolve the browser's rendered colours, including the actual pressed overlay. */
+export async function renderedContrast(target:Locator,options:{property?:'color'|'borderTopColor';backgroundSelector?:string;pressed?:boolean}={}){
+  return target.evaluate((element,{property='color',backgroundSelector,pressed})=>{
+    const face=backgroundSelector?element.closest(backgroundSelector):element;
+    if(!face)throw new Error('Missing background surface');
+    const foreground=getComputedStyle(element)[property],style=getComputedStyle(face);
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+    const context=canvas.getContext('2d')!;
+    const luminance=()=>{
+      const rgb=Array.from(context.getImageData(0,0,1,1).data).slice(0,3).map(value=>{
+        const channel=value/255;return channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4;
+      });
+      return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
+    };
+    context.fillStyle=style.backgroundColor;context.fillRect(0,0,1,1);
+    if(pressed){
+      if(!face.matches(':active'))throw new Error('Control must be pressed');
+      const overlay=style.boxShadow.match(/rgba?\([^)]*\)|color\([^)]*\)|#[0-9a-f]{3,8}/i)?.[0];
+      if(!overlay)throw new Error('Missing rendered pressed overlay');
+      context.fillStyle=overlay;context.fillRect(0,0,1,1);
+    }
+    const background=luminance();
+    context.clearRect(0,0,1,1);context.fillStyle=foreground;context.fillRect(0,0,1,1);
+    const ink=luminance();
+    return {foreground,background:style.backgroundColor,shadow:style.boxShadow,
+      ratio:(Math.max(ink,background)+.05)/(Math.min(ink,background)+.05)};
+  },options);
+}
+
+export async function expectSelectedTabFits(tab:Locator){
+  await expect(tab).toBeVisible();
+  await expect.poll(()=>tab.evaluate(link=>{
+    const row=link.closest('[data-v8-scroll-tabs]')!;
+    const viewport=row.getBoundingClientRect();
+    let left=viewport.left,right=viewport.right;
+    const rtl=getComputedStyle(row).direction==='rtl';
+    for(const edge of row.querySelectorAll<HTMLButtonElement>(':scope > .v8-shell-tab-scroll-button:not([hidden])')){
+      const box=edge.getBoundingClientRect();
+      if((edge.dataset.v8TabEdge==='start')!==rtl)left=Math.max(left,box.right);
+      else right=Math.min(right,box.left);
+    }
+    const boxes=[link.getBoundingClientRect()];
+    const walker=document.createTreeWalker(link,NodeFilter.SHOW_TEXT);
+    while(walker.nextNode())if(walker.currentNode.textContent?.trim()){
+      const range=document.createRange();range.selectNodeContents(walker.currentNode);
+      boxes.push(...Array.from(range.getClientRects()));
+    }
+    return boxes.filter(box=>box.width>0&&(box.left<left-1||box.right>right+1))
+      .map(box=>({left:box.left,right:box.right,trackLeft:left,trackRight:right}));
+  }),{message:'The selected tab and its label fit between the visible edges'}).toEqual([]);
+}
 
 export async function openV8Area(page: Page, route: string, mode: 'day' | 'night') {
   await setBetaTesting(page, true);

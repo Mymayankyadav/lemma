@@ -1,7 +1,7 @@
 import {createRequire} from 'node:module';
 import {expect, test, type Page} from '@playwright/test';
 import type {AxeResults} from 'axe-core';
-import {expectDockClearance, expectNoPaperGrid, openV8Area, V8_FLAGS} from './helpers/v8-foundation';
+import {expectDockClearance, expectNoPaperGrid, expectSelectedTabFits, openV8Area, renderedContrast, V8_FLAGS} from './helpers/v8-foundation';
 
 const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 const areas = [
@@ -42,6 +42,24 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
 }
 
 for (const mode of ['day', 'night'] as const) {
+  test(`OS-L50 rendered control borders and pressed switch text retain contrast: ${mode}`,async({page})=>{
+    await page.setViewportSize({width:1180,height:820});
+    await openV8Area(page,'/read',mode);
+    const format=page.getByRole('group',{name:'Reading formats'}).getByRole('button').first();
+    await expect(format).toBeEnabled();
+    const border=await renderedContrast(format,{property:'borderTopColor',backgroundSelector:'.reader-add'});
+    expect(border.ratio,JSON.stringify(border)).toBeGreaterThanOrEqual(3);
+    await openV8Area(page,'/kit',mode);
+    const panel=page.getByRole('region',{name:mode==='day'?'Day':'Night',exact:true});
+    const control=panel.getByRole('switch',{name:/Muted background/}).first();
+    await control.hover();
+    await page.mouse.down();
+    try{
+      const label=await renderedContrast(control.locator('.v8-switch-state'),{backgroundSelector:'.v8-switch',pressed:true});
+      expect(label.ratio,JSON.stringify(label)).toBeGreaterThanOrEqual(4.5);
+    }finally{await page.mouse.up();}
+  });
+
   test(`OS-L50 primary action stays readable while hovered: ${mode}`, async ({page}) => {
     await page.setViewportSize({width: 1180, height: 820});
     await openV8Area(page, '/kit', mode);
@@ -99,6 +117,30 @@ for (const mode of ['day', 'night'] as const) {
     }
   });
 }
+
+test('OS-L50 enlarged selected page tab stays inside its scrolling track',async({page})=>{
+  await page.setViewportSize({width:320,height:844});
+  await openV8Area(page,'/money/invest/look','day');
+  await page.locator('html').evaluate(node=>{node.style.fontSize='200%';});
+  const selected=page.locator('.money-tabs a[aria-current="page"]');
+  await expect(selected).toHaveText('What you own');
+  await expectSelectedTabFits(selected);
+});
+
+test('OS-L50 enlarged dock tab stays visible beside a running focus session',async({page})=>{
+  await page.setViewportSize({width:320,height:844});
+  await openV8Area(page,'/','day');
+  const start=page.getByRole('button',{name:/^(Start now|Start focus)$/}),back=page.getByRole('link',{name:'Return to focus'});
+  await expect(start.or(back).first()).toBeVisible();
+  if(await start.first().isVisible())await start.first().click();else await back.click();
+  await page.waitForURL(/#\/focus/);
+  await page.evaluate(()=>{location.hash='/calendar';});
+  await expect(page.locator('.v8-shell-dock .v7-session-row')).toBeVisible();
+  await page.locator('html').evaluate(node=>{node.style.fontSize='200%';});
+  const selected=page.locator('.v8-shell-nav a[aria-current="page"]');
+  await expect(selected).toHaveAccessibleName('Calendar');
+  await expectSelectedTabFits(selected);
+});
 
 test('OS-L50 Muted background applies immediately and stays plain after reload', async ({page}) => {
   await openV8Area(page, '/settings?section=appearance', 'day');

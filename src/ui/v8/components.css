@@ -118,6 +118,10 @@
   color: var(--v8-secondary);
 }
 
+:where(html[data-v8]) .v8-switch:active:not(:disabled) .v8-switch-state {
+  color: var(--v8-ink);
+}
+
 :where(html[data-v8]) .v8-switch-track {
   box-sizing: border-box;
   display: inline-flex;

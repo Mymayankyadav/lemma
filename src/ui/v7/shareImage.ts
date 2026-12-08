@@ -1,4 +1,5 @@
 import {ELL_MARK_PATH} from './marks';
+import {isFlagOn} from '../../flags';
 
 /**
  * N131 · A5′ share pages (v7 UX plan r3, `04` §8): a 1200 × 630 card (the Open Graph size) drawn as a notebook page with
@@ -73,12 +74,14 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, lines:
 export function drawShareCard(ctx: CanvasRenderingContext2D, card: ShareCard, fonts = {serif: 'Georgia, serif', sans: 'system-ui, sans-serif'}) {
   const text = shareCardText(card);
   ctx.fillStyle = PAPER; ctx.fillRect(0, 0, SHARE_W, SHARE_H);
-  // Graph-paper page with a margin rule, as in the app's Day theme.
-  ctx.strokeStyle = GRID; ctx.lineWidth = 1; ctx.beginPath();
-  for (let x = 30; x < SHARE_W; x += 30) {ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, SHARE_H);}
-  for (let y = 30; y < SHARE_H; y += 30) {ctx.moveTo(0, y + .5); ctx.lineTo(SHARE_W, y + .5);}
-  ctx.stroke();
-  ctx.strokeStyle = ACCENT; ctx.globalAlpha = .35; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(120, 0); ctx.lineTo(120, SHARE_H); ctx.stroke(); ctx.globalAlpha = 1;
+  // v8's grid-free cards use the same plain page as the on-screen content.
+  if (!isFlagOn('v8Look')) {
+    ctx.strokeStyle = GRID; ctx.lineWidth = 1; ctx.beginPath();
+    for (let x = 30; x < SHARE_W; x += 30) {ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, SHARE_H);}
+    for (let y = 30; y < SHARE_H; y += 30) {ctx.moveTo(0, y + .5); ctx.lineTo(SHARE_W, y + .5);}
+    ctx.stroke();
+    ctx.strokeStyle = ACCENT; ctx.globalAlpha = .35; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(120, 0); ctx.lineTo(120, SHARE_H); ctx.stroke(); ctx.globalAlpha = 1;
+  }
   // The emblem: the ℓ inside a compass circle, top right.
   ctx.save(); ctx.translate(960, 70); ctx.strokeStyle = INK; ctx.globalAlpha = .25; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.arc(80, 80, 78, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;

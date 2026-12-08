@@ -128,10 +128,16 @@ Completed verification:
 - `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=4 --reporter=dot`: 778 files passed; 6,506 tests passed and one existing skipped test on the integrated implementation head.
 - First-review fixes: 52 tests pass across `tests/unit/v8`, `v8-paper` and `v8-token-contrast`, including the new sibling-Pad/cold-entry and no-flags-navigation regressions.
 - `node scripts/v7/generate-tokens.mjs --check`, `node scripts/ci/lint.mjs`, and `git diff --check` pass.
-- Playwright discovers 40 cases. The foundation suite now also checks primary-action hover contrast, standalone Pad navigation/reload, and actual Reader format-label bounds at 320 px and 200% text.
+- Playwright discovers 44 cases. The foundation suite now also checks primary-action hover contrast, standalone Pad navigation/reload, and actual Reader format-label bounds at 320 px and 200% text.
 
-The first fresh review reported four blocking findings, now fixed with regression tests: primary-hover contrast, document appearance across the sibling Pad route, Reader format reflow, and preservation of ordinary no-flags URLs in the capture helper. A new fresh review and the final verification commands follow on the pushed fixes.
+The first fresh review reported four blocking findings, fixed with regression tests: primary-hover contrast, document appearance across the sibling Pad route, Reader format reflow, and preservation of ordinary no-flags URLs in the capture helper.
+
+The second fresh review reported six blocking findings, also fixed with regressions: unusual hash paths reach the router without crashing appearance boot; enlarged selected tab labels wrap within the unobscured track; touch capture transfer keeps row swipes and sheet drags active; tablet keyboard commands retain their 700 px breakpoint independently of the 900 px rail; exported share cards omit graph rules under v8; Reader control borders and pressed switch labels meet the contrast roles. The affected run passed 54 tests in nine files. Added browser cases measure actual selected-label bounds and rendered border/pressed-label contrast.
+
+`TZ=UTC npx vite build` passed, and `TZ=UTC npm run postbuild` verified PWA release artifacts and all 55 brand assets. The final combined build could not complete TypeScript checking: the process was killed with exit 137 even when run separately with a 4 GB Node heap. Earlier implementation typechecks passed; the Ready head's complete typecheck must run in CI. No budget, dependency, gate or test was loosened.
+
+The third and final fresh review and final affected checks follow on the pushed fixes.
 
 ### Remaining verification
 
-No implementation is intentionally deferred. The exact environment gap is browser execution: the 28 foundation checks, 12 golden-candidate captures, and existing v7 golden/capture runs require CI's Chromium. Consequently the twelve candidate images have not been generated locally and still require capture and Owner approval. Approved goldens remain untouched.
+No implementation is intentionally deferred. The exact environment gap is browser execution: the 32 foundation checks, 12 golden-candidate captures, and existing v7 golden/capture runs require CI's Chromium. Consequently the twelve candidate images have not been generated locally and still require capture and Owner approval. Approved goldens remain untouched.
