@@ -1,5 +1,5 @@
 import {expect, test, type Locator} from '@playwright/test';
-import {openSettingsV8, OS_L56_FLAGS, settingsOwnerFixture} from './helpers/os-l56';
+import {openSettingsV8, OS_L56_CAPTURE_DEVICE, OS_L56_FLAGS, settingsOwnerFixture} from './helpers/os-l56';
 
 async function chooseRadio(control: Locator) {
   await control.focus();
@@ -48,6 +48,20 @@ test('OS-L56 Appearance previews independent palettes, saves 200% text, and offe
   await expect(size).toHaveValue('200');
   await expect(modes.getByRole('radio', {name: 'Night', exact: true})).toBeChecked();
   await expect(preview).toHaveAttribute('data-v8-theme', 'warm-graphite-oled');
+});
+
+test('OS-L56 search finds a named capture device and highlights its metadata row', async ({page}) => {
+  await settingsOwnerFixture(page, {captureDevice: true});
+  await openSettingsV8(page, '/settings', 'day', true);
+  await page.getByRole('searchbox', {name: 'Search settings'}).fill('Travel phone');
+  const result = page.locator(`a[href*="setting=capture-token-${OS_L56_CAPTURE_DEVICE}"]`);
+  await expect(result).toContainText('Travel phone');
+  await expect(result).toContainText('Active');
+  await expect(result).toContainText('Data and account');
+  await result.click();
+  const device = page.locator(`[data-setting-id="capture-token-${OS_L56_CAPTURE_DEVICE}"]`);
+  await expect(device).toContainText('Travel phone');
+  await expect(device).toHaveAttribute('data-setting-highlighted', '');
 });
 
 test('OS-L56 reminders master disables dependent fields and Undo restores it', async ({page}) => {
@@ -132,6 +146,44 @@ test('OS-L56 website site access has the shared disclosure and only revocation',
   await page.getByRole('dialog', {name: 'Revoke site access'}).getByRole('button', {name: 'Confirm revoke'}).click();
   await expect(site).toContainText('No sites have AI access.');
   expect(fixture.actions).toEqual(['site-revoke']);
+  await expect(page.getByRole('button', {name: 'Undo', exact: true})).toHaveCount(0);
+});
+
+test('OS-L56 the global Undo returns from Appearance to a fresh connection review', async ({page}) => {
+  await page.setViewportSize({width: 1180, height: 820});
+  const fixture = await settingsOwnerFixture(page);
+  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true);
+  await page.getByRole('button', {name: 'Revoke Claude', exact: true}).click();
+  await expect.poll(() => fixture.actions).toEqual(['suspend']);
+  await page.getByRole('navigation', {name: 'Settings sections'}).getByRole('link', {name: /^Appearance/}).click();
+  await expect(page).toHaveURL(/section=appearance/);
+  await expect(page.getByRole('dialog', {name: 'Restore connection access?'})).toHaveCount(0);
+  await page.getByRole('button', {name: 'Undo', exact: true}).click();
+  await expect(page).toHaveURL(/section=security&view=connections/);
+  const restore = page.getByRole('dialog', {name: 'Restore connection access?'});
+  await expect(restore).toBeVisible();
+  expect(fixture.actions).toEqual(['suspend']);
+  expect(fixture.state()).toBe('suspended');
+  await restore.getByRole('button', {name: 'Restore existing access'}).click();
+  await expect.poll(() => fixture.actions).toEqual(['suspend', 'resume']);
+  expect(fixture.state()).toBe('active');
+});
+
+test('OS-L56 Revoke all confirms and ends both Life and scoped Tutor grants', async ({page}) => {
+  const fixture = await settingsOwnerFixture(page, {tutor: true});
+  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true);
+  await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();
+  await page.getByRole('button', {name: 'Revoke all Life and Tutor grants', exact: true}).click();
+  const confirm = page.getByRole('dialog', {name: 'Revoke all Life and Tutor grants?'});
+  await expect(confirm).toBeVisible();
+  expect(fixture.actions).toEqual([]);
+  await confirm.getByRole('button', {name: 'Revoke all Life and Tutor grants', exact: true}).click();
+  await expect.poll(() => [...fixture.actions].sort()).toEqual(['life-stop', 'tutor-revoke']);
+  await expect(confirm).toHaveCount(0);
+  expect(fixture.stopped()).toBe(true);
+  expect(fixture.tutorActive()).toBe(false);
+  await expect(page.getByRole('heading', {name: 'No active Life chat grants'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toHaveCount(0);
   await expect(page.getByRole('button', {name: 'Undo', exact: true})).toHaveCount(0);
 });
 

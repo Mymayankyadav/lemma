@@ -2,7 +2,7 @@ import {expect,test} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
 import {NOW} from './v7-scenes';
 
-const atlas=(query='',theme='graph')=>`/lemma/?demo=1&flags=v7Shell&theme=${theme}#/atlas${query}`;
+const atlas=(query='',theme='graph')=>`/lemma/?demo=1&flags=v7Shell,-v8Look&theme=${theme}#/atlas${query}`;
 test.beforeEach(async({page})=>{await setBetaTesting(page);await page.clock.setFixedTime(NOW);});
 
 for(const [width,height] of [[390,844],[1180,788]])for(const theme of ['graph','graph-night']){

@@ -1,10 +1,12 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
+import {useLocation, useNavigate} from 'react-router';
 import {authGeneration, authOwner} from '../../data/authBoundary';
 import {useSnackbar, useUndo} from '../../ui/v8/Snackbar';
 import {securityRpc, type Connection, type ConnectionAction, type SecuritySnapshot} from './data';
 import {currentSecurityOwner, readLifeGrants, type LifeGrant} from './queries';
 import {pendingConnectionPrefix} from './revocationRecovery';
+import {securityView} from './routes';
 
 export const connectionUndoWindow = 5_000;
 export const connectionRestoreWindow = 60_000;
@@ -30,6 +32,9 @@ type Update = {generation: number; client: string; operation: string; message?: 
 const timers = new Map<string, {id: number; generation: number}>();
 const writing = new Set<string>();
 const volatile = new Map<string, Revocation>();
+// Carry a review across router navigation without writing grant or client
+// details into browser history. Only the receiving Security screen gets it.
+let pendingRestore: {generation: number; owner: string; operation: string; review: ConnectionRestoreReview} | null = null;
 const jobKey = (owner: string, client: string) => `${pendingConnectionPrefix}${owner}:${client}`;
 const notify = (detail: Update) => window.dispatchEvent(new CustomEvent(changed, {detail}));
 
@@ -132,6 +137,7 @@ async function finish(generation: number, key: string, job: Revocation): Promise
       const revoked = samePermissions(job, current);
       if (revoked) await changeConnection(generation, job.client, 'revoke');
       removeJob(key, job);
+      if (pendingRestore?.operation === job.operation) pendingRestore = null;
       return revoked || current.state === 'revoked' ? 'Connection revoked' : 'Connection access changed';
     });
     if (message) notify({generation, client: job.client, operation: job.operation, message});
@@ -161,6 +167,8 @@ export function recoverConnectionRevocations(generation: number) {
  */
 export function useConnectionRevocation(generation: number, enabled: boolean) {
   const cache = useQueryClient();
+  const location = useLocation();
+  const navigate = useNavigate();
   const runUndo = useUndo();
   const {show} = useSnackbar();
   const [error, setError] = useState<{client: string; message: string} | null>(null);
@@ -197,6 +205,18 @@ export function useConnectionRevocation(generation: number, enabled: boolean) {
     recoverConnectionRevocations(generation);
     return () => {window.removeEventListener(changed, update);};
   }, [generation, owner, refresh, show]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (!owner || generation !== authGeneration() || location.pathname !== '/settings' ||
+        params.get('section') !== 'security' || params.get('view') !== 'connections') return;
+    const pending = pendingRestore;
+    if (!pending || pending.operation !== location.state?.restoreConnectionOperation) return;
+    pendingRestore = null;
+    if (pending.owner !== owner || pending.generation !== generation || pending.review.finishAt <= Date.now() ||
+        readJob(jobKey(owner, pending.review.connection.id))?.operation !== pending.operation) return;
+    setRestoreReview(pending.review);
+  }, [generation, location, owner]);
 
   useEffect(() => {
     if (!restoreReview || restoreReview.job) return;
@@ -272,8 +292,9 @@ export function useConnectionRevocation(generation: number, enabled: boolean) {
           cancelTimer(key);
           writing.add(key);
           setWorking(ids => [...ids, job.client]);
+          let review: ConnectionRestoreReview;
           try {
-            await withJob(key, async () => {
+            review = await withJob(key, async () => {
               const latest = await readConnection(generation, client.id);
               if (readJob(key)?.operation !== job.operation || !samePermissions(job, latest) || !latest.grants.length || !latest.connection) {
                 throw new Error('The original access has changed or expired.');
@@ -282,8 +303,8 @@ export function useConnectionRevocation(generation: number, enabled: boolean) {
               saveJob(key, reviewJob);
               scheduleJob(generation, key, reviewJob);
               notice.current = null;
-              setRestoreReview({connection: latest.connection, grants: latest.grants, policyGeneration: latest.policyGeneration,
-                finishAt: reviewJob.finishAt, job: reviewJob});
+              return {connection: latest.connection, grants: latest.grants, policyGeneration: latest.policyGeneration,
+                finishAt: reviewJob.finishAt, job: reviewJob};
             });
           } catch (failure) {
             if (readJob(key)?.operation === job.operation) scheduleJob(generation, key, readJob(key)!);
@@ -293,9 +314,17 @@ export function useConnectionRevocation(generation: number, enabled: boolean) {
             setWorking(ids => ids.filter(id => id !== client.id));
             refresh();
           }
+          currentSecurityOwner(generation);
+          // The shell's snackbar may outlive this mounted Security pane.
+          // Returning to Connections also reapplies native screen protection.
+          pendingRestore = {generation, owner, operation: job.operation, review};
+          await navigate(securityView('connections'), {state: {restoreConnectionOperation: job.operation}});
         },
         onError: () => {
-          if (generation === authGeneration()) setError({client: client.id, message: 'Could not undo the revocation. Check the current connection status.'});
+          if (generation !== authGeneration()) return;
+          const message = 'Could not undo the revocation. Check the current connection status.';
+          setError({client: client.id, message});
+          show({message});
         },
       });
     } catch {

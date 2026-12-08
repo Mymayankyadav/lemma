@@ -7,51 +7,22 @@ import {Button} from '../../../ui/v7/components';
 import {Group, InfoRow} from './SettingsLists';
 import {isFlagOn} from '../../../flags';
 import {ConsentDetails} from '../../oauth-consent/ConsentDetails';
-import {assertSettingsOwner, captureSettingsOwner, isSettingsOwnerCurrent, settingsOwnerClient, useSettingsOwnerMutation,
+import {useScreenProtection} from '../../security/screenProtection';
+import {captureTokenExpiry, captureTokenQueryKey, captureTokenQueryOptions, captureTokenRows, captureTokenSettingId, captureTokenState,
+  demoCaptureTokens, demoCaptureTokensKey, ownerCaptureTokenQuery, readCaptureTokenPage} from '../v8/captureTokenMetadata';
+import {captureSettingsOwner, isSettingsOwnerCurrent, settingsOwnerClient, useSettingsOwnerMutation,
   type SettingsOwnerScope} from '../v8/settingsOwnerWrite';
 import '../v8/capture-tokens.css';
 
-type CaptureToken = {
-  id: string;
-  label: string;
-  expires_at: string;
-  revoked_at: string | null;
-  last_used_at: string | null;
-};
-const DEMO_KEY = 'lemma.example.capture-tokens.v1';
-const TOKEN_PAGE_SIZE = 50;
-const demoTokens = (): CaptureToken[] => JSON.parse(localStorage.getItem(DEMO_KEY) ?? '[]') as CaptureToken[];
-
-async function listTokens(demo: boolean, offset: number): Promise<CaptureToken[]> {
-  if (demo) {
-    const ordered = demoTokens().sort((a, b) => Number(a.revoked_at !== null) - Number(b.revoked_at !== null)
-      || (b.revoked_at ?? '').localeCompare(a.revoked_at ?? '')
-      || b.expires_at.localeCompare(a.expires_at) || a.id.localeCompare(b.id));
-    return ordered.slice(offset, offset + TOKEN_PAGE_SIZE + 1);
-  }
-  // Keep every revocable device (at most 30) above expired and revoked history.
-  const {data, error} = await liveClient().from('life_capture_tokens')
-    .select('id,label,expires_at,revoked_at,last_used_at')
-    .order('revoked_at', {ascending: false, nullsFirst: true})
-    .order('expires_at', {ascending: false}).order('id').range(offset, offset + TOKEN_PAGE_SIZE);
-  if (error) throw new Error('Capture tokens could not be loaded');
-  return data as CaptureToken[];
-}
-
-function tokenState(token: CaptureToken) {
-  if (token.revoked_at) return 'Revoked';
-  return new Date(token.expires_at).getTime() <= Date.now() ? 'Expired' : 'Active';
-}
-
 async function createToken(demo: boolean, label: string, db?: ReturnType<typeof liveClient>): Promise<string> {
   if (demo) {
-    const tokens = demoTokens();
-    if (tokens.some(token => token.label.toLowerCase() === label.toLowerCase() && tokenState(token) === 'Active')) {
+    const tokens = demoCaptureTokens();
+    if (tokens.some(token => token.label.toLowerCase() === label.toLowerCase() && captureTokenState(token) === 'Active')) {
       throw new Error('This device already has an active token');
     }
     const id = crypto.randomUUID();
     const expires_at = new Date(Date.now() + 365 * 86_400_000).toISOString();
-    localStorage.setItem(DEMO_KEY, JSON.stringify([{id, label, expires_at, revoked_at: null, last_used_at: null}, ...tokens]));
+    localStorage.setItem(demoCaptureTokensKey, JSON.stringify([{id, label, expires_at, revoked_at: null, last_used_at: null}, ...tokens]));
     return 'example-token';
   }
   const {data, error} = await (db ?? liveClient()).rpc('life_create_capture_token', {p_label: label});
@@ -63,16 +34,16 @@ async function createToken(demo: boolean, label: string, db?: ReturnType<typeof 
 
 async function revokeToken(demo: boolean, id: string, db?: ReturnType<typeof liveClient>): Promise<void> {
   if (demo) {
-    const tokens = demoTokens().map(token => token.id === id ? {...token, revoked_at: new Date().toISOString()} : token);
-    localStorage.setItem(DEMO_KEY, JSON.stringify(tokens));
+    const tokens = demoCaptureTokens().map(token => token.id === id ? {...token, revoked_at: new Date().toISOString()} : token);
+    localStorage.setItem(demoCaptureTokensKey, JSON.stringify(tokens));
     return;
   }
   const {data, error} = await (db ?? liveClient()).rpc('life_revoke_capture_token', {p_id: id});
   if (error || !data) throw new Error('Capture token could not be revoked');
 }
 
-export function CaptureTokens() {
-  return isFlagOn('v8Look') ? <OwnerCaptureTokens/> : <LegacyCaptureTokens/>;
+export function CaptureTokens({searchTarget = false}: {searchTarget?: boolean}) {
+  return isFlagOn('v8Look') ? <OwnerCaptureTokens searchTarget={searchTarget}/> : <LegacyCaptureTokens/>;
 }
 
 function LegacyCaptureTokens() {
@@ -87,24 +58,25 @@ function LegacyCaptureTokens() {
     mutationFn: (id: string) => revokeToken(demo, id),
     onSuccess: () => cache.invalidateQueries({queryKey: key}),
   });
-  return <CaptureTokenPanel queryKey={key} load={offset => listTokens(demo, offset)} create={create} revoke={revoke}/>;
+  return <CaptureTokenPanel query={captureTokenQueryOptions(key, ({pageParam}) => readCaptureTokenPage(demo, pageParam))}
+    create={create} revoke={revoke}/>;
 }
 
-function OwnerCaptureTokens() {
+function OwnerCaptureTokens({searchTarget}: {searchTarget: boolean}) {
   useSyncExternalStore(onAccountChange, authGeneration, authGeneration);
   const scope = captureSettingsOwner();
+  const protection = useScreenProtection(searchTarget, true);
+  if (searchTarget && protection.state !== 'ready') {
+    return <Group title="Capture tokens"><li className="v7-set-row" role={protection.state === 'unavailable' ? 'alert' : 'status'}>
+      {protection.state === 'unavailable' ? 'Update the app to protect capture device names.' : 'Protecting capture device names…'}
+    </li></Group>;
+  }
   const key = scope.mode === 'demo' ? `demo:${scope.profile}` : `account:${scope.generation}`;
   return <OwnerTokenActions key={key} scope={scope}/>;
 }
 
-function captureTokenQueryKey(scope: SettingsOwnerScope) {
-  return scope.mode === 'demo' ? ['capture-tokens', true, scope.profile] as const :
-    ['capture-tokens', false, scope.generation, scope.owner] as const;
-}
-
 function OwnerTokenActions({scope}: {scope: SettingsOwnerScope}) {
   const cache = useQueryClient();
-  const key = captureTokenQueryKey(scope);
   const create = useSettingsOwnerMutation(async (label: string, scope) => {
     if (scope.mode === 'demo') return createToken(true, label);
     const {db, verify} = await settingsOwnerClient(scope);
@@ -121,13 +93,8 @@ function OwnerTokenActions({scope}: {scope: SettingsOwnerScope}) {
     verify();
   }, (_, _id, scope) => cache.invalidateQueries({queryKey: captureTokenQueryKey(scope)}));
 
-  return <CaptureTokenPanel v8 queryKey={key} enabled={scope.mode === 'demo' || !!scope.owner}
-    load={async offset => {
-      assertSettingsOwner(scope);
-      const rows = await listTokens(scope.mode === 'demo', offset);
-      assertSettingsOwner(scope);
-      return rows;
-    }} create={create} revoke={revoke} isCurrent={() => isSettingsOwnerCurrent(scope)}/>;
+  return <CaptureTokenPanel v8 query={ownerCaptureTokenQuery(scope)} create={create} revoke={revoke}
+    isCurrent={() => isSettingsOwnerCurrent(scope)}/>;
 }
 
 type TokenMutation<Data> = {
@@ -139,23 +106,15 @@ type TokenMutation<Data> = {
   error: Error | null;
 };
 
-function CaptureTokenPanel({v8 = false, queryKey, enabled = true, load, create, revoke, isCurrent = () => true}: {
+function CaptureTokenPanel({v8 = false, query, create, revoke, isCurrent = () => true}: {
   v8?: boolean;
-  queryKey: readonly unknown[];
-  enabled?: boolean;
-  load: (offset: number) => Promise<CaptureToken[]>;
+  query: ReturnType<typeof captureTokenQueryOptions>;
   create: TokenMutation<string>;
   revoke: TokenMutation<void>;
   isCurrent?: () => boolean;
 }) {
-  const tokens = useInfiniteQuery({
-    queryKey,
-    enabled,
-    initialPageParam: 0,
-    queryFn: ({pageParam}) => load(pageParam),
-    getNextPageParam: (last, _pages, offset) => last.length > TOKEN_PAGE_SIZE ? offset + TOKEN_PAGE_SIZE : undefined,
-  });
-  const visibleTokens = tokens.data?.pages.flatMap(page => page.slice(0, TOKEN_PAGE_SIZE));
+  const tokens = useInfiniteQuery(query);
+  const visibleTokens = captureTokenRows(tokens.data);
   const [label, setLabel] = useState('');
   const [credential, setCredential] = useState('');
   const [copied, setCopied] = useState(false);
@@ -200,11 +159,11 @@ function CaptureTokenPanel({v8 = false, queryKey, enabled = true, load, create, 
     </li>}
     {visibleTokens?.length === 0 && <InfoRow label="No capture tokens"/>}
     {visibleTokens?.map(token => {
-      const state = tokenState(token);
-      return <li key={token.id} className="v7-set-row">
+      const state = captureTokenState(token);
+      return <li key={token.id} className="v7-set-row" data-setting-id={v8 ? captureTokenSettingId(token.id) : undefined}>
         <span className="v7-set-text"><strong>{token.label}</strong>
           <small>{state}{token.last_used_at && ' · Used ' + new Date(token.last_used_at).toLocaleDateString()}</small></span>
-        {v8 && <time className="settings-capture-expiry" dateTime={token.expires_at}>Expires {new Date(token.expires_at).toLocaleDateString()}</time>}
+        {v8 && <time className="settings-capture-expiry" dateTime={token.expires_at}>Expires {captureTokenExpiry(token)}</time>}
         {state === 'Active' && <Button variant="secondary" aria-label={'Revoke ' + token.label}
           disabled={revoke.isPending} onClick={() => revoke.mutate(token.id)}>Revoke</Button>}
       </li>;

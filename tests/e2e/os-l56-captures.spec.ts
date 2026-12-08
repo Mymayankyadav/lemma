@@ -1,8 +1,8 @@
 import {expect, test, type Page} from '@playwright/test';
-import {oauthCaptureFixture, openSettingsV8, settingsOwnerFixture} from './helpers/os-l56';
+import {oauthCaptureFixture, openSettingsV8, OS_L56_CAPTURE_DEVICE, settingsOwnerFixture} from './helpers/os-l56';
 
 type Screen = {
-  name: string; reference: string; route: string; live?: boolean; tutor?: boolean; connectionState?: 'active' | 'suspended';
+  name: string; reference: string; route: string; live?: boolean; tutor?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
   prepare?: (page: Page) => Promise<void>;
 };
 
@@ -43,6 +43,13 @@ const screens: Screen[] = [
   {name: 'data', reference: 'settings-data', route: '/settings?section=data'},
   {name: 'backup', reference: 'settings-backup', route: '/settings?section=data&setting=backup'},
   {name: 'capture-device', reference: 'settings-capture-token', route: '/settings?section=data&setting=capture-tokens'},
+  {name: 'capture-device-issued', reference: 'settings-capture-token', route: `/settings?section=data&setting=capture-token-${OS_L56_CAPTURE_DEVICE}`,
+    live: true, captureDevice: true, prepare: async page => {
+      const device = page.locator(`[data-setting-id="capture-token-${OS_L56_CAPTURE_DEVICE}"]`);
+      await expect(device).toContainText('Travel phone');
+      await expect(device).toContainText('Active');
+      await expect(device).toHaveAttribute('data-setting-highlighted', '');
+    }},
   {name: 'delete-account', reference: 'settings-delete', route: '/settings?section=data', live: true,
     prepare: async page => {await page.getByRole('button', {name: 'Delete account', exact: true}).click();
       const sheet = page.getByRole('dialog', {name: 'Delete your account?'});
@@ -81,9 +88,10 @@ const screens: Screen[] = [
     prepare: async page => {await page.getByRole('button', {name: 'Revoke Claude', exact: true}).click();
       await page.getByRole('button', {name: 'Undo', exact: true}).click();
       await expect(page.getByRole('dialog', {name: 'Restore connection access?'})).toBeVisible();}},
-  {name: 'revoke-all', reference: 'settings-security-granted', route: '/settings?section=security&view=connections', live: true,
-    prepare: async page => {await page.getByRole('button', {name: 'Revoke all', exact: true}).click();
-      await expect(page.getByRole('dialog', {name: 'Revoke all Life chat access'})).toBeVisible();}},
+  {name: 'revoke-all', reference: 'settings-security-granted', route: '/settings?section=security&view=connections', live: true, tutor: true,
+    prepare: async page => {await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();
+      await page.getByRole('button', {name: 'Revoke all Life and Tutor grants', exact: true}).click();
+      await expect(page.getByRole('dialog', {name: 'Revoke all Life and Tutor grants?'})).toBeVisible();}},
   {name: 'disconnect-gmail', reference: 'settings-integrations-connected', route: '/settings?section=security&view=connections', live: true,
     prepare: async page => {await page.getByRole('button', {name: 'Disconnect Gmail', exact: true}).click();
       await expect(page.getByRole('dialog', {name: 'Disconnect Gmail?'})).toBeVisible();}},
@@ -114,7 +122,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
       for (const screen of screens) {
         test(screen.name, async ({page}, testInfo) => {
           testInfo.annotations.push({type: 'v8-reference', description: `assets-v9/plan/v9/v8-reference/screens/${screen.reference}-phone-${mode}.png`});
-          if (screen.live) await settingsOwnerFixture(page, {tutor: screen.tutor, connectionState: screen.connectionState});
+          if (screen.live) await settingsOwnerFixture(page, {tutor: screen.tutor, captureDevice: screen.captureDevice, connectionState: screen.connectionState});
           await openSettingsV8(page, screen.route, mode, screen.live);
           await screen.prepare?.(page);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);

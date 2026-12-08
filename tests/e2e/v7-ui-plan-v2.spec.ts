@@ -183,7 +183,7 @@ for (const reason of ['offline', 'waiting for a reply'] as const) test(`Tutor re
     }
     return route.fulfill({json:liveTutorFixtureResponse(payload,resource,request.headers().accept)});
   });
-  await page.goto('/lemma/?demo=0&flags=v7Shell,tutorThreads,tutorScratch#/p/logic/cp/CP1/tutor');
+  await page.goto('/lemma/?demo=0&flags=v7Shell,tutorThreads,tutorScratch,-v8Look#/p/logic/cp/CP1/tutor');
   if(!waiting)await page.getByRole('button',{name:'Write a question'}).click();
   else await expect(page.getByRole('log',{name:'Conversation'})).toContainText('The original question.');
   const answer=page.getByRole('textbox',{name:'Your answer',exact:true});

@@ -2,7 +2,7 @@ import {useRef, useState} from 'react'
 import {Checkbox} from '../../ui/v8/Controls'
 import {ConsentDetails} from './ConsentDetails'
 import {ConsentPreparationError, displayClientName, type ConsentRequest, type ConsentScope} from './consent'
-import {lifeBrowserDescription, lifeCannot, lifePermission, lifeReadScopes} from './permissionCopy'
+import {lifeBrowserDescription, lifeBrowserReadDescription, lifeCannot, lifePermission, lifeReadScopes} from './permissionCopy'
 
 type Props<Scope extends string> = {
   request: ConsentRequest
@@ -57,7 +57,10 @@ export function ConsentForm<Scope extends string>({request, scopes, decide, v8 =
       <fieldset disabled={decision !== null}>
         <legend>Standing permissions</legend>
         {v8 ? <ConsentDetails
-          canRead={choices(scopes.filter(scope => lifeReadScopes.has(scope.id)))}
+          canRead={<>
+            {choices(scopes.filter(scope => lifeReadScopes.has(scope.id)))}
+            {selected.includes('life.browser' as Scope) && <p>{lifeBrowserReadDescription}</p>}
+          </>}
           canPropose={<>
             {choices(scopes.filter(scope => !lifeReadScopes.has(scope.id)))}
             {selected.includes('life.browser' as Scope) && <p>{lifeBrowserDescription}</p>}

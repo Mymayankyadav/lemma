@@ -11,6 +11,7 @@ import {getGoalApi} from '../../../src/data/study-goals';
 import type {SecuritySnapshot} from '../../../src/features/security/data';
 import type {RuleSnapshot} from '../../../src/features/security/rules/model';
 import {scopedTutorGrantSettingId, type ScopedTutorGrant} from '../../../src/features/security/tutorGrants';
+import {captureTokenSettingId, demoCaptureTokensKey} from '../../../src/features/settings/v8/captureTokenMetadata';
 import SettingsV8 from '../../../src/features/settings/v8/SettingsV8';
 import {writeDevicePref} from '../../../src/platform/device';
 import {platformPort} from '../../../src/platform/port';
@@ -19,6 +20,7 @@ import {SnackbarProvider} from '../../../src/ui/v8';
 let host: HTMLDivElement, root: Root, cache: QueryClient, router: ReturnType<typeof createMemoryRouter> | undefined;
 const outside = '/outside';
 const settingsIndex = '/settings';
+const dataIndex = '/settings?section=data';
 const integrationsIndex = '/settings?section=integrations';
 const connections = '/settings?section=security&view=connections';
 const capacity = '/settings?section=planning&capacity=1';
@@ -65,13 +67,17 @@ async function settle<T>(assert: () => T) {
   });
 }
 
-async function search(input: string) {
-  const field = host.querySelector<HTMLInputElement>('input[type="search"]')!;
-  expect(field).not.toBeNull();
+async function enter(field: HTMLInputElement, input: string) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, input);
     field.dispatchEvent(new Event('input', {bubbles: true}));
   });
+}
+
+async function search(input: string) {
+  const field = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+  expect(field).not.toBeNull();
+  await enter(field, input);
 }
 
 function result(id: string) {
@@ -131,6 +137,60 @@ describe('Search against rendered Settings controls', () => {
     const summary = anchored('archived-goals')?.querySelector('summary')!;
     expect(summary.textContent).toMatch(/^Archived goals \([1-9]\d*\)$/);
     expect(document.activeElement).toBe(summary);
+  });
+
+  it('finds the saved device created in Data, shows its expiry and opens the actual row', async () => {
+    history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,lifeCapture');
+    await render([dataIndex]);
+    const label = 'Gallery button';
+    await enter(host.querySelector<HTMLInputElement>('#capture-device')!, label);
+    await click(host.querySelector<HTMLButtonElement>('#capture-device + button')!);
+    const secret = await settle(() => {
+      const field = host.querySelector<HTMLInputElement>('#capture-token-value');
+      expect(field?.value).toBe('example-token');
+      return field!.value;
+    });
+    const {id, expiry} = await settle(() => {
+      const row = [...host.querySelectorAll<HTMLElement>('[data-setting-id^="capture-token-"]')]
+        .find(item => item.querySelector('strong')?.textContent === label);
+      expect(row?.dataset.settingId).toBeTruthy();
+      return {id: row!.dataset.settingId!, expiry: row!.querySelector('time')!.textContent};
+    });
+
+    await open(settingsIndex);
+    await search(secret);
+    expect(result(id)).toBeUndefined();
+    await search(`${label} shortcut`);
+    const link = await findResult(id);
+    expect(link.querySelector('strong')?.textContent).toBe(label);
+    expect(link.textContent).toContain('Settings › Data and account › Capture tokens');
+    expect(link.textContent).toContain(`Active · ${expiry}`);
+    expect(link.outerHTML).not.toContain(secret);
+    await click(link);
+    expect(router!.state.location.search).toBe(`?section=data&setting=${id}`);
+    await settle(() => expect(anchored(id)?.hasAttribute('data-setting-highlighted')).toBe(true));
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(`Revoke ${label}`);
+    expect(host.querySelector('#capture-token-value')).toBeNull();
+  });
+
+  it.each([true, false])('finds the revoke-all action with the Life flag set to %s', async life => {
+    history.replaceState(null, '', `/?demo=1&flags=v7Shell,v8Look,${life ? 'life' : '-life'}`);
+    await render([connections]);
+    const button = await settle(() => {
+      const row = anchored('revoke-all');
+      const control = row?.matches('button') ? row : row?.querySelector('button');
+      expect(control).toBeTruthy();
+      return control!;
+    });
+    const label = controlLabel(button);
+    expect(label).toBe(life ? 'Revoke all Life and Tutor grants' : 'Revoke all Tutor grants');
+    await open(settingsIndex);
+    await search(label);
+    const link = await findResult('revoke-all');
+    expect(link.querySelector('strong')?.textContent).toBe(label);
+    await click(link);
+    expect(router!.state.location.search).toBe('?section=security&view=connections&setting=revoke-all');
+    await settle(() => expect(anchored('revoke-all')?.hasAttribute('data-setting-highlighted')).toBe(true));
   });
 
   it('finds the browser safety switches and Money chat grants on the actual Security screens', async () => {
@@ -286,6 +346,60 @@ describe('Security search on Android', () => {
     cache.setQueryData(['life-security', authGeneration(), true], snapshot);
     cache.setQueryData(['life-site-access', authGeneration(), true], sites);
   }
+
+  it('loads older capture devices only after protection and keeps it enabled at the highlighted row', async () => {
+    history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,-life,lifeCapture');
+    seedNativeSecurity(true);
+    const identifyingDetails = /Retired shortcut controller|opaque-old-capture-device|example-hidden-credential/;
+    const activeDevice = {expires_at: '2080-01-02T00:00:00Z', revoked_at: null, last_used_at: null};
+    const retired = {...activeDevice, id: 'opaque-old-capture-device', label: 'Retired shortcut controller',
+      revoked_at: '2026-12-07T00:00:00Z', expires_at: '2027-01-01T00:00:00Z', token: 'example-hidden-credential'};
+    const firstPage = Array.from({length: 50}, (_, index) => ({...activeDevice, id: `newer-${index}`, label: `New device ${index}`}));
+    localStorage.setItem(demoCaptureTokensKey, JSON.stringify([...firstPage, retired]));
+    let acknowledge!: (result: {ok: boolean}) => void;
+    const pending = new Promise<{ok: boolean}>(resolve => {acknowledge = resolve;});
+    const protection = vi.spyOn(platformPort.life, 'setSecureWindow').mockImplementation(({enabled}) => enabled ? pending : Promise.resolve({ok: true}));
+    const changes = () => protection.mock.calls.map(([options]) => options.enabled);
+    const id = captureTokenSettingId(retired.id);
+
+    await render();
+    await search('capture tokens');
+    await settle(() => expect(changes()).toEqual([true]));
+    expect(result('capture-tokens')).toBeDefined();
+    await search('Retired shortcut controller');
+    expect(host.querySelector('.settings-search-results')?.innerHTML).not.toMatch(identifyingDetails);
+    expect(cache.getQueriesData({queryKey: ['capture-tokens']}).map(([, data]) => data)).toEqual([undefined]);
+    await act(async () => {acknowledge({ok: true}); await pending;});
+
+    const link = await findResult(id);
+    expect(link.textContent).toContain('Retired shortcut controller');
+    expect(link.textContent).toContain('Revoked · Expires');
+    expect(JSON.stringify(cache.getQueriesData({queryKey: ['capture-tokens']}))).not.toContain(retired.token);
+    await click(link);
+    await settle(() => expect(anchored(id)?.hasAttribute('data-setting-highlighted')).toBe(true));
+    expect(anchored(id)?.textContent).toContain('Revoked');
+    expect(anchored(id)?.querySelector('time')?.dateTime).toBe(retired.expires_at);
+    expect(changes()).toEqual([true]);
+    await open(outside);
+    await settle(() => expect(changes()).toEqual([true, false]));
+  });
+
+  it('keeps exact capture details hidden when native protection fails on a search destination', async () => {
+    history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,lifeCapture');
+    seedNativeSecurity(true);
+    vi.spyOn(platformPort.life, 'setSecureWindow').mockResolvedValue({ok: false});
+    const device = {id: 'private-device-id', label: 'Private capture device', expires_at: '2080-01-02T00:00:00Z', revoked_at: null, last_used_at: null};
+    localStorage.setItem(demoCaptureTokensKey, JSON.stringify([device]));
+    const id = captureTokenSettingId(device.id);
+    await render([`${dataIndex}&setting=${id}`]);
+    await settle(() => expect(host.textContent).toContain('Update the app to protect capture device names.'));
+    expect(anchored(id)).toBeNull();
+    expect(host.innerHTML).not.toContain(device.label);
+    await open(settingsIndex);
+    await search('capture device');
+    expect(result('capture-tokens')).toBeDefined();
+    expect(host.querySelector('.settings-search-results')?.innerHTML).not.toMatch(/Private capture device|private-device-id/);
+  });
 
   it.each([false, true])('keeps names and identifiers out of search when secure-window support is %s and protection cannot start', async supports => {
     seedNativeSecurity(supports);

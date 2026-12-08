@@ -6,6 +6,7 @@ import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {CaptureTokens} from '../../../src/features/settings/v7/CaptureTokens';
 import LifeIntegrations, {LifeIntegrationGrants} from '../../../src/features/settings/v7/LifeIntegrations';
+import {captureTokenQueryKey} from '../../../src/features/settings/v8/captureTokenMetadata';
 import {confirmOwnerGmailConnection, rememberOwnerGmailConfirmation} from '../../../src/features/settings/v8/ownerIntegrations';
 import {captureSettingsOwner, settingsOwnerClient} from '../../../src/features/settings/v8/settingsOwnerWrite';
 import {TutorConnector} from '../../../src/features/settings/v8/TutorConnector';
@@ -26,6 +27,8 @@ const ownerA = '11111111-1111-4111-8111-111111111111';
 const ownerB = '22222222-2222-4222-8222-222222222222';
 const idA = '33333333-3333-4333-8333-333333333333';
 const idB = '44444444-4444-4444-8444-444444444444';
+const fixtureCaptureDevice = {id: 'device-fixture', label: 'Fixture device',
+  expires_at: '2080-01-02T00:00:00Z', revoked_at: null, last_used_at: null};
 const storageKey = 'sb-owner-fixture-auth-token';
 const jwt = (owner: string, sessionId: string) => `e30.${btoa(JSON.stringify({sub: owner, session_id: sessionId}))}.fixture`;
 function login(owner: string, sessionId: string) {
@@ -41,6 +44,27 @@ let cache: QueryClient;
 let wasOnline: boolean;
 const send = vi.fn<typeof fetch>();
 
+function mockCaptureMetadata(read: (owner: string, signal: AbortSignal) => Promise<{error: null; data: (typeof fixtureCaptureDevice)[]}>) {
+  from.mockImplementation((table: string) => {
+    if (table !== 'life_capture_tokens') throw new Error(`Unexpected unbound query ${table}`);
+    let owner: string;
+    const list = {
+      select(columns: string) {
+        expect(columns).toBe('id,label,expires_at,revoked_at,last_used_at');
+        return list;
+      },
+      eq(column: string, id: string) {
+        expect(column).toBe('user_id');
+        owner = id;
+        return list;
+      },
+      order: () => list,
+      range: () => ({abortSignal: (signal: AbortSignal) => read(owner, signal)}),
+    };
+    return list;
+  });
+}
+
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('fetch', send);
@@ -54,12 +78,7 @@ beforeEach(() => {
     return {data: [{provider: 'gmail', status: 'needs_auth', config: {}, syncedAt: null},
       {provider: 'github', status: 'ready', config: {login: 'private-source'}, syncedAt: null}], error: null};
   });
-  from.mockImplementation((table: string) => {
-    if (table !== 'life_capture_tokens') throw new Error(`Unexpected unbound query ${table}`);
-    const list = {select: () => list, order: () => list, range: async () => ({error: null, data: [{id: 'device-fixture', label: 'Fixture device',
-      expires_at: new Date(Date.now() + 60 * 60_000).toISOString(), revoked_at: null, last_used_at: null}]})};
-    return list;
-  });
+  mockCaptureMetadata(async owner => ({error: null, data: owner === ownerA ? [fixtureCaptureDevice] : []}));
   addListener.mockResolvedValue({remove: vi.fn()});
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -80,7 +99,10 @@ function mount(component: ReactNode, to = '/settings?section=integrations&provid
 }
 
 const button = (name: string) => [...document.querySelectorAll('button')].find(row => (row.getAttribute('aria-label') ?? row.textContent) === name);
-const until = (assertion: () => void) => vi.waitFor(async () => {await act(async () => {}); assertion();});
+const until = (assertion: () => void) => vi.waitFor(async () => {
+  await act(async () => {await new Promise(resolve => setTimeout(resolve, 10));});
+  assertion();
+});
 
 test('queued v8 token creation, token revoke, connector rotation and Gmail connect cannot resume for a different owner', async () => {
   await mount(<><CaptureTokens/><TutorConnector/><LifeIntegrations/></>);
@@ -118,6 +140,29 @@ test('queued v8 token creation, token revoke, connector rotation and Gmail conne
   expect(rpc.mock.calls.every(([name]) => name === 'life_sync_status')).toBe(true);
   expect(host.querySelector('#capture-token-value')).toBeNull();
   expect(open).not.toHaveBeenCalled();
+});
+
+test('capture metadata reads use their original owner and discard an in-flight response after switching accounts', async () => {
+  const previous = captureTokenQueryKey(captureSettingsOwner());
+  let finishOld!: (value: {error: null; data: (typeof fixtureCaptureDevice)[]}) => void;
+  const pending = new Promise<{error: null; data: (typeof fixtureCaptureDevice)[]}>(resolve => {finishOld = resolve;});
+  const nextDevice = {...fixtureCaptureDevice, id: 'device-b', label: 'Owner B capture device'};
+  const unexpected = {...nextDevice, token: 'not-display-metadata'};
+  const read = vi.fn(async (owner: string, _signal: AbortSignal) => owner === ownerA ? pending : {error: null, data: [unexpected]});
+  mockCaptureMetadata(read);
+  await mount(<CaptureTokens/>);
+  await until(() => expect(read).toHaveBeenNthCalledWith(1, ownerA, expect.any(AbortSignal)));
+  await act(async () => login(ownerB, idB));
+  await until(() => {
+    expect(read).toHaveBeenNthCalledWith(2, ownerB, expect.any(AbortSignal));
+    expect(button('Revoke Owner B capture device')).toBeDefined();
+  });
+  await act(async () => {finishOld({error: null, data: [fixtureCaptureDevice]}); await pending;});
+  expect(read.mock.calls[0][1].aborted).toBe(true);
+  expect(cache.getQueryData(previous)).toBeUndefined();
+  expect(cache.getQueryData(captureTokenQueryKey(captureSettingsOwner()))).toEqual({pages: [[nextDevice]], pageParams: [0]});
+  expect(host.textContent).not.toContain(fixtureCaptureDevice.label);
+  expect(host.innerHTML).not.toContain(unexpected.token);
 });
 
 test('Gmail sends its original verified bearer and never opens Google after an in-flight owner switch', async () => {

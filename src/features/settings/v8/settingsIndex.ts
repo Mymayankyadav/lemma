@@ -18,6 +18,7 @@ import {scopedTutorGrantSettingId, type ScopedTutorGrant} from '../../security/t
 import {REMINDER_KINDS, reminderKindRows} from '../v7/reminderKinds';
 import type {appearanceEffects} from './Appearance';
 import {activeColourTheme, colourThemeName, themeModeLabels, type resolveAppearancePreferences} from './appearancePreferences';
+import {captureTokenExpiry, captureTokenSettingId, captureTokenState, type CaptureTokenMetadata} from './captureTokenMetadata';
 import {subjectColour} from './Subjects';
 import {atlasTuningRows} from './SettingsDiagnostics';
 import {reminderQuietHours} from './reminderQuietHours';
@@ -76,6 +77,7 @@ export type SettingsIndexContext = {
   weeklyCapacity?: readonly number[] | number | null;
   life: boolean;
   captureTokens: boolean;
+  captureDevices?: readonly CaptureTokenMetadata[];
   beta: boolean;
   osNavigation: 'A' | 'B' | null;
   tutorChat: boolean;
@@ -347,6 +349,9 @@ function accountRows(ctx: SettingsIndexContext) {
       row('capture-tokens', 'Capture tokens', 'devices API token shortcut Inbox'),
       row('capture-device', 'Device name', 'create capture token shortcut', 'Capture tokens'),
       row('create-capture-token', 'Create token', 'capture device API generate', 'Capture tokens'),
+      ...((ctx.allowSecurityRecordNames ?? !ctx.native) ? (ctx.captureDevices ?? []).map(device =>
+        row(captureTokenSettingId(device.id), device.label, 'capture device token shortcut inbox revoke expiration', 'Capture tokens',
+          `${captureTokenState(device)} · Expires ${captureTokenExpiry(device)}`)) : []),
     ] : []),
     ...(ctx.native ? [
       row('app-version', 'Version', 'about release current installed APK', 'About this app'),
@@ -370,6 +375,8 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     row('connections', 'Connections', 'chat grants privileges authorized scopes access', 'connections', security?.connections, disabledLifeAnchor),
     row('tutor-connector', 'Private MCP connector address', 'Study tutor connector setup connect account Claude ChatGPT MCP integration tutor URL', 'connections', tutorConnectorStatus(settings)),
     row('tutor-grants', 'Scoped tutor grants', 'study tutor grant checkpoint exam access handoff revoke expiry bearer', 'connections'),
+    row('revoke-all', life ? 'Revoke all Life and Tutor grants' : 'Revoke all Tutor grants',
+      'stop AI access cancel grants checkpoint exam handoff', 'connections'),
     row('tutor-connector-status', 'Last connector activity', 'tutor linked Claude ChatGPT connection status last used', 'connections', tutorConnectorStatus(settings)),
     row('connector-address', 'Connector address', 'MCP URL show hide copy private secret address', 'connections'),
     row('replace-connector-address', 'Replace address', 'revoke Tutor rotate new connector secret', 'connections'),
@@ -388,7 +395,6 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
         browserRow('browser-password-fill-sites', 'Password fill sites', 'password manager per website blocking domains', `${fillSites.length} ${fillSites.length === 1 ? 'site' : 'sites'}`),
       ] : []),
       row('live-sessions', 'Live sessions', 'active watch drive lookup expires'),
-      row('revoke-all', 'Revoke all', 'stop AI access cancel grants sign out all', 'connections'),
     ] : []),
     // Android search can index exact records only while it holds an acknowledged secure-window lease.
     ...(life && mayReadRecords ? [

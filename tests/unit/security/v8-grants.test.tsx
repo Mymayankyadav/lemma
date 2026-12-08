@@ -1,6 +1,6 @@
 import {act, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
-import {MemoryRouter} from 'react-router';
+import {Link, MemoryRouter, useSearchParams} from 'react-router';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import type {SiteAccessEntry} from '../../../src/contracts';
@@ -11,6 +11,7 @@ import {connectionRestoreWindow, connectionUndoWindow} from '../../../src/featur
 import {bootConnectionRevocations} from '../../../src/features/security/revocationRecovery';
 import {SecurityCentre} from '../../../src/features/security/SecurityCentre';
 import {SafetyCheck} from '../../../src/features/security/SafetyCheck';
+import {SnackbarProvider} from '../../../src/ui/v8/Snackbar';
 
 const {rpc, from} = vi.hoisted(() => ({rpc: vi.fn(), from: vi.fn()}));
 vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({rpc, from})}));
@@ -62,6 +63,7 @@ beforeEach(() => {
   rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
     if (name === 'life_security_overview') return reply({connections, stopped, sessions: [],
       phones: [{id: 'device', label: 'Fixture phone', reachable: true, createdAt: expiry, revokedAt: null}]} satisfies SecuritySnapshot);
+    if (name === 'lemma_export_page') return reply({rows: [], nextCursor: null});
     if (name === 'life_site_access_list') return rejectSiteReads ? reply(null, Error('offline')) : reply({sites});
     if (name === 'life_site_access_revoke') {
       expect(args.p_target).toEqual({kind: 'grant', grant_id: site.grant_id});
@@ -144,6 +146,34 @@ test('Security displays live expiry and Undo requires fresh explicit consent to 
   await act(async () => button('Restore existing access')!.click());
   await waitFor(() => expect(connections[0]).toMatchObject({state: 'active', scopes: [scope]}));
   expect(grants[0].expires_at).toBe(expiry);
+  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'resume']]);
+});
+
+function SettingsNavigation() {
+  const [params] = useSearchParams();
+  return <>
+    <Link to="/settings?section=security&view=devices">Open Devices</Link>
+    <Link to="/settings?section=appearance">Open Appearance</Link>
+    {params.get('section') === 'security' ? <SecurityCentre/> : <h1>Appearance settings</h1>}
+  </>;
+}
+
+test.each(['Open Devices', 'Open Appearance'] as const)('Undo opens a protected fresh review after %s', async destination => {
+  await mount('connections', <SnackbarProvider><SettingsNavigation/></SnackbarProvider>);
+  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  await act(async () => button('Revoke First chat')!.click());
+  expect(connections[0].state).toBe('suspended');
+  const link = [...host.querySelectorAll('a')].find(row => row.textContent === destination)!;
+  await act(async () => link.click());
+  await waitFor(() => expect(host.textContent).toContain(destination === 'Open Devices' ? 'Registered phones' : 'Appearance settings'));
+  expect(host.querySelector('dialog')).toBeNull();
+
+  await act(async () => button('Undo')!.click());
+  await waitFor(() => expect(host.querySelector('dialog')?.textContent).toContain('Restore connection access?'));
+  expect(actions()).toEqual([[active.id, 'suspend']]);
+  expect(host.textContent).toContain('Active Life chat grants');
+  expect(host.textContent).not.toContain('Appearance settings');
+  await act(async () => button('Restore existing access')!.click());
   expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'resume']]);
 });
 
@@ -380,12 +410,12 @@ test('a failed finalization leaves access suspended and retries a real revoke', 
   expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'revoke'], [active.id, 'revoke']]);
 });
 
-test('Revoke all uses the existing Stop RPC and clears the active grants', async () => {
+test('Revoke all includes the existing Life Stop RPC', async () => {
   await mount('connections');
   await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
-  await act(async () => button('Revoke all')!.click());
+  await act(async () => button('Revoke all Life and Tutor grants')!.click());
   expect(rpc.mock.calls.some(([name]) => name === 'life_security_stop')).toBe(false);
-  await act(async () => button('Revoke all Life access')!.click());
+  await act(async () => button('Revoke all Life and Tutor grants', host.querySelector('dialog')!)!.click());
   expect(rpc.mock.calls.filter(([name]) => name === 'life_security_stop')).toEqual([['life_security_stop', {p_expected_owner: owner}]]);
   expect(grants).toEqual([]);
   await waitFor(() => expect(host.textContent).toContain('No active Life chat grants'));

@@ -57,6 +57,25 @@ test('v8 shows the common disclosure and submits the same read-only scope IDs', 
   expect(decide).toHaveBeenCalledExactlyOnceWith(['life.context.read', 'life.lookup']);
 });
 
+test('the default Browser selection discloses its page reads before approval without duplicating the permission', async () => {
+  const decide = vi.fn(async () => {});
+  await render(<ConsentForm request={request} scopes={lifeScopes} decide={decide} v8/>);
+  const readDetails = () => [...host.querySelectorAll('.consent-details dt')]
+    .find(row => row.textContent === 'Can read')!.nextElementSibling!;
+  const browser = [...host.querySelectorAll('label')].find(row => row.textContent === 'Connect to Lemma Browser')!.querySelector('input')!;
+  expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(lifeScopes.length);
+  expect(browser.checked).toBe(true);
+  expect(readDetails().querySelectorAll('input:checked')).toHaveLength(0);
+  expect(readDetails().textContent).toContain('Browser pages permitted by your site rules during an approved Drive session while you are present.');
+  await act(async () => browser.click());
+  expect(readDetails().textContent).not.toContain('Browser pages permitted');
+  expect(button('Allow sign-in')).toBeDefined();
+  await act(async () => browser.click());
+  expect(readDetails().textContent).toContain('Browser pages permitted');
+  await act(async () => button('Allow selected access').click());
+  expect(decide).toHaveBeenCalledExactlyOnceWith(['life.browser']);
+});
+
 test('Denial sends no scopes and a preparation failure preserves the decision options', async () => {
   const decide = vi.fn().mockRejectedValueOnce(new ConsentPreparationError('Could not prepare scopes')).mockResolvedValueOnce(undefined);
   await render(<ConsentForm request={request} scopes={lifeScopes} decide={decide} v8/>);

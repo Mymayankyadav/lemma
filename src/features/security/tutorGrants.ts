@@ -67,7 +67,9 @@ async function readIssued(generation: number, kind: Kind, now: number, signal?: 
     records += page.rows.length;
     for (const row of page.rows) {
       const expiresAt = string(row, 'expires_at');
-      if (row.revoked_at !== null || !(Date.parse(expiresAt) > now)) continue;
+      const expires = Date.parse(expiresAt);
+      if (!Number.isFinite(expires)) throw new Error('A tutor grant expiry could not be verified.');
+      if (row.revoked_at !== null || expires <= now) continue;
       active.push({id: string(row, 'id'), turnId: string(row, 'turn_id'), expiresAt});
     }
     // The owner export returns the last key on every nonempty page, even
@@ -160,4 +162,29 @@ export async function revokeScopedTutorGrant(generation: number, grant: ScopedTu
   } finally {
     api.close();
   }
+}
+
+export async function revokeAllScopedTutorGrants(generation: number): Promise<number | null> {
+  const kinds = ['checkpoint', 'exam'] as const;
+  const now = Date.now();
+  // Continue with the other kind when one export is unavailable. Each command
+  // uses an exact grant and current turn version through the existing owner API.
+  await Promise.all(kinds.map(async kind => {
+    const issued = await readIssued(generation, kind, now).catch(() => null);
+    currentSecurityOwner(generation);
+    for (const grant of issued?.active ?? []) {
+      try {
+        const scope = await readScope(generation, kind, grant.turnId);
+        if (scope) await revokeScopedTutorGrant(generation, {...scope, ...grant});
+      } catch {
+        currentSecurityOwner(generation);
+        // A version conflict or lost response is resolved by the owner read below.
+      }
+    }
+  }));
+
+  const checkedAt = Date.now();
+  const remaining = await Promise.all(kinds.map(kind => readIssued(generation, kind, checkedAt).catch(() => null)));
+  currentSecurityOwner(generation);
+  return remaining.every(result => result !== null) ? remaining.reduce((count, result) => count + result.active.length, 0) : null;
 }

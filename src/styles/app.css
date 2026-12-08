@@ -7,7 +7,6 @@
 @import './surfaces.css' layer(lemma-app);
 @import './effects.css' layer(lemma-app);
 @import './graph.css' layer(lemma-app);
-@import './v8-tokens.css';
 @import './v8-roles.css';
 @import './v8-grounds.css';
 @theme inline {

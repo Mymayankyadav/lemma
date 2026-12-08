@@ -23,6 +23,7 @@ import {CaptureTokens} from '../v7/CaptureTokens';
 import {DataAccount} from '../v7/DataAccount';
 import {PlanningLists, ReminderLists, StudyLists} from '../v7/SettingsLists';
 import {Appearance} from './Appearance';
+import {captureTokenSettingPrefix} from './captureTokenMetadata';
 import {PlanningGoalsV8} from './PlanningGoals';
 import {SettingLink, SettingSwitch, SettingsGroup} from './SettingControls';
 import {SettingsSearch, useSettingsIndex, useSettingsTarget} from './SettingsSearch';
@@ -112,7 +113,8 @@ export default function SettingsV8({beta}: {beta: boolean}) {
     else go(integrationsIndex, {replace: true});
   }
   const targetId = params.get('setting') ?? (section === 'study' && params.get('advanced') === '1' ? 'review-tuning' : null);
-  const securitySearchActive = Boolean(((split || !shown) && query.trim()) || (section === 'security' && targetId));
+  const captureSearchTarget = section === 'data' && isFlagOn('lifeCapture') && targetId?.startsWith(captureTokenSettingPrefix) === true;
+  const securitySearchActive = Boolean(((split || !shown) && query.trim()) || (section === 'security' && targetId) || captureSearchTarget);
   const {rows, context} = useSettingsIndex(settings.data, subjects.data, beta, Boolean(query.trim() || targetId), securitySearchActive);
   const target = rows.find(row => row.id === targetId);
   useSettingsTarget(page, target, location.key);
@@ -177,7 +179,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
         <DataAccount demo={getMode() === 'demo'} signingOut={signOut.isPending} onSignOut={() => {
           void signOut.signOut().then(done => {if (done) go('/sign-in');}, () => snackbar.show({message: 'Could not sign out.'}));
         }} />
-        {isFlagOn('lifeCapture') && <CaptureTokens />}
+        {isFlagOn('lifeCapture') && <CaptureTokens searchTarget={captureSearchTarget} />}
         {isNative() && <Suspense fallback={null}><PhoneAbout /></Suspense>}
       </div>;
     }

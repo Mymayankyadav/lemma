@@ -1,4 +1,4 @@
-import {useQuery} from '@tanstack/react-query';
+import {useInfiniteQuery, useQuery} from '@tanstack/react-query';
 import {ChevronRight, Search, X} from 'lucide-react';
 import {useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore, type RefObject} from 'react';
 import {Link} from 'react-router';
@@ -30,10 +30,22 @@ import {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
 import {activityPresetsQuery} from '../v6/Activities';
 import {appearanceEffects} from './Appearance';
 import {useAppearancePreferences} from './appearancePreferences';
+import {captureTokenRows, ownerCaptureTokenQuery} from './captureTokenMetadata';
 import {useOwnerIntegrations} from './ownerIntegrations';
 import {planningGoalsQuery} from './PlanningGoals';
 import {buildSettingsIndex, searchSettings, type SearchSetting, type SettingsIndexContext} from './settingsIndex';
 import {useSettingsUi} from './settingsUi';
+import {captureSettingsOwner} from './settingsOwnerWrite';
+
+function useCaptureDeviceSearch(enabled: boolean) {
+  const tokens = useInfiniteQuery(ownerCaptureTokenQuery(captureSettingsOwner(), enabled));
+  const pages = tokens.data?.pages.length;
+  const {fetchNextPage, hasNextPage, isFetching, isFetchNextPageError} = tokens;
+  useEffect(() => {
+    if (enabled && hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage({cancelRefetch: false});
+  }, [enabled, fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, pages]);
+  return enabled ? captureTokenRows(tokens.data) : undefined;
+}
 
 export function useSettingsIndex(source: Settings | undefined, subjects: readonly Subject[] | undefined, beta: boolean, searchActive: boolean, securitySearchActive: boolean) {
   const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration), demo = getMode() === 'demo';
@@ -41,6 +53,8 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
   const protection = useScreenProtection(securitySearchActive, true);
   const allowSecurityRecordNames = !protection.port.android || protection.state === 'ready';
   const canReadSearchScopes = securitySearchActive && allowSecurityRecordNames;
+  const captureTokens = isFlagOn('lifeCapture');
+  const captureDevices = useCaptureDeviceSearch(captureTokens && canReadSearchScopes);
   const tutorChat = usePlanRelease('tutorThreads'), agenda = usePlanRelease('atlasAgendaV1');
   const styles = useStyles();
   const atlas = useAtlasModel();
@@ -71,7 +85,7 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
     query.isError ? 'Status unavailable' : count === undefined ? 'Checking…' : `${count} ${type}${count === 1 ? '' : 's'}`;
   const context: SettingsIndexContext = {
     settings, subjects, goals: goals.data, activities: activities.data, integrations: integrations.data, weeklyCapacity: capacity.data,
-    life, captureTokens: isFlagOn('lifeCapture'), beta, osNavigation, tutorChat, agenda, exam: isFlagOn('examMode'), atlas: isFlagOn('atlasV3'), atlasValues: atlas.data?.settings,
+    life, captureTokens, captureDevices, beta, osNavigation, tutorChat, agenda, exam: isFlagOn('examMode'), atlas: isFlagOn('atlasV3'), atlasValues: atlas.data?.settings,
     demo, pad: isFlagOn('padLocal'), native, allowSecurityRecordNames, serverReminders: native && !demo && serverDelivers(), appearance: preferences,
     moneyChat: isFlagOn('money') && isFlagOn('moneyChat'), nativePlanning: {calendarSync, busyCalendars: Array.isArray(busyCalendars) ? busyCalendars.length : 0,
       studyMode: studyMode.data && studyMode.data.enabled && studyMode.data.access},

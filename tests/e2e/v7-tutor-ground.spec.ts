@@ -2,7 +2,7 @@ import {expect, test, type Page} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
 
 // N298 (Owner: "See the header. And also the quiet background art is missing too", Warm Graphite OLED in the app).
-const tutor = (theme: string) => `/lemma/?demo=1&flags=v7Shell,tutorScratch&theme=${theme}#/p/real-analysis/cp/CP1/tutor`;
+const tutor = (theme: string) => `/lemma/?demo=1&flags=v7Shell,tutorScratch,-v8Look&theme=${theme}#/p/real-analysis/cp/CP1/tutor`;
 
 test.beforeEach(async ({page}) => {await setBetaTesting(page);});
 

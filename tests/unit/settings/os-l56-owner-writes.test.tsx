@@ -4,8 +4,11 @@ import {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {MemoryRouter} from 'react-router';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {ATLAS_DEFAULTS} from '../../../supabase/functions/_shared/adaptive/policy';
 import {authOwner, publishAuth} from '../../../src/data/authBoundary';
 import type {Settings, Subject} from '../../../src/data/types';
+import {writeAtlasSettings} from '../../../src/features/settings/v8/atlasSettingsWrites';
+import {SettingsDiagnostics} from '../../../src/features/settings/v8/SettingsDiagnostics';
 import {ReminderPreferences} from '../../../src/features/settings/v8/SettingsPreferences';
 import {Subjects} from '../../../src/features/settings/v8/Subjects';
 import {captureSettingsOwner} from '../../../src/features/settings/v8/settingsOwnerWrite';
@@ -72,7 +75,7 @@ async function http(input: RequestInfo | URL, init?: RequestInit) {
 
 beforeEach(() => {
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
-  localStorage.clear();sessionStorage.clear();history.replaceState({}, '', '/lemma/?demo=0');
+  localStorage.clear();sessionStorage.clear();history.replaceState({}, '', '/lemma/?demo=0&flags=atlasV3,-atlasAgendaV1');
   writes = [];wasOnline = onlineManager.isOnline();onlineManager.setOnline(true);
   vi.stubGlobal('fetch', http);
   const clients = {[alice]: testClient(alice), [bob]: testClient(bob)};
@@ -87,9 +90,17 @@ afterEach(async () => {
   onlineManager.setOnline(wasOnline);publishAuth(null);vi.unstubAllGlobals();
 });
 
-function render(page: 'reminders' | 'subject') {
+type Page = 'reminders' | 'subject' | 'atlas';
+
+function render(page: Page) {
+  if (page === 'atlas') {
+    cache.setQueryData(['settings'], settings);
+    cache.setQueryData(['atlas-model'], {settings: ATLAS_DEFAULTS, model: {trace: [], facts: {concepts: []}}, health: [], facets: {}});
+  }
+  const pages = {reminders: <ReminderPreferences settings={settings}/>, subject: <Subjects settings={settings} rows={[subject]} selected={subject}/>,
+    atlas: <SettingsDiagnostics/>};
   root.render(<MemoryRouter><QueryClientProvider client={cache}><SnackbarProvider>
-    {page === 'reminders' ? <ReminderPreferences settings={settings}/> : <Subjects settings={settings} rows={[subject]} selected={subject}/>}
+    {pages[page]}
   </SnackbarProvider></QueryClientProvider></MemoryRouter>);
 }
 
@@ -97,7 +108,7 @@ function button(name: string) {
   return Array.from(host.querySelectorAll('button')).find(button => button.getAttribute('aria-label') === name)!;
 }
 
-async function pauseEdit(page: 'reminders' | 'subject', label: string) {
+async function pauseEdit(page: Page, label: string) {
   await act(async () => render(page));
   expect(button(label)).toBeDefined();
   await act(async () => {onlineManager.setOnline(false);button(label).click();});
@@ -112,7 +123,7 @@ async function resume() {
 }
 
 describe('OS-L56 offline settings owner binding', () => {
-  it.each([['reminders', 'Allow reminders'], ['subject', 'Use λ']] as const)(
+  it.each([['reminders', 'Allow reminders'], ['subject', 'Use λ'], ['atlas', 'Ask confidence before problems']] as const)(
     'rejects a paused %s write after the account changes, even if the component rerenders', async (page, label) => {
       const queued = await pauseEdit(page, label);
       await act(async () => {publishAuth({id: bob});render(page);});
@@ -194,5 +205,47 @@ describe('OS-L56 offline settings owner binding', () => {
     expect(action.state.data).toBe(true);
     expect(signOut).toHaveBeenCalledTimes(1);
     expect(authOwner()).toBeNull();
+  });
+});
+
+describe('OS-L56 Atlas settings writes', () => {
+  it('renders a single Atlas tuning editor with no legacy Save form', async () => {
+    await act(async () => render('atlas'));
+    expect(host.querySelectorAll('[aria-label="Ask confidence before problems"]')).toHaveLength(1);
+    expect(host.querySelectorAll('[data-setting-id="atlas-tuning"] input[type="range"]')).toHaveLength(5);
+    expect(button('Increase Plan-first minimum minutes')).toBeDefined();
+    expect(host.querySelector('form, input[type="number"]')).toBeNull();
+    expect(host.textContent).not.toContain('Save Atlas settings');
+    const disclosures = [...host.querySelectorAll('.v7-disclosure-trigger')].map(trigger => trigger.textContent);
+    expect(disclosures).toEqual(['Decision details', 'Schedule details', 'Knowledge by area', 'Model health', 'Diagnostic key']);
+  });
+
+  it('does not dispatch the RPC if the account changes during authorization', async () => {
+    let release!: (value: {data: {session: Session}; error: null}) => void;
+    const pending = new Promise<{data: {session: Session}; error: null}>(resolve => {release = resolve;});
+    vi.mocked(fixture.client!().auth.getSession).mockReturnValueOnce(pending);
+    const edit = writeAtlasSettings({ask_confidence: false}, captureSettingsOwner());
+    publishAuth({id: bob});
+    release({data: {session: testSession(bob)}, error: null});
+    await expect(edit).rejects.toThrow('The signed-in account changed.');
+    expect(writes).toEqual([]);
+  });
+
+  it('validates Atlas settings and sends the audited envelope with the initiating bearer', async () => {
+    const scope = captureSettingsOwner();
+    await expect(writeAtlasSettings({threshold_p: .99}, scope)).rejects.toThrow('Invalid Atlas setting threshold_p');
+    expect(writes).toEqual([]);
+    await writeAtlasSettings({ask_confidence: false}, scope);
+    expect(writes).toEqual([{request: 'rpc/atlas_command', bearer: `Bearer ${testSession(alice).access_token}`, body: {p: {
+      operationId: expect.stringMatching(/^[0-9a-f-]{36}$/), schemaVersion: 1, resource: 'atlas_settings', operation: 'update',
+      target: {}, patch: {ask_confidence: false},
+    }}}]);
+  });
+
+  it('persists demo Atlas edits through the existing overlay', async () => {
+    history.replaceState({}, '', '/lemma/?demo=1');
+    await writeAtlasSettings({ask_confidence: false}, captureSettingsOwner());
+    expect(JSON.parse(localStorage.getItem('lemma.demo.atlas-v3')!)).toEqual({atlas: {ask_confidence: false}, kinds: {}, links: {}});
+    expect(writes).toEqual([]);
   });
 });

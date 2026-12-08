@@ -78,6 +78,8 @@ for (const v8Look of [false, true]) test(`Life OAuth saves only the reviewed PKC
     await expect(page.getByText('email, profile', {exact: true})).toBeVisible()
     if (v8Look) {
       await expect(page.locator('.consent-details dt')).toHaveText(['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke'])
+      await expect(page.locator('.consent-details dt').filter({hasText: /^Can read$/}).locator('+ dd'))
+        .toContainText('Browser pages permitted by your site rules during an approved Drive session while you are present.')
     } else {
       await expect(page.locator('.consent-details')).toHaveCount(0)
       await expect(page.getByText('Choose what this app can use without asking each time. Each permission expires.')).toBeVisible()

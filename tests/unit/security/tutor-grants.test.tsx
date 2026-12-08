@@ -10,11 +10,12 @@ import {readTutorGrantCounts} from '../../../src/features/security/tutorGrants';
 import {TutorConnector} from '../../../src/features/settings/v8/TutorConnector';
 import {SnackbarProvider} from '../../../src/ui/v8/Snackbar';
 
-const {rpc, from, settings} = vi.hoisted(() => ({rpc: vi.fn(), from: vi.fn(), settings: vi.fn()}));
+const {rpc, from, settings, lifeEnabled} = vi.hoisted(() => ({rpc: vi.fn(), from: vi.fn(), settings: vi.fn(), lifeEnabled: vi.fn()}));
 vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({rpc, from})}));
 vi.mock('../../../src/data/mode', () => ({getMode: () => 'live'}));
 vi.mock('../../../src/data/hooks', () => ({useSettings: settings, useRotateConnectorSecret: () => ({isPending: false})}));
-vi.mock('../../../src/flags', () => ({isFlagOn: (name: string) => name === 'v8Look'}));
+vi.mock('../../../src/flags', () => ({isFlagOn: (name: string) => name === 'v8Look' || (name === 'life' && lifeEnabled())}));
+vi.mock('../../../src/features/settings/v7/LifeIntegrations', () => ({LifeIntegrationGrants: () => null}));
 
 type Row = Record<string, string | number | null>;
 const id = (value: number) => `00000000-0000-4000-8000-${value.toString(16).padStart(12, '0')}`;
@@ -29,6 +30,8 @@ let queries: QueryClient;
 let tables: Record<string, Row[]>;
 let expiry: string;
 let versionConflict: boolean;
+let stopped: boolean;
+let unavailableExport: string | null;
 
 function result(data: unknown, error: unknown = null) {
   const value = Promise.resolve({data, error});
@@ -47,6 +50,9 @@ beforeEach(() => {
   queries = new QueryClient({defaultOptions: {queries: {retry: false}, mutations: {retry: false}}});
   expiry = new Date(Date.now() + 60 * 60_000).toISOString();
   versionConflict = false;
+  stopped = false;
+  unavailableExport = null;
+  lifeEnabled.mockReturnValue(false);
   tables = {
     tutor_grants: [grant(10, 100)], exam_tutor_grants: [grant(20, 200)],
     tutor_turns: [{id: id(99), user_id: owner, thread_id: id(199), version: 1},
@@ -61,15 +67,22 @@ beforeEach(() => {
   settings.mockReturnValue({data: {connectorUrl: 'https://example.invalid/functions/v1/mcp/fixture-private-address'}});
   rpc.mockImplementation((name: string, args: Record<string, any>) => {
     if (name === 'lemma_export_page') {
+      if (args.p_table === unavailableExport) return result(null, {code: '42501'});
       const cursor = args.p_cursor === null ? '' : JSON.parse(args.p_cursor)[0];
       const rows = tables[args.p_table].filter(row => String(row.id) > cursor).slice(0, args.p_limit);
       return result({rows, nextCursor: rows.length ? JSON.stringify([rows.at(-1)?.id]) : null});
+    }
+    if (name === 'life_security_overview') return result({stopped, connections: [], sessions: [], phones: []});
+    if (name === 'life_security_stop') {
+      expect(args.p_expected_owner).toBe(owner);
+      stopped = true;
+      return result({generation: 2});
     }
     if (name === 'tutor_owner_command' || name === 'exam_tutor_owner_command') {
       const command = args.p_command;
       const exam = name === 'exam_tutor_owner_command';
       const rows = tables[exam ? 'exam_tutor_grants' : 'tutor_grants'];
-      if (versionConflict) {
+      if (versionConflict && !exam) {
         versionConflict = false;
         tables.tutor_turns[1].version = 4;
         return result(null, {code: '40001'});
@@ -85,9 +98,11 @@ beforeEach(() => {
     const query = {
       select: () => query,
       eq: (key: string, value: unknown) => {filters.set(key, value); return query;},
+      is: () => query, lte: () => query, gt: () => query, order: () => query,
       abortSignal: () => query,
-      maybeSingle: () => Promise.resolve({error: null,
-        data: tables[table].find(row => [...filters].every(([key, value]) => row[key] === value)) ?? null}),
+      maybeSingle: () => Promise.resolve({error: null, data: table === 'life_policy' ? {enabled: !stopped, generation: stopped ? 2 : 1} :
+        tables[table].find(row => [...filters].every(([key, value]) => row[key] === value)) ?? null}),
+      then: (resolve: (result: {error: null; data: Row[]}) => void) => Promise.resolve({error: null, data: []}).then(resolve),
     };
     return query;
   });
@@ -111,6 +126,7 @@ function mount(component: ReactNode) {
 const button = (name: string) => [...document.querySelectorAll('button')].find(row => (row.getAttribute('aria-label') ?? row.textContent) === name);
 const until = (assertion: () => void) => vi.waitFor(async () => {await act(async () => {}); assertion();});
 const commands = () => rpc.mock.calls.filter(([name]) => name === 'tutor_owner_command' || name === 'exam_tutor_owner_command');
+const dialogButton = (name: string) => [...document.querySelectorAll('dialog button')].find(row => row.textContent === name);
 
 test('Security shows checkpoint and exam expirations and revokes each through its exact owner command', async () => {
   tables.tutor_grants.push(grant(11, 100, new Date(Date.now() - 5_000).toISOString()), grant(12, 100, expiry, expiry));
@@ -158,6 +174,49 @@ test('a conflicted tutor revoke keeps the review open and reloads the turn versi
   await act(async () => button('Revoke tutor grant')!.click());
   await until(() => expect(button('Revoke tutor grant for Rings')).toBeUndefined());
   expect(commands().map(([, args]) => args.p_command.expectedVersion)).toEqual([3, 4]);
+});
+
+test('Revoke all works with only Tutor access enabled and revokes both grant kinds after confirmation', async () => {
+  await mount(<SecurityCentre/>);
+  await until(() => expect(button('Revoke tutor grant for Practice exam')).toBeDefined());
+  await act(async () => button('Revoke all Tutor grants')!.click());
+  expect(commands()).toHaveLength(0);
+  expect(host.querySelector('dialog')?.textContent).toContain('Manage the private MCP connector address, Money chat grants');
+  await act(async () => dialogButton('Revoke all Tutor grants')!.click());
+  await until(() => expect(host.textContent).toContain('No unexpired checkpoint or exam tutor grants'));
+  expect(tables.tutor_grants[0].revoked_at).not.toBeNull();
+  expect(tables.exam_tutor_grants[0].revoked_at).not.toBeNull();
+  expect(commands().map(([name]) => name).sort()).toEqual(['exam_tutor_owner_command', 'tutor_owner_command']);
+  expect(rpc.mock.calls.some(([name]) => name.startsWith('life_security_'))).toBe(false);
+  expect(dialogButton('Revoke all Tutor grants')).toBeUndefined();
+});
+
+test('Revoke all reports Life and exam success when a checkpoint grant changes version, then retries it', async () => {
+  lifeEnabled.mockReturnValue(true);
+  versionConflict = true;
+  await mount(<SecurityCentre/>);
+  await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
+  await act(async () => button('Revoke all Life and Tutor grants')!.click());
+  await act(async () => dialogButton('Revoke all Life and Tutor grants')!.click());
+  await until(() => expect(host.querySelector('dialog [role="alert"]')?.textContent).toContain('Life chat grants revoked. 1 Tutor grant remains.'));
+  expect(stopped).toBe(true);
+  expect(tables.tutor_grants[0].revoked_at).toBeNull();
+  expect(tables.exam_tutor_grants[0].revoked_at).not.toBeNull();
+  await act(async () => dialogButton('Revoke all Life and Tutor grants')!.click());
+  await until(() => expect(host.textContent).toContain('No unexpired checkpoint or exam tutor grants'));
+  expect(commands().filter(([name]) => name === 'tutor_owner_command').map(([, args]) => args.p_command.expectedVersion)).toEqual([3, 4]);
+});
+
+test('Revoke all reports unverified Tutor access when one export fails and still revokes the available kind', async () => {
+  unavailableExport = 'exam_tutor_grants';
+  await mount(<SecurityCentre/>);
+  await until(() => expect(host.textContent).toContain('Could not load tutor grants'));
+  await act(async () => button('Revoke all Tutor grants')!.click());
+  await act(async () => dialogButton('Revoke all Tutor grants')!.click());
+  await until(() => expect(host.querySelector('dialog [role="alert"]')?.textContent).toContain('Could not verify the remaining Tutor grants'));
+  expect(tables.tutor_grants[0].revoked_at).not.toBeNull();
+  expect(tables.exam_tutor_grants[0].revoked_at).toBeNull();
+  expect(commands().map(([name]) => name)).toEqual(['tutor_owner_command']);
 });
 
 test('deletion counts every page of issued Tutor grants while active counts exclude revoked and expired records', async () => {

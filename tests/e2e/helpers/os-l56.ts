@@ -5,6 +5,7 @@ import type {IntegrationState} from '../../../src/data/life/integrations';
 
 export const OS_L56_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,life,lifeCapture,money,-captureMenu';
 export const OS_L56_NOW = new Date('2026-12-08T08:00:00Z');
+export const OS_L56_CAPTURE_DEVICE = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
 export async function prepareSettingsV8(page: Page, mode: 'day' | 'night') {
   await setBetaTesting(page, true);
@@ -26,7 +27,7 @@ export async function openSettingsV8(page: Page, route: string, mode: 'day' | 'n
 }
 
 /** Network fixture for rendering real owner screens; it never sends a credential or write to a service. */
-export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean; connectionState?: 'active' | 'suspended'} = {}) {
+export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended'} = {}) {
   const {owner, payload, projectId, cpId, threadId} = await prepareLiveTutor(page, true,
     {id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', setupZone: 'UTC'});
   const turnId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -34,6 +35,7 @@ export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean
   const client = '77777777-7777-4777-8777-777777777777';
   const phone = '88888888-8888-4888-8888-888888888888';
   let state: 'active' | 'suspended' | 'revoked' = options.connectionState ?? 'active';
+  let lifeStopped = false, tutorRevoked = false;
   let integrationRows: IntegrationState[] = [
     {provider: 'gmail', status: 'ready', config: {}, syncedAt: '2026-12-08T07:30:00Z'},
     {provider: 'youtube', status: 'ready', config: {queries: ['linear algebra lectures']}, syncedAt: '2026-12-08T07:30:00Z'},
@@ -43,26 +45,32 @@ export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean
   let sites = [{origin: 'https://catalogue.example.invalid', source: 'granted', level: 'read-only', duration: 'until-revoked',
     since: '2026-12-07T08:00:00Z', grant_id: 'site-fixture-grant', status: 'active'}];
   const actions: string[] = [], deletions: unknown[] = [];
-  const snapshot = () => ({stopped: false, sessions: [], connections: [{id: client, label: 'Claude', state,
-    scopes: state === 'active' ? ['life.context.read', 'life.propose'] : [], lastUse: '2026-12-08T07:45:00Z'}],
+  const snapshot = () => ({stopped: lifeStopped, sessions: [], connections: [{id: client, label: 'Claude', state,
+    scopes: state === 'active' && !lifeStopped ? ['life.context.read', 'life.propose'] : [], lastUse: '2026-12-08T07:45:00Z'}],
     phones: [{id: phone, label: 'Your phone', createdAt: '2026-12-01T08:00:00Z', revokedAt: null, reachable: true}]});
-  const grants = () => state === 'revoked' ? [] : [
+  const grants = () => state === 'revoked' || lifeStopped ? [] : [
     {id: 'context-fixture', client_id: client, scope: 'life.context.read', expires_at: '2026-12-09T07:00:00Z'},
     {id: 'proposal-fixture', client_id: client, scope: 'life.propose', expires_at: '2026-12-08T08:45:00Z'},
   ];
   const countByTable: Record<string, number> = {cards: 12, notes: 8, projects: 1, sources: 2, sessions: 3,
-    money_transactions: 4, money_entries: 4, life_items: 5, life_clients: 1, life_capture_tokens: 0};
+    money_transactions: 4, money_entries: 4, life_items: 5, life_clients: 1, life_capture_tokens: options.captureDevice ? 1 : 0};
   await page.route('**/rest/v1/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.split('/rest/v1/')[1];
     if (['tutor_grants', 'exam_tutor_grants', 'money_grants'].includes(path)) {
       return route.fulfill({status: 403, json: {message: 'permission denied for table'}});
     }
     if (request.method() === 'HEAD') return route.fulfill({status: 200, headers: {'content-range': `0-0/${countByTable[path] ?? 0}`}, body: ''});
+    if (path === 'life_capture_tokens') {
+      expect(url.searchParams.get('select')).toBe('id,label,expires_at,revoked_at,last_used_at');
+      expect(url.searchParams.get('user_id')).toBe(`eq.${owner}`);
+      return route.fulfill({json: options.captureDevice ? [{id: OS_L56_CAPTURE_DEVICE, label: 'Travel phone',
+        expires_at: '2027-01-07T08:00:00Z', revoked_at: null, last_used_at: '2026-12-08T07:30:00Z'}] : []});
+    }
     if (path === 'rpc/lemma_export_page') {
       const {p_table} = request.postDataJSON();
       const rows: Record<string, unknown[]> = {
         tutor_grants: options.tutor ? [{id: tutorGrantId, user_id: owner, turn_id: turnId,
-          expires_at: '2026-12-08T08:30:00Z', revoked_at: null}] : [],
+          expires_at: '2026-12-08T08:30:00Z', revoked_at: tutorRevoked ? OS_L56_NOW.toISOString() : null}] : [],
         tutor_turns: options.tutor ? [{id: turnId, user_id: owner, thread_id: threadId, version: 1}] : [],
         tutor_threads: options.tutor ? [{id: threadId, user_id: owner, project_id: projectId, checkpoint_id: cpId}] : [],
         exam_tutor_grants: [], exam_tutor_turns: [], exam_tutor_threads: [],
@@ -70,13 +78,26 @@ export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean
       expect(p_table in rows).toBe(true);
       return route.fulfill({json: {rows: rows[p_table], nextCursor: null}});
     }
+    if (path === 'rpc/tutor_owner_command') {
+      const body = request.postDataJSON(), command = body.p_command;
+      expect(options.tutor).toBe(true);
+      expect(body.p_owner).toBe(owner); expect(body.p_slug).toBe('logic'); expect(body.p_checkpoint).toBe(cpId);
+      expect(command).toMatchObject({operation: 'revoke', turnId, expectedVersion: 1, grantId: tutorGrantId});
+      actions.push('tutor-revoke'); tutorRevoked = true;
+      return route.fulfill({json: {status: 'revoke', operationId: command.operationId}});
+    }
     if (path === 'rpc/money_snapshot') return route.fulfill({json: {connections: []}});
     if (path === 'settings' && url.searchParams.get('select') === 'ui,version') {
       return route.fulfill({json: {ui: {}, version: 1}});
     }
     if (path === 'rpc/life_security_overview') return route.fulfill({json: snapshot()});
-    if (path === 'life_policy') return route.fulfill({json: {enabled: true, generation: 1}});
+    if (path === 'life_policy') return route.fulfill({json: {enabled: !lifeStopped, generation: lifeStopped ? 2 : 1}});
     if (path === 'life_grants') return route.fulfill({json: grants()});
+    if (path === 'rpc/life_security_stop') {
+      expect(request.postDataJSON().p_expected_owner).toBe(owner);
+      actions.push('life-stop'); lifeStopped = true;
+      return route.fulfill({json: {generation: 2, stopped_at: OS_L56_NOW.toISOString()}});
+    }
     if (path === 'rpc/life_security_connection') {
       const body = request.postDataJSON();
       expect(body.p_expected_owner).toBe(owner); expect(body.p_client).toBe(client);
@@ -117,7 +138,8 @@ export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean
   await page.addInitScript(owner => {
     localStorage.setItem(`lemma.money.amount-passkey.v1.${owner}`, JSON.stringify({kind: 'passkey', id: 'fixture', key: 'fixture', alg: -7}));
   }, owner);
-  return {owner, actions, deletions, state: () => state};
+  return {owner, actions, deletions, state: () => state, stopped: () => lifeStopped,
+    tutorActive: () => !!options.tutor && !tutorRevoked};
 }
 
 export async function oauthCaptureFixture(page: Page, mode: 'day' | 'night', unavailable = false) {
