@@ -484,7 +484,7 @@
 :where(html[data-v8]) .v8-snackbar {
   box-sizing: border-box;
   position: fixed;
-  z-index: calc(var(--v7-z-dock, 20) + 2);
+  z-index: var(--v8-z-snackbar);
   inset: auto 12px var(--dock-safe-area, 96px);
   max-inline-size: 420px;
   margin-inline: auto;

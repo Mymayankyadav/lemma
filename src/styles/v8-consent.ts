@@ -4,10 +4,9 @@ import {applyV8RouteGround} from '../ui/v7/grounds';
 import {initializeMutedBackground} from '../ui/v7/paperPreferences';
 import {applyAppearance,readAppearance} from './appearance';
 
-// flags.ts is also read by Vite's Node configuration. URL assets keep that module
-// graph free of CSS imports while Vite copies the same styles into the app build.
+// The consent entry already imports the generated palette. URL assets keep the
+// remaining CSS imports out of the flags module graph Vite evaluates in Node.
 const styles = [
-  new URL('./v8-tokens.css', import.meta.url).href,
   new URL('./v8-roles.css', import.meta.url).href,
   new URL('./v8-grounds.css', import.meta.url).href,
 ];

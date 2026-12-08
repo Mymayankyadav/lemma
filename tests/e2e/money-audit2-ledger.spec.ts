@@ -3,7 +3,7 @@ import type { MoneySnapshot, ProofCard } from '../../src/data/money/contract';
 import { buildMoneyPersona, moneyId } from '../../src/data/money/persona';
 import { setBetaTesting } from './helpers/beta';
 
-const demo = '/lemma/?demo=1&flags=v7Shell,money,moneySupplies,moneyInvest';
+const demo = '/lemma/?demo=1&flags=v7Shell,money,moneySupplies,moneyInvest,-v8Look';
 test.use({ viewport: { width: 360, height: 844 }, hasTouch: true });
 
 async function seedMoney(page: Page, state: MoneySnapshot) {
