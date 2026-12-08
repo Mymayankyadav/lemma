@@ -101,7 +101,7 @@ begin
       'request',(case a.access_level when 'read-only' then 'Read-only access' else 'Everyday access' end) ||
         case when nullif(btrim(a.reason),'') is not null and not lemma_life.mcp_sensitive_text(a.reason)
           then ' · ' || a.reason else '' end,
-      'expiresAt',a.expires_at) order by a.expires_at,a.id),'[]'::jsonb) into approvals
+      'expiresAt',a.expires_at,'onPhone',a.command_status = 'claimed') order by a.expires_at,a.id),'[]'::jsonb) into approvals
     from lemma_life.today_reviewable_site_requests(owner_id,null,now_at) a where a.answer is null;
 
     select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'task',s.task,'expiresAt',s.expires_at)
@@ -370,8 +370,8 @@ declare
   refusal jsonb;
 begin
   if p_approval_id is null or p_operation_id is null or p_undo is null then return false; end if;
-  -- Serialize with the delivery and signed-result transactions. Whichever
-  -- owner decision commits first is authoritative for this pending request.
+  -- The phone claim holds this policy row FOR SHARE. Serialize with that
+  -- transaction so a queued request cannot reach the native sheet after Deny.
   perform 1 from public.life_policy where user_id = owner_id and enabled for update;
   if not found then return false; end if;
   select * into prior from lemma_life.today_approval_denials d
@@ -400,7 +400,11 @@ begin
       perform lemma_life.today_wake_approval(owner_id,p_approval_id,pending.device_key_id,pending.command_version);
     end if;
   else
-    if pending.answer is not null then return false; end if;
+    -- A claimed Android sheet currently has only a local epoch/expiry fence:
+    -- writing a Core refusal cannot cancel it. Do not report that as denied.
+    -- Global Stop or an origin-wide Block would revoke unrelated access and
+    -- cannot implement this action's Undo. Claimed requests stay on the phone.
+    if pending.answer is not null or pending.command_status <> 'queued' then return false; end if;
     insert into lemma_life.today_approval_denials(user_id,operation_id,command_id,denied_at)
       values (owner_id,p_operation_id,p_approval_id,changed_at);
     update lemma_life.site_access_requests set answer = refusal,answered_at = changed_at

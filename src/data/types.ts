@@ -303,7 +303,7 @@ export interface InsightData {
 }
 /** Compact candidates carried by the existing Today summary for the v8 list. */
 export interface TodayNeedsYou {
- approvals: {id: string; requestId: string; sessionId: string; host: string; request: string; expiresAt: IsoDate}[]
+ approvals: {id: string; requestId: string; sessionId: string; host: string; request: string; expiresAt: IsoDate; onPhone?: boolean}[]
  drive: {id: string; task: string; expiresAt: IsoDate}[]
  bills: {id: string; label: string; dueOn: string; amountMinor: number | null; version: number}[]
  billDay?: string | null

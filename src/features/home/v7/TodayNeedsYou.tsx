@@ -70,7 +70,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
   const wide = useWideSurface();
   const [allHost, setAllHost] = useState<HTMLDialogElement | null>(null);
   const bindAllHost = useCallback((node: HTMLDivElement | null) => setAllHost(node?.closest('dialog') ?? null), []);
-  const [handoff, setHandoff] = useState<{key: string; kind: 'approval' | 'drive'} | null>(null);
+  const [handoff, setHandoff] = useState<{key: string; kind: 'approval' | 'drive'; deny?: boolean} | null>(null);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const pending = useRef(new Set<string>());
   const all = buildTodayNeedsYou(home, {day, zone, now, hideLife, moneyEnabled: isFlagOn('money'), moneyLocked, amountsRevealed,
@@ -109,7 +109,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
     const current = todayActionScope();
     let restore: (() => Promise<void>) | undefined;
     let reversing = false;
-    runUndo({message, apply: async () => {
+    const operation = {message, apply: async () => {
       setShowAll(false);
       pending.current.add(row.key);
       setRemovedRow(row.key, true);
@@ -131,7 +131,20 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
       } finally {
         if (current()) refresh(row.kind);
       }
-    }, onError: () => { if (current()) show({message: reversing ? 'Could not undo the change.' : error}); }});
+    }, onError: () => {
+      if (!current()) return;
+      if (!reversing && row.kind === 'approval') {
+        show({message: 'Could not deny this approval. Open it on your phone to deny it there.',
+          action: {label: 'Open', onClick: () => void openPhone(row, true)}});
+      } else show({message: reversing ? 'Could not undo the change.' : error});
+    }};
+    if (row.kind === 'approval') {
+      // An open native prompt can win the claim race. Show a successful denial
+      // and its Undo only after Core confirms that the phone never claimed it.
+      void operation.apply().then(() => {
+        if (current()) runUndo({...operation, apply: () => {}});
+      }, operation.onError);
+    } else runUndo(operation);
   }
 
   async function stop(row: Extract<NeedsYouRow, {kind: 'drive'}>) {
@@ -154,7 +167,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
     }
   }
 
-  async function openPhone(row: Extract<NeedsYouRow, {kind: 'approval' | 'drive'}>) {
+  async function openPhone(row: Extract<NeedsYouRow, {kind: 'approval' | 'drive'}>, deny = false) {
     if (pending.current.has(row.key)) return;
     const current = todayActionScope();
     pending.current.add(row.key);
@@ -162,7 +175,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
       const opened = await (row.kind === 'approval' ? openTodayApproval(row.item) : openTodayBrowser(row.item.id));
       if (!opened && current()) {
         setShowAll(false);
-        setHandoff({key: row.key, kind: row.kind});
+        setHandoff({key: row.key, kind: row.kind, deny});
       }
     } catch {
       if (current()) {
@@ -183,8 +196,9 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
   function rowActions(row: NeedsYouRow) {
     switch (row.kind) {
       case 'approval':
-        return {label: 'Open', primary: () => void openPhone(row), menu: [{label: 'Deny', destructive: true, icon: <X/>,
-          onClick: () => reversible(row, 'Approval denied.', 'Could not deny the approval. Try again.', () => denyTodayApproval(row.item))}]};
+        return {label: 'Open', primary: () => void openPhone(row), menu: [{label: row.item.onPhone ? 'Deny on phone' : 'Deny', destructive: true, icon: <X/>,
+          onClick: () => row.item.onPhone ? void openPhone(row, true)
+            : reversible(row, 'Approval denied.', 'Could not deny the approval. Try again.', () => denyTodayApproval(row.item))}]};
       case 'drive':
         return {label: 'Watch', primary: () => void openPhone(row), menu: [{label: 'Stop', destructive: true, icon: <Square/>, onClick: () => void stop(row)}]};
       case 'bill':
@@ -241,7 +255,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
     <Sheet open={Boolean(phoneRow)} onClose={() => setHandoff(null)} initialDetent="peek" title="Open on your phone" cancelLabel="Done">
       {phoneRow && handoff && <div className="v8-today-needs-handoff">
         <strong>{phoneRow.title}</strong>
-        <p>{handoff.kind === 'approval'
+        <p>{handoff.deny ? 'Deny the pending request in Lemma Browser on the phone running this session.' : handoff.kind === 'approval'
           ? 'Open Lemma Browser on the phone running this session to review the pending request.'
           : 'Open Lemma Browser on the phone running this Drive task to watch it.'}</p>
       </div>}

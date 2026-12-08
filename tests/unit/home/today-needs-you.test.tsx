@@ -176,20 +176,46 @@ describe('Today Needs you', () => {
     expect(host.querySelector('dialog[open]')).toBeNull();
   });
 
-  it('denies approval immediately and waits for its matching write before Undo', async () => {
+  it('starts Deny immediately and offers success and Undo only after its matching write confirms', async () => {
     let finish!: (result: {data: true; error: null}) => void;
     fake.rpc.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
     await mount();
     await menu(approval.host, 'Deny');
     expect(states(preview())).not.toContain('approval');
-    expect(host.textContent).toContain('Approval denied.');
+    expect(host.textContent).not.toContain('Approval denied.');
+    expect(button('Undo')).toBeUndefined();
     const [, args] = fake.rpc.mock.calls[0];
     expect(args).toMatchObject({p_approval_id: approval.id, p_undo: false, p_expected_owner: 'test-owner'});
-    await click('Undo');
     expect(fake.rpc).toHaveBeenCalledTimes(1);
     await act(async () => finish({data: true, error: null}));
+    expect(host.textContent).toContain('Approval denied.');
+    await click('Undo');
     expect(fake.rpc).toHaveBeenLastCalledWith('today_needs_you_approval', {...args, p_undo: true});
     expect(states(preview())[0]).toBe('approval');
+  });
+
+  it('routes an already-claimed approval to phone Deny without pretending to cancel its native prompt', async () => {
+    await mount(snapshot({approvals: [{...approval, onPhone: true}]}));
+    await menu(approval.host, 'Deny on phone');
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_open_approval',
+      {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
+    expect(states(preview())).toContain('approval');
+    expect(host.querySelector('dialog[open]')?.textContent).toContain('Deny the pending request in Lemma Browser on the phone running this session.');
+    expect(host.textContent).not.toContain('Approval denied.');
+    expect(button('Undo')).toBeUndefined();
+  });
+
+  it('keeps a raced phone claim visible and offers phone Deny after the server refuses the web action', async () => {
+    fake.rpc.mockResolvedValueOnce({data: false, error: null});
+    await mount();
+    await menu(approval.host, 'Deny');
+    expect(states(preview())).toContain('approval');
+    expect(host.textContent).not.toContain('Approval denied.');
+    expect(button('Undo')).toBeUndefined();
+    await click('Open', host.querySelector('.v8-snackbar')!);
+    expect(fake.rpc).toHaveBeenLastCalledWith('today_needs_you_open_approval',
+      {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
+    expect(host.querySelector('dialog[open]')?.textContent).toContain('Deny the pending request in Lemma Browser on the phone running this session.');
   });
 
   it('keeps the overflow menu inside the desktop See all dialog and makes Undo reachable when it closes', async () => {
@@ -205,7 +231,7 @@ describe('Today Needs you', () => {
     expect(states(preview())[0]).toBe('approval');
   });
 
-  it('watches the matched native Drive session and stops only that session', async () => {
+  it('watches the matched native Drive session and invokes the shared Life Stop', async () => {
     fake.native = true;
     await mount();
     await click('Watch', preview()!);
@@ -214,7 +240,19 @@ describe('Today Needs you', () => {
     await menu(drive.task, 'Stop');
     expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_stop_drive', {p_session_id: drive.id, p_expected_owner: 'test-owner'});
     expect(states(preview())).not.toContain('drive');
+    expect(host.textContent).toContain('Life stopped on your devices.');
     expect(button('Undo')).toBeUndefined();
+  });
+
+  it.each(['Watch', 'Open'])('launches %s when the installed Android bridge cannot enumerate sessions', async action => {
+    fake.native = true;
+    fake.browserSessions.mockResolvedValueOnce({ok: false, error: 'unsupported'});
+    await mount();
+    await click(action, preview()!);
+    expect(fake.browserOpen).toHaveBeenCalledExactlyOnceWith({});
+    expect(host.querySelector('dialog[open]')).toBeNull();
+    if (action === 'Open') expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_open_approval',
+      {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
   });
 
   it('hands off Watch to the connected phone when this device has a different session', async () => {
@@ -244,7 +282,7 @@ describe('Today Needs you', () => {
     await mount();
     await menu(approval.host, 'Deny');
     expect(states(preview())).toContain('approval');
-    expect(host.textContent).toContain('Could not deny the approval. Try again.');
+    expect(host.textContent).toContain('Could not deny this approval. Open it on your phone to deny it there.');
     await menu(approval.host, 'Deny');
     fake.rpc.mockResolvedValueOnce({data: false, error: null});
     await click('Undo');

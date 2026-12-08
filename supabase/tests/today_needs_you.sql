@@ -111,7 +111,7 @@ reset role;
 
 create temporary table today_commands as
 select o.name,o.owner_id,o.phone,o.drive_id,o.untouched_drive,r.command_id,
-  gen_random_uuid() as denial,gen_random_uuid() as second_denial,gen_random_uuid() as third_denial
+  gen_random_uuid() as denial,gen_random_uuid() as second_denial,gen_random_uuid() as third_denial,gen_random_uuid() as claimed_denial
 from today_owners o join lemma_life.site_access_requests r on (r.user_id,r.request_id) = (o.owner_id,o.site_request);
 grant select on today_commands to authenticated,service_role;
 
@@ -199,11 +199,10 @@ select pg_temp.today_assert(not public.today_needs_you_open_approval(owner_id,co
 select pg_temp.today_assert(public.today_needs_you_approval(owner_id,command_id,denial,true),'Undo restores the pending request')
   from today_commands where name = 'Owner';
 select pg_temp.today_assert(public.today_needs_you_approval(owner_id,command_id,denial,true)
-  and pg_temp.today_data()->'approvals' @> '[{"host":"owner.example.org"}]'
-  and public.life_phone_command(phone,command_id,1)->>'kind' = 'site-access-request',
-  'replaying Undo keeps the phone-only claim and does not grant')
+  and pg_temp.today_data()->'approvals' @> '[{"host":"owner.example.org","onPhone":false}]',
+  'replaying Undo restores the queued phone-only request and does not grant')
   from today_commands where name = 'Owner';
-select pg_temp.today_assert(public.today_needs_you_approval(owner_id,command_id,second_denial,false),'owner can deny the claimed request')
+select pg_temp.today_assert(public.today_needs_you_approval(owner_id,command_id,second_denial,false),'owner can deny the still-queued request')
   from today_commands where name = 'Owner';
 reset role;
 select pg_temp.today_assert((lemma_life.live_phone_command(owner_id,command_id,true)).id is null,
@@ -242,6 +241,20 @@ select pg_temp.today_assert(public.life_site_access_request(owner_id,oauth_id,ch
   extract(epoch from now()+interval '4 minutes')::bigint,drive_id,gen_random_uuid(),site_request,
   jsonb_build_object('origin','https://owner.example.org','level','read-only','reason','Read course notes'))
   #>>'{value,status}' = 'pending','the chat sees the reopened, ungranted request after Undo') from today_owners where name='Owner';
+set local role authenticated;
+select pg_temp.today_assert(public.life_phone_command(phone,command_id,1)->>'kind' = 'site-access-request',
+  'the existing relay claims an undone request only on the phone') from today_commands where name='Owner';
+select pg_temp.today_assert(pg_temp.today_data()->'approvals' @> '[{"host":"owner.example.org","onPhone":true}]'
+  and not public.today_needs_you_approval(owner_id,command_id,claimed_denial,false),
+  'when the phone claim wins the shared policy lock, web Deny refuses and exposes the phone handoff')
+from today_commands where name='Owner';
+reset role;
+select pg_temp.today_assert(r.answer is null and r.answered_at is null
+  and (lemma_life.live_phone_command(c.owner_id,c.command_id,true)).id = c.command_id
+  and not exists (select from lemma_life.today_approval_denials d where (d.user_id,d.operation_id) = (c.owner_id,c.claimed_denial)),
+  'a claimed phone prompt is never falsely denied or given an Undo receipt')
+from today_commands c join lemma_life.site_access_requests r on (r.user_id,r.command_id)=(c.owner_id,c.command_id) where c.name='Owner';
+select pg_temp.today_assert(not exists (select from public.life_site_grants),'a failed web Deny creates no site grants');
 set local role authenticated;
 select pg_temp.today_assert(public.today_needs_you_stop_drive(owner_id,drive_id),'one Stop ends the owner''s Life activity')
   from today_commands where name = 'Owner';

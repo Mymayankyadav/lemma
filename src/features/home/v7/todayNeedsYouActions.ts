@@ -15,12 +15,20 @@ async function changed(name: string, args: Record<string, unknown>) {
   if (await securityRpc<boolean>(name, args) !== true) throw new Error('The item has changed.');
 }
 
-/** The Android Browser opens the connected phone's existing supervised session. */
+/** Open native Browser when available; hand off a known different session. */
 export async function openTodayBrowser(sessionId: string) {
   const current = todayActionScope();
-  if (!platformPort.life.supports('browserOpen') || !platformPort.life.supports('browserSessions')) return false;
-  const result = await platformPort.life.browserSessions();
-  if (!current() || !result.ok || !result.sessions.some(session => session.id === sessionId && session.state !== 'ended')) return false;
+  if (!platformPort.life.supports('browserOpen')) return false;
+  if (platformPort.life.supports('browserSessions')) {
+    const result = await platformPort.life.browserSessions();
+    if (!current()) return false;
+    if (result.ok && !result.sessions.some(session => session.id === sessionId && session.state !== 'ended')) return false;
+    // The installed LifeBridgeFacade exposes browserSessions but currently
+    // returns unsupported. Its working browserOpen still opens the native
+    // session surface; enumeration must not disable that navigation path.
+    if (!result.ok && !['unsupported', 'unavailable'].includes(result.error)) return false;
+  }
+  if (!current()) return false;
   return (await platformPort.life.browserOpen({}).catch(() => ({ok: false}))).ok;
 }
 
