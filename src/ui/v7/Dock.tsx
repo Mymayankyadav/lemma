@@ -33,7 +33,8 @@ export function Dock({className,inset='page',navigation=false,v8,...props}:Props
    const change=top-(offsets.get(scroller)??0);
    if(top>48&&Math.abs(change)<8)return;
    offsets.set(scroller,top);
-   if(top<=48||change<0||dock?.contains(doc.activeElement)||hasOpenLayer()){reveal();return;}
+   const focused=doc.activeElement;
+   if(top<=48||change<0||(focused?.matches(':focus-visible')&&dock?.contains(focused))||hasOpenLayer()){reveal();return;}
    dock?.setAttribute('data-v8-dock-hidden','');
   }
   win.addEventListener('scroll',scroll,{capture:true,passive:true});
@@ -92,14 +93,16 @@ export function ScrollTabEdges({nav,label,outside=false}:TabEdgesProps){
    const links=tabs(),first=links[0]?.getBoundingClientRect(),last=links.at(-1)?.getBoundingClientRect();
    if(!first||!last){start.hidden=end.hidden=true;return;}
    const span=Math.max(first.right,last.right)-Math.min(first.left,last.left);
-   start.hidden=end.hidden=span<=widthSource.clientWidth+1;
+   const style=getComputedStyle(widthSource);
+   const padding=(parseFloat(style.paddingLeft)||0)+(parseFloat(style.paddingRight)||0);
+   start.hidden=end.hidden=span<=widthSource.clientWidth-padding+1;
    const focus=row.ownerDocument.activeElement;
    reveal(focus&&links.includes(focus as HTMLAnchorElement)?focus:row.querySelector('a[aria-current="page"]'));
    update();
   }
-  move.current=physicalStep=>{
+  move.current=step=>{
    const {left,right}=bounds();
-   row.scrollLeft+=physicalStep*direction()*Math.max(48,Math.floor((right-left)*.75));
+   row.scrollLeft+=step*direction()*Math.max(48,Math.floor((right-left)*.75));
    update();
   };
   row.setAttribute('data-v8-scroll-tabs','');
@@ -108,7 +111,7 @@ export function ScrollTabEdges({nav,label,outside=false}:TabEdgesProps){
    if(event.target instanceof HTMLAnchorElement){reveal(event.target);update();}
   };
   const size=typeof ResizeObserver==='undefined'?null:new ResizeObserver(initialize);
-  const observeTabs=()=>{size?.observe(widthSource);tabs().forEach(tab=>size?.observe(tab));};
+  const observeTabs=()=>{size?.disconnect();size?.observe(widthSource);tabs().forEach(tab=>size?.observe(tab));};
   observeTabs();
   const change=new MutationObserver(()=>{observeTabs();initialize();});
   change.observe(row,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-current']});

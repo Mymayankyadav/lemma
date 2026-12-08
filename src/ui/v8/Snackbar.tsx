@@ -9,7 +9,7 @@ export interface SnackbarMessage {
   durationMs?: number;
 }
 
-type Notice = SnackbarMessage & {id: number};
+type Notice = SnackbarMessage & {id: number; theme?: string};
 type DismissNotice = (id?: number) => boolean;
 
 interface SnackbarControls {
@@ -32,7 +32,8 @@ export function SnackbarProvider({children, enabled = true}: {children: ReactNod
   }, []);
   const show = useCallback((message: SnackbarMessage) => {
     if (!enabled) return () => false;
-    const next = {...message, id: ++sequence.current};
+    const theme = document.activeElement?.closest<HTMLElement>('[data-v8-theme]')?.dataset.v8Theme;
+    const next = {...message, id: ++sequence.current, theme};
     current.current = next;
     setNotice(next);
     return () => dismissNotice(next.id);
@@ -62,10 +63,20 @@ function Snackbar({notice, dismissNotice}: {notice: Notice | null; dismissNotice
   const [focused, setFocused] = useState(false);
 
   useEffect(() => {
-    if (!notice) return;
-    if (clock.current?.id !== notice.id) clock.current = {id: notice.id, remaining: notice.durationMs ?? defaultDurationMs};
+    if (!notice) {
+      if (hovered) setHovered(false);
+      if (focused) setFocused(false);
+      return;
+    }
+    if (clock.current?.id !== notice.id) {
+      const duration = notice.durationMs;
+      const remaining = duration !== undefined && Number.isFinite(duration) ? Math.max(0, duration) : defaultDurationMs;
+      clock.current = {id: notice.id, remaining};
+    }
     const surface = viewport.current;
-    if (hovered || (focused && surface?.contains(surface.ownerDocument.activeElement))) return;
+    const focusWithin = surface?.contains(surface.ownerDocument.activeElement);
+    if (focused && !focusWithin) setFocused(false);
+    if (hovered || focusWithin) return;
     const running = clock.current;
     const start = performance.now();
     const timeout = window.setTimeout(() => dismissNotice(notice.id), running.remaining);
@@ -75,7 +86,7 @@ function Snackbar({notice, dismissNotice}: {notice: Notice | null; dismissNotice
     };
   }, [dismissNotice, focused, hovered, notice]);
 
-  return <div ref={viewport} className="v8-snackbar" data-v8-visible={!!notice || undefined}
+  return <div ref={viewport} className="v8-snackbar" data-v8-visible={!!notice || undefined} data-v8-theme={notice?.theme}
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
     onFocus={() => setFocused(true)} onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);

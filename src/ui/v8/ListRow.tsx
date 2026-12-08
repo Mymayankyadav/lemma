@@ -49,7 +49,8 @@ export function ListRow({title, subtitle, leading, value, onOpen, actions = [], 
   </>;
 
   function openMenuFromKeyboard(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || !menuTrigger.current || !event.currentTarget.contains(event.target as Node)) return;
+    if (event.defaultPrevented || !menuTrigger.current || !(event.target instanceof Element)
+      || event.target.closest('dialog') !== event.currentTarget.closest('dialog')) return;
     if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
       event.preventDefault();
       menuTrigger.current.focus();
