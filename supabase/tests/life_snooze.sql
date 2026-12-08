@@ -70,6 +70,9 @@ select life_test.ok(not exists(select 1 from public.life_activity_triage_v)
 select life_test.ok((select snoozed_until from public.life_next_snooze_v) =
   (select (request->>'until')::timestamptz from life_triage_test where label = 'snooze activity'),
   'owner wake query returns the stored release time');
+select life_test.ok(exists(select 1 from public.action_changes
+  where table_name = 'life_row_actions' and new->>'action' = 'snooze'),
+  'first-party owners can read their Life journal');
 select life_test.ok((select public.life_triage_command(request) = result from life_triage_test where label = 'snooze activity'),
   'an identical operation replays its receipt');
 select life_test.ok((select public.life_triage_command((request-'until')||'{"action":"done"}')->>'status' = 'conflict'
@@ -96,6 +99,8 @@ select life_test.denies((select format('select public.life_undo_triage(%L)',resu
 select life_test.claim('owner',true);
 select life_test.ok(not exists(select 1 from public.life_mail_triage_v)
   and not exists(select 1 from public.life_row_actions),'OAuth cannot read the first-party feed or state');
+select life_test.ok(not exists(select 1 from public.action_changes where table_name = 'life_row_actions'),
+  'the journal observes the same first-party read boundary as the triage table');
 select life_test.denies((select format('select public.life_undo_triage(%L)',result->>'actionNo')
   from life_triage_test where label = 'snooze activity'));
 commit;
@@ -261,6 +266,16 @@ declare snapshot uuid := public.begin_owner_export();
 begin
   perform life_test.ok(public.owner_export_page(snapshot,'life_calendar_details')#>>'{rows,0,link}' =
     'https://seminars.lemma.test/reading','first-party backups retain Life metadata');
+  perform life_test.claim('owner',true);
+  perform life_test.denies(format('select public.owner_export_page(%L,%L)',snapshot,'life_calendar_details'),'P0001');
+  perform life_test.denies(format('select public.owner_export_page(%L,%L)',snapshot,'life_row_actions'),'P0001');
+  perform life_test.ok(not (public.owner_export_page(snapshot)#>'{rows}' @>
+    '[{"table_name":"life_calendar_details"}]'::jsonb), 'the snapshot manifest filters first-party Life resources');
+  perform life_test.ok(public.owner_export_page(snapshot,'calendar_blocks')#>>'{rows,0,title}' =
+    'Algebraic topology seminar','the same snapshot still serves ordinary Calendar data');
+  perform life_test.ok(not exists(select 1 from public.action_changes where table_name = 'life_calendar_details'),
+    'Calendar metadata in the journal requires a first-party session');
+  perform life_test.claim('owner');
   perform public.end_owner_export(snapshot);
 end
 $$;

@@ -12,7 +12,7 @@ const mailKey = (demo: boolean) => ['life-v8-mail', demo] as const;
 const activityKey = (demo: boolean) => ['life-v8-activity', demo] as const;
 const detailKey = (demo: boolean) => ['life-v8-mail-message', demo] as const;
 const snoozeKey = (demo: boolean) => ['life-v8-next-snooze', demo] as const;
-const snoozeQuery = (demo: boolean) => ({queryKey: snoozeKey(demo), queryFn: () => nextLifeSnooze(demo), retry: false as const});
+const snoozeQuery = (demo: boolean) => ({queryKey: snoozeKey(demo), queryFn: () => nextLifeSnooze(demo)});
 
 export async function waitForLifeSnoozeCheck(client: QueryClient, demo: boolean) {
   if (demo) return;

@@ -13,10 +13,10 @@ const {activityQuery, from, useQuery} = vi.hoisted(() => {
   const useQuery = vi.fn((_options: {queryFn: () => Promise<unknown>}) => ({data: undefined, isError: false}));
   return {activityQuery, from: vi.fn(() => activityQuery), useQuery};
 });
-vi.mock('@tanstack/react-query', async importOriginal => {
-  const {QueryClient} = await importOriginal<typeof import('@tanstack/react-query')>();
-  const client = new QueryClient();
-  return {useQuery, useQueryClient: () => client};
+vi.mock(import('@tanstack/react-query'), async importOriginal => {
+  const actual = await importOriginal();
+  const client = new actual.QueryClient();
+  return {...actual, useQuery, useQueryClient: () => client};
 });
 vi.mock('../../src/data/authBoundary', () => ({authGeneration: () => 0, authOwner: () => 'owner'}));
 vi.mock('../../src/data/hooks', () => ({

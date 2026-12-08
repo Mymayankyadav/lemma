@@ -1,11 +1,12 @@
 ## OS-L57 — Life and mail actions
 
-Task: OS-L57 · Agent: codex-C-OS-L57-3
+Task: OS-L57 · Agent: codex-C-OS-L57-1
 
 PR #2064 was implemented by `chat-739281#q8mz` on the OS-L50 stack. The
 builders merged `main` after OS-L50 #2058 landed at `6af24b095c8f` and
 resolved the single foundation conflict by taking the merged OS-L50 note.
-The continuation integrates the other builder's changes from `f6efdaa4`.
+The branch includes concurrent fixes from `codex-C-OS-L57-3` and
+`codex-C-OS-L57-5` through normal merges.
 All new screen behavior is behind OS-L50's default-off `v8Look` flag. The
 existing flag-off Life, Mail, Memory, Web, Progress and weekly paths remain.
 
@@ -35,7 +36,8 @@ The first feed read shares the initial wake check. Refreshes read the server's
 wake state before fetching rows, including when the deadline falls between
 those requests. A background refresh that observes the deadline before the
 timer also refreshes the rows from the new server state. The Life tabs keep
-the scheduler active on Money and Memory.
+the scheduler active on Money and Memory. The wake query uses the app's bounded
+retries for transient failures.
 
 Task and Calendar actions open an OS-L50 Sheet prefilled with title, date, time,
 place and a validated HTTP(S) link. Date-only deadlines retain their civil date;
@@ -101,7 +103,8 @@ cannot change a Life decision. Only proved parent cleanup and the trusted
 account-purge transaction bypass that boundary; cleanup creates no new history.
 The existing export catalog makes the two new journal resources available to
 first-party owner exports. Study and OAuth exports exclude Life triage and
-Calendar metadata and retain ordinary Calendar records.
+Calendar metadata and retain ordinary Calendar records. Direct journal reads
+and cached export pages apply the same first-party boundary to the new rows.
 
 Operation receipts make acknowledgement-loss retries idempotent. Undo checks
 the state/version it created and refuses to overwrite later changes. Account
@@ -144,7 +147,7 @@ retains its unfiltered destinations and offline search identifies its loaded sub
 | Immediate Memory actions with Undo | `tests/unit/life-memory-undo.test.tsx` tests Keep/Dismiss, edited content/category, owner-only RPC calls and exact restoration; SQL tests duplicate requests and later-edit conflicts |
 | Saved-memory and collection reference actions | `tests/unit/life-saved-changes.test.ts`, mounted saved-memory/collection cases in `tests/unit/life-v8-ui.test.tsx`, SQL exact restoration and stale-Undo cases, and phone edit/delete/reorder/remove browser cases |
 | Loading, empty, offline, counts, status and dock | UI tests retain cached mail offline and give empty mail one action; browser tests cover Skeleton-to-data, empty and offline; capture matrix checks horizontal overflow, dock clearance for the last action (including the Progress daily table), page errors and production copy |
-| First-party data boundary | Full-migration `life_snooze.sql` covers owner-only direct reads and writes, Study `mcp_commit` Undo denial, Study `mcp_read` export exclusion, first-party and OAuth keyset/snapshot behavior, and unchanged ordinary Calendar exports |
+| First-party data boundary | Full-migration `life_snooze.sql` covers owner-only direct reads and writes, Study `mcp_commit` Undo denial, Study `mcp_read` export exclusion, first-party and OAuth keyset/snapshot behavior, journal read scope, cached snapshot paging, and ordinary Calendar exports |
 | Flag-off behavior | Existing Life unit suites, explicit legacy Mail UI/browser cases, existing workspace-link tests and unchanged legacy render branches |
 
 ## Browser capture matrix
@@ -249,6 +252,11 @@ the server before the browser timer without refreshing the cached row. A new
 regression holds the wake response until after the feed read and confirms the
 row returns while the browser timer is still pending.
 
+The final continuation review verified the bounded wake retry, the journal and
+cached export guards, and compatibility for the three replaced export helpers.
+The regressions reproduced the missing retry and the journal access gap before
+the fixes. The follow-up reviewer found no blocking findings.
+
 ## Post-merge verification
 
 The previous builder recorded these results before the final continuation fixes.
@@ -269,9 +277,15 @@ The previous builder recorded these results before the final continuation fixes.
 - Typecheck, lint, contract generation, kit and token checks, the Playwright
   build with PWA validation, and the 55-asset lint passed. The scope and
   additive-migration checks passed against the merged `main`.
+- The full unit run on `f6efdaa4` passed 6,629 tests in 787 files, with the
+  existing conditional compiler test skipped. After integrating the concurrent
+  fixes and the final review changes, the same 27 focused files passed all
+  813 tests, including the wake retry and legacy brief. Full-migration Snooze
+  and Today SQL suites passed with the new journal and cached export assertions.
 
 ## Completion
 
-Life opens links through the workspace link handler. OS-L48 #2056 owns the
+Nothing left to implement for OS-L57. Life opens links through the workspace
+link handler. OS-L48 #2056 owns the
 `miniBrowser` flag and the mini-browser surface. On the current base the handler
 uses its existing fallback.
