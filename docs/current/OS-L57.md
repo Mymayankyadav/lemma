@@ -142,6 +142,7 @@ retains its unfiltered destinations and offline search identifies its loaded sub
 | Prefilled task/calendar save with Undo | Deadline, normal Gmail delivery and seminar parser tests; actual Task/Calendar creation; `life-actions.test.ts` exercises the live adapter's creation guard with a later edit; `life-calendar-details.test.ts` checks edited metadata, remount, rescheduling, deletion and Undo; mounted reader regression; phone Sheet/save cases |
 | Lost acknowledgement recovery | `life-write-recovery.test.tsx` commits and drops the response, hides the row, remounts Life, retries the same operation ID and undoes exactly once; covers Mail, saved Memory, owner switching, malformed responses and past Snooze replay; browser recovery case |
 | Mail search and delivery classification | `life-actions.test.ts` uses the real Gmail indexer, literal wildcard search and pagination ordering; mounted Mail search case and SQL delivery/bounce/search projections |
+| Follow a delivery on v8 Today | `life-today-delivery.spec.ts` exercises the live Mail switch, the Today workspace request and the next refresh after delivery. `life-today-preference.test.tsx` covers cache isolation and cancellation. SQL covers eligible selection, completion and owner access. |
 | Goal charts and next-week planning | `life-study-goal.test.tsx` tests differing report/goal windows, pagination, travel time zones, DST pace and tied/zero/missing extrema; mounted weekly 0% and Tuesday-next-week route regression |
 | Unified landing and inline actions | `/life/activity` redirect and Reconnect/Review controls in `Page.tsx`/`LifeSources.tsx`; activity browser case and both route captures |
 | Workspace links and real host disclosure | `tests/unit/v7/workspace-browser-links.test.tsx` mounts the actual shell handler, tests confirmed/cancelled links and fallback behavior; web collection browser case checks the real anchor and canonical host |
@@ -156,15 +157,17 @@ retains its unfiltered destinations and offline search identifies its loaded sub
 `tests/e2e/life-v8-captures.spec.ts` covers the named Life, Mail/detail,
 Memory/state, Money, Progress, Web/collection and weekly reference families,
 plus changed action Sheets, link confirmation, the activity detail, the
-navigation-B collection route, and empty/disabled states. Every scene runs at
-390×844 and 1180×820, in day and night, with `v8Look` enabled. Captures attach
+navigation-B collection route, the followed delivery on Today, and empty and
+disabled states. Every scene runs at 390×844 and 1180×820, in day and night,
+with `v8Look` enabled. Captures attach
 their image and exact `assets-v9` reference URL for the independent reviewer.
 Approved v7 goldens are not modified.
 
-Playwright discovers 148 new checks: 16 behavior/state cases and 132 captures
-(33 scenes × 2 viewport sizes × 2 themes). Added captures include Mail search,
-the web-result menu and collection picker, saved Calendar details, unconfirmed
-and recovered writes, and seeded current study goals on Progress/Weekly.
+The matrix has 136 captures across 34 scenes, two viewports and two themes.
+The scenes include Mail search, the web-result menu and collection picker,
+saved Calendar details, unconfirmed and recovered writes, and saved study goals
+on Progress and Weekly. The Today follow uses the existing Life highlights
+card and attaches the `today-after` reference.
 
 The continuation ran the browser checks and capture matrix with the system
 Chromium and the workspace Playwright launcher configuration. The capture
@@ -404,9 +407,14 @@ Demo and live flag-off browser cases also passed. New unit tests verify the
 owner-scoped cache, timestamp, serialization and cancellation behavior.
 
 All 965 affected unit tests in 65 files passed, covering Life, Today, Settings,
-the UI kit and workspace links. The Snooze, Today and receipt SQL suites passed
-on pinned PGlite. Typecheck, lint, generated contracts, kit and the static style
-gate passed. A fresh independent whole-diff review found no blocking finding.
+the UI kit and workspace links. Chromium passed all 220 integration checks on
+`855af0f5`, including 136 responsive captures and the live Today request budgets.
+The Snooze, Today and receipt SQL suites passed on pinned PGlite, and the Life
+data suite passed on PostgreSQL 17. All 16 flag-off golden captures matched
+`main` at `6af24b095c8f` pixel for pixel.
+Typecheck, lint, generated contracts, kit, the static style gate, the app build,
+PWA verification and asset lint passed. A fresh independent whole-diff review
+found no blocking finding.
 
 ## Completion
 
