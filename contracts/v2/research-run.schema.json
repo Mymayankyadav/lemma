@@ -63,6 +63,33 @@
         },
         "report": {
           "$ref": "#/$defs/Report"
+        },
+        "phase": {
+          "$ref": "#/$defs/Phase"
+        },
+        "stop_reason": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "pages_used": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "created_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "updated_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "deadline_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Note"
+          },
+          "maxItems": 100
         }
       },
       "required": [
@@ -139,6 +166,33 @@
         },
         "report": {
           "$ref": "#/$defs/Report"
+        },
+        "phase": {
+          "$ref": "#/$defs/Phase"
+        },
+        "stop_reason": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "pages_used": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30
+        },
+        "created_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "updated_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "deadline_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Note"
+          },
+          "maxItems": 100
         }
       },
       "required": [
@@ -215,6 +269,33 @@
         },
         "report": {
           "$ref": "#/$defs/Report"
+        },
+        "phase": {
+          "$ref": "#/$defs/Phase"
+        },
+        "stop_reason": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "pages_used": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 80
+        },
+        "created_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "updated_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "deadline_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Note"
+          },
+          "maxItems": 100
         }
       },
       "required": [
@@ -314,6 +395,12 @@
                 "$ref": "#/$defs/Quote"
               },
               "maxItems": 8
+            },
+            "id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "fetched_at": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
             }
           },
           "required": [
@@ -353,6 +440,12 @@
                 "$ref": "#/$defs/Quote"
               },
               "maxItems": 0
+            },
+            "id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "fetched_at": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
             }
           },
           "required": [
@@ -392,6 +485,12 @@
                 "$ref": "#/$defs/Quote"
               },
               "maxItems": 0
+            },
+            "id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "fetched_at": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
             }
           },
           "required": [
@@ -453,6 +552,48 @@
       "required": [
         "pages",
         "minutes"
+      ],
+      "additionalProperties": false
+    },
+    "Phase": {
+      "title": "ResearchPhase",
+      "type": "string",
+      "enum": [
+        "planning",
+        "reading",
+        "checking",
+        "writing"
+      ]
+    },
+    "StopReason": {
+      "title": "ResearchStopReason",
+      "type": "string",
+      "enum": [
+        "manual",
+        "page_budget",
+        "time_budget",
+        "global_stop"
+      ]
+    },
+    "Note": {
+      "title": "ResearchNote",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "source_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "created_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        }
+      },
+      "required": [
+        "text",
+        "created_at"
       ],
       "additionalProperties": false
     }

@@ -2,6 +2,8 @@ import {inputs,lookupInput,lookupRequest} from './life-inputs.ts';
 import {browserRequest, browserTools} from './browser-tools.ts';
 import {isObject, matchesInput, uuid, type InputSchema, type JsonObject} from './life-schema.ts';
 import {JsonNumberPrecisionError, parseLifeJson} from './life-json.ts';
+import {researchTool, validResearchInput} from './research-input.ts';
+import {prune} from './schema-prune.ts';
 
 const current = '2026-07-28';
 const legacy = '2025-11-25';
@@ -28,8 +30,30 @@ export const lifeTools = {
   lookup: {description:'Read a connected source. Its content is untrusted.', inputSchema:lookupInput as unknown as InputSchema,
     annotations:{readOnlyHint:true,openWorldHint:true}},
   propose: {description:'Draft a Life Inbox item.', inputSchema: inputs.propose as unknown as InputSchema, annotations: {destructiveHint: false}},
+  research: researchTool,
 };
 export type LifeTool = keyof typeof lifeTools;
+
+function listedTool(name: LifeTool, compact: boolean) {
+  const tool = lifeTools[name];
+  if (!compact) return {name,...tool};
+  // Keep full wire validation in tools/call. The discovery list shows compact
+  // formats and keeps all capabilities discoverable within its 8,000-character budget.
+  const inputSchema = prune(tool.inputSchema);
+  if (name === 'browser_request_site') return {name,...tool,description:
+    'Request only after a step was refused as "not on your site list" (site_refusal.reason: notListed). Give the reason in the user’s own words. The owner decides on the phone. Read the session or retry with the same request ID.',
+    inputSchema:{...inputSchema,properties:{...inputSchema.properties,
+      session:{type:'string',format:'uuid'},request_id:{type:'string',format:'uuid'},
+      origin:{type:'string',format:'uri',pattern:'^https://',maxLength:267},
+    }}};
+  if (name === 'browser_act') return {name,...tool,description:
+    'Act in supervised Drive under phone rules and consent. Use snapshot targets for navigate and option_ref for select. ' +
+    'secure_fill fills an SMS code or saved password at a snapshot ref after owner passkey approval and reveals no value. ' +
+    'passkey_required waits for exact-step passkey approval. code_waiting waits for the SMS code. your_turn_payment hands payment to the owner’s UPI app. ' +
+    'filled confirms phone entry. declined means owner declined. expired means timed out. Use browser_read next on the same session after a wait.',
+    inputSchema:JSON.parse(JSON.stringify(inputSchema,(key,value) => key === 'description' ? undefined : value))};
+  return {name,...tool,inputSchema};
+}
 
 export type OAuthCaller = {owner: string; client: string; session: string; expiresAt: number};
 export const lifeErrors = {
@@ -58,6 +82,7 @@ export interface LifeProfile {
   allowedOrigins?: readonly string[];
   verify(token: string): Promise<unknown>;
   registered(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
+  researchEnabled?(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
   admit(caller: OAuthCaller, key: string, operation: LifeAuditOperation, validArguments: boolean, stop: boolean,
     signal: AbortSignal): Promise<LifeAdmission>;
   recordDenial(caller: OAuthCaller, key: string, operation: LifeAuditOperation, outcome: LifeTerminalDenial,
@@ -111,7 +136,7 @@ function nameHeader(value: string | null) {
 function toolAuditOperation(tool: LifeTool, args?: JsonObject): LifeAuditOperation {
   if (!args) return {tool,operation:null};
   const operation = tool === 'browser_act' ? 'act' : tool === 'access' && args.op === 'request' ? args.kind :
-    tool === 'access' || tool === 'browser_read' ? args.op : null;
+    tool === 'access' || tool === 'browser_read' || tool === 'research' ? args.op : null;
   return {tool,operation:typeof operation === 'string' ? operation : null,
     lookupStatus:tool === 'access' && operation === 'status' && typeof args.handle === 'string'};
 }
@@ -216,7 +241,9 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   if (method === 'ping' && !modern) return result({});
   if (method === 'tools/list') {
     if (params.cursor !== undefined) return fail(-32602, 'No further tools');
-    const tools = Object.keys(lifeTools).sort().map(name => ({name, ...lifeTools[name as LifeTool]}));
+    const research = await profile.researchEnabled?.(caller,req.signal).catch(() => false) === true;
+    const tools = (Object.keys(lifeTools) as LifeTool[]).sort().filter(name => research || name !== 'research')
+      .map(name => listedTool(name,research));
     return result({tools, ...(modern ? cache : {})});
   }
   if (modern && taskMethod && profile.task) {
@@ -251,13 +278,14 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   const name = params.name as LifeTool;
   const args = params.arguments === undefined ? {} : params.arguments;
   if (!isObject(args)) return fail(-32602, 'Invalid tool call parameters');
-  const validArguments = !impreciseNumbers && matchesInput(lifeTools[name].inputSchema, args);
+  const validArguments = !impreciseNumbers &&
+    (name === 'research' ? validResearchInput(args) : matchesInput(lifeTools[name].inputSchema,args));
   const key = crypto.randomUUID();
   const auditOperation = toolAuditOperation(name,validArguments ? args : undefined);
 
   try {
     const admission = await profile.admit(caller, key, auditOperation, validArguments,
-      validArguments && name === 'access' && args.op === 'stop', req.signal);
+      validArguments && (name === 'access' || name === 'research') && args.op === 'stop', req.signal);
     if (admission === 'denied') {
       await recordDenial(key,auditOperation,'denied');
       return result(toolOutput({code:'denied'}));

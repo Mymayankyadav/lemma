@@ -924,7 +924,22 @@ export interface ResearchDeepRun {
   readonly state: ResearchState
   readonly sources: ReadonlyArray<ResearchSource>
   readonly report?: ResearchReport
+  readonly phase?: ResearchPhase
+  readonly stop_reason?: ResearchStopReason
+  readonly pages_used?: number
+  readonly created_at?: UtcTimestamp
+  readonly updated_at?: UtcTimestamp
+  readonly deadline_at?: UtcTimestamp
+  readonly notes?: ReadonlyArray<ResearchNote>
 }
+
+export interface ResearchNote {
+  readonly text: string
+  readonly source_id?: WireUuid
+  readonly created_at: UtcTimestamp
+}
+
+export type ResearchPhase = "planning" | "reading" | "checking" | "writing"
 
 export interface ResearchQuarantinedSource {
   readonly url: string
@@ -932,6 +947,8 @@ export interface ResearchQuarantinedSource {
   readonly used_for: string
   readonly status: "quarantined"
   readonly quotes: ReadonlyArray<ResearchQuote>
+  readonly id?: WireUuid
+  readonly fetched_at?: UtcTimestamp
 }
 
 export interface ResearchQuickBudget {
@@ -951,6 +968,13 @@ export interface ResearchQuickRun {
   readonly state: ResearchState
   readonly sources: ReadonlyArray<ResearchSource>
   readonly report?: ResearchReport
+  readonly phase?: ResearchPhase
+  readonly stop_reason?: ResearchStopReason
+  readonly pages_used?: number
+  readonly created_at?: UtcTimestamp
+  readonly updated_at?: UtcTimestamp
+  readonly deadline_at?: UtcTimestamp
+  readonly notes?: ReadonlyArray<ResearchNote>
 }
 
 export interface ResearchQuote {
@@ -964,6 +988,8 @@ export interface ResearchReadSource {
   readonly used_for: string
   readonly status: "read"
   readonly quotes: ReadonlyArray<ResearchQuote>
+  readonly id?: WireUuid
+  readonly fetched_at?: UtcTimestamp
 }
 
 export interface ResearchReport {
@@ -979,6 +1005,8 @@ export interface ResearchSkippedSource {
   readonly used_for: string
   readonly status: "skipped"
   readonly quotes: ReadonlyArray<ResearchQuote>
+  readonly id?: WireUuid
+  readonly fetched_at?: UtcTimestamp
 }
 
 export type ResearchSource = ResearchReadSource | ResearchSkippedSource | ResearchQuarantinedSource
@@ -1000,9 +1028,18 @@ export interface ResearchStandardRun {
   readonly state: ResearchState
   readonly sources: ReadonlyArray<ResearchSource>
   readonly report?: ResearchReport
+  readonly phase?: ResearchPhase
+  readonly stop_reason?: ResearchStopReason
+  readonly pages_used?: number
+  readonly created_at?: UtcTimestamp
+  readonly updated_at?: UtcTimestamp
+  readonly deadline_at?: UtcTimestamp
+  readonly notes?: ReadonlyArray<ResearchNote>
 }
 
 export type ResearchState = "planned" | "running" | "paused" | "stopped" | "done" | "failed"
+
+export type ResearchStopReason = "manual" | "page_budget" | "time_budget" | "global_stop"
 
 export type ScopedActionClass = "navigate" | "read" | "download" | "field.edit" | "form.submit" | "upload" | "account.sign_in"
 

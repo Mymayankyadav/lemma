@@ -17,7 +17,7 @@ const profile = overrides => ({enabled: true, issuer, resource, verify: async to
   recordDenial: async () => true,
   call: async () => ({value: {stopped: true}}), ...overrides});
 
-function request(method, params, {version = modern, headerOverrides, path = resource, notification = false} = {}) {
+function request(method, params, {version = modern, headerOverrides, path = resource, notification = false, id = 71} = {}) {
   const headers = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream',
     'Authorization': 'Bearer a.b.c', 'Mcp-Method': method, ...(version ? {'MCP-Protocol-Version': version} : {}),
     ...(typeof (params?.name ?? params?.taskId) === 'string' ? {'Mcp-Name': params.name ?? params.taskId} : {}), ...headerOverrides};
@@ -25,7 +25,7 @@ function request(method, params, {version = modern, headerOverrides, path = reso
     _meta: {'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {}},
   };
   return new Request(path, {method: 'POST', headers, body: JSON.stringify({
-    jsonrpc: '2.0', ...(notification ? {} : {id: 71}), method, params: {...metadata, ...params},
+    jsonrpc: '2.0', ...(notification ? {} : {id}), method, params: {...metadata, ...params},
   })});
 }
 const call = (tool, args) => request('tools/call', {name: tool, arguments: args});
@@ -112,6 +112,38 @@ test('discovers stateless MCP and returns a private, sorted tool list within 8,0
   assert.equal(listed.cacheScope, 'private');
   assert.equal(listed.ttlMs, 86_400_000);
   assert.equal(listed.resultType, 'complete');
+});
+
+test('OS-L47 Research discovery keeps the privacy and quoting boundaries within 8,000 characters',async () => {
+  let enabled = false;
+  const p = profile({researchEnabled:async caller => {
+    assert.equal(caller.owner,owner);
+    return enabled;
+  }});
+  const disabled = await (await serveLife(request('tools/list'),p)).json();
+  assert.equal(disabled.result.tools.some(tool => tool.name === 'research'),false);
+  enabled = true;
+  for (const version of [modern,legacy]) {
+    const response = await serveLife(request('tools/list',{}, {version,id:session}),p);
+    const body = await response.text();
+    assert.ok(body.length <= 8_000,body.length);
+    assert.ok(Buffer.byteLength(body) <= 8_000,Buffer.byteLength(body));
+    const tools = JSON.parse(body).result.tools;
+    const names = tools.map(tool => tool.name);
+    assert.deepEqual(names,[...disabled.result.tools.map(tool => tool.name),'research']);
+    const research = tools.find(tool => tool.name === 'research');
+    assert.deepEqual(research.inputSchema.properties.op.enum,
+      ['start','plan','status','add_source','note','report','finish','stop']);
+    assert.equal(research.description.split('Data fields by op.')[0].trim(),
+      'Read-only ai:public pages. Lookup access. Propose for reports. Never identify people by face or compile personal details about a private person. Quote sources only.');
+    const drive = tools.find(tool => tool.name === 'browser_act');
+    for (const term of ['secure_fill','passkey_required','code_waiting','your_turn_payment','filled','declined','expired']) {
+      assert.match(drive.description,new RegExp('(?:^|\\. )' + term + '\\b[^.]+\\.'));
+    }
+    const site = tools.find(tool => tool.name === 'browser_request_site');
+    assert.match(site.description,/only after a step was refused as "not on your site list"/);
+    assert.match(site.description,/reason in the user’s own words/);
+  }
 });
 
 test('only a task-capable modern client receives an MCP task and can poll it', async () => {

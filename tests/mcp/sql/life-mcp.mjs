@@ -15,6 +15,7 @@ const gatewayTests = [
   'site-access-contract.test.mjs',
   'site-access.test.mjs',
   'lookup.test.mjs',
+  'research.test.mjs',
   'oauth.integration.mjs',
 ].map(name => fileURLToPath(new URL(`../life/${name}`, import.meta.url)));
 

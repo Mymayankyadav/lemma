@@ -1,0 +1,147 @@
+{
+  "table": "life_research_runs",
+  "version": 1,
+  "description": "Owner research runs and reversible Reader report references.",
+  "columns": {
+    "id": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Server-generated run identifier.",
+      "mcpPath": "Only through the owner-scoped Research tool. Server-generated run identifier.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "owner_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read. First-party owner of the run.",
+      "mcpPath": "Gateway metadata. The Research tool omits this column from result payloads.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Owner alias used by the shared undo and export queries.",
+      "mcpPath": "Gateway metadata. The Research tool omits this column from result payloads.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "question": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Question supplied in the owner's chat.",
+      "mcpPath": "Only through the owner-scoped Research tool. Question supplied in the owner's chat.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "sub_questions": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Sub-questions supplied by the chat.",
+      "mcpPath": "Only through the owner-scoped Research tool. Sub-questions supplied by the chat.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "depth": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Chosen Quick, Standard or Deep depth.",
+      "mcpPath": "Only through the owner-scoped Research tool. Chosen Quick, Standard or Deep depth.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "budget": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Page and elapsed-time limits determined by depth.",
+      "mcpPath": "Only through the owner-scoped Research tool. Page and elapsed-time limits determined by depth.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "prefer": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Origins the owner prefers.",
+      "mcpPath": "Only through the owner-scoped Research tool. Origins the owner prefers.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "avoid": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Origins the run excludes.",
+      "mcpPath": "Only through the owner-scoped Research tool. Origins the run excludes.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "visible": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Owner-selected visibility preference for the browser client.",
+      "mcpPath": "Only through the owner-scoped Research tool. Owner-selected visibility preference for the browser client.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "state": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Run lifecycle state.",
+      "mcpPath": "Only through the owner-scoped Research tool. Run lifecycle state.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "phase": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Current research phase.",
+      "mcpPath": "Only through the owner-scoped Research tool. Current research phase.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "stop_reason": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Reason the run stopped, when applicable.",
+      "mcpPath": "Only through the owner-scoped Research tool. Reason the run stopped, when applicable.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "pages_used": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Page slots reserved by the gateway.",
+      "mcpPath": "Only through the owner-scoped Research tool. Page slots reserved by the gateway.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "notes": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Notes supplied by the chat, optionally scoped to a verified source.",
+      "mcpPath": "Only through the owner-scoped Research tool. Notes supplied by the chat, optionally scoped to a verified source.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "report_md": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Published Markdown report before Reader rendering.",
+      "mcpPath": "Gateway metadata. The Research tool omits this column from result payloads.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "reader_ref": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Owner-scoped reference to the report in the Reader.",
+      "mcpPath": "Only through the owner-scoped Research tool. Owner-scoped reference to the report in the Reader.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Server time the run began.",
+      "mcpPath": "Only through the owner-scoped Research tool. Server time the run began.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "updated_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Server time of the latest run change.",
+      "mcpPath": "Only through the owner-scoped Research tool. Server time of the latest run change.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "deadline_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Fixed server deadline for public reads.",
+      "mcpPath": "Only through the owner-scoped Research tool. Fixed server deadline for public reads.",
+      "exportPolicy": "Owner export through the shared undo table registry.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    }
+  }
+}

@@ -44,11 +44,12 @@ export function BookRows({ books, recent = false }: { books: readonly LibraryBoo
   </ul>;
 }
 
-export function BookPreparation({ book, chatUrl, selected = false, readHref }: {
+export function BookPreparation({ book, chatUrl, selected = false, readHref, manageHref }: {
   book: LibraryBook;
   chatUrl?: string | null;
   selected?: boolean;
   readHref?: string;
+  manageHref?: string;
 }) {
   const chat = attachedChatUrl(chatUrl);
   const { source, preparation, chapters, sections, theoremCount } = book;
@@ -77,8 +78,9 @@ export function BookPreparation({ book, chatUrl, selected = false, readHref }: {
       <summary>Contents</summary>
       <ol>{contents.map(section => <li key={section.id}>{section.title || 'Untitled section'}</li>)}</ol>
     </details>}
-    {(readHref || chat || scanPath) && <footer>
+    {(readHref || chat || scanPath || manageHref) && <footer>
       {readHref && <Link className="v7-button v7-primary" to={readHref}>Open book</Link>}
+      {manageHref && <Link className="v7-button v7-secondary" to={manageHref}>Manage report</Link>}
       {scanPath && <Link className="v7-button v7-secondary" to={scanPath}>Transcribe pages</Link>}
       {chat && <a className="v7-button v7-secondary" href={chat} target="_blank" rel="noreferrer">Open the chat</a>}
     </footer>}
