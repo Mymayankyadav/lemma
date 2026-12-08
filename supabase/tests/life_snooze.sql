@@ -1,0 +1,483 @@
+-- Run in the disposable full-migration database.
+create schema life_test;
+grant usage on schema life_test to authenticated,service_role;
+create table life_test.owners(name text primary key,id uuid not null default gen_random_uuid(),session_id uuid not null default gen_random_uuid());
+grant select on life_test.owners to authenticated;
+insert into life_test.owners(name) values ('owner'),('other');
+insert into auth.users(id) select id from life_test.owners;
+insert into auth.sessions(id,user_id) select session_id,id from life_test.owners;
+create function life_test.id(p_name text) returns uuid language sql stable as $$
+  select id from life_test.owners where name = p_name
+$$;
+create function life_test.claim(p_name text, oauth boolean default false)
+returns void language sql as $$
+  select set_config('request.jwt.claims',(jsonb_build_object(
+    'iss','https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1','aud','authenticated','role','authenticated',
+    'is_anonymous',false,'sub',id,'session_id',session_id
+  ) || case when oauth then jsonb_build_object('client_id',gen_random_uuid()) else '{}'::jsonb end)::text,true)
+  from life_test.owners where name = p_name
+$$;
+create function life_test.ok(condition boolean, description text) returns void language plpgsql as $$
+begin
+  if condition is distinct from true then raise exception 'OS-L57: %', description; end if;
+end
+$$;
+create function life_test.denies(command text, expected text default '42501') returns void language plpgsql as $$
+begin
+  begin
+    execute command;
+  exception when others then
+    if sqlstate = expected then return; end if;
+    raise exception 'OS-L57 expected %, got % (%)', expected, sqlstate, sqlerrm;
+  end;
+  raise exception 'OS-L57 expected %, got success', expected;
+end
+$$;
+
+insert into public.life_activity_items(user_id,id,dedupe_key,kind,title,occurred_at,expires_at) values
+  (life_test.id('owner'),'57010000-0000-4000-8000-000000000001','seminar','seminar','Owner seminar',
+    now()-interval '10 days',now()+interval '30 days'),
+  (life_test.id('other'),'57010000-0000-4000-8000-000000000002','seminar','seminar','Other seminar',
+    now(),now()+interval '30 days');
+insert into public.life_mail_messages(user_id,id,message_key,dedupe_key,subject,expires_at) values
+  (life_test.id('owner'),'57010000-0000-4000-8000-000000000003','owner-mail','seminar','Owner seminar mail',now()+interval '30 days'),
+  (life_test.id('other'),'57010000-0000-4000-8000-000000000004','other-mail','seminar','Other seminar mail',now()+interval '30 days');
+insert into lemma_life.sync_activity_metadata(user_id,activity_id,schedule_precision,external_url)
+  values(life_test.id('owner'),'57010000-0000-4000-8000-000000000001','exact','https://seminars.lemma.test/reading');
+create temp table life_triage_test(label text primary key,request jsonb not null,result jsonb not null);
+grant select,insert on life_triage_test to authenticated;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select set_config('lemma.source','chatgpt',true),set_config('lemma.tool','mcp_write',true),set_config('lemma.summary','Spoofed source',true);
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind','activity',
+  'id','57010000-0000-4000-8000-000000000001','action','snooze',
+  'until',to_char((statement_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) as p)
+insert into life_triage_test select 'snooze activity',p,public.life_triage_command(p) from request;
+select life_test.ok((select result->>'status' = 'applied' and (result->>'actionNo')::bigint > 0
+  from life_triage_test where label = 'snooze activity'),'the owner receives a journaled snooze');
+select life_test.ok(not exists(select 1 from public.life_activity_triage_v)
+  and exists(select 1 from public.life_activity_index_v where title = 'Owner seminar' and not dismissed)
+  and exists(select 1 from public.life_mail_triage_v where subject = 'Owner seminar mail'
+    and external_url = 'https://seminars.lemma.test/reading'),
+  'future snooze hides only its v8 row and keeps the legacy index and linked mail');
+select life_test.ok((select snoozed_until from public.life_next_snooze_v) =
+  (select (request->>'until')::timestamptz from life_triage_test where label = 'snooze activity'),
+  'owner wake query returns the stored release time');
+select life_test.ok((select public.life_triage_command(request) = result from life_triage_test where label = 'snooze activity'),
+  'an identical operation replays its receipt');
+select life_test.ok((select public.life_triage_command((request-'until')||'{"action":"done"}')->>'status' = 'conflict'
+  from life_triage_test where label = 'snooze activity'),'an operation cannot be reused for a different action');
+select life_test.denies($q$update public.life_row_actions set action = 'done'$q$);
+select life_test.ok(not has_table_privilege('authenticated','public.life_row_actions','INSERT')
+  and not has_table_privilege('authenticated','public.life_row_actions','UPDATE')
+  and not has_table_privilege('authenticated','public.life_row_actions','DELETE')
+  and not has_table_privilege('authenticated','public.life_row_actions','TRUNCATE'),
+  'the new state table revokes Supabase default browser write grants');
+select life_test.denies($q$select public.life_triage_command('{"operationId":"57010000-0000-4000-8000-000000000011",
+  "id":"57010000-0000-4000-8000-000000000002","kind":"activity","action":"done"}')$q$,'P0002');
+select life_test.denies($q$select public.life_triage_command('{"operationId":"57010000-0000-4000-8000-000000000012",
+  "id":"57010000-0000-4000-8000-000000000004","kind":"mail","action":"dismiss"}')$q$,'P0002');
+select life_test.denies($q$select public.life_triage_command('{"operationId":"57010000-0000-4000-8000-000000000013",
+  "id":"57010000-0000-4000-8000-000000000001","kind":"activity","action":"snooze","until":"2099-01-01T00:00:00Z"}')$q$,'22023');
+select life_test.claim('other');
+select life_test.ok(not exists(select 1 from public.life_row_actions)
+  and (select snoozed_until is null from public.life_next_snooze_v)
+  and (select count(*) = 1 from public.life_activity_triage_v where title = 'Other seminar'),
+  'another owner sees only their own feed and wake state');
+select life_test.denies((select format('select public.life_undo_triage(%L)',result->>'actionNo')
+  from life_triage_test where label = 'snooze activity'),'P0002');
+select life_test.claim('owner',true);
+select life_test.ok(not exists(select 1 from public.life_mail_triage_v)
+  and not exists(select 1 from public.life_row_actions),'OAuth cannot read the first-party feed or state');
+select life_test.denies((select format('select public.life_undo_triage(%L)',result->>'actionNo')
+  from life_triage_test where label = 'snooze activity'));
+commit;
+
+select life_test.ok(exists(select 1 from public.actions a join life_triage_test t on a.no = (t.result->>'actionNo')::bigint
+  where t.label = 'snooze activity' and a.source = 'app' and a.tool = 'life_triage_command' and a.summary = 'Snoozed a Life item'),
+  'browser-provided provenance is ignored');
+
+begin;
+select life_test.claim('owner');
+set local role service_role;
+select life_test.denies('select * from public.life_row_actions');
+select life_test.denies('select * from public.life_calendar_details');
+select life_test.denies($q$select public.life_triage_command('{"operationId":"57010000-0000-4000-8000-000000000015",
+  "id":"57010000-0000-4000-8000-000000000001","kind":"activity","action":"done"}')$q$);
+select life_test.denies('select public.life_undo_triage(1)');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok((select public.life_undo_triage((result->>'actionNo')::bigint)
+  from life_triage_test where label = 'snooze activity'),'owner can undo an active snooze');
+select life_test.ok((select public.life_undo_triage((result->>'actionNo')::bigint)
+  from life_triage_test where label = 'snooze activity'),'an already committed Undo replays safely');
+select life_test.ok(not exists(select 1 from public.life_row_actions)
+  and exists(select 1 from public.life_activity_triage_v where title = 'Owner seminar' and snoozed_until is null),
+  'Undo removes the snooze and restores its exact original state');
+commit;
+
+-- Model a previously snoozed item after its wake instant. Its original occurrence
+-- remains outside the ordinary Activity date window.
+begin;
+insert into public.life_row_actions(user_id,target_kind,target_id,action,snoozed_until,operation_id) values
+  (life_test.id('owner'),'activity','57010000-0000-4000-8000-000000000001','snooze',
+   '2026-01-01T10:00:00Z','57010000-0000-4000-8000-000000000014');
+commit;
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(exists(select 1 from public.life_activity_triage_v
+  where title = 'Owner seminar' and occurred_at < now()-interval '7 days' and snoozed_until <= now())
+  and (select snoozed_until is null from public.life_next_snooze_v),
+  'a due snooze is visible past the ordinary Activity window and leaves the pending wake query');
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind','activity',
+  'id','57010000-0000-4000-8000-000000000001','action','done') as p)
+insert into life_triage_test select 'done activity',p,public.life_triage_command(p) from request;
+select life_test.ok(not exists(select 1 from public.life_activity_triage_v),'Done hides a returned item');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok((select public.life_undo_triage((result->>'actionNo')::bigint)
+  from life_triage_test where label = 'done activity'),'owner can undo Done');
+select life_test.ok(exists(select 1 from public.life_activity_triage_v
+  where title = 'Owner seminar' and snoozed_until = '2026-01-01T10:00:00Z'::timestamptz)
+  and exists(select 1 from public.life_row_actions where operation_id = '57010000-0000-4000-8000-000000000014'),
+  'Done Undo restores the previous snooze and operation exactly');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind','mail',
+  'id','57010000-0000-4000-8000-000000000003','action','dismiss') as p)
+insert into life_triage_test select 'dismiss mail',p,public.life_triage_command(p) from request;
+select life_test.ok(not exists(select 1 from public.life_mail_triage_v)
+  and exists(select 1 from public.life_mail_index_v),'mail dismissal hides its index row only on v8');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok((select public.life_undo_triage((result->>'actionNo')::bigint)
+  from life_triage_test where label = 'dismiss mail'),'owner can undo mail dismissal');
+select life_test.ok(exists(select 1 from public.life_mail_triage_v),'mail comes back after Undo');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind','mail',
+  'id','57010000-0000-4000-8000-000000000003','action','snooze',
+  'until',to_char((statement_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) as p)
+insert into life_triage_test select 'snooze mail',p,public.life_triage_command(p) from request;
+select life_test.ok(not exists(select 1 from public.life_mail_triage_v)
+  and (select snoozed_until is not null from public.life_next_snooze_v),'mail Snooze hides the row and schedules its return');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind','mail',
+  'id','57010000-0000-4000-8000-000000000003','action','done') as p)
+insert into life_triage_test select 'done mail',p,public.life_triage_command(p) from request;
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.denies((select format('select public.life_undo_triage(%L)',result->>'actionNo')
+  from life_triage_test where label = 'snooze mail'),'P0001');
+select life_test.ok(exists(select 1 from public.life_row_actions where target_kind = 'mail' and action = 'done'),
+  'stale Undo never rewinds a newer mail action');
+select life_test.ok((select public.life_undo_triage((result->>'actionNo')::bigint)
+  from life_triage_test where label = 'done mail'),'owner can undo the newer mail action');
+select life_test.ok((select snoozed_until from public.life_next_snooze_v) =
+  (select (request->>'until')::timestamptz from life_triage_test where label = 'snooze mail'),
+  'Undo restores the originally requested Mail wake instant');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'title','Algebraic topology seminar',
+  'startsAt','2026-11-12T08:30:00Z','endsAt','2026-11-12T09:30:00Z','zone','Asia/Kolkata',
+  'place','Room 327','link','https://seminars.lemma.test/reading') as p)
+insert into life_triage_test select 'calendar',p,public.life_save_calendar(p) from request;
+select life_test.ok(exists(select 1 from public.calendar_blocks b join public.life_calendar_details d using (user_id,id)
+  join life_triage_test t on b.id = (t.result->>'id')::uuid
+  where t.label = 'calendar' and b.title = 'Algebraic topology seminar' and b.time_zone = 'Asia/Kolkata'
+    and b.starts_at = '2026-11-12T08:30:00Z'::timestamptz and b.ends_at = '2026-11-12T09:30:00Z'::timestamptz
+    and b.version = 1 and d.place = 'Room 327' and d.link = 'https://seminars.lemma.test/reading'),
+  'the real calendar block and its prefilled details commit together');
+select life_test.ok((select public.life_save_calendar(request) = result from life_triage_test where label = 'calendar'),
+  'replaying the Calendar save does not create another block');
+select life_test.ok((select public.life_save_calendar(request||'{"place":"Later room"}')->>'status' = 'conflict'
+  from life_triage_test where label = 'calendar'),'a changed Calendar payload cannot reuse a prior save receipt');
+select life_test.denies($q$update public.life_calendar_details set place = 'Other room'$q$);
+select life_test.claim('other');
+select life_test.ok(not exists(select 1 from public.life_calendar_details),'another owner cannot read calendar details');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select jsonb_build_object('operationId',gen_random_uuid(),'schemaVersion',1,
+  'resource','calendar_blocks','operation','delete','target',jsonb_build_object('id',result->>'id'),
+  'expectedVersion',result->'version','patch','{}'::jsonb) as p from life_triage_test where label = 'calendar')
+insert into life_triage_test select 'calendar deletion',p,public.study_command(p) from request;
+select life_test.ok(not exists(select 1 from public.life_calendar_details)
+  and not exists(select 1 from public.calendar_blocks),'Undo of Calendar creation removes the block and details');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok((select public.undo_action(life_test.id('owner'),(result->>'actionNo')::bigint)->>'undone' is not null
+  from life_triage_test where label = 'calendar deletion'),'ordinary Calendar deletion can be undone');
+select life_test.ok(exists(select 1 from public.calendar_blocks b join public.life_calendar_details d using (user_id,id)
+  where d.place = 'Room 327'),'calendar details survive the existing deletion Undo');
+commit;
+
+begin;
+select life_test.denies(format($q$insert into public.life_row_actions(user_id,target_kind,target_id,action,operation_id)
+  values (%L,'activity','57010000-0000-4000-8000-000000000002','done',gen_random_uuid())$q$,
+  life_test.id('owner')),'23503');
+insert into public.life_row_actions(user_id,target_kind,target_id,action,operation_id) values
+  (life_test.id('other'),'activity','57010000-0000-4000-8000-000000000002','done',gen_random_uuid());
+commit;
+
+begin;
+update public.life_activity_items set occurred_at = now()-interval '2 days',expires_at = now()-interval '1 day'
+  where id in ('57010000-0000-4000-8000-000000000001','57010000-0000-4000-8000-000000000002');
+update public.life_mail_messages set received_at = now()-interval '2 days',expires_at = now()-interval '1 day'
+  where id = '57010000-0000-4000-8000-000000000003';
+select lemma_life.purge_expired_data();
+select life_test.ok(not exists(select 1 from public.life_row_actions)
+  and not exists(select 1 from public.actions where txid = txid_current()),
+  'retention cascades across owners without creating a shared action or retaining hidden rows');
+commit;
+
+begin;
+insert into public.life_proposals(user_id, id, kind, title, payload) values
+  (life_test.id('owner'), '57020000-0000-4000-8000-000000000001', 'memory', 'Original suggestion',
+    '{"body":"Original text","source":"From browsing"}'),
+  (life_test.id('owner'), '57020000-0000-4000-8000-000000000002', 'memory', 'Later suggestion', '{}');
+insert into public.memory_categories(user_id, id, label) values
+  (life_test.id('owner'), '57020000-0000-4000-8000-000000000003', 'Owner reading'),
+  (life_test.id('other'), '57020000-0000-4000-8000-000000000004', 'Other reading');
+
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.denies('select * from public.life_memory_proposal_actions');
+select life_test.denies($q$select public.life_apply_memory_proposal('57020000-0000-4000-8000-000000000001',
+  '57020000-0000-4000-8000-000000000010', true, 'Edited title', 'Edited text', '57020000-0000-4000-8000-000000000004')$q$, '23503');
+select life_test.ok((select status = 'pending' from public.life_proposals where id = '57020000-0000-4000-8000-000000000001'),
+  'a failed memory save leaves its suggestion pending');
+select life_test.ok(public.life_apply_memory_proposal('57020000-0000-4000-8000-000000000001',
+  '57020000-0000-4000-8000-000000000010', true, 'Edited title', 'Edited text', '57020000-0000-4000-8000-000000000003'),
+  'edited suggestion saves immediately');
+select life_test.ok(public.life_apply_memory_proposal('57020000-0000-4000-8000-000000000001',
+  '57020000-0000-4000-8000-000000000010', true, 'Edited title', 'Edited text', '57020000-0000-4000-8000-000000000003'),
+  'an exact retry succeeds');
+select life_test.denies($q$select public.life_apply_memory_proposal('57020000-0000-4000-8000-000000000001',
+  '57020000-0000-4000-8000-000000000010', true, 'Other edit', 'Edited text', '57020000-0000-4000-8000-000000000003')$q$, '40001');
+select life_test.ok((select count(*) = 1 from public.life_memory_index_v where title = 'Edited title' and body = 'Edited text'
+  and source_label = 'From browsing' and category_id = '57020000-0000-4000-8000-000000000003'),
+  'approved suggestion creates exactly one categorized memory with provenance');
+select life_test.ok((select status = 'approved' and decided_at is not null from public.life_proposals
+  where id = '57020000-0000-4000-8000-000000000001'), 'the proposal is atomically approved');
+
+select life_test.claim('other');
+select life_test.denies($q$select public.life_undo_memory_proposal('57020000-0000-4000-8000-000000000001',
+  '57020000-0000-4000-8000-000000000010')$q$, 'P0002');
+select life_test.claim('owner', true);
+select life_test.denies($q$select public.life_undo_memory_proposal('57020000-0000-4000-8000-000000000001',
+  '57020000-0000-4000-8000-000000000010')$q$);
+select life_test.claim('owner');
+select life_test.ok(public.life_undo_memory_proposal('57020000-0000-4000-8000-000000000001',
+  '57020000-0000-4000-8000-000000000010'), 'the owner can undo a kept edit');
+select life_test.ok((select status = 'pending' and decided_at is null and payload->>'body' = 'Original text'
+  from public.life_proposals where id = '57020000-0000-4000-8000-000000000001'), 'Undo restores the original suggestion');
+select life_test.ok(not exists(select 1 from public.life_memory_index_v where title = 'Edited title'),
+  'Undo removes the memory created by the decision');
+select life_test.denies($q$select public.life_apply_memory_proposal('57020000-0000-4000-8000-000000000001',
+  '57020000-0000-4000-8000-000000000010', true, 'Edited title', 'Edited text', '57020000-0000-4000-8000-000000000003')$q$, '40001');
+
+select life_test.ok(public.life_apply_memory_proposal('57020000-0000-4000-8000-000000000001',
+  '57020000-0000-4000-8000-000000000011', false), 'dismiss a suggestion');
+select life_test.ok(public.life_undo_memory_proposal('57020000-0000-4000-8000-000000000001',
+  '57020000-0000-4000-8000-000000000010'), 'a repeated old Undo succeeds without touching a newer dismissal');
+select life_test.ok((select status = 'rejected' from public.life_proposals where id = '57020000-0000-4000-8000-000000000001'),
+  'a stale Undo leaves the newer status intact');
+select life_test.ok(public.life_undo_memory_proposal('57020000-0000-4000-8000-000000000001',
+  '57020000-0000-4000-8000-000000000011'), 'undo that dismissal');
+select life_test.ok((select status = 'pending' and decided_at is null from public.life_proposals
+  where id = '57020000-0000-4000-8000-000000000001'), 'undoing a dismissal makes the suggestion available again');
+
+select life_test.ok(public.life_apply_memory_proposal('57020000-0000-4000-8000-000000000002',
+  '57020000-0000-4000-8000-000000000012', true), 'keep an unedited suggestion');
+reset role;
+update public.memories set body = 'New owner edit', updated_at = updated_at + interval '1 second'
+  where user_id = life_test.id('owner') and title = 'Later suggestion';
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.denies($q$select public.life_undo_memory_proposal('57020000-0000-4000-8000-000000000002',
+  '57020000-0000-4000-8000-000000000012')$q$, '40001');
+select life_test.ok(exists(select 1 from public.life_memory_index_v where body = 'New owner edit'),
+  'Undo never deletes a memory that subsequently changed');
+rollback;
+
+begin;
+insert into public.memory_categories(user_id,id,label,chat_readable) values
+  (life_test.id('owner'),'57030000-0000-4000-8000-000000000001','Course notes',false),
+  (life_test.id('other'),'57030000-0000-4000-8000-000000000002','Other notes',false);
+insert into public.memories(user_id,id,title,body,category_id,created_at,updated_at) values
+  (life_test.id('owner'),'57030000-0000-4000-8000-000000000003','Stored notes','Original content',
+   '57030000-0000-4000-8000-000000000001','2026-11-01T09:00:00Z','2026-11-02T09:00:00.123456Z');
+insert into lemma_life.memory_origins(user_id,memory_id,label)
+  values (life_test.id('owner'),'57030000-0000-4000-8000-000000000003','From browsing');
+insert into public.life_proposals(user_id,id,kind,status,title,payload,decided_at) values
+  (life_test.id('owner'),'57030000-0000-4000-8000-000000000004','collection','approved','Reading order','{}',now());
+insert into public.life_collections(user_id,id,proposal_id,title,columns) values
+  (life_test.id('owner'),'57030000-0000-4000-8000-000000000005','57030000-0000-4000-8000-000000000004','Reading order','[]');
+insert into public.life_collection_rows(user_id,collection_id,position,title,url,note,data) values
+  (life_test.id('owner'),'57030000-0000-4000-8000-000000000005',1,'First',null,'First note','{"pages":9007199254740993.125000}'),
+  (life_test.id('owner'),'57030000-0000-4000-8000-000000000005',3,'Second','https://reading.lemma.test/two','Second note','{"read":false}'),
+  (life_test.id('owner'),'57030000-0000-4000-8000-000000000005',7,'Third',null,'Third note','{}');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select set_config('lemma.source','chatgpt',true),set_config('lemma.tool','mcp_write',true);
+with request as (select '{"operationId":"57030000-0000-4000-8000-000000000010",
+  "id":"57030000-0000-4000-8000-000000000003","version":"2026-11-02T09:00:00.123456Z","change":"edit",
+  "title":"Revised notes","body":"More precise","categoryId":null}'::jsonb p)
+insert into life_triage_test select 'edit memory',p,public.life_memory_change(p) from request;
+select life_test.ok(current_setting('lemma.source') = 'app' and current_setting('lemma.tool') = 'life_memory_change',
+  'saved memory provenance cannot be spoofed by the browser');
+select life_test.ok(exists(select 1 from public.life_memory_index_v where title = 'Revised notes'
+  and body = 'More precise' and category_id is null and source_label = 'From browsing'
+  and updated_at > '2026-11-02T09:00:00.123456Z'::timestamptz), 'the stored memory edit applies immediately');
+select life_test.ok((select public.life_memory_change(request) = result from life_triage_test where label = 'edit memory'),
+  'memory edit replays the receipt even when the expected version is stale');
+select life_test.ok((select public.life_memory_change(request||'{"body":"Another body"}')->>'status' = 'conflict'
+  from life_triage_test where label = 'edit memory'), 'changed input cannot reuse the edit receipt');
+select life_test.denies($q$select public.life_memory_change('{"operationId":"57030000-0000-4000-8000-000000000011",
+  "id":"57030000-0000-4000-8000-000000000003","version":"2026-11-02T09:00:00.123456Z","change":"delete"}')$q$,'40001');
+select life_test.denies('select inverse from public.life_saved_change_undo');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select jsonb_build_object('operationId','57030000-0000-4000-8000-000000000012',
+  'id',id,'version',updated_at,'change','edit','title','Latest notes','body','A newer textual edit','categoryId',null) p
+  from public.life_memory_index_v where id = '57030000-0000-4000-8000-000000000003')
+insert into life_triage_test select 'edit memory again',p,public.life_memory_change(p) from request;
+select life_test.denies($q$select public.life_undo_saved_change('57030000-0000-4000-8000-000000000010')$q$,'40001');
+select life_test.ok(exists(select 1 from public.life_memory_index_v where title = 'Latest notes'),
+  'stale Undo leaves the later memory edit intact');
+select life_test.ok(public.life_undo_saved_change('57030000-0000-4000-8000-000000000012'),'undo the latest memory edit');
+select life_test.ok(public.life_undo_saved_change('57030000-0000-4000-8000-000000000010'),'undo the original memory edit');
+select life_test.ok(exists(select 1 from public.life_memory_index_v where title = 'Stored notes'
+  and body = 'Original content' and category_id = '57030000-0000-4000-8000-000000000001' and source_label = 'From browsing'
+  and updated_at = '2026-11-02T09:00:00.123456Z'::timestamptz), 'Undo restores the original memory fields and microsecond revision');
+select life_test.denies($q$select public.life_memory_change('{"operationId":"57030000-0000-4000-8000-000000000019",
+  "id":"57030000-0000-4000-8000-000000000003","version":"2026-11-02T09:00:00.123456Z","change":"edit",
+  "title":"Foreign category","body":"Cannot save","categoryId":"57030000-0000-4000-8000-000000000002"}')$q$,'23503');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select '{"operationId":"57030000-0000-4000-8000-000000000013",
+  "id":"57030000-0000-4000-8000-000000000003","version":"2026-11-02T09:00:00.123456Z","change":"delete"}'::jsonb p)
+insert into life_triage_test select 'delete memory',p,public.life_memory_change(p) from request;
+select life_test.ok(not exists(select 1 from public.life_memory_index_v where title = 'Stored notes'),
+  'deletion removes the saved memory from the owner list');
+select life_test.ok((select public.life_memory_change(request) = result from life_triage_test where label = 'delete memory'),
+  'the exact deletion request replays after its memory is gone');
+select life_test.claim('other');
+select life_test.denies($q$select public.life_undo_saved_change('57030000-0000-4000-8000-000000000013')$q$,'P0002');
+select life_test.claim('owner',true);
+select life_test.denies($q$select public.life_undo_saved_change('57030000-0000-4000-8000-000000000013')$q$);
+select life_test.claim('owner');
+select life_test.ok(public.life_undo_saved_change('57030000-0000-4000-8000-000000000013'),'owner can undo deletion');
+select life_test.ok(public.life_undo_saved_change('57030000-0000-4000-8000-000000000013'),'Undo replays without overwriting newer data');
+select life_test.ok(exists(select 1 from public.life_memory_index_v where id = '57030000-0000-4000-8000-000000000003'
+  and title = 'Stored notes' and body = 'Original content' and source_label = 'From browsing'
+  and category_id = '57030000-0000-4000-8000-000000000001'), 'Deletion Undo restores identity, content, category and origin');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select set_config('lemma.source','chatgpt',true),set_config('lemma.tool','mcp_write',true);
+with request as (select '{"operationId":"57030000-0000-4000-8000-000000000014",
+  "id":"57030000-0000-4000-8000-000000000005","version":1,"change":"move","position":1,"toPosition":7}'::jsonb p)
+insert into life_triage_test select 'move reference',p,public.life_collection_change(p) from request;
+select life_test.ok(current_setting('lemma.source') = 'app' and current_setting('lemma.tool') = 'life_collection_change',
+  'saved collection provenance cannot be spoofed by the browser');
+select life_test.ok((select array_agg(title order by position) = array['Second','Third','First']
+  and array_agg(position order by position) = array[1,3,7] from public.life_collection_rows),
+  'reorder uses the existing position slots even when there are gaps');
+select life_test.ok(exists(select 1 from public.life_collection_rows where position = 7 and title = 'First'
+  and number_text->>'pages' = '9007199254740993.125000'), 'reorder retains exact typed fractional data');
+select life_test.ok((select public.life_collection_change(request) = result from life_triage_test where label = 'move reference'),
+  'the reorder receipt is idempotent');
+select life_test.ok((select public.life_collection_change(request||'{"toPosition":3}')->>'status' = 'conflict'
+  from life_triage_test where label = 'move reference'),'changed input cannot reuse the reorder receipt');
+select life_test.denies($q$update public.life_collection_rows set note = 'Direct write'$q$);
+select life_test.ok(public.life_undo_saved_change('57030000-0000-4000-8000-000000000014'),'owner can undo the reorder');
+select life_test.ok((select array_agg(title order by position) = array['First','Second','Third'] from public.life_collection_rows)
+  and (select version = 3 from public.life_collections where id = '57030000-0000-4000-8000-000000000005'),
+  'reorder Undo restores the exact order and advances the concurrency token');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+with request as (select '{"operationId":"57030000-0000-4000-8000-000000000015",
+  "id":"57030000-0000-4000-8000-000000000005","version":3,"change":"remove","position":3}'::jsonb p)
+insert into life_triage_test select 'remove reference',p,public.life_collection_change(p) from request;
+select life_test.ok((select array_agg(position order by position) = array[1,7] from public.life_collection_rows),
+  'removal drops only the selected slot');
+select life_test.claim('other');
+select life_test.denies($q$select public.life_undo_saved_change('57030000-0000-4000-8000-000000000015')$q$,'P0002');
+select life_test.denies($q$select public.life_collection_change('{"operationId":"57030000-0000-4000-8000-000000000016",
+  "id":"57030000-0000-4000-8000-000000000005","version":4,"change":"remove","position":1}')$q$,'40001');
+select life_test.claim('owner');
+select life_test.ok(public.life_undo_saved_change('57030000-0000-4000-8000-000000000015'),'owner can undo removal');
+select life_test.ok(exists(select 1 from public.life_collection_rows where position = 3 and title = 'Second'
+  and url = 'https://reading.lemma.test/two' and note = 'Second note' and data = '{"read":false}'),
+  'removal Undo restores the exact reference and its slot');
+select life_test.denies($q$select public.life_collection_change('{"operationId":"57030000-0000-4000-8000-000000000017",
+  "id":"57030000-0000-4000-8000-000000000005","version":3,"change":"remove","position":1}')$q$,'40001');
+select life_test.ok(public.life_collection_change('{"operationId":"57030000-0000-4000-8000-000000000018",
+  "id":"57030000-0000-4000-8000-000000000005","version":5,"change":"move","position":7,"toPosition":1}')->>'status' = 'applied',
+  'the current collection version can reorder a subsequent reference');
+select life_test.ok(public.life_collection_change('{"operationId":"57030000-0000-4000-8000-000000000020",
+  "id":"57030000-0000-4000-8000-000000000005","version":6,"change":"remove","position":3}')->>'status' = 'applied',
+  'a newer remove advances the version');
+select life_test.denies($q$select public.life_undo_saved_change('57030000-0000-4000-8000-000000000018')$q$,'40001');
+select life_test.ok((select array_agg(title order by position) = array['Third','Second'] from public.life_collection_rows),
+  'stale collection Undo leaves both newer durable changes intact');
+commit;
+
+select life_test.ok(exists(select 1 from public.life_saved_change_undo
+  where operation_id = '57030000-0000-4000-8000-000000000013' and inverse is null and undone_at is not null),
+  'sensitive inverse data is erased immediately after Undo');
+update public.life_saved_change_undo set expires_at = now() - interval '1 second'
+  where operation_id = '57030000-0000-4000-8000-000000000020';
+select lemma_life.purge_saved_change_undo();
+select life_test.ok(not exists(select 1 from public.life_saved_change_undo
+  where operation_id = '57030000-0000-4000-8000-000000000020'),
+  'expired inverse entries and their private payloads are purged');

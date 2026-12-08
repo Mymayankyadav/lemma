@@ -86,12 +86,17 @@ export function applyV8RouteGround(pathname: string, search = '') {
   paint(states.at(-1) ?? v8RouteGround, 'v8');
 }
 
+export function clearV8RouteGround() {
+  v8RouteGround = undefined;
+  paint(undefined, 'v8');
+}
+
 /** v8 covers standalone routes as well as the pages in V7Shell. */
 export function useV8RouteGround(pathname: string, search: string, enabled: boolean) {
   useLayoutEffect(() => {
     if (!enabled) return;
     applyV8RouteGround(pathname, search);
-    return () => {v8RouteGround = undefined; paint(undefined, 'v8');};
+    return clearV8RouteGround;
   }, [enabled, pathname, search]);
 }
 

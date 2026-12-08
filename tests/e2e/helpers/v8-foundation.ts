@@ -26,7 +26,7 @@ export async function expectNoPaperGrid(page: Page) {
   const patterns = await page.evaluate(() => {
     const found: string[] = [];
     const candidates = [document.documentElement, document.body, ...document.querySelectorAll(
-      '.ground,.graph-ground,.v7-page,.v7-paper,.v7-letterhead,.v7-card,.v7-atlas-sky,.reader-frame,.money-page,.life-page,.oauth-card',
+      '.ground,.graph-ground,.v7-page,.v7-paper,.v7-letterhead,.v7-card,.v7-atlas-sky,.reader-frame,.money-page,.life-page,.oauth-card,.local-pad-paper,.local-pad-ink',
     )];
     for (const node of candidates) for (const pseudo of [null, '::before', '::after']) {
       const style = getComputedStyle(node, pseudo);
@@ -55,7 +55,7 @@ export async function expectDockClearance(page: Page, hasDock = true) {
   await last.scrollIntoViewIfNeeded();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   // Returning slightly upward reveals an auto-hidden dock while keeping the final row in view.
-  await page.evaluate(() => window.scrollBy(0, -24));
+  await page.evaluate(() => window.scrollBy(0, -12));
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   const measure = await last.evaluate(element => {
     const row = element.getBoundingClientRect();

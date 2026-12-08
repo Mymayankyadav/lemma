@@ -1,10 +1,12 @@
 import {liveClient} from '../../../data/live/client';
+import {lifeAccountGuard, runLifeCommand} from '../../../data/life/lifeCommands';
+import type {LifeActionReceipt} from '../../../data/life/rowActions';
 
 export type CollectionValue = string | number | boolean | null;
 export type CollectionColumn = {name: string; type: string; key?: string};
 export type CollectionRow = {position: number; title: string | null; url: string | null; note: string;
   data?: Record<string, CollectionValue>; number_text?: Record<string, string>};
-export type Collection = {id: string; title: string; columns?: CollectionColumn[]; rows: CollectionRow[]};
+export type Collection = {id: string; title: string; columns?: CollectionColumn[]; rows: CollectionRow[]; version?: number};
 export type CapturePayload = {type: 'text'; text: string} | {type: 'url'; url: string} | {type: 'file'; name: string; bytes: number};
 export type LifeInboxItem =
   | {id: string; kind: 'collection'; title: string; payload: {columns?: CollectionColumn[]; rows: Record<string, CollectionValue>[]}}
@@ -45,10 +47,13 @@ export async function listLifeInbox(demo: boolean, kinds: ('collection' | 'captu
   return (data ?? []).map(row => row.item as LifeInboxItem);
 }
 
-export async function listCollections(demo: boolean, offset: number): Promise<Collection[]> {
-  if (demo) return demoCollections().slice(offset, offset + COLLECTION_PAGE_SIZE + 1);
-  const {data, error} = await liveClient().from('life_collections')
-    .select('id,title,columns,rows:life_collection_rows(position,title,url,note,data,number_text)')
+export async function listCollections(demo: boolean, offset: number, v8 = false): Promise<Collection[]> {
+  if (demo) return demoCollections().slice(offset, offset + COLLECTION_PAGE_SIZE + 1)
+    .map(row => v8 ? {...row, version: row.version ?? 1} : row);
+  const collections = liveClient().from('life_collections');
+  const query = v8 ? collections.select('id,title,columns,version,rows:life_collection_rows(position,title,url,note,data,number_text)') :
+    collections.select('id,title,columns,rows:life_collection_rows(position,title,url,note,data,number_text)');
+  const {data, error} = await query
     .order('created_at', {ascending: false}).order('id')
     .order('position', {referencedTable: 'rows'}).range(offset, offset + COLLECTION_PAGE_SIZE);
   if (error) throw new Error('Collections could not be loaded');
@@ -76,6 +81,57 @@ export async function saveCollection(demo: boolean, item: Extract<LifeInboxItem,
   }
   const {data, error} = await liveClient().rpc('life_save_collection', {p_proposal: item.id});
   if (error || !data) throw new Error('Collection could not be saved');
+}
+
+export type CollectionChange = {type: 'remove'; position: number} | {type: 'move'; position: number; toPosition: number};
+
+function demoCollectionRows(rows: CollectionRow[], change: CollectionChange): CollectionRow[] {
+  const from = rows.findIndex(row => row.position === change.position);
+  if (from < 0) throw new Error('This collection reference has changed.');
+  if (change.type === 'remove') return rows.filter(row => row.position !== change.position);
+  const to = rows.findIndex(row => row.position === change.toPosition);
+  if (to < 0 || to === from) throw new Error('Choose a different position in this collection.');
+  const reordered = rows.slice();
+  const [moved] = reordered.splice(from, 1);
+  reordered.splice(to, 0, moved);
+  return reordered.map((row, index) => row.position === rows[index].position ? row : {...row, position: rows[index].position});
+}
+
+function demoCollectionChange(collection: Collection, change: CollectionChange): LifeActionReceipt {
+  const collections = demoCollections();
+  const current = collections.find(item => item.id === collection.id);
+  const currentVersion = current?.version ?? 1;
+  if (!current || currentVersion !== (collection.version ?? 1)) throw new Error('This collection has changed.');
+  const version = currentVersion + 1;
+  const rows = demoCollectionRows(current.rows, change);
+  localStorage.setItem(STORAGE, JSON.stringify(collections.map(item => item.id === current.id ? {...current, rows, version} : item)));
+  let undone = false;
+  return {undo: async () => {
+    if (undone) return;
+    const values = demoCollections();
+    const latest = values.find(item => item.id === current.id);
+    if (latest?.version !== version) throw new Error('This collection has changed.');
+    localStorage.setItem(STORAGE, JSON.stringify(values.map(item =>
+      item.id === current.id ? {...latest, rows: current.rows, version: version + 1} : item)));
+    undone = true;
+  }};
+}
+
+export async function applyCollectionChange(demo: boolean, collection: Collection, change: CollectionChange): Promise<LifeActionReceipt> {
+  if (demo) return demoCollectionChange(collection, change);
+  if (!Number.isSafeInteger(collection.version)) throw new Error('Reload this collection before changing it.');
+  const verify = lifeAccountGuard();
+  const {type, ...values} = change;
+  const {data, error} = await runLifeCommand('life_collection_change',
+    {id: collection.id, version: collection.version, change: type, ...values}, verify);
+  if (error?.code === '40001' || data?.status === 'conflict') throw new Error('This collection has changed.');
+  if (error || data?.status !== 'applied' || typeof data.operationId !== 'string') throw new Error('Collection could not be updated.');
+  return {undo: async () => {
+    verify();
+    const result = await liveClient().rpc('life_undo_saved_change', {p_operation_id: data.operationId});
+    verify();
+    if (result.error || result.data !== true) throw new Error('This collection change could not be undone.');
+  }};
 }
 
 export function httpUrl(value: string | null): string | undefined {

@@ -1,51 +1,9 @@
 import {isFlagOn} from '../../flags';
-import {SURFACE_BETA_CHANGED,surfaceBetaEnabled} from '../../app/surfaceBeta';
+import {SURFACE_BETA_CHANGED} from '../../app/surfaceBeta';
+import {PAPER_KEY,SKY_KEY,readPaper,readSky,initializeMutedBackground,saveMutedBackground,type Paper,type Sky} from './paperPreferences';
 import './paper.css';
 
-/** N157 · U4 S14 paper and sky (flag v7Paper): one choice per theme, kept on this device. */
-export const PAPERS = ['grounds', 'plain', 'graph', 'dot', 'ruled'] as const;
-export const SKIES = ['grounds', 'clear', 'graph', 'stars'] as const;
-export type Paper = typeof PAPERS[number];
-export type Sky = typeof SKIES[number];
-const PAPER_KEY = 'lemma.v7.paper', SKY_KEY = 'lemma.v7.sky';
-const MUTED_KEY = 'lemma.v8.muted-background';
-
-function read<T extends string>(key: string, allowed: readonly T[]): T | undefined {
-  try {const value = localStorage.getItem(key) as T | null; return value && allowed.includes(value) ? value : undefined;} catch {return undefined;}
-}
-// Quiet grounds (the screen-matched backgrounds) are the default with Beta testing.
-export function readPaper(): Paper {
-  if (isFlagOn('v8Look')) return readMutedBackground() ? 'grounds' : 'plain';
-  return read(PAPER_KEY, PAPERS) ?? (surfaceBetaEnabled() ? 'grounds' : 'graph');
-}
-
-export function readSky(): Sky {
-  if (isFlagOn('v8Look')) return readMutedBackground() ? 'grounds' : 'clear';
-  return read(SKY_KEY, SKIES) ?? (surfaceBetaEnabled() ? 'grounds' : 'graph');
-}
-
-let visitMuted: boolean | undefined;
-function savedMutedBackground(): boolean | undefined {
-  const saved = read(MUTED_KEY, ['1', '0']);
-  return visitMuted ?? (saved === undefined ? undefined : saved === '1');
-}
-
-function migratedMutedBackground(): boolean {
-  const paper = read(PAPER_KEY, PAPERS), sky = read(SKY_KEY, SKIES);
-  const night = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'graph-night';
-  // Carry over the current theme's explicit choice. Use the other theme only if it is the sole saved choice.
-  const current = night ? sky ?? paper : paper ?? sky;
-  return current !== 'plain' && current !== 'clear';
-}
-
-function saveMutedBackground(muted: boolean) {
-  try {localStorage.setItem(MUTED_KEY, muted ? '1' : '0'); visitMuted = undefined;}
-  catch {visitMuted = muted;}
-}
-
-export function readMutedBackground(): boolean {
-  return savedMutedBackground() ?? migratedMutedBackground();
-}
+export {PAPERS,SKIES,readPaper,readSky,readMutedBackground,type Paper,type Sky} from './paperPreferences';
 
 export function chooseMutedBackground(muted: boolean) {
   saveMutedBackground(muted);
@@ -57,9 +15,7 @@ export function applyPaper(paper?: Paper, sky?: Sky) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   if (isFlagOn('v8Look')) {
-    const saved = savedMutedBackground(), muted = saved ?? migratedMutedBackground();
-    if (saved === undefined) saveMutedBackground(muted);
-    root.toggleAttribute('data-v8-muted', muted);
+    root.toggleAttribute('data-v8-muted', initializeMutedBackground());
     // The Atlas canvas also reads these choices for its own background decoration.
     root.dataset.v7Paper = 'plain';
     root.dataset.v7Sky = 'clear';

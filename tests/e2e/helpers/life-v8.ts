@@ -1,0 +1,87 @@
+import {expect, type Page} from '@playwright/test';
+import {liveTutorFixtureResponse, prepareLiveTutor} from './live-tutor';
+
+export const LIFE_V8_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,life,lifeBriefing,osNav,browserLinks,-captureMenu';
+export const LIFE_NOW = new Date('2026-12-08T08:00:00Z');
+
+export const lifeRoute = (path: string, live = false, extraFlags = '') =>
+  `/lemma/?demo=${live ? '0' : '1'}&flags=${LIFE_V8_FLAGS}${extraFlags ? ',' + extraFlags : ''}#${path}`;
+
+export async function configureLifeV8(page: Page, mode: 'day' | 'night' = 'day', navigation: 'A' | 'B' = 'A') {
+  await page.addInitScript(({mode, navigation}) => {
+    localStorage.setItem('lemma.ui', JSON.stringify({mode}));
+    localStorage.setItem('lemma.os-navigation', navigation);
+    if (navigation === 'B') localStorage.setItem('lemma.v7.beta-testing', '1');
+  }, {mode, navigation});
+}
+
+export async function openLifeV8(page: Page, path = '/life/mail', mode: 'day' | 'night' = 'day', navigation: 'A' | 'B' = 'A', extraFlags = '') {
+  await configureLifeV8(page, mode, navigation);
+  await page.goto(lifeRoute(path, false, extraFlags));
+  await expect(page.locator('html')).toHaveAttribute('data-v8', '');
+  await expect(page.locator('#main-content')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('#main-content .v8-skeleton')).toHaveCount(0);
+  await page.evaluate(() => document.fonts.ready);
+}
+
+export function lifeRow(page: Page, title: string) {
+  return page.locator('.v8-list-row').filter({has: page.getByRole('button', {name: `Actions for ${title}`, exact: true})});
+}
+
+export async function openLifeMenu(page: Page, title: string) {
+  await page.getByRole('button', {name: `Actions for ${title}`, exact: true}).click();
+  return page.getByRole('menu');
+}
+
+export async function swipeLifeRow(page: Page, title: string, direction: 'left' | 'right') {
+  const target = lifeRow(page, title).locator('.v8-list-main');
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  const x = box!.x + box!.width / 2;
+  const y = box!.y + box!.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + (direction === 'right' ? 90 : -90), y, {steps: 8});
+  await page.mouse.up();
+}
+
+export const liveLifeMail = {
+  id: '11111111-1111-4111-8111-111111111157', subject: 'Topology seminar',
+  snippet: 'Seminar on 9 December 2026 at 14:00 in Room 327.', sender: 'Seminar office', important: true,
+  received_at: '2026-12-08T06:00:00Z', source_label: 'IMSc', source_kind: 'manual',
+  activity_id: '22222222-2222-4222-8222-222222222257', activity_title: 'Topology seminar',
+  activity_kind: 'seminar', activity_at: '2026-12-09T14:00:00Z', activity_summary: 'Room 327',
+  schedule_precision: 'exact', schedule_date: null, external_url: 'https://arxiv.org/abs/2601.00001',
+  snoozed_until: null, expires_at: '2027-01-08T08:00:00Z',
+};
+
+/** Keep auth/bootstrap real to the route while controlling only the owner's indexed fixture data. */
+export async function mockLiveLife(page: Page, options: {empty?: boolean; holdMail?: Promise<void>} = {}) {
+  const {payload} = await prepareLiveTutor(page);
+  const reads: string[] = [];
+  payload.life_mail_triage_v = options.empty ? [] : [liveLifeMail];
+  payload.life_activity_triage_v = [];
+  payload.life_next_snooze_v = [];
+  payload['rpc/life_sync_status'] = [];
+  await page.route('**/rest/v1/**', async intercepted => {
+    const request = intercepted.request();
+    const resource = new URL(request.url()).pathname.split('/rest/v1/')[1];
+    reads.push(resource);
+    if (resource === 'life_mail_triage_v' && options.holdMail) await options.holdMail;
+    await intercepted.fulfill({json: liveTutorFixtureResponse(payload, resource, request.headers().accept)});
+  });
+  return {payload, reads};
+}
+
+export async function seedLifeCollection(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('lemma.example.life-collections.v1', JSON.stringify([{
+      id: 'demo-reading-collection', title: 'Analysis reading list', rows: [
+        {position: 1, title: 'Sequences and limits', url: 'https://arxiv.org/abs/2601.00001', note: 'Course reading'},
+        {position: 2, title: 'Compactness notes', url: 'https://www.imsc.res.in/notes', note: 'Seminar preparation'},
+      ],
+    }]));
+  });
+}

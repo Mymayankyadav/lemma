@@ -1,18 +1,26 @@
-import {useInfiniteQuery, useQuery} from '@tanstack/react-query';
-import {Activity, ArrowUpRight, CalendarClock, Package, Sparkles, TriangleAlert} from 'lucide-react';
+import {useInfiniteQuery, useQuery, useQueryClient} from '@tanstack/react-query';
+import {Activity, ArrowUpRight, CalendarClock, FileText, Globe, Mail, Package, RefreshCw, Sparkles, TriangleAlert} from 'lucide-react';
 import {Link, Navigate, useLocation} from 'react-router';
-import type {ReactNode} from 'react';
+import {lazy, Suspense, useRef, type ReactNode} from 'react';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {integrationQueryKey, integrations, readIntegrations} from '../../data/life/integrations';
-import {getMode} from '../../data/mode';
+import {getDemoProfile, getMode} from '../../data/mode';
 import {useSettings} from '../../data/hooks';
-import {ownerZone} from '../../lib/format';
+import {formatDateTime, ownerZone} from '../../lib/format';
+import {chatLink} from '../../lib/chat';
 import {isFlagOn} from '../../flags';
-import {exampleBrokenRecipes, LIFE_PAGE_SIZE, listActivity, listNeedsReview, type ActivityGroup, type ActivityItem} from '../../data/life/feed';
+import {exampleBrokenRecipes, LIFE_PAGE_SIZE, listActivity, type ActivityGroup, type ActivityItem} from '../../data/life/feed';
 import {Button} from '../../ui/v7/components';
+import {Banner, Skeleton} from '../../ui/v8';
+import {LifeActionSheets} from './LifeActionSheets';
+import {useLifeActions} from './LifeActions';
+import {LifeItemRow} from './LifeItem';
+import {refreshLifeFeeds, useLifeActivityFeed, useLifeNeedsReview, useLifeSnoozeWake, visibleLifeRows} from './LifeQueries';
+import {LifeReconnect, LifeSourceStatus} from './LifeSources';
+import {LifeEmpty, LifeStatus, useLifeOffline} from './LifeStates';
 import {LifeGate, LifePanel} from './Layout';
-import {listLifeInbox} from './web/collections';
-import {listMemoryProposals} from './memory/memories';
+
+const LifeMoney = lazy(() => import('./Money'));
 
 function Group({title, children, empty}: {title: string; children: ReactNode; empty?: boolean}) {
   return <section className="life-feed-group">
@@ -43,10 +51,7 @@ function LifeActivity() {
   const deliveriesFeed = useActivityFeed('deliveries', demo, zone, demo || settings.isSuccess);
   const weekFeed = useActivityFeed('week', demo, zone, demo || settings.isSuccess);
   const feeds = [deliveriesFeed, weekFeed];
-  const proposals = useQuery({queryKey: ['life-needs-review', demo], queryFn: async () => demo ? (await Promise.all([
-    listLifeInbox(true, ['collection'], 0), listMemoryProposals(true),
-  ])).flatMap((items, index) => items.map(item => ({id: item.id, title: item.title, kind: index === 0 ? 'collection' : 'memory'})))
-    : listNeedsReview(false)});
+  const proposals = useLifeNeedsReview(demo);
   const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
   const needsConnection = (sources.data ?? []).filter(source => source.status === 'needs_auth' || source.status === 'error');
   const deliveries = deliveriesFeed.data?.pages.flatMap(page => page.slice(0, LIFE_PAGE_SIZE)) ?? [];
@@ -101,12 +106,154 @@ function LifeActivity() {
   </LifePanel>;
 }
 
+function ActivityListV8() {
+  const demo = getMode() === 'demo';
+  const offline = useLifeOffline();
+  const client = useQueryClient();
+  const settings = useSettings(), zone = ownerZone(settings.data);
+  const deliveries = useLifeActivityFeed(demo, zone, 'deliveries', demo || !!settings.data);
+  const week = useLifeActivityFeed(demo, zone, 'week', demo || !!settings.data);
+  const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
+  const proposals = useLifeNeedsReview(demo);
+  const actions = useLifeActions(demo, zone);
+  useLifeSnoozeWake(demo);
+  const touchStart = useRef<{x: number; y: number}>(null);
+  const needsConnection = (sources.data ?? []).filter(source => source.status === 'needs_auth' || source.status === 'error');
+  const needsReview = proposals.data?.filter(row => row.kind !== 'collection') ?? [];
+  const readingLists = proposals.data?.filter(row => row.kind === 'collection') ?? [];
+  const changedReadingList = demo && getDemoProfile() !== 'first-use';
+  const needsCount = needsConnection.length + needsReview.length + Number(changedReadingList);
+  const rows = [...visibleLifeRows(deliveries.data), ...visibleLifeRows(week.data)];
+  const hasWeekItems = rows.length > 0 || readingLists.length > 0;
+  const feeds = [deliveries, week];
+  const loadingNeeds = (!sources.data && sources.isPending) || (!proposals.data && proposals.isPending);
+  const loadingWeek = (!settings.isError || !!settings.data) && feeds.some(feed => !feed.data && feed.isPending);
+  const failed = feeds.some(feed => feed.isError) || sources.isError || proposals.isError || settings.isError;
+  const latestSync = (sources.data ?? []).reduce((latest, source) => {
+    const synced = Date.parse(source.syncedAt ?? '');
+    return Number.isFinite(synced) ? Math.max(latest, synced) : latest;
+  }, 0);
+
+  function refresh() {
+    if (offline) return;
+    void refreshLifeFeeds(client, demo);
+    void sources.refetch();
+    void proposals.refetch();
+    if (settings.isError) void settings.refetch();
+  }
+
+  function retry() {
+    for (const feed of feeds) {
+      if (feed.isFetchNextPageError) void feed.fetchNextPage();
+      else if (feed.isError) void feed.refetch();
+    }
+    if (sources.isError) void sources.refetch();
+    if (proposals.isError) void proposals.refetch();
+    if (settings.isError) void settings.refetch();
+  }
+
+  return <LifePanel page="activity" label="Activity" counts={{activity: needsCount || undefined}}
+    menu={[{label: 'Refresh Life', icon: <RefreshCw/>, onClick: refresh, disabled: offline}]}>
+    <div className="life-v8-activity" onTouchStart={event => {
+      const touch = event.touches[0];
+      touchStart.current = window.scrollY <= 0 && event.touches.length === 1 ? {x: touch.clientX, y: touch.clientY} : null;
+    }} onTouchCancel={() => {touchStart.current = null;}} onTouchEnd={event => {
+      const start = touchStart.current;
+      touchStart.current = null;
+      const touch = event.changedTouches[0];
+      if (!start || !touch || window.scrollY > 0) return;
+      const down = touch.clientY - start.y;
+      if (down > 64 && down > Math.abs(touch.clientX - start.x) * 1.3) refresh();
+    }}>
+      {offline && <Banner kind="offline" detail={needsCount || hasWeekItems
+        ? 'Showing activity already loaded on this device.' : 'Reconnect to load your activity.'}/>}
+      {!offline && failed && <Banner kind="error" title="Some activity could not be loaded" onRetry={retry}/>}
+      <section className="life-v8-feed-group" aria-labelledby="life-needs-you">
+        <h3 id="life-needs-you">Needs you {needsCount > 0 && <span className="life-v8-count">{needsCount}</span>}</h3>
+        {loadingNeeds && !offline && <Skeleton label="Loading items that need you" rows={2}/>}
+        {needsCount > 0 && <ul className="life-v8-feed-list" role="list">
+          {needsConnection.map(source => <li className="life-v8-inline-row" key={source.provider}>
+            <span className="life-v8-inline-icon"><Mail size={18} aria-hidden="true"/></span>
+            <div className="life-v8-inline-copy">
+              <strong>{integrations[source.provider].label}</strong>
+              <LifeSourceStatus status={source.status}/>
+            </div>
+            <LifeReconnect source={source} demo={demo} offline={offline}/>
+          </li>)}
+          {changedReadingList && <li className="life-v8-inline-row">
+            <span className="life-v8-inline-icon"><Globe size={18} aria-hidden="true"/></span>
+            <div className="life-v8-inline-copy">
+              <strong>Reading list source changed</strong>
+              <LifeStatus icon={TriangleAlert} tone="attention">Source changed</LifeStatus>
+            </div>
+            <Link className="v8-control v8-action-button life-v8-outline-action" to="/life/web">Review</Link>
+          </li>}
+          {needsReview.map(row => <li className="life-v8-inline-row" key={row.id}>
+            <span className="life-v8-inline-icon"><FileText size={18} aria-hidden="true"/></span>
+            <div className="life-v8-inline-copy">
+              <strong>{row.title}</strong>
+              <LifeStatus icon={FileText} tone="attention">{row.kind === 'memory' ? 'Memory suggestion' : 'Pending'}</LifeStatus>
+            </div>
+            <Link className="v8-control v8-action-button life-v8-outline-action"
+              to={row.kind === 'memory' ? '/life/memory' : '/proposals'}>Review</Link>
+          </li>)}
+        </ul>}
+        {sources.isSuccess && proposals.isSuccess && !needsCount && <p className="life-v8-muted">You’re caught up.</p>}
+      </section>
+      <section className="life-v8-feed-group" aria-labelledby="life-this-week">
+        <h3 id="life-this-week">This week</h3>
+        {loadingWeek && !offline && <Skeleton label="Loading Life activity" rows={3}/>}
+        {hasWeekItems && <ul className="life-v8-feed-list" role="list">
+          {readingLists.map(row => <li className="life-v8-inline-row" key={row.id}>
+            <span className="life-v8-inline-icon"><Sparkles size={18} aria-hidden="true"/></span>
+            <div className="life-v8-inline-copy">
+              <strong>{row.title}</strong>
+              <LifeStatus icon={Sparkles}>From Claude</LifeStatus>
+            </div>
+            <Link className="v8-control v8-action-button life-v8-outline-action" to="/proposals">Review</Link>
+          </li>)}
+          {rows.map(row => <LifeItemRow key={row.id} item={{kind: 'activity', row}} zone={zone} offline={offline}
+            actions={actions} onOpen={() => actions.openActivity(row)}/>)}
+        </ul>}
+        {!offline && feeds.every(feed => feed.isSuccess) && proposals.isSuccess && !hasWeekItems &&
+          <LifeEmpty title="No activity this week" detail="New activity from your connected sources will appear here."
+            action={{label: 'Open mail', to: '/life/mail'}}/>}
+        {feeds.some(feed => feed.hasNextPage) && <button type="button" className="v8-control v8-action-button"
+          disabled={offline || feeds.some(feed => feed.isFetchingNextPage)}
+          onClick={() => {for (const feed of feeds) if (feed.hasNextPage) void feed.fetchNextPage();}}>Load more activity</button>}
+        {hasWeekItems && <div className="life-v8-week-actions">
+          <a className="v8-control v8-action-button" target="_blank" rel="noopener noreferrer"
+            href={chatLink('claude', 'Help me plan my week. Ask what is coming up and help me choose priorities.')}>
+            <Sparkles size={18} aria-hidden="true"/>Ask Claude about my week
+          </a>
+          <Link className="v8-control v8-action-button" to="/life/weekly">Weekly brief</Link>
+        </div>}
+      </section>
+      {!!latestSync && <p className="life-v8-muted">Last synced {formatDateTime(new Date(latestSync), {zone})}</p>}
+    </div>
+    <LifeActionSheets actions={actions} zone={zone} offline={offline}/>
+  </LifePanel>;
+}
+
 function LifeHub() {
   const {pathname} = useLocation();
   useSurfaceBeta();
-  if (pathname !== '/life/money') return <LifeActivity/>;
-  return isFlagOn('money') ? <Navigate replace to="/money"/> :
-    <LifePanel page="money" label="Money"><p>Money is available on Beta testing devices.</p></LifePanel>;
+  if (pathname !== '/life/money') {
+    if (!isFlagOn('v8Look')) return <LifeActivity/>;
+    return pathname === '/life/activity' ? <Navigate replace to="/life"/> : <ActivityListV8/>;
+  }
+  if (isFlagOn('money')) return isFlagOn('v8Look')
+    ? <Suspense fallback={<LifePanel page="money" label="Money"><Skeleton label="Loading bills" rows={2}/></LifePanel>}>
+        <LifeMoney/>
+      </Suspense>
+    : <Navigate replace to="/money"/>;
+  return (
+    <LifePanel page="money" label="Money">{isFlagOn('v8Look') ?
+      <LifeEmpty title="Money is turned off" detail="Enable Beta testing to use Money on this device."
+        action={{label: 'Open Beta settings', to: '/settings?section=advanced'}}/> :
+      <p>Money is available on Beta testing devices.</p>}
+    </LifePanel>
+  );
 }
 
 export default function Page() {

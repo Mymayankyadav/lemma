@@ -1,0 +1,372 @@
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {act, type ReactElement} from 'react';
+import {createRoot, type Root} from 'react-dom/client';
+import {MemoryRouter} from 'react-router';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {dayKey} from '../../src/features/calendar/model';
+import {nextLifeSnooze} from '../../src/data/life/rowActions';
+import {getMoneyApi} from '../../src/data/money/api';
+import {getStudyApi} from '../../src/data/study';
+import {lifeSnoozeOptions} from '../../src/features/life/LifeActionSheets';
+import Mail from '../../src/features/life/Mail';
+import LifeMoney from '../../src/features/life/Money';
+import LifeMemory from '../../src/features/life/memory/Page';
+import {loadMemories} from '../../src/features/life/memory/memories';
+import LifeWeb from '../../src/features/life/web/Page';
+import {listCollections} from '../../src/features/life/web/collections';
+import * as moneyLock from '../../src/features/money/appLock';
+
+const now = new Date('2026-12-08T08:00:00Z');
+
+let root: Root;
+let host: HTMLDivElement;
+let queries: QueryClient;
+
+async function settle(milliseconds = 10) {
+  await act(async () => {await vi.advanceTimersByTimeAsync(milliseconds);});
+}
+
+async function renderLife(path: string, surface: ReactElement) {
+  await act(async () => {
+    root.render(<QueryClientProvider client={queries}>
+      <MemoryRouter initialEntries={[path]}>{surface}</MemoryRouter>
+    </QueryClientProvider>);
+  });
+  await settle();
+}
+
+function renderMail() {
+  return renderLife('/life/mail', <Mail/>);
+}
+
+function row(title: string) {
+  return host.querySelector<HTMLButtonElement>(`button[aria-label="Actions for ${title}"]`)?.closest('.v8-list-row');
+}
+
+function dialog(title: string) {
+  return [...document.querySelectorAll('dialog[open]')]
+    .find(element => element.querySelector('h2')?.textContent === title);
+}
+
+function button(container: ParentNode, label: string) {
+  const control = [...container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.trim() === label);
+  if (!control) throw new Error(`Button ${label} is missing`);
+  return control;
+}
+
+async function click(control: HTMLElement) {
+  await act(async () => {
+    control.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));
+  });
+  await settle();
+}
+
+function pointer(target: Element, event: string, x: number, y = 100) {
+  target.dispatchEvent(new PointerEvent(event, {
+    pointerId: 1, isPrimary: true, pointerType: 'touch', button: 0,
+    clientX: x, clientY: y, bubbles: true, cancelable: true,
+  }));
+}
+
+async function swipe(title: string, dx: number) {
+  const target = row(title)!.querySelector('.v8-list-main')!;
+  await act(async () => {
+    pointer(target, 'pointerdown', 160);
+    pointer(target, 'pointermove', 160 + dx);
+    pointer(target, 'pointerup', 160 + dx);
+  });
+  await settle();
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers({now});
+  window.history.replaceState(null, '', '/?demo=1&flags=life,v8Look');
+  document.documentElement.setAttribute('data-v8', '');
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  queries = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: Infinity, networkMode: 'always'}}});
+  queries.setQueryData(['settings'], {timeZone: 'UTC'});
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  queries.clear();
+  host.remove();
+  document.documentElement.removeAttribute('data-v8');
+  window.history.replaceState(null, '', '/');
+  localStorage.clear();
+  sessionStorage.clear();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('v8 Life mail actions', () => {
+  it('commits swipe Done and restores the indexed row with Undo', async () => {
+    await renderMail();
+    expect(row('Problem set 6')).toBeTruthy();
+    await swipe('Problem set 6', 89);
+    expect(row('Problem set 6')).toBeUndefined();
+    expect(host.querySelector('.v8-snackbar')?.textContent).toContain('Marked done');
+    expect(row('Algebraic topology seminar')).toBeTruthy();
+    await click(button(host, 'Undo'));
+    expect(row('Problem set 6')).toBeTruthy();
+  });
+
+  it('chooses Snooze before applying it and restores the item exactly when it is due', async () => {
+    await renderMail();
+    await swipe('Notebook delivery', -89);
+    expect(dialog('Snooze')).toBeTruthy();
+    expect(row('Notebook delivery')).toBeTruthy();
+    expect(host.querySelector('.v8-snackbar')?.textContent).not.toContain('Snoozed');
+    const tomorrow = [...dialog('Snooze')!.querySelectorAll('button')].find(item => item.querySelector('span')?.textContent === 'Tomorrow')!;
+    await click(tomorrow);
+    expect(row('Notebook delivery')).toBeUndefined();
+    expect(host.querySelector('.v8-snackbar')?.textContent).toMatch(/Snoozed until tomorrow/i);
+    expect(await nextLifeSnooze(true)).toBe('2026-12-09T09:00:00.000Z');
+    const wake = Date.parse('2026-12-09T09:00:00Z');
+    await settle(wake - Date.now() - 1);
+    expect(row('Notebook delivery')).toBeUndefined();
+    await settle(20);
+    expect(row('Notebook delivery')).toBeTruthy();
+  });
+
+  it('schedules defaults in the owner’s zone across daylight saving', () => {
+    expect(lifeSnoozeOptions(new Date('2026-11-01T01:00:00Z'), 'America/New_York')).toEqual([
+      '2026-11-01T03:59:00.000Z',
+      '2026-11-01T14:00:00.000Z',
+      '2026-11-07T14:00:00.000Z',
+    ]);
+  });
+
+  it('opens the same menu by long press and keyboard and makes a real calendar block with Undo', async () => {
+    await renderMail();
+    const title = 'Algebraic topology seminar';
+    const target = row(title)!.querySelector<HTMLButtonElement>('.v8-list-main')!;
+    await act(async () => pointer(target, 'pointerdown', 160));
+    await settle(510);
+    expect(host.querySelector('[role="menu"]')?.getAttribute('aria-label')).toBe(`Actions for ${title}`);
+    await act(async () => pointer(target, 'pointerup', 160));
+    await click(button(host.querySelector('[role="menu"]')!, 'Add to calendar'));
+    const sheet = dialog('Add to calendar')!;
+    expect(sheet.querySelector<HTMLInputElement>('label:has(input[type="text"]) input')?.value).toBe(title);
+    expect([...sheet.querySelectorAll<HTMLInputElement>('input')].map(field => field.value)).toContain('Room 327');
+    const date = sheet.querySelector<HTMLInputElement>('input[type="date"]')!.value;
+    const range = {start: date + 'T00:00:00Z', end: '2026-12-10T00:00:00Z'};
+    expect(dayKey(new Date(range.start), 'UTC')).toBe(date);
+    await click(button(sheet, 'Add to calendar'));
+    expect(dialog('Add to calendar')).toBeUndefined();
+    expect(host.querySelector('.v8-snackbar')?.textContent).toContain('Added to calendar');
+    expect((await getStudyApi().listCalendarBlocks(range)).some(block => block.title === title)).toBe(true);
+    await click(button(host, 'Undo'));
+    expect((await getStudyApi().listCalendarBlocks(range)).some(block => block.title === title)).toBe(false);
+    await act(async () => {
+      target.focus();
+      target.dispatchEvent(new KeyboardEvent('keydown', {key: 'F10', shiftKey: true, bubbles: true, cancelable: true}));
+    });
+    expect([...host.querySelectorAll('[role="menuitem"]')].map(action => action.textContent))
+      .toEqual(['Done', 'Snooze', 'Dismiss', 'Add as task', 'Add to calendar', 'Open']);
+  });
+
+  it('keeps cached mail offline and disables writes while preserving Open', async () => {
+    await renderMail();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await act(async () => window.dispatchEvent(new Event('offline')));
+    expect(host.querySelector('.v8-banner')?.textContent).toContain('Offline');
+    expect(row('Problem set 6')).toBeTruthy();
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Actions for Problem set 6"]')!;
+    await click(trigger);
+    const menu = host.querySelector('[role="menu"]')!;
+    expect(button(menu, 'Done').disabled).toBe(true);
+    expect(button(menu, 'Snooze').disabled).toBe(true);
+    expect(button(menu, 'Open').disabled).toBe(false);
+    await click(button(menu, 'Open'));
+    expect(host.querySelector('h2.life-v8-title')?.textContent).toBe('Problem set 6');
+    expect(host.querySelector('.v8-banner')?.textContent).toContain('message already loaded');
+  });
+
+  it('shows one action when the mail index is empty', async () => {
+    window.history.replaceState(null, '', '/?demo=first-use&flags=life,v8Look');
+    await renderMail();
+    const empty = host.querySelector('.life-v8-empty');
+    expect(empty?.textContent).toContain('No indexed mail');
+    expect(empty?.querySelectorAll('a,button')).toHaveLength(1);
+    expect(host.querySelectorAll('.v8-list-row')).toHaveLength(0);
+  });
+
+  it('maintains the legacy mail path when v8Look is off', async () => {
+    window.history.replaceState(null, '', '/?demo=1&flags=life,-v8Look');
+    document.documentElement.removeAttribute('data-v8');
+    await renderMail();
+    expect(host.querySelector('h1')?.textContent).toBe('Life · Mail');
+    expect(host.querySelector('button[aria-label="Add Algebraic topology seminar to calendar"]')).toBeTruthy();
+    expect(host.querySelector('.v8-list-row')).toBeNull();
+  });
+});
+
+describe('v8 Life Money glance', () => {
+  beforeEach(() => window.history.replaceState(null, '', '/?demo=1&flags=life,v8Look,money'));
+
+  it('reads two upcoming bills and conceals their amounts again after ten seconds', async () => {
+    await renderLife('/life/money', <LifeMoney/>);
+    const rows = [...host.querySelectorAll('.life-v8-bill')];
+    expect(rows.map(bill => bill.querySelector('strong')?.textContent)).toEqual(['Electricity', 'Mobile']);
+    expect(rows.every(bill => bill.querySelector('a')?.getAttribute('href') === '/money/bills')).toBe(true);
+    expect([...host.querySelectorAll('a')].some(link => link.textContent === 'Open Money' &&
+      link.getAttribute('href') === '/money')).toBe(true);
+    expect(host.textContent).not.toContain('₹1,240');
+    await click(host.querySelector<HTMLButtonElement>('button[aria-label="Show amounts for 10 seconds"]')!);
+    expect(host.textContent).toContain('₹1,240');
+    expect(host.textContent).toContain('₹349');
+    await settle(9_900);
+    expect(host.textContent).toContain('₹1,240');
+    await settle(200);
+    expect(host.textContent).not.toContain('₹1,240');
+    expect(host.textContent).not.toContain('₹349');
+  });
+
+  it('keeps Money locked and offers one action without reading the Money snapshot', async () => {
+    vi.spyOn(moneyLock, 'useMoneyLocked').mockReturnValue(true);
+    const snapshot = vi.spyOn(getMoneyApi(), 'snapshot');
+    await renderLife('/life/money', <LifeMoney/>);
+    expect(snapshot).not.toHaveBeenCalled();
+    const empty = host.querySelector('.life-v8-empty')!;
+    expect(empty.textContent).toContain('Money is locked');
+    expect(empty.querySelectorAll('a,button')).toHaveLength(1);
+    expect(empty.querySelector('a')?.getAttribute('href')).toBe('/money');
+    expect(host.querySelector('.life-v8-bill')).toBeNull();
+  });
+
+  it('offers one route to the Money workspace when there are no upcoming bills', async () => {
+    window.history.replaceState(null, '', '/?demo=first-use&flags=life,v8Look,money');
+    await renderLife('/life/money', <LifeMoney/>);
+    const empty = host.querySelector('.life-v8-empty')!;
+    expect(empty.textContent).toContain('No upcoming bills');
+    expect(empty.querySelectorAll('a,button')).toHaveLength(1);
+    expect(empty.querySelector('a')?.getAttribute('href')).toBe('/money/bills');
+  });
+});
+
+describe('v8 saved Life content', () => {
+  const reading = 'Analysis reading list';
+  const first = 'Sequences and limits';
+  const second = 'Compactness notes';
+  const memory = 'A note on limits';
+
+  async function renderCollection() {
+    localStorage.setItem('lemma.example.life-collections.v1', JSON.stringify([{
+      id: 'reading-list', title: reading, rows: [
+        {position: 1, title: first, url: 'https://arxiv.org/abs/2601.00001', note: 'Course reading'},
+        {position: 3, title: second, url: 'https://www.imsc.res.in/notes', note: 'Seminar preparation'},
+      ],
+    }]));
+    await renderLife('/life/web', <LifeWeb/>);
+    const entry = [...host.querySelectorAll<HTMLButtonElement>('.v8-list-main')].find(control => control.textContent?.includes(reading))!;
+    await click(entry);
+  }
+
+  async function storedReferences() {
+    return (await listCollections(true, 0, true))[0].rows.map(item => [item.position, item.title]);
+  }
+
+  it('opens a saved memory by tapping its row and undoes the persisted edit', async () => {
+    await renderLife('/life/memory', <LifeMemory/>);
+    const [before] = await loadMemories(true, 0, true);
+    await click(row(memory)!.querySelector<HTMLButtonElement>('.v8-list-main')!);
+    const editor = dialog('Edit memory')!;
+    const title = editor.querySelector('input')!;
+    expect(title.value).toBe(memory);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(title, 'Limits notes');
+      title.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    await click(button(editor, 'Save changes'));
+    expect(dialog('Edit memory')).toBeUndefined();
+    expect(row('Limits notes')).toBeTruthy();
+    expect((await loadMemories(true, 0, true))[0]).toMatchObject({id: before.id, title: 'Limits notes', body: before.body});
+    await click(button(host, 'Undo'));
+    expect(row(memory)).toBeTruthy();
+    expect((await loadMemories(true, 0, true))[0]).toMatchObject({id: before.id, title: before.title, body: before.body});
+  });
+
+  it('deletes a saved memory from the long-press menu and restores it with Undo', async () => {
+    await renderLife('/life/memory', <LifeMemory/>);
+    const trigger = row(memory)!.querySelector<HTMLButtonElement>('.v8-list-main')!;
+    await act(async () => pointer(trigger, 'pointerdown', 160));
+    await settle(510);
+    await act(async () => pointer(trigger, 'pointerup', 160));
+    await click(trigger);
+    expect(dialog('Edit memory')).toBeUndefined();
+    const menu = host.querySelector('[role="menu"]')!;
+    await click(button(menu, 'Delete memory'));
+    expect(row(memory)).toBeUndefined();
+    expect(await loadMemories(true, 0, true)).toEqual([]);
+    await click(button(host, 'Undo'));
+    expect(row(memory)).toBeTruthy();
+    expect((await loadMemories(true, 0, true))[0].title).toBe(memory);
+    const restored = row(memory)!.querySelector<HTMLButtonElement>('.v8-list-main')!;
+    await act(async () => restored.dispatchEvent(new KeyboardEvent('keydown', {key: 'F10', shiftKey: true, bubbles: true, cancelable: true})));
+    expect(host.querySelector('[role="menu"]')?.textContent).toContain('Delete memory');
+  });
+
+  it('reorders references with the keyboard, starts at the first link, and undoes the persisted order', async () => {
+    await renderCollection();
+    const grip = host.querySelector<HTMLButtonElement>(`[aria-label="Reorder ${first}"]`)!;
+    await act(async () => {
+      grip.focus();
+      grip.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true, cancelable: true}));
+    });
+    await settle();
+    expect(await storedReferences()).toEqual([[1, second], [3, first]]);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(`Reorder ${first}`);
+    const start = host.querySelector<HTMLButtonElement>('.life-collection-start button')!;
+    expect(start.textContent).toContain('www.imsc.res.in');
+    await click(start);
+    const guard = dialog('Open external link')!;
+    expect(guard.querySelector('a')?.href).toBe('https://www.imsc.res.in/notes');
+    await click(button(guard, 'Cancel'));
+    await click(button(host, 'Undo'));
+    expect(await storedReferences()).toEqual([[1, first], [3, second]]);
+  });
+
+  it('swipes a reference away without activating its nested link and restores it with Undo', async () => {
+    await renderCollection();
+    const link = row(first)!.querySelector<HTMLButtonElement>('.life-workspace-link')!;
+    await act(async () => {
+      pointer(link, 'pointerdown', 160);
+      pointer(link, 'pointermove', 72);
+      pointer(link, 'pointerup', 72);
+      link.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));
+    });
+    await settle();
+    expect(dialog('Open external link')).toBeUndefined();
+    expect(await storedReferences()).toEqual([[3, second]]);
+    await click(button(host, 'Undo'));
+    expect(await storedReferences()).toEqual([[1, first], [3, second]]);
+    const restored = row(first)!.querySelector<HTMLButtonElement>('.life-workspace-link')!;
+    await act(async () => restored.click());
+    expect(dialog('Open external link')).toBeDefined();
+  });
+
+  it('drops a dragged reference into the selected slot', async () => {
+    await renderCollection();
+    const grip = host.querySelector<HTMLButtonElement>(`[aria-label="Reorder ${first}"]`)!;
+    const descriptor = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+    Object.defineProperty(document, 'elementFromPoint', {configurable: true, value: () => row(second)});
+    try {
+      await act(async () => {
+        pointer(grip, 'pointerdown', 160, 100);
+        pointer(grip, 'pointermove', 160, 160);
+      });
+      expect(host.querySelector('[data-reorder-target]')?.getAttribute('data-position')).toBe('3');
+      await act(async () => pointer(grip, 'pointerup', 160, 160));
+      await settle();
+      expect(await storedReferences()).toEqual([[1, second], [3, first]]);
+    } finally {
+      if (descriptor) Object.defineProperty(document, 'elementFromPoint', descriptor);
+      else Reflect.deleteProperty(document, 'elementFromPoint');
+    }
+  });
+});
