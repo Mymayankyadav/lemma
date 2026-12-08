@@ -127,6 +127,32 @@ try {
   assert.equal(link.ref_id, `${owner.owner}:${collection}:1`);
   assert.equal(link.host, 'plants.example');
   assert.equal(link.url, 'https://plants.example/oncidium');
+  // Approve the ordinary typed-column shape through the public Life command.
+  // Its URL is intentionally absent from the legacy preview column.
+  const typedProposal = randomUUID();
+  await f.q(`insert into public.life_proposals(user_id,id,kind,title,payload)
+    values ($1,$2,'collection','Typed nursery links',$3::jsonb)`, [owner.owner, typedProposal, JSON.stringify({
+      columns: [{name: 'Title', key: 'title', type: 'text'}, {name: 'Product page', key: 'product_page', type: 'url'},
+        {name: 'Reference', type: 'url'}],
+      rows: [{title: 'Typed orchid vendor', product_page: 'https://botany.example/odontoglossum?token=Neverindextypedtoken'},
+        {title: 'Named URL fallback', Reference: 'https://botany.example/miltoniopsis'}],
+    })]);
+  await f.q("select set_config('request.jwt.claims',$1,false)", [JSON.stringify(claims)]);
+  let typedCollection;
+  try {
+    [{id: typedCollection}] = await f.as(owner.owner, () => f.q('select public.life_save_collection($1) as id', [typedProposal]));
+  } finally { await f.q("select set_config('request.jwt.claims','',false)"); }
+  assert.equal((await f.q('select url from public.life_collection_rows where user_id=$1 and collection_id=$2 and position=1',
+    [owner.owner, typedCollection]))[0].url, null);
+  const [typedLink] = await lifeSearch(claims, 'odontog', ['collection_row']);
+  assert.equal(typedLink.ref_id, `${owner.owner}:${typedCollection}:1`);
+  assert.equal(typedLink.url, 'https://botany.example/odontoglossum?token=Neverindextypedtoken');
+  assert.equal(typedLink.host, 'botany.example');
+  assert.equal((await lifeSearch(claims, 'milton', ['collection_row']))[0].url, 'https://botany.example/miltoniopsis');
+  assert.deepEqual(await lifeSearch(claims, 'neverindextypedtoken', ['collection_row']), []);
+  assert.deepEqual(await lifeSearch({...claims, client_id: randomUUID()}, 'odontog', ['collection_row']), []);
+  await f.q('delete from public.life_collections where user_id=$1 and id=$2', [owner.owner, typedCollection]);
+  assert.deepEqual(await lifeSearch(claims, 'odontog', ['collection_row']), []);
   await f.q("insert into public.memories(user_id,title,body) values ($1,'Growers','Visit the local conservatory')", [owner.owner]);
   assert.equal((await lifeSearch(claims, 'conservatory', ['memory'])).length, 1);
   await f.q(`insert into public.life_proposals(user_id,kind,title,payload)

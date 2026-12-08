@@ -21,4 +21,6 @@ Saved collection rows, captures and web activity match by saved hostname and pat
 - `npm test -- --maxWorkers=2 tests/unit/data/searchEverything.test.ts` passed all four tests for the RPC envelope, Unicode query boundary, defaults, cancellation, offline behavior and live errors.
 - The opt-in `SEARCH_INDEX_PERF=1` run emitted `perf-report (non-blocking) search_everything: 50000 rows, 40 results, 98.8 ms`. The warmed PGlite query used one account with 50,000 synthetic task documents. This is an observation without a timing assertion, recorded locally because the shared hosted workflow's SQL list is protected.
 
+Independent self-review also exercised the existing typed collection command. The projection now selects declared URL cells by their key (or name), preserving column order, and keeps query tokens out of searchable text. The regression in `tests/mcp/sql/search-index.mjs` approves a collection through `life_save_collection`, verifies path/host lookup for both key shapes, checks first-party access, and verifies cascade deletion. The real-migration PGlite acceptance suite passed after the fix.
+
 Nothing left for the deployed source schema.

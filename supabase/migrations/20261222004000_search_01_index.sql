@@ -173,13 +173,22 @@ begin
     when 'public.life_collection_rows'::regclass then
       doc.kind := 'collection_row';
       doc.ref_id := doc.owner_id::text || ':' || (item->>'collection_id') || ':' || (item->>'position');
-      link := item->>'url';
+      -- Typed collections keep links in declared URL cells, whose keys need not
+      -- be "url". Use the first valid URL in column order for the row's destination.
+      select c.created_at, coalesce(nullif(item->>'url', ''), (
+        select item->'data'->>coalesce(column_spec.value->>'key', column_spec.value->>'name')
+        from jsonb_array_elements(c.columns) with ordinality as column_spec(value, position)
+        where column_spec.value->>'type' = 'url'
+          and (item->'data'->>coalesce(column_spec.value->>'key', column_spec.value->>'name'))
+            ~* '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$'
+          and strpos(item->'data'->>coalesce(column_spec.value->>'key', column_spec.value->>'name'), chr(92)) = 0
+        order by column_spec.position limit 1
+      )) into doc.updated_at, link
+      from public.life_collections c
+      where (c.user_id, c.id) = (doc.owner_id, (item->>'collection_id')::uuid);
       doc.title := coalesce(doc.title, link, 'Collection row');
       doc.body := item->>'note';
       doc.url := '/life/web?collection=' || (item->>'collection_id');
-      select c.created_at into doc.updated_at
-      from public.life_collections c
-      where (c.user_id, c.id) = (doc.owner_id, (item->>'collection_id')::uuid);
     when 'public.quick_captures'::regclass then
       doc.kind := 'capture';
       doc.ref_id := 'quick:' || doc.ref_id;
