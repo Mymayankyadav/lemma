@@ -52,7 +52,7 @@ export function looksLikeBrowserSearchSecret(query: string): boolean {
   if (/\p{Nd}{6}/u.test(text) || /^\p{Nd}(?:[\s\p{Pd}]*\p{Nd}){3,7}$/u.test(text)) return true;
   if (/\p{Nd}(?:[\s\p{Pd}.]*\p{Nd}){12}/u.test(text)) return true;
   // Once a code is labelled, suppress suggestions even while its digits are being entered.
-  const codeLabel = /\b(?:otp|pin|passcode|cvv|cvc|card number|(?:one[ \p{Pd}]time|verification|security|login|access|auth) (?:code|passcode|password|pin))(?=\b|\p{Nd})/iu;
+  const codeLabel = /\b(?:otp|pin|passcode|cvv|cvc|card[\s\p{P}]+number|(?:one[\s\p{P}]+time|verification|security|login|access|auth|2fa|two[\s\p{P}]+factor)[\s\p{P}]+(?:code|passcode|password|pin))(?=\b|\p{Nd})/iu;
   return codeLabel.test(text) && /\p{Nd}/u.test(text);
 }
 

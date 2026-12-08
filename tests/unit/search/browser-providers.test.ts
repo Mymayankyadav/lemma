@@ -132,6 +132,8 @@ it.each([
   'reference 1234567', 'OTP 1234', '12345', '123 456', 'verification code: 12 34',
   '4111-1111-1111-1111', '4111 1111 1111 1111', '4111.1111.1111.1111', 'OTP: １２３４', '1234 ٥٦٧٨ 90123',
   'Your OTP is 1', 'otp1234', 'CVV: 9',
+  '2FA code: 1234', 'verification-code: 12 34', 'one-time-code: 12 34', 'card-number: 12',
+  'two-factor-code: 12', 'security_code: 12', 'verification/code: 12',
 ])('blocks secret-looking text before the suggestion call (%s)', async secret => {
   const nativePromise = phone(['browserSuggest']);
   expect(looksLikeBrowserSearchSecret(secret)).toBe(true);
