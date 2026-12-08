@@ -1,10 +1,15 @@
-import {Activity, BookOpen, CalendarDays, ChartColumn, ChevronRight, ListTodo, NotebookPen, Search, Settings, ShieldCheck, type LucideIcon} from 'lucide-react';
-import {Link} from 'react-router';
+import {Activity, BookOpen, CalendarDays, ChartColumn, ChevronRight, Globe, ListTodo, NotebookPen, Search, Settings, ShieldCheck, Workflow, type LucideIcon} from 'lucide-react';
+import {useRef, type MouseEvent} from 'react';
+import {Link, useNavigate} from 'react-router';
 import NotFoundV7 from '../../app/v7/NotFoundV7';
 import {openSearch} from '../../app/v7/PageHeaders';
 import {useOsNavigation} from '../../app/v7/osNavPreference';
 import {AppBar, Banner, ListRow} from '../../ui/v8';
 import {attentionText, useNavigationAttention} from './navigationAttention';
+import {browserAvailable, openBrowser} from '../../platform/browser';
+import {isFlagOn} from '../../flags';
+import {recentSession} from '../../ui/v7/recentScope';
+import {toast} from '../../ui/Toast';
 import './more.css';
 
 const destinations: readonly {
@@ -19,16 +24,40 @@ const destinations: readonly {
   {to: '/calendar', label: 'Calendar', subtitle: 'See your day and upcoming blocks', Icon: CalendarDays},
   {to: '/read', label: 'Reader', subtitle: 'Continue reading your books and papers', Icon: BookOpen},
   {to: '/tasks', label: 'Tasks', subtitle: 'Pick up your next action', Icon: ListTodo},
-  {to: '/pad', label: 'Notebook', subtitle: 'Open notes saved on this device', Icon: NotebookPen},
+  {to: '/more/notebook', label: 'Notebook', subtitle: 'Capture or revisit a quick note', Icon: NotebookPen},
   {to: '/settings?section=security', label: 'Security', subtitle: 'AI access, site rules and activity', Icon: ShieldCheck, attention: 'security'},
   {to: '/settings', label: 'Settings', subtitle: 'Manage your Lemma workspace', Icon: Settings},
 ];
 
 function MoreDestinations() {
   const counts = useNavigationAttention();
+  const navigate = useNavigate(), scope = recentSession(), opening = useRef(false);
+  function openNativeBrowser(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || !isFlagOn('browserLinks') || !browserAvailable()) return;
+    event.preventDefault();
+    if (opening.current || scope !== recentSession()) return;
+    opening.current = true;
+    void openBrowser().then(result => {
+      if (scope !== recentSession()) return;
+      if (result === 'unsupported') void navigate('/browser');
+      else if (result === 'failed') toast('Could not open Lemma’s browser. Try again.', {tone: 'danger'});
+    }).finally(() => {opening.current = false;});
+  }
   return <main id="main-content" className="v7-page workspace-more">
     <AppBar title="More" actions={[{label: 'Search', icon: <Search/>, onClick: openSearch}]}/>
+    <p className="workspace-more-intro">Your spaces and workspace settings</p>
+    <section className="workspace-more-browser" aria-labelledby="more-browser-title">
+      <div className="workspace-more-browser-heading"><Globe aria-hidden="true"/>
+        <div><h2 id="more-browser-title">Browser and Claude</h2><p>Pick up your tabs, saved pages and Drive tasks.</p></div>
+      </div>
+      <div className="workspace-more-browser-actions">
+        <Link to="/browser" className="v8-control v8-action-button workspace-more-open" onClick={openNativeBrowser}><Globe aria-hidden="true"/>Open Browser</Link>
+        <Link to="/browser?section=drive" className="v8-control v8-action-button"><Workflow aria-hidden="true"/>Drive tasks</Link>
+      </div>
+    </section>
     {counts.failed && <Banner kind="error" title="Could not refresh attention counts" onRetry={counts.retry}/>}
+    <h2 className="workspace-more-heading">Spaces</h2>
     <nav className="workspace-more-list" aria-label="More destinations">
       {destinations.map(({to, label, subtitle, Icon, attention}) => {
         const count = attention ? counts[attention] : 0;

@@ -1,25 +1,12 @@
 import {expect, test, type Page} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
+import {installOsL51AndroidBrowser, type BrowserCall, type BrowserOutcome} from './helpers/os-l51-android';
 
 const flags = 'v7Shell,v6Shell,osNav,v8Look,life,money,reader,padLocal,browserLinks,-captureMenu';
 const address = (path: string, extra = '') => `/lemma/?demo=1&flags=${flags}${extra}#${path}`;
 const mainNavigation = (page: Page) => page.getByRole('navigation', {name: 'Main navigation'});
-type BrowserCall = {method: string; options: Record<string, unknown>};
-
-async function androidBrowser(page: Page, result: 'opened' | 'unsupported' | 'failed' = 'opened') {
-  await page.addInitScript(outcome => {
-    const calls: BrowserCall[] = [];
-    Object.assign(window, {osL51BrowserCalls: calls});
-    Object.assign(window, {Capacitor: {
-      isNativePlatform: () => true,
-      getPlatform: () => 'android',
-      PluginHeaders: [{name: 'LemmaLife', methods: [{name: 'browserOpen', rtype: 'promise'}]}],
-      nativePromise: async (_plugin: string, method: string, options: Record<string, unknown>) => {
-        calls.push({method, options});
-        return outcome === 'opened' ? {ok: true} : {ok: false, error: outcome === 'unsupported' ? 'unsupported' : 'policy_denied'};
-      },
-    }});
-  }, result);
+async function androidBrowser(page: Page, result: BrowserOutcome = 'opened') {
+  await page.addInitScript(installOsL51AndroidBrowser, result);
 }
 
 const browserCalls = (page: Page) => page.evaluate(() =>
@@ -94,11 +81,11 @@ test('OS-L51 native New tab and Last tab use the accessible Browser menu', async
   await expect(page.getByRole('menuitem', {name: 'Watch Claude', exact: true})).toHaveCount(0);
   await page.getByRole('menuitem', {name: 'New tab', exact: true}).click();
   const sheet = page.getByRole('dialog', {name: 'New tab', exact: true});
-  await sheet.getByRole('searchbox', {name: 'Search or enter an address', exact: true}).fill('https://example.org/paper');
-  await sheet.getByRole('button', {name: 'Open tab', exact: true}).click();
+  await expect(sheet.getByText('In Lemma Browser, open Tabs and choose New tab.', {exact: true})).toBeVisible();
+  await sheet.getByRole('button', {name: 'Open Lemma Browser', exact: true}).click();
   await expect.poll(() => browserCalls(page)).toEqual([
     {method: 'browserOpen', options: {}},
-    {method: 'browserOpen', options: {url: 'https://example.org/paper'}},
+    {method: 'browserOpen', options: {}},
   ]);
   await expect(sheet).toBeHidden();
 });
@@ -144,9 +131,9 @@ test('OS-L51 the Lemma bar opens web searches in a new tab and workspace results
   await expect(web).toHaveURL('https://www.google.com/search?q=compact+spaces');
   await expect(page).toHaveURL(/#\/browser$/);
   await web.close();
-  await search.getByRole('combobox', {name: 'Search', exact: true}).fill('Cards');
-  await search.getByRole('option', {name: /^Cards\b/}).first().click();
-  await expect(page).toHaveURL(/#\/cards$/);
+  await search.getByRole('combobox', {name: 'Search', exact: true}).fill('Real Analysis');
+  await search.getByRole('option', {name: /^Real Analysis\b/}).first().click();
+  await expect(page).toHaveURL(/#\/p\/real-analysis$/);
   await expect(search).toBeHidden();
 });
 
@@ -165,4 +152,11 @@ test('OS-L51 v8 off retains the existing Browser screen and v7 dock', async ({pa
   await expect(page.getByRole('heading', {name: 'Recent AI activity', exact: true})).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-v8', '');
   await expect(mainNavigation(page).getByRole('button', {name: /shortcuts$/})).toHaveCount(0);
+});
+
+test('OS-L51 rolling back the v7 shell retains saved legacy Browser links', async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem('lemma.os-navigation', 'B'));
+  await page.goto(address('/life/browser', ',-v7Shell'));
+  await expect(page).toHaveURL(/#\/life\/browser$/);
+  await expect(page.getByRole('heading', {name: 'Recent AI activity', exact: true})).toBeVisible();
 });

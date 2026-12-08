@@ -35,22 +35,24 @@ describe('FIX #632: Today entry does not eagerly import unrelated routes',()=>{
   const declared=[...routes.matchAll(/(?:lazyRoute|eagerRoute)\('([^']+)'/g)].map(match=>match[1]);
   const paths=new Set(declared);
   expect(declared).toHaveLength(paths.size);
-  expect([...paths]).toEqual([...screens.flatMap(([path])=>path==='/more'?[path,'/browser']:[path]),'/read']);
+  expect([...paths]).toEqual([...screens.flatMap(([path])=>path==='/more'?[path,'/browser','/more/notebook']:[path]),'/read']);
   expect(routes).not.toContain('<Suspense');
  });
  it('warms the Browser and More workspace chunks only when both navigation flags are enabled',()=>{
-  let enabled: readonly string[]=['v8Look','osNav'];
+  let enabled: readonly string[]=['v7Shell','v8Look','osNav'];
   const check=vi.spyOn(flags,'isFlagOn').mockImplementation(name=>enabled.includes(name));
   try{
    expect(routeModule('/browser')).toBe(v7Modules.browser);
    expect(routeModule('/more')).toBe(v7Modules.more);
-   for(const flag of ['v8Look','osNav']){
-    enabled=[flag];
+   expect(routeModule('/more/notebook')).toBe(v7Modules.notebook);
+   for(const flag of ['v7Shell','v8Look','osNav']){
+    enabled=['v7Shell','v8Look','osNav'].filter(name=>name!==flag);
     expect(routeModule('/browser')).toBeUndefined();
     expect(routeModule('/more')).toBeUndefined();
+    expect(routeModule('/more/notebook')).toBeUndefined();
    }
    const modules=readFileSync('src/app/v7/routeScreens.ts','utf8');
-   for(const screen of ['Page','More']){
+   for(const screen of ['Page','More','Notebook']){
     expect(modules).toContain("createLazyModule(()=>import('../../features/browser-hub/"+screen+"'))");
     expect(modules).not.toContain("from '../../features/browser-hub/"+screen+"'");
    }

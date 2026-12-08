@@ -31,6 +31,7 @@ export const v7Modules={
  readerLibrary:createLazyModule(()=>import('../../features/reader/library/Page')),
  browser:createLazyModule(()=>import('../../features/browser-hub/Page')),
  more:createLazyModule(()=>import('../../features/browser-hub/More')),
+ notebook:createLazyModule(()=>import('../../features/browser-hub/Notebook')),
 };
 
 export const ReviewRoundScreen=lazyFromModule(v7Modules.reviewRun.read);
@@ -56,6 +57,7 @@ export function routeModule(path:string){
  if(v8WorkspaceNavigationEnabled()){
   if(path==='/browser')return v7Modules.browser;
   if(path==='/more')return v7Modules.more;
+  if(path==='/more/notebook')return v7Modules.notebook;
  }
  if(path==='/read'&&readerEnabled())return v7Modules.readerLibrary;
  const screen=v7ScreenFor(path);

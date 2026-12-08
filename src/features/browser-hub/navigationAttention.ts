@@ -67,8 +67,7 @@ export function useNavigationAttention() {
     queryFn: ({signal}) => currentSession(scope, () => owner ? pendingSecurityRequests(owner, signal) : Promise.resolve(0)),
     refetchInterval: 30_000,
   });
-  const life = enabled && connections.data !== undefined && reviews.data !== undefined
-    ? connections.data + reviews.data : 0;
+  const life = enabled ? (connections.data ?? 0) + (reviews.data ?? 0) : 0;
   const security = enabled && !demo ? access.data ?? 0 : 0;
   const failed = enabled && (connections.isError || reviews.isError || (!demo && access.isError));
   function retry() {

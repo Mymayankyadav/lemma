@@ -11,7 +11,6 @@ import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useLifeWorkspaceDeviceCommands} from '../../features/home/v7/useLifeWorkspaceDeviceCommands';
 import {peekCaptureText} from '../../platform/share';
 import {browserAvailable,openBrowser} from '../../platform/browser';
-import {platformPort} from '../../platform/port';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
 import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings,Wallet} from 'lucide-react';
@@ -57,6 +56,7 @@ import {v8WorkspaceNavigationEnabled} from './routeKinds';
 import {moneyDockShortcuts,studyDockShortcuts} from '../TabBar';
 import {useNavigationAttention} from '../../features/browser-hub/navigationAttention';
 import NewBrowserTab from '../../features/browser-hub/NewTab';
+import {activeBrowserUntil} from '../../features/browser-hub/sessions';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
@@ -315,19 +315,12 @@ function ordinaryLinkClick(event:MouseEvent){
  return !event.defaultPrevented&&event.button===0&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey;
 }
 
-async function activeBrowserUntil(scope:string){
- if(scope!==recentSession()||!platformPort.life.supports('browserSessions'))return 0;
- const result=await platformPort.life.browserSessions();
- if(!result.ok||scope!==recentSession())return 0;
- return result.sessions.reduce((latest,session)=>session.state==='active'?Math.max(latest,Date.parse(session.endsAt)):latest,0);
-}
-
 function NativeBrowserDockTab({tab,scope,lastTab,newTab}:{
  tab:DockTabProps;scope:string;lastTab:()=>void;newTab:()=>void;
 }){
- const enabled=scope===recentSession()&&platformPort.life.supports('browserSessions');
+ const enabled=scope===recentSession();
  const active=useQuery({queryKey:['workspace-browser-session',scope],enabled,
-  queryFn:()=>activeBrowserUntil(scope),refetchInterval:5_000});
+  queryFn:({signal})=>activeBrowserUntil(scope,signal),refetchInterval:5_000});
  const now=useNow(enabled&&active.data?1_000:null);
  const choices:DockShortcut[]=[{label:'New tab',onChoose:newTab},{label:'Last tab',onChoose:lastTab}];
  if(enabled&&(active.data??0)>now)choices.push({label:'Watch Claude',onChoose:()=>{

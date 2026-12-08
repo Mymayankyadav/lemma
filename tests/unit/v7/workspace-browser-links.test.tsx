@@ -8,7 +8,7 @@ import {publishAuth} from '../../../src/data/authBoundary';
 import {platformPort} from '../../../src/platform/port';
 
 const browser=vi.hoisted(()=>({enabled:true,available:true,dock:false,open:vi.fn(),toast:vi.fn()}));
-vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'?browser.enabled:browser.dock&&['osNav','v8Look'].includes(flag)}));
+vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'?browser.enabled:browser.dock&&['v7Shell','osNav','v8Look'].includes(flag)}));
 vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,openBrowser:browser.open}));
 vi.mock('../../../src/ui/Toast',()=>({clearToasts:vi.fn(),toast:browser.toast}));
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:{projects:[],due:0,pendingProposals:0}}),useSettings:()=>({data:undefined})}));

@@ -34,11 +34,12 @@ const example = {
 
 let host: HTMLDivElement, root: Root, cache: QueryClient;
 let securityUnavailable: boolean;
+let connectionsUnavailable: boolean, reviewsUnavailable: boolean;
 
 function query(table: keyof typeof example) {
   let rows: Record<string, string | number | boolean>[] = [...example[table]];
   let head = false;
-  const result = async () => securityUnavailable && table === 'life_access_requests'
+  const result = async () => (securityUnavailable && table === 'life_access_requests') || (reviewsUnavailable && table === 'life_proposals')
     ? {error: new Error('Unavailable'), count: null, data: null}
     : {error: null, count: head ? rows.length : null, data: head ? null : rows[0] ?? null};
   const builder = {
@@ -91,8 +92,10 @@ beforeEach(() => {
   root = createRoot(host);
   cache = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}});
   securityUnavailable = false;
+  connectionsUnavailable = false;
+  reviewsUnavailable = false;
   db.from.mockImplementation(query);
-  db.rpc.mockImplementation(async () => ({error: null, data: authOwner() === 'owner-a' ? [
+  db.rpc.mockImplementation(async () => connectionsUnavailable ? {error: new Error('Unavailable'), data: null} : ({error: null, data: authOwner() === 'owner-a' ? [
     {status: 'needs_auth'}, {status: 'error'}, {status: 'ready'}, {status: 'disconnected'}, {status: 'quota'},
   ] : []}));
 });
@@ -106,6 +109,24 @@ afterEach(async () => {
 });
 
 describe('More attention', () => {
+  it.each(['connections', 'reviews'] as const)('retains known Life attention when the %s read fails, then retries', async unavailable => {
+    connectionsUnavailable = unavailable === 'connections';
+    reviewsUnavailable = unavailable === 'reviews';
+    await render();
+    await vi.waitFor(() => expect(host.querySelector('.v8-banner')?.textContent)
+      .toContain('Could not refresh attention counts'));
+    expect(dockCount()).toBe('3');
+    expect(row('Life').getAttribute('aria-description')).toBe('2 items need you');
+    expect(row('Life').querySelector('.workspace-more-count')?.textContent).toBe('2');
+    connectionsUnavailable = false;
+    reviewsUnavailable = false;
+    await act(async () => host.querySelector<HTMLButtonElement>('.v8-banner button')!.click());
+    await flushQueries();
+    await vi.waitFor(() => expect(dockCount()).toBe('5'));
+    expect(row('Life').getAttribute('aria-description')).toBe('4 items need you');
+    expect(host.querySelector('.v8-banner')).toBeNull();
+  });
+
   it('combines Life and actionable Security counts for the dock and gives both rows text', async () => {
     await render();
     await vi.waitFor(() => expect(dockCount()).toBe('5'));
@@ -113,6 +134,10 @@ describe('More attention', () => {
     expect(Array.from(links, link => link.getAttribute('aria-label'))).toEqual([
       'Life', 'Progress', 'Calendar', 'Reader', 'Tasks', 'Notebook', 'Security', 'Settings',
     ]);
+    expect(host.querySelector('#more-browser-title')?.textContent).toBe('Browser and Claude');
+    expect(host.querySelector('.workspace-more-browser-actions a')?.getAttribute('href')).toBe('/browser');
+    expect(host.querySelector('.workspace-more-browser-actions a:last-child')?.getAttribute('href')).toBe('/browser?section=drive');
+    expect(row('Notebook').getAttribute('href')).toBe('/more/notebook');
     expect(row('Life').getAttribute('aria-description')).toBe('4 items need you');
     expect(row('Life').querySelector('.workspace-more-count')?.textContent).toBe('4');
     expect(row('Security').getAttribute('aria-description')).toBe('1 item needs you');
