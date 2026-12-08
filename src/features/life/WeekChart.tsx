@@ -31,7 +31,7 @@ export function LifeWeekChart({label, days, goal, zone = 'UTC'}: {
         </span>
         <time dateTime={day} aria-label={date}>{date.split(' ')[0]}</time>
         <span aria-label={minutes === null ? 'No data' : undefined}>{minutes === null ? '—' : formatDuration(minutes)}</span>
-        {extreme && <small>{extreme}</small>}
+        {extreme && <small>{extreme === 'Highest' ? 'High' : 'Low'}</small>}
       </li>;
     })}
   </ol></>;
