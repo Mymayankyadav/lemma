@@ -80,10 +80,14 @@ export function visibleLifeRows<T extends {id: string}>(data: InfiniteData<T[]> 
   return [...rows.values()];
 }
 
-export async function refreshLifeFeeds(client: QueryClient, demo: boolean) {
-  await Promise.all([mailKey(demo), activityKey(demo), detailKey(demo), snoozeKey(demo),
+async function refreshLifeRows(client: QueryClient, demo: boolean) {
+  await Promise.all([mailKey(demo), activityKey(demo), detailKey(demo),
     ['life-web-results', demo], ['life-brief-v8', demo]]
     .map(queryKey => client.invalidateQueries({queryKey})));
+}
+
+export async function refreshLifeFeeds(client: QueryClient, demo: boolean) {
+  await Promise.all([refreshLifeRows(client, demo), client.invalidateQueries({queryKey: snoozeKey(demo)})]);
 }
 
 export async function cancelLifeReads(client: QueryClient, demo: boolean, kind: 'mail' | 'activity') {
@@ -109,17 +113,22 @@ export function useLifeSnoozeWake(demo: boolean) {
         return;
       }
       refreshing = true;
-      void refreshLifeFeeds(client, demo).catch(() => undefined).finally(() => {
-        refreshing = false;
-        // PostgreSQL decides when a snooze is due. A browser clock ahead of
-        // the server can receive the identical wake timestamp on this read;
-        // retry until the server acknowledges it instead of relying on a
-        // structurally unchanged query value to re-run this effect.
-        const next = client.getQueryData<string | null>(snoozeKey(demo));
-        if (!disposed && next && Date.parse(next) <= Date.now()) {
-          timer = window.setTimeout(check, 1_500);
-        }
-      });
+      // Read the server's wake before the rows so a due row cannot be left
+      // behind by a feed request that started before the server released it.
+      void client.invalidateQueries({queryKey: snoozeKey(demo)})
+        .then(() => refreshLifeRows(client, demo))
+        .catch(() => undefined)
+        .finally(() => {
+          refreshing = false;
+          // PostgreSQL decides when a snooze is due. A browser clock ahead of
+          // the server can receive the identical wake timestamp on this read;
+          // retry until the server acknowledges it instead of relying on a
+          // structurally unchanged query value to re-run this effect.
+          const next = client.getQueryData<string | null>(snoozeKey(demo));
+          if (!disposed && next && Date.parse(next) <= Date.now()) {
+            timer = window.setTimeout(check, 1_500);
+          }
+        });
     }
     check();
     document.addEventListener('visibilitychange', check);

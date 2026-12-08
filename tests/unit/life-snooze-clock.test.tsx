@@ -4,7 +4,7 @@ import {createRoot} from 'react-dom/client';
 import {afterEach, expect, it, vi} from 'vitest';
 import {useLifeMailFeed, useLifeSnoozeWake, visibleLifeRows} from '../../src/features/life/LifeQueries';
 
-const {reads, server} = vi.hoisted(() => ({reads: [] as string[], server: {wake: 0, lag: 500}}));
+const {reads, server} = vi.hoisted(() => ({reads: [] as string[], server: {wake: 0, lag: 500, wakeReadDelay: 0}}));
 vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from: (table: string) => {
   const pending = () => Date.now() - server.lag < server.wake;
   const query = {
@@ -12,6 +12,9 @@ vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from: (table: 
     order: () => query,
     maybeSingle: async () => {
       reads.push(table);
+      if (Date.now() >= server.wake && server.wakeReadDelay) {
+        await new Promise(resolve => setTimeout(resolve, server.wakeReadDelay));
+      }
       return {data: {snoozed_until: pending() ? new Date(server.wake).toISOString() : null}, error: null};
     },
     range: async () => {
@@ -28,10 +31,14 @@ afterEach(() => {
   reads.length = 0;
 });
 
-it('rechecks an unchanged live wake timestamp until the server releases the snoozed item', async () => {
+it.each([
+  {name: 'rechecks an unchanged live wake until the server releases the item', wakeReadDelay: 0},
+  {name: 'returns the item when the wake read crosses the server boundary', wakeReadDelay: 600},
+])('$name', async ({wakeReadDelay}) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers({now: new Date('2026-12-08T08:00:00Z')});
   server.wake = Date.now() + 1_000;
+  server.wakeReadDelay = wakeReadDelay;
   const cache = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: Infinity}}});
   const host = document.createElement('div');
   document.body.append(host);
