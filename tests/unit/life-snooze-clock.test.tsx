@@ -4,7 +4,7 @@ import {createRoot} from 'react-dom/client';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {useLifeMailFeed, useLifeSnoozeWake, visibleLifeRows} from '../../src/features/life/LifeQueries';
 
-const {reads, server} = vi.hoisted(() => ({reads: [] as string[], server: {wake: 0, lag: 500, wakeReadDelay: 0}}));
+const {reads, server} = vi.hoisted(() => ({reads: [] as string[], server: {wake: 0, lag: 500, wakeReadDelay: 0, wakeErrors: 0}}));
 vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from: (table: string) => {
   const pending = () => Date.now() - server.lag < server.wake;
   const query = {
@@ -12,6 +12,10 @@ vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from: (table: 
     order: () => query,
     maybeSingle: async () => {
       reads.push(table);
+      if (server.wakeErrors > 0) {
+        server.wakeErrors--;
+        return {data: null, error: {message: 'Temporary read failure'}};
+      }
       if (Date.now() >= server.wake && server.wakeReadDelay) {
         await new Promise(resolve => setTimeout(resolve, server.wakeReadDelay));
       }
@@ -31,6 +35,7 @@ beforeEach(() => {
   server.wake = Date.now() + 1_000;
   server.lag = 500;
   server.wakeReadDelay = 0;
+  server.wakeErrors = 0;
 });
 
 afterEach(() => {
@@ -39,8 +44,8 @@ afterEach(() => {
   reads.length = 0;
 });
 
-async function withMailFeed(check: (host: HTMLElement, cache: QueryClient) => Promise<void>) {
-  const cache = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: Infinity}}});
+async function withMailFeed(check: (host: HTMLElement, cache: QueryClient) => Promise<void>, retry: false | number = false) {
+  const cache = new QueryClient({defaultOptions: {queries: {retry, retryDelay: 50, gcTime: Infinity}}});
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -58,6 +63,19 @@ async function withMailFeed(check: (host: HTMLElement, cache: QueryClient) => Pr
     host.remove();
   }
 }
+
+it('retries a transient initial wake failure and returns due mail without navigation', async () => {
+  server.wakeErrors = 1;
+  server.lag = 0;
+  await withMailFeed(async (host, cache) => {
+    await act(async () => vi.advanceTimersByTimeAsync(60));
+    expect(reads).toEqual(['life_next_snooze_v', 'life_next_snooze_v', 'life_mail_triage_v']);
+    expect(cache.getQueryData(['life-v8-next-snooze', false])).toBe(new Date(server.wake).toISOString());
+    expect(host.textContent).not.toContain('Returned parcel');
+    await act(async () => vi.advanceTimersByTimeAsync(970));
+    expect(host.textContent).toContain('Returned parcel');
+  }, 1);
+});
 
 it('rechecks an unchanged live wake timestamp until the server releases the snoozed item', async () => {
   await withMailFeed(async (host, cache) => {

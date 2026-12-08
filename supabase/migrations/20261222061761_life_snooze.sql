@@ -292,6 +292,11 @@ create trigger lemma_log_change after insert or update or delete on public.life_
   for each row execute function public.log_change();
 insert into public.lemma_undo_tables(table_name) values ('life_calendar_details');
 
+-- Journal projections retain the same read boundary as their Life records.
+create policy life_journal_first_party_read on public.action_changes as restrictive for select to authenticated
+  using (table_name not in ('life_row_actions','life_calendar_details')
+    or (select lemma_life.first_party_owner()) is not null);
+
 -- Life's new journal resources belong in first-party exports only.
 create view lemma_export_private.resources_for_owner_export as
   select table_name,owner_column,redact_columns from lemma_export_private.resources
@@ -374,6 +379,33 @@ begin
   return snapshot;
 end
 $snapshot$;
+
+-- Recheck first-party access when paging a cached export as well as when creating it.
+create or replace function public.owner_export_page(p_snapshot uuid,p_table text default null,p_offset integer default 0,p_limit integer default 100)
+returns jsonb language plpgsql stable security definer set search_path='' as $page$
+declare snapshot jsonb; rows jsonb; total integer; page_end integer;
+begin
+  if auth.uid() is null or current_setting('role',true)<>'authenticated' then raise exception 'Authenticated owner required'; end if;
+  if p_offset is null or p_limit is null or p_offset<0 or p_limit not between 1 and 100 then raise exception 'Invalid page'; end if;
+  select data into snapshot from public.owner_export_snapshots
+    where id=p_snapshot and user_id=auth.uid() and created_at>now()-interval '15 minutes';
+  if not found then raise exception 'Export expired; start again'; end if;
+  if lemma_life.first_party_owner() is null then
+    snapshot:=snapshot-array['life_row_actions','life_calendar_details'];
+  end if;
+  if p_table is null then
+    select coalesce(jsonb_agg(jsonb_build_object('table_name',key) order by key),'[]'::jsonb) into rows from jsonb_object_keys(snapshot) key;
+  else
+    if not(snapshot?p_table) then raise exception 'Resource not in snapshot'; end if;
+    rows:=snapshot->p_table;
+  end if;
+  total:=jsonb_array_length(rows);
+  page_end:=least(total::bigint,p_offset::bigint+p_limit)::integer;
+  select coalesce(jsonb_agg(rows->slot order by slot),'[]'::jsonb) into rows
+    from pg_catalog.generate_series(p_offset,page_end-1) slot;
+  return jsonb_build_object('rows',rows,'nextCursor',case when page_end<total then page_end::text else null end);
+end
+$page$;
 
 create function public.life_save_calendar(p jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
