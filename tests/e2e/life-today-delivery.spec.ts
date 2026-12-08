@@ -33,14 +33,16 @@ test('follow and unfollow an indexed delivery on Today', async ({page}) => {
 });
 
 test('live flag-off Today keeps its regular delivery even with a stored follow', async ({page}) => {
-  const {payload} = await prepareLiveTutor(page, true, {id: '99999999-9999-4999-8999-999999999999'});
+  const {payload, projectId} = await prepareLiveTutor(page, true, {id: '99999999-9999-4999-8999-999999999999'});
   const configuredDevice = {id: '88888888-8888-4888-8888-888888888888'};
   const ordinary = {id: 'ordinary', kind: 'delivery', title: 'Newer ordinary delivery', detail: 'On the way', at: null, minutes: null};
   const followed = {id: 'followed', kind: 'delivery', title: 'Notebook delivery', detail: 'Following delivery', at: null, minutes: null};
   const workspace = {day: '2026-12-08', zone: 'UTC', blocks: [], entries: [], tasks: [], topics: [], active: null,
     closed: false, lateDeadlines: 0, planReleased: false, weekdaysConfigured: true, reviewOpen: false, reviewProjects: [], subjects: [],
     checkpointSources: {checkpoints: [], cpConcepts: [], prereqs: []}};
-  const home = {projects: [], resume: null, due: 0, pendingProposals: 0, todayWorkspace: workspace,
+  const project = {id: projectId, slug: 'logic', title: 'Logic', goal: 'Study implications', status: 'active', style: 'socratic',
+    done: 0, total: 1, subject: {name: 'Logic', glyph: '∫', hue: 'amber'}, current: null};
+  const home = {projects: [project], resume: null, due: 0, pendingProposals: 0, todayWorkspace: workspace,
     life: {rows: [ordinary], followed_delivery: followed}};
   payload['rpc/life_workspace_home'] = home;
   payload['rpc/life_workspace_boot'] = {home, settings: payload['rpc/bootstrap'], device: configuredDevice, commands: [], checkpoint: 0};

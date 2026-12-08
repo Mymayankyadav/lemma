@@ -365,6 +365,8 @@ capture cases. The four rework-specific unit files passed 48 tests. The full
 migration Snooze and Today suites passed on PGlite, and the Life data suite
 passed on PostgreSQL 17. All 16 flag-off v7 captures matched `6af24b095c8f`
 pixel for pixel. The static style rules and additive migration check passed.
+The final four-case Chromium run passed the revised demo follow flow, the live
+flag-off case with a stored follow, the expiring arXiv Snooze and memory Undo.
 
 Independent self-review found that the followed delivery leaked into flag-off
 Today and that the completion check missed common confirmations. The SQL now
