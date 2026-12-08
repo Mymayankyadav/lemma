@@ -3,12 +3,16 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { authOwner } from '../../../src/data/authBoundary';
 import { setMoneyApiForTests } from '../../../src/data/money';
 import { createDemoMoneyApi } from '../../../src/data/money/demo';
 import { moneyId } from '../../../src/data/money/persona';
+import type { MoneyReviewItem } from '../../../src/data/money/review';
 import { CategorisationProposalEditor } from '../../../src/features/money/CategorisationProposalEditor';
 import { MoneyPrivacyProvider } from '../../../src/features/money/components';
-import { editedProposalCommands, readCategorisationProposal } from '../../../src/features/money/proposalEditor';
+import { canApproveOriginalCategorisation, editedProposalCommands, readCategorisationProposal } from '../../../src/features/money/proposalEditor';
+import { MoneyReviewQueue } from '../../../src/features/money/ReviewQueue';
+import { SnackbarProvider } from '../../../src/ui/v8';
 import { moneyScreenFixture } from '../../fixtures/os-f6-money';
 
 const getOwner = vi.hoisted(() => vi.fn());
@@ -46,7 +50,7 @@ function fixture() {
   ];
   const readSnapshot = vi.fn(async () => snapshot);
   const auth = { owner: moneyId(7890), assertCurrent: vi.fn(), client: { from: vi.fn((table: string) => ({
-    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn(async () => ({
+    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), single: vi.fn(async () => ({ data: classifications[0], error: null })), in: vi.fn(async () => ({
       data: table === 'money_entries' ? entries : classifications, error: null,
     })),
   })) } };
@@ -54,6 +58,63 @@ function fixture() {
   setMoneyApiForTests({ ...createDemoMoneyApi(), mode: 'live', snapshot: readSnapshot });
   return { snapshot, proposal, classifications, auth, readSnapshot, food, drink, transport };
 }
+
+it.each(['approve', 'edit'] as const)('keeps recorded split details when a category suggestion would replace them (%s)', async action => {
+  const { snapshot, classifications, drink, auth } = fixture();
+  const suggestion: MoneyReviewItem = { id: moneyId(5012), version: 2, refId: classifications[0].entry_id, kind: 'category_uncertain',
+    label: 'Current suggested category', detail: '', priority: 1, dueOn: null, status: 'open',
+    meta: { categoryId: drink.id }, watermark: snapshot.watermark };
+  snapshot.proposals = [];
+  const command = vi.fn();
+  setMoneyApiForTests({ ...createDemoMoneyApi(), mode: 'live', command, reviewQueue: async () => [suggestion] });
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(['money', authOwner(), 'review-deck'], [suggestion]);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const button = (label: string) => [...host.querySelectorAll('button')].find(row => row.textContent === label)!;
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider>
+      <MoneyPrivacyProvider blur={false}><MoneyReviewQueue snapshot={snapshot} initialId={suggestion.id}/></MoneyPrivacyProvider>
+    </SnackbarProvider></MemoryRouter></QueryClientProvider>));
+    if (action === 'edit') await act(async () => button('Edit').click());
+    await act(async () => button(action === 'edit' ? 'Save' : 'Approve').click());
+    expect(auth.client.from).toHaveBeenCalledWith('money_classifications');
+    expect(command).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('Open the ledger entry to keep its splits, notes and tags');
+    expect(host.querySelector(`dialog a[href$="/money/spend/e/${suggestion.refId}"]`)).not.toBeNull();
+    expect(host.querySelector('.money-review-list')?.textContent).toContain(suggestion.label);
+  } finally { await act(async () => root.unmount()); client.clear(); host.remove(); }
+});
+
+it('opens the lossless editor when direct proposal approval would drop recorded split details', async () => {
+  const { snapshot, proposal, auth } = fixture();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const client = new QueryClient(), root = createRoot(host);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider>
+      <MoneyPrivacyProvider blur={false}><MoneyReviewQueue snapshot={snapshot} initialId={proposal.id}/></MoneyPrivacyProvider>
+    </SnackbarProvider></MemoryRouter></QueryClientProvider>));
+    const approve = [...host.querySelectorAll('button')].find(row => row.textContent === 'Approve')!;
+    await act(async () => approve.click());
+    expect(auth.client.from).toHaveBeenCalledWith('money_classifications');
+    expect(host.querySelector('dialog')?.textContent).toContain('Edit entry classifications');
+    await act(async () => { await vi.waitFor(() => expect(host.querySelectorAll('select')).toHaveLength(3)); });
+    expect(host.textContent).toContain('Recorded note · Suggested note');
+    expect(host.textContent).toContain('Second part');
+    expect(host.querySelector('.money-review-list')?.textContent).toContain(proposal.title);
+  } finally { await act(async () => root.unmount()); client.clear(); host.remove(); }
+});
+
+it('permits direct approval when explicit splits keep the annotations and a category-only change has nothing to discard', async () => {
+  const { snapshot, proposal, classifications, drink } = fixture();
+  const splits = classifications[0].splits.map(split => ({ ...split, categoryId: drink.id }));
+  proposal.patch.items = [{ entryNo: 21, splits }, { entryNo: 22, categoryKey: 'food.chai' }];
+  await expect(canApproveOriginalCategorisation(proposal, snapshot)).resolves.toBe(true);
+  splits[0].tags = [];
+  await expect(canApproveOriginalCategorisation(proposal, snapshot)).resolves.toBe(false);
+});
 
 it('edits selected entry categories and split amounts through a versioned replacement and preserves complete split details', async () => {
   const { snapshot, proposal, auth, food, drink, transport } = fixture();

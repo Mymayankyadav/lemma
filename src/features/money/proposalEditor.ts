@@ -3,6 +3,7 @@ import type { Category, MoneyCommand, MoneyProposal, MoneyResource, MoneySnapsho
 import { getMoneyOwnerSession } from '../../data/money/session';
 import { makeMoneyCommand, minor } from '../../data/money/value';
 import { parseRupees } from './format';
+import { keepsClassificationDetails } from './reviewClassification';
 
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const resources = new Set<MoneyResource>(['money_entries', 'money_policies', 'money_envelopes', 'invest_goals',
@@ -127,7 +128,7 @@ export function categorisationPayload(entries: readonly CategorisationEntry[], c
   return { items };
 }
 
-export async function readCategorisationProposal(proposal: MoneyProposal, snapshot: MoneySnapshot) {
+async function readCategorisationSources(proposal: MoneyProposal, snapshot: MoneySnapshot) {
   const entryNos = categorisationItems(proposal).map(item => Number(item.entryNo));
   if (!entryNos.length || entryNos.length > 50 || new Set(entryNos).size !== entryNos.length || entryNos.some(value => !Number.isSafeInteger(value) || value < 1))
     throw new Error('This proposal does not have a valid list of entries.');
@@ -154,5 +155,19 @@ export async function readCategorisationProposal(proposal: MoneyProposal, snapsh
   if (fresh.watermark !== proposal.snapshotHash || snapshot.watermark !== proposal.snapshotHash ||
     !fresh.proposals.some(row => row.id === proposal.id && row.version === proposal.version && row.status === 'pending'))
     throw new Error('Money figures changed. Refresh before editing this proposal.');
-  return { entries: categorisationDraft(proposal, snapshot.categories, entries), sourceHash: fresh.watermark };
+  return { entries, sourceHash: fresh.watermark };
+}
+
+export async function readCategorisationProposal(proposal: MoneyProposal, snapshot: MoneySnapshot) {
+  const { entries, sourceHash } = await readCategorisationSources(proposal, snapshot);
+  return { entries: categorisationDraft(proposal, snapshot.categories, entries), sourceHash };
+}
+
+export async function canApproveOriginalCategorisation(proposal: MoneyProposal, snapshot: MoneySnapshot) {
+  const { entries } = await readCategorisationSources(proposal, snapshot);
+  return categorisationItems(proposal).every(item => {
+    const splits = entries.find(entry => entry.entryNo === Number(item.entryNo))?.splits;
+    return Array.isArray(splits) && keepsClassificationDetails(splits.map(ledgerSplit),
+      Array.isArray(item.splits) ? item.splits.map(ledgerSplit) : undefined);
+  });
 }

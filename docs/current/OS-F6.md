@@ -77,8 +77,11 @@ Self-review found that an expired categorisation proposal or one with an older w
 
 The authenticated SQL recheck confirmed that a terminal proposal decision cannot be undone through `money_command` and a pending bank debit cannot be posted or reversed through that API. The two server changes below still require Control to update Scope or provide the commands upstream.
 
+The same SQL review reproduced loss of existing split notes and tags when accepting a category suggestion. The queue now prevents that command from overwriting recorded details. It opens the full editor for a proposal and offers the ledger entry link for a suggestion. The category suggestion command still needs complete, version-checked splits and an inverse as part of the server work below.
+
 ### Notes for Control
 
 - Terminal proposal decisions reach the server after the five-second cancellation window. Immediate Approve and Reject with exact Undo require a version-checked inverse that restores the proposal and its financial effects.
-- Pending bank evidence needs an audited, version-checked Approve, Edit and Reject command with Undo that resolves the original entry and preserves a single ledger debit. Current matching commands link to entries already posted. Both server changes require a scope decision from Control before Ready.
+- Pending bank evidence needs an audited, version-checked Approve, Edit and Reject command with Undo that resolves the original entry and preserves a single ledger debit. Current matching commands link to entries already posted.
+- Category suggestion acceptance needs a single server command that retains existing splits, notes and tags and supports an audited Undo of the classification and suggestion status.
 - The task workflow checks covered Money unit tests, the Playwright behavior and capture matrix, and the ledger and proposal SQL suites. The repository's `pr-gate` runs the affected unit and Chromium checks, and its SQL job discovers both Money suites through `tests/mcp/sql/money.mjs`. Main CI runs the full browser suite. The scope check confirms that the diff contains no workflow files.

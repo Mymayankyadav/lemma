@@ -33,6 +33,15 @@ export async function readCompleteReviewClassification(entry: Entry) {
   return row;
 }
 
+export function keepsClassificationDetails(recorded: readonly Record<string, unknown>[], proposed: readonly Record<string, unknown>[] = [{}]) {
+  // A category-only command replaces the classification with one unannotated split.
+  return recorded.length > 0 && proposed.length >= recorded.length && recorded.every(({ noteText, tags }, index) => {
+    const replacement = proposed[index];
+    return (!noteText || replacement.noteText === noteText) && (tags == null || Array.isArray(tags) && tags.every(tag =>
+      Array.isArray(replacement.tags) && replacement.tags.includes(tag)));
+  });
+}
+
 export async function readReplacementEntryNote(entry: Entry): Promise<string> {
   const session = await getMoneyOwnerSession();
   const { data, error } = await session.client.from('money_entries').select('description_text')
