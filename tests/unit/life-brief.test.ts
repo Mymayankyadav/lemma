@@ -13,7 +13,11 @@ const {activityQuery, from, useQuery} = vi.hoisted(() => {
   const useQuery = vi.fn((_options: {queryFn: () => Promise<unknown>}) => ({data: undefined, isError: false}));
   return {activityQuery, from: vi.fn(() => activityQuery), useQuery};
 });
-vi.mock('@tanstack/react-query', () => ({useQuery}));
+vi.mock(import('@tanstack/react-query'), async importOriginal => {
+  const actual = await importOriginal();
+  const client = new actual.QueryClient();
+  return {...actual, useQuery, useQueryClient: () => client};
+});
 vi.mock('../../src/data/authBoundary', () => ({authGeneration: () => 0, authOwner: () => 'owner'}));
 vi.mock('../../src/data/hooks', () => ({
   useHome: () => ({isError: false}),
@@ -88,6 +92,7 @@ it('uses each brief period’s civil and instant bounds before paging live activ
       expect(activityQuery.range).toHaveBeenLastCalledWith(0, 99);
       expect(activityQuery.or.mock.invocationCallOrder.at(-1)).toBeLessThan(activityQuery.range.mock.invocationCallOrder.at(-1)!);
     }
+    expect(from).not.toHaveBeenCalledWith('life_next_snooze_v');
   } finally {
     vi.useRealTimers();
   }
