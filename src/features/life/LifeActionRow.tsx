@@ -96,7 +96,8 @@ export function LifeActionRow({title, subtitle, leading, disabled = false, onOpe
 
   // Snooze opens a chooser before it becomes an Undo operation.
   return <li className="life-v8-gesture" data-swipe={offset > 0 ? 'done' : offset < 0 ? 'snooze' : undefined}
-    onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={reset} onLostPointerCapture={reset}
+    onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={reset}
+    onLostPointerCapture={event => {if (event.target === event.currentTarget) reset();}}
     onPointerLeave={event => {
       if (!event.currentTarget.hasPointerCapture?.(event.pointerId)) reset();
     }}

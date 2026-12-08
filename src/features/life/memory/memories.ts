@@ -117,8 +117,8 @@ function demoSavedMemoryChange(memory: Memory, change: SavedMemoryChange): LifeA
 
 export async function applySavedMemoryChange(demo: boolean, memory: Memory, change: SavedMemoryChange): Promise<LifeActionReceipt> {
   if (change.type === 'edit') {
-    change = {...change, title: change.title.trim(), body: change.body.trim()};
-    if (!change.title || !change.body || change.title.length > 160 || change.body.length > 8000) {
+    change = {...change, title: change.title.trim(), body: change.body === memory.body ? change.body : change.body.trim()};
+    if (!change.title || !change.body.trim() || Array.from(change.title).length > 160 || Array.from(change.body.trim()).length > 8000) {
       throw new Error('Enter a title and text for this memory.');
     }
   }

@@ -182,6 +182,20 @@ const seminar = fixture('seminar', 'Algebraic topology seminar', 'Room 327. Read
 });
 
 describe('Life action prefill', () => {
+  it.each([
+    ['https://parcels.lemma.test/123456789012', ''],
+    ['https://parcels.lemma.test/123456789012 or https://parcels.lemma.test/lookup', 'https://parcels.lemma.test/lookup'],
+    ['https://parcels.lemma.test/track?email=person@example.test&id=AB12', ''],
+    ['https://parcels.lemma.test/track?email=person@example.test&id=AB12 or https://parcels.lemma.test/lookup', 'https://parcels.lemma.test/lookup'],
+  ])('does not prefill a URL damaged by the Gmail redactor: %s', (links, expected) => {
+    const indexed = indexGmail({id: 'redacted-tracking', internalDate: String(now.getTime()),
+      payload: {headers: [{name: 'Subject', value: 'Notebook delivery'}]}, snippet: 'Track your parcel: ' + links}, now);
+    expect(indexed!.summary).toMatch(/\[(?:phone or account number|address)\]/);
+    expect(indexed!.summary).not.toMatch(/123456789012|person@example\.test/);
+    const mail = fixture('delivery', indexed!.title, indexed!.summary!);
+    expect(lifeActionDraft(mail, 'UTC').link).toBe(expected);
+  });
+
   it('preserves a deadline civil date across time zones and keeps the other draft fields', () => {
     const expected = {title: 'Problem set 6', date: '2026-11-12', time: '', place: 'Real Analysis',
       link: 'https://coursework.lemma.test/problem-set-6', durationMinutes: 15};

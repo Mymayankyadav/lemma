@@ -60,6 +60,8 @@ the existing V7Shell workspace-link handler, including from a Sheet portal.
 That is OS-L48's mini-browser integration point when `miniBrowser` is enabled;
 the existing workspace/native/browser fallback remains the handler's decision.
 Invalid protocols, credential-bearing URLs and malformed links cannot open.
+Prefill skips URLs damaged by Gmail's address/account redaction and selects an
+intact alternative when available; it never reconstructs the removed content.
 
 Memory suggestions support swipe Keep/Dismiss and button Keep, Edit and Dismiss
 with immediate Undo, including
@@ -82,6 +84,10 @@ go through first-party RPCs. Direct DML is explicitly revoked from `anon` and
 `authenticated`, including with permissive default privileges. Commands do not
 take a client-supplied owner. OAuth sessions, foreign-owner rows/categories,
 service-role browser impersonation and forged provenance are rejected.
+The triage table itself enforces first-party writes, including inverses from
+the shared journal: Study's service-role Undo and authenticated OAuth Undo
+cannot change a Life decision. Only proved parent cleanup and the trusted
+account-purge transaction bypass that boundary; cleanup creates no new history.
 
 Operation receipts make acknowledgement-loss retries idempotent. Undo checks
 the state/version it created and refuses to overwrite later changes. Account
@@ -95,6 +101,8 @@ purged by a one-minute cleanup job; the private inverse payload is cleared as
 soon as Undo succeeds. Memory Undo restores the original ID, category,
 provenance, content and timestamps. Collection Undo preserves typed values and
 their exact stored order, with a parent-version check against subsequent edits.
+Memory editing counts Unicode characters consistently with the database and
+preserves an unchanged body exactly when only its title or category changes.
 
 ## Done-line evidence
 
@@ -150,6 +158,15 @@ capture suites therefore require CI. No local image comparison is claimed.
   Snooze, recovery, Calendar, goals, UI, data, Memory, capability inventory and
   the real workspace-link handler. The full selected command is recorded in
   the PR verification notes.
+- Broader integration on the current foundation: 27 files and 788 tests passed,
+  covering legacy Life, v8 components, capability inventory and workspace links.
+- Second-round focused regressions: 3 files and 59 tests passed. New cases
+  reproduce descendant touch-capture transfer in both directions, real Gmail
+  redaction followed by prefill, and title-only edits of an 8,000-character
+  Unicode body. The phone swipe helper now sends real Chromium touch input.
+- Second-round full SQL replay passed, including actual Study `mcp_commit`
+  denial, first-party Undo, Unicode preservation, and account purge during a
+  live provider lease.
 - `PGLITE_MODULE=... node tests/mcp/sql/life-snooze.mjs` passed full migration
   replay and all new owner, rotation, Calendar, Memory and Collection assertions.
 - The same runtime with `node tests/mcp/sql/life-today.mjs` passed unchanged
@@ -159,7 +176,7 @@ capture suites therefore require CI. No local image comparison is claimed.
 - Browser execution is unavailable as described above; discovery works. No
   generated image or visual comparison is claimed.
 - Extra `node scripts/v7/check-kit.mjs` reports raw colours in
-  `src/app/v7/shell.css:474–475`, inherited byte-for-byte from OS-L50 `3fd7d632`.
+  `src/app/v7/shell.css:474–475`, inherited from OS-L50 `c783ca49`.
   That foundation-owned path is outside this task's scope.
 
 ## Self-review
@@ -170,11 +187,15 @@ Snooze clock skew; rotation retention; lost acknowledgement recovery; readable
 saved Calendar details; normal Gmail delivery classification; Mail search;
 next-week navigation; and web menus/add, suggestion swipes and goal chart details.
 The inherited hash-route boot finding was resolved by merging OS-L50 `3fd7d632`.
-A new fresh reviewer examines the resulting full diff in round 2.
+Round 2 used another fresh code-free GPT-6.2 Sol Max reviewer. Its four blocking
+findings were fixed by the builder with regressions: the shared-journal triage
+boundary, touch capture transfer, links damaged by redaction, and Unicode body
+preservation during a title-only memory edit. A third fresh reviewer examines
+the resulting whole diff; this is the final self-review under the three-round cap.
 
 ## Completion
 
-Implementation and first-round corrections are complete; the second independent
+Implementation and second-round corrections are complete; the final independent
 self-review is in progress. Ready is withheld while the required foundation is
 unmerged. After #2058 merges, fetch and merge `origin/main` (no rebase or
 force-push), rerun tests, push and post Ready for that resulting head.

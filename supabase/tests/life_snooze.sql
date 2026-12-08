@@ -2,7 +2,7 @@
 create schema life_test;
 grant usage on schema life_test to authenticated,service_role;
 create table life_test.owners(name text primary key,id uuid not null default gen_random_uuid(),session_id uuid not null default gen_random_uuid());
-grant select on life_test.owners to authenticated;
+grant select on life_test.owners to authenticated,service_role;
 insert into life_test.owners(name) values ('owner'),('other');
 insert into auth.users(id) select id from life_test.owners;
 insert into auth.sessions(id,user_id) select session_id,id from life_test.owners;
@@ -34,6 +34,10 @@ begin
 end
 $$;
 
+insert into public.settings(user_id,connector_secret) values(life_test.id('owner'),repeat('5',48))
+  on conflict(user_id) do nothing;
+commit;
+
 insert into public.life_activity_items(user_id,id,dedupe_key,kind,title,occurred_at,expires_at) values
   (life_test.id('owner'),'57010000-0000-4000-8000-000000000001','seminar','seminar','Owner seminar',
     now()-interval '10 days',now()+interval '30 days'),
@@ -46,6 +50,7 @@ insert into lemma_life.sync_activity_metadata(user_id,activity_id,schedule_preci
   values(life_test.id('owner'),'57010000-0000-4000-8000-000000000001','exact','https://seminars.lemma.test/reading');
 create temp table life_triage_test(label text primary key,request jsonb not null,result jsonb not null);
 grant select,insert on life_triage_test to authenticated;
+grant select on life_triage_test to service_role;
 
 begin;
 set local role authenticated;
@@ -107,6 +112,23 @@ select life_test.denies('select * from public.life_calendar_details');
 select life_test.denies($q$select public.life_triage_command('{"operationId":"57010000-0000-4000-8000-000000000015",
   "id":"57010000-0000-4000-8000-000000000001","kind":"activity","action":"done"}')$q$);
 select life_test.denies('select public.life_undo_triage(1)');
+select life_test.denies((select format($q$select public.mcp_commit(%L::uuid,'undo','chatgpt','Connector Undo',
+  jsonb_build_array(jsonb_build_object('op','rpc','fn','undo_action','args',
+    jsonb_build_object('p_no',%s::bigint,'p_force',true))))$q$,life_test.id('owner'),result->>'actionNo')
+  from life_triage_test where label = 'snooze activity'));
+commit;
+
+select life_test.ok(exists(select 1 from public.life_row_actions where user_id = life_test.id('owner')
+  and action = 'snooze') and exists(select 1 from public.actions a join life_triage_test t
+  on a.no = (t.result->>'actionNo')::bigint where t.label = 'snooze activity' and a.undone_by is null)
+  and not exists(select 1 from public.actions a join life_triage_test t
+    on a.undoes = (t.result->>'actionNo')::bigint where t.label = 'snooze activity'),
+  'Study MCP Undo cannot change first-party triage or leave an inverse journal');
+begin;
+set local role authenticated;
+select life_test.claim('owner',true);
+select life_test.denies((select format('select public.undo_action(%L::uuid,%s::bigint)',
+  life_test.id('owner'),result->>'actionNo') from life_triage_test where label = 'snooze activity'));
 commit;
 
 begin;
@@ -140,6 +162,16 @@ with request as (select jsonb_build_object('operationId',gen_random_uuid(),'kind
 insert into life_triage_test select 'done activity',p,public.life_triage_command(p) from request;
 select life_test.ok(not exists(select 1 from public.life_activity_triage_v),'Done hides a returned item');
 commit;
+
+begin;
+set local role service_role;
+select life_test.denies((select format($q$select public.mcp_commit(%L::uuid,'undo','chatgpt','Connector Undo',
+  jsonb_build_array(jsonb_build_object('op','rpc','fn','undo_action','args',
+    jsonb_build_object('p_no',%s::bigint,'p_force',true))))$q$,life_test.id('owner'),result->>'actionNo')
+  from life_triage_test where label = 'done activity'));
+commit;
+select life_test.ok(exists(select 1 from public.life_row_actions where user_id = life_test.id('owner')
+  and action = 'done'),'Study MCP Undo cannot replace Done with a prior snooze');
 
 begin;
 set local role authenticated;
@@ -713,3 +745,67 @@ select life_test.denies($q$select public.life_collection_change('{"operationId":
 select life_test.ok((select count(*) = 500 from public.life_collection_rows where collection_id = '57060000-0000-4000-8000-000000000002'),
   'capacity refusal does not mutate the collection');
 commit;
+
+-- PostgreSQL counts Unicode code points. A title edit must not trim or shorten
+-- an existing body at the valid boundary, including its surrounding spaces.
+insert into public.memories(user_id,id,title,body,updated_at) values
+  (life_test.id('owner'),'57070000-0000-4000-8000-000000000001','Unicode notes',
+   '  🙂'||repeat('a',7999)||'  ','2026-11-02T09:00:00.123456Z');
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(public.life_memory_change(jsonb_build_object(
+  'operationId','57070000-0000-4000-8000-000000000002','id','57070000-0000-4000-8000-000000000001',
+  'version','2026-11-02T09:00:00.123456Z','change','edit','title','Renamed Unicode notes',
+  'body','  🙂'||repeat('a',7999)||'  ','categoryId',null))->>'status' = 'applied',
+  'the title-only Unicode edit is accepted at the database character limit');
+select life_test.ok(exists(select 1 from public.life_memory_index_v where id = '57070000-0000-4000-8000-000000000001'
+  and title = 'Renamed Unicode notes' and body = '  🙂'||repeat('a',7999)||'  '),
+  'title-only edit preserves every body character and existing surrounding whitespace');
+select life_test.ok(public.life_undo_saved_change('57070000-0000-4000-8000-000000000002'),
+  'the Unicode title edit remains undoable');
+select life_test.ok(exists(select 1 from public.life_memory_index_v where id = '57070000-0000-4000-8000-000000000001'
+  and title = 'Unicode notes' and body = '  🙂'||repeat('a',7999)||'  '),
+  'Unicode Undo restores the exact original memory');
+commit;
+
+-- An account purge with an active sync lease is cleanup, never rotation. It
+-- must erase triage without recreating private journal entries during the sweep.
+begin;
+set local role service_role;
+select public.life_sync_control(life_test.id('owner'),'arxiv','connect','{"query":"analysis"}');
+select life_test.ok(life_test.refresh_arxiv('[{"key":"os57-purge","title":"OS57 purge","kind":"web","url":"https://arxiv.org/abs/2612.01236"}]'),
+  'account cleanup fixture is indexed through the real provider path');
+commit;
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select public.life_triage_command(jsonb_build_object('operationId',gen_random_uuid(),'kind','activity','action','done',
+  'id',(select id from public.life_activity_items where dedupe_key = 'arxiv:os57-purge')));
+commit;
+update lemma_life.sync_connections set next_sync_at = statement_timestamp()-interval '1 second'
+  where user_id = life_test.id('owner') and provider = 'arxiv';
+begin;
+set local role service_role;
+select life_test.ok(exists(select 1 from public.life_sync_claim() q(job)
+  where q.job->>'owner' = life_test.id('owner')::text and q.job->>'provider' = 'arxiv'),
+  'the provider has a live lease before cleanup');
+select public.lemma_begin_account_delete(life_test.id('owner'));
+commit;
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.denies($q$select public.life_triage_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'kind','activity','action','dismiss','id',(select id from public.life_activity_items where dedupe_key = 'arxiv:os57-purge')))$q$);
+commit;
+begin;
+set local role service_role;
+select life_test.ok(public.lemma_purge_account_rows(life_test.id('owner'))->>'status' = 'purged',
+  'real account cleanup completes with a triaged result and active provider lease');
+commit;
+select life_test.ok(not exists(select 1 from public.life_row_actions where user_id = life_test.id('owner'))
+  and not exists(select 1 from public.life_rotation_holds where user_id = life_test.id('owner'))
+  and not exists(select 1 from public.actions where user_id = life_test.id('owner')),
+  'account cleanup leaves no Life decisions, holds, or recreated history');
+select life_test.ok(exists(select 1 from public.life_activity_items where user_id = life_test.id('other')),
+  'account cleanup preserves the other owner');

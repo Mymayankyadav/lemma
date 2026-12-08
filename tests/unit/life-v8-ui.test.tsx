@@ -123,6 +123,44 @@ describe('v8 Life mail actions', () => {
     expect(row('Problem set 6')).toBeTruthy();
   });
 
+  it.each([89, -89])('keeps a %s-pixel touch swipe when implicit capture transfers from the label', async distance => {
+    await renderMail();
+    const title = 'Problem set 6';
+    const gesture = row(title)!.closest<HTMLElement>('.life-v8-gesture')!;
+    const label = row(title)!.querySelector('.v8-list-title')!;
+    gesture.setPointerCapture = vi.fn();
+    gesture.hasPointerCapture = () => true;
+    // Losing the container's own capture still cancels the operation.
+    await act(async () => {
+      pointer(label, 'pointerdown', 160);
+      pointer(label, 'pointermove', 160 + distance);
+      pointer(gesture, 'lostpointercapture', 160 + distance);
+      pointer(gesture, 'pointerup', 160 + distance);
+    });
+    await settle();
+    expect(row(title)).toBeTruthy();
+    expect(dialog('Snooze')).toBeUndefined();
+    expect(host.querySelector('.v8-snackbar')?.textContent ?? '').not.toContain('Marked done');
+
+    await act(async () => {
+      pointer(label, 'pointerdown', 160);
+      pointer(label, 'pointermove', 160 + distance);
+      pointer(label, 'lostpointercapture', 160 + distance);
+      pointer(gesture, 'pointerup', 160 + distance);
+    });
+    await settle();
+    expect(gesture.setPointerCapture).toHaveBeenCalledWith(1);
+    if (distance < 0) {
+      const chooser = dialog('Snooze');
+      expect(chooser).toBeTruthy();
+      const tomorrow = [...chooser!.querySelectorAll('button')].find(item => item.querySelector('span')?.textContent === 'Tomorrow')!;
+      await click(tomorrow);
+    }
+    expect(row(title)).toBeUndefined();
+    await click(button(host, 'Undo'));
+    expect(row(title)).toBeTruthy();
+  });
+
   it('chooses Snooze before applying it and restores the item exactly when it is due', async () => {
     await renderMail();
     await swipe('Notebook delivery', -89);
@@ -297,6 +335,27 @@ describe('v8 saved Life content', () => {
     await click(button(host, 'Undo'));
     expect(row(memory)).toBeTruthy();
     expect((await loadMemories(true, 0, true))[0]).toMatchObject({id: before.id, title: before.title, body: before.body});
+  });
+
+  it.each(['', '  '])('preserves an existing 8000-character Unicode body during a title-only edit, with surrounding %j', async padding => {
+    const body = padding + '🙂' + 'a'.repeat(7999) + padding;
+    localStorage.setItem('lemma.example.life-memories.v1', JSON.stringify({categories: [], memories: [
+      {id: 'unicode-memory', title: 'Unicode notes', body, category_id: null},
+    ]}));
+    await renderLife('/life/memory', <LifeMemory/>);
+    await click(row('Unicode notes')!.querySelector<HTMLButtonElement>('.v8-list-main')!);
+    const editor = dialog('Edit memory')!;
+    expect(editor.querySelector('textarea')!.value).toBe(body);
+    const title = editor.querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(title, 'Renamed Unicode notes');
+      title.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    await click(button(editor, 'Save changes'));
+    expect(dialog('Edit memory')).toBeUndefined();
+    expect((await loadMemories(true, 0, true))[0]).toMatchObject({title: 'Renamed Unicode notes', body});
+    await click(button(host, 'Undo'));
+    expect((await loadMemories(true, 0, true))[0]).toMatchObject({title: 'Unicode notes', body});
   });
 
   it('deletes a saved memory from the long-press menu and restores it with Undo', async () => {

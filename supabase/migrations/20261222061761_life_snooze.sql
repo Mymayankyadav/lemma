@@ -22,9 +22,51 @@ grant select on public.life_row_actions to authenticated;
 create policy life_row_actions_owner on public.life_row_actions for select to authenticated
   using (user_id = (select lemma_life.first_party_owner()));
 
+-- The shared journal also serves Study's service-role Undo dispatcher. Enforce
+-- the first-party boundary at the row, including all journal inverse writes.
+create function lemma_life.guard_row_action_write()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  caller text := current_setting('role',true);
+  owner_id uuid;
+begin
+  if tg_op = 'DELETE' then
+    -- Referential cleanup is proved by the missing parent, not trigger depth
+    -- alone. Rotation keeps its parent and cannot use this exception.
+    if pg_trigger_depth() > 1 and (
+      not exists(select 1 from auth.users u where u.id = old.user_id)
+      or (old.target_kind = 'activity' and not exists(select 1 from public.life_activity_items a
+        where (a.user_id,a.id) = (old.user_id,old.target_id)))
+      or (old.target_kind = 'mail' and not exists(select 1 from public.life_mail_messages m
+        where (m.user_id,m.id) = (old.user_id,old.target_id)))) then return old; end if;
+    if caller = 'service_role' and exists(select 1 from public.account_deletion_requests d
+      where d.user_id = old.user_id and d.cleanup_txid = pg_catalog.txid_current()
+        and d.cleanup_pid = pg_catalog.pg_backend_pid()) then return old; end if;
+  end if;
+  -- Direct database-owner maintenance remains possible; a definer entered by
+  -- PostgREST or the connector does not have this session identity and role.
+  if caller = 'none' and session_user = current_user then
+    if tg_op = 'DELETE' then return old; else return new; end if;
+  end if;
+  if caller = 'authenticated' then
+    owner_id := lemma_life.first_party_owner();
+    if tg_op = 'DELETE' and old.user_id = owner_id then return old; end if;
+    if tg_op = 'INSERT' and new.user_id = owner_id then return new; end if;
+    if tg_op = 'UPDATE' and old.user_id = owner_id and new.user_id = owner_id then return new; end if;
+  end if;
+  raise exception 'First-party Life owner required' using errcode = '42501';
+end
+$$;
+revoke all on function lemma_life.guard_row_action_write() from public,anon,authenticated,service_role;
+create trigger life_row_action_write_guard before insert or update or delete on public.life_row_actions
+  for each row execute function lemma_life.guard_row_action_write();
+create trigger lemma_account_delete_write_guard before insert or update or delete on public.life_row_actions
+  for each row execute function public.lemma_block_account_deletion_writes();
+
 -- A retention sweep can cascade across owners. Only explicit changes belong in history.
 create trigger lemma_log_change after insert or update or delete on public.life_row_actions
-  for each row when (pg_trigger_depth() = 0) execute function public.log_change();
+  for each row when (pg_trigger_depth() = 0 and current_setting('role',true) = 'authenticated')
+    execute function public.log_change();
 insert into public.lemma_undo_tables(table_name) values ('life_row_actions');
 
 -- Rotation is not expiry: a result explicitly triaged by its owner must keep
@@ -45,7 +87,8 @@ create function lemma_life.hold_triaged_rotation()
 returns trigger language plpgsql volatile security definer set search_path = '' as $$
 begin
   if pg_trigger_depth() <> 1 or current_setting('role',true) <> 'service_role'
-    or old.expires_at <= statement_timestamp() then return old; end if;
+    or old.expires_at <= statement_timestamp()
+    or exists(select 1 from public.account_deletion_requests d where d.user_id = old.user_id) then return old; end if;
   if not exists(select 1 from public.life_row_actions r
     where (r.user_id,r.target_kind,r.target_id) = (old.user_id,'activity',old.id)) then return old; end if;
   perform 1 from public.life_sources s where (s.user_id,s.id) = (old.user_id,old.source_id)
@@ -495,7 +538,8 @@ begin
   perform pg_catalog.set_config('lemma.tool','life_memory_change',true);
   perform pg_catalog.set_config('lemma.summary',case action when 'edit' then 'Edited a saved Life memory' else 'Deleted a saved Life memory' end,true);
   if action = 'edit' then
-    update public.memories m set title = btrim(p->>'title'),body = btrim(p->>'body'),
+    update public.memories m set title = btrim(p->>'title'),
+      body = case when p->>'body' = previous.body then previous.body else btrim(p->>'body') end,
       category_id = (p->>'categoryId')::uuid,updated_at = greatest(clock_timestamp(),previous.updated_at + interval '1 microsecond')
       where (m.user_id,m.id) = (owner_id,target_id) returning updated_at into changed_at;
   else

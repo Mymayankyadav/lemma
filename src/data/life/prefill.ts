@@ -26,6 +26,9 @@ export function lifeHttpUrl(input: string): string {
 
 function linkFromText(text: string): string {
   for (const match of text.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+    // The mail index deliberately removes addresses and long account numbers.
+    // A marker can split the match at "[phone"; it is not a usable destination.
+    if (/\[(?:address\]|phone$)/i.test(match[0])) continue;
     let candidate = match[0].replace(/[.,;!?]+$/, '');
     if (candidate.endsWith(')') && !candidate.includes('(')) candidate = candidate.slice(0, -1);
     const link = lifeHttpUrl(candidate);

@@ -1,7 +1,7 @@
 import {expect, test} from '@playwright/test';
 import {configureLifeV8, LIFE_NOW, lifeRoute, lifeRow, mockLiveLife, mockLostLifeResponse, openLifeMenu, openLifeV8, seedLifeCollection, swipeLifeRow} from './helpers/life-v8';
 
-test.use({viewport: {width: 390, height: 844}, timezoneId: 'UTC', reducedMotion: 'reduce'});
+test.use({viewport: {width: 390, height: 844}, hasTouch: true, timezoneId: 'UTC', reducedMotion: 'reduce'});
 
 test.beforeEach(async ({page}) => {
   await page.clock.install({time: LIFE_NOW});

@@ -41,10 +41,18 @@ export async function swipeLifeRow(page: Page, title: string, direction: 'left' 
   expect(box).not.toBeNull();
   const x = box!.x + box!.width / 2;
   const y = box!.y + box!.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + (direction === 'right' ? 90 : -90), y, {steps: 8});
-  await page.mouse.up();
+  const touch = await page.context().newCDPSession(page);
+  const point = (clientX: number) => [{x: clientX, y, id: 1, radiusX: 3, radiusY: 3, force: 1}];
+  try {
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: point(x)});
+    for (let step = 1; step <= 8; step++) {
+      await touch.send('Input.dispatchTouchEvent', {type: 'touchMove',
+        touchPoints: point(x + (direction === 'right' ? 90 : -90) * step / 8)});
+    }
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  } finally {
+    await touch.detach();
+  }
 }
 
 export const liveLifeMail = {
