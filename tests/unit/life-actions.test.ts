@@ -259,6 +259,23 @@ describe('Life action creation', () => {
     expect(await createDemoTaskApi().getTask(record!.id)).toBeNull();
   });
 
+  it('refuses task creation Undo when the first read already includes a later edit', async () => {
+    history.replaceState(null, '', '/?demo=0');
+    publishAuth({id: 'signed-in-owner'});
+    const id = '57010000-0000-4000-8000-000000000003';
+    mockRpc.mockResolvedValueOnce({data: {status: 'ok', changed: [{id, version: 1}]}, error: null})
+      .mockImplementationOnce(async (_name, {p}) => ({error: null, data: p.expectedVersion === 2
+        ? {status: 'ok', changed: [{id, version: 3}]}
+        : {status: 'conflict', conflict: {currentVersion: 2}}}));
+    query.maybeSingle.mockResolvedValueOnce({data: {id, title: 'Edited elsewhere', version: 2}, error: null});
+
+    const saved = await saveLifeAction('task', lifeActionDraft(deadline, 'UTC'), 'UTC');
+    await expect(saved.undo()).rejects.toThrow('Task version conflict');
+    expect(mockRpc).toHaveBeenLastCalledWith('task_command', {p: expect.objectContaining({
+      operation: 'delete', target: {id}, expectedVersion: 1,
+    })});
+  });
+
   it('preserves a second daylight-saving fold instant and saves calendar details alongside the created block', async () => {
     const fold = {...seminar, activity: {...seminar.activity!, occurred_at: '2026-11-01T06:30:00Z'}};
     const draft = lifeActionDraft(fold, 'America/New_York');

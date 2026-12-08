@@ -1,10 +1,11 @@
 ## OS-L57 — Life and mail actions
 
-Task: OS-L57 · Agent: codex-C-OS-L57-1
+Task: OS-L57 · Agent: codex-C-OS-L57-3
 
 PR #2064 was implemented by `chat-739281#q8mz` on the OS-L50 stack. The
-continuation merged `main` after OS-L50 #2058 landed at `6af24b095c8f` and
-resolved the single conflict by taking the merged OS-L50 note.
+builders merged `main` after OS-L50 #2058 landed at `6af24b095c8f` and
+resolved the single foundation conflict by taking the merged OS-L50 note.
+The continuation integrates the other builder's changes from `f6efdaa4`.
 All new screen behavior is behind OS-L50's default-off `v8Look` flag. The
 existing flag-off Life, Mail, Memory, Web, Progress and weekly paths remain.
 
@@ -30,13 +31,17 @@ YouTube/arXiv result when a provider refresh omits it; legacy visibility stays
 unchanged. Re-observation reuses its identity, and disconnect, source deletion,
 explicit item deletion and TTL purge still clean it up. An early browser clock
 retries the due read until the server acknowledges the wake boundary.
+The first feed read shares the initial wake check. Refreshes read the server's
+wake state before fetching rows, including when the deadline falls between
+those requests. The Life tabs keep the scheduler active on Money and Memory.
 
 Task and Calendar actions open an OS-L50 Sheet prefilled with title, date, time,
 place and a validated HTTP(S) link. Date-only deadlines retain their civil date;
 confirmed seminar instants convert to the owner's zone; unknown times remain
 blank. Calendar adds duration choices and an overlap note. Save creates the
 actual task or calendar block, and Undo removes that exact created record with
-its version guard. Calendar place/link metadata is stored atomically with the
+its creation-version guard. A Task read after creation may already include a
+later edit, which Undo preserves. Calendar place/link metadata is stored atomically with the
 block in the Life relation. Saved calendar details on Life read the current
 Calendar block and its edited place/link, even after the source expires. The
 reader follows Calendar edits, deletion and Undo, and links directly to the
@@ -92,6 +97,9 @@ The triage table itself enforces first-party writes, including inverses from
 the shared journal: Study's service-role Undo and authenticated OAuth Undo
 cannot change a Life decision. Only proved parent cleanup and the trusted
 account-purge transaction bypass that boundary; cleanup creates no new history.
+The existing export catalog makes the two new journal resources available to
+first-party owner exports. Study and OAuth exports exclude Life triage and
+Calendar metadata and retain ordinary Calendar records.
 
 Operation receipts make acknowledgement-loss retries idempotent. Undo checks
 the state/version it created and refuses to overwrite later changes. Account
@@ -124,8 +132,8 @@ retains its unfiltered destinations and offline search identifies its loaded sub
 | Requirement | Evidence |
 | --- | --- |
 | Done/Snooze/Undo and equivalent row actions | `tests/unit/life-actions.test.ts`, `tests/unit/life-v8-ui.test.tsx`, SQL triage/Undo cases in `supabase/tests/life_snooze.sql`, and swipe/menu/long-press cases in `tests/e2e/life-v8-actions.spec.ts` |
-| Snooze hidden until its time, then returned | `life-snooze-clock.test.tsx` verifies browser/server clock skew; `life-actions.test.ts` verifies exact boundaries and Undo; SQL uses actual sync claim/finish for rotation, due return, recurrence and cleanup; phone case advances a picked Snooze without reload |
-| Prefilled task/calendar save with Undo | Deadline, normal Gmail delivery and seminar parser tests; actual Task/Calendar creation; `life-calendar-details.test.ts` checks edited metadata, remount, rescheduling, deletion and Undo; mounted reader regression; phone Sheet/save cases |
+| Snooze hidden until its time, then returned | `life-snooze-clock.test.tsx` covers browser/server clock skew and crossing the deadline during initial and scheduled reads; `life-actions.test.ts` verifies exact boundaries and Undo; SQL uses actual sync claim/finish for rotation, due return, recurrence and cleanup; phone case advances a picked Snooze without reload |
+| Prefilled task/calendar save with Undo | Deadline, normal Gmail delivery and seminar parser tests; actual Task/Calendar creation; `life-actions.test.ts` exercises the live adapter's creation guard with a later edit; `life-calendar-details.test.ts` checks edited metadata, remount, rescheduling, deletion and Undo; mounted reader regression; phone Sheet/save cases |
 | Lost acknowledgement recovery | `life-write-recovery.test.tsx` commits and drops the response, hides the row, remounts Life, retries the same operation ID and undoes exactly once; covers Mail, saved Memory, owner switching, malformed responses and past Snooze replay; browser recovery case |
 | Mail search and delivery classification | `life-actions.test.ts` uses the real Gmail indexer, literal wildcard search and pagination ordering; mounted Mail search case and SQL delivery/bounce/search projections |
 | Goal charts and next-week planning | `life-study-goal.test.tsx` tests differing report/goal windows, pagination, travel time zones, DST pace and tied/zero/missing extrema; mounted weekly 0% and Tuesday-next-week route regression |
@@ -133,7 +141,8 @@ retains its unfiltered destinations and offline search identifies its loaded sub
 | Workspace links and real host disclosure | `tests/unit/v7/workspace-browser-links.test.tsx` mounts the actual shell handler, tests confirmed/cancelled links and fallback behavior; web collection browser case checks the real anchor and canonical host |
 | Immediate Memory actions with Undo | `tests/unit/life-memory-undo.test.tsx` tests Keep/Dismiss, edited content/category, owner-only RPC calls and exact restoration; SQL tests duplicate requests and later-edit conflicts |
 | Saved-memory and collection reference actions | `tests/unit/life-saved-changes.test.ts`, mounted saved-memory/collection cases in `tests/unit/life-v8-ui.test.tsx`, SQL exact restoration and stale-Undo cases, and phone edit/delete/reorder/remove browser cases |
-| Loading, empty, offline, counts, status and dock | UI tests retain cached mail offline and give empty mail one action; browser tests cover Skeleton-to-data, empty and offline; capture matrix checks no horizontal overflow, dock clearance, page errors and production copy |
+| Loading, empty, offline, counts, status and dock | UI tests retain cached mail offline and give empty mail one action; browser tests cover Skeleton-to-data, empty and offline; capture matrix checks horizontal overflow, dock clearance for the last action (including the Progress daily table), page errors and production copy |
+| First-party data boundary | Full-migration `life_snooze.sql` covers owner-only direct reads and writes, Study `mcp_commit` Undo denial, Study `mcp_read` export exclusion, first-party and OAuth keyset/snapshot behavior, and unchanged ordinary Calendar exports |
 | Flag-off behavior | Existing Life unit suites, explicit legacy Mail UI/browser cases, existing workspace-link tests and unchanged legacy render branches |
 
 ## Browser capture matrix
@@ -222,14 +231,21 @@ delayed-success Undo; terminal recovery release; unknown category access;
 review-queue totals and independent windows; and collection search before paging.
 The full-window Undo tests include Keep, Dismiss, edited Keep and early Undo.
 The original builder finished the three implementation rounds and tested the
-last corrections. A fresh post-merge reviewer read the complete scoped diff
+last corrections. The `codex-C-OS-L57-1` post-merge reviewer read the complete scoped diff
 and checked its OS-L50 integration. The reviewer found a browser assertion that
 could run ahead of the confirmation RPC. The test now waits for the confirmed
 Undo control before comparing the intercepted request and retry payloads. The
 Calendar/Undo unit case also waits for the real Calendar adapter and verifies
-the block is absent before saving. No blocking finding remains from the review.
+the block is absent before saving.
+
+The first `codex-C-OS-L57-3` continuation review found three blockers. The
+regressions cover a wake boundary crossed between server reads, Task creation
+Undo after another device's edit, and Life-only resources exposed by Study and
+OAuth exports. All three reproduced before the fixes.
 
 ## Post-merge verification
+
+The previous builder recorded these results before the final continuation fixes.
 
 - The scoped integration run passed 809 tests across 27 files. The Calendar
   and study-goal rerun passed all 33 tests on `8c62dc63`. Progress and Weekly
@@ -250,6 +266,6 @@ the block is absent before saving. No blocking finding remains from the review.
 
 ## Completion
 
-Nothing left to implement for OS-L57. Life opens links through the workspace
-link handler. OS-L48 #2056 owns the `miniBrowser` flag and the mini-browser
-surface. The handler uses its existing fallback on the current base.
+Life opens links through the workspace link handler. OS-L48 #2056 owns the
+`miniBrowser` flag and the mini-browser surface. On the current base the handler
+uses its existing fallback.

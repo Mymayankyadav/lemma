@@ -1,7 +1,7 @@
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {act} from 'react';
 import {createRoot} from 'react-dom/client';
-import {afterEach, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {useLifeMailFeed, useLifeSnoozeWake, visibleLifeRows} from '../../src/features/life/LifeQueries';
 
 const {reads, server} = vi.hoisted(() => ({reads: [] as string[], server: {wake: 0, lag: 500, wakeReadDelay: 0}}));
@@ -25,20 +25,21 @@ vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from: (table: 
   return query;
 }})}));
 
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers({now: new Date('2026-12-08T08:00:00Z')});
+  server.wake = Date.now() + 1_000;
+  server.lag = 500;
+  server.wakeReadDelay = 0;
+});
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   reads.length = 0;
 });
 
-it.each([
-  {name: 'rechecks an unchanged live wake until the server releases the item', wakeReadDelay: 0},
-  {name: 'returns the item when the wake read crosses the server boundary', wakeReadDelay: 600},
-])('$name', async ({wakeReadDelay}) => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.useFakeTimers({now: new Date('2026-12-08T08:00:00Z')});
-  server.wake = Date.now() + 1_000;
-  server.wakeReadDelay = wakeReadDelay;
+async function withMailFeed(check: (host: HTMLElement, cache: QueryClient) => Promise<void>) {
   const cache = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: Infinity}}});
   const host = document.createElement('div');
   document.body.append(host);
@@ -50,6 +51,16 @@ it.each([
   }
   try {
     await act(async () => root.render(<QueryClientProvider client={cache}><Feed/></QueryClientProvider>));
+    await check(host, cache);
+  } finally {
+    await act(async () => root.unmount());
+    cache.clear();
+    host.remove();
+  }
+}
+
+it('rechecks an unchanged live wake timestamp until the server releases the snoozed item', async () => {
+  await withMailFeed(async (host, cache) => {
     await act(async () => vi.advanceTimersByTimeAsync(1_010));
     expect(host.textContent).not.toContain('Returned parcel');
     expect(cache.getQueryData(['life-v8-next-snooze', false])).toBe(new Date(server.wake).toISOString());
@@ -60,9 +71,27 @@ it.each([
     const completed = reads.length;
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(reads).toHaveLength(completed);
-  } finally {
-    await act(async () => root.unmount());
-    cache.clear();
-    host.remove();
-  }
+  });
+});
+
+it('refreshes the feed after the server crosses the deadline during the wake check', async () => {
+  server.wakeReadDelay = 600;
+  await withMailFeed(async (host, cache) => {
+    await act(async () => vi.advanceTimersByTimeAsync(1_010));
+    expect(host.textContent).not.toContain('Returned parcel');
+    await act(async () => vi.advanceTimersByTimeAsync(610));
+    expect(cache.getQueryData(['life-v8-next-snooze', false])).toBeNull();
+    expect(host.textContent).toContain('Returned parcel');
+  });
+});
+
+it('reads the first feed after a deadline crossed during the initial wake check', async () => {
+  server.wake = Date.now();
+  server.wakeReadDelay = 600;
+  await withMailFeed(async (host, cache) => {
+    expect(reads).toEqual(['life_next_snooze_v']);
+    await act(async () => vi.advanceTimersByTimeAsync(620));
+    expect(cache.getQueryData(['life-v8-next-snooze', false])).toBeNull();
+    expect(host.textContent).toContain('Returned parcel');
+  });
 });

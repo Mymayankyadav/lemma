@@ -1,4 +1,4 @@
-import {useQuery} from '@tanstack/react-query';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {authGeneration, authOwner} from '../../../data/authBoundary';
 import {useHome, useSettings} from '../../../data/hooks';
 import {readDailyLife} from '../../../data/life/daily';
@@ -7,6 +7,7 @@ import {demoRowVisible} from '../../../data/life/rowActions';
 import {getMode} from '../../../data/mode';
 import {getStudyApi} from '../../../data/study';
 import {ownerZone} from '../../../lib/format';
+import {waitForLifeSnoozeCheck} from '../LifeQueries';
 import {briefDates, briefRules, type BriefPeriod} from './rules';
 
 async function activity(demo: boolean, start: string, end: string, firstDay: string, endDay: string, triage: boolean): Promise<ActivityItem[]> {
@@ -37,6 +38,7 @@ async function activity(demo: boolean, start: string, end: string, firstDay: str
 }
 
 export function useLifeBrief(period: BriefPeriod, triage = false) {
+  const client = useQueryClient();
   const settings = useSettings();
   const home = useHome();
   const demo = getMode() === 'demo';
@@ -48,9 +50,11 @@ export function useLifeBrief(period: BriefPeriod, triage = false) {
     enabled: demo || settings.isSuccess,
     queryFn: async () => {
       const study = getStudyApi();
+      const readActivity = () => activity(demo, range.start, activityEnd, first, activityEndDay, triage);
       const [entries, blocks, rows, daily] = await Promise.all([
         study.listStudyEntries(studyRange), study.listCalendarBlocks(range),
-        activity(demo, range.start, activityEnd, first, activityEndDay, triage), readDailyLife(demo, studyFirst, studyDays),
+        triage ? waitForLifeSnoozeCheck(client, demo).then(readActivity) : readActivity(),
+        readDailyLife(demo, studyFirst, studyDays),
       ]);
       return {period, zone, entries, blocks, rows,
         daily: demo && period === 'morning' ? daily.map(row => row.day === today ? {...row, screen: null} : row) : daily};

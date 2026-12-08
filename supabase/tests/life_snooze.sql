@@ -253,8 +253,52 @@ select life_test.ok((select public.life_save_calendar(request) = result from lif
 select life_test.ok((select public.life_save_calendar(request||'{"place":"Later room"}')->>'status' = 'conflict'
   from life_triage_test where label = 'calendar'),'a changed Calendar payload cannot reuse a prior save receipt');
 select life_test.denies($q$update public.life_calendar_details set place = 'Other room'$q$);
+select life_test.ok(public.lemma_export_page('life_calendar_details')#>>'{rows,0,place}' = 'Room 327'
+  and public.lemma_export_page('life_row_actions')#>>'{rows,0,action}' = 'snooze',
+  'the first-party owner can export their Life data');
+do $$
+declare snapshot uuid := public.begin_owner_export();
+begin
+  perform life_test.ok(public.owner_export_page(snapshot,'life_calendar_details')#>>'{rows,0,link}' =
+    'https://seminars.lemma.test/reading','first-party backups retain Life metadata');
+  perform public.end_owner_export(snapshot);
+end
+$$;
 select life_test.claim('other');
 select life_test.ok(not exists(select 1 from public.life_calendar_details),'another owner cannot read calendar details');
+select life_test.ok(public.lemma_export_page('life_calendar_details')->'rows' = '[]'::jsonb,
+  'another first-party owner cannot export these details');
+commit;
+
+begin;
+set local role service_role;
+select life_test.denies(format($q$select public.mcp_read(%L,'export','{"table":"life_calendar_details"}')$q$,
+  life_test.id('owner')),'P0001');
+select life_test.denies(format($q$select public.mcp_read(%L,'export','{"table":"life_row_actions"}')$q$,
+  life_test.id('owner')),'P0001');
+select life_test.ok(public.mcp_read(life_test.id('owner'),'export','{"table":"calendar_blocks"}')
+  #>>'{page,rows,0,title}' = 'Algebraic topology seminar','Study export retains ordinary Calendar records');
+select life_test.ok(not (public.mcp_read(life_test.id('owner'),'export','{"cursor":"life_"}')#>'{page,rows}'
+  @> '[{"table_name":"life_calendar_details"}]'::jsonb or
+  public.mcp_read(life_test.id('owner'),'export','{"cursor":"life_"}')#>'{page,rows}'
+  @> '[{"table_name":"life_row_actions"}]'::jsonb),'Study export does not advertise first-party Life data');
+commit;
+
+begin;
+set local role authenticated;
+select life_test.claim('owner',true);
+select life_test.denies($q$select public.lemma_export_page('life_calendar_details')$q$,'P0001');
+select life_test.denies($q$select public.lemma_export_page('life_row_actions')$q$,'P0001');
+do $$
+declare snapshot uuid := public.begin_owner_export();
+begin
+  perform life_test.denies(format('select public.owner_export_page(%L,%L)',snapshot,'life_calendar_details'),'P0001');
+  perform life_test.denies(format('select public.owner_export_page(%L,%L)',snapshot,'life_row_actions'),'P0001');
+  perform life_test.ok(public.owner_export_page(snapshot,'calendar_blocks')#>>'{rows,0,title}' =
+    'Algebraic topology seminar','OAuth backups retain ordinary Calendar records');
+  perform public.end_owner_export(snapshot);
+end
+$$;
 commit;
 
 begin;

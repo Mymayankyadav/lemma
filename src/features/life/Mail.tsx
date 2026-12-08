@@ -16,7 +16,7 @@ import {LifeGate, LifePanel} from './Layout';
 import {LifeActionSheets} from './LifeActionSheets';
 import {useLifeActions, type LifeActions} from './LifeActions';
 import {LifeItemDetail, LifeItemRow} from './LifeItem';
-import {useLifeMailFeed, useLifeMailMessage, useLifeSnoozeWake, visibleLifeRows} from './LifeQueries';
+import {useLifeMailFeed, useLifeMailMessage, visibleLifeRows} from './LifeQueries';
 import {LifeReconnect, LifeSourceStatus} from './LifeSources';
 import {LifeEmpty, LifeStatus, useLifeOffline} from './LifeStates';
 
@@ -192,7 +192,6 @@ function MailV8() {
     next.set('message', id);
     setParams(next, {state: {lifeMailList: true}});
   }
-  useLifeSnoozeWake(demo);
   const information = {label: 'Mail index information', icon: <Info/>, onClick: () => setShowInformation(true)};
   return <>
     {selected ? <MailDetailV8 id={selected} demo={demo} zone={zone} offline={offline} actions={actions}

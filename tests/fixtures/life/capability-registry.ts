@@ -35,13 +35,13 @@ const policies: Record<keyof typeof columns, Policy> = {
   life_row_actions: {
     appPath: 'src/data/life/rowActions.ts: first-party life_triage_command and life_undo_triage; owner reads through Life triage views.',
     mcpPath: 'No direct MCP access. OAuth callers are excluded by first_party_owner.',
-    exportPolicy: 'No separate Life export surface. Changes use the existing owner change journal.',
+    exportPolicy: 'Available only to the first-party owner through the existing portable export. Study and OAuth exports exclude this resource.',
     deletionPolicy: 'Owning account or source mail/activity deletion cascades; explicit commands are reversible through the journal.',
   },
   life_calendar_details: {
     appPath: 'src/data/life/createAction.ts: life_save_calendar stores place/link atomically with the real Calendar block.',
     mcpPath: 'No direct MCP access. Reads and creation require the first-party owner.',
-    exportPolicy: 'No new metadata export flow; the owner-only relation and change journal retain the fields.',
+    exportPolicy: 'Available only to the first-party owner through the existing portable export. Study and OAuth exports retain ordinary Calendar records without this metadata.',
     deletionPolicy: 'Calendar block deletion cascades; its journal Undo restores the same metadata and block.',
   },
   life_memory_proposal_actions: {

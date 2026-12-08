@@ -6,7 +6,7 @@ import {openSearch} from '../../../app/v7/PageHeaders';
 import {getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
 import {LifeGate, LifePanel} from '../Layout';
-import {useLifeReviewQueue, useLifeSnoozeWake} from '../LifeQueries';
+import {useLifeReviewQueue} from '../LifeQueries';
 import {LifeEmpty, LifeStatus, useLifeOffline} from '../LifeStates';
 import {LifeWorkspaceLink} from '../links';
 import {Button} from '../../../ui/v7/components';
@@ -75,7 +75,6 @@ function WebV8() {
   const searched = useCollections(true, term, !offline);
   const {collections, visibleCollections} = offline && !searched.visibleCollections ? destinations : searched;
   const proposals = useLifeReviewQueue(demo);
-  useLifeSnoozeWake(demo);
   const waiting = proposals.data?.collectionCount;
   const [selected, setSelected] = useState<string | null>(null);
   const collection = visibleCollections?.find(row => row.id === selected);

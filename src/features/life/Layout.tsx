@@ -7,7 +7,7 @@ import NotFoundV7 from '../../app/v7/NotFoundV7';
 import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {AppBar, SnackbarProvider, type AppBarAction, type MenuAction} from '../../ui/v8';
-import {useLifeMailFeed, useLifeReviewQueue, visibleLifeRows} from './LifeQueries';
+import {useLifeMailFeed, useLifeReviewQueue, useLifeSnoozeWake, visibleLifeRows} from './LifeQueries';
 import {LifePendingWrites} from './pendingWrites';
 import './web/life.css';
 import './life-v8.css';
@@ -33,6 +33,7 @@ type LifePanelProps = {
 
 function LifePanelV8({page, label, children, counts, onBack, actions, menu}: LifePanelProps) {
   const navigate = useNavigate();
+  useLifeSnoozeWake(getMode() === 'demo');
   const active = tabs.find(tab => tab.id === page)!;
   return <main id="main-content" className="v7-page life-v8-page">
     <AppBar className="life-v8-bar" title={onBack ? active.label : 'Life'} onBack={onBack} actions={actions ?? [

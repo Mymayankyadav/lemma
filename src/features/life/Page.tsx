@@ -15,7 +15,7 @@ import {Banner, Skeleton} from '../../ui/v8';
 import {LifeActionSheets} from './LifeActionSheets';
 import {useLifeActions} from './LifeActions';
 import {LifeItemRow} from './LifeItem';
-import {refreshLifeFeeds, useLifeActivityFeed, useLifeNeedsReview, useLifeReviewQueue, useLifeSnoozeWake, visibleLifeRows} from './LifeQueries';
+import {refreshLifeFeeds, useLifeActivityFeed, useLifeNeedsReview, useLifeReviewQueue, visibleLifeRows} from './LifeQueries';
 import {LifeReconnect, LifeSourceStatus} from './LifeSources';
 import {LifeEmpty, LifeStatus, useLifeOffline} from './LifeStates';
 import {LifeGate, LifePanel} from './Layout';
@@ -117,7 +117,6 @@ function ActivityListV8() {
   const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
   const proposals = useLifeReviewQueue(demo);
   const actions = useLifeActions(demo, zone);
-  useLifeSnoozeWake(demo);
   const touchStart = useRef<{x: number; y: number}>(null);
   const needsConnection = (sources.data ?? []).filter(source => source.status === 'needs_auth' || source.status === 'error');
   const needsReview = proposals.data?.items.filter(row => row.kind !== 'collection') ?? [];
