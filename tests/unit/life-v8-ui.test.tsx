@@ -222,11 +222,17 @@ describe('v8 Life mail actions', () => {
       expect((await api.listCalendarBlocks(range)).some(block => block.title === title)).toBe(false);
     });
     await click(button(sheet, 'Add to calendar'));
-    expect(dialog('Add to calendar')).toBeUndefined();
+    await vi.waitFor(async () => {
+      await settle();
+      expect(dialog('Add to calendar')).toBeUndefined();
+    });
     expect(host.querySelector('.v8-snackbar')?.textContent).toContain('Added to calendar');
     expect((await api.listCalendarBlocks(range)).some(block => block.title === title)).toBe(true);
     await click(button(host, 'Undo'));
-    expect((await api.listCalendarBlocks(range)).some(block => block.title === title)).toBe(false);
+    await vi.waitFor(async () => {
+      await settle();
+      expect((await api.listCalendarBlocks(range)).some(block => block.title === title)).toBe(false);
+    });
     await act(async () => {
       target.focus();
       target.dispatchEvent(new KeyboardEvent('keydown', {key: 'F10', shiftKey: true, bubbles: true, cancelable: true}));

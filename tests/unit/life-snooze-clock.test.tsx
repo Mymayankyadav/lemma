@@ -1,4 +1,4 @@
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {focusManager, QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
@@ -12,7 +12,7 @@ vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from: (table: 
     order: () => query,
     maybeSingle: async () => {
       reads.push(table);
-      if (Date.now() >= server.wake && server.wakeReadDelay) {
+      if (server.wakeReadDelay) {
         await new Promise(resolve => setTimeout(resolve, server.wakeReadDelay));
       }
       return {data: {snoozed_until: pending() ? new Date(server.wake).toISOString() : null}, error: null};
@@ -34,13 +34,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  focusManager.setFocused(undefined);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   reads.length = 0;
 });
 
 async function withMailFeed(check: (host: HTMLElement, cache: QueryClient) => Promise<void>) {
-  const cache = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: Infinity}}});
+  const cache = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: Infinity, staleTime: 30_000}}});
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -75,11 +76,28 @@ it('rechecks an unchanged live wake timestamp until the server releases the snoo
 });
 
 it('refreshes the feed after the server crosses the deadline during the wake check', async () => {
-  server.wakeReadDelay = 600;
   await withMailFeed(async (host, cache) => {
+    server.wakeReadDelay = 600;
     await act(async () => vi.advanceTimersByTimeAsync(1_010));
     expect(host.textContent).not.toContain('Returned parcel');
     await act(async () => vi.advanceTimersByTimeAsync(610));
+    expect(cache.getQueryData(['life-v8-next-snooze', false])).toBeNull();
+    expect(host.textContent).toContain('Returned parcel');
+  });
+});
+
+it('returns a due row when the server crosses the deadline during a focus refetch', async () => {
+  server.wake = Date.now() + 36_000;
+  focusManager.setFocused(false);
+  await withMailFeed(async (host, cache) => {
+    await act(async () => vi.advanceTimersByTimeAsync(31_000));
+    expect(host.textContent).not.toContain('Returned parcel');
+    server.lag = -4_500;
+    server.wakeReadDelay = 600;
+    await act(async () => {
+      focusManager.setFocused(true);
+      await vi.advanceTimersByTimeAsync(620);
+    });
     expect(cache.getQueryData(['life-v8-next-snooze', false])).toBeNull();
     expect(host.textContent).toContain('Returned parcel');
   });

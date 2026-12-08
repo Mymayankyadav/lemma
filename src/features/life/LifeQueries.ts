@@ -17,12 +17,11 @@ const snoozeQuery = (demo: boolean) => ({queryKey: snoozeKey(demo), queryFn: () 
 export async function waitForLifeSnoozeCheck(client: QueryClient, demo: boolean) {
   if (demo) return;
   const query = snoozeQuery(demo);
-  const state = client.getQueryState(query.queryKey);
-  // Share a cold or in-flight wake check. A feed read that starts before the
-  // check could miss a just-due item even when no future wake is scheduled.
-  if (state?.data === undefined || state.fetchStatus === 'fetching') {
-    await client.fetchQuery({...query, staleTime: 0}).catch(() => undefined);
-  }
+  // Use the same freshness as the observer so a stale feed starts or shares
+  // the necessary wake read, even if it refetches first when focus returns.
+  const options = client.getQueryState(query.queryKey)?.fetchStatus === 'fetching'
+    ? {...query, staleTime: 0} : query;
+  await client.fetchQuery(options).catch(() => undefined);
 }
 
 export function useLifeMailFeed(demo: boolean, filter: MailFilter, search = '') {
