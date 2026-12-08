@@ -269,3 +269,17 @@ it('uses the live v7 Search sheet when the kit has no external universal-bar ope
     router.dispose();
   }
 });
+
+it.each(['/kit/','/Kit'])('provides the full v8 kit context on the matched route %s',async(path)=>{
+  history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look');
+  const router=createMemoryRouter([{element:<AppShell/>,children:[{path:'/kit',element:<V8Kit/>}]}],{initialEntries:[path]});
+  try{
+    await act(async()=>root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+    await act(async()=>vi.dynamicImportSettled());
+    expect(document.documentElement.hasAttribute('data-v7')).toBe(true);
+    expect(host.querySelectorAll('section[data-v8-theme]')).toHaveLength(2);
+    await act(async()=>host.querySelector<HTMLButtonElement>('.v8-universal-bar')!.click());
+    await act(async()=>vi.dynamicImportSettled());
+    expect(document.querySelector('dialog.v7-search-dialog[open]')).not.toBeNull();
+  }finally{router.dispose();}
+});

@@ -42,7 +42,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
 }
 
 for (const mode of ['day', 'night'] as const) {
-  test(`OS-L50 rendered control borders and pressed switch text retain contrast: ${mode}`,async({page})=>{
+  test(`OS-L50 rendered control borders and pressed switch text and tracks retain contrast: ${mode}`,async({page})=>{
     await page.setViewportSize({width:1180,height:820});
     await openV8Area(page,'/read',mode);
     const format=page.getByRole('group',{name:'Reading formats'}).getByRole('button').first();
@@ -57,6 +57,15 @@ for (const mode of ['day', 'night'] as const) {
     try{
       const label=await renderedContrast(control.locator('.v8-switch-state'),{backgroundSelector:'.v8-switch',pressed:true});
       expect(label.ratio,JSON.stringify(label)).toBeGreaterThanOrEqual(4.5);
+    }finally{await page.mouse.up();}
+    await expect(control).not.toBeChecked();
+    await control.hover();
+    await page.mouse.down();
+    try{
+      const track=await renderedContrast(control.locator('.v8-switch-track'),{property:'borderTopColor',backgroundSelector:'.v8-switch',pressed:true});
+      expect(track.ratio,JSON.stringify(track)).toBeGreaterThanOrEqual(3);
+      const knob=await renderedContrast(control.locator('.v8-switch-track > span'),{property:'backgroundColor',backgroundSelector:'.v8-switch-track'});
+      expect(knob.ratio,JSON.stringify(knob)).toBeGreaterThanOrEqual(3);
     }finally{await page.mouse.up();}
   });
 
@@ -122,8 +131,9 @@ test('OS-L50 enlarged selected page tab stays inside its scrolling track',async(
   await page.setViewportSize({width:320,height:844});
   await openV8Area(page,'/money/invest/look','day');
   await page.locator('html').evaluate(node=>{node.style.fontSize='200%';});
-  const selected=page.locator('.money-tabs a[aria-current="page"]');
-  await expect(selected).toHaveText('What you own');
+  const selected=page.getByRole('navigation',{name:'Invest',exact:true}).getByRole('link',{name:'What you own',exact:true});
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveAttribute('aria-current','page');
   await expectSelectedTabFits(selected);
 });
 

@@ -5,7 +5,7 @@ import {NOW} from '../v7-scenes';
 export const V8_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,reader,life,money,-captureMenu';
 
 /** Resolve the browser's rendered colours, including the actual pressed overlay. */
-export async function renderedContrast(target:Locator,options:{property?:'color'|'borderTopColor';backgroundSelector?:string;pressed?:boolean}={}){
+export async function renderedContrast(target:Locator,options:{property?:'color'|'borderTopColor'|'backgroundColor';backgroundSelector?:string;pressed?:boolean}={}){
   return target.evaluate((element,{property='color',backgroundSelector,pressed})=>{
     const face=backgroundSelector?element.closest(backgroundSelector):element;
     if(!face)throw new Error('Missing background surface');

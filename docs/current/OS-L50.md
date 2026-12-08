@@ -111,33 +111,45 @@ Generated variables: `--v8-page`, `--v8-card`, `--v8-raised`, `--v8-overlay`, `-
 
 ### Done verification
 
-- Flag unit tests: default off, Beta on and allowed/forbidden overrides.
-- Token table: every retained theme, both modes and high contrast; text at least 4.5:1 and control/focus borders at least 3:1 against page and card.
-- Paper/sky migration and route-ground mapping, immediate Muted background, Reduce effects/high contrast/forced-colour exclusions.
-- Shared-component interaction tests: Sheet focus/Back/Escape/detents, snackbar timeout/pause/singleton, optimistic Undo, row swipe/menu equivalents.
-- Shell isolation, responsive dock and kit interactions.
-- `tests/e2e/v8-foundation.spec.ts`: 390×844 and 1180×820, day/night, kit plus Money/Settings/Life/Reader, axe serious/critical checks, no grid, final-row clearance, 320 px and 200% text, background switch and flag-off DOM isolation.
-- `tests/e2e/v8-golden.spec.ts`: twelve Owner-approval candidates (Today, Focus, Calendar Day, Atlas, review round and Path map, day/night, 390×844). Writes only `docs/v7/golden-candidates/v8/` and attaches each capture to the test report.
+| Done requirement | Implementation and evidence |
+| --- | --- |
+| Flag and unchanged off path | `v8Look` defaults false, is true in `betaDefaults`, and sets the document attribute only while enabled. The 14 flag tests and shell tests verify overrides, unchanged destinations/classes, and absence of v8 attributes/classes with the flag off. Capture helpers pin explicit legacy capture URLs while preserving ordinary no-flags navigation URLs. |
+| Roles, themes and typography | The existing generator emits `v8-tokens.css` from `design-tokens.json`. Twelve contrast-table cases cover all six palettes and high contrast; the 13 existing colour-theme tests also pass. Scoped styles use Instrument Sans for the interface, Newsreader for content/overview titles, and the compact AppBar. Browser checks cover 320 px with 200% text, including actual Reader-format and selected-tab bounds. |
+| Quiet Grounds and migration | The 26 paper/ground cases cover the legacy choices, persistent Muted background, off-path preservation and route mapping. Shell regressions cover cold Pad entry and navigation outside AppShell; consent tests cover its separate entry. Eight share-card tests verify grid-free v8 PNG drawing and the unchanged 60 legacy grid/margin rules when off. Browser cases cover immediate switching, Reduce effects, high contrast and forced colours. |
+| Shared components | Fifteen focused component tests cover Sheet focus/trap/return/Back/Escape/detents and touch capture, Snackbar timeout/pause/singleton/Undo, ListRow swipe/menu equivalence and touch capture, and universal-bar delegation/fallback. The paired Day/Night kit uses the real components; shell tests verify both panels, no forbidden prototype wording and the actual Search fallback. |
+| Dock, rail, page tabs and safe area | The shell tests cover preserved destinations, scroll edges and selected-tab reveal, measured dock hide/return, rail changes and the retained 700 px keyboard breakpoint. The visual rail starts at 900 px. Browser tests measure final-action clearance and enlarged selected labels, including beside a running focus session. The empty `.v8-shell-mini-browser-slot` remains available for OS-L48. |
+| Captures and accessibility | `v8-foundation.spec.ts` provides 32 checks including the required 390×844 / 1180×820, day/night area matrix and axe serious/critical assertions. `v8-golden.spec.ts` provides the twelve 390×844 Owner candidates, writes only `docs/v7/golden-candidates/v8/` and attaches captures to the test report. No approved `docs/v7/golden/` file is changed. |
 
-Browser execution is unavailable in this environment: Playwright Chromium download returns HTTP 403; `/usr/bin/chromium` exists but its target `/usr/lib/chromium/chromium` is missing. The browser suites and capture generation are provided for CI. No approved golden is replaced or claimed as verified from an unavailable run.
+### Tests run
 
-The consent entry loads the same generated styles through URL assets, keeping `flags.ts` usable by the Node build configuration. `tests/unit/v8/consent-config.test.ts` exercises the real Vite configuration and consent bootstrap. `tests/unit/v8/beta-capture.test.ts` verifies that existing capture helpers keep the established flag-off baseline while explicit v8 captures remain enabled.
+- Full non-timing unit run on the integrated implementation: `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=4 --reporter=dot` — **778 files passed; 6,506 tests passed, one existing skipped test**.
+- Final affected run after all self-review fixes — **16 files, 130 tests passed**, including a production build that checks the generated document preloads against the existing gzip budget:
 
-Completed verification:
+```sh
+TZ=UTC LEMMA_PERF=off npx vitest run \
+  tests/unit/flags.test.ts tests/unit/v8 tests/unit/ui/v8-*.test.tsx \
+  tests/unit/v7/v8-paper.test.tsx tests/unit/v7/v8-token-contrast.test.ts \
+  tests/unit/v7/colour-themes.test.ts tests/unit/v7/a-assets.test.tsx \
+  tests/unit/v7/n239-shell-boundaries.test.tsx tests/unit/app/route-lifetime.test.tsx \
+  tests/unit/bootstrap/document-preloads.test.ts --maxWorkers=2
+```
 
-- `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=4 --reporter=dot`: 778 files passed; 6,506 tests passed and one existing skipped test on the integrated implementation head.
-- First-review fixes: 52 tests pass across `tests/unit/v8`, `v8-paper` and `v8-token-contrast`, including the new sibling-Pad/cold-entry and no-flags-navigation regressions.
-- `node scripts/v7/generate-tokens.mjs --check`, `node scripts/ci/lint.mjs`, and `git diff --check` pass.
-- Playwright discovers 44 cases. The foundation suite now also checks primary-action hover contrast, standalone Pad navigation/reload, and actual Reader format-label bounds at 320 px and 200% text.
+- `node scripts/v7/generate-tokens.mjs --check`, `node scripts/ci/lint.mjs` and `git diff --check` — pass.
+- `TZ=UTC npx vite build` — pass. `TZ=UTC npm run postbuild` — PWA artifacts verified and 55 brand assets pass. The final affected run's preload test also builds the final code successfully.
+- `npx playwright test tests/e2e/v8-foundation.spec.ts tests/e2e/v8-golden.spec.ts --list` — **44 tests discovered**.
+- **Unavailable here:** the final complete typecheck / combined `npm run build` is killed during TypeScript checking with exit 137, including an isolated run with a 4 GB Node heap. Initial implementation typechecks passed; the Ready head's full typecheck remains for CI. No dependency, budget or test gate was changed.
+- **Unavailable here:** `v8-foundation.spec.ts`, `v8-golden.spec.ts`, and the existing `v7-golden.spec.ts` / `v7-screens.spec.ts` and related capture suites could not execute. The Playwright Chromium download returns HTTP 403, and `/usr/bin/chromium` targets the missing `/usr/lib/chromium/chromium`. No browser result or candidate image is claimed from these unavailable runs.
 
-The first fresh review reported four blocking findings, fixed with regression tests: primary-hover contrast, document appearance across the sibling Pad route, Reader format reflow, and preservation of ordinary no-flags URLs in the capture helper.
+### Self-review
 
-The second fresh review reported six blocking findings, also fixed with regressions: unusual hash paths reach the router without crashing appearance boot; enlarged selected tab labels wrap within the unobscured track; touch capture transfer keeps row swipes and sheet drags active; tablet keyboard commands retain their 700 px breakpoint independently of the 900 px rail; exported share cards omit graph rules under v8; Reader control borders and pressed switch labels meet the contrast roles. The affected run passed 54 tests in nine files. Added browser cases measure actual selected-label bounds and rendered border/pressed-label contrast.
+Three fresh reviewers, none of whom authored the implementation, were each given the spec, the full diff against the PR base, and REVIEW.md. The builder fixed all reported blockers with regression coverage:
 
-`TZ=UTC npx vite build` passed, and `TZ=UTC npm run postbuild` verified PWA release artifacts and all 55 brand assets. The final combined build could not complete TypeScript checking: the process was killed with exit 137 even when run separately with a 4 GB Node heap. Earlier implementation typechecks passed; the Ready head's complete typecheck must run in CI. No budget, dependency, gate or test was loosened.
+1. **Four findings fixed:** primary-hover contrast, the sibling Pad appearance lifetime, Reader format reflow, and ordinary capture-helper URL preservation.
+2. **Six findings fixed:** unusual hash-path boot safety, enlarged selected tabs, touch capture transfer, tablet keyboard shortcuts, grid-free share cards, and rendered border/pressed-label contrast.
+3. **Three findings fixed:** Kit trailing-slash/case variants receive their providers, the enlarged Invest-tab regression identifies one current link, and the pressed Off switch track/knob uses sufficient contrast.
 
-The third and final fresh review and final affected checks follow on the pushed fixes.
+The third round identified findings on its pinned head; the fixes were tested afterward. The requested three-round cap is reached, so no fourth self-review was run. **No reported blocking finding remains open.** The Ready head proceeds to the ordered review and CI.
 
 ### Remaining verification
 
-No implementation is intentionally deferred. The exact environment gap is browser execution: the 32 foundation checks, 12 golden-candidate captures, and existing v7 golden/capture runs require CI's Chromium. Consequently the twelve candidate images have not been generated locally and still require capture and Owner approval. Approved goldens remain untouched.
+Nothing left to implement. The exact environment gaps are the final full typecheck and the browser suites listed above. The twelve v8 candidate images still need a Chromium capture and Owner approval. Approved goldens remain untouched.
