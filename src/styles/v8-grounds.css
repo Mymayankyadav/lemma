@@ -35,8 +35,10 @@ html[data-v8] .v7-atlas-sky {
 
 html[data-v8] :is(.lemma-tutor, .reader-frame) { background-color: transparent; }
 
-/* Fullscreen study surfaces share the document's Quiet Ground. */
-html[data-v8] :is(.v7-focus, .v7-review, .v7-atlas) { background: transparent; }
+/* Keep the Quiet Ground visible around the controls on study pages. */
+html[data-v8] :is(.v7-focus, .v7-review, .v7-atlas, .v7-cd, .v7-cal[data-calendar-view="week"]) {
+  background: transparent;
+}
 
 /* The fixed artwork uses the large viewport to avoid resizing when mobile browser chrome moves. */
 html[data-v8][data-v8-ground] {

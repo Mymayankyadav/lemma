@@ -3,6 +3,8 @@
 Task: OS-L57 · Agent: chat-739281#q8mz
 
 PR: #2064. Stacked on OS-L50, PR #2058, branch `task/OS-L50-v8-foundation`.
+Integrated through foundation commit `096ea49743ad85cfe26245de7061f8ff813bcd7f`
+using normal merges. Its follow-up changes did not overlap the task's source files.
 All new screen behavior is behind OS-L50's default-off `v8Look` flag. The
 existing flag-off Life, Mail, Memory, Web, Progress and weekly paths remain.
 
@@ -158,15 +160,20 @@ capture suites therefore require CI. No local image comparison is claimed.
 ## Verification record
 
 - Dependency installation passed without adding a package or changing the lockfile.
-- `TZ=UTC npm run typecheck` passed on the integrated first-round fixes.
+- `TZ=UTC npm run typecheck` passed on the final task implementation.
 - `node scripts/ci/lint.mjs` passed (3,299 files); contract generation `--check` passed.
 - `TZ=UTC npm run build` passed, including PWA verification and 55-asset lint.
 - Additive migration parser and `git diff --check` passed.
-- Full initial unit run: 783 files, 781 passed and two failed; 6,588 tests passed,
-  two failed and one skipped. The capability inventory now explicitly covers the
-  new Life tables/column in a scoped fixture with strict missing/stale checks.
-  The unrelated editor audit failure was host-time-zone sensitive; rerunning
-  `TZ=UTC ... tests/unit/audit/editor-data.test.tsx` passed both tests.
+- Final full unit run on `c082020c`, before the last foundation integration:
+  `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2` passed all 787 files,
+  with 6,628 tests passed, one existing conditional JVM compiler test skipped,
+  and zero failures. This supersedes the initial failure and interrupted runs.
+  The capability inventory explicitly covers the new Life tables/column with
+  strict missing/stale checks, and the editor audit passes in UTC.
+- After merging foundation `096ea497`, the focused Life/v8/legacy integration
+  run passed 27 files and 809 tests, with no failures or skips. The production
+  build, PWA verification, 55-asset lint, generated-token check, and kit gate
+  passed again on the merged code. All 59 task-owned changed paths remain in scope.
 - Integrated first-round regression run: 10 files and 121 tests passed, covering
   Snooze, recovery, Calendar, goals, UI, data, Memory, capability inventory and
   the real workspace-link handler. The full selected command is recorded in
@@ -183,9 +190,6 @@ capture suites therefore require CI. No local image comparison is claimed.
 - Third-round focused regression run: six files and 87 tests passed. A subsequent
   interaction run passed three files and 46 tests, including early Undo during
   a delayed success and the separate legacy/v8 review-query contracts.
-- The second full-unit attempt was interrupted by the tool runtime after 17
-  completed files and 321 passing tests; no exit status or full-suite summary
-  survived. A fresh final-code verification run is recorded in the PR.
 - `PGLITE_MODULE=... node tests/mcp/sql/life-snooze.mjs` passed full migration
   replay and all new owner, rotation, Calendar, Memory and Collection assertions.
 - The same runtime with `node tests/mcp/sql/life-today.mjs` passed unchanged
@@ -194,9 +198,8 @@ capture suites therefore require CI. No local image comparison is claimed.
   cannot run because Docker is not installed (`spawnSync docker ENOENT`).
 - Browser execution is unavailable as described above; discovery works. No
   generated image or visual comparison is claimed.
-- Extra `node scripts/v7/check-kit.mjs` reports raw colours in
-  `src/app/v7/shell.css:474–475`, inherited from OS-L50 `c783ca49`.
-  That foundation-owned path is outside this task's scope.
+- `node scripts/v7/check-kit.mjs` passes after foundation integration. The earlier
+  inherited raw-colour failure was resolved by OS-L50's generated-token changes.
 
 ## Self-review
 
@@ -209,8 +212,8 @@ The inherited hash-route boot finding was resolved by merging OS-L50 `3fd7d632`.
 Round 2 used another fresh code-free GPT-6.2 Sol Max reviewer. Its four blocking
 findings were fixed by the builder with regressions: the shared-journal triage
 boundary, touch capture transfer, links damaged by redaction, and Unicode body
-preservation during a title-only memory edit. A third fresh reviewer examines
-the resulting whole diff; this is the final self-review under the three-round cap.
+preservation during a title-only memory edit. A third fresh reviewer examined
+the resulting whole diff as the final self-review under the three-round cap.
 
 Round 3 completed the whole 121-path diff against main on `303905ab`, including
 all 58 task paths and inherited foundation changes. Its six blocking findings
@@ -220,6 +223,9 @@ review-queue totals and independent windows; and collection search before paging
 The full-window Undo tests include Keep, Dismiss, edited Keep and early Undo.
 No reported finding remains open. Stopped at three rounds; these corrections
 were tested and were not sent through a fourth self-review.
+The later foundation token, consent and Quiet Grounds follow-ups were integrated
+without task-source conflicts and verified as recorded above; they remain part
+of the required OS-L50 stack.
 
 ## Completion
 
