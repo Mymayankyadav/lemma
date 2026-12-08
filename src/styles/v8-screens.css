@@ -14,7 +14,7 @@ html[data-v8-screen] :is(label:has(input:is([type="checkbox"], [type="radio"])),
   min-block-size: 48px;
 }
 
-html[data-v8-screen] label:not([class]):has(> input:is([type="checkbox"], [type="radio"])) {
+html[data-v8-screen] :is(label:not([class]):has(> input:is([type="checkbox"], [type="radio"])), .tutor-context-check) {
   display: inline-flex;
   align-items: center;
   gap: 8px;

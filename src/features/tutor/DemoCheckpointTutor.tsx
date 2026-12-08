@@ -279,7 +279,7 @@ function TutorEntry(props:EntryProps & {live:boolean;readOnly:boolean}) {
   const [open,setOpen] = useState(false)
   useEffect(()=>{if(props.handoff)setOpen(true)},[props.handoff])
   if(props.page)return <TutorBody key={String(props.readOnly)} {...props}/>
-  return <section className="v7-learn-card" aria-label={props.live?'Checkpoint tutor':'Manual tutor preview'}>
+  return <section className="v7-learn-card" aria-label={props.live?'Checkpoint tutor':isFlagOn('v8Look')?'Manual tutor':'Manual tutor preview'}>
     <Button onClick={()=>setOpen(true)}>{props.live?'Open checkpoint tutor':'Open manual tutor'}</Button>
     <Sheet title={props.live?'Checkpoint tutor':'Manual tutor'} eyebrow={props.live||isFlagOn('v8Look')?undefined:'Demo preview'} open={open} onClose={()=>setOpen(false)}>
       {open && <TutorBody key={String(props.readOnly)} {...props}/>}

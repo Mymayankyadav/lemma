@@ -258,7 +258,12 @@ html[data-v8] .reader-v8-drop {
 html[data-v8] .reader-v8-drop[data-dragging] { border-color: var(--v8-accent); background: var(--v8-hover); }
 html[data-v8] .reader-v8-pick { border: 0; min-block-size: 56px; }
 html[data-v8] .reader-v8-drop-hint { color: var(--v8-secondary); font-size: .875rem; }
-html[data-v8] .reader-v8-text-link { color: var(--v8-link); }
+html[data-v8] .reader-v8-text-link {
+  color: var(--v8-link);
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 48px;
+}
 html[data-v8] .reader-v8-import-error { color: var(--v7-role-status-danger, var(--v8-ink)); }
 
 html[data-v8] .reader-v8-search-results section { display: grid; gap: 8px; }

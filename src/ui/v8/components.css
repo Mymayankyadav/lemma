@@ -262,7 +262,7 @@
 }
 
 :where(html[data-v8]) .v8-menu-item[data-v8-danger] {
-  color: var(--v7-role-status-danger, var(--v8-ink));
+  color: var(--v7-role-status-danger-menu, var(--v8-ink));
 }
 
 :where(html[data-v8]) .v8-list-row {

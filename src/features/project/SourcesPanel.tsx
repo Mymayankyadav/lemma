@@ -97,7 +97,7 @@ function LegacySourcesPanel({projectId,sources,focusSourceId,onRemoved,v7=false}
   catch(error){notify(error instanceof Error?error.message:'Could not update source',{tone:'danger'})}
  }
  async function erase(source:Source){
-  try{await remove.mutateAsync(source.id);setConfirm(null);notify('Source deleted (undo available in history)',{tone:'success'})}
+  try{await remove.mutateAsync(source.id);setConfirm(null);notify(v8?'Source deleted':'Source deleted (undo available in history)',{tone:'success'})}
   catch(error){notify(error instanceof Error?error.message:'Could not delete source',{tone:'danger'})}
  }
  function editSource(source:Source){
@@ -120,7 +120,7 @@ function LegacySourcesPanel({projectId,sources,focusSourceId,onRemoved,v7=false}
    const action=await removeLibraryBook(source.id,owner);
    if(!current())return;
    const updated=refresh();
-   onRemoved?.();
+   if(manager.current?.isConnected)onRemoved?.();
    if(!action)notify('Source deleted. Undo is available in History.',{tone:'success'});
    else undo({message:'Source deleted',apply:()=>{},revert:async()=>{
     if(!current())return;
