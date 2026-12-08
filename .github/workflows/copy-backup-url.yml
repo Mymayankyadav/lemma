@@ -1,0 +1,47 @@
+name: copy backup database URL (one-off)
+# rules: Mayank, 8 Dec 2026 (P3, D12). lemma-private's weekly encrypted backup needs a database connection, and the
+# database password exists only in this repository's secrets (Mayank works from a phone, with no PC or Termux).
+# This workflow resolves the Supabase session pooler (GitHub runners have no IPv6), checks that the URL connects,
+# and stores it as lemma-private's repository secret SUPABASE_DB_URL. The Owner adds a short-lived token with
+# Secrets read/write on lemma-private only as BACKUP_COPY_TOKEN, dispatches this from main, then deletes the token;
+# Control deletes this file in a later rules: PR. It never checks out code and never prints a secret value.
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: copy-backup-url
+  cancel-in-progress: false
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/main' && github.actor == 'Mymayankyadav'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Store the session-pooler URL as lemma-private's SUPABASE_DB_URL
+        env:
+          GH_TOKEN: ${{ secrets.BACKUP_COPY_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD || secrets.LEMMA_SUPABASE_DB_PASSWORD }}
+          PROJECT_REF: yemqnhnztlbyxmjxidis
+          TARGET: Mymayankyadav/lemma-private
+        run: |
+          set -euo pipefail
+          for v in GH_TOKEN SUPABASE_ACCESS_TOKEN DB_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::$v is empty"; exit 1; fi
+          done
+          pooler=$(curl -fsS --max-time 30 -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            "https://api.supabase.com/v1/projects/$PROJECT_REF/config/database/pooler")
+          host=$(jq -r '[.[] | select((.database_type // "PRIMARY") == "PRIMARY")][0].db_host // empty' <<<"$pooler")
+          user=$(jq -r '[.[] | select((.database_type // "PRIMARY") == "PRIMARY")][0].db_user // empty' <<<"$pooler")
+          [[ $host =~ ^[a-z0-9.-]+\.pooler\.supabase\.com$ ]] || { echo "::error::Unexpected pooler host '$host'"; exit 1; }
+          [[ $user == "postgres.$PROJECT_REF" ]] || { echo "::error::Unexpected pooler user '$user'"; exit 1; }
+          echo "Session pooler: $user@$host:5432"
+          password=$(jq -rn --arg p "$DB_PASSWORD" '$p | @uri')
+          echo "::add-mask::$password"
+          # Port 5432 on the pooler host is Supavisor's session mode, which pg_dump needs.
+          url="postgresql://$user:$password@$host:5432/postgres?sslmode=require"
+          echo "::add-mask::$url"
+          version=$(PGCONNECT_TIMEOUT=20 psql "$url" -XAtc 'show server_version')
+          echo "Connected through the session pooler; server version $version"
+          printf '%s' "$url" | gh secret set SUPABASE_DB_URL --repo "$TARGET"
+          gh secret list --repo "$TARGET"
