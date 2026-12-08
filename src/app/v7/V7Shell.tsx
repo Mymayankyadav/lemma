@@ -50,6 +50,7 @@ import CaptureMenu from './CaptureMenu';
 import {captureMenuItems,captureMenuRoute,captureMenuTitle,type CaptureMenuChoice} from './captureMenuModel';
 import type {CaptureKind} from './captureModel';
 import {useOsNavigation} from './osNavPreference';
+import {useLemmaBarShortcut} from '../routes';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
@@ -402,6 +403,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   };
   window.addEventListener('v7:search',open);return()=>window.removeEventListener('v7:search',open);
  },[key,location.pathname,navigationScope]);
+ useLemmaBarShortcut();
  function searchOpener(){
   const opener=searching?.opener;
   if(opener?.isConnected&&opener!==document.body&&opener.getClientRects().length>0)return opener;

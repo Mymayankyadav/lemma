@@ -16,6 +16,7 @@ import {resolveSearchIntent,startSearch,webSearchUrl} from './engine';
 import {groupSearchRows} from './ranking';
 import {canRememberSearchRow,readSearchHistory,rememberSearchRow,togglePinnedSearchRow} from './history';
 import {runSearchCommand} from './commands';
+import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowserSearchSettings,openBrowserSearchSettings} from './browserProviders';
 import type {SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
 import './lemma-bar.css';
 
@@ -46,11 +47,11 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const money=useMoneySnapshot(moneyEnabled&&!locked);
  const hidden=(money.data?.settings.blurAmounts??true)&&!revealed;
  const waitingForMoney=moneyEnabled&&!locked&&money.isPending;
- const browser=false,suggestions=false;
+ const browser=hasBrowserSearch(),suggestions=hasBrowserSuggestions(),searchSettings=hasBrowserSearchSettings();
  const invest=isFlagOn('moneyInvest'),supplies=isFlagOn('moneySupplies'),chat=isFlagOn('moneyChat');
  const options=useMemo<SearchOptions>(()=>({scope,session,
   money:{enabled:moneyEnabled,locked,snapshot:moneyEnabled&&!locked?money.data:undefined,hidden,invest,supplies,chat},
-  providers:[],webFirst:browser||suggestions,deferExternal:Boolean(waitingForMoney),privateMoneyHint:privateQueries.current.has(query.trim()),
+  providers:browserSearchProviders,webFirst:browser||suggestions,deferExternal:Boolean(waitingForMoney),privateMoneyHint:privateQueries.current.has(query.trim()),
  }),[scope,session,moneyEnabled,locked,money.data,hidden,invest,supplies,chat,browser,suggestions,waitingForMoney,query]);
  const intent=useMemo(()=>resolveSearchIntent(query,options),[query,options]);
  const intrinsicPrivate=useMemo(()=>resolveSearchIntent(intent.query,{...options,scope:'all',privateMoneyHint:false}).privateMoney,[intent.query,options]);
@@ -216,6 +217,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
    </button>}
   </div>
   <footer className="lemma-bar-footer"><p>Try: <code>/timer 25</code> · spent on travel this month · <code>@tabs</code></p>
+   {searchSettings&&<button type="button" onClick={()=>{void openBrowserSearchSettings();}}>Search settings</button>}
   </footer>
   <span className="v7-sr-only" role="status" aria-live="polite">{list.length} {list.length===1?'result':'results'}</span>
  </section>;

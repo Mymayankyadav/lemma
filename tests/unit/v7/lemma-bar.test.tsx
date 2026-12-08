@@ -50,6 +50,24 @@ describe('OS-L44 mounted Lemma bar',()=>{
   expect(options().filter(row=>row.dataset.group==='Lemma')).toHaveLength(6);
   expect(options().at(-1)?.dataset.group).toBe('Ask');
  });
+ it('preserves selected and visible results as a slow phone suggestion arrives',async()=>{
+  vi.useFakeTimers();
+  let finish!:(rows:SearchRow[])=>void;
+  f.rpc.mockResolvedValue([doc(1)]);f.phone.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+  await render('orchid');
+  await act(async()=>vi.advanceTimersByTimeAsync(50));
+  const before=options().filter(row=>row.dataset.group!=='Ask').map(row=>row.textContent);
+  const chosen=options().find(row=>row.dataset.group==='Lemma')!;
+  const index=options().indexOf(chosen);
+  for(let n=0;n<index;n++)await act(async()=>field().dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true})));
+  const selected=field().getAttribute('aria-activedescendant');
+  await act(async()=>finish([{id:'web:late',title:'orchid care',group:'Web',score:1,action:{type:'web',query:'orchid care'},remember:false}]));
+  const after=options().filter(row=>row.dataset.group!=='Ask').map(row=>row.textContent);
+  expect(after.slice(0,before.length)).toEqual(before);expect(after.at(-1)).toContain('orchid care');
+  expect(options().at(-1)?.dataset.group).toBe('Ask');
+  expect(field().getAttribute('aria-activedescendant')).toBe(selected);
+  expect(chosen.getAttribute('aria-selected')).toBe('true');
+ });
  it('offers true idle guidance, pins locally with a long press, and clears recents, pins and counts',async()=>{
   vi.useFakeTimers();f.rpc.mockResolvedValue([doc(1)]);
   await render('orchid');

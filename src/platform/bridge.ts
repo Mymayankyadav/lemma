@@ -12,6 +12,24 @@ export type NativeBrowserSessionsResult =
   | {readonly ok: true; readonly sessions: readonly NativeBrowserSession[]}
   | {readonly ok: false; readonly error: string};
 
+export const BROWSER_SEARCH_LOCAL_LIMIT = 50;
+export const BROWSER_SEARCH_QUERY_LIMIT = 512;
+
+export type NativeBrowserMatch = {
+  readonly kind: 'tab' | 'bookmark' | 'history';
+  readonly url: string;
+  readonly title: string;
+};
+
+type NativeBrowserFailure = {readonly ok: false; readonly error: string};
+export type NativeBrowserAcknowledgement = {readonly ok: true} | NativeBrowserFailure;
+export type NativeBrowserSearchResult =
+  | {readonly ok: true; readonly results: readonly NativeBrowserMatch[]}
+  | NativeBrowserFailure;
+export type NativeBrowserSuggestResult =
+  | {readonly ok: true; readonly suggestions: readonly string[]}
+  | NativeBrowserFailure;
+
 export type NativeRuleChange = {target: string; actionClass: RuleAction; decision: RuleDecision; scope: 'all' | 'session'};
 export type NativeRulesGetResult = {
   ok: true;
@@ -177,9 +195,11 @@ export interface LemmaNativePlugin {
 
 /** Android's separate LemmaLife plugin. */
 export interface LemmaLifePlugin {
-  browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<
-    {readonly ok: true} | {readonly ok: false; readonly error: string}
-  >;
+  browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<NativeBrowserAcknowledgement>;
+  browserOpenTab(options: {readonly url: string; readonly background?: boolean}): Promise<NativeBrowserAcknowledgement>;
+  browserSearchLocal(options: {readonly q: string; readonly limit: number}): Promise<NativeBrowserSearchResult>;
+  browserSuggest(options: {readonly q: string}): Promise<NativeBrowserSuggestResult>;
+  browserSettingsOpen(): Promise<NativeBrowserAcknowledgement>;
   browserSessions(): Promise<NativeBrowserSessionsResult>;
   setSecureWindow(options: {enabled: boolean}): Promise<{ok: boolean}>;
   confirmAppLock(): Promise<{authenticated: boolean}>;
