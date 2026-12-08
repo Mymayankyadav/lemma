@@ -907,6 +907,103 @@ export type RecipeInputType = "text" | "integer" | "boolean"
 
 export type RecipeReadStep = OpenRecipePage | ReadRecipeField
 
+export interface ResearchDeepBudget {
+  readonly pages: 80
+  readonly minutes: 45
+}
+
+export interface ResearchDeepRun {
+  readonly run_id: WireUuid
+  readonly question: string
+  readonly sub_questions: ReadonlyArray<string>
+  readonly depth: "deep"
+  readonly budget: ResearchDeepBudget
+  readonly prefer: ReadonlyArray<string>
+  readonly avoid: ReadonlyArray<string>
+  readonly visible: boolean
+  readonly state: ResearchState
+  readonly sources: ReadonlyArray<ResearchSource>
+  readonly report?: ResearchReport
+}
+
+export interface ResearchQuarantinedSource {
+  readonly url: string
+  readonly title: string
+  readonly used_for: string
+  readonly status: "quarantined"
+  readonly quotes: ReadonlyArray<ResearchQuote>
+}
+
+export interface ResearchQuickBudget {
+  readonly pages: 10
+  readonly minutes: 5
+}
+
+export interface ResearchQuickRun {
+  readonly run_id: WireUuid
+  readonly question: string
+  readonly sub_questions: ReadonlyArray<string>
+  readonly depth: "quick"
+  readonly budget: ResearchQuickBudget
+  readonly prefer: ReadonlyArray<string>
+  readonly avoid: ReadonlyArray<string>
+  readonly visible: boolean
+  readonly state: ResearchState
+  readonly sources: ReadonlyArray<ResearchSource>
+  readonly report?: ResearchReport
+}
+
+export interface ResearchQuote {
+  readonly text: string
+  readonly fragment: string
+}
+
+export interface ResearchReadSource {
+  readonly url: string
+  readonly title: string
+  readonly used_for: string
+  readonly status: "read"
+  readonly quotes: ReadonlyArray<ResearchQuote>
+}
+
+export interface ResearchReport {
+  readonly reader_ref: WireUuid
+  readonly format: "markdown"
+}
+
+export type ResearchRun = ResearchQuickRun | ResearchStandardRun | ResearchDeepRun
+
+export interface ResearchSkippedSource {
+  readonly url: string
+  readonly title: string
+  readonly used_for: string
+  readonly status: "skipped"
+  readonly quotes: ReadonlyArray<ResearchQuote>
+}
+
+export type ResearchSource = ResearchReadSource | ResearchSkippedSource | ResearchQuarantinedSource
+
+export interface ResearchStandardBudget {
+  readonly pages: 30
+  readonly minutes: 15
+}
+
+export interface ResearchStandardRun {
+  readonly run_id: WireUuid
+  readonly question: string
+  readonly sub_questions: ReadonlyArray<string>
+  readonly depth: "standard"
+  readonly budget: ResearchStandardBudget
+  readonly prefer: ReadonlyArray<string>
+  readonly avoid: ReadonlyArray<string>
+  readonly visible: boolean
+  readonly state: ResearchState
+  readonly sources: ReadonlyArray<ResearchSource>
+  readonly report?: ResearchReport
+}
+
+export type ResearchState = "planned" | "running" | "paused" | "stopped" | "done" | "failed"
+
 export type ScopedActionClass = "navigate" | "read" | "download" | "field.edit" | "form.submit" | "upload" | "account.sign_in"
 
 export type ScopedSiteDecision = "blocked" | "ask-every-time" | "session-only" | "allow"

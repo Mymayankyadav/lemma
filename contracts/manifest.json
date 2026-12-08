@@ -110,6 +110,10 @@
         {
           "schema": "v2/browser-step-result.schema.json",
           "fixtures": "v2/browser-step-result.fixtures.json"
+        },
+        {
+          "schema": "v2/research-run.schema.json",
+          "fixtures": "v2/research-run.fixtures.json"
         }
       ]
     }
