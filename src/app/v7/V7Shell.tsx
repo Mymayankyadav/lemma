@@ -393,6 +393,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  useLayoutEffect(()=>{searchBack.current.clear();setSearching(null);},[navigationScope]);
  useLayoutEffect(()=>setNewBrowserTab(null),[location.key,navigationScope]);
  const wide=useMinWidth(v8?900:700);
+ const keyboardWide=useMinWidth(700);
  const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide||v8||osNavigation==='B',!immersive,Boolean(entry),capture,osNavigation);
  const browserOpening=useRef(false),currentRoute=useRef(location.key);
  currentRoute.current=location.key;
@@ -531,7 +532,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
     if(event.isComposing||event.defaultPrevented||hasOpenLayer())return;
     event.preventDefault();window.dispatchEvent(new Event('v7:capture'));return;
    }
-   if(!wide)return;
+   if(!keyboardWide)return;
    if(event.ctrlKey||event.metaKey||event.altKey)return;
    if(event.key==='?'){event.preventDefault();setShortcuts(true);}
    else if(!immersive&&/^[1-6]$/.test(event.key)&&destinations[Number(event.key)-1]){
@@ -545,7 +546,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    else if(!immersive&&event.key.toLowerCase()==='f'){event.preventDefault();navigate(entry?'/focus':'/?quick=1');}
   };
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
- },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations,v8,openUniversalBar,v8Navigation,nativeBrowser,lastBrowserTab]);
+ },[keyboardWide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations,v8,openUniversalBar,v8Navigation,nativeBrowser,lastBrowserTab]);
  function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest('[data-v7-search-opener]'))searchSource.warm();}
  const tabs=<nav ref={tabbar} aria-label="Main navigation" className={v8?'v7-tabbar v8-shell-nav':'v7-tabbar'}
   data-os-navigation={osNavigation??undefined} data-labels={v8||osNavigation==='B'?undefined:labelsFit?'all':'selected'}
@@ -553,7 +554,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   {!v8&&active>=0&&<span className="v7-tab-pill" aria-hidden="true"/>}
   {destinations.map(({to,label,Icon},index)=>{
    const tab:DockTabProps={to,label,Icon,v8,active:index===active,named:Boolean(osNavigation),
-    hint:screens?String(index+1):undefined,keyShortcut:screens&&wide?String(index+1):undefined,
+    hint:screens?String(index+1):undefined,keyShortcut:screens&&keyboardWide?String(index+1):undefined,
     due:label==='Review'||label==='Study'?due:0};
    if(v8Navigation&&label==='More')return <MoreDockTab key={label} {...tab}/>;
    if(nativeBrowser&&label==='Browser')return <NativeBrowserDockTab key={label} tab={tab}
