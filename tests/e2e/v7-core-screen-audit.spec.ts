@@ -17,8 +17,7 @@ for(const [name,device] of Object.entries(DEVICES))test('Today has one clear pri
   const page=await context.newPage();
   await applyInsets(context,page,name);
   await page.clock.setFixedTime(NOW);
-  // Measure the original v7 first-view geometry.
-  await page.goto(route('/','-v8Look'));
+  await page.goto(route('/',''));
   const hero=page.getByRole('region',{name:'Your next step'});
   await expect(hero.getByRole('heading',{name:/^Review \d+ cards$/})).toBeVisible();
   await expect(hero.locator('.v7-primary')).toBeVisible();
