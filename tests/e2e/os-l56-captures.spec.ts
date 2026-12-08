@@ -2,6 +2,10 @@ import {expect, test, type Page} from '@playwright/test';
 import {oauthCaptureFixture, openSettingsV8, OS_L56_CAPTURE_DEVICE, settingsOwnerFixture} from './helpers/os-l56';
 
 test.use({deviceScaleFactor: 1, serviceWorkers: 'block'});
+test.beforeEach(async ({page}) => {
+  // Capture the screen with offline installation unavailable, without attempting a blocked registration.
+  await page.addInitScript(() => {Reflect.deleteProperty(Navigator.prototype, 'serviceWorker');});
+});
 
 type Screen = {
   name: string; reference: string; route: string; live?: boolean; tutor?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
@@ -128,6 +132,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
           await openSettingsV8(page, screen.route, mode, screen.live);
           await screen.prepare?.(page);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+          await expect(page.getByText('Offline app setup failed.', {exact: false})).toHaveCount(0);
           const path = testInfo.outputPath(`${screen.name}-${viewport.width}-${mode}.png`);
           await page.screenshot({path, fullPage: true, animations: 'disabled'});
           await testInfo.attach('screen', {path, contentType: 'image/png'});
