@@ -100,13 +100,14 @@ function dateAnswer(text: string, today: string): SearchAnswer | null {
     const from = between ? readCivilDay(between[2], today) : past ? readCivilDay(difference![2], today, 'past') : today;
     const to = between ? (from && readCivilDay(between[3], from)) : past ? today : readCivilDay(difference![2], today);
     if (!from || !to) return null;
-    const days = Math.abs(civilInstant(to) - civilInstant(from)) / DAY_MS;
+    const distance = (civilInstant(to) - civilInstant(from)) / DAY_MS;
+    const days = between ? Math.abs(distance) : distance;
     const weeks = /^(?:how many )?weeks/i.test(text);
     const value = weeks ? days / 7 : days;
     const unit = weeks ? 'week' : 'day';
-    const date = between || past ? undefined : to;
-    return { title: `${resultNumber(value, conversionNumber)} ${unit}${value === 1 ? '' : 's'}`,
-      subtitle: date ? formatCivilDay(date) : between ? `${formatCivilDay(from)} to ${formatCivilDay(to)}` : formatCivilDay(from), date };
+    const date = between || past || days < 0 ? undefined : to;
+    return { title: `${resultNumber(value, conversionNumber)} ${unit}${Math.abs(value) === 1 ? '' : 's'}`,
+      subtitle: between ? `${formatCivilDay(from)} to ${formatCivilDay(to)}` : formatCivilDay(past ? from : to), date };
   }
   const offset = /^(\d{1,5})\s+(days?|weeks?)\s+(after|from|before)\s+(.+)$/i.exec(text);
   const namedDay = /^(?:what (?:day|date) is|day of the week for)\s+(.+)$/i.exec(text);

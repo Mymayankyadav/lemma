@@ -19,14 +19,17 @@ export function webSearchUrl(query: string): string {
 
 function classify(raw: string, options: SearchOptions) {
   const intent = parseSearchIntent(raw, options.scope, options.now);
-  if (intent.kind === 'empty' || intent.kind === 'command' || intent.kind === 'math' || intent.kind === 'url') {
+  if (intent.kind === 'empty' || intent.kind === 'command' || intent.kind === 'url') {
     return { intent: options.privateMoneyHint ? { ...intent, privateMoney: true } : intent, moneyRows: [] };
   }
   const started = performance.now();
-  const money = moneyProvider(intent.query, options.money, intent.privateMoney || !!options.privateMoneyHint);
+  // Unary signed amounts also parse as maths. Check the local ledger before
+  // exposing their numeric answer or offering an external action.
+  const money = moneyProvider(intent.query, options.money, intent.kind === 'math' ? false : intent.privateMoney || !!options.privateMoneyHint);
+  if (intent.kind === 'math' && !money.privateMatch && !options.privateMoneyHint) return { intent, moneyRows: [] };
   const privateMoney = intent.privateMoney || money.privateMatch || !!options.privateMoneyHint;
   const moneyRows = performance.now() - started <= MONEY_BUDGET_MS ? money.rows : [];
-  return { intent: { ...intent, privateMoney, kind: privateMoney ? 'money' as const : intent.kind },
+  return { intent: { ...intent, privateMoney, answer: privateMoney ? undefined : intent.answer, kind: privateMoney ? 'money' as const : intent.kind },
     moneyRows: intent.scope === 'all' || intent.scope === 'money' ? moneyRows : [] };
 }
 

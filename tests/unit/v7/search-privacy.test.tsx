@@ -15,7 +15,7 @@ vi.mock('../../../src/data',()=>({getApi:()=>({getProject:async()=>null,searchCa
 vi.mock('../../../src/data/tasks',()=>({getTaskApi:()=>({listTasks:async()=>({items:[]})})}));
 vi.mock('../../../src/data/StudyUiRelease',()=>({useStudyUi:()=>false}));
 vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='v7Room'?f.room:name==='universalSearch'?f.universal:name.startsWith('money')?f.money:false}));
-vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({data:f.snapshot,isPending:f.pending})}));
+vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({data:f.snapshot,isPending:f.pending,refetch:vi.fn()})}));
 vi.mock('../../../src/features/money/appLock',()=>({useMoneyLocked:()=>f.locked}));
 vi.mock('../../../src/features/money/amountReveal',()=>({useAmountsRevealed:()=>false}));
 vi.mock('../../../src/data/search/searchEverything',()=>({searchEverything:f.rpc}));
@@ -67,12 +67,37 @@ describe('OS-L44 S-14 private Money search',()=>{
   expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();expect(opened).not.toHaveBeenCalled();
   expect(host.querySelectorAll('[role="option"]')).toHaveLength(0);
  });
+ it.each(['250','-250','−250','+250'])('keeps the matching ledger amount %s private before considering calculator actions',async query=>{
+  f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();
+  const entry=f.snapshot.entries.find(row=>row.kind==='expense')!;
+  entry.amountMinor=-25000;entry.merchantText='Private amount fixture';
+  const opened=vi.spyOn(window,'open').mockReturnValue(null);
+  await render(query);
+  const field=host.querySelector('input')!;
+  expect(host.querySelector('[role="option"][data-group="Answers"]')).toBeNull();
+  expect(host.querySelector('[role="option"][data-group="Web"]')).toBeNull();
+  expect(host.querySelector('[role="option"][data-group="Ask"]')).toBeNull();
+  await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();expect(opened).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="listbox"]')?.textContent).not.toContain('250');
+ });
  it('waits for the local snapshot before classifying a bare payee',async()=>{
   f.universal=true;f.money=true;f.pending=true;
   await render('Chai');expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();
   f.snapshot=buildMoneyPersona();f.pending=false;
   await render('Chai');
   expect(host.textContent).toContain('Chai');expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();
+ });
+ it.each(['locked','unavailable'] as const)('does not send an unclassified merchant query when Money starts %s',async state=>{
+  f.universal=true;f.money=true;f.locked=state==='locked';f.snapshot=undefined;f.pending=false;
+  const opened=vi.spyOn(window,'open').mockReturnValue(null);
+  await render('Chai');
+  const field=host.querySelector('input')!;
+  await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();expect(opened).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="option"][data-group="Web"]')).toBeNull();
+  expect(host.querySelector('[role="option"][data-group="Ask"]')).toBeNull();
+  expect(host.textContent).toContain(state==='locked'?'Unlock Money':'Money could not be loaded');
  });
  it('keeps maths available in Money scope and clearing the chip enables ordinary search',async()=>{
   f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();

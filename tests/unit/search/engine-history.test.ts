@@ -152,6 +152,20 @@ describe('Lemma bar provider engine', () => {
     expect(queries[3].last().map(item => item.title)).toContain('Unique payee');
     expect(resolveSearchIntent('Unique payee', options({ money: { enabled: true, locked: false, snapshot } })).privateMoney).toBe(true);
   });
+  it.each([false, true])('reserves signed matching ledger amounts before maths when hidden=%s', async hidden => {
+    const data = await createDemoMoneyApi().snapshot();
+    const snapshot = {...data, entries: [{...data.entries[0], kind: 'expense' as const, amountMinor: -25000}]};
+    const search = vi.fn(() => []);
+    const access = options({providers: [{id: 'native', budgetMs: 50, search}], money: {enabled: true, locked: false, snapshot, hidden}});
+    for (const input of ['250', '-250', '−250', '+250']) {
+      const found = collect(input, access);
+      expect(resolveSearchIntent(input, access)).toMatchObject({kind: 'money', privateMoney: true});
+      expect(found.last().every(row => !['Answers', 'Web', 'Ask'].includes(row.group))).toBe(true);
+    }
+    await Promise.resolve();
+    expect(search).not.toHaveBeenCalled();expect(mock.searchEverything).not.toHaveBeenCalled();
+    expect(collect('250 + 1', access).last()[0]).toMatchObject({group: 'Answers', title: '251'});
+  });
 });
 
 describe('device-local history', () => {

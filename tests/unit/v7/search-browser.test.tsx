@@ -57,6 +57,16 @@ afterEach(async()=>{
 });
 
 describe('OS-L44 · flagged Lemma bar browser actions',()=>{
+ it.each(['money.com','budget.com','https://en.wikipedia.org/wiki/$'])('opens the valid address %s with Go even when it contains financial words',async query=>{
+  window.history.replaceState(null,'','?flags=universalSearch,browserLinks');
+  const url=new URL(query.startsWith('https:')?query:'https://'+query);
+  await render(query);
+  expect(options()[0].textContent).toContain('Go to '+url.host);
+  expect(field().getAttribute('enterkeyhint')).toBe('go');
+  await press('Enter');
+  expect(bridge.open).toHaveBeenCalledExactlyOnceWith(url.href);
+  expect(universal.rpc).toHaveBeenCalledWith(url.hostname,expect.anything());
+ });
  it('keeps the URL intent first, uses Go, and supports Alt+Enter through the normal browser',async()=>{
   window.history.replaceState(null,'','?flags=universalSearch,browserLinks');
   await render('arxiv.org');

@@ -126,6 +126,7 @@ interface MoneyMatches { rows: SearchRow[]; privateMatch: boolean }
 /** Match and answer entirely from the already acquired snapshot. */
 export function moneyProvider(query: string, access: MoneySearchAccess | undefined, privateMoney: boolean): MoneyMatches {
   if (!access?.enabled || access.locked || !query) return { rows: [], privateMatch: false };
+  if (/^\+\d[\d,.]*$/.test(query.trim())) query = query.trim().slice(1);
   const snapshot = access.snapshot;
   const hidden = access.hidden ?? snapshot?.settings.blurAmounts ?? true;
   const options = { invest: !!access.invest, supplies: !!access.supplies, chat: !!access.chat };
@@ -145,10 +146,11 @@ export function moneyProvider(query: string, access: MoneySearchAccess | undefin
     const match = matchTitle(item, query);
     return match ? [match] : [];
   });
-  const queriedAmount = hidden && /^-?\d[\d,.]*$/.test(query) ? parseRupees(query) : null;
-  const matchesHiddenAmount = queriedAmount !== null && snapshot?.entries.some(entry =>
+  const numericQuery = query.trim().replace(/^−/, '-');
+  const queriedAmount = /^[+-]?\d[\d,.]*$/.test(numericQuery) ? parseRupees(numericQuery) : null;
+  const matchesAmount = queriedAmount !== null && snapshot?.entries.some(entry =>
     entry.kind !== 'opening' && Math.abs(entry.amountMinor) === Math.abs(queriedAmount));
-  const privateMatch = matches.some(item => item.id.split(':').length > 2) || !!matchesHiddenAmount;
+  const privateMatch = matches.some(item => item.id.split(':').length > 2) || !!matchesAmount;
   const localRows = matches.map(item => moneyRow(item.id.slice('money:'.length), item.title, item.to, {
     subtitle: item.parent, score: fold(item.title) === fold(query) ? .86 : .65,
   }));

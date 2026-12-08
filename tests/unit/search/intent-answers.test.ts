@@ -12,6 +12,12 @@ describe('Lemma bar intent', () => {
     expect(parseSearchIntent('javascript:alert(1)').kind).toBe('text');
     expect(parseSearchIntent('https:///bad').kind).toBe('text');
   });
+  it('keeps complete financial hostnames and currency paths as address intents outside Money scope', () => {
+    for (const query of ['money.com', 'budget.com', 'https://en.wikipedia.org/wiki/$', 'https://example.test/₹']) {
+      expect(parseSearchIntent(query), query).toMatchObject({ kind: 'url', privateMoney: false });
+      expect(parseSearchIntent(query, 'money').privateMoney, query).toBe(true);
+    }
+  });
   it('resolves scopes and commands while retaining the actual query', () => {
     expect(parseSearchIntent('@tabs physics')).toMatchObject({ query: 'physics', kind: 'text', scope: 'tabs', prefix: 'tabs' });
     expect(parseSearchIntent('@LEMMA    ')).toMatchObject({ query: '', kind: 'empty', scope: 'lemma' });
@@ -61,5 +67,11 @@ describe('deterministic Answers', () => {
     expect(parseSearchAnswer('weeks since 2026-11-24', dec8)?.title).toBe('2 weeks');
     expect(parseSearchAnswer('3 days after 2026-12-31', dec8)).toMatchObject({ date: '2027-01-03' });
     expect(parseSearchAnswer('days until 31 February', dec8)).toBeNull();
+  });
+  it('preserves direction for explicit past deadlines and future since dates', () => {
+    expect(parseSearchAnswer('days until 2026-12-01', dec8)).toEqual({title: '-7 days', subtitle: 'Tue, 1 Dec 2026', date: undefined});
+    expect(parseSearchAnswer('weeks until 2026-12-01', dec8)).toMatchObject({title: '-1 week', date: undefined});
+    expect(parseSearchAnswer('days since tomorrow', dec8)).toEqual({title: '-1 day', subtitle: 'Wed, 9 Dec 2026', date: undefined});
+    expect(parseSearchAnswer('days until today', dec8)).toMatchObject({title: '0 days', date: '2026-12-08'});
   });
 });
