@@ -51,6 +51,9 @@ html[data-v8] .v8-kit-group > :is(.v8-app-bar, .v8-list-row, .v8-skeleton, .v8-p
   justify-self: stretch;
   max-inline-size: 100%;
 }
+html[data-v8] .v8-kit .v8-app-bar { flex-wrap: wrap; }
+html[data-v8] .v8-kit .v8-app-bar-heading { min-inline-size: min(5em, calc(100% - 60px)); }
+html[data-v8] .v8-kit .v8-app-bar-actions { margin-inline-start: auto; }
 html[data-v8] .v8-kit-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 @media (min-width: 760px) {

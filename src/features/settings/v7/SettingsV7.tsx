@@ -22,7 +22,7 @@ import {setSurfaceBeta,useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/s
 import {DetailHeader,HubHeader,openSearch} from '../../../app/v7/PageHeaders';
 import {useDetailBack} from '../../../app/v7/useDetailBack';
 import {chooseForSession,chosenColours,effectiveColours} from '../../../app/v7/subjectColours';
-import {Button,Field,Sheet,Skeleton,Switch} from '../../../ui/v7/components';
+import {Button,Field,Sheet,Skeleton,Switch as LegacySwitch} from '../../../ui/v7/components';
 import {AppBar} from '../../../ui/v8/AppBar';
 import {Switch as V8Switch} from '../../../ui/v8/Controls';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
@@ -111,7 +111,7 @@ function MutedBackgroundChoice(){
 
 function Appearance({settings}:{settings:Settings}){
  const update=useUpdateSettings(),notify=useToast();
- const v8=isFlagOn('v8Look'),AppearanceSwitch=v8?V8Switch:Switch;
+ const v8=isFlagOn('v8Look'),Switch=v8?V8Switch:LegacySwitch;
  const [mode,setMode]=useState<Mode>(()=>(settings.ui?.mode as Mode|undefined)??readAppearance().mode);
  const [family,setFamily]=useState<ColourFamily>(()=>settings.ui?.family??readAppearance().family??'warm');
  const saving=useRef(false);
@@ -161,11 +161,11 @@ function Appearance({settings}:{settings:Settings}){
    options={(['auto','day','night'] as const).map(value=>({value,className:'v7-theme-card',disabled:update.isPending,children:<ThemeCard mode={value}/> }))}/>
   {v8&&<MutedBackgroundChoice/>}
   <div className="v7-settings-card">
-   <AppearanceSwitch label="Reduce effects" checked={flag('reduceEffects')} onChange={value=>{void toggle('reduceEffects',value);}}/>
+   <Switch label="Reduce effects" checked={flag('reduceEffects')} onChange={value=>{void toggle('reduceEffects',value);}}/>
    <p className="v7-meta">No movement, blur or glow.</p>
-   <AppearanceSwitch label="Haptics" checked={flag('haptics')} onChange={value=>{void toggle('haptics',value);}}/>
-   <AppearanceSwitch label="Phase chime" checked={flag('chime')} onChange={value=>{void toggle('chime',value);}}/>
-   <AppearanceSwitch label="Sounds" checked={flag('sounds')} onChange={value=>{void toggle('sounds',value);}}/>
+   <Switch label="Haptics" checked={flag('haptics')} onChange={value=>{void toggle('haptics',value);}}/>
+   <Switch label="Phase chime" checked={flag('chime')} onChange={value=>{void toggle('chime',value);}}/>
+   <Switch label="Sounds" checked={flag('sounds')} onChange={value=>{void toggle('sounds',value);}}/>
    <p className="v7-meta">A pencil tick when you grade, a page turn when a round ends, a low chime when you close the day.</p>
   </div>
   {!v8&&isFlagOn('v7Paper')&&<PaperChoice/>}
@@ -230,9 +230,9 @@ function Tutor({settings,released}:{settings:Settings;released:boolean}){
   </Group>}
   <WritingAidSettings/>
   <Group title="Math input beta">
-   <li className="v7-set-switch"><Switch label="Draw single symbols" checked={input.recognition}
+   <li className="v7-set-switch"><LegacySwitch label="Draw single symbols" checked={input.recognition}
     onChange={enabled=>{if(!setTutorRecognition(enabled))notify('Could not save math input settings.',{tone:'danger'});}}/></li>
-   <li className="v7-set-switch"><Switch label="Automatic insertion when qualified" checked={input.automatic} disabled={!input.recognition}
+   <li className="v7-set-switch"><LegacySwitch label="Automatic insertion when qualified" checked={input.automatic} disabled={!input.recognition}
     onChange={enabled=>{if(!setTutorAutomatic(enabled))notify('Could not save math input settings.',{tone:'danger'});}}/></li>
    <InfoRow label="Choose a match" hint="Draw one symbol, then tap a match."/>
   </Group>

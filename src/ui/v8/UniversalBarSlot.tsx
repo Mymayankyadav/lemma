@@ -26,7 +26,14 @@ export function UniversalBarSlot({placeholder = 'Search or ask Lemma…', comman
 }) {
   const open = useContext(UniversalBarContext);
   return <button type="button" className="v8-control v8-universal-bar" disabled={!open} aria-haspopup="dialog"
-    aria-keyshortcuts="Control+K Meta+K" onClick={event => open?.({kind: 'search'}, event.currentTarget)}>
+    aria-keyshortcuts="Control+K Meta+K" onClick={event => open?.({kind: 'search'}, event.currentTarget)}
+    onKeyDown={event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        event.stopPropagation();
+        open?.({kind: 'search'}, event.currentTarget);
+      }
+    }}>
     <span className="v8-icon" aria-hidden="true"><Search /></span>
     <span className="v8-universal-placeholder">{placeholder}</span>
     <span className="v8-universal-command" aria-hidden="true">{command}</span>
@@ -41,7 +48,7 @@ export function NoResults({query}: {query: string}) {
       <button type="button" className="v8-control v8-action-button" disabled={!open}
         onClick={event => open?.({kind: 'web', query}, event.currentTarget)}>
         <span className="v8-icon" aria-hidden="true"><Globe /></span>
-        Search the web for “{query}”
+        <span>Search the web for “{query}”</span>
       </button>
       <button type="button" className="v8-control v8-action-button" disabled={!open}
         onClick={event => open?.({kind: 'ask-claude', query}, event.currentTarget)}>
