@@ -5,7 +5,7 @@ import {colourThemes} from '../../../src/styles/colourThemes';
 
 const sheet = document.createElement('style');
 beforeAll(() => {
-  sheet.textContent = readFileSync('src/styles/v8-tokens.css', 'utf8');
+  sheet.textContent = readFileSync('src/styles/palette.css', 'utf8');
   document.head.append(sheet);
 });
 afterAll(() => sheet.remove());

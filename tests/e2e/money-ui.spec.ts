@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 import { moneyId } from '../../src/data/money/persona';
 import { setBetaTesting } from './helpers/beta';
 
-const money = '/lemma/?demo=1&flags=v7Shell,money,moneySupplies,moneyInvest';
-const betaMoney = '/lemma/?demo=1&flags=v7Shell';
+const money = '/lemma/?demo=1&flags=v7Shell,money,moneySupplies,moneyInvest,-v8Look';
+const betaMoney = '/lemma/?demo=1&flags=v7Shell,-v8Look';
 
 test('Settings Beta testing opens Money with all its capabilities', async ({ page }) => {
   await page.goto(`${betaMoney}#/settings?section=advanced`);

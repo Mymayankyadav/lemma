@@ -1,6 +1,6 @@
-/* The retained screens and body portals consume the same roles as new v8 components. */
+/* Retained screens, standalone consent and body portals share the v8 roles. */
 html[data-v8],
-html[data-v8] :where([data-v7], [data-v8-theme]) {
+html[data-v8] :where([data-v7], [data-v8-theme], .oauth-card) {
   --bg-page: var(--v8-page);
   --bg-card: var(--v8-card);
   --bg-hover: var(--v8-hover);
@@ -16,7 +16,7 @@ html[data-v8] :where([data-v7], [data-v8-theme]) {
   --font-display: var(--v8-serif);
   --v7-role-surface-page: var(--v8-page);
   --v7-role-surface-raised: var(--v8-card);
-  --v7-role-surface-lifted: var(--v8-raised);
+  --v7-role-surface-lifted: var(--v8-popover);
   --v7-role-surface-overlay: var(--v8-overlay);
   --v7-role-border-subtle: var(--v8-border);
   --v7-role-border-default: var(--v8-control);
@@ -28,6 +28,7 @@ html[data-v8] :where([data-v7], [data-v8-theme]) {
   --v7-role-action-bg: var(--v8-accent);
   --v7-role-focus-ring: var(--v8-focus);
   --v7-role-state-hover: var(--v8-hover);
+  --v7-role-state-lifted-hover: var(--v8-popover-hover);
   --v7-radius-3: var(--v8-radius);
   --v7-radius-2: var(--v8-control-radius);
   --v7-shadow-1: var(--v8-shadow);
@@ -77,6 +78,36 @@ html[data-v8] .reader-format-choices button[aria-pressed="true"] {
 
 html[data-v8] :is(.money-page .v7-card-title, .money-page .money-section-title, .reader-library .reader-add > h2) {
   font: 500 var(--v8-card-title-size)/1.3 var(--v8-serif);
+}
+
+html[data-v8] .money-overview :is(.money-outlook, .money-overview-intro) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 360px) {
+  html[data-v8] .money-overview .money-figures {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  }
+
+  html[data-v8] .money-forecast-levels {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.5rem), 1fr));
+  }
+
+  html[data-v8] .money-page :is(.money-row-trailing, .money-forecast-level-copy, .money-account-ending > span) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-v8] :is(.money-page, .money-sheet) :is(.money-mask, .money-account-ending) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    white-space: normal;
+  }
+
+  html[data-v8] :is(.money-page, .money-sheet) :is(.money-mask, .money-number, .money-grade) {
+    overflow-wrap: anywhere;
+  }
+
+  html[data-v8] .money-account-ending { flex-wrap: wrap; }
 }
 
 html[data-v8] :is(.reader-book-list, .reader-preparation, .reader-add, .reader-job, .life-data-list > li) {

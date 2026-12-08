@@ -5,7 +5,7 @@ import {NOW} from './v7-scenes';
 test('Beta Path connects the active stage, tutor proposal and dock to the live plan',async({page})=>{
  await setBetaTesting(page);
  await page.clock.setFixedTime(NOW);
- await page.goto('/lemma/?demo=1&flags=v7Shell&theme=graph-night#/p/real-analysis');
+ await page.goto('/lemma/?demo=1&flags=v7Shell,-v8Look&theme=graph-night#/p/real-analysis');
  await expect(page.getByRole('heading',{name:'Real Analysis',exact:true})).toBeVisible();
  await expect(page.getByRole('meter',{name:'Real Analysis progress'})).toHaveAttribute('aria-valuetext','3 of 12');
  const foundation=page.getByRole('button',{name:/^Foundations/});
@@ -35,7 +35,7 @@ test('Beta Path keeps the tabs in place while loading the exam panel',async({pag
   await route.continue();
  });
  try{
-  await page.goto('/lemma/?demo=1&flags=v7Shell&theme=graph-night#/p/linear-algebra',{waitUntil:'domcontentloaded'});
+  await page.goto('/lemma/?demo=1&flags=v7Shell,-v8Look&theme=graph-night#/p/linear-algebra',{waitUntil:'domcontentloaded'});
   await expect(page.getByRole('heading',{name:'Linear Algebra',exact:true})).toBeVisible();
   await expect(page.getByRole('status',{name:'Loading path sections'})).toBeVisible();
   const tabs=page.getByRole('tablist',{name:'Path sections'});

@@ -1,6 +1,6 @@
 ## OS-L50 — v8 foundation
 
-Task: OS-L50 · Agent: chat-731482#q9mz
+Task: OS-L50 · Agent: codex-C-OS-L50-1
 
 The complete v8 foundation is built behind `v8Look`: default off, enabled for Beta testing devices. The approved `docs/v7/golden/` files are untouched. The shared API was published early for the six stacked tasks; verification evidence is recorded below.
 
@@ -114,13 +114,13 @@ Generated variables: `--v8-page`, `--v8-card`, `--v8-raised`, `--v8-overlay`, `-
 | Done requirement | Implementation and evidence |
 | --- | --- |
 | Flag and unchanged off path | `v8Look` defaults false, is true in `betaDefaults`, and sets the document attribute only while enabled. The 14 flag tests and shell tests verify overrides, unchanged destinations/classes, and absence of v8 attributes/classes with the flag off. Capture helpers pin explicit legacy capture URLs while preserving ordinary no-flags navigation URLs. |
-| Roles, themes and typography | The existing generator emits `v8-tokens.css` from `design-tokens.json`. Twelve contrast-table cases cover all six palettes and high contrast; the 13 existing colour-theme tests also pass. Scoped styles use Instrument Sans for the interface, Newsreader for content/overview titles, and the compact AppBar. Browser checks cover 320 px with 200% text, including actual Reader-format and selected-tab bounds. |
+| Roles, themes and typography | The existing generator emits the v8 roles into `src/styles/palette.css` from `design-tokens.json`. Twelve contrast-table cases cover all six palettes and high contrast. The Night popover test measures its lift above the sheet and the hovered option's contrast. Scoped styles use Instrument Sans for the interface, Newsreader for content and overview titles, and the compact AppBar. Browser checks cover 320 px with 200% text, including Reader formats, Money values and selected-tab bounds. |
 | Quiet Grounds and migration | The 26 paper/ground cases cover the legacy choices, persistent Muted background, off-path preservation and route mapping. Shell regressions cover cold Pad entry and navigation outside AppShell; consent tests cover its separate entry. Eight share-card tests verify grid-free v8 PNG drawing and the unchanged 60 legacy grid/margin rules when off. Browser cases cover immediate switching, Reduce effects, high contrast and forced colours. |
 | Shared components | Fifteen focused component tests cover Sheet focus/trap/return/Back/Escape/detents and touch capture, Snackbar timeout/pause/singleton/Undo, ListRow swipe/menu equivalence and touch capture, and universal-bar delegation/fallback. The paired Day/Night kit uses the real components; shell tests verify both panels, no forbidden prototype wording and the actual Search fallback. |
 | Dock, rail, page tabs and safe area | The shell tests cover preserved destinations, scroll edges and selected-tab reveal, measured dock hide/return, rail changes and the retained 700 px keyboard breakpoint. The visual rail starts at 900 px. Browser tests measure final-action clearance and enlarged selected labels, including beside a running focus session. The empty `.v8-shell-mini-browser-slot` remains available for OS-L48. |
-| Captures and accessibility | `v8-foundation.spec.ts` provides 32 checks including the required 390×844 / 1180×820, day/night area matrix and axe serious/critical assertions. `v8-golden.spec.ts` provides the twelve 390×844 Owner candidates, writes only `docs/v7/golden-candidates/v8/` and attaches captures to the test report. No approved `docs/v7/golden/` file is changed. |
+| Captures and accessibility | `v8-foundation.spec.ts` checks the 390×844 and 1180×820 day and night area matrix, final-control clearance and axe serious or critical violations. `v8-golden.spec.ts` writes the twelve 390×844 Owner candidates to `docs/v7/golden-candidates/v8/` and attaches them to the test report. |
 
-### Tests run
+### Initial builder verification
 
 - Full non-timing unit run on the integrated implementation: `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=4 --reporter=dot` — **778 files passed; 6,506 tests passed, one existing skipped test**.
 - Final affected run after all self-review fixes — **16 files, 130 tests passed**, including a production build that checks the generated document preloads against the existing gzip budget:
@@ -140,7 +140,7 @@ TZ=UTC LEMMA_PERF=off npx vitest run \
 - **Unavailable here:** the final complete typecheck / combined `npm run build` is killed during TypeScript checking with exit 137, including an isolated run with a 4 GB Node heap. Initial implementation typechecks passed; the Ready head's full typecheck remains for CI. No dependency, budget or test gate was changed.
 - **Unavailable here:** `v8-foundation.spec.ts`, `v8-golden.spec.ts`, and the existing `v7-golden.spec.ts` / `v7-screens.spec.ts` and related capture suites could not execute. The Playwright Chromium download returns HTTP 403, and `/usr/bin/chromium` targets the missing `/usr/lib/chromium/chromium`. No browser result or candidate image is claimed from these unavailable runs.
 
-### Self-review
+### Initial builder self-review
 
 Three fresh reviewers, none of whom authored the implementation, were each given the spec, the full diff against the PR base, and REVIEW.md. The builder fixed all reported blockers with regression coverage:
 
@@ -150,6 +150,34 @@ Three fresh reviewers, none of whom authored the implementation, were each given
 
 The third round identified findings on its pinned head; the fixes were tested afterward. The requested three-round cap is reached, so no fourth self-review was run. **No reported blocking finding remains open.** The Ready head proceeds to the ordered review and CI.
 
-### Remaining verification
+### Ordered review follow-up
 
-Nothing left to implement. The exact environment gaps are the final full typecheck and the browser suites listed above. The twelve v8 candidate images still need a Chromium capture and Owner approval. Approved goldens remain untouched.
+The 700–899 px dock retains the live session's pause and resume controls. Calendar Day keeps the dock visible when its timeline scrolls into position. Money overview cards reflow at 320 px with 200% text, and the tests check both masked and revealed amounts. The pressed On switch has a contrasting track edge on touch screens. Focus uses Quiet Grounds without the subject wireframe behind the timer.
+
+The twelve day and night candidates in `docs/v7/golden-candidates/v8/` were captured at 390×844 with device scale factor 2 using the review workspace's Chromium 156. They are ready for Owner review.
+
+Reviewer checks passed for the production build, generated tokens, lint, all 46 v8 browser cases, and the affected unit tests. The 108 legacy golden and screen capture cases passed on the ordered head.
+
+### CI continuation
+
+The generated palette includes the scoped v8 colours and the lifted picker surface. Dock styles use the shared motion timing, named stacking values and hover media queries. The dock clearance test waits for the down and up scrolls separately before measuring the last control. The Beta helper sets the device preference. Existing v7 fixtures specify their look in their URLs, which keeps hash navigation in the same document and preserves the demo scheduling preference. The large-text audit measures the populated Today action after the fonts load.
+
+The first continuation self-review found clipped amounts on narrow Money pages and an incorrect asset path in the standalone consent test. Shared v8 styles keep Forecast's confidence choices and Money row values within their columns. Browser regressions measure the values with the amounts hidden and revealed on Forecast, Bills, Accounts, Entries and Portfolio. The second review found the consent card still inherited the legacy palette. The card now uses scoped v8 aliases, and its browser regression checks both the rendered Night colour and the `span-study` asset. The third self-review found no blockers.
+
+### Quiet Grounds follow-up
+
+The first self-review for `codex-C-OS-L50-2` found that Focus, the review round and Atlas covered their assigned grounds. Their fullscreen surfaces now let the ground show through. Atlas blends the canvas only while Quiet Grounds are active, with a plain canvas in forced colours. The six day and night checks failed on `99af7838` and passed after the fix. The refreshed candidates show `constant-period`, `counterprint` and `branch-atlas` on those screens. The final capture run verified all twelve 390 × 844 candidates at 2×.
+
+The second self-review found the same opaque page surface on Calendar Week. Close day shared the issue. Both now show their assigned `tidal-almanac` and `a-settled-roost` grounds around their controls. The two Chromium regressions in `v8-foundation.spec.ts` failed on `440bbc7d` and passed after the fix.
+
+### Continuation verification
+
+- The affected Vitest command above passed all 131 tests in 16 files on the final implementation with one worker. This includes the production document preload budget.
+- `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot` reported 6,516 passes, one existing skip and nine failures during parallel execution. Rerunning the six affected files with one worker passed all 61 tests, including the nine.
+- `npx tsc -b`, the production build with test flag overrides, the PWA and brand asset checks, `node scripts/v7/generate-tokens.mjs --check`, `node scripts/v7/check-kit.mjs`, `node scripts/ci/lint.mjs` and `git diff --check` passed.
+- Chromium passed the 42 v8 foundation cases across the main run, the consent fix rerun and the Quiet Grounds follow-up. The combined head passed all 16 targeted Quiet Grounds checks, including its 12 capture cases, and regenerated the checked-in PNGs at 390 × 844 and device scale factor 2. All 108 v7 golden and screen capture cases passed.
+- The Chromium design and accessibility audit shard 2 of 4 passed all 303 cases. The static design audit counted 124 raw hex values, 118 raw stacking values and 43 unguarded hover rules, at the existing limits.
+- The Night popover, saved Agenda preference, large-text platform cases and smoke tests passed across the combined and follow-up browser runs. The combined run hit fixture startup timeouts. The final serial run passed all nine selected cases, including the Settings and Inbox layouts and the Life, Money, OS navigation and theme fixtures.
+- Browser tests used the workspace's Chromium 156 with the repository Playwright settings. The Chrome for Testing download was unavailable in the workspace.
+
+Nothing left.
