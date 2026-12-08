@@ -15,6 +15,7 @@ import type {useWritingAidPreferences} from '../../tutor/writingAid/preferences'
 import {phoneStatus, type SecuritySnapshot} from '../../security/data';
 import {browserFillSettings, passwordFillSitePrefix, passwordFillSites} from '../../security/BrowserSafety';
 import type {RuleSnapshot} from '../../security/rules/model';
+import {revokeAllGrantsLabel} from '../../security/revokeAllGrants';
 import {scopedTutorGrantSettingId, type ScopedTutorGrant} from '../../security/tutorGrants';
 import {REMINDER_KINDS, reminderKindRows} from '../v7/reminderKinds';
 import {busyCalendarSettingPrefix, deviceCalendarLabel} from '../v7/PhoneSettings';
@@ -399,7 +400,7 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     row('connections', 'Connections', 'chat grants privileges authorized scopes access', 'connections', security?.connections, disabledLifeAnchor),
     row('tutor-connector', 'Private MCP connector address', 'Study tutor connector setup connect account Claude ChatGPT MCP integration tutor URL', 'connections', tutorConnectorStatus(settings)),
     row('tutor-grants', 'Scoped tutor grants', 'study tutor grant checkpoint exam access handoff revoke expiry bearer', 'connections'),
-    row('revoke-all', life ? 'Revoke all Life and Tutor grants' : 'Revoke all Tutor grants',
+    row('revoke-all', revokeAllGrantsLabel,
       'stop AI access cancel grants checkpoint exam handoff', 'connections'),
     row('tutor-connector-status', 'Last connector activity', 'tutor linked Claude ChatGPT connection status last used', 'connections', tutorConnectorStatus(settings)),
     row('connector-address', 'Connector address', 'MCP URL show hide copy private secret address', 'connections'),

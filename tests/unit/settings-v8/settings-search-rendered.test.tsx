@@ -282,8 +282,8 @@ describe('Search against rendered Settings controls', () => {
     expect(host.querySelector('#capture-token-value')).toBeNull();
   });
 
-  it.each([true, false])('finds the revoke-all action with the Life flag set to %s', async life => {
-    history.replaceState(null, '', `/?demo=1&flags=v7Shell,v8Look,${life ? 'life' : '-life'}`);
+  it.each(['life,money,moneyChat', '-life,-money,-moneyChat'])('finds all grant types in Settings with flags %s', async flags => {
+    history.replaceState(null, '', `/?demo=1&flags=v7Shell,v8Look,${flags}`);
     await render([connections]);
     const button = await settle(() => {
       const row = anchored('revoke-all');
@@ -292,7 +292,7 @@ describe('Search against rendered Settings controls', () => {
       return control!;
     });
     const label = controlLabel(button);
-    expect(label).toBe(life ? 'Revoke all Life and Tutor grants' : 'Revoke all Tutor grants');
+    expect(label).toBe('Revoke all Life, Tutor and Money grants');
     await open(settingsIndex);
     await search(label);
     const link = await findResult('revoke-all');

@@ -1,5 +1,5 @@
 import {Suspense, useRef, useState, type FormEvent} from 'react';
-import {useQuery, useQueryClient} from '@tanstack/react-query';
+import {useQueryClient} from '@tanstack/react-query';
 import {ClipboardList, Globe, KeyRound, Link2, LockKeyhole, Monitor, ShieldCheck, Smartphone, WalletCards} from 'lucide-react';
 import {Link} from 'react-router';
 import {retryNamed} from '../../app/lazyModule';
@@ -22,6 +22,7 @@ import {useConnectionRevocation} from './connectionRevocation';
 import {phoneStatus, securityRpc, type SecuritySnapshot} from './data';
 import type {securityPlatform} from './platform';
 import {currentSecurityOwner, useLifeGrants, useSecurityOverview} from './queries';
+import {revokeAllGrantsLabel, revokeAllMoneyGrants} from './revokeAllGrants';
 import {securityHref, securityView} from './routes';
 import {SiteAccess} from './rules/SiteAccess';
 import {SiteRules} from './rules/SiteRules';
@@ -32,19 +33,16 @@ const LifeIntegrationGrants = retryNamed(() => import('../settings/v7/LifeIntegr
 
 type Props = {view: string | null; generation: number; port: ReturnType<typeof securityPlatform>};
 
-function RevokeAll({generation, demo, port, life, stopped}: Omit<Props, 'view'> & {demo: boolean; life: boolean; stopped: boolean}) {
+function RevokeAll({generation, demo, port}: Omit<Props, 'view'> & {demo: boolean}) {
   const cache = useQueryClient();
   const {show} = useSnackbar();
   const tutorOptions = scopedTutorGrantsQuery(generation, demo);
-  const tutor = useQuery(tutorOptions);
   const [open, setOpen] = useState(false);
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
-  const needsPin = () => life && !demo && !port.android && hasMoneyWebPin();
-  const label = life ? 'Revoke all Life and Tutor grants' : 'Revoke all Tutor grants';
-  const disabled = demo || (life && !port.canConfirm) || ((!life || stopped) && !tutor.isError && tutor.data?.length === 0);
+  const needsPin = () => !demo && !port.android && hasMoneyWebPin();
 
   function close() {
     if (busy.current) return;
@@ -59,33 +57,38 @@ function RevokeAll({generation, demo, port, life, stopped}: Omit<Props, 'view'> 
     setPending(true);
     setError('');
     try {
-      currentSecurityOwner(generation);
-      const allowed = !life || (needsPin() ? await unlockMoneyWeb(pin) : await port.confirm());
+      const owner = currentSecurityOwner(generation);
+      const allowed = needsPin() ? await unlockMoneyWeb(pin) : await port.confirm();
       setPin('');
       currentSecurityOwner(generation);
       if (!allowed) {
         setError(port.canConfirm ? 'Unlock the app to revoke access.' : 'Update the app to revoke access.');
         return;
       }
-      const [lifeResult, tutorResult] = await Promise.allSettled([
-        life ? securityRpc('life_security_stop', {}) : Promise.resolve(null),
+      const [lifeResult, tutorResult, moneyResult] = await Promise.allSettled([
+        securityRpc('life_security_stop', {}),
         revokeAllScopedTutorGrants(generation),
+        revokeAllMoneyGrants(generation),
       ]);
       currentSecurityOwner(generation);
       const refreshLife = ['life-security', 'life-security-grants', 'life-security-audit'].map(key =>
         cache.invalidateQueries({queryKey: [key, generation]}));
-      void Promise.all([...refreshLife, cache.invalidateQueries({queryKey: tutorOptions.queryKey})]);
+      void Promise.all([...refreshLife, cache.invalidateQueries({queryKey: tutorOptions.queryKey}),
+        cache.invalidateQueries({queryKey: ['money', owner]}),
+      ]);
       const remaining = tutorResult.status === 'fulfilled' ? tutorResult.value : null;
       const lifeConfirmed = lifeResult.status === 'fulfilled';
-      if (lifeConfirmed && remaining === 0) {
+      const moneyConfirmed = moneyResult.status === 'fulfilled';
+      if (lifeConfirmed && remaining === 0 && moneyConfirmed) {
         setOpen(false);
-        show({message: life ? 'Life and Tutor grants revoked' : 'Tutor grants revoked'});
+        show({message: 'Life, Tutor and Money grants revoked'});
         return;
       }
-      const lifeStatus = !life ? '' : lifeConfirmed ? 'Life chat grants revoked. ' : 'Could not confirm revocation of Life chat grants. ';
+      const lifeStatus = lifeConfirmed ? 'Life chat grants revoked.' : 'Could not confirm revocation of Life chat grants.';
       const tutorStatus = remaining === null ? 'Could not verify the remaining Tutor grants.' : remaining === 0 ? 'Tutor grants revoked.' :
-        remaining === 1 ? '1 Tutor grant remains.' : `${remaining} Tutor grants remain.`;
-      setError(`${lifeStatus}${tutorStatus} Check current access and retry.`);
+        `Could not revoke ${remaining} Tutor grant${remaining === 1 ? '' : 's'}.`;
+      const moneyStatus = moneyConfirmed ? 'Money chat grants revoked.' : 'Could not confirm revocation of Money chat grants.';
+      setError(`${lifeStatus} ${tutorStatus} ${moneyStatus} Check current access and retry.`);
     } catch {
       if (generation === authGeneration()) setError('Could not revoke all access. Try again.');
     } finally {
@@ -100,15 +103,15 @@ function RevokeAll({generation, demo, port, life, stopped}: Omit<Props, 'view'> 
   }
 
   return <div className="v8-security-row">
-    <button type="button" className="v8-control v8-action-button v8-security-danger" data-setting-id="revoke-all" disabled={disabled}
-      onClick={() => setOpen(true)}>{label}</button>
-    {life && !port.canConfirm && <p>Update the app to revoke Life grants.</p>}
-    {open && <Sheet open title={`${label}?`} onClose={close} cancelLabel={error ? 'Close' : 'Cancel'}
-      primary={{label: pending ? 'Revoking…' : label, disabled: pending, onClick: () => void stop()}}>
+    <button type="button" className="v8-control v8-action-button v8-security-danger" data-setting-id="revoke-all" disabled={demo || !port.canConfirm}
+      onClick={() => setOpen(true)}>{revokeAllGrantsLabel}</button>
+    {!port.canConfirm && <p>Update the app to confirm revocation.</p>}
+    {open && <Sheet open title={`${revokeAllGrantsLabel}?`} onClose={close} cancelLabel={error ? 'Close' : 'Cancel'}
+      primary={{label: pending ? 'Revoking…' : revokeAllGrantsLabel, disabled: pending, onClick: () => void stop()}}>
       <form className="v8-security-panel" onSubmit={submit}>
-        <p>{life ? 'This ends running Life sessions and revokes Life chat permissions and active checkpoint and exam Tutor grants.' :
-          'This revokes active checkpoint and exam Tutor grants.'} Restoring access requires a new authorization.</p>
-        <p>Manage the private MCP connector address, Money chat grants, site access, and data integrations through their own controls.</p>
+        <p>This ends running Life sessions and revokes Life chat permissions, checkpoint and exam Tutor grants, and Money chat grants.
+          Restoring access requires a new authorization.</p>
+        <p>Manage the private MCP connector address, site access, and data integrations through their own controls.</p>
         {needsPin() && <label>App lock PIN
           <input className="v8-security-input" type="password" inputMode="numeric" autoComplete="off" value={pin}
             onChange={event => setPin(event.currentTarget.value)} required/>
@@ -166,7 +169,7 @@ export function SecurityV8({view, generation, port}: Props) {
   if (life && view === 'browser-safety') return <BrowserSafety {...siteProps}/>;
 
   const grants = life ? <ConnectionGrants overview={overview} permissions={permissions} revocation={revocation} demo={demo}/> : lifeUnavailable;
-  const revokeAll = <RevokeAll generation={generation} port={port} demo={demo} life={life} stopped={!!overview.data?.stopped}/>;
+  const revokeAll = <RevokeAll generation={generation} port={port} demo={demo}/>;
   const tutorGrants = <TutorGrants generation={generation} demo={demo}/>;
   const moneyGrants = moneyChat && <div className="v8-security-links">
     <SecurityLink to="/money/connections" title="Money chat grants" icon={<WalletCards/>} settingId="money-chat-grants"

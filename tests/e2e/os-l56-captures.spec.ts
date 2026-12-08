@@ -79,7 +79,14 @@ const screens: Screen[] = [
   {name: 'security-empty', reference: 'settings-security', route: '/settings?section=security'},
   {name: 'security-granted', reference: 'settings-security-granted', route: '/settings?section=security', live: true, tutor: true,
     prepare: async page => {await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();}},
-  {name: 'connections', reference: 'connections', route: '/connections', live: true},
+  {name: 'connections', reference: 'connections', route: '/connections', live: true,
+    prepare: async page => {
+      await expect(page).toHaveURL(/#\/settings\?section=security&view=connections$/);
+      const grants = page.getByRole('region', {name: 'Active Life chat grants', exact: true});
+      const chat = grants.getByRole('article').filter({has: page.getByRole('heading', {name: 'Claude', exact: true})});
+      await expect(chat.getByRole('heading', {name: 'Claude', exact: true})).toBeVisible();
+      await expect(chat.getByRole('button', {name: 'Revoke Claude', exact: true})).toBeEnabled();
+    }},
   {name: 'connection-suspended', reference: 'connections', route: '/connections', live: true, connectionState: 'suspended',
     prepare: async page => {await expect(page.getByRole('button', {name: 'Resume Claude'})).toBeVisible();}},
   {name: 'connection-resume', reference: 'connections', route: '/connections', live: true, connectionState: 'suspended',
@@ -96,8 +103,8 @@ const screens: Screen[] = [
       await expect(page.getByRole('dialog', {name: 'Restore connection access?'})).toBeVisible();}},
   {name: 'revoke-all', reference: 'settings-security-granted', route: '/settings?section=security&view=connections', live: true, tutor: true,
     prepare: async page => {await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();
-      await page.getByRole('button', {name: 'Revoke all Life and Tutor grants', exact: true}).click();
-      await expect(page.getByRole('dialog', {name: 'Revoke all Life and Tutor grants?'})).toBeVisible();}},
+      await page.getByRole('button', {name: 'Revoke all Life, Tutor and Money grants', exact: true}).click();
+      await expect(page.getByRole('dialog', {name: 'Revoke all Life, Tutor and Money grants?'})).toBeVisible();}},
   {name: 'disconnect-gmail', reference: 'settings-integrations-connected', route: '/settings?section=security&view=connections', live: true,
     prepare: async page => {await page.getByRole('button', {name: 'Disconnect Gmail', exact: true}).click();
       await expect(page.getByRole('dialog', {name: 'Disconnect Gmail?'})).toBeVisible();}},

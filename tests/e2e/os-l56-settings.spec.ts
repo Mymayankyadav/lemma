@@ -175,20 +175,28 @@ test('OS-L56 the global Undo returns from Appearance to a fresh connection revie
   expect(fixture.state()).toBe('active');
 });
 
-test('OS-L56 Revoke all confirms and ends both Life and scoped Tutor grants', async ({page}) => {
-  const fixture = await settingsOwnerFixture(page, {tutor: true});
-  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true);
+for (const managementVisible of [true, false]) test(`OS-L56 Revoke all ends Life, Tutor and Money access with management controls ${managementVisible ? 'visible' : 'hidden'}`, async ({page}) => {
+  const fixture = await settingsOwnerFixture(page, {tutor: true, money: true});
+  const label = 'Revoke all Life, Tutor and Money grants';
+  const flags = managementVisible ? OS_L56_FLAGS : `${OS_L56_FLAGS},-life,-money,-moneyChat`;
+  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, flags);
   await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();
-  await page.getByRole('button', {name: 'Revoke all Life and Tutor grants', exact: true}).click();
-  const confirm = page.getByRole('dialog', {name: 'Revoke all Life and Tutor grants?'});
+  if (!managementVisible) {
+    await expect(page.getByText('Life access is off on this device.')).toBeVisible();
+    await expect(page.getByText('Money chat grants', {exact: true})).toHaveCount(0);
+  }
+  await page.getByRole('button', {name: label, exact: true}).click();
+  const confirm = page.getByRole('dialog', {name: `${label}?`});
   await expect(confirm).toBeVisible();
   expect(fixture.actions).toEqual([]);
-  await confirm.getByRole('button', {name: 'Revoke all Life and Tutor grants', exact: true}).click();
-  await expect.poll(() => [...fixture.actions].sort()).toEqual(['life-stop', 'tutor-revoke']);
+  expect(fixture.moneyActive()).toBe(true);
+  await confirm.getByRole('button', {name: label, exact: true}).click();
+  await expect.poll(() => [...fixture.actions].sort()).toEqual(['life-stop', 'money-revoke-all', 'tutor-revoke']);
   await expect(confirm).toHaveCount(0);
   expect(fixture.stopped()).toBe(true);
   expect(fixture.tutorActive()).toBe(false);
-  await expect(page.getByRole('heading', {name: 'No active Life chat grants'})).toBeVisible();
+  expect(fixture.moneyActive()).toBe(false);
+  if (managementVisible) await expect(page.getByRole('heading', {name: 'No active Life chat grants'})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toHaveCount(0);
   await expect(page.getByRole('button', {name: 'Undo', exact: true})).toHaveCount(0);
 });

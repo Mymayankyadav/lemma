@@ -5,6 +5,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import type {SiteAccessEntry} from '../../../src/contracts';
 import {publishAuth} from '../../../src/data/authBoundary';
+import type {MoneyCommand} from '../../../src/data/money/contract';
 import type {Connection, SecuritySnapshot} from '../../../src/features/security/data';
 import type {LifeGrant} from '../../../src/features/security/queries';
 import {connectionRestoreWindow, connectionUndoWindow} from '../../../src/features/security/connectionRevocation';
@@ -13,9 +14,11 @@ import {SecurityCentre} from '../../../src/features/security/SecurityCentre';
 import {SafetyCheck} from '../../../src/features/security/SafetyCheck';
 import {SnackbarProvider} from '../../../src/ui/v8/Snackbar';
 
-const {rpc, from} = vi.hoisted(() => ({rpc: vi.fn(), from: vi.fn()}));
+const {rpc, from, moneyCommand} = vi.hoisted(() => ({rpc: vi.fn(), from: vi.fn(), moneyCommand: vi.fn()}));
 vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({rpc, from})}));
 vi.mock('../../../src/data/mode', () => ({getMode: () => 'live'}));
+vi.mock('../../../src/data/money', async original => ({...await original<typeof import('../../../src/data/money')>(),
+  getMoneyApi: () => ({mode: 'live', command: moneyCommand})}));
 vi.mock('../../../src/flags', () => ({isFlagOn: (name: string) => ['v8Look', 'life'].includes(name)}));
 vi.mock('../../../src/features/settings/v8/TutorConnector', () => ({TutorConnector: () => null}));
 vi.mock('../../../src/features/security/TutorGrants', () => ({TutorGrants: () => null}));
@@ -60,6 +63,7 @@ beforeEach(() => {
   failedAction = null;
   lostSuspensionReply = false;
   rejectSiteReads = false;
+  moneyCommand.mockReset().mockImplementation(async (command: MoneyCommand) => ({status: 'applied', operationId: command.operationId}));
   rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
     if (name === 'life_security_overview') return reply({connections, stopped, sessions: [],
       phones: [{id: 'device', label: 'Fixture phone', reachable: true, createdAt: expiry, revokedAt: null}]} satisfies SecuritySnapshot);
@@ -411,14 +415,19 @@ test('a failed finalization leaves access suspended and retries a real revoke', 
 });
 
 test('Revoke all includes the existing Life Stop RPC', async () => {
+  const label = 'Revoke all Life, Tutor and Money grants';
   await mount('connections');
   await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
-  await act(async () => button('Revoke all Life and Tutor grants')!.click());
+  await act(async () => button(label)!.click());
   expect(rpc.mock.calls.some(([name]) => name === 'life_security_stop')).toBe(false);
-  await act(async () => button('Revoke all Life and Tutor grants', host.querySelector('dialog')!)!.click());
+  await act(async () => button(label, host.querySelector('dialog')!)!.click());
   expect(rpc.mock.calls.filter(([name]) => name === 'life_security_stop')).toEqual([['life_security_stop', {p_expected_owner: owner}]]);
   expect(grants).toEqual([]);
-  await waitFor(() => expect(host.textContent).toContain('No active Life chat grants'));
+  await waitFor(() => {
+    expect(moneyCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({resource: 'money_grants', operation: 'revoke_all'}));
+    expect(host.textContent).toContain('No active Life chat grants');
+    expect(host.querySelector('dialog')).toBeNull();
+  });
 });
 
 test('web site access shows the common disclosure with only its exact revocation action', async () => {

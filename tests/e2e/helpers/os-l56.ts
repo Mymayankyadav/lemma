@@ -3,7 +3,7 @@ import {setBetaTesting} from './beta';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './live-tutor';
 import type {IntegrationState} from '../../../src/data/life/integrations';
 
-export const OS_L56_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,life,lifeCapture,money,-captureMenu';
+export const OS_L56_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,life,lifeCapture,money,moneyChat,-captureMenu';
 export const OS_L56_NOW = new Date('2026-12-08T08:00:00Z');
 export const OS_L56_CAPTURE_DEVICE = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
@@ -16,9 +16,9 @@ export async function prepareSettingsV8(page: Page, mode: 'day' | 'night') {
   await page.clock.setFixedTime(OS_L56_NOW);
 }
 
-export async function openSettingsV8(page: Page, route: string, mode: 'day' | 'night' = 'day', live = false) {
+export async function openSettingsV8(page: Page, route: string, mode: 'day' | 'night' = 'day', live = false, flags = OS_L56_FLAGS) {
   await prepareSettingsV8(page, mode);
-  await page.goto(`/lemma/?demo=${live ? '0' : '1'}&flags=${OS_L56_FLAGS}#${route}`, {waitUntil: 'domcontentloaded'});
+  await page.goto(`/lemma/?demo=${live ? '0' : '1'}&flags=${flags}#${route}`, {waitUntil: 'domcontentloaded'});
   await waitForSettingsV8(page);
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);
@@ -30,7 +30,9 @@ export async function waitForSettingsV8(page: Page) {
 }
 
 /** Network fixture for rendering real owner screens; it never sends a credential or write to a service. */
-export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended'} = {}) {
+export async function settingsOwnerFixture(page: Page, options: {
+  tutor?: boolean; money?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
+} = {}) {
   const {owner, payload, projectId, cpId, threadId} = await prepareLiveTutor(page, true,
     {id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', setupZone: 'UTC'});
   const turnId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -39,6 +41,8 @@ export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean
   const phone = '88888888-8888-4888-8888-888888888888';
   let state: 'active' | 'suspended' | 'revoked' = options.connectionState ?? 'active';
   let lifeStopped = false, tutorRevoked = false;
+  const moneyGrant = {id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', label: 'Money chat', version: 1,
+    scopes: ['money.context.basic'], purposes: ['general'], expiresAt: '2026-12-09T08:00:00Z', lastUsedAt: null, revokedAt: null as string | null};
   let integrationRows: IntegrationState[] = [
     {provider: 'gmail', status: 'ready', config: {}, syncedAt: '2026-12-08T07:30:00Z'},
     {provider: 'youtube', status: 'ready', config: {queries: ['linear algebra lectures']}, syncedAt: '2026-12-08T07:30:00Z'},
@@ -91,7 +95,19 @@ export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean
       actions.push('tutor-revoke'); tutorRevoked = true;
       return route.fulfill({json: {status: 'revoke', operationId: command.operationId}});
     }
-    if (path === 'rpc/money_snapshot') return route.fulfill({json: {connections: []}});
+    if (path === 'rpc/money_snapshot') return route.fulfill({json: {connections: options.money ? [moneyGrant] : []}});
+    if (path === 'rpc/money_command') {
+      const {p} = request.postDataJSON();
+      expect(options.money).toBe(true);
+      expect(p).toMatchObject({resource: 'money_grants', operation: 'revoke_all', patch: {}});
+      const payload = request.headers().authorization?.split('.')[1] ?? '';
+      expect(JSON.parse(Buffer.from(payload, 'base64url').toString()).sub).toBe(owner);
+      actions.push('money-revoke-all');
+      moneyGrant.revokedAt = OS_L56_NOW.toISOString();
+      moneyGrant.version++;
+      return route.fulfill({json: {status: 'applied', operationId: p.operationId, actionNo: 1, conflict: null,
+        changed: [{resource: 'money_grants', id: moneyGrant.id, version: moneyGrant.version}]}});
+    }
     if (path === 'settings' && url.searchParams.get('select') === 'ui,version') {
       return route.fulfill({json: {ui: {}, version: 1}});
     }
@@ -144,7 +160,7 @@ export async function settingsOwnerFixture(page: Page, options: {tutor?: boolean
     localStorage.setItem(`lemma.money.amount-passkey.v1.${owner}`, JSON.stringify({kind: 'passkey', id: 'fixture', key: 'fixture', alg: -7}));
   }, owner);
   return {owner, actions, deletions, state: () => state, stopped: () => lifeStopped,
-    tutorActive: () => !!options.tutor && !tutorRevoked};
+    tutorActive: () => !!options.tutor && !tutorRevoked, moneyActive: () => !!options.money && !moneyGrant.revokedAt};
 }
 
 export async function oauthCaptureFixture(page: Page, mode: 'day' | 'night', unavailable = false) {
