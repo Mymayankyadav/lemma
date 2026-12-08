@@ -1,0 +1,59 @@
+import {expect,test} from '@playwright/test';
+
+for(const viewport of [{name:'phone',width:390,height:844},{name:'wide',width:1180,height:820}]){
+ for(const theme of ['day','night'] as const){
+  test(`OS-F5 Lemma bar ${viewport.name} ${theme}: groups, keyboard, Back and screenshot`,async({page})=>{
+   await page.setViewportSize(viewport);
+   await page.emulateMedia({colorScheme:theme==='day'?'light':'dark',reducedMotion:'reduce'});
+   await page.addInitScript(mode=>localStorage.setItem('lemma.ui',JSON.stringify({mode,family:'warm'})),theme);
+   await page.clock.setFixedTime(new Date('2026-12-09T05:30:00Z'));
+   await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,universalSearch#/');
+   await expect(page.getByRole('main')).toBeVisible();
+   await page.keyboard.press('Control+k');
+   const bar=page.getByRole('dialog',{name:'Lemma bar'}),field=bar.getByRole('combobox',{name:'Search'});
+   await expect(field).toBeFocused();
+   await field.fill('12% of 4,850');
+   await expect(bar.getByRole('group',{name:'Answers, 1 result'})).toBeVisible();
+   await expect(bar.getByRole('option').first()).toContainText('582');
+   await expect(bar.getByRole('option').last()).toContainText('Ask');
+   await expect(bar.getByRole('group',{name:'Web, 1 result'})).toBeVisible();
+   const rect=await bar.boundingBox();
+   expect(rect?.width).toBe(viewport.name==='phone'?390:640);
+   if(viewport.name==='phone')expect(rect?.height).toBe(844);
+   await expect(page.locator('html')).toHaveAttribute('data-theme',theme==='day'?'graph':'graph-night');
+   await page.evaluate(()=>document.fonts.ready);
+   // The capture is attached for visual review; layout, row geometry and theme are asserted alongside it.
+   // It can run on CI's browser without inventing or overwriting an Owner-approved golden image.
+   const capture=await bar.screenshot({animations:'disabled'});
+   expect(capture.readUInt32BE(16)).toBe(Math.round(rect!.width*2));
+   expect(capture.readUInt32BE(20)).toBe(Math.round(rect!.height*2));
+   const row=await bar.getByRole('option').first().boundingBox();
+   expect(row?.height).toBe(56);
+   await test.info().attach(`lemma-bar-${viewport.name}-${theme}.png`,{body:capture,contentType:'image/png'});
+   await field.press('Tab');
+   await expect(bar.getByRole('button',{name:'All',exact:true})).toBeFocused();
+   await page.keyboard.press('Tab');
+   await expect(bar.getByRole('button',{name:'Web',exact:true})).toBeFocused();
+   await field.focus();
+   await field.fill('/settings privacy');
+   await expect(bar.getByRole('group',{name:'Commands, 1 result'})).toBeVisible();
+   await field.press('Enter');
+   await expect(page).toHaveURL(/#\/settings\?section=privacy$/);
+   await expect(page.getByRole('button',{name:'Clear search history'})).toBeVisible();
+   await page.goBack();
+   await expect(field).toBeFocused();
+   await expect(field).toHaveValue('/settings privacy');
+   await field.press('Escape');
+   await expect(bar).toBeHidden();
+   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  });
+ }
+}
+
+test('OS-F5 flag off retains the existing search sheet',async({page})=>{
+ await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,-universalSearch#/');
+ await expect(page.getByRole('main')).toBeVisible();
+ await page.keyboard.press('Control+k');
+ await expect(page.getByRole('dialog',{name:'Search',exact:true})).toBeVisible();
+ await expect(page.getByRole('group',{name:'Search scopes'})).toHaveCount(0);
+});

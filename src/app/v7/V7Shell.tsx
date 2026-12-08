@@ -298,6 +298,8 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  const uiBeta=useSurfaceBeta(),osNavigation=useOsNavigation();
  const destinations=osNavigation==='B'?optionB:osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
+ const searchLocation=useRef(location.pathname+location.search);
+ searchLocation.current=location.pathname+location.search;
  const compactToday=location.pathname==='/'&&isFlagOn('life')&&getMode()!=='demo';
  const {entry}=useActiveFocus(compactToday&&home.data?.todayWorkspace!==null);
  const dataRouter=useContext(UNSAFE_DataRouterContext);
@@ -389,11 +391,14 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  },[key,navigation,navigationScope]);
  useEffect(()=>{
   const open=(event:Event)=>{
-   const trigger=(event as CustomEvent<HTMLElement>).detail;
+   const detail=(event as CustomEvent<HTMLElement|{query:string}>).detail;
+   const preset=isFlagOn('universalSearch')&&detail&&!(detail instanceof HTMLElement)&&typeof detail.query==='string'?detail.query:undefined;
+   const trigger=detail instanceof HTMLElement?detail:undefined;
    const candidate=trigger??document.activeElement;
    const opener=candidate instanceof HTMLElement?candidate:null;
    const moneyOnly=Boolean(opener?.hasAttribute('data-money-search'))||(!trigger&&/^\/money(?:\/|$)/.test(location.pathname));
-   setSearching(current=>current?.key===key&&current.scope===navigationScope?current:{key,scope:navigationScope,opener,moneyOnly});
+   setSearching(current=>preset!==undefined?{key,scope:navigationScope,opener,moneyOnly:false,initial:{query:preset,activeId:null,expanded:[]}}:
+    current?.key===key&&current.scope===navigationScope?current:{key,scope:navigationScope,opener,moneyOnly});
   };
   window.addEventListener('v7:search',open);return()=>window.removeEventListener('v7:search',open);
  },[key,location.pathname,navigationScope]);
@@ -421,7 +426,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   schedule();
   return()=>{observer.disconnect();cancelAnimationFrame(frame);};
  },[location.key,location.state,navigation]);
- function pickSearchItem(item:SearchItem,initial:SearchSnapshot){
+ function pickSearchItem(item:SearchItem,initial:SearchSnapshot,state?:Record<string,unknown>){
   if(!searching||searching.scope!==recentSession())return;
   const back=searchBack.current;
   back.delete(key);
@@ -429,7 +434,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   if(back.size>8){const oldest=back.keys().next().value;if(oldest)back.delete(oldest);}
   setSearching(null);
   intent.warm(item.to);
-  navigate(item.to,{state:{v7SearchFocus:true,v7SearchDestination:item.group==='Settings'}});
+  navigate(item.to,{state:{...state,v7SearchFocus:true,v7SearchDestination:item.group==='Settings'}});
  }
  // A route outside the five destinations (Inbox, Settings) highlights none of them; the Library link shows where you are.
  const due=home.data?.due??0,active=destinations.findIndex(tab=>tab.match(location.pathname));
@@ -488,9 +493,9 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   {baseMotion&&<div ref={announcement} className="v7-sr-only" aria-live="polite"/>}
   {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending ref={routePending} shell={shell} trigger={routeTrigger} tabs={destinations} immediate={foundations}/>}</>}
   <Fragment key={colours}>{children}</Fragment>
-  {searching?.key===key&&searching.scope===navigationScope&&<LazyOverlay key={key} title={searching.moneyOnly?'Search Money':'Search'} full className="v7-search-dialog"
+  {searching?.key===key&&searching.scope===navigationScope&&<LazyOverlay key={key} title={isFlagOn('universalSearch')?'Lemma bar':searching.moneyOnly?'Search Money':'Search'} full className={'v7-search-dialog'+(isFlagOn('universalSearch')?' lemma-bar-dialog':'')}
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule}
-   bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly}}/>}
+   bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly,onClose:()=>setSearching(null),onNavigate:navigate,getLocation:()=>searchLocation.current}}/>}
   {!immersive&&<Dock className="v7-dock" navigation role="complementary" aria-label="App controls">
    <div className="v7-rail-head"><Link to="/" className="v7-rail-brand" aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link><button type="button" data-v7-search-opener="" onClick={openSearch} aria-keyshortcuts={screens?'Control+K Meta+K':undefined}><Search aria-hidden="true"/><span>Search</span>{screens?<ShortcutHint keys="⌘ / Ctrl K"/>:<kbd>⌘ / Ctrl K</kbd>}</button></div>
    <div className="v7-dock-row">

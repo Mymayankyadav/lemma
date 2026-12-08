@@ -1,0 +1,222 @@
+import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type PointerEvent} from 'react';
+import {useQueryClient} from '@tanstack/react-query';
+import {ArrowUpRight,BookOpen,Calculator,Check,Command,Globe,History,MessageCircle,Pin,Search,Wallet,X} from 'lucide-react';
+import type {SearchProps} from '../../app/v7/SearchSheet';
+import type {SearchItem,SearchSnapshot} from '../../app/v7/searchModel';
+import {useHome} from '../../data/hooks';
+import {useMoneySnapshot} from '../../data/money/queries';
+import {useMoneyLocked} from '../money/appLock';
+import {useAmountsRevealed} from '../money/amountReveal';
+import {isFlagOn} from '../../flags';
+import {chatLink} from '../../lib/chat';
+import {browserAvailable,openBrowser} from '../../platform/browser';
+import {recentSession} from '../../ui/v7/recentScope';
+import {toast} from '../../ui/Toast';
+import {resolveSearchIntent,startSearch,webSearchUrl} from './engine';
+import {groupSearchRows} from './ranking';
+import {canRememberSearchRow,readSearchHistory,rememberSearchRow,togglePinnedSearchRow} from './history';
+import {runSearchCommand} from './commands';
+import type {SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
+import './lemma-bar.css';
+
+const scopeNames:Record<SearchScope,string>={all:'All',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
+const groupIcons={ 'Go to':Globe,Commands:Command,Answers:Calculator,Money:Wallet,Lemma:BookOpen,'Saved links':BookOpen,
+ Browser:Globe,Web:Search,Ask:MessageCircle,Recents:History,Pinned:Pin };
+
+function titleParts(title:string,query:string){
+ const at=query?title.toLocaleLowerCase().indexOf(query.toLocaleLowerCase()):-1;
+ return at<0?title:<>{title.slice(0,at)}<mark>{title.slice(at,at+query.length)}</mark>{title.slice(at+query.length)}</>;
+}
+
+/** OS-L44/45. All query state is in memory; the only persisted rows are owner-scoped device history. */
+export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose,onNavigate,getLocation}:SearchProps&{session:string}){
+ const [query,setQuery]=useState(initial?.query??'');
+ const [scope,setScope]=useState<SearchScope>(initial?.universal?.scope??(moneyOnly?'money':'all'));
+ const [expanded,setExpanded]=useState<ReadonlySet<SearchGroupName>>(()=>new Set(initial?.universal?.expanded));
+ const [activeId,setActiveId]=useState<string|null>(initial?.activeId??null);
+ const [error,setError]=useState(''),[historyRevision,setHistoryRevision]=useState(0);
+ const [busy,setBusy]=useState(false),opening=useRef(false);
+ const input=useRef<HTMLInputElement>(null),results=useRef<HTMLDivElement>(null);
+ const longPress=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),pinnedPress=useRef<string|null>(null);
+ const listId=useId();
+ const client=useQueryClient(),privateQueries=useRef(new Set<string>());
+ const home=useHome();
+ const moneyEnabled=isFlagOn('money'),locked=useMoneyLocked(),revealed=useAmountsRevealed();
+ // Fetch the existing snapshot without a query. Wait for it before deciding whether plain text is a private payee.
+ const money=useMoneySnapshot(moneyEnabled&&!locked);
+ const hidden=(money.data?.settings.blurAmounts??true)&&!revealed;
+ const waitingForMoney=moneyEnabled&&!locked&&money.isPending;
+ const browser=false,suggestions=false;
+ const invest=isFlagOn('moneyInvest'),supplies=isFlagOn('moneySupplies'),chat=isFlagOn('moneyChat');
+ const options=useMemo<SearchOptions>(()=>({scope,session,
+  money:{enabled:moneyEnabled,locked,snapshot:moneyEnabled&&!locked?money.data:undefined,hidden,invest,supplies,chat},
+  providers:[],webFirst:browser||suggestions,deferExternal:Boolean(waitingForMoney),privateMoneyHint:privateQueries.current.has(query.trim()),
+ }),[scope,session,moneyEnabled,locked,money.data,hidden,invest,supplies,chat,browser,suggestions,waitingForMoney,query]);
+ const intent=useMemo(()=>resolveSearchIntent(query,options),[query,options]);
+ const intrinsicPrivate=useMemo(()=>resolveSearchIntent(intent.query,{...options,scope:'all',privateMoneyHint:false}).privateMoney,[intent.query,options]);
+ const [result,setResult]=useState<{query:string;options:SearchOptions;rows:readonly SearchRow[]}|null>(null);
+ const idleHistoryRevision=query.trim()?0:historyRevision;
+ useEffect(()=>{
+  if(intrinsicPrivate)privateQueries.current.add(query.trim());
+  return startSearch(query,options,rows=>{
+   if(session===recentSession())setResult({query,options,rows});
+  });
+ },[query,options,session,idleHistoryRevision,intrinsicPrivate]);
+ // Never display a previous query/account/lock's rows while the new effect is being installed.
+ const rows=result?.query===query&&result.options===options?result.rows:[];
+ const groups=groupSearchRows(rows,expanded);
+ const list=groups.flatMap(group=>group.rows);
+ const active=Math.max(0,list.findIndex(row=>row.id===activeId)),activeRow=list[active];
+ const idle=!query.trim();
+ const pinned=useMemo(()=>new Set(readSearchHistory(session).pins.map(row=>row.id)),[session,historyRevision]);
+ const chips:SearchScope[]=['all','web','lemma',...(moneyEnabled?['money' as const]:[]),...(browser?['browser' as const]:[]),'ask'];
+ if(intent.scope==='tabs'&&!chips.includes('tabs'))chips.splice(chips.length-1,0,'tabs');
+ useLayoutEffect(()=>{input.current?.focus();},[]);
+ useEffect(()=>()=>{clearTimeout(longPress.current);},[]);
+ useEffect(()=>{
+  const changed=()=>setHistoryRevision(value=>value+1);
+  window.addEventListener('lemma:search-history-changed',changed);
+  return()=>window.removeEventListener('lemma:search-history-changed',changed);
+ },[]);
+
+ function snapshot(id=activeId):SearchSnapshot{return {query,activeId:id,expanded:[],universal:{scope,expanded:[...expanded]}};}
+ function navigateRow(row:SearchRow,to:string,state?:Record<string,unknown>){
+  const item:SearchItem={id:row.id,group:to.startsWith('/settings')?'Settings':row.group==='Money'?'Money':'Actions',title:row.title,parent:row.subtitle,to};
+  if(state)onPick(item,snapshot(row.id),state);else onPick(item,snapshot(row.id));
+ }
+ function updateQuery(value:string){
+  setQuery(value);setActiveId(null);setExpanded(new Set());setError('');
+  if(results.current)results.current.scrollTop=0;
+ }
+ function chooseScope(next:SearchScope){
+  // Clearing a prefixed chip must also clear the textual prefix, so it truly returns to All.
+  if(intent.scope!==scope)updateQuery(intent.query);
+  setScope(next);setActiveId(null);setExpanded(new Set());setError('');
+ }
+ function pin(row:SearchRow){
+  if(session!==recentSession()||!canRememberSearchRow(row))return;
+  togglePinnedSearchRow(row,session);setHistoryRevision(value=>value+1);
+  toast(pinned.has(row.id)?'Removed from pinned search':'Pinned on this device');
+ }
+ function beginPress(event:PointerEvent,row:SearchRow){
+  if(event.button!==0||!canRememberSearchRow(row))return;
+  clearTimeout(longPress.current);pinnedPress.current=null;
+  longPress.current=setTimeout(()=>{pinnedPress.current=row.id;pin(row);},500);
+ }
+ async function browse(url:string){
+  let parsed:URL;
+  try{parsed=new URL(url);}catch{throw new Error('This link is not a valid web address.');}
+  if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)throw new Error('This link is not a supported web address.');
+  // Open synchronously on the website to retain the user's popup activation.
+  if(!browserAvailable()){window.open(parsed.href,'_blank','noopener,noreferrer');return;}
+  const opened=await openBrowser(parsed.href);
+  if(opened==='unsupported')window.open(parsed.href,'_blank','noopener,noreferrer');
+  else if(opened!=='opened')throw new Error('Couldn’t open the browser. Try again.');
+ }
+ async function activate(row:SearchRow){
+  if(session!==recentSession()||opening.current)return;
+  setActiveId(row.id);setError('');
+  const action=row.action;
+  if(action.type==='command'&&!action.preview.execute)return;
+  opening.current=true;setBusy(true);
+  try{
+   if(action.type==='navigate')navigateRow(row,action.to,action.state);
+   else if(action.type==='browser')await browse(action.url);
+   else if(action.type==='web')await browse(webSearchUrl(action.query));
+   else if(action.type==='ask')window.open(chatLink('claude',action.query),'_blank','noopener,noreferrer');
+   else if(action.type==='copy'){
+    if(!navigator.clipboard?.writeText)throw new Error('Copy is unavailable in this browser.');
+    await navigator.clipboard.writeText(action.text);toast('Copied answer');
+   }else if(action.type==='command'){
+    const outcome=await runSearchCommand(action.preview,{
+     getLocation:getLocation??(()=>'/'),
+     navigate:(to,options)=>{
+      if(session!==recentSession())return;
+      if(options?.replace&&onNavigate)onNavigate(to,options);else navigateRow(row,to,options?.state);
+     },
+     invalidate:keys=>{for(const key of keys)void client.invalidateQueries({queryKey:[key]});},
+    });
+    if(session===recentSession())toast(outcome.message,{action:{label:'Undo',onClick:async()=>{
+     if(session!==recentSession())return;
+     try{await outcome.undo();toast('Undone');}catch{toast('Could not undo this change.',{tone:'danger'});}
+    }},duration:8000});
+   }
+   if(session===recentSession()){
+    rememberSearchRow(row,session);setHistoryRevision(value=>value+1);
+   }
+  }catch(failure){if(session===recentSession())setError(failure instanceof Error?failure.message:'Could not open this result.');}
+  finally{opening.current=false;setBusy(false);}
+ }
+ function searchWeb(){
+  // Always use the field's text, including in a scoped search, never a selected suggestion.
+  if(intent.privateMoney){setError('Money searches stay on this device.');return;}
+  if(waitingForMoney||!intent.query)return;
+  void activate({id:'search-web',group:'Web',title:'Search the web',score:0,remember:false,action:{type:'web',query:intent.query}});
+ }
+ const option=(row:SearchRow,index:number)=>{
+  const Icon=groupIcons[row.group];
+  const disabled=row.action.type==='command'&&!row.action.preview.execute;
+  return <button type="button" key={row.id} id={listId+'-'+index} role="option" tabIndex={-1}
+   aria-selected={index===active} aria-disabled={disabled||undefined} data-active={index===active?'true':'false'}
+   aria-label={[row.intent&&row.group==='Money'?'Money answer':row.group==='Answers'?'Answer':undefined,row.title,row.subtitle,row.trailing].filter(Boolean).join(': ')}
+   className={'lemma-bar-row'+(row.intent?' lemma-bar-answer':'')} data-group={row.group}
+   onPointerDown={event=>beginPress(event,row)} onPointerUp={()=>clearTimeout(longPress.current)} onPointerCancel={()=>clearTimeout(longPress.current)}
+   onPointerLeave={()=>clearTimeout(longPress.current)} onPointerMove={event=>{if(event.pointerType==='mouse')setActiveId(row.id);}}
+   onContextMenu={event=>{event.preventDefault();pin(row);}}
+   onMouseDown={event=>event.preventDefault()} onClick={()=>{
+    if(pinnedPress.current===row.id){pinnedPress.current=null;return;}
+    void activate(row);
+   }}>
+   <Icon aria-hidden="true"/>
+   <span className="lemma-bar-row-copy"><span className="lemma-bar-title">{titleParts(row.title,intent.query)}</span>
+    {row.subtitle&&<span className="lemma-bar-secondary">{row.subtitle}</span>}</span>
+   {pinned.has(row.id)&&<Pin className="lemma-bar-pin" aria-label="Pinned"/>}
+   <span className="lemma-bar-action">{row.trailing??'Open'}<ArrowUpRight aria-hidden="true"/></span>
+  </button>;
+ };
+ let cursor=0;
+ return <section className="lemma-bar" aria-label="Lemma search">
+  <div className="lemma-bar-entry">
+   <div className="lemma-bar-field-wrap"><Search aria-hidden="true"/><input ref={input} type="search" role="combobox" className="lemma-bar-field"
+    aria-label="Search" aria-autocomplete="list" aria-expanded={list.length>0} aria-controls={listId}
+    aria-activedescendant={activeRow?listId+'-'+active:undefined} autoComplete="off" autoCorrect="off" spellCheck={false}
+    enterKeyHint={intent.kind==='url'?'go':'search'} placeholder="Search, ask or type a command" value={query}
+    onChange={event=>updateQuery(event.target.value)} onKeyDown={event=>{
+     if(event.key==='Escape'){if(onClose){event.preventDefault();event.stopPropagation();onClose();}return;}
+     if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();searchWeb();return;}
+     if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+      if(!list.length)return;event.preventDefault();
+      const index=Math.max(0,Math.min(list.length-1,active+(event.key==='ArrowDown'?1:-1)));
+      setActiveId(list[index].id);
+      document.getElementById(listId+'-'+index)?.scrollIntoView?.({block:'nearest'});
+     }else if(event.key==='Enter'&&activeRow){
+      event.preventDefault();
+      // Ask is a footer during the brief first-result merge. A default Search keystroke must not select that handoff.
+      if(activeId===null&&activeRow.group==='Ask'&&intent.scope==='all'&&intent.kind==='text')searchWeb();
+      else void activate(activeRow);
+     }
+    }}/>{query&&<button className="lemma-bar-clear" type="button" tabIndex={-1} aria-label="Clear query" onClick={()=>{updateQuery('');input.current?.focus();}}><X aria-hidden="true"/></button>}</div>
+   <div className="lemma-bar-scopes" role="group" aria-label="Search scopes">
+    {chips.map(chip=><button key={chip} type="button" aria-pressed={intent.scope===chip} onClick={()=>chooseScope(chip)}>
+     {intent.scope===chip&&<Check aria-hidden="true"/>}{scopeNames[chip]}</button>)}
+   </div>
+  </div>
+  {error&&<p role="alert" className="lemma-bar-error">{error}</p>}
+  <div ref={results} className="lemma-bar-results" aria-busy={busy||Boolean(waitingForMoney)}>
+   <div id={listId} role="listbox" aria-label="Search results">
+    {groups.map(group=><div key={group.id} role="group" aria-label={group.name+', '+group.total+(group.total===1?' result':' results')} className="lemma-bar-group">
+     <h3 className="lemma-bar-group-name" aria-hidden="true">{group.name}<span>{group.total}</span></h3>
+     {group.rows.map(row=>option(row,cursor++))}
+     {group.showAll&&<button type="button" className="lemma-bar-show-all" onClick={()=>setExpanded(previous=>new Set([...previous,group.name]))}>Show all {group.total}</button>}
+    </div>)}
+   </div>
+   {waitingForMoney&&<p role="status" className="v7-meta">Preparing private Money search…</p>}
+   {idle&&<button type="button" className="lemma-bar-suggestion" onClick={()=>navigateRow({id:'suggestion',group:'Lemma',title:(home.data?.due??0)>0?'Start review':'Open your study paths',score:0,action:{type:'navigate',to:(home.data?.due??0)>0?'/review':'/projects'}},(home.data?.due??0)>0?'/review':'/projects')}>
+    {(home.data?.due??0)>0?home.data!.due+' reviews due · Start':'Open your study paths'}<ArrowUpRight aria-hidden="true"/>
+   </button>}
+  </div>
+  <footer className="lemma-bar-footer"><p>Try: <code>/timer 25</code> · spent on travel this month · <code>@tabs</code></p>
+  </footer>
+  <span className="v7-sr-only" role="status" aria-live="polite">{list.length} {list.length===1?'result':'results'}</span>
+ </section>;
+}

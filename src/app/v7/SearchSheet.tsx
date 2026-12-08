@@ -18,6 +18,7 @@ import {browserAvailable,openBrowser} from '../../platform/browser';
 import {readRoomRecent,rememberRoomItem} from '../../ui/v7/room';
 import {recentSession,recentStorageKey,subscribeRecentSession} from '../../ui/v7/recentScope';
 import {useStudyUi} from '../../data/StudyUiRelease';
+import LemmaBar from '../../features/search/LemmaBar';
 
 const recentKey='lemma.v7.recent';
 const readRecent=(scope:string):SearchItem[]=>{try{
@@ -26,7 +27,8 @@ const readRecent=(scope:string):SearchItem[]=>{try{
  return [...new Map(items.map(item=>[item.id,item])).values()].slice(0,5);
 }catch{return [];}};
 const writeRecent=(item:SearchItem,scope:string)=>{try{const key=recentStorageKey(recentKey,scope);if(key)localStorage.setItem(key,JSON.stringify([item,...readRecent(scope).filter(entry=>entry.id!==item.id)].slice(0,5)));}catch{/* recents are a convenience */}};
-type SearchProps={moneyOnly?:boolean;onPick:(item:SearchItem,snapshot:SearchSnapshot)=>void;initial?:SearchSnapshot};
+export type SearchProps={moneyOnly?:boolean;onPick:(item:SearchItem,snapshot:SearchSnapshot,state?:Record<string,unknown>)=>void;initial?:SearchSnapshot;
+ onClose?:()=>void;onNavigate?:(to:string,options?:{replace?:boolean;state?:Record<string,unknown>})=>void;getLocation?:()=>string};
 type BrowserOption={id:'browser';title:string;url:string;group?:never;parent?:never};
 type SearchOption=SearchItem|BrowserOption;
 // A bare host has a dotted name with a letter in its suffix, so decimals stay search terms.
@@ -43,6 +45,9 @@ function browserOption(query:string):BrowserOption|null{
 export default function SearchSheet(props:SearchProps){
  const scope=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession);
  const openedScope=useRef(scope);
+ if(isFlagOn('universalSearch'))return <LemmaBar key={scope} {...props} session={scope}
+  initial={openedScope.current===scope?props.initial:undefined}
+  onPick={(item,snapshot,state)=>{if(scope===recentSession()){if(state)props.onPick(item,snapshot,state);else props.onPick(item,snapshot);}}}/>;
  // Remount cancels private asynchronous results and clears the cached query,
  // recents and selection, even when this sheet stays open across sign-out.
  return <ScopedSearchSheet key={scope} {...props} initial={openedScope.current===scope?props.initial:undefined} scope={scope}

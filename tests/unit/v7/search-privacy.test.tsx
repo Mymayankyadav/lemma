@@ -5,17 +5,28 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import SearchSheet from '../../../src/app/v7/SearchSheet';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {readRoomRecent,rememberRoomItem} from '../../../src/ui/v7/room';
+import {buildMoneyPersona} from '../../../src/data/money/persona';
+import type {MoneySnapshot} from '../../../src/data/money/contract';
 
-const f=vi.hoisted(()=>({home:{projects:[] as any[],due:0},atlas:{concepts:[]},room:false}));
+const f=vi.hoisted(()=>({home:{projects:[] as any[],due:0},atlas:{concepts:[]},room:false,universal:false,money:false,locked:false,
+ snapshot:undefined as MoneySnapshot|undefined,pending:false,rpc:vi.fn(),suggest:vi.fn()}));
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:f.home}),useAtlas:()=>({data:f.atlas})}));
 vi.mock('../../../src/data',()=>({getApi:()=>({getProject:async()=>null,searchCards:async()=>[]})}));
 vi.mock('../../../src/data/tasks',()=>({getTaskApi:()=>({listTasks:async()=>({items:[]})})}));
 vi.mock('../../../src/data/StudyUiRelease',()=>({useStudyUi:()=>false}));
-vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='v7Room'&&f.room}));
+vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='v7Room'?f.room:name==='universalSearch'?f.universal:name.startsWith('money')?f.money:false}));
+vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({data:f.snapshot,isPending:f.pending})}));
+vi.mock('../../../src/features/money/appLock',()=>({useMoneyLocked:()=>f.locked}));
+vi.mock('../../../src/features/money/amountReveal',()=>({useAmountsRevealed:()=>false}));
+vi.mock('../../../src/data/search/searchEverything',()=>({searchEverything:f.rpc}));
+vi.mock('../../../src/features/search/browserProviders',()=>({
+ browserSearchProviders:[{id:'phone',budgetMs:300,search:f.suggest}],hasBrowserSearch:()=>true,hasBrowserSuggestions:()=>true,
+ hasBrowserSearchSettings:()=>false,openBrowserSearchSettings:vi.fn(),
+}));
 let root:Root,host:HTMLElement,client:QueryClient;
 const privateItem={id:'path:private',group:'Paths' as const,title:'PRIVATE_OWNER_A_TITLE',parent:'Private A subject',to:'/p/private'};
-const render=(query?:string)=>act(async()=>root.render(<QueryClientProvider client={client}>
- <SearchSheet onPick={()=>{}} initial={query===undefined?undefined:{query,activeId:null,expanded:[]}}/>
+const render=(query?:string,moneyOnly=false)=>act(async()=>root.render(<QueryClientProvider client={client}>
+ <SearchSheet onPick={()=>{}} moneyOnly={moneyOnly} initial={query===undefined?undefined:{query,activeId:null,expanded:[]}}/>
 </QueryClientProvider>));
 async function reopen(){await act(async()=>root.unmount());root=createRoot(host);await render();}
 async function rememberThroughSearch(){
@@ -28,8 +39,61 @@ async function rememberThroughSearch(){
 beforeEach(()=>{
  localStorage.clear();sessionStorage.clear();history.replaceState({},'','/?demo=0');
  publishAuth(null);publishAuth({id:'owner-a'});f.home={projects:[],due:0};f.room=false;
+ f.universal=false;f.money=false;f.locked=false;f.snapshot=undefined;f.pending=false;f.rpc.mockReset().mockResolvedValue([]);f.suggest.mockReset().mockResolvedValue([]);
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  host=document.createElement('div');document.body.append(host);root=createRoot(host);client=new QueryClient();
+});
+
+describe('OS-L44 S-14 private Money search',()=>{
+ it.each(['spent on food in November','balance','last payment to Uber','can I afford ₹2,000 headphones','/log ₹250 lunch'])(
+  'does not send %s to the index, native suggestions, web or Ask',async query=>{
+   f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();
+   const opened=vi.spyOn(window,'open').mockReturnValue(null);
+   await render(query);
+   expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();
+   const field=host.querySelector('input')!;
+   await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
+   expect(opened).not.toHaveBeenCalled();
+   expect([...host.querySelectorAll('[role="option"]')].some(row=>row.textContent?.includes('Search the web'))).toBe(false);
+  });
+ it('waits for the local snapshot before classifying a bare payee',async()=>{
+  f.universal=true;f.money=true;f.pending=true;
+  await render('Chai');expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();
+  f.snapshot=buildMoneyPersona();f.pending=false;
+  await render('Chai');
+  expect(host.textContent).toContain('Chai');expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();
+ });
+ it('keeps maths available in Money scope and clearing the chip enables ordinary search',async()=>{
+  f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();
+  await render('12% of 4,850',true);
+  expect(host.textContent).toContain('582');expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();
+  const all=[...host.querySelectorAll('button')].find(button=>button.textContent==='All')!;
+  await act(async()=>all.click());
+  const field=host.querySelector('input')!;
+  await act(async()=>{
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,'eigenvalues');
+   field.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  expect(f.rpc).toHaveBeenCalledWith('eigenvalues',expect.anything());
+ });
+ it('hides Money amounts and immediately discards Money rows when the app locks',async()=>{
+  f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();
+  const entry=f.snapshot.entries.find(row=>row.kind==='expense')!;entry.merchantText='Private lunch ₹120';entry.noteText='Private lunch';
+  await render('Private lunch');
+  expect(host.textContent).toContain('Private lunch');
+  expect(host.textContent).not.toContain('₹120');
+  expect(host.querySelector('[role="listbox"]')?.innerHTML).not.toContain('₹120');
+  f.locked=true;await render('Private lunch');
+  expect(host.textContent).not.toContain('Private lunch ₹');
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();
+ });
+ it('clearing the Money chip searches the same ordinary text everywhere',async()=>{
+  f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();
+  await render('eigenvalues',true);expect(f.rpc).not.toHaveBeenCalled();
+  const all=[...host.querySelectorAll('button')].find(button=>button.textContent==='All')!;
+  await act(async()=>all.click());
+  expect(f.rpc).toHaveBeenCalledWith('eigenvalues',expect.anything());
+ });
 });
 afterEach(async()=>{await act(async()=>root.unmount());client.clear();host.remove();publishAuth(null);vi.restoreAllMocks();});
 
