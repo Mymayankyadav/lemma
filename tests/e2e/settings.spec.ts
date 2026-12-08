@@ -209,7 +209,7 @@ test('the hub title uses scroll hysteresis without moving the next section',asyn
  await enableSurfaceBeta(page);
  await page.emulateMedia({reducedMotion:'no-preference'});
  await page.setViewportSize({width:390,height:480});
- await page.goto('/lemma/?demo=1&flags=v7Shell#/settings');
+ await page.goto('/lemma/?demo=1&flags=v7Shell,-v8Look#/settings');
  const title=page.getByRole('heading',{name:'Settings',exact:true,level:1});
  const header=page.locator('.v7-hub-bar');
  const first=page.getByRole('link',{name:/^Appearance/});
