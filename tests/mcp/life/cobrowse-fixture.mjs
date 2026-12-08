@@ -22,3 +22,9 @@ export function oversizedFrame() {
   bytes.writeUInt16BE(1601,sof+7);
   return bytes;
 }
+
+export function jpegWithoutScanData() {
+  const scan = jpeg.indexOf(Buffer.of(0xff,0xda));
+  const dataStart = scan+2+jpeg.readUInt16BE(scan+2);
+  return Buffer.concat([jpeg.subarray(0,dataStart),jpeg.subarray(-2)]);
+}

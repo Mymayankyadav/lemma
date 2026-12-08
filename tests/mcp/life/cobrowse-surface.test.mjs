@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import commands from '../../../contracts/v1/device-command.fixtures.json' with {type:'json'};
 import views from '../../../contracts/v2/browser-view-step.fixtures.json' with {type:'json'};
+import media from '../../../contracts/v2/media-info.fixtures.json' with {type:'json'};
 import catalog from '../../fixtures/cobrowse/tools-list.json' with {type:'json'};
 import {serveLife,lifeInstructions} from '../../../supabase/functions/mcp/life-profile.ts';
 import {relayBrowser} from '../../../supabase/functions/mcp/browser-relay.ts';
@@ -76,7 +77,7 @@ test('compact discovery retains strict server variants, bounds and target semant
     ['browser_act',{session,steps:[{kind:'clear_marks',text:'unexpected'}]}],
     ['browser_read',{op:'capture'}],
     ['browser_read',{op:'capture',capture_id:session,code:'AAA-BBB'}],
-    ['browser_read',{op:'media_info',tab:'tab-1'}],
+    ['browser_read',{op:'media_info',tab:''}],
     ['browser_read',{op:'turn',code:'AAA-BBB',session}],
   ];
   for (const [name,args] of invalid) {
@@ -85,6 +86,36 @@ test('compact discovery retains strict server variants, bounds and target semant
   }
   assert.equal(dispatched.length,views.valid.length);
   assert.equal(rejected.length,invalid.length);
+});
+
+test('media_info accepts its optional tab and resolves the caller’s sole attached session', async () => {
+  for (const args of [{op:'media_info'},{op:'media_info',tab:'tab-1'},{op:'media_info',session,tab:'tab-1'}]) {
+    const phoneArgs = args.tab ? {tab_ref:args.tab} : {};
+    const command = {...commands.valid[0],kind:'media_info',protocol_version:2,session_id:session,
+      correlation_id:key,args:phoneArgs};
+    const payload = {kind:'media_info',...media.valid[0]};
+    const signed = {protocol_version:2,command_id:command.command_id,completed_at:command.issued_at,outcome:'done',payload};
+    const calls = [];
+    const db = {async rpc(name,params) {
+      calls.push(name);
+      if (name === 'life_cobrowse_begin') {
+        assert.equal(params.p_session,args.session ?? null);
+        assert.deepEqual(params.p_args,phoneArgs);
+        return {data:{command},error:null};
+      }
+      if (name === 'life_cobrowse_poll') return {data:{state:'result',result:signed},error:null};
+      assert.equal(name,'life_cobrowse_release');
+      assert.equal(params.p_valid,true);
+      return {data:{value:{status:'done',session,payload}},error:null};
+    }};
+    const p = profile({call:async (_actor,_requestKey,tool,input) => {
+      assert.deepEqual(input,args);
+      return relayBrowser(db,caller,key,tool,input,signal,clock);
+    }});
+    const reply = await (await serveLife(request('tools/call',{name:'browser_read',arguments:args}),p)).json();
+    assert.deepEqual(reply.result.structuredContent,{status:'done',session,payload,untrusted:true});
+    assert.deepEqual(calls,['life_cobrowse_begin','life_cobrowse_poll','life_cobrowse_release']);
+  }
 });
 
 test('only capture can add a JPEG content item and malformed image results fail closed', async () => {
@@ -174,4 +205,21 @@ test('view relay refuses a release whose audited payload differs from the signed
     }};
     assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',args,signal,clock),{code:'refused'});
   }
+});
+
+test('a paused view receipt preserves its signed applied prefix and interruption outcome', async () => {
+  const args = {session,steps:[views.valid[0],views.valid[3],views.valid[2]]};
+  const command = {...commands.valid[0],session_id:session,correlation_id:key,args:{steps:args.steps}};
+  const payload = {kind:'steps',results:[{step_index:0,outcome:'applied'},{step_index:1,outcome:'paused'}]};
+  const reply = {protocol_version:1,command_id:command.command_id,completed_at:command.issued_at,outcome:'paused',payload};
+  const db = {async rpc(name,params) {
+    if (name === 'life_cobrowse_begin') return {data:{command},error:null};
+    if (name === 'life_cobrowse_poll') return {data:{state:'result',result:reply},error:null};
+    assert.equal(name,'life_cobrowse_release');
+    assert.equal(params.p_valid,true);
+    assert.equal(params.p_completed_at,reply.completed_at);
+    return {data:{code:'paused',details:{session,payload}},error:null};
+  }};
+  assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',args,signal,clock),
+    {code:'paused',details:{session,payload,untrusted:true}});
 });

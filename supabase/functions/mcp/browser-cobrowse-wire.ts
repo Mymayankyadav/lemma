@@ -81,6 +81,14 @@ export function validHandoffUpload(wire: unknown): wire is HandoffUpload {
 }
 
 const linkLikeText = /\/\/|\b(?:www\.|https?:|ftp:|blob:|data:|javascript:)/iu;
+const relativePathText = /(?:^|[\s"'(<\[=:])(?:\.{0,2}[/\\][\p{L}\p{N}_%~-]|[\p{L}\p{N}._%~-]+[/\\][\p{L}\p{N}._%~-]+(?:[/\\][\p{L}\p{N}._%~-]+|[?#]\S))/u;
+const mediaFilenameText = /[\p{L}\p{N}_%~-]\.(?:aac|ac3|aiff?|alac|amr|asf|avi|flac|flv|isml?|m2ts|m3u8?|m4[asv]|mjpeg|mjpg|mk[av]|mov|mp[234d]|mpe?g|oga|ogg|ogv|opus|srt|ts|vtt|wav|weba|webm|wm[av]|3g[2p])(?![\p{L}\p{N}_-])/iu;
+
+function containsMediaLink(label: string): boolean {
+  // Page-relative filenames and paths can point to a source without a scheme.
+  const text = label.replace(/%([0-9a-f]{2})/giu,(_encoded,hex) => String.fromCharCode(Number.parseInt(hex,16)));
+  return linkLikeText.test(text) || relativePathText.test(text) || mediaFilenameText.test(text);
+}
 
 // The only URL in media metadata identifies an explicit licence document or
 // archive details page. A page-supplied URL in another field could be a media source.
@@ -105,5 +113,5 @@ export function validMediaInfo(wire: unknown): wire is MediaInfoV2 {
   return (wire as MediaInfoV2).media.every(({title,licence,site_download_links,captions}) =>
     (licence.url === undefined || isLicenceLink(licence.kind,licence.url)) &&
     [title,licence.label,...site_download_links.map(link => link.text),...captions.map(track => track.lang)]
-      .every(label => label === undefined || !linkLikeText.test(label)));
+      .every(label => label === undefined || !containsMediaLink(label)));
 }

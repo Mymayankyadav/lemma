@@ -80,16 +80,44 @@
     },
     "Mark": {
       "title": "BrowserViewMarkV2",
-      "description": "A pin carries n and a label mark carries label. Check browser-view-step.validate.ts after shape validation.",
-      "type": "object",
-      "properties": {
-        "type": { "title": "BrowserViewMarkTypeV2", "type": "string", "enum": ["box", "underline", "arrow", "pin", "label"] },
-        "target": { "$ref": "#/$defs/Target" },
-        "n": { "$ref": "#/$defs/Number" },
-        "label": { "$ref": "#/$defs/Label" }
-      },
-      "additionalProperties": false,
-      "required": ["type", "target"]
+      "oneOf": [
+        {
+          "title": "BrowserViewBasicMarkV2",
+          "type": "object",
+          "properties": {
+            "type": { "title": "BrowserViewBasicMarkTypeV2", "type": "string", "enum": ["box", "underline", "arrow"] },
+            "target": { "$ref": "#/$defs/Target" },
+            "n": { "$ref": "#/$defs/Number" },
+            "label": { "$ref": "#/$defs/Label" }
+          },
+          "additionalProperties": false,
+          "required": ["type", "target"]
+        },
+        {
+          "title": "BrowserViewPinMarkV2",
+          "type": "object",
+          "properties": {
+            "type": { "const": "pin" },
+            "target": { "$ref": "#/$defs/Target" },
+            "n": { "$ref": "#/$defs/Number" },
+            "label": { "$ref": "#/$defs/Label" }
+          },
+          "additionalProperties": false,
+          "required": ["type", "target", "n"]
+        },
+        {
+          "title": "BrowserViewLabelMarkV2",
+          "type": "object",
+          "properties": {
+            "type": { "const": "label" },
+            "target": { "$ref": "#/$defs/Target" },
+            "n": { "$ref": "#/$defs/Number" },
+            "label": { "$ref": "#/$defs/Label" }
+          },
+          "additionalProperties": false,
+          "required": ["type", "target", "label"]
+        }
+      ]
     },
     "Target": {
       "title": "BrowserViewMarkTargetV2",

@@ -11,7 +11,8 @@ import {matchesCaptureJpeg,readCobrowse} from '../../../supabase/functions/mcp/l
 import {verifyPhoneResult} from '../../../supabase/functions/mcp/life-device-result.ts';
 import {serveLife} from '../../../supabase/functions/mcp/life-profile.ts';
 import {signDeviceResults} from './browser-approval-fixture.mjs';
-import {owner,client,device,authSession,session,captureId,capturePath,textCapture,imageCapture,jpeg,jpegBase64,oversizedFrame} from './cobrowse-fixture.mjs';
+import {owner,client,device,authSession,session,captureId,capturePath,textCapture,imageCapture,jpeg,jpegBase64,
+  jpegWithoutScanData,oversizedFrame} from './cobrowse-fixture.mjs';
 
 const resource = 'https://example.invalid/functions/v1/mcp/life';
 const issuer = 'https://example.invalid/auth/v1';
@@ -201,6 +202,12 @@ test('capture rejects unsafe outlines, alternate storage keys and inconsistent J
   assert.equal(await failRead({...imageCapture,image:{...imageCapture.image,bytes:1048577}}),-32603);
   assert.equal(await failRead({...imageCapture,image:{...imageCapture.image,mime:'image/png'}}),-32603);
   assert.equal(await failRead(imageCapture,oversizedFrame()),-32603);
+  const emptyScan = jpegWithoutScanData();
+  const emptyScanCapture = {...imageCapture,image:{...imageCapture.image,bytes:emptyScan.length}};
+  assert.equal(matchesCaptureJpeg(emptyScan,emptyScanCapture.image),false);
+  assert.equal(await failRead(emptyScanCapture,emptyScan),-32603);
+  const restartWithoutData = Buffer.concat([emptyScan.subarray(0,-2),Buffer.of(0xff,0xd0),emptyScan.subarray(-2)]);
+  assert.equal(matchesCaptureJpeg(restartWithoutData,{...imageCapture.image,bytes:restartWithoutData.length}),false);
 });
 
 const baseCommand = {...commands.valid.find(command => command.kind === 'act'),session_id:session,
@@ -275,10 +282,19 @@ test('media metadata follows signed validation and the audited relay without dir
   await assert.rejects(call(relayFixture({command,reply,releaseError:'receipt failed'}).db),/transaction failed/i);
   for (const invalid of mediaFixtures.invalid) assert.equal(validMediaInfo(invalid),false);
   const directURL = 'https://media.example.invalid/file.mp4';
+  const [mediaItem] = media.media;
+  assert.equal(validMediaInfo({media:[{...mediaItem,title:'Audio/video lesson 1/2'}]}),true);
   for (const item of [
-    {...media.media[0],title:directURL},
-    {...media.media[0],licence:{...media.media[0].licence,url:directURL}},
-    {...media.media[0],site_download_links:[{element_id:'pm:download',text:directURL}]},
+    {...mediaItem,title:directURL},
+    {...mediaItem,licence:{...mediaItem.licence,url:directURL}},
+    {...mediaItem,site_download_links:[{element_id:'pm:download',text:directURL}]},
+    {...mediaItem,title:'Source: assets/lesson.mp4?key=fixture'},
+    {...mediaItem,title:'Play assets/lesson.MP4.'},
+    {...mediaItem,licence:{...mediaItem.licence,label:'../streams/lesson.m3u8'}},
+    {...mediaItem,site_download_links:[{element_id:'pm:download',text:'Download assets%2Flesson%2Em4a'}]},
+    {...mediaItem,captions:[{lang:'captions.vtt',kind:'captions'}]},
+    {...mediaItem,title:'Download /v/fixture'},
+    {...mediaItem,title:'Download assets/channel/manifest'},
   ]) {
     const altered = {...reply,payload:{kind:'media_info',media:[item]}};
     const json = JSON.stringify(altered);

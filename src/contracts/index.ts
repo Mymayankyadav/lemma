@@ -369,11 +369,27 @@ export interface BrowserViewAnnotateV2 {
   readonly marks: ReadonlyArray<BrowserViewMarkV2>
 }
 
+export type BrowserViewBasicMarkTypeV2 = "box" | "underline" | "arrow"
+
+export interface BrowserViewBasicMarkV2 {
+  readonly type: BrowserViewBasicMarkTypeV2
+  readonly target: BrowserViewMarkTargetV2
+  readonly n?: BrowserViewNumberV2
+  readonly label?: BrowserViewMarkLabelV2
+}
+
 export interface BrowserViewClearMarksV2 {
   readonly kind: "clear_marks"
 }
 
 export type BrowserViewElementIdV2 = string
+
+export interface BrowserViewLabelMarkV2 {
+  readonly type: "label"
+  readonly target: BrowserViewMarkTargetV2
+  readonly n?: BrowserViewNumberV2
+  readonly label: BrowserViewMarkLabelV2
+}
 
 export type BrowserViewMarkLabelV2 = string
 
@@ -383,14 +399,7 @@ export interface BrowserViewMarkTargetV2 {
   readonly rect?: BrowserViewRectV2
 }
 
-export type BrowserViewMarkTypeV2 = "box" | "underline" | "arrow" | "pin" | "label"
-
-export interface BrowserViewMarkV2 {
-  readonly type: BrowserViewMarkTypeV2
-  readonly target: BrowserViewMarkTargetV2
-  readonly n?: BrowserViewNumberV2
-  readonly label?: BrowserViewMarkLabelV2
-}
+export type BrowserViewMarkV2 = BrowserViewBasicMarkV2 | BrowserViewPinMarkV2 | BrowserViewLabelMarkV2
 
 export type BrowserViewNumberV2 = number
 
@@ -400,6 +409,13 @@ export interface BrowserViewOverlayV2 {
   readonly kind: BrowserViewOverlayKindV2
   readonly element_ids: ReadonlyArray<BrowserViewElementIdV2>
   readonly reason?: string
+}
+
+export interface BrowserViewPinMarkV2 {
+  readonly type: "pin"
+  readonly target: BrowserViewMarkTargetV2
+  readonly n: BrowserViewNumberV2
+  readonly label?: BrowserViewMarkLabelV2
 }
 
 export type BrowserViewPixelV2 = number

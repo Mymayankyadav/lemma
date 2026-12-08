@@ -48,7 +48,8 @@ export type NotifyLifeAccess = (owner: string, request: string, signal: AbortSig
 
 export async function requestLifeAccess(db: LifeDatabase, notify: NotifyLifeAccess, caller: OAuthCaller, key: string,
   args: JsonObject, signal: AbortSignal): Promise<LifeCallResult> {
-  const response = lifeOutcome(await lifeRpc(db,'life_mcp_request_access',{
+  const requestRpc = args.kind === 'watch' || args.kind === 'drive' ? 'life_cobrowse_request_access' : 'life_mcp_request_access';
+  const response = lifeOutcome(await lifeRpc(db,requestRpc,{
     ...lifeCallerArgs(caller),p_request_key:key,p_args:args,
   },signal));
   if ('value' in response && typeof response.value.requestId === 'string' && uuid.test(response.value.requestId) &&
@@ -188,7 +189,8 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     }
     const command = begin.command;
     const queuedSteps = isObject(command.args) ? command.args.steps : undefined;
-    if (command.kind !== op || !validDeviceCommand(command) || (cobrowse && (command.session_id !== requestedSession ||
+    if (command.kind !== op || !validDeviceCommand(command) || (cobrowse && ((requestedSession === null
+        ? op !== 'media_info' : command.session_id !== requestedSession) ||
         command.correlation_id !== key || !sameJson(command.args,phoneArgs))) || (secure && (command.session_id !== requestedSession ||
         command.correlation_id !== key || !Array.isArray(queuedSteps) || queuedSteps.length !== requestedSteps.length ||
         requestedSteps.some((step,index) => isSecureFillStep(step) &&

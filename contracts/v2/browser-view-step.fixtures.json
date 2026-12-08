@@ -325,6 +325,28 @@
           "element_id": "pm:lesson-table"
         }
       ]
+    },
+    {
+      "kind": "annotate",
+      "marks": [
+        {
+          "type": "pin",
+          "target": {
+            "element_id": "pm:lesson-table"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "annotate",
+      "marks": [
+        {
+          "type": "label",
+          "target": {
+            "element_id": "pm:lesson-table"
+          }
+        }
+      ]
     }
   ],
   "invalidSemantic": [
@@ -390,28 +412,6 @@
               "w": 190,
               "h": 85
             }
-          }
-        }
-      ]
-    },
-    {
-      "kind": "annotate",
-      "marks": [
-        {
-          "type": "pin",
-          "target": {
-            "element_id": "pm:lesson-table"
-          }
-        }
-      ]
-    },
-    {
-      "kind": "annotate",
-      "marks": [
-        {
-          "type": "label",
-          "target": {
-            "element_id": "pm:lesson-table"
           }
         }
       ]

@@ -39,16 +39,29 @@ export function matchesCaptureJpeg(bytes: Uint8Array, image: OwnerCaptureImageV2
   let frame = false;
   let scanning = false;
   let seenScan = false;
+  let scanData = false;
   while (offset < bytes.length) {
     if (scanning) {
-      offset = bytes.indexOf(0xff,offset);
-      if (offset === -1) return false;
+      const nextMarker = bytes.indexOf(0xff,offset);
+      if (nextMarker === -1) return false;
+      if (nextMarker > offset) scanData = true;
+      offset = nextMarker;
     }
     if (bytes[offset++] !== 0xff) return false;
     while (bytes[offset] === 0xff) offset++;
     const marker = bytes[offset++];
-    if (scanning && (marker === 0 || (marker >= 0xd0 && marker <= 0xd7))) continue;
-    scanning = false;
+    if (scanning) {
+      if (marker === 0) {
+        scanData = true; // FF 00 encodes an FF data byte.
+        continue;
+      }
+      if (!scanData) return false;
+      if (marker >= 0xd0 && marker <= 0xd7) {
+        scanData = false;
+        continue;
+      }
+      scanning = false;
+    }
     if (marker === 0xd9) return frame && seenScan && offset === bytes.length;
     // APP1 holds Exif/XMP. Phone captures are re-encoded without them.
     if (marker < 0xc0 || marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) ||
@@ -67,6 +80,7 @@ export function matchesCaptureJpeg(bytes: Uint8Array, image: OwnerCaptureImageV2
       if (!frame || size < 8 || size !== 6+2*bytes[offset+2]) return false;
       scanning = true;
       seenScan = true;
+      scanData = false;
     } else if (marker === 0xdc) return false; // DNL can redefine a frame's height.
     offset += size;
   }

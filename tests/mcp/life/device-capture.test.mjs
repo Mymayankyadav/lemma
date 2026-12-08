@@ -3,17 +3,18 @@ import {createHash,ECDH,generateKeyPairSync,sign} from 'node:crypto';
 import test from 'node:test';
 import {cleanExpiredCaptureObjects,storeSignedCobrowseUpload} from '../../../supabase/functions/mcp/life-device-cobrowse.ts';
 import {lifeOwner} from '../../../supabase/functions/mcp/life-owner.ts';
-import {owner,client,device,authSession,session,captureId,capturePath,textCapture,imageCapture,jpeg,jpegBase64,oversizedFrame} from './cobrowse-fixture.mjs';
+import {owner,client,device,authSession,session,captureId,capturePath,textCapture,imageCapture,jpeg,jpegBase64,
+  jpegWithoutScanData,oversizedFrame} from './cobrowse-fixture.mjs';
 
 const turnId = '50000000-0000-4000-8000-000000000005';
 const caller = {p_owner:owner,p_auth_session:authSession};
 const signal = new AbortController().signal;
-const wire = {protocol_version:2,sent:true,private:false,device_id:device,session_id:session};
+const wire = {protocol_version:2,sent:true,private:false,device_id:device,session_id:session,generation:5,attachment_version:2};
 const imageUpload = {...wire,kind:'capture',capture:imageCapture,image_base64:jpegBase64};
 const textUpload = {...wire,kind:'capture',capture:textCapture};
 const turn = {turn_id:turnId,sent_at:'2026-12-08T10:00:00Z',question:'How do I factor this expression?',
   capture_ids:[],url:'',title:''};
-const turnUpload = {...wire,kind:'handoff_turn',turn};
+const turnUpload = {...wire,kind:'handoff_turn',attachment_version:null,turn};
 const openTurn = {code:'QX7-K2P',question:turn.question,capture_ids:[],url:'',title:'',state:'open',expires_at:'2026-12-08T10:15:00Z'};
 const {privateKey,publicKey} = generateKeyPairSync('ec',{namedCurve:'prime256v1'});
 const spki = publicKey.export({type:'spki',format:'der'});
@@ -36,13 +37,14 @@ function write(db,value,signing) {
   return storeSignedCobrowseUpload(db,caller,exact,signature,signal);
 }
 
-function fixture({enrolled = authority,saved = true,existing = null,uploadError = null} = {}) {
+function fixture({enrolled = authority,saved = true,existing = null,uploadError = null,context = wire} = {}) {
   const calls = [];
   const db = {
     async rpc(name,args) {
       calls.push([name,args]);
-      assert.deepEqual({p_owner:args.p_owner,p_auth_session:args.p_auth_session,p_device:args.p_device,p_session:args.p_session},
-        {...caller,p_device:device,p_session:session});
+      const {p_key,p_result_sha256,p_payload,...requestedContext} = args;
+      assert.deepEqual(requestedContext,{...caller,p_device:device,p_session:session,p_generation:context.generation,
+        p_attachment_version:context.attachment_version});
       if (name === 'life_cobrowse_upload_authority') return {data:enrolled,error:null};
       assert.equal(args.p_key,authority.keyId);
       assert.match(args.p_result_sha256,/^\\x[0-9a-f]{64}$/u);
@@ -80,13 +82,18 @@ test('capture and hand-off uploads require explicit Send, non-private context, a
     {sent:false},{sent:undefined},{private:true},{private:undefined},{session_id:client},
     {capture:{...textCapture,private:true}},{capture:{...textCapture,outline:'<p hidden>Secret</p>'}},
     {composing:true},{image_base64:jpegBase64},{device_id:device+'\n'},
+    {generation:undefined},{generation:null},{generation:'5'},{generation:-1},{generation:0.5},{generation:2**53},
+    {attachment_version:undefined},{attachment_version:'2'},{attachment_version:0},{attachment_version:-1},
+    {attachment_version:1.5},{attachment_version:2**53},
   ]) assert.deepEqual(await write(db,{...textUpload,...patch}),{status:400});
-  for (const patch of [{sent:false},{private:true},{turn:{...turn,code:openTurn.code}},{turn:{...turn,sent_at:'yesterday'}}]) {
+  for (const patch of [{sent:false},{private:true},{generation:undefined},{attachment_version:undefined},
+    {turn:{...turn,code:openTurn.code}},{turn:{...turn,sent_at:'yesterday'}}]) {
     assert.deepEqual(await write(db,{...turnUpload,...patch},{id:turnId}),{status:400});
   }
   const exact = JSON.stringify(textUpload);
   for (const duplicate of [
     exact.replace('"sent":true','"sent":false,"\\u0073ent":true'),
+    exact.replace('"generation":5','"generation":4,"generatio\\u006e":5'),
     exact.replace('"kind":"element"','"kind":"area","\\u006bind":"element"'),
   ]) {
     assert.deepEqual(JSON.parse(duplicate),textUpload);
@@ -103,12 +110,46 @@ test('phone upload signature binds the owner, phone, session, capture ID, domain
   }
   assert.deepEqual(await storeSignedCobrowseUpload(db,caller,exact+' ',signUpload(exact),signal),{status:400});
   assert.ok(calls.every(([name]) => name === 'life_cobrowse_upload_authority'));
+  for (const context of [{...wire,generation:6},{...wire,attachment_version:3}]) {
+    const current = fixture({context});
+    const tampered = JSON.stringify({...textUpload,...context});
+    assert.deepEqual(await storeSignedCobrowseUpload(current.db,caller,tampered,signUpload(exact),signal),{status:400});
+    assert.deepEqual(current.calls.map(([name]) => name),['life_cobrowse_upload_authority']);
+  }
   const unenrolled = fixture({enrolled:null});
   assert.deepEqual(await write(unenrolled.db,imageUpload),{status:409});
   assert.deepEqual(unenrolled.calls.map(([name]) => name),['life_cobrowse_upload_authority']);
   const revokedDuringUpload = fixture({saved:false});
   assert.deepEqual(await write(revokedDuringUpload.db,imageUpload),{status:409});
   assert.equal(revokedDuringUpload.calls.at(-1)[0],'life_cobrowse_record_capture');
+});
+
+test('a signed Send cannot adopt a replacement generation or attachment before or during its upload', async () => {
+  for (const replacement of [{...wire,generation:6},{...wire,attachment_version:3},{...wire,attachment_version:null}]) {
+    for (const duringUpload of [false,true]) {
+      const calls = [];
+      let context = duringUpload ? wire : replacement;
+      const db = {
+        async rpc(name,args) {
+          calls.push(name);
+          assert.equal(args.p_generation,wire.generation);
+          assert.equal(args.p_attachment_version,wire.attachment_version);
+          const matches = args.p_generation === context.generation && args.p_attachment_version === context.attachment_version;
+          if (name === 'life_cobrowse_upload_authority') return {data:matches ? authority : null,error:null};
+          assert.equal(name,'life_cobrowse_record_capture');
+          return {data:matches,error:null};
+        },
+        storage:{from:() => ({async upload() {
+          calls.push('upload');
+          context = replacement;
+          return {error:null};
+        }})},
+      };
+      assert.deepEqual(await write(db,imageUpload),{status:409});
+      assert.deepEqual(calls,duringUpload ?
+        ['life_cobrowse_upload_authority','upload','life_cobrowse_record_capture'] : ['life_cobrowse_upload_authority']);
+    }
+  }
 });
 
 test('an immutable image retry commits only identical bytes and rejects forged dimensions or content', async () => {
@@ -119,11 +160,13 @@ test('an immutable image retry commits only identical bytes and rejects forged d
   const conflict = fixture({existing:new Blob([oversizedFrame()]),uploadError:{statusCode:'409'}});
   assert.deepEqual(await write(conflict.db,imageUpload),{status:409});
   assert.equal(conflict.calls.at(-1)[0],'download');
+  const emptyScan = jpegWithoutScanData();
   for (const change of [
     {capture:{...imageCapture,image:{...imageCapture.image,blob:client+'/'+captureId}}},
     {capture:{...imageCapture,image:{...imageCapture.image,mime:'image/png'}}},
     {capture:{...imageCapture,image:{...imageCapture.image,width:1601}}},
     {image_base64:oversizedFrame().toString('base64')},
+    {capture:{...imageCapture,image:{...imageCapture.image,bytes:emptyScan.length}},image_base64:emptyScan.toString('base64')},
     {image_base64:Buffer.alloc(jpeg.length).toString('base64')},
     {image_base64:jpegBase64.slice(0,-1)+'_'},
   ]) {
@@ -134,7 +177,7 @@ test('an immutable image retry commits only identical bytes and rejects forged d
 });
 
 test('a signed local hand-off sends no storage object and the database supplies its one-time code', async () => {
-  const {db,calls} = fixture();
+  const {db,calls} = fixture({context:turnUpload});
   assert.deepEqual(await write(db,turnUpload,{id:turnId}),{status:200,turn:openTurn});
   assert.deepEqual(calls.map(([name]) => name),['life_cobrowse_upload_authority','life_cobrowse_create_turn']);
   assert.deepEqual(calls[1][1].p_payload,turn);
@@ -153,33 +196,61 @@ test('device ingress authentication refuses OAuth callers, anonymous users and a
   assert.deepEqual(await lifeOwner(req,db,issuer),caller);
 });
 
-test('expiry worker removes private objects through Storage before finalizing the selected rows', async () => {
-  const secret = 'a'.repeat(64);
+const cleanupSecret = 'a'.repeat(64);
+const expiredPaths = Array.from({length:101},(_,index) => owner+
+  '/70000000-0000-4000-8000-'+String(index+1).padStart(12,'0'));
+
+function cleanupFixture({failBatch,repeat = false} = {}) {
   const calls = [];
+  const remaining = new Set(expiredPaths);
+  let batch = 0;
   const db = {
     async rpc(name,args) {
       assert.equal(name,'life_cobrowse_cleanup');
       calls.push(args.p_finish ? 'finish' : 'select');
-      return {data:args.p_secret === secret ? {paths:args.p_finish ? [] : [capturePath]} : null,error:null};
+      if (args.p_secret !== cleanupSecret) return {data:null,error:null};
+      if (args.p_finish) {
+        assert.equal(remaining.size,0);
+        return {data:{paths:[]},error:null};
+      }
+      return {data:{paths:[...remaining].slice(0,100)},error:null};
     },
     storage:{from(bucket) {
       assert.equal(bucket,'owner-captures');
       return {async remove(paths) {
-        assert.deepEqual(paths,[capturePath]);
-        calls.push('delete object');
+        calls.push(['delete objects',paths]);
+        if (++batch === failBatch) return {error:'storage unavailable'};
+        if (!repeat) for (const path of paths) assert.equal(remaining.delete(path),true);
         return {error:null};
       }};
     }},
   };
-  assert.equal(await cleanExpiredCaptureObjects(db,secret+'\n',signal),401);
+  return {db,calls,remaining};
+}
+
+test('expiry worker drains all object batches before finalizing the capture rows', async () => {
+  const {db,calls,remaining} = cleanupFixture();
+  assert.equal(await cleanExpiredCaptureObjects(db,cleanupSecret+'\n',signal),401);
   assert.deepEqual(calls,[]);
   assert.equal(await cleanExpiredCaptureObjects(db,'b'.repeat(64),signal),401);
   assert.deepEqual(calls,['select']);
   calls.length = 0;
-  assert.equal(await cleanExpiredCaptureObjects(db,secret,signal),204);
-  assert.deepEqual(calls,['select','delete object','finish']);
-  calls.length = 0;
-  const failed = {...db,storage:{from:() => ({remove:async () => ({error:'storage unavailable'})})}};
-  assert.equal(await cleanExpiredCaptureObjects(failed,secret,signal),503);
-  assert.deepEqual(calls,['select']);
+  assert.equal(await cleanExpiredCaptureObjects(db,cleanupSecret,signal),204);
+  assert.deepEqual(calls,['select',['delete objects',expiredPaths.slice(0,100)],
+    'select',['delete objects',expiredPaths.slice(100)],'select','finish']);
+  assert.equal(remaining.size,0);
+});
+
+test('expiry worker does not finalize after a failed or unproductive storage batch', async () => {
+  const failed = cleanupFixture({failBatch:2});
+  assert.equal(await cleanExpiredCaptureObjects(failed.db,cleanupSecret,signal),503);
+  assert.deepEqual(failed.calls,['select',['delete objects',expiredPaths.slice(0,100)],
+    'select',['delete objects',expiredPaths.slice(100)]]);
+  assert.deepEqual([...failed.remaining],expiredPaths.slice(100));
+  failed.calls.length = 0;
+  assert.equal(await cleanExpiredCaptureObjects(failed.db,cleanupSecret,signal),204);
+  assert.deepEqual(failed.calls,['select',['delete objects',expiredPaths.slice(100)],'select','finish']);
+  const stuck = cleanupFixture({repeat:true});
+  assert.equal(await cleanExpiredCaptureObjects(stuck.db,cleanupSecret,signal),503);
+  assert.deepEqual(stuck.calls,['select',['delete objects',expiredPaths.slice(0,100)],'select']);
 });

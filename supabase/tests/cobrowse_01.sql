@@ -36,6 +36,35 @@ returns jsonb language sql as $$
     (public.life_cobrowse_poll(p_owner,p_key)#>>'{result,completed_at}')::timestamptz,p_valid)
 $$;
 
+create function pg_temp.cobrowse_attach(p_owner uuid,p_chat jsonb,p_owner_session uuid,p_phone uuid,
+  p_device_key text,p_browser uuid,p_code text)
+returns void language plpgsql as $$
+declare
+  request_key uuid := gen_random_uuid();
+  deadline bigint := extract(epoch from clock_timestamp()+interval '5 minutes')::bigint;
+  oauth uuid := (p_chat->>'oauth')::uuid;
+  auth_session uuid := (p_chat->>'session')::uuid;
+  command_id uuid;
+  result jsonb := jsonb_build_object('kind','attached','session_id',p_browser);
+begin
+  set local role service_role;
+  perform life_test.ok(public.life_register_browser_attach(p_owner,p_phone,p_browser,p_code,'cobrowse-attach',false),
+    'the phone registers a fresh code and attachment version');
+  command_id := (public.life_browser_begin(p_owner,oauth,auth_session,deadline,request_key,'browser_read','attach',null,
+    jsonb_build_object('attach_ref',p_code),20000)#>>'{command,command_id}')::uuid;
+  set local role authenticated;
+  perform life_test.claim('owner');
+  perform life_test.ok(public.life_phone_command(p_phone,command_id,1)->>'kind' = 'attach','the enrolled phone claims the attach command');
+  set local role service_role;
+  perform life_test.ok(public.life_record_phone_result(p_owner,p_owner_session,command_id,p_device_key,date_trunc('second',clock_timestamp()),
+    'done',result,2,sha256('attach fixture'::bytea),decode('3006020101020102','hex')),'the signed phone result completes the code attach');
+  perform life_test.ok(public.life_browser_release(p_owner,oauth,auth_session,deadline,request_key,
+    (public.life_browser_poll(p_owner,request_key)#>>'{result,completed_at}')::timestamptz,true)#>>'{value,status}' = 'done',
+    'the legacy attach transaction binds the exact calling session and writes its audit');
+  reset role;
+end
+$$;
+
 do $$
 declare
   owner_id uuid := life_test.id('owner');
@@ -44,30 +73,37 @@ declare
   phone uuid := gen_random_uuid();
   local_browser uuid := gen_random_uuid();
   live_browser uuid := gen_random_uuid();
+  other_watch_browser uuid := gen_random_uuid();
   drive_browser uuid := gen_random_uuid();
   lookup_browser uuid := gen_random_uuid();
+  new_local_browser uuid := gen_random_uuid();
   capture_id uuid := gen_random_uuid();
   live_capture_id uuid := gen_random_uuid();
+  late_capture_id uuid := gen_random_uuid();
   pinned_capture_id uuid := gen_random_uuid();
   expired_text_id uuid := gen_random_uuid();
   turn_id uuid := gen_random_uuid();
   expired_turn_id uuid := gen_random_uuid();
   fresh_oauth_session uuid := gen_random_uuid();
+  fresh_drive_oauth_session uuid := gen_random_uuid();
   code_attempt uuid := gen_random_uuid();
   capture_request uuid := gen_random_uuid();
   view_request uuid := gen_random_uuid();
   media_request uuid := gen_random_uuid();
   waiting_request uuid := gen_random_uuid();
   paused_view_request uuid := gen_random_uuid();
+  interrupted_view_request uuid := gen_random_uuid();
   large_view_request uuid := gen_random_uuid();
   phone_key text;
   path text := owner_id::text || '/' || capture_id::text;
+  late_path text := owner_id::text || '/' || late_capture_id::text;
   orphan_path text := owner_id::text || '/' || gen_random_uuid()::text;
   pinned_path text := owner_id::text || '/' || pinned_capture_id::text;
   valid_digest bytea := sha256(convert_to('device-signed fixture','UTF8'));
   test_signature bytea := decode('3006020101020102','hex');
   phone_result jsonb;
   capture_wire jsonb;
+  late_capture_wire jsonb;
   turn_wire jsonb;
   expired_turn jsonb;
   reply jsonb;
@@ -79,6 +115,10 @@ declare
   drive_chat jsonb := pg_temp.browser_chat(owner_id,'life.browser');
   ungranted_chat jsonb := pg_temp.browser_chat(owner_id);
   other_chat jsonb := pg_temp.browser_chat(other_id,'life.watch');
+  watch_alt_chat jsonb;
+  drive_alt_chat jsonb;
+  drive_start_request uuid;
+  drive_request_args jsonb := '{"op":"request","kind":"drive","task":"Phone-approved Live"}';
   view_args jsonb := '{"steps":[{"kind":"say","text":"Look here"},{"kind":"clear_marks"}]}';
   large_view_args jsonb;
   role_name text;
@@ -90,14 +130,40 @@ begin
   perform life_test.claim('owner');
   phone_key := public.life_register_device_key(phone,'device','p256v1:AnIBi6AXVT9a23Ns84EzEcPBjrNtCEx4OYV7VAacb00M')->>'key_id';
   reset role;
+  watch_alt_chat := watch_chat || jsonb_build_object('session',fresh_oauth_session);
+  drive_alt_chat := drive_chat || jsonb_build_object('session',fresh_drive_oauth_session);
+  insert into auth.sessions(id,user_id,oauth_client_id) values (fresh_oauth_session,owner_id,(watch_chat->>'oauth')::uuid),
+    (fresh_drive_oauth_session,owner_id,(drive_chat->>'oauth')::uuid);
   insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,expires_at,state,client_id)
     values (owner_id,live_browser,phone,0,'watch','Attached Watch',clock_timestamp()+interval '12 minutes','active',(watch_chat->>'client')::uuid),
-      (owner_id,drive_browser,phone,0,'drive','Attached Drive',clock_timestamp()+interval '12 minutes','active',(drive_chat->>'client')::uuid),
+      (owner_id,drive_browser,phone,0,'drive','Phone-approved Drive',clock_timestamp()+interval '12 minutes','waiting_for_chat',null),
       (owner_id,lookup_browser,phone,0,'lookup','Unattended Lookup',clock_timestamp()+interval '12 minutes','active',(watch_chat->>'client')::uuid);
-  insert into lemma_life.browser_attachment_versions values (owner_id,live_browser,1),(owner_id,drive_browser,1);
-  insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version)
-    values (owner_id,live_browser,(watch_chat->>'client')::uuid,'life.watch',(watch_chat->>'browser_grant')::uuid,1),
-      (owner_id,drive_browser,(drive_chat->>'client')::uuid,'life.browser',(drive_chat->>'browser_grant')::uuid,1);
+  insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id,scope)
+    select owner_id,k.id,(watch_chat->>'client')::uuid,'life.watch' from public.life_device_keys k
+    where (k.user_id,k.app_device_id) = (owner_id,phone) and k.purpose = 'device';
+  perform pg_temp.cobrowse_attach(owner_id,watch_chat,owner_session,phone,phone_key,live_browser,'WAT-001');
+  set local role service_role;
+  drive_start_request := (public.life_cobrowse_request_access(owner_id,(drive_chat->>'oauth')::uuid,(drive_chat->>'session')::uuid,
+    extract(epoch from clock_timestamp()+interval '5 minutes')::bigint,gen_random_uuid(),drive_request_args)#>>'{value,requestId}')::uuid;
+  perform life_test.ok((public.life_cobrowse_request_access(owner_id,(drive_alt_chat->>'oauth')::uuid,fresh_drive_oauth_session,
+    extract(epoch from clock_timestamp()+interval '5 minutes')::bigint,gen_random_uuid(),drive_request_args)#>>'{value,requestId}')::uuid
+    = drive_start_request,'a same-client repeat dedupes the request without rebinding its OAuth provenance');
+  perform life_test.ok(public.life_phone_decide_access(owner_id,phone,drive_start_request,true,drive_browser),
+    'the existing phone approval activates the new OAuth-bound Live session');
+  reset role;
+  select drive_chat || jsonb_build_object('browser_grant',b.grant_id) into drive_chat
+    from lemma_life.browser_bindings b where (b.user_id,b.session_id) = (owner_id,drive_browser);
+
+  set local role authenticated;
+  perform life_test.claim('owner');
+  perform life_test.ok(public.life_cobrowse_send_context(local_browser,phone) = '{"generation":0,"attachment_version":null}'::jsonb
+    and public.life_cobrowse_send_context(live_browser,phone) = '{"generation":0,"attachment_version":1}'::jsonb,
+    'the first-party Android send context exposes an exact optional attachment version');
+  perform life_test.claim('other');
+  perform life_test.ok(public.life_cobrowse_send_context(live_browser,phone) is null,'another first-party owner cannot read this phone send context');
+  perform life_test.claim('owner',true);
+  perform life_test.ok(public.life_cobrowse_send_context(live_browser,phone) is null,'OAuth cannot retrieve first-party send context');
+  reset role;
 
   perform life_test.ok((select not public and file_size_limit = 1048576 and allowed_mime_types = array['image/jpeg','image/png']
     from storage.buckets where id = 'owner-captures'),'the image bucket is private and bounded');
@@ -114,38 +180,41 @@ begin
     'question','How does this work?','capture_ids',array[capture_id],'url','','title','');
 
   set local role service_role;
-  perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,owner_session,local_browser,phone)->>'keyId' = phone_key,
+  perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,owner_session,local_browser,phone,0,null)->>'keyId' = phone_key,
     'a current Android key can attest an offline handoff');
-  perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,(watch_chat->>'session')::uuid,local_browser,phone) is null
-    and public.life_cobrowse_upload_authority(owner_id,owner_session,lookup_browser,phone) is null,
+  perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,(watch_chat->>'session')::uuid,local_browser,phone,0,null) is null
+    and public.life_cobrowse_upload_authority(owner_id,owner_session,lookup_browser,phone,0,null) is null,
     'OAuth and unattached Lookup cannot issue phone upload authority');
-  perform life_test.ok(not public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,phone_key,
+  perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,owner_session,local_browser,phone,0,1) is null
+    and public.life_cobrowse_upload_authority(owner_id,owner_session,live_browser,phone,0,null) is null,
+    'the phone must sign the exact current attached or standalone scope');
+  perform life_test.ok(not public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,0,null,phone_key,
       capture_wire || '{"private":true}'::jsonb,valid_digest)
-    and not public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,'wrong-key',capture_wire,valid_digest),
+    and not public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,0,null,'wrong-key',capture_wire,valid_digest),
     'private or wrong-key uploads do not create captures');
-  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,phone_key,capture_wire,valid_digest),
+  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,0,null,phone_key,capture_wire,valid_digest),
     'the verified path stores owner capture metadata and its exact blob key');
-  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,phone_key,capture_wire,valid_digest)
-    and not public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,phone_key,capture_wire,sha256('different'::bytea)),
+  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,0,null,phone_key,capture_wire,valid_digest)
+    and not public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,0,null,phone_key,capture_wire,sha256('different'::bytea)),
     'exact signed capture retries are immutable');
-  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,phone_key,
+  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,0,null,phone_key,
     jsonb_set(capture_wire || jsonb_build_object('capture_id',pinned_capture_id),'{image,blob}',to_jsonb(pinned_path)),valid_digest),
     'store a second image for the pinned expiry case');
-  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,phone_key,
+  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,local_browser,phone,0,null,phone_key,
     (capture_wire - 'image') || jsonb_build_object('capture_id',expired_text_id,'kind','file','url',''),valid_digest),
     'the verified phone can attach a file without a page origin');
   perform life_test.ok(pg_temp.cobrowse_read(owner_id,watch_chat,'capture',capture_args)->>'code' = 'refused'
     and pg_temp.cobrowse_read(owner_id,drive_chat,'capture',capture_args)->>'code' = 'refused',
     'standing grants and other browser sessions do not release a local capture');
 
-  reply := public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,phone_key,turn_wire,valid_digest);
+  reply := public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,0,null,phone_key,turn_wire,valid_digest);
   perform life_test.ok(reply->>'code' ~ '^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$' and reply->>'state' = 'open'
-    and public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,phone_key,turn_wire,valid_digest) = reply,
+    and public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,0,null,phone_key,turn_wire,valid_digest) = reply,
     'the phone gets a single code and exact retry returns the original turn');
-  expired_turn := public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,phone_key,
+  expired_turn := public.life_cobrowse_create_turn(owner_id,owner_session,local_browser,phone,0,null,phone_key,
     turn_wire || jsonb_build_object('turn_id',expired_turn_id,'capture_ids','[]'::jsonb),valid_digest);
   perform life_test.ok(expired_turn->>'state' = 'open', 'a handoff can contain its question alone');
-  perform life_test.ok(public.life_cobrowse_create_turn(owner_id,owner_session,live_browser,phone,phone_key,
+  perform life_test.ok(public.life_cobrowse_create_turn(owner_id,owner_session,live_browser,phone,0,1,phone_key,
     turn_wire || jsonb_build_object('turn_id',gen_random_uuid()),valid_digest) is null,
     'a turn cannot pull another signed session’s captures');
   reset role;
@@ -156,7 +225,6 @@ begin
     'turn rows retain a digest and the 15-minute deadline without plaintext codes');
   update public.browser_handoff_turns t set created_at = t.created_at - interval '16 minutes',expires_at = t.expires_at - interval '16 minutes'
     where t.id = expired_turn_id;
-  insert into auth.sessions(id,user_id,oauth_client_id) values (fresh_oauth_session,owner_id,(watch_chat->>'oauth')::uuid);
 
   foreach role_name in array array['anon','authenticated'] loop
     execute format('set local role %I',role_name);
@@ -167,9 +235,11 @@ begin
       perform life_test.denies(format('delete from public.%I where false',table_name));
       perform life_test.denies(format('truncate table public.%I',table_name));
     end loop;
-    perform life_test.denies('select public.life_cobrowse_upload_authority(null,null,null,null)');
-    perform life_test.denies('select public.life_cobrowse_create_turn(null,null,null,null,null,null,null)');
-    perform life_test.denies('select public.life_cobrowse_record_capture(null,null,null,null,null,null,null)');
+    perform life_test.denies('select public.life_cobrowse_upload_authority(null,null,null,null,null,null)');
+    perform life_test.denies('select public.life_cobrowse_create_turn(null,null,null,null,null,null,null,null,null)');
+    perform life_test.denies('select public.life_cobrowse_record_capture(null,null,null,null,null,null,null,null,null)');
+    perform life_test.denies('select public.life_cobrowse_request_access(null,null,null,null,null,null)');
+    if role_name = 'anon' then perform life_test.denies('select public.life_cobrowse_send_context(null,null)'); end if;
     perform life_test.denies('select public.life_cobrowse_read(null,null,null,null,null,null,null)');
     reset role;
   end loop;
@@ -215,14 +285,19 @@ begin
   perform life_test.ok(pg_temp.cobrowse_read(owner_id,drive_chat,'turn','{"code":"AAA-002"}')->>'code' = 'budget_exceeded',
     'the owner-wide handoff attempt limit covers multiple valid clients');
 
-  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,live_browser,phone,phone_key,
+  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,live_browser,phone,0,1,phone_key,
     (capture_wire - 'image') || jsonb_build_object('capture_id',live_capture_id,'session_id',live_browser),valid_digest),
     'a capture can be explicitly sent to an active attachment');
   for i in 1..50 loop
-    perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,live_browser,phone,phone_key,
+    perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,live_browser,phone,0,1,phone_key,
       (capture_wire - 'image') || jsonb_build_object('capture_id',gen_random_uuid(),'session_id',live_browser),valid_digest),
       'many captures can share one signed browser session');
   end loop;
+  perform life_test.ok(pg_temp.cobrowse_read(owner_id,watch_alt_chat,'capture',jsonb_build_object('capture_id',live_capture_id))->>'code' = 'refused'
+    and pg_temp.cobrowse_read(owner_id,watch_alt_chat,'captures','{}')->>'code' = 'denied'
+    and pg_temp.cobrowse_begin(owner_id,watch_alt_chat,gen_random_uuid(),'act',live_browser,view_args)->>'code' = 'denied'
+    and pg_temp.cobrowse_begin(owner_id,drive_alt_chat,gen_random_uuid(),'act',drive_browser,view_args)->>'code' = 'denied',
+    'another OAuth session of the same client cannot read or act through a code attach or phone-approved Live start');
   reply := pg_temp.cobrowse_read(owner_id,watch_chat,'captures','{}');
   second_page := pg_temp.cobrowse_read(owner_id,watch_chat,'captures',jsonb_build_object('since',reply#>>'{value,since}'));
   perform life_test.ok(jsonb_array_length(reply#>'{value,captures}') = 50 and (reply#>>'{value,has_more}')::boolean
@@ -257,6 +332,29 @@ begin
   perform life_test.ok(pg_temp.cobrowse_release(owner_id,watch_chat,view_request)#>'{details,payload}' = phone_result,
     'the secure-field refusal returns only the indexed outcome');
   reset role;
+
+  set local role service_role;
+  reply := pg_temp.cobrowse_begin(owner_id,watch_chat,interrupted_view_request,'act',live_browser,view_args);
+  command_id := (reply#>>'{command,command_id}')::uuid;
+  set local role authenticated;
+  perform life_test.claim('owner');
+  perform life_test.ok(public.life_phone_command(phone,command_id,1) = reply->'command','Watch claims the view before owner interruption');
+  reset role;
+  update public.life_browser_sessions s set state = 'paused',pause_reason = 'owner_touch' where (s.user_id,s.id) = (owner_id,live_browser);
+  set local role service_role;
+  phone_result := '{"kind":"steps","results":[{"step_index":0,"outcome":"applied"},{"step_index":1,"outcome":"paused"}]}';
+  perform life_test.ok(public.life_record_phone_result(owner_id,owner_session,command_id,phone_key,date_trunc('second',clock_timestamp()),
+    'paused',phone_result,2,valid_digest,test_signature),'a claimed phone can commit the applied prefix after the owner pauses');
+  perform life_test.ok(public.life_cobrowse_poll(owner_id,interrupted_view_request)#>'{result,payload}' = phone_result,
+    'poll retains the verified view result during the pause');
+  reply := pg_temp.cobrowse_release(owner_id,watch_chat,interrupted_view_request);
+  perform life_test.ok(reply->>'code' = 'paused' and reply#>'{details,payload}' = phone_result,
+    'release preserves the actual paused result with its applied prefix');
+  reset role;
+  perform life_test.ok((select array_agg(r.outcome order by r.position) from lemma_life.cobrowse_view_receipts r
+    where (r.user_id,r.request_key) = (owner_id,interrupted_view_request)) = array['applied','paused'],
+    'the audit records the applied prefix and the paused step');
+  update public.life_browser_sessions s set state = 'active',pause_reason = null where (s.user_id,s.id) = (owner_id,live_browser);
 
   perform life_test.ok((select count(*) from lemma_life.mcp_call_details d join public.life_grant_uses g using (user_id,request_key)
     where g.user_id = owner_id and ((d.request_key,d.operation,d.outcome) = (code_attempt,'turn','done')
@@ -293,10 +391,14 @@ begin
     and pg_temp.cobrowse_release(owner_id,drive_chat,paused_view_request)->>'code' = 'waiting_for_owner',
     'no new view queues or releases while a Drive approval is waiting');
 
-  reply := pg_temp.cobrowse_begin(owner_id,watch_chat,media_request,'media_info',live_browser,'{"tab_ref":"tab-fixture"}');
+  perform life_test.ok(pg_temp.cobrowse_begin(owner_id,watch_alt_chat,gen_random_uuid(),'media_info',null,'{}')->>'code' = 'denied'
+    and pg_temp.cobrowse_begin(owner_id,watch_alt_chat,gen_random_uuid(),'media_info',live_browser,'{}')->>'code' = 'denied',
+    'neither omitted nor explicit media session leaks a different OAuth attachment');
+  reply := pg_temp.cobrowse_begin(owner_id,watch_chat,media_request,'media_info',null,'{"tab_ref":"tab-fixture"}');
   command_id := (reply#>>'{command,command_id}')::uuid;
   perform life_test.ok(reply#>>'{command,kind}' = 'media_info' and reply#>>'{command,protocol_version}' = '2'
-    and public.life_cobrowse_poll(owner_id,media_request)->>'state' = 'pending','media info uses the separate v2 wire projection');
+    and (reply#>>'{command,session_id}')::uuid = live_browser and public.life_cobrowse_poll(owner_id,media_request)->>'state' = 'pending',
+    'media info without a session resolves the caller’s one unambiguous eligible attachment');
   set local role authenticated;
   perform life_test.claim('owner');
   perform life_test.ok(public.life_phone_command(phone,command_id,1) = reply->'command','the enrolled phone claims the media wire kind');
@@ -310,6 +412,38 @@ begin
   reset role;
   perform life_test.ok(exists (select 1 from lemma_life.mcp_call_details where (user_id,request_key,operation,outcome) =
     (owner_id,media_request,'media_info','done')),'the media call contributes to the browser audit');
+
+  insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,expires_at,state,client_id)
+    values (owner_id,other_watch_browser,phone,0,'watch','Second attached Watch',clock_timestamp()+interval '12 minutes',
+      'active',(watch_chat->>'client')::uuid);
+  perform pg_temp.cobrowse_attach(owner_id,watch_chat,owner_session,phone,phone_key,other_watch_browser,'WAT-002');
+  set local role service_role;
+  perform life_test.ok(pg_temp.cobrowse_begin(owner_id,watch_chat,gen_random_uuid(),'media_info',null,'{}')->>'code' = 'refused',
+    'media info without a session refuses two eligible attachments');
+  late_capture_wire := jsonb_set(capture_wire || jsonb_build_object('capture_id',late_capture_id,'session_id',live_browser),
+    '{image,blob}',to_jsonb(late_path));
+  perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,owner_session,live_browser,phone,0,1)->>'keyId' = phone_key,
+    'the original Send scope was valid before its private image transfer');
+  reset role;
+  insert into storage.objects(bucket_id,name,created_at,metadata)
+    values ('owner-captures',late_path,clock_timestamp(),'{"size":125,"mimetype":"image/jpeg"}');
+  perform pg_temp.cobrowse_attach(owner_id,watch_alt_chat,owner_session,phone,phone_key,live_browser,'WAT-003');
+  perform pg_temp.cobrowse_attach(owner_id,drive_alt_chat,owner_session,phone,phone_key,drive_browser,'DRV-001');
+  set local role service_role;
+  perform life_test.ok(not public.life_cobrowse_record_capture(owner_id,owner_session,live_browser,phone,0,1,phone_key,late_capture_wire,valid_digest)
+    and public.life_cobrowse_create_turn(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+      turn_wire || jsonb_build_object('turn_id',gen_random_uuid(),'capture_ids','[]'::jsonb),valid_digest) is null,
+    'reattachment during transfer rejects the originally signed capture and turn');
+  perform life_test.ok(pg_temp.cobrowse_begin(owner_id,drive_chat,gen_random_uuid(),'act',drive_browser,view_args)->>'code' = 'denied',
+    'an OAuth session which obtained a phone-approved Live start loses that attachment after a different session redeems its new code');
+  perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,live_browser,phone,0,2,phone_key,
+    late_capture_wire,sha256('new attachment send'::bytea))
+    and pg_temp.cobrowse_read(owner_id,watch_alt_chat,'capture',jsonb_build_object('capture_id',late_capture_id))#>>'{value,capture,image,blob}' = late_path
+    and pg_temp.cobrowse_read(owner_id,watch_chat,'capture',jsonb_build_object('capture_id',late_capture_id))->>'code' = 'refused',
+    'a fresh signed Send uses the replacement attachment and that exact OAuth session only');
+  reset role;
+  perform life_test.ok((select c.attachment_version from public.life_owner_captures c where c.id = late_capture_id) = 2,
+    'the capture row stores the attachment version that the phone signed');
 
   update public.life_grants g set revoked_at = clock_timestamp() where (g.user_id,g.id) = (owner_id,(watch_chat->>'browser_grant')::uuid);
   set local role service_role;
@@ -340,6 +474,41 @@ begin
     and exists (select 1 from storage.objects o where (o.bucket_id,o.name) = ('sources',path))
     and (select state from public.browser_handoff_turns where id = expired_turn_id) = 'expired',
     'expired rows disappear, pinned bytes and other buckets stay, and expired turns retain their audit state');
+
+  insert into storage.objects(bucket_id,name,created_at,metadata)
+    select 'owner-captures',owner_id::text || '/' || gen_random_uuid()::text,clock_timestamp()-interval '2 hours','{}'
+    from generate_series(1,101);
+  set local role service_role;
+  reply := public.life_cobrowse_cleanup(worker_secret);
+  perform life_test.ok(jsonb_array_length(reply->'paths') = 100,'the cleanup worker can take a bounded first batch');
+  reset role;
+  delete from storage.objects o where o.bucket_id = 'owner-captures' and o.name in (select jsonb_array_elements_text(reply->'paths'));
+  set local role service_role;
+  reply := public.life_cobrowse_cleanup(worker_secret);
+  perform life_test.ok(jsonb_array_length(reply->'paths') = 1,'the same hourly invocation can drain beyond the first batch');
+  reset role;
+  delete from storage.objects o where o.bucket_id = 'owner-captures' and o.name in (select jsonb_array_elements_text(reply->'paths'));
+  set local role service_role;
+  perform life_test.ok(public.life_cobrowse_cleanup(worker_secret) = '{"paths":[]}'::jsonb,'draining terminates when every eligible object is gone');
+
+  perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,owner_session,new_local_browser,phone,0,null)->>'keyId' = phone_key,
+    'a local session can prepare its first Send before Stop');
+  set local role authenticated;
+  perform life_test.claim('owner');
+  perform public.life_stop_all();
+  reset role;
+  update public.life_policy p set enabled = true where p.user_id = owner_id;
+  late_capture_wire := (capture_wire - 'image') || jsonb_build_object('capture_id',gen_random_uuid(),'session_id',new_local_browser);
+  set local role service_role;
+  perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,owner_session,new_local_browser,phone,0,null) is null
+    and not public.life_cobrowse_record_capture(owner_id,owner_session,new_local_browser,phone,0,null,phone_key,late_capture_wire,valid_digest)
+    and public.life_cobrowse_create_turn(owner_id,owner_session,new_local_browser,phone,0,null,phone_key,
+      turn_wire || jsonb_build_object('turn_id',gen_random_uuid(),'capture_ids','[]'::jsonb),valid_digest) is null,
+    'Stop and re-enable invalidates even the first previously signed local capture or turn');
+  perform life_test.ok(public.life_cobrowse_upload_authority(owner_id,owner_session,new_local_browser,phone,1,null)->>'keyId' = phone_key
+    and public.life_cobrowse_record_capture(owner_id,owner_session,new_local_browser,phone,1,null,phone_key,
+      late_capture_wire,sha256('new generation send'::bytea)), 'a freshly signed local Send can use the new Stop generation');
+  reset role;
 end
 $$;
 

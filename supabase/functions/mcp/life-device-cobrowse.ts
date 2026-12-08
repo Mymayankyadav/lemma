@@ -9,29 +9,35 @@ import type {HandoffTurnV2,OwnerCaptureV2} from '../../../src/contracts/index.ts
 
 type OwnerSession = {p_owner:string;p_auth_session:string};
 type UploadDatabase = LifeDatabase & {storage:{from(bucket: string): CaptureStorageWrite}};
-type DeviceUpload = {sessionId:string;deviceId:string} &
+type SendContext = {sessionId:string;deviceId:string;generation:number;attachmentVersion:number | null};
+type DeviceUpload = SendContext &
   ({kind:'capture';capture:OwnerCaptureV2;encodedImage?:string} | {kind:'handoff_turn';turn:HandoffUpload});
 type UploadReply = {status:204 | 400 | 409 | 503} | {status:200;turn:HandoffTurnV2};
 
 const encoder = new TextEncoder();
 const uuidWire = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![\s\S])/u;
 const uploadLimit = 2*1024*1024;
-const cleanupBatchLimit = 1000;
+const cleanupBatchLimit = 100;
 
 function readUpload(wire: unknown): DeviceUpload | null {
   if (!isObject(wire) || wire.protocol_version !== 2 || wire.sent !== true || wire.private !== false ||
       typeof wire.session_id !== 'string' || !uuidWire.test(wire.session_id) ||
       typeof wire.device_id !== 'string' || !uuidWire.test(wire.device_id)) return null;
-  const {protocol_version,sent,private: _private,session_id:sessionId,device_id:deviceId,kind,...data} = wire;
+  const {protocol_version,sent,private: _private,session_id:sessionId,device_id:deviceId,
+    generation,attachment_version:attachmentVersion,kind,...data} = wire;
+  if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 0 ||
+      (attachmentVersion !== null && (typeof attachmentVersion !== 'number' ||
+      !Number.isSafeInteger(attachmentVersion) || attachmentVersion < 1))) return null;
+  const context = {sessionId,deviceId,generation,attachmentVersion};
   if (kind === 'handoff_turn' && Object.keys(data).length === 1 && validHandoffUpload(data.turn)) {
-    return {kind,turn:data.turn,sessionId,deviceId};
+    return {...context,kind,turn:data.turn};
   }
   if (kind !== 'capture' || !validOwnerCapture(data.capture) || data.capture.session_id !== sessionId) return null;
   const capture = data.capture;
-  if (!capture.image && Object.keys(data).length === 1) return {kind,capture,sessionId,deviceId};
+  if (!capture.image && Object.keys(data).length === 1) return {...context,kind,capture};
   if (!capture.image || capture.image.mime !== 'image/jpeg' || Object.keys(data).length !== 2 ||
       typeof data.image_base64 !== 'string' || data.image_base64.length !== 4*Math.ceil(capture.image.bytes/3)) return null;
-  return {kind,capture,encodedImage:data.image_base64,sessionId,deviceId};
+  return {...context,kind,capture,encodedImage:data.image_base64};
 }
 
 function decodeImage(value: string): Uint8Array<ArrayBuffer> | null {
@@ -75,7 +81,8 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
   const path = captureObjectPath(caller.p_owner,id);
   if (upload.kind === 'capture' && upload.capture.image && upload.capture.image.blob !== path) return {status:400};
 
-  const args = {...caller,p_session:upload.sessionId,p_device:upload.deviceId};
+  const args = {...caller,p_session:upload.sessionId,p_device:upload.deviceId,p_generation:upload.generation,
+    p_attachment_version:upload.attachmentVersion};
   try {
     const authority = await rpc(db,'life_cobrowse_upload_authority',args,signal);
     if (!isObject(authority) || typeof authority.publicKey !== 'string' || typeof authority.keyId !== 'string') {
@@ -101,7 +108,8 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
       if (!image || !matchesCaptureJpeg(image,capture.image)) return {status:400};
       if (!await storeImage(db.storage.from(ownerCaptureBucket),path,image,signal)) return {status:409};
     }
-    // Recheck owner, phone, session and enrollment when committing metadata.
+    // Recheck the signed Stop generation and attachment at commit, including
+    // when the Storage upload and a Stop or reattachment overlap.
     const recorded = await rpc(db,'life_cobrowse_record_capture',{...signed,p_payload:capture},signal);
     return {status:recorded === true ? 204 : recorded === false ? 409 : 503};
   } catch {
@@ -112,15 +120,23 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
 export async function cleanExpiredCaptureObjects(db: UploadDatabase, secret: string, signal: AbortSignal): Promise<204 | 401 | 503> {
   if (secret.length !== 64 || !/^[0-9a-f]{64}$/u.test(secret)) return 401;
   try {
-    const receipt = await rpc(db,'life_cobrowse_cleanup',{p_secret:secret,p_finish:false},signal);
-    if (receipt === null) return 401;
-    if (!isObject(receipt) || !Array.isArray(receipt.paths) || receipt.paths.length > cleanupBatchLimit ||
-        !receipt.paths.every(isCaptureObjectPath)) return 503;
-    if (receipt.paths.length) {
+    const removed = new Set<string>();
+    let storage: CaptureStorageWrite | undefined;
+    for (;;) {
       signal.throwIfAborted();
-      const {error} = await db.storage.from(ownerCaptureBucket).remove(receipt.paths);
+      const receipt = await rpc(db,'life_cobrowse_cleanup',{p_secret:secret,p_finish:false},signal);
+      if (receipt === null) return 401;
+      if (!isObject(receipt) || !Array.isArray(receipt.paths) || receipt.paths.length > cleanupBatchLimit ||
+          !receipt.paths.every(isCaptureObjectPath) || new Set(receipt.paths).size !== receipt.paths.length) return 503;
+      if (!receipt.paths.length) break;
+      if (receipt.paths.some(path => removed.has(path))) return 503;
+      signal.throwIfAborted();
+      storage ??= db.storage.from(ownerCaptureBucket);
+      const {error} = await storage.remove(receipt.paths);
       if (error) return 503;
+      for (const path of receipt.paths) removed.add(path);
     }
+    signal.throwIfAborted();
     const finished = await rpc(db,'life_cobrowse_cleanup',{p_secret:secret,p_finish:true},signal);
     return isObject(finished) && Array.isArray(finished.paths) && finished.paths.length === 0 ? 204 : 503;
   } catch {

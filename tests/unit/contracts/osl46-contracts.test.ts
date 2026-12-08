@@ -86,6 +86,17 @@ describe('OS-L46 co-browsing contracts', () => {
     }
   })
 
+  it('requires a number for a pin and text for a label in the standalone schema', () => {
+    const target = { element_id: 'pm:comparison-table' }
+    const annotation = (mark: object) => ({ kind: 'annotate', marks: [{ ...mark, target }] })
+    const pin = { type: 'pin', n: 1, label: 'First table' }
+    const label = { type: 'label', n: 1, label: 'First table' }
+    expect(validate('browser-view-step', annotation(pin))).toBe(true)
+    expect(validate('browser-view-step', annotation(label))).toBe(true)
+    expect(validate('browser-view-step', annotation({ type: 'pin', label: pin.label }))).toBe(false)
+    expect(validate('browser-view-step', annotation({ type: 'label', n: label.n }))).toBe(false)
+  })
+
   it('caps capture outline bytes, captured text and video caption lines', () => {
     const capture = captures.valid.find((example: { kind: string }) => example.kind === 'video_moment')
     const outline = `<p>${'é'.repeat(8188)}z</p>`

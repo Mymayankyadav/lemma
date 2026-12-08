@@ -37,8 +37,16 @@ create table cobrowse_capture_access (
   primary key (user_id,request_key),
   foreign key (user_id,request_key) references public.life_grant_uses(user_id,request_key) on delete cascade
 );
+create table cobrowse_access_requests (
+  user_id uuid not null,
+  request_id uuid not null,
+  auth_session_id uuid not null,
+  primary key (user_id,request_id),
+  foreign key (user_id,request_id) references public.life_access_requests(user_id,id) on delete cascade
+);
 
-revoke all on table cobrowse_upload_sessions,cobrowse_owner_secrets,cobrowse_turn_limits,cobrowse_cleanup_secret,cobrowse_capture_access
+revoke all on table cobrowse_upload_sessions,cobrowse_owner_secrets,cobrowse_turn_limits,cobrowse_cleanup_secret,
+  cobrowse_capture_access,cobrowse_access_requests
   from public,anon,authenticated,service_role;
 reset search_path;
 
@@ -156,48 +164,71 @@ end
 $$;
 revoke all on function lemma_life.cobrowse_provenance(text,text,text) from public,anon,authenticated,service_role;
 
-create function lemma_life.cobrowse_upload_device(p_owner uuid,p_auth_session uuid,p_session uuid,p_device uuid)
-returns public.life_device_keys language plpgsql set search_path = '' as $$
+create function lemma_life.cobrowse_upload_context(p_owner uuid,p_auth_session uuid,p_session uuid,p_device uuid)
+returns table(device_key_id uuid,key_id text,public_key text,generation bigint,attachment_version bigint)
+language plpgsql set search_path = '' as $$
 declare
   generation_at_send bigint;
+  attachment_at_send bigint;
   enrolled public.life_device_keys;
   browser public.life_browser_sessions;
 begin
-  if current_setting('role',true) is distinct from 'service_role' or p_session is null then return null; end if;
+  if p_session is null then return; end if;
   select p.generation into generation_at_send from public.life_policy p
     where p.user_id = p_owner and p.enabled for update;
-  if not found or exists (select 1 from public.account_deletion_requests d where d.user_id = p_owner) then return null; end if;
+  if not found or exists (select 1 from public.account_deletion_requests d where d.user_id = p_owner) then return; end if;
   perform 1 from auth.sessions s where (s.user_id,s.id) = (p_owner,p_auth_session)
     and s.oauth_client_id is null and (s.not_after is null or s.not_after > clock_timestamp()) for share;
-  if not found then return null; end if;
+  if not found then return; end if;
   select k.* into enrolled from public.life_device_keys k
     join public.app_devices d on (d.user_id,d.id) = (k.user_id,k.app_device_id)
     where (k.user_id,k.app_device_id,k.purpose,d.platform) = (p_owner,p_device,'device','android')
       and k.revoked_at is null for share of k;
-  if not found then return null; end if;
+  if not found then return; end if;
   select s.* into browser from public.life_browser_sessions s
     where (s.user_id,s.id) = (p_owner,p_session) for share;
   if found and ((browser.device_id,browser.device_key_id,browser.generation) is distinct from (p_device,enrolled.id,generation_at_send)
     or browser.mode not in ('watch','drive') or browser.state not in ('active','waiting_for_chat')
-    or browser.ended_at is not null or browser.expires_at <= clock_timestamp()) then return null; end if;
+    or browser.ended_at is not null or browser.expires_at <= clock_timestamp()) then return; end if;
   if exists (select 1 from lemma_life.cobrowse_upload_sessions s where (s.owner_id,s.session_id) = (p_owner,p_session)
-    and (s.device_id,s.device_key_id,s.generation) is distinct from (p_device,enrolled.id,generation_at_send)) then return null; end if;
-  return enrolled;
+    and (s.device_id,s.device_key_id,s.generation) is distinct from (p_device,enrolled.id,generation_at_send)) then return; end if;
+  if browser.state = 'active' then
+    select b.attachment_version into attachment_at_send from lemma_life.browser_bindings b
+      join lemma_life.browser_attachment_versions v on (v.user_id,v.session_id,v.version) = (b.user_id,b.session_id,b.attachment_version)
+      where (b.user_id,b.session_id,b.client_id) = (p_owner,p_session,browser.client_id);
+  end if;
+  return query select enrolled.id,enrolled.key_id,encode(enrolled.public_key,'hex'),generation_at_send,attachment_at_send;
 end
 $$;
-revoke all on function lemma_life.cobrowse_upload_device(uuid,uuid,uuid,uuid) from public,anon,authenticated,service_role;
+revoke all on function lemma_life.cobrowse_upload_context(uuid,uuid,uuid,uuid) from public,anon,authenticated,service_role;
 
-create function public.life_cobrowse_upload_authority(p_owner uuid,p_auth_session uuid,p_session uuid,p_device uuid)
+-- The phone freezes this scope when preparing an explicit Send. Each retry
+-- uses the same signed generation and attachment version as the original Send.
+create function public.life_cobrowse_send_context(p_session uuid,p_device uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
-  enrolled public.life_device_keys := lemma_life.cobrowse_upload_device(p_owner,p_auth_session,p_session,p_device);
+  owner_id uuid := lemma_life.first_party_owner();
+  auth_session uuid;
 begin
-  if enrolled.id is null then return null; end if;
-  return jsonb_build_object('publicKey',encode(enrolled.public_key,'hex'),'keyId',enrolled.key_id);
+  if owner_id is null then return null; end if;
+  auth_session := (current_setting('request.jwt.claims',true)::jsonb->>'session_id')::uuid;
+  return (select jsonb_build_object('generation',d.generation,'attachment_version',d.attachment_version)
+    from lemma_life.cobrowse_upload_context(owner_id,auth_session,p_session,p_device) d);
 end
 $$;
-revoke all on function public.life_cobrowse_upload_authority(uuid,uuid,uuid,uuid) from public,anon,authenticated,service_role;
-grant execute on function public.life_cobrowse_upload_authority(uuid,uuid,uuid,uuid) to service_role;
+revoke all on function public.life_cobrowse_send_context(uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.life_cobrowse_send_context(uuid,uuid) to authenticated;
+
+create function public.life_cobrowse_upload_authority(p_owner uuid,p_auth_session uuid,p_session uuid,p_device uuid,
+  p_generation bigint,p_attachment_version bigint)
+returns jsonb language sql security definer set search_path = '' as $$
+  select jsonb_build_object('publicKey',d.public_key,'keyId',d.key_id)
+  from lemma_life.cobrowse_upload_context(p_owner,p_auth_session,p_session,p_device) d
+  where current_setting('role',true) = 'service_role' and d.generation = p_generation
+    and d.attachment_version is not distinct from p_attachment_version
+$$;
+revoke all on function public.life_cobrowse_upload_authority(uuid,uuid,uuid,uuid,bigint,bigint) from public,anon,authenticated,service_role;
+grant execute on function public.life_cobrowse_upload_authority(uuid,uuid,uuid,uuid,bigint,bigint) to service_role;
 
 create function lemma_life.cobrowse_bind_upload(p_owner uuid,p_session uuid,p_device uuid,p_device_key uuid)
 returns void language sql set search_path = '' as $$
@@ -223,21 +254,22 @@ revoke all on function lemma_life.cobrowse_time(text) from public,anon,authentic
 -- The Edge verifier authenticates the exact Android-signed bytes. Recheck the
 -- device and auth session under the Stop lock before recording their projection.
 create function public.life_cobrowse_record_capture(p_owner uuid,p_auth_session uuid,p_session uuid,p_device uuid,
-  p_key text,p_payload jsonb,p_result_sha256 bytea)
+  p_generation bigint,p_attachment_version bigint,p_key text,p_payload jsonb,p_result_sha256 bytea)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare
-  enrolled public.life_device_keys;
+  device record;
   capture public.life_owner_captures;
   capture_id uuid;
   image_path text;
   meta jsonb;
   upload_at timestamptz;
   accepted_at timestamptz;
-  attachment bigint;
 begin
   perform lemma_life.cobrowse_provenance('phone','capture','Send browser capture');
-  enrolled := lemma_life.cobrowse_upload_device(p_owner,p_auth_session,p_session,p_device);
-  if enrolled.id is null or p_key is distinct from enrolled.key_id or octet_length(p_result_sha256) is distinct from 32
+  if current_setting('role',true) is distinct from 'service_role' then return false; end if;
+  select d.* into device from lemma_life.cobrowse_upload_context(p_owner,p_auth_session,p_session,p_device) d
+    where d.generation = p_generation and d.attachment_version is not distinct from p_attachment_version;
+  if not found or p_key is distinct from device.key_id or octet_length(p_result_sha256) is distinct from 32
     or jsonb_typeof(p_payload) is distinct from 'object' or p_payload->'private' is distinct from 'false'::jsonb
     or p_payload->>'session_id' is distinct from p_session::text
     or pg_input_is_valid(p_payload->>'capture_id','uuid') is not true then return false; end if;
@@ -265,24 +297,20 @@ begin
       and o.metadata->>'size' = p_payload#>>'{image,bytes}' and o.metadata->>'mimetype' = p_payload#>>'{image,mime}') then return false; end if;
     meta := jsonb_set(meta,'{image}',(meta->'image') - 'blob');
   end if;
-  perform lemma_life.cobrowse_bind_upload(p_owner,p_session,p_device,enrolled.id);
-  select b.attachment_version into attachment from lemma_life.browser_bindings b
-    join lemma_life.browser_attachment_versions v on (v.user_id,v.session_id,v.version) = (b.user_id,b.session_id,b.attachment_version)
-    join public.life_browser_sessions s on (s.user_id,s.id,s.client_id) = (b.user_id,b.session_id,b.client_id)
-    where (b.user_id,b.session_id,s.state) = (p_owner,p_session,'active');
+  perform lemma_life.cobrowse_bind_upload(p_owner,p_session,p_device,device.device_key_id);
   select greatest(clock_timestamp(),max(c.created_at) + interval '1 microsecond') into accepted_at
     from public.life_owner_captures c where c.owner_id = p_owner;
   insert into public.life_owner_captures(id,owner_id,session_id,kind,url,title,text,outline,meta,image_path,
     created_at,expires_at,attachment_version,upload_sha256)
     values (capture_id,p_owner,p_session,p_payload->>'kind',p_payload->>'url',p_payload->>'title',p_payload->>'text',
-      p_payload->>'outline',meta,image_path,accepted_at,accepted_at+interval '24 hours',attachment,p_result_sha256)
+      p_payload->>'outline',meta,image_path,accepted_at,accepted_at+interval '24 hours',p_attachment_version,p_result_sha256)
     on conflict (id) do nothing;
   return found;
 exception when check_violation then return false;
 end
 $$;
-revoke all on function public.life_cobrowse_record_capture(uuid,uuid,uuid,uuid,text,jsonb,bytea) from public,anon,authenticated,service_role;
-grant execute on function public.life_cobrowse_record_capture(uuid,uuid,uuid,uuid,text,jsonb,bytea) to service_role;
+revoke all on function public.life_cobrowse_record_capture(uuid,uuid,uuid,uuid,bigint,bigint,text,jsonb,bytea) from public,anon,authenticated,service_role;
+grant execute on function public.life_cobrowse_record_capture(uuid,uuid,uuid,uuid,bigint,bigint,text,jsonb,bytea) to service_role;
 
 create function lemma_life.cobrowse_turn_wire(t public.browser_handoff_turns,p_code text)
 returns jsonb language sql stable set search_path = '' as $$
@@ -309,10 +337,10 @@ $$;
 revoke all on function lemma_life.cobrowse_turn_code(bytea,uuid) from public,anon,authenticated,service_role;
 
 create function public.life_cobrowse_create_turn(p_owner uuid,p_auth_session uuid,p_session uuid,p_device uuid,
-  p_key text,p_payload jsonb,p_result_sha256 bytea)
+  p_generation bigint,p_attachment_version bigint,p_key text,p_payload jsonb,p_result_sha256 bytea)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
-  enrolled public.life_device_keys;
+  device record;
   handoff public.browser_handoff_turns;
   turn_id uuid;
   capture_ids uuid[];
@@ -320,8 +348,10 @@ declare
   opened_at timestamptz;
 begin
   perform lemma_life.cobrowse_provenance('phone','handoff_turn','Send browser question');
-  enrolled := lemma_life.cobrowse_upload_device(p_owner,p_auth_session,p_session,p_device);
-  if enrolled.id is null or p_key is distinct from enrolled.key_id or octet_length(p_result_sha256) is distinct from 32
+  if current_setting('role',true) is distinct from 'service_role' then return null; end if;
+  select d.* into device from lemma_life.cobrowse_upload_context(p_owner,p_auth_session,p_session,p_device) d
+    where d.generation = p_generation and d.attachment_version is not distinct from p_attachment_version;
+  if not found or p_key is distinct from device.key_id or octet_length(p_result_sha256) is distinct from 32
     or jsonb_typeof(p_payload) is distinct from 'object' or pg_input_is_valid(p_payload->>'turn_id','uuid') is not true
     or p_payload - array['turn_id','sent_at','question','capture_ids','url','title'] <> '{}'::jsonb then return null; end if;
   turn_id := (p_payload->>'turn_id')::uuid;
@@ -343,7 +373,7 @@ begin
   capture_ids := array(select x.id::uuid from jsonb_array_elements_text(p_payload->'capture_ids') with ordinality x(id,n) order by x.n);
   if (select count(*) from public.life_owner_captures c where (c.owner_id,c.session_id) = (p_owner,p_session)
     and c.id = any(capture_ids) and (c.pinned or c.expires_at > opened_at)) <> cardinality(capture_ids) then return null; end if;
-  perform lemma_life.cobrowse_bind_upload(p_owner,p_session,p_device,enrolled.id);
+  perform lemma_life.cobrowse_bind_upload(p_owner,p_session,p_device,device.device_key_id);
   insert into lemma_life.cobrowse_owner_secrets(owner_id) values (p_owner) on conflict (owner_id) do nothing;
   select lemma_life.cobrowse_turn_code(s.secret,turn_id) into strict turn_code
     from lemma_life.cobrowse_owner_secrets s where s.owner_id = p_owner;
@@ -356,8 +386,75 @@ begin
 exception when check_violation then return null;
 end
 $$;
-revoke all on function public.life_cobrowse_create_turn(uuid,uuid,uuid,uuid,text,jsonb,bytea) from public,anon,authenticated,service_role;
-grant execute on function public.life_cobrowse_create_turn(uuid,uuid,uuid,uuid,text,jsonb,bytea) to service_role;
+revoke all on function public.life_cobrowse_create_turn(uuid,uuid,uuid,uuid,bigint,bigint,text,jsonb,bytea) from public,anon,authenticated,service_role;
+grant execute on function public.life_cobrowse_create_turn(uuid,uuid,uuid,uuid,bigint,bigint,text,jsonb,bytea) to service_role;
+
+create function public.life_cobrowse_request_access(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
+  p_request_key uuid,p_args jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  known_pending uuid[];
+  reply jsonb;
+  request_id uuid;
+begin
+  perform lemma_life.cobrowse_provenance('mcp','access','Request a browser attachment');
+  if current_setting('role',true) is distinct from 'service_role' then return '{"code":"denied"}'; end if;
+  if p_args->>'kind' in ('watch','drive') then
+    -- The existing dedupe is client-wide. Only its creating call may record
+    -- the OAuth session, including when another session repeats the request.
+    perform 1 from public.life_policy p where p.user_id = p_owner for update;
+    known_pending := array(select r.id from public.life_access_requests r where r.user_id = p_owner and r.decision = 'pending');
+  end if;
+  reply := public.life_mcp_request_access(p_owner,p_oauth_client,p_auth_session,p_expires_at,p_request_key,p_args);
+  if known_pending is not null and reply#>>'{value,status}' = 'pending' then
+    request_id := (reply#>>'{value,requestId}')::uuid;
+    if request_id <> all(known_pending) then
+      insert into lemma_life.cobrowse_access_requests(user_id,request_id,auth_session_id) values (p_owner,request_id,p_auth_session);
+    end if;
+  end if;
+  return reply;
+end
+$$;
+revoke all on function public.life_cobrowse_request_access(uuid,uuid,uuid,bigint,uuid,jsonb) from public,anon,authenticated,service_role;
+grant execute on function public.life_cobrowse_request_access(uuid,uuid,uuid,bigint,uuid,jsonb) to service_role;
+
+create index cobrowse_browser_attach_provenance on lemma_life.browser_calls(user_id,session_id,client_id,attachment_version)
+  where operation = 'attach' and released_at is not null;
+
+create function lemma_life.cobrowse_attached_binding(p_owner uuid,p_client uuid,p_oauth_client uuid,p_auth_session uuid,
+  p_session uuid,p_allow_paused boolean default false)
+returns lemma_life.browser_bindings language plpgsql set search_path = '' as $$
+declare
+  binding lemma_life.browser_bindings;
+  attaching_session uuid;
+begin
+  binding := lemma_life.site_access_binding(p_owner,p_client,p_oauth_client,p_auth_session,p_session,p_allow_paused);
+  if binding.session_id is null then return null; end if;
+  select b.calling_session into attaching_session from lemma_life.browser_calls b
+    join lemma_life.mcp_call_details a using (user_id,request_key)
+    where (b.user_id,b.session_id,b.client_id,b.scope,b.grant_id,b.attachment_version) =
+      (p_owner,p_session,p_client,binding.scope,binding.grant_id,binding.attachment_version)
+      and b.operation = 'attach' and b.released_at is not null and (a.tool,a.operation,a.outcome) = ('browser_read','attach','done')
+    order by b.released_at desc,b.request_key limit 1;
+  if found then
+    if attaching_session = p_auth_session then return binding; end if;
+    return null;
+  end if;
+  -- A phone-approved chat start creates its binding from a unique request
+  -- grant. A later successful code attach takes precedence at its new version.
+  if exists (
+    select 1 from public.life_grants g
+    join lemma_life.cobrowse_access_requests r on (r.user_id,r.request_id) = (g.user_id,g.request_id)
+    join lemma_life.mcp_approval_devices a on (a.user_id,a.request_id) = (g.user_id,g.request_id)
+    join public.life_browser_sessions s on (s.user_id,s.device_id,s.device_key_id,s.generation) =
+      (a.user_id,a.device_id,a.device_key_id,g.generation)
+    where (g.user_id,g.id,g.client_id,g.scope) = (p_owner,binding.grant_id,p_client,binding.scope)
+      and s.id = p_session and r.auth_session_id = p_auth_session
+  ) then return binding; end if;
+  return null;
+end
+$$;
+revoke all on function lemma_life.cobrowse_attached_binding(uuid,uuid,uuid,uuid,uuid,boolean) from public,anon,authenticated,service_role;
 
 create function lemma_life.cobrowse_upload_is_current(p_owner uuid,p_session uuid)
 returns boolean language sql set search_path = '' as $$
@@ -377,7 +474,7 @@ declare
 begin
   if c.owner_id is distinct from a.user_id or not lemma_life.cobrowse_upload_is_current(c.owner_id,c.session_id) then return; end if;
   if c.attachment_version is not null then
-    binding := lemma_life.site_access_binding(a.user_id,a.id,a.oauth_client_id,p_auth_session,c.session_id);
+    binding := lemma_life.cobrowse_attached_binding(a.user_id,a.id,a.oauth_client_id,p_auth_session,c.session_id);
     if binding.attachment_version = c.attachment_version then
       return query select binding.scope,binding.grant_id;
       return;
@@ -408,7 +505,7 @@ returns table(scope text,grant_id uuid) language sql set search_path = '' as $$
   select context.scope,context.grant_id from (
     select active.scope,active.grant_id
     from lemma_life.browser_bindings b cross join lateral
-      lemma_life.site_access_binding(a.user_id,a.id,a.oauth_client_id,p_auth_session,b.session_id) active
+      lemma_life.cobrowse_attached_binding(a.user_id,a.id,a.oauth_client_id,p_auth_session,b.session_id) active
     where (b.user_id,b.client_id) = (a.user_id,a.id) and active.grant_id is not null
     union all
     select t.claimed_scope,t.claimed_grant_id from public.browser_handoff_turns t
@@ -757,6 +854,8 @@ declare
   binding lemma_life.browser_bindings;
   browser public.life_browser_sessions;
   command public.life_device_commands;
+  chosen_session uuid := p_session;
+  media_sessions uuid[];
   tool text := case when p_op = 'act' then 'browser_act' else 'browser_read' end;
   blocked text;
   step_kinds text[];
@@ -766,21 +865,36 @@ begin
   perform lemma_life.cobrowse_provenance('mcp',tool,'Queue co-browsing command');
   if current_setting('role',true) is distinct from 'service_role' then return '{"code":"denied"}'; end if;
   if (p_op in ('act','media_info') and p_wait_ms between 1000 and 25000) is not true
-    or p_request_key is null or p_session is null then raise exception 'Invalid co-browsing command' using errcode = '22023'; end if;
+    or p_request_key is null or (p_op = 'act' and p_session is null) then
+    raise exception 'Invalid co-browsing command' using errcode = '22023';
+  end if;
   perform 1 from public.life_policy where user_id = p_owner for update;
   actor := lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at);
   if actor.id is null then return '{"code":"denied"}'; end if;
   if actor.status = 'active' and not exists (select 1 from public.account_deletion_requests d where d.user_id = p_owner) then
-    binding := lemma_life.site_access_binding(p_owner,actor.id,p_oauth_client,p_auth_session,p_session,true);
+    if chosen_session is null then
+      media_sessions := array(
+        select eligible.session_id from lemma_life.browser_bindings b
+          cross join lateral lemma_life.cobrowse_attached_binding(p_owner,actor.id,p_oauth_client,p_auth_session,b.session_id) eligible
+        where (b.user_id,b.client_id) = (p_owner,actor.id) and eligible.session_id is not null
+          and lemma_life.cobrowse_owner_wait(p_owner,b.session_id,eligible.attachment_version) is null
+        limit 2
+      );
+      if cardinality(media_sessions) = 1 then chosen_session := media_sessions[1];
+      elsif cardinality(media_sessions) > 1 then blocked := 'refused'; end if;
+    end if;
+    if chosen_session is not null then
+      binding := lemma_life.cobrowse_attached_binding(p_owner,actor.id,p_oauth_client,p_auth_session,chosen_session,true);
+    end if;
   end if;
-  if binding.session_id is null then blocked := 'denied';
+  if binding.session_id is null then blocked := coalesce(blocked,'denied');
   elsif jsonb_typeof(p_args) is distinct from 'object' or octet_length(p_args::text) > 128 * 1024 then blocked := 'refused';
   else
     -- Watch and Drive are the two persisted modes for the attached Live chat.
     -- This route never enters a Drive approval flow or clears a Drive snapshot.
-    select s.* into strict browser from public.life_browser_sessions s where (s.user_id,s.id) = (p_owner,p_session);
+    select s.* into strict browser from public.life_browser_sessions s where (s.user_id,s.id) = (p_owner,chosen_session);
     blocked := case when browser.state <> 'active' then browser.state
-      else lemma_life.cobrowse_owner_wait(p_owner,p_session,binding.attachment_version) end;
+      else lemma_life.cobrowse_owner_wait(p_owner,chosen_session,binding.attachment_version) end;
   end if;
   if blocked is null and p_op = 'act' then
     if p_args - 'steps' <> '{}'::jsonb or jsonb_typeof(p_args->'steps') is distinct from 'array' then blocked := 'refused';
@@ -808,17 +922,17 @@ begin
 
   insert into public.life_device_commands(user_id,device_id,session_id,generation,grant_id,correlation_id,protocol_version,
     kind,args,issued_at,expires_at)
-    values (p_owner,browser.device_id,p_session,browser.generation,binding.grant_id,p_request_key::text,
+    values (p_owner,browser.device_id,chosen_session,browser.generation,binding.grant_id,p_request_key::text,
       case when p_op = 'act' then 1 else 2 end,case when p_op = 'act' then 'act' else 'tab' end,
       case when p_op = 'act' then '{}'::jsonb else p_args end,now_at,deadline) returning * into command;
   insert into lemma_life.browser_calls(user_id,request_key,command_id,session_id,client_id,calling_session,scope,grant_id,
       attachment_version,tool,operation)
-    values (p_owner,p_request_key,command.id,p_session,actor.id,p_auth_session,binding.scope,binding.grant_id,
+    values (p_owner,p_request_key,command.id,chosen_session,actor.id,p_auth_session,binding.scope,binding.grant_id,
       binding.attachment_version,tool,case when p_op = 'act' then 'cobrowse_act' else 'media_info' end);
   if p_op = 'act' then
     insert into lemma_life.cobrowse_call_steps(user_id,request_key,kinds,args) values (p_owner,p_request_key,step_kinds,p_args);
     update public.life_browser_sessions s set steps_used = s.steps_used + cardinality(step_kinds)
-      where (s.user_id,s.id) = (p_owner,p_session);
+      where (s.user_id,s.id) = (p_owner,chosen_session);
   end if;
   return jsonb_build_object('command',lemma_life.phone_command_json(command));
 end
@@ -840,7 +954,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
       and c.status = 'done' and r.result_sha256 is not null
     where current_setting('role',true) = 'service_role' and (b.user_id,b.request_key) = (p_owner,p_request_key)
       and b.operation in ('cobrowse_act','media_info') and b.released_at is null and c.status in ('queued','claimed','done')
-      and s.state = 'active' and s.ended_at is null and (r.command_id is not null or c.expires_at > statement_timestamp())
+      and (s.state = 'active' or (b.operation = 'cobrowse_act' and s.state in ('paused','handed_over') and c.status in ('claimed','done')))
+      and s.ended_at is null and (r.command_id is not null or c.expires_at > statement_timestamp())
   ),'{"state":"closed"}'::jsonb)
 $$;
 revoke all on function public.life_cobrowse_poll(uuid,uuid) from public,anon,authenticated,service_role;
@@ -877,6 +992,8 @@ declare
   step_kinds text[];
   audit_provenance jsonb;
   checked_grant uuid;
+  session_state text;
+  owner_wait text;
   outcome text;
   projected jsonb;
 begin
@@ -890,17 +1007,21 @@ begin
   audit_provenance := lemma_life.cobrowse_provenance('mcp',call.tool,'Release co-browsing command');
   if (lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at)).status = 'active'
     and not exists (select 1 from public.account_deletion_requests d where d.user_id = p_owner) then
-    binding := lemma_life.site_access_binding(p_owner,actor.id,p_oauth_client,p_auth_session,call.session_id);
+    binding := lemma_life.cobrowse_attached_binding(p_owner,actor.id,p_oauth_client,p_auth_session,call.session_id,call.operation = 'cobrowse_act');
   end if;
   if (binding.attachment_version,binding.grant_id) is distinct from (call.attachment_version,call.grant_id) then outcome := 'expired';
   else
     checked_grant := call.grant_id;
-    outcome := lemma_life.cobrowse_owner_wait(p_owner,call.session_id,call.attachment_version);
+    select s.state into session_state from public.life_browser_sessions s where (s.user_id,s.id) = (p_owner,call.session_id);
+    owner_wait := lemma_life.cobrowse_owner_wait(p_owner,call.session_id,call.attachment_version);
+    if call.operation <> 'cobrowse_act' then outcome := owner_wait; end if;
   end if;
   if outcome is null then
     if p_valid is distinct from true then outcome := 'refused';
-    elsif p_completed_at is null then outcome := 'needs_phone';
+    elsif p_completed_at is null then outcome := coalesce(owner_wait,nullif(session_state,'active'),'needs_phone');
     else
+      -- An owner interruption can follow an applied prefix. Only the committed
+      -- signed, indexed result can establish what ran before the pause.
       select r.* into signed_result from public.life_device_results r
         join public.life_device_commands c on (c.user_id,c.id) = (r.user_id,r.command_id)
         where (c.user_id,c.id,c.grant_id,c.status) = (p_owner,call.command_id,call.grant_id,'done')

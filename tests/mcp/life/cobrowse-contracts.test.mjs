@@ -27,6 +27,7 @@ function checkFixtures(validate, {valid,invalid,invalidSemantic = []}) {
 
 test('view steps keep their wire shape from browser_act through the phone command', () => {
   const {valid,invalid,invalidSemantic} = stepFixtures;
+  checkFixtures(phonePayload(steps,steps.$id),{valid,invalid});
   checkFixtures(validBrowserViewStep,stepFixtures);
   assert.deepEqual(valid.map(step => step.kind),['say','annotate','clear_marks','highlight','dim','hide','scroll_to']);
   for (const step of valid) {

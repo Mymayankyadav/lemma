@@ -22,7 +22,7 @@ export const browserTools = {
       object({op:{const:'capture'},capture_id:session}),
       object({op:{const:'captures'},since:{type:'string',format:'date-time'}},['op']),
       object({op:{const:'turn'},code:{type:'string',pattern:'^[A-Z0-9]{3}-[A-Z0-9]{3}$'}}),
-      object({op:{const:'media_info'},session,tab:{type:'string',minLength:1,maxLength:128}},['op','session']),
+      object({op:{const:'media_info'},session,tab:{type:'string',minLength:1,maxLength:128}},['op']),
     ]} satisfies InputSchema,
     annotations: {readOnlyHint:true,openWorldHint:true}},
   browser_act: {description:[
@@ -59,12 +59,14 @@ export const browserTools = {
 const viewFields = Object.assign({},...browserViewStepInput.oneOf!.map(step => step.properties)) as Record<string,InputSchema>;
 const marks = viewFields.marks;
 const mark = marks.items!;
-const markTarget = mark.properties!.target;
+const markFields = Object.assign({},...(mark.oneOf ?? [mark]).map(variant => variant.properties)) as Record<string,InputSchema>;
+const markTarget = markFields.target;
+const targetFields = Object.assign({},...(markTarget.oneOf ?? [markTarget]).map(variant => variant.properties)) as Record<string,InputSchema>;
 const viewOverview: Record<string,InputSchema> = {...viewFields,
   kind:{enum:['say','annotate','clear_marks','highlight','dim','hide','scroll_to']},
-  marks:{...marks,items:{...mark,properties:{...mark.properties,label:{type:'string',minLength:1,maxLength:80},
-    target:{...markTarget,properties:{...markTarget.properties,capture_id:session}},
-  }}},
+  marks:{...marks,items:object({...markFields,type:{type:'string',enum:['box','underline','arrow','pin','label']},
+    label:{type:'string',minLength:1,maxLength:80},target:object({...targetFields,capture_id:session},[]),
+  },['type','target'])},
 };
 export const browserDiscoveryInputs: Record<string,InputSchema> = {
   browser_read:object({op:{enum:['attach','next','snapshot','tabs','history','capture','captures','turn','media_info']},
