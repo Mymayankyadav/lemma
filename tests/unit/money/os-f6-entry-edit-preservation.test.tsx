@@ -36,12 +36,16 @@ function button(host: HTMLElement, label: string) {
   return [...host.querySelectorAll<HTMLButtonElement>('button')].find(control => control.textContent === label)!;
 }
 
-it('preserves the original ledger note and all split metadata when editing a live merchant', async () => {
+it.each([
+  {case: 'merchant alone', splitNote: 'Apartment', edit: null, ledgerNote: 'January deposit'},
+  {case: 'shown split note', splitNote: 'Apartment', edit: 'Apartment 4B', ledgerNote: 'January deposit'},
+  {case: 'shown ledger note', splitNote: null, edit: 'February deposit', ledgerNote: 'February deposit'},
+])('preserves the other notes and metadata when editing the $case of a live entry', async ({splitNote, edit, ledgerNote}) => {
   const snapshot = moneyScreenFixture(); snapshot.mode = 'live';
-  const row = {...snapshot.entries.find(entry => entry.kind === 'expense')!, amountMinor: -12000, noteText: 'Apartment',
+  const row = {...snapshot.entries.find(entry => entry.kind === 'expense')!, amountMinor: -12000, noteText: splitNote ?? 'January deposit',
     classificationId: moneyId(831), classificationVersion: 7, categoryId: snapshot.categories[0].id,
     splits: [{categoryId: snapshot.categories[0].id, amountMinor: 7000}, {categoryId: snapshot.categories[1].id, amountMinor: 5000}]};
-  const complete = [{categoryId: row.categoryId, amountBaseMinor: 7000, noteText: 'Apartment', tags: ['first']},
+  const complete = [{categoryId: row.categoryId, amountBaseMinor: 7000, ...(splitNote === null ? {} : {noteText: splitNote}), tags: ['first']},
     {categoryId: snapshot.categories[1].id, amountBaseMinor: 5000, noteText: 'Second note', tags: ['second']}];
   const query = {eq: read.eq, single: read.single};
   read.select.mockReturnValue(query); read.eq.mockReturnValue(query);
@@ -60,6 +64,11 @@ it('preserves the original ledger note and all split metadata when editing a liv
     await act(async () => {
       fill(host, 'merchantText', 'Updated merchant');
       fill(host, 'reasonText', 'Correct merchant name');
+      if (edit !== null) {
+        const note = host.querySelector<HTMLTextAreaElement>('textarea[name="noteText"]')!;
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, edit);
+        note.dispatchEvent(new Event('input', {bubbles: true}));
+      }
     });
     await act(async () => button(host, 'Replace').click());
     expect(read.select).toHaveBeenCalledWith('id,version,splits');
@@ -71,9 +80,11 @@ it('preserves the original ledger note and all split metadata when editing a liv
     expect(read.noteEq).toHaveBeenCalledWith('version', row.version);
     expect(read.current).toHaveBeenCalled();
     expect(sent).toHaveBeenCalledOnce();
+    const splits = splitNote !== null && edit !== null ? [{...complete[0], noteText: edit}, complete[1]] : complete;
     expect(sent.mock.calls[0][0]).toMatchObject({resource: 'money_entries', operation: 'replace', patch: {
-      merchantText: 'Updated merchant', noteText: 'January deposit', categoryId: null, splits: complete,
+      merchantText: 'Updated merchant', noteText: ledgerNote, categoryId: null,
     }});
+    expect(sent.mock.calls[0][0].patch.splits).toEqual(splits);
     expect(saved).toHaveBeenCalled();
   } finally {await act(async () => root.unmount()); client.clear(); host.remove();}
 });

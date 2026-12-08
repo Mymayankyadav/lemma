@@ -180,9 +180,9 @@ function addMovement(total: LedgerTotals, row: Entry) {
   total.creditMinor += Math.max(0, row.amountMinor);
 }
 
-export function groupLedgerDays(rows: readonly Entry[]) {
+export function groupLedgerDays<Row extends Entry>(rows: readonly Row[]) {
   const totals: LedgerTotals = {debitMinor: 0, creditMinor: 0};
-  const days = new Map<string, LedgerTotals & {on: string; rows: Entry[]}>();
+  const days = new Map<string, LedgerTotals & {on: string; rows: Row[]}>();
   for (const row of rows) {
     let day = days.get(row.valueOn);
     if (!day) {

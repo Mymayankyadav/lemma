@@ -424,17 +424,19 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
     if (sheet && replace && snapshot.mode === 'live') {
       submitting.current = true;
       try {
-        const noteChanged = typedNote !== null && typedNote.trim() !== replace.noteText.trim();
         const [classification, originalNote] = await Promise.all([
-          readCompleteReviewClassification(replace), noteChanged ? null : readReplacementEntryNote(replace),
+          readCompleteReviewClassification(replace), readReplacementEntryNote(replace),
         ]);
         if (generation !== authGeneration()) { submitting.current = false; return; }
-        // The editor can show a split note in place of the original description.
-        // Carry both forward when changing only the merchant, account or amount.
-        raw.noteText = noteChanged ? typedNote.trim() : originalNote ?? '';
+        const trimmedNote = typedNote?.trim();
+        const editedNote = trimmedNote !== replace.noteText.trim() ? trimmedNote : undefined;
+        // Match the ledger read projection: the field edits the first split
+        // note when present, and the original ledger description otherwise.
+        const showsSplitNote = typeof classification.splits[0].noteText === 'string';
+        raw.noteText = showsSplitNote ? originalNote : editedNote ?? originalNote;
         const targetCategoryId = raw.categoryId ?? (classification.splits.length === 1 ? await uncategorisedCategoryId(snapshot.categories, kind) : null);
         retainedSplits = replacementClassification(classification, replace, { amountMinor: raw.amountMinor,
-          categoryId: targetCategoryId, ...(noteChanged ? {noteText: raw.noteText} : {}) });
+          categoryId: targetCategoryId, noteText: showsSplitNote ? editedNote : undefined });
       } catch (error) {
         submitting.current = false;
         if (generation === authGeneration()) action.setError(error instanceof Error ? error.message : 'Could not load the complete entry.');

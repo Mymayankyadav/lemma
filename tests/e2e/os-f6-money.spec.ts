@@ -224,7 +224,11 @@ test('OS-L54 undoing a completed reversal restores the debit and keeps its audit
   await expect(restored).toContainText('Restored');
   await expect(page.getByRole('region', {name: 'Spending summary'})).toContainText('₹2,905 spent');
   await restored.getByRole('button', {name: /^Chai/}).click();
-  await expect(page.getByRole('link', {name: 'Original entry', exact: true})).toBeVisible();
+  const audit = page.getByRole('button', {name: 'Original entry', exact: true});
+  await expect(audit).toBeVisible();
+  const restoredDetail = page.url();
+  await audit.click();
+  await expect(page).not.toHaveURL(restoredDetail);
 });
 
 test('OS-L54 Entries search stays local and intersects the account, category and date chips', async ({page}) => {

@@ -91,10 +91,13 @@ test('Entries searches and preserves the original ledger note alongside a split 
   await page.getByRole('menuitem', {name: 'Edit', exact: true}).click();
   const editor = page.getByRole('dialog', {name: 'Edit entry', exact: true});
   await editor.getByLabel('Merchant or item').fill('Rent payment');
+  const note = editor.getByLabel('Note', {exact: true});
+  await expect(note).toHaveValue('Apartment');
+  await note.fill('Apartment 4B');
   await editor.getByLabel('Reason for replacement').fill('Correct merchant name');
   await editor.getByRole('button', {name: 'Replace', exact: true}).click();
   await expect.poll(() => writes[0]).toMatchObject({operation: 'replace', target: {id: entry.id},
-    patch: {merchantText: 'Rent payment', noteText: 'January deposit', splits}});
+    patch: {merchantText: 'Rent payment', noteText: 'January deposit', splits: [{...splits[0], noteText: 'Apartment 4B'}]}});
 });
 
 test('Bills and Overview look past paid history and page through current commitments', async ({page}) => {
