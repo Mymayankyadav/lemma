@@ -21,7 +21,7 @@ The sweep uses the existing default-off, Beta-on `v8Look` flag. The app applies 
 | Reader Library, import, reading, Ask, Ask links and unavailable book | Removed the empty Library walkthrough. The existing add-material and arXiv entry open the real import sheet. Reading has an offline banner, and an unavailable book gives an action back to Library. | `reader-empty`, `reader-library`, `reader-import`, `reader-reading`, `reader-ask`, `reader-ask-reply` |
 | Component kit | The audit measures the existing component specimens. Only the kit’s fixture copy is exempt from the wording check. The product build excludes this route. | `kit`, `components-*` |
 
-References are owner-supplied PNGs in [the v8 reference set](https://github.com/Mymayankyadav/lemma-control/tree/assets-v9/plan/v9/v8-reference/screens). The audit attaches the 390×844 and 1180×820 day/night PNGs and records the reference family where a v8 image exists. The v9 changes apply to the v8 references.
+The audit attaches 390×844 and 1180×820 day and night PNGs and names the matching v8 reference family in the test report. The phone comparisons checked the Browser destinations and availability from OS-L51, the compact Appearance controls from OS-L56, the Reader Library’s real import actions from OS-L55, and the active Money rule from OS-F6. The Reader empty state keeps the main Add material action with the stacked arXiv entry. Money Rules keeps the reserve control and respects the saved amount visibility. [Owner’s v8 reference set](https://github.com/Mymayankyadav/lemma-control/tree/assets-v9/plan/v9/v8-reference/screens)
 
 ### Golden exemptions
 
@@ -40,6 +40,14 @@ References are owner-supplied PNGs in [the v8 reference set](https://github.com/
 - The shared broken page is exercised in Vitest and in Chromium. The Chromium test verifies all four checks against real layout and axe.
 - `tests/e2e/os-l58-interactions.spec.ts` exercises Time Log search, Void, Restore and Undo. It also covers Calendar block deletion, live source deletion with exact journal Undo, card deletion across navigation, saving Money switches, the Memory suggestion menu, and Tasks search and offline continuity.
 - Irreversible data removal retains its confirmation. Permission disclosures, native confirmation and payment handoff prerequisites retain their existing owner actions.
-- The six base PRs were integrated in the order in the build order. OS-L52 and OS-L56 overlapped the shell/search audit, and OS-L57 overlapped the Browser-link tests. The merge resolutions preserve both feature paths.
+- The six base branches were integrated in the order specified by Control. OS-L52 and OS-L56 overlapped the shell and settings search, and OS-L57 overlapped the Browser-link tests. The merge resolutions preserve both feature paths.
 
-Validation and self-review are in progress.
+### Validation
+
+- `npm run typecheck`, the Vite production and test builds, the PWA artifact check and the asset contrast lint passed. The route inventory hook is absent from the production bundle.
+- The two OS-L58 Playwright specs passed all 109 distinct tests across day and night, including the router comparison, the broken page and all eight interaction cases. They produced 127 audited scenes per mode at both viewports. Local captures are in `test-results/os-l58-final-day` and `test-results/os-l58-final`.
+- Eight existing Chromium checks passed on rerun, including flag-off Browser, Life Mail, Money and Settings, plus palette persistence, Memory swipe Undo, Pad recovery and keyboard maths scrolling.
+- The broad affected Vitest run passed 592 of 631 tests. The files that reported failures passed in the subsequent single-worker runs, including 11 focused tests and 105 existing tests. Three of the earlier timeouts also reproduced on the untouched stack.
+- Three fresh self-review rounds led to fixes for the golden-layout boundaries, cropped targets and pinned actions, checked Undo and saved switches, first-use scenes and Connections contrast. The Chromium audit and interaction tests exercise those cases.
+
+Nothing left in the implementation. The merge from `main` and Ready wait for #2061, #2060, #2059, #2062, #2063 and #2064.
