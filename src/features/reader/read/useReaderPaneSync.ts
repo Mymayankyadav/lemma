@@ -14,16 +14,19 @@ export function useReaderPaneSync(
       const distance = source.scrollHeight - source.clientHeight;
       const targetDistance = target.scrollHeight - target.clientHeight;
       if (distance <= 0 || targetDistance <= 0) return;
+      updating?.removeAttribute('data-reader-sync-scroll');
       updating = target;
+      target.setAttribute('data-reader-sync-scroll', '');
       target.scrollTop = Math.max(0, Math.min(1, source.scrollTop / distance)) * targetDistance;
       cancelAnimationFrame(release);
-      release = requestAnimationFrame(() => {updating = null;});
+      release = requestAnimationFrame(() => {updating?.removeAttribute('data-reader-sync-scroll'); updating = null;});
     };
     const fromText = () => sync(left, right), fromOriginal = () => sync(right, left);
     left.addEventListener('scroll', fromText, {passive: true});
     right.addEventListener('scroll', fromOriginal, {passive: true});
     return () => {
       cancelAnimationFrame(release);
+      updating?.removeAttribute('data-reader-sync-scroll');
       left.removeEventListener('scroll', fromText);
       right.removeEventListener('scroll', fromOriginal);
     };

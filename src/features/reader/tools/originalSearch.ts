@@ -196,6 +196,7 @@ export function readingFindHits(book: ReaderBook, sectionId: string, layer: Read
     return [{id: ['find', sectionId, layer, anchor, occurrence].join(':'), bookId: book.id, bookTitle: book.title,
       sectionId, sectionTitle: section.title, layer, kind: layer === 'original' ? 'section' as const : 'layer' as const,
       anchor, occurrence, page: part.block.page, quote: corpus.text.slice(match.start, match.end),
+      matchContext: {before: corpus.text.slice(Math.max(0, match.start - 80), match.start), after: corpus.text.slice(match.end, match.end + 80)},
       snippet: corpus.text.slice(start, end).replace(/\0/g, ' '), rank: 85}];
   });
 }

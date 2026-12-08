@@ -253,18 +253,31 @@ it.each([false, true])('keeps a transcribed PDF Find occurrence in the visible r
   expect(host.querySelector<HTMLInputElement>('[aria-label="Find text"]')?.value).toBe('compact set');
 });
 
-it('collapses and restores chrome from the wide PDF when its transcription has no scroll range', async () => {
+it.each([0, 20])('lets the wide PDF drive chrome when its transcription has little scroll range (%s px)', async range => {
   boundary.wide = true;
   await render({book: {...book, pdf: true, pageCount: 3}, page: 2});
   await act(async () => button('Original page').click());
   const text = scroller(), original = host.querySelector<HTMLElement>('.reader-v8-original-pane')!;
-  Object.defineProperties(text, {scrollHeight: {configurable: true, value: 640}, clientHeight: {configurable: true, value: 640}});
+  Object.defineProperties(text, {scrollHeight: {configurable: true, value: 640 + range}, clientHeight: {configurable: true, value: 640}});
   Object.defineProperties(original, {scrollHeight: {configurable: true, value: 1800}, clientHeight: {configurable: true, value: 600}});
-  await act(async () => {original.scrollTop = 200; original.dispatchEvent(new Event('scroll'));});
-  expect(text.scrollTop).toBe(0);
+  await act(async () => {
+    original.scrollTop = 200; original.dispatchEvent(new Event('scroll'));
+    if (range) text.dispatchEvent(new Event('scroll'));
+  });
+  expect(text.scrollTop).toBeCloseTo(range / 6);
   expect(host.querySelector('.reader-v8')?.getAttribute('data-chrome-collapsed')).toBe('true');
   await act(async () => {original.scrollTop = 180; original.dispatchEvent(new Event('scroll'));});
   expect(host.querySelector('.reader-v8')?.getAttribute('data-chrome-collapsed')).toBe('false');
+});
+
+it.each([false, true])('attributes a saved answer opened from Find only in the v8 reading surface (v8=%s)', async v8 => {
+  boundary.v8 = v8;
+  const hit = {id: 'saved-answer', bookId: book.id, bookTitle: book.title, sectionId: section.id, sectionTitle: section.title,
+    kind: 'answer' as const, layer: 'original' as const, snippet: 'The count is locally constant.', rank: 70};
+  await render({searchFocus: {hit, query: 'locally constant'}});
+  const answer = host.querySelector('[data-reader-saved-answer]')!;
+  expect(answer.textContent).toContain('The count is locally constant.');
+  expect(answer.textContent?.includes('Written by Claude')).toBe(v8);
 });
 
 it('redirects legacy Ask URLs to the reading context, retaining the layer, page and anchor without sending', () => {

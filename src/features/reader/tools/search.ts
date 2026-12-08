@@ -17,6 +17,7 @@ export type ReaderSearchHit = ReadingTarget & {
   excerpt?: string;
   quote?: string;
   occurrence?: number;
+  matchContext?: {before: string; after: string};
   rank: number;
 };
 

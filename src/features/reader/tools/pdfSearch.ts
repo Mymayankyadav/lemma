@@ -138,7 +138,9 @@ export async function searchPdfDocument(
           const start = Math.max(0, span.start - 100), end = Math.min(text.length, span.end + 220);
           hits.push({id: occurrences ? `pdf-find:${number}:${occurrence}` : String(number), bookId: book.id, bookTitle: book.title,
             sectionId: section.id, sectionTitle: section.title, layer: 'original', kind: 'page', page: number,
-            ...(occurrences ? {occurrence} : {}),
+            ...(occurrences ? {occurrence, matchContext: {
+              before: text.slice(Math.max(0, span.start - 80), span.start), after: text.slice(span.end, span.end + 80),
+            }} : {}),
             snippet: (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : ''),
             quote: text.slice(span.start, span.end), rank: 70});
         }

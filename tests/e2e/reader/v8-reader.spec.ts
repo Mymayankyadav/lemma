@@ -224,6 +224,11 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await marks.getByRole('button', {name: 'Close', exact: true}).click();
 
       await page.getByRole('button', {name: 'Find', exact: true}).click();
+      await page.getByRole('searchbox', {name: 'Find text'}).fill('compact');
+      await expect(page.getByRole('button', {name: 'View search matches, 0 of 4 matches', exact: true})).toBeVisible();
+      await page.getByRole('button', {name: 'Next match'}).click();
+      await expect(reading.locator('[data-reader-search-match]')).toContainText('A compact set');
+      await capture(page, testInfo, 'reader-topology-tools', layout.name, mode);
       await page.getByRole('searchbox', {name: 'Find text'}).fill('compact set');
       await expect(page.getByRole('button', {name: 'Next match'})).toBeEnabled();
       await page.getByRole('button', {name: 'Next match'}).click();
@@ -241,7 +246,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
         await expect(page.getByRole('dialog', {name: 'Original page', exact: true})).toHaveCount(0);
         await expect(reading).toBeVisible();
       }
-      await capture(page, testInfo, 'reader-topology-tools', layout.name, mode);
+      await capture(page, testInfo, 'reader-topology-native-find', layout.name, mode);
     } finally {connector.close();}
   });
 

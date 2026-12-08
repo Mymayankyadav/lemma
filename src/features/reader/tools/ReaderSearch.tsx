@@ -11,6 +11,7 @@ import {
   type ReaderFindSession, type ReaderSearchHit,
 } from './search';
 import {mountedFindHits, SearchText} from './ReaderSearchHighlight';
+import {mergeOriginalOccurrences} from './findOccurrences';
 
 type Scope = 'book' | 'library';
 type OriginalMatches = {key: string; hits: ReaderSearchHit[]; pending: boolean; partial: boolean};
@@ -227,18 +228,14 @@ export function V8ReaderFind({
     const local = localSearchLabels(book, sectionId, content, query);
     const remote = indexed.data?.pages.flatMap(page => page.hits) ?? [];
     const originalHits = originals.data?.hits ?? [];
-    const nativePages = new Set(originalHits.filter(hit => hit.kind === 'page' && hit.occurrence !== undefined)
-      .map(hit => JSON.stringify([hit.bookId, hit.page])));
-    const indexedHits = rankedSearchHits([...local, ...originalHits, ...remote.filter(hit => hit.layer !== 'original' ||
-      !hit.page || !nativePages.has(JSON.stringify([hit.bookId, hit.page])))]);
+    const indexedHits = rankedSearchHits([...local, ...originalHits, ...remote]);
     const expandedTargets = new Set(indexedHits.filter(hit => groupedTextHit(hit) && hit.occurrence !== undefined)
       .map(hit => findTextTarget(hit.bookId, hit.sectionId, hit.layer)));
     const localMounted = Object.values(mounted ?? {}).flat().filter(hit =>
-      !expandedTargets.has(findTextTarget(hit.bookId, hit.sectionId, hit.layer)) &&
-      (hit.layer !== 'original' || !hit.page || !nativePages.has(JSON.stringify([hit.bookId, hit.page]))));
+      !expandedTargets.has(findTextTarget(hit.bookId, hit.sectionId, hit.layer)));
     const collapsed = indexedHits.filter(hit => !groupedTextHit(hit) || hit.occurrence !== undefined ||
       !mounted?.[findTextTarget(hit.bookId, hit.sectionId, hit.layer)]?.length);
-    return rankedSearchHits([...localMounted, ...collapsed]);
+    return mergeOriginalOccurrences(rankedSearchHits([...localMounted, ...collapsed]), query);
   }, [owner, query, book, sectionId, content, indexed.data, originals.data, mounted]);
   const active = hits.findIndex(hit => findHitKey(hit) === activeKey);
   const waiting = !!trimmed && !!owner && (!query || indexed.isFetching || originals.isFetching || hasNextPage && !isFetchNextPageError);
@@ -323,6 +320,7 @@ export function V8ReaderFind({
           <button type="button" className="v8-control" aria-current={activeKey === findHitKey(hit) ? 'true' : undefined}
             onClick={() => visit(hit)}>
             <small>{[scope === 'library' && hit.bookTitle, hit.sectionTitle, resultSource(hit)].filter(Boolean).join(' · ')}</small>
+            {(hit.kind === 'answer' || hit.layer !== 'original') && <small>Written by Claude</small>}
             <span dir="auto"><SearchText value={hit.snippet} query={query} quote={hit.quote}/></span>
           </button>
         </li>)}

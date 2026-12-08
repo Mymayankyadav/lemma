@@ -5,8 +5,10 @@ import {searchPdfDocument, searchPdfLabels} from '../../../src/features/reader/t
 import {isPdfDeclarationLabelQuery, localSearchLabels, rankedSearchHits} from '../../../src/features/reader/tools/search';
 import {DocumentBuilder} from '../../../src/reader/doc/document';
 import {buildPdf} from '../../../src/reader/doc/pdf';
-import {bookReferences, indexOriginal} from '../../../src/features/reader/shared/documentModel';
+import {bookReferences, indexedSectionBlocks, indexOriginal} from '../../../src/features/reader/shared/documentModel';
 import {findReaderSearchMatch} from '../../../src/features/reader/tools/ReaderSearchHighlight';
+import {readingFindHits} from '../../../src/features/reader/tools/originalSearch';
+import {mergeOriginalOccurrences} from '../../../src/features/reader/tools/findOccurrences';
 
 const book: ReaderBook = {id: 'book', title: 'Topology', returnTo: '/projects', pdf: true,
   structureVersion: 1, pageCount: 1, position: null, progress: [], sections: [
@@ -40,6 +42,33 @@ it('counts and selects distinct repeated native PDF occurrences before the page 
   expect(first.element.classList.contains('textLayer')).toBe(true);
   expect(first.ranges[0].startOffset).toBe(0);
   expect(second.ranges[0].startOffset).toBe(text.lastIndexOf('Every open cover'));
+});
+
+it('retains the Topology prose match when only its heading overlaps the native PDF matches', async () => {
+  const {task} = fixture([
+    [{str: 'Topology notes.'}],
+    [{str: 'Compactness', hasEOL: true}, {str: 'A com-', hasEOL: true},
+      {str: 'pact set admits a finite subcover of every open cover.'}],
+    [{str: 'Continuity', hasEOL: true}, {str: 'A continuous image of a compact space is compact.'}],
+  ]);
+  const native = await searchPdfDocument(book, 'compact', task, new AbortController().signal, noop, true);
+  const builder = new DocumentBuilder('pdf');
+  buildPdf({pages: [{page: 2, label: '2', body: '2 Compactness\nA compact set admits a finite subcover.'},
+    {page: 3, label: '3', body: 'The next page gives a proof.'}], pageCount: 3, outline: [], hasText: true}, builder);
+  const text = readingFindHits(book, 'compactness', 'original',
+    indexedSectionBlocks(indexOriginal(builder.document, book.sections), book.sections[0]), 'compact');
+  expect(native.map(hit => [hit.page, hit.occurrence])).toEqual([[2, 0], [3, 0], [3, 1]]);
+  expect(text).toHaveLength(2);
+  const merged = mergeOriginalOccurrences(rankedSearchHits([...native, ...text]), 'compact');
+  expect(merged).toHaveLength(4);
+  expect(merged.filter(hit => hit.kind === 'page')).toEqual(native);
+  const prose = merged.find(hit => hit.kind === 'section')!;
+  expect(prose).toBeDefined();
+  const host = document.createElement('div');
+  host.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><p></p></article>';
+  host.querySelector('p')!.dataset.readerAnchor = prose.anchor;
+  host.querySelector('p')!.textContent = 'A compact set admits a finite subcover.';
+  expect(findReaderSearchMatch(host, {hit: prose, query: 'compact'}, undefined, true)?.ranges[0].toString()).toBe('compact');
 });
 
 it('finds native-only PDF text on actual pages and deduplicates the saved-page hit', async () => {

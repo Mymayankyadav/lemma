@@ -95,6 +95,7 @@ export function V8ReaderContents({book, index, section, layer, onVisit}: Content
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const currentLink = useRef<HTMLAnchorElement>(null);
   const tree = useMemo(() => contentsTree(index), [index]);
+  const readingEntries = useMemo(() => new Set(index.contents.map(({section}) => section.id)), [index]);
   const query = filter.trim().toLocaleLowerCase();
   const filtered = useMemo(() => filterContents(tree, query), [tree, query]);
   const progress = useMemo(() => new Map(book.progress.map(row =>
@@ -130,7 +131,8 @@ export function V8ReaderContents({book, index, section, layer, onVisit}: Content
       const hasChildren = children.length > 0;
       const expanded = hasChildren && (!!query || !collapsed.has(item.id));
       const chapter = item.kind === 'chapter';
-      const chapterPercent = chapter ? bookReadPercent({...index, contents: sections}, selectedProgress) : 0;
+      const chapterPercent = chapter ? bookReadPercent({...index,
+        contents: sections.filter(({section}) => readingEntries.has(section.id))}, selectedProgress) : 0;
       const label = titleFor(item);
       const subtitle = READER_LAYERS.flatMap(name => {
         const minutes = layerMinutes([item], name);

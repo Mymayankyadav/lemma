@@ -22,18 +22,19 @@ export function SearchText({value, query, quote}: {value: string; query: string;
   return <>{pieces}{value.slice(next)}</>;
 }
 
-export function ReaderSearchPassage({focus, fallback = false}: {focus?: ReaderSearchFocus; fallback?: boolean}) {
+export function ReaderSearchPassage({focus, fallback = false, v8 = false}: {focus?: ReaderSearchFocus; fallback?: boolean; v8?: boolean}) {
   if (!focus || focus.hit.kind !== 'answer' && !fallback) return null;
   const {hit, query} = focus;
   return <aside className="reader-search-answer" tabIndex={-1}
     data-reader-saved-answer={hit.kind === 'answer' ? '' : undefined}
     data-reader-search-excerpt={hit.kind === 'answer' ? undefined : ''}>
     <h2>{hit.kind === 'answer' ? 'Saved answer' : 'Search match'}</h2>
+    {v8 && (hit.kind === 'answer' || hit.layer !== 'original') && <p className="reader-attribution">Written by Claude</p>}
     <p dir="auto"><SearchText value={hit.excerpt ?? hit.snippet} query={query} quote={hit.quote}/></p>
   </aside>;
 }
 
-type Match = {element: HTMLElement; ranges: Range[]; inline?: boolean};
+type Match = {element: HTMLElement; ranges: Range[]; inline?: boolean; contexts?: Map<Range, {before: string; after: string}>};
 
 function textMatch(
   element: HTMLElement, query: string, pdf: boolean, page?: number, wholeWords = false,
@@ -80,6 +81,7 @@ function textMatch(
   const offset = startWithin ? runs.find(run => startWithin.contains(run.node))?.start : 0;
   if (offset === undefined) return;
   let formula: HTMLElement | undefined;
+  const contexts = new Map<Range, {before: string; after: string}>();
   const ranges = searchSpans(value.slice(offset), query).flatMap((span: SearchSpan) => {
     const start = span.start + offset, end = span.end + offset;
     if (wholeLine) {
@@ -102,12 +104,13 @@ function textMatch(
     const range = document.createRange();
     if (first.atomic) range.setStartBefore(first.node); else range.setStart(first.node, start - first.start);
     if (last.atomic) range.setEndAfter(last.node); else range.setEnd(last.node, end - last.start);
+    contexts.set(range, {before: value.slice(Math.max(0, start - 80), start), after: value.slice(end, end + 80)});
     return [range];
   });
   if (!ranges.length) return formula ? {element: formula, ranges: []} : pdf && !joinedPdf
     ? textMatch(element, query, true, page, wholeWords, true, wholeLine, startWithin) : undefined;
   const passage = ranges[0].startContainer.parentElement?.closest<HTMLElement>('[data-reader-anchor]');
-  return {element: startWithin ?? passage ?? element, ranges};
+  return {element: startWithin ?? passage ?? element, ranges, contexts};
 }
 
 function readerSearchSection(root: HTMLElement, layer: ReadingLayer) {
@@ -120,7 +123,8 @@ export function mountedFindHits(root: HTMLElement, book: ReaderBook, sectionId: 
   if (isReaderLabelQuery(query) || isSearchTex(query)) return [];
   const section = book.sections.find(item => item.id === sectionId);
   const surface = readerSearchSection(root, layer);
-  const ranges = surface && textMatch(surface, query, false)?.ranges;
+  const match = surface && textMatch(surface, query, false);
+  const ranges = match?.ranges;
   if (!section || !ranges || ranges.length < 2) return [];
   return ranges.map((range, occurrence) => {
     const quote = range.toString();
@@ -132,7 +136,7 @@ export function mountedFindHits(root: HTMLElement, book: ReaderBook, sectionId: 
       id: ['find', sectionId, layer, occurrence].join(':'),
       kind: layer === 'original' ? 'section' : 'layer',
       bookId: book.id, bookTitle: book.title, sectionId, sectionTitle: section.title,
-      layer, occurrence, page, quote, snippet: before + quote + after, rank: 85,
+      layer, occurrence, page, quote, matchContext: match?.contexts?.get(range) ?? {before, after}, snippet: before + quote + after, rank: 85,
     };
   });
 }

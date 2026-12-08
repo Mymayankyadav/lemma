@@ -28,7 +28,7 @@ export function useReaderChrome(
     const scroll = (event: Event) => {
       const element = event.currentTarget as HTMLElement;
       const previous = movements.current.get(element)!;
-      if (paused) {
+      if (paused || element.hasAttribute('data-reader-sync-scroll')) {
         movements.current.set(element, {...previous, top: element.scrollTop, travel: 0});
         return;
       }

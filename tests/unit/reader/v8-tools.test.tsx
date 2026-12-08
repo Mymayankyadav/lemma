@@ -129,6 +129,17 @@ it('renders the complete Contents tree with layer times, nested state and chapte
   expect(host.querySelector<HTMLProgressElement>('progress[aria-label="Compact spaces progress"]')?.value).toBe(50);
 });
 
+it('finishes chapter progress after every normal reading entry while retaining supplemental references in Contents', async () => {
+  const reference: ReadingSection = {...openSection, id: 'reference', parentId: openSection.id, ord: 3.5,
+    kind: 'theorem', title: 'Compactness lemma', label: '1.2'};
+  const completeIndex = indexSections([...sections, reference]);
+  const completeBook: ReaderBook = {...book, sections: [...sections, reference],
+    progress: completeIndex.contents.map(({section}) => ({sectionId: section.id, layer: 'original', state: 'done', seconds: 0}))};
+  await mount(<V8ReaderContents book={completeBook} index={completeIndex} section={openSection} layer="original"/>);
+  expect(host.querySelector<HTMLProgressElement>('progress[aria-label="Compact spaces progress"]')?.value).toBe(100);
+  expect(host.querySelector('a[href*="reference"]')?.textContent).toContain('Compactness lemma');
+});
+
 function MarkHarness() {
   const [open, setOpen] = useState(true);
   const region = useRef<HTMLDivElement>(null);
@@ -296,8 +307,10 @@ it('counts repeated words in the mounted section and steps between distinct text
 
 it('counts a native PDF occurrence once when its transcription is also mounted', async () => {
   const pdfBook = {...book, pdf: true};
+  const text = 'The first subcover and the second subcover.';
   const pages: ReaderSearchHit[] = [0, 1].map(occurrence => ({
     ...hit(openSection.id), id: 'pdf-find:2:' + occurrence, kind: 'page', page: 2, occurrence,
+    snippet: text, quote: 'subcover',
   }));
   api.searchPage.mockResolvedValue({hits: [], nextOffset: null});
   api.originalSearch.mockImplementation(async (_owner, _book, _query, _library, _signal, onHits) => {
@@ -311,7 +324,7 @@ it('counts a native PDF occurrence once when its transcription is also mounted',
       <V8ReaderFind book={pdfBook} sectionId={openSection.id} readingRoot={readingRoot} layer="original" onVisit={visit} onClose={() => {}}/>
       <article className="reader-section" data-reader-mark-layer="original">
         <h1>Compactness</h1>
-        <div data-reader-mark-page="2"><p>The first subcover and the second subcover.</p></div>
+        <div className="reader-mark-blocks" data-reader-mark-page="2"><p>{text}</p></div>
       </article>
     </div>;
   }
@@ -323,4 +336,57 @@ it('counts a native PDF occurrence once when its transcription is also mounted',
   expect(visit.mock.lastCall?.[0]).toEqual(pages[0]);
   await click(button('Next match'));
   expect(visit.mock.lastCall?.[0]).toEqual(pages[1]);
+});
+
+it('attributes answer and generated-layer excerpts in the Find results before opening them', async () => {
+  const answer: ReaderSearchHit = {...hit(openSection.id), id: 'answer', kind: 'answer', snippet: 'A generated answer.'};
+  const explanation: ReaderSearchHit = {...hit(openSection.id), id: 'explanation', kind: 'layer', layer: 'explained', snippet: 'A generated explanation.'};
+  api.searchPage.mockResolvedValue({hits: [answer, explanation], nextOffset: null});
+  api.originalSearch.mockResolvedValue(false);
+  const visit = vi.fn();
+  await mount(<V8ReaderFind book={book} sectionId={openSection.id} onVisit={visit} onClose={() => {}}/>);
+  await act(async () => updateValue(host.querySelector<HTMLInputElement>('[aria-label="Find text"]')!, 'generated'));
+  await act(async () => {await new Promise(resolve => setTimeout(resolve, 260));});
+  await settle(() => expect(host.querySelector('.reader-v8-find-count')?.textContent).toBe('0/2'));
+  await click(host.querySelector<HTMLButtonElement>('.reader-v8-find-count')!);
+  const rows = [...host.querySelectorAll('.reader-v8-find-results li')];
+  expect(rows).toHaveLength(2);
+  expect(rows.every(row => row.textContent?.includes('Written by Claude'))).toBe(true);
+  await click(rows[0].querySelector('button')!);
+  expect(visit.mock.lastCall?.[0]).toEqual(answer);
+});
+
+it('keeps four navigable compact matches when mounted transcription and native PDF overlap only at the heading', async () => {
+  const pdfBook = {...book, pdf: true, sections: book.sections.map(section => ({...section, pageFrom: 2, pageTo: 3}))};
+  const native: ReaderSearchHit[] = [
+    {...hit(openSection.id), id: 'pdf:2:0', kind: 'page', page: 2, occurrence: 0, quote: 'Compact',
+      snippet: 'Compactness\nA com-\npact set admits a finite subcover of every open cover.'},
+    ...[0, 1].map(occurrence => ({...hit(openSection.id), id: 'pdf:3:' + occurrence, kind: 'page' as const, page: 3,
+      occurrence, quote: 'compact', snippet: 'Continuity\nA continuous image of a compact space is compact.'})),
+  ];
+  api.searchPage.mockResolvedValue({hits: [], nextOffset: null});
+  api.originalSearch.mockImplementation(async (_owner, _book, _query, _library, _signal, onHits) => {onHits(native); return false;});
+  const visit = vi.fn();
+  function Topology() {
+    const readingRoot = useRef<HTMLDivElement>(null);
+    return <div ref={readingRoot} data-topology="">
+      <V8ReaderFind book={pdfBook} sectionId={openSection.id} readingRoot={readingRoot} layer="original" onVisit={visit} onClose={() => {}}/>
+      <article className="reader-section" data-reader-mark-layer="original">
+        <h1>Compactness</h1><div className="reader-mark-blocks"><p data-reader-anchor="body" data-reader-mark-page="2">A compact set admits a finite subcover.</p></div>
+      </article>
+    </div>;
+  }
+  await mount(<Topology/>);
+  await act(async () => updateValue(host.querySelector<HTMLInputElement>('[aria-label="Find text"]')!, 'compact'));
+  await act(async () => {await new Promise(resolve => setTimeout(resolve, 260));});
+  await settle(() => expect(host.querySelector('.reader-v8-find-count')?.textContent).toBe('0/4'));
+  await click(button('Next match'));
+  const text = visit.mock.lastCall![0] as ReaderSearchHit;
+  expect(text.kind).toBe('section');
+  const match = findReaderSearchMatch(host.querySelector('[data-topology]')!, {hit: text, query: 'compact'});
+  expect(match?.ranges[0].startContainer.parentElement?.dataset.readerAnchor).toBe('body');
+  for (const hit of native) {
+    await click(button('Next match'));
+    expect(visit.mock.lastCall![0]).toEqual(hit);
+  }
 });

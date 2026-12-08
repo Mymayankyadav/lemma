@@ -445,7 +445,7 @@ export default function ReadingView(props: Props) {
       } : openAsk} aria-haspopup={v8 || !wide ? 'dialog' : undefined}>{v8 ? 'Write with Claude' : 'Ask Claude'}</button>
     </div>}
     {v8 && content && !error && canRead && <p className="reader-v8-selection-hint" data-reader-mark-ignore="" data-reader-passage-ignore="">Select text to ask about it, highlight it or make a card.</p>}
-    <ReaderSearchPassage focus={searchFocus} fallback={searchFallback}/>
+    <ReaderSearchPassage focus={searchFocus} fallback={searchFallback} v8={v8}/>
     {!wide && travel}
   </article>;
 
@@ -518,7 +518,7 @@ export default function ReadingView(props: Props) {
         <header data-reader-scroll-heading><h2>Original page</h2><button type="button" className="reader-icon" aria-label="Close original page"
           onClick={() => setV8OriginalOpen(false)}><X size={20} aria-hidden="true"/></button></header>
         {searchFocus && searchFocus.hit.layer === 'original' && searchFocus.hit.page === page &&
-          <ReaderSearchPassage focus={searchFocus} fallback={searchFallback}/>}
+          <ReaderSearchPassage focus={searchFocus} fallback={searchFallback} v8/>}
         <div className="reader-v8-margin-layout">{original}{marginAnswers('original')}</div>
       </aside>}
       {wide && !v8 && (asking ? <aside className="reader-original-pane reader-ask-aside" aria-labelledby="reader-ask-title">
@@ -585,7 +585,7 @@ export default function ReadingView(props: Props) {
             {marks.targetPassage && marks.targetPassage.page === page && page === renderedPdfPage &&
               <ReaderMarkPassage passage={marks.targetPassage}/>}
             {searchFocus && ['page', 'label'].includes(searchFocus.hit.kind) && searchFocus.hit.layer === 'original' &&
-              searchFocus.hit.page === page && <ReaderSearchPassage focus={searchFocus} fallback/>}
+              searchFocus.hit.page === page && <ReaderSearchPassage focus={searchFocus} fallback v8/>}
             <div className="reader-v8-margin-layout">{original}{marginAnswers('original')}{selectionActions}</div>
           </>
           : <ReadAlongPanel sharing={sharing} index={index} section={section}/>}
