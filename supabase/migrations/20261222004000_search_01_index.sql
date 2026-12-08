@@ -1,0 +1,314 @@
+-- OS-L43: derived, first-party search. The source tables remain authoritative.
+create table public.search_documents (
+  id uuid primary key default pg_catalog.gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('card','concept','note','source','book','book_section',
+    'task','calendar_block','deadline','project','memory','collection','collection_row','capture',
+    'activity','mail','proposal','pinned_answer','research_report')),
+  ref_id text not null,
+  title text not null,
+  body text not null default '' check (char_length(body) <= 2000),
+  url text,
+  host text,
+  subject_id uuid,
+  updated_at timestamptz not null,
+  tsv tsvector generated always as (
+    setweight(to_tsvector('simple'::regconfig, title), 'A')
+    || setweight(to_tsvector('simple'::regconfig, body), 'B')
+  ) stored,
+  unique (kind, ref_id)
+);
+create index search_documents_tsv on public.search_documents using gin (tsv);
+create index search_documents_owner_kind_recent on public.search_documents (owner_id, kind, updated_at desc);
+alter table public.search_documents enable row level security;
+create policy search_documents_owner_read on public.search_documents for select to authenticated
+  using (
+    owner_id = (select auth.uid())
+    -- Life's source policies also exclude delegated OAuth sessions.
+    and (
+      (kind not in ('note','memory','collection','collection_row','capture','activity','mail','pinned_answer','research_report')
+       and (kind <> 'proposal' or ref_id not like 'life:%'))
+      or owner_id = (select lemma_life.first_party_owner())
+      or (kind = 'capture' and ref_id like 'quick:%')
+    )
+  );
+revoke insert, update, delete, truncate on table public.search_documents from anon, authenticated;
+grant select on table public.search_documents to authenticated;
+
+-- Shared projection for the write trigger and backfill. A null title denotes a
+-- source row that must not appear. Composite source keys include their owner.
+create function lemma_life.search_project_document(source regclass, item jsonb)
+returns public.search_documents language plpgsql stable set search_path = '' as $project$
+declare
+  doc public.search_documents;
+  parent_slug text;
+  link text;
+begin
+  doc.owner_id := (item->>'user_id')::uuid;
+  doc.ref_id := item->>'id';
+  doc.title := item->>'title';
+  doc.subject_id := (item->>'subject_id')::uuid;
+  doc.updated_at := coalesce((item->>'updated_at')::timestamptz,
+    (item->>'created_at')::timestamptz, (item->>'received_at')::timestamptz,
+    (item->>'occurred_at')::timestamptz, '-infinity');
+  case source
+    -- The app's card is a note number. public.cards holds its scheduling slots.
+    when 'public.notes'::regclass then
+      doc.kind := 'card';
+      doc.title := case when item->>'status' <> 'deleted' then item->>'front' end;
+      doc.body := item->>'back';
+      doc.url := '/cards/' || (item->>'no');
+    when 'public.concepts'::regclass then
+      doc.kind := 'concept';
+      doc.title := item->>'name';
+      doc.body := item->>'blurb';
+      doc.url := '/atlas?id=' || doc.ref_id;
+    when 'public.sources'::regclass then
+      doc.kind := case when item->>'kind' = 'book' then 'book' else 'source' end;
+      doc.body := concat_ws(' ', item->>'filename', item->>'short');
+      if doc.kind = 'book' then
+        doc.url := '/read/' || doc.ref_id;
+      else
+        select p.slug, p.subject_id into parent_slug, doc.subject_id
+        from public.projects p where (p.user_id, p.id) = (doc.owner_id, (item->>'project_id')::uuid);
+        doc.url := '/p/' || parent_slug || '?tab=sources&source=' || doc.ref_id;
+      end if;
+    when 'public.reader_sections'::regclass then
+      doc.kind := 'book_section';
+      doc.url := '/read/' || (item->>'source_id') || '/' || doc.ref_id;
+      doc.ref_id := doc.owner_id::text || ':' || doc.ref_id;
+      doc.title := case when (item->>'active')::boolean then doc.title end;
+      doc.body := item->>'label';
+    when 'public.tasks'::regclass then
+      doc.kind := 'task';
+      doc.body := item->>'body';
+      doc.url := '/tasks';
+    when 'public.calendar_blocks'::regclass then
+      doc.kind := 'calendar_block';
+      doc.updated_at := coalesce((item->>'updated_at')::timestamptz, (item->>'starts_at')::timestamptz);
+      begin
+        doc.url := '/calendar?view=day&date=' || to_char(
+          (item->>'starts_at')::timestamptz at time zone (item->>'time_zone'), 'YYYY-MM-DD');
+      exception when invalid_parameter_value then
+        doc.url := '/calendar?view=day';
+      end;
+    when 'public.deadlines'::regclass then
+      doc.kind := 'deadline';
+      doc.url := '/calendar?view=day' || coalesce('&date=' || (item->>'due_date'), '');
+    when 'public.projects'::regclass then
+      doc.kind := 'project';
+      doc.body := item->>'goal';
+      doc.title := case when not coalesce((item->>'system')::boolean, false) then doc.title end;
+      doc.url := '/p/' || (item->>'slug');
+    when 'public.memories'::regclass then
+      doc.kind := 'memory';
+      doc.ref_id := doc.owner_id::text || ':' || doc.ref_id;
+      doc.body := item->>'body';
+      doc.url := '/life/memory';
+    when 'public.life_collections'::regclass then
+      doc.kind := 'collection';
+      doc.url := '/life/web?collection=' || doc.ref_id;
+      doc.ref_id := doc.owner_id::text || ':' || doc.ref_id;
+    when 'public.life_collection_rows'::regclass then
+      doc.kind := 'collection_row';
+      doc.ref_id := doc.owner_id::text || ':' || (item->>'collection_id') || ':' || (item->>'position');
+      link := item->>'url';
+      doc.title := coalesce(doc.title, link, 'Collection row');
+      doc.body := item->>'note';
+      doc.url := '/life/web?collection=' || (item->>'collection_id');
+    when 'public.quick_captures'::regclass then
+      doc.kind := 'capture';
+      doc.ref_id := 'quick:' || doc.ref_id;
+      doc.body := item->>'body';
+      doc.title := coalesce(nullif(left(btrim(doc.body), 120), ''), 'Capture');
+      link := substring(doc.body from '^\s*(https?://[^[:space:]]+)\s*$');
+      doc.url := '/proposals';
+    when 'public.life_activity_items'::regclass then
+      doc.kind := 'activity';
+      if item->>'kind' = 'web' then
+        -- Web activity contributes saved link metadata only.
+        select m.external_url into link from lemma_life.sync_activity_metadata m
+        where (m.user_id, m.activity_id) = (doc.owner_id, doc.ref_id::uuid);
+      elsif item->>'kind' <> 'mail' then
+        doc.body := item->>'summary';
+      end if;
+      doc.ref_id := doc.owner_id::text || ':' || doc.ref_id;
+      doc.title := case when not (item->>'dismissed')::boolean and item->>'kind' <> 'mail' then doc.title end;
+      doc.url := '/life/activity';
+    when 'public.life_mail_messages'::regclass then
+      doc.kind := 'mail';
+      doc.ref_id := doc.owner_id::text || ':' || doc.ref_id;
+      doc.title := item->>'subject';
+      doc.body := item->>'snippet';
+      doc.url := '/life/mail';
+    when 'public.proposals'::regclass then
+      doc.kind := 'proposal';
+      doc.title := coalesce(item->'payload'->>'title', item->'payload'->>'front', item->>'kind');
+      doc.body := item->>'reason';
+      doc.url := '/proposals/' || doc.ref_id;
+    when 'public.life_proposals'::regclass then
+      doc.kind := case (item->>'kind') when 'capture' then 'capture' when 'note' then 'note' else 'proposal' end;
+      doc.ref_id := 'life:' || doc.owner_id::text || ':' || doc.ref_id;
+      doc.updated_at := coalesce((item->>'decided_at')::timestamptz, doc.updated_at);
+      if doc.kind = 'capture' then
+        if item->'payload'->>'type' = 'url' then link := item->'payload'->>'url';
+        elsif item->'payload'->>'type' = 'text' then doc.body := item->'payload'->>'text';
+        end if;
+      elsif doc.kind = 'note' then
+        doc.body := item->'payload'->>'body';
+      end if;
+      doc.url := '/life';
+  end case;
+  if link ~* '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$' then
+    doc.url := link;
+    doc.host := lower(substring(link from '(?i)^https?://([^/?#]+)'));
+  end if;
+  doc.body := left(coalesce(doc.body, ''), 2000);
+  return doc;
+end
+$project$;
+revoke all on function lemma_life.search_project_document(regclass,jsonb) from public, anon, authenticated, service_role;
+
+create function lemma_life.search_sync_document()
+returns trigger language plpgsql security definer set search_path = '' as $sync$
+declare
+  prior public.search_documents;
+  doc public.search_documents;
+  activity jsonb;
+begin
+  if tg_relid = 'lemma_life.sync_activity_metadata'::regclass then
+    -- Sync writes the URL separately from the activity row. Its FK owns the
+    -- activity identity, so a cascading delete is handled by the base trigger.
+    if tg_op = 'DELETE' then
+      select to_jsonb(a) into activity from public.life_activity_items a
+      where (a.user_id, a.id) = (old.user_id, old.activity_id) and a.kind = 'web';
+    else
+      select to_jsonb(a) into activity from public.life_activity_items a
+      where (a.user_id, a.id) = (new.user_id, new.activity_id) and a.kind = 'web';
+    end if;
+    if activity is null then return null; end if;
+    doc := lemma_life.search_project_document('public.life_activity_items'::regclass, activity);
+  else
+    if tg_op <> 'DELETE' then doc := lemma_life.search_project_document(tg_relid, to_jsonb(new)); end if;
+    if tg_op <> 'INSERT' then
+      -- Source kind, composite keys and visibility can change on update.
+      prior := lemma_life.search_project_document(tg_relid, to_jsonb(old));
+      if doc.title is null or (prior.kind, prior.ref_id, prior.owner_id) is distinct from (doc.kind, doc.ref_id, doc.owner_id) then
+        delete from public.search_documents d
+        where (d.kind, d.ref_id, d.owner_id) = (prior.kind, prior.ref_id, prior.owner_id);
+      end if;
+    end if;
+  end if;
+  if doc.title is null then return null; end if;
+  insert into public.search_documents as d (owner_id, kind, ref_id, title, body, url, host, subject_id, updated_at)
+  values (doc.owner_id, doc.kind, doc.ref_id, doc.title, doc.body, doc.url, doc.host, doc.subject_id, doc.updated_at)
+  on conflict (kind, ref_id) do update set
+    title = excluded.title, body = excluded.body, url = excluded.url, host = excluded.host,
+    subject_id = excluded.subject_id, updated_at = excluded.updated_at
+  where d.owner_id = excluded.owner_id
+    and (d.title, d.body, d.url, d.host, d.subject_id, d.updated_at)
+      is distinct from (excluded.title, excluded.body, excluded.url, excluded.host, excluded.subject_id, excluded.updated_at);
+  return null;
+end
+$sync$;
+revoke all on function lemma_life.search_sync_document() from public, anon, authenticated, service_role;
+
+-- Kept private so the same backfill can be verified on an already built index.
+-- A cursor streams bounded batches with no changes to source rows.
+create function lemma_life.search_backfill()
+returns void language plpgsql set search_path = '' as $backfill$
+declare
+  source regclass;
+  items refcursor;
+  item jsonb;
+  doc public.search_documents;
+  batch public.search_documents[];
+  exhausted boolean;
+begin
+  foreach source in array array['public.notes','public.concepts','public.sources',
+    'public.reader_sections','public.tasks','public.calendar_blocks','public.deadlines','public.projects',
+    'public.memories','public.life_collections','public.life_collection_rows','public.quick_captures',
+    'public.life_activity_items','public.life_mail_messages','public.proposals','public.life_proposals']::regclass[]
+  loop
+    open items for execute format('select to_jsonb(s) from %s s', source);
+    loop
+      batch := '{}';
+      exhausted := false;
+      for n in 1..500 loop
+        fetch items into item;
+        if not found then exhausted := true; exit; end if;
+        doc := lemma_life.search_project_document(source, item);
+        if doc.title is not null then batch := array_append(batch, doc); end if;
+      end loop;
+      insert into public.search_documents (owner_id, kind, ref_id, title, body, url, host, subject_id, updated_at)
+      select b.owner_id, b.kind, b.ref_id, b.title, b.body, b.url, b.host, b.subject_id, b.updated_at
+      from unnest(batch) b
+      on conflict (kind, ref_id) do nothing;
+      exit when exhausted;
+    end loop;
+    close items;
+  end loop;
+end
+$backfill$;
+revoke all on function lemma_life.search_backfill() from public, anon, authenticated, service_role;
+
+create trigger search_sync_document after insert or update or delete on public.notes for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.concepts for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.sources for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.reader_sections for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.tasks for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.calendar_blocks for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.deadlines for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.projects for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.memories for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.life_collections for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.life_collection_rows for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.quick_captures for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.life_activity_items for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on lemma_life.sync_activity_metadata for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.life_mail_messages for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.proposals for each row execute function lemma_life.search_sync_document();
+create trigger search_sync_document after insert or update or delete on public.life_proposals for each row execute function lemma_life.search_sync_document();
+
+select lemma_life.search_backfill();
+
+create function public.search_everything(q text, kinds text[] default null, lim int default 40)
+returns table (kind text, ref_id text, title text, snippet text, url text, host text, updated_at timestamptz, score real)
+language plpgsql stable security invoker set search_path = '' as $search$
+declare
+  terms tsquery;
+begin
+  -- Parse each whitespace-delimited word as data, then quote its literal
+  -- lexemes. Only this function adds tsquery syntax.
+  with lexemes as (
+    select t.word_no, w.lexeme
+    from regexp_split_to_table(left(q, 512), '[[:space:]]+') with ordinality as t(word, word_no)
+    cross join lateral unnest(tsvector_to_array(to_tsvector('simple'::regconfig, t.word))) as w(lexeme)
+  ), last_word as (select max(word_no) as n from lexemes)
+  select string_agg(
+    '''' || replace(replace(l.lexeme, chr(92), repeat(chr(92), 2)), '''', '''''') || ''''
+      || case when l.word_no = last_word.n then ':*' else '' end, ' & '
+    order by l.word_no, l.lexeme
+  )::tsquery into terms
+  from lexemes l cross join last_word;
+  if terms is null then return; end if;
+  return query
+    select ranked.kind, ranked.ref_id, ranked.title,
+      ts_headline('simple'::regconfig, coalesce(nullif(ranked.body, ''), ranked.title), terms,
+        'StartSel=«, StopSel=», MaxWords=24, MinWords=8, MaxFragments=1'),
+      ranked.url, ranked.host, ranked.updated_at, ranked.rank
+    from (
+      select d.kind, d.ref_id, d.title, d.body, d.url, d.host, d.updated_at,
+        (ts_rank_cd(array[0.025,0.05,0.2,1.0]::real[], d.tsv, terms, 32)
+          + 0.1 * greatest(0, 1 - greatest(0,
+            extract(epoch from (statement_timestamp() - d.updated_at))) / 2592000))::real as rank
+      from public.search_documents d
+      where d.tsv @@ terms and (kinds is null or d.kind = any(kinds))
+      order by rank desc, d.updated_at desc, d.kind, d.ref_id
+      limit least(100, greatest(0, coalesce(lim, 40)))
+    ) ranked
+    order by ranked.rank desc, ranked.updated_at desc, ranked.kind, ranked.ref_id;
+end
+$search$;
+revoke all on function public.search_everything(text,text[],int) from public, anon, authenticated, service_role;
+grant execute on function public.search_everything(text,text[],int) to authenticated;
