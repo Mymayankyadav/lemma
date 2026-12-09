@@ -1,4 +1,5 @@
 import {isFlagOn} from '../../flags';
+import {authGeneration} from '../../data/authBoundary';
 import {isIPadBrowser} from '../../platform/ipad';
 import {isNative} from '../../platform/native';
 
@@ -114,4 +115,17 @@ export function openBeside(win: BrowserWindow, url: URL, link?: Element, stillCu
     navigate();
   });
   return true;
+}
+
+/** The Reader and floating documents can sit outside V7Shell's event tree. */
+export function watchOpenBeside(doc: Document, workspace: Window) {
+  const click = (event: MouseEvent) => {
+    if (!popOutEnabled()) return;
+    const target = externalLink(event, workspace.location.origin);
+    if (!target) return;
+    const generation = authGeneration();
+    if (openBeside(workspace, target.url, target.link, () => generation === authGeneration())) event.preventDefault();
+  };
+  doc.addEventListener('click', click);
+  return () => doc.removeEventListener('click', click);
 }

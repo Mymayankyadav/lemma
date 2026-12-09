@@ -11,10 +11,10 @@ function dismissed() {
   catch {return dismissedInSession;}
 }
 
-export function IPadLinkHint() {
+export function IPadLinkHint({floating = false}: {floating?: boolean}) {
   const [closed, setClosed] = useState(dismissed);
   if (closed || !isIPadBrowser(window.navigator)) return null;
-  return <div className="lemma-ipad-link-hint" role="note">
+  return <div className="lemma-ipad-link-hint" role="note" data-floating={floating || undefined}>
     <p>Drag a link to the side of the screen to read it next to Lemma</p>
     <button type="button" className="v7-icon-button" aria-label="Dismiss link hint" onClick={() => {
       dismissedInSession = true;

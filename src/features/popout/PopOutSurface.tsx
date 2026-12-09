@@ -2,7 +2,7 @@ import {createContext, useContext, useLayoutEffect, useRef, useState, type React
 import {createPortal} from 'react-dom';
 import {PictureInPicture2} from 'lucide-react';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
-import {canPopOut, openPopOut, popOutEnabled} from './browser';
+import {canPopOut, openPopOut, popOutEnabled, watchOpenBeside} from './browser';
 import {preparePopOutDocument} from './appearance';
 import {trackFloatingWindow, type FloatingView} from './floatingWindow';
 import './popout.css';
@@ -106,14 +106,17 @@ function Surface({title, children, enabled, host}: Props & {enabled: boolean; ho
       const frame = doc.createElement('div');
       frame.className = 'lemma-popout-window';
       frame.dataset.view = title;
-      if (title === 'Reader Ask' || title === 'Note') frame.classList.add('reader-frame');
+      const reader = title === 'Reader Ask' || title === 'Note';
+      if (reader) frame.classList.add('reader-frame');
       const stopAppearance = preparePopOutDocument(document, doc, title);
+      const stopLinks = reader ? watchOpenBeside(doc, window) : undefined;
       doc.body.append(frame);
       const stopTracking = trackFloatingWindow(title, child);
       function close(returnView: boolean, focus = false, closeWindow = true) {
         if (active.current?.close !== close) return;
         active.current = null;
         stopAppearance();
+        stopLinks?.();
         stopTracking();
         child!.removeEventListener('pagehide', onClose);
         window.removeEventListener('pagehide', onLeave);

@@ -21,6 +21,13 @@
 .lemma-ipad-link-hint p,
 .lemma-popout-notice p { margin: 0; }
 .lemma-ipad-link-hint { position: relative; z-index: 2; }
+.lemma-ipad-link-hint[data-floating] {
+  position: fixed;
+  inset: auto 12px max(12px, env(safe-area-inset-bottom));
+  z-index: 10;
+  border: 1px solid var(--v7-role-border-subtle);
+  border-radius: var(--v7-radius-3);
+}
 
 .lemma-popout-window {
   display: flex;

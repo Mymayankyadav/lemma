@@ -124,11 +124,19 @@ test('Reader Ask keeps its draft in the popup and opens an external link in a se
   const passage = page.getByText(phrase, {exact: false}).first();
   const selected = page.getByRole('group', {name: 'Selected passage actions'});
   await selectPassage(passage);
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    window.open = (...args) => {
+      if (args[2] === 'popup') document.body.dataset.besideOpened = '1';
+      return open(...args);
+    };
+  });
   const beside = context.waitForEvent('page');
   await selected.getByRole('link', {name: 'Look up'}).click();
   const external = await beside;
   await expect(external.getByRole('heading', {name: 'Reference fixture'})).toBeVisible();
   expect(await external.evaluate(() => window.opener)).toBeNull();
+  await expect(page.locator('body')).toHaveAttribute('data-beside-opened', '1');
   await external.close();
   await expect(page.getByRole('heading', {name: 'The winding number', exact: true})).toBeVisible();
 
