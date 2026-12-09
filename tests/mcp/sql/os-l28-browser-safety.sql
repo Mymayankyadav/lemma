@@ -55,11 +55,11 @@ begin
 end
 $$;
 
-create function pg_temp.safety_begin(p_mode text,p_key uuid,p_step jsonb)
+create function pg_temp.safety_begin(p_mode text,p_key uuid,p_step jsonb,p_wait_ms integer default 20000)
 returns jsonb language sql as $$
   select public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
     extract(epoch from now()+interval '2 minutes')::bigint,p_key,'browser_act','act',browser,
-    jsonb_build_object('steps',jsonb_build_array(p_step)),20000)
+    jsonb_build_object('steps',jsonb_build_array(p_step)),p_wait_ms)
   from safety_sessions where mode = p_mode
 $$;
 create function pg_temp.safety_release(p_key uuid)
@@ -578,9 +578,11 @@ begin
   for receipt_before_release,step_kind in select * from (values (true,'click'),(false,'click'),(true,'scroll'),(false,'scroll')) as timing(first,kind) loop
     request := gen_random_uuid();
     perform pg_temp.safety_snapshot();
+    -- Use the public RPC's shortest chat window for the elapsed-deadline case.
     command := (pg_temp.safety_begin('drive',request,case when step_kind = 'scroll'
       then '{"kind":"scroll","direction":"down","viewport_steps":1}'::jsonb
-      else '{"kind":"click","target_ref":"e1"}'::jsonb end)#>>'{command,command_id}')::uuid;
+      else '{"kind":"click","target_ref":"e1"}'::jsonb end,
+      case when step_kind = 'scroll' and not receipt_before_release then 1000 else 20000 end)#>>'{command,command_id}')::uuid;
     perform life_test.claim('security-fixture');
     perform life_test.ok(public.life_phone_command(f.phone,command,1) is not null,'claim the payment step');
     if receipt_before_release then
