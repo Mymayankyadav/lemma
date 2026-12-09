@@ -1,6 +1,6 @@
 ## OS-L49 · Website and iPad Open beside and Pop out
 
-Desktop HTTP and HTTPS links activated in the workspace open a separate browser window. When the browser grants Window Management access, Lemma places it beside the current window or on a second display. Without access, the same window opens with the browser's placement. On iPad, normal Safari navigation remains available and the drag-to-side hint can be dismissed once per device.
+Desktop HTTP and HTTPS links activated in the workspace open a separate browser window. When the browser grants Window Management access, Lemma places it beside the current window or on a second display. Without access, the same window opens with the browser's placement. The Reader and its floating window use the same Open beside handler. On iPad, links continue through Safari and the drag-to-side hint can be dismissed once per device.
 
 The Tutor chat, the current Reader passage note, the active Focus timer and Reader Ask move into Document Picture-in-Picture or a small popup using the original React view and account. Pop in or window close returns the view. Live Tutor and Reader updates continue in the floating window while the original tab is hidden. The window mirrors the current theme and reduced motion and renders only the selected study surface. The app's Money views never enter that window.
 
@@ -13,4 +13,15 @@ The Tutor chat, the current Reader passage note, the active Focus timer and Read
 | Account, live updates and appearance | The popup browser tests verify signed-in note saving and replies with the opener hidden. The appearance and privacy fixtures check current theme, reduced motion and that adjacent Money content stays out of the popup. |
 | Permission timing | Window Management runs from the activating link click. Opening the shell or the view requests neither window API. |
 
-The note entry uses Reader's passage-note editor. The Browser destination adapter is wired by OS-L51 when it lands, per the OS-L49 spec.
+The note entry uses Reader's passage-note editor. The OS-L51 Browser destination adapter was absent from the verified base, so the spec's conditional integration did not apply.
+
+### Local verification
+
+- Typecheck, production build, PWA artifact check, repository lint and diff checks passed. The final popup, flag, shell and Reader unit run passed 80 tests. The larger affected unit run passed 554 tests.
+- All eight OS-L49 Chromium cases passed at 1180 × 820. Independent Chromium verification exercised native Document Picture-in-Picture, confirmed the Tutor draft and theme followed the view, and returned the draft on close. It also verified that a link from floating Tutor opens a separate window with popup blocking enabled after the main window's click activation expires.
+- The full unit run passed 6,746 tests with one skip. The asset lint test exceeded its five-second timeout during that run. A separate unchanged run of its file passed all 15 tests.
+- The broader Chromium run passed 115 of 122 cases. The Reader Open beside regression was fixed and passed on the final branch. Appearance settings, the phone transcription citation, and the checkpoint chooser passed focused reruns. The final 29-case Reader and pop-out run passed 28 on the first pass. The wide Day reader capture timed out there and passed its isolated rerun. Three other failures reproduced at base `a9958887` with the same missing controls. They were the Settings connector status, the Tutor checkpoint continuation, and the Tutor Back, Search and Appearance case.
+
+### Remaining
+
+Nothing left.
