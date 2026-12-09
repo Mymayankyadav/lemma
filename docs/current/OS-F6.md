@@ -85,7 +85,7 @@ Self-review found that Replace from the v8 entry detail could discard splits and
 
 ### Continuation by `codex-C-OS-F6-8`
 
-The review journal now compares the persisted encrypted record before a tab can claim or cancel a change. A cancelling tab and a sending tab cannot both succeed on the same record. A tab that observes another tab's active send reads that record until it settles, then refreshes the queue and updates the pending card. Local regressions cover both race orders and cleanup after a successful send. Chromium IndexedDB probes verified that a successful Undo produces no Money command and that a conflict reaches both tabs with one command.
+The review journal now compares the persisted encrypted record before a tab can claim or cancel a change. A cancelling tab and a sending tab cannot both succeed on the same record. A tab that observes another tab's active send reads that record until it settles, then refreshes the queue and updates the pending card. If the claim stays unchanged for 30 seconds, it offers an explicit retry with the original operation ID. Local regressions cover both race orders, cleanup after a successful send and idempotent replay after the sender disappears. Chromium IndexedDB probes verified that a successful Undo produces no Money command and that a conflict reaches both tabs with one command.
 
 The Entries adapter uses the upstream `parseMoneyIntent` export. It passes the current ledger date to the shared parser and translates its activity intent to local category, date, payee and amount filters. The fallback stays local while OS-F5 is unmerged. The adapter regression tests use the published result shape, including the date and amount queries in the spec.
 

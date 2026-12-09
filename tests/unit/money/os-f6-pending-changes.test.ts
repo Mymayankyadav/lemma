@@ -149,6 +149,33 @@ it('releases a pending item in both tabs after the claimed send finishes', async
   expect(sent).toHaveBeenCalledExactlyOnceWith(command);
 });
 
+it('lets an observing tab retry a stalled send with the original operation ID', async () => {
+  const bill = (await current.api!.snapshot()).obligations[0];
+  const command = makeMoneyCommand('money_obligations', 'mark_paid', {}, bill.id, bill.version);
+  const apply = current.api!.command.bind(current.api!);
+  const lostResponse = new Promise<never>(() => {});
+  const sent = vi.spyOn(current.api!, 'command').mockImplementationOnce(async input => {
+    await apply(input);
+    return lostResponse;
+  });
+  const firstTab = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await firstTab.stageMoneyChange({commands: [command], refs: [`bill:${bill.id}:1`], kind: 'bill', message: 'Commitment saved.'});
+  vi.resetModules();
+  const secondTab = await import('../../../src/features/money/pendingMoneyChanges');
+  await secondTab.recoverPendingMoneyChanges();
+
+  await vi.advanceTimersByTimeAsync(5000);
+  await vi.advanceTimersByTimeAsync(29_000);
+  await secondTab.sendPendingMoneyChange(row.id);
+  expect(sent).toHaveBeenCalledExactlyOnceWith(command);
+
+  await vi.advanceTimersByTimeAsync(1000);
+  await secondTab.sendPendingMoneyChange(row.id);
+  expect(sent.mock.calls).toEqual([[command], [command]]);
+  expect((await current.api!.snapshot()).obligations[0].version).toBe(bill.version + 1);
+  expect(localStorage.getItem(`lemma.money.pending-change.${row.id}`)).toBeNull();
+});
+
 it('retains an uncertain response and retries the same operation without applying its effect twice', async () => {
   const bill = (await current.api!.snapshot()).obligations[0];
   const command = makeMoneyCommand('money_obligations', 'mark_paid', {}, bill.id, bill.version);

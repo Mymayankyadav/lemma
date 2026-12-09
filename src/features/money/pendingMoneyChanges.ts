@@ -24,7 +24,9 @@ export type PendingMoneyChange = {
 type Key = { scope: string; key: CryptoKey };
 type Sealed = { id: string; scope: string; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
 const journalVersion = Symbol('journalVersion');
-type JournalChange = PendingMoneyChange & { [journalVersion]?: string };
+const claimSeenAt = Symbol('claimSeenAt');
+const stalledClaimMs = 30_000;
+type JournalChange = PendingMoneyChange & { [journalVersion]?: string; [claimSeenAt]?: number };
 class JournalChanged extends Error {
   constructor() { super('This Money change was updated in another tab.'); }
 }
@@ -186,24 +188,32 @@ function watchClaim(row: JournalChange) {
   if (timers.has(row.id)) return;
   const generation = authGeneration();
   const current = () => row.scope === pendingMoneyScope() && generation === authGeneration();
-  // A tab already owns this send. Read only its journal record until it settles.
+  // Another tab claimed this send. Read only its journal record until it settles.
   timers.set(row.id, setTimeout(() => {
     timers.delete(row.id);
     if (!current()) return;
     void observeLatest(row, generation).catch(() => {
       if (current() && changes.get(row.id) === row) watchClaim(row);
     });
-  }, 1_000));
+  }, row.status === 'retry' ? 5_000 : 1_000));
 }
 
 function observeChange(id: string, saved: JournalChange | undefined) {
   const previous = changes.get(id);
+  if (saved?.status === 'sending') {
+    const now = Date.now();
+    const seenAt = previous?.[journalVersion] === saved[journalVersion] ? previous?.[claimSeenAt] : undefined;
+    saved[claimSeenAt] = seenAt ?? now;
+    // The other tab may have closed after issuing its command. Offer a local
+    // retry of the same operation after a stalled claim without modifying it.
+    if (now - saved[claimSeenAt] >= stalledClaimMs) saved.status = 'retry';
+  }
   if (saved) {
     changes.set(id, saved);
     if (saved.status === 'waiting') schedule(saved);
-    if (saved.status === 'sending') watchClaim(saved);
+    if (saved[claimSeenAt] !== undefined) watchClaim(saved);
   } else changes.delete(id);
-  if (previous?.[journalVersion] === saved?.[journalVersion]) return;
+  if (previous?.[journalVersion] === saved?.[journalVersion] && previous?.status === saved?.status) return;
   emit();
   if (previous && (!saved || saved.status === 'conflict')) window.dispatchEvent(new Event('lemma:money-changed'));
 }
