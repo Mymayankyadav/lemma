@@ -31,6 +31,8 @@ The branch includes OS-L50 from PR #2058 and the current `main` at `bcf2898a`. I
 
 The first independent review found two regressions. The existing Life browser collection-progress test and a new direct-route test cover the restored bare `/life/browser` route. The dock test reproduces an unsupported New tab reply that arrives after navigation and verifies the shortcut disappears without a stale notification.
 
+The second review found that More counted an example reading-list warning that Life hides on first use. The attention count test compares both demo profiles and verifies the dock and Life row show the count for the current profile.
+
 The updated spec's Android behavior is verified with fake capabilities. Android's installed bridge can continue to omit New tab and return `unsupported` for session discovery. OS-L49 will wire its shared handler in this adapter when its feature lands.
 
 Nothing left in the updated OS-L51 scope.

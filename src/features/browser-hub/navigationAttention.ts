@@ -4,7 +4,7 @@ import {authGeneration, authOwner} from '../../data/authBoundary';
 import {exampleBrokenRecipes} from '../../data/life/feed';
 import {integrationQueryKey, readIntegrations} from '../../data/life/integrations';
 import {liveClient} from '../../data/live/client';
-import {getMode} from '../../data/mode';
+import {getDemoProfile, getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
 import {listMemoryProposals} from '../life/memory/memories';
@@ -58,7 +58,7 @@ export function useNavigationAttention() {
     queryKey: ['life-needs-review', demo, 'attention', scope],
     enabled,
     queryFn: ({signal}) => currentSession(scope, async () => demo
-      ? exampleBrokenRecipes.length + (await listMemoryProposals(true)).length
+      ? (getDemoProfile() === 'first-use' ? 0 : exampleBrokenRecipes.length) + (await listMemoryProposals(true)).length
       : owner ? pendingLifeReviews(owner, signal) : 0),
   });
   const access = useQuery({
