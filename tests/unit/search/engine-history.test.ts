@@ -152,6 +152,23 @@ describe('Lemma bar provider engine', () => {
     expect(queries[3].last().map(item => item.title)).toContain('Unique payee');
     expect(resolveSearchIntent('Unique payee', options({ money: { enabled: true, locked: false, snapshot } })).privateMoney).toBe(true);
   });
+  it('keeps a private payee result when local classification takes over 20 ms', async () => {
+    const data = await createDemoMoneyApi().snapshot();
+    const snapshot = { ...data, entries: [{ ...data.entries[0], kind: 'expense' as const, merchantText: 'Unique payee' }] };
+    vi.useFakeTimers();
+    const search = vi.fn(() => []);
+    const found = collect('Unique payee', options({
+      money: { enabled: true, locked: false, get snapshot() { vi.advanceTimersByTime(21); return snapshot; } },
+      providers: [{ id: 'outside', budgetMs: 50, search }],
+    }));
+    await Promise.resolve();
+    expect(search).not.toHaveBeenCalled();
+    expect(mock.searchEverything).not.toHaveBeenCalled();
+    expect(found.last().map(item => item.group)).not.toContain('Web');
+    expect(found.last().map(item => item.group)).not.toContain('Ask');
+    expect(found.last()).toContainEqual(expect.objectContaining({ group: 'Money', title: 'Unique payee' }));
+  });
+
   it.each([false, true])('reserves signed matching ledger amounts before maths when hidden=%s', async hidden => {
     const data = await createDemoMoneyApi().snapshot();
     const snapshot = {...data, entries: [{...data.entries[0], kind: 'expense' as const, amountMinor: -25000}]};

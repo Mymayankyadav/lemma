@@ -4,7 +4,7 @@ import { formatCivilDay } from './dates';
 import { readSearchHistory } from './history';
 import { parseSearchIntent, type SearchIntent } from './intent';
 import { lemmaProvider } from './lemmaProvider';
-import { MONEY_BUDGET_MS, moneyProvider } from './moneyProvider';
+import { moneyProvider } from './moneyProvider';
 import { appendStableRows, rankSearchRows } from './ranking';
 import type { SearchOptions, SearchProvider, SearchRow } from './types';
 
@@ -22,15 +22,14 @@ function classify(raw: string, options: SearchOptions) {
   if (intent.kind === 'empty' || intent.kind === 'command' || intent.kind === 'url') {
     return { intent: options.privateMoneyHint ? { ...intent, privateMoney: true } : intent, moneyRows: [] };
   }
-  const started = performance.now();
   // Unary signed amounts also parse as maths. Check the local ledger before
   // exposing their numeric answer or offering an external action.
   const money = moneyProvider(intent.query, options.money, intent.kind === 'math' ? false : intent.privateMoney || !!options.privateMoneyHint);
   if (intent.kind === 'math' && !money.privateMatch && !options.privateMoneyHint) return { intent, moneyRows: [] };
   const privateMoney = intent.privateMoney || money.privateMatch || !!options.privateMoneyHint;
-  const moneyRows = performance.now() - started <= MONEY_BUDGET_MS ? money.rows : [];
+  // Classification is synchronous. Discarding a completed local match cannot shorten the lookup.
   return { intent: { ...intent, privateMoney, answer: privateMoney ? undefined : intent.answer, kind: privateMoney ? 'money' as const : intent.kind },
-    moneyRows: intent.scope === 'all' || intent.scope === 'money' ? moneyRows : [] };
+    moneyRows: intent.scope === 'all' || intent.scope === 'money' ? money.rows : [] };
 }
 
 /** Use the same local classification for key shortcuts and for automatic providers. */
