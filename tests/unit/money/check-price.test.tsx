@@ -235,36 +235,42 @@ it.each(surfaces.slice(0, 2))('never includes the separate store/payee saved in 
 });
 
 describe.each([
-  {price: '2k or 3k', title: 'desk lamp or 3k'},
-  {price: '₹2000–3000', title: 'desk lamp for –3000'},
-  {price: '₹2000−3000', title: 'desk lamp for −3000'},
-  {price: '2000–3000', title: 'desk lamp –3000'},
-  {price: '2000 to 3000', title: 'desk lamp to 3000'},
-  {price: '2000 up to 3000', title: 'desk lamp up to 3000'},
-  {price: '2000 upto 3000', title: 'desk lamp upto 3000'},
-  {price: '2000 / 3000', title: 'desk lamp / 3000'},
-  {price: '2000 ~ 3000', title: 'desk lamp ~ 3000'},
-  {price: '2000 through 3000', title: 'desk lamp through 3000'},
-  {price: '2000 thru 3000', title: 'desk lamp thru 3000'},
-  {price: '२००० से ३०००', title: 'desk lamp से 3000'},
-])('Check price after capture of $price', ({price, title}) => {
-it.each(['purchase decision', 'wishlist'])('keeps prices out of a capture-created %s lookup', async surface => {
-  const question = `Should I buy a desk lamp for ${price} from Fixture Books?`;
-  const parsed = readDecisionQuestion(question, 'purchase', [], '2026-12-09');
-  expect(parsed).toMatchObject({title, store: 'Fixture Books', amount: '2000'});
-  const {container, native, visit, findButton, switchFor} = mountMoney({question});
-  await visit('/money/settings'); await click(switchFor('Google Search'));
-  await visit(surface === 'wishlist' ? '/money/wishlist' : `/money/d/${decisionId}`);
-  if (surface === 'wishlist') await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
-    .find(button => button.querySelector('.money-row-title')?.textContent?.startsWith('desk lamp')));
-  await click(findButton('Check price'));
-  expect(native).toHaveBeenCalledTimes(1);
-  expect([...new URL(native.mock.calls[0][2].url).searchParams]).toEqual([['q', 'desk lamp']]);
-});
+  {price: 'for 2k or 3k', title: 'desk lamp or 3k'},
+  {price: 'for ₹2000–3000', title: 'desk lamp for –3000'},
+  {price: 'for ₹2000−3000', title: 'desk lamp for −3000'},
+  {price: 'for 2000–3000', title: 'desk lamp –3000'},
+  {price: 'for 2000 to 3000', title: 'desk lamp to 3000'},
+  {price: 'for 2000 up to 3000', title: 'desk lamp up to 3000'},
+  {price: 'for 2000 upto 3000', title: 'desk lamp upto 3000'},
+  {price: 'for 2000 / 3000', title: 'desk lamp / 3000'},
+  {price: 'for 2000 ~ 3000', title: 'desk lamp ~ 3000'},
+  {price: 'for 2000 through 3000', title: 'desk lamp through 3000'},
+  {price: 'for 2000 thru 3000', title: 'desk lamp thru 3000'},
+  {price: 'for २००० से ३०००', title: 'desk lamp से 3000'},
+  {price: 'between ₹2000 and 3000', title: 'desk lamp between and 3000'},
+  {price: 'between 2000 and ₹3000', title: 'desk lamp between 2000 and', amount: '3000'},
+  {price: 'between ₹2k and 3k', title: 'desk lamp between and 3k'},
+  {price: 'for ₹2000 till 3000', title: 'desk lamp for till 3000'},
+  {price: 'for ₹2000 / 3000 each', title: 'desk lamp for / 3000 each'},
+])('Check price after capture with $price', ({price, title, amount = '2000'}) => {
+  it.each(['purchase decision', 'wishlist'])('keeps prices out of a capture-created %s lookup', async surface => {
+    const question = `Should I buy a desk lamp ${price} from Fixture Books?`;
+    const parsed = readDecisionQuestion(question, 'purchase', [], '2026-12-09');
+    expect(parsed).toMatchObject({title, store: 'Fixture Books', amount});
+    const {container, native, visit, findButton, switchFor} = mountMoney({question});
+    await visit('/money/settings'); await click(switchFor('Google Search'));
+    await visit(surface === 'wishlist' ? '/money/wishlist' : `/money/d/${decisionId}`);
+    if (surface === 'wishlist') await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
+      .find(button => button.querySelector('.money-row-title')?.textContent?.startsWith('desk lamp')));
+    await click(findButton('Check price'));
+    expect(native).toHaveBeenCalledTimes(1);
+    expect([...new URL(native.mock.calls[0][2].url).searchParams]).toEqual([['q', 'desk lamp']]);
+  });
 });
 
 it.each([
   '₹2000–3000', '₹2k–3k', '₹2k', '₹2000 to 3000', 'for 2000 to 3000', 'between 2000 and 3000', 'between ₹2000 and ₹3000',
+  'between ₹2k and 3k',
 ])('keeps a saved %s price out of a wishlist lookup', async price => {
   const {container, native, visit, findButton, switchFor} = mountMoney({wishTitle: `desk lamp ${price} · Fixture Books`});
   await visit('/money/settings'); await click(switchFor('Google Search')); await visit('/money/wishlist');
