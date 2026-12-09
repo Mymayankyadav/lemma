@@ -3,7 +3,7 @@
 PR #2056 on `task/OS-L48-mini-browser`. Initial implementation by
 `chat-445115#7bra`. Merge continuations by `codex-C-OS-L48-5` and
 `codex-C-OS-L48-6`. Review continuation by `codex-C-OS-L48-7`. CI continuation
-by `codex-C-OS-L48-8`.
+by `codex-C-OS-L48-8`. Unified Lemma bar merge by `codex-C-OS-L48-9`.
 
 ### What changed
 
@@ -59,7 +59,9 @@ when a fallback is required. It also fences asynchronous work after sign-out.
 - Today, notes, cards, sources, and other workspace anchors use the same shell
   handler, with a source marker where applicable and `other` otherwise.
 - Search supports **Alt+Enter** and a long-press/context menu **Open in mini
-  browser** action on web results. Workspace result selection is unchanged.
+  browser** action on web results in both the legacy Search sheet and the
+  unified Lemma bar. The unified bar retains its pinned-result action and
+  uses its own typed, privacy-checked results.
 
 The **Send page to tutor** chip follows A24's `window` CustomEvents, including
 the closed payload with null page fields. State observation never calls the
@@ -367,6 +369,64 @@ The fresh self-review found zero blockers in the diff against `f9edb081`.
 All 53 PR paths are in scope. The standard `pr-gate` and `full-e2e` own the
 checks, and the PR workflow diff is empty. Device tests not runnable here
 (no KVM).
+
+### C-OS-L48-9 merge with the unified Lemma bar
+
+Merged `origin/main` at `850ffcc0`, which includes OS-F5 and OS-L46. The
+shared adapter preserves A23's independently detected Browser results,
+suggestions, tab opener, and settings alongside A24's asynchronous mini-browser
+capability and events. Browser settings and Search Privacy remain separately
+available when their corresponding feature flags are enabled.
+
+The unified Lemma bar takes browser destinations from the current engine's
+typed result. **Alt+Enter** and **Open in mini browser** from a long press use
+the floating mini browser. Ordinary Enter and click honor the device preference,
+and an older supported host uses its existing full browser opener. The
+long-press menu keeps the pin action on results eligible for device history.
+The legacy adapter runs for the legacy sheet, and the shared lazy entry keeps
+the `SearchSheet` chunk name for in-document recovery. The combined tests
+exercise the current result, exact native dispatch, Money query privacy, and
+focus return to Today's opener on both search paths.
+
+Cancelling **Ask each time** has its own adapter outcome. The unified bar
+records the saved link and increments its open count only after the Owner
+chooses a browser and the dispatch succeeds. The legacy sheet, workspace
+links, and Check price consume cancellation without reporting a failed open.
+
+- The affected Vitest run passed 1,358 tests in 148 files with
+  `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot` and these
+  selectors:
+
+  ```text
+  tests/unit/flags.test.ts tests/unit/platform tests/unit/mini tests/unit/search
+  tests/unit/contracts tests/unit/data/searchEverything.test.ts
+  tests/unit/home/today-lemma-bar.test.ts tests/unit/tutor/mini-browser.test.tsx
+  tests/unit/reader/mini-browser.test.tsx tests/unit/settings/browser-settings.test.tsx
+  tests/unit/money tests/unit/pad/pad-tutor-handoff.test.tsx tests/unit/v7
+  tests/unit/v8/shell.test.tsx tests/unit/ui/v8-universal-bar.test.tsx
+  ```
+
+- Chromium 156 passed all 70 cases in `mini-browser.spec.ts`,
+  `os-f5-lemma-bar.spec.ts`, `v7-n190-search.spec.ts`, `navigation-motion.spec.ts`,
+  `v7-platform-audit.spec.ts`, `v8-today.spec.ts`, and `money-ui.spec.ts`. The
+  tests ran against the production build with `TZ=UTC LEMMA_PERF=off`, one
+  worker, and `--grep-invert 'golden candidate'`. Coverage included all three
+  390 × 844 fake-native cases, OS-F5 keyboard and route-return behavior, and
+  chunk-failure recovery with both Search paths and a dirty Capture draft.
+- The production build emitted `SearchSheet-CLVIsbBT.js`. TypeScript, PWA
+  artifacts, brand asset checks, contract generation, lint, and the static UI
+  ratchet passed.
+- The `search-index`, `cobrowse`, `today-needs-you`, `life-today`, and `money`
+  SQL suites passed in the CI-pinned PGlite environment.
+
+Two fresh reviewers checked the full diff against main. Round one found the
+Ask cancellation history bug. The mounted prompt regression failed before
+the fix and now checks zero dispatch or history on Cancel and a single open
+after confirmation. Round two confirmed the fix and found no blocker.
+
+The repository's scope evaluator passed all 56 PR paths without warnings.
+The standard `pr-gate` and `full-e2e` provide CI coverage. The workflow diff is
+empty. Device tests not runnable here (no KVM).
 
 ### Remaining
 
