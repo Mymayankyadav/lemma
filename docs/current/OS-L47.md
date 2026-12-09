@@ -214,11 +214,30 @@ PostgreSQL also passed the concurrent last-page reservation.
 Contract regeneration, app and targeted
 Edge typechecks, lint, migration additivity and scope passed.
 
-All four remaining `v8-foundation.spec.ts` failures reproduce on main.
-The tests look for the former inline Reading formats controls, which OS-L55
-moved into the Add reading material sheet. The shared repair is tracked in
-[incident #2069](https://github.com/Mymayankyadav/lemma/issues/2069) and
-[PR #2070](https://github.com/Mymayankyadav/lemma/pull/2070).
+At `e4455ff`, four `v8-foundation.spec.ts` failures also reproduced on
+main. Those tests still looked for the former inline Reading formats controls
+after OS-L55 moved them into the Add reading material sheet.
 
-Nothing left in OS-L47. The shared Foundation gate needs the incident fix
-from main.
+## Verification after the Foundation repair
+
+[PR #2070](https://github.com/Mymayankyadav/lemma/pull/2070) closed
+[incident #2069](https://github.com/Mymayankyadav/lemma/issues/2069) and landed
+on main at `f9edb08`. Continuation `C-OS-L47-7` merged that base into this
+branch. The combined migration chain passes the Research tests and the OS-L52
+Today projection tests with and without Research installed.
+A fresh non-author reviewed the full diff against `f9edb08`, checked the
+Foundation repair and Today integration, and found no blocking finding.
+
+- Vitest passed 325 tests in 13 affected files, including Research, Reader,
+  flags, contracts and the Today integration.
+- `node tests/mcp/sql/life-mcp.mjs` passed 113 MCP and OAuth tests plus the
+  Life fixtures and concurrency tests on local PostgreSQL.
+- Research SQL passed on PGlite and PostgreSQL 17. The native test verified
+  the concurrent final-page reservation.
+- The production build and 131 Chromium tests passed, including all four
+  formerly failing Foundation cases. The run covered Foundation, Life,
+  Reader Library, the v8 Reader and Today.
+- The Chromium static style check passed. Contract generation, targeted
+  Edge typecheck, lint, scope and migration additivity passed.
+
+Nothing left.
