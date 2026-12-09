@@ -4,7 +4,8 @@ PR #2056 on `task/OS-L48-mini-browser`. Initial implementation by
 `chat-445115#7bra`. Merge continuations by `codex-C-OS-L48-5` and
 `codex-C-OS-L48-6`. Review continuation by `codex-C-OS-L48-7`. CI continuation
 by `codex-C-OS-L48-8`. Unified Lemma bar merge by `codex-C-OS-L48-9`.
-Research Runs merge by `codex-C-OS-L48-10`.
+Research Runs merge by `codex-C-OS-L48-10`. Money redesign merge by
+`codex-C-OS-L48-11`.
 
 ### What changed
 
@@ -484,6 +485,108 @@ legacy Search preference, and Lemma bar phone suites passed all 45 tests.
 The repository's scope evaluator passed all 56 paths without warnings. The
 workflow diff against `main` is empty. The standard `pr-gate` and `full-e2e`
 run the checks. Device tests not runnable here (no KVM).
+
+### C-OS-L48-11 merge with the Money redesign
+
+Merged `origin/main` at `a7e3d558`, bringing in OS-F6's v8 Money layouts. The
+purchase decision, active Wishlist item and shopping-list detail put Check
+price in their verdict banners. Money settings retains the device-local
+shopping-site choices. In the v8 Kite basket each revealed item has its own
+lookup beside its order details. A masked row keeps the symbol and its lookup
+concealed. The legacy views retain their existing lookup entry points.
+
+The chooser fields and native dispatch still use only the explicit item name
+or the dedicated supply label or symbol. The mounted tests exercise all four
+surfaces in both Money layouts with `miniBrowser` on and off, and check that
+no lookup launches a Kite handoff or sends a Money command.
+
+- The focused Vitest run passed all 102 cases across `check-price.test.tsx`,
+  `os-l54-verdicts.test.tsx` and `handoff-recovery.test.tsx`.
+- The broader run with `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2
+  --reporter=dot` passed 1,557 cases. The heavy Atlas layout timed out during
+  concurrent checks. `TZ=UTC LEMMA_PERF=off npm test -- tests/unit/v7/atlas-layout.test.ts
+  --maxWorkers=1 --reporter=verbose` passed all three Atlas cases, including
+  the heavy layout at the same limit. The two runs verified all 1,558 cases
+  across 164 files. The broader run selected:
+
+  ```text
+  tests/unit/flags.test.ts tests/unit/platform tests/unit/mini tests/unit/search
+  tests/unit/contracts tests/unit/data/searchEverything.test.ts
+  tests/unit/home/today-lemma-bar.test.ts tests/unit/tutor/mini-browser.test.tsx
+  tests/unit/reader/mini-browser.test.tsx tests/unit/settings/browser-settings.test.tsx
+  tests/unit/money tests/unit/pad/pad-tutor-handoff.test.tsx tests/unit/v7
+  tests/unit/v8/shell.test.tsx tests/unit/ui/v8-universal-bar.test.tsx
+  tests/unit/ui/v8-sheet.test.tsx tests/unit/ui/v8-snackbar.test.tsx
+  tests/unit/ui/v8-list-row.test.tsx
+  ```
+
+- The new 390 × 844 Wishlist browser case opens the v8 detail and nested
+  chooser, checks the empty item field and disabled destination, and observes
+  exactly one `browserPeek` with the Owner-entered product name. The Wishlist
+  stays open after the chooser closes.
+- TypeScript, the production build, PWA and asset checks, contract generation,
+  repository lint and the static UI scan passed. The build emitted
+  `SearchSheet-DSiBhxmy.js`.
+- Six suites passed in CI-pinned PGlite: Money, Search index, co-browsing,
+  Today needs you, Life Today and Research. The Money runner includes the
+  ledger Undo, owner-scoped reads and proposal-edit races from OS-F6.
+
+The fresh reviewer found no blocker in the full diff. The scope evaluator
+passed all 58 paths without warnings. The workflow diff against main is
+empty. The standard `pr-gate` and `full-e2e` run the checks. Device tests not
+runnable here (no KVM).
+
+### C-OS-L48-11 merge with website and iPad Pop Out
+
+While the Money checks ran, `origin/main` advanced to `0b8c6cc5` with OS-L49.
+The second two-parent merge retains the native workspace link handler. When it
+leaves an external click unhandled, the desktop Open beside path can handle it.
+iPad keeps Safari navigation and the one-time hint. Reader retains its native
+selection lookup inside the new desktop link watcher, and the Tutor merge
+retains both the floating editor and the native Send page to tutor review.
+Both `miniBrowser` and `popOut` default off and are enabled for Beta devices.
+
+The second fresh reviewer found no blocker and passed all 123 focused flag,
+workspace link, Pop Out, Reader and Tutor tests. The scope evaluator passed
+all 58 paths without warnings against `0b8c6cc5`.
+
+The rebuild passed TypeScript, contract generation, Vite, PWA, brand, lint and
+static UI checks and emitted `SearchSheet-DQPxMK8E.js`. Git's merge check found
+no conflicts with the later CI-only updates through `41c1cbb2`.
+
+- Chromium 156 passed all 13 cases in `mini-browser.spec.ts` and
+  `popout.spec.ts` on the final production build, with one worker. The four
+  fake-native phone cases and nine desktop popup cases cover the native dock,
+  the two Search paths, the Wishlist chooser, Reader's separate external
+  window, live popup updates, and restoring the study view.
+- The same Vitest selectors as the Money merge, plus `tests/unit/popout`,
+  `tests/unit/tutor`, `tests/unit/reader/ask-`, `tests/unit/reader/v8-ask.test.tsx`
+  and `tests/unit/focus`, passed 2,113 cases. Four contract-generator and
+  asset-pipeline cases reached the five-second limit during the build.
+  `TZ=UTC LEMMA_PERF=off npm test -- tests/unit/contracts/osl1-contracts.test.ts
+  tests/unit/v7/g1-pipeline.test.tsx --maxWorkers=1 --reporter=verbose` passed
+  all 61 cases in those files. These runs verified all 2,117 cases in 227 files.
+- The four focused `navigation-motion.spec.ts` Search recovery cases passed
+  on the final production build.
+- The selected Money run covered `money-ui.spec.ts`,
+  `money-entry-decisions.spec.ts`, `os-f6-kite.spec.ts`,
+  `os-f6-live-journal.spec.ts`, and `os-f6-money.spec.ts`. It passed 41 of
+  42 cases with one worker. The Beta settings case hit its 30-second test
+  limit with the final page visible in the trace. A separate serial run
+  passed that case and the Bills pagination case in 21.1 and 8.1 seconds.
+  The final production build verified 60 distinct Chromium cases across
+  the platform, Search recovery and Money runs.
+
+The preceding build passed 50 Money and workspace Chromium cases before the
+run was stopped to rebuild for the new base. Its Bills pagination case reached
+the locator timeout. The same `Water bill` assertion also timed out on an
+isolated checkout and production build of `main` at `0105fcc6`. The branch
+trace shows both obligations pages returned HTTP 200. The case passed when
+rerun with the browser alone on the final build.
+
+The `pr-gate` workflow now runs one affected Chromium audit shard by default,
+plus smoke, typecheck, lint, unit, SQL and build. The repository can run all
+shards with `full-e2e`. The workflow diff for this PR is empty.
 
 ### Remaining
 
