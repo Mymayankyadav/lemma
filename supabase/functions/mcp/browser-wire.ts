@@ -9,7 +9,6 @@ import siteAccessRequest from '../../../contracts/v2/site-access-request.schema.
 import siteAccessRevoke from '../../../contracts/v2/site-access-revoke.schema.json' with {type:'json'};
 import siteAccessList from '../../../contracts/v2/site-access-list.schema.json' with {type:'json'};
 import viewSteps from '../../../contracts/v2/browser-view-step.schema.json' with {type:'json'};
-import {validateBrowserViewStepSemantics} from '../../../contracts/v2/browser-view-step.validate.ts';
 import {siteAccessListSemantics,siteAccessSnapshotSemantics} from '../../../contracts/v2/site-access-list.validate.ts';
 import type {BrowserPaymentHandoverV2,DeviceBrowserPaymentCompletionV2} from '../../../src/contracts/index.ts';
 import {queuedApprovalFrame,browserPerformedAt,type BrowserApproval,type StoredBrowserApproval} from './browser-approval.ts';
@@ -27,8 +26,7 @@ const stepSchema = inline(steps as unknown as Contract,steps.$id);
 export const browserSecureFillInput = inline(secureFill as unknown as Contract,secureFill.$id);
 const secureFillStepSchema = inline(secureFill.$defs.PhoneStep as unknown as InputSchema,secureFill.$id);
 export const browserViewStepInput = inline(viewSteps as unknown as Contract,viewSteps.$id);
-export const validBrowserViewStep = (wire: unknown) => matchesInput(browserViewStepInput,wire) &&
-  validateBrowserViewStepSemantics(wire);
+export const validBrowserViewStep = (wire: unknown) => matchesInput(browserViewStepInput,wire);
 
 const actSchema = commandSchema.oneOf?.find(arm => arm.properties?.kind?.const === 'act');
 const actArgs = actSchema?.properties?.args;
@@ -47,8 +45,7 @@ const mediaCommandSchema: InputSchema = {...actSchema,properties:{...actSchema.p
     type:'object',additionalProperties:false,properties:{tab_ref:{type:'string',minLength:1,maxLength:128}},
   },
 }};
-export const isBrowserViewCommand = (wire: unknown): boolean => matchesInput(viewActSchema,wire) &&
-  isObject(wire) && isObject(wire.args) && Array.isArray(wire.args.steps) && wire.args.steps.every(validBrowserViewStep);
+export const isBrowserViewCommand = (wire: unknown): boolean => matchesInput(viewActSchema,wire);
 export const isBrowserMediaCommand = (wire: unknown): boolean => matchesInput(mediaCommandSchema,wire);
 
 const viewResultSchema: InputSchema = {type:'object',additionalProperties:false,

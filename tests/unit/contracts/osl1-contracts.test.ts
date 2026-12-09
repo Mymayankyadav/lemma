@@ -398,6 +398,42 @@ describe('OS-L1 contracts', () => {
     })
   })
 
+  it('generates untagged unions of disjoint closed objects', () => {
+    temporary(directory => {
+      cpSync(contracts, directory, { recursive: true })
+      const file = join(directory, 'v1/life-context.schema.json')
+      const schema = readJson(file)
+      const text = { type: 'string' }
+      const element = {
+        title: 'ElementFixture', type: 'object', additionalProperties: false,
+        properties: { element: text }, required: ['element'],
+      }
+      const capture = {
+        title: 'CaptureFixture', type: 'object', additionalProperties: false,
+        properties: { capture: text, label: text }, required: ['capture'],
+      }
+      const generate = (oneOf: object[]) => {
+        schema.$defs = { ...schema.$defs, UntaggedFixture: { title: 'UntaggedFixture', oneOf } }
+        writeFileSync(file, JSON.stringify(schema))
+        return generateContracts(directory)
+      }
+
+      const generated = generate([element, capture])
+      expect(generated.ts).toContain('export type UntaggedFixture = ElementFixture | CaptureFixture')
+      expect(generated.kotlin).toContain('sealed interface UntaggedFixture')
+      expect(generated.kotlin.match(/\) : UntaggedFixture\b/g)).toHaveLength(2)
+
+      // Two variants can accept the same object even with different required
+      // fields, if each variant allows the other's required field.
+      expect(() => generate([
+        element,
+        { ...capture, properties: { ...capture.properties, position: text } },
+        { ...capture, title: 'PositionFixture', required: ['position'], properties: { position: text, capture: text } },
+      ])).toThrow('disjoint')
+      expect(() => generate([element, { ...capture, additionalProperties: true }])).toThrow('disjoint')
+    })
+  })
+
   it('typechecks closed empty objects and the repaired output variants', () => {
     temporary(directory => {
       const file = join(directory, 'wire-typecheck.ts')
@@ -406,8 +442,15 @@ describe('OS-L1 contracts', () => {
         import type {
           AccessInput, BrowserActResult, BrowserDocumentTarget, BrowserSafetyStepResultV2, BrowserSecureFillStepV2,
           BrowserTabActInputV2, BrowserTabActResultV2, BrowserTabOperationV2, DevicePausedPayload,
-          DeviceSecureFillStepV2, NextDeviceArgs, TabsDeviceArgs,
+          BrowserViewMarkTargetV2, DeviceSecureFillStepV2, NextDeviceArgs, TabsDeviceArgs,
         } from ${generated}
+        const element: BrowserViewMarkTargetV2 = { element_id: 'pm:heading' }
+        const area: BrowserViewMarkTargetV2 = { capture_id: 'fixture', rect: { x: 0, y: 0, w: 10, h: 10 } }
+        // @ts-expect-error mark targets require a whole alternative
+        const missing: BrowserViewMarkTargetV2 = { capture_id: 'fixture' }
+        const both = { ...element, ...area }
+        // @ts-expect-error including both target alternatives is invalid even through a variable
+        const mixed: BrowserViewMarkTargetV2 = both
         const secureFill: BrowserSecureFillStepV2 = { secure_fill: { ref: 'e7', kind: 'code' } }
         const phoneFill: DeviceSecureFillStepV2 = { kind: 'secure_fill', target_ref: 'field-fixture', fill_kind: 'password' }
         const filled: BrowserSafetyStepResultV2 = { outcome: 'filled', step_index: 0 }

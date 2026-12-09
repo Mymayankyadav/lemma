@@ -378,11 +378,23 @@ export interface BrowserViewBasicMarkV2 {
   readonly label?: BrowserViewMarkLabelV2
 }
 
+export interface BrowserViewCaptureTargetV2 {
+  readonly capture_id: WireUuid
+  readonly rect: BrowserViewRectV2
+  readonly element_id?: never
+}
+
 export interface BrowserViewClearMarksV2 {
   readonly kind: "clear_marks"
 }
 
 export type BrowserViewElementIdV2 = string
+
+export interface BrowserViewElementTargetV2 {
+  readonly element_id: BrowserViewElementIdV2
+  readonly capture_id?: never
+  readonly rect?: never
+}
 
 export interface BrowserViewLabelMarkV2 {
   readonly type: "label"
@@ -393,11 +405,7 @@ export interface BrowserViewLabelMarkV2 {
 
 export type BrowserViewMarkLabelV2 = string
 
-export interface BrowserViewMarkTargetV2 {
-  readonly element_id?: BrowserViewElementIdV2
-  readonly capture_id?: WireUuid
-  readonly rect?: BrowserViewRectV2
-}
+export type BrowserViewMarkTargetV2 = BrowserViewElementTargetV2 | BrowserViewCaptureTargetV2
 
 export type BrowserViewMarkV2 = BrowserViewBasicMarkV2 | BrowserViewPinMarkV2 | BrowserViewLabelMarkV2
 

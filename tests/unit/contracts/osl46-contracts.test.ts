@@ -3,7 +3,6 @@ import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { generateContracts } from '../../../contracts/generate.mjs'
-import { validateBrowserViewStepSemantics } from '../../../contracts/v2/browser-view-step.validate.ts'
 import { validateOwnerCaptureSemantics } from '../../../contracts/v2/owner-capture.validate.ts'
 import type { BrowserViewStepV2, SiteRuleV2 } from '../../../src/contracts'
 
@@ -78,11 +77,10 @@ describe('OS-L46 co-browsing contracts', () => {
   it('validates the exact untagged target alternatives before sending marks', () => {
     for (const step of viewSteps.valid) {
       expect(validate('browser-view-step', step)).toBe(true)
-      expect(validateBrowserViewStepSemantics(step)).toBe(true)
     }
+    expect(viewSteps.invalidSemantic).toHaveLength(5)
     for (const step of viewSteps.invalidSemantic) {
-      expect(validate('browser-view-step', step)).toBe(true)
-      expect(validateBrowserViewStepSemantics(step)).toBe(false)
+      expect(validate('browser-view-step', step)).toBe(false)
     }
   })
 

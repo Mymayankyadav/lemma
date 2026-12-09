@@ -121,15 +121,26 @@
     },
     "Target": {
       "title": "BrowserViewMarkTargetV2",
-      "description": "Exactly one element_id or one capture_id with rect. Check browser-view-step.validate.ts after shape validation.",
-      "type": "object",
-      "properties": {
-        "element_id": { "$ref": "#/$defs/ElementId" },
-        "capture_id": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid" },
-        "rect": { "$ref": "#/$defs/Rect" }
-      },
-      "additionalProperties": false,
-      "required": []
+      "description": "Exactly one element_id or one capture_id with rect.",
+      "oneOf": [
+        {
+          "title": "BrowserViewElementTargetV2",
+          "type": "object",
+          "properties": { "element_id": { "$ref": "#/$defs/ElementId" } },
+          "additionalProperties": false,
+          "required": ["element_id"]
+        },
+        {
+          "title": "BrowserViewCaptureTargetV2",
+          "type": "object",
+          "properties": {
+            "capture_id": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid" },
+            "rect": { "$ref": "#/$defs/Rect" }
+          },
+          "additionalProperties": false,
+          "required": ["capture_id", "rect"]
+        }
+      ]
     },
     "Rect": {
       "title": "BrowserViewRectV2",
