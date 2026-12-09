@@ -49,7 +49,8 @@ export async function serveOsL51WebView(page: Page, baseURL: string | undefined)
   // Keep the real platform port's trusted-origin check active.
   await page.route(`${origin}/lemma/**`, async route => {
     const {pathname, search} = new URL(route.request().url());
-    await route.fulfill({response: await route.fetch({url: new URL(pathname + search, baseURL).href})});
+    const response = await route.fetch({url: new URL(pathname + search, baseURL).href, maxRetries: 1});
+    await route.fulfill({response});
   });
   return origin;
 }
