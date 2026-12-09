@@ -399,6 +399,8 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  useEffect(()=>{
   if(!baseMotion)return;
   const pendingDestinations=destinations.map(tab=>tab.to);
+  // Progress moved into More. Keep its default range warm for the range transition.
+  if(osNavigation==='B')pendingDestinations.push('/insights');
   let cancel=()=>{};
   function next(){
    const to=pendingDestinations.shift();
@@ -406,7 +408,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   }
   next();
   return()=>cancel();
- },[baseMotion,beta,destinations,compactToday]);
+ },[baseMotion,beta,destinations,compactToday,osNavigation]);
  useFocusChangeListener(compactToday);
  const shell=useRef<HTMLDivElement>(null),routeTrigger=useRef<HTMLAnchorElement|null>(null);
  const routePending=useRef<RoutePendingHandle>(null);

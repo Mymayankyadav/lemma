@@ -16,6 +16,8 @@ On live Today the dock shows cached attention counts and starts its background r
 
 The legacy Capture sheet keeps its inset focus ring when the generic Kit stylesheet loads after the shell. The Night critique test checks autofocus, the absence of a second outline, the inset shadow, and the palette's focus border.
 
+Option B keeps Progress in the shell's idle preload queue after moving its link into More. Preparing the default 30-day read keeps the cold insight calculation out of the range fade. `v7-core-screen-motion.spec.ts` verifies the existing intermediate frames for Path tabs and Progress range changes.
+
 ### Done-line verification
 
 | Requirement | Evidence |
