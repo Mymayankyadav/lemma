@@ -3,7 +3,10 @@ import {createHash, ECDH, generateKeyPairSync, sign} from 'node:crypto';
 import test from 'node:test';
 import browserCommands from '../../../contracts/v1/device-command.fixtures.json' with {type:'json'};
 import fixture from '../../../contracts/v2/device-lookup-command.fixtures.json' with {type:'json'};
+import mediaFixture from '../../../contracts/v2/media-info.fixtures.json' with {type:'json'};
 import {validLookupCommand,validLookupDeviceResult,verifyPhoneResult} from '../../../supabase/functions/mcp/life-device-result.ts';
+import {storeSignedPhoneResult} from '../../../supabase/functions/mcp/browser-result-store.ts';
+import {relayBrowser} from '../../../supabase/functions/mcp/browser-relay.ts';
 import {approvalAudit,signDeviceResults} from './browser-approval-fixture.mjs';
 import {verifyEnrolledP256} from '../../../src/features/security/rules/signature.ts';
 
@@ -42,6 +45,51 @@ const owner = '10000000-0000-4000-8000-000000000001';
 function resultSigner(command) {
   return signDeviceResults(owner,command);
 }
+
+test('signed media refusals, pauses and stale tabs are stored and released with their real outcome', async () => {
+  const key = '40000000-0000-4000-8000-000000000004';
+  const command = {...browserCommands.valid[0],protocol_version:2,kind:'media_info',correlation_id:key,args:{tab_ref:'lesson-tab'}};
+  const {authority,signResult} = resultSigner(command);
+  const caller = {owner,client:'50000000-0000-4000-8000-000000000005',
+    session:'60000000-0000-4000-8000-000000000006',expiresAt:2_000_000_000};
+  const signal = new AbortController().signal;
+  for (const outcome of ['refused','paused','stale_ref']) {
+    const payload = {kind:'media_info',media:[]};
+    const reply = {protocol_version:2,command_id:command.command_id,completed_at:'2026-12-03T10:01:00Z',outcome,payload};
+    const exact = JSON.stringify(reply);
+    const calls = [];
+    let stored = false;
+    const db = {async rpc(name,args) {
+      calls.push(name);
+      if (name === 'life_phone_result_authority') return {data:authority,error:null};
+      if (name === 'life_record_phone_result') {
+        assert.equal(args.p_outcome,outcome);
+        assert.deepEqual(args.p_payload,payload);
+        assert.equal(args.p_result_sha256,'\\x'+createHash('sha256').update(exact).digest('hex'));
+        stored = true;
+        return {data:true,error:null};
+      }
+      assert.equal(stored,true);
+      if (name === 'life_cobrowse_begin') return {data:{command},error:null};
+      if (name === 'life_cobrowse_poll') return {data:{state:'result',result:reply},error:null};
+      assert.equal(name,'life_cobrowse_release');
+      assert.equal(args.p_valid,true);
+      assert.equal(args.p_completed_at,reply.completed_at);
+      return {data:{code:outcome,details:{session:command.session_id,payload}},error:null};
+    }};
+    assert.equal(await storeSignedPhoneResult(db,{p_owner:owner,p_auth_session:caller.session},exact,signResult(exact),signal),204);
+    assert.deepEqual(await relayBrowser(db,caller,key,'browser_read',
+      {op:'media_info',session:command.session_id,tab:'lesson-tab'},signal,
+      {now:() => 0,wait:async () => assert.fail('A signed terminal outcome must not time out')}),
+      {code:outcome,details:{session:command.session_id,payload,untrusted:true}});
+    assert.deepEqual(calls,['life_phone_result_authority','life_record_phone_result',
+      'life_cobrowse_begin','life_cobrowse_poll','life_cobrowse_release']);
+    const withContent = JSON.stringify({...reply,payload:{kind:'media_info',media:mediaFixture.valid[0].media}});
+    assert.equal(await storeSignedPhoneResult(db,{p_owner:owner,p_auth_session:caller.session},
+      withContent,signResult(withContent),signal),400);
+    assert.equal(calls.at(-1),'life_phone_result_authority');
+  }
+});
 
 test('the v2 lookup result signature binds the exact JSON, owner, device, command and session', async () => {
   const command = fixture.valid[0];

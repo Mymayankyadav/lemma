@@ -23,6 +23,14 @@ async function expectAccessible(page: Page) {
   expect(violations).toEqual([]);
 }
 
+async function openImportFormats(page: Page) {
+  await page.getByRole('main', {name: 'Library'}).getByRole('button', {name: 'Add material', exact: true}).click();
+  const formats = page.getByRole('dialog', {name: 'Add reading material', exact: true})
+    .getByRole('radiogroup', {name: 'Import format', exact: true});
+  await expect(formats).toBeVisible();
+  return formats;
+}
+
 for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) {
   for (const mode of ['day', 'night'] as const) {
     test.describe(`OS-L50 ${viewport.width}×${viewport.height} ${mode}`, () => {
@@ -45,10 +53,14 @@ for (const mode of ['day', 'night'] as const) {
   test(`OS-L50 rendered control borders and pressed switch text and tracks retain contrast: ${mode}`,async({page})=>{
     await page.setViewportSize({width:1180,height:820});
     await openV8Area(page,'/read',mode);
-    const format=page.getByRole('group',{name:'Reading formats'}).getByRole('button').first();
-    await expect(format).toBeEnabled();
-    const border=await renderedContrast(format,{property:'borderTopColor',backgroundSelector:'.reader-add'});
+    const formats = await openImportFormats(page);
+    const file = formats.getByRole('radio', {name: 'File', exact: true});
+    await expect(file).toBeEnabled();
+    await expect(file).toBeChecked();
+    const border = await renderedContrast(file.locator('..'), {property: 'borderTopColor', backgroundSelector: '.v8-segmented'});
     expect(border.ratio,JSON.stringify(border)).toBeGreaterThanOrEqual(3);
+    const groupBorder = await renderedContrast(formats, {property: 'borderTopColor', backgroundSelector: '.v8-sheet'});
+    expect(groupBorder.ratio, JSON.stringify(groupBorder)).toBeGreaterThanOrEqual(3);
     await openV8Area(page,'/kit',mode);
     const panel=page.getByRole('region',{name:mode==='day'?'Day':'Night',exact:true});
     const control=panel.getByRole('switch',{name:/Muted background/}).first();
@@ -118,15 +130,17 @@ for (const mode of ['day', 'night'] as const) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth), 'Revealed amounts').toBeLessThanOrEqual(320);
       }
       if (area.route === '/read') {
-        const formats = page.getByRole('group', {name: 'Reading formats'}).getByRole('button');
-        expect(await formats.count()).toBeGreaterThan(1);
-        const overflow = await formats.evaluateAll(buttons => buttons.filter(button => {
-          const box = button.getBoundingClientRect(), label = button.querySelector('span')!;
+        const formats = await openImportFormats(page);
+        const radios = formats.getByRole('radio');
+        expect(await radios.count()).toBeGreaterThan(1);
+        const overflow = await radios.locator('..').evaluateAll(segments => segments.filter(segment => {
+          const box = segment.getBoundingClientRect(), label = segment.querySelector('span')!;
           const text = document.createRange();
           text.selectNodeContents(label);
-          return box.left < 0 || box.right > innerWidth || button.scrollWidth > button.clientWidth + 1 ||
-            Array.from(text.getClientRects()).some(rect => rect.left < box.left || rect.right > box.right + 1);
-        }).map(button => button.textContent?.trim()));
+          return box.left < 0 || box.right > innerWidth || segment.scrollWidth > segment.clientWidth + 1 ||
+            Array.from(text.getClientRects()).some(rect => rect.left < box.left || rect.right > box.right + 1 ||
+              rect.top < box.top || rect.bottom > box.bottom + 1);
+        }).map(segment => segment.textContent?.trim()));
         expect(overflow, 'Enlarged reading-format labels stay inside their controls').toEqual([]);
       }
     }

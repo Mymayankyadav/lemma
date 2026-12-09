@@ -6,14 +6,16 @@ import {Disclosure} from '../../../ui/v7/Disclosure';
 import {formatClock,formatShortDate} from '../../../lib/format';
 import {NextStep,TodayFirstRun,TodayUpNext} from './NextStep';
 import {retryLazy,retryNamed} from '../../../app/lazyModule';
-import {Suspense,useEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
+import {Suspense,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties} from 'react';
 import {haptic} from '../../../ui/v7/haptics';
 import {Link,useNavigate,useSearchParams} from 'react-router';
-import {Check,ChevronRight,CircleAlert,Inbox,ListChecks,Pause,Play} from 'lucide-react';
+import {Check,ChevronRight,CircleAlert,Inbox,ListChecks,Pause,Play,Settings} from 'lucide-react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {readWeekdayMinutes,weekdayOwner} from '../../../data/study-weekdays';
-import {useQuery} from '@tanstack/react-query';
+import {notifyManager,useQuery,useQueryClient} from '@tanstack/react-query';
 import {useHome,useSettings} from '../../../data/hooks';
+import {authOwner,authSignedOut} from '../../../data/authBoundary';
+import type {HomeSummary} from '../../../data/types';
 import {getMode} from '../../../data/mode';
 import {getStudyApi} from '../../../data/study';
 import {getTaskApi,type TaskRecord} from '../../../data/tasks';
@@ -32,6 +34,8 @@ import {openCalendarAfterSheet} from '../../../app/v7/calendarHandoff';
 import {TodayExams} from '../../exam/TodayExams';
 import {recentExamReturn} from '../../../../supabase/functions/_shared/exam/return';
 import {HubHeader} from '../../../app/v7/PageHeaders';
+import {AppBar,Banner,Skeleton,UniversalBarSlot} from '../../../ui/v8';
+import {useDevicePrefValue} from '../../../platform/useDevicePref';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
 import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
@@ -46,6 +50,7 @@ import {isFlagOn} from '../../../flags';
 import {Ruler} from './Ruler';
 import {clockTime,heroState,localDay,localMinute,minutesLabel,nextStudyBlock,startsIn,stripSegment,stripTicks,stripWindow,todayBriefing,todayGreeting,type HeroState} from './todayModel';
 import {useTodayDay} from './useTodayDay';
+import TodayNeedsYou from './TodayNeedsYou';
 import './today.css';
 
 const StudyDetails=retryNamed(()=>import('../../adaptive/panels/LearningDetails'),module=>module.StudyModelDetailsContent);
@@ -55,14 +60,43 @@ const DesktopDayGrid=retryLazy(()=>import('../../calendar/v7/DayGrid'));
 function SubjectChip({subject,name}:{subject:Subject;name:string}){
  return <span className={'v7-tag '+subjectClass(subject)}><SubjectMark subject={subject}/><span>{name}</span></span>;
 }
+
+/** The workspace observer drops placeholder data on a cold error. Observe the
+ * existing owner-cleared Home cache without issuing another Home request. */
+function useCachedHome(enabled:boolean){
+ const client=useQueryClient();
+ const subscribe=useCallback((changed:()=>void)=>enabled?client.getQueryCache().subscribe(notifyManager.batchCalls(event=>{
+  if(event.query.queryKey.length===1&&event.query.queryKey[0]==='home')changed();
+ })):()=>{},[client,enabled]);
+ const snapshot=useCallback(()=>enabled?client.getQueryState<HomeSummary>(['home']):undefined,[client,enabled]);
+ return useSyncExternalStore(subscribe,snapshot,snapshot);
+}
+
+function TodayAppBar({date,pending,firstRun}:{date:string;pending:number;firstRun:boolean}){
+ const update=useDevicePrefValue<number|null>('updateAvailable',null);
+ return <div className="v8-today-header">
+  <AppBar title="Today" eyebrow={date}/>
+  <nav aria-label="Page actions" className="v8-today-header-actions">
+   {(!firstRun||pending>0)&&<Link className="v8-control v8-icon-button" to="/proposals" aria-label={pending?'Inbox, '+pending+' pending':'Inbox'}>
+    <span className="v8-icon" aria-hidden="true"><Inbox/>{pending>0&&<span className="v7-count-badge">{pending>99?'99+':pending}</span>}</span>
+   </Link>}
+   <Link className="v8-control v8-icon-button" to="/settings" aria-label={update!==null?'Settings, a newer version is available':'Settings'}>
+    <span className="v8-icon" aria-hidden="true"><Settings/></span>{update!==null&&<span className="v7-update-dot" aria-hidden="true"/>}
+   </Link>
+  </nav>
+ </div>;
+}
+
 /** PLAN §6.2: Today decides what to do now, in one glance. */
 export default function V7Today(){
- const home=useHome(),settings=useSettings(),navigate=useNavigate(),notify=useToast();
+ const workspaceHome=useHome(),settings=useSettings(),navigate=useNavigate(),notify=useToast();
  const readingIntent=useReadingIntent();
  const online=useOnline(),canLoad=online||getMode()==='demo';
- const desktop=useMinWidth(1100),beta=useSurfaceBeta();
+ const desktop=useMinWidth(1100),beta=useSurfaceBeta(),v8=isFlagOn('v8Look');
  const lifeEnabled=isFlagOn('life'),hideLife=useHideLifeOnToday();
- const compactToday=lifeEnabled&&getMode()!=='demo'&&home.data?.todayWorkspace!==null;
+ const compactToday=lifeEnabled&&getMode()!=='demo'&&workspaceHome.data?.todayWorkspace!==null;
+ const cachedHome=useCachedHome(v8&&compactToday&&workspaceHome.isError&&!workspaceHome.data&&!authSignedOut()&&!!authOwner());
+ const home=cachedHome?.data?{...workspaceHome,data:cachedHome.data,dataUpdatedAt:cachedHome.dataUpdatedAt}:workspaceHome;
  const workspace=home.data?.todayWorkspace;
  const money=isFlagOn('money')?home.data?.money:undefined;
  const {entry,remember}=useActiveFocus(compactToday);
@@ -84,6 +118,7 @@ export default function V7Today(){
  const data=compactToday?workspace:dayQuery.data;
  const error=compactToday?home.isError:dayQuery.isError;
  const reload=async()=>{if(compactToday)await home.refetch();else await dayQuery.refetch();};
+ const retryToday=()=>{void home.refetch();if(!compactToday)void reload();};
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system&&project.status!=='archived'),[home.data]);
  const projectOf=(id:string|null|undefined)=>projects.find(project=>project.id===id);
  const subjectOf=(id:string|null|undefined)=>{const project=projectOf(id);return {subject:kitSubject(project?.subject.name??''),name:project?.subject.name??''};};
@@ -92,7 +127,8 @@ export default function V7Today(){
  const left=blocks.filter(block=>block.kind==='study'&&block.status==='planned'&&Date.parse(block.endsAt)>now).length;
  const due=home.data?.due??0,pending=home.data?.pendingProposals??0;
  const ready=!!home.data&&!!data;
- const partial=!!home.data&&(!canLoad||error);
+ const todayUnavailable=!canLoad||error||home.isError;
+ const partial=!!home.data&&(v8?todayUnavailable:!canLoad||error);
  // N151 · AN3: "as of HH:MM" beside the briefing when any of its numbers come from the saved copy, not the server.
  const asOf=useSavedCopyAt(compactToday?[home,settings]:[home,settings,dayQuery]);
  // V03: the same estimate the Review hub prints ("About n min at your pace"); asked for after first paint.
@@ -165,13 +201,14 @@ export default function V7Today(){
   first:{chip:'First path',title:'Start your first path',line:'A path gives your ideas a place to grow.'},
  };
  const copy=heroCopy[state];
- const firstRun=beta&&state==='first'&&!!home.data&&canLoad;
- const weekday=useQuery({queryKey:['study-weekdays',weekdayOwner()],queryFn:readWeekdayMinutes,enabled:firstRun&&!compactToday&&!!weekdayOwner()});
+ const firstRun=state==='first'&&(v8?ready&&due===0:beta&&!!home.data&&canLoad);
+ const weekday=useQuery({queryKey:['study-weekdays',weekdayOwner()],queryFn:readWeekdayMinutes,enabled:!v8&&firstRun&&!compactToday&&!!weekdayOwner()});
  const examHome=(ready||partial)&&isFlagOn('examMode')&&home.data?.exam?.sittings.length?home.data:undefined;
  const examRows=beta&&examHome?<TodayExams home={examHome} now={now} rows/>:undefined;
  const nextCommitment=blocks.find(block=>block.status==='planned'&&Date.parse(block.startsAt)>now);
  const shortDate=formatShortDate(day,{zone});
- const todayLabel=beta?shortDate+(firstRun?'':' · '+formatClock(date,{zone,clock24h:settings.data?.clock24h})):
+ const clockLabel=formatClock(date,{zone,clock24h:settings.data?.clock24h});
+ const todayLabel=beta?shortDate+(firstRun?'':' · '+clockLabel):
   new Intl.DateTimeFormat('en-GB',{timeZone:zone,weekday:'long',day:'numeric',month:'long'}).format(date);
  const nowLeft=stripSegment(localMinute(date,zone),localMinute(date,zone),windowMinutes).left;
  const continuePaths=projects.length>0&&<section className="v7-today-continue" aria-label="Continue">
@@ -197,10 +234,23 @@ export default function V7Today(){
   return getMode()==='demo'?'Reviews '+row.value+' / '+row.max:row.max+' due for review';
  }).join(' · ');
  return <main id="main-content" className="v7-page v7-today" aria-label="Today" data-recommended-step={beta||undefined}>
-  <HubHeader title={firstRun?'Welcome to Lemma':beta&&localMinute(date,zone)<240?'Still up?':todayGreeting(date,zone)} date={todayLabel} inbox={!firstRun||pending>0} settings display>
+  {v8?<div className="v8-today-top">
+   <TodayAppBar date={shortDate+' · '+clockLabel} pending={pending} firstRun={firstRun}/>
+   {!ready&&!todayUnavailable?<>
+    <div aria-hidden="true"><Skeleton rows={1}/></div>
+    <Skeleton label="Loading Today"/>
+   </>:<>
+    <div data-today-lemma-bar=""><UniversalBarSlot/></div>
+    {todayUnavailable&&<Banner kind={canLoad?'error':'offline'} title={canLoad?'Couldn’t refresh Today':'You’re offline'}
+     detail={asOf!==null?'Last updated '+formatClock(new Date(asOf),{zone,clock24h:settings.data?.clock24h}):!canLoad?'Connect to load Today.':undefined}
+     onRetry={canLoad?retryToday:undefined}/>}
+    {home.data&&<TodayNeedsYou home={home.data} day={day} zone={zone} now={now} hideLife={hideLife||!lifeEnabled}
+     onRefresh={()=>home.refetch()} onStartReview={()=>navigate('/review?start=1')}/>}
+   </>}
+  </div>:<HubHeader title={firstRun?'Welcome to Lemma':beta&&localMinute(date,zone)<240?'Still up?':todayGreeting(date,zone)} date={todayLabel} inbox={!firstRun||pending>0} settings display>
    {firstRun&&<p className="v7-today-briefing">Three steps to your first study session.</p>}
    {!beta&&<p className="v7-today-briefing">{ready?briefing:' '}{ready&&asOf!==null&&<> <AsOf at={asOf} zone={zone}/></>}</p>}
-  </HubHeader>
+  </HubHeader>}
   {!beta&&examHome&&<TodayExams home={examHome} now={now}/>}
   {!ready?<>
    {partial&&home.data&&<>
@@ -208,12 +258,16 @@ export default function V7Today(){
     {examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
     {continuePaths}
    </>}
-   {!canLoad?<p className="v7-subhead">{home.data?'Connect to load today’s schedule.':'Connect once to save Today on this device.'}</p>
+   {!v8&&(!canLoad?<p className="v7-subhead">{home.data?'Connect to load today’s schedule.':'Connect once to save Today on this device.'}</p>
     :error||home.error?<div className="v7-alert" role="alert">Couldn't load Today. Your study data is safe.
-     <Button small onClick={()=>{void home.refetch();if(!compactToday)void reload();}}>Retry</Button></div>
-    :<div className="v7-today-skeleton" role="status" aria-label="Today loading"><span/><span/><span/></div>}
+     <Button small onClick={retryToday}>Retry</Button></div>
+    :<div className="v7-today-skeleton" role="status" aria-label="Today loading"><span/><span/><span/></div>)}
   </>:<>
-   {beta?firstRun?<TodayFirstRun configured={workspace?.weekdaysConfigured??(weekday.data!=null)} tutor={Boolean(settings.data?.connectorLastSeenAt)} onFocus={()=>setQuick(true)} signature={signature}/>
+   {v8&&firstRun?<section className="v7-card v8-today-first" aria-label="Your next step" data-v7-signature={signature}>
+     <h2 data-v8-card-title="">Plan your day</h2>
+     <p>Choose a time for your first study block.</p>
+     <Link className="v8-control v8-action-button v8-primary" to="/calendar?view=day">Open calendar</Link>
+    </section>:beta?firstRun?<TodayFirstRun configured={workspace?.weekdaysConfigured??(weekday.data!=null)} tutor={Boolean(settings.data?.connectorLastSeenAt)} onFocus={()=>setQuick(true)} signature={signature}/>
     :<NextStep key={day} now={now} day={day} zone={zone} clock24h={settings.data?.clock24h??true} localMinute={localMinute(date,zone)} logged={logged} focusMinutes={settings.data?.focusDefaults?.focus_minutes??25}
       due={due} reviewed={data?.answered??0} reviewMinutes={reviewMinutes??10} pending={!!entry} closed={!!data?.closed}
       afterExam={!!examHome?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,now))}

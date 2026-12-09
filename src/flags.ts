@@ -40,6 +40,8 @@ export const FLAG_DEFAULTS = {
   osNav: false,
   /** OS-L24: optional morning brief and weekly review. */
   lifeBriefing: false,
+  /** OS-L44: the Lemma bar unifies search; Build defaults off outside Beta testing devices. */
+  universalSearch: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
@@ -115,6 +117,7 @@ export const FLAG_DEFAULTS = {
 const betaDefaults = {...FLAG_DEFAULTS, v8Look:true, reader:true, browserLinks:true, popOut:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
+Object.assign(betaDefaults, {universalSearch:true});
 
 export type FlagEnv = {
   /** Whether overrides may apply at all (false in production builds). */

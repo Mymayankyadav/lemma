@@ -342,6 +342,29 @@
  }
 }
 
+:where(html[data-v8]) .v8-today-top {
+ display:grid;
+ grid-column:1 / -1;
+ gap:var(--v7-space-3);
+ min-inline-size:0;
+ padding-block-start:var(--v7-safe-top,env(safe-area-inset-top));
+}
+:where(html[data-v8]) .v8-today-header {display:grid;grid-template-columns:minmax(0,1fr) auto;}
+:where(html[data-v8]) .v8-today-header-actions {
+ display:flex;
+ align-items:center;
+ gap:var(--v7-space-1);
+ padding-inline-end:var(--v7-space-1);
+ border-block-end:1px solid var(--v8-border);
+ background:var(--v8-page);
+}
+:where(html[data-v8]) .v8-today-header-actions a {position:relative;text-decoration:none;}
+:where(html[data-v8]) .v8-today-header-actions .v8-icon {grid-auto-flow:column;gap:2px;}
+:where(html[data-v8]) .v8-today-header-actions .v7-count-badge {position:static;}
+:where(html[data-v8]) .v8-today-first {display:grid;justify-items:start;gap:var(--v7-space-3);}
+:where(html[data-v8]) .v8-today-first p {color:var(--v8-secondary);}
+:where(html[data-v8]) .v8-today-first a {text-decoration:none;}
+
 /* Today, decluttered: the next-step card holds only the step and its action. What comes later and the time ruler live
    in their own quiet cards; the ruler opens on demand. */
 :where(html[data-v7]) .v7-today-later {display:grid;gap:var(--v7-space-1,4px);}
