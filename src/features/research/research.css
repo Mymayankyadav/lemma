@@ -35,7 +35,9 @@
 .research-library-link { margin-inline-start: auto; }
 
 .research-page a.research-run-row { color: inherit; text-decoration: none; gap: .3rem; }
-.research-run-row:hover strong { text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) {
+  .research-run-row:hover strong { text-decoration: underline; }
+}
 .research-run-row :is(span, time) { font-size: .9rem; }
 .research-budget, .research-depths { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: .6rem; }
 .research-budget dt { font-size: .86rem; }

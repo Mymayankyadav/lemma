@@ -198,4 +198,27 @@ SQL gate discovers `tests/mcp/sql/research.mjs`.
   wide sizes. The three specs were `life-hub`, `life-v8-actions` and
   `reader-library`. Deployed Edge wire checks require a deployment.
 
-Nothing left.
+## Fast-gate continuation
+
+On `eb76676`, static design lint found 44 unguarded hover selectors against
+the existing limit of 43. The extra selector was the Research row underline.
+It now applies only on devices with hover and a fine pointer. The same lint
+assertion passed at 43, and both Life navigation cases passed in Chromium.
+The full Chromium design and accessibility shard 2 of 4 passed all 303
+tests with the production audit build.
+
+The continuation's independent reviewer found no blocking findings in the
+full diff. The 287 affected unit tests, 113 Life MCP and local GoTrue tests,
+Life SQL fixtures and Research SQL on PGlite and PostgreSQL 17 passed again.
+PostgreSQL also passed the concurrent last-page reservation.
+Contract regeneration, app and targeted
+Edge typechecks, lint, migration additivity and scope passed.
+
+All four remaining `v8-foundation.spec.ts` failures reproduce on main.
+The tests look for the former inline Reading formats controls, which OS-L55
+moved into the Add reading material sheet. The shared repair is tracked in
+[incident #2069](https://github.com/Mymayankyadav/lemma/issues/2069) and
+[PR #2070](https://github.com/Mymayankyadav/lemma/pull/2070).
+
+Nothing left in OS-L47. The shared Foundation gate needs the incident fix
+from main.
