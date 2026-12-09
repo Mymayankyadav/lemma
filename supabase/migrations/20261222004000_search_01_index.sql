@@ -203,7 +203,7 @@ begin
           link_path := lemma_life.search_link_path(cell_text);
           if link_path is not null then
             collection_links := collection_links || jsonb_build_array(jsonb_build_object(
-              'url', cell_text, 'column', column_spec->>'name', 'words',
+              'url', cell_text, 'column', column_spec->>'name', 'path', left(link_path, 120), 'words',
               concat_ws(' ', left(link_path, 384), left(regexp_replace(link_path, '[^[:alnum:]]+', ' ', 'g'), 384))
             ));
           end if;
@@ -216,19 +216,25 @@ begin
       if link_path is not null then
         link := legacy_url;
         if not (collection_links @> jsonb_build_array(jsonb_build_object('url', legacy_url))) then
-          collection_links := jsonb_build_array(jsonb_build_object('url', legacy_url, 'words',
+          collection_links := jsonb_build_array(jsonb_build_object('url', legacy_url, 'path', left(link_path, 120), 'words',
             concat_ws(' ', left(link_path, 384), left(regexp_replace(link_path, '[^[:alnum:]]+', ' ', 'g'), 384))
           )) || collection_links;
         end if;
       end if;
       link := coalesce(link, collection_links->0->>'url');
-      doc.title := coalesce(doc.title, link, 'Collection row');
       if link is not null then
-        doc.collection_context := jsonb_build_object('title', collection_title, 'text', coalesce(doc.body, ''), 'links', collection_links);
+        -- A URL used as a title is link text, not shared text for other links.
+        if exists (select 1 from jsonb_array_elements(collection_links) as t(target)
+          where doc.title in (target->>'url', left(target->>'url', 120))) then
+          doc.title := null;
+        end if;
+        doc.collection_context := jsonb_build_object('title', collection_title, 'row_title', doc.title,
+          'text', coalesce(doc.body, ''), 'links', collection_links);
         select string_agg(target->>'words', ' ' order by position) into link_words
         from jsonb_array_elements(collection_links) with ordinality as t(target, position);
         doc.body := concat_ws(' ', link_words, nullif(doc.body, ''));
       end if;
+      doc.title := coalesce(doc.title, 'Collection row');
       doc.url := '/life/web?collection=' || (item->>'collection_id');
     when 'public.quick_captures'::regclass then
       doc.kind := 'capture';
@@ -436,7 +442,8 @@ begin
       -- the derived index keeps one canonical key per collection row.
       case when target.url is not null then ranked.ref_id || ':' || encode(sha256(convert_to(target.url, 'UTF8')), 'hex')
         else ranked.ref_id end,
-      ranked.title,
+      case when target.url is not null then coalesce(ranked.collection_context->>'row_title', target.path)
+        else ranked.title end,
       case when target.url is not null then
         ts_headline('simple'::regconfig, concat_ws(' · ', ranked.collection_context->>'title', target.column_name),
           terms, 'StartSel=«, StopSel=», HighlightAll=true')
@@ -465,13 +472,13 @@ begin
     left join public.deadlines deadline on ranked.kind = 'deadline' and deadline.user_id = ranked.owner_id and deadline.id::text = ranked.ref_id
     left join public.settings owner_settings on owner_settings.user_id = deadline.user_id
     left join lateral (
-      select entry->>'url' as url, entry->>'column' as column_name
+      select entry->>'url' as url, entry->>'column' as column_name, entry->>'path' as path
       from jsonb_array_elements(ranked.collection_context->'links') with ordinality as l(entry, position)
       cross join lateral (select to_tsvector('simple'::regconfig, entry->>'words') as words) link
       -- A match spanning unrelated URLs can open the collection, but must
       -- not send the user to either URL. Rank eligible links by match before
       -- falling back to the row's primary link for a text-only match.
-      where (to_tsvector('simple'::regconfig, ranked.title)
+      where (to_tsvector('simple'::regconfig, coalesce(ranked.collection_context->>'row_title', ''))
         || to_tsvector('simple'::regconfig, ranked.collection_context->>'text') || link.words) @@ terms
       order by (link.words @@ terms) desc, ts_rank_cd(link.words, any_term) desc, (entry->>'url' = ranked.url) desc, position
       limit 1

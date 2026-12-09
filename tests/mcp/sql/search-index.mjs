@@ -145,7 +145,8 @@ try {
         {name: 'Reference', type: 'url'}],
       rows: [{title: 'Typed orchid vendor', product_page: 'https://botany.example/odontoglossum?token=Neverindextypedtoken'},
         {title: 'Named URL fallback', Reference: 'https://botany.example/miltoniopsis'},
-        {paper_name: 'Phalaenopsis Orchard', product_page: 'https://vendor.example/55', Reference: 'https://reference.example/sarracenia?token=Neverindexsecondarytoken'}],
+        {paper_name: 'Phalaenopsis Orchard', product_page: 'https://vendor.example/55', Reference: 'https://reference.example/sarracenia?token=Neverindexsecondarytoken'},
+        {product_page: 'https://vendor.example/nepenthes', Reference: 'https://reference.example/heliamphora?token=Neverindexurlonlytoken'}],
     })]);
   await f.q("select set_config('request.jwt.claims',$1,false)", [JSON.stringify(claims)]);
   let typedCollection;
@@ -178,6 +179,11 @@ try {
   const [combinedMatch] = await lifeSearch(claims, 'vendor sarracenia', ['collection_row']);
   assert.equal(combinedMatch.url, `/life/web?collection=${typedCollection}`);
   assert.equal(combinedMatch.host, null);
+  const [urlOnly] = await lifeSearch(claims, 'heliamph', ['collection_row']);
+  assert.equal(urlOnly.title, 'reference.example/heliamphora');
+  assert.equal(urlOnly.url, 'https://reference.example/heliamphora?token=Neverindexurlonlytoken');
+  assert.equal(urlOnly.snippet, 'Typed nursery links · Reference');
+  assert.deepEqual(await lifeSearch(claims, 'neverindexurlonlytoken', ['collection_row']), []);
   assert.deepEqual(await lifeSearch(claims, 'neverindextypedtoken', ['collection_row']), []);
   assert.deepEqual(await lifeSearch(claims, 'neverindexsecondarytoken', ['collection_row']), []);
   await f.q(`update public.life_collection_rows set data=jsonb_set(data, '{Reference}', '"https://new.example/pinguicula"')
