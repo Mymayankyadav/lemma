@@ -1,7 +1,44 @@
 import {expect, test, type Locator} from '@playwright/test';
-import {openSettingsV8, OS_L56_CAPTURE_DEVICE, OS_L56_FLAGS, pauseSettingsClock, settingsOwnerFixture, waitForSettingsV8} from './helpers/os-l56';
+import {openSettingsV8, OS_L56_CAPTURE_DEVICE, OS_L56_FLAGS, pauseSettingsClock, prepareSettingsV8, settingsOwnerFixture, waitForSettingsV8} from './helpers/os-l56';
 
 test.use({serviceWorkers: 'block'});
+
+test('OS-L56 Search privacy remains reachable from the Lemma bar and Settings search', async ({page}) => {
+  await prepareSettingsV8(page, 'day');
+  await page.goto(`/lemma/?demo=1&flags=${OS_L56_FLAGS}#/settings`, {waitUntil: 'domcontentloaded'});
+  await waitForSettingsV8(page);
+  await expect(page.getByRole('searchbox', {name: 'Search settings'})).toBeVisible();
+  const historyKey = 'lemma.v7.search-history:v2:["demo","default"]';
+  const otherProfile = 'lemma.v7.search-history:v2:["demo","stress"]';
+  const history = {
+    recents: [{id: 'fixture-path', title: 'Fixture study path', group: 'Lemma', remember: true,
+      action: {type: 'navigate', to: '/projects'}, score: 0.7}],
+    pins: [], openCounts: {'fixture-path': 1},
+  };
+  await page.evaluate(({historyKey, otherProfile, history}) => {
+    localStorage.setItem(historyKey, JSON.stringify(history));
+    localStorage.setItem(otherProfile, JSON.stringify(history));
+  }, {historyKey, otherProfile, history});
+
+  await page.keyboard.press('Control+k');
+  const bar = page.getByRole('dialog', {name: 'Lemma bar'});
+  const command = bar.getByRole('combobox', {name: 'Search'});
+  await command.fill('/settings privacy');
+  await expect(bar.getByRole('group', {name: 'Commands, 1 result'})).toBeVisible();
+  await command.press('Enter');
+  await expect(page).toHaveURL(/#\/settings\?section=privacy$/);
+  const clear = page.getByRole('button', {name: 'Clear search history', exact: true});
+  await expect(clear).toBeVisible();
+
+  await page.getByRole('button', {name: 'Search settings', exact: true}).click();
+  await page.getByRole('searchbox', {name: 'Search settings'}).fill('Clear search history');
+  await page.getByRole('link', {name: /Clear search history/}).click();
+  await expect(clear).toHaveAttribute('data-setting-highlighted', '');
+  await clear.click();
+  await expect(page.getByText('Search history cleared on this device.')).toBeVisible();
+  const stored = await page.evaluate(keys => keys.map(key => localStorage.getItem(key)), [historyKey, otherProfile]);
+  expect(stored).toEqual([null, JSON.stringify(history)]);
+});
 
 async function chooseRadio(control: Locator) {
   await control.focus();

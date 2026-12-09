@@ -149,6 +149,8 @@ const screens: Screen[] = [
     pendingRevoke: {title: 'https://catalogue.example.invalid', action: 'Revoke https://catalogue.example.invalid', undo: 'Undo revoke https://catalogue.example.invalid'}},
   {name: 'devices', reference: 'settings-security', route: '/settings?section=security&view=devices', live: true},
   {name: 'passkeys', reference: 'settings-security', route: '/settings?section=security&view=passkeys', live: true},
+  {name: 'privacy', reference: 'settings-security', route: '/settings?section=privacy',
+    prepare: async page => {await expect(page.getByRole('button', {name: 'Clear search history'})).toBeVisible();}},
   {name: 'audit', reference: 'settings-security-granted', route: '/settings?section=security&view=audit', live: true},
   {name: 'site-rules', reference: 'settings-security', route: '/settings?section=security&view=rules', live: true},
   {name: 'browser-safety', reference: 'settings-security', route: '/settings?section=security&view=browser-safety', live: true},

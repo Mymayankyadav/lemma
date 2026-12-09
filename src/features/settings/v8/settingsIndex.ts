@@ -32,13 +32,14 @@ import {writingAidModeOptions, writingAidSurfaceAvailable, writingAidSurfaces} f
 export const settingSections = {
   appearance: 'Appearance', tutor: 'Tutor', study: 'Study and review', planning: 'Planning', reminders: 'Reminders',
   subjects: 'Subjects', data: 'Data and account', advanced: 'Advanced', security: 'Security', integrations: 'Integrations',
+  privacy: 'Privacy',
 };
 export type SettingSection = keyof typeof settingSections;
 
 export const settingsGroups: ReadonlyArray<{title: string; sections: readonly SettingSection[]}> = [
   {title: 'You and Lemma', sections: ['data']},
   {title: 'Study', sections: ['tutor', 'study', 'planning', 'subjects', 'reminders']},
-  {title: 'Privacy and security', sections: ['security', 'integrations']},
+  {title: 'Privacy and security', sections: ['security', 'privacy', 'integrations']},
   {title: 'Appearance and accessibility', sections: ['appearance']},
   {title: 'Advanced', sections: ['advanced']},
 ];
@@ -80,6 +81,7 @@ export type SettingsIndexContext = {
   integrations?: readonly IntegrationState[];
   weeklyCapacity?: readonly number[] | number | null;
   life: boolean;
+  universalSearch?: boolean;
   captureTokens: boolean;
   captureDevices?: readonly CaptureTokenMetadata[];
   beta: boolean;
@@ -124,7 +126,14 @@ const sectionsKeywords: Record<SettingSection, string> = {
   planning: 'calendar scheduling capacity goals availability', reminders: 'notifications alerts reminders push quiet hours digest',
   subjects: 'fields disciplines labels symbols', data: 'account storage data export backup', advanced: 'beta testing navigation diagnostics about',
   security: 'privacy grants access permissions passkeys devices connections', integrations: 'Gmail mail YouTube arXiv GitHub sources',
+  privacy: 'search privacy history recents pins',
 };
+
+export function settingsSectionAvailable(section: SettingSection, context: Pick<SettingsIndexContext, 'life' | 'universalSearch'>) {
+  if (section === 'integrations') return context.life;
+  if (section === 'privacy') return !!context.universalSearch;
+  return true;
+}
 
 export function settingsSectionValue(section: SettingSection, ctx: SettingsIndexContext): string | undefined {
   const {settings, appearance, systemNight, tutorChat} = ctx;
@@ -137,6 +146,7 @@ export function settingsSectionValue(section: SettingSection, ctx: SettingsIndex
     case 'subjects': return `${ctx.subjects?.length ?? 0} ${ctx.subjects?.length === 1 ? 'subject' : 'subjects'}`;
     case 'data': return ctx.demo ? 'Example workspace' : 'Study record';
     case 'security': return ctx.security?.connections;
+    case 'privacy': return 'Search history';
     case 'integrations': {
       const count = ctx.integrations?.filter(row => row.status === 'ready').length;
       return count === undefined ? undefined : `${count} connected`;
@@ -505,11 +515,13 @@ function advancedRows(ctx: SettingsIndexContext) {
 }
 
 export function buildSettingsIndex(ctx: SettingsIndexContext): SearchSetting[] {
-  const summaries: SearchSetting[] = settingsGroups.flatMap(group => group.sections.filter(section => ctx.life || section !== 'integrations').map(section => ({
+  const summaries: SearchSetting[] = settingsGroups.flatMap(group => group.sections.filter(section => settingsSectionAvailable(section, ctx)).map(section => ({
     id: `section-${section}`, label: settingSections[section], breadcrumb: ['Settings', group.title],
     href: `/settings?section=${section}&setting=section-${section}`, synonyms: sectionsKeywords[section], anchor: 'settings-section-heading',
     value: settingsSectionValue(section, ctx),
   })));
+  if (ctx.universalSearch) summaries.push(setting('privacy', 'clear-search-history', 'Clear search history',
+    'delete recent results erase pins remove frequently opened items', {value: 'On this device'}));
   return summaries.concat(appearanceRows(ctx), subjectRows(ctx), tutorRows(ctx), studyRows(ctx), planningRows(ctx), reminderRows(ctx),
     accountRows(ctx), securityRows(ctx), integrationRows(ctx), advancedRows(ctx));
 }

@@ -11,7 +11,7 @@ const activity: PresetRecord = {...recordTimes, ...scope, id: 'preset-one', labe
 const goal = {...recordTimes, ...scope, id: 'goal-one', period: 'custom', timeZone: 'UTC', startDate: '2026-12-07',
   endDate: '2026-12-13', targetMinutes: 180} as GoalRecord;
 const fixture: SettingsIndexContext = {
-  life: true, captureTokens: true, beta: true, osNavigation: 'B', tutorChat: true, agenda: true, exam: true, atlas: true,
+  life: true, universalSearch: true, captureTokens: true, beta: true, osNavigation: 'B', tutorChat: true, agenda: true, exam: true, atlas: true,
   demo: true, pad: true, native: true, serverReminders: true, muted: true, systemNight: false, hideLife: true,
   moneyChat: true, nativePlanning: {studyMode: true, calendarSync: true, busyCalendars: ['work', 'personal']},
   appearance: {mode: 'auto', dayTheme: 'catppuccin-latte', nightTheme: 'warm-graphite-oled', textSize: 175, highContrast: true},
@@ -58,6 +58,7 @@ const expectedControls = {
   subjects: ['subject-algebra-example', 'subject-algebra-example-name', 'subject-algebra-example-glyph', 'subject-algebra-example-colour'],
   data: ['account', 'sign-out', 'device-notes', 'backup', 'delete-account', 'capture-tokens', 'capture-device', 'create-capture-token',
     'app-version', 'check-for-updates', 'release-notes'],
+  privacy: ['clear-search-history'],
   security: ['connections', 'tutor-connector', 'tutor-connector-status', 'tutor-grants', 'connector-address', 'replace-connector-address', 'site-access', 'devices', 'passkeys',
     'audit', 'what-claude-saw', 'site-rules', 'browser-safety', 'browser-sms-codes', 'browser-password-fill', 'browser-password-fill-sites',
     'money-chat-grants', 'blocked-for-ai', 'live-sessions', 'revoke-all', 'integration-gmail-grant',
@@ -111,12 +112,13 @@ describe('Settings search coverage', () => {
   });
 
   it('only indexes feature- and platform-specific control rows where they can be opened', () => {
-    const settings = buildSettingsIndex({...fixture, life: false, native: false, captureTokens: false, beta: false,
+    const settings = buildSettingsIndex({...fixture, life: false, universalSearch: false, native: false, captureTokens: false, beta: false,
       osNavigation: null, agenda: false, exam: false, atlas: false, pad: false, writingFull: false, moneyChat: false,
       writing: {...fixture.writing, fasterTyping: false}, serverReminders: false});
     const app = buildSettingsIndex({...fixture, serverReminders: false});
     for (const id of ['section-integrations', 'hide-life-on-today', 'capture-tokens', 'exam-card-creation', 'send-test-reminder',
-      'atlas-tuning', 'app-version', 'personalize-suggestions', 'main-navigation', 'what-claude-saw', 'money-chat-grants']) {
+      'atlas-tuning', 'app-version', 'personalize-suggestions', 'main-navigation', 'what-claude-saw', 'money-chat-grants',
+      'section-privacy', 'clear-search-history']) {
       expect(settings.some(row => row.id === id), id).toBe(false);
     }
     expect(settings.some(row => row.id === 'passkeys')).toBe(true);

@@ -176,3 +176,7 @@ Security shows unlocked Money chat grants with expiry and individually revokes t
 - A browser with service workers blocked falls back to the live document for dispatch. In that configuration, start a revoke and replace the entire document while the fresh read is pending. The browser can end the read with the document. A browser or OS that stops all execution can also interrupt dispatch. The normal web navigation cases are covered with service workers enabled.
 - Open an archived study path’s active Exam Tutor grant in Security. The row shows its expiry and directions to reopen the path. Its current exact owner command requires an active path.
 - The Life database command cannot condition the write on the reviewed suspension and authorization revision. The server follow-up records the contract and reproduction. [Issue #2078](https://github.com/Mymayankyadav/lemma/issues/2078)
+
+### Review order R-OS-L56-51426f5-1
+
+Settings v8 now retains the existing Privacy destination and its device-local Clear search history action when `universalSearch` is enabled. The Lemma bar's `/settings privacy` command and Settings search both reach the control. The browser regression checks that clearing history removes the current demo profile's search records and preserves the other profile's records. The capture matrix includes Privacy at both viewports and in both modes.
