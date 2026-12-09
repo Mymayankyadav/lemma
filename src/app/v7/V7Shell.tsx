@@ -56,7 +56,7 @@ import type {CaptureKind} from './captureModel';
 import {useOsNavigation} from './osNavPreference';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
-const searchModule=createLazyModule(()=>import('../../features/search/MiniBrowserSearch'));
+const searchModule=createLazyModule(()=>import('../../features/search/SearchSheet'));
 const searchOpeners='[data-v7-search-opener], [data-today-lemma-bar] .v8-universal-bar';
 
 /** PLAN §6.1: floating tab bar, session row, capture button and the three header kinds. */

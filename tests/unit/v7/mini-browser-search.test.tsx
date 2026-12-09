@@ -2,7 +2,7 @@ import {act, type ReactNode} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
-import MiniBrowserSearch from '../../../src/features/search/MiniBrowserSearch';
+import MiniBrowserSearch from '../../../src/features/search/SearchSheet';
 
 const bridge = vi.hoisted(() => ({mini: true, legacy: true, open: vi.fn(), peek: vi.fn()}));
 const tasks = vi.hoisted(() => ({items: [] as {id: string; title: string}[]}));

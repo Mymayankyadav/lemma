@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {setBrowserLinkPreference, type BrowserLinkPreference} from '../../../src/features/mini/browserPreferences';
 import {MiniBrowserPrompt} from '../../../src/features/mini/MiniBrowserPrompt';
-import MiniBrowserSearch from '../../../src/features/search/MiniBrowserSearch';
+import MiniBrowserSearch from '../../../src/features/search/SearchSheet';
 import {fakeBrowserHost} from '../platform/fakeBrowserHost';
 
 vi.mock('../../../src/data/money/queries', () => ({useMoneySnapshot: () => ({})}));

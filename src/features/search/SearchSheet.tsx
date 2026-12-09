@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent} from 'react';
-import SearchSheet from '../../app/v7/SearchSheet';
+import WorkspaceSearchSheet from '../../app/v7/SearchSheet';
 import {isFlagOn} from '../../flags';
 import {browserAvailable} from '../../platform/browser';
 import {Button} from '../../ui/v7/Controls';
@@ -7,7 +7,7 @@ import {Sheet} from '../../ui/v7/Sheet';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
 import {openMiniBrowser, useMiniBrowserAvailable} from '../mini/browser';
 
-type Props = ComponentProps<typeof SearchSheet>;
+type Props = ComponentProps<typeof WorkspaceSearchSheet>;
 const bareHostname = /^(?:[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.)+\p{L}(?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.?$/u;
 
 function webUrl(value: string): URL | null {
@@ -19,8 +19,8 @@ function webUrl(value: string): URL | null {
   } catch { return null; }
 }
 
-/** OS-L48 extends the existing bar without replacing its workspace search. */
-export default function MiniBrowserSearch(props: Props) {
+/** The lazy SearchSheet entry retains the workspace search and adds native web actions. */
+export default function SearchSheet(props: Props) {
   const scope = useSyncExternalStore(subscribeRecentSession, recentSession, recentSession);
   const openedScope = useRef(scope);
   return <MiniBrowserSearchSession key={scope} {...props} scope={scope}
@@ -110,7 +110,7 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
     press.current = {timer, x: event.clientX, y: event.clientY, target: picked.opener, url: picked.url};
   }
 
-  if (!enabled) return <SearchSheet {...props}/>;
+  if (!enabled) return <WorkspaceSearchSheet {...props}/>;
   const extra = !isFlagOn('browserLinks') || !browserAvailable() ? webUrl(query) : null;
   return <div ref={host} style={{display: 'contents'}} data-mini-browser-from="search"
     onChange={event => {
@@ -142,7 +142,7 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
       event.preventDefault(); event.stopPropagation();
       void open(picked.url);
     }}>
-    <SearchSheet {...props}/>
+    <WorkspaceSearchSheet {...props}/>
     {extra && <div className="v7-search-group" role="group" aria-label="Web">
       <button type="button" className="v7-search-row" data-web-url={extra.href} aria-keyshortcuts="Alt+Enter"
         onClick={() => { void open(extra.href); }}>Go to {extra.host}</button>
