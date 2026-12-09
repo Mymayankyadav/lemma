@@ -265,12 +265,22 @@ test('floating Reader Ask receives its live answer while the opener is hidden', 
   const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id, {attachments: false});
   await fixture.install(page);
   await connector.install(page);
+  const releaseStart = Promise.withResolvers<void>();
+  await page.route('**/rest/v1/rpc/reader_handoff_command', async route => {
+    if (route.request().postDataJSON().p.operation === 'start') await releaseStart.promise;
+    await route.fallback();
+  });
   await context.route('https://claude.ai/**', route => route.fulfill({contentType: 'text/html', body: '<title>Claude fixture</title>'}));
   await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id).replace('flags=reader,', 'flags=reader,popOut,'));
   const [chat] = await Promise.all([
-    page.waitForEvent('popup'),
+    context.waitForEvent('page').then(async opening => {
+      await expect(opening).toHaveURL('about:blank');
+      return opening;
+    }),
     page.getByRole('button', {name: 'Read with Claude', exact: true}).click(),
-  ]);
+  ]).finally(releaseStart.resolve);
+  await expect(chat).toHaveURL(/^https:\/\/claude\.ai\/new\?/);
+  await expect(chat).toHaveTitle('Claude fixture');
   await chat.close();
   connector.attach();
   const sharing = page.getByRole('dialog', {name: 'Read with Claude'});
