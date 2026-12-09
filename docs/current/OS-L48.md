@@ -630,6 +630,14 @@ one Money snapshot call before the Money screen had even mounted. The Mail
 case now waits for the Home response used by its header before the next
 case changes flags. The locked Money case still requires zero snapshot calls.
 
+The full Chromium gate exposed an intermittent timeout before the OAuth
+sign-in button appeared. The same assertion had also timed out in OS-L56's
+own gate. The PKCE fixture served a development entry with a disconnected
+Vite client. It now builds the standalone consent page for each disposable
+Supabase origin and serves its compiled assets. Both layouts verify the
+hosted module, real grant approval, denial and recovery. The flag-off and
+v8 traces contain no development-client requests or page errors.
+
 ### Remaining
 
 Nothing left in the core implementation.
