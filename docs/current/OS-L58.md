@@ -53,6 +53,7 @@ The audit attaches 390×844 and 1180×820 day and night PNGs and names the match
 - Build checks use `npm run typecheck`, the Vite production and Playwright builds, `node scripts/check-pwa.mjs`, `node scripts/brand/asset-lint.mjs` and `git diff --check`. The Playwright build exposes the route inventory to the audit.
 - The two OS-L58 Playwright specs run in Chromium. Each route audit attaches its named captures to the test report. The PR records results against the tested head.
 - The legacy transcription touch test renders both legacy variants and checks the selector granting a 44 px target for Retry, Save page, Cancel, Edit page and Mark checked. The Memory tests retain all write and Undo assertions and reach Edit through the row menu.
+- The existing `life-memory-edit` capture opens that menu for “Prefers lecture series” and verifies the title in the suggestion editor before taking each phone and desktop screenshot in day and night.
 - The scope check compares the complete OS-L58 delta with the merged bases on `main`.
 
 Nothing left in the Control-defined merge bar.
