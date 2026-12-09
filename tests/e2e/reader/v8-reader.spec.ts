@@ -7,25 +7,35 @@ const compactness = 'A compact set admits a finite subcover.';
 const v8Url = (book: string, section?: string, query = '') => readerUrl(book, section, query).replace('flags=reader,', 'flags=reader,v8Look,');
 const layoutCases = [{name: 'phone', width: 390, height: 844}, {name: 'wide', width: 1180, height: 820}] as const;
 
+async function settleReaderScroll(page: Page) {
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
 async function select(passage: Locator, text: string, lower = false) {
-  await passage.scrollIntoViewIfNeeded();
-  return passage.evaluateHandle((element, {quote, lower}) => {
+  if (!lower) await passage.scrollIntoViewIfNeeded();
+  const selection = await passage.evaluateHandle((element, quote) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const start = node.textContent?.indexOf(quote) ?? -1;
       if (start < 0) continue;
       const range = document.createRange(); range.setStart(node, start); range.setEnd(node, start + quote.length);
-      if (lower) {
-        const scroller = element.closest<HTMLElement>('[data-reader-scroll]')!;
-        // This scroll can collapse the header before the selected bounds are read.
-        scroller.scrollTop += range.getBoundingClientRect().top - window.innerHeight * 0.72;
-      }
-      document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(range);
-      document.dispatchEvent(new Event('selectionchange'));
       return range;
     }
     throw new Error('Fixture passage is missing');
-  }, {quote: text, lower});
+  }, text);
+  if (lower) {
+    // One positioning scroll avoids reversing direction while the chrome is still reflowing.
+    await selection.evaluate(range => {
+      const scroller = range.startContainer.parentElement!.closest<HTMLElement>('[data-reader-scroll]')!;
+      scroller.scrollTop += range.getBoundingClientRect().top - window.innerHeight * 0.72;
+    });
+    await settleReaderScroll(passage.page());
+  }
+  await selection.evaluate(range => {
+    document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  return selection;
 }
 
 async function capture(page: Page, testInfo: TestInfo, family: string, layout: string, mode: string) {
@@ -33,6 +43,24 @@ async function capture(page: Page, testInfo: TestInfo, family: string, layout: s
   const path = testInfo.outputPath(name);
   await page.screenshot({path, animations: 'disabled'});
   await testInfo.attach(name, {path, contentType: 'image/png'});
+}
+
+async function attachClaude(page: Page, connector: ReturnType<typeof fakeReaderConnector>) {
+  const context = page.context();
+  await context.route('https://claude.ai/**', route =>
+    route.fulfill({contentType: 'text/html', body: '<title>Claude fixture</title>'}));
+  // The Reader opens a blank tab and clears its opener before the handoff request completes.
+  const [chat] = await Promise.all([
+    context.waitForEvent('page'),
+    page.getByRole('button', {name: 'Read with Claude', exact: true}).click(),
+  ]);
+  await expect(chat).toHaveURL(/^https:\/\/claude\.ai\/new\?/);
+  await expect(chat).toHaveTitle('Claude fixture');
+  await chat.close();
+  connector.attach();
+  const sharing = page.getByRole('dialog', {name: 'Read with Claude', exact: true});
+  await expect(sharing.getByText('Claude is reading with you')).toBeVisible({timeout: 10_000});
+  await sharing.getByRole('button', {name: 'Close', exact: true}).click();
 }
 
 async function revealControls(page: Page) {
@@ -62,13 +90,12 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
   test.use({viewport: {width: layout.width, height: layout.height}, hasTouch: layout.name === 'phone',
     colorScheme: mode === 'day' ? 'light' : 'dark', reducedMotion: 'reduce', serviceWorkers: 'block', deviceScaleFactor: 1});
 
-  test('fixture reader toolbar, Ask, margin answer, chrome, Contents and capture matrix', async ({page, context}, testInfo) => {
+  test('fixture reader toolbar, Ask, margin answer, chrome, Contents and capture matrix', async ({page}, testInfo) => {
     test.setTimeout(120_000);
     const fixture = await readerFixture({localFigureAnchor: true, textbookTools: true, storedText: true});
     const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id, {citationPage: fixture.textCitationPage});
     await fixture.install(page); await connector.install(page);
     await page.addInitScript(mode => localStorage.setItem('lemma.ui', JSON.stringify({mode, family: 'warm'})), mode);
-    await context.route('https://claude.ai/**', route => route.fulfill({contentType: 'text/html', body: '<title>Claude fixture</title>'}));
     try {
       await page.goto(v8Url(fixture.ids.latex, fixture.winding.id));
       const reading = page.locator('.reader-section-scroll');
@@ -98,7 +125,9 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       const lowerSelection = await select(lowerPassage, lowerQuote, true);
       const lowerScroll = await reading.evaluate(element => element.scrollTop);
       expect(await lowerSelection.evaluate(range => range.getBoundingClientRect().top)).toBeGreaterThan(layout.height / 2);
-      await page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Ask', exact: true}).click();
+      const lowerAction = page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Ask', exact: true});
+      await expect(lowerAction).toBeVisible();
+      await lowerAction.click();
       const lowerAsk = page.getByRole('dialog', {name: 'Ask Claude', exact: true});
       await expectHalfHeightAsk(lowerAsk, reading, lowerSelection);
       expect(await reading.evaluate(element => element.scrollTop)).toBeGreaterThan(lowerScroll);
@@ -109,12 +138,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await expect(page.getByRole('radio', {name: 'Original', exact: true})).toBeChecked();
       await expect(page.getByRole('heading', {name: 'The winding number', exact: true})).toBeVisible();
 
-      const popup = page.waitForEvent('popup');
-      await page.getByRole('button', {name: 'Read with Claude', exact: true}).click();
-      const chat = await popup; await chat.close(); connector.attach();
-      const sharing = page.getByRole('dialog', {name: 'Read with Claude'});
-      await expect(sharing.getByText('Claude is reading with you')).toBeVisible({timeout: 10_000});
-      await sharing.getByRole('button', {name: 'Close', exact: true}).click();
+      await attachClaude(page, connector);
 
       const selection = await select(passage, phrase);
       const toolbar = page.getByRole('group', {name: 'Selected passage actions'});
@@ -154,6 +178,9 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       if (layout.name === 'phone') await answer.getByRole('button', {name: 'Back to reading'}).click();
 
       await reading.evaluate(element => {element.scrollTop = 0;});
+      // Let the chrome see the reset before starting the separate downward scroll.
+      await settleReaderScroll(page);
+      await expect(page.locator('.reader-v8')).toHaveAttribute('data-chrome-collapsed', 'false');
       await reading.evaluate(element => {element.scrollTop = Math.min(360, element.scrollHeight - element.clientHeight);});
       await expect(page.locator('.reader-v8')).toHaveAttribute('data-chrome-collapsed', 'true');
       await capture(page, testInfo, 'reader-collapsed', layout.name, mode);
@@ -208,7 +235,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
     } finally {connector.close();}
   });
 
-  test('Topology captures cover previous/next, Ask, returned answer, Contents, Marks and native PDF Find', async ({page, context}, testInfo) => {
+  test('Topology captures cover previous/next, Ask, returned answer, Contents, Marks and native PDF Find', async ({page}, testInfo) => {
     test.setTimeout(120_000);
     const quote = compactness;
     const fixture = await readerFixture({textbookTools: true, topologySections: true});
@@ -216,7 +243,6 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       {citationPage: 2, attachments: false, answer: 'Compactness lets us select finitely many sets from any covering family.'});
     await fixture.install(page); await connector.install(page);
     await page.addInitScript(mode => localStorage.setItem('lemma.ui', JSON.stringify({mode, family: 'warm'})), mode);
-    await context.route('https://claude.ai/**', route => route.fulfill({contentType: 'text/html', body: '<title>Claude fixture</title>'}));
     try {
       await page.goto(v8Url(fixture.ids.pdf, fixture.pdfSection.id));
       const reading = page.locator('.reader-section-scroll');
@@ -233,12 +259,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await capture(page, testInfo, 'reader-topology-next', layout.name, mode);
       await page.getByRole('link', {name: 'Previous section, Compactness', exact: true}).click();
       await expect(page.getByRole('heading', {name: 'Compactness', exact: true})).toBeVisible();
-      const popup = page.waitForEvent('popup');
-      await page.getByRole('button', {name: 'Read with Claude', exact: true}).click();
-      const chat = await popup; await chat.close(); connector.attach();
-      const sharing = page.getByRole('dialog', {name: 'Read with Claude'});
-      await expect(sharing.getByText('Claude is reading with you')).toBeVisible({timeout: 10_000});
-      await sharing.getByRole('button', {name: 'Close', exact: true}).click();
+      await attachClaude(page, connector);
       const passage = reading.getByText(quote, {exact: false}).first();
       const selection = await select(passage, quote);
       await page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Ask', exact: true}).click();
