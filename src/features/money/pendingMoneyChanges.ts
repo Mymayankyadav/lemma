@@ -1,3 +1,4 @@
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { authGeneration, onAccountChange } from '../../data/authBoundary';
 import { getDemoProfile, getMode } from '../../data/mode';
@@ -35,10 +36,17 @@ const appliedEntryDeletions = new Map<string, Set<string>>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const listeners = new Set<() => void>();
 const loaded = new Map<string, Promise<void>>();
+let moneyCache: QueryClient | undefined;
 let revision = 0;
 const emit = () => { revision++; listeners.forEach(listener => listener()); };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const snapshot = () => revision;
+
+function publishMoneyChange() {
+  // A journal send can settle after the Money page and its listener unmount.
+  void moneyCache?.invalidateQueries({queryKey: ['money'], type: 'inactive', refetchType: 'none'});
+  window.dispatchEvent(new Event('lemma:money-changed'));
+}
 
 onAccountChange(() => {
   for (const timer of timers.values()) clearTimeout(timer);
@@ -215,7 +223,7 @@ function observeChange(id: string, saved: JournalChange | undefined) {
   } else changes.delete(id);
   if (previous?.[journalVersion] === saved?.[journalVersion] && previous?.status === saved?.status) return;
   emit();
-  if (previous && (!saved || saved.status === 'conflict')) window.dispatchEvent(new Event('lemma:money-changed'));
+  if (previous && (!saved || saved.status === 'conflict')) publishMoneyChange();
 }
 
 async function observeLatest(row: JournalChange, generation: number) {
@@ -245,9 +253,13 @@ export function recoverPendingMoneyChanges() {
 }
 
 export function usePendingMoneyChanges() {
+  const client = useQueryClient();
   useSyncExternalStore(subscribe, snapshot, snapshot);
   const scope = pendingMoneyScope();
-  useEffect(() => { void recoverPendingMoneyChanges(); }, [scope]);
+  useEffect(() => {
+    if (scope) moneyCache = client;
+    void recoverPendingMoneyChanges();
+  }, [client, scope]);
   return [...changes.values()].filter(row => row.scope === scope);
 }
 
@@ -338,7 +350,7 @@ export async function sendPendingMoneyChange(id: string, replayInterrupted = fal
           row.status = 'conflict';
           await save(row);
           emit();
-          window.dispatchEvent(new Event('lemma:money-changed'));
+          publishMoneyChange();
           return;
         }
       }
@@ -354,7 +366,7 @@ export async function sendPendingMoneyChange(id: string, replayInterrupted = fal
           row.status = 'conflict';
           await save(row);
           emit();
-          window.dispatchEvent(new Event('lemma:money-changed'));
+          publishMoneyChange();
           return;
         }
       }
@@ -372,7 +384,7 @@ export async function sendPendingMoneyChange(id: string, replayInterrupted = fal
     }
     changes.delete(id);
     emit();
-    window.dispatchEvent(new Event('lemma:money-changed'));
+    publishMoneyChange();
   } catch (error) {
     if (current()) {
       if (error instanceof JournalChanged) { await observeLatest(row, generation).catch(() => undefined); return; }

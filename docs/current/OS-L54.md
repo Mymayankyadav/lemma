@@ -19,8 +19,8 @@ Built after OS-L53 in the same OS-F6 PR. All new Money presentation uses the exi
 ### Parallel dependencies
 
 - **OS-L50 #2058:** started at `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b`; merged the base's subsequent fixes at `174ddf4fa66a213a2e96aa603bc50abf49098711` with a normal two-parent merge.
-- **OS-F5 #2053 / OS-L44:** built against `7464f635aa1a6f5ee3d944f8eb3c20c9cca56316`. Entries adapts the published `parseMoneyIntent(query, today)` activity results to local ledger filters, including `food in November` and the strict amount threshold in `over 500 last week`. It keeps text matching for `chai` and while the parser module is unmerged. `os-l54-entries.test.tsx` covers both availability states and payee matching.
-- **OS-L48 #2056:** inspected `406c446653a1c3be04e6817edb46b3d1bb77eab3`. The unmerged PR exposes `CheckPrice` from `PriceCheck.tsx` with `name` and `mode` props. The four `data-money-check-price-slot` markers identify its locations beside the verdicts in Decisions, Wishlist, Shopping list and Kite basket.
+- **OS-F5 #2053 / OS-L44:** built against `7464f635aa1a6f5ee3d944f8eb3c20c9cca56316`. The parser and date module are identical at `4a45004c60e78fd25ad406a1087e0b894a0bfbb3`. Entries adapts `parseMoneyIntent(query, today)` activity results to local ledger filters, including `food in November` and the strict amount threshold in `over 500 last week`. It keeps text matching for `chai` and while the parser module is unmerged. `os-l54-entries.test.tsx` covers both availability states and payee matching.
+- **OS-L48 #2056:** inspected `19d84ab8c711ec4d045c65fea6362cbcd1785bf8`. The unmerged PR exposes `CheckPrice` from `PriceCheck.tsx` with `mode` and an optional `itemName`. Supply `itemName` from a dedicated product-name field or leave it unset for the user to enter a name in the chooser. The four `data-money-check-price-slot` markers identify its locations beside the verdicts in Decisions, Wishlist, Shopping list and Kite basket.
 
 ### Design and verification
 
@@ -37,6 +37,8 @@ Round 3 extends the complete classification read to Split and its inverse, using
 An active manual recurring expense due in the next seven days now appears in Needs you even without an explicit obligation. Mark paid/Skip durably create that occurrence and apply its status; partial failure resumes only the unfinished original command. Live uses the existing series link, and demo uses a stable occurrence ID because its older command omits that link. The rendered action, Undo and retry tests use the existing demo API. Purchase-only reserve policy review keeps the cash forecast unchanged. Shopping list does not reuse title-only proof for an unverified quantity/total, and Wishlist passes actual safe-to-spend and the separate owner-rule block into the existing evaluator.
 
 The Bill API exposes no transition from paid or skipped back to scheduled. The app saves the intent immediately on the device and sends the exact versioned command after Undo expires. [The bundle note](OS-F6.md) records all three independent review rounds and their verification.
+
+The journal marks cached Money reads stale when a write settles after leaving Money. Those reads refresh on return, so a paid bill moves out of Needs you and the weekly out total reflects the payment. `os-f6-live-journal.spec.ts` verifies this with a single live-shaped write and no commitments read while Money is unmounted.
 
 The PR review follow-up makes the original entry note searchable locally alongside its split note, reads due bills beyond the historical snapshot, and moves Save split to the sheet footer. The privacy, commitments and responsive Entries tests cover these paths. OS-L50 is merged into `main` and the bundle branch includes it.
 

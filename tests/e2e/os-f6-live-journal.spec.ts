@@ -141,6 +141,58 @@ test('Bills and Overview look past paid history and page through current commitm
   expect(cursors).toEqual(['', moneyId(2199)]);
 });
 
+test('Bills refreshes a payment that was saved after leaving Money', async ({page}) => {
+  const {owner, payload, snapshot, writes} = await start(page);
+  const bill: Obligation = {id: moneyId(2250), version: 1, label: 'Water bill', dueOn: '2026-11-29',
+    amountMinor: 15_000, accountId: null, kind: 'bill', status: 'scheduled', autopay: false, seriesId: null, grade: 'reported'};
+  snapshot.obligations = [bill];
+  snapshot.series = [];
+  payload.money_series = [];
+  let billReads = 0;
+  await page.route(url => url.pathname.endsWith('/rest/v1/money_obligations'), route => {
+    expect(new URL(route.request().url()).searchParams.get('user_id')).toBe(`eq.${owner}`);
+    billReads++;
+    return route.fulfill({json: [{id: bill.id, version: bill.version, label: bill.label, due_on: bill.dueOn,
+      amount_minor: bill.amountMinor, account_id: bill.accountId, kind: bill.kind, status: bill.status,
+      autopay: bill.autopay, series_id: bill.seriesId, grade: bill.grade}]});
+  });
+  await page.route(url => url.pathname.endsWith('/rest/v1/rpc/money_command'), route => {
+    const command: MoneyCommand = route.request().postDataJSON().p;
+    writes.push(command);
+    bill.status = 'paid';
+    bill.version = 2;
+    return route.fulfill({json: {operationId: command.operationId, status: 'applied',
+      changed: [{resource: 'money_obligations', id: bill.id, version: bill.version}], actionNo: 1, conflict: null}});
+  });
+
+  await page.goto(`${live}#/money/bills`);
+  const markPaid = page.getByRole('button', {name: 'Mark paid', exact: true});
+  const weeklyOut = page.getByRole('region', {name: 'Next seven days'}).locator('dd').last();
+  await expect(markPaid).toBeEnabled();
+  await expect(weeklyOut).toHaveText('−₹150');
+  await expect.poll(() => billReads).toBe(1);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await markPaid.click();
+  await expect(page.getByRole('region', {name: 'Pending Money changes'})).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/'; });
+  await expect(page.getByRole('heading', {name: 'Bills & income'})).toHaveCount(0);
+
+  await page.clock.runFor(5001);
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({resource: 'money_obligations', operation: 'mark_paid', expectedVersion: 1, target: {id: bill.id}});
+  await expect.poll(async () => (await deviceRecords(page)).keys.filter(key => key.encrypted).length).toBe(0);
+  expect(billReads).toBe(1);
+
+  await page.evaluate(() => { location.hash = '#/money/bills'; });
+  await expect.poll(() => billReads).toBe(2);
+  await page.clock.resume();
+  await expect(page.getByRole('button', {name: /Water bill.*Paid/})).toBeVisible();
+  await expect(markPaid).toHaveCount(0);
+  await expect(weeklyOut).toHaveText('₹0');
+  expect(billReads).toBe(2);
+  expect(writes).toHaveLength(1);
+});
+
 test('a live deletion stays hidden after its Undo window expires outside Money', async ({page}) => {
   const {snapshot, writes} = await start(page);
   const entry = snapshot.entries.find(row => row.id === moneyId(24))!;

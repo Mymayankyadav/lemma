@@ -16,8 +16,8 @@ All product changes use `v8Look` (default off, enabled by Beta testing in OS-L50
 - Stacked start: OS-L50 #2058, `task/OS-L50-v8-foundation`, initial `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b`.
 - Normal two-parent foundation update: merge `63aa8caa880f3ff174440241afbfa06b677744ae`, containing OS-L50 `174ddf4fa66a213a2e96aa603bc50abf49098711`.
 - OS-L50 merged into `main` at `6af24b095c8ff04e70d6c8c76bb26e0453a3cc08`. The published two-parent merge `a177519bcfa19b6c64136754322b8cf9afb8f09b` incorporates it and matches the locally tested tree.
-- OS-F5 #2053 / OS-L44: `7464f635aa1a6f5ee3d944f8eb3c20c9cca56316`. The optional adapter uses the published Money intent parser when present and keeps local text search while the parser is unmerged.
-- OS-L48 #2056: `406c446653a1c3be04e6817edb46b3d1bb77eab3`. The four layouts retain documented slots for the published `CheckPrice` component.
+- OS-F5 #2053 / OS-L44: `7464f635aa1a6f5ee3d944f8eb3c20c9cca56316`. The parser and date module are identical at `4a45004c60e78fd25ad406a1087e0b894a0bfbb3`. The adapter uses the published parser when present and keeps local text search while it is unmerged.
+- OS-L48 #2056: `19d84ab8c711ec4d045c65fea6362cbcd1785bf8`. The four layouts retain documented slots for `CheckPrice`, whose latest interface takes `mode` and an optional `itemName`.
 
 ### Post-merge verification
 
@@ -90,6 +90,10 @@ The review journal now compares the persisted encrypted record before a tab can 
 The Entries adapter uses the upstream `parseMoneyIntent` export. It passes the current ledger date to the shared parser and translates its activity intent to local category, date, payee and amount filters. The fallback stays local while OS-F5 is unmerged. The adapter regression tests use the published result shape, including the date and amount queries in the spec.
 
 The authenticated SQL review also reproduced loss of a concurrent classification edit during Replace. The Money command checks the entry version, while a classification-only edit advances a different version. Exact protection requires the replacement command to check the classification version in the same write.
+
+### Continuation by `codex-C-OS-F6-9`
+
+A deferred bill payment used to leave the cached Bills view fresh when the journal finished outside Money. The journal now marks inactive Money reads stale without fetching them in the background. `os-f6-live-journal.spec.ts` verifies that returning to Bills refreshes the paid row and weekly total after a single write. The Check price slots record the latest unmerged component interface.
 
 ### Notes for Control
 
