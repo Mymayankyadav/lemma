@@ -65,6 +65,36 @@ test('OS-F5 flag off retains the existing search sheet',async({page})=>{
  await expect(page.getByRole('group',{name:'Search scopes'})).toHaveCount(0);
 });
 
+test('OS-L47 Lemma bar opens Research setup with the question only when enabled',async({page})=>{
+ const {payload}=await prepareLiveTutor(page);
+ await page.route('**/rest/v1/**',route=>{
+  const request=route.request();
+  const resource=new URL(request.url()).pathname.split('/rest/v1/')[1];
+  return route.fulfill({json:liveTutorFixtureResponse(payload,resource,request.headers().accept)});
+ });
+ const route='/lemma/?demo=0&flags=v7Shell,v6Shell,universalSearch,-v8Look,';
+ const question='How is copper recycled?';
+ const bar=page.getByRole('dialog',{name:'Lemma bar',exact:true});
+ const search=bar.getByRole('combobox',{name:'Search',exact:true});
+ const command=bar.getByRole('option',{name:/Research “How is copper recycled\?” with Claude/});
+
+ await page.goto(route+'-researchRuns#/p/logic');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await search.fill('/research '+question);
+ await expect(command).toHaveCount(0);
+
+ await page.goto(route+'researchRuns#/p/logic');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await search.fill('/research '+question);
+ await expect(command).toBeVisible();
+ await search.press('Enter');
+ await expect(page).toHaveURL(/#\/read\?research=1&new=1$/);
+ await expect(page.getByRole('textbox',{name:'Question',exact:true})).toHaveValue(question);
+ await expect(bar).toBeHidden();
+ await page.getByRole('button',{name:'Undo',exact:true}).click();
+ await expect(page).toHaveURL(/#\/p\/logic$/);
+});
+
 test('OS-F5 the v8 Today slot opens the Lemma bar and regains focus when it closes',async({page})=>{
  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,v8Look,universalSearch#/');
  const today=page.getByRole('main',{name:'Today',exact:true});

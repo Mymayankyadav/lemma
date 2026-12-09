@@ -1,0 +1,147 @@
+{
+  "table": "life_research_runs",
+  "version": 1,
+  "description": "Private owner research working records. Only published report bindings enter Undo and owner export.",
+  "columns": {
+    "id": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Server-generated run identifier.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Server-generated run identifier.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "owner_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read. First-party owner of the run.",
+      "mcpPath": "Gateway metadata. The Research tool omits this column from result payloads.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Generated owner alias used by the account-deletion sweep.",
+      "mcpPath": "Gateway metadata. The Research tool omits this column from result payloads.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "question": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Question supplied in the owner's chat.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Question supplied in the owner's chat.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "sub_questions": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Sub-questions supplied by the chat.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Sub-questions supplied by the chat.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "depth": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Chosen Quick, Standard or Deep depth.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Chosen Quick, Standard or Deep depth.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "budget": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Page and elapsed-time limits determined by depth.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Page and elapsed-time limits determined by depth.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "prefer": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Origins the owner prefers.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Origins the owner prefers.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "avoid": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Origins the run excludes.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Origins the run excludes.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "visible": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Owner-selected visibility preference for the browser client.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Owner-selected visibility preference for the browser client.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "state": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Run lifecycle state.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Run lifecycle state.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "phase": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Current research phase.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Current research phase.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "stop_reason": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Reason the run stopped, when applicable.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Reason the run stopped, when applicable.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "pages_used": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Page slots reserved by the gateway.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Page slots reserved by the gateway.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "notes": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Notes supplied by the chat, optionally scoped to a verified source.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Notes supplied by the chat, optionally scoped to a verified source.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "report_md": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Published Markdown report before Reader rendering.",
+      "mcpPath": "Gateway metadata. The Research tool omits this column from result payloads.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "reader_ref": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Owner-scoped reference to the report in the Reader.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Owner-scoped reference to the report in the Reader.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Server time the run began.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Server time the run began.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "updated_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Server time of the latest run change.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Server time of the latest run change.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    },
+    "deadline_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Fixed server deadline for all run work, including report publication.",
+      "mcpPath": "Only through the owner-scoped Research tool while the run is planned or running. Paused and terminal runs expose only lifecycle acknowledgements. Fixed server deadline for public reads.",
+      "exportPolicy": "Excluded from legacy MCP and owner export registries; private working records never enter action_changes. Published Reader reports export independently.",
+      "deletionPolicy": "Deleted with the research run or the owning account. Published Reader copies and their undo history have independent lifecycles."
+    }
+  }
+}

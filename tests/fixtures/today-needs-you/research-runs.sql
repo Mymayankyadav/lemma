@@ -1,5 +1,5 @@
 -- Test-only copy of OS-L47 PR #2054 storage at dbf1ad0b96cfca6d308cc90cc89741f9472c5cde.
--- Source: supabase/migrations/20261222061800_research_01_runs.sql.
+-- Source: supabase/migrations/20261222061804_research_01_runs.sql.
 -- Keep this fixture aligned with the pinned Built against contract, not its JSON wire.
 -- OS-L47: owner reads through the Data API, writes through the research gateway.
 create function lemma_life.research_string_list(p_value jsonb,p_limit integer,p_length integer)

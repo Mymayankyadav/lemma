@@ -18,6 +18,8 @@ export const FLAG_DEFAULTS = {
   v8Look: false,
   /** OS-L29: Reader is available to Beta testing devices as reader surfaces land. */
   reader: false,
+  /** OS-L47: Research runs in the owner's Claude chat, with reports in the Reader. */
+  researchRuns: false,
   /** OS-L39: workspace links and Search can open the Android browser on Beta testing devices. */
   browserLinks: false,
   /** OS-L48: open links in Android's mini browser from the workspace. */
@@ -114,7 +116,7 @@ export const FLAG_DEFAULTS = {
   oauthConsent: false,
 } as const satisfies Record<string, boolean>;
 /** Beta testing devices get features in Build. */
-const betaDefaults = {...FLAG_DEFAULTS, v8Look:true, reader:true, browserLinks:true, miniBrowser:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
+const betaDefaults = {...FLAG_DEFAULTS, v8Look:true, reader:true, researchRuns:true, browserLinks:true, miniBrowser:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 Object.assign(betaDefaults, {universalSearch:true});

@@ -25,5 +25,6 @@ export interface CommandPreview {
 export interface SearchCommand {
   name: string;
   usage: string;
+  enabled?: () => boolean;
   preview: (args: string, context: CommandContext) => Omit<CommandPreview, 'id'> | null;
 }

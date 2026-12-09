@@ -14,7 +14,7 @@ describe('feature flags',()=>{
  it('enables Build features for Beta devices and preserves explicit test overrides',()=>{
   const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,...money,v8Look:true,captureMenu:true,oauthConsent:true,reader:true,browserLinks:true,miniBrowser:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
+   .toEqual({...FLAG_DEFAULTS,...money,v8Look:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,miniBrowser:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
   for(const name of Object.keys(money))expect(FLAG_DEFAULTS[name as keyof typeof money],name).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
   expect(FLAG_DEFAULTS.captureMenu).toBe(false)
@@ -59,6 +59,13 @@ describe('feature flags',()=>{
   expect(FLAG_DEFAULTS.androidShell).toBe(false)
   expect(resolveFlags({allowOverrides:true,search:'?flags=androidShell'}).androidShell).toBe(true)
   expect(resolveFlags({allowOverrides:false,search:'?flags=androidShell',envFlags:'androidShell'}).androidShell).toBe(false)
+ })
+ it('enables OS-L47 in Beta and requires a permitted override outside Beta',()=>{
+  expect(FLAG_DEFAULTS.researchRuns).toBe(false)
+  expect(resolveFlags({allowOverrides:false,betaTesting:true}).researchRuns).toBe(true)
+  expect(resolveFlags({allowOverrides:true,search:'?flags=researchRuns'}).researchRuns).toBe(true)
+  expect(resolveFlags({allowOverrides:false,search:'?flags=researchRuns'}).researchRuns).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-researchRuns'}).researchRuns).toBe(false)
  })
  it('exam prep is on by default; only a permitted override turns it off',()=>{
   expect(FLAG_DEFAULTS.examMode).toBe(true)
