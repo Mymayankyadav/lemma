@@ -35,6 +35,24 @@ async function capture(page: Page, testInfo: TestInfo, family: string, layout: s
   await testInfo.attach(name, {path, contentType: 'image/png'});
 }
 
+async function attachClaude(page: Page, connector: ReturnType<typeof fakeReaderConnector>) {
+  const context = page.context();
+  await context.route('https://claude.ai/**', route =>
+    route.fulfill({contentType: 'text/html', body: '<title>Claude fixture</title>'}));
+  // The Reader opens a blank tab and clears its opener before the handoff request completes.
+  const [chat] = await Promise.all([
+    context.waitForEvent('page'),
+    page.getByRole('button', {name: 'Read with Claude', exact: true}).click(),
+  ]);
+  await expect(chat).toHaveURL(/^https:\/\/claude\.ai\/new\?/);
+  await expect(chat).toHaveTitle('Claude fixture');
+  await chat.close();
+  connector.attach();
+  const sharing = page.getByRole('dialog', {name: 'Read with Claude', exact: true});
+  await expect(sharing.getByText('Claude is reading with you')).toBeVisible({timeout: 10_000});
+  await sharing.getByRole('button', {name: 'Close', exact: true}).click();
+}
+
 async function revealControls(page: Page) {
   const reveal = page.getByRole('button', {name: 'Show reader controls'});
   if (await reveal.count()) await reveal.click();
@@ -62,13 +80,12 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
   test.use({viewport: {width: layout.width, height: layout.height}, hasTouch: layout.name === 'phone',
     colorScheme: mode === 'day' ? 'light' : 'dark', reducedMotion: 'reduce', serviceWorkers: 'block', deviceScaleFactor: 1});
 
-  test('fixture reader toolbar, Ask, margin answer, chrome, Contents and capture matrix', async ({page, context}, testInfo) => {
+  test('fixture reader toolbar, Ask, margin answer, chrome, Contents and capture matrix', async ({page}, testInfo) => {
     test.setTimeout(120_000);
     const fixture = await readerFixture({localFigureAnchor: true, textbookTools: true, storedText: true});
     const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id, {citationPage: fixture.textCitationPage});
     await fixture.install(page); await connector.install(page);
     await page.addInitScript(mode => localStorage.setItem('lemma.ui', JSON.stringify({mode, family: 'warm'})), mode);
-    await context.route('https://claude.ai/**', route => route.fulfill({contentType: 'text/html', body: '<title>Claude fixture</title>'}));
     try {
       await page.goto(v8Url(fixture.ids.latex, fixture.winding.id));
       const reading = page.locator('.reader-section-scroll');
@@ -109,12 +126,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await expect(page.getByRole('radio', {name: 'Original', exact: true})).toBeChecked();
       await expect(page.getByRole('heading', {name: 'The winding number', exact: true})).toBeVisible();
 
-      const popup = page.waitForEvent('popup');
-      await page.getByRole('button', {name: 'Read with Claude', exact: true}).click();
-      const chat = await popup; await chat.close(); connector.attach();
-      const sharing = page.getByRole('dialog', {name: 'Read with Claude'});
-      await expect(sharing.getByText('Claude is reading with you')).toBeVisible({timeout: 10_000});
-      await sharing.getByRole('button', {name: 'Close', exact: true}).click();
+      await attachClaude(page, connector);
 
       const selection = await select(passage, phrase);
       const toolbar = page.getByRole('group', {name: 'Selected passage actions'});
@@ -208,7 +220,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
     } finally {connector.close();}
   });
 
-  test('Topology captures cover previous/next, Ask, returned answer, Contents, Marks and native PDF Find', async ({page, context}, testInfo) => {
+  test('Topology captures cover previous/next, Ask, returned answer, Contents, Marks and native PDF Find', async ({page}, testInfo) => {
     test.setTimeout(120_000);
     const quote = compactness;
     const fixture = await readerFixture({textbookTools: true, topologySections: true});
@@ -216,7 +228,6 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       {citationPage: 2, attachments: false, answer: 'Compactness lets us select finitely many sets from any covering family.'});
     await fixture.install(page); await connector.install(page);
     await page.addInitScript(mode => localStorage.setItem('lemma.ui', JSON.stringify({mode, family: 'warm'})), mode);
-    await context.route('https://claude.ai/**', route => route.fulfill({contentType: 'text/html', body: '<title>Claude fixture</title>'}));
     try {
       await page.goto(v8Url(fixture.ids.pdf, fixture.pdfSection.id));
       const reading = page.locator('.reader-section-scroll');
@@ -233,12 +244,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await capture(page, testInfo, 'reader-topology-next', layout.name, mode);
       await page.getByRole('link', {name: 'Previous section, Compactness', exact: true}).click();
       await expect(page.getByRole('heading', {name: 'Compactness', exact: true})).toBeVisible();
-      const popup = page.waitForEvent('popup');
-      await page.getByRole('button', {name: 'Read with Claude', exact: true}).click();
-      const chat = await popup; await chat.close(); connector.attach();
-      const sharing = page.getByRole('dialog', {name: 'Read with Claude'});
-      await expect(sharing.getByText('Claude is reading with you')).toBeVisible({timeout: 10_000});
-      await sharing.getByRole('button', {name: 'Close', exact: true}).click();
+      await attachClaude(page, connector);
       const passage = reading.getByText(quote, {exact: false}).first();
       const selection = await select(passage, quote);
       await page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Ask', exact: true}).click();
