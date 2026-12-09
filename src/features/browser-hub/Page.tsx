@@ -30,6 +30,14 @@ const groups: readonly {label: string; items: readonly Section[]}[] = [
   {label: 'On your phone', items: ['tabs', 'bookmarks', 'history', 'downloads']},
 ];
 
+// Life writes invalidate these prefixes. Browser keeps its own data shapes and owner scope.
+const sectionQueryKeys = {
+  recent: ['life-web-results', false, 'browser-hub'],
+  collections: ['life-collections', false, 'browser-hub'],
+  memories: ['life-memories', false, 'editable', 'browser-hub'],
+  drive: ['browser-hub', 'drive'],
+} as const;
+
 function isSynced(section: Section): section is SyncedSection {
   return 'empty' in sections[section];
 }
@@ -60,7 +68,7 @@ function BrowserRows({items}: {items: BrowserItem[]}) {
 function SyncedSectionRows({section}: {section: SyncedSection}) {
   const scope = useSyncExternalStore(subscribeRecentSession, recentSession, recentSession);
   const query = useInfiniteQuery({
-    queryKey: ['browser-hub', scope, section],
+    queryKey: [...sectionQueryKeys[section], scope],
     initialPageParam: 0,
     queryFn: ({pageParam, signal}) => loadBrowserPage(section, pageParam, signal),
     getNextPageParam: page => page.nextOffset,

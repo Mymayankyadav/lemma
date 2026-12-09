@@ -5,6 +5,7 @@ import {MemoryRouter} from 'react-router';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import BrowserHubPage from '../../../src/features/browser-hub/Page';
+import {refreshLifeFeeds} from '../../../src/features/life/LifeQueries';
 import {UniversalBarProvider} from '../../../src/ui/v8';
 
 const {from} = vi.hoisted(() => ({from: vi.fn()}));
@@ -172,6 +173,29 @@ test('only the selected synced section is loaded and collection links handle typ
     ['https://reference.invalid/a', '_blank'], ['https://notes.invalid/a', '_blank'],
   ]);
   expect(from.mock.calls).toEqual([['life_browser_sessions'], ['life_memory_index_v'], ['life_collections']]);
+});
+
+test.each([
+  {sectionName: 'Recent web activity', row: webActivity('Paper dismissed in Life'), empty: 'No recent web activity.',
+    refresh: (client: QueryClient) => refreshLifeFeeds(client, false)},
+  {sectionName: 'Collections', row: {id: 'collection', title: 'Collection removed in Life', rows: []}, empty: 'No saved collections.',
+    refresh: (client: QueryClient) => client.invalidateQueries({queryKey: ['life-collections', false]})},
+  {sectionName: 'Memories', row: {id: 'memory', title: 'Memory changed in Life', body: 'Previous text'}, empty: 'No saved memories.',
+    refresh: (client: QueryClient) => client.invalidateQueries({queryKey: ['life-memories', false, 'editable']})},
+])('returning to Browser after a Life change refreshes $sectionName', async ({sectionName, row, empty, refresh}) => {
+  cache.setDefaultOptions({queries: {retry: false, staleTime: 30_000}});
+  from.mockReturnValueOnce(response([row])).mockReturnValueOnce(response([]));
+  await render('/browser?section=tabs');
+  await act(async () => section(sectionName).click());
+  await waitFor(() => expect(host.textContent).toContain(row.title));
+
+  await act(async () => section('Bookmarks').click());
+  await act(async () => refresh(cache));
+  await act(async () => section(sectionName).click());
+
+  await waitFor(() => expect(host.textContent).toContain(empty));
+  expect(host.textContent).not.toContain(row.title);
+  expect(from).toHaveBeenCalledTimes(2);
 });
 
 test('an account change hides cached browser activity while the next owner loads', async () => {
