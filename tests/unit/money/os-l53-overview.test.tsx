@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
-import { buildMoneyPersona } from '../../../src/data/money/persona';
+import { buildMoneyPersona, moneyId } from '../../../src/data/money/persona';
 import { moneyFact } from '../../../src/data/money/value';
 import { AnswerOverview } from '../../../src/features/money/AnswerOverview';
 import { MoneyPrivacyProvider } from '../../../src/features/money/components';
@@ -78,6 +78,22 @@ describe('OS-L53 answer-first Money overview', () => {
     expect(markup).toContain('Needs you');
     expect(markup).toContain('To review');
     expect(markup).not.toContain('money-cash-svg');
+  });
+
+  it('shows upcoming recurring bills without a recorded obligation and omits paid occurrences', () => {
+    const snapshot = buildMoneyPersona();
+    const seriesId = moneyId(1810);
+    snapshot.obligations = [];
+    snapshot.series = [{ id: seriesId, version: 1, label: 'Mobile plan', kind: 'expense', amountMinor: 15_000,
+      cadence: 'monthly', nextOn: '2026-11-29', status: 'active', accountId: null }];
+
+    const needs = () => new DOMParser().parseFromString(renderToStaticMarkup(renderAnswer(new QueryClient(), snapshot)), 'text/html')
+      .querySelector('[aria-label="Needs you"]')!.textContent;
+    expect(needs()).toContain('Mobile plan');
+
+    snapshot.obligations = [{ id: moneyId(1811), version: 2, label: 'Mobile plan', dueOn: '2026-11-29', amountMinor: 15_000,
+      accountId: null, kind: 'bill', status: 'paid', autopay: false, seriesId, grade: 'reported' }];
+    expect(needs()).not.toContain('Mobile plan');
   });
 
   it('masks all four figures and keeps private chart data out of the rendered page', () => {

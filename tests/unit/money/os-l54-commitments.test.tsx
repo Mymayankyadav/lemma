@@ -7,6 +7,8 @@ import { getMoneyApi } from '../../../src/data/money';
 import type { MoneySnapshot, Obligation } from '../../../src/data/money/contract';
 import { createDemoMoneyApi } from '../../../src/data/money/demo';
 import { buildMoneyPersona, moneyId } from '../../../src/data/money/persona';
+import { getMoneyOwnerSession, moneySessionKey } from '../../../src/data/money/session';
+import { AnswerOverview } from '../../../src/features/money/AnswerOverview';
 import { Bills, Budgets } from '../../../src/features/money/Commitments';
 import { MoneyPrivacyProvider } from '../../../src/features/money/components';
 import { envelopeTiming, groupBillCommitments } from '../../../src/features/money/commitmentsPresentation';
@@ -14,6 +16,7 @@ import { PendingMoneyChanges } from '../../../src/features/money/PendingMoneyCha
 import { SnackbarProvider } from '../../../src/ui/v8';
 
 vi.mock('../../../src/data/money', () => ({ getMoneyApi: vi.fn() }));
+vi.mock('../../../src/data/money/session', () => ({ getMoneyOwnerSession: vi.fn(), moneySessionKey: vi.fn() }));
 
 const originalUrl = window.location.href;
 const originalMode = sessionStorage.getItem('lemma.demo');
@@ -21,6 +24,7 @@ const originalMode = sessionStorage.getItem('lemma.demo');
 beforeEach(() => {
   window.history.replaceState(null, '', '/?demo=1&flags=money,v8Look');
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.mocked(moneySessionKey).mockReturnValue(null);
 });
 
 afterEach(() => {
@@ -72,6 +76,60 @@ describe('OS-L54 Bills', () => {
     expect(groups.needs).toEqual([overdue, manual]);
     expect(groups.other).toEqual([recurring, paid, income, later]);
     expect(groups).toMatchObject({ through: '2026-12-05', inMinor: 6_200_000, outMinor: 214_900 });
+  });
+
+  it('shares current and inferred bills between Overview and Bills even with a full paid history', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-28T12:25:00Z'));
+    const owner = moneyId(951);
+    const snapshot = { ...buildMoneyPersona(), mode: 'live' } as MoneySnapshot;
+    snapshot.obligations = Array.from({ length: 50 }, (_, index) => billRow(1000 + index, {
+      dueOn: '2026-10-01', status: 'paid', label: 'Historical bill',
+    }));
+    snapshot.series = [];
+    snapshot.notices = [];
+    vi.mocked(moneySessionKey).mockReturnValue(`1/${owner}/session`);
+
+    const recurring = { version: 1, status: 'active', kind: 'expense', cadence: 'monthly', next_on: '2026-11-29', account_id: null };
+    const paidSeries = moneyId(952);
+    const series = [{ ...recurring, id: moneyId(953), label: 'Recurring mobile plan', amount_minor: 29_900 },
+      { ...recurring, id: paidSeries, label: 'Already paid subscription', amount_minor: 40_000 }];
+    const obligation = { version: 1, grade: 'reported', account_id: null, series_id: null, status: 'scheduled', autopay: false, kind: 'bill' };
+    const obligations = [{ ...obligation, id: moneyId(954), label: 'Current electricity bill', amount_minor: 15_000, due_on: '2026-11-30' },
+      { ...obligation, id: moneyId(955), label: 'Explicit paid occurrence', amount_minor: 40_000, due_on: '2026-11-29', status: 'paid', series_id: paidSeries },
+      { ...obligation, id: moneyId(956), label: 'Salary', amount_minor: 50_000, due_on: '2026-12-01', kind: 'income' }];
+    function response(data: object[]) {
+      return Object.assign(Promise.resolve({ data, error: null }), {
+        select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(),
+        neq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(), abortSignal: vi.fn().mockReturnThis(),
+      });
+    }
+    const billsRead = response(obligations), seriesRead = response(series);
+    const from = vi.fn(table => table === 'money_obligations' ? billsRead : seriesRead);
+    vi.mocked(getMoneyOwnerSession).mockResolvedValue({ owner, client: { from }, assertCurrent: vi.fn() } as unknown as Awaited<ReturnType<typeof getMoneyOwnerSession>>);
+    const { host, close } = await mount(<>
+      <AnswerOverview snapshot={snapshot} invest={false} supplies={false} proposals={false}/><Bills snapshot={snapshot}/>
+    </>);
+    try {
+      const overview = host.querySelector('.money-answer-needs')!;
+      const dueFirst = () => [...host.querySelectorAll('[data-needs-action]')].map(row => row.textContent).join(' ');
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(overview.textContent).toContain('Recurring mobile plan');
+        expect(overview.textContent).toContain('Current electricity bill');
+        expect(dueFirst()).toContain('Recurring mobile plan');
+        expect(dueFirst()).toContain('Current electricity bill');
+      });
+      expect(overview.textContent).not.toContain('Already paid subscription');
+      expect(dueFirst()).not.toContain('Already paid subscription');
+      expect(host.querySelector('.money-commitment-summary')?.textContent).toContain('₹449');
+      expect(host.querySelector('.money-commitment-summary')?.textContent).toContain('₹500');
+      expect(from.mock.calls).toEqual([['money_obligations'], ['money_series']]);
+      expect(billsRead.eq).toHaveBeenCalledWith('user_id', owner);
+      expect(seriesRead.eq).toHaveBeenCalledWith('user_id', owner);
+      expect(billsRead.or).toHaveBeenCalledWith('status.eq.scheduled,and(due_on.gte.2026-11-28,due_on.lte.2026-12-05)');
+      expect(seriesRead.neq).toHaveBeenCalledWith('status', 'ended');
+    } finally { await close(); }
   });
 
   it('marks a bill paid immediately in the view, restores it on Undo, and saves a confirmed change once', async () => {

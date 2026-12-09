@@ -28,8 +28,6 @@ export function moneyOverviewFigures(snapshot: MoneySnapshot) {
 export function moneyOverviewNeeds(snapshot: MoneySnapshot) {
   const today = moneyViewDate(snapshot);
   const through = addDays(today, 7);
-  const bills = snapshot.obligations.filter(row => row.status === 'scheduled' && row.kind !== 'income' && row.dueOn <= through)
-    .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   const decisions = snapshot.decisions.filter(row => row.status === 'draft' || row.status === 'evaluated')
     .filter(row => !row.outcome && row.expiresAt.slice(0, 10) >= today)
     .sort((a, b) => b.asOf.localeCompare(a.asOf));
@@ -37,5 +35,5 @@ export function moneyOverviewNeeds(snapshot: MoneySnapshot) {
     .sort((a, b) => a.checkOn.localeCompare(b.checkOn));
   const supplies = snapshot.supplies.filter(row => !row.archived &&
     (row.status === 'low' || row.status === 'out' || (row.expiresOn && row.expiresOn <= through)));
-  return { bills, decisions, wishlist, supplies };
+  return { decisions, wishlist, supplies };
 }

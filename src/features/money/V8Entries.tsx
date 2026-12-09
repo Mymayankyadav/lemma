@@ -11,12 +11,12 @@ import {useOnline} from '../../ui/v7/savedCopy';
 import {Chip, IconButton, Sheet, useSnackbar, type MenuAction} from '../../ui/v8';
 import {accountName} from './Accounts';
 import {Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, PrivateText} from './components';
-import {deleteEntryCommand, entryRange, groupLedgerDays, initialLedgerScope, ledgerEntries, ledgerWindow, monthRange, readLedgerWindow, type LedgerScope} from './entryLedgerModel';
+import {deleteEntryCommand, entryRange, groupLedgerDays, initialLedgerScope, ledgerEntries, ledgerWindow, monthRange, readLedgerWindow, type LedgerEntry, type LedgerScope} from './entryLedgerModel';
 import {entrySearchFilters} from './entrySearchAdapter';
 import {formText, MoneyDateChoices, SelectField, shiftMoneyDay} from './forms';
 import {moneyDate, moneyViewDate} from './format';
 import {OfflineEntries} from './OfflineEntries';
-import {announcePendingMoneyChange, pendingMoneyScope, stageMoneyChange, usePendingMoneyChanges} from './pendingMoneyChanges';
+import {announcePendingMoneyChange, stageMoneyChange, useAppliedEntryDeletions, usePendingMoneyChanges} from './pendingMoneyChanges';
 import {categoryName, EntryRow, grades, kindNames, LogSpend, periodLabel, SplitEditor} from './Spend';
 import './v8-entries.css';
 
@@ -92,33 +92,23 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
   const deleteBinding = deleteScope(snapshot.mode);
   const deleteKey = ['money', deleteBinding, 'entry-deletions'] as const;
   const {data: removed} = useQuery({queryKey: deleteKey, queryFn: skipToken, initialData: () => new Set<string>()});
+  const applied = useAppliedEntryDeletions();
   const pendingChanges = usePendingMoneyChanges().filter(row => row.kind === 'entry');
-  const pendingIds = new Set([...(removed ?? []), ...pendingChanges.filter(row => row.status !== 'conflict').map(row => row.commands[0].target.id)]);
+  const removedIds = new Set([...(removed ?? []), ...(applied ?? []),
+    ...pendingChanges.filter(row => row.status !== 'conflict').map(row => row.commands[0].target.id)]);
   const loadedRange = ledgerWindow(today, scope);
   const read = useQuery({
     queryKey: ['money', deleteBinding, 'entry-window', loadedRange],
     queryFn: ({signal}) => readLedgerWindow(getMoneyApi(), loadedRange, signal),
     enabled: snapshot.mode === 'live' && online && Boolean(deleteBinding),
     retry: false,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
   });
   const parsed = entrySearchFilters(query, snapshot);
   const ledger = snapshot.mode === 'live' ? read.data ?? snapshot.entries : snapshot.entries;
-  const entries = ledgerEntries(ledger, scope, parsed, snapshot.mode, pendingIds);
+  const entries = ledgerEntries(ledger, scope, parsed, snapshot.mode, removedIds);
   const {days, totals} = groupLedgerDays(entries);
   const visibleIds = new Set(entries.slice(0, visible).map(row => row.id));
   const canWrite = Boolean(deleteBinding && (online || snapshot.mode === 'demo'));
-
-  useEffect(() => {
-    const applied = (event: Event) => {
-      const result = (event as CustomEvent<{scope: string; kind: string; ids: string[]}>).detail;
-      if (result?.kind !== 'entry' || result.scope !== pendingMoneyScope()) return;
-      client.setQueryData(deleteKey, (previous: Set<string> | undefined) => new Set([...(previous ?? []), ...result.ids]));
-    };
-    window.addEventListener('lemma:money-pending-applied', applied);
-    return () => window.removeEventListener('lemma:money-pending-applied', applied);
-  }, [client, deleteBinding]);
 
   useEffect(() => {
     if (searchOpen) {
@@ -179,8 +169,8 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
     });
   }
 
-  function entryActions(row: Entry): MenuAction[] {
-    if (row.status !== 'posted' || row.kind === 'reversal') return [];
+  function entryActions(row: LedgerEntry): MenuAction[] {
+    if (row.status !== 'posted' || row.kind === 'reversal' || row.restoresEntryId) return [];
     const edit = (kind: 'edit' | 'split') => {setSwipeId(null); setEditor({kind, row});};
     const changes = row.kind === 'transfer' ? [] : [
       {label: 'Edit', icon: <Pencil size={16}/>, onClick: () => edit('edit')},
@@ -232,7 +222,7 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
           {rows.map(row => {
             const actions = entryActions(row);
             return <SwipeEntry key={row.id} actions={actions} revealed={swipeId === row.id} reveal={() => setSwipeId(row.id)} close={() => setSwipeId(null)}>
-              <EntryRow row={row} snapshot={snapshot} dense={{actions, open: () => void navigate(`/money/spend/e/${row.id}`)}}/>
+              <EntryRow row={row} snapshot={snapshot} dense={{actions, restored: !!row.restoresEntryId, open: () => void navigate(`/money/spend/e/${row.id}`)}}/>
             </SwipeEntry>;
           })}
         </section>;

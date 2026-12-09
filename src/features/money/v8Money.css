@@ -11,7 +11,7 @@
   .v8-money-page .v8-app-bar {
     position: sticky;
     top: 0;
-    z-index: 6;
+    z-index: calc(var(--v7-z-sticky) + 2);
     background: var(--v8-page);
   }
   .v8-money-page .v7-card {
@@ -51,31 +51,25 @@
   .v8-money-page .money-task-action {
     position: sticky;
     bottom: var(--dock-safe-area, 96px);
-    z-index: 4;
+    z-index: var(--v7-z-sticky);
     background: var(--v8-page);
     padding-block: 12px;
   }
-  .v8-money-page .money-form > button[type='submit'] {
+  .v8-money-page .money-form > button[type='submit']:not(.v8-sheet *) {
     position: sticky;
     bottom: var(--dock-safe-area, 96px);
-    z-index: 3;
+    z-index: calc(var(--v7-z-sticky) - 1);
     box-shadow: 0 0 0 8px var(--v8-card);
   }
   .v8-money-segments {
     position: sticky;
     top: 56px;
-    z-index: 5;
-    background: var(--v8-page);
-    padding-block: 4px;
-    transition: transform 160ms ease, opacity 160ms ease;
-  }
-  .v8-money-segments .v8-segmented {
-    width: 100%;
+    z-index: calc(var(--v7-z-sticky) + 1);
+    flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
-    background: var(--v8-card);
+    transition: transform 160ms ease, opacity 160ms ease;
   }
-  .v8-money-segments .v8-segment { flex: 1 0 auto; }
   .v8-money-segments[data-collapsed] {
     transform: translateY(-110%);
     opacity: 0;
@@ -90,6 +84,12 @@
     .v8-money-segments { transition: none; }
   }
 }
+html[data-v8] .v8-money-segments {
+  --v8-tab-edge-face: var(--v8-card);
+  background: var(--v8-card);
+}
+html[data-v8] .v8-money-segments[data-v8-scroll-tabs] > .v8-segment { flex: 1 0 auto; }
+.v8-money-segments .v8-segment > span { min-inline-size: 0; }
 .money-pending-changes {
   padding: 12px;
   margin-block: 8px;

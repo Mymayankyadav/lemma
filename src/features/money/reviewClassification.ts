@@ -33,17 +33,40 @@ export async function readCompleteReviewClassification(entry: Entry) {
   return row;
 }
 
+export function keepsClassificationDetails(recorded: readonly Record<string, unknown>[], proposed: readonly Record<string, unknown>[] = [{}]) {
+  // A category-only command replaces the classification with one unannotated split.
+  return recorded.length > 0 && proposed.length >= recorded.length && recorded.every(({ noteText, tags }, index) => {
+    const replacement = proposed[index];
+    return (!noteText || replacement.noteText === noteText) && (tags == null || Array.isArray(tags) && tags.every(tag =>
+      Array.isArray(replacement.tags) && replacement.tags.includes(tag)));
+  });
+}
+
+export async function readReplacementEntryNote(entry: Entry): Promise<string> {
+  const session = await getMoneyOwnerSession();
+  const { data, error } = await session.client.from('money_entries').select('description_text')
+    .eq('user_id', session.owner).eq('id', entry.id).eq('version', entry.version).single();
+  session.assertCurrent();
+  if (error || !data) throw new Error('Could not load the original entry note. Refresh before editing it.');
+  return data.description_text ?? '';
+}
+
 // The ledger RPC supports this resource and checks its own version. The app's
 // existing MoneyCommand union only lists resources used by its other callers.
 const classificationResource = 'money_classifications' as MoneyCommand['resource'];
 
-export function makeClassificationCommand(row: Classification, splits: Record<string, unknown>[], version = row.version) {
+export function makeClassificationCommand(row: Pick<Classification, 'id' | 'version'>, splits: Record<string, unknown>[], version = row.version) {
   return makeMoneyCommand(classificationResource, 'classify', { splits }, row.id, version);
 }
 
 export function undoClassificationCommand(row: Classification, receipt: MoneyReceipt) {
   const version = receipt.changed.find(change => change.resource === classificationResource && change.id === row.id)?.version;
   return version ? makeClassificationCommand(row, row.splits, version) : null;
+}
+
+export function restoreClassificationCommand(id: string, receipt: MoneyReceipt) {
+  const version = receipt.changed.find(change => change.resource === classificationResource && change.id === id)?.version;
+  return version && receipt.actionNo ? makeMoneyCommand(classificationResource, 'restore', { actionNo: receipt.actionNo }, id, version) : null;
 }
 
 export function editedSplitClassification(row: Classification, entry: Entry, edits: {id: number; categoryId: string; amountMinor: number}[]) {

@@ -1,5 +1,5 @@
 import {expect, test, type Page} from '@playwright/test';
-import type {MoneyCommand} from '../../src/data/money/contract';
+import type {MoneyCommand, Obligation} from '../../src/data/money/contract';
 import {MONEY_PERSONA_AS_OF, moneyId} from '../../src/data/money/persona';
 import {moneyScreenFixture} from '../fixtures/os-f6-money';
 import {setBetaTesting} from './helpers/beta';
@@ -50,6 +50,234 @@ async function deviceRecords(page: Page) {
       hasKey: value.key instanceof CryptoKey})), entries: entries.map(value => ({id: value.id, status: value.status}))};
   });
 }
+
+test('Entries searches and preserves the original ledger note alongside a split note', async ({page}) => {
+  const {owner, payload, snapshot, writes} = await start(page);
+  const entry = snapshot.entries.find(row => row.id === moneyId(23))!;
+  entry.merchantText = 'Rent transfer';
+  entry.noteText = 'Apartment';
+  entry.classificationId = moneyId(1899);
+  entry.classificationVersion = 1;
+  const splits = [{categoryId: entry.categoryId, amountBaseMinor: -entry.amountMinor, noteText: 'Apartment', tags: ['rent']}];
+  payload.money_entries = [{id: entry.id, description_text: 'January deposit'}];
+  payload.money_classifications = [{id: entry.classificationId, version: entry.classificationVersion, splits}];
+  const ledgerReads: string[] = [];
+  page.on('request', request => {
+    if (/\/rest\/v1\/(?:rpc\/money_entries_page|money_entries)(?:\?|$)/.test(request.url())) {
+      ledgerReads.push(request.url() + (request.postData() ?? ''));
+    }
+  });
+  const descriptionRead = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/rest/v1/money_entries'));
+  await page.goto(`${live}#/money/spend`);
+  const response = new URL((await descriptionRead).url());
+  expect(response.searchParams.get('user_id')).toBe(`eq.${owner}`);
+  expect(response.searchParams.get('id')).toContain(entry.id);
+  const field = page.getByRole('searchbox', {name: 'Search entries'});
+  const rent = page.getByRole('button', {name: /^Rent transfer/});
+  const readsBeforeTyping = ledgerReads.length;
+  await field.fill('deposit');
+  await expect(rent).toBeVisible();
+  await expect(rent).not.toContainText('January deposit');
+  await field.fill('Apartment');
+  await expect(rent).toBeVisible();
+  await field.fill('unmatched private search');
+  await expect(rent).toHaveCount(0);
+  expect(ledgerReads).toHaveLength(readsBeforeTyping);
+  expect(ledgerReads.join(' ')).not.toMatch(/deposit|apartment|unmatched/i);
+  expect(page.url()).not.toMatch(/deposit|apartment|unmatched/i);
+
+  await field.fill('deposit');
+  await page.locator('.money-dense-entry').filter({has: rent}).getByRole('button', {name: 'Entry actions'}).click();
+  await page.getByRole('menuitem', {name: 'Edit', exact: true}).click();
+  const editor = page.getByRole('dialog', {name: 'Edit entry', exact: true});
+  await editor.getByLabel('Merchant or item').fill('Rent payment');
+  const note = editor.getByLabel('Note', {exact: true});
+  await expect(note).toHaveValue('Apartment');
+  await note.fill('Apartment 4B');
+  await editor.getByLabel('Reason for replacement').fill('Correct merchant name');
+  await editor.getByRole('button', {name: 'Replace', exact: true}).click();
+  await expect.poll(() => writes[0]).toMatchObject({operation: 'replace', target: {id: entry.id},
+    patch: {merchantText: 'Rent payment', noteText: 'January deposit', splits: [{...splits[0], noteText: 'Apartment 4B'}]}});
+});
+
+test('Entries refreshes a stale ledger window when returning to Money', async ({page}) => {
+  const {payload, snapshot} = await start(page);
+  const original = snapshot.entries.find(row => row.id === moneyId(24))!;
+  const first = {...original, id: moneyId(2252), merchantText: 'First ledger read'};
+  payload['rpc/money_entries_page'] = {items: [first], total: 1,
+    totals: {debitMinor: -first.amountMinor, creditMinor: 0}, nextCursor: null};
+  const main = page.locator('main.money-page[data-view="spend"]');
+  await page.goto(`${live}#/money/spend`);
+  await expect(main.getByText('First ledger read', {exact: true})).toBeVisible();
+
+  await page.evaluate(() => { window.location.hash = '#/'; });
+  await expect(main).toHaveCount(0);
+  await page.clock.fastForward(35_000);
+
+  const entry = {...original, id: moneyId(2253), merchantText: 'Second device chai'};
+  snapshot.watermark = 'changed-in-another-session';
+  payload['rpc/money_entries_page'] = {items: [entry, first], total: 2,
+    totals: {debitMinor: -(entry.amountMinor + first.amountMinor), creditMinor: 0}, nextCursor: null};
+  await page.evaluate(() => { window.location.hash = '#/money/spend'; });
+  await expect(main.getByText('Second device chai', {exact: true})).toBeVisible();
+});
+
+test('Bills and Overview look past paid history and page through current commitments', async ({page}) => {
+  const {owner, payload, snapshot} = await start(page);
+  const historical: Obligation = { id: moneyId(1900), version: 2, label: 'Older bill', dueOn: '2026-10-01',
+    amountMinor: 50_000, accountId: null, kind: 'bill', status: 'paid', autopay: false, seriesId: null, grade: 'reported' };
+  const paidSeries = moneyId(1901);
+  snapshot.series = [];
+  payload.money_series = [{id: paidSeries, version: 1, label: 'Paid mobile plan', kind: 'expense', amount_minor: 25_000,
+    cadence: 'monthly', next_on: '2026-11-29', status: 'active', account_id: null}];
+  snapshot.obligations = Array.from({length: 50}, (_, index) => ({...historical, id: moneyId(1910 + index)}));
+  const commitments: Obligation[] = [
+    ...Array.from({length: 200}, (_, index) => ({...historical, id: moneyId(2000 + index), dueOn: '2026-11-29',
+      seriesId: index === 0 ? paidSeries : null})),
+    {...historical, id: moneyId(2200), version: 1, label: 'Water bill', dueOn: '2026-11-30', amountMinor: 15_000, status: 'scheduled'},
+    {...historical, id: moneyId(2201), version: 1, label: 'Consulting income', dueOn: '2026-12-02', amountMinor: 90_000, status: 'scheduled', kind: 'income'},
+  ];
+  const cursors: string[] = [];
+  await page.route(url => url.pathname.endsWith('/rest/v1/money_obligations'), route => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('user_id')).toBe(`eq.${owner}`);
+    expect(query.get('or')).toBe('(status.eq.scheduled,and(due_on.gte.2026-11-28,due_on.lte.2026-12-05))');
+    expect(query.get('order')).toBe('id.asc');
+    const after = query.get('id')?.slice(3) ?? '';
+    cursors.push(after);
+    return route.fulfill({json: commitments.filter(row => row.id > after).slice(0, Number(query.get('limit'))).map(row => ({
+      id: row.id, version: row.version, label: row.label, due_on: row.dueOn, amount_minor: row.amountMinor,
+      account_id: row.accountId, kind: row.kind, status: row.status, autopay: row.autopay, series_id: row.seriesId, grade: row.grade,
+    }))});
+  });
+  await page.goto(`${live}#/money/bills`);
+  await expect(page.getByRole('button', {name: /Water bill.*Due in 2 days/})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Mark paid', exact: true})).toBeEnabled();
+  await expect(page.getByLabel('Next seven days', {exact: true})).toContainText('₹150');
+  await expect(page.getByLabel('Next seven days', {exact: true})).toContainText('₹900');
+  await expect(page.getByRole('button', {name: /^Paid mobile plan/})).toBeVisible();
+  await page.getByRole('link', {name: 'Cash forecast', exact: true}).click();
+  const needs = page.getByRole('region', {name: 'Needs you', exact: true});
+  await expect(needs.getByRole('button', {name: /Water bill/})).toBeVisible();
+  await expect(needs.getByRole('button', {name: /Paid mobile plan/})).toHaveCount(0);
+  expect(cursors).toEqual(['', moneyId(2199)]);
+});
+
+test('Bills refreshes a payment that was saved after leaving Money', ({page}) => expectDeferredBillRefresh(page, false));
+
+test('Bills refreshes a payment when returning after midnight', ({page}) => expectDeferredBillRefresh(page, true));
+
+async function expectDeferredBillRefresh(page: Page, afterMidnight: boolean) {
+  const {owner, payload, snapshot, writes} = await start(page);
+  if (afterMidnight) await page.clock.setSystemTime(new Date('2026-11-28T23:59:40+05:30'));
+  const bill: Obligation = {id: moneyId(2250), version: 1, label: 'Water bill', dueOn: '2026-11-29',
+    amountMinor: 15_000, accountId: null, kind: 'bill', status: 'scheduled', autopay: false, seriesId: null, grade: 'reported'};
+  snapshot.obligations = [bill];
+  snapshot.series = [];
+  payload.money_series = [];
+  let billReads = 0;
+  let releaseRefresh!: () => void;
+  const refresh = new Promise<void>(resolve => { releaseRefresh = resolve; });
+  await page.route(url => url.pathname.endsWith('/rest/v1/money_obligations'), async route => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get('user_id')).toBe(`eq.${owner}`);
+    billReads++;
+    if (billReads > 1) {
+      if (afterMidnight) expect(params.get('or')).toContain('due_on.gte.2026-11-29');
+      await refresh;
+    }
+    return route.fulfill({json: [{id: bill.id, version: bill.version, label: bill.label, due_on: bill.dueOn,
+      amount_minor: bill.amountMinor, account_id: bill.accountId, kind: bill.kind, status: bill.status,
+      autopay: bill.autopay, series_id: bill.seriesId, grade: bill.grade}]});
+  });
+  await page.route(url => url.pathname.endsWith('/rest/v1/rpc/money_snapshot'), async route => {
+    if (bill.status === 'paid') await refresh;
+    return route.fulfill({json: snapshot});
+  });
+  await page.route(url => url.pathname.endsWith('/rest/v1/rpc/money_command'), route => {
+    const command: MoneyCommand = route.request().postDataJSON().p;
+    writes.push(command);
+    bill.status = 'paid';
+    bill.version = 2;
+    return route.fulfill({json: {operationId: command.operationId, status: 'applied',
+      changed: [{resource: 'money_obligations', id: bill.id, version: bill.version}], actionNo: 1, conflict: null}});
+  });
+
+  await page.goto(`${live}#/money/bills`);
+  const markPaid = page.getByRole('button', {name: 'Mark paid', exact: true});
+  const weeklyOut = page.getByRole('region', {name: 'Next seven days'}).locator('dd').last();
+  await expect(markPaid).toBeEnabled();
+  await expect(weeklyOut).toHaveText('−₹150');
+  await expect.poll(() => billReads).toBe(1);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await markPaid.click();
+  await expect(page.getByRole('region', {name: 'Pending Money changes'})).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/'; });
+  await expect(page.getByRole('heading', {name: 'Bills & income'})).toHaveCount(0);
+
+  await page.clock.runFor(5001);
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({resource: 'money_obligations', operation: 'mark_paid', expectedVersion: 1, target: {id: bill.id}});
+  await expect.poll(async () => (await deviceRecords(page)).keys.filter(key => key.encrypted).length).toBe(0);
+  expect(billReads).toBe(1);
+
+  if (afterMidnight) await page.clock.setSystemTime(new Date('2026-11-29T00:00:03+05:30'));
+  await page.evaluate(() => { location.hash = '#/money/bills'; });
+  try {
+    await expect.poll(() => billReads).toBe(2);
+    await expect(page.getByRole('heading', {name: 'Bills & income'})).toBeVisible();
+    await expect(markPaid).toHaveCount(0);
+  } finally { releaseRefresh(); }
+  await page.clock.resume();
+  await expect(page.getByRole('button', {name: /Water bill.*Paid/})).toBeVisible();
+  await expect(markPaid).toHaveCount(0);
+  await expect(weeklyOut).toHaveText('₹0');
+  expect(billReads).toBe(2);
+  expect(writes).toHaveLength(1);
+}
+
+test('a live deletion stays hidden after its Undo window expires outside Money', async ({page}) => {
+  const {snapshot, writes} = await start(page);
+  const entry = snapshot.entries.find(row => row.id === moneyId(24))!;
+  await page.goto(`${live}#/money/spend`);
+  const row = page.locator('.money-dense-entry').filter({hasText: 'Chai'});
+  await expect(row).toBeVisible();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await row.getByRole('button', {name: 'Entry actions'}).click();
+  await page.getByRole('menuitem', {name: 'Delete', exact: true}).click();
+  await expect(page.getByRole('region', {name: 'Pending Money changes'})).toContainText('Entry deletion saved');
+  await page.evaluate(() => { location.hash = '#/'; });
+  await expect(page.getByRole('searchbox', {name: 'Search entries'})).toHaveCount(0);
+
+  await page.clock.runFor(5001);
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({resource: 'money_entries', operation: 'reverse', target: {id: entry.id}});
+  await expect.poll(async () => (await deviceRecords(page)).keys.filter(key => key.encrypted).length).toBe(0);
+  entry.status = 'reversed';
+
+  await page.evaluate(() => { location.hash = '#/money/spend'; });
+  await expect(page.getByRole('button', {name: /^Groceries/})).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
+test('Entries counts a restored live debit whose original is outside the ledger window', async ({page}) => {
+  const {payload, snapshot} = await start(page);
+  const original = {...snapshot.entries.find(row => row.id === moneyId(24))!, valueOn: '2025-01-15',
+    status: 'reversed' as const, merchantText: 'Old cash spend'};
+  const first = {...original, id: moneyId(2250), kind: 'reversal' as const, reversesEntryId: original.id,
+    valueOn: '2026-11-28', merchantText: '', amountMinor: 12_000};
+  const restored = {...first, id: moneyId(2251), status: 'posted' as const, reversesEntryId: first.id, amountMinor: -12_000};
+  snapshot.entries = [first, restored];
+  payload['rpc/money_entries_page'] = {items: snapshot.entries, nextCursor: null};
+  payload['rpc/money_entry_read'] = {entry: original};
+  const linkedEntry = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/rest/v1/rpc/money_entry_read'));
+  await page.goto(`${live}#/money/spend`);
+  expect((await linkedEntry).postDataJSON()).toEqual({p_id: original.id});
+  const row = page.locator('.money-dense-entry').filter({hasText: 'Old cash spend'});
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Restored');
+  await expect(page.getByRole('region', {name: 'Spending summary'})).toContainText('₹120 spent');
+});
 
 test('permanent account deletion removes the conflicted live journal and its keys while retaining another owner', async ({page}) => {
   const {owner, writes} = await start(page, true);

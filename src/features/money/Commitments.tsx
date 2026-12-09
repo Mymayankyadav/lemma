@@ -262,7 +262,7 @@ function BillsView({ snapshot, staged }: { snapshot: MoneySnapshot; staged?: Ret
     if (result) setSelectedSeries(null);
   }
   return <div className="money-stack">
-    {staged ? <BillsOverview snapshot={snapshot} series={series} actions={staged} edit={openBill} openSeries={openSeries} create={() => openBill('new')}
+    {staged ? <BillsOverview actions={staged} edit={openBill} openSeries={openSeries} create={() => openBill('new')}
       toggleDisabled={action.busy} toggleAutopay={(row, value) => {void updateMoneyToggle(action, 'money_obligations', row, 'autopay', value,
         value ? 'Automatic payment recorded' : 'Manual payment recorded');}}/> : <>
       <div className="money-between"><ShowAmounts/><Button onClick={() => openBill('new')}><Plus size={18} aria-hidden="true"/> Add commitment</Button></div>

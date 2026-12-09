@@ -5,20 +5,19 @@ import { authGeneration, authOwner } from '../../data/authBoundary';
 import { readDeviceSession } from '../../data/deviceSession';
 import { getDemoProfile, getMode } from '../../data/mode';
 import { getMoneyApi } from '../../data/money';
-import type { Entry, MoneyCommand, MoneySnapshot } from '../../data/money/contract';
-import { useRefreshMoney } from '../../data/money/queries';
+import type { Entry, MoneySnapshot } from '../../data/money/contract';
 import { isFlagOn } from '../../flags';
 import { Checkbox, ListRow, Sheet, useSnackbar } from '../../ui/v8';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { formText } from './forms';
 import { hiddenAmount, maskMoney, moneyDate, parseRupees } from './format';
-import { makeReviewChange, mergeReviewQueue, proposalEntryNos, reviewImpact, reviewImpactNote, reviewKey, reviewMinor, reviewObject, reviewText,
-  reviewUndoMs, reviewVersionKey, runReviewChange, suggestionPatch, type ReviewPatch, type ReviewQueueItem } from './reviewQueueModel';
+import { canApproveProposal, isCurrentReviewSuggestion, makeReviewChange, mergeReviewQueue, proposalEntryNos, reviewImpact, reviewImpactNote, reviewKey, reviewMinor, reviewObject, reviewText,
+  reviewVersionKey, suggestionPatch, type ReviewPatch, type ReviewQueueItem } from './reviewQueueModel';
 import './reviewQueue.css';
-import { readReviewClassification } from './reviewClassification';
-import { announcePendingMoneyChange, stageMoneyChange, usePendingMoneyChanges } from './pendingMoneyChanges';
-import { proposalEditorSeed } from './proposalEditor';
+import { keepsClassificationDetails, readCompleteReviewClassification, readReviewClassification } from './reviewClassification';
+import { announcePendingMoneyChange, completedMoneyReviewRefs, moneyUndoMs, stageMoneyChange, usePendingMoneyChanges } from './pendingMoneyChanges';
+import { canApproveOriginalCategorisation, proposalEditorSeed } from './proposalEditor';
 import { ProposalFields, readProposalValues } from './ProposalFields';
 import { CategorisationProposalEditor } from './CategorisationProposalEditor';
 
@@ -58,6 +57,18 @@ function rememberReview(scope: string, key: string) {
 }
 
 export function useMoneyReviewQueue(snapshot: MoneySnapshot, enabled = true) {
+  const [expiryRevision, setExpiryRevision] = useState(0);
+  const now = Date.now();
+  const nextExpiry = enabled ? snapshot.proposals.reduce((earliest, proposal) => canApproveProposal(proposal, snapshot, now)
+    ? Math.min(earliest, Date.parse(proposal.expiresAt)) : earliest, Infinity) : Infinity;
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    // A proposal can last 30 days, longer than a browser timer can wait.
+    const delay = Math.min(2_147_483_647, Math.max(0, nextExpiry - Date.now()));
+    const timer = setTimeout(() => setExpiryRevision(revision => revision + 1), delay);
+    return () => clearTimeout(timer);
+  }, [nextExpiry, expiryRevision]);
+
   const suggestions = useQuery({
     queryKey: ['money', snapshot.mode === 'live' ? authOwner() : 'demo', 'review-deck'],
     queryFn: () => getMoneyApi().reviewQueue?.() ?? Promise.resolve([]), retry: false,
@@ -69,8 +80,11 @@ export function useMoneyReviewQueue(snapshot: MoneySnapshot, enabled = true) {
   const durable = usePendingMoneyChanges().filter(row => row.kind === 'review' && row.status !== 'conflict');
   const durableKeys = new Set(durable.flatMap(row => row.refs));
   const remembered = enabled ? readLocalReviews(scope) : null;
-  const items = enabled ? mergeReviewQueue(snapshot, suggestions.data ?? [], isFlagOn('moneyInvest')).filter(item =>
-    !pendingKeys?.has(reviewVersionKey(item)) && !durableKeys.has(reviewVersionKey(item)) && !remembered?.has(reviewVersionKey(item))) : [];
+  const completed = completedMoneyReviewRefs();
+  const items = enabled ? mergeReviewQueue(snapshot, suggestions.data ?? [], isFlagOn('moneyInvest'), now).filter(item => {
+    const key = reviewVersionKey(item);
+    return !pendingKeys?.has(key) && !durableKeys.has(key) && !remembered?.has(key) && !completed?.has(key);
+  }) : [];
   return { items, busy: !!pendingKeys || durable.length > 0, pending: enabled && snapshot.mode === 'live' && suggestions.isPending,
     error: suggestions.isError, retry: () => { void suggestions.refetch(); } };
 }
@@ -79,6 +93,7 @@ const suggestionTitles = {
   match_uncertain: 'Match payment evidence', category_uncertain: 'Confirm a category', duplicate_suspect: 'Possible duplicate charge',
   series_confirm: 'Confirm a recurring entry', reconcile_difference: 'Review reconciliation',
 };
+const entryIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const investmentTitles = {
   rebalance: 'Rebalance plan', harvest_gain: 'Gain harvesting plan', harvest_loss: 'Loss harvesting plan', deploy: 'New-money allocation',
 };
@@ -104,9 +119,9 @@ function describeReview(item: ReviewQueueItem, snapshot: MoneySnapshot) {
 
 function canApprove(item: ReviewQueueItem, snapshot: MoneySnapshot) {
   switch (item.type) {
-    case 'proposal': return item.row.snapshotHash === snapshot.watermark && Date.parse(item.row.expiresAt) > Date.now();
+    case 'proposal': return canApproveProposal(item.row, snapshot);
     case 'investment': return item.row.watermark === snapshot.watermark;
-    case 'suggestion': return (!item.row.watermark || item.row.watermark === snapshot.watermark) && !!suggestionPatch(item.row, snapshot);
+    case 'suggestion': return isCurrentReviewSuggestion(item.row, snapshot) && !!suggestionPatch(item.row, snapshot);
     case 'entry': return item.row.status === 'posted';
     case 'wishlist': return true;
   }
@@ -142,10 +157,11 @@ export function ReviewDetails({ item, snapshot }: { item: ReviewQueueItem; snaps
     case 'wishlist': return <p>Keep this item on your list or remove it.</p>;
     case 'suggestion': {
       const { row } = item;
-      const target = reviewText(row.meta.entryId) || reviewText(row.meta.targetEntryId) || row.refId;
+      const target = row.kind === 'category_uncertain' ? row.refId : reviewText(row.meta.entryId) || reviewText(row.meta.targetEntryId) || row.refId;
       const targets = row.kind === 'duplicate_suspect' && Array.isArray(row.meta.entryIds)
-        ? [...new Set(row.meta.entryIds.filter((id): id is string => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)))].slice(0, 5) :
-          snapshot.entries.some(entry => entry.id === target) || row.kind === 'match_uncertain' && target !== row.refId ? [target] : [];
+        ? [...new Set(row.meta.entryIds.filter((id): id is string => typeof id === 'string' && entryIdPattern.test(id)))].slice(0, 5) :
+          snapshot.entries.some(entry => entry.id === target) || row.kind === 'category_uncertain' && entryIdPattern.test(target) ||
+          row.kind === 'match_uncertain' && target !== row.refId ? [target] : [];
       const source = snapshot.evidence.find(candidate => candidate.id === row.refId);
       const category = snapshot.categories.find(candidate => candidate.id === (reviewText(row.meta.categoryId) || reviewText(row.meta.suggestedCategoryId)));
       const series = reviewObject(row.meta.series ?? row.meta);
@@ -197,9 +213,10 @@ function ReviewEditor({ item, snapshot, busy, close, decide }: { item: ReviewQue
   const current = item.type === 'entry' ? item.row : snapshot.entries.find(row => row.id === insight?.refId);
   const editableEntry = item.type === 'entry' && item.row.status === 'posted';
   const editableSuggestion = insight && ['category_uncertain', 'series_confirm', 'reconcile_difference'].includes(insight.kind);
-  const stale = item.type === 'proposal' ? !canApprove(item, snapshot) : !!(insight?.watermark && insight.watermark !== snapshot.watermark);
+  const stale = item.type === 'proposal' ? !canApprove(item, snapshot) : insight !== null && !isCurrentReviewSuggestion(insight, snapshot);
   const editable = editableEntry || editableSuggestion || proposed.length > 0 || !!proposal;
-  const returnPath = item.type === 'wishlist' ? '/money/wishlist' : item.type === 'investment' ? `/money/invest/plans/${item.row.id}` : current ? `/money/spend/e/${current.id}` : null;
+  const entryId = insight?.kind === 'category_uncertain' && entryIdPattern.test(insight.refId) ? insight.refId : current?.id;
+  const returnPath = item.type === 'wishlist' ? '/money/wishlist' : item.type === 'investment' ? `/money/invest/plans/${item.row.id}` : entryId ? `/money/spend/e/${entryId}` : null;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -234,7 +251,10 @@ function ReviewEditor({ item, snapshot, busy, close, decide }: { item: ReviewQue
     {!hidden && <form ref={form} className="money-review-editor" onSubmit={submit}>
       {proposal && <ProposalFields values={proposalValues} template={proposal.values} snapshot={snapshot} onChange={setProposalValues}/>}
       {editableEntry && <CategoryField row={item.row} snapshot={snapshot}/>}
-      {insight?.kind === 'category_uncertain' && <CategoryField snapshot={snapshot} row={current} selected={categoryId || undefined}/>}
+      {insight?.kind === 'category_uncertain' && <>
+        <CategoryField snapshot={snapshot} row={current} selected={categoryId || undefined}/>
+        {returnPath && <MoneyLink to={returnPath}>Open ledger entry</MoneyLink>}
+      </>}
       {insight?.kind === 'series_confirm' && <label>Recurrence<select name="cadence" defaultValue={selectedCadence || ''} required>
         <option value="">Choose recurrence</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option>
       </select></label>}
@@ -271,10 +291,9 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
   const queue = useMoneyReviewQueue(snapshot);
   const { hidden } = useMoneyPrivacy();
   const online = useOnline();
-  const refresh = useRefreshMoney();
   const { show } = useSnackbar();
   const [selected, setSelected] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
   const initial = useRef(false);
   const preparing = useRef(false);
   const active = queue.items.find(item => reviewKey(item) === selected);
@@ -286,7 +305,7 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
     if (item) { initial.current = true; setSelected(reviewKey(item)); }
   }, [initialId, queue.items]);
 
-  function close() { setSelected(null); setEditing(false); }
+  function close() { setSelected(null); setEditing(null); }
 
   async function decide(item: ReviewQueueItem, decision: 'approve' | 'reject', edits?: ReviewPatch) {
     if ((decision === 'approve' && hidden) || (!online && snapshot.mode === 'live')) return;
@@ -295,36 +314,55 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
     const categorisationEdit = snapshot.mode === 'live' && item.type === 'proposal' && item.row.kind === 'categorise' && !!edits?.proposalPatch;
     const proposalSourceHash = categorisationEdit && typeof edits?.categorisationSourceHash === 'string' ? edits.categorisationSourceHash : undefined;
     if (categorisationEdit && (!proposalSourceHash || proposalSourceHash !== snapshot.watermark)) return;
-    if (decision === 'approve' && snapshot.mode === 'live' && item.type === 'entry' && item.row.status === 'posted' &&
-      item.row.classificationId && edits?.categoryId) {
-      const generation = authGeneration();
+    const generation = authGeneration();
+    const current = () => generation === authGeneration() && scope === reviewScope();
+    const liveApproval = decision === 'approve' && snapshot.mode === 'live';
+    const originalCategorisation = liveApproval && item.type === 'proposal' && item.row.kind === 'categorise' && !categorisationEdit;
+    const categorySuggestion = liveApproval && item.type === 'suggestion' && item.row.kind === 'category_uncertain';
+    const postedCategoryEdit = liveApproval && item.type === 'entry' && item.row.status === 'posted' && item.row.classificationId && edits?.categoryId;
+    if (originalCategorisation || categorySuggestion || postedCategoryEdit) {
       preparing.current = true;
       try {
-        edits = { ...edits, completeSplits: await readReviewClassification(item.row, reviewText(edits.categoryId)) };
-        if (generation !== authGeneration() || scope !== reviewScope()) return;
+        if (originalCategorisation) {
+          const keepsDetails = await canApproveOriginalCategorisation(item.row, snapshot);
+          if (!current()) return;
+          if (!keepsDetails) { setEditing(reviewVersionKey(item)); return; }
+        } else if (categorySuggestion) {
+          const entry = item.row.watermark && isCurrentReviewSuggestion(item.row, snapshot)
+            ? snapshot.entries.find(row => row.id === item.row.refId) ?? await getMoneyApi().getEntry(item.row.refId) : null;
+          if (!current()) return;
+          const recorded = entry?.id === item.row.refId && entry.status === 'posted' ? await readCompleteReviewClassification(entry) : null;
+          if (!current()) return;
+          if (!recorded || !keepsClassificationDetails(recorded.splits)) {
+            show({ message: 'Open the ledger entry to keep its splits, notes and tags when changing its category.' });
+            return;
+          }
+        } else if (postedCategoryEdit) {
+          edits = { ...edits, completeSplits: await readReviewClassification(item.row, reviewText(edits?.categoryId)) };
+          if (!current()) return;
+        }
       } catch {
-        if (generation === authGeneration()) show({ message: 'Could not load the full entry. Refresh before reviewing it.' });
+        if (current()) show({ message: 'Could not verify the full entry details. Refresh before reviewing.' });
         return;
       } finally { preparing.current = false; }
     }
     const change = makeReviewChange(item, snapshot, decision, edits);
     if (!change) {
-      if (decision === 'approve' && item.type === 'entry' && !edits) setEditing(true);
+      if (decision === 'approve' && item.type === 'entry' && !edits) setEditing(reviewVersionKey(item));
       return;
     }
-    const generation = authGeneration();
-    const current = () => generation === authGeneration() && scope === reviewScope();
     const key = reviewVersionKey(item);
     const backingEntry = decision === 'reject' && item.type === 'suggestion' && item.row.kind === 'category_uncertain'
+      && isCurrentReviewSuggestion(item.row, snapshot)
       ? snapshot.entries.find(row => row.id === item.row.refId) : undefined;
-    const backingKey = backingEntry ? reviewVersionKey({ type: 'entry', row: backingEntry }) : null;
-    const rememberedKeys = [change.remember && key, backingKey].filter((value): value is string => !!value);
-    pendingReviews.set(scope, new Set([key, ...rememberedKeys]));
+    const refs = [key];
+    if (backingEntry) refs.push(reviewVersionKey({ type: 'entry', row: backingEntry }));
+    pendingReviews.set(scope, new Set(refs));
     publishQueueChange();
     close();
-    if (change.command && !change.inverse) {
+    if (change.command) {
       try {
-        const staged = await stageMoneyChange({ commands: [change.command, ...change.followUp ?? []], kind: 'review', refs: [key, ...rememberedKeys], proposalSourceHash,
+        const staged = await stageMoneyChange({ commands: [change.command, ...change.followUp ?? []], kind: 'review', refs, proposalSourceHash,
           message: 'Review decision saved on this device.' });
         pendingReviews.delete(scope);
         publishQueueChange();
@@ -337,35 +375,20 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
       }
       return;
     }
-    async function command(value: MoneyCommand) {
-      if (!current()) throw new Error('Money account changed');
-      const receipt = await getMoneyApi().command(value);
-      if (!current()) throw new Error('Money account changed');
-      await refresh().catch(() => undefined);
-      if (receipt.status !== 'applied' && receipt.status !== 'replayed') throw new Error('Review changed');
-      return receipt;
-    }
-    let dismiss: (() => boolean) | undefined;
-    const restore = runReviewChange({
-      apply: () => change.command ? command(change.command) : null,
-      revert: change.command && change.inverse ? async receipt => { if (receipt) await command(change.inverse!(receipt)); } : undefined,
-      expired: () => { dismiss?.(); },
-      finished: undone => {
+    const deadline = Date.now() + moneyUndoMs;
+    const timer = setTimeout(() => {
+      if (current()) rememberReview(scope, key);
+      pendingReviews.delete(scope);
+      publishQueueChange();
+      dismiss();
+    }, moneyUndoMs);
+    const dismiss = show({ message: item.type === 'entry' && item.row.status === 'posted' ? 'Review dismissed' : 'Set aside for this visit', durationMs: moneyUndoMs,
+      action: { label: 'Undo', onClick: () => {
+        if (!current() || Date.now() >= deadline) return;
+        clearTimeout(timer);
         pendingReviews.delete(scope);
-        if (!undone && current()) for (const remembered of rememberedKeys) rememberReview(scope, remembered);
         publishQueueChange();
-        dismiss?.();
-      },
-      failed: undone => {
-        pendingReviews.delete(scope);
-        if (undone && current()) for (const remembered of rememberedKeys) rememberReview(scope, remembered);
-        publishQueueChange();
-        dismiss?.();
-        if (current()) show({ message: undone ? 'Could not undo this review' : 'Could not save this review. Try again.' });
-      },
-    });
-    dismiss = show({ message: !change.command ? item.type === 'entry' && item.row.status === 'posted' ? 'Review dismissed' : 'Set aside for this visit' : decision === 'approve' ? 'Review approved' : 'Review rejected', durationMs: reviewUndoMs,
-      action: { label: 'Undo', onClick: () => { if (current()) restore(); } } });
+      } } });
   }
 
   const disabled = queue.busy || (!online && snapshot.mode === 'live');
@@ -377,15 +400,15 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
       const { title, hiddenTitle, date, source, icon: Icon, amount } = describeReview(item, snapshot);
       return <li key={reviewKey(item)}><ListRow title={<PrivateText>{hidden ? hiddenTitle ?? title : title}</PrivateText>}
         leading={<Icon/>} subtitle={<>{source}{date && ` · ${moneyDate(date)}`}</>} value={amount == null ? undefined : <Amount minor={amount} signed/>}
-        onOpen={() => { setEditing(false); setSelected(reviewKey(item)); }}/></li>;
+        onOpen={() => { setEditing(null); setSelected(reviewKey(item)); }}/></li>;
     })}</ul> : !queue.pending && !queue.error && <MoneyEmpty title="You’re caught up">New items that need your review will appear here.</MoneyEmpty>}
     {snapshot.notices.some(notice => notice.href.includes('import') && !queue.items.some(item => item.row.id === notice.id)) && <MoneyLink to="/money/import">Review statement rows</MoneyLink>}
-    {active && details && (editing ? (
+    {active && details && (editing === reviewVersionKey(active) ? (
       active.type === 'proposal' && active.row.kind === 'categorise' && snapshot.mode === 'live' ?
         <CategorisationProposalEditor key={reviewVersionKey(active)} proposal={active.row} snapshot={snapshot} busy={disabled}
-          stale={!canApprove(active, snapshot)} close={() => setEditing(false)}
+          stale={!canApprove(active, snapshot)} close={() => setEditing(null)}
           save={(proposalPatch, categorisationSourceHash) => { void decide(active, 'approve', { proposalPatch, categorisationSourceHash }); }}/> :
-        <ReviewEditor key={reviewKey(active)} item={active} snapshot={snapshot} busy={disabled} close={() => setEditing(false)}
+        <ReviewEditor key={reviewKey(active)} item={active} snapshot={snapshot} busy={disabled} close={() => setEditing(null)}
           decide={patch => decide(active, 'approve', patch)}/>
     ) : <Sheet open title={<PrivateText>{hidden ? details.hiddenTitle ?? details.title : details.title}</PrivateText>}
       onClose={close} cancelLabel="Close" initialDetent="half" primary={{ label: 'Approve', disabled: disabled || hidden || !canApprove(active, snapshot), onClick: () => decide(active, 'approve') }}>
@@ -396,7 +419,7 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
         <p className="money-review-impact"><Banknote aria-hidden="true" size={20}/><span>Safe to spend after this:</span> <Amount minor={reviewImpact(snapshot, active)}/></p>
         {reviewImpactNote(active) && <p className="money-meta">{reviewImpactNote(active)}</p>}
         {hidden && <ShowAmounts/>}
-        <div className="money-review-buttons"><ReviewButton onClick={() => setEditing(true)}>Edit</ReviewButton>
+        <div className="money-review-buttons"><ReviewButton onClick={() => setEditing(reviewVersionKey(active))}>Edit</ReviewButton>
           <ReviewButton disabled={disabled} onClick={() => decide(active, 'reject')}>{active.type === 'entry' && active.row.status === 'draft' || active.type === 'investment' ? 'Later' : 'Reject'}</ReviewButton></div>
       </div>
     </Sheet>)}

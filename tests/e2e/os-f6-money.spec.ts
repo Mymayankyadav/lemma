@@ -1,5 +1,5 @@
 import {expect, test, type Page, type TestInfo} from '@playwright/test';
-import {buildMoneyPersona, MONEY_PERSONA_AS_OF} from '../../src/data/money/persona';
+import {buildMoneyPersona, MONEY_PERSONA_AS_OF, moneyId} from '../../src/data/money/persona';
 import type {MoneySnapshot} from '../../src/data/money/contract';
 import {demoMoneyStorage, entryPath, moneyScreenFixture, moneyScreenGroups, proposalId, reviewPath, scaffolding, statementId} from '../fixtures/os-f6-money';
 import {setBetaTesting} from './helpers/beta';
@@ -181,16 +181,64 @@ test('OS-L53 cancelling Log retains the budget category, date range and local En
   await expect(entryRow(page, 'Chai')).toHaveCount(0);
 });
 
+test('OS-L53 cancelling Log returns to the merchant-filtered Entries link', async ({page}) => {
+  const path = `/money/spend?merchant=${moneyId(24)}#ledger-2026-11-28`;
+  await prepare(page);
+  await openMoney(page, path);
+  const merchantFilter = page.getByRole('button', {name: /Clear merchant filter Chai/});
+  await expect(merchantFilter).toBeVisible();
+  await expect(entryRow(page, 'Groceries')).toHaveCount(0);
+  await page.getByRole('complementary', {name: 'App controls'}).getByRole('button', {name: 'Log money', exact: true}).click();
+  await expect(page.getByRole('dialog', {name: 'Log money', exact: true})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(url => url.hash === `#${path}`);
+  await expect(merchantFilter).toBeVisible();
+  await expect(entryRow(page, 'Groceries')).toHaveCount(0);
+});
+
 test('OS-L53 the Money app bar preserves search scope for click and the keyboard shortcut', async ({page}) => {
   await prepare(page);
   await openMoney(page, '/money');
-  const search = page.getByRole('dialog', {name: 'Search Money', exact: true});
+  const search = page.getByRole('dialog', {name: 'Lemma bar', exact: true});
+  const moneyScope = search.getByRole('button', {name: 'Money', exact: true, pressed: true});
   await moneyPage(page).getByRole('button', {name: 'Search', exact: true}).click();
-  await expect(search).toBeVisible();
+  await expect(moneyScope).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(search).toHaveCount(0);
   await page.keyboard.press('Control+k');
-  await expect(search).toBeVisible();
+  await expect(moneyScope).toBeVisible();
+
+  await page.goto(moneyUrl('/money').replace('#', ',-universalSearch#'));
+  const legacy = page.getByRole('dialog', {name: 'Search Money', exact: true});
+  await moneyPage(page).getByRole('button', {name: 'Search', exact: true}).click();
+  await expect(legacy).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(legacy).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await expect(legacy).toBeVisible();
+});
+
+test('OS-L54 undoing a completed reversal restores the debit and keeps its audit link', async ({page}) => {
+  const snapshot = moneyScreenFixture();
+  snapshot.settings.blurAmounts = false;
+  await prepare(page, 'day', snapshot);
+  await openMoney(page, entryPath);
+  await page.getByRole('button', {name: 'Reverse…', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Reverse this entry?'});
+  await dialog.getByLabel('Reason', {exact: true}).fill('Temporary correction');
+  await dialog.getByRole('button', {name: 'Reverse entry', exact: true}).click();
+  await expect(page).toHaveURL(url => url.hash === '#/money/spend');
+  await page.locator('.v8-snackbar').getByRole('button', {name: 'Undo', exact: true}).click();
+  const restored = entryRow(page, 'Chai');
+  await expect(restored).toHaveCount(1);
+  await expect(restored).toContainText('Restored');
+  await expect(page.getByRole('region', {name: 'Spending summary'})).toContainText('₹2,905 spent');
+  await restored.getByRole('button', {name: /^Chai/}).click();
+  const audit = page.getByRole('button', {name: 'Original entry', exact: true});
+  await expect(audit).toBeVisible();
+  const restoredDetail = page.url();
+  await audit.click();
+  await expect(page).not.toHaveURL(restoredDetail);
 });
 
 test('OS-L54 Entries search stays local and intersects the account, category and date chips', async ({page}) => {
@@ -198,8 +246,19 @@ test('OS-L54 Entries search stays local and intersects the account, category and
   await openMoney(page, '/money/spend');
   const search = page.getByRole('searchbox', {name: 'Search entries'});
   const filters = page.getByRole('group', {name: 'Entry filters'});
+  const bar = page.getByRole('dialog', {name: 'Lemma bar', exact: true});
+  await page.keyboard.press('Control+k');
+  await expect(bar.getByRole('button', {name: 'Money', exact: true, pressed: true})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
   await moneyPage(page).getByRole('button', {name: 'Search', exact: true}).click();
   await expect(search).toBeFocused();
+  await search.fill('food in November');
+  await expect(entryRow(page, 'Groceries')).toBeVisible();
+  await expect(entryRow(page, 'Chai')).toHaveCount(0);
+  await search.fill('over 500 last week');
+  await expect(entryRow(page, 'Notebooks')).toBeVisible();
+  await expect(entryRow(page, 'Groceries')).toHaveCount(0);
   await search.fill('chai');
   await expect(entryRow(page, 'Chai')).toBeVisible();
   await expect(entryRow(page, 'Groceries')).toHaveCount(0);
@@ -338,7 +397,13 @@ for (const viewport of captureViewports) for (const mode of modes) {
       await page.keyboard.press('Escape');
       await row.getByRole('button', {name: 'Entry actions'}).click();
       await menu.getByRole('menuitem', {name: 'Split'}).click();
-      await expect(page.getByRole('dialog', {name: 'Split this entry'})).toBeVisible();
+      const split = page.getByRole('dialog', {name: 'Split this entry'});
+      const firstAmount = split.getByLabel('Amount 1 (₹)', {exact: true});
+      await expect(split.locator('.v8-sheet-footer').getByRole('button', {name: 'Save split', exact: true})).toBeVisible();
+      await expect(firstAmount).toBeInViewport({ratio: 1});
+      const box = (await firstAmount.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(firstAmount).toBeFocused();
       await capture(page, testInfo, 'money-entry-split-sheet');
       await page.keyboard.press('Escape');
       await page.getByRole('group', {name: 'Entry filters'}).getByRole('button', {name: 'All categories'}).click();

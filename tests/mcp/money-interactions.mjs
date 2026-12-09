@@ -1320,7 +1320,45 @@ try {
   assert.equal(await single('select status value from money_proposals where id=$1', [failedReplacement]), 'pending');
   assert.equal(await single('select count(*)::int value from money_envelopes where user_id=$1 and label=$2', [other, 'OS-F6 invalid edit']), 0);
 
-  console.log('Money imports, bank alerts, recurring forecasts, FIFO trades, decisions, one-time handoff, scoped MCP and OS-F6 proposal edit races passed');
+  const searchAccount = randomUUID(), deposit = randomUUID();
+  await applied(command('money_accounts', 'create', searchAccount, 0, {label: 'Rent cash', kind: 'cash', openingOn: day}));
+  const rent = await single("select id value from money_categories where key='home.rent'");
+  await applied(command('money_entries', 'create_manual', deposit, 0, {
+    accountId: searchAccount, valueOn: day, amountMinor: -15000, merchantText: 'Rent transfer', noteText: 'January deposit',
+    splits: [{categoryId: rent, amountBaseMinor: 15000, noteText: 'Apartment'}],
+  }));
+  const legacySearch = await single('select money_entries_page($1::jsonb) value', [{fromOn: day, toOn: day, text: 'deposit'}]);
+  assert.equal(legacySearch.items.find(row => row.id === deposit).noteText, 'Apartment');
+  assert.equal(await single('select description_text value from money_entries where user_id=$1 and id=$2', [other, deposit]), 'January deposit');
+  const correctedDeposit = await applied(command('money_entries', 'replace', deposit, 1, {
+    accountId: searchAccount, valueOn: day, amountMinor: -15000, merchantText: 'Rent payment', reasonText: 'Correct merchant',
+    noteText: 'January deposit', splits: [{categoryId: rent, amountBaseMinor: 15000, noteText: 'Apartment'}],
+  }));
+  const replacement = correctedDeposit.changed.at(-1).id;
+  assert.equal(await single('select description_text value from money_entries where user_id=$1 and id=$2', [other, replacement]), 'January deposit');
+  const replacementRead = await single('select money_entry_read($1) value', [replacement]);
+  assert.equal((replacementRead.entry ?? replacementRead).noteText, 'Apartment');
+
+  const dueBill = randomUUID(), otherBill = randomUUID(), billOwner = randomUUID();
+  await db.exec('reset role');
+  await query('insert into auth.users values($1)', [billOwner]);
+  await query(`insert into money_obligations(user_id,label,kind,amount_minor,due_on,status)
+    select $1,'Paid history','bill',10000,$2::date-30-offset_day,'paid' from generate_series(1,50) offset_day`, [other, day]);
+  await query(`insert into money_obligations(id,user_id,label,kind,amount_minor,due_on)
+    values($1,$2,'Water bill','bill',15000,$5::date+2),($3,$4,'Other owner bill','bill',90000,$5::date+2)`,
+  [dueBill, other, otherBill, billOwner, day]);
+  await setRole('authenticated', other);
+  const oldBillSnapshot = (await single('select money_snapshot() value')).obligations;
+  assert.equal(oldBillSnapshot.length, 50);
+  assert.equal(oldBillSnapshot.some(row => row.id === dueBill), false);
+  const currentBills = await query(`select id,amount_minor::int from money_obligations where user_id=$1
+    and (status='scheduled' or due_on between $2::date and $2::date+7) order by id`, [other, day]);
+  assert.deepEqual(currentBills.find(row => row.id === dueBill), {id: dueBill, amount_minor: 15000});
+  assert.equal(await single('select id value from money_obligations where user_id=$1 and id=$2', [billOwner, otherBill]), undefined);
+  await setRole('authenticated', billOwner);
+  assert.equal(await single('select description_text value from money_entries where user_id=$1 and id=$2', [other, deposit]), undefined);
+
+  console.log('Money imports, bank alerts, recurring forecasts, FIFO trades, decisions, one-time handoff, scoped MCP and OS-F6 proposal edit races and owner-scoped reads passed');
 } catch (error) {
   console.error(error.stack ?? error.message, error.code ?? '', error.where ?? '');
   process.exitCode = 1;

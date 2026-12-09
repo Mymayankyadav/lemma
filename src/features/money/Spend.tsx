@@ -22,8 +22,8 @@ import { formText, MoneyAmountField, MoneyChoice, MoneyDateChoices, MoneyTaskAct
 import { moneyClock, moneyDate, moneyText, moneyViewDate, parseRupees } from './format';
 import { ForecastCeiling } from './ForecastCeiling';
 import { monthRange } from './entryLedgerModel';
-import { editedSplitClassification, makeClassificationCommand, readCompleteReviewClassification, replacementClassification,
-  uncategorisedCategoryId, undoClassificationCommand } from './reviewClassification';
+import { editedSplitClassification, makeClassificationCommand, readCompleteReviewClassification, readReplacementEntryNote, replacementClassification,
+  replaceReviewCategory, restoreClassificationCommand, uncategorisedCategoryId, undoClassificationCommand } from './reviewClassification';
 import { announcePendingMoneyChange, pendingMoneyScope, stageMoneyChange } from './pendingMoneyChanges';
 
 export const categoryName = (snapshot: MoneySnapshot, id: string | null) => snapshot.categories.find(row => row.id === id)?.label ?? 'Uncategorised';
@@ -45,7 +45,7 @@ function entrySource(row: Entry) {
 }
 
 export function EntryRow({ row, snapshot, dense }: { row: Entry; snapshot: MoneySnapshot;
-  dense?: {open: () => void; actions: readonly ListRowAction[]} }) {
+  dense?: {open: () => void; actions: readonly ListRowAction[]; restored?: boolean} }) {
   const account = snapshot.accounts.find(account => account.id === row.accountId);
   const other = row.kind === 'transfer' ? row.postings.find(posting => posting.accountId && posting.accountId !== row.accountId) : undefined;
   const target = other ? snapshot.accounts.find(account => account.id === other.accountId) : undefined;
@@ -60,7 +60,7 @@ export function EntryRow({ row, snapshot, dense }: { row: Entry; snapshot: Money
   if (dense) {
     const subtitle = [moneyDate(row.valueOn), target ? `${accountName(account)} → ${accountName(target)}` : accountName(account),
       row.categoryId && !categoryInTitle ? category : undefined, source,
-      row.status === 'draft' ? 'Pending' : row.status === 'reversed' ? 'Reversed' : undefined].filter(Boolean).join(' · ');
+      row.status === 'draft' ? 'Pending' : row.status === 'reversed' ? 'Reversed' : dense.restored ? 'Restored' : undefined].filter(Boolean).join(' · ');
     return <ListRow title={<PrivateText>{title}</PrivateText>} subtitle={<PrivateText>{subtitle}</PrivateText>}
       leading={<span className="money-entry-icon">{Icon ? <Icon/> : [...title][0]?.toLocaleUpperCase('en-IN')}</span>}
       value={<span className={received ? 'money-entry-income' : undefined}><Amount minor={row.amountMinor} signed detail={row.amountMinor % 100 !== 0}/></span>}
@@ -420,15 +420,24 @@ export function LogSpend({ snapshot, replace, sheet = false, onClose, onSaved }:
     if (type === 'Transfer' && !transferTarget) { action.setError('Choose a different destination account.'); return; }
     if (replace && !reasonText) { action.setError('Enter a reason for the replacement.'); return; }
     const generation = authGeneration();
-    let retainedSplits: Record<string, unknown>[] | null = sheet && replace && replace.amountMinor === raw.amountMinor && replace.categoryId === raw.categoryId ? replace.splits : null;
-    if (sheet && replace && snapshot.mode === 'live') {
+    const preserveReplacement = sheet || isFlagOn('v8Look');
+    let retainedSplits: Record<string, unknown>[] | null = preserveReplacement && replace && replace.amountMinor === raw.amountMinor && replace.categoryId === raw.categoryId ? replace.splits : null;
+    if (preserveReplacement && replace && snapshot.mode === 'live') {
       submitting.current = true;
       try {
-        const classification = await readCompleteReviewClassification(replace);
+        const [classification, originalNote] = await Promise.all([
+          readCompleteReviewClassification(replace), readReplacementEntryNote(replace),
+        ]);
         if (generation !== authGeneration()) { submitting.current = false; return; }
+        const trimmedNote = typedNote?.trim();
+        const editedNote = trimmedNote !== replace.noteText.trim() ? trimmedNote : undefined;
+        // Match the ledger read projection: the field edits the first split
+        // note when present, and the original ledger description otherwise.
+        const showsSplitNote = typeof classification.splits[0].noteText === 'string';
+        raw.noteText = showsSplitNote ? originalNote : editedNote ?? originalNote;
         const targetCategoryId = raw.categoryId ?? (classification.splits.length === 1 ? await uncategorisedCategoryId(snapshot.categories, kind) : null);
         retainedSplits = replacementClassification(classification, replace, { amountMinor: raw.amountMinor,
-          categoryId: targetCategoryId, ...(typedNote !== null ? {noteText: raw.noteText} : {}) });
+          categoryId: targetCategoryId, noteText: showsSplitNote ? editedNote : undefined });
       } catch (error) {
         submitting.current = false;
         if (generation === authGeneration()) action.setError(error instanceof Error ? error.message : 'Could not load the complete entry.');
@@ -549,17 +558,42 @@ function restoreCategory(row: Entry, receipt: { changed: { resource: string; id:
 
 function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }) {
   const [editor, setEditor] = useState<'category' | 'note' | 'split' | 'reverse' | null>(null), navigate = useNavigate();
+  const [readingCategory, setReadingCategory] = useState(false);
+  const categorySubmitting = useRef(false);
   const action = useMoneyAction();
   const { hidden } = useMoneyPrivacy();
   const account = snapshot.accounts.find(account => account.id === row.accountId);
   const editable = row.status === 'posted' && row.kind !== 'opening';
   const categorisable = editable && row.kind !== 'transfer' && row.kind !== 'reversal';
+  const keepClassification = snapshot.mode === 'live' && isFlagOn('v8Look');
   function edit(kind: NonNullable<typeof editor>) { action.setError(null); setEditor(kind); }
   async function classify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (categorySubmitting.current || action.busy) return;
     const categoryId = formText(new FormData(event.currentTarget), 'categoryId') || null;
-    const result = await action.doCommand(updateCategory(row, { categoryId }), { label: 'Category updated', undo: receipt => restoreCategory(row, receipt) });
-    if (result) setEditor(null);
+    if (!keepClassification) {
+      const result = await action.doCommand(updateCategory(row, { categoryId }), { label: 'Category updated', undo: receipt => restoreCategory(row, receipt) });
+      if (result) setEditor(null);
+      return;
+    }
+    const generation = authGeneration();
+    categorySubmitting.current = true;
+    setReadingCategory(true);
+    action.setError(null);
+    try {
+      const original = await readCompleteReviewClassification(row);
+      if (generation !== authGeneration()) return;
+      const category = categoryId ?? await uncategorisedCategoryId(snapshot.categories, row.kind === 'income' ? 'income' : 'expense');
+      if (generation !== authGeneration()) return;
+      const command = makeClassificationCommand(original, replaceReviewCategory(original, row, category));
+      const result = await action.doCommand(command, { label: 'Category updated', undo: receipt => restoreClassificationCommand(original.id, receipt) });
+      if (result) setEditor(null);
+    } catch (error) {
+      if (generation === authGeneration()) action.setError(error instanceof Error ? error.message : 'Could not load the complete entry.');
+    } finally {
+      categorySubmitting.current = false;
+      setReadingCategory(false);
+    }
   }
   async function note(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const noteText = formText(new FormData(event.currentTarget), 'noteText');
@@ -598,10 +632,11 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
     {editable && <div className="money-actions"><Button onClick={() => edit('reverse')}>Reverse…</Button>
       {row.kind !== 'transfer' && row.kind !== 'reversal' && <MoneyLink to={`/money/spend/e/${row.id}/replace`}>Replace…</MoneyLink>}</div>}
     {row.kind === 'expense' && row.status === 'posted' && <MoneyLink to="/money/receipt" state={{ entryId: row.id }}>Attach receipt</MoneyLink>}
-    {editor === 'category' && <Sheet open title="Change category" onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet">
-      <form className="money-form" onSubmit={classify}><SelectField label="Category" name="categoryId" defaultValue={row.categoryId ?? ''}><option value="">Uncategorised</option>
+    {editor === 'category' && <Sheet open title="Change category" onClose={() => { if (!categorySubmitting.current && !action.busy) setEditor(null); }} className="money-sheet">
+      <form className="money-form" onSubmit={classify}><SelectField label={keepClassification && row.splits.length > 1 ? 'First split category' : 'Category'}
+        name="categoryId" defaultValue={row.categoryId ?? ''}><option value="">Uncategorised</option>
         {snapshot.categories.map(category => <option key={category.id} value={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>
-        {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Save category</Button>
+        {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={readingCategory || action.busy}>Save category</Button>
       </form>
     </Sheet>}
     {editor === 'note' && <Sheet open title="Edit note" onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet">
@@ -623,12 +658,14 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
 
 export function SplitEditor({ row, snapshot, close, sheet = false }: { row: Entry; snapshot: MoneySnapshot; close: () => void; sheet?: boolean }) {
   const nextId = useRef(row.splits.length + 2);
+  const formRef = useRef<HTMLFormElement>(null);
   const submitting = useRef(false);
   const [loading, setLoading] = useState(false);
   const [parts, setParts] = useState(() => row.splits.length > 1
     ? row.splits.map((split, id) => ({ ...split, id })) : [{ id: 0, categoryId: row.categoryId ?? '', amountMinor: 0 }, { id: 1, categoryId: '', amountMinor: 0 }]);
   const { hidden } = useMoneyPrivacy();
   const action = useMoneyAction();
+  const saving = loading || action.busy;
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || action.busy) return;
@@ -662,16 +699,18 @@ export function SplitEditor({ row, snapshot, close, sheet = false }: { row: Entr
     }
   }
   function dismiss() { if (!submitting.current && !action.busy) close(); }
-  const form = <form className="money-form" onSubmit={save}><p>Entry total <Amount minor={Math.abs(row.amountMinor)} detail/></p>{hidden && <ShowAmounts/>}
+  const form = <form ref={formRef} className="money-form" onSubmit={save}><p>Entry total <Amount minor={Math.abs(row.amountMinor)} detail/></p>{hidden && <ShowAmounts/>}
       {parts.map((part, index) => <div key={part.id} className="money-form-columns">
         <SelectField name={`category-${part.id}`} label={`Category ${index + 1}`} defaultValue={part.categoryId} required><option value="">Choose category</option>{snapshot.categories.map(category => <option key={category.id} value={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>
         <Field key={String(hidden)} name={`amount-${part.id}`} label={`Amount ${index + 1} (₹)`} inputMode="decimal" defaultValue={!hidden && part.amountMinor ? String(Math.abs(part.amountMinor) / 100) : ''} required/>
         {parts.length > 2 && <Button variant="ghost" onClick={() => setParts(old => old.filter(item => item.id !== part.id))}>Remove part {index + 1}</Button>}
       </div>)}
       <Button onClick={() => { const part = { id: nextId.current++, categoryId: '', amountMinor: 0 }; setParts(old => [...old, part]); }} disabled={parts.length >= 50}>Add a split</Button>
-      {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={loading || action.busy}>Save split</Button>
+      {action.error && <MoneyError>{action.error}</MoneyError>}
+      {sheet ? <button type="submit" hidden disabled={saving}/> : <Button type="submit" variant="primary" loading={saving}>Save split</Button>}
     </form>;
-  return sheet ? <V8Sheet open title="Split this entry" onClose={dismiss}>{form}</V8Sheet> :
+  return sheet ? <V8Sheet open title="Split this entry" onClose={dismiss}
+    primary={{label: saving ? 'Saving…' : 'Save split', disabled: saving, onClick: () => formRef.current?.requestSubmit()}}>{form}</V8Sheet> :
     <Sheet open title="Split this entry" onClose={dismiss} className="money-sheet">{form}</Sheet>;
 }
 

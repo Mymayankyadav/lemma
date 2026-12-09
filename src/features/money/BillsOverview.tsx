@@ -8,9 +8,10 @@ import type { MoneySnapshot, Obligation, RecurringSeries } from '../../data/mone
 import { makeMoneyCommand } from '../../data/money/value';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { ListRow, Switch, useSnackbar } from '../../ui/v8';
-import { Amount, MoneyEmpty, MoneyLink, MoneySection, PrivateText } from './components';
-import { groupBillCommitments, type PendingBill } from './commitmentsPresentation';
-import { moneyDate, moneyViewDate } from './format';
+import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneySection, PrivateText } from './components';
+import { useBillCommitments } from './billCommitments';
+import type { PendingBill } from './commitmentsPresentation';
+import { moneyDate } from './format';
 import { announcePendingMoneyChange, stageMoneyChange, usePendingMoneyChanges } from './pendingMoneyChanges';
 import { SupplyRowGesture } from './SupplyRowGesture';
 import './v8-commitments.css';
@@ -28,19 +29,28 @@ function billScope(mode: MoneySnapshot['mode']) {
   return mode === 'demo' ? `demo:${getDemoProfile()}` : `live:${authOwner() ?? readDeviceSession()?.ownerId ?? ''}:${authGeneration()}`;
 }
 
+export function usePendingBill(mode: MoneySnapshot['mode']) {
+  const scope = billScope(mode);
+  const preparing = useSyncExternalStore(subscribe, () => pendingBills.get(scope), () => undefined);
+  const durable = usePendingMoneyChanges().find(row => row.kind === 'bill' && row.status !== 'conflict');
+  const saved = durable?.commands[0];
+  return preparing ?? (saved ? { id: saved.target.id, version: saved.expectedVersion,
+    status: durable?.commands.at(-1)?.operation === 'skip' ? 'skipped' as const : 'paid' as const } : undefined);
+}
+
 export function useBillActions(snapshot: MoneySnapshot) {
   const { show } = useSnackbar();
   const online = useOnline();
   const scope = billScope(snapshot.mode);
-  const preparing = useSyncExternalStore(subscribe, () => pendingBills.get(scope), () => undefined);
-  const durable = usePendingMoneyChanges().find(row => row.kind === 'bill' && row.status !== 'conflict');
-  const saved = durable?.commands[0];
-  const pending = preparing ?? (saved ? { id: saved.target.id, version: saved.expectedVersion,
-    status: durable?.commands.at(-1)?.operation === 'skip' ? 'skipped' as const : 'paid' as const } : undefined);
+  const pending = usePendingBill(snapshot.mode);
+  const commitments = useBillCommitments(snapshot, pending);
   const offline = snapshot.mode === 'live' && !online;
+  const disabled = Boolean(pending) || offline || commitments.incomplete;
 
   function change(row: Obligation, operation: BillOperation) {
-    if (pending || pendingBills.has(scope) || row.status !== 'scheduled' || offline) return false;
+    if (disabled || pendingBills.has(scope) || row.status !== 'scheduled') return false;
+    const currentBill = commitments.needs.find(item => item.id === row.id) ?? commitments.other.find(item => item.id === row.id);
+    if (currentBill?.status !== 'scheduled' || currentBill.version !== row.version) return false;
     const generation = authGeneration();
     const current = () => generation === authGeneration() && scope === billScope(getMode());
     if (!current()) return false;
@@ -72,20 +82,20 @@ export function useBillActions(snapshot: MoneySnapshot) {
     });
     return true;
   }
-  return { pending, disabled: Boolean(pending) || offline, change };
+  return { pending, disabled, commitments, change };
 }
 
-export function BillsOverview({ snapshot, series, actions, edit, openSeries, create, toggleDisabled, toggleAutopay }: {
-  snapshot: MoneySnapshot; series: RecurringSeries[]; actions: ReturnType<typeof useBillActions>;
+export function BillsOverview({ actions, edit, openSeries, create, toggleDisabled, toggleAutopay }: {
+  actions: ReturnType<typeof useBillActions>;
   edit: (row: Obligation) => void; openSeries: (row: RecurringSeries) => void; create: () => void;
   toggleDisabled: boolean; toggleAutopay: (row: Obligation, value: boolean) => void;
 }) {
-  const today = moneyViewDate(snapshot);
-  const { pending, disabled, change } = actions;
-  const { needs, other, through, inMinor, outMinor } = groupBillCommitments(snapshot.obligations, today, series, snapshot.mode, pending);
+  const { disabled, change, commitments } = actions;
+  const { needs, other, today, series, through, inMinor, outMinor, loading, incomplete, error, retry } = commitments;
 
   function listRow(row: Obligation, needsAttention = false) {
     const scheduled = row.status === 'scheduled';
+    const canChangeStatus = scheduled && !incomplete;
     const income = row.kind === 'income';
     const paidLabel = income ? 'Mark received' : 'Mark paid';
     const status = row.status === 'paid' ? income ? 'Received' : 'Paid' : row.status === 'skipped' ? 'Skipped' : income ? 'Expected' : row.autopay ? 'Autopay' : 'Manual';
@@ -97,15 +107,15 @@ export function BillsOverview({ snapshot, series, actions, edit, openSeries, cre
     const main = <ListRow title={name} leading={income ? <Landmark/> : <CalendarDays/>}
       subtitle={`${moneyDate(row.dueOn)} · ${timing ?? status}`} onOpen={open}
       value={<span className={income ? 'money-commitment-in' : undefined}><Amount minor={Math.abs(row.amountMinor) * (income ? 1 : -1)} signed/></span>}
-      actions={scheduled ? [
+      actions={canChangeStatus ? [
         ...(!needsAttention ? [{ label: paidLabel, disabled, onClick: () => change(row, 'mark_paid') }] : []),
         { label: 'Skip this commitment', disabled, onClick: () => change(row, 'skip') },
         { label: recurring ? 'View recurring payment' : 'Edit commitment', onClick: open },
       ] : []}/>;
     return <div className="money-commitment-item" key={row.id} data-needs-action={needsAttention || undefined}>
-      {scheduled ? <SupplyRowGesture allowButtons onHold={open} onBought={() => change(row, 'mark_paid')}
+      {canChangeStatus ? <SupplyRowGesture allowButtons onHold={open} onBought={() => change(row, 'mark_paid')}
         onFinished={() => change(row, 'skip')}>{main}</SupplyRowGesture> : main}
-      {needsAttention && <button type="button" className="v8-control v8-action-button money-commitment-paid"
+      {needsAttention && canChangeStatus && <button type="button" className="v8-control v8-action-button money-commitment-paid"
         onClick={() => change(row, 'mark_paid')} disabled={disabled}>{paidLabel}</button>}
       {scheduled && !income && row.version > 0 && <Switch label="Pays automatically" checked={row.autopay}
         disabled={disabled || toggleDisabled} onChange={value => toggleAutopay(row, value)}/>}
@@ -115,27 +125,29 @@ export function BillsOverview({ snapshot, series, actions, edit, openSeries, cre
   return <div className="money-stack money-commitments-overview">
     <h2>Bills &amp; income</h2>
     <MoneySection title="Needs you">
+      {loading && <MoneyLoading/>}
+      {error && <MoneyError retry={retry}>Could not load current bills.</MoneyError>}
       {needs.length ? <div className="money-commitment-list">{needs.map(row => listRow(row, true))}</div> :
-        <p className="money-meta">No manual bills due in the next seven days.</p>}
+        !incomplete && <p className="money-meta">No manual bills due in the next seven days.</p>}
     </MoneySection>
     <section className="money-commitment-summary" aria-label="Next seven days">
       <div className="money-between"><h3>Next seven days</h3><span className="money-meta">Through {moneyDate(through)}</span></div>
       <dl>
-        <div><dt>In</dt><dd className="money-commitment-in"><Amount minor={inMinor} signed/></dd></div>
-        <div><dt>Out</dt><dd><Amount minor={-outMinor}/></dd></div>
+        <div><dt>In</dt><dd className="money-commitment-in"><Amount minor={incomplete ? null : inMinor} signed/></dd></div>
+        <div><dt>Out</dt><dd><Amount minor={incomplete ? null : -outMinor}/></dd></div>
       </dl>
       <MoneyLink to="/money">Cash forecast</MoneyLink>
     </section>
     <div className="money-two-columns">
       <MoneySection title="Other commitments">
         {other.length ? <div className="money-commitment-list">{other.map(row => listRow(row))}</div> :
-          <MoneyEmpty title="No other commitments">Add a bill or expected income.</MoneyEmpty>}
+          !incomplete && <MoneyEmpty title="No other commitments">Add a bill or expected income.</MoneyEmpty>}
       </MoneySection>
       <MoneySection title="Recurring payments">
         {series.length ? <div className="money-commitment-list">{series.map(row => <ListRow key={row.id} leading={<Repeat/>}
           title={<PrivateText>{row.label}</PrivateText>} subtitle={`${row.cadence} · ${moneyDate(row.nextOn)} · ${row.status}`}
           value={<Amount minor={Math.abs(row.amountMinor) * (row.kind === 'income' ? 1 : -1)} signed/>} onOpen={() => openSeries(row)}/>)}</div> :
-          <MoneyEmpty title="No recurring payments">Confirmed series will show here.</MoneyEmpty>}
+          !incomplete && <MoneyEmpty title="No recurring payments">Confirmed series will show here.</MoneyEmpty>}
       </MoneySection>
     </div>
     <div className="money-commitment-actions"><button type="button" className="v8-control v8-action-button v8-primary" onClick={create}>
