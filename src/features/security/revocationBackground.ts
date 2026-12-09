@@ -73,13 +73,14 @@ export async function sendBackgroundRevocation(worker: ServiceWorker | null, ses
   if (authOwner() !== session.ownerId || !sameRevocationSession(readDeviceSession(), session) ||
       !bearer || !sameRevocationSession(bearer, session)) return 'changed';
   if (!worker) {
-    if (operation.kind !== 'life-connection' || !supabaseUrl || !supabasePublishableKey) return 'failed';
+    if (operation.kind !== 'life-connection' || !operation.grantDigest || !supabaseUrl || !supabasePublishableKey) return 'failed';
     // Start the request synchronously. The server rechecks the reviewed grant and
     // the pinned first-party session even if the document exits during the read.
+    const review = [...JSON.parse(operation.signature).slice(0, 4), operation.grantDigest];
     const response = await fetch(`${supabaseUrl}/rest/v1/rpc/life_security_revoke_reviewed`, {
       method: 'POST', keepalive: true, credentials: 'omit',
       headers: {apikey: supabasePublishableKey, Authorization: `Bearer ${bearer.accessToken}`, 'Content-Type': 'application/json'},
-      body: JSON.stringify({p_expected_owner: session.ownerId, p_client: operation.clientId, p_review: JSON.parse(operation.signature)}),
+      body: JSON.stringify({p_expected_owner: session.ownerId, p_client: operation.clientId, p_review: review}),
     });
     if (!response.ok) return 'failed';
     const result: unknown = await response.json();

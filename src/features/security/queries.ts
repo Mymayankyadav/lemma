@@ -2,7 +2,7 @@ import {useQuery} from '@tanstack/react-query';
 import {authGeneration, authOwner} from '../../data/authBoundary';
 import {liveClient} from '../../data/live/client';
 import {emptySnapshot, securityRpc, type SecuritySnapshot} from './data';
-import {readLifeGrantSnapshot, type LifeGrants} from './lifeGrantSnapshot';
+import {readLifeGrantSnapshot, withGrantDigests, type LifeGrants} from './lifeGrantSnapshot';
 
 export type {LifeGrant, LifeGrants} from './lifeGrantSnapshot';
 
@@ -31,7 +31,7 @@ export function useLifeGrants(generation: number, demo: boolean, enabled: boolea
     queryKey: ['life-security-grants', generation, demo],
     enabled: enabled && (demo || !!authOwner()),
     queryFn: ({signal}): Promise<LifeGrants> => demo
-      ? Promise.resolve({policyGeneration: null, grants: []}) : readLifeGrants(generation, signal),
+      ? Promise.resolve({policyGeneration: null, grants: []}) : readLifeGrants(generation, signal).then(withGrantDigests),
     refetchInterval: demo ? false : 5_000,
   });
 }

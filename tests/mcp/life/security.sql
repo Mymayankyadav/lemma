@@ -191,14 +191,16 @@ savepoint reviewed_revoke;
 -- Build the visible review from the same public interfaces used by Settings.
 create temporary table reviewed_connection as
   select w.owner,w.client,jsonb_build_array(w.client,c->'state',c->'scopes',p.generation,
-    (select jsonb_agg(jsonb_build_array(g.id,g.scope,g.expires_at) order by g.id) from public.life_grants g
+    (select encode(sha256(convert_to(string_agg(concat_ws(' ',g.id,g.scope,
+       to_char(g.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')),E'\n' order by g.id),'UTF8')),'hex')
+     from public.life_grants g
      where (g.user_id,g.client_id,g.generation) = (w.owner,w.client,p.generation) and g.revoked_at is null
        and g.issued_at <= statement_timestamp() and g.expires_at > statement_timestamp())) as review
   from overview_work w join public.life_policy p on p.user_id = w.owner
     cross join lateral jsonb_array_elements(public.life_security_overview(w.owner)->'connections') c
   where c->>'id' = w.client::text;
-select life_test.ok(jsonb_array_length(review->4) > 0 and not public.life_security_revoke_reviewed(owner,client,
-  jsonb_set(review,'{4,0,1}','"changed-scope"')), 'a changed grant drops the reviewed revoke') from reviewed_connection;
+select life_test.ok(length(review->>4) = 64 and not public.life_security_revoke_reviewed(owner,client,
+  jsonb_set(review,'{4}',to_jsonb(repeat('0',64)))), 'a changed grant drops the reviewed revoke') from reviewed_connection;
 select life_test.ok(public.life_security_revoke_reviewed(owner,client,review),
   'the current first-party owner can revoke the exact reviewed grants') from reviewed_connection;
 rollback to savepoint reviewed_revoke;

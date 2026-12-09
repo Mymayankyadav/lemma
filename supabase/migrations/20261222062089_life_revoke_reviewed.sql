@@ -5,8 +5,7 @@ declare
   owner_id uuid := lemma_life.require_owner(p_expected_owner);
   policy_generation bigint;
   connection jsonb;
-  grants jsonb;
-  reviewed_grants jsonb;
+  grant_digest text;
 begin
   -- Take the existing connection command's locks in its order, before reading the reviewed state.
   select case when p.enabled then p.generation end into policy_generation
@@ -17,20 +16,17 @@ begin
     where c->>'id' = p_client::text;
   if connection is null or connection->>'state' = 'revoked' then return false; end if;
 
-  select coalesce(jsonb_agg(jsonb_build_array(g.id,g.scope,g.expires_at) order by g.id),'[]'::jsonb)
-    into grants from public.life_grants g
+  -- IDs and enumerated scopes contain no spaces or newlines. The UTC representation
+  -- preserves the database's microseconds, including when PostgREST uses a different offset.
+  select encode(sha256(convert_to(coalesce(string_agg(g.id::text || ' ' || g.scope || ' ' ||
+    to_char(g.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), E'\n' order by g.id),''),'UTF8')),'hex')
+    into grant_digest from public.life_grants g
     where (g.user_id,g.client_id,g.generation) = (owner_id,p_client,policy_generation)
       and g.revoked_at is null and g.issued_at <= clock_timestamp() and g.expires_at > clock_timestamp();
-  if jsonb_typeof(p_review) is distinct from 'array' or jsonb_typeof(p_review->4) is distinct from 'array' then
-    return false;
-  end if;
-  -- Normalize timestamp offsets from PostgREST before comparing the exact grant IDs, scopes and expiries.
-  select coalesce(jsonb_agg(jsonb_build_array(g->0,g->1,(g->>2)::timestamptz) order by g->>0),'[]'::jsonb)
-    into reviewed_grants from jsonb_array_elements(p_review->4) g;
   if p_review->0 is distinct from to_jsonb(p_client) or p_review->1 is distinct from connection->'state'
      or p_review->2 is distinct from connection->'scopes'
      or p_review->3 is distinct from coalesce(to_jsonb(policy_generation),'null'::jsonb)
-     or reviewed_grants <> grants then
+     or p_review->>4 is distinct from grant_digest then
     return false;
   end if;
   return public.life_security_connection(owner_id,p_client,'revoke');

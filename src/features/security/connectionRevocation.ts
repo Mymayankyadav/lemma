@@ -96,7 +96,8 @@ export function useConnectionRevocation(generation: number, enabled: boolean, re
     const errorMessage = 'Could not revoke access. Check the connection and try again.';
     revocations.schedule({
       key: revocationKey(client.id),
-      operation: {kind: 'life-connection', clientId: client.id, signature},
+      operation: {kind: 'life-connection', clientId: client.id, signature,
+        grantDigest: permissions.grantDigests?.[client.id] ?? permissions.grantDigests?.['']},
       revokedMessage: 'Connection revoked',
       changedMessage: 'Connection access changed. Review it before trying again.',
       errorMessage,
