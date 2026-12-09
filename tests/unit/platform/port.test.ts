@@ -176,10 +176,15 @@ describe('PlatformPort v1', () => {
     const fetch = vi.fn(() => Promise.reject(new Error('External fetch disabled in fixture')));
     vi.stubGlobal('fetch', fetch);
     const interval = vi.spyOn(window, 'setInterval').mockReturnValue(1);
+    const computedStyle = vi.spyOn(globalThis, 'getComputedStyle');
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
     try {
       const {startNative} = await import('../../../src/platform/start');
       await startNative();
       await vi.dynamicImportSettled();
+      computedStyle.mockClear();
+      await vi.runOnlyPendingTimersAsync();
+      expect(computedStyle).toHaveBeenCalledWith(document.body);
       expect(document.getElementById('lemma-native-welcome')).toBeNull();
       const registrations = nativeCallback.mock.calls
         .filter(([plugin, method]) => plugin === 'LemmaNative' && method === 'addListener')
@@ -192,6 +197,8 @@ describe('PlatformPort v1', () => {
       expect(nativePromise).toHaveBeenCalledWith('LemmaNative', 'shareTake', {session: 'demo:default'});
       expect(fetch).not.toHaveBeenCalled();
     } finally {
+      vi.useRealTimers();
+      computedStyle.mockRestore();
       interval.mockRestore();
     }
   });

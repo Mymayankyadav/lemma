@@ -149,6 +149,10 @@ Merged `main` through OS-L55 and OS-L57. Four fast-gate failures reproduced agai
 
 Goals and activities now cancel earlier list reads before applying a versioned save or Undo receipt, keep any newer version already in the list, and restart interrupted reads. Updates carry only the edited fields. The goal test waits for the rendered archive and restore and verifies version 3 survives a delayed archived response. The activity tests reproduce a stale list response and a queued timing edit that could overwrite a name saved elsewhere. Flag-off activity management is covered in the same test suite.
 
+### Continuation C-OS-L56-8
+
+The hosted unit job on `52a57c5e` recorded 6,902 passing tests and one unhandled error. A native startup timeout called `getComputedStyle` during JSDOM teardown. The platform fixture now runs that deferred callback while the document is available and verifies that it reads the body style. Existing startup and listener assertions still run. All four browser failures match the Reader incident on `main`. [PR gate run](https://github.com/Mymayankyadav/lemma/actions/runs/48196596458) · [Reader incident](https://github.com/Mymayankyadav/lemma/issues/2069)
+
 ### Completion
 
 Life connection finalization and restoration need to validate the exact suspension and authorization revision in the server transaction that writes the state. One-tap Life Undo needs to restore the original authorization through that operation. Individual checkpoint and exam Tutor revocation also needs a reversible grant operation for Undo. The current Life RPC accepts an owner, client and action, and the existing Tutor commands terminate grants. An unexpired Exam Tutor grant can remain usable on an archived path, where the current owner revoke command rejects that path. The Tutor server contract needs to let the owner revoke that exact grant. Control needs to authorize additive migrations under `supabase/migrations/` or provide the required server contracts first. Website site access remains view and revoke only.
