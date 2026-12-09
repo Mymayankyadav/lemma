@@ -13,10 +13,11 @@ import { saveSourceText, sourceHash, storeOriginal, type ReaderOriginalExtension
 import { documentPages, indexedText, markScanSections, pdfStructure, readerInput, readerSectionId, reconcilePdfSections, reconcileTextSections, structureRows, texPreamble } from './structure';
 import { bookKind, importTitle, originalSectionAnchor, preparationStamp, scannedPageCount, sourceUploadKind, uploadKind, uploadProblem, type LibraryData, type LibrarySource, type PathChoice } from './model';
 import type { AddRequest } from './AddBook';
+import { downloadLinkedDocument } from './documentLink';
 import { existingPages, invokeArxiv, libraryOwner, liveLibrary, liveSource, originalFile, sourceSectionAnchors, type IndexedPages } from './live';
 import { ambiguousPdfText, pdfTextLayout, type PdfTextLayout } from './pdfScan';
 
-type Stage = 'fetching' | 'reading' | 'saving';
+type Stage = 'fetching' | 'downloading' | 'reading' | 'saving';
 type Update = (stage: Stage, title?: string) => void;
 type Result = { sourceId: string; transcription?: boolean; photoChat?: string };
 const demoSections = new Map<string, ReaderSectionInput[]>();
@@ -70,6 +71,7 @@ export async function loadLibrary(): Promise<LibraryData> {
     sections: sources.flatMap(source => (demoSections.get(source.id) ?? []).map(section => ({
       id: section.id, sourceId: source.id, parentId: section.parent_id ?? null, ord: section.ord, kind: section.kind, title: section.title, anchor: section.anchor,
       pageFrom: section.page_from, pageTo: section.page_to,
+      minutes: section.minutes,
     }))),
     layers: [], progress: [], positions: [],
   };
@@ -590,6 +592,12 @@ export function addToLibrary(request: AddRequest, update: Update): Promise<Resul
     online();
     if (request.kind === 'file') return addLocal(request, update, verify);
     if (request.kind === 'photos') return addPhotos(request, update, verify);
+    if (request.kind === 'url') {
+      update('downloading', 'Linked document');
+      const file = await downloadLinkedDocument(request.url);
+      verify();
+      return addLocal({ kind: 'file', file, path: request.path }, update, verify);
+    }
     if (getMode() !== 'live') throw new LemmaError('auth', 'Sign in to import from arXiv.');
     update('fetching', request.id);
     const sourceId = await invokeArxiv(request.id, request.path.id);
