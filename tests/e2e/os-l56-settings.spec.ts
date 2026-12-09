@@ -130,7 +130,7 @@ test('OS-L56 Life Revoke waits five seconds and Undo cancels it before dispatch'
   await pauseSettingsClock(page);
 
   await revoke.press('Enter');
-  await expect(row.getByRole('button', {name: 'Revoking tutor grant for Implications', exact: true})).toBeDisabled();
+  await expect(row.getByRole('button', {name: 'Revoking Claude…', exact: true})).toBeDisabled();
   await expect(undo).toBeVisible();
   await page.clock.runFor(4_999);
   expect(fixture.actions).toEqual([]);
@@ -182,7 +182,7 @@ test('OS-L56 scoped Tutor Revoke can be canceled and then revokes the selected g
   await pauseSettingsClock(page);
 
   await revoke.press('Enter');
-  await expect(row.getByText('Revoking…', {exact: true})).toBeVisible();
+  await expect(row.getByRole('button', {name: 'Revoking tutor grant for Implications', exact: true})).toBeDisabled();
   await expect(undo).toBeVisible();
   expect(fixture.actions).toEqual([]);
   await undo.press('Enter');
