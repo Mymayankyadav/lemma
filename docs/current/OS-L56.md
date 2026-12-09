@@ -143,6 +143,12 @@ The first independent self-review found the archived-grant visibility issue. The
 
 OS-L57 landed at `548a6961` while this order was active. Its new Undo operation covers activity and mail triage rows. The grant contracts below still need a Control decision.
 
+### Continuation C-OS-L56-7
+
+Merged `main` through OS-L55 and OS-L57. Four fast-gate failures reproduced against the merged Reader. A local check opened the import sheet and exercised its rendered borders at 3:1 and the three format labels at 320 px and 200% text. CI escalated the shared failures to main incident #2069, which owns the repair. [PR gate run](https://github.com/Mymayankyadav/lemma/actions/runs/48182771352) · [Reader incident](https://github.com/Mymayankyadav/lemma/issues/2069)
+
+Goals and activities now cancel earlier list reads before applying a versioned save or Undo receipt, keep any newer version already in the list, and restart interrupted reads. Updates carry only the edited fields. The goal test waits for the rendered archive and restore and verifies version 3 survives a delayed archived response. The activity tests reproduce a stale list response and a queued timing edit that could overwrite a name saved elsewhere. Flag-off activity management is covered in the same test suite.
+
 ### Completion
 
 Life connection finalization and restoration need to validate the exact suspension and authorization revision in the server transaction that writes the state. One-tap Life Undo needs to restore the original authorization through that operation. Individual checkpoint and exam Tutor revocation also needs a reversible grant operation for Undo. The current Life RPC accepts an owner, client and action, and the existing Tutor commands terminate grants. An unexpired Exam Tutor grant can remain usable on an archived path, where the current owner revoke command rejects that path. The Tutor server contract needs to let the owner revoke that exact grant. Control needs to authorize additive migrations under `supabase/migrations/` or provide the required server contracts first. Website site access remains view and revoke only.

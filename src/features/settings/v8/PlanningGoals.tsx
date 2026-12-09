@@ -11,8 +11,8 @@ import {dayKey} from '../../calendar/model';
 import {goalDates} from '../../insights/v7/GoalEditor';
 import {Banner, Segmented, Skeleton, useSnackbar, useUndo} from '../../../ui/v8';
 import {restoreChangedSettings, settingsValuesEqual, SettingsSaveError, useSettingsAutoSave} from './useSettingsAutoSave';
-import {captureSettingsOwner, isSettingsOwnerCurrent} from './settingsOwnerWrite';
-import {settingsGoalWrites} from './studySettingsWrites';
+import {captureSettingsOwner, isSettingsOwnerCurrent, type SettingsOwnerScope} from './settingsOwnerWrite';
+import {cacheStudyRecord, changedStudyFields, settingsGoalWrites} from './studySettingsWrites';
 import './planning-goals.css';
 
 const goalValue = (goal: GoalRecord): NewGoal => ({
@@ -76,18 +76,20 @@ function GoalFields({value, onChange, disabled = false, weekStart}: {
 }
 
 function EditGoal({goal, generation, onSaved, onClose, weekStart}: {
-  goal: GoalRecord; generation: number; onSaved: (goal: GoalRecord) => void; onClose: () => void; weekStart: number;
+  goal: GoalRecord; generation: number; onSaved: (goal: GoalRecord, scope: SettingsOwnerScope) => Promise<boolean>;
+  onClose: () => void; weekStart: number;
 }) {
   const latest = useRef(goal);
   if (goal.version > latest.current.version) latest.current = goal;
   const edit = useSettingsAutoSave({value: goalValue(goal), equal: settingsValuesEqual, restore: restoreChangedSettings,
-    persist: async next => {
+    persist: async (next, previous) => {
       if (generation !== authGeneration()) throw new SettingsSaveError('The signed-in account changed.');
       if (next.endDate < next.startDate) throw new SettingsSaveError('The goal must end on or after its start.');
-      const result = await settingsGoalWrites(captureSettingsOwner()).updateGoal(goal.id, latest.current.version, next);
-      if (generation !== authGeneration()) return;
-      latest.current = result.record;
-      onSaved(result.record);
+      const scope = captureSettingsOwner();
+      const patch = changedStudyFields(previous, next);
+      const {record} = await settingsGoalWrites(scope).updateGoal(goal.id, latest.current.version, patch);
+      if (record.version > latest.current.version) latest.current = record;
+      await onSaved(record, scope);
     }});
   return <section aria-label="Edit goal" className="settings-goal-editor">
     <div className="settings-goal-heading"><h3>Edit goal</h3><button type="button" className="v8-control" onClick={onClose}>Done</button></div>
@@ -98,7 +100,8 @@ function EditGoal({goal, generation, onSaved, onClose, weekStart}: {
 }
 
 function NewGoalForm({generation, onCreated, onClose, weekStart, zone}: {
-  generation: number; onCreated: (goal: GoalRecord) => void; onClose: () => void; weekStart: number; zone: string;
+  generation: number; onCreated: (goal: GoalRecord, scope: SettingsOwnerScope) => Promise<void>;
+  onClose: () => void; weekStart: number; zone: string;
 }) {
   const [value, setValue] = useState<NewGoal>(() => ({period: 'week', targetMinutes: 300, timeZone: zone,
     ...goalDates(dayKey(new Date(), zone), 'week', weekStart), subjectId: null, projectId: null}));
@@ -108,8 +111,9 @@ function NewGoalForm({generation, onCreated, onClose, weekStart, zone}: {
     if (lock.current || generation !== authGeneration()) return;
     lock.current = true; setBusy(true); setError('');
     try {
-      const {record} = await settingsGoalWrites(captureSettingsOwner()).createGoal(value);
-      if (generation === authGeneration()) onCreated(record);
+      const scope = captureSettingsOwner();
+      const {record} = await settingsGoalWrites(scope).createGoal(value);
+      await onCreated(record, scope);
     } catch (failure) {
       if (generation === authGeneration()) setError(failure instanceof Error ? failure.message : 'Could not create the goal.');
     } finally {lock.current = false; setBusy(false);}
@@ -144,10 +148,8 @@ function Goals({generation}: {generation: number}) {
     if (id) next.set('goal', id); else {next.delete('goal'); if (next.get('setting') === 'goal-target') next.delete('setting');}
     setParams(next, {replace: true});
   }
-  function saved(goal: GoalRecord) {
-    if (generation !== authGeneration()) return;
-    cache.setQueryData<GoalRecord[]>(key, old => old?.some(row => row.id === goal.id)
-      ? old.map(row => row.id === goal.id ? goal : row) : [...old ?? [], goal]);
+  function saved(goal: GoalRecord, scope: SettingsOwnerScope) {
+    return cacheStudyRecord(cache, key, goal, () => generation === authGeneration() && isSettingsOwnerCurrent(scope));
   }
   function archive(goal: GoalRecord) {
     if (operation.current || generation !== authGeneration()) return;
@@ -157,13 +159,12 @@ function Goals({generation}: {generation: number}) {
     undo({message: 'Goal archived', apply: async () => {
       try {
         archived = (await settingsGoalWrites(scope).archiveGoal(goal.id, goal.version)).record;
-        if (!isSettingsOwnerCurrent(scope)) return;
-        saved(archived);
-        if (params.get('goal') === goal.id) select(null);
+        if (await saved(archived, scope) && params.get('goal') === goal.id) select(null);
       } finally {operation.current = false; setBusy(null);}
     }, revert: async () => {
       if (!archived || !isSettingsOwnerCurrent(scope)) return;
-      saved((await settingsGoalWrites(scope).restoreGoal(archived.id, archived.version)).record);
+      const {record} = await settingsGoalWrites(scope).restoreGoal(archived.id, archived.version);
+      await saved(record, scope);
     }, onError: failure => {
       if (generation === authGeneration()) snackbar.show({message: failure instanceof Error ? failure.message : 'Could not change the goal.'});
     }});
@@ -174,7 +175,7 @@ function Goals({generation}: {generation: number}) {
     operation.current = true; setBusy(goal.id);
     try {
       const {record} = await settingsGoalWrites(scope).restoreGoal(goal.id, goal.version);
-      if (isSettingsOwnerCurrent(scope)) {saved(record);snackbar.show({message: 'Goal restored'});}
+      if (await saved(record, scope)) snackbar.show({message: 'Goal restored'});
     } catch (failure) {
       if (isSettingsOwnerCurrent(scope)) snackbar.show({message: failure instanceof Error ? failure.message : 'Could not restore the goal.'});
     }
@@ -210,7 +211,9 @@ function Goals({generation}: {generation: number}) {
     </li>)}</ul>
     {selected && <EditGoal key={selected.id} goal={selected} generation={generation} onSaved={saved} onClose={() => select(null)} weekStart={weekStart}/>}
     {creating && <NewGoalForm generation={generation} weekStart={weekStart} zone={ownerZone(settings.data)} onClose={() => setCreating(false)}
-      onCreated={goal => {saved(goal); setCreating(false); select(goal.id); snackbar.show({message: 'Goal created'});}}/>}
+      onCreated={async (goal, scope) => {
+        if (await saved(goal, scope)) {setCreating(false); select(goal.id); snackbar.show({message: 'Goal created'});}
+      }}/>}
     {!!archived.length && <details data-setting-id="archived-goals"><summary>Archived goals ({archived.length})</summary><ul>{archived.map(goal => <li key={goal.id}>
       <span>{goal.startDate} · {formatDuration(goal.targetMinutes)}</span><button type="button" className="v8-control" disabled={busy !== null}
         aria-label={'Restore goal ' + goal.startDate} data-setting-id={`goal-restore-${goal.id}`} onClick={() => {void restore(goal);}}>Restore</button>
