@@ -5,6 +5,7 @@ import {firstUseStore,type FirstCardInput,type FirstCardReceipt} from './first-c
 import {pathForecast} from '../path-review-forecast';
 import {demoConversionProposal} from '../adaptive/demo-conversion';
 import {examIdeaKey} from '../exam/contract';
+import type {MoneySnapshot} from '../money/contract';
 import type {
   LemmaApi,
   SettingsPatch,
@@ -1716,14 +1717,19 @@ export class DemoAdapter implements LemmaApi {
       projects.filter(project=>['linear-algebra','topology','real-analysis'].includes(project.slug)||
        this.store.projects.some(row=>row.id===project.id&&!row.id.startsWith('project-stress-'))),
     ):undefined
+    let moneySnapshot: MoneySnapshot | undefined;
     const money=isFlagOn('money')?await (async()=>{
       const {getDemoMoneyApi}=await import('../money/api');
       const {todayCardFromSnapshot}=await import('../money/value');
-      return todayCardFromSnapshot(await getDemoMoneyApi().snapshot());
+      moneySnapshot=await getDemoMoneyApi().snapshot();
+      return todayCardFromSnapshot(moneySnapshot);
     })():undefined;
-    const life=isFlagOn('life')?(await import('../life/today')).exampleLifeToday():undefined;
+    const lifeEnabled=isFlagOn('life');
+    const life=lifeEnabled?(await import('../life/today')).exampleLifeToday():undefined;
+    const needsYou=isFlagOn('v8Look')&&currentEffectiveShell()==='v7'?
+      (await import('./todayNeedsYou')).demoTodayNeedsYou(lifeEnabled,moneySnapshot,this.firstUse,new Date(this.now())):undefined;
     return {
-      exam, money, life,
+      exam, money, life: needsYou ? {...(life ?? {rows: []}), needsYou} : life,
       resume:
         p && cp
           ? {
