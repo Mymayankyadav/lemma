@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://localhost/lemma/"}
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 type Method = {name: string; rtype?: string};
@@ -26,6 +27,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   sessionStorage.clear();
+  window.history.replaceState(null, '', '/lemma/');
   vi.unstubAllGlobals();
 });
 
@@ -74,6 +76,49 @@ describe('PlatformPort v1', () => {
     const native = await platformPort.native();
     await expect(native.notificationStatus()).rejects.toMatchObject({code: 'UNIMPLEMENTED'});
     expect(nativePromise).not.toHaveBeenCalled();
+  });
+
+  it('independently discovers the A23 promise methods through the trusted LemmaLife transport', async () => {
+    const names = ['browserSearchLocal', 'browserSuggest', 'browserSettingsOpen', 'browserOpenTab'] as const;
+    const {runtime, nativePromise} = host(names.map(promiseMethod));
+    const {platformPort: {life}} = await import('../../../src/platform/port');
+    const url = 'https://example.test/garden';
+    const local = {ok: true, results: [{kind: 'tab', url, title: 'Garden'}]};
+    const suggestions = {ok: true, suggestions: ['garden design']};
+    const success = {ok: true};
+    const unavailable = {ok: false, error: 'unsupported'};
+
+    for (const method of names) expect(life.supports(method)).toBe(false);
+    await expect(life.browserSearchLocal({q: 'garden', limit: 5})).resolves.toEqual(unavailable);
+    await expect(life.browserSuggest({q: 'garden'})).resolves.toEqual(unavailable);
+    await expect(life.browserSettingsOpen()).resolves.toEqual(unavailable);
+    await expect(life.browserOpenTab({url})).resolves.toEqual(unavailable);
+    expect(nativePromise).not.toHaveBeenCalled();
+
+    const methods = names.map(promiseMethod);
+    runtime.PluginHeaders.push({name: 'LemmaLife', methods});
+    methods[0].rtype = 'callback';
+    expect(life.supports('browserSearchLocal')).toBe(false);
+    expect(life.supports('browserSuggest')).toBe(true);
+    methods[0].rtype = 'promise';
+    nativePromise.mockResolvedValueOnce(local).mockResolvedValueOnce(suggestions)
+      .mockResolvedValueOnce(success).mockResolvedValueOnce(success);
+    for (const method of names) expect(life.supports(method)).toBe(true);
+    await expect(life.browserSearchLocal({q: 'garden', limit: 5})).resolves.toEqual(local);
+    await expect(life.browserSuggest({q: 'garden'})).resolves.toEqual(suggestions);
+    await expect(life.browserSettingsOpen()).resolves.toEqual(success);
+    await expect(life.browserOpenTab({url, background: true})).resolves.toEqual(success);
+    expect(nativePromise.mock.calls).toEqual([
+      ['LemmaLife', 'browserSearchLocal', {q: 'garden', limit: 5}],
+      ['LemmaLife', 'browserSuggest', {q: 'garden'}],
+      ['LemmaLife', 'browserSettingsOpen', {}],
+      ['LemmaLife', 'browserOpenTab', {url, background: true}],
+    ]);
+
+    window.history.replaceState(null, '', '/outside-workspace');
+    for (const method of names) expect(life.supports(method)).toBe(false);
+    await expect(life.browserSearchLocal({q: 'garden', limit: 5})).resolves.toEqual(unavailable);
+    expect(nativePromise).toHaveBeenCalledTimes(4);
   });
 
   // Capacitor registers a plugin once per page. Exercise the real runtime against one inert page's binding.

@@ -39,6 +39,7 @@ import {applyAppearance} from '../../styles/appearance';
 import {getMode} from '../../data/mode';
 import {applyReduceEffects} from '../../ui/v7/effects';
 import type {SearchItem,SearchSnapshot} from './searchModel';
+import type {SearchProps} from './SearchSheet';
 import {needsWelcome} from '../../features/sign-in/v7/welcomeRule';
 import {rememberRoomItem} from '../../ui/v7/room';
 import {recentSession,recentSessionForMountedView,subscribeRecentSession} from '../../ui/v7/recentScope';
@@ -52,10 +53,15 @@ import CaptureMenu from './CaptureMenu';
 import {captureMenuItems,captureMenuRoute,captureMenuTitle,type CaptureMenuChoice} from './captureMenuModel';
 import type {CaptureKind} from './captureModel';
 import {useOsNavigation} from './osNavPreference';
+import {useLemmaBarShortcut} from '../routes';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
 const searchOpeners='[data-v7-search-opener], [data-today-lemma-bar] .v8-universal-bar';
+
+function SearchOverlay({bodyProps,onNavigate,getLocation,...frame}:Parameters<typeof LazyOverlay<SearchProps>>[0]&Pick<SearchProps,'onNavigate'|'getLocation'>){
+ return <LazyOverlay {...frame} bodyProps={{...bodyProps,onClose:frame.onClose,onNavigate,getLocation}}/>;
+}
 
 /** PLAN §6.1: floating tab bar, session row, capture button and the three header kinds. */
 export const classicTabs=[
@@ -304,6 +310,8 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const v8=isFlagOn('v8Look');
  const destinations=osNavigation==='B'?optionB:osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
+ const searchLocation=useRef(location.pathname+location.search);
+ searchLocation.current=location.pathname+location.search;
  const compactToday=location.pathname==='/'&&isFlagOn('life')&&getMode()!=='demo';
  const {entry}=useActiveFocus(compactToday&&home.data?.todayWorkspace!==null);
  const dataRouter=useContext(UNSAFE_DataRouterContext);
@@ -396,14 +404,18 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  },[key,navigation,navigationScope]);
  useEffect(()=>{
   const open=(event:Event)=>{
-   const trigger=(event as CustomEvent<HTMLElement>).detail;
+   const detail=(event as CustomEvent<HTMLElement|{query:string}>).detail;
+   const preset=isFlagOn('universalSearch')&&detail&&!(detail instanceof HTMLElement)&&typeof detail.query==='string'?detail.query:undefined;
+   const trigger=detail instanceof HTMLElement?detail:undefined;
    const candidate=trigger??document.activeElement;
    const opener=candidate instanceof HTMLElement?candidate:null;
    const moneyOnly=Boolean(opener?.hasAttribute('data-money-search'))||(!trigger&&/^\/money(?:\/|$)/.test(location.pathname));
-   setSearching(current=>current?.key===key&&current.scope===navigationScope?current:{key,scope:navigationScope,opener,moneyOnly});
+   setSearching(current=>preset!==undefined?{key,scope:navigationScope,opener,moneyOnly:false,initial:{query:preset,activeId:null,expanded:[]}}:
+    current?.key===key&&current.scope===navigationScope?current:{key,scope:navigationScope,opener,moneyOnly});
   };
   window.addEventListener('v7:search',open);return()=>window.removeEventListener('v7:search',open);
  },[key,location.pathname,navigationScope]);
+ useLemmaBarShortcut();
  function searchOpener(){
   const opener=searching?.opener;
   if(opener?.isConnected&&opener!==document.body&&opener.getClientRects().length>0)return opener;
@@ -428,7 +440,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   schedule();
   return()=>{observer.disconnect();cancelAnimationFrame(frame);};
  },[location.key,location.state,navigation]);
- function pickSearchItem(item:SearchItem,initial:SearchSnapshot){
+ function pickSearchItem(item:SearchItem,initial:SearchSnapshot,state?:Record<string,unknown>){
   if(!searching||searching.scope!==recentSession())return;
   const back=searchBack.current;
   back.delete(key);
@@ -436,7 +448,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   if(back.size>8){const oldest=back.keys().next().value;if(oldest)back.delete(oldest);}
   setSearching(null);
   intent.warm(item.to);
-  navigate(item.to,{state:{v7SearchFocus:true,v7SearchDestination:item.group==='Settings'}});
+  navigate(item.to,{state:{...state,v7SearchFocus:true,v7SearchDestination:item.group==='Settings'}});
  }
  const openUniversalFallback:NonNullable<ComponentProps<typeof UniversalBarProvider>['fallbackOpen']>=({kind,query},opener)=>{
   const openSheet=()=>setSearching(current=>current?.key===key&&current.scope===navigationScope?current:{
@@ -491,6 +503,12 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  <div ref={shell} className="v7-shell" data-v8-task={v8&&lifeTask?'':undefined} data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onClick={event=>openWorkspaceBrowserLink(event,recordingScope)} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
   onPointerDownCapture={event=>{if(event.button===0){intent.warmLink(event.target);warmSearch(event.target);}}}
   onFocusCapture={event=>{intent.warmLink(event.target);warmSearch(event.target);}} onClickCapture={event=>{
+   const moneySearch=event.target instanceof Element?event.target.closest<HTMLElement>('[data-money-search]'):null;
+   if(isFlagOn('universalSearch')&&moneySearch){
+    event.preventDefault();event.stopPropagation();
+    window.dispatchEvent(new CustomEvent('v7:search',{detail:moneySearch}));
+    return;
+   }
    openWorkspaceBrowserLink(event,recordingScope,true);
    if(event.defaultPrevented)return;
    const link=remember(event);
@@ -517,8 +535,8 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   {baseMotion&&<div ref={announcement} className="v7-sr-only" aria-live="polite"/>}
   {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending ref={routePending} shell={shell} trigger={routeTrigger} tabs={destinations} immediate={foundations}/>}</>}
   <Fragment key={colours}>{children}</Fragment>
-  {searching?.key===key&&searching.scope===navigationScope&&<LazyOverlay key={key} title={searching.moneyOnly?'Search Money':'Search'} full className="v7-search-dialog"
-   onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule}
+  {searching?.key===key&&searching.scope===navigationScope&&<SearchOverlay key={key} title={isFlagOn('universalSearch')?'Lemma bar':searching.moneyOnly?'Search Money':'Search'} full className={'v7-search-dialog'+(isFlagOn('universalSearch')?' lemma-bar-dialog':'')}
+   onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule} onNavigate={navigate} getLocation={()=>searchLocation.current}
    bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly}}/>}
   {!immersive&&<Dock className={v8?`v7-dock v8-shell-dock ${wide?'v8-shell-shared-rail':'v8-shell-mobile v8-shell-fixed'}`:'v7-dock'} navigation v8={v8?{rail:wide,routeKey:location.key}:undefined} role="complementary" aria-label="App controls">
    <div className="v7-rail-head"><Link to="/" className={v8?'v7-rail-brand v8-shell-brand':'v7-rail-brand'} aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link>
