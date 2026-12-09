@@ -21,9 +21,11 @@ select life_test.ok((select token_hash = sha256(convert_to(token->>'token','UTF8
 
 set local role service_role;
 select life_test.ok(public.life_submit_capture(encode(sha256(convert_to(token->>'token','UTF8')),'hex'),
-  note_id,'text','Saved idea')->>'id' = note_id::text,'text capture uses hashed token') from test_capture;
+  note_id,'text',E'  Saved idea\n')->>'id' = note_id::text,'text capture uses hashed token') from test_capture;
 select life_test.ok(public.life_submit_capture(encode(sha256(convert_to(token->>'token','UTF8')),'hex'),
-  note_id,'text','Saved idea')->>'id' = note_id::text,'capture retry is idempotent') from test_capture;
+  note_id,'text',E'  Saved idea\n')->>'id' = note_id::text,'capture retry is idempotent') from test_capture;
+select life_test.denies($sql$select public.life_submit_capture(encode(sha256(convert_to(token->>'token','UTF8')),'hex'),
+  note_id,'text','Saved idea') from test_capture$sql$,'23505');
 select life_test.ok(public.life_submit_capture(encode(sha256(convert_to(token->>'token','UTF8')),'hex'),
   url_id,'url','https://example.test/article')->>'id' = url_id::text,'URL capture') from test_capture;
 select life_test.ok(public.life_submit_capture(encode(sha256(convert_to(token->>'token','UTF8')),'hex'),
@@ -36,6 +38,8 @@ select life_test.denies($sql$select public.life_submit_capture(encode(sha256(con
 set local role authenticated;
 select life_test.claim('owner');
 select life_test.ok((select count(*) from public.inbox_items_v where domain = 'life' and kind = 'capture') = 3,'Inbox receives three captures');
+select life_test.ok((select payload->>'text' from public.life_proposals where id = note_id) = E'  Saved idea\n',
+  'changed-content retry preserves the exact original capture') from test_capture;
 select life_test.ok(public.life_capture_file(file_id) = 'YWJj','owner can download capture bytes') from test_capture;
 select life_test.claim('other');
 select life_test.ok(public.life_capture_file(file_id) is null,'other owner cannot download') from test_capture;

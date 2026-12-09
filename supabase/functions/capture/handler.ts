@@ -86,8 +86,8 @@ async function parseCapture(request: Request): Promise<Capture> {
     throw new RequestError(400, 'Send one text or URL field');
   }
   if ('text' in json && typeof json.text === 'string') {
-    const content = json.text.trim();
-    if (!content || content.includes('\0')) throw new RequestError(400, 'Invalid capture text');
+    const content = json.text;
+    if (!content.trim() || content.includes('\0')) throw new RequestError(400, 'Invalid capture text');
     if (Array.from(content).length > 8000) throw new RequestError(413, 'Text exceeds 8,000 characters');
     return {kind: 'text', content};
   }
@@ -116,6 +116,9 @@ export async function handleCapture(request: Request, submit: SubmitCapture): Pr
     return result ? respond(result, 201) : respond({error: 'Invalid capture token'}, 401);
   } catch (cause) {
     if (cause instanceof RequestError) return respond({error: cause.message}, cause.status);
+    if (cause && typeof cause === 'object' && 'code' in cause && cause.code === '23505') {
+      return respond({error: 'Idempotency key already used with different content'}, 409);
+    }
     return respond({error: 'Capture could not be saved'}, 500);
   }
 }

@@ -37,6 +37,7 @@ async function runFixtures(container, extraFixtures, verify) {
     'tests/mcp/sql/fixtures/life/owner.sql',
     'tests/mcp/sql/fixtures/life/inbox.sql',
     'supabase/migrations/20261218022600_life_03_data.sql',
+    'supabase/migrations/20261222062000_bug2097_mail_dismissal.sql',
     'supabase/tests/life_03_data.sql',
     'supabase/migrations/20261218022700_life_04_memory_inbox.sql',
     'supabase/tests/life_04_memory_inbox.sql',
