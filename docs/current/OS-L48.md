@@ -2,7 +2,8 @@
 
 PR #2056 on `task/OS-L48-mini-browser`. Initial implementation by
 `chat-445115#7bra`. Merge continuations by `codex-C-OS-L48-5` and
-`codex-C-OS-L48-6`. Review continuation by `codex-C-OS-L48-7`.
+`codex-C-OS-L48-6`. Review continuation by `codex-C-OS-L48-7`. CI continuation
+by `codex-C-OS-L48-8`.
 
 ### What changed
 
@@ -319,6 +320,53 @@ whitespace input, and the existing bridge fallback.
 A fresh reviewer read the full diff against the spec and REVIEW.md and reported
 zero blockers. All 53 changed paths are in scope. The repository's `pr-gate`
 and `full-e2e` provide CI coverage, and the workflow-path diff is empty.
+
+### C-OS-L48-8 fast-gate repair
+
+All seven reported failures reproduced in Chromium 156 on `19d84ab`.
+Emitting `MiniBrowserSearch-*.js` prevented the three navigation-motion
+cases from intercepting the lazy `SearchSheet-*.js` request.
+The feature now uses `src/features/search/SearchSheet.tsx` as the lazy entry.
+The production chunk again matches the recovery tests, which abort the real
+request, exercise automatic and manual retries, and verify that a dirty
+Capture stays in the same document. The entry still delegates to workspace
+Search and supplies the native web-result actions.
+
+Merged `origin/main` at `f9edb081` to take the upstream Reader repair for
+incident #2069. The four OS-L50 cases now exercise the Reader's `Import format`
+radio group in both themes, checking contrast at 1180 px and label containment
+at 320 px with 200% text. The merge also brings the Reader popup and scroll
+timing repairs. The incident changes are in the base branch, and the OS-L48
+diff stays within scope.
+
+- The affected Vitest run passed 1,121 tests in 131 files, including the
+  mini-browser contract, Money, Search, platform, and v7/v8 shell checks.
+  It used `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot` with
+  these selectors:
+
+  ```text
+  tests/unit/flags.test.ts tests/unit/platform tests/unit/mini
+  tests/unit/tutor/mini-browser.test.tsx tests/unit/reader/mini-browser.test.tsx
+  tests/unit/settings/browser-settings.test.tsx tests/unit/money
+  tests/unit/pad/pad-tutor-handoff.test.tsx tests/unit/v7 tests/unit/v8/shell.test.tsx
+  ```
+
+- Chromium 156 passed all 79 Playwright cases in `navigation-motion.spec.ts`,
+  `v8-foundation.spec.ts`, `reader/v8-reader.spec.ts`, and `mini-browser.spec.ts`.
+  The run used `TZ=UTC LEMMA_PERF=off`, one worker, and the local Chromium
+  executable. It passed the seven gate failures, all 12 Reader scenarios, and
+  both 390 × 844 fake-native mini-browser scenarios.
+- `TZ=UTC VITE_ALLOW_FLAG_OVERRIDES=1 VITE_FLAGS=-v6Shell,-v7Shell npm run build`
+  passed and emitted `SearchSheet-BVVd0p5q.js`. TypeScript, PWA artifacts,
+  brand assets, contract generation, lint, the static UI ratchet, and the
+  scoped diff passed.
+- `node tests/mcp/sql/money.mjs`, `node tests/mcp/sql/today-needs-you.mjs`, and
+  `node tests/mcp/sql/life-today.mjs` passed in PGlite.
+
+The fresh self-review found zero blockers in the diff against `f9edb081`.
+All 53 PR paths are in scope. The standard `pr-gate` and `full-e2e` own the
+checks, and the PR workflow diff is empty. Device tests not runnable here
+(no KVM).
 
 ### Remaining
 
