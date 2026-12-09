@@ -2,6 +2,7 @@ import {resolve, sep} from 'node:path';
 import {expect, test, type Locator, type Page} from '@playwright/test';
 import {buildMoneyPersona, moneyId} from '../../src/data/money/persona';
 import {demoMoneyStorage} from '../fixtures/os-f6-money';
+import {setBetaTesting} from './helpers/beta';
 
 type MiniHost = {
   calls: {method: string; options: unknown}[];
@@ -71,6 +72,24 @@ async function openWebResult(page: Page, opener: Locator, title = 'Search') {
 }
 
 test.use({serviceWorkers: 'block'});
+
+test('the Browser dock resumes the last tab and its destination keeps the mini-browser Search action', async ({page}) => {
+  await fakeNativeHost(page);
+  await setBetaTesting(page);
+  const flags = 'v7Shell,v6Shell,osNav,v8Look,miniBrowser,browserLinks,-universalSearch';
+  await page.goto(`https://localhost/lemma/?demo=1&flags=${flags}#/review`);
+  await page.getByRole('navigation', {name: 'Main navigation'}).getByRole('link', {name: 'Browser', exact: true}).click();
+  const nativeOpens = () => page.evaluate(() => (window as MiniWindow).__miniHost.calls.filter(call => call.method === 'browserOpen'));
+  await expect.poll(nativeOpens).toEqual([{method: 'browserOpen', options: {}}]);
+  await expect(page).toHaveURL(/#\/review$/);
+
+  await page.evaluate(() => { location.hash = '/browser'; });
+  const opener = page.getByRole('button', {name: 'Search Lemma or the web…', exact: true});
+  const {search} = await openWebResult(page, opener);
+  await expect(search.getByRole('button', {name: 'Search the web', exact: true})).toBeVisible();
+  expect(await nativeOpens()).toEqual([{method: 'browserOpen', options: {}}]);
+  await expect(page).toHaveURL(/#\/browser$/);
+});
 
 test('OS-L48: a 390×844 native workspace keeps focused work usable through dock, keyboard strip, and restore', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});

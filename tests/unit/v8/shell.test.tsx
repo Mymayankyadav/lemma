@@ -130,22 +130,25 @@ it.each([['#//','first-terrace'],['#//[','bindery-press']])('keeps unusual hash-
   expect(document.documentElement.dataset.v8Ground).toBe(ground);
 });
 
-it('retains tablet navigation keys below the visual rail breakpoint',async()=>{
+it.each([['A','/calendar'],[null,'/money']] as const)('retains tablet navigation keys below the visual rail breakpoint, stored choice: %s',async(choice,destination)=>{
   vi.stubGlobal('matchMedia',(query:string)=>({matches:Number(query.match(/min-width:\s*(\d+)/)?.[1]??Infinity)<=800,
     media:query,onchange:null,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent(){return true;}}));
   history.replaceState({},'','/?demo=1&flags=v7Shell,v8Look');
   setSurfaceBeta(true);
+  if(choice)localStorage.setItem('lemma.os-navigation',choice);
   const router=createMemoryRouter([{element:<AppShell/>,children:[
     {path:'/settings',element:<main id="main-content"><h1>Settings</h1></main>},
     {path:'/calendar',element:<main id="main-content"><h1>Calendar</h1></main>},
+    {path:'/money',element:<main id="main-content"><h1>Money</h1></main>},
   ]}],{initialEntries:['/settings']});
   try{
     await act(async()=>root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
     await act(async()=>vi.dynamicImportSettled());
+    expect(host.querySelector('nav[aria-label="Main navigation"] a[aria-keyshortcuts="3"]')?.getAttribute('href')).toBe(destination);
     const key=new KeyboardEvent('keydown',{key:'3',bubbles:true,cancelable:true});
     await act(async()=>window.dispatchEvent(key));
     expect(key.defaultPrevented).toBe(true);
-    expect(router.state.location.pathname).toBe('/calendar');
+    expect(router.state.location.pathname).toBe(destination);
   }finally{router.dispose();vi.unstubAllGlobals();}
 });
 

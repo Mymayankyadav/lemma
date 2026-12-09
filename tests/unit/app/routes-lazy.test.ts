@@ -4,6 +4,7 @@ import {createMemoryRouter} from 'react-router';
 import * as flags from '../../../src/flags';
 import * as preferences from '../../../src/app/surfaceBeta';
 import {lazyRoute} from '../../../src/app/lazyRoute';
+import {routeModule, v7Modules} from '../../../src/app/v7/routeScreens';
 
 // FIX #632: legacy Today must not parse unrelated pages before its first goal.
 const routes=readFileSync('src/app/routes.tsx','utf8');
@@ -34,8 +35,30 @@ describe('FIX #632: Today entry does not eagerly import unrelated routes',()=>{
   const declared=[...routes.matchAll(/(?:lazyRoute|eagerRoute)\('([^']+)'/g)].map(match=>match[1]);
   const paths=new Set(declared);
   expect(declared).toHaveLength(paths.size);
-  expect([...paths]).toEqual([...screens.map(([path])=>path),'/read']);
+  expect([...paths]).toEqual([...screens.flatMap(([path])=>path==='/more'?[path,'/browser','/more/notebook','/more/availability/:feature']:[path]),'/read']);
   expect(routes).not.toContain('<Suspense');
+ });
+ it('warms the Browser and More workspace chunks only when both navigation flags are enabled',()=>{
+  let enabled: readonly string[]=['v7Shell','v8Look','osNav'];
+  const check=vi.spyOn(flags,'isFlagOn').mockImplementation(name=>enabled.includes(name));
+  try{
+   expect(routeModule('/browser')).toBe(v7Modules.browser);
+   expect(routeModule('/more')).toBe(v7Modules.more);
+   expect(routeModule('/more/notebook')).toBe(v7Modules.notebook);
+   expect(routeModule('/more/availability/money')).toBe(v7Modules.availability);
+   for(const flag of ['v7Shell','v8Look','osNav']){
+    enabled=['v7Shell','v8Look','osNav'].filter(name=>name!==flag);
+    expect(routeModule('/browser')).toBeUndefined();
+    expect(routeModule('/more')).toBeUndefined();
+    expect(routeModule('/more/notebook')).toBeUndefined();
+    expect(routeModule('/more/availability/money')).toBeUndefined();
+   }
+   const modules=readFileSync('src/app/v7/routeScreens.ts','utf8');
+   for(const screen of ['Page','More','Notebook','Availability']){
+    expect(modules).toContain("createLazyModule(()=>import('../../features/browser-hub/"+screen+"'))");
+    expect(modules).not.toContain("from '../../features/browser-hub/"+screen+"'");
+   }
+  }finally{check.mockRestore();}
  });
 });
 

@@ -111,6 +111,7 @@ test("B6 · the capture sheet opens with the focus ring, never a danger colour",
  const field=page.getByRole("textbox",{name:"What do you want to add?"});
  await expect(field).toBeFocused();
  await expect(field).toHaveCSS('outline-style','none');
+ await expect(field).toHaveCSS('box-shadow',/\binset\b/);
  const border=await field.evaluate(node=>getComputedStyle(node).borderTopColor);
  const ring=await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--v7-role-focus-ring").trim());
  const probe=await page.evaluate(colour=>{const el=document.createElement("i");el.style.color=colour;document.body.append(el);const value=getComputedStyle(el).color;el.remove();return value;},ring);

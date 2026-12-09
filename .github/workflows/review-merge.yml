@@ -28,7 +28,8 @@ permissions:
   issues: write
   pull-requests: write
   checks: read
-  actions: read
+  # write: approve.mjs starts the PR gate again with every e2e shard when no approval carries a passing E2E claim
+  actions: write
 concurrency:
   group: review-merge-${{ github.event.issue.number || inputs.pr || github.event.workflow_run.head_sha || 'sweep' }}
   cancel-in-progress: false

@@ -1,6 +1,6 @@
 {
   "source": "Mymayankyadav/lemma-android#29",
-  "head": "135f72b997e78b6300f2a2d8a13ed14cd01b83be",
+  "head": "6e65913c9372b4f92c0b75b331ea40fb8143b7c6",
   "capabilities": [
     {
       "name": "enabled capabilities",
@@ -141,7 +141,14 @@
     }
   ],
   "miniBrowser": {
-    "bridgeVersion": 4,
+    "bridgeVersion": 5,
+    "capabilityRequests": {
+      "current": {
+        "bridgeVersion": 5
+      },
+      "compatible": {},
+      "compatibleVersion": 4
+    },
     "capability": "miniBrowser",
     "discovery": "await platformPort.life.supports('browserPeek')",
     "modes": [

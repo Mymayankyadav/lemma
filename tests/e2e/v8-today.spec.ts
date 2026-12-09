@@ -115,6 +115,17 @@ for (const v8 of [true,false]) for (const viewport of [{width:390,height:844},{w
  });
 }
 
+test('OS-L51 refreshes More attention after the live Today boot', async ({page}) => {
+ const {requests}=await openToday(page,{family:'today-connected'});
+ await expect(next(page).getByRole('heading',{name:'Review 20 cards',exact:true})).toBeVisible();
+ await page.waitForLoadState('networkidle');
+ expect(requests).not.toContain('rpc/life_sync_status');
+
+ await page.clock.fastForward(5_100);
+ await expect.poll(()=>requests).toContain('rpc/life_sync_status');
+ await expect(page.getByRole('main',{name:'Today',exact:true})).toBeVisible();
+});
+
 test('OS-L52 the Lemma bar is full width above the list and opens the existing Search sheet',async({page})=>{
  await openToday(page);
  const bar=top(page).getByRole('button',{name:lemmaBar,exact:true});

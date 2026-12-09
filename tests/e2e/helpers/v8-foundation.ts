@@ -56,7 +56,7 @@ export async function expectSelectedTabFits(tab:Locator){
   }),{message:'The selected tab and its label fit between the visible edges'}).toEqual([]);
 }
 
-export async function openV8Area(page: Page, route: string, mode: 'day' | 'night', flags = V8_FLAGS) {
+export async function openV8Area(page: Page, route: string, mode: 'day' | 'night', flags = V8_FLAGS, origin = '') {
   await setBetaTesting(page, true);
   await page.addInitScript(mode => {
     localStorage.setItem('lemma.ui', JSON.stringify({mode}));
@@ -65,7 +65,7 @@ export async function openV8Area(page: Page, route: string, mode: 'day' | 'night
     localStorage.removeItem('lemma.v7.reduce-effects');
   }, mode);
   await page.clock.setFixedTime(NOW);
-  await page.goto(`/lemma/?demo=1&flags=${flags}#${route}`);
+  await page.goto(`${origin}/lemma/?demo=1&flags=${flags}#${route}`);
   await expect(page.locator('html')).toHaveAttribute('data-v8', '');
   await expect(page.locator('#main-content')).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Loading screen…', exact: true})).toHaveCount(0);

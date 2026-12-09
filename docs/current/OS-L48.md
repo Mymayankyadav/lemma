@@ -5,7 +5,7 @@ PR #2056 on `task/OS-L48-mini-browser`. Initial implementation by
 `codex-C-OS-L48-6`. Review continuation by `codex-C-OS-L48-7`. CI continuation
 by `codex-C-OS-L48-8`. Unified Lemma bar merge by `codex-C-OS-L48-9`.
 Research Runs merge by `codex-C-OS-L48-10`. Money redesign merge by
-`codex-C-OS-L48-11`.
+`codex-C-OS-L48-11`. Browser dock integration by `codex-C-OS-L48-12`.
 
 ### What changed
 
@@ -53,7 +53,8 @@ when a fallback is required. It also fences asynchronous work after sign-out.
 - Money wishlist, purchase decisions, shopping items, and individual Kite
   basket items offer **Check price**. Money settings stores the owner's chosen
   shopping-site IDs on this device. A shopping row tied to and displaying its
-  tracked item uses the supply's dedicated name. A Kite row uses its symbol.
+  tracked item uses the supply's dedicated name when it contains no masked
+  amount. A Kite row uses its symbol after the Owner reveals the holding.
   Purchase, wishlist, and ambiguous shopping titles open an empty **Item name**
   field. The selected site receives the product text the Owner enters, with its
   model numbers and units intact. Closing the sheet or changing accounts clears
@@ -587,6 +588,33 @@ rerun with the browser alone on the final build.
 The `pr-gate` workflow now runs one affected Chromium audit shard by default,
 plus smoke, typecheck, lint, unit, SQL and build. The repository can run all
 shards with `full-e2e`. The workflow diff for this PR is empty.
+
+### C-OS-L48-12 merge with the Browser dock
+
+Merged OS-L51 from `main` at `4a0276cf`. The Browser dock resumes the last
+tab with an empty native request and checks the atomic New tab capability
+independently. Workspace links and explicit mini-browser actions retain
+their destination and source. Settings keeps both the navigation layout
+choices and the Browser preferences.
+
+The Browser destination's legacy Search now uses the shared mini-browser
+handler around its existing search form and footer. On the first combined
+build, the dock resumed correctly but Alt+Enter in that form made zero
+`browserPeek` calls. The Chromium case “the Browser dock resumes the last
+tab and its destination keeps the mini-browser Search action” covers both
+native calls and the Browser destination's web-search footer.
+
+The masked-Kite regression in `check-price.test.tsx` checks both layouts
+before and after reveal. The same audit found a tracked supply label could
+include an inline amount. New mounted cases for both layouts failed on
+`Check price for Gel pens ₹120`. A label containing an amount Money masks
+now opens a blank Item name field. Only the reviewed product name reaches
+the chosen shopping site.
+
+A24 merged in Android PR #29 at `b3631c94` (PR head `6e65913c`). Its v5
+contract explicitly supports core's existing empty v4 capability request.
+The pinned fixture records both versions. The native contract suite checks
+the exact request and compatible reply version, window states and consent.
 
 ### Remaining
 

@@ -117,6 +117,7 @@ function discover(): PlatformCapabilities {
 
 const lifePlugin = 'LemmaLife';
 type LifePromiseMethod = Exclude<keyof LemmaLifePlugin, 'addListener'>;
+type LifeCapabilityMethod = keyof LemmaLifePlugin | 'browserNewTab';
 type PeekMethod = 'browserPeek' | 'browserPeekSet' | 'browserPeekClose' | 'browserPeekContext';
 const peekMethods = new Set<string>(['browserPeek', 'browserPeekSet', 'browserPeekClose', 'browserPeekContext']);
 
@@ -131,7 +132,7 @@ function lifeCapacitor(allowExternal = false) {
   return nativeCapacitor();
 }
 
-function lifeTransport(method: LifePromiseMethod | 'lifeCapabilities') {
+function lifeTransport(method: LifePromiseMethod | 'lifeCapabilities' | 'browserNewTab') {
   const capacitor = lifeCapacitor(method === 'browserOpen');
   const send = capacitor?.nativePromise;
   if (!capacitor || typeof send !== 'function') return;
@@ -191,9 +192,9 @@ export function subscribeBrowserPeekCapability(notify: () => void): () => void {
 }
 
 function supportsLife(method: PeekMethod): Promise<boolean>;
-function supportsLife(method: Exclude<keyof LemmaLifePlugin, PeekMethod>): boolean;
-function supportsLife(method: keyof LemmaLifePlugin): boolean | Promise<boolean>;
-function supportsLife(method: keyof LemmaLifePlugin): boolean | Promise<boolean> {
+function supportsLife(method: Exclude<LifeCapabilityMethod, PeekMethod>): boolean;
+function supportsLife(method: LifeCapabilityMethod): boolean | Promise<boolean>;
+function supportsLife(method: LifeCapabilityMethod): boolean | Promise<boolean> {
   if (peekMethods.has(method)) return probePeekCapability(true).then(available => available && lifeTransport(method as PeekMethod) !== undefined);
   return method === 'addListener' ? browserPeekCapabilitySnapshot() : lifeTransport(method) !== undefined;
 }

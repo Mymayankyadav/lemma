@@ -32,11 +32,12 @@ it.each(fixtures.capabilities)('honors the published native resource state: $nam
   if (!bridge.headers[0].methods.some(method => method.name === 'lifeCapabilities')) bridge.headers[0].methods.push({name: 'lifeCapabilities', rtype: 'promise'});
   const capacitor = window.Capacitor as unknown as {nativePromise: (plugin: string, method: string, options: unknown) => Promise<unknown>};
   const original = capacitor.nativePromise;
-  const capabilities = vi.fn(async () => fixture.result);
-  capacitor.nativePromise = (plugin, method, options) => method === 'lifeCapabilities' ? capabilities() : original(plugin, method, options);
+  const capabilities = vi.fn(async (_options: unknown) => fixture.result);
+  capacitor.nativePromise = (plugin, method, options) => method === 'lifeCapabilities' ? capabilities(options) : original(plugin, method, options);
   expect(await platformPort.life.supports('browserPeek')).toBe(false);
   expect(await platformPort.life.supports('browserPeek')).toBe(false);
-  expect(capabilities).toHaveBeenCalledTimes(1);
+  expect(capabilities).toHaveBeenCalledExactlyOnceWith(fixtures.miniBrowser.capabilityRequests.compatible);
+  expect(fixture.result.bridgeVersion).toBe(fixtures.miniBrowser.capabilityRequests.compatibleVersion);
   expect(bridge.nativePromise).not.toHaveBeenCalled();
 });
 

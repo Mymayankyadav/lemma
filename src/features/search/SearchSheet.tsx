@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent} from 'react';
 import WorkspaceSearchSheet from '../../app/v7/SearchSheet';
+import BrowserSearch from '../browser-hub/Search';
 import {isFlagOn} from '../../flags';
 import {browserAvailable, canObserveBrowserPeekState} from '../../platform/browser';
 import {Button} from '../../ui/v7/Controls';
@@ -7,7 +8,7 @@ import {Sheet} from '../../ui/v7/Sheet';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
 import {openMiniBrowser, useMiniBrowserAvailable} from '../mini/browser';
 
-type Props = ComponentProps<typeof WorkspaceSearchSheet>;
+export type SearchProps = ComponentProps<typeof WorkspaceSearchSheet> & {browserDestination?: boolean};
 const bareHostname = /^(?:[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.)+\p{L}(?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.?$/u;
 
 function webUrl(value: string): URL | null {
@@ -20,14 +21,15 @@ function webUrl(value: string): URL | null {
 }
 
 /** The lazy SearchSheet entry retains the workspace search and adds native web actions. */
-export default function SearchSheet(props: Props) {
+export default function SearchSheet(props: SearchProps) {
   const scope = useSyncExternalStore(subscribeRecentSession, recentSession, recentSession);
   const openedScope = useRef(scope);
   return <MiniBrowserSearchSession key={scope} {...props} scope={scope}
     initial={openedScope.current === scope ? props.initial : undefined}/>;
 }
 
-function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
+function MiniBrowserSearchSession({scope, browserDestination, ...props}: SearchProps & {scope: string}) {
+  const SearchBody = browserDestination ? BrowserSearch : WorkspaceSearchSheet;
   const miniAvailable = useMiniBrowserAvailable();
   // The Lemma bar handles typed result actions without the legacy DOM adapter.
   const legacyMini = !isFlagOn('universalSearch') && isFlagOn('miniBrowser');
@@ -113,7 +115,7 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
   }
 
   // Keep the Search field mounted while a peek-only host confirms its mini capability.
-  if (!legacyMini || (!enabled && !canObserveBrowserPeekState())) return <WorkspaceSearchSheet {...props}/>;
+  if (!legacyMini || (!enabled && !canObserveBrowserPeekState())) return <SearchBody {...props}/>;
   const extra = enabled && (!isFlagOn('browserLinks') || !browserAvailable()) ? webUrl(query) : null;
   return <div ref={host} style={{display: 'contents'}} data-mini-browser-from="search"
     onChange={event => {
@@ -147,7 +149,7 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
       event.preventDefault(); event.stopPropagation();
       void open(picked.url);
     }}>
-    <WorkspaceSearchSheet {...props}/>
+    <SearchBody {...props}/>
     {extra && <div className="v7-search-group" role="group" aria-label="Web">
       <button type="button" className="v7-search-row" data-web-url={extra.href} aria-keyshortcuts="Alt+Enter"
         onClick={() => { void open(extra.href); }}>Go to {extra.host}</button>

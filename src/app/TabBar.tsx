@@ -1,8 +1,25 @@
-import {Link,NavLink,useLocation} from 'react-router';
+import {Link,NavLink,useLocation,type NavigateFunction} from 'react-router';
 import {House,Folder,Layers,ChartColumn,CalendarDays} from 'lucide-react';
 import {motion,useReducedMotion} from 'motion/react';
 import {useHome} from '../data/hooks';
 import {isFlagOn} from '../flags';
+import type {DockShortcut} from '../ui/v7/Dock';
+
+export function studyDockShortcuts(navigate:NavigateFunction):DockShortcut[]{
+ return [
+  {label:'Start review',onChoose:()=>{void navigate('/review?start=1');}},
+  {label:'Cards',onChoose:()=>{void navigate('/cards');}},
+  {label:'Atlas',onChoose:()=>{void navigate('/atlas');}},
+ ];
+}
+
+export function moneyDockShortcuts(navigate:NavigateFunction):DockShortcut[]{
+ return [
+  {label:'Log money',onChoose:()=>{void navigate('/money/log');}},
+  {label:'Check a purchase',onChoose:()=>{void navigate('/money/ask');}},
+ ];
+}
+
 export const legacyTabs=[{to:'/',label:'Today',icon:House},{to:'/projects',label:'Paths',icon:Folder},{to:'/review',label:'Review',icon:Layers},{to:'/insights',label:'Insights',icon:ChartColumn}] as const;
 export const v6Tabs=[...legacyTabs.slice(0,3),{to:'/calendar',label:'Calendar',icon:CalendarDays},{to:'/insights',label:'Progress',icon:ChartColumn}];
 export function navigationTabs(v6:boolean){return v6?v6Tabs:legacyTabs;}

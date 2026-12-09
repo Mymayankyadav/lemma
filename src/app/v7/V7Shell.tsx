@@ -6,6 +6,7 @@ import RoutePending,{updatePendingTab,type RoutePendingHandle} from './RoutePend
 import {useRouteIntent} from './routeIntent';
 import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from '../../ui/v7/layers';
 import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ComponentProps,type CSSProperties,type MouseEvent,type PointerEvent,type ReactNode,type RefObject} from 'react';
+import {useQuery} from '@tanstack/react-query';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useLifeWorkspaceDeviceCommands} from '../../features/home/v7/useLifeWorkspaceDeviceCommands';
 import {openTodayLemmaBar} from '../../features/home/v7/lemmaBar';
@@ -13,11 +14,12 @@ import {peekCaptureText} from '../../platform/share';
 import {handleWorkspaceBrowserLink} from '../../features/mini/workspaceLinks';
 import {MiniBrowserPrompt} from '../../features/mini/MiniBrowserPrompt';
 import {useMiniBrowserLayout} from '../../features/mini/useMiniBrowserLayout';
+import {browserLastTabAvailable,browserNewTabAvailable,openBrowser,openBrowserNewTab} from '../../platform/browser';
 import {externalLink,openBeside,popOutEnabled} from '../../features/popout/browser';
 import {IPadLinkHint} from '../../features/popout/IPadLinkHint';
-import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
+import {Link,matchPath,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
-import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings} from 'lucide-react';
+import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings,Wallet} from 'lucide-react';
 import {MEANING_ICON} from '../../ui/v7/meanings';
 import {useHome} from '../../data/hooks';
 import {getStudyApi} from '../../data/study';
@@ -29,7 +31,7 @@ import {useRoutePresentation} from './useRoutePresentation';
 import {useRouteLinkFocus} from './useRouteLinkFocus';
 import {Button} from '../../ui/v7/Controls';
 import {Sheet} from '../../ui/v7/Sheet';
-import {Dock,PageTabEdges,ScrollTabEdges} from '../../ui/v7/Dock';
+import {Dock,PageTabEdges,ScrollTabEdges,WorkspaceDockTab,type DockShortcut} from '../../ui/v7/Dock';
 import {SnackbarProvider,UniversalBarProvider,UniversalBarSlot} from '../../ui/v8';
 import OfflineBanner from '../OfflineBanner';
 import {useRouteGround} from '../../ui/v7/grounds';
@@ -43,7 +45,7 @@ import {applyAppearance} from '../../styles/appearance';
 import {getMode} from '../../data/mode';
 import {applyReduceEffects} from '../../ui/v7/effects';
 import type {SearchItem,SearchSnapshot} from './searchModel';
-import type {SearchProps} from './SearchSheet';
+import type {SearchProps} from '../../features/search/SearchSheet';
 import {needsWelcome} from '../../features/sign-in/v7/welcomeRule';
 import {rememberRoomItem} from '../../ui/v7/room';
 import {recentSession,recentSessionForMountedView,subscribeRecentSession} from '../../ui/v7/recentScope';
@@ -57,11 +59,15 @@ import CaptureMenu from './CaptureMenu';
 import {captureMenuItems,captureMenuRoute,captureMenuTitle,type CaptureMenuChoice} from './captureMenuModel';
 import type {CaptureKind} from './captureModel';
 import {useOsNavigation} from './osNavPreference';
+import {v8WorkspaceNavigationEnabled} from './routeKinds';
+import {moneyDockShortcuts,studyDockShortcuts} from '../TabBar';
+import {useNavigationAttention} from '../../features/browser-hub/navigationAttention';
+import {activeBrowserUntil} from '../../features/browser-hub/sessions';
 import {useLemmaBarShortcut} from '../routes';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('../../features/search/SearchSheet'));
-const searchOpeners='[data-v7-search-opener], [data-today-lemma-bar] .v8-universal-bar';
+const searchOpeners='[data-v7-search-opener], [data-today-lemma-bar] .v8-universal-bar, .browser-hub .v8-universal-bar';
 
 function SearchOverlay({bodyProps,onNavigate,getLocation,...frame}:Parameters<typeof LazyOverlay<SearchProps>>[0]&Pick<SearchProps,'onNavigate'|'getLocation'>){
  return <LazyOverlay {...frame} bodyProps={{...bodyProps,onClose:frame.onClose,onNavigate,getLocation}}/>;
@@ -82,12 +88,17 @@ const studyTab = {to: '/review', label: 'Study', Icon: GraduationCap,
 const lifeTab = {to: '/life', label: 'Life', Icon: Activity,
  match: (path: string) => path.startsWith('/life') || path.startsWith('/money')};
 const optionA = [classicTabs[0], studyTab, classicTabs[3], lifeTab, classicTabs[4]];
-const optionB = [classicTabs[0], studyTab,
- {to: '/life/browser', label: 'Browser', Icon: Globe, match: (path: string) => path === '/life/browser'},
- classicTabs[3],
+const moneyTab = {to: '/money', label: 'Money', Icon: Wallet,
+ match: (path: string) => /^\/money(?:\/|$)/.test(path)||!!matchPath('/more/availability/money',path)||!!matchPath('/life/money',path)};
+const browserPath='/browser';
+const legacyBrowserPath='/life/browser';
+const optionB = (browserTo:string,moneyTo='/money') => [classicTabs[0], studyTab, {...moneyTab,to:moneyTo},
+ {to: browserTo, label: 'Browser', Icon: Globe, match: (path: string) => !!matchPath(browserTo,path)||!!matchPath(legacyBrowserPath,path)},
  {to: '/more', label: 'More', Icon: Ellipsis,
-  match: (path: string) => path === '/more' || lifeTab.match(path) || classicTabs[4].match(path) || path === '/settings'},
+  match: (path: string) => /^\/(?:more|life|settings|read|pad)(?:\/|$)/.test(path) || classicTabs[3].match(path) || classicTabs[4].match(path)},
 ];
+const optionBV7=optionB(legacyBrowserPath),optionBV8=optionB(browserPath);
+const optionBV7MoneyOff=optionB(legacyBrowserPath,'/life/money'),optionBV8MoneyOff=optionB(browserPath,'/more/availability/money');
 const emptySubjects: [] = [];
 const lifeLinks = [
  ['/life','Activity'], ['/life/mail','Mail'], ['/life/memory','Memory'], ['/life/web','Web'], ['/settings?section=security','Security'],
@@ -120,6 +131,16 @@ function SessionRow({entry}:{entry:StudyEntryRecord}){
 
 type SearchVisit={key:string;scope:string;opener:HTMLElement|null;moneyOnly?:boolean;initial?:SearchSnapshot};
 type CaptureMode='closed'|'sheet'|'picker'|'menu'|'focused'|'quick';
+// Keep the legacy Capture ring independent of the load order of the component stylesheets.
+const legacyCaptureFocusStyles = `
+ @media not all and (forced-colors: active) {
+  :where(html[data-v7]:not([data-v7-beta],[data-v8])) textarea.v7-capture-field:focus {
+   outline:none;
+   box-shadow:inset 0 0 0 var(--v7-hairline) var(--v7-role-focus-ring);
+  }
+ }
+`;
+
 /** F. Capture: a tap follows the current destination, and a 350 ms press opens the picker. N302 (Owner): with captureMenu a
  *  tap opens a small menu instead, and the drawer then opens for the one thing chosen. */
 function Capture({v8=false}:{v8?:boolean}){
@@ -171,12 +192,14 @@ function Capture({v8=false}:{v8?:boolean}){
  // R0 · F13: an error toast belongs to the screen that raised it.
  useEffect(()=>clearToasts(item=>item.tone==='danger'),[location.pathname]);
  const menuTap=menu&&!onCards&&!onMoney;
+ const sheetOpen=mode!=='closed'&&mode!=='menu';
  function pick(choice:CaptureMenuChoice){
   if(choice==='spend'||choice==='supply'||choice==='money'){setMode('closed');void navigate(captureMenuRoute[choice]);return;}
   if(choice==='quick'){setMode('quick');return;}
   setFocusedKind(choice);setMode('focused');
  }
  return <>
+  {sheetOpen&&<style href="lemma-v7-capture-focus" precedence="components">{legacyCaptureFocusStyles}</style>}
   <button ref={opener} type="button" className={v8?'v7-capture v8-shell-capture':'v7-capture'} aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:menuTap?'menu':'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
@@ -190,7 +213,7 @@ function Capture({v8=false}:{v8?:boolean}){
    onPick={pick} onClose={()=>setMode(current=>current==='menu'?'closed':current)}/>}
   {mode==='quick'&&<LazyOverlay key={'quick:'+visit} title="Quick capture" onClose={close} source={quickCaptureModule} returnTarget={()=>opener.current}
    bodyProps={{onClose:close}}/>}
-  {mode!=='closed'&&mode!=='menu'&&mode!=='quick'&&<LazyOverlay key={mode+':'+visit} title={mode==='focused'?captureMenuTitle[focusedKind]:'Capture'} onClose={close} source={captureModule} returnTarget={()=>opener.current}
+  {sheetOpen&&mode!=='quick'&&<LazyOverlay key={mode+':'+visit} title={mode==='focused'?captureMenuTitle[focusedKind]:'Capture'} onClose={close} source={captureModule} returnTarget={()=>opener.current}
    bodyProps={{onClose:close,picker:mode==='picker',moneyFirst:onMoney,focused:mode==='focused',
     initialKind:mode==='focused'?focusedKind:onCalendar&&mode==='sheet'?'block':null}}/>}
  </>;
@@ -286,14 +309,68 @@ function openWorkspaceBrowserLink(event:MouseEvent<HTMLDivElement>,scope:string,
  if(current()&&openBeside(window,target.url,target.link,current))event.preventDefault();
 }
 
+type DockTabProps=ComponentProps<typeof WorkspaceDockTab>;
+
+function MoreDockTab({deferRead,todayReady,...props}:DockTabProps&{deferRead:boolean;todayReady:boolean}){
+ const [backgroundReady,setBackgroundReady]=useState(false);
+ useEffect(()=>{
+  if(!deferRead||!todayReady||backgroundReady)return;
+  // The badge is secondary to the live Today boot. Opening More reads immediately.
+  const timer=window.setTimeout(()=>setBackgroundReady(true),5_000);
+  return()=>window.clearTimeout(timer);
+ },[backgroundReady,deferRead,todayReady]);
+ const {total}=useNavigationAttention(!deferRead||backgroundReady);
+ return <WorkspaceDockTab {...props} attention={total}/>;
+}
+
+function ordinaryLinkClick(event:MouseEvent){
+ return !event.defaultPrevented&&event.button===0&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey;
+}
+
+function NativeBrowserDockTab({tab,scope,lastTab,newTab}:{
+ tab:DockTabProps;scope:string;lastTab:()=>void;newTab?:()=>void;
+}){
+ const location=useLocation(),visit=useRef<object|null>(null);
+ useLayoutEffect(()=>{
+  visit.current={};
+  return()=>{visit.current=null;};
+ },[location.key]);
+ const enabled=scope===recentSession();
+ const active=useQuery({queryKey:['workspace-browser-session',scope],enabled,
+  queryFn:()=>activeBrowserUntil(scope),refetchInterval:5_000});
+ const now=useNow(enabled&&active.data?1_000:null);
+ const choices:DockShortcut[]=[];
+ if(newTab)choices.push({label:'New tab',onChoose:newTab});
+ choices.push({label:'Last tab',onChoose:lastTab});
+ if(enabled&&(active.data??0)>now)choices.push({label:'Watch Claude',onChoose:()=>{
+  const openedFrom=visit.current;
+  if(!openedFrom)return;
+  void activeBrowserUntil(scope).then(until=>{
+   if(scope!==recentSession()||visit.current!==openedFrom)return;
+   if(until>Date.now())lastTab();
+   else {void active.refetch();toast('No Claude session is active.');}
+  });
+ }});
+ return <WorkspaceDockTab {...tab} choices={choices} onActivate={event=>{
+  if(!ordinaryLinkClick(event))return;
+  event.preventDefault();
+  lastTab();
+ }}/>;
+}
+
 type Props={children:ReactNode;immersive?:boolean;capture?:boolean;openUniversalBar?:ComponentProps<typeof UniversalBarProvider>['onOpen']};
 
 /** Wraps every v7 route except the kit. Immersive screens provide their own navigation and actions. */
 export default function V7Shell({children,immersive=false,capture=true,openUniversalBar}:Props){
  const uiBeta=useSurfaceBeta(),osNavigation=useOsNavigation();
  const v8=isFlagOn('v8Look'),beside=popOutEnabled();
- const destinations=osNavigation==='B'?optionB:osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
+ const v8Navigation=v8WorkspaceNavigationEnabled();
+ const moneyEnabled=isFlagOn('money');
+ const destinations=osNavigation==='B'?(v8Navigation?(moneyEnabled?optionBV8:optionBV8MoneyOff):(moneyEnabled?optionBV7:optionBV7MoneyOff)):osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
+ const universalSearch=isFlagOn('universalSearch');
+ const browserDestination=!universalSearch&&v8Navigation&&!!matchPath(browserPath,location.pathname);
+ const nativeBrowser=!immersive&&v8Navigation&&osNavigation==='B'&&isFlagOn('browserLinks')&&browserLastTabAvailable();
  const searchLocation=useRef(location.pathname+location.search);
  searchLocation.current=location.pathname+location.search;
  const compactToday=location.pathname==='/'&&isFlagOn('life')&&getMode()!=='demo';
@@ -314,6 +391,12 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   next();
   return()=>cancel();
  },[baseMotion,beta,destinations,compactToday]);
+ const progressOpen=osNavigation==='B'&&location.pathname==='/insights';
+ useEffect(()=>{
+  if(!baseMotion||!progressOpen)return;
+  // Progress moved into More. Warm its default range when the screen opens.
+  return afterPaintOnIdle(()=>warm.current('/insights'));
+ },[baseMotion,progressOpen]);
  useFocusChangeListener(compactToday);
  const shell=useRef<HTMLDivElement>(null),routeTrigger=useRef<HTMLAnchorElement|null>(null);
  useMiniBrowserLayout(shell);
@@ -322,6 +405,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const presentation=useRoutePresentation(shell,location.pathname,location.key,navigation,baseMotion,signature);
  const {announcement,remember,prepareKeyboardNavigation}=useRouteLinkFocus(shell,location.pathname,location.key,navigation,baseMotion);
  const [searching,setSearching]=useState<SearchVisit|null>(null),[shortcuts,setShortcuts]=useState(false);
+ const [newTabUnsupported,setNewTabUnsupported]=useState(false);
  const key=location.pathname+location.search+'\n'+location.key;
  const searchBack=useRef(new Map<string,SearchVisit>()),previousKey=useRef(key);
  const navigationScope=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession);
@@ -331,7 +415,33 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  useLayoutEffect(()=>{searchBack.current.clear();setSearching(null);},[navigationScope]);
  const wide=useMinWidth(v8?900:700);
  const keyboardWide=useMinWidth(700);
- const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide||v8,!immersive,Boolean(entry),capture,osNavigation);
+ const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide||v8||osNavigation==='B',!immersive,Boolean(entry),capture,osNavigation);
+ const browserOpening=useRef(false),browserVisit=useRef<object|null>(null);
+ useLayoutEffect(()=>{
+  if(!nativeBrowser)return;
+  browserVisit.current={};
+  return()=>{browserVisit.current=null;};
+ },[location.key,nativeBrowser]);
+ const launchBrowserTab=useCallback((newTab:boolean)=>{
+  const openedFrom=browserVisit.current;
+  if(browserOpening.current||!openedFrom||recordingScope!==recentSessionForMountedView())return;
+  browserOpening.current=true;
+  if(uiBeta)haptic('select');
+  const opened=newTab?openBrowserNewTab():openBrowser();
+  void opened.then(result=>{
+   if(recordingScope!==recentSessionForMountedView())return;
+   if(newTab&&result==='unsupported')setNewTabUnsupported(true);
+   if(browserVisit.current!==openedFrom)return;
+   if(result==='unsupported'){
+    if(!newTab){void navigate(browserPath);return;}
+    toast('New tabs are unavailable in this version of Lemma Browser.');
+   }
+   else if(result==='tab_limit')toast('All browser tabs are in use. Close a tab and try again.');
+   else if(result==='failed')toast('Could not open Lemma’s browser. Try again.',{tone:'danger'});
+  }).finally(()=>{browserOpening.current=false;});
+ },[navigate,recordingScope,uiBeta]);
+ const lastBrowserTab=useCallback(()=>launchBrowserTab(false),[launchBrowserTab]);
+ const newBrowserTab=!newTabUnsupported&&nativeBrowser&&browserNewTabAvailable()?()=>launchBrowserTab(true):undefined;
  const indicateTab=useCallback((path:string)=>{
   if(uiBeta&&path!==location.pathname)haptic('select');
   if(!baseMotion)return;
@@ -467,21 +577,35 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    if(event.ctrlKey||event.metaKey||event.altKey)return;
    if(event.key==='?'){event.preventDefault();setShortcuts(true);}
    else if(!immersive&&/^[1-6]$/.test(event.key)&&destinations[Number(event.key)-1]){
-    event.preventDefault();prepareKeyboardNavigation();const {to}=destinations[Number(event.key)-1];indicateTab(to);warm.current(to);navigate(to);
+    if(event.defaultPrevented||(v8Navigation&&hasOpenLayer()))return;
+    event.preventDefault();
+    const {to}=destinations[Number(event.key)-1];
+    if(nativeBrowser&&to===browserPath){lastBrowserTab();return;}
+    prepareKeyboardNavigation();indicateTab(to);warm.current(to);navigate(to);
    }
    else if(!immersive&&event.key.toLowerCase()==='n'&&capture){event.preventDefault();window.dispatchEvent(new Event('v7:capture'));}
    else if(!immersive&&event.key.toLowerCase()==='f'){event.preventDefault();navigate(entry?'/focus':'/?quick=1');}
   };
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
- },[keyboardWide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations,v8,openUniversalBar]);
+ },[keyboardWide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations,v8,openUniversalBar,v8Navigation,nativeBrowser,lastBrowserTab]);
  function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest(searchOpeners))searchModule.warm();}
- const tabs=<nav ref={tabbar} aria-label="Main navigation" className={v8?'v7-tabbar v8-shell-nav':'v7-tabbar'} data-labels={v8?undefined:labelsFit?'all':'selected'} style={{'--v7-tab-index':Math.max(0,active),'--v7-tab-count':destinations.length} as CSSProperties}>
+ const tabs=<nav ref={tabbar} aria-label="Main navigation" className={v8?'v7-tabbar v8-shell-nav':'v7-tabbar'}
+  data-os-navigation={osNavigation??undefined} data-labels={v8||osNavigation==='B'?undefined:labelsFit?'all':'selected'}
+  style={{'--v7-tab-index':Math.max(0,active),'--v7-tab-count':destinations.length} as CSSProperties}>
   {!v8&&active>=0&&<span className="v7-tab-pill" aria-hidden="true"/>}
-  {destinations.map(({to,label,Icon},index)=><Link key={label} to={to} className={v8?'v7-tab v8-shell-tab':'v7-tab'} data-v7-state="tab" aria-label={osNavigation?label:undefined} aria-description={label==='Study'&&due>0?due+' cards due':undefined} aria-current={index===active?'page':undefined} aria-keyshortcuts={screens&&keyboardWide?String(index+1):undefined}>
-   <span className="v7-tab-icon"><Icon aria-hidden="true"/>{(label==='Review'||label==='Study')&&due>0&&<span className="v7-tab-pip" aria-label={due+' cards due'}>{due>99?'99+':due}</span>}</span>
-   {screens&&<ShortcutHint keys={String(index+1)}/>}
-   <span className="v7-tab-label">{label}</span>
-  </Link>)}
+  {destinations.map(({to,label,Icon},index)=>{
+   const tab:DockTabProps={to,label,Icon,v8,active:index===active,named:Boolean(osNavigation),
+    hint:screens?String(index+1):undefined,keyShortcut:screens&&keyboardWide?String(index+1):undefined,
+    due:label==='Review'||label==='Study'?due:0};
+   if(v8Navigation&&label==='More')return <MoreDockTab key={label} {...tab}
+    deferRead={compactToday} todayReady={home.isSuccess&&!home.isFetching}/>;
+   if(nativeBrowser&&label==='Browser')return <NativeBrowserDockTab key={label} tab={tab}
+    scope={recordingScope} lastTab={lastBrowserTab}
+    newTab={newBrowserTab}/>;
+   const choices=!v8Navigation?undefined:label==='Study'?studyDockShortcuts(navigate):
+    label==='Money'&&isFlagOn('money')?moneyDockShortcuts(navigate):undefined;
+   return <WorkspaceDockTab key={label} {...tab} choices={choices}/>;
+  })}
  </nav>;
  const lifeTask=/^\/life\/(?!activity\/?$)[^/]+/.test(location.pathname);
  return <UniversalBarProvider onOpen={v8?openUniversalBar:undefined} fallbackOpen={openUniversalFallback}><SnackbarProvider enabled={v8}>
@@ -496,6 +620,9 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    }
    openWorkspaceBrowserLink(event,recordingScope,location.pathname,beside,true);
    if(event.defaultPrevented)return;
+   const tab=event.target instanceof Element?event.target.closest('.v7-tab'):null;
+   if(tab?.hasAttribute('data-dock-held')&&event.detail>0)return;
+   if(tab?.hasAttribute('data-dock-native')&&ordinaryLinkClick(event))return;
    const link=remember(event);
    if(link)routePending.current?.preview(link.hash.slice(1).split(/[?#]/,1)[0]);
    const previous=routeTrigger.current;
@@ -522,10 +649,11 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   {baseMotion&&<div ref={announcement} className="v7-sr-only" aria-live="polite"/>}
   {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending ref={routePending} shell={shell} trigger={routeTrigger} tabs={destinations} immediate={foundations}/>}</>}
   <Fragment key={colours}>{children}</Fragment>
-  {searching?.key===key&&searching.scope===navigationScope&&<SearchOverlay key={key} title={isFlagOn('universalSearch')?'Lemma bar':searching.moneyOnly?'Search Money':'Search'} full className={'v7-search-dialog'+(isFlagOn('universalSearch')?' lemma-bar-dialog':'')}
+  {searching?.key===key&&searching.scope===navigationScope&&<SearchOverlay key={key} title={universalSearch?'Lemma bar':searching.moneyOnly?'Search Money':'Search'} full className={'v7-search-dialog'+(universalSearch?' lemma-bar-dialog':'')}
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule} onNavigate={navigate} getLocation={()=>searchLocation.current}
-   bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly}}/>}
-  {!immersive&&<Dock className={v8?`v7-dock v8-shell-dock ${wide?'v8-shell-shared-rail':'v8-shell-mobile v8-shell-fixed'}`:'v7-dock'} navigation v8={v8?{rail:wide,routeKey:location.key}:undefined} role="complementary" aria-label="App controls">
+   bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly,browserDestination}}/>}
+  {!immersive&&<Dock className={v8?`v7-dock v8-shell-dock ${wide?'v8-shell-shared-rail':'v8-shell-mobile v8-shell-fixed'}`:'v7-dock'} navigation
+   workspaceNavigation={Boolean(osNavigation)} v8={v8?{rail:wide,routeKey:location.key}:undefined} role="complementary" aria-label="App controls">
    <div className="v7-rail-head"><Link to="/" className={v8?'v7-rail-brand v8-shell-brand':'v7-rail-brand'} aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link>
     {v8?<UniversalBarSlot placeholder="Search" command="⌘ K"/>:<button type="button" data-v7-search-opener="" onClick={openSearch} aria-keyshortcuts={screens?'Control+K Meta+K':undefined}><Search aria-hidden="true"/><span>Search</span>{screens?<ShortcutHint keys="⌘ / Ctrl K"/>:<kbd>⌘ / Ctrl K</kbd>}</button>}</div>
    <div className={v8?'v7-dock-row v8-shell-rail-content':'v7-dock-row'}>

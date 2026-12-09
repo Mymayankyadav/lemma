@@ -1,20 +1,25 @@
 import {useSyncExternalStore} from 'react';
 import {isFlagOn} from '../../flags';
-import {surfaceBetaEnabled, subscribeSurfaceBeta} from '../surfaceBetaPreference';
+import {subscribeSurfaceBeta} from '../surfaceBetaPreference';
 
 const KEY = 'lemma.os-navigation';
 const changed = new EventTarget();
 type Option = 'A' | 'B';
-let fallback: Option = 'A';
+let unsavedChoice: Option | undefined;
 
 function chosen(): Option {
-  try { return localStorage.getItem(KEY) === 'B' ? 'B' : 'A'; }
-  catch { return fallback; }
+  if (unsavedChoice) return unsavedChoice;
+  try { return localStorage.getItem(KEY) === 'A' ? 'A' : 'B'; }
+  catch { return 'B'; }
 }
 
 export function setOsNavigation(option: Option) {
-  fallback = option;
-  try { localStorage.setItem(KEY, option); } catch { /* Retain the choice during this visit. */ }
+  try {
+    localStorage.setItem(KEY, option);
+    unsavedChoice = undefined;
+  } catch {
+    unsavedChoice = option;
+  }
   changed.dispatchEvent(new Event('change'));
 }
 
@@ -29,11 +34,10 @@ function subscribe(listener: () => void) {
   };
 }
 
-function navigation(): Option | null {
-  if (!isFlagOn('osNav')) return null;
-  return surfaceBetaEnabled() ? chosen() : 'A';
+export function getOsNavigation(): Option | null {
+  return isFlagOn('osNav') ? chosen() : null;
 }
 
 export function useOsNavigation() {
-  return useSyncExternalStore(subscribe, navigation, () => null);
+  return useSyncExternalStore(subscribe, getOsNavigation, () => null);
 }

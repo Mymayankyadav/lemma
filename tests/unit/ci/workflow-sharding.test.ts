@@ -64,16 +64,19 @@ describe('FIX #573 full-suite CI sharding contract',()=>{
 })
 
 describe('PR gate Playwright sharding contract',()=>{
- it('assigns eight shards to the full selection and four to the affected selection',()=>{
+ it('splits the full selection into eight shards and the affected selection into four (all of them, or one audit shard)',()=>{
   const changes=job(pr,'changes')
   const e2e=job(pr,'e2e-affected')
   expect(changes).toContain("steps.reuse.outputs.reuse != 'true' && (steps.aff.outputs.all == 'true' || (steps.aff.outputs.e2e_count || '0') != '0')")
+  // Owner, 9 Dec 2026: scripts/ci/e2e-plan.mjs picks every shard or one audit shard (tests/unit/ci/guard-e2e-claims.test.ts)
+  expect(changes).toContain('run: node scripts/ci/e2e-plan.mjs')
+  expect(changes).toContain("e2e_shards: ${{ steps.plan.outputs.shards || '[1,2,3,4]' }}")
   expect(e2e).toContain("if: needs.changes.outputs.e2e_selected == 'true'")
-  expect(e2e).toContain('name: e2e-affected-${{ matrix.shard }}-of-${{ strategy.job-total }}')
+  expect(e2e).toContain('name: e2e-affected-${{ matrix.shard }}-of-${{ needs.changes.outputs.e2e_total }}')
   expect(e2e).toContain('fail-fast: false')
-  expect(e2e).toContain("fromJSON(needs.changes.outputs.all == 'true' && '[1,2,3,4,5,6,7,8]' || '[1,2,3,4]')")
+  expect(e2e).toContain('fromJSON(needs.changes.outputs.e2e_shards)')
   expect(e2e).toContain('FILES: ${{ needs.changes.outputs.e2e }}')
-  expect(e2e).toContain('npm run e2e -- $FILES --shard=${{ matrix.shard }}/${{ strategy.job-total }} --pass-with-no-tests')
+  expect(e2e).toContain('npm run e2e -- $FILES --shard=${{ matrix.shard }}/${{ needs.changes.outputs.e2e_total }} --pass-with-no-tests')
  })
 
  it('requires the selected matrix and its per-shard JUnit reports',()=>{

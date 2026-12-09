@@ -21,7 +21,7 @@ const symbol = 'FIXTURE-B';
 const decisionId = moneyId(801);
 const planId = moneyId(802);
 
-function snapshotFixture(shoppingTitle: string) {
+function snapshotFixture(shoppingTitle: string, supplyLabel: string) {
   const snapshot = buildMoneyPersona();
   snapshot.mode = 'live';
   snapshot.payees = [{ id: moneyId(803), version: 1, label: 'Fixture payee', source: 'saved' }];
@@ -31,7 +31,7 @@ function snapshotFixture(shoppingTitle: string) {
     verdict: 'buy', summary: 'Decision for Fixture payee with a ₹98,765 balance', amountMinor: 123_400, currency: 'INR',
     asOf: snapshot.asOf, expiresAt: snapshot.asOf, watermark: snapshot.watermark, grade: 'reported', chosenKey: 'buy',
     facts: [], options: [], rules: [], assumptions: [], questions: [], evidenceIds: [] }];
-  snapshot.supplies[0].label = supplyName;
+  snapshot.supplies[0].label = supplyLabel;
   snapshot.shoppingList = [{ id: moneyId(805), version: 1, title: shoppingTitle, supplyId: snapshot.supplies[0].id,
     status: 'needed', quantity: '79', neededOn: '2026-11-30' }];
   snapshot.investPlans = [{ id: planId, version: 1, status: 'accepted', kind: 'rebalance', watermark: snapshot.watermark,
@@ -59,7 +59,7 @@ afterEach(async () => {
   window.history.replaceState(null, '', '/lemma/');
 });
 
-function mountMoney({ enabled = true, peek = true, platform = 'android', question = '', wishTitle = '', shoppingTitle = '', v8 = false } = {}) {
+function mountMoney({ enabled = true, peek = true, platform = 'android', question = '', wishTitle = '', shoppingTitle = '', supplyLabel = supplyName, v8 = false } = {}) {
   const flags = `money,moneySupplies,moneyInvest,moneyExecute,${enabled ? 'miniBrowser' : '-miniBrowser'},${v8 ? 'v8Look' : '-v8Look'}`;
   window.history.replaceState(null, '', `/lemma/?demo=0&flags=${flags}`);
   const native = vi.fn(async (_plugin: string, method: string, _options: { url: string }): Promise<unknown> =>
@@ -74,7 +74,7 @@ function mountMoney({ enabled = true, peek = true, platform = 'android', questio
       { name: 'browserOpen', rtype: 'promise' }, ...(peek ? [{ name: 'browserPeek', rtype: 'promise' }, {name: 'lifeCapabilities', rtype: 'promise'}] : []),
     ] }],
   });
-  const snapshot = snapshotFixture(shoppingTitle);
+  const snapshot = snapshotFixture(shoppingTitle, supplyLabel);
   if (wishTitle) snapshot.wishlist[0].title = wishTitle;
   if (question) {
     const parsed = readDecisionQuestion(question, 'purchase', snapshot.categories, '2026-12-09');
@@ -372,6 +372,24 @@ it('requires the Owner’s item name when a shopping title differs from its trac
   await searchByItemName(money, 'Plain oat milk');
   expect(native).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {
     url: 'https://www.google.com/search?q=Plain+oat+milk', mode: 'float', from: 'money',
+  });
+});
+
+it.each([false, true])('keeps an amount in a tracked supply label out of the lookup with v8=%s', async v8 => {
+  const supplyLabel = 'Gel pens ₹120';
+  const money = mountMoney({shoppingTitle: supplyLabel, supplyLabel, v8});
+  const {container, native, visit, switchFor} = money;
+  await visit('/money/settings');
+  await click(switchFor('Google Search'));
+  await visit('/money/supplies/list');
+  const row = [...container.querySelectorAll<HTMLButtonElement>('button.money-row-action, button.v8-list-main')]
+    .find(button => button.querySelector('.money-row-title, .v8-list-title')?.textContent?.startsWith('Gel pens'));
+  if (v8) expect(row?.textContent).toContain('hidden amount');
+  await click(row);
+  expect(money.findButton('Check price')?.getAttribute('aria-label')).toBe('Check price');
+  await searchByItemName(money, 'Gel pens');
+  expect(native).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {
+    url: 'https://www.google.com/search?q=Gel+pens', mode: 'float', from: 'money',
   });
 });
 
