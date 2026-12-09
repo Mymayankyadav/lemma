@@ -365,6 +365,44 @@ end
 $$;
 
 
+-- A signed, completed batch can report a fill and a site refusal on different steps.
+do $$
+declare
+  f record;
+  request uuid;
+  command uuid;
+  payload jsonb;
+  released jsonb;
+  late boolean;
+  refusal jsonb := '{"origin":"https://reading.invalid","reason":"notListed"}';
+begin
+  select * into strict f from safety_sessions where mode = 'drive';
+  foreach late in array array[false,true] loop
+    request := gen_random_uuid();
+    perform pg_temp.safety_snapshot();
+    command := (public.life_browser_begin(f.owner,(f.chat->>'oauth')::uuid,(f.chat->>'session')::uuid,
+      extract(epoch from now()+interval '2 minutes')::bigint,request,'browser_act','act',f.browser,
+      '{"steps":[{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"},{"kind":"click","target_ref":"e1"}]}',
+      20000)#>>'{command,command_id}')::uuid;
+    perform life_test.ok(public.life_phone_command(f.phone,command,1) is not null,'claim the mixed site refusal batch');
+    if late then
+      perform life_test.ok(pg_temp.safety_release(request)->>'code' = 'waiting_for_owner','the owner is still filling');
+    end if;
+    payload := jsonb_build_object('kind','steps','site_refusal',refusal,'results',
+      '[{"step_index":0,"outcome":"filled"},{"step_index":1,"outcome":"refused","code":"denied"}]'::jsonb,
+      'audit',jsonb_build_array('{"step_index":0,"event":"code_filled","origin":"https://catalogue.invalid"}'::jsonb,
+        pg_temp.safety_approval_marker('code')));
+    perform life_test.ok(pg_temp.complete_safety(request,'done',payload),'store the fill proof and site refusal atomically');
+    released := case when late then pg_temp.safety_next() else pg_temp.safety_release(request) end;
+    perform life_test.ok(released#>'{value,payload,site_refusal}' = refusal
+      and released#>>'{value,payload,results,0,outcome}' = 'filled' and released#>>'{value,payload,results,1,outcome}' = 'refused'
+      and not (released#>'{value,payload}' ? 'audit'), 'release the reason and indexed outcomes without approval evidence');
+    perform life_test.ok((select count(*) = 2 from lemma_life.mcp_browser_safety_receipts
+      where request_key = request and event in ('approved_with_passkey','code_filled')), 'keep both owner audit records');
+  end loop;
+end
+$$;
+
 -- An owner touch or stale target can interrupt after a successful fill. Keep
 -- its proof and owner event while the remaining steps stay unreported.
 do $$

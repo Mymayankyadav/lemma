@@ -50,6 +50,15 @@ select public.life_site_access_sync(owner,phone)->>'command_id' as inventory_com
 select life_test.ok(public.life_phone_command(phone,:'inventory_command',1)->>'kind' = 'site-access-list',
   'an owner can request a signed phone inventory without a browser or MCP request') from site_access_test;
 
+savepoint retired_inventory;
+select life_test.ok(public.life_site_access_list(owner)->>'syncing' = 'true',
+  'the owner sees an outstanding inventory on the enrolled phone') from site_access_test;
+select public.life_revoke_device_keys(phone) from site_access_test;
+select life_test.ok(public.life_site_access_list(owner) = '{"sites":[],"syncing":false}',
+  'retiring the only phone ends the outstanding inventory on the empty site list') from site_access_test;
+rollback to retired_inventory;
+release savepoint retired_inventory;
+
 savepoint forced_site_inventory;
 select public.life_site_access_sync(owner,phone)::text as forced_inventory from site_access_test \gset
 select life_test.ok(:'forced_inventory'::jsonb->>'command_id' <> :'inventory_command'
@@ -461,6 +470,11 @@ select public.life_site_access_revoke(owner,'{"kind":"installed","origin":"https
 select life_test.ok(:'installed_revoke'::jsonb->>'status'='revoking'
   and public.life_site_access_list(owner)->'sites' @> '[{"origin":"https://installed.invalid","status":"revoking"}]',
   'an installed origin remains visible until the phone applies its block') from site_access_test;
+select life_test.ok((select count(*) = 4 and bool_and(choice @> '{"decision":"blocked","browserScopedDecision":"blocked"}')
+  from jsonb_array_elements(public.life_site_rules_snapshot(owner)->'targets') t,
+    jsonb_array_elements(t->'permanent') choice where t->>'target' = 'https://installed.invalid'
+    and choice->>'action' in ('account.change','delete','secret.fill.code','secret.fill.password')),
+  'Saved rules show all four additional browser actions blocked after an installed revoke') from site_access_test;
 reset role;
 select life_test.ok((select count(*) from lemma_life.policy_edits e join site_access_test f on f.owner=e.user_id
   where e.target='https://installed.invalid' and e.target_kind='site' and e.decision='blocked' and e.applied and e.unsigned) = 12,
