@@ -11,7 +11,8 @@ import { isFlagOn } from '../../flags';
 import type { NativeMoneyIntakeSource } from '../../platform/bridge';
 import { backfillMoneyIntake, reconcileMoneyIntake, setMoneyIntake, unlockMoney } from '../../platform/money';
 import { isNative } from '../../platform/native';
-import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
+import { Button, Sheet, Switch } from '../../ui/v7/components';
+import { MoneyField as Field } from './MoneyField';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { hasIncompleteIntakeCoverage, IntakeCoverageMessage, useDeviceIntakeStatus } from './DeviceIntakeCoverage';
@@ -289,7 +290,8 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
     <ShoppingSitesSettings mode={snapshot.mode}/>
     <MoneySection title="Engine"><div className="v7-card money-list">
       <MoneyRow title={`Served engine · ${settings.engine === 'advanced' ? 'Advanced' : 'Simple'}`} leading={<Shield/>}
-        meta={<PrivateText>{snapshot.forecast?.calibration.note ?? 'A cash forecast is awaiting current account balances and commitments.'}</PrivateText>}/>
+        meta={<PrivateText>{isFlagOn('v8Look') && snapshot.mode === 'demo' ? 'The cash forecast uses simulated spending and salary dates.' :
+          snapshot.forecast?.calibration.note ?? 'A cash forecast is awaiting current account balances and commitments.'}</PrivateText>}/>
       {advanced && <Switch label="Use Advanced when calibrated" checked={settings.engine === 'advanced'} disabled={action.busy || (settings.engine !== 'advanced' && snapshot.forecast?.calibration.status !== 'calibrated')}
         onChange={value => void update({ engine: value ? 'advanced' : 'simple' })}/>}
       {isFlagOn('moneyChat') && <MoneyRow title="Chat connections" leading={<Link2/>} to="/money/connections"/>}

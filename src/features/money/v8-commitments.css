@@ -1,0 +1,106 @@
+@layer v7 {
+  .money-commitments-overview h2, .money-commitment-summary h3 {
+    margin: 0;
+    font: 650 var(--v8-card-title-size)/1.3 var(--v8-sans);
+  }
+
+  .money-commitment-list, .money-commitment-summary, .money-budget-card {
+    min-width: 0;
+    border: 1px solid var(--v8-border);
+    border-radius: var(--v8-radius);
+    background: var(--v8-card);
+  }
+
+  .money-commitment-list > * + * {
+    border-block-start: 1px solid var(--v8-border);
+  }
+
+  .money-commitment-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+  }
+
+  .money-commitment-item[data-needs-action] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline-end: 6px;
+  }
+
+  .money-commitment-item .money-row-wrap { display: block; }
+  .money-commitment-item .v8-list-value { font-variant-numeric: tabular-nums; }
+
+  .money-commitment-paid {
+    border-color: var(--v8-control);
+    justify-content: center;
+    text-align: center;
+  }
+
+  .money-commitment-summary, .money-budget-details {
+    display: grid;
+    gap: 8px;
+    padding: 12px 16px;
+  }
+
+  .money-commitment-summary dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin: 0;
+  }
+
+  .money-commitment-summary dl > div {
+    display: grid;
+    gap: 4px;
+  }
+
+  .money-commitment-summary dd {
+    margin: 0;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .money-commitment-in { color: var(--v7-role-status-success); }
+  .money-commitment-summary a { justify-self: start; }
+
+  .money-budget-details { border-block-start: 1px solid var(--v8-border); }
+  .money-budget-details p { margin: 0; }
+  .money-budget-details strong { font-variant-numeric: tabular-nums; }
+  .money-budget-card .money-envelope-track { block-size: 8px; }
+
+  .money-budget-status {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--v7-role-status-success-subtle);
+    color: var(--v7-role-status-success);
+    font-size: var(--v7-type-caption);
+  }
+
+  .money-budget-status[data-over] {
+    background: var(--v7-role-status-warning-subtle);
+    color: var(--v7-role-status-warning);
+  }
+
+  .money-commitment-actions {
+    position: sticky;
+    z-index: var(--v7-z-sticky);
+    inset-block-end: var(--dock-safe-area);
+    display: flex;
+    justify-content: end;
+    padding-block: 8px;
+    background: var(--v8-page);
+  }
+
+  @media (max-width: 350px) {
+    .money-commitment-item[data-needs-action] {
+      grid-template-columns: minmax(0, 1fr);
+      padding-inline-end: 0;
+    }
+
+    .money-commitment-paid {
+      justify-self: start;
+      margin: 0 12px 8px;
+    }
+  }
+}

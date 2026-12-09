@@ -59,8 +59,8 @@ afterEach(async () => {
   window.history.replaceState(null, '', '/lemma/');
 });
 
-function mountMoney({ enabled = true, peek = true, platform = 'android', question = '', wishTitle = '', shoppingTitle = '' } = {}) {
-  const flags = `money,moneySupplies,moneyInvest,moneyExecute,${enabled ? 'miniBrowser' : '-miniBrowser'}`;
+function mountMoney({ enabled = true, peek = true, platform = 'android', question = '', wishTitle = '', shoppingTitle = '', v8 = false } = {}) {
+  const flags = `money,moneySupplies,moneyInvest,moneyExecute,${enabled ? 'miniBrowser' : '-miniBrowser'},${v8 ? 'v8Look' : '-v8Look'}`;
   window.history.replaceState(null, '', `/lemma/?demo=0&flags=${flags}`);
   const native = vi.fn(async (_plugin: string, method: string, _options: { url: string }): Promise<unknown> =>
     method === 'browserPeek' ? { shown: true, tabId: 'test-tab' } : { ok: true });
@@ -131,31 +131,52 @@ async function searchByItemName({container, findButton, native}: ReturnType<type
 }
 
 const surfaces = [
-  { label: 'wishlist', path: '/money/wishlist', row: wishName, name: wishName, original: 'Check again', needsName: true },
-  { label: 'purchase decision', path: `/money/d/${decisionId}`, name: decisionName, original: 'Check with today’s evidence', needsName: true },
-  { label: 'shopping list', path: '/money/supplies/list', row: supplyName, name: supplyName, original: 'Mark bought' },
-  { label: 'Kite basket', path: `/money/invest/plans/${planId}/basket`, name: symbol, original: 'Check affordability and orders' },
+  { label: 'wishlist', path: '/money/wishlist', row: wishName, name: wishName, original: 'Check again', needsName: true, slot: 'wishlist' },
+  { label: 'purchase decision', path: `/money/d/${decisionId}`, name: decisionName, original: 'Check with today’s evidence', needsName: true, slot: 'decision' },
+  { label: 'shopping list', path: '/money/supplies/list', row: supplyName, name: supplyName, original: 'Mark bought', slot: 'shopping-list' },
+  { label: 'Kite basket', path: `/money/invest/plans/${planId}/basket`, name: symbol, original: 'Check affordability and orders', slot: 'kite-basket' },
 ];
 
-describe.each([{ flag: 'on', enabled: true }, { flag: 'off', enabled: false }])('Check price with the flag $flag', ({ enabled }) => {
-  it.each(surfaces)('checks the $label entry point', async ({ path, row, name, original, needsName }) => {
-    const money = mountMoney({ enabled });
+describe.each([
+  { layout: 'legacy', flag: 'on', enabled: true, v8: false },
+  { layout: 'legacy', flag: 'off', enabled: false, v8: false },
+  { layout: 'v8', flag: 'on', enabled: true, v8: true },
+  { layout: 'v8', flag: 'off', enabled: false, v8: true },
+])('Check price in $layout Money with the flag $flag', ({ enabled, v8 }) => {
+  it.each(surfaces)('checks the $label entry point', async ({ path, row, name, original, needsName, slot }) => {
+    const money = mountMoney({ enabled, v8 });
     const { container, native, moneyCommand, kitePlanDecision, visit, findButton, switchFor } = money;
     await visit('/money/settings');
     expect(Boolean(switchFor('Google Search'))).toBe(enabled);
     if (enabled) await click(switchFor('Google Search'));
     await visit(path);
     if (row) {
-      const item = [...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
-        .find(button => button.querySelector('.money-row-title')?.textContent?.startsWith(row));
+      const item = [...container.querySelectorAll<HTMLButtonElement>('button.money-row-action, button.v8-list-main')]
+        .find(button => button.querySelector('.money-row-title, .v8-list-title')?.textContent?.startsWith(row));
       await click(item);
     }
     await vi.waitFor(async () => {
       await flushQueryNotifications();
       expect(findButton(original)).toBeDefined();
     });
-    const action = needsName ? findButton('Check price') : container.querySelector<HTMLButtonElement>(`button[aria-label="Check price for ${name}"]`);
+    const checkNamedPrice = (item: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="Check price for ${item}"]`);
+    const basket = slot === 'kite-basket';
+    if (v8 && basket) {
+      const basketItems = container.querySelector('[aria-label="Basket items"]');
+      expect(basketItems?.textContent).toContain('Holding');
+      expect(basketItems?.textContent).not.toContain(symbol);
+      expect(checkNamedPrice(symbol)).toBeNull();
+      await click(findButton('Show amounts'));
+      await click(findButton('Show on this screen only'));
+      expect(basketItems?.textContent).toContain(symbol);
+      expect(Boolean(checkNamedPrice('FIXTURE-A'))).toBe(enabled);
+    }
+    const action = needsName ? findButton('Check price') : checkNamedPrice(name);
     expect(Boolean(action)).toBe(enabled);
+    if (v8) {
+      expect(container.querySelector(`[data-money-check-price-slot="${slot}"]`)).toBeTruthy();
+      if (enabled && !basket) expect(action?.closest(`[data-money-check-price-slot="${slot}"]`)).toBeTruthy();
+    }
     if (!enabled) expect(findButton('Check price')).toBeUndefined();
     expect(native).not.toHaveBeenCalled();
     if (enabled) {

@@ -1,5 +1,7 @@
 import {resolve, sep} from 'node:path';
 import {expect, test, type Locator, type Page} from '@playwright/test';
+import {buildMoneyPersona, moneyId} from '../../src/data/money/persona';
+import {demoMoneyStorage} from '../fixtures/os-f6-money';
 
 type MiniHost = {
   calls: {method: string; options: unknown}[];
@@ -118,4 +120,37 @@ for (const universal of [false, true]) test(`OS-L48 opens a mini-browser result 
   await page.keyboard.press('Escape');
   await expect(search).toHaveCount(0);
   await expect(opener).toBeFocused();
+});
+
+test('OS-L48 checks only the Owner’s item name from the v8 Wishlist verdict', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await fakeNativeHost(page);
+  const snapshot = buildMoneyPersona();
+  snapshot.wishlist = [{id: moneyId(901), version: 1, title: 'Fixture lamp · ₹8,765 at Fixture Books', amountMinor: 876_500,
+    checkOn: '2026-12-10', addedOn: '2026-12-09', status: 'waiting'}];
+  await page.addInitScript(({key, state}) => {
+    if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, JSON.stringify({state}));
+  }, {key: demoMoneyStorage, state: snapshot});
+  await page.goto('https://localhost/lemma/?demo=1&flags=v7Shell,v6Shell,v8Look,money,miniBrowser#/money/settings');
+  await page.getByRole('switch', {name: 'Google Search', exact: true}).check();
+  await page.evaluate(() => { location.hash = '/money/wishlist'; });
+  await page.getByRole('button', {name: /^Fixture lamp/}).click();
+  const wishlist = page.getByRole('dialog', {name: /^Fixture lamp/});
+  const checkPrice = wishlist.locator('[data-money-check-price-slot="wishlist"]').getByRole('button', {name: 'Check price', exact: true});
+  await checkPrice.click();
+  const chooser = page.getByRole('dialog', {name: 'Check price', exact: true});
+  const name = chooser.getByRole('textbox', {name: 'Item name', exact: true});
+  const google = chooser.getByRole('button', {name: 'Google Search', exact: true});
+  const browserCalls = () => page.evaluate(() => (window as MiniWindow).__miniHost.calls
+    .filter(call => call.method.startsWith('browserOpen') || call.method === 'browserPeek'));
+  await expect(name).toHaveValue('');
+  await expect(google).toBeDisabled();
+  await name.fill('Fixture lamp');
+  expect(await browserCalls()).toEqual([]);
+  await google.click();
+  await expect.poll(browserCalls).toEqual([
+    {method: 'browserPeek', options: {url: 'https://www.google.com/search?q=Fixture+lamp', mode: 'float', from: 'money'}},
+  ]);
+  await expect(chooser).toHaveCount(0);
+  await expect(wishlist).toBeVisible();
 });

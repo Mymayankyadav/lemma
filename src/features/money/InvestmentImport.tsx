@@ -1,5 +1,7 @@
 import { Check, FileUp, Landmark, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router';
+import { isFlagOn } from '../../flags';
 import { sha256 } from '../../../supabase/functions/_shared/money/evidence';
 import { authGeneration } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
@@ -36,6 +38,7 @@ function ImportProofRows({ proofs }: { proofs: InvestmentImportPreview['proofs']
 }
 
 export function InvestmentImport({ snapshot }: { snapshot: MoneySnapshot }) {
+  const navigate = useNavigate();
   const [kind, setKind] = useState<InvestmentImportKind>('cas');
   const sharedFile = useMoneyImportFile('/money/invest/import');
   const [file, setFile] = useState(sharedFile);
@@ -103,7 +106,10 @@ export function InvestmentImport({ snapshot }: { snapshot: MoneySnapshot }) {
     if (!preview || !online || (operation === 'commit' && (preview.status !== 'parsed' || !proofs.length || proofs.some(proof => !proof.ok)))) return;
     const result = await action.doCommand(makeMoneyCommand('invest_import_batches', operation, {}, preview.id, preview.version),
       { label: operation === 'commit' ? 'Investment import committed' : 'Investment import discarded' });
-    if (result) setPreview({ ...preview, status: operation === 'commit' ? 'committed' : 'rejected' });
+    if (result) {
+      if (isFlagOn('v8Look')) void navigate('/money/invest', { replace: true });
+      else setPreview({ ...preview, status: operation === 'commit' ? 'committed' : 'rejected' });
+    }
   }
 
   return <div className="money-stack">
@@ -123,9 +129,9 @@ export function InvestmentImport({ snapshot }: { snapshot: MoneySnapshot }) {
       {file && <p className="money-meta"><PrivateText>{file.name}</PrivateText></p>}
       {password && <Field label="Document password" name="password" type="password" autoComplete="off" spellCheck={false} autoFocus/>}
       <p className="money-meta">{kindHelp[kind]}</p>
-      {!online && <p className="money-meta">Connect to preview an investment import.</p>}
+      {!online && <p className="money-meta">{isFlagOn('v8Look') ? 'Connect to review an investment import.' : 'Connect to preview an investment import.'}</p>}
       {error && <MoneyError>{error}</MoneyError>}
-      <Button type="submit" variant="primary" loading={busy} disabled={!online || !file || !accounts.length}><FileUp size={17} aria-hidden="true"/> Preview import</Button>
+      <Button type="submit" variant="primary" loading={busy} disabled={!online || !file || !accounts.length}><FileUp size={17} aria-hidden="true"/> {isFlagOn('v8Look') ? 'Review import' : 'Preview import'}</Button>
     </form>}
     {preview && <div className="v7-card money-list"><MoneyRow title={kindLabels[preview.kind]} leading={<Landmark/>} meta={`${rowCount} ${rowCount === 1 ? 'record' : 'records'} · ${moneyDate(preview.createdAt)}`}/></div>}
     {!!proofs.length && <MoneySection title="Investment import proof"><ImportProofRows proofs={proofs}/></MoneySection>}

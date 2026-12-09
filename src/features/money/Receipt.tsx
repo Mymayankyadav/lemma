@@ -1,12 +1,14 @@
 import { Check, Plus, Receipt as ReceiptIcon, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
+import { isFlagOn } from '../../flags';
 import { authGeneration } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { MoneySnapshot } from '../../data/money/contract';
 import type { ReceiptInput, ReceiptLineInput, ReceiptPreview } from '../../data/money/receipt';
 import { makeMoneyCommand } from '../../data/money/value';
-import { Button, Field } from '../../ui/v7/components';
+import { Button } from '../../ui/v7/components';
+import { MoneyField as Field } from './MoneyField';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
@@ -22,6 +24,7 @@ async function receiptHash(data: ArrayBuffer | Uint8Array<ArrayBuffer>) {
 
 export function Receipt({ snapshot, useSupplies }: { snapshot: MoneySnapshot; useSupplies: boolean }) {
   const { state } = useLocation();
+  const navigate = useNavigate();
   const initialEntry = typeof state?.entryId === 'string' ? snapshot.entries.find(entry => entry.id === state.entryId && entry.status === 'posted' && entry.kind === 'expense') : undefined;
   const sharedFile = useMoneyImportFile('/money/receipt');
   const [image, setImage] = useState<File | null>(() => sharedFile && imageType.test(sharedFile.type) && sharedFile.size <= maxBytes ? sharedFile : null);
@@ -81,7 +84,11 @@ export function Receipt({ snapshot, useSupplies }: { snapshot: MoneySnapshot; us
     const result = await action.doCommand(makeMoneyCommand('money_receipts', operation, operation === 'commit'
       ? { ...(entryId ? { entryId } : {}), ...(saveStock && useSupplies ? { observeSupplies: true } : {}) } : {}, preview.id, preview.version),
       { label: operation === 'commit' ? 'Receipt saved' : 'Receipt discarded' });
-    if (result) { setImage(null); setPreview({ ...preview, status: operation === 'commit' ? 'committed' : 'rejected', entryId: entryId || null }); }
+    if (result) {
+      setImage(null);
+      if (isFlagOn('v8Look')) void navigate(entryId && operation === 'commit' ? `/money/spend/e/${entryId}` : '/money/spend', { replace: true });
+      else setPreview({ ...preview, status: operation === 'commit' ? 'committed' : 'rejected', entryId: entryId || null });
+    }
   }
 
   const matching = preview ? snapshot.entries.filter(entry => entry.kind === 'expense' && entry.status === 'posted' && entry.amountMinor === -preview.totalMinor &&

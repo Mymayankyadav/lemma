@@ -1,6 +1,6 @@
-import { Ellipsis, FileUp, Landmark, Link2, Search, Settings, Smartphone } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
-import { useLocation } from 'react-router';
+import { Ellipsis, Eye, EyeOff, FileUp, Landmark, Link2, Search, Settings, Smartphone } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { DetailHeader, openSearch } from '../../app/v7/PageHeaders';
 import { authGeneration, onAccountChange } from '../../data/authBoundary';
 import type { MoneySnapshot } from '../../data/money/contract';
@@ -9,9 +9,10 @@ import { isFlagOn } from '../../flags';
 import { unlockMoney } from '../../platform/money';
 import { isNative } from '../../platform/native';
 import { Button, Field, IconButton, Sheet } from '../../ui/v7/components';
+import { AppBar, SnackbarProvider } from '../../ui/v8';
 import { AccountDetail, AccountEditor, Accounts } from './Accounts';
 import { Bills, Budgets, Rules } from './Commitments';
-import { MoneyAsOf, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyPrivacyProvider, MoneyVisibility, MoneyRow, MoneyTabs } from './components';
+import { MoneyAsOf, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyPrivacyProvider, MoneyVisibility, MoneyRow, MoneyTabs, useMoneyPrivacy } from './components';
 import { Connections, MoneyProposalDetail } from './Connections';
 import { AskMoney, DecisionDetail, Decisions } from './Decisions';
 import { DeviceIntakeCoverage } from './DeviceIntakeCoverage';
@@ -33,7 +34,14 @@ import { MoneyShareChoice } from './ShareChoice';
 import { Entries, EntryDetail, LogSpend, MoneyReview } from './Spend';
 import { ShoppingList, stockToUseFirst, Supplies, SupplyAdd, SupplyDetail } from './Supplies';
 import { moneyViewDate } from './format';
+import { AnswerOverview } from './AnswerOverview';
+import { MoneyReviewQueue, useMoneyReviewQueue } from './ReviewQueue';
+import { MoneySnackbarProvider } from './actions';
+import { moneySheetReturnPath, v8MoneyRedirect } from './v8Routes';
+import { V8Entries } from './V8Entries';
 import './money.css';
+import './v8Money.css';
+import { PendingMoneyChanges } from './PendingMoneyChanges';
 
 const spendTabs = [
   { to: '/money/spend', label: 'Entries' }, { to: '/money/review', label: 'To check' },
@@ -45,6 +53,11 @@ const supplyTabs = [{ to: '/money/supplies', label: 'By area' }, { to: '/money/s
 const useFirstStock = '/money/supplies/use-first';
 const decisionPaths = ['/money/decisions', '/money/wishlist', '/money/experiments'];
 
+function MoneyAnswer({ snapshot, invest, supplies, proposals }: { snapshot: MoneySnapshot; invest: boolean; supplies: boolean; proposals: boolean }) {
+  const { items } = useMoneyReviewQueue(snapshot, true);
+  return <AnswerOverview snapshot={snapshot} invest={invest} supplies={supplies} proposals={proposals} reviewCount={items.length}/>;
+}
+
 function MissingView({ back = '/money', message = 'This Money view is unavailable.' }: { back?: string; message?: string }) {
   return <MoneyEmpty title={message} action={<MoneyLink to={back}>Back to Money</MoneyLink>}/>;
 }
@@ -53,18 +66,52 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   const [more, setMore] = useState(false);
   const chat = isFlagOn('moneyChat');
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { hidden, reveal, conceal } = useMoneyPrivacy();
+  const v8 = isFlagOn('v8Look');
+  const localEntriesSearch = v8 && Boolean(onSearch) && isFlagOn('universalSearch');
   const task = isMoneyTaskRoute(pathname);
   const showActions = Boolean(snapshot) && !task;
-  return <main id="main-content" className="v7-page money-page" data-view={view}>
-    <DetailHeader title={title} back={back} action={<>
+  const searchAction = { label: 'Search', icon: <Search/>, onClick: onSearch ?? openSearch,
+    'data-money-search': localEntriesSearch ? undefined : '', 'data-v7-search-opener': onSearch ? undefined : '' };
+
+  useEffect(() => {
+    if (!localEntriesSearch) return;
+    // Entries has its own search button. Keep the shell shortcut scoped to Money.
+    function openMoneyBar(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+      if (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable],dialog')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      window.dispatchEvent(new CustomEvent('v7:search'));
+    }
+    window.addEventListener('keydown', openMoneyBar, true);
+    return () => window.removeEventListener('keydown', openMoneyBar, true);
+  }, [localEntriesSearch]);
+
+  return <main id="main-content" className={`v7-page money-page${v8 ? ' v8-money-page' : ''}`} data-view={view}>
+    {v8 ? <AppBar title={title} onBack={() => { void navigate(back); }} actions={[
+      ...(snapshot || view === 'share' ? [{ label: hidden ? 'Show amounts' : 'Hide amounts', icon: hidden ? <Eye/> : <EyeOff/>, onClick: hidden ? reveal : conceal }] : []),
+      ...(showActions ? [searchAction] : []),
+    ]} menu={showActions ? [
+      { label: 'To review', onClick: () => { void navigate('/money/to-review'); } },
+      { label: 'Accounts', onClick: () => { void navigate('/money/accounts'); } },
+      { label: 'Import', onClick: () => { void navigate('/money/import'); } },
+      { label: 'Attach receipt', onClick: () => { void navigate('/money/receipt'); } },
+      { label: 'Money settings', onClick: () => { void navigate('/money/settings'); } },
+      ...(chat ? [{ label: 'Chat connections', onClick: () => { void navigate('/money/connections'); } }] : []),
+      ...(isFlagOn('moneyExecute') && snapshot?.mode === 'live' ? [{ label: 'Handoff history', onClick: () => { void navigate('/money/executions'); } }] : []),
+      ...(isFlagOn('moneyExecute') && isNative() && snapshot?.mode === 'live' ? [{ label: 'Saved payees', onClick: () => { void navigate('/money/payees'); } }] : []),
+    ] : undefined} menuLabel="Money options"/> : <DetailHeader title={title} back={back} action={<>
       {(snapshot || view === 'share') && <MoneyVisibility/>}
       {showActions && <>
         <button type="button" aria-label="Search" title={onSearch ? 'Search entries' : 'Search Money'} aria-haspopup="dialog"
           data-v7-search-opener="" data-money-search="" onClick={onSearch ?? openSearch}><Search aria-hidden="true"/></button>
         <IconButton label="Money options" aria-haspopup="dialog" onClick={() => setMore(true)}><Ellipsis aria-hidden="true"/></IconButton>
       </>}
-    </>}/>
-    <h1 className="v7-sr-only" tabIndex={-1}>{title}</h1>
+    </>}/>}
+    {!v8 && <h1 className="v7-sr-only" tabIndex={-1}>{title}</h1>}
+    {v8 && snapshot && <PendingMoneyChanges snapshot={snapshot}/>}
     {children}
     {more && <Sheet open title="Money options" onClose={() => setMore(false)} className="money-sheet">
       <div className="v7-card money-list" onClick={event => { if ((event.target as HTMLElement).closest('a')) setMore(false); }}>
@@ -83,8 +130,10 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
 const aliases: Record<string, string> = { '/money/spend/forecast': '/money/forecast', '/money/spend/bills': '/money/bills',
   '/money/spend/review': '/money/review', '/money/spend/envelopes': '/money/budgets', '/money/spend/rules': '/money/rules', '/money/imports': '/money/import' };
 
-function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string }) {
+function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; path: string; entryState?: Parameters<typeof V8Entries>[0]['contextState'] }) {
   const { state } = useLocation();
+  const navigate = useNavigate();
+  const v8 = isFlagOn('v8Look');
   const backTo = typeof state?.backTo === 'string' && /^\/money(?:$|\/[a-z0-9/-]*$)/i.test(state.backTo) ? state.backTo : '/money';
   const [entrySearch, setEntrySearch] = useState(false);
   const invest = isFlagOn('moneyInvest'), supplies = isFlagOn('moneySupplies'), chat = isFlagOn('moneyChat');
@@ -94,11 +143,16 @@ function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string 
     { to: '/money/decisions', label: 'Decisions' }];
   const hub = (current: string) => <MoneyTabs label="Money" links={tabs} current={current}/>;
 
+  if (v8 && path === '/money/to-review') return <MoneyFrame title="To review" view="review" snapshot={snapshot}>{hub('/money/spend')}
+    <MoneyTabs label="Spend" links={spendTabs.map(tab => tab.to === '/money/review' ? { to: '/money/to-review', label: 'To review' } : tab)} current={path}/>
+    <MoneyReviewQueue snapshot={snapshot} initialId={typeof state?.reviewId === 'string' ? state.reviewId : undefined}/>
+  </MoneyFrame>;
+
   if (path === '/money/ask') return <MoneyFrame title="Ask Lemma" view="ask" back={backTo} snapshot={snapshot}><AskMoney snapshot={snapshot}/></MoneyFrame>;
   if (path === '/money') return <MoneyFrame title="Money" view="overview" back="/" snapshot={snapshot}>{hub('/money')}
     <MoneyAsOf value={snapshot.asOf} saved={snapshot.mode === 'live' && !navigator.onLine}/>
     <DeviceIntakeCoverage live={snapshot.mode === 'live'}/>
-    <Overview snapshot={snapshot} invest={invest} supplies={supplies} proposals={chat}/>
+    {v8 ? <MoneyAnswer snapshot={snapshot} invest={invest} supplies={supplies} proposals={chat}/> : <Overview snapshot={snapshot} invest={invest} supplies={supplies} proposals={chat}/>}
   </MoneyFrame>;
   if (path === '/money/accounts') return <MoneyFrame title="Accounts" view="accounts" snapshot={snapshot}><Accounts snapshot={snapshot}/></MoneyFrame>;
   if (path === '/money/accounts/new') return <MoneyFrame title="Add account" view="accounts" back="/money/accounts" snapshot={snapshot}><AccountEditor snapshot={snapshot}/></MoneyFrame>;
@@ -109,13 +163,16 @@ function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string 
     </MoneyFrame>;
   }
   if (path === '/money/forecast') return <MoneyFrame title="Forecast" view="forecast" snapshot={snapshot}><Forecast snapshot={snapshot}/></MoneyFrame>;
-  if (path === '/money/spend') return <MoneyFrame title="Spend" view="spend" snapshot={snapshot} onSearch={() => setEntrySearch(true)}>{hub('/money/spend')}
-    <MoneyTabs label="Spend" links={spendTabs} current={path}/><Entries snapshot={snapshot} searchOpen={entrySearch} onCloseSearch={() => setEntrySearch(false)}/>
+  if (path === '/money/spend') return <MoneyFrame title={v8 ? 'Entries' : 'Spend'} view="spend" snapshot={snapshot} onSearch={() => setEntrySearch(true)}>{hub('/money/spend')}
+    <MoneyTabs label="Spend" links={v8 ? spendTabs.map(tab => tab.to === '/money/review' ? { to: '/money/to-review', label: 'To review' } : tab) : spendTabs} current={path}/>
+    {v8 ? <V8Entries snapshot={snapshot} contextState={entryState} searchOpen={entrySearch} onCloseSearch={() => setEntrySearch(false)}/> :
+      <Entries snapshot={snapshot} searchOpen={entrySearch} onCloseSearch={() => setEntrySearch(false)}/>}
   </MoneyFrame>;
   const spendViews = { '/money/review': MoneyReview, '/money/budgets': Budgets, '/money/bills': Bills };
   const SpendView = spendViews[path as keyof typeof spendViews];
-  if (SpendView) return <MoneyFrame title="Spend" view={path.slice('/money/'.length)} snapshot={snapshot}>{hub('/money/spend')}
-    <MoneyTabs label="Spend" links={spendTabs} current={path}/><SpendView snapshot={snapshot}/>
+  const spendTitle = v8 ? path === '/money/budgets' ? 'Budgets' : path === '/money/bills' ? 'Bills' : 'To review' : 'Spend';
+  if (SpendView) return <MoneyFrame title={spendTitle} view={path.slice('/money/'.length)} snapshot={snapshot}>{hub('/money/spend')}
+    <MoneyTabs label="Spend" links={v8 ? spendTabs.map(tab => tab.to === '/money/review' ? { to: '/money/to-review', label: 'To review' } : tab) : spendTabs} current={path}/><SpendView snapshot={snapshot}/>
   </MoneyFrame>;
   if (path === '/money/rules') return <MoneyFrame title="Money rules" view="rules" back="/money/budgets" snapshot={snapshot}><Rules snapshot={snapshot}/></MoneyFrame>;
   if (path === '/money/log') return <MoneyFrame title="Log money" view="log" back="/money/spend" snapshot={snapshot}><LogSpend snapshot={snapshot}/></MoneyFrame>;
@@ -176,8 +233,15 @@ function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string 
 }
 
 export default function MoneyPage() {
-  const { pathname, search, hash, key } = useLocation();
+  return isFlagOn('v8Look') ? <SnackbarProvider><MoneySnackbarProvider><MoneyPageContent/></MoneySnackbarProvider></SnackbarProvider> : <MoneyPageContent/>;
+}
+
+function MoneyPageContent() {
+  const location = useLocation();
+  const { pathname, hash, state } = location;
+  const navigate = useNavigate();
   const enabled = isFlagOn('money');
+  const lastMoneyLocation = useRef<typeof location | null>(null);
   const [ownerGeneration, setOwnerGeneration] = useState(authGeneration);
   const locked = useMoneyLocked();
   const [opening, setOpening] = useState(false), [unlockFailed, setUnlockFailed] = useState(false);
@@ -188,8 +252,16 @@ export default function MoneyPage() {
   }), []);
   const query = useMoneySnapshot(enabled && !locked);
   const cleaned = pathname.replace(/\/$/, ''), path = aliases[cleaned] ?? cleaned;
+  const redirect = isFlagOn('v8Look') ? v8MoneyRedirect(cleaned) : null;
+  if (path !== '/money/log' && !redirect) lastMoneyLocation.current = location;
+  const logOpen = isFlagOn('v8Look') && path === '/money/log';
+  const previous = state?.moneyBackgroundLocation ?? lastMoneyLocation.current;
+  const background = moneySheetReturnPath(previous?.pathname, '/money');
+  const displayedPath = logOpen ? background.startsWith('/money') && !v8MoneyRedirect(background) ? background : '/money' : path;
+  const privacyLocation = logOpen && previous ? previous : location;
   // Direct hash navigations can reuse the same history key for distinct Money routes.
-  const viewKey = JSON.stringify([ownerGeneration, key, pathname, search, hash]);
+  const viewKey = JSON.stringify([ownerGeneration, privacyLocation.state?.moneyLogResumeKey ?? privacyLocation.key,
+    privacyLocation.pathname, privacyLocation.search, privacyLocation.hash]);
   async function openMoney(confirm: () => Promise<boolean>) {
     if (opening) return;
     const generation = authGeneration(), current = () => generation === authGeneration();
@@ -201,6 +273,8 @@ export default function MoneyPage() {
     finally { if (current()) setOpening(false); }
   }
   if (!enabled) return null;
+  if (redirect) return <Navigate to={redirect.to === '/money' && hash === '#forecast-confidence' ? '/money#forecast-confidence' : redirect.to}
+    replace state={redirect.state ?? state}/>;
   if (locked) return <MoneyFrame title="Money" view="locked" back="/">
     {isNative() ? <MoneyEmpty title="Money is locked" action={<Button variant="primary" loading={opening}
       onClick={() => { void openMoney(async () => { await unlockMoney(); return true; }); }}>Unlock Money</Button>}>Use your Android screen lock to continue.</MoneyEmpty> :
@@ -222,5 +296,13 @@ export default function MoneyPage() {
   if (!query.data) return <MoneyFrame title="Money" view="loading" back="/">
     {query.isPending ? <MoneyLoading/> : <MoneyError retry={() => void query.refetch()}>Could not open Money. Check your connection and try again.</MoneyError>}
   </MoneyFrame>;
-  return <MoneyPrivacyProvider key={viewKey} blur={query.data.settings.blurAmounts !== false}><MoneyRoute snapshot={query.data} path={path}/></MoneyPrivacyProvider>;
+  return <MoneyPrivacyProvider key={viewKey} blur={query.data.settings.blurAmounts !== false}>
+    <MoneyRoute snapshot={query.data} path={displayedPath} entryState={logOpen ? previous?.state : undefined}/>
+    {logOpen && <LogSpend snapshot={query.data} sheet onClose={() => {
+      const returnPath = moneySheetReturnPath(state?.moneyReturnTo, background);
+      const origin = previous?.pathname === returnPath ? previous : null;
+      void navigate({ pathname: returnPath, search: origin?.search, hash: origin?.hash }, { replace: true,
+        state: origin ? { ...origin.state, moneyLogResumeKey: origin.state?.moneyLogResumeKey ?? origin.key } : undefined });
+    }} onSaved={valueOn => { void navigate('/money/spend', { replace: true, state: { moneyEntryOn: valueOn } }); }}/>}
+  </MoneyPrivacyProvider>;
 }
