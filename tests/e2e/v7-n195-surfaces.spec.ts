@@ -102,7 +102,9 @@ for(const width of [360,390])test(`Atlas dialogs contain keyboard focus and rest
 
 test('source search opens and focuses the matching source and Back restores the search',async({page},info)=>{
  await enableSurfaceBeta(page);
- await largePhone(page,360);await page.goto(repair('/'));
+ await largePhone(page,360);
+ // This fixture exercises the demo source catalog. The Lemma bar uses the account index.
+ await page.goto(repair('/').replace('flags=','flags=-universalSearch,'));
  await page.getByRole('button',{name:'Search',exact:true}).click();
  const search=page.getByRole('combobox',{name:'Search',exact:true});
  await search.fill('Rudin');
