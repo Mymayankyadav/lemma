@@ -162,24 +162,23 @@ export function useMiniBrowserPrompt(): BrowserPrompt | null {
 }
 
 /** A supplied mode is an explicit destination, as with Search's “Open in mini browser.” */
-export async function openMiniBrowser({url, from, mode}: Omit<BrowserPeekOptions, 'mode'> & {mode?: BrowserPeekOptions['mode']}): Promise<BrowserOpenResult> {
+export async function openMiniBrowser({url, from, mode}: Omit<BrowserPeekOptions, 'mode'> & {mode?: BrowserPeekOptions['mode']}): Promise<BrowserOpenResult | 'cancelled'> {
   const session = browserSession();
   const available = isFlagOn('miniBrowser') && await resolveBrowserPeekAvailable();
-  if (session !== browserSession()) return 'opened';
+  if (session !== browserSession()) return 'cancelled';
   if (!available) return openBrowser(url);
   prompt?.choose(null);
   const preference = mode ? 'mini' : readBrowserLinkPreference();
   if (preference === 'ask' && !promptObservers.size) return 'failed';
   const choice = preference === 'ask' ? await askWhere(session) : preference;
-  // A cancelled or superseded choice has consumed the activation.
-  if (!choice || session !== browserSession() || !isFlagOn('miniBrowser')) return 'opened';
+  if (!choice || session !== browserSession() || !isFlagOn('miniBrowser')) return 'cancelled';
   if (choice === 'full') {
     const result = await openBrowser(url);
-    if (session !== browserSession()) return 'opened';
+    if (session !== browserSession()) return 'cancelled';
     if (result !== 'unsupported') return result;
     return browserPeek({url, from, mode: 'full'});
   }
   const result = await browserPeek({url, from, mode: mode ?? (from === 'tutor' || from === 'reader' ? 'dock' : 'float')});
-  if (session !== browserSession()) return 'opened';
+  if (session !== browserSession()) return 'cancelled';
   return result === 'unsupported' ? openBrowser(url) : result;
 }

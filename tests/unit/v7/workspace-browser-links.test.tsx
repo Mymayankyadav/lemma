@@ -235,6 +235,17 @@ describe('OS-L48 workspace mini-browser links',()=>{
   await click(host.querySelector('a')!);
   expect(browser.peek).toHaveBeenCalledTimes(1);
  });
+ it('keeps a cancelled browser choice on the current page without a fallback',async()=>{
+  browser.peek.mockResolvedValueOnce('cancelled');
+  const fallback=vi.spyOn(HTMLAnchorElement.prototype,'click');
+  await render(<a href="https://example.org">Read</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(true);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url:'https://example.org/',from:'other'});
+  expect(browser.open).not.toHaveBeenCalled();
+  expect(fallback).not.toHaveBeenCalled();
+  expect(browser.toast).not.toHaveBeenCalled();
+ });
  it.each(['altKey','ctrlKey','metaKey','shiftKey'] as const)('preserves mini-browser %s navigation',async modifier=>{
   await render(<a href="https://example.org">Read</a>);
   await click(host.querySelector('a')!,{[modifier]:true});

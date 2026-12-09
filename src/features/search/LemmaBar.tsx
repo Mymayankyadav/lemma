@@ -139,11 +139,12 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   try{parsed=new URL(url);}catch{throw new Error('This link is not a valid web address.');}
   if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)throw new Error('This link is not a supported web address.');
   // Open synchronously on the website to retain the user's popup activation.
-  if(!miniSearch&&!browserAvailable()){window.open(parsed.href,'_blank','noopener,noreferrer');return;}
+  if(!miniSearch&&!browserAvailable()){window.open(parsed.href,'_blank','noopener,noreferrer');return true;}
   const opened=miniSearch?await openMiniBrowser({url:parsed.href,from:'search',...(explicitMini?{mode:'float'}:{})}):await openBrowser(parsed.href);
-  if(session!==recentSession())return;
+  if(session!==recentSession()||opened==='cancelled')return false;
   if(opened==='unsupported')window.open(parsed.href,'_blank','noopener,noreferrer');
   else if(opened!=='opened')throw new Error('Couldn’t open the browser. Try again.');
+  return true;
  }
  async function activate(row:SearchRow,explicitMini=false){
   if(session!==recentSession()||opening.current)return;
@@ -153,7 +154,9 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   opening.current=true;setBusy(true);
   try{
    if(action.type==='navigate')navigateRow(row,action.to,action.state);
-   else if(isBrowserAction(action))await browse(browserUrl(action),explicitMini);
+   else if(isBrowserAction(action)){
+    if(!await browse(browserUrl(action),explicitMini))return;
+   }
    else if(action.type==='ask')window.open(chatLink('claude',action.query),'_blank','noopener,noreferrer');
    else if(action.type==='copy'){
     if(!navigator.clipboard?.writeText)throw new Error('Copy is unavailable in this browser.');

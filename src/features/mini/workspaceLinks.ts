@@ -30,7 +30,7 @@ export function handleWorkspaceBrowserLink(event: MouseEvent<HTMLElement>, optio
   const from = marked && sources.has(marked) ? marked as LinkSource : options.from;
   const attributes = ['target', 'rel', 'referrerpolicy'].map(name => [name, link.getAttribute(name)] as const);
   void (mini ? openMiniBrowser({url: url.href, from}) : openBrowser(url.href)).then(result => {
-    if (result === 'opened' || options.scope !== recentSessionForMountedView()) return;
+    if (result === 'opened' || result === 'cancelled' || options.scope !== recentSessionForMountedView()) return;
     if (result === 'unsupported') {
       // Preserve normal web navigation on older hosts without replaying a card's
       // handlers or entering delegation a second time. Refusals never come here.

@@ -75,7 +75,7 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
     setMenu(null);
     try {
       const outcome = await openMiniBrowser({url, from: 'search', ...(explicitMini ? {mode: 'float' as const} : {})});
-      if (current() && outcome !== 'opened') setError(true);
+      if (current() && (outcome === 'failed' || outcome === 'unsupported')) setError(true);
     } finally { opening.current = false; }
   }
 

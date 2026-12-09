@@ -9,7 +9,8 @@ import {ROOM_RECENT_KEY} from '../../../src/ui/v7/room';
 const bridge=vi.hoisted(()=>({available:vi.fn<()=>boolean>(),open:vi.fn<(url:string)=>Promise<'opened'|'unsupported'|'failed'>>()}));
 const universal=vi.hoisted(()=>({rpc:vi.fn(),close:vi.fn()}));
 vi.mock('../../../src/data/search/searchEverything',()=>({searchEverything:universal.rpc}));
-vi.mock('../../../src/platform/browser',()=>({browserAvailable:bridge.available,openBrowser:bridge.open,
+vi.mock('../../../src/platform/browser',async importOriginal=>({
+ ...await importOriginal<typeof import('../../../src/platform/browser')>(),browserAvailable:bridge.available,openBrowser:bridge.open,
  browserSearchSupported:()=>false,searchBrowserLocal:async()=>[],suggestBrowser:async()=>[],openBrowserSearchSettings:async()=>false}));
 vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({})}));
 vi.mock('../../../src/features/money/appLock',()=>({useMoneyLocked:()=>false}));

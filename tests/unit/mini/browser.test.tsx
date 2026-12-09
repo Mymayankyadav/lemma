@@ -129,10 +129,10 @@ describe('the workspace mini browser', () => {
     await act(async () => root.render(<MiniBrowserPrompt/>));
     const first = await ask();
     await clickChoice('Cancel');
-    await expect(first.opening).resolves.toBe('opened');
+    await expect(first.opening).resolves.toBe('cancelled');
     const second = await ask();
     await act(async () => publishAuth({id: 'owner-b'}));
-    await expect(second.opening).resolves.toBe('opened');
+    await expect(second.opening).resolves.toBe('cancelled');
     expect(host.querySelector('dialog[open]')).toBeNull();
     expect(nativePromise).not.toHaveBeenCalled();
   });

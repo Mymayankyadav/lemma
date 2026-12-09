@@ -94,7 +94,8 @@ export function CheckPrice({ itemName, mode }: { itemName?: string; mode: Mode }
     setDraft(null);
     setOpening(true);
     try {
-      if (await openMiniBrowser({ url: url.href, from: 'money' }).catch(() => 'failed') === 'opened') return;
+      const result = await openMiniBrowser({ url: url.href, from: 'money' }).catch(() => 'failed');
+      if (result === 'opened' || result === 'cancelled') return;
     } finally {
       pending.current = false;
       setOpening(false);

@@ -7,6 +7,7 @@ import SearchSheet from '../../../src/features/search/SearchSheet';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {readSearchHistory} from '../../../src/features/search/history';
 import {setBrowserLinkPreference} from '../../../src/features/mini/browserPreferences';
+import {MiniBrowserPrompt} from '../../../src/features/mini/MiniBrowserPrompt';
 import type {SearchDocument} from '../../../src/data/search/searchEverything';
 
 const accountSearch = vi.hoisted(() => vi.fn<(query: string) => Promise<SearchDocument[]>>());
@@ -40,6 +41,7 @@ function bridge(methods: string[]) {
 
 async function mount(query: string) {
   await act(async () => root.render(<QueryClientProvider client={client}>
+    <MiniBrowserPrompt/>
     <SearchSheet onPick={pick} initial={{query, activeId: null, expanded: []}}/>
   </QueryClientProvider>));
 }
@@ -225,4 +227,27 @@ it('does not send a private Money query through the new browser shortcuts', asyn
   expect(nativePromise.mock.calls.filter(([,method])=>method!=='lifeCapabilities')).toEqual([]);
   expect(accountSearch).not.toHaveBeenCalled();
   expect(host.querySelector('[role="alert"]')?.textContent).toBe('Money searches stay on this device.');
+});
+
+it('records a saved link only after the Owner chooses a browser in the Ask prompt', async () => {
+  enableMiniBrowser('browserOpenTab');
+  setBrowserLinkPreference('ask');
+  const url='https://example.test/reference';
+  accountSearch.mockResolvedValue([{kind:'collection_row',ref_id:'owner:collection:4:reference',title:'Topology reference',
+    snippet:'Reading · Reference',url,host:'example.test',updated_at:'2026-12-08T00:00:00Z',score:.8}]);
+  await mount('topology');
+  const savedLink=()=>rows().find(row=>row.dataset.group==='Saved links')!;
+  await act(async()=>savedLink().click());
+  expect(button('Cancel')).toBeDefined();
+  await act(async()=>button('Cancel')!.click());
+  expect(methodCalls('browserPeek')).toHaveLength(0);
+  expect(methodCalls('browserOpenTab')).toHaveLength(0);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(readSearchHistory()).toEqual({recents:[],pins:[],openCounts:{}});
+
+  await act(async()=>savedLink().click());
+  await act(async()=>button('Mini browser')!.click());
+  expect(methodCalls('browserPeek')).toEqual([['LemmaLife','browserPeek',{url,mode:'float',from:'search'}]]);
+  expect(readSearchHistory().recents.map(row=>row.action)).toEqual([{type:'browser',url}]);
+  expect(Object.values(readSearchHistory().openCounts)).toEqual([1]);
 });

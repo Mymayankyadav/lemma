@@ -85,3 +85,18 @@ it.each(['full', 'ask'] as const)('Alt+Enter remains an explicit mini choice wit
   expect(bridge.nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {url, from: 'search', mode: 'float'});
   expect(host.querySelector('dialog[open]')).toBeNull();
 });
+
+it('keeps legacy Search usable after cancelling the browser choice', async () => {
+  const bridge = fakeBrowserHost();
+  setBrowserLinkPreference('ask');
+  await render();
+  await key();
+  const cancel = [...host.querySelectorAll('dialog[open] button')].find(item => item.textContent === 'Cancel');
+  expect(cancel).toBeDefined();
+  await act(async () => cancel!.click());
+  expect(host.querySelector('dialog[open]')).toBeNull();
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(bridge.nativePromise).not.toHaveBeenCalled();
+  expect(onPick).not.toHaveBeenCalled();
+  expect(row()).toBeTruthy();
+});
