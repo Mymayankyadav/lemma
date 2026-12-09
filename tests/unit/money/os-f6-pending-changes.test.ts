@@ -64,6 +64,58 @@ it('restores a staged bill on Undo after reload and never sends its cancelled co
   expect((await current.api!.snapshot()).obligations[0].status).toBe('scheduled');
 });
 
+it('does not recreate a journal record when Undo wins a race with another tab’s send', async () => {
+  const bill = (await current.api!.snapshot()).obligations[0];
+  const command = makeMoneyCommand('money_obligations', 'mark_paid', {}, bill.id, bill.version);
+  const sent = vi.spyOn(current.api!, 'command');
+  const firstTab = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await firstTab.stageMoneyChange({commands: [command], refs: [`bill:${bill.id}:1`], kind: 'bill', message: 'Commitment saved.'});
+  vi.resetModules();
+  const secondTab = await import('../../../src/features/money/pendingMoneyChanges');
+  await secondTab.recoverPendingMoneyChanges();
+
+  vi.setSystemTime(row.deadline);
+  const sending = secondTab.sendPendingMoneyChange(row.id);
+  vi.setSystemTime(row.deadline - 1);
+  expect(await firstTab.cancelPendingMoneyChange(row.id)).toBe(true);
+  await sending;
+
+  expect(sent).not.toHaveBeenCalled();
+  expect(localStorage.getItem(`lemma.money.pending-change.${row.id}`)).toBeNull();
+});
+
+it('refuses a stale Undo when another tab has already claimed the journal record', async () => {
+  const bill = (await current.api!.snapshot()).obligations[0];
+  const command = makeMoneyCommand('money_obligations', 'mark_paid', {}, bill.id, bill.version);
+  const apply = current.api!.command.bind(current.api!);
+  let reachedCommand!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>(resolve => { reachedCommand = resolve; });
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const sent = vi.spyOn(current.api!, 'command').mockImplementationOnce(async input => {
+    reachedCommand();
+    await hold;
+    return apply(input);
+  });
+  const firstTab = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await firstTab.stageMoneyChange({commands: [command], refs: [`bill:${bill.id}:1`], kind: 'bill', message: 'Commitment saved.'});
+  vi.resetModules();
+  const secondTab = await import('../../../src/features/money/pendingMoneyChanges');
+  await secondTab.recoverPendingMoneyChanges();
+
+  vi.setSystemTime(row.deadline);
+  const sending = secondTab.sendPendingMoneyChange(row.id);
+  await reached;
+  let undone: boolean;
+  try {
+    vi.setSystemTime(row.deadline - 1);
+    undone = await firstTab.cancelPendingMoneyChange(row.id);
+  } finally { release(); }
+  await sending;
+  expect(undone).toBe(false);
+  expect(sent).toHaveBeenCalledExactlyOnceWith(command);
+});
+
 it('retains an uncertain response and retries the same operation without applying its effect twice', async () => {
   const bill = (await current.api!.snapshot()).obligations[0];
   const command = makeMoneyCommand('money_obligations', 'mark_paid', {}, bill.id, bill.version);
@@ -112,7 +164,7 @@ it('keeps a rejected replacement draft editable and retries only unfinished comm
   const proposal = {...original, kind: 'envelope', patch: {label: 'Food budget', period: 'month', budgetMinor: 10000}};
   const commands = editedProposalCommands(proposal, {...proposal.patch, budgetMinor: 25000}, 'live')!;
   const sent = vi.spyOn(current.api!, 'command').mockImplementation(async command => ({operationId: command.operationId,
-    status: command === commands[1] ? 'rejected' : 'applied', changed: [], actionNo: null, conflict: null}));
+    status: command.operationId === commands[1].operationId ? 'rejected' : 'applied', changed: [], actionNo: null, conflict: null}));
   const module = await import('../../../src/features/money/pendingMoneyChanges');
   const row = await module.stageMoneyChange({commands, refs: [`proposal:${proposal.id}:1`], kind: 'review', message: 'Edited change saved.'});
   await vi.advanceTimersByTimeAsync(5000);
