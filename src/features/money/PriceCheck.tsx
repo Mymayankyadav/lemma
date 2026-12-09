@@ -25,14 +25,16 @@ function lookupItemName(name: string) {
   const amount = '[+−–-]?\\s*\\d[\\d,]*(?:\\.\\d+)?' + scale;
   const amountEnd = '(?![\\p{L}\\p{N}.,])';
   const masked = hiddenAmount + scale;
-  const bound = `(?:${masked}|${amount})`;
-  const between = `\\bbetween\\s+(?:${bound}\\s+and\\b(?:\\s+${bound}${amountEnd})?|and\\s+${bound}${amountEnd})`;
+  const bound = `(?:${masked}|${amount})${amountEnd}`;
+  const between = `\\bbetween\\s+(?:${bound}(?:\\s+and\\b(?:\\s+${bound})?|\\s*$)|and\\s+${bound})`;
+  const budget = `\\b(?:with\\s+)?(?:a\\s+)?budget(?:\\s+(?:of|is)\\s+|\\s*[:=]\\s*)${bound}`;
   const rangeSeparator = '(?:[−–—-]\\s*|(?:(?:up[\\s-]*)?to|through|thru|till|until|से)\\s+)';
   const item = name.split(' · ', 1)[0].normalize('NFKC').replace(/[०-९]/g, digit => String(digit.charCodeAt(0) - 0x0966));
   // Capture can remove either range bound. Strip the remaining bound while the
   // range words and masked amounts still identify it as a price.
   const withoutPrices = maskMoney(item)
     .replace(new RegExp(between, 'giu'), '')
+    .replace(new RegExp(budget, 'giu'), '')
     .replace(new RegExp(masked + '(?:\\s*[−–-]\\s*' + amount + ')?', 'gi'), '')
     .replace(new RegExp('\\b(?:or|for|at|paid|spent|cost)\\s+(?:(?:₹|rs\\.?|inr)\\s*)?' + amount + '(?![\\d.,])', 'gi'), '')
     .replace(new RegExp('(?:₹|\\b(?:rs\\.?|inr))\\s*' + amount + '(?![\\d.,])', 'gi'), '')

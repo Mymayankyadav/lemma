@@ -249,14 +249,16 @@ describe.each([
   {price: 'for २००० से ३०००', title: 'desk lamp से 3000'},
   {price: 'between ₹2000 and 3000', title: 'desk lamp between and 3000'},
   {price: 'between 2000 and ₹3000', title: 'desk lamp between 2000 and', amount: '3000'},
+  {price: 'between 2,000 and ₹3,000', title: 'desk lamp between 2', store: '000 and from Fixture Books', amount: '3000'},
   {price: 'between ₹2k and 3k', title: 'desk lamp between and 3k'},
   {price: 'for ₹2000 till 3000', title: 'desk lamp for till 3000'},
   {price: 'for ₹2000 / 3000 each', title: 'desk lamp for / 3000 each'},
-])('Check price after capture with $price', ({price, title, amount = '2000'}) => {
+  {price: 'for ₹2000 with a budget of 3000', title: 'desk lamp for with a budget of 3000'},
+])('Check price after capture with $price', ({price, title, store = 'Fixture Books', amount = '2000'}) => {
   it.each(['purchase decision', 'wishlist'])('keeps prices out of a capture-created %s lookup', async surface => {
     const question = `Should I buy a desk lamp ${price} from Fixture Books?`;
     const parsed = readDecisionQuestion(question, 'purchase', [], '2026-12-09');
-    expect(parsed).toMatchObject({title, store: 'Fixture Books', amount});
+    expect(parsed).toMatchObject({title, store, amount});
     const {container, native, visit, findButton, switchFor} = mountMoney({question});
     await visit('/money/settings'); await click(switchFor('Google Search'));
     await visit(surface === 'wishlist' ? '/money/wishlist' : `/money/d/${decisionId}`);
