@@ -106,10 +106,13 @@ export async function expectDockClearance(page: Page, hasDock = true) {
   await expect(last).toBeVisible();
   await last.scrollIntoViewIfNeeded();
   await page.evaluate(async () => {
+    const afterScroll = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'});
     // Separate the two scroll events so the auto-hide handler observes each direction.
-    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    await afterScroll();
     window.scrollBy({top: -12, behavior: 'instant'});
+    // Let the reveal reach layout before sampling the dock's bounds.
+    await afterScroll();
   });
   if (hasDock) await expect(page.locator('.v8-shell-dock')).toBeInViewport();
   const measure = await last.evaluate(element => {

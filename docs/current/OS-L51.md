@@ -29,7 +29,7 @@ On live Today the dock shows cached attention counts and starts its background r
 
 ### Integration
 
-The branch includes OS-L50 from PR #2058 and the current `main` at `bcf2898a`. Its merge resolution preserves OS-L52's Today bar and OS-L57's external link confirmation and web triage.
+The branch includes OS-L50 from PR #2058 and `main` at `f9edb081`. Its merge resolution preserves OS-L52's Today bar and OS-L57's external link confirmation and web triage. The main update also brings in [PR #2070](https://github.com/Mymayankyadav/lemma/pull/2070), the shared Reader test repair.
 
 The first independent review found two regressions. The existing Life browser collection-progress test and a new direct-route test cover the restored bare `/life/browser` route. The dock test reproduces an unsupported New tab reply that arrives after navigation and verifies the shortcut disappears without a stale notification.
 
