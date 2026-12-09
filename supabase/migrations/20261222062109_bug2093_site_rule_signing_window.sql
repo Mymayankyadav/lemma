@@ -55,7 +55,7 @@ begin
     where k.user_id = owner_id and k.purpose = 'rules' and k.revoked_at is null;
   return jsonb_build_object('revision',active_revision,
     'signingWindow',jsonb_build_object('notBefore',proof_not_before,
-      'waitMs',greatest(0,ceil(proof_not_before * 1000 - extract(epoch from clock_timestamp()) * 1000))::bigint),
+      'serverTimeMs',floor(extract(epoch from clock_timestamp()) * 1000)::bigint),
     'defaultsRevision',installed_defaults,'sessionId',session_ref,
     'sessionRevision',case when session_ref is not null then active_revision end,'targets',listing,
     'browserSafety',jsonb_build_object('smsCodes',lemma_life.browser_secure_fill_enabled(owner_id,'code'),

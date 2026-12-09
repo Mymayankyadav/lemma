@@ -397,7 +397,7 @@ test('the Android editor keeps separate phone-only choices within the matching r
 test('a newer policy observed before the A9 signing second cancels the native edit', async () => {
   vi.useFakeTimers({now: new Date('2026-12-09T12:00:00.100Z')});
   let snapshot: RuleSnapshot = {revision, defaultsRevision: 'd'.repeat(64), sessionId: null, sessionRevision: null,
-    signingWindow: {notBefore: Math.floor(Date.now() / 1000) + 1, waitMs: 900},
+    signingWindow: {notBefore: Math.floor(Date.now() / 1000) + 1, serverTimeMs: Date.now()},
     targets: [{kind: 'site', target: origin, label: 'New site', session: [],
       permanent: [{action: 'read', decision: 'blocked', unsigned: true}]}]};
   rpc.mockImplementation(async () => snapshot);

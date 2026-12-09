@@ -45,7 +45,7 @@ select life_test.ok(public.life_site_rules_snapshot(owner)->>'sessionId' = other
 reset role;
 
 -- Use a fixed fractional change time ahead of the read so even a slow
--- fixture can compare both the absolute cutoff and the database's remaining wait.
+-- fixture can compare the absolute cutoff and the database clock sample.
 savepoint signing_window;
 select date_trunc('second',clock_timestamp()) + interval '10.125 seconds' as policy_time \gset
 update lemma_life.rule_policy_revisions p set invalidated_at = :'policy_time'::timestamptz
@@ -55,10 +55,10 @@ select clock_timestamp() as before_snapshot \gset
 select coalesce(public.life_site_rules_snapshot(owner)->'signingWindow','{}'::jsonb) as signing_window
   from rule_session_fixture \gset
 select life_test.ok((:'signing_window'::jsonb->>'notBefore')::bigint = cutoff
-  and (:'signing_window'::jsonb->>'waitMs')::bigint between
-    greatest(0,ceil(1000 * (cutoff - extract(epoch from clock_timestamp())))) and
-    greatest(0,ceil(1000 * (cutoff - extract(epoch from :'before_snapshot'::timestamptz)))),
-  'the editor receives the first whole second after the Core change and its remaining server wait')
+  and (:'signing_window'::jsonb->>'serverTimeMs')::bigint between
+    floor(1000 * extract(epoch from :'before_snapshot'::timestamptz)) and
+    floor(1000 * extract(epoch from clock_timestamp())),
+  'the editor receives the first whole second after the Core change and the database clock sample')
   from (select ceil(extract(epoch from :'policy_time'::timestamptz)) as cutoff) expected;
 reset role;
 insert into lemma_life.rule_phone_revisions(user_id,rules_key_id,revision,accepted_at)
