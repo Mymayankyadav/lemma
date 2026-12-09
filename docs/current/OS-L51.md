@@ -6,6 +6,8 @@ On Android with `browserLinks` enabled, Browser resumes the last tab through `op
 
 The website and iPad open `/browser`. The Lemma bar opens workspace results in place and a web search in a separate tab. Recent web activity, collections, memories and Drive tasks come from the owner's existing Life data. Recent activity uses the same triage view as Life's web results, so dismissed or snoozed rows are excluded there too. Tabs, bookmarks, history, downloads and pinned answers explain that their data is on the phone. The destination contains no sample rows or third-party iframe.
 
+Direct `/life/browser` visits retain the older workspace and its shared collection reading progress. Legacy links with an explicit Browser section open that section in the new destination.
+
 The collection and recent activity links use the adapter in `src/features/browser-hub/openBeside.ts`. It gives an available shared handler first refusal, with a safe new-tab anchor as the fallback. OS-L49's shared handler and flag are pending on [PR #2057](https://github.com/Mymayankyadav/lemma/pull/2057).
 
 More lists Life, Progress, Calendar, Reader, Tasks, Notebook, Security and Settings, with a textual count as well as a dot for attention. Notebook uses the existing quick-note editor and links to the standalone device Pad. Study and Money actions open from long press or the same item's accessible menu button.
@@ -26,6 +28,8 @@ More lists Life, Progress, Calendar, Reader, Tasks, Notebook, Security and Setti
 ### Integration
 
 The branch includes OS-L50 from PR #2058 and the current `main` at `bcf2898a`. Its merge resolution preserves OS-L52's Today bar and OS-L57's external link confirmation and web triage.
+
+The first independent review found two regressions. The existing Life browser collection-progress test and a new direct-route test cover the restored bare `/life/browser` route. The dock test reproduces an unsupported New tab reply that arrives after navigation and verifies the shortcut disappears without a stale notification.
 
 The updated spec's Android behavior is verified with fake capabilities. Android's installed bridge can continue to omit New tab and return `unsupported` for session discovery. OS-L49 will wire its shared handler in this adapter when its feature lands.
 

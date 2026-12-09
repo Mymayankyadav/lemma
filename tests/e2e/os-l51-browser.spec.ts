@@ -181,6 +181,15 @@ test('OS-L51 a saved legacy Browser link reaches the v8 destination without samp
   await expect(page.getByRole('heading', {name: 'Recent AI activity', exact: true})).toHaveCount(0);
 });
 
+test('OS-L51 the legacy Browser workspace stays available while the dock uses the new destination', async ({page}) => {
+  await page.goto(address('/life/browser'));
+  await expect(page.getByRole('heading', {name: 'Recent AI activity', exact: true})).toBeVisible();
+  await expect(page).toHaveURL(/#\/life\/browser$/);
+  await mainNavigation(page).getByRole('link', {name: 'Browser', exact: true}).click();
+  await expect(page).toHaveURL(/#\/browser$/);
+  await expect(page.getByRole('navigation', {name: 'Browser sections'})).toBeVisible();
+});
+
 test('OS-L51 a trailing-slash Browser URL keeps web search and the active dock destination', async ({page}) => {
   await page.goto(address('/browser/'));
   await expect(mainNavigation(page).getByRole('link', {name: 'Browser', exact: true})).toHaveAttribute('aria-current', 'page');

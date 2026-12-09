@@ -410,10 +410,11 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   if(uiBeta)haptic('select');
   const opened=newTab?openBrowserNewTab():openBrowser();
   void opened.then(result=>{
-   if(recordingScope!==recentSessionForMountedView()||browserVisit.current!==openedFrom)return;
+   if(recordingScope!==recentSessionForMountedView())return;
+   if(newTab&&result==='unsupported')setNewTabUnsupported(true);
+   if(browserVisit.current!==openedFrom)return;
    if(result==='unsupported'){
     if(!newTab){void navigate(browserPath);return;}
-    setNewTabUnsupported(true);
     toast('New tabs are unavailable in this version of Lemma Browser.');
    }
    else if(result==='tab_limit')toast('All browser tabs are in use. Close a tab and try again.');

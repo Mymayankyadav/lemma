@@ -8,10 +8,12 @@ import {publishAuth} from '../../../src/data/authBoundary';
 import {LifeWorkspaceLink} from '../../../src/features/life/links';
 import {platformPort} from '../../../src/platform/port';
 
-const browser=vi.hoisted(()=>({enabled:true,available:true,dock:false,v8:false,open:vi.fn(),toast:vi.fn()}));
+const browser=vi.hoisted(()=>({enabled:true,available:true,dock:false,v8:false,
+ newTabAvailable:false,open:vi.fn(),openNewTab:vi.fn(),toast:vi.fn()}));
 vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'?browser.enabled
  :flag==='v8Look'?browser.v8||browser.dock:browser.dock&&['v7Shell','osNav'].includes(flag)}));
-vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,browserNewTabAvailable:()=>false,openBrowser:browser.open}));
+vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,openBrowser:browser.open,
+ browserNewTabAvailable:()=>browser.newTabAvailable,openBrowserNewTab:browser.openNewTab}));
 vi.mock('../../../src/ui/Toast',()=>({clearToasts:vi.fn(),toast:browser.toast}));
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:{projects:[],due:0,pendingProposals:0}}),useSettings:()=>({data:undefined})}));
 vi.mock('../../../src/app/surfaceBeta',async importOriginal=>({...await importOriginal<typeof import('../../../src/app/surfaceBeta')>(),useSurfaceBeta:()=>false}));
@@ -38,6 +40,7 @@ beforeEach(()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  previousUrl=window.location.href;
  browser.enabled=true;browser.available=true;browser.dock=false;browser.v8=false;browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
+ browser.newTabAvailable=false;browser.openNewTab.mockReset();
  cache=new QueryClient({defaultOptions:{queries:{retry:false}}});
  host=document.createElement('div');portal=document.createElement('div');document.body.append(host,portal);root=createRoot(host);
  document.addEventListener('click',suppressNavigation);
@@ -63,6 +66,29 @@ async function click(target:Element,options:MouseEventInit={}){
 function CurrentRoute(){return <output data-route="">{useLocation().pathname}</output>;}
 
 describe('OS-L51 native Browser dock launch',()=>{
+ it('removes an unsupported New tab after navigation without stale feedback',async()=>{
+  browser.dock=true;
+  browser.newTabAvailable=true;
+  let respond!:(result:'unsupported')=>void;
+  browser.openNewTab.mockImplementationOnce(()=>new Promise(resolve=>{respond=resolve;}));
+  await render(<><Link to="/review" data-study>Study</Link><CurrentRoute/></>);
+  const menu=()=>host.querySelector('button[aria-label="Browser shortcuts"]')!;
+  const choices=()=>Array.from(document.body.querySelectorAll('[role="menuitem"]'));
+  await click(menu());
+  const newTab=choices().find(item=>item.textContent==='New tab');
+  expect(newTab).toBeDefined();
+  await click(newTab!);
+  expect(browser.openNewTab).toHaveBeenCalledExactlyOnceWith();
+  await click(host.querySelector('[data-study]')!);
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/review');
+
+  await act(async()=>respond('unsupported'));
+  await click(menu());
+  expect(choices().map(item=>item.textContent)).toEqual(['Last tab']);
+  expect(browser.open).not.toHaveBeenCalled();
+  expect(browser.toast).not.toHaveBeenCalled();
+ });
+
  it.each(['unsupported','failed'] as const)('discards a delayed %s reply when Back revisits the launch entry',async result=>{
   browser.dock=true;
   let respond!:(outcome:'unsupported'|'failed')=>void;
