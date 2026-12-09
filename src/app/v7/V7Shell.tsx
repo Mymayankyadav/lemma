@@ -121,6 +121,16 @@ function SessionRow({entry}:{entry:StudyEntryRecord}){
 
 type SearchVisit={key:string;scope:string;opener:HTMLElement|null;moneyOnly?:boolean;initial?:SearchSnapshot};
 type CaptureMode='closed'|'sheet'|'picker'|'menu'|'focused'|'quick';
+// Keep the legacy Capture ring independent of the load order of the component stylesheets.
+const legacyCaptureFocusStyles = `
+ @media not all and (forced-colors: active) {
+  :where(html[data-v7]:not([data-v7-beta],[data-v8])) textarea.v7-capture-field:focus {
+   outline:none;
+   box-shadow:inset 0 0 0 var(--v7-hairline) var(--v7-role-focus-ring);
+  }
+ }
+`;
+
 /** F. Capture: a tap follows the current destination, and a 350 ms press opens the picker. N302 (Owner): with captureMenu a
  *  tap opens a small menu instead, and the drawer then opens for the one thing chosen. */
 function Capture({v8=false}:{v8?:boolean}){
@@ -172,12 +182,14 @@ function Capture({v8=false}:{v8?:boolean}){
  // R0 · F13: an error toast belongs to the screen that raised it.
  useEffect(()=>clearToasts(item=>item.tone==='danger'),[location.pathname]);
  const menuTap=menu&&!onCards&&!onMoney;
+ const sheetOpen=mode!=='closed'&&mode!=='menu';
  function pick(choice:CaptureMenuChoice){
   if(choice==='spend'||choice==='supply'||choice==='money'){setMode('closed');void navigate(captureMenuRoute[choice]);return;}
   if(choice==='quick'){setMode('quick');return;}
   setFocusedKind(choice);setMode('focused');
  }
  return <>
+  {sheetOpen&&<style href="lemma-v7-capture-focus" precedence="components">{legacyCaptureFocusStyles}</style>}
   <button ref={opener} type="button" className={v8?'v7-capture v8-shell-capture':'v7-capture'} aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:menuTap?'menu':'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
@@ -191,7 +203,7 @@ function Capture({v8=false}:{v8?:boolean}){
    onPick={pick} onClose={()=>setMode(current=>current==='menu'?'closed':current)}/>}
   {mode==='quick'&&<LazyOverlay key={'quick:'+visit} title="Quick capture" onClose={close} source={quickCaptureModule} returnTarget={()=>opener.current}
    bodyProps={{onClose:close}}/>}
-  {mode!=='closed'&&mode!=='menu'&&mode!=='quick'&&<LazyOverlay key={mode+':'+visit} title={mode==='focused'?captureMenuTitle[focusedKind]:'Capture'} onClose={close} source={captureModule} returnTarget={()=>opener.current}
+  {sheetOpen&&mode!=='quick'&&<LazyOverlay key={mode+':'+visit} title={mode==='focused'?captureMenuTitle[focusedKind]:'Capture'} onClose={close} source={captureModule} returnTarget={()=>opener.current}
    bodyProps={{onClose:close,picker:mode==='picker',moneyFirst:onMoney,focused:mode==='focused',
     initialKind:mode==='focused'?focusedKind:onCalendar&&mode==='sheet'?'block':null}}/>}
  </>;

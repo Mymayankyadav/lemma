@@ -14,6 +14,8 @@ More lists Life, Progress, Calendar, Reader, Tasks, Notebook, Security and Setti
 
 On live Today the dock shows cached attention counts and starts its background refresh after the workspace boot. Opening More reads its counts immediately. The Today request-budget tests retain their existing limits and a separate case verifies the refresh after boot.
 
+The legacy Capture sheet keeps its inset focus ring when the generic Kit stylesheet loads after the shell. The Night critique test checks autofocus, the absence of a second outline, the inset shadow, and the palette's focus border.
+
 ### Done-line verification
 
 | Requirement | Evidence |
