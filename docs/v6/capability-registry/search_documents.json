@@ -1,0 +1,91 @@
+{
+  "table": "search_documents",
+  "version": 1,
+  "description": "Derived owner search index, maintained by the search source triggers and backfill.",
+  "columns": {
+    "id": {
+      "classification": "derived",
+      "appPath": "Database-generated identifier for the derived search row. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    },
+    "owner_id": {
+      "classification": "derived",
+      "appPath": "Derived from the source owner and checked by the search RLS policy. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    },
+    "kind": {
+      "classification": "derived",
+      "appPath": "Derived from the source type; returned by search_everything. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    },
+    "ref_id": {
+      "classification": "derived",
+      "appPath": "Derived from the source identity; returned by search_everything. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    },
+    "title": {
+      "classification": "derived",
+      "appPath": "Projected source title or display label; returned by search_everything. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    },
+    "body": {
+      "classification": "derived",
+      "appPath": "Bounded source projection for matching and result snippets. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    },
+    "url": {
+      "classification": "derived",
+      "appPath": "Projected app route or saved link; returned by search_everything. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    },
+    "host": {
+      "classification": "derived",
+      "appPath": "Saved link hostname; returned by search_everything. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    },
+    "collection_context": {
+      "classification": "derived",
+      "appPath": "Projected collection and link metadata used to resolve a matching saved link. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    },
+    "subject_id": {
+      "classification": "derived",
+      "appPath": "Subject of the source when available. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    },
+    "updated_at": {
+      "classification": "derived",
+      "appPath": "Projected source timestamp used to rank search results. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    },
+    "tsv": {
+      "classification": "derived",
+      "appPath": "Generated weighted index vector used by search_everything. Owner reads are restricted by RLS.",
+      "mcpPath": "No MCP interface for the derived index.",
+      "exportPolicy": "Excluded from account export because it is derived from source records.",
+      "deletionPolicy": "Removed with the source or by cascade on account deletion."
+    }
+  }
+}

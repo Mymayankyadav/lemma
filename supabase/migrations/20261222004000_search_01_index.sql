@@ -162,12 +162,7 @@ begin
     when 'public.calendar_blocks'::regclass then
       doc.kind := 'calendar_block';
       doc.updated_at := coalesce((item->>'updated_at')::timestamptz, (item->>'starts_at')::timestamptz);
-      begin
-        doc.url := '/calendar?view=day&date=' || to_char(
-          (item->>'starts_at')::timestamptz at time zone (item->>'time_zone'), 'YYYY-MM-DD');
-      exception when invalid_parameter_value then
-        doc.url := '/calendar?view=day';
-      end;
+      doc.url := '/calendar?view=day';
     when 'public.deadlines'::regclass then
       doc.kind := 'deadline';
       doc.url := '/calendar?view=day&date=' || coalesce(item->>'due_date',
@@ -451,8 +446,10 @@ begin
           'StartSel=«, StopSel=», MaxWords=24, MinWords=8, MaxFragments=1') end,
       case when ranked.collection_context is not null then
           coalesce(target.url, '/life/web?collection=' || split_part(ranked.ref_id, ':', 2))
+        when block.starts_at is not null then '/calendar?view=day&date=' || to_char(
+          block.starts_at at time zone coalesce(owner_settings.time_zone, 'UTC'), 'YYYY-MM-DD')
         when deadline.due_kind = 'instant' then '/calendar?view=day&date=' || to_char(
-        deadline.due_at at time zone coalesce(owner_settings.time_zone, 'UTC'), 'YYYY-MM-DD')
+          deadline.due_at at time zone coalesce(owner_settings.time_zone, 'UTC'), 'YYYY-MM-DD')
         else ranked.url end,
       case when ranked.collection_context is not null then lower(substring(target.url from '(?i)^https?://([^/?#]+)'))
         else ranked.host end, ranked.updated_at, ranked.rank
@@ -467,10 +464,13 @@ begin
       order by rank desc, d.updated_at desc, d.kind, d.ref_id
       limit least(100, greatest(0, coalesce(lim, 40)))
     ) ranked
-    -- Resolve a timed deadline's day in the Calendar's current account timezone,
-    -- including after a settings change. Both reads retain invoker RLS.
-    left join public.deadlines deadline on ranked.kind = 'deadline' and deadline.user_id = ranked.owner_id and deadline.id::text = ranked.ref_id
-    left join public.settings owner_settings on owner_settings.user_id = deadline.user_id
+    -- Resolve scheduled items in the Calendar's current account timezone, including after a settings change.
+    -- Source and settings lookups retain invoker RLS.
+    left join public.calendar_blocks block on block.user_id = ranked.owner_id
+      and block.id = case when ranked.kind = 'calendar_block' then ranked.ref_id::uuid end
+    left join public.deadlines deadline on deadline.user_id = ranked.owner_id
+      and deadline.id = case when ranked.kind = 'deadline' then ranked.ref_id::uuid end
+    left join public.settings owner_settings on owner_settings.user_id = ranked.owner_id and (block.id is not null or deadline.due_kind = 'instant')
     left join lateral (
       select entry->>'url' as url, entry->>'column' as column_name, entry->>'path' as path
       from jsonb_array_elements(ranked.collection_context->'links') with ordinality as l(entry, position)

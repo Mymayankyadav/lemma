@@ -23,6 +23,8 @@ Built against [A23 at d71e55914474fef6d87c0e31ae5815faf602a242](https://github.c
 
 The shared PR gate covers typecheck, lint, affected unit and browser tests, smoke E2E, and the migration harness. The full E2E workflow runs the broader suite. The 50,000-row timing is recorded locally under the existing non-blocking performance policy. The deployed schema has no durable research reports or external URL columns on sources or memories. The index reserves the research kind and uses the existing app destinations for sources and memories.
 
+Review added the `search_documents` capability registry and switched the bar to the current v7 focus, selection and link tokens. Calendar block results use the Calendar's current account timezone, with a migration regression test covering a block that crosses the date boundary after a timezone change. The beta platform audit checks the Lemma bar shortcut and the Privacy entry. The legacy motion audit keeps exercising the Search sheet's Escape-to-clear transition, and the Lemma bar screenshots and keyboard tests cover the new overlay.
+
 ### Independent self-review
 
 Three fresh reviewers checked the full bundle against the member specs and the Builder rubric. Round one identified that Product and Reference links shared a pin identity. The destination-specific IDs and the SQL and mounted pin regressions fixed it. Round two found that a URL-only row still showed the primary address when a secondary link matched. The selected-link title and the real-migration URL-only fixture fixed it. Round three reported no blocking findings on `0fcd721b389b9897537082b50c748cc2e180be69`.

@@ -31,7 +31,7 @@ try {
     select user_id,subject_id,'taxonomy','Orchid taxonomy','Organising flower species' from public.projects where id=$1`, [owner.project]);
   assert.equal((await query('orchid taxon', ['concept'])).length, 1);
   await f.q(`insert into public.calendar_blocks(user_id,kind,title,starts_at,ends_at,time_zone)
-    values ($1,'study','Orchid workshop',now(),now()+interval '1 hour','UTC')`, [owner.owner]);
+    values ($1,'study','Orchid workshop','2030-11-22T22:00:00Z','2030-11-22T23:00:00Z','UTC')`, [owner.owner]);
   assert.equal((await query('orchid work', ['calendar_block'])).length, 1);
   await f.q(`insert into public.deadlines(user_id,title,kind,due_kind,due_date)
     values ($1,'Orchid seminar','seminar','date',current_date+1)`, [owner.owner]);
@@ -39,8 +39,10 @@ try {
   const [timedDeadline] = await f.q(`insert into public.deadlines(user_id,title,kind,due_kind,due_at)
     values ($1,'Orchid timed deadline','other','instant','2030-11-22T22:00:00Z') returning id`, [owner.owner]);
   await f.q("update public.settings set time_zone='Asia/Kolkata' where user_id=$1", [owner.owner]);
+  assert.equal((await query('orchid work', ['calendar_block']))[0].url, '/calendar?view=day&date=2030-11-23');
   assert.equal((await query('orchid timed', ['deadline']))[0].url, '/calendar?view=day&date=2030-11-23');
   await f.q("update public.settings set time_zone='America/New_York' where user_id=$1", [owner.owner]);
+  assert.equal((await query('orchid work', ['calendar_block']))[0].url, '/calendar?view=day&date=2030-11-22');
   assert.equal((await query('orchid timed', ['deadline']))[0].url, '/calendar?view=day&date=2030-11-22');
   await f.q("update public.deadlines set due_at='2030-12-01T18:00:00Z' where id=$1", [timedDeadline.id]);
   assert.equal((await query('orchid timed', ['deadline']))[0].url, '/calendar?view=day&date=2030-12-01');
