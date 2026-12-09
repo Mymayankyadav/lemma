@@ -177,6 +177,11 @@ select life_test.ok((select count(*) from public.life_activity_items) = 0,'OAuth
 select life_test.denies('select public.life_command(notification) from activity_test');
 
 reset role;
+-- Compare the same fresh mail observation on either side of the expiry purge.
+insert into public.life_activity_items(user_id,dedupe_key,kind,title,occurred_at,expires_at,dismissed)
+  select life_test.id('owner'),key,'note','Dismissed',statement_timestamp()-interval '2 days',
+    statement_timestamp() + case when key = 'still-live' then interval '1 day' else interval '-1 day' end,true
+  from unnest(array['before-purge','after-purge','still-live']) as keys(key);
 insert into public.life_activity_items(user_id,dedupe_key,kind,title,occurred_at,expires_at)
   values (life_test.id('owner'),'expired','note','Expired',statement_timestamp()-interval '2 days',statement_timestamp()-interval '1 day');
 insert into public.life_mail_messages(user_id,message_key,dedupe_key,subject,received_at,expires_at) values
@@ -188,11 +193,22 @@ select life_test.ok(not exists(select 1 from public.life_activity_items where de
 select life_test.ok(not exists(select 1 from public.life_mail_messages where message_key = 'expired-mail')
   and exists(select 1 from public.life_mail_messages where message_key = 'retained-mail'),
   'mail visibility follows each entry expiry');
+select public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_mail_messages',
+  'operation','save','patch',jsonb_build_object('message_key',key,'dedupe_key',key,'subject','Fresh mail')))
+  from unnest(array['before-purge','still-live']) as keys(key);
 reset role;
 select lemma_life.purge_expired_data();
 select life_test.ok(not exists(select 1 from public.life_activity_items where dedupe_key = 'expired'),'expired activity is purged');
 select life_test.ok(not exists(select 1 from public.life_mail_messages where message_key = 'expired-mail')
   and exists(select 1 from public.life_mail_messages where message_key = 'retained-mail' and dedupe_key = 'expired'),
   'purge removes mail at its own expiry and preserves unexpired mail when its activity expires');
+set local role authenticated;
+select public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_mail_messages',
+  'operation','save','patch',jsonb_build_object('message_key','after-purge','dedupe_key','after-purge','subject','Fresh mail')));
+select life_test.ok((select count(*) from public.life_activity_items
+  where dedupe_key in ('before-purge','after-purge') and not dismissed) = 2,
+  'fresh mail revives an expired dismissal both before and after purge');
+select life_test.ok((select dismissed from public.life_activity_items where dedupe_key = 'still-live'),
+  'fresh mail preserves a dismissal while the activity is still live');
 rollback;
 \echo OS-L7 activity, mail, expiry, receipts and RLS passed
