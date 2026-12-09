@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/site-rule.schema.json",
+  "title": "SiteRuleV2",
+  "description": "The media.save extension to the v1 site rules. The phone applies this decision to eligible direct files.",
+  "type": "object",
+  "properties": {
+    "group_id": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef" },
+    "site_id": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef" },
+    "origin": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ExactOrigin" },
+    "action_class": { "const": "media.save" },
+    "decision": {
+      "title": "MediaSaveSiteDecisionV2",
+      "type": "string",
+      "enum": ["blocked", "ask-every-time", "allow"]
+    }
+  },
+  "additionalProperties": false,
+  "required": ["group_id", "site_id", "origin", "action_class", "decision"]
+}
