@@ -12,6 +12,7 @@ import {indexSections, resolveReadingVisit, sectionPath} from '../../../src/feat
 import {scrollToReadingTarget} from '../../../src/features/reader/shared/readingPosition';
 import {OriginalCitations} from '../../../src/features/reader/tools/ReaderReferenceLink';
 import {useReaderPeek} from '../../../src/features/reader/tools/ReaderReferencePeek';
+import {prepareResearchReport} from '../../../supabase/functions/mcp/research-report';
 
 const fixture = vi.hoisted(() => ({
   filename: '', source: {} as ReturnType<typeof splitTextSource>, sections: [] as StoredSection[],
@@ -25,7 +26,9 @@ vi.mock('../../../src/data/reader', () => ({reader: {
   readBook: async (id: string) => ({source_id: id, title: 'Text book', page_count: fixture.source.pageCount, structure_version: 1}),
   listSections: async () => ({rows: fixture.sections, nextOffset: null}),
   readPosition: async () => null, listProgress: async () => ({rows: [], nextOffset: null}),
-  readSection: async () => ({body: 'Fallback should not replace the typed document'}),
+  readSection: async (_book: string, section: string) => ({
+    body: fixture.sections.find(row => row.id === section)?.body || 'Fallback should not replace the typed document',
+  }),
   listFigures: async () => ({rows: [], nextOffset: null}),
   listLayers: async () => ({rows: [{id: 'layer', layer: 'explained', body: 'An explanation.', author: 'owner',
     refs: fixture.source.pages.map(({page}) => ({kind: 'page', page})), cleared: false}], nextOffset: null}),
@@ -223,4 +226,36 @@ it('keeps bundled paragraphs after a full-length paragraph on their own blocks',
   expect(fixture.source.pages.map(page => page.body)).toEqual([full, 'First paragraph.\n\nSecond paragraph.']);
   const {original} = await liveReader.section(book, book.sections[0]);
   expect([...textParts(original.blocks)].map(part => part.text)).toEqual([full, 'First paragraph.', 'Second paragraph.']);
+});
+
+it('opens a saved research report from Reader sections and renders its exact quote citation', async () => {
+  const runId = '11111111-1111-4111-8111-111111111111';
+  const bookId = '22222222-2222-4222-8222-222222222222';
+  const sourceId = '33333333-3333-4333-8333-333333333333';
+  const sourceUrl = 'https://example.org/report';
+  const quote = 'Observed recovery follows the sampling threshold.';
+  const report = await prepareResearchReport({run_id: runId, question: 'How is the signal recovered?', sources: [{
+    id: sourceId, status: 'read', url: sourceUrl, title: 'Sampling study', excerpt: quote, fetched_at: '2026-12-08T00:00:00Z',
+  }]}, {summary: 'Signal recovery depends on sampling.', findings: [{text: 'Recovery has a sampling threshold.',
+    citations: [{source_id: sourceId, quote}]}], disagreements: [], unverified: []});
+  fixture.filename = `research-report-${runId}.md`;
+  fixture.source = {...splitTextSource('', 'md'), pageCount: 0, pages: [], outline: []};
+  fixture.sections = report.sections.map(section => ({...section, source_id: bookId, label: null,
+    page_from: null, page_to: null, active: true, structure_version: 1}));
+
+  const {liveReader} = await import('../../../src/features/reader/shared/liveReader');
+  const book = (await liveReader.book(bookId))!;
+  expect(book.source.storage_path).toBeNull();
+  expect(resolveReadingVisit(indexSections(book.sections), null, undefined, new URLSearchParams()).section?.title).toBe('Summary');
+  const findings = book.sections.find(section => section.title === 'Findings')!;
+  const {original, references} = await liveReader.section(book, findings);
+  expect(original.blocks.map(block => block.type)).toEqual(['list']);
+
+  const view = document.createElement('div');
+  view.innerHTML = renderToStaticMarkup(createElement(MemoryRouter, null,
+    createElement(ReadingBlocks, {book: book.id, content: original, references})));
+  expect(view.querySelector('li')?.textContent).toBe('Recovery has a sampling threshold. [1]');
+  const link = view.querySelector('a');
+  expect(link?.textContent).toBe('[1]');
+  expect(link?.getAttribute('href')).toBe(`${sourceUrl}#:~:text=${encodeURIComponent(quote)}`);
 });

@@ -1,0 +1,91 @@
+{
+  "table": "life_research_sources",
+  "version": 1,
+  "description": "Verified public research source metadata and bounded run cache.",
+  "columns": {
+    "id": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Server-generated source and reservation identifier.",
+      "mcpPath": "Only through the owner-scoped Research tool. Server-generated source and reservation identifier.",
+      "exportPolicy": "Displayed in the owner Research page; report citations are included in the independently exported Reader document.",
+      "deletionPolicy": "Cascades when the research run or owning account is deleted."
+    },
+    "run_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read. The owning research run.",
+      "mcpPath": "Only through the owner-scoped Research tool. The owning research run.",
+      "exportPolicy": "Displayed in the owner Research page; report citations are included in the independently exported Reader document.",
+      "deletionPolicy": "Cascades when the research run or owning account is deleted."
+    },
+    "requested_url": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Canonical URL supplied by the chat.",
+      "mcpPath": "Gateway metadata. The Research tool omits this column from result payloads.",
+      "exportPolicy": "Displayed in the owner Research page; report citations are included in the independently exported Reader document.",
+      "deletionPolicy": "Cascades when the research run or owning account is deleted."
+    },
+    "url": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Verified final URL or skipped target.",
+      "mcpPath": "Only through the owner-scoped Research tool. Verified final URL or skipped target.",
+      "exportPolicy": "Displayed in the owner Research page; report citations are included in the independently exported Reader document.",
+      "deletionPolicy": "Cascades when the research run or owning account is deleted."
+    },
+    "visited_urls": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Checked URLs used to avoid fetching the same resource twice in a run.",
+      "mcpPath": "Gateway metadata. The Research tool omits this column from result payloads.",
+      "exportPolicy": "Displayed in the owner Research page; report citations are included in the independently exported Reader document.",
+      "deletionPolicy": "Cascades when the research run or owning account is deleted."
+    },
+    "title": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Clean public title or a placeholder for unpublished content.",
+      "mcpPath": "Only through the owner-scoped Research tool. Clean public title or a placeholder for unpublished content.",
+      "exportPolicy": "Displayed in the owner Research page; report citations are included in the independently exported Reader document.",
+      "deletionPolicy": "Cascades when the research run or owning account is deleted."
+    },
+    "used_for": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. What verified evidence contributed to the research.",
+      "mcpPath": "Only through the owner-scoped Research tool. What verified evidence contributed to the research.",
+      "exportPolicy": "Displayed in the owner Research page; report citations are included in the independently exported Reader document.",
+      "deletionPolicy": "Cascades when the research run or owning account is deleted."
+    },
+    "status": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Whether the source was read, skipped or quarantined.",
+      "mcpPath": "Only through the owner-scoped Research tool. Whether the source was read, skipped or quarantined.",
+      "exportPolicy": "Displayed in the owner Research page; report citations are included in the independently exported Reader document.",
+      "deletionPolicy": "Cascades when the research run or owning account is deleted."
+    },
+    "quotes": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Verified quotes and their public text-fragment links.",
+      "mcpPath": "Only through the owner-scoped Research tool. Verified quotes and their public text-fragment links.",
+      "exportPolicy": "Displayed in the owner Research page; report citations are included in the independently exported Reader document.",
+      "deletionPolicy": "Cascades when the research run or owning account is deleted."
+    },
+    "excerpt": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Bounded cache of clean public text for evidence selection.",
+      "mcpPath": "Returns cached public text for source selection, and supports verification in the report operation.",
+      "exportPolicy": "Displayed in the owner Research page; report citations are included in the independently exported Reader document.",
+      "deletionPolicy": "Cascades when the research run or owning account is deleted."
+    },
+    "fetched_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Completion timestamp used to publish the source to the owner.",
+      "mcpPath": "Only through the owner-scoped Research tool. Completion timestamp used to publish the source to the owner.",
+      "exportPolicy": "Displayed in the owner Research page; report citations are included in the independently exported Reader document.",
+      "deletionPolicy": "Cascades when the research run or owning account is deleted."
+    },
+    "lease_expires_at": {
+      "classification": "derived",
+      "appPath": "Gateway lease checked against the run, OAuth session and public lookup access before a page is fetched.",
+      "mcpPath": "Available only to the gateway while a source fetch is pending.",
+      "exportPolicy": "No portable export surface for fetch leases.",
+      "deletionPolicy": "Retired when the reservation expires, completes or is cancelled. Deleted with the research run."
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import { recentSession } from '../../../ui/v7/recentScope';
 import { logCommand } from './money';
+import { researchCommand } from './research';
 import { readCommand, reviewCommand, timerCommand } from './study';
 import { noteCommand, settingsCommand, taskCommand } from './workspace';
 import type { CommandContext, CommandExecutionContext, CommandOutcome, CommandPreview, SearchCommand } from './types';
@@ -13,7 +14,7 @@ export function registerSearchCommand(command: SearchCommand): () => void {
   return () => { if (commands.get(command.name) === command) commands.delete(command.name); };
 }
 
-for (const command of [taskCommand, noteCommand, timerCommand, logCommand, reviewCommand, readCommand, settingsCommand]) {
+for (const command of [taskCommand, noteCommand, timerCommand, logCommand, reviewCommand, readCommand, settingsCommand, researchCommand]) {
   registerSearchCommand(command);
 }
 
@@ -24,10 +25,11 @@ export function previewSearchCommands(query: string, context: CommandContext = {
   const args = match[2]?.trim() ?? '';
   const command = commands.get(name);
   if (command) {
+    if (command.enabled?.() === false) return [];
     const preview = command.preview(args, context);
     return [{ id: name, ...(preview ?? { title: `/${name}`, detail: `Try ${command.usage}` }) }];
   }
-  return [...commands.values()].filter(item => item.name.startsWith(name))
+  return [...commands.values()].filter(item => item.name.startsWith(name) && item.enabled?.() !== false)
     .map(item => ({ id: item.name, title: `/${item.name}`, detail: `Try ${item.usage}` }));
 }
 
