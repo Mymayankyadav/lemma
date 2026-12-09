@@ -2,7 +2,7 @@
 
 PR #2056 on `task/OS-L48-mini-browser`. Initial implementation by
 `chat-445115#7bra`. Merge continuations by `codex-C-OS-L48-5` and
-`codex-C-OS-L48-6`.
+`codex-C-OS-L48-6`. Review continuation by `codex-C-OS-L48-7`.
 
 ### What changed
 
@@ -49,11 +49,12 @@ when a fallback is required. It also fences asynchronous work after sign-out.
   theorem/bookmark previews keep their existing behavior.
 - Money wishlist, purchase decisions, shopping items, and individual Kite
   basket items offer **Check price**. Money settings stores the owner's chosen
-  shopping-site IDs on this device; no site is preselected. Only the selected
-  item name or symbol goes into the search query. The Store suffix in persisted
-  purchase/wishlist titles, inline INR amounts, price alternatives, and complete
-  or capture-truncated price ranges are removed. No payment,
-  trade, order, or Money mutation is triggered.
+  shopping-site IDs on this device. A shopping row tied to and displaying its
+  tracked item uses the supply's dedicated name. A Kite row uses its symbol.
+  Purchase, wishlist, and ambiguous shopping titles open an empty **Item name**
+  field. The selected site receives the product text the Owner enters, with its
+  model numbers and units intact. Closing the sheet or changing accounts clears
+  the draft. The action only opens a shopping search.
 - Today, notes, cards, sources, and other workspace anchors use the same shell
   handler, with a source marker where applicable and `other` otherwise.
 - Search supports **Alt+Enter** and a long-press/context menu **Open in mini
@@ -91,7 +92,7 @@ the already-focused control when it is outside the resized viewport.
 | Three preference values and native Browser settings row | `tests/unit/settings/browser-settings.test.tsx` and `tests/unit/mini/browser.test.tsx` check the mounted setting, persisted choices, Ask/Cancel, the exact settings bridge call, and errors. |
 | Reviewed Send page to tutor with no early read or automatic send | `tests/unit/tutor/mini-browser.test.tsx` verifies no context call on state observation, one read on the chip tap, plain-data review, edited selection, Add to draft, unchanged send count, and stale/cancelled review responses. The real Pad handoff test covers the inline composer. |
 | Native state handling and focused docked resize | `tests/unit/mini/browser.test.tsx` covers float/dock/bubble/full/closed transitions and stale context. `tests/unit/mini/layout.test.tsx` checks both dock orientations, ordinary resize, retained focus, close, and flag off. `tests/e2e/mini-browser.spec.ts` supplies the 390×844 fake-native dock/keyboard-strip/restore scenario. |
-| Money data stays out of URLs | The Money entry tests assert the complete native dispatch and URL query, including persisted purchase/wishlist titles containing separate Store/payee text, real capture-parser output with alternative or range prices, saved compact currency ranges, and a Kite item whose symbol is the sole query value; no payee, quantity, price, amount, exchange, side, other item, or financial command is included. |
+| Money data stays out of URLs | The mounted Money tests assert zero dispatch before the Owner provides an item name and chooses a site, then compare the full native query. They cover capture-created and saved titles with prices, shipping, budgets, and payees, numeric product names, a tracked supply's dedicated label, and Kite's symbol-only lookup. |
 
 ### Initial builder self-review
 
@@ -276,6 +277,48 @@ captured price bounds. Round two corrected the grouped amount fragment and
 budget prefix. Round three found the other budget form and shipping and tax
 amounts. The builder fixed that finding after the third review and verified
 the new cases. All reported blockers are resolved.
+
+### C-OS-L48-7 price lookup rework
+
+The verdict on `a86215d` reproduced four shipping leaks across purchase
+decisions and wishlist items, plus three cases where a numeric product name
+was altered. All seven assertions failed on the reviewed head.
+
+The outbound query now comes from a dedicated supply label, a Kite symbol,
+or the product text the Owner supplies for that search. The price action
+receives a dedicated supply label only when the shopping row's linked item
+matches the row's name or the row has an empty title. A free-form shopping,
+purchase, or wishlist title stays on its existing Money surface. The lookup
+sheet opens with an empty field and enables its site buttons when the Owner
+enters a product name. The name is held in the draft until submit or close,
+and the request checks the current account, shopping site, and native capability.
+
+`tests/unit/money/check-price.test.tsx` passes all 79 mounted cases. Its fake
+native host receives `desk lamp` for both shipping wordings on each affected
+surface after the Owner enters that name. The same dispatch assertions preserve
+`Case for 3D printer`, `Adapter for 3.5mm jack`, and
+`Cover for 13-inch MacBook Air`. Additional checks exercise close and reopen,
+account change with an open lookup, an ambiguous tracked shopping row,
+whitespace input, and the existing bridge fallback.
+
+- The affected Vitest command above, expanded to run all of `tests/unit/money`,
+  passed 609 tests in 64 files.
+- Chromium 156 passed 25 cases in `mini-browser.spec.ts`, `v8-today.spec.ts`,
+  `money-entry-decisions.spec.ts`, and `money-ui.spec.ts`. The run used
+  `TZ=UTC LEMMA_PERF=off`, `--grep-invert 'golden candidate'`, and one worker.
+  A separate 390 × 844 check opened a demo wishlist at the trusted Android
+  origin, saved a title with shipping details, and verified that the fake
+  native bridge received only `Case for 3D printer` after item entry and a site
+  click.
+- `node tests/mcp/sql/money.mjs`, `node tests/mcp/sql/today-needs-you.mjs`, and
+  `node tests/mcp/sql/life-today.mjs` passed in PGlite.
+- The CI-configured production build, TypeScript, PWA artifacts, brand asset
+  validation, contract generation, lint, static UI ratchet, and scope checks
+  passed. Device tests not runnable here (no KVM).
+
+A fresh reviewer read the full diff against the spec and REVIEW.md and reported
+zero blockers. All 53 changed paths are in scope. The repository's `pr-gate`
+and `full-e2e` provide CI coverage, and the workflow-path diff is empty.
 
 ### Remaining
 
