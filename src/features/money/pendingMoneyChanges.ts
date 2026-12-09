@@ -122,20 +122,26 @@ async function save(row: JournalChange, create = false) {
     row[journalVersion] = iv.join(',');
   } finally { db.close(); }
 }
-async function read(scope: string): Promise<JournalChange[]> {
-  if (scope.startsWith('demo:')) return Object.keys(localStorage).filter(key => key.startsWith(prefix)).flatMap(key => {
-    try {
-      const value = localStorage.getItem(key)!;
-      const row = JSON.parse(value);
-      return row.scope === scope ? [{...row, [journalVersion]: value}] : [];
-    } catch { return []; }
-  });
+async function read(scope: string, id?: string): Promise<JournalChange[]> {
+  if (scope.startsWith('demo:')) {
+    const keys = id === undefined ? Object.keys(localStorage).filter(key => key.startsWith(prefix)) : [prefix + id];
+    return keys.flatMap(key => {
+      try {
+        const value = localStorage.getItem(key);
+        if (value === null) return [];
+        const row = JSON.parse(value);
+        return row.scope === scope ? [{...row, [journalVersion]: value}] : [];
+      } catch { return []; }
+    });
+  }
   const db = await openDatabase();
   try {
     const store = db.transaction('keys').objectStore('keys');
+    const range = id === undefined ? IDBKeyRange.bound(`${scope}:pending:`, `${scope}:pending:\uffff`) :
+      IDBKeyRange.only(storageKey({scope, id}));
     const [key, rows] = await Promise.all([
       request<Key | undefined>(store.get(scope)),
-      request<Sealed[]>(store.getAll(IDBKeyRange.bound(`${scope}:pending:`, `${scope}:pending:\uffff`))),
+      request<Sealed[]>(store.getAll(range)),
     ]);
     if (!key) return [];
     return await Promise.all(rows.map(async row => {
@@ -176,17 +182,37 @@ function schedule(row: PendingMoneyChange, replayInterrupted = false) {
   timers.set(row.id, timer);
 }
 
+function watchClaim(row: JournalChange) {
+  if (timers.has(row.id)) return;
+  const generation = authGeneration();
+  const current = () => row.scope === pendingMoneyScope() && generation === authGeneration();
+  // A tab already owns this send. Read only its journal record until it settles.
+  timers.set(row.id, setTimeout(() => {
+    timers.delete(row.id);
+    if (!current()) return;
+    void observeLatest(row, generation).catch(() => {
+      if (current() && changes.get(row.id) === row) watchClaim(row);
+    });
+  }, 1_000));
+}
+
 function observeChange(id: string, saved: JournalChange | undefined) {
+  const previous = changes.get(id);
   if (saved) {
     changes.set(id, saved);
     if (saved.status === 'waiting') schedule(saved);
+    if (saved.status === 'sending') watchClaim(saved);
   } else changes.delete(id);
+  if (previous?.[journalVersion] === saved?.[journalVersion]) return;
   emit();
+  if (previous && (!saved || saved.status === 'conflict')) window.dispatchEvent(new Event('lemma:money-changed'));
 }
 
 async function observeLatest(row: JournalChange, generation: number) {
-  const saved = (await read(row.scope)).find(candidate => candidate.id === row.id);
-  if (row.scope === pendingMoneyScope() && generation === authGeneration()) observeChange(row.id, saved);
+  const version = changes.get(row.id)?.[journalVersion];
+  const [saved] = await read(row.scope, row.id);
+  if (row.scope === pendingMoneyScope() && generation === authGeneration() && changes.get(row.id)?.[journalVersion] === version)
+    observeChange(row.id, saved);
 }
 
 export function recoverPendingMoneyChanges() {
@@ -276,17 +302,20 @@ export async function sendPendingMoneyChange(id: string, replayInterrupted = fal
   const generation = authGeneration();
   if (!row || row.scope !== pendingMoneyScope() || row.status === 'conflict' || row.status === 'sending' && !replayInterrupted) return;
   if (Date.now() < row.deadline) { schedule(row, replayInterrupted); return; }
+  const timer = timers.get(id);
+  if (timer) clearTimeout(timer);
+  timers.delete(id);
   const scope = row.scope, expected = row[journalVersion];
   const current = () => scope === pendingMoneyScope() && generation === authGeneration();
   try {
-    const saved = (await read(scope)).find(candidate => candidate.id === id);
+    const [saved] = await read(scope, id);
     if (!current()) return;
     if (!saved || saved[journalVersion] !== expected) { observeChange(id, saved); return; }
     row = {...saved, status: 'sending'};
     await save(row);
+    if (!current()) return;
     changes.set(id, row);
     emit();
-    if (!current()) return;
     const api = getMoneyApi();
     for (let index = row.completedCommands ?? 0; index < row.commands.length; index++) {
       const command = row.commands[index];

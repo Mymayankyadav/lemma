@@ -116,6 +116,39 @@ it('refuses a stale Undo when another tab has already claimed the journal record
   expect(sent).toHaveBeenCalledExactlyOnceWith(command);
 });
 
+it('releases a pending item in both tabs after the claimed send finishes', async () => {
+  const bill = (await current.api!.snapshot()).obligations[0];
+  const command = makeMoneyCommand('money_obligations', 'mark_paid', {}, bill.id, bill.version);
+  const refs = [`bill:${bill.id}:1`];
+  const apply = current.api!.command.bind(current.api!);
+  let reachedCommand!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>(resolve => { reachedCommand = resolve; });
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const sent = vi.spyOn(current.api!, 'command').mockImplementationOnce(async input => {
+    reachedCommand();
+    await hold;
+    return apply(input);
+  });
+  const firstTab = await import('../../../src/features/money/pendingMoneyChanges');
+  const row = await firstTab.stageMoneyChange({commands: [command], refs, kind: 'bill', message: 'Commitment saved.'});
+  vi.resetModules();
+  const secondTab = await import('../../../src/features/money/pendingMoneyChanges');
+  await secondTab.recoverPendingMoneyChanges();
+
+  try {
+    await vi.advanceTimersByTimeAsync(5000);
+    await reached;
+    expect(sent).toHaveBeenCalledExactlyOnceWith(command);
+  } finally { release(); }
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(localStorage.getItem(`lemma.money.pending-change.${row.id}`)).toBeNull();
+  const retry = await secondTab.stageMoneyChange({kind: 'bill', refs, message: 'Commitment saved.',
+    commands: [makeMoneyCommand('money_obligations', 'skip', {}, bill.id, bill.version + 1)]});
+  expect(await secondTab.cancelPendingMoneyChange(retry.id)).toBe(true);
+  expect(sent).toHaveBeenCalledExactlyOnceWith(command);
+});
+
 it('retains an uncertain response and retries the same operation without applying its effect twice', async () => {
   const bill = (await current.api!.snapshot()).obligations[0];
   const command = makeMoneyCommand('money_obligations', 'mark_paid', {}, bill.id, bill.version);
