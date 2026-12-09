@@ -1,7 +1,8 @@
 ## OS-L48 · Mini browser in the workspace
 
 PR #2056 on `task/OS-L48-mini-browser`. Initial implementation by
-`chat-445115#7bra`. Merge continuation by `codex-C-OS-L48-5`.
+`chat-445115#7bra`. Merge continuations by `codex-C-OS-L48-5` and
+`codex-C-OS-L48-6`.
 
 ### What changed
 
@@ -217,6 +218,64 @@ behavior.
   require an isolated PostgreSQL service. Docker timed out in
   `life-embedding.mjs`. The full browser and SQL matrices run in CI. Device
   tests not runnable here (no KVM).
+
+### C-OS-L48-6 merge and verification
+
+Merged `origin/main` at `bcf2898ae6ee`. The shell keeps the mini-browser Search
+wrapper and the v8 Today Lemma bar's opening, preloading, and focus restoration.
+The new 390 × 844 case opens Today Search, dispatches the result through
+Alt+Enter to the fake native host, clears the query on the first Escape, and
+returns focus to the Lemma bar when the next Escape closes Search. The original
+case still covers the dock, keyboard strip, and restored workspace.
+
+Money Check price removes either remaining bound of a `between` range when
+capture puts the other bound in the separate amount field. The purchase and
+wishlist regressions cover both directions, compact amounts, `till` ranges,
+and slash prices qualified by `each`. They also cover a grouped amount split
+by the capture merchant parser and explicit budgets, shipping charges, and
+tax left in the title. The saved wishlist case covers a compact range with a
+currency marker. All 21 amount regressions reproduced a price or price fragment
+in the query before the corresponding fixes and verify the exact item-only
+query afterward. Tests also
+verify that the query preserves numeric model identifiers, sizes, and an item
+name that includes a count of shipping labels.
+
+The affected unit run passed 378 tests in 31 files, including 70 Check price
+cases. The command was:
+
+```sh
+TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2 --reporter=dot \
+  tests/unit/flags.test.ts tests/unit/platform tests/unit/mini \
+  tests/unit/{tutor,reader}/mini-browser.test.tsx \
+  tests/unit/settings/browser-settings.test.tsx tests/unit/money/check-price.test.tsx \
+  tests/unit/pad/pad-tutor-handoff.test.tsx \
+  tests/unit/v7/{workspace-browser-links,mini-browser-search,mini-browser-search-preferences,search-privacy,search-browser}.test.tsx \
+  tests/unit/home/today-{lemma-bar.test.ts,needs-you.test.tsx,v8-states.test.tsx,v8-cache.test.tsx,mail-owner.test.tsx,demo-money.test.ts} \
+  tests/unit/data/today-{needs-you,demo-storage}.test.ts \
+  tests/unit/v8/shell.test.tsx tests/unit/ui/v8-universal-bar.test.tsx
+```
+
+- The CI-configured build passed with typecheck, PWA artifact validation, and
+  all 55 brand assets. Contract generation, lint, the static UI ratchet, and
+  `git diff --check` passed.
+- `node tests/mcp/sql/today-needs-you.mjs` and
+  `node tests/mcp/sql/life-today.mjs` passed using PGlite.
+- Chromium 156 passed both `mini-browser.spec.ts` cases and all 33
+  `v8-today.spec.ts` cases on the merged shell. The latter includes the four
+  request and DOM budget checks and 24 Day/Night captures. Playwright ran with
+  `TZ=UTC LEMMA_PERF=off`, one worker, and the local Chromium executable. The
+  captures were written to a temporary directory. Both mini-browser cases and
+  the nine Today behavior and budget cases passed again on the final build.
+- All 53 paths in the PR diff are in the OS-L48 scope. The standard `pr-gate`
+  and `full-e2e` provide CI coverage. This PR has zero workflow-file changes.
+  Device tests not runnable here (no KVM).
+
+The three fresh self-review rounds found two blockers, one blocker, and one
+blocker respectively. Round one corrected the Search Escape assertion and
+captured price bounds. Round two corrected the grouped amount fragment and
+budget prefix. Round three found the other budget form and shipping and tax
+amounts. The builder fixed that finding after the third review and verified
+the new cases. All reported blockers are resolved.
 
 ### Remaining
 

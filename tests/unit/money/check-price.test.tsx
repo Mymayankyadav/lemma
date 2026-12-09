@@ -254,6 +254,9 @@ describe.each([
   {price: 'for ₹2000 till 3000', title: 'desk lamp for till 3000'},
   {price: 'for ₹2000 / 3000 each', title: 'desk lamp for / 3000 each'},
   {price: 'for ₹2000 with a budget of 3000', title: 'desk lamp for with a budget of 3000'},
+  {price: 'for ₹2000 with a 3000 budget', title: 'desk lamp for with a 3000 budget'},
+  {price: 'for ₹2000 plus 300 shipping', title: 'desk lamp for plus 300 shipping'},
+  {price: 'for ₹2000 and 300 tax', title: 'desk lamp for and 300 tax'},
 ])('Check price after capture with $price', ({price, title, store = 'Fixture Books', amount = '2000'}) => {
   it.each(['purchase decision', 'wishlist'])('keeps prices out of a capture-created %s lookup', async surface => {
     const question = `Should I buy a desk lamp ${price} from Fixture Books?`;
@@ -283,8 +286,7 @@ it.each([
   expect([...new URL(native.mock.calls[0][2].url).searchParams]).toEqual([['q', 'desk lamp']]);
 });
 
-it('retains model numbers and size units in the item name', async () => {
-  const item = 'USB-C to 3.5mm adapter X-3000';
+it.each(['USB-C to 3.5mm adapter X-3000', 'Label printer with 300 shipping labels'])('retains the chosen item name %s', async item => {
   const {container, native, visit, findButton, switchFor} = mountMoney({wishTitle: item});
   await visit('/money/settings'); await click(switchFor('Google Search')); await visit('/money/wishlist');
   await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
