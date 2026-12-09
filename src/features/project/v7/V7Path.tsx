@@ -127,7 +127,9 @@ function StageSummary({stage,active,minutes}:{stage:ProgressStage;active:boolean
 }
 function SessionRows({slug,sessions}:{slug:string;sessions:SessionSummary[]}){
  const v8=isFlagOn('v8Look'),[search,setSearch]=useState('');
- if(!sessions.length)return <EmptyMoment title="No sessions yet">Continue with your tutor to start an evidence trail.</EmptyMoment>;
+ if(!sessions.length)return <EmptyMoment title="No sessions yet" action={v8?{label:'Open tutor',to:tutorHref(slug)}:undefined}>
+  Continue with your tutor to start an evidence trail.
+ </EmptyMoment>;
  const term=search.trim().toLocaleLowerCase();
  const sorted=sessions.filter(session=>!term||`Session ${session.number} ${session.goal??''}`.toLocaleLowerCase().includes(term))
   .sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)||b.number-a.number).slice(0,40);

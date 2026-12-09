@@ -63,6 +63,13 @@ html[data-native-app] .local-pad-controls button {min-width:48px; min-height:48p
 .local-pad-chooser select {width:100%; min-width:0; min-height:44px; padding:.5rem; border:1px solid var(--v7-role-border-default); border-radius:.5rem; background:var(--v7-role-surface-raised); color:inherit; font:inherit}
 .local-pad-chooser option {background:var(--v7-role-surface-raised); color:var(--v7-role-text-primary)}
 .local-pad-chooser p {margin:.25rem 0}
+/* The desktop picker opens a popover. Keep the other selector within reach. */
+@media (min-width:700px) {
+  html[data-v8] .local-pad-chooser:has(> .v7-menu-anchor + .v7-menu-anchor) {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  html[data-v8] .local-pad-chooser h2 {grid-column:1/-1}
+}
 .local-pad-cached ul {display:flex; flex-wrap:wrap; gap:.5rem 1rem; padding:0; list-style:none}
 .local-pad-page h2,.local-pad-page p,.local-pad-page a {overflow-wrap:anywhere}
 .local-pad-page :is(button,a,input,select,textarea):focus-visible {outline:2px solid var(--v7-role-focus-ring); outline-offset:3px}

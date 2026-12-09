@@ -135,6 +135,8 @@ const scenes: Scene[] = [
   {name: 'calendar-agenda', path: '/calendar?view=agenda'},
   {route: '/p/:slug', name: 'path-map', path: '/p/real-analysis', frozen: true},
   ...['sources', 'sessions', 'cards'].map(tab => ({name: `path-${tab}`, path: `/p/real-analysis?tab=${tab}`, ready: `[data-path-view="${tab}"]`})),
+  {name: 'path-sessions-empty', path: '/p/real-analysis?tab=sessions', demo: '0', setup: preparePathSources,
+    ready: '[role="tabpanel"][aria-label="Sessions"] a[href="#/p/real-analysis/tutor"]'},
   {name: 'path-exam', path: '/p/linear-algebra?tab=exam', ready: '[data-path-view="exam"]', flags: 'examMode'},
   {name: 'source-manager', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-manager',
     ready: 'dialog .v8-source-record',

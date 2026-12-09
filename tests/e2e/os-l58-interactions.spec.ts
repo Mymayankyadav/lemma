@@ -12,6 +12,32 @@ const snackbarUndo = (page: Page) => page.locator('.v8-snackbar').getByRole('but
 test.use({viewport: {width: 390, height: 844}, reducedMotion: 'reduce', serviceWorkers: 'block', deviceScaleFactor: 1});
 test.setTimeout(65_000);
 
+test('the empty Sessions tab opens the tutor for that path', async ({page}) => {
+  await preparePathSources(page);
+  await page.goto(route('/p/real-analysis?tab=sessions', '0'));
+  const empty = page.getByRole('tabpanel', {name: 'Sessions'}).getByRole('status');
+  await expect(empty).toContainText('No sessions yet');
+  await expect(empty.locator('a, button')).toHaveCount(1);
+  await empty.getByRole('link', {name: 'Open tutor', exact: true}).click();
+  await expect(page).toHaveURL(url => url.hash === '#/p/real-analysis/tutor');
+});
+
+test('both Pad pickers stay reachable when the other list is open at the desktop breakpoint', async ({page}) => {
+  await page.setViewportSize({width: 700, height: 700});
+  await page.goto(route('/pad?path=stress-project-3', 'stress'));
+  const chooser = page.getByRole('region', {name: 'Choose a Pad checkpoint'});
+  const path = chooser.getByRole('button', {name: /^Path:/});
+  const checkpoint = chooser.getByRole('button', {name: /^Checkpoint:/});
+  await path.click();
+  await expect(page.getByRole('listbox', {name: 'Path', exact: true})).toBeVisible();
+  await checkpoint.click();
+  const options = page.getByRole('listbox', {name: 'Checkpoint', exact: true});
+  await expect(options.getByRole('option').nth(8)).toBeVisible();
+  await path.click();
+  await expect(options).toHaveCount(0);
+  await expect(page.getByRole('listbox', {name: 'Path', exact: true})).toBeVisible();
+});
+
 test('Time Log Void and Restore apply from the row menu with Undo', async ({page}) => {
   await page.clock.setFixedTime(new Date(MONEY_PERSONA_AS_OF));
   await page.goto(route('/log'));
