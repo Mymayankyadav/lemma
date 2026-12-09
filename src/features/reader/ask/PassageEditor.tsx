@@ -1,4 +1,5 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import {PopOutSurface} from '../../popout/PopOutSurface';
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { cardFieldLimits, QUESTION_LIMIT, type Passage } from './model';
 import { savePassageMark } from './passageMarks';
@@ -52,7 +53,8 @@ export default function PassageEditor({ edit, owner, book, projectSlug, onSave }
     }
   }
 
-  return <form className="reader-passage-editor" onSubmit={event => { void submit(event); }}>
+  const form = (button: ReactNode) => <form className="reader-passage-editor" onSubmit={event => { void submit(event); }}>
+    {button && <div>{button}</div>}
     <blockquote className="reader-passage-quote">{edit.passage.anchor.exact}</blockquote>
     {!note && <label>Front<textarea rows={3} required value={front} onChange={event => setFront(event.target.value)} disabled={busy}
       aria-invalid={longFront || undefined} aria-describedby={longFront ? lengthId + '-front' : undefined}/></label>}
@@ -67,4 +69,5 @@ export default function PassageEditor({ edit, owner, book, projectSlug, onSave }
       {busy ? 'Saving…' : note ? 'Save note' : 'Save card'}
     </button>
   </form>;
+  return note ? <PopOutSurface title="Note">{({button}) => form(button)}</PopOutSurface> : form(null);
 }

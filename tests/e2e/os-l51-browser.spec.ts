@@ -218,6 +218,47 @@ test('OS-L51 a saved legacy Browser link reaches the v8 destination without samp
   await expect(page.getByRole('heading', {name: 'Recent AI activity', exact: true})).toHaveCount(0);
 });
 
+for (const popOut of [false, true]) {
+  test(`OS-L51 a saved collection link opens once with popOut ${popOut ? 'on' : 'off'}`, async ({page}) => {
+    const href = 'https://journal.invalid/reading';
+    const {payload} = await prepareLiveTutor(page);
+    payload.life_collections = [{id: 'reading', title: 'Course reading', rows: [{
+      position: 1, title: 'Compact spaces notes', url: href, note: '',
+    }]}];
+    await page.route('**/rest/v1/**', route => {
+      const request = route.request();
+      const resource = new URL(request.url()).pathname.split('/rest/v1/')[1];
+      return route.fulfill({json: liveTutorFixtureResponse(payload, resource, request.headers().accept)});
+    });
+    await page.context().route(href, route => route.fulfill({contentType: 'text/html', body: '<title>Saved reading fixture</title>'}));
+    await page.setViewportSize({width: 1180, height: 820});
+    await page.addInitScript(() => {
+      const open = window.open.bind(window);
+      const features: string[] = [];
+      Object.assign(window, {osL51WindowFeatures: features});
+      window.open = (url, target, options) => {
+        features.push(options ?? '');
+        return open(url, target, options);
+      };
+    });
+    const windowFeatures = () => page.evaluate(() => (window as unknown as {osL51WindowFeatures: string[]}).osL51WindowFeatures);
+    const section = '/browser?section=collections';
+    await page.goto(`/lemma/?demo=0&flags=${flags},-money,${popOut ? 'popOut' : '-popOut'}#${section}`);
+    await page.locator('summary').filter({hasText: 'Course reading'}).click();
+    const link = page.getByRole('link', {name: /Compact spaces notes/});
+    await expect(link).toHaveAttribute('href', href);
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(await windowFeatures()).toEqual([]);
+    const opened = page.context().waitForEvent('page');
+    await link.click();
+    const reading = await opened;
+    await expect(reading).toHaveURL(href);
+    await expect(page).toHaveURL(url => url.hash === `#${section}`);
+    expect(await windowFeatures()).toEqual(popOut ? ['popup'] : []);
+    await reading.close();
+  });
+}
+
 test('OS-L51 the legacy Browser workspace stays available while the dock uses the new destination', async ({page}) => {
   await page.goto(address('/life/browser'));
   await expect(page.getByRole('heading', {name: 'Recent AI activity', exact: true})).toBeVisible();

@@ -1,0 +1,601 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/research-run.schema.json",
+  "title": "ResearchRun",
+  "oneOf": [
+    {
+      "title": "ResearchQuickRun",
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "sub_questions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxItems": 6
+        },
+        "depth": {
+          "const": "quick"
+        },
+        "budget": {
+          "$ref": "#/$defs/QuickBudget"
+        },
+        "prefer": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 267,
+            "pattern": "^https?://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?(?![\\s\\S])"
+          },
+          "maxItems": 20
+        },
+        "avoid": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 267,
+            "pattern": "^https?://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?(?![\\s\\S])"
+          },
+          "maxItems": 20
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Source"
+          },
+          "maxItems": 80
+        },
+        "report": {
+          "$ref": "#/$defs/Report"
+        },
+        "phase": {
+          "$ref": "#/$defs/Phase"
+        },
+        "stop_reason": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "pages_used": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "created_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "updated_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "deadline_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Note"
+          },
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "run_id",
+        "question",
+        "sub_questions",
+        "depth",
+        "budget",
+        "prefer",
+        "avoid",
+        "visible",
+        "state",
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "ResearchStandardRun",
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "sub_questions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxItems": 6
+        },
+        "depth": {
+          "const": "standard"
+        },
+        "budget": {
+          "$ref": "#/$defs/StandardBudget"
+        },
+        "prefer": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 267,
+            "pattern": "^https?://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?(?![\\s\\S])"
+          },
+          "maxItems": 20
+        },
+        "avoid": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 267,
+            "pattern": "^https?://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?(?![\\s\\S])"
+          },
+          "maxItems": 20
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Source"
+          },
+          "maxItems": 80
+        },
+        "report": {
+          "$ref": "#/$defs/Report"
+        },
+        "phase": {
+          "$ref": "#/$defs/Phase"
+        },
+        "stop_reason": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "pages_used": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30
+        },
+        "created_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "updated_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "deadline_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Note"
+          },
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "run_id",
+        "question",
+        "sub_questions",
+        "depth",
+        "budget",
+        "prefer",
+        "avoid",
+        "visible",
+        "state",
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "ResearchDeepRun",
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "sub_questions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxItems": 6
+        },
+        "depth": {
+          "const": "deep"
+        },
+        "budget": {
+          "$ref": "#/$defs/DeepBudget"
+        },
+        "prefer": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 267,
+            "pattern": "^https?://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?(?![\\s\\S])"
+          },
+          "maxItems": 20
+        },
+        "avoid": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 267,
+            "pattern": "^https?://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?(?![\\s\\S])"
+          },
+          "maxItems": 20
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Source"
+          },
+          "maxItems": 80
+        },
+        "report": {
+          "$ref": "#/$defs/Report"
+        },
+        "phase": {
+          "$ref": "#/$defs/Phase"
+        },
+        "stop_reason": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "pages_used": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 80
+        },
+        "created_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "updated_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "deadline_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Note"
+          },
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "run_id",
+        "question",
+        "sub_questions",
+        "depth",
+        "budget",
+        "prefer",
+        "avoid",
+        "visible",
+        "state",
+        "sources"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "State": {
+      "title": "ResearchState",
+      "type": "string",
+      "enum": [
+        "planned",
+        "running",
+        "paused",
+        "stopped",
+        "done",
+        "failed"
+      ]
+    },
+    "Quote": {
+      "title": "ResearchQuote",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "fragment": {
+          "type": "string",
+          "maxLength": 6100,
+          "pattern": "^#:~:text=(?:[A-Za-z0-9_.~]|%[0-9A-Fa-f]{2})+(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "text",
+        "fragment"
+      ],
+      "additionalProperties": false
+    },
+    "Report": {
+      "title": "ResearchReport",
+      "type": "object",
+      "properties": {
+        "reader_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "format": {
+          "const": "markdown"
+        }
+      },
+      "required": [
+        "reader_ref",
+        "format"
+      ],
+      "additionalProperties": false
+    },
+    "Source": {
+      "title": "ResearchSource",
+      "oneOf": [
+        {
+          "title": "ResearchReadSource",
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^https?://[^\\s/?#@]+(?:[/?][^\\s#]*)?(?![\\s\\S])"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "used_for": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 120
+            },
+            "status": {
+              "const": "read"
+            },
+            "quotes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Quote"
+              },
+              "maxItems": 8
+            },
+            "id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "fetched_at": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "used_for",
+            "status",
+            "quotes"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "ResearchSkippedSource",
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^https?://[^\\s/?#@]+(?:[/?][^\\s#]*)?(?![\\s\\S])"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "used_for": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 120
+            },
+            "status": {
+              "const": "skipped"
+            },
+            "quotes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Quote"
+              },
+              "maxItems": 0
+            },
+            "id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "fetched_at": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "used_for",
+            "status",
+            "quotes"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "ResearchQuarantinedSource",
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^https?://[^\\s/?#@]+(?:[/?][^\\s#]*)?(?![\\s\\S])"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "used_for": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 120
+            },
+            "status": {
+              "const": "quarantined"
+            },
+            "quotes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Quote"
+              },
+              "maxItems": 0
+            },
+            "id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            },
+            "fetched_at": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+            }
+          },
+          "required": [
+            "url",
+            "title",
+            "used_for",
+            "status",
+            "quotes"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "QuickBudget": {
+      "title": "ResearchQuickBudget",
+      "type": "object",
+      "properties": {
+        "pages": {
+          "const": 10
+        },
+        "minutes": {
+          "const": 5
+        }
+      },
+      "required": [
+        "pages",
+        "minutes"
+      ],
+      "additionalProperties": false
+    },
+    "StandardBudget": {
+      "title": "ResearchStandardBudget",
+      "type": "object",
+      "properties": {
+        "pages": {
+          "const": 30
+        },
+        "minutes": {
+          "const": 15
+        }
+      },
+      "required": [
+        "pages",
+        "minutes"
+      ],
+      "additionalProperties": false
+    },
+    "DeepBudget": {
+      "title": "ResearchDeepBudget",
+      "type": "object",
+      "properties": {
+        "pages": {
+          "const": 80
+        },
+        "minutes": {
+          "const": 45
+        }
+      },
+      "required": [
+        "pages",
+        "minutes"
+      ],
+      "additionalProperties": false
+    },
+    "Phase": {
+      "title": "ResearchPhase",
+      "type": "string",
+      "enum": [
+        "planning",
+        "reading",
+        "checking",
+        "writing"
+      ]
+    },
+    "StopReason": {
+      "title": "ResearchStopReason",
+      "type": "string",
+      "enum": [
+        "manual",
+        "page_budget",
+        "time_budget",
+        "global_stop"
+      ]
+    },
+    "Note": {
+      "title": "ResearchNote",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "source_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "created_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        }
+      },
+      "required": [
+        "text",
+        "created_at"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

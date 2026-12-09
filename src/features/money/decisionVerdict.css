@@ -1,0 +1,92 @@
+.money-verdict-banner {
+  display: grid;
+  gap: 4px 12px;
+  padding: 12px;
+  border: 1px solid var(--v8-border);
+  border-inline-start: 3px solid var(--money-verdict-ink, var(--v8-control));
+  border-radius: var(--v8-control-radius);
+  background: var(--v8-hover);
+  color: var(--v8-ink);
+}
+
+.money-verdict-banner[data-choice='buy'] {
+  --money-verdict-ink: var(--v7-role-status-success, var(--v8-link));
+}
+
+.money-verdict-banner[data-choice='wait'] {
+  --money-verdict-ink: var(--v7-role-status-warning, var(--v8-secondary));
+}
+
+.money-verdict-banner[data-choice='skip'] {
+  --money-verdict-ink: var(--v7-role-status-danger, var(--v8-ink));
+}
+
+.money-verdict-banner strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+
+.money-verdict-banner p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.money-verdict-banner[data-compact] {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 8px;
+  font-size: .875rem;
+}
+
+.money-verdict-item {
+  display: grid;
+  gap: 4px;
+  padding-block-end: 8px;
+}
+
+.money-verdict-item + .money-verdict-item {
+  border-block-start: 1px solid var(--v8-border);
+}
+
+.money-verdict-item > .money-verdict-banner {
+  margin-inline: 8px;
+}
+
+.money-verdict-item .money-row-wrap > .v8-list-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.money-verdict-basket-total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border-block-start: 1px solid var(--v8-border);
+  font-weight: 650;
+}
+
+.money-verdict-amounts {
+  display: grid;
+  margin: 0;
+}
+
+.money-verdict-amounts > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-block: 6px;
+  border-block-start: 1px solid var(--v8-border);
+}
+
+.money-verdict-amounts dd {
+  margin: 0;
+  font-weight: 650;
+}

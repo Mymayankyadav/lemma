@@ -2,12 +2,14 @@ import { ArrowDown, ArrowUp, ChevronRight, IndianRupee, LockKeyhole, Mountain, P
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
+import { isFlagOn } from '../../flags';
 import { allocateCashflow, allocationDrift, monthlyContributionToBand } from '../../../supabase/functions/_shared/money/rebalance';
 import { authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
-import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
+import { Button, Sheet, Switch } from '../../ui/v7/components';
+import { MoneyField as Field } from './MoneyField';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
@@ -88,7 +90,7 @@ function Allocation({ snapshot, input, includeLocked, setIncludeLocked, canPrevi
       })}</ul>}
     {!hidden && recipient && newMoney != null && newMoney > 0 && <div className="money-allocation-advice">
       <p>Some holdings are locked. Adding about <Amount minor={newMoney} compact/> to {classNames[recipient.asset].toLowerCase()} would bring it into its target range at current values.</p>
-      {canPreview && <Link className="money-action" to="/money/invest/rebalance">Preview new contributions</Link>}
+      {canPreview && <Link className="money-action" to="/money/invest/rebalance">{isFlagOn('v8Look') ? 'Plan new contributions' : 'Preview new contributions'}</Link>}
     </div>}
     {targets && <details className="money-allocation-help money-meta"><summary>Why these ranges?</summary>
       <p>The default range is the smaller of ±5 percentage points and ±25% of the target. Any saved ranges take precedence.</p>
@@ -311,12 +313,12 @@ export function Rebalance({ snapshot }: { snapshot: MoneySnapshot }) {
   return <div className="money-stack"><div className="money-actions"><Button onClick={() => { action.setError(null); setEditTargets(true); }}>Edit targets</Button></div>
     <Allocation snapshot={snapshot} input={allocation} includeLocked={includeLocked} setIncludeLocked={include => { setScope(include); setPreview(null); }}/>
     {valid ? <MoneySection title="Rebalance with new money"><form className="v7-card money-form" onSubmit={event => { event.preventDefault(); if (amount != null && amount > 0 && Number.isSafeInteger(allocation.totalMinor + amount)) setPreview(amount); }}>
-      {!allocation.complete && <p className="money-meta">Update holding values before previewing new contributions.</p>}
+      {!allocation.complete && <p className="money-meta">{isFlagOn('v8Look') ? 'Update holding values before planning new contributions.' : 'Update holding values before previewing new contributions.'}</p>}
       <Field label="New money (₹)" inputMode="decimal" value={input} onChange={event => { setInput(event.target.value); setPreview(null); }} required/>
-      <Button type="submit" disabled={!allocation.complete || amount == null || amount <= 0}>Preview allocation</Button>
+      <Button type="submit" disabled={!allocation.complete || amount == null || amount <= 0}>{isFlagOn('v8Look') ? 'Review allocation' : 'Preview allocation'}</Button>
       {preview !== null && !!pending.length && <><div className="money-list">{pending.map(row => <MoneyRow key={row.asset} title={classNames[row.asset as Class]} meta={hidden ? 'Estimated allocation' : `Estimated allocation ${percent(row.weightAfter)}`} trailing={<Amount minor={row.addMinor}/>}/>)}</div>
         <Button variant="primary" loading={action.busy} onClick={() => void propose()}>Propose allocation plan</Button></>}
-    </form></MoneySection> : <MoneyEmpty title="No allocation targets">Set portfolio target weights to preview where new money could go.</MoneyEmpty>}
+    </form></MoneySection> : <MoneyEmpty title="No allocation targets">{isFlagOn('v8Look') ? 'Set portfolio target weights to plan where new money could go.' : 'Set portfolio target weights to preview where new money could go.'}</MoneyEmpty>}
     {editTargets && <Sheet open title="Edit allocation targets" onClose={() => { if (!action.busy) setEditTargets(false); }} className="money-sheet">
       <form className="money-form" onSubmit={saveTargets}><div className="money-form-columns">{classes.map(kind => <Field key={kind} label={`${classNames[kind]} (%)`} name={kind} type="number" min={0} max={100} defaultValue={Math.round((targets?.[kind] ?? 0) * 100)} required/>)}</div>
         <label className="money-check"><input type="checkbox" name="includeLocked" defaultChecked={allocation.includeLocked}/> Include locked holdings by default</label>

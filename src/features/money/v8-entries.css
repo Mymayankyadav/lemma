@@ -1,0 +1,98 @@
+@layer v8-components {
+  .money-dense-ledger {
+    display: grid;
+    gap: 12px;
+    min-inline-size: 0;
+  }
+
+  .money-entry-search {
+    display: flex;
+    min-inline-size: 0;
+    align-items: center;
+    gap: 8px;
+    padding-inline: 12px 4px;
+    border: 1px solid var(--v8-border);
+    border-radius: var(--v8-control-radius);
+    background: var(--v8-card);
+    color: var(--v8-secondary);
+  }
+
+  .money-entry-search:focus-within { outline: 2px solid var(--v8-focus); outline-offset: 2px; }
+  .money-entry-search > svg { flex: none; }
+  .money-entry-search input {
+    flex: 1;
+    min-inline-size: 0;
+    min-block-size: 48px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--v8-ink);
+    font: inherit;
+  }
+  .money-entry-search input:focus-visible { outline: none; }
+  .money-entry-search input::-webkit-search-cancel-button { display: none; }
+  .money-entry-search .v8-icon-button { flex: none; background: transparent; }
+
+  .money-dense-filters {
+    display: flex;
+    gap: 8px;
+    min-inline-size: 0;
+    overflow-x: auto;
+    padding: 3px;
+    margin-inline: -3px;
+  }
+  .money-dense-filters > * { flex: none; }
+
+  .money-dense-summary {
+    display: flex;
+    gap: 6px 16px;
+    flex-wrap: wrap;
+    padding-block: 4px;
+    color: var(--v8-secondary);
+    font-size: .875rem;
+  }
+  .money-dense-summary .money-number { color: var(--v8-ink); font-weight: 650; }
+  .money-dense-days {
+    display: grid;
+    gap: 8px;
+    min-inline-size: 0;
+    border: 1px solid var(--v8-border);
+    border-radius: var(--v8-radius);
+    background: var(--v8-card);
+  }
+  .money-dense-day { min-inline-size: 0; }
+  .money-dense-day-heading {
+    position: sticky;
+    inset-block-start: 56px;
+    z-index: calc(var(--v7-z-sticky) - 1);
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0;
+    padding: 10px 12px;
+    background: var(--v8-card);
+    border-block-end: 1px solid var(--v8-border);
+    font: 650 .875rem/1.35 var(--v8-sans);
+  }
+  .v8-money-page:has(.v8-money-segments:not([data-collapsed])) .money-dense-day-heading { inset-block-start: 112px; }
+  .money-dense-day:first-child .money-dense-day-heading { border-start-start-radius: var(--v8-radius); border-start-end-radius: var(--v8-radius); }
+  .money-dense-day + .money-dense-day { border-block-start: 1px solid var(--v8-border); }
+  .money-dense-entry + .money-dense-entry { border-block-start: 1px solid var(--v8-border); }
+  .money-dense-entry[data-swipe] { touch-action: pan-y; }
+  .money-dense-entry .v8-list-row { min-block-size: 52px; }
+  .money-dense-entry .v8-list-main { min-block-size: 52px; padding-inline: 10px 4px; text-align: start; }
+  .money-dense-entry :is(.v8-list-title, .v8-list-subtitle) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .money-dense-entry .v8-list-value { font-weight: 650; overflow-wrap: anywhere; }
+  .money-entry-swipe-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    justify-content: flex-end;
+    padding: 4px 8px;
+    border-block-start: 1px solid var(--v8-border);
+    background: var(--v8-raised);
+  }
+  .money-entry-swipe-actions button { min-inline-size: 48px; min-block-size: 48px; }
+}

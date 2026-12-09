@@ -1,0 +1,35 @@
+{
+  "table": "life_research_reports",
+  "version": 1,
+  "description": "Published Research report bindings for reversible Reader writes; contains no private working notes or source cache.",
+  "columns": {
+    "id": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Owner-scoped Reader source identifier.",
+      "mcpPath": "Written by the grant-checked Research report gateway. Published report copy is available through the existing owner export; no direct client write.",
+      "exportPolicy": "Published document included through the shared Undo/owner export registry; the private run is excluded.",
+      "deletionPolicy": "Retained when the private run is deleted; cascades with the Reader source or owner account. Restored with report Undo/redo without recreating the private run."
+    },
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Owner of the published report.",
+      "mcpPath": "Written by the grant-checked Research report gateway. Published report copy is available through the existing owner export; no direct client write.",
+      "exportPolicy": "Published document included through the shared Undo/owner export registry; the private run is excluded.",
+      "deletionPolicy": "Retained when the private run is deleted; cascades with the Reader source or owner account. Restored with report Undo/redo without recreating the private run."
+    },
+    "run_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read. Stable report origin marker; no foreign key to private run data.",
+      "mcpPath": "Written by the grant-checked Research report gateway. Published report copy is available through the existing owner export; no direct client write.",
+      "exportPolicy": "Published document included through the shared Undo/owner export registry; the private run is excluded.",
+      "deletionPolicy": "Retained when the private run is deleted; cascades with the Reader source or owner account. Restored with report Undo/redo without recreating the private run."
+    },
+    "markdown": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read. Published Markdown, identical to the report saved in the Reader.",
+      "mcpPath": "Written by the grant-checked Research report gateway. Published report copy is available through the existing owner export; no direct client write.",
+      "exportPolicy": "Published document included through the shared Undo/owner export registry; the private run is excluded.",
+      "deletionPolicy": "Retained when the private run is deleted; cascades with the Reader source or owner account. Restored with report Undo/redo without recreating the private run."
+    }
+  }
+}

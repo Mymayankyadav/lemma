@@ -8,7 +8,7 @@ The website and iPad open `/browser`. The Lemma bar opens workspace results in p
 
 Direct `/life/browser` visits retain the older workspace and its shared collection reading progress. Legacy links with an explicit Browser section open that section in the new destination.
 
-The collection and recent activity links use the adapter in `src/features/browser-hub/openBeside.ts`. It gives an available shared handler first refusal, with a safe new-tab anchor as the fallback. OS-L49's shared handler and flag are pending on [PR #2057](https://github.com/Mymayankyadav/lemma/pull/2057).
+The collection and recent activity links use the adapter in `src/features/browser-hub/openBeside.ts`. With `popOut` enabled, desktop links use the shared Open beside window from OS-L49. With the flag off or the window unavailable, the anchor opens a new tab. iPad keeps the Safari link and the shared drag-to-side hint. [OS-L49 PR #2057](https://github.com/Mymayankyadav/lemma/pull/2057)
 
 More lists Life, Progress, Calendar, Reader, Tasks, Notebook, Security and Settings, with a textual count as well as a dot for attention. Notebook uses the existing quick-note editor and links to the standalone device Pad. Study and Money actions open from long press or the same item's accessible menu button.
 
@@ -16,7 +16,7 @@ On live Today the dock shows cached attention counts and starts its background r
 
 The legacy Capture sheet keeps its inset focus ring when the generic Kit stylesheet loads after the shell. The Night critique test checks autofocus, the absence of a second outline, the inset shadow, and the palette's focus border.
 
-Option B keeps Progress in the shell's idle preload queue after moving its link into More. Preparing the default 30-day read keeps the cold insight calculation out of the range fade. `v7-core-screen-motion.spec.ts` verifies the existing intermediate frames for Path tabs and Progress range changes.
+Option B warms the default 30-day range on idle when Progress opens. Preparing the read keeps the cold insight calculation out of the range fade and confines the work to the Progress screen. `v7-core-screen-motion.spec.ts` verifies the existing intermediate frames for Path tabs and Progress range changes.
 
 ### Done-line verification
 
@@ -26,7 +26,7 @@ Option B keeps Progress in the shell's idle preload queue after moving its link 
 | Five links and separate Capture, 900 px rail, minimum sizes and one Study count | `os-navigation.spec.ts` checks the order and geometry at 390, 700 and 1100 px, 48 px targets, 12 px labels, 200% text and the Study header count. `v7-platform-audit.spec.ts` retains the 130% and 200% v7 badge checks. |
 | Android last tab and capability-gated shortcuts | `os-l51-browser.spec.ts` runs the real adapter against fake ports at the trusted WebView origin. It covers the last tab, absent and unsupported capabilities, New tab below and at capacity, and Watch Claude with an active local session. `browser-new-tab.test.tsx`, `browser-sessions.test.ts` and `workspace-browser-links.test.tsx` cover the command, refusals, expiry, owner boundaries and stale navigation replies. |
 | Website/iPad Browser, Lemma bar and real Life data | `os-l51-browser.spec.ts` verifies the two web destinations, no iframe, and where web searches and Lemma results open. `browser-destination.test.tsx` covers sample-free states, synced sections, safe URLs, retry and account changes. |
-| Opening saved links | `browser-destination.test.tsx` checks collection and recent links use safe new-tab anchors. `browser-open-beside.test.ts` exercises the adapter with a handler present, absent and declining, plus modifier and same-origin clicks. |
+| Opening saved links | `browser-destination.test.tsx` checks safe collection and recent links. `browser-open-beside.test.ts` covers both flag states, a blocked popup, modifier and same-origin clicks, and an owner change. `os-l51-browser.spec.ts` opens a signed-in collection link with `popOut` on and off and measures the shared window invocation. |
 | More, attention counts and Notebook | `navigation-attention.test.tsx` verifies the named rows and counts, owner and policy boundaries, and partial retry. `notebook.test.tsx` verifies existing notes, the editor and the device Pad link. |
 | Long press and keyboard menus | `os-navigation.spec.ts` and `os-l51-dock.test.tsx` exercise real touch, keyboard activation, focus restoration and the first deliberate shortcut tap. |
 | Day and Night at 390×844 and 1180×820 | `os-l51-captures.spec.ts` captures both navigation options, More, Notebook and the editor, Browser and its search, Beta Settings, availability routes, shortcut menus and the New tab capacity message. It names the v8 references and the v9 Browser override. |
@@ -39,6 +39,6 @@ The first independent review found two regressions. The existing Life browser co
 
 The second review found that More counted an example reading-list warning that Life hides on first use. The attention count test compares both demo profiles and verifies the dock and Life row show the count for the current profile.
 
-The updated spec's Android behavior is verified with fake capabilities. Android's installed bridge can continue to omit New tab and return `unsupported` for session discovery. OS-L49 will wire its shared handler in this adapter when its feature lands.
+The updated spec's Android behavior is verified with fake capabilities. Android's installed bridge can continue to omit New tab and return `unsupported` for session discovery. The merge of OS-L49 at `0b8c6cc5` keeps its workspace and Reader link delegation while the Browser adapter uses the same handler for saved links.
 
 Nothing left in the updated OS-L51 scope.

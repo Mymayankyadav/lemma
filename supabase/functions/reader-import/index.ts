@@ -56,6 +56,20 @@ Deno.serve(readerImport({
     return !!data;
   },
   reserve: userId => reserveImport(receipts, userId),
+  async markdownEnabled(token, userId) {
+    const { data, error } = await app(token).from('settings').select('flags').eq('user_id', userId).maybeSingle();
+    if (error) throw unavailable();
+    return data?.flags?.researchRuns === true;
+  },
+  async saveMarkdown(_token, userId, pathId, document) {
+    if (!admin) throw unavailable();
+    const { data, error } = await admin.rpc('life_research_import_markdown', {
+      p_owner_id: userId, p_path_id: pathId, p_title: document.title, p_markdown: document.markdown,
+      p_sections: document.sections, p_operation_id: document.operationId,
+    });
+    if (error || typeof data?.source_id !== 'string') throw unavailable();
+    return data.source_id;
+  },
   async save(token, userId, pathId, file) {
     const title = 'arXiv ' + file.id.replaceAll('/', '-');
     try {

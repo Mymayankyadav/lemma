@@ -1,12 +1,19 @@
 import {act} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {MemoryRouter} from 'react-router';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import SearchSheet from '../../../src/app/v7/SearchSheet';
 import type {SearchSnapshot} from '../../../src/app/v7/searchModel';
 import {publishAuth} from '../../../src/data/authBoundary';
+import {setMoneyApiForTests} from '../../../src/data/money';
+import {createDemoMoneyApi,entriesPage} from '../../../src/data/money/demo';
+import {buildMoneyPersona,MONEY_PERSONA_AS_OF,moneyId} from '../../../src/data/money/persona';
+import {getMoneyOwnerSession} from '../../../src/data/money/session';
+import {MoneyPrivacyProvider} from '../../../src/features/money/components';
+import {V8Entries} from '../../../src/features/money/V8Entries';
+import {SnackbarProvider} from '../../../src/ui/v8';
 import {readRoomRecent,rememberRoomItem} from '../../../src/ui/v7/room';
-import {buildMoneyPersona} from '../../../src/data/money/persona';
 import type {MoneySnapshot} from '../../../src/data/money/contract';
 
 const f=vi.hoisted(()=>({home:{projects:[] as any[],due:0},atlas:{concepts:[]},room:false,universal:false,money:false,locked:false,
@@ -15,10 +22,17 @@ vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:f.home}),useAtlas:()=
 vi.mock('../../../src/data',()=>({getApi:()=>({getProject:async()=>null,searchCards:async()=>[]})}));
 vi.mock('../../../src/data/tasks',()=>({getTaskApi:()=>({listTasks:async()=>({items:[]})})}));
 vi.mock('../../../src/data/StudyUiRelease',()=>({useStudyUi:()=>false}));
+vi.mock('../../../src/data/money/session',async importOriginal=>({
+ ...await importOriginal<typeof import('../../../src/data/money/session')>(),
+ getMoneyOwnerSession:vi.fn(),
+}));
 vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='v7Room'?f.room:name==='universalSearch'?f.universal:name.startsWith('money')?f.money:false}));
 vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({data:f.snapshot,isFetching:f.pending,refetch:vi.fn()})}));
 vi.mock('../../../src/features/money/appLock',()=>({useMoneyLocked:()=>f.locked}));
-vi.mock('../../../src/features/money/amountReveal',()=>({useAmountsRevealed:()=>false}));
+vi.mock('../../../src/features/money/amountReveal',async importOriginal=>({
+ ...await importOriginal<typeof import('../../../src/features/money/amountReveal')>(),
+ useAmountsRevealed:()=>false,
+}));
 vi.mock('../../../src/data/search/searchEverything',()=>({searchEverything:f.rpc}));
 vi.mock('../../../src/features/search/browserProviders',()=>({
  browserSearchProviders:[{id:'phone',budgetMs:300,search:f.suggest}],hasBrowserSearch:()=>true,hasBrowserSuggestions:()=>true,
@@ -232,4 +246,78 @@ describe('private navigation recents (#1758)',()=>{
   publishAuth(null);rememberRoomItem(privateItem);expect(readRoomRecent()).toEqual([]);
   publishAuth({id:'owner-b'});expect(readRoomRecent()).toEqual([]);
  });
+});
+
+it('OS-L54 keeps live Money Entries typing, clearing, and results on the device', async () => {
+ vi.useFakeTimers({toFake:['Date']});
+ vi.setSystemTime(new Date(MONEY_PERSONA_AS_OF));
+ const snapshot={...buildMoneyPersona(),mode:'live' as const};
+ const chai=snapshot.entries.find(row=>row.id===moneyId(24))!;
+ chai.classificationId=moneyId(901);
+ chai.noteText='Apartment';
+ const api={...createDemoMoneyApi(),mode:'live' as const};
+ const listEntries=vi.spyOn(api,'listEntries').mockImplementation(async query=>entriesPage(snapshot.entries,query));
+ const metadata={
+  select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),in:vi.fn().mockReturnThis(),
+  abortSignal:vi.fn().mockResolvedValue({data:[{id:chai.id,description_text:'January deposit'}],error:null}),
+ };
+ const from=vi.fn().mockReturnValue(metadata);
+ vi.mocked(getMoneyOwnerSession).mockResolvedValue({
+  owner:'owner-a',assertCurrent:vi.fn(),client:{from},
+ } as unknown as Awaited<ReturnType<typeof getMoneyOwnerSession>>);
+ const request=vi.fn();
+ const initialUrl=location.href;
+ const ledgerPath={pathname:'/money/spend',state:{moneyEntryRange:{fromOn:'2026-11-01',toOn:'2026-11-30'}}};
+ setMoneyApiForTests(api);
+ vi.stubGlobal('fetch',request);
+ try {
+  await act(async()=>root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[ledgerPath]}>
+   <SnackbarProvider><MoneyPrivacyProvider><V8Entries snapshot={snapshot}/></MoneyPrivacyProvider></SnackbarProvider>
+  </MemoryRouter></QueryClientProvider>));
+  await act(async()=>{await vi.waitFor(()=>expect(client.isFetching()).toBe(0));});
+  const civilDate=expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/);
+  expect(listEntries).toHaveBeenCalledExactlyOnceWith({fromOn:civilDate,toOn:civilDate,cursor:undefined,limit:50});
+  expect(from).toHaveBeenCalledExactlyOnceWith('money_entries');
+  expect(metadata.select).toHaveBeenCalledExactlyOnceWith('id,description_text');
+  expect(metadata.eq).toHaveBeenCalledExactlyOnceWith('user_id','owner-a');
+  expect(metadata.in).toHaveBeenCalledExactlyOnceWith('id',[chai.id]);
+  expect(metadata.abortSignal).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain('Groceries');
+  const field=host.querySelector<HTMLInputElement>('input[aria-label="Search entries"]')!;
+  const setValue=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!;
+  async function type(value:string) {
+   await act(async()=>{
+    setValue.call(field,value);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+   });
+  }
+  await type('chai');
+  expect(host.textContent).toContain('Chai');
+  expect(host.textContent).not.toContain('Groceries');
+  await type('deposit');
+  expect(host.textContent).toContain('Chai');
+  expect(host.textContent).not.toContain('January deposit');
+  await type('apartment');
+  expect(host.textContent).toContain('Chai');
+  await type('food in November');
+  expect(host.textContent).toContain('Groceries');
+  expect(host.textContent).not.toContain('Chai');
+  await type('over 500 last week');
+  expect(host.textContent).toContain('Notebooks');
+  expect(host.textContent).not.toContain('Chai');
+  await type('PRIVATE_MONEY_QUERY_17');
+  expect(host.textContent).toContain('No entries in this view');
+  await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click());
+  expect(host.textContent).toContain('Groceries');
+  expect(listEntries).toHaveBeenCalledTimes(1);
+  expect(from).toHaveBeenCalledTimes(1);
+  expect(metadata.abortSignal).toHaveBeenCalledTimes(1);
+  expect(request).not.toHaveBeenCalled();
+  expect(location.href).toBe(initialUrl);
+  expect(JSON.stringify(client.getQueryCache().getAll().map(query=>query.queryKey))).not.toMatch(/PRIVATE_MONEY_QUERY_17|chai|deposit|apartment|food in November|over 500 last week/i);
+ } finally {
+  setMoneyApiForTests();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+ }
 });
