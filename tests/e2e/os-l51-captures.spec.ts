@@ -97,7 +97,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
           if (native) await page.addInitScript(installOsL51AndroidBrowser, surface === 'browser-new-tab'
             ? {newTab: 'available', tabCount: 24} : {sessions: 'active'});
           await openV8Area(page, native ? '/review' : surface === 'notebook-new-note' ? '/more/notebook' : '/browser',
-            mode, V8_FLAGS, origin);
+            mode, surface === 'browser-search' ? `${V8_FLAGS},universalSearch` : V8_FLAGS, origin);
           if (native) {
             const trigger = page.getByRole('navigation', {name: 'Main navigation'}).getByRole('button', {name: 'Browser shortcuts', exact: true});
             await trigger.focus();
@@ -109,7 +109,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
             } else await expect(page.getByRole('menuitem', {name: 'Watch Claude', exact: true})).toBeVisible();
           } else if (surface === 'browser-search') {
             await page.getByRole('button', {name: 'Search Lemma or the web…', exact: true}).click();
-            await expect(page.getByRole('dialog', {name: 'Search', exact: true})).toBeVisible();
+            await expect(page.getByRole('dialog', {name: 'Lemma bar', exact: true})).toBeVisible();
           } else {
             await page.getByRole('button', {name: 'New note', exact: true}).click();
             await expect(page.getByRole('dialog', {name: 'Quick capture', exact: true})).toBeVisible();

@@ -12,7 +12,7 @@ const browser=vi.hoisted(()=>({enabled:true,available:true,dock:false,v8:false,
  newTabAvailable:false,open:vi.fn(),openNewTab:vi.fn(),toast:vi.fn()}));
 vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'?browser.enabled
  :flag==='v8Look'?browser.v8||browser.dock:browser.dock&&['v7Shell','osNav'].includes(flag)}));
-vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,openBrowser:browser.open,
+vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,browserLastTabAvailable:()=>browser.available,openBrowser:browser.open,
  browserNewTabAvailable:()=>browser.newTabAvailable,openBrowserNewTab:browser.openNewTab}));
 vi.mock('../../../src/ui/Toast',()=>({clearToasts:vi.fn(),toast:browser.toast}));
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:{projects:[],due:0,pendingProposals:0}}),useSettings:()=>({data:undefined})}));

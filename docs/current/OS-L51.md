@@ -31,7 +31,7 @@ The legacy Capture sheet keeps its inset focus ring when the generic Kit stylesh
 
 ### Integration
 
-The branch includes OS-L50 from PR #2058 and `main` at `f9edb081`. Its merge resolution preserves OS-L52's Today bar and OS-L57's external link confirmation and web triage. The main update also brings in [PR #2070](https://github.com/Mymayankyadav/lemma/pull/2070), the shared Reader test repair.
+The branch includes OS-L50 from PR #2058, OS-L52's Today bar, OS-L57's external link confirmation and web triage, and the shared Reader test repair from PR #2070. It integrates OS-F5 from PR #2053 at `850ffcc0`. Browser uses the shared Lemma bar with `universalSearch` enabled and the existing Browser search sheet with it off. The adapter uses the original opener for Last tab and the A23 URL opener for addressed links when available. A23 URL support alone does not expose Last tab or atomic New tab. The Browser spec verifies the popup, indexed destination, and restored search on Back with the shared bar enabled.
 
 The first independent review found two regressions. The existing Life browser collection-progress test and a new direct-route test cover the restored bare `/life/browser` route. The dock test reproduces an unsupported New tab reply that arrives after navigation and verifies the shortcut disappears without a stale notification.
 

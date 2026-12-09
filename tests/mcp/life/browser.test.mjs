@@ -602,7 +602,8 @@ test('Drive requests send only a committed approval reference to the push sender
   const events = [];
   const db = {async rpc(name,args) {
     events.push(name);
-    assert.equal(name,'life_mcp_request_access');
+    assert.equal(name,'life_cobrowse_request_access');
+    assert.equal(args.p_auth_session,caller.session);
     assert.equal(args.p_args.task,'A private task');
     return {data:{value:{status:'pending',requestId:key}},error:null};
   }};
@@ -619,7 +620,7 @@ test('Drive requests send only a committed approval reference to the push sender
       {kind:'drive_request',requestId:reference,clientLabel:'Chat'}),1);
   };
   await requestLifeAccess(db,notify,caller,key,{op:'request',kind:'drive',task:'A private task'},signal);
-  assert.deepEqual(events,['life_mcp_request_access',key]);
+  assert.deepEqual(events,['life_cobrowse_request_access',key]);
 });
 
 test('an unfamiliar attach notifies the committed approval without a second audited request', async () => {

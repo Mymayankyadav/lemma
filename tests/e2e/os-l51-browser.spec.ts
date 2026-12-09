@@ -1,5 +1,6 @@
 import {expect, test, type Page} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
+import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
 import {installOsL51AndroidBrowser, serveOsL51WebView, type BrowserCall, type BrowserFixture, type BrowserTabs} from './helpers/os-l51-android';
 
 const flags = 'v7Shell,v6Shell,osNav,v8Look,life,money,reader,padLocal,browserLinks,-captureMenu';
@@ -155,9 +156,9 @@ for (const host of ['website', 'iPad'] as const) {
   });
 }
 
-test('OS-L51 the Lemma bar opens web searches in a new tab and workspace results in place', async ({page}) => {
+test('OS-L51 with universalSearch off, Browser search opens the web in a new tab and workspace results in place', async ({page}) => {
   await page.context().route('https://www.google.com/**', route => route.fulfill({contentType: 'text/html', body: '<title>Web search fixture</title>'}));
-  await page.goto(address('/browser'));
+  await page.goto(address('/browser', ',-universalSearch'));
   await page.getByRole('button', {name: 'Search Lemma or the web…', exact: true}).click();
   const search = page.getByRole('dialog', {name: 'Search', exact: true});
   await search.getByRole('combobox', {name: 'Search', exact: true}).fill('compact spaces');
@@ -171,6 +172,42 @@ test('OS-L51 the Lemma bar opens web searches in a new tab and workspace results
   await search.getByRole('option', {name: /^Real Analysis\b/}).first().click();
   await expect(page).toHaveURL(/#\/p\/real-analysis$/);
   await expect(search).toBeHidden();
+});
+
+test('OS-L51 the shared Lemma bar opens web searches in a new tab and indexed results in place', async ({page}) => {
+  const {projectId, payload} = await prepareLiveTutor(page);
+  const query = 'logic workspace';
+  await page.route('**/rest/v1/**', route => {
+    const request = route.request();
+    const resource = new URL(request.url()).pathname.split('/rest/v1/')[1];
+    if (resource === 'rpc/search_everything') {
+      return route.fulfill({json: request.postDataJSON().q === query ? [{
+        kind: 'project', ref_id: projectId, title: 'Logic workspace', snippet: 'Study path',
+        url: '/p/logic', host: null, updated_at: '2026-12-08T12:00:00Z', score: 0.8,
+      }] : []});
+    }
+    return route.fulfill({json: liveTutorFixtureResponse(payload, resource, request.headers().accept)});
+  });
+  await page.context().route('https://www.google.com/**', route => route.fulfill({contentType: 'text/html', body: '<title>Web search fixture</title>'}));
+  await page.goto(`/lemma/?demo=0&flags=${flags},universalSearch,-money#/browser`);
+  await page.getByRole('button', {name: 'Search Lemma or the web…', exact: true}).click();
+  const search = page.getByRole('dialog', {name: 'Lemma bar', exact: true});
+  const field = search.getByRole('combobox', {name: 'Search', exact: true});
+  await expect(field).toBeFocused();
+  await field.fill('compact spaces');
+  const opened = page.context().waitForEvent('page');
+  await search.getByRole('option', {name: /Search the web for “compact spaces”/}).click();
+  const web = await opened;
+  await expect(web).toHaveURL('https://www.google.com/search?q=compact%20spaces');
+  await expect(page).toHaveURL(/#\/browser$/);
+  await web.close();
+  await field.fill(query);
+  await search.getByRole('option', {name: /^Logic workspace\b/}).click();
+  await expect(page).toHaveURL(/#\/p\/logic$/);
+  await expect(search).toBeHidden();
+  await page.goBack();
+  await expect(field).toHaveValue(query);
+  await expect(field).toBeFocused();
 });
 
 test('OS-L51 a saved legacy Browser link reaches the v8 destination without sample activity', async ({page}) => {
@@ -190,8 +227,8 @@ test('OS-L51 the legacy Browser workspace stays available while the dock uses th
   await expect(page.getByRole('navigation', {name: 'Browser sections'})).toBeVisible();
 });
 
-test('OS-L51 a trailing-slash Browser URL keeps web search and the active dock destination', async ({page}) => {
-  await page.goto(address('/browser/'));
+test('OS-L51 a trailing-slash Browser URL keeps legacy web search and the active dock destination', async ({page}) => {
+  await page.goto(address('/browser/', ',-universalSearch'));
   await expect(mainNavigation(page).getByRole('link', {name: 'Browser', exact: true})).toHaveAttribute('aria-current', 'page');
   await page.getByRole('button', {name: 'Search Lemma or the web…', exact: true}).click();
   await expect(page.getByRole('dialog', {name: 'Search', exact: true})

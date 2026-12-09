@@ -1,5 +1,6 @@
+import {useEffect, useRef} from 'react';
+import {Navigate, useLocation, useNavigate, type RouteObject} from 'react-router';
 import {isFlagOn} from '../flags';
-import {Navigate,useLocation,type RouteObject} from 'react-router';
 import {createLazyModule} from './lazyModule';
 import {lazyRoute} from './lazyRoute';
 import {useSurfaceBeta} from './surfaceBeta';
@@ -43,6 +44,44 @@ function withV8Navigation(fallback:RouteObject, chunk:Parameters<typeof lazyRout
    return typeof load==='function'?load(args):null;
   },
  };
+}
+
+const searchShortcut = 'lemmaBar';
+
+/** Consume an Android Search Lemma launch after the shell has installed its search listener. */
+export function useLemmaBarShortcut(): void {
+ const location = useLocation(), navigate = useNavigate();
+ const pending = useRef<{key: string; query: string; search: string; hash: string} | undefined>(undefined);
+ const enabled = isFlagOn('universalSearch');
+ useEffect(() => {
+  if (!enabled || location.pathname !== '/') {
+   pending.current = undefined;
+   return;
+  }
+  const routeParams = new URLSearchParams(location.search);
+  const routeQuery = routeParams.get(searchShortcut);
+  const address = new URL(window.location.href);
+  const pageQuery = address.searchParams.get(searchShortcut);
+  if (pageQuery !== null) {
+   address.searchParams.delete(searchShortcut);
+   window.history.replaceState(window.history.state, '', address);
+  }
+  if (routeQuery !== null) {
+   if (pending.current?.key === location.key && pending.current.query === routeQuery) return;
+   routeParams.delete(searchShortcut);
+   const queryString = routeParams.toString();
+   const search = queryString ? `?${queryString}` : '';
+   pending.current = {key: location.key, query: routeQuery, search, hash: location.hash};
+   // Wait for the replaced router entry. The shell restores its overlay state on navigation.
+   void navigate({pathname: '/', search, hash: location.hash}, {replace: true, state: location.state});
+   return;
+  }
+  const launch = pending.current;
+  pending.current = undefined;
+  const routeReplaced = launch && launch.key !== location.key && launch.search === location.search && launch.hash === location.hash;
+  const query = pageQuery ?? (routeReplaced ? launch.query : null);
+  if (query !== null) window.dispatchEvent(new CustomEvent('v7:search', {detail: {query}}));
+ }, [enabled, location, navigate]);
 }
 
 /** The canonical route inventory from design.md §6. */

@@ -1,12 +1,16 @@
 import {act} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import SearchSheet from '../../../src/app/v7/SearchSheet';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {ROOM_RECENT_KEY} from '../../../src/ui/v7/room';
 
 const bridge=vi.hoisted(()=>({available:vi.fn<()=>boolean>(),open:vi.fn<(url:string)=>Promise<'opened'|'unsupported'|'failed'>>()}));
-vi.mock('../../../src/platform/browser',()=>({browserAvailable:bridge.available,openBrowser:bridge.open}));
+const universal=vi.hoisted(()=>({rpc:vi.fn(),close:vi.fn()}));
+vi.mock('../../../src/data/search/searchEverything',()=>({searchEverything:universal.rpc}));
+vi.mock('../../../src/platform/browser',()=>({browserAvailable:bridge.available,openBrowser:bridge.open,
+ browserSearchSupported:()=>false,searchBrowserLocal:async()=>[],suggestBrowser:async()=>[],openBrowserSearchSettings:async()=>false}));
 vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({})}));
 vi.mock('../../../src/features/money/appLock',()=>({useMoneyLocked:()=>false}));
 vi.mock('../../../src/data/StudyUiRelease',()=>({useStudyUi:()=>false}));
@@ -18,12 +22,12 @@ vi.mock('../../../src/data',()=>({getApi:()=>({getProject:async()=>null,searchCa
 vi.mock('../../../src/data/tasks',()=>({getTaskApi:()=>({listTasks:async()=>({items:[]})})}));
 
 const onPick=vi.fn(),recentKey='lemma.v7.recent';
-let host:HTMLDivElement,root:Root,previousUrl:string;
+let host:HTMLDivElement,root:Root,previousUrl:string,client:QueryClient;
 const field=()=>host.querySelector<HTMLInputElement>('[role="combobox"]')!;
 const options=()=>[...host.querySelectorAll<HTMLButtonElement>('[role="option"]')];
 const browserRow=()=>options().find(option=>option.textContent?.startsWith('Go to '));
 const render=async(query:string,activeId:string|null=null,moneyOnly=false)=>{
- await act(async()=>root.render(<SearchSheet onPick={onPick} initial={{query,activeId,expanded:[]}} moneyOnly={moneyOnly}/>));
+ await act(async()=>root.render(<QueryClientProvider client={client}><SearchSheet onPick={onPick} onClose={universal.close} initial={{query,activeId,expanded:[]}} moneyOnly={moneyOnly}/></QueryClientProvider>));
 };
 const press=(key:string)=>act(async()=>{
  field().dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
@@ -42,13 +46,60 @@ beforeEach(()=>{
  localStorage.removeItem(ROOM_RECENT_KEY);
  bridge.available.mockReset().mockReturnValue(true);
  bridge.open.mockReset().mockResolvedValue('opened');
+ universal.rpc.mockReset().mockResolvedValue([]);universal.close.mockReset();onPick.mockClear();client=new QueryClient();
  host=document.createElement('div');document.body.append(host);root=createRoot(host);
 });
 afterEach(async()=>{
- await act(async()=>root.unmount());host.remove();
+ await act(async()=>root.unmount());host.remove();client.clear();
  window.history.replaceState(null,'',previousUrl);
  localStorage.removeItem(recentKey);localStorage.removeItem(ROOM_RECENT_KEY);
  publishAuth(null);
+});
+
+describe('OS-L44 · flagged Lemma bar browser actions',()=>{
+ it.each(['money.com','budget.com','https://en.wikipedia.org/wiki/$'])('opens the valid address %s with Go even when it contains financial words',async query=>{
+  window.history.replaceState(null,'','?flags=universalSearch,browserLinks');
+  const url=new URL(query.startsWith('https:')?query:'https://'+query);
+  await render(query);
+  expect(options()[0].textContent).toContain('Go to '+url.host);
+  expect(field().getAttribute('enterkeyhint')).toBe('go');
+  await press('Enter');
+  expect(bridge.open).toHaveBeenCalledExactlyOnceWith(url.href);
+  expect(universal.rpc).toHaveBeenCalledWith(url.hostname,expect.anything());
+ });
+ it('keeps the URL intent first, uses Go, and supports Alt+Enter through the normal browser',async()=>{
+  window.history.replaceState(null,'','?flags=universalSearch,browserLinks');
+  await render('arxiv.org');
+  expect(options()[0].textContent).toContain('Go to arxiv.org');
+  expect(field().getAttribute('enterkeyhint')).toBe('go');
+  await act(async()=>field().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',altKey:true,bubbles:true,cancelable:true})));
+  expect(bridge.open).toHaveBeenCalledExactlyOnceWith('https://arxiv.org/');
+ });
+ it('puts an answer first, keeps Ask last, and Ctrl+Enter opens only the encoded query',async()=>{
+  window.history.replaceState(null,'','?flags=universalSearch,browserLinks');
+  await render('12% of 4,850');
+  expect(options()[0].textContent).toContain('582');
+  expect(options().at(-1)?.textContent).toContain('Ask');
+  expect(field().getAttribute('enterkeyhint')).toBe('search');
+  await act(async()=>field().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
+  expect(bridge.open).toHaveBeenCalledExactlyOnceWith('https://www.google.com/search?q=12%25%20of%204%2C850');
+ });
+ it('uses a website tab when the phone bridge is absent',async()=>{
+  window.history.replaceState(null,'','?flags=universalSearch');bridge.available.mockReturnValue(false);
+  const opened=vi.spyOn(window,'open').mockReturnValue(null);
+  await render('arxiv.org');await press('Enter');
+  expect(opened).toHaveBeenCalledWith('https://arxiv.org/','_blank','noopener,noreferrer');
+  expect(bridge.open).not.toHaveBeenCalled();opened.mockRestore();
+ });
+ it('closes on the first Escape and preserves a snapshot for Back when opening an indexed item',async()=>{
+  window.history.replaceState(null,'','?flags=universalSearch');
+  universal.rpc.mockResolvedValue([{kind:'project',ref_id:'orchid',title:'Orchid notes',snippet:'Notes',url:'/p/orchid',host:null,updated_at:'2026-12-01T00:00:00Z',score:.9}]);
+  await render('orchid');
+  const result=options().find(row=>row.textContent?.includes('Orchid notes'))!;
+  expect(result).toBeDefined();await act(async()=>result.click());
+  expect(onPick).toHaveBeenCalledWith(expect.objectContaining({title:'Orchid notes'}),expect.objectContaining({query:'orchid',universal:{scope:'all',expanded:[]}}));
+  await press('Escape');expect(universal.close).toHaveBeenCalledOnce();expect(field().value).toBe('orchid');
+ });
 });
 
 describe('OS-L39 · Search Go to',()=>{

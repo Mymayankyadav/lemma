@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/browser-view-step.schema.json",
+  "title": "BrowserViewStepV2",
+  "description": "A view-only step in an attached Watch or Live session. The phone resolves targets and refuses marks on secure fields.",
+  "oneOf": [
+    {
+      "title": "BrowserViewSayV2",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "say" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "refs": { "type": "array", "items": { "$ref": "#/$defs/Reference" } }
+      },
+      "additionalProperties": false,
+      "required": ["kind", "text"]
+    },
+    {
+      "title": "BrowserViewAnnotateV2",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "annotate" },
+        "marks": { "type": "array", "items": { "$ref": "#/$defs/Mark" }, "minItems": 1, "maxItems": 12 }
+      },
+      "additionalProperties": false,
+      "required": ["kind", "marks"]
+    },
+    {
+      "title": "BrowserViewClearMarksV2",
+      "type": "object",
+      "properties": { "kind": { "const": "clear_marks" } },
+      "additionalProperties": false,
+      "required": ["kind"]
+    },
+    {
+      "title": "BrowserViewOverlayV2",
+      "type": "object",
+      "properties": {
+        "kind": { "title": "BrowserViewOverlayKindV2", "type": "string", "enum": ["highlight", "dim", "hide"] },
+        "element_ids": { "type": "array", "items": { "$ref": "#/$defs/ElementId" }, "maxItems": 50 },
+        "reason": { "type": "string", "maxLength": 80 }
+      },
+      "additionalProperties": false,
+      "required": ["kind", "element_ids"]
+    },
+    {
+      "title": "BrowserViewScrollToV2",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "scroll_to" },
+        "element_id": { "$ref": "#/$defs/ElementId" }
+      },
+      "additionalProperties": false,
+      "required": ["kind", "element_id"]
+    }
+  ],
+  "$defs": {
+    "ElementId": {
+      "title": "BrowserViewElementIdV2",
+      "description": "Opaque reference from the current page map.",
+      "type": "string",
+      "pattern": "^pm:[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}(?![\\s\\S])"
+    },
+    "Number": {
+      "title": "BrowserViewNumberV2",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "Reference": {
+      "title": "BrowserViewReferenceV2",
+      "type": "object",
+      "properties": {
+        "n": { "$ref": "#/$defs/Number" },
+        "element_id": { "$ref": "#/$defs/ElementId" },
+        "quote": { "type": "string", "maxLength": 200 }
+      },
+      "additionalProperties": false,
+      "required": ["n", "element_id"]
+    },
+    "Mark": {
+      "title": "BrowserViewMarkV2",
+      "oneOf": [
+        {
+          "title": "BrowserViewBasicMarkV2",
+          "type": "object",
+          "properties": {
+            "type": { "title": "BrowserViewBasicMarkTypeV2", "type": "string", "enum": ["box", "underline", "arrow"] },
+            "target": { "$ref": "#/$defs/Target" },
+            "n": { "$ref": "#/$defs/Number" },
+            "label": { "$ref": "#/$defs/Label" }
+          },
+          "additionalProperties": false,
+          "required": ["type", "target"]
+        },
+        {
+          "title": "BrowserViewPinMarkV2",
+          "type": "object",
+          "properties": {
+            "type": { "const": "pin" },
+            "target": { "$ref": "#/$defs/Target" },
+            "n": { "$ref": "#/$defs/Number" },
+            "label": { "$ref": "#/$defs/Label" }
+          },
+          "additionalProperties": false,
+          "required": ["type", "target", "n"]
+        },
+        {
+          "title": "BrowserViewLabelMarkV2",
+          "type": "object",
+          "properties": {
+            "type": { "const": "label" },
+            "target": { "$ref": "#/$defs/Target" },
+            "n": { "$ref": "#/$defs/Number" },
+            "label": { "$ref": "#/$defs/Label" }
+          },
+          "additionalProperties": false,
+          "required": ["type", "target", "label"]
+        }
+      ]
+    },
+    "Target": {
+      "title": "BrowserViewMarkTargetV2",
+      "description": "Exactly one element_id or one capture_id with rect.",
+      "oneOf": [
+        {
+          "title": "BrowserViewElementTargetV2",
+          "type": "object",
+          "properties": { "element_id": { "$ref": "#/$defs/ElementId" } },
+          "additionalProperties": false,
+          "required": ["element_id"]
+        },
+        {
+          "title": "BrowserViewCaptureTargetV2",
+          "type": "object",
+          "properties": {
+            "capture_id": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid" },
+            "rect": { "$ref": "#/$defs/Rect" }
+          },
+          "additionalProperties": false,
+          "required": ["capture_id", "rect"]
+        }
+      ]
+    },
+    "Rect": {
+      "title": "BrowserViewRectV2",
+      "description": "A rectangle in integer pixels.",
+      "type": "object",
+      "properties": {
+        "x": { "$ref": "#/$defs/Pixel" },
+        "y": { "$ref": "#/$defs/Pixel" },
+        "w": { "$ref": "#/$defs/Pixel" },
+        "h": { "$ref": "#/$defs/Pixel" }
+      },
+      "additionalProperties": false,
+      "required": ["x", "y", "w", "h"]
+    },
+    "Pixel": {
+      "title": "BrowserViewPixelV2",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "Label": {
+      "title": "BrowserViewMarkLabelV2",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[^<>`\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]+(?![\\s\\S])",
+      "not": {
+        "pattern": "[A-Za-z][A-Za-z0-9+.-]*://|(?:^|\\s)//(?=\\S)|(?:[Hh][Tt][Tt][Pp][Ss]?|[Ff][Tt][Pp]|[Ff][Ii][Ll][Ee]|[Ww][Ss][Ss]?|[Mm][Aa][Ii][Ll][Tt][Oo]|[Tt][Ee][Ll]|[Ss][Mm][Ss]|[Dd][Aa][Tt][Aa]|[Jj][Aa][Vv][Aa][Ss][Cc][Rr][Ii][Pp][Tt]|[Bb][Ll][Oo][Bb]|[Aa][Bb][Oo][Uu][Tt]):(?=\\S)|(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+(?:[A-Za-z]{2,63}|[Xx][Nn]--[A-Za-z0-9-]+)(?![A-Za-z0-9-])|(?:^|[^0-9])(?:[0-9]{1,3}\\.){3}[0-9]{1,3}(?![0-9])|\\[[^\\]]+\\]\\s*(?:\\(|\\[)|&(?:#[0-9]+|#[Xx][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);|\\*\\*[^*]+\\*\\*|__[^_]+__|~~[^~]+~~|(?:^|\\s)(?:\\*[^*]+\\*|_[^_]+_)(?=\\s|[.,!?]|$)|^(?:#{1,6}|[-*+])\\s"
+      }
+    },
+    "SecureFieldRefusal": {
+      "title": "BrowserViewSecureFieldRefusalV2",
+      "description": "The phone returns refused:secure_field without drawing the mark or disclosing the field value.",
+      "type": "object",
+      "properties": {
+        "step_index": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "outcome": { "const": "refused" },
+        "code": { "const": "secure_field" }
+      },
+      "additionalProperties": false,
+      "required": ["step_index", "outcome", "code"]
+    }
+  }
+}

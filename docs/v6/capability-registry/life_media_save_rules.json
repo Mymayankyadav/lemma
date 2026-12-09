@@ -1,0 +1,42 @@
+{
+  "table": "life_media_save_rules",
+  "version": 1,
+  "description": "Private owner-scoped decision storage for the v2 media.save site rule. B36 owns the decision command and phone enforcement.",
+  "columns": {
+    "owner_id": {
+      "classification": "derived",
+      "appPath": "Life RLS scopes rules to the verified first-party owner.",
+      "mcpPath": "No direct connector access.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "origin": {
+      "classification": "command-managed",
+      "appPath": "Keys a media-save decision to an HTTPS origin.",
+      "mcpPath": "No direct connector access.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "action_class": {
+      "classification": "derived",
+      "appPath": "The ledger holds media.save decisions.",
+      "mcpPath": "No connector read or write path for save decisions.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "decision": {
+      "classification": "command-managed",
+      "appPath": "Represents the owner’s Off, Ask or Allow choice.",
+      "mcpPath": "No direct connector access.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "updated_at": {
+      "classification": "derived",
+      "appPath": "Timestamps the current decision.",
+      "mcpPath": "No direct connector access.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}

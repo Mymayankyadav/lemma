@@ -284,17 +284,18 @@ for(const {moduleName,path,title} of [
  expect(documents).toBe(2);
 });
 
-test('a persistent overlay failure leaves a dirty Capture in the same document',async({page})=>{
+for(const dialog of ['Search','Lemma bar'])test(`a persistent overlay failure leaves a dirty Capture in the same document (${dialog})`,async({page})=>{
  await enableSurfaceBeta(page);
  await page.route(chunk('SearchSheet'),route=>route.abort());
- await page.goto(at('/'));
+ const url=at('/');
+ await page.goto(dialog==='Search'?url.replace('flags=','flags=-universalSearch,'):url);
  await page.getByRole('button',{name:'Capture',exact:true}).click();
  await captureField(page).fill('An unsaved Capture idea');
  await page.evaluate(()=>{
   document.documentElement.dataset.draftDocument='present';
   window.dispatchEvent(new CustomEvent('v7:search'));
  });
- const search=page.getByRole('dialog',{name:'Search',exact:true});
+ const search=page.getByRole('dialog',{name:dialog,exact:true});
  await expect(search.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
  await search.getByRole('button',{name:'Close',exact:true}).click();
  await expect(captureField(page)).toHaveValue('An unsaved Capture idea');
