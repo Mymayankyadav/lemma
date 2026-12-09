@@ -16,6 +16,7 @@ type Options = {
   trackTime: boolean;
   timeLayer?: ReadingLayer;
   timePaused?: boolean;
+  previewingPassage?: boolean;
   savePosition: (position: ReadingPosition) => Promise<void>;
   saveProgress: (change: ProgressChange) => Promise<void>;
   reportError: () => void;
@@ -105,6 +106,7 @@ export function useReadingSession(options: Options) {
       observe(anchor ?? captureReadingAnchor(element!, latest.current.page), anchor?.pdfOffset !== undefined ? null : element);
     }
     function scrolled() {
+      if (latest.current.previewingPassage) return;
       // Mounting/replacing an inline canvas can clamp scrollTop before its
       // final geometry is ready. That layout movement is not a reading action.
       if (element!.hasAttribute('data-reader-pdf-scroll') && !pdfFrames.has(element!)) return;
@@ -153,7 +155,7 @@ export function useReadingSession(options: Options) {
       if (active()) clock.activity(now());
     }
     function paneActivity(event: Event) {
-      if (event.target === element) return;
+      if (event.target === element || latest.current.previewingPassage) return;
       activity();
       const pane = event.target as HTMLElement;
       const frame = pdfFrames.get(pane);

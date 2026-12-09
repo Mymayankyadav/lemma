@@ -115,3 +115,92 @@
   margin: 0;
   white-space: pre-wrap;
 }
+
+::highlight(reader-v8-find-current) {
+  background-color: rgb(247 140 63 / 62%);
+  text-decoration: underline;
+}
+
+.reader-v8-find {
+  position: sticky;
+  inset-block-start: var(--reader-v8-find-offset, 0px);
+  z-index: calc(var(--v7-z-base) + 2);
+  min-inline-size: 0;
+  border-block-end: 1px solid var(--v8-border);
+  background: var(--v8-raised);
+  color: var(--v8-ink);
+  font-family: var(--v8-sans);
+}
+.reader-v8-find-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(48px, max-content) repeat(3, 48px);
+  align-items: center;
+  gap: 2px;
+  padding-inline: 4px;
+}
+.reader-v8-find-bar :is(input, select) {
+  min-inline-size: 0;
+  min-block-size: 48px;
+  border: 0;
+  border-radius: var(--v8-control-radius);
+  background: var(--v8-raised);
+  color: var(--v8-ink);
+  font: inherit;
+}
+.reader-v8-find-bar input {
+  padding-inline: 8px 2px;
+  font-size: 1rem;
+}
+.reader-v8-find-bar input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.reader-v8-find-bar select {
+  max-inline-size: 102px;
+  font-size: 0.875rem;
+}
+.reader-v8-find-bar :is(input, select):focus-visible {
+  outline: 2px solid var(--v8-focus);
+  outline-offset: -2px;
+}
+.reader-v8-find-count {
+  justify-content: center;
+  padding-inline: 3px;
+  color: var(--v8-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.reader-v8-find-message {
+  max-inline-size: 100%;
+  color: var(--v8-link);
+}
+.reader-v8-find-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reader-v8-find-results li + li {
+  border-block-start: 1px solid var(--v8-border);
+}
+.reader-v8-find-results button {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  inline-size: 100%;
+  padding: 8px;
+  border-radius: var(--v8-control-radius);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.reader-v8-find-results button[aria-current] {
+  background: var(--v8-hover);
+}
+.reader-v8-find-results small {
+  color: var(--v8-secondary);
+  font-size: 0.75rem;
+}
+.reader-v8-find-results mark {
+  background: var(--reader-search-highlight);
+  color: inherit;
+  text-decoration: underline;
+}

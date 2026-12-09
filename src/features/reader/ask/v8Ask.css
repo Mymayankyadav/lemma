@@ -1,0 +1,256 @@
+.reader-v8-selection-toolbar {
+  position: absolute;
+  z-index: calc(var(--v7-z-base) + 4);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  inline-size: max-content;
+  max-inline-size: calc(100% - 16px);
+  padding: 3px;
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+  background: var(--v8-overlay);
+  color: var(--v8-ink);
+  box-shadow: var(--v8-shadow);
+  user-select: none;
+}
+
+.reader-v8-selection-toolbar:not([data-positioned]) {
+  visibility: hidden;
+}
+
+.reader-v8-selection-toolbar > .v8-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 8px;
+  color: var(--v8-ink);
+  font-size: .875rem;
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.reader-v8-selection-toolbar > button:first-child {
+  color: var(--v8-link);
+}
+
+.reader-v8-selection-toolbar > p {
+  flex-basis: 100%;
+  padding-inline: 8px;
+}
+
+.reader-v8-ask-sheet,
+.reader-v8-answer-sheet {
+  display: contents;
+}
+
+/* Override the legacy modal centring for the Reader's Ask composer. */
+html[data-v8] .reader-v8 .reader-v8-ask-sheet > .v8-sheet[open]:modal {
+  inset: auto auto 0 0;
+  margin: 0;
+  inline-size: 100%;
+  max-block-size: 100dvh;
+}
+
+@media (min-width: 900px) {
+  html[data-v8] .reader-v8 .reader-v8-ask-sheet > .v8-sheet[open]:modal {
+    left: var(--reader-ask-left, 0px);
+    inline-size: var(--reader-ask-width, 100%);
+  }
+  .reader-v8-ask-sheet > .v8-sheet[data-v8-detent="peek"] {
+    block-size: min(42dvh, 240px);
+  }
+
+  .reader-v8-ask-sheet > .v8-sheet[data-v8-detent="half"] {
+    block-size: 54dvh;
+  }
+}
+
+.reader-v8-ask-compose {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.reader-v8-quote {
+  min-inline-size: 0;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--v8-accent);
+  border-radius: var(--v8-control-radius);
+  background: color-mix(in srgb, var(--v8-accent) 8%, var(--v8-card));
+  overflow-wrap: anywhere;
+}
+
+.reader-v8-quote p,
+.reader-v8-ask-status {
+  margin: 0;
+  color: var(--v8-secondary);
+  font: 400 .875rem/1.4 var(--v8-sans);
+}
+
+.reader-v8-quote p {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 650;
+}
+
+.reader-v8-quote p svg { flex: none; }
+
+.reader-v8-quote blockquote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin: 3px 0 0;
+  overflow: hidden;
+  color: var(--v8-ink);
+  font: 400 1rem/1.45 var(--reader-reading-font, var(--v8-serif));
+}
+
+.reader-v8-ask-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reader-v8-ask-chips > .v8-chip {
+  font-size: .875rem;
+}
+
+.reader-v8-ask-compose form { min-inline-size: 0; }
+
+.reader-v8-ask-compose form > input {
+  inline-size: 100%;
+  padding-inline: 12px;
+  border-color: var(--v8-control);
+  background: var(--v8-card);
+}
+
+.reader-v8-ask-view-answer { justify-self: start; }
+
+.reader-v8-margin-layout {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.reader-v8-margin { display: contents; }
+.reader-v8-margin-column { display: none; }
+
+.reader-v8-margin-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.reader-v8-margin-markers > .reader-v8-answer-marker {
+  position: absolute;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  inline-size: 48px;
+  padding-inline: 0 2px;
+  border: 0;
+  pointer-events: auto;
+}
+
+.reader-v8-answer-marker > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-block-size: 24px;
+  padding: 2px 5px;
+  border: 1px solid var(--v8-control);
+  border-radius: var(--v8-control-radius);
+  color: var(--v8-link);
+  background: var(--v8-card);
+  font: 700 .75rem/1.25 var(--v8-sans);
+}
+
+.reader-v8-answer-marker:focus-visible { z-index: calc(var(--v7-z-base) + 1); }
+
+.reader-v8-margin-note {
+  min-inline-size: 0;
+  padding: 12px;
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+  color: var(--v8-ink);
+  background: var(--v8-card);
+  overflow-wrap: anywhere;
+}
+
+.reader-v8-margin-note .reader-turn-question {
+  justify-self: stretch;
+  font: 650 1rem/1.4 var(--v8-sans);
+}
+
+.reader-v8-margin-note .reader-turn-answer {
+  font: 400 var(--reader-reading-size, 18px)/var(--reader-reading-leading, 1.6) var(--reader-reading-font, var(--v8-serif));
+}
+
+.reader-v8-margin-note .reader-attribution {
+  color: var(--v8-secondary);
+  background: var(--v8-hover);
+  text-transform: none;
+}
+
+.reader-v8-margin-note .reader-citations .v8-chip {
+  border-color: var(--v8-control);
+  color: var(--v8-link);
+  font-size: .875rem;
+}
+
+.reader-v8-source-page {
+  align-content: center;
+  padding-inline: 8px;
+  color: var(--v8-secondary);
+  font-size: .875rem;
+}
+
+.reader-v8-margin-note .reader-answer-actions { gap: 2px; }
+.reader-v8-margin-note .reader-answer-actions .v8-control { padding-inline: 8px; }
+.reader-v8-margin-note .reader-answer-actions > :first-child { color: var(--v8-link); }
+
+::highlight(reader-v8-active-passage) {
+  background-color: color-mix(in srgb, var(--v8-accent) 27%, var(--v8-page));
+}
+
+::highlight(reader-v8-answer-passage) {
+  text-decoration: underline dotted var(--v8-link);
+  text-underline-offset: 3px;
+}
+
+@media (min-width: 900px) {
+  .reader-v8-margin-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(180px, min(26vw, 310px));
+    align-items: start;
+  }
+
+  .reader-v8-margin-layout > .reader-section {
+    inline-size: 100%;
+    margin-block: 0;
+  }
+
+  .reader-v8-margin-layout:not(:has(.reader-v8-margin-column:not([hidden]))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reader-v8-margin {
+    display: block;
+    min-inline-size: 0;
+    margin-inline-end: clamp(12px, 1.3vw, 20px);
+  }
+
+  .reader-v8-margin-markers { display: none; }
+
+  .reader-v8-margin-column:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-block-end: 18px;
+  }
+}

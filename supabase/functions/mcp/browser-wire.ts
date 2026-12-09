@@ -8,40 +8,25 @@ import safetyStepResult from '../../../contracts/v2/browser-step-result.schema.j
 import siteAccessRequest from '../../../contracts/v2/site-access-request.schema.json' with {type:'json'};
 import siteAccessRevoke from '../../../contracts/v2/site-access-revoke.schema.json' with {type:'json'};
 import siteAccessList from '../../../contracts/v2/site-access-list.schema.json' with {type:'json'};
+import viewSteps from '../../../contracts/v2/browser-view-step.schema.json' with {type:'json'};
 import {siteAccessListSemantics,siteAccessSnapshotSemantics} from '../../../contracts/v2/site-access-list.validate.ts';
 import type {BrowserPaymentHandoverV2,DeviceBrowserPaymentCompletionV2} from '../../../src/contracts/index.ts';
 import {queuedApprovalFrame,browserPerformedAt,type BrowserApproval,type StoredBrowserApproval} from './browser-approval.ts';
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
+import {browserContractSchemas} from './browser-contract-schema.ts';
+import {validMediaInfo} from './browser-cobrowse-wire.ts';
 
 type Contract = InputSchema & {$id: string};
-const documents = new Map<string, Contract>([command,result,steps,common,lookup,secureFill,safetyStepResult,
-  siteAccessRequest,siteAccessRevoke,siteAccessList]
-  .map(doc => [doc.$id,doc as unknown as Contract]));
-
-function inline(schema: InputSchema & {$id?: string; $schema?: string; title?: string}, uri: string): InputSchema {
-  if (schema.$ref) {
-    const link = new URL(schema.$ref, uri);
-    const pointer = link.hash.replace('#/$defs/','');
-    link.hash = '';
-    const document = documents.get(link.href);
-    const target = pointer ? document?.$defs?.[pointer] : document;
-    if (!target) throw new Error('Unknown Life wire schema');
-    return inline(target, link.href);
-  }
-  // The tool list uses these inlined schemas and needs no standalone document metadata.
-  const {properties, items, oneOf, not, $defs: _defs, $id: _id, $schema: _schema, title: _title, ...rest} = schema;
-  return {...rest,
-    ...(properties && {properties: Object.fromEntries(Object.entries(properties).map(([key, value]) => [key,inline(value,uri)]))}),
-    ...(items && {items:inline(items,uri)}), ...(oneOf && {oneOf:oneOf.map(item => inline(item,uri))}),
-    ...(not && {not:inline(not,uri)}),
-  };
-}
+const inline = browserContractSchemas([command,result,steps,common,lookup,secureFill,safetyStepResult,
+  siteAccessRequest,siteAccessRevoke,siteAccessList,viewSteps]);
 
 const commandSchema = inline(command as unknown as Contract,command.$id);
 const resultSchema = inline(result as unknown as Contract,result.$id);
 const stepSchema = inline(steps as unknown as Contract,steps.$id);
 export const browserSecureFillInput = inline(secureFill as unknown as Contract,secureFill.$id);
 const secureFillStepSchema = inline(secureFill.$defs.PhoneStep as unknown as InputSchema,secureFill.$id);
+export const browserViewStepInput = inline(viewSteps as unknown as Contract,viewSteps.$id);
+export const validBrowserViewStep = (wire: unknown) => matchesInput(browserViewStepInput,wire);
 
 const actSchema = commandSchema.oneOf?.find(arm => arm.properties?.kind?.const === 'act');
 const actArgs = actSchema?.properties?.args;
@@ -50,6 +35,43 @@ if (!actSchema || !actArgs || !actSteps) throw new Error('Missing browser action
 const extendedActSchema: InputSchema = {...actSchema,properties:{...actSchema.properties,args:{...actArgs,
   properties:{...actArgs.properties,steps:{...actSteps,items:{oneOf:[stepSchema,secureFillStepSchema]}}},
 }}};
+const viewActSchema: InputSchema = {...actSchema,properties:{...actSchema.properties,args:{
+  type:'object',additionalProperties:false,required:['steps'],properties:{
+    steps:{type:'array',minItems:1,maxItems:5,items:browserViewStepInput},
+  },
+}}};
+const mediaCommandSchema: InputSchema = {...actSchema,properties:{...actSchema.properties,
+  kind:{const:'media_info'},protocol_version:{const:2},args:{
+    type:'object',additionalProperties:false,properties:{tab_ref:{type:'string',minLength:1,maxLength:128}},
+  },
+}};
+export const isBrowserViewCommand = (wire: unknown): boolean => matchesInput(viewActSchema,wire);
+export const isBrowserMediaCommand = (wire: unknown): boolean => matchesInput(mediaCommandSchema,wire);
+
+const viewResultSchema: InputSchema = {type:'object',additionalProperties:false,
+  required:['protocol_version','command_id','completed_at','outcome','payload'],properties:{
+    protocol_version:{const:1},command_id:{type:'string',format:'uuid'},completed_at:{type:'string',format:'date-time'},
+    outcome:{enum:['done','refused','paused','stale_ref']},
+    payload:{type:'object',additionalProperties:false,required:['kind','results'],properties:{
+      kind:{const:'steps'},results:{type:'array',minItems:1,maxItems:5,items:{type:'object',additionalProperties:false,
+        required:['step_index','outcome'],properties:{step_index:{type:'integer',minimum:0,maximum:4},
+          outcome:{enum:['applied','refused','paused','stale_ref']},code:{const:'secure_field'}},
+      }},
+    }},
+  },
+};
+const isViewResult = (wire: unknown): wire is JsonObject => matchesInput(viewResultSchema,wire) && isObject(wire) &&
+  isObject(wire.payload) && Array.isArray(wire.payload.results) && wire.payload.results.every((step,index) =>
+    isObject(step) && step.step_index === index && (step.code === undefined || step.outcome === 'refused') &&
+    (wire.outcome !== 'done' || step.outcome === 'applied')) &&
+  (wire.outcome === 'done' || wire.payload.results.at(-1)?.outcome === wire.outcome);
+const mediaResultSchema: InputSchema = {...viewResultSchema,properties:{...viewResultSchema.properties,
+  protocol_version:{const:2},payload:{type:'object',additionalProperties:false,required:['kind','media'],
+    properties:{kind:{const:'media_info'},media:{type:'array',maxItems:50}}},
+}};
+const isMediaResult = (wire: unknown): wire is JsonObject => matchesInput(mediaResultSchema,wire) && isObject(wire) &&
+  isObject(wire.payload) && validMediaInfo({media:wire.payload.media}) &&
+  (wire.outcome === 'done' || Array.isArray(wire.payload.media) && wire.payload.media.length === 0);
 
 const safetyOutcomes = {
   filled: 'done', declined: 'refused', expired: 'refused',
@@ -123,10 +145,11 @@ export function phonePayload(schema: unknown, document: string) {
         'installed' in wire ? siteAccessSnapshotSemantics(wire) : true));
 }
 export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire) ||
-  matchesInput(extendedActSchema,wire) || matchesInput(paymentAuthoritySchema,wire);
+  matchesInput(extendedActSchema,wire) || matchesInput(paymentAuthoritySchema,wire) ||
+  isBrowserViewCommand(wire) || isBrowserMediaCommand(wire);
 const validSiteRefusal = phonePayload(siteAccessRequest.$defs.BrowserRefused,siteAccessRequest.$id);
 export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire) || validSiteRefusal(wire) ||
-  isBrowserSafetyResult(wire) || isBrowserPaymentCompletion(wire);
+  isBrowserSafetyResult(wire) || isBrowserPaymentCompletion(wire) || isViewResult(wire) || isMediaResult(wire);
 export const siteAccessRequestInput = inline(siteAccessRequest as unknown as Contract,siteAccessRequest.$id);
 export const validSiteAccessResult = phonePayload(siteAccessRequest.$defs.Result,siteAccessRequest.$id);
 
@@ -261,7 +284,11 @@ function resultForCommand(command: JsonObject, wire: unknown, stored: boolean): 
       !isObject(wire.payload) || typeof command.kind !== 'string') return false;
   if (command.kind === 'payment_completion') return !stored && isBrowserPaymentCompletion(wire) &&
     wire.payload.step_index === command.step_index;
+  if (isBrowserMediaCommand(command)) return isMediaResult(wire);
   const steps = isObject(command.args) ? command.args.steps : undefined;
+  if (isBrowserViewCommand(command)) return isViewResult(wire) && isObject(wire.payload) &&
+    Array.isArray(wire.payload.results) && Array.isArray(steps) && wire.payload.results.length <= steps.length &&
+    (wire.outcome !== 'done' || wire.payload.results.length === steps.length);
   const secure = Array.isArray(steps) && steps.some(isSecureFillStep);
   const validateSafety = stored ? isStoredBrowserSafetyResult : isBrowserSafetyResult;
   if (validateSafety(wire,secure)) return command.kind === 'act' && Array.isArray(steps) && validSafetySteps(command,steps,wire);
@@ -292,12 +319,19 @@ export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | nul
     case 'snapshot':
     case 'tabs': return {};
     case 'history': return {limit:args.limit ?? 20};
+    case 'media_info': return args.tab === undefined ? {} :
+      typeof args.tab === 'string' && args.tab.length > 0 && args.tab.length <= 128 ? {tab_ref:args.tab} : null;
     case 'act': {
-      if (!Array.isArray(args.steps)) return null;
+      if (!Array.isArray(args.steps) || args.steps.length < 1 || args.steps.length > 5) return null;
       const translatedSteps = [];
       for (const step of args.steps) {
         if (!isObject(step)) return null;
         let translated;
+        if ('kind' in step) {
+          if (!validBrowserViewStep(step)) return null;
+          translatedSteps.push(step);
+          continue;
+        }
         if (Object.hasOwn(step,'secure_fill')) {
           if (!matchesInput(browserSecureFillInput,step) || !isObject(step.secure_fill)) return null;
           translatedSteps.push({kind:'secure_fill',target_ref:step.secure_fill.ref,fill_kind:step.secure_fill.kind});
@@ -315,6 +349,7 @@ export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | nul
         if (!matchesInput(stepSchema,translated)) return null;
         translatedSteps.push(translated);
       }
+      if (translatedSteps.some(validBrowserViewStep) && !translatedSteps.every(validBrowserViewStep)) return null;
       return {steps:translatedSteps};
     }
     default: return null;

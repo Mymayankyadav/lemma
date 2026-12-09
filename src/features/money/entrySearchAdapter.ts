@@ -1,4 +1,5 @@
 import type {EntryQuery, MoneySnapshot} from '../../data/money/contract';
+import {parseMoneyIntent} from '../search/moneyIntent';
 import {moneyViewDate, parseRupees} from './format';
 
 export type EntrySearchFilters = Pick<EntryQuery, 'fromOn' | 'toOn' | 'accountId' | 'categoryId' | 'text' | 'merchantName' | 'kind' | 'grade'> & {
@@ -15,11 +16,7 @@ type ActivityIntent = {
 };
 type MoneyIntent = ActivityIntent | {kind: 'balance' | 'safe-to-spend' | 'bills' | 'last-payment' | 'afford'};
 export type MoneyEntryParser = (query: string, today: string) => MoneyIntent | null;
-type MoneyParserModule = {parseMoneyIntent: MoneyEntryParser};
 
-// Load OS-L44's pure parser with the page when it is present. The separate PR can merge first or second.
-const parserModules = import.meta.glob<MoneyParserModule>('../search/moneyIntent.ts', {eager: true});
-const bundledParser = Object.values(parserModules)[0]?.parseMoneyIntent;
 const fold = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 const overAmount = /^over\s+(?:₹\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s+(.+)$/i;
 
@@ -40,7 +37,7 @@ function activityFilters(intent: ActivityIntent, snapshot: MoneySnapshot, flow?:
   return {...filters, payeeText: fold(filter.text)};
 }
 
-export function entrySearchFilters(raw: string, snapshot: MoneySnapshot, parser: MoneyEntryParser | null = bundledParser ?? null): EntrySearchFilters {
+export function entrySearchFilters(raw: string, snapshot: MoneySnapshot, parser: MoneyEntryParser | null = parseMoneyIntent): EntrySearchFilters {
   const query = raw.trim().slice(0, 120);
   if (!query) return {};
   const fallback = {text: query};

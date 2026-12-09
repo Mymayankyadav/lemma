@@ -1,4 +1,5 @@
-import {lemmaNative, type LemmaLifePlugin, type LemmaNativePlugin, type NativeBrowserSession,
+import {BROWSER_SEARCH_LOCAL_LIMIT, BROWSER_SEARCH_QUERY_LIMIT, lemmaNative,
+  type LemmaLifePlugin, type LemmaNativePlugin, type NativeBrowserMatch, type NativeBrowserSession,
   type NativeRulesGetResult, type NativeRulesSetResult} from './bridge';
 import {isNative} from './native';
 
@@ -131,12 +132,75 @@ async function callLife(method: keyof LemmaLifePlugin, options: unknown): Promis
   return typeof result === 'object' && result !== null && !Array.isArray(result) ? result as Record<string, unknown> : null;
 }
 
-const browserOpen: LemmaLifePlugin['browserOpen'] = async options => {
-  const result = await callLife('browserOpen', options);
-  if (result?.ok === true) return {ok: true};
-  if (result?.ok === false && typeof result.error === 'string') return {ok: false, error: result.error};
-  return {ok: false, error: 'unavailable'};
+const invalidBrowserRequest = {ok: false, error: 'invalid_request'} as const;
+const browserFailure = (result: Record<string, unknown> | null) => ({
+  ok: false as const,
+  error: result?.ok === false && typeof result.error === 'string' ? result.error : 'unavailable',
+});
+
+async function browserAction(method: 'browserOpen' | 'browserOpenTab' | 'browserSettingsOpen', options: unknown) {
+  const result = await callLife(method, options);
+  return result?.ok === true ? {ok: true as const} : browserFailure(result);
+}
+
+function hasFields(value: unknown, fields: readonly string[]): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) &&
+    Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field));
+}
+
+function isBrowserAddress(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^https?:\/\/[^/\\\s]/i.test(value) || /[\u0000-\u001f\u007f\\]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return Boolean(url.hostname) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+function isPersonalBrowserMatch(value: unknown): value is NativeBrowserMatch {
+  // A23's Personal rows carry only these fields. Drop mistyped rows and any
+  // row with a profile or privacy marker outside that contract.
+  return hasFields(value, ['kind', 'url', 'title']) &&
+    (value.kind === 'tab' || value.kind === 'bookmark' || value.kind === 'history') &&
+    typeof value.title === 'string' && isBrowserAddress(value.url);
+}
+
+function isBrowserQuery(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= BROWSER_SEARCH_QUERY_LIMIT;
+}
+
+const browserOpen: LemmaLifePlugin['browserOpen'] = options => browserAction('browserOpen', options);
+
+const browserOpenTab: LemmaLifePlugin['browserOpenTab'] = async options => {
+  if (!hasFields(options, ['url']) && !hasFields(options, ['url', 'background'])) return invalidBrowserRequest;
+  const {url, background} = options;
+  if (!isBrowserAddress(url) || (background !== undefined && typeof background !== 'boolean')) return invalidBrowserRequest;
+  return browserAction('browserOpenTab', background === undefined ? {url} : {url, background});
 };
+
+const browserSearchLocal: LemmaLifePlugin['browserSearchLocal'] = async options => {
+  if (!hasFields(options, ['q', 'limit']) || !isBrowserQuery(options.q) ||
+      !Number.isInteger(options.limit) || options.limit < 1 || options.limit > BROWSER_SEARCH_LOCAL_LIMIT) {
+    return invalidBrowserRequest;
+  }
+  const result = await callLife('browserSearchLocal', {q: options.q, limit: options.limit});
+  if (result?.ok === true && hasFields(result, ['ok', 'results']) && Array.isArray(result.results)) {
+    return {ok: true, results: result.results.filter(isPersonalBrowserMatch).slice(0, options.limit)};
+  }
+  return browserFailure(result);
+};
+
+const browserSuggest: LemmaLifePlugin['browserSuggest'] = async options => {
+  if (!hasFields(options, ['q']) || !isBrowserQuery(options.q)) return invalidBrowserRequest;
+  const result = await callLife('browserSuggest', {q: options.q});
+  if (result?.ok === true && Array.isArray(result.suggestions) && result.suggestions.every(text => typeof text === 'string')) {
+    return {ok: true, suggestions: result.suggestions};
+  }
+  return browserFailure(result);
+};
+
+const browserSettingsOpen: LemmaLifePlugin['browserSettingsOpen'] = () => browserAction('browserSettingsOpen', {});
 
 const browserSessionStates = new Set<unknown>(['waiting_for_chat', 'active', 'paused', 'handed_over', 'ended']);
 function isBrowserSession(value: unknown): value is NativeBrowserSession {
@@ -216,6 +280,6 @@ export const platformPort: PlatformPort = {
   version: 1,
   discover,
   native: () => lemmaNative(bindNative),
-  life: {supports: method => lifeTransport(method) !== undefined, browserOpen, browserSessions,
-    setSecureWindow, confirmAppLock, rulesGet, rulesSet},
+  life: {supports: method => lifeTransport(method) !== undefined, browserOpen, browserOpenTab,
+    browserSearchLocal, browserSuggest, browserSettingsOpen, browserSessions, setSecureWindow, confirmAppLock, rulesGet, rulesSet},
 };

@@ -1,10 +1,15 @@
 import {useLayoutEffect, useState, type RefObject} from 'react';
 import type {SectionContent} from '../shared/readingContent';
-import {isSearchTex, labelTarget, numberedHeadingAnchor, searchSpans, taggedEquationAnchor, type ReaderSearchFocus, type SearchSpan} from './search';
+import type {ReaderBook, ReadingLayer} from '../shared/readingModel';
+import {
+  isGeneratedSearchHit, isReaderLabelQuery, isSearchTex, labelTarget, numberedHeadingAnchor,
+  pdfSearchTexts, pdfTextMatches, searchSpans, taggedEquationAnchor, type ReaderSearchFocus, type ReaderSearchHit, type SearchSpan,
+} from './search';
 import {revealMarkRange} from './markSurfaces';
 import './readerSearch.css';
 
 const highlightName = 'reader-search-result';
+const currentHighlightName = 'reader-v8-find-current';
 
 export function SearchText({value, query, quote}: {value: string; query: string; quote?: string}) {
   const spans = searchSpans(value, query, quote);
@@ -17,25 +22,27 @@ export function SearchText({value, query, quote}: {value: string; query: string;
   return <>{pieces}{value.slice(next)}</>;
 }
 
-export function ReaderSearchPassage({focus, fallback = false}: {focus?: ReaderSearchFocus; fallback?: boolean}) {
+export function ReaderSearchPassage({focus, fallback = false, v8 = false}: {focus?: ReaderSearchFocus; fallback?: boolean; v8?: boolean}) {
   if (!focus || focus.hit.kind !== 'answer' && !fallback) return null;
   const {hit, query} = focus;
   return <aside className="reader-search-answer" tabIndex={-1}
     data-reader-saved-answer={hit.kind === 'answer' ? '' : undefined}
     data-reader-search-excerpt={hit.kind === 'answer' ? undefined : ''}>
     <h2>{hit.kind === 'answer' ? 'Saved answer' : 'Search match'}</h2>
+    {v8 && isGeneratedSearchHit(hit) && <p className="reader-attribution">Written by Claude</p>}
     <p dir="auto"><SearchText value={hit.excerpt ?? hit.snippet} query={query} quote={hit.quote}/></p>
   </aside>;
 }
 
-type Match = {element: HTMLElement; ranges: Range[]; inline?: boolean};
+type Match = {
+  element: HTMLElement; ranges: Range[]; inline?: boolean;
+  contexts?: Map<Range, {before: string; after: string}>;
+  formulas?: Map<Range, HTMLElement>;
+};
 
-function textMatch(
-  element: HTMLElement, query: string, pdf: boolean, page?: number, wholeWords = false,
-  joinedPdf = false, wholeLine = false, startWithin?: HTMLElement,
-): Match | undefined {
+function readerTextWalker(element: HTMLElement, pdf: boolean, page?: number) {
   const originalArticle = element.matches('.reader-section[data-reader-mark-layer="original"]');
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+  return element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(node) {
       const parent = node.nodeType === Node.ELEMENT_NODE ? node as HTMLElement : node.parentElement;
       const physicalPage = Number(parent?.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage);
@@ -50,6 +57,13 @@ function textMatch(
       return node.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
     },
   });
+}
+
+function textMatch(
+  element: HTMLElement, query: string, pdf: boolean, page?: number, wholeWords = false,
+  joinedPdf = false, wholeLine = false, startWithin?: HTMLElement, includeFormulas = false,
+): Match | undefined {
+  const walker = readerTextWalker(element, pdf, page);
   let value = '';
   let previousBlock: Element | null | undefined;
   let previousDisplay: Element | null | undefined, lastMath: number | undefined;
@@ -75,6 +89,8 @@ function textMatch(
   const offset = startWithin ? runs.find(run => startWithin.contains(run.node))?.start : 0;
   if (offset === undefined) return;
   let formula: HTMLElement | undefined;
+  const formulas = new Map<Range, HTMLElement>();
+  const contexts = new Map<Range, {before: string; after: string}>();
   const ranges = searchSpans(value.slice(offset), query).flatMap((span: SearchSpan) => {
     const start = span.start + offset, end = span.end + offset;
     if (wholeLine) {
@@ -93,16 +109,66 @@ function textMatch(
     const first = runs.find(run => start >= run.start && start < run.end);
     const last = runs.find(run => end > run.start && end <= run.end);
     if (!first || !last || startWithin && !startWithin.contains(first.node)) return [];
-    if (first === last && first.atomic) {formula ??= first.node as HTMLElement; return [];}
+    const atomicFormula = first === last && first.atomic ? first.node as HTMLElement : undefined;
+    if (atomicFormula && !includeFormulas) {formula ??= atomicFormula; return [];}
     const range = document.createRange();
     if (first.atomic) range.setStartBefore(first.node); else range.setStart(first.node, start - first.start);
     if (last.atomic) range.setEndAfter(last.node); else range.setEnd(last.node, end - last.start);
+    if (atomicFormula) formulas.set(range, atomicFormula);
+    contexts.set(range, {before: value.slice(Math.max(0, start - 80), start), after: value.slice(end, end + 80)});
     return [range];
   });
   if (!ranges.length) return formula ? {element: formula, ranges: []} : pdf && !joinedPdf
     ? textMatch(element, query, true, page, wholeWords, true, wholeLine, startWithin) : undefined;
   const passage = ranges[0].startContainer.parentElement?.closest<HTMLElement>('[data-reader-anchor]');
-  return {element: startWithin ?? passage ?? element, ranges};
+  return {element: startWithin ?? passage ?? element, ranges, contexts, formulas};
+}
+
+function findPdfOccurrence(element: HTMLElement, query: string, occurrence: number): Match | undefined {
+  const walker = readerTextWalker(element, true);
+  const runs: {node: Node; str: string; hasEOL: boolean}[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof HTMLBRElement) runs.push({node, str: '', hasEOL: true});
+    else if (node instanceof Text && node.data) runs.push({node, str: node.data, hasEOL: false});
+  }
+  const matches = pdfTextMatches(pdfSearchTexts(runs), query);
+  const current = matches[occurrence];
+  if (!current) return;
+  const ranges = [current, ...matches.filter(match => match !== current)].map(({first, last}) => {
+    const range = element.ownerDocument.createRange();
+    range.setStart(runs[first.run].node, first.offset);
+    range.setEnd(runs[last.run].node, last.offset);
+    return range;
+  });
+  return {element, ranges};
+}
+
+function readerSearchSection(root: HTMLElement, layer: ReadingLayer) {
+  return root.querySelector<HTMLElement>('.reader-section[data-reader-mark-layer="' + layer + '"], ' +
+    '.reader-section [data-reader-mark-layer="' + layer + '"]');
+}
+
+/** Expand repeated words in the loaded reading surface into separately visitable hits. */
+export function mountedFindHits(root: HTMLElement, book: ReaderBook, sectionId: string, layer: ReadingLayer, query: string): ReaderSearchHit[] {
+  if (isReaderLabelQuery(query) || isSearchTex(query)) return [];
+  const section = book.sections.find(item => item.id === sectionId);
+  const surface = readerSearchSection(root, layer);
+  const match = surface && textMatch(surface, query, false);
+  const ranges = match?.ranges;
+  if (!section || !ranges || ranges.length < 2) return [];
+  return ranges.map((range, occurrence) => {
+    const quote = range.toString();
+    const before = range.startContainer.textContent?.slice(Math.max(0, range.startOffset - 50), range.startOffset) ?? '';
+    const after = range.endContainer.textContent?.slice(range.endOffset, range.endOffset + 60) ?? '';
+    const page = book.pdf && layer === 'original' ?
+      Number(range.startContainer.parentElement?.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage) || section.pageFrom || undefined : undefined;
+    return {
+      id: ['find', sectionId, layer, occurrence].join(':'),
+      kind: layer === 'original' ? 'section' : 'layer',
+      bookId: book.id, bookTitle: book.title, sectionId, sectionTitle: section.title,
+      layer, occurrence, page, quote, matchContext: match?.contexts?.get(range) ?? {before, after}, snippet: before + quote + after, rank: 85,
+    };
+  });
 }
 
 export function findReaderSearchMatch(
@@ -113,8 +179,20 @@ export function findReaderSearchMatch(
     const saved = root.querySelector<HTMLElement>('[data-reader-saved-answer]');
     return saved ? {element: saved, ranges: [], inline: true} : undefined;
   }
-  const section = root.querySelector<HTMLElement>('.reader-section[data-reader-mark-layer="' + hit.layer + '"], ' +
-    '.reader-section [data-reader-mark-layer="' + hit.layer + '"]');
+  const section = readerSearchSection(root, hit.layer);
+  if (section && hit.occurrence !== undefined && hit.kind !== 'page') {
+    const anchored = hit.anchor && [hit.layer === 'original' ? heading : null, ...section.querySelectorAll<HTMLElement>('[data-reader-anchor]')]
+      .find(element => element?.dataset.readerAnchor === hit.anchor);
+    const match = textMatch(section, query, false, undefined, false, false, false, anchored || undefined, true);
+    const matches = match?.ranges ?? [];
+    const current = matches[hit.occurrence];
+    if (current) {
+      const formula = match?.formulas?.get(current);
+      if (formula) return {element: formula, ranges: []};
+      const element = current.startContainer.parentElement?.closest<HTMLElement>('[data-reader-anchor],h1') ?? section;
+      return {element, ranges: [current, ...matches.filter(range => range !== current)]};
+    }
+  }
   const nativeLabel = pdfBook && hit.layer === 'original' && hit.kind === 'label' && hit.page !== undefined && !hit.anchor;
   const physicalPage = pdfBook && (hit.kind === 'page' || nativeLabel) ? hit.page : undefined;
   const tagQuote = hit.quote && /^\\tag\*?\s*\{\s*[\p{L}\p{N}.]+\s*\}$/u.test(hit.quote) ? hit.quote : undefined;
@@ -147,7 +225,10 @@ export function findReaderSearchMatch(
     const declaration = textMatch(pdf, hit.quote, true, undefined, false, false, true);
     if (declaration) return declaration;
   }
-  if (pdf && !nativeLabel) for (const term of tagQuote ? [tagQuote, ...terms] : terms) {
+  if (pdf && !nativeLabel && hit.occurrence !== undefined) {
+    const match = findPdfOccurrence(pdf, query, hit.occurrence);
+    if (match) return match;
+  } else if (pdf && !nativeLabel) for (const term of tagQuote ? [tagQuote, ...terms] : terms) {
     const match = textMatch(pdf, term, true, undefined, term !== query && !isSearchTex(query));
     if (match) return match;
   }
@@ -194,7 +275,7 @@ export function findReaderSearchMatch(
 }
 
 export function useReaderSearchHighlight(
-  root: RefObject<HTMLElement | null>, focus?: ReaderSearchFocus, content?: SectionContent, pdfBook = false,
+  root: RefObject<HTMLElement | null>, focus?: ReaderSearchFocus, content?: SectionContent, pdfBook = false, v8 = false,
 ) {
   const [fallback, setFallback] = useState(false);
   useLayoutEffect(() => {
@@ -206,6 +287,7 @@ export function useReaderSearchHighlight(
     const clear = () => {
       marked?.removeAttribute('data-reader-search-match');
       highlights?.delete(highlightName);
+      if (v8) highlights?.delete(currentHighlightName);
     };
     const paint = () => {
       clear();
@@ -216,7 +298,15 @@ export function useReaderSearchHighlight(
         (!match || match.element.hasAttribute('data-reader-search-excerpt'))));
       if (!match) return;
       const canPaint = !!(highlights && typeof Highlight === 'function' && match.ranges.length);
-      if (canPaint && highlights) highlights.set(highlightName, new Highlight(...match.ranges));
+      if (canPaint && highlights) {
+        const [current, ...others] = match.ranges;
+        highlights.set(highlightName, new Highlight(...(v8 ? others : match.ranges)));
+        if (v8) {
+          const highlight = new Highlight(current);
+          highlight.priority = 2;
+          highlights.set(currentHighlightName, highlight);
+        }
+      }
       marked = match.element;
       marked.dataset.readerSearchMatch = canPaint || match.inline ? 'text' : 'block';
       if (visited === marked) return;
@@ -226,8 +316,10 @@ export function useReaderSearchHighlight(
       }
       if (match.ranges.length) revealMarkRange(match.ranges[0]);
       else marked.scrollIntoView?.({block: 'center', inline: 'nearest'});
-      const focusable = marked.closest<HTMLElement>('[tabindex]');
-      focusable?.focus({preventScroll: true});
+      if (!v8 || !surface.querySelector('.reader-v8-find')) {
+        const focusable = marked.closest<HTMLElement>('[tabindex]');
+        focusable?.focus({preventScroll: true});
+      }
     };
     paint();
     // PDF.js attaches the selectable layer after the initial reader render.
@@ -237,6 +329,6 @@ export function useReaderSearchHighlight(
       observer.disconnect();
       clear();
     };
-  }, [root, focus, content, pdfBook]);
+  }, [root, focus, content, pdfBook, v8]);
   return fallback;
 }

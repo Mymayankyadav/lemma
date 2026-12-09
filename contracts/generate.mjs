@@ -33,7 +33,7 @@ function discriminator(properties, field) {
   return value.enum
 }
 
-function taggedVariants(schema) {
+function oneOfObjectVariants(schema) {
   const variants = schema.oneOf
   if (!Array.isArray(variants) || variants.length < 2 ||
       variants.some(variant => variant.type !== 'object' || !identifier.test(variant.title ?? ''))) {
@@ -53,8 +53,17 @@ function taggedVariants(schema) {
     }
     return true
   })
-  if (!key) fail('oneOf variants must have disjoint required string tags')
-  return variants
+  if (key) return { variants, tagged: true }
+
+  // Different required keys alone do not prove exclusivity. Every pair must
+  // require a key forbidden by the other variant's closed property list.
+  const requiresExcludedField = (variant, other) =>
+    (variant.required ?? []).some(field => !has(other.properties ?? {}, field))
+  const disjoint = variants.every((variant, index) =>
+    variant.additionalProperties === false && variants.slice(0, index).every(other =>
+      requiresExcludedField(variant, other) || requiresExcludedField(other, variant)))
+  if (!disjoint) fail('oneOf variants must have disjoint required string tags or disjoint closed object shapes')
+  return { variants, tagged: false }
 }
 
 function readManifest(directory) {
@@ -84,6 +93,7 @@ export function generateContracts(directory = contractDir) {
   const named = new Map()
   const refs = new Map()
   const variantsOf = new Map()
+  const excludedVariantFields = new Map()
 
   function register(schema, id) {
     if (!identifier.test(schema.title ?? '')) fail('Schema needs an UpperCamelCase title')
@@ -124,13 +134,19 @@ export function generateContracts(directory = contractDir) {
     }
     if (has(schema, 'oneOf')) {
       checkKeys(schema, 'oneOf')
-      const variants = taggedVariants(schema).map(item => register(item, id))
-      for (const name of variants) {
+      const { variants, tagged } = oneOfObjectVariants(schema)
+      const fields = tagged ? [] : [...new Set(variants.flatMap(variant => Object.keys(variant.properties ?? {})))]
+      const names = variants.map(variant => {
+        const name = register(variant, id)
         const existing = variantsOf.get(name)
         if (existing && existing !== schema.title) fail('Variant has multiple parents: ' + name)
         variantsOf.set(name, schema.title)
-      }
-      return { kind: 'union', variants }
+        // TypeScript otherwise allows a mixture of known fields from
+        // different members of an untagged union.
+        if (!tagged) excludedVariantFields.set(name, fields.filter(field => !has(variant.properties ?? {}, field)))
+        return name
+      })
+      return { kind: 'union', variants: names }
     }
     if (schema.type === 'object') {
       checkKeys(schema, 'type', 'properties', 'required', 'additionalProperties')
@@ -230,6 +246,7 @@ export function generateContracts(directory = contractDir) {
         for (const field of type.fields) {
           ts.push(`  readonly ${field.name}${field.required ? '' : '?'}: ${rendered(field.type, 'ts')}`)
         }
+        for (const field of excludedVariantFields.get(name) ?? []) ts.push(`  readonly ${field}?: never`)
         ts.push('}')
       }
       const dynamic = type.fields.filter(field => field.type.kind !== 'literal')

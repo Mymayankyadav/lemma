@@ -13,6 +13,7 @@ import {entrySearchFilters, type MoneyEntryParser} from '../../../src/features/m
 import {entryRange, groupLedgerDays, initialLedgerScope, ledgerEntries, readLedgerWindow} from '../../../src/features/money/entryLedgerModel';
 import {reviewUndoMs} from '../../../src/features/money/reviewQueueModel';
 import {V8Entries} from '../../../src/features/money/V8Entries';
+import {parseMoneyIntent} from '../../../src/features/search/moneyIntent';
 
 afterEach(() => {
   setMoneyApiForTests();
@@ -31,25 +32,21 @@ describe('OS-L54 local Entries search', () => {
     expect(entrySearchFilters('', snapshot, null)).toEqual({});
   });
 
-  it('applies the shared parser’s category, dates and amount constraint through the same local ledger filters', () => {
+  it('applies the merged parser’s category, dates and amount constraint through the same local ledger filters', () => {
     const snapshot = buildMoneyPersona();
     const scope = initialLedgerScope(snapshot, '');
     const november = {fromOn: '2026-11-01', toOn: '2026-11-28'};
     const lastWeek = {fromOn: '2026-11-16', toOn: '2026-11-22'};
-    const parser = vi.fn<MoneyEntryParser>(query => {
-      if (query === 'spent on food in November') return {kind: 'activity', flow: 'expense', period: november,
-        filter: {kind: 'category-or-payee', text: 'food'}};
-      if (query === 'spent last week') return {kind: 'activity', flow: 'expense', period: lastWeek};
-      if (query === 'spent on chai') return {kind: 'activity', flow: 'expense', period: november,
-        filter: {kind: 'category-or-payee', text: 'chai'}};
-      return null;
-    });
-    const food = ledgerEntries(snapshot.entries, scope, entrySearchFilters('food in November', snapshot, parser), snapshot.mode);
+    const parser = vi.fn<MoneyEntryParser>(parseMoneyIntent);
+    const foodFilters = entrySearchFilters('food in November', snapshot, parser);
+    expect(entrySearchFilters('food in November', snapshot)).toEqual(foodFilters);
+    const food = ledgerEntries(snapshot.entries, scope, foodFilters, snapshot.mode);
     expect(food.map(row => row.merchantText)).toEqual(['Groceries']);
     expect(food).toEqual(entriesPage(snapshot.entries, {...november, categoryId: moneyId(100)}).items);
 
     const threshold = entrySearchFilters('over 500 last week', snapshot, parser);
     expect(threshold).toEqual({...lastWeek, minMinor: 50_001});
+    expect(entrySearchFilters('over 500 last week', snapshot)).toEqual(threshold);
     const rows = ledgerEntries(snapshot.entries, scope, threshold, snapshot.mode);
     const candidates = entriesPage(snapshot.entries, lastWeek).items;
     expect(rows).toEqual(candidates.filter(row => Math.abs(row.amountMinor) > 50_000));
