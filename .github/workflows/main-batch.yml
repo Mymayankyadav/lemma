@@ -2,10 +2,15 @@ name: main batch
 # Starts the full suite (ci.yml) on main in batches instead of after every merge (Owner, 9 Dec 2026;
 # docs/current/ci-main-batching.md): after 3 merges since the last full run, an hour after that run started, at once
 # after a revert or an incident fix or while an S0 main incident is open, and never twice for the same head.
-# The schedule picks up the last merges of a quiet hour. Main-side only: no pull_request trigger, no bot token.
+# The last merges of a quiet hour are picked up by the next check: GitHub's schedule did not fire on 9 Dec 2026, so the
+# check also runs whenever a PR's `scope` or `PR gate` run finishes (Owner, 9 Dec 2026). It runs main's code only and
+# starts nothing when nothing new has merged. Main-side only: no pull_request trigger, no bot token.
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: ['scope', 'PR gate']
+    types: [completed]
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:

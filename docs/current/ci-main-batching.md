@@ -15,3 +15,8 @@
   PRs reverted together was already possible when runs queued). Merges in the meantime are tested by their own PR gate
   only, as before for merges that landed while a full run was in progress.
 - No test, threshold or budget changed.
+- Update (Owner, 9 Dec 2026): GitHub's 15-minute schedule never fired on 9 Dec (no scheduled run between 06:47 and
+  09:35 UTC), so one or two merges followed by a quiet spell stayed untested until the next merge. `main-batch.yml`
+  now also runs whenever a PR's `scope` or `PR gate` workflow finishes (`workflow_run`, which runs main's code on
+  main, never the PR's). The rule is unchanged: nothing runs while nothing new has merged; otherwise the full suite
+  starts at the third merge since the last full run or an hour after that run started, whichever comes first.
