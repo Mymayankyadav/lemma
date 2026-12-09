@@ -1,10 +1,10 @@
 import {BookOpen, ChevronRight, ClipboardList, FileText, NotebookPen, Pencil, Presentation, ScanText, Trash2} from 'lucide-react';
 import {useState, type ReactNode} from 'react';
 import type {Source, SourceKind} from '../../data/types';
-import type {useSourceTranscriptionStats} from '../../data/hooks';
+import {useSourcePage, type useSourceTranscriptionStats} from '../../data/hooks';
 import {Tex} from '../../ui/Tex';
 import {Banner, ListRow, Skeleton} from '../../ui/v8';
-import {sourceNeedsTranscription, sourcePreparation, sourceTranscriptionHref} from './sourcePreparation';
+import {demoStudyRecordId, sourceNeedsTranscription, sourcePreparation, sourceTranscriptionHref, withoutDemoTranscription} from './sourcePreparation';
 
 const types = {
   book: {label: 'Book', Icon: BookOpen},
@@ -32,7 +32,10 @@ export function V8SourceList({sources, path, stats, offline, live, storageLabel,
   const term = sources.length > 6 ? search.trim().toLocaleLowerCase() : '';
   const visible = sources.filter(source => !term || [source.title, source.short, source.filename, types[source.kind ?? 'other'].label]
     .some(value => value.toLocaleLowerCase().includes(term)));
-  const counts = new Map(stats.data?.map(stat => [stat.sourceId, stat]));
+  const hasDemoStudyRecord = !live && sources.some(source => source.id === demoStudyRecordId);
+  const studyRecord = useSourcePage(hasDemoStudyRecord ? demoStudyRecordId : '', 1);
+  const counts = new Map(stats.data?.map(stat => [stat.sourceId, withoutDemoTranscription(stat, studyRecord.data)]));
+  const preparationPending = stats.isPending || (hasDemoStudyRecord && studyRecord.isPending);
   const prepared = sources.reduce((total, source) => total + (counts.get(source.id)?.transcribed ?? 0), 0);
   const needsCheck = sources.reduce((total, source) => total + (counts.get(source.id)?.needsCheck ?? 0), 0);
 
@@ -70,9 +73,9 @@ export function V8SourceList({sources, path, stats, offline, live, storageLabel,
     </section>
     {!!sources.length && <section className="v8-source-group" aria-label="Preparation">
       <h3>Preparation</h3>
-      {stats.isPending && !offline && <Skeleton rows={2} label="Loading source preparation"/>}
+      {preparationPending && !offline && <Skeleton rows={2} label="Loading source preparation"/>}
       {stats.isError && !offline && <Banner kind="error" title="Could not load preparation" onRetry={() => void stats.refetch()}/>}
-      {stats.data && <dl className="v8-source-record source-card">
+      {stats.data && !preparationPending && <dl className="v8-source-record source-card">
         <div><dt>Prepared pages</dt><dd>{prepared}</dd></div>
         <div><dt>To check</dt><dd>{needsCheck}</dd></div>
         {storageLabel && <div><dt>PDF storage used</dt><dd>{storageLabel} of 1 GB</dd></div>}

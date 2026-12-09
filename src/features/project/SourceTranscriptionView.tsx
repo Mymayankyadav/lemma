@@ -11,13 +11,9 @@ import {Button} from '../../ui/v7/components';
 import {useOnline} from '../../ui/v7/savedCopy';
 import {Banner,Skeleton} from '../../ui/v8';
 import {V8SourceReader} from './V8SourceReader';
-import {sourceNeedsTranscription,sourceTranscriptionHref} from './sourcePreparation';
+import {demoStudyRecordId,isDemoTranscriptionPlaceholder,sourceNeedsTranscription,sourceTranscriptionHref,withoutDemoTranscription} from './sourcePreparation';
 import './sources-surfaces.css';
 import {sourceMarkdown,sourceTex} from './transcriptionExport';
-
-function demoBoilerplate(source: Source, page: number, body: string) {
- return source.id==='source-rudin' && body===`Demo source page ${page}. This fixture illustrates a mathematical study record; it is not a transcription of the named book.`;
-}
 
 export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCoverage=true,v7=false,onDirtyChange,v8}:{
  source:Source;stat:SourceTranscriptionStat|undefined;initiallyOpen?:boolean;showCoverage?:boolean;v7?:boolean;
@@ -34,9 +30,11 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const count=Math.max(1,source.pageCount??1);
  const current=useSourcePage(open?source.id:'',page);
  const pdf=useSourcePdfUrl(open?source.id:'');
+ const hasDemoStudyRecord=demo&&source.id===demoStudyRecordId;
+ const studyRecord=useSourcePage(hasDemoStudyRecord?source.id:'',1);
  const transcribed=current.data?.transcribedBy;
  const storedBody=current.data?.body??'';
- const body=demo&&demoBoilerplate(source,page,storedBody)?'':storedBody;
+ const body=demo&&isDemoTranscriptionPlaceholder(source.id,page,storedBody)?'':storedBody;
  useEffect(()=>{setEditing(false);setDraft(current.data?.body??'')},[current.data?.body,page]);
  useEffect(()=>{onDirtyChange?.(editing&&draft!==(current.data?.body??''));},[current.data?.body,draft,editing,onDirtyChange]);
  const go=(next:number)=>{setPage(Math.min(count,Math.max(1,next)));setEditing(false)};
@@ -54,7 +52,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
   setExporting(true);
   try{
    const allPages=await getApi().getTranscribedPagesForExport(source.id);
-   const pages=demo?allPages.filter(item=>!demoBoilerplate(source,item.page,item.body)):allPages;
+   const pages=demo?allPages.filter(item=>!isDemoTranscriptionPlaceholder(source.id,item.page,item.body)):allPages;
    if(!pages.length){notify('No transcribed pages to export',{tone:'danger'});return}
    const content=format==='tex'?sourceTex(source.title,pages):sourceMarkdown(source.title,pages);
    const filename=(source.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'transcription')+'.'+format;
@@ -101,9 +99,11 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  </div>;
  if(v8){
   const checked=!!(body&&transcribed&&current.data?.confidence==='high');
+  const prepared=withoutDemoTranscription(stat,studyRecord.data)?.transcribed??0;
+  const preparationPending=hasDemoStudyRecord&&studyRecord.isPending;
   return <V8SourceReader source={source} page={page} count={count} pdfUrl={pdf.data} navigatingDisabled={editing||edit.isPending}
    onPage={go} onManage={editing?undefined:v8.onManage} record={<>
-    <div><dt>Prepared</dt><dd>{label} of {count} {count===1?'page':'pages'}</dd></div>
+    <div><dt>Prepared</dt><dd>{preparationPending?'Loading':`${prepared} of ${count} ${count===1?'page':'pages'}`}</dd></div>
     <div><dt>Page status</dt><dd>{current.isPending?'Loading':current.isError?'Unavailable':canCheck?'Needs checking':checked?'Checked':body?'Text available':'Awaiting transcription'}</dd></div>
    </>}>
    {offline&&<Banner kind="offline" detail="You can read pages already saved on this device."/>}
@@ -112,7 +112,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
    {editActions}
    {!demo&&!offline&&!body&&!current.isPending&&!current.isError&&(!!pdf.data||sourceNeedsTranscription(source,stat))&&<a className="v8-control v8-action-button v8-primary"
     href={sourceTranscriptionHref(source,v8.path)} target="_blank" rel="noopener noreferrer"><ScanText size={17} aria-hidden="true"/>Transcribe with Claude</a>}
-   {body&&label>0&&!editing&&<div className="v8-source-downloads">
+   {!preparationPending&&prepared>0&&!editing&&<div className="v8-source-downloads">
     <Control type="button" disabled={exporting||offline} onClick={()=>void exportPages('md')}
      className="flex items-center gap-1 px-2 source-text-secondary"><Download size={15} aria-hidden="true"/>Download as .md</Control>
     <Control type="button" disabled={exporting||offline} onClick={()=>void exportPages('tex')}

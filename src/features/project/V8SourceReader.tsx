@@ -52,7 +52,7 @@ export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled,
       <div className="v8-source-page-layout" data-scan={scan && !!pdfUrl || undefined}>
         {scan && pdfUrl && <section className="v8-source-scan source-card" aria-label="Original scan">
           <Suspense fallback={<Skeleton rows={2} label="Loading scan"/>}>
-            <PdfOriginal loadUrl={loadPdf} page={page} label={`Original scan, page ${page}`}/>
+            <PdfOriginal loadUrl={loadPdf} page={page} exactPage label={`Original scan, page ${page}`}/>
           </Suspense>
         </section>}
         <div className="v8-source-transcript source-card">{children}</div>

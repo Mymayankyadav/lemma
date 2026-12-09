@@ -9,6 +9,8 @@ import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {formatDateTime} from '../../lib/format';
 import {Button} from '../../ui/v7/components';
+import {useOnline} from '../../ui/v7/savedCopy';
+import {Banner, Skeleton} from '../../ui/v8';
 import {CollectionList} from './web/Page';
 import './web/life.css';
 
@@ -32,10 +34,12 @@ export function MorePage() {
 function BrowserSummary() {
   const [phoneHelp, setPhoneHelp] = useState(false);
   const demo = getMode() === 'demo';
+  const v8 = isFlagOn('v8Look');
+  const online = useOnline();
   const sessions = useQuery({
-    queryKey: ['life-browser-summary', demo],
+    queryKey: ['life-browser-summary', demo, v8],
     queryFn: async () => {
-      if (demo) return [{id: 'example', mode: 'lookup', started_at: new Date().toISOString()}];
+      if (demo) return v8 ? [] : [{id: 'example', mode: 'lookup', started_at: new Date().toISOString()}];
       const {data, error} = await liveClient().from('life_browser_sessions').select('id,mode,started_at')
         .order('started_at', {ascending: false}).limit(5);
       if (error) throw new Error('Recent browser activity could not be loaded.');
@@ -45,7 +49,8 @@ function BrowserSummary() {
   return <div className="life-data-panel">
     <CollectionList/>
     <h2>Recent AI activity</h2>
-    {sessions.isPending && <p role="status">Loading browser activity…</p>}
+    {v8 && !online && <Banner kind="offline" detail="Reconnect to refresh browser activity."/>}
+    {sessions.isPending && (v8 ? online && <Skeleton rows={2} label="Loading browser activity"/> : <p role="status">Loading browser activity…</p>)}
     {sessions.isError && <p role="alert">{sessions.error.message}</p>}
     {sessions.data?.length === 0 && <p>No recent browser activity.</p>}
     {sessions.data && <ul>{sessions.data.map(session => <li key={session.id}>{session.mode} · {formatDateTime(session.started_at)}</li>)}</ul>}

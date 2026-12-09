@@ -1,4 +1,5 @@
 import {expect, test, type Page} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
 import {demoMoneyStorage, moneyScreenFixture} from '../fixtures/os-f6-money';
 import {MONEY_PERSONA_AS_OF, moneyId} from '../../src/data/money/persona';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
@@ -191,6 +192,8 @@ test('the source manager searches long lists, opens rows by swipe and offers pen
   const reader = page.getByRole('dialog', {name: 'Source reader', exact: true});
   await expect(reader.getByRole('link', {name: 'Transcribe with Claude'})).toHaveAttribute('href', /^https:\/\/claude\.ai\/new\?q=.*week-7.*real-analysis/);
   await reader.getByRole('button', {name: 'Close', exact: true}).click();
+  await expect(search).toHaveValue('lecture');
+  await search.clear();
   const book = manager.getByRole('button', {name: new RegExp(`^${bookTitle}`)});
   await expect(book).toBeVisible();
   const box = (await book.boundingBox())!;
@@ -199,6 +202,41 @@ test('the source manager searches long lists, opens rows by swipe and offers pen
   await page.mouse.move(box.x + 140, box.y + box.height / 2, {steps: 5});
   await page.mouse.up();
   await expect(reader.getByRole('heading', {name: bookTitle})).toBeVisible();
+});
+
+test('opening a source reader keeps files waiting in the manager upload queue', async ({page}) => {
+  await page.goto(route(sourcePath));
+  await page.getByRole('button', {name: 'Manage sources', exact: true}).click();
+  const manager = page.getByRole('dialog', {name: 'Manage sources', exact: true});
+  await expect(manager.getByRole('button', {name: 'Add source', exact: true})).toBeVisible();
+  // Hold the first hash so the second file cannot leave the queue during the round trip.
+  const unblock = await page.evaluateHandle(() => {
+    const original = crypto.subtle.digest.bind(crypto.subtle);
+    let release!: () => void;
+    const paused = new Promise<void>(resolve => {release = resolve;});
+    crypto.subtle.digest = async (algorithm, data) => {await paused; return original(algorithm, data);};
+    return () => {crypto.subtle.digest = original; release();};
+  });
+  try {
+    await manager.locator('input[type="file"]').setInputFiles([
+      {name: 'compactness-notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Compactness\n\nFinite subcovers')},
+      {name: 'continuity-notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Continuity\n\nUniform bounds')},
+    ]);
+    const queue = manager.getByRole('list', {name: 'Source upload queue'});
+    const first = queue.getByRole('listitem').filter({hasText: 'compactness-notes.md'});
+    const second = queue.getByRole('listitem').filter({hasText: 'continuity-notes.md'});
+    await expect(first.getByLabel('Upload status: reading')).toBeVisible();
+    await expect(second.getByLabel('Upload status: queued')).toBeVisible();
+    await manager.getByRole('button', {name: new RegExp(`^${bookTitle}`)}).click();
+    const reader = page.getByRole('dialog', {name: 'Source reader', exact: true});
+    await expect(reader).toBeVisible();
+    await reader.getByRole('button', {name: 'Close', exact: true}).click();
+    await expect(first.getByLabel('Upload status: reading')).toBeVisible();
+    await expect(second.getByLabel('Upload status: queued')).toBeVisible();
+  } finally {
+    await unblock.evaluate(release => release());
+    await unblock.dispose();
+  }
 });
 
 test('the source reader keeps page navigation in view and shows the original scan on request', async ({page}) => {
@@ -219,10 +257,19 @@ test('the source reader keeps page navigation in view and shows the original sca
   await expect(reader.getByRole('img', {name: 'Original scan, page 1'})).toBeVisible();
   await reader.getByRole('button', {name: 'Hide scan'}).click();
   await expect(reader.getByRole('region', {name: 'Original scan', exact: true})).toHaveCount(0);
-  await bar.getByRole('button', {name: 'Page 1 of 342, jump to page'}).click();
+  await bar.getByRole('button', {name: 'Next PDF page'}).click();
+  await expect(reader.getByText('This page has not been transcribed yet.')).toBeVisible();
+  const downloaded = page.waitForEvent('download');
+  await reader.getByRole('button', {name: 'Download as .md', exact: true}).click();
+  const file = await (await downloaded).path();
+  expect(await readFile(file!, 'utf8')).toContain('Compactness and separation');
+  await reader.getByRole('button', {name: 'Show scan'}).click();
+  await bar.getByRole('button', {name: 'Page 2 of 342, jump to page'}).click();
   await bar.getByRole('spinbutton', {name: 'Page', exact: true}).fill('12');
   await bar.getByRole('button', {name: 'Go', exact: true}).click();
   await expect(reader.getByRole('heading', {name: 'Uniform continuity'})).toBeVisible();
+  await expect(reader.getByText('The original scan is unavailable for this page.')).toBeVisible();
+  await expect(reader.getByRole('img', {name: 'Original scan, page 12'})).toHaveCount(0);
   await expect(bar.getByRole('button', {name: 'Page 12 of 342, jump to page'})).toBeFocused();
 });
 

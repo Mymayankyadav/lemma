@@ -114,6 +114,8 @@ const scenes: Scene[] = [
       await page.getByRole('button', {name: /Principles of Mathematical Analysis|^rudin/}).first().click();
       await expect(page.getByRole('dialog', {name: 'Source reader'}).getByRole('heading', {name: bookTitle})).toBeVisible();
       await expect(page.getByText('This page has not been transcribed yet.')).toBeVisible();
+      await expect(page.getByRole('dialog', {name: 'Source reader'}).getByText('0 of 342 pages')).toBeVisible();
+      await expect(page.getByRole('button', {name: 'Download as .md'})).toHaveCount(0);
     }},
   {name: 'path-source-edit', path: '/p/real-analysis?tab=sources', ready: 'dialog [aria-label="Rendered maths"]',
     prepare: async page => {
@@ -153,7 +155,11 @@ const scenes: Scene[] = [
   {route: '/life/activity', name: 'life-activity', path: '/life/activity', final: '/life', reference: 'life-activity'},
   {route: '/life/mail', name: 'life-mail', path: '/life/mail', reference: 'life-mail'},
   {route: '/life/money', name: 'life-money', path: '/life/money', reference: 'life-money'},
-  {route: '/life/browser', name: 'life-browser', path: '/life/browser', final: '/browser', ready: 'main.browser-hub', reference: 'life-browser'},
+  {route: '/life/browser', name: 'life-browser-legacy', path: '/life/browser', ready: 'main .life-data-panel', prepare: async page => {
+    await expect(page.getByRole('heading', {name: 'Recent AI activity', exact: true})).toBeVisible();
+    await expect(page.getByText('No recent browser activity.', {exact: true})).toBeVisible();
+  }},
+  {name: 'life-browser', path: '/life/browser?section=collections', final: '/browser?section=collections', ready: 'main.browser-hub', reference: 'life-browser'},
   {route: '/life/weekly', name: 'life-weekly', path: '/life/weekly', ready: '.life-v8-page', reference: 'life-weekly'},
   {route: '/life/web', name: 'life-web', path: '/life/web', reference: 'life-web'},
   {route: '/life/memory', name: 'life-memory', path: '/life/memory', reference: 'life-memory'},

@@ -21,7 +21,6 @@ export default function SourcesV7({projectId,pathSlug,sources,focusSourceId}: {p
   const [params,setParams]=useSearchParams();
   const [selected,setSelected]=useState<string|null>(null);
   const [manageSource,setManageSource]=useState<string|null>();
-  const [readerFromManager,setReaderFromManager]=useState(false);
   const [readerDirty,setReaderDirty]=useState(false);
   const [search,setSearch]=useState('');
   const searchable=v8&&sources.length>6;
@@ -30,25 +29,19 @@ export default function SourcesV7({projectId,pathSlug,sources,focusSourceId}: {p
   const source=sources.find(item=>item.id===(focusSourceId??selected));
   const followsUrl=!!source&&source.id===focusSourceId;
   const historyEntry=followsUrl&&typeof window!=='undefined'&&window.history.state?.idx>0;
-  function clearReader(){
-    setSelected(null);setReaderDirty(false);setReaderFromManager(false);
+  function closeReader(){
+    setSelected(null);setReaderDirty(false);
     if(followsUrl){
       const next=new URLSearchParams(params);
       next.delete('source');
       setParams(next,{replace:true});
     }
   }
-  function closeReader(){
-    if(readerFromManager&&source)handoffLayer(()=>{setManageSource(source.id);clearReader();});
-    else clearReader();
-  }
-  function openManagedSource(item:Source){
-    handoffLayer(()=>{setManageSource(undefined);setReaderFromManager(true);setSelected(item.id);});
-  }
   function manageCurrentSource(){
     if(!source)return;
+    if(v8&&manageSource!==undefined){closeReader();return;}
     if(readerDirty){setManageSource(source.id);return;}
-    handoffLayer(()=>{setManageSource(source.id);clearReader();});
+    handoffLayer(()=>{setManageSource(source.id);closeReader();});
   }
   return <>
     {!sources.length?<EmptyMoment title="No sources yet" action={{label:'Add source',onClick:()=>setManageSource(null)}}/>:
@@ -74,6 +67,10 @@ export default function SourcesV7({projectId,pathSlug,sources,focusSourceId}: {p
         })}</ul>:<EmptyMoment title="No matching sources" action={{label:'Clear search',onClick:()=>setSearch('')}}/>}
         <Button small onClick={()=>setManageSource(null)}>Manage sources</Button>
       </section>}
+    {manageSource!==undefined&&<LazyOverlay title="Manage sources" onClose={()=>setManageSource(undefined)}
+      full={v8} className={v8?'v8-source-manager-sheet':undefined} source={sourcesManager}
+      bodyProps={{projectId,pathSlug,sources,focusSourceId:manageSource,onRemoved:()=>setManageSource(undefined),
+        onOpenSource:item=>setSelected(item.id)}}/>}
     {source&&<Sheet key={source.id} open title={v8?'Source reader':source.title} focusTitle historyEntry={historyEntry}
         full={v8} className={v8?'v8-source-reader-sheet':undefined} dirty={readerDirty} onClose={closeReader}>
         {!v8&&<p className="v7-meta">{source.short}{source.pageCount!=null?' · '+source.pageCount+' pages':''}</p>}
@@ -81,8 +78,5 @@ export default function SourcesV7({projectId,pathSlug,sources,focusSourceId}: {p
           v8={v8?{path:pathSlug,onManage:manageCurrentSource}:undefined}/>
         {!v8&&<Button small onClick={manageCurrentSource}>Manage this source</Button>}
     </Sheet>}
-    {manageSource!==undefined&&<LazyOverlay title="Manage sources" onClose={()=>setManageSource(undefined)}
-      full={v8} className={v8?'v8-source-manager-sheet':undefined} source={sourcesManager}
-      bodyProps={{projectId,pathSlug,sources,focusSourceId:manageSource,onRemoved:()=>setManageSource(undefined),onOpenSource:openManagedSource}}/>}
   </>;
 }

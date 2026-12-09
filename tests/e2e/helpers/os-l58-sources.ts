@@ -14,16 +14,18 @@ export async function preparePathSources(page: Page, longList = false) {
   payload['rpc/money_home_summary'] = payload['rpc/home_summary'];
   const rows = [
     {title: bookTitle, short: 'analysis', kind: 'book', page_count: 342, has_text: true},
-    {title: pendingTitle, short: 'week-7', kind: 'notes', page_count: 13, has_text: false},
+    {title: pendingTitle, short: 'week-7', kind: 'notes', page_count: 13, has_text: true},
     {title: 'Lecture 8: continuity', short: 'continuity', kind: 'slides', page_count: 21, has_text: false},
     {title: 'Compactness problem sheet', short: 'compactness', kind: 'problems', page_count: 6, has_text: true},
     ...(longList ? ['Metric spaces', 'Uniform convergence', 'Series of functions'].map((title, index) =>
       ({title, short: `study-${index}`, kind: 'notes', page_count: 2, has_text: true})) : []),
   ].map((row, index) => ({...row, id: `88888888-8888-4888-8888-${String(index + 1).padStart(12, '0')}`,
-    user_id: owner, project_id: projectId, filename: `${row.short}.pdf`, status: 'ready', outline: [],
-    storage_path: `${owner}/${row.short}.pdf`, created_at: '2026-11-30T12:00:00Z', position: index}));
+    user_id: owner, project_id: projectId, filename: `${row.short}.pdf`, status: row.title === pendingTitle ? 'extracting' : 'ready', outline: [],
+    storage_path: `${owner}/${row.short}.pdf`, bytes: row.title === pendingTitle ? 200_000 : null,
+    created_at: '2026-11-30T12:00:00Z', position: index}));
   payload.sources = rows;
-  payload['rpc/source_transcription_stats'] = [{source_id: rows[0].id, transcribed: 1, needs_check: 1}];
+  payload['rpc/source_transcription_stats'] = [{source_id: rows[0].id, transcribed: 1, needs_check: 1},
+    {source_id: rows[1].id, transcribed: 1, needs_check: 0}];
   const body = [
     '## Compactness and separation',
     'Let $K$ be a compact subset of a Hausdorff space. Fix a point $x$ outside $K$.',
