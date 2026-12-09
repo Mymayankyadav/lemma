@@ -363,6 +363,7 @@ test('a long income list searches its saved commitments without filtering the fo
   const search = page.getByRole('searchbox', {name: 'Search commitments', exact: true});
   const rows = page.locator('.money-commitment-item').filter({hasText: /Teaching income/});
   const totals = page.getByRole('region', {name: 'Next seven days', exact: true}).locator('dd');
+  await expect(search).toBeVisible({timeout: 15_000});
   await expect(rows).toHaveCount(32);
   const amounts = await totals.allTextContents();
   expect(amounts).toHaveLength(2);
