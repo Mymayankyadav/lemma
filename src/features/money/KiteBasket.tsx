@@ -1,4 +1,4 @@
-import { ExternalLink, Shield } from 'lucide-react';
+import { ExternalLink, Shield, TrendingDown, TrendingUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { buildKiteBasket, type AcceptedBrokerLeg } from '../../../supabase/functions/_shared/money/execution';
 import { getMoneyApi } from '../../data/money';
@@ -6,12 +6,17 @@ import type { MoneyReceipt, MoneySnapshot, ProofCard } from '../../data/money/co
 import type { InvestmentLeg } from '../../data/money/investment-report';
 import { moneySessionKey } from '../../data/money/session';
 import { makeMoneyCommand } from '../../data/money/value';
+import { isFlagOn } from '../../flags';
 import { unlockMoney } from '../../platform/money';
 import { Button } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, ShowAmounts, useMoneyPrivacy } from './components';
+import { ListRow } from '../../ui/v8';
+import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { DecisionProof } from './Decisions';
+import { DecisionVerdictBanner } from './DecisionVerdictBanner';
+import { basketVerdict } from './decisionVerdict';
+import { MoneyTaskAction } from './forms';
 import { handoffId, handoffUnlockMs, RecordedHandoff, UnknownHandoff, useHandoffSession, useHandoffStatus } from './handoffStatus';
 
 function safeOrders(output: MoneyReceipt['result'], approved: Extract<InvestmentLeg, { symbol: string }>[]): AcceptedBrokerLeg[] | null {
@@ -35,6 +40,7 @@ export function KiteBasket(props: { snapshot: MoneySnapshot; id: string }) {
 function BoundKiteBasket({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot; id: string; sessionKey: string | null }) {
   const action = useMoneyAction(), online = useOnline();
   const { hidden } = useMoneyPrivacy();
+  const v8 = isFlagOn('v8Look');
   const [checkedProof, setProof] = useState<ProofCard | null>(null), [busy, setBusy] = useState(false);
   const [approved, setApproved] = useState(false);
   const [basket, setBasket] = useState<(ReturnType<typeof buildKiteBasket> & { expiresAt: number; id: string }) | null>(null);
@@ -129,12 +135,14 @@ function BoundKiteBasket({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot
   if (lookup && !basket && !submittedId && !busy && (read.isError || checking || (!online && !status)))
     return <UnknownHandoff online={online} retry={() => void checkStatus()}/>;
   if (lookup && read.isPending) return <MoneyLoading/>;
-  if (!eligible) return <MoneyEmpty title="A current accepted order plan is required" action={<MoneyLink to="/money/invest/plans">See investment plans</MoneyLink>}>Review the symbols, quantities and limit prices in a new plan before opening Kite.</MoneyEmpty>;
-  return <div className="money-stack"><ShowAmounts/>
-    <div className="v7-card money-list"><MoneyRow leading={<Shield/>} title={`${legs.length} ${legs.length === 1 ? 'limit order' : 'limit orders'}`}
-      meta="Provider review uses exactly the accepted order details" trailing={<Amount minor={legs.reduce((sum, leg) => sum + leg.priceMinor * leg.quantity, 0)}/>}/></div>
-    {proof && <div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot}/></div>}
-    {basket || submittedId ? <div className="v7-card money-stack">
+  if (!eligible) return v8 ? <div className="money-stack">
+    <DecisionVerdictBanner value={basketVerdict(false)} priceSlot="kite-basket"/>
+    <MoneyLink to="/money/invest/plans">See investment plans</MoneyLink>
+  </div> : <MoneyEmpty title="A current accepted order plan is required" action={<MoneyLink to="/money/invest/plans">See investment plans</MoneyLink>}>Review the symbols, quantities and limit prices in a new plan before opening Kite.</MoneyEmpty>;
+  const currentProof = proof && proof.watermark === snapshot.watermark && Date.parse(proof.expiresAt) > Date.now() ? proof : null;
+  const grossMinor = legs.reduce((sum, leg) => sum + leg.priceMinor * leg.quantity, 0);
+  const cashRequired = currentProof?.options.find(option => option.key === 'buy')?.amountMinor;
+  const nextStep = basket || submittedId ? <div className="v7-card money-stack">
       <p>Review and confirm each order on Kite’s own screen.</p>
       {!hidden && basket && sessionKey === moneySessionKey() && <form method="post" action={basket.target} target="_blank" rel="noopener noreferrer" onSubmit={event => {
         if (submitted.current || !current() || !online) { event.preventDefault(); return; }
@@ -154,8 +162,24 @@ function BoundKiteBasket({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot
         <MoneyLink to={`/money/executions/${submittedId}`}>See handoff status</MoneyLink></>}
     </div> : prepared ? <Button variant="primary" loading={busy || action.busy} disabled={hidden || !online || !eligibleProof || !ready} onClick={() => void handoff()}>Confirm on this device</Button>
       : proof && eligibleProof ? <Button variant="primary" loading={busy || action.busy} disabled={hidden || !online || !ready || Boolean(status)} onClick={() => void prepare()}>Prepare the approved basket</Button>
-      : <Button variant="primary" loading={busy || action.busy} disabled={hidden || !online || !ready || Boolean(status)} onClick={() => void checkPlan()}>{proof ? 'Check again' : 'Check affordability and orders'}</Button>}
+      : <Button variant="primary" loading={busy || action.busy} disabled={hidden || !online || !ready || Boolean(status)} onClick={() => void checkPlan()}>{proof ? 'Check again' : 'Check affordability and orders'}</Button>;
+  return <div className="money-stack"><ShowAmounts/>
+    {v8 ? <>
+      <DecisionVerdictBanner value={basketVerdict(eligible, currentProof)} priceSlot="kite-basket"/>
+      <section className="v7-card money-list" aria-label="Basket items">
+        {legs.map((leg, index) => <ListRow key={`${leg.exchange}:${leg.symbol}:${index}`} leading={leg.side === 'BUY' ? <TrendingUp/> : <TrendingDown/>}
+          title={<PrivateText>{hidden ? 'Holding' : leg.symbol}</PrivateText>}
+          subtitle={<>{leg.side === 'BUY' ? 'Buy' : 'Sell'} · {leg.exchange}{!hidden && ` · ${leg.quantity} ${leg.quantity === 1 ? 'unit' : 'units'}`} · Limit <Amount minor={leg.priceMinor}/></>}
+          value={<Amount minor={leg.quantity * leg.priceMinor}/>}/>)}
+        <p className="money-verdict-basket-total"><span>{cashRequired == null ? 'Gross order value' : 'Cash required'} · {legs.length} {legs.length === 1 ? 'order' : 'orders'}</span>
+          <Amount minor={cashRequired ?? grossMinor}/></p>
+      </section>
+    </> : <div className="v7-card money-list"><MoneyRow leading={<Shield/>} title={`${legs.length} ${legs.length === 1 ? 'limit order' : 'limit orders'}`}
+      meta="Provider review uses exactly the accepted order details" trailing={<Amount minor={grossMinor}/>}/></div>}
+    {proof && <div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot} showVerdict={!v8}/></div>}
+    {!v8 && nextStep}
     {(error || action.error) && <MoneyError>{error || action.error}</MoneyError>}
+    {v8 && <MoneyTaskAction>{nextStep}</MoneyTaskAction>}
     <MoneyLink to={`/money/invest/plans/${id}`}>Back to investment plan</MoneyLink>
   </div>;
 }

@@ -1,11 +1,13 @@
 name: CI
-# The FULL suite. Runs on every push to main (and on the throwaway branch selftest/main used to test the revert path),
-# not on PRs: PRs run the fast gate (pr-gate.yml) instead. If this run is red the `revert` job reverts the
-# merge(s) since the last green run and opens/updates the S0 incident. Timing-based checks run in
-# perf-report.yml (non-blocking); LEMMA_PERF=off makes the runners skip them here.
+# The FULL suite. On main it runs in batches (Owner, 9 Dec 2026; docs/current/ci-main-batching.md): main-batch.yml
+# dispatches it after 3 merges, an hour after the last full run, or at once after a revert or incident fix. It still runs
+# on every push to the throwaway branch selftest/main used to test the revert path, and never on PRs: PRs run the fast
+# gate (pr-gate.yml) instead. If this run is red the `revert` job reverts the merge(s) since the last green run and
+# opens/updates the S0 incident. Timing-based checks run in perf-report.yml (non-blocking); LEMMA_PERF=off makes the
+# runners skip them here.
 on:
   push:
-    branches: [main, 'selftest/main']
+    branches: ['selftest/main']
   workflow_dispatch:
     inputs:
       recheck:
@@ -127,7 +129,8 @@ jobs:
           retention-days: 14
   mcp-sql:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 20, not 10: passing runs take 8 to 10 minutes (docs/current/ci-sql-timeout.md).
+    timeout-minutes: 20
     # Isolated PostgreSQL is required to verify two real connections racing
     # against the NOTIF-1a advisory-lock cap; never use live Supabase.
     services:

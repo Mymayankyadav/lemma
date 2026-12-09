@@ -15,7 +15,7 @@ Read CURRENT.md and the notes in docs/current/ before you change code.
 - Legacy NEXT.md items that are not on the board keep the v3 signals (`Ready · Agent: <name>`, `Approve · Agent: <name>`, each with the `Head:` footer) until Control retires them.
 - Pushes without the `ready` label run only `scope`. Add `ready` when Done is met; then `fast-gate` runs.
 - Limits: 3 open PRs per agent, at most 20 open PRs in total.
-- Run affected tests locally. Full E2E runs on `main` after merge (see Review and merge).
+- Run affected tests locally. Full E2E runs on `main` after merge, in batches (see Review and merge).
 - Stay inside the task's Scope (read by `scope` from the spec). Anything else goes in a note for Control, not in the PR.
 - Never edit AGENTS.md, .github/**, ci/**, scripts/ci/**, test thresholds or budgets (the paths in ci/protected.json), and never delete, skip or loosen a test. Only `rules:` PRs by `Mymayankyadav` may. When `scope` or `fast-gate` fails, CI writes the exact failing rule and how to comply into one comment on the PR; use that comment.
 - CI opens its own PRs as `Agent: ci` (`revert #<pr>` and `ci: perf calibration`). Do not edit or close them.
@@ -44,10 +44,11 @@ CI merges. Agents never merge, never update a branch from main for the sake of m
 - Ready: after meeting Done, add the `ready` label and comment `Ready · Head: <full 40-character lowercase sha>` with `Agent: <name>` on the next line, right after your last push. A continuation builder posts it under its own name. Any push voids Ready and verdicts.
 - Verdicts come only from reviewers started by an order in `lemma-control`. First line `Approve`, `Fixed, re-review`, `Rework` or `Spec question`; second line `Order: <id> · Head: <sha> · Agent: <name>`. Rubric: `lemma-control/REVIEW.md`.
 - CI merges when Ready, the required approvals (2 for 🔒 tasks, else 1) and green `scope` and `fast-gate` name the same head, each approval comes from a distinct `order-reviewer` order in `lemma-control` and is signed `codex-<that order>` (or `claude-<that order>`), the approver authored no commit in the PR, the PR has the `ready` label and no `hold` label, and no S0 is open.
+- Core e2e claims (Owner, 9 Dec 2026): the PR gate runs one audit shard of the affected Playwright specs, not all of them. A reviewer writes `E2E: <passed>/<total> passed` in the verdict for the Playwright cases they ran on that exact head. CI merges an audited head only when an approval carries a passing claim and none carries a failing one; otherwise it adds `full-e2e` and runs every shard first. Never claim a run you did not make on that head.
 - Additional scrutiny applies to `supabase/**` (automatic production deployment), default-on flags and captures in `ci/review-required.json`. For v6 captures compare each changed PNG with the same-named mockup in `docs/v6/screens/`; for v7 apply the Owner-approved reference and gallery rules.
 - Request changes only for a blocking finding in REVIEW.md; never for a merge conflict or style.
 - `rules:` PRs are merged by the Owner or Control only. Revert and calibration PRs keep their own CI path.
-- The full suite runs on main after merging. If it fails, CI reverts the culprit PR automatically and the foreman reopens its task. Do not fix forward, except when a merged PR changed `supabase/migrations/**`: that is already deployed, so CI does not revert and the S0 incident is fixed forward with a new migration.
+- The full suite runs on main after merging, in batches: after 3 merges or an hour after the last full run, and at once after a revert or incident fix (Owner, 9 Dec 2026). If it fails, CI reverts the merges since the last green run automatically (every PR of a red batch, in one revert PR) and the foreman reopens their tasks. Do not fix forward, except when a merged PR changed `supabase/migrations/**`: that is already deployed, so CI does not revert and the S0 incident is fixed forward with a new migration.
 
 ## Communication
 - PR comments only for Ready, verdicts and a hand-off note. No status comments; no run-log comments.

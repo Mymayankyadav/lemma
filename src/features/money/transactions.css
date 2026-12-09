@@ -59,7 +59,8 @@
     border-color: var(--v7-role-border-default);
   }
   .money-task-form .v7-field, .money-date-trigger > .v7-field { scroll-margin-block: 5rem; }
-  .money-task-form .money-amount-input {
+  .money-task-form .money-amount-input,
+  .money-log-sheet .money-amount-input {
     width: 100%;
     min-height: 4rem;
     padding-inline-start: 1.55em;

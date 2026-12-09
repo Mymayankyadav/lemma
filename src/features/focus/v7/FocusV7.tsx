@@ -1,14 +1,16 @@
+import {PopOutSurface} from '../../popout/PopOutSurface';
+import {useFloatingPoll,useFloatingView} from '../../popout/floatingWindow';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {deviceToken} from '../../../data/study/live';
 import {focusedMilliseconds} from '../../../lib/studyTime';
-import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore,type ComponentPropsWithoutRef} from 'react';
 import {haptic} from '../../../ui/v7/haptics';
 import {playPhaseChime} from '../../../ui/v7/chime';
 import {useMotionReduced} from '../../../ui/v7/effects';
 import {hasOpenLayer,subscribeLayers} from '../../../ui/v7/layers';
 import {Link,useNavigate,useSearchParams} from 'react-router';
 import {Check,ChevronDown,CircleAlert,Clock3,Coffee,MoreHorizontal,Pause,Play,SkipForward,Smartphone,Waves} from 'lucide-react';
-import {ActionSheet} from '../../../ui/v7/ActionSheet';
+import {ActionSheet,type ActionItem} from '../../../ui/v7/ActionSheet';
 import {useHome,useSettings} from '../../../data/hooks';
 import {getStudyApi} from '../../../data/study';
 import {getThoughtApi} from '../../../data/parked-thoughts';
@@ -23,7 +25,7 @@ import {ImmersiveHeader} from '../../../app/v7/PageHeaders';
 import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {DriftCard} from './DriftCard';
 import {timedPhase} from '../../../data/study/phase';
-import {announceFocusChange,focusClock,focusEyebrow,focusWord,useActiveFocus,useNow} from '../../../app/v7/focus';
+import {announceFocusChange,focusClock,focusEyebrow,focusWord,useActiveFocus} from '../../../app/v7/focus';
 import {kitSubject} from '../../atlas/v7/model';
 import {clockTime} from '../../home/v7/todayModel';
 import {useToast} from '../../../ui/Toast';
@@ -68,7 +70,22 @@ function FocusOrbit({entry,now,paused,drifted,reduced}:{entry:StudyEntryRecord;n
 }
 /** PLAN §6.3: one session, nothing else on screen. */
 export default function FocusV7(){
- const {entry,loading}=useActiveFocus(),now=useNow(entry&&entry.status!=='paused'?1000:null),navigate=useNavigate(),home=useHome(),notify=useToast();
+ const floating=useFloatingView('Timer'),viewWindow=floating?.window??window,popIn=floating?.popIn;
+ const {entry,loading,refresh}=useActiveFocus(),navigate=useNavigate(),home=useHome(),notify=useToast();
+ // The shared query's regular interval pauses while the workspace document is hidden.
+ useFloatingPoll(viewWindow===window?undefined:viewWindow,30_000,()=>{
+  if(document.visibilityState==='hidden')refresh();
+ });
+ const running=!!entry&&entry.status!=='paused';
+ const [clockTimeNow,setClockTimeNow]=useState(Date.now);
+ useEffect(()=>{
+  if(!running)return;
+  const tick=()=>setClockTimeNow(Date.now());
+  tick();
+  const timer=viewWindow.setInterval(tick,1000),clearInterval=viewWindow.clearInterval.bind(viewWindow);
+  return ()=>clearInterval(timer);
+ },[running,viewWindow]);
+ const now=running?clockTimeNow:Date.now();
  const signature=useSignatureElement('focus'),sharedNavigation=useSignatureNavigation();
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[menu,setMenu]=useState(false);
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),[thought,setThought]=useState(''),[noted,setNoted]=useState<string|null>(null);
@@ -135,7 +152,7 @@ export default function FocusV7(){
   return ()=>cancelAnimationFrame(frame);
  },[deskFlag,landscape,deskLandscape,deskChosen,entry?.id,reduced]);
  const [deskControls,setDeskControls]=useState(false),[chromeFocused,setChromeFocused]=useState(false),[pointerDown,setPointerDown]=useState(false);
- const layerOpen=useSyncExternalStore(subscribeLayers,hasOpenLayer,()=>false);
+ const layerOpen=useSyncExternalStore(subscribeLayers,()=>hasOpenLayer(viewWindow.document),()=>false);
  const desk=deskFlag&&!!entry&&(deskChosen??deskLandscape);
  const showChrome=deskControls||chromeFocused||menu||finishing||layerOpen;
  const holdChrome=menu||finishing||editing||chromeFocused||pointerDown||layerOpen;
@@ -151,14 +168,14 @@ export default function FocusV7(){
   const down=(event:PointerEvent)=>{pointers.add(event.pointerId);setPointerDown(true);};
   const up=(event:PointerEvent)=>{pointers.delete(event.pointerId);setPointerDown(pointers.size>0);};
   const blur=()=>{pointers.clear();setPointerDown(false);};
-  window.addEventListener('pointerdown',down,true);
-  window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',up,true);window.addEventListener('blur',blur);
+  viewWindow.addEventListener('pointerdown',down,true);
+  viewWindow.addEventListener('pointerup',up,true);viewWindow.addEventListener('pointercancel',up,true);viewWindow.addEventListener('blur',blur);
   return ()=>{
-   window.removeEventListener('pointerdown',down,true);
-   window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);window.removeEventListener('blur',blur);
+   viewWindow.removeEventListener('pointerdown',down,true);
+   viewWindow.removeEventListener('pointerup',up,true);viewWindow.removeEventListener('pointercancel',up,true);viewWindow.removeEventListener('blur',blur);
    setPointerDown(false);
   };
- },[desk]);
+ },[desk,viewWindow]);
  function toggleDesk(){
   turnDeskClock(clockSurface.current,()=>{setDeskControls(true);setDeskChosen(!desk);},reduced);
  }
@@ -172,38 +189,50 @@ export default function FocusV7(){
  useEffect(()=>{
   const handler=(event:KeyboardEvent)=>{
    const target=event.target as HTMLElement|null;
-   if(hasOpenLayer()||keys.current.finishing||keys.current.editing||target?.closest('input,textarea,select,[contenteditable],dialog'))return;
+   if(hasOpenLayer(viewWindow.document)||keys.current.finishing||keys.current.editing||target?.closest('input,textarea,select,[contenteditable],dialog'))return;
    if(event.key===' '&&!target?.closest('button,a[href]')){event.preventDefault();void keys.current.pause();}
    else if(event.key==='b'||event.key==='B')void keys.current.takeBreak();
-   else if(event.key==='Escape')navigate('/');
+   else if(event.key==='Escape'){if(popIn)popIn();else navigate('/');}
   };
-  window.addEventListener('keydown',handler);return ()=>window.removeEventListener('keydown',handler);
- },[navigate]);
- if(loading)return <main id="main-content" className="v7-focus" aria-label="Focus"><Loader className="v7-focus-empty" label="Opening your session…"/></main>;
- if(!entry)return <main id="main-content" className="v7-focus" aria-label="Focus">
+  viewWindow.addEventListener('keydown',handler);return ()=>viewWindow.removeEventListener('keydown',handler);
+ },[navigate,popIn,viewWindow]);
+ const main={id:'main-content',className:'v7-focus','aria-label':'Focus'};
+ if(loading)return <PopOutSurface title="Timer" page={main}>{()=><Loader className="v7-focus-empty" label="Opening your session…"/>}</PopOutSurface>;
+ if(!entry)return <PopOutSurface title="Timer" page={main}>{()=><>
   <ImmersiveHeader leave={<Link className="v7-icon-button" to="/" aria-label="Back to Today"><ChevronDown aria-hidden="true"/></Link>} center={<span className="v7-meta">Focus</span>}/>
   <div className="v7-focus-empty"><h1 className="v7-hub-title">No session running</h1><p className="v7-meta">Start one from Today, from a study block, or with Quick focus.</p>
    <Link className="v7-button v7-primary" to="/"><span>Go to Today</span></Link></div>
- </main>;
+ </>}</PopOutSurface>;
  const word=focusWord(entry),clock=focusClock(entry,now),eyebrow=focusEyebrow(entry),onBreak=word==='Break';
+ const menuNote=clock.endsAt?'This phase ends at '+clockTime(clock.endsAt,Intl.DateTimeFormat().resolvedOptions().timeZone)+'.':undefined;
+ const timerActions:ActionItem[]=[
+  ...(deskFlag?[{label:desk?'Leave the desk clock':'Desk clock',hint:'Large digits and the intention; the screen stays awake',icon:<Clock3 aria-hidden="true"/>,onClick:toggleDesk}]:[]),
+  ...(entry.mode&&entry.mode!=='open'?[{label:'Skip to the next phase',hint:'End this phase now',disabled:busy,icon:<SkipForward aria-hidden="true"/>,onClick:()=>{void act(phaseChange);}}]:[]),
+  {label:'Take control on this device',hint:'Run the timer here instead of the other device',disabled:busy,icon:<Smartphone aria-hidden="true"/>,onClick:()=>{void act(fresh=>getStudyApi().takeLease(fresh.id,fresh.version));}},
+ ];
  const offset=clock.progress===null?0:CIRCUMFERENCE*(1-clock.progress),angle=-Math.PI/2+2*Math.PI*(clock.progress??0);
- return <main id="main-content" className={'v7-focus '+subjectClass(subject)} aria-label="Focus" data-word={word}
-  data-desk={desk?'':undefined} data-desk-controls={desk&&showChrome?'':undefined}
-  onFocusCapture={event=>{if((event.target as Element).closest('.v7-immersive-header,.v7-focus-bottom')){setChromeFocused(true);setDeskControls(true);}}}
-  onBlurCapture={event=>{if(!(event.relatedTarget instanceof Element)||!event.relatedTarget.closest('.v7-immersive-header,.v7-focus-bottom'))setChromeFocused(false);}}
-  onClick={desk?event=>{if(!(event.target as Element).closest('button,a,input,form,dialog,[role="dialog"]'))setDeskControls(true);}:undefined}>
+ const interactions: Pick<ComponentPropsWithoutRef<'main'>,'onFocusCapture'|'onBlurCapture'|'onClick'>={
+  onFocusCapture:event=>{if((event.target as Element).closest('.v7-immersive-header,.v7-focus-bottom')){setChromeFocused(true);setDeskControls(true);}},
+  onBlurCapture:event=>{if(!(event.relatedTarget as Element|null)?.closest?.('.v7-immersive-header,.v7-focus-bottom'))setChromeFocused(false);},
+  onClick:desk?event=>{if(!(event.target as Element).closest('button,a,input,form,dialog,[role="dialog"]'))setDeskControls(true);}:undefined,
+ };
+ return <PopOutSurface title="Timer" pageEvents={interactions} page={{...main,className:main.className+' '+subjectClass(subject),'data-word':word,
+  'data-desk':desk?'':undefined,'data-desk-controls':desk&&showChrome?'':undefined}}>{({button})=><>
   {desk&&<p className="v7-sr-only" role="status">Desk clock. Tap anywhere for the controls.</p>}
   <ImmersiveHeader leave={<Link className="v7-icon-button" to="/" viewTransition={sharedNavigation} aria-label="Minimise"><ChevronDown aria-hidden="true"/></Link>}
    center={project?<span className="v7-focus-subject"><span className={'v7-tag '+subjectClass(subject)}><SubjectMark subject={subject}/><span>{subject==='Other'?project.subject.name:subject}</span></span><span className="v7-meta">{project.title}</span></span>:<span className="v7-meta">Focus</span>}
-   more={<div className="v7-focus-more"><button type="button" className="v7-icon-button" aria-label="Timer details" aria-haspopup="menu" aria-expanded={menu}
+   more={<div className="v7-focus-more">{button}<button type="button" className="v7-icon-button" aria-label="Timer details" aria-haspopup={popIn?'dialog':'menu'} aria-expanded={menu}
     onClick={event=>{event.currentTarget.focus();setDeskControls(true);setMenu(true);}}><MoreHorizontal aria-hidden="true"/></button></div>}/>
-  <ActionSheet open={menu} onClose={()=>setMenu(false)} title="Timer" label="Timer details"
-   note={clock.endsAt?'This phase ends at '+clockTime(clock.endsAt,Intl.DateTimeFormat().resolvedOptions().timeZone)+'.':undefined}
-   items={[
-    ...(deskFlag?[{label:desk?'Leave the desk clock':'Desk clock',hint:'Large digits and the intention; the screen stays awake',icon:<Clock3 aria-hidden="true"/>,onClick:toggleDesk}]:[]),
-    ...(entry.mode&&entry.mode!=='open'?[{label:'Skip to the next phase',hint:'End this phase now',disabled:busy,icon:<SkipForward aria-hidden="true"/>,onClick:()=>{void act(phaseChange);}}]:[]),
-    {label:'Take control on this device',hint:'Run the timer here instead of the other device',disabled:busy,icon:<Smartphone aria-hidden="true"/>,onClick:()=>{void act(fresh=>getStudyApi().takeLease(fresh.id,fresh.version));}},
-   ]}/>
+  {popIn ? <Sheet open={menu} onClose={()=>setMenu(false)} title="Timer">
+   {menuNote&&<p className="v7-action-note v7-meta">{menuNote}</p>}
+   <div className="v7-action-list">
+    {timerActions.map(item=><button key={item.label} type="button" className="v7-action-row" disabled={item.disabled}
+     onClick={()=>{setMenu(false);item.onClick();}}>
+     <span className="v7-action-icon" aria-hidden="true">{item.icon}</span>
+     <span className="v7-action-text"><span className="v7-action-label">{item.label}</span><span className="v7-action-hint">{item.hint}</span></span>
+    </button>)}
+   </div>
+  </Sheet> : <ActionSheet open={menu} onClose={()=>setMenu(false)} title="Timer" label="Timer details" note={menuNote} items={timerActions}/>}
   <h1 className="v7-sr-only">Focus · {word}</h1>
   <DriftCard entryId={entry.id}/>
   <section ref={clockSurface} className="v7-focus-centre" aria-label="Timer" data-v7-signature={signature}>
@@ -268,5 +297,5 @@ export default function FocusV7(){
      :<Button small variant="ghost" destructive onClick={()=>setConfirmDiscard(true)}>Discard session</Button>}</div>
    </div>
   </Sheet>}
- </main>;
+ </>}</PopOutSurface>;
 }

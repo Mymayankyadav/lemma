@@ -1,7 +1,7 @@
 import { ChartSpline } from 'lucide-react';
 import { scaleLinear } from 'd3-scale';
 import { area, line } from 'd3-shape';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Amount, useMoneyPrivacy } from './components';
 import { forecastEstimateText, moneyDate, moneyText, spendingCeilingText } from './format';
 import type { CashChart, CashEventItem, CashPoint } from './forecastPresentation';
@@ -94,14 +94,19 @@ function groupedEvents(events: CashEventItem[]) {
   return days;
 }
 
-function DailyCashTable({ chart }: { chart: CashChart }) {
+export function cashBelowReserve(point: CashPoint, reserveMinor: number) {
+  return (point.expected !== undefined && point.expected < reserveMinor) ||
+    (point.delayed !== undefined && point.delayed < reserveMinor);
+}
+
+function DailyCashTable({ chart, onDay }: { chart: CashChart; onDay?: (date: string) => void }) {
   const { points, certainty } = chart;
   const expected = points.some(point => point.expected !== undefined);
   const delayed = points.some(point => point.delayed !== undefined);
-  const range = points.some(point => point.range !== undefined);
-  const delayedRange = points.some(point => point.delayedRange !== undefined);
-  return <details className="money-chart-table">
-    <summary>Show as table</summary>
+  const range = !onDay && points.some(point => point.range !== undefined);
+  const delayedRange = !onDay && points.some(point => point.delayedRange !== undefined);
+  return <details className={onDay ? 'money-chart-table money-cash-day-table' : 'money-chart-table'}>
+    <summary>{onDay ? 'Daily balances' : 'Show as table'}</summary>
     <div className="money-scroll-table">
       <table>
         <caption>Daily cash forecast</caption>
@@ -112,7 +117,9 @@ function DailyCashTable({ chart }: { chart: CashChart }) {
           {delayedRange && <th scope="col">{certainty}% range, delayed</th>}
         </tr></thead>
         <tbody>{points.map(point => <tr key={point.date}>
-          <th scope="row">{moneyDate(point.date)}</th>
+          <th scope="row">{onDay ? <button type="button" aria-haspopup="dialog" onClick={() => onDay(point.date)}>
+            {moneyDate(point.date)}{cashBelowReserve(point, chart.reserveMinor) && <span>Below reserve</span>}
+          </button> : moneyDate(point.date)}</th>
           {expected && <td>{exactMoney(point.expected)}</td>}
           {range && <td>{point.range ? `${exactMoney(point.range.lowMinor)} to ${exactMoney(point.range.highMinor)}` : '—'}</td>}
           {delayed && <td>{exactMoney(point.delayed)}</td>}
@@ -131,7 +138,7 @@ function DailyCashTable({ chart }: { chart: CashChart }) {
   </details>;
 }
 
-export function CashForecastSummary({ chart, hasConfidence }: { chart: CashChart; hasConfidence: boolean }) {
+export function CashForecastSummary({ chart, hasConfidence, onDay }: { chart: CashChart; hasConfidence: boolean; onDay?: (date: string) => void }) {
   const { hidden } = useMoneyPrivacy();
   if (hidden || !chart.points.length) return null;
   const { points, openingMinor, certainty, decision, expectedIncome } = chart;
@@ -151,15 +158,17 @@ export function CashForecastSummary({ chart, hasConfidence }: { chart: CashChart
       {last.delayed !== undefined && <div><dt>{plotDate(last.date)} · income delayed</dt>
         <dd className={last.delayed < 0 ? 'money-cash-negative' : undefined}>{forecastEstimateText(last.delayed)}</dd></div>}
     </dl>
-    <DailyCashTable chart={chart}/>
+    <DailyCashTable chart={chart} onDay={onDay}/>
   </div>;
 }
 
-export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart; preview?: boolean; onEvent?: (date: string) => void }) {
+export function FanChart({ chart, preview = false, onEvent, onDay }: { chart: CashChart; preview?: boolean; onEvent?: (date: string) => void; onDay?: (date: string) => void }) {
   const { hidden } = useMoneyPrivacy();
   const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const plot = useRef<SVGSVGElement>(null);
+  const dayTargets = useRef<HTMLDivElement>(null);
+  const [activeDay, setActiveDay] = useState<string>();
   const [{ available, labelWidths, labelHeight }, setLayout] = useState({ available: 300, labelWidths: [] as number[], labelHeight: 16 });
   const { points, openingMinor, reserveMinor, certainty, expectedIncome, decision } = chart;
   const tickLabels = points.map((point, index) => points.length > 7 || index === points.length - 1 ||
@@ -205,13 +214,29 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
   const bottom = top + Math.max(preview ? 88 : 148, 4 * rowHeight);
   const negativeOpening = Number(openingMinor !== undefined && openingMinor < 0);
   const dateY = bottom + (below.length + negativeOpening + 1) * rowHeight + 3;
-  const height = dateY + (stagger ? rowHeight : 0) + 4;
+  const hasDelayedEnd = Boolean(onDay) && last.delayed !== undefined;
+  const height = dateY + (Number(stagger) + Number(hasDelayedEnd)) * rowHeight + 4;
   const y = scaleLinear().domain([0, cap]).range([bottom, top]);
   const yMarker = (value: number) => Math.min(bottom, Math.max(top, y(value)));
   const outsideScale = (value: number): ScaleEdge | undefined => value > cap ? 'up' : value < 0 ? 'down' : undefined;
   const lastIndex = points.length - 1;
   const x = scaleLinear().domain([0, Math.max(1, lastIndex + firstIndex)]).range([left, right]);
   const xPoint = (index: number) => x(index + firstIndex);
+  const activeIndex = Math.max(0, points.findIndex(point => point.date === activeDay));
+  const dayBounds = onDay ? points.map((_, index) => ({
+    start: index === 0 ? left : (xPoint(index - 1) + xPoint(index)) / 2,
+    end: index === lastIndex ? right : (xPoint(index + 1) + xPoint(index)) / 2,
+  })) : [];
+  const daysBelowReserve = dayBounds.map((_, index) => cashBelowReserve(points[index], reserveMinor));
+  function moveDay(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const next = {
+      ArrowLeft: Math.max(0, index - 1), ArrowRight: Math.min(lastIndex, index + 1), Home: 0, End: lastIndex,
+    }[event.key as 'ArrowLeft' | 'ArrowRight' | 'Home' | 'End'];
+    if (next === undefined) return;
+    event.preventDefault();
+    setActiveDay(points[next].date);
+    dayTargets.current?.querySelectorAll('button')[next]?.focus();
+  }
   const edgeX = (point: IndexedCash, key: CashPathKey, edge: ScaleEdge) => {
     const previous = point.index === 0 ? openingMinor : points[point.index - 1][key];
     const boundary = edge === 'up' ? cap : 0;
@@ -268,6 +293,10 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
           <defs><clipPath id={`${id}-clip`}><rect x={left} y={top} width={right - left} height={bottom - top}/></clipPath></defs>
           <path d={`M${left},${top}V${bottom}H${right}${dateLabels.map((_, index) => `M${x(index)},${bottom}v3`).join('')}`} className="money-cash-axis"/>
           <g clipPath={`url(#${id}-clip)`}>
+            {onDay && reserveY < bottom && <rect className="money-cash-reserve-zone" x={left} y={reserveY} width={right - left} height={bottom - reserveY}/>}
+            {dayBounds.map(({ start, end }, index) => daysBelowReserve[index] &&
+              <rect key={points[index].date} className="money-cash-reserve-day" data-below-reserve={points[index].date}
+                x={start} y={top} width={end - start} height={bottom - top}/>)}
             {expectedRange && <path d={expectedRange} className="money-cash-band"/>}
             {delayedRange && <path d={delayedRange} className="money-cash-band money-cash-band-delayed"/>}
             <line x1={left} x2={right} y1={reserveY} y2={reserveY} className="money-cash-reserve"/>
@@ -316,17 +345,31 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
             data-cash-date={index === 0 && firstIndex ? 'opening' : points[index - firstIndex].date}
             x={x(index)} y={dateY + (stagger && index % 2 ? rowHeight : 0)} textAnchor="middle"
             visibility={thinned.has(index) ? 'hidden' : undefined} className="money-cash-axis-label">{label}</text>)}
+          {hasDelayedEnd && <text x={right} y={height - 4} textAnchor="end" className="money-cash-delayed-end">
+            Delayed {forecastEstimateText(last.delayed)} on {moneyDate(last.date)}
+          </text>}
         </svg>
+        {onDay && <div ref={dayTargets} className="money-cash-day-targets" role="group" aria-label="Inspect a forecast day">
+          {dayBounds.map(({ start, end }, index) => {
+            const point = points[index];
+            return <button key={point.date} type="button" className="money-cash-day-target" aria-haspopup="dialog"
+              aria-label={`Cash on ${moneyDate(point.date)}${daysBelowReserve[index] ? ', below reserve' : ''}`}
+              style={{ left: start, width: end - start, top, height: bottom - top }} tabIndex={index === activeIndex ? 0 : -1}
+              onKeyDown={event => moveDay(event, index)} onClick={() => { setActiveDay(point.date); onDay(point.date); }}/>;
+          })}
+        </div>}
         {onEvent && eventPositions.map((point, index) => <button key={point.date} type="button" className="money-cash-marker-button"
           style={{ width: markerWidth[index], left: markerOffset(point.x, width, markerWidth[index]), top: markerOffset(point.y, height) }}
           aria-description={point.edge === 'up' ? 'Above the plotted range' : point.edge === 'down' ? 'Below the plotted range' : undefined}
           aria-label={`Cash events on ${moneyDate(point.date)}`} aria-haspopup="dialog" onClick={() => onEvent(point.date)}/>)}
       </div>
     </div>
-    {(delayedCenter || expectedRange || delayedRange) && <figcaption className="money-cash-legend">
+    {(delayedCenter || expectedRange || delayedRange || daysBelowReserve.some(Boolean)) && <figcaption className="money-cash-legend">
         {expectedCenter && <span className="money-cash-key">{expectedIncome ? 'Income on time' : 'Projected cash'}</span>}
         {delayedCenter && <span className="money-cash-key money-cash-key-delayed">Income delayed</span>}
         {(expectedRange || delayedRange) && <span className="money-cash-key money-cash-key-range">{certainty}% range<span className="v7-sr-only"> within each scenario</span></span>}
+        {daysBelowReserve.some(Boolean) &&
+          <span className="money-cash-key money-cash-key-below">Below reserve</span>}
     </figcaption>}
   </figure>;
 }

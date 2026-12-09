@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
+import { isFlagOn } from '../../flags';
 import { disposeFifo, estimateCapitalTax, harvestEquityGain, nextTradingDay, rankTaxLossCandidates, type FifoLot } from '../../../supabase/functions/_shared/money/rebalance';
 import type { Holding, MoneySnapshot } from '../../data/money/contract';
 import type { InvestmentInstrument, InvestmentPlanBasis, InvestmentReport } from '../../data/money/investment-report';
 import { civilDate, makeMoneyCommand } from '../../data/money/value';
-import { Button, Field, Segmented } from '../../ui/v7/components';
+import { Button, Segmented } from '../../ui/v7/components';
+import { MoneyField as Field } from './MoneyField';
 import { Amount, Grade, MoneyError, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
@@ -105,7 +107,7 @@ export function TaxHarvest({ snapshot, report, roomMinor }: { snapshot: MoneySna
           <Field name="rebuy" label="Estimated rebuy charges (₹)" inputMode="decimal" required/></div>
         <Field name="holidays" label="Upcoming exchange closures" placeholder="YYYY-MM-DD, YYYY-MM-DD" maxLength={120} optional/>
         <label className="money-check"><input name="calendarChecked" type="checkbox" required/> I checked the exchange calendar and included other holdings in the tax assumptions</label>
-        <Button type="submit">Preview harvesting</Button>
+        <Button type="submit">{isFlagOn('v8Look') ? 'Review harvesting' : 'Preview harvesting'}</Button>
       </form>}
     {estimate && <div className="v7-card money-form"><div className="money-list">
       <MoneyRow title={hidden ? 'Sell holding' : `Sell ${estimate.instrument.symbol}`}

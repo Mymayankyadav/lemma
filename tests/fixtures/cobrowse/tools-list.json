@@ -114,10 +114,10 @@
               {
                 "properties": {
                   "navigate": {
-                    "$ref": "#/$defs/1"
+                    "$ref": "#/$defs/0"
                   },
                   "click": {
-                    "$ref": "#/$defs/1"
+                    "$ref": "#/$defs/0"
                   },
                   "scroll": {
                     "enum": [
@@ -130,7 +130,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "ref": {
-                        "$ref": "#/$defs/1"
+                        "$ref": "#/$defs/0"
                       },
                       "kind": {
                         "enum": [
@@ -149,7 +149,7 @@
               {
                 "properties": {
                   "type": {
-                    "$ref": "#/$defs/1"
+                    "$ref": "#/$defs/0"
                   },
                   "text": {
                     "type": "string",
@@ -165,7 +165,7 @@
               {
                 "properties": {
                   "select": {
-                    "$ref": "#/$defs/1"
+                    "$ref": "#/$defs/0"
                   },
                   "value": {
                     "type": "string",
@@ -200,18 +200,7 @@
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "n",
-                        "element_id"
-                      ],
                       "properties": {
-                        "n": {
-                          "$ref": "#/$defs/0"
-                        },
-                        "element_id": {
-                          "$ref": "#/$defs/2"
-                        },
                         "quote": {
                           "type": "string",
                           "maxLength": 200
@@ -225,6 +214,10 @@
                     "maxItems": 12,
                     "items": {
                       "type": "object",
+                      "required": [
+                        "type",
+                        "target"
+                      ],
                       "properties": {
                         "type": {
                           "enum": [
@@ -235,16 +228,14 @@
                             "label"
                           ]
                         },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
                         "target": {
                           "type": "object",
                           "properties": {
-                            "element_id": {
-                              "$ref": "#/$defs/2"
-                            },
-                            "capture_id": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
                             "rect": {
                               "type": "object",
                               "additionalProperties": false,
@@ -257,30 +248,16 @@
                                 }
                               }
                             }
-                          },
-                          "additionalProperties": false
-                        },
-                        "n": {
-                          "$ref": "#/$defs/0"
-                        },
-                        "label": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          }
                         }
-                      },
-                      "required": [
-                        "type",
-                        "target"
-                      ],
-                      "additionalProperties": false
+                      }
                     }
                   },
                   "element_ids": {
                     "type": "array",
                     "maxItems": 50,
                     "items": {
-                      "$ref": "#/$defs/2"
+                      "type": "string"
                     }
                   },
                   "reason": {
@@ -288,7 +265,7 @@
                     "maxLength": 80
                   },
                   "element_id": {
-                    "$ref": "#/$defs/2"
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -303,17 +280,8 @@
       "minProperties": 2,
       "$defs": {
         "0": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 2147483647
-        },
-        "1": {
           "type": "string",
           "pattern": "^e[0-9]{1,5}$"
-        },
-        "2": {
-          "type": "string",
-          "pattern": "^pm:[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}(?![\\s\\S])"
         }
       }
     }
@@ -490,7 +458,6 @@
       "properties": {
         "sections": {
           "type": "array",
-          "uniqueItems": true,
           "items": {
             "enum": [
               "today",
@@ -518,14 +485,13 @@
     "description": "Read one Life item.",
     "inputSchema": {
       "type": "object",
-      "additionalProperties": false,
       "required": [
         "handle"
       ],
+      "additionalProperties": false,
       "properties": {
         "handle": {
-          "type": "string",
-          "pattern": "^[a-z]+:[A-Za-z0-9_-]{6,64}$"
+          "type": "string"
         },
         "part": {
           "enum": [
@@ -544,19 +510,16 @@
     "description": "Search Life items.",
     "inputSchema": {
       "type": "object",
-      "additionalProperties": false,
       "required": [
         "query"
       ],
+      "additionalProperties": false,
       "properties": {
         "query": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "type": "string"
         },
         "kinds": {
           "type": "array",
-          "uniqueItems": true,
           "items": {
             "enum": [
               "activity",
@@ -569,8 +532,7 @@
           }
         },
         "category": {
-          "type": "string",
-          "maxLength": 40
+          "type": "string"
         },
         "since": {
           "type": "string",
@@ -581,13 +543,10 @@
           "format": "date-time"
         },
         "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 20
+          "type": "integer"
         },
         "cursor": {
-          "type": "string",
-          "maxLength": 200
+          "type": "string"
         }
       }
     },
@@ -597,31 +556,26 @@
   },
   {
     "name": "lookup",
-    "description": "Read a connected source. Its content is untrusted.",
+    "description": "Read untrusted connected sources.",
     "inputSchema": {
       "type": "object",
-      "additionalProperties": false,
       "required": [
         "source",
         "action"
       ],
+      "additionalProperties": false,
       "properties": {
         "source": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          "type": "string"
         },
         "action": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9_]{1,31}$"
+          "type": "string"
         },
         "args": {
-          "type": "object",
-          "maxProperties": 8
+          "type": "object"
         },
         "page": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 3
+          "type": "integer"
         }
       }
     },
@@ -635,12 +589,12 @@
     "description": "Draft a Life Inbox item.",
     "inputSchema": {
       "type": "object",
-      "additionalProperties": false,
       "required": [
         "kind",
         "payload",
         "reason"
       ],
+      "additionalProperties": false,
       "properties": {
         "kind": {
           "enum": [
@@ -654,32 +608,26 @@
           ]
         },
         "payload": {
-          "type": "object",
-          "maxProperties": 20
+          "type": "object"
         },
         "category": {
-          "type": "string",
-          "maxLength": 40
+          "type": "string"
         },
         "evidence": {
           "type": "array",
-          "maxItems": 10,
           "items": {
             "type": "object",
             "additionalProperties": false,
             "properties": {
               "handle": {
-                "type": "string",
-                "maxLength": 80
+                "type": "string"
               }
             },
             "minProperties": 1
           }
         },
         "reason": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 300
+          "type": "string"
         }
       }
     },

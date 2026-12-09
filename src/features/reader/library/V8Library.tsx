@@ -4,6 +4,7 @@ import { ArrowRight, BookOpen, CalendarDays, Camera, FileText, Layers3, Plus, Sp
 import { Link, useNavigate } from 'react-router';
 import { chatLink } from '../../../lib/chat';
 import { AppBar, Banner, ListRow, ProgressRow, Skeleton } from '../../../ui/v8';
+import { isResearchReport, researchEnabled, researchHref } from '../../research/links';
 import { LAYER_TITLE, READER_LAYERS, sectionPath } from '../shared/readingModel';
 import { fileDetails } from './BookRows';
 import { libraryBookHref } from './entry';
@@ -181,7 +182,9 @@ function BookDetails({ book, job, read, retry }: { book: LibraryBook; job: Libra
     <footer>
       {claude && <a className={primary} href={claude} target="_blank" rel="noopener noreferrer"><Camera size={18} aria-hidden="true"/>Transcribe with Claude</a>}
       {canOpen && <Link className={claude ? secondary : primary} to={bookHref(book)}>{scan ? 'Open original' : 'Open book'}</Link>}
-      <Link className={claude || canOpen ? secondary : primary} to={sourceHref(book.source)}>Open path sources</Link>
+      <Link className={claude || canOpen ? secondary : primary} to={sourceHref(book.source)}>
+        {researchEnabled() && isResearchReport(book.source.filename) ? 'Manage report' : 'Open path sources'}
+      </Link>
     </footer>
   </article>;
 }
@@ -191,6 +194,12 @@ export default function V8Library({ books, recent, active, selectedBook, bookJob
   const navigate = useNavigate();
   const rowActions = useLibraryRowActions(owner);
   const visible = books.filter(book => !rowActions.removing.has(book.source.id));
+  const researchOn = researchEnabled();
+  const reports = researchOn ? visible.filter(book => isResearchReport(book.source.filename)) : [];
+  const shelves = [
+    {id: 'reader-research', title: 'Research', books: reports},
+    {id: 'reader-v8-all', title: 'Your books', books: reports.length ? visible.filter(book => !isResearchReport(book.source.filename)) : visible},
+  ].filter(shelf => shelf.books.length > 0);
   const hasBooks = visible.length > 0;
   const studyPlans = useQuery({ queryKey: [...libraryPlansKey, owner], enabled: !!owner && hasBooks, staleTime: 30_000, retry: false,
     queryFn: async () => (await import('./live')).liveLibraryPlans() });
@@ -220,6 +229,7 @@ export default function V8Library({ books, recent, active, selectedBook, bookJob
     <AppBar title="Library" onBack={active || unavailable ? () => open('/read') : undefined}
       actions={empty ? undefined : [{ label: 'Add material', icon: <Plus/>, onClick: () => onAdd({ mode: 'file' }) }]}/>
     <div className="reader-v8-library-content">
+      {researchOn && <Link className={secondary} to={researchHref()}>Research runs</Link>}
       {offline && <Banner kind="offline" title="Connect to load the Library" onRetry={onRetry}/>}
       {error && <Banner kind="error" title="Could not load the Library" onRetry={onRetry}/>}
       {loading && !offline && <Skeleton rows={4} label="Loading the Library"/>}
@@ -235,9 +245,9 @@ export default function V8Library({ books, recent, active, selectedBook, bookJob
       {hasBooks && <>
         <V8LibrarySearch books={visible} owner={owner} hrefFor={hrefFor}/>
         {urgent && studyPlanRows}
-        <section className="reader-v8-books" aria-labelledby="reader-v8-all">
-          <h2 id="reader-v8-all">Your books</h2>
-          <ul className="reader-v8-book-list">{visible.map(book => <li key={book.source.id}>
+        {shelves.map(shelf => <section key={shelf.id} className="reader-v8-books" aria-labelledby={shelf.id}>
+          <h2 id={shelf.id}>{shelf.title}</h2>
+          <ul className="reader-v8-book-list">{shelf.books.map(book => <li key={book.source.id}>
             <ListRow title={book.source.title} subtitle={<><span>{statusFor(book)}</span><Layers book={book}/></>}
               value={<span className="reader-v8-time" title={`Estimated time left in ${LAYER_TITLE[book.currentLayer]}`}>{readTime(book)}</span>}
               leading={<Cover book={book}/>} onOpen={() => open(hrefFor(book))}
@@ -247,7 +257,7 @@ export default function V8Library({ books, recent, active, selectedBook, bookJob
                 { label: 'Open crash plan', onClick: () => open(planHref(book)) },
               ] : undefined} swipe={{ left: rowActions.remove(book) }}/>
           </li>)}</ul>
-        </section>
+        </section>)}
         {!urgent && studyPlanRows}
       </>}
     </div>
