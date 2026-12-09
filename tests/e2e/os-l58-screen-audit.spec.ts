@@ -16,6 +16,7 @@ const readyTimeout = 15_000;
 const phone = {width: 390, height: 844};
 const wide = {width: 1180, height: 820};
 const emptyReport = {targets: [], dock: [], scaffolding: [], accessibility: []};
+const referenceScreens = 'https://github.com/Mymayankyadav/lemma-control/blob/assets-v9/plan/v9/v8-reference/screens';
 
 type Scene = {route?: string; name: string; path: string; final?: string; ready?: string; reference?: string;
   setup?: (page: Page) => Promise<void>; prepare?: (page: Page) => Promise<void>; prepareWide?: (page: Page) => Promise<void>;
@@ -25,6 +26,8 @@ const padBackup = {
   ink: {width: 640, height: 400, strokes: [[{x: 12, y: 14}]]},
 };
 const readBook = '/read/88888888-8888-4888-8888-000000000001';
+const loadedReaderSection = '.reader-v8 .reader-section[data-reader-passage="original"]';
+const loadedReaderSheet = `body:has(${loadedReaderSection}) dialog[open]`;
 async function prepareReader(page: Page) {
   const fixture = await readerFixture();
   fixture.example.title = 'Applications';
@@ -153,7 +156,7 @@ const scenes: Scene[] = [
       const transcript = page.getByRole('heading', {name: 'Compactness and separation'});
       expect((await transcript.boundingBox())!.x).toBeGreaterThan((await scan.boundingBox())!.x);
     }},
-  {name: 'source-reader-checked', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-reader',
+  {name: 'source-reader-checked', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-checked',
     ready: 'dialog .v8-source-page-text',
     prepare: async page => {
       await openPathSourceReader(page);
@@ -163,7 +166,7 @@ const scenes: Scene[] = [
       await expect(reader.getByRole('button', {name: 'Mark checked', exact: true})).toHaveCount(0);
       await reader.locator('.v8-source-reader-scroll').evaluate(element => element.scrollTo({top: 0}));
     }, prepareWide: expectCheckedSource},
-  {name: 'source-reader-editing', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-reader',
+  {name: 'source-reader-editing', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-edit',
     ready: 'dialog textarea[aria-label="Edit page transcription"]',
     prepare: async page => {
       await openPathSourceReader(page);
@@ -230,7 +233,7 @@ const scenes: Scene[] = [
   {route: '/life/weekly', name: 'life-weekly', path: '/life/weekly', ready: '.life-v8-page', reference: 'life-weekly'},
   {route: '/life/web', name: 'life-web', path: '/life/web', reference: 'life-web'},
   {route: '/life/memory', name: 'life-memory', path: '/life/memory', reference: 'life-memory'},
-  {name: 'memory-suggestion-menu', path: '/life/memory', ready: 'dialog[open]', reference: 'life-memory-edit',
+  {name: 'memory-suggestion-menu', path: '/life/memory', ready: 'dialog[open]', reference: 'life-memory',
     prepare: async page => {await page.getByRole('button', {name: 'Actions for Prefers lecture series'}).click();}},
   {name: 'memory-suggestion-edit', path: '/life/memory', ready: 'dialog[open] .life-memory-form', reference: 'life-memory-edit',
     prepare: async page => {
@@ -238,7 +241,7 @@ const scenes: Scene[] = [
       await page.getByRole('menuitem', {name: 'Edit', exact: true}).click({timeout: readyTimeout});
       await expect(page.getByRole('dialog', {name: 'Edit memory suggestion'})).toBeVisible();
     }},
-  {route: '/more', name: 'more', path: '/more', reference: 'navigation-after'},
+  {route: '/more', name: 'more', path: '/more', reference: 'more'},
   {route: '/browser', name: 'browser', path: '/browser', reference: 'life-browser'},
   {name: 'browser-drive', path: '/browser?section=drive', ready: '.browser-hub-note a[href*="browser-safety"]', reference: 'life-browser'},
   {name: 'browser-synced-drive', path: '/browser?section=drive', ready: '.browser-hub-rows', demo: '0', setup: prepareSyncedBrowser,
@@ -259,19 +262,19 @@ const scenes: Scene[] = [
       await page.getByRole('link', {name: 'Open Browser safety'}).click();
       await expect(page.getByRole('heading', {name: 'Browser safety', exact: true, level: 1})).toBeVisible();
     }},
-  {route: '/more/notebook', name: 'notebook', path: '/more/notebook'},
-  {route: '/more/availability/:feature', name: 'availability', path: '/more/availability/reader', flags: '-reader'},
+  {route: '/more/notebook', name: 'notebook', path: '/more/notebook', reference: 'more-notebook'},
+  {route: '/more/availability/:feature', name: 'availability', path: '/more/availability/reader', flags: '-reader', reference: 'more'},
   {route: '/insights/life', name: 'life-progress', path: '/insights/life', reference: 'life-progress'},
   {route: '/read', name: 'reader-library', path: '/read', ready: '.reader-v8-books', reference: 'reader-library'},
   {name: 'reader-empty', path: '/read', ready: '.reader-v8-empty', reference: 'reader-empty', demo: 'first-use'},
   {name: 'reader-import', path: '/read', ready: 'dialog[open]', reference: 'reader-import', demo: 'first-use',
     prepare: async page => {await page.getByRole('button', {name: 'Add material', exact: true}).click({timeout: readyTimeout});}},
   {route: '/read/:book/:section?', name: 'reader-item', path: readBook + '/sec:winding',
-    ready: '.reader-v8 .reader-section-heading', reference: 'reader-reading', demo: '0', setup: prepareReader},
+    ready: loadedReaderSection, reference: 'reader-reading', demo: '0', setup: prepareReader},
   {route: '/read/:book/:section/ask', name: 'reader-ask-link', path: readBook + '/sec:winding/ask',
-    final: readBook + '/sec:winding', ready: 'dialog[open]', reference: 'reader-ask', demo: '0', setup: prepareReader},
+    final: readBook + '/sec:winding', ready: loadedReaderSheet, reference: 'reader-ask', demo: '0', setup: prepareReader},
   {route: '/read/:book/:section/ask-reply', name: 'reader-answer-link', path: readBook + '/sec:winding/ask-reply',
-    final: readBook + '/sec:winding', ready: 'dialog[open]', reference: 'reader-ask-reply', demo: '0', setup: prepareReader},
+    final: readBook + '/sec:winding', ready: loadedReaderSheet, reference: 'reader-ask', demo: '0', setup: prepareReader},
   {name: 'reader-unavailable', path: '/read/unavailable', ready: '.reader-frame .reader-empty'},
   {route: '/tasks', name: 'tasks', path: '/tasks'},
   {name: 'task-new', path: '/tasks?new=1', ready: 'dialog[open]'},
@@ -387,6 +390,38 @@ test('the audit covers the live router table and names only the six golden layou
     ['atlas', 'calendar-day', 'focus', 'path-map', 'review-round', 'today']);
 });
 
+test('audited source states, menus and Reader links use their matching design references', () => {
+  expect(Object.fromEntries(scenes.map(scene => [scene.name, scene.reference]))).toMatchObject({
+    'source-reader-checked': 'source-checked', 'source-reader-editing': 'source-edit',
+    more: 'more', notebook: 'more-notebook', availability: 'more',
+    'memory-suggestion-menu': 'life-memory', 'memory-suggestion-edit': 'life-memory-edit',
+    'reader-ask-link': 'reader-ask', 'reader-answer-link': 'reader-ask',
+  });
+});
+
+for (const name of ['reader-item', 'reader-ask-link', 'reader-answer-link']) {
+  test(`the ${name} capture waits for the section body`, async ({page}) => {
+    const scene = scenes.find(candidate => candidate.name === name)!;
+    await prepareReader(page);
+    let release!: () => void;
+    const sectionResponse = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/rest/v1/reader_layers?**', async route => {
+      await sectionResponse;
+      await route.fallback();
+    });
+    try {
+      await page.goto(url(scene.path, 'night', scene.demo), {waitUntil: 'domcontentloaded'});
+      await expect(page.locator('.reader-section .v8-skeleton')).toBeVisible({timeout: readyTimeout});
+      if (name !== 'reader-item') await expect(page.locator('dialog[open]')).toBeVisible({timeout: readyTimeout});
+      await expect(page.locator(scene.ready!)).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(page.locator(scene.ready!)).toBeVisible({timeout: readyTimeout});
+    await expect(page.locator('.reader-section')).toContainText('The total number of turns', {timeout: readyTimeout});
+  });
+}
+
 test('a deliberately broken page fails each part of the audit', async ({page}) => {
   await page.setViewportSize(phone);
   await page.setContent(brokenScreen);
@@ -430,7 +465,7 @@ for (const mode of ['day', 'night'] as const) {
           try {
             await test.step(scene.name, async () => {
               if (scene.reference) info.annotations.push({type: 'v8-reference',
-                description: `assets-v9/plan/v9/v8-reference/screens/${scene.reference}-phone-${mode}.png`});
+                description: `${referenceScreens}/${scene.reference}-phone-${mode}.png`});
               await page.setViewportSize(phone);
               await openScene(page, scene, mode);
               await capture(page, info, `${scene.name}-390x844-${mode}.png`);
@@ -457,7 +492,7 @@ for (const mode of ['day', 'night'] as const) {
 
     test('OS-L58 standalone consent', async ({page}, info) => {
       info.annotations.push({type: 'v8-reference',
-        description: `assets-v9/plan/v9/v8-reference/screens/oauth-consent-phone-${mode}.png`});
+        description: `${referenceScreens}/oauth-consent-phone-${mode}.png`});
       await oauthCaptureFixture(page, mode, false);
       await capture(page, info, `oauth-consent-390x844-${mode}.png`);
       expect(await auditScreen(page)).toEqual(emptyReport);
