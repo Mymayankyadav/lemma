@@ -6,6 +6,8 @@ import {MemoryRouter} from 'react-router';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {useSettings, useSubjects} from '../../../src/data/hooks';
+// Keep the real adapter's first module transform outside the interaction assertions.
+import '../../../src/data/live/adapter';
 import type {UiPreferences} from '../../../src/data/types';
 import {Appearance} from '../../../src/features/settings/v8/Appearance';
 import {Subjects} from '../../../src/features/settings/v8/Subjects';

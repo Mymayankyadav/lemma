@@ -1,30 +1,27 @@
 import {useRef, useState, type FormEvent} from 'react';
-import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import type {SiteAccessEntry, SiteAccessList, SiteAccessRevokeInput, SiteAccessRevokeResult} from '../../../contracts';
+import {useMutation, useQuery, useQueryClient, type QueryClient} from '@tanstack/react-query';
+import type {SiteAccessEntry, SiteAccessList, SiteAccessRevokeArguments, SiteAccessRevokeInput, SiteAccessRevokeResult} from '../../../contracts';
 import {authGeneration, authOwner} from '../../../data/authBoundary';
 import {isFlagOn} from '../../../flags';
 import {isIPadBrowser} from '../../../platform/ipad';
 import {isNative} from '../../../platform/native';
 import {Button, Sheet, Skeleton} from '../../../ui/v7/components';
 import {Banner, Skeleton as V8Skeleton} from '../../../ui/v8/Feedback';
-import {Sheet as V8Sheet} from '../../../ui/v8/Sheet';
 import {ConsentDetails} from '../../oauth-consent/ConsentDetails';
 import {securityRpc} from '../data';
+import {useDeferredRevocations} from '../useDeferredRevocations';
 import {applyPhoneSiteRevoke, phoneRevokePending, phoneUpdateRequired, readPhoneSiteAccess} from './siteAccessPhone';
+import {acceptedRevocation, revokeTarget, samePermission, sameSite} from './siteAccessRevocation';
+
+type SiteSnapshot = SiteAccessList & {phoneOrigins?: readonly string[]};
+type Props = {generation: number; demo: boolean};
+type PhoneOperation = {owner: string; command: SiteAccessRevokeArguments & {revoked_from: 'phone'}};
+type PhoneFailure = {site: SiteAccessEntry; operation: PhoneOperation; message: string};
 
 const emptyAccess: SiteAccessList = {sites: []};
 const levelNames = {'read-only': 'Read only', everyday: 'Everyday', transaction: 'Transactions'};
 const durationNames = {installed: 'While installed', session: 'This session', 'until-revoked': 'Until revoked'};
-
-function revokeTarget(site: SiteAccessEntry): SiteAccessRevokeInput['target'] {
-  if (site.source === 'installed') return {kind: 'installed', origin: site.origin};
-  if (site.grant_id) return {kind: 'grant', grant_id: site.grant_id};
-  throw new Error('The grant is unavailable.');
-}
-
-function sameSite(left: SiteAccessEntry, right: SiteAccessEntry) {
-  return left.origin === right.origin && left.source === right.source && left.grant_id === right.grant_id;
-}
+const revokeErrorMessage = 'Could not confirm site revocation. Check the current status.';
 
 function currentOwner(generation: number) {
   const owner = authOwner();
@@ -32,70 +29,204 @@ function currentOwner(generation: number) {
   return owner;
 }
 
-function phoneSiteAccess(mirror: SiteAccessList, phone: SiteAccessList): SiteAccessList {
+function phoneSiteAccess(mirror: SiteAccessList, phone: SiteAccessList): SiteSnapshot {
   const localSites = new Map(phone.sites.map(site => [site.origin, site]));
+  const phoneOrigins: string[] = [];
   const listed = mirror.sites.map(site => {
     const local = localSites.get(site.origin);
     localSites.delete(site.origin);
-    return local && sameSite(local, site) ? {...local, status: site.status} : site;
+    if (!local || !sameSite(local, site)) return site;
+    phoneOrigins.push(local.origin);
+    return {...local, status: site.status};
   });
-  return {...mirror, sites: [...listed, ...localSites.values()]};
+  return {...mirror, sites: [...listed, ...localSites.values()], phoneOrigins: [...phoneOrigins, ...localSites.keys()]};
 }
 
 const siteAccessKey = (generation: number, demo: boolean) => ['life-site-access', generation, demo] as const;
 const siteAccessPlatform = () => isNative() ? 'phone' : isIPadBrowser(navigator) ? 'ipad' : 'web';
 
+async function readSiteAccess(generation: number, from: SiteAccessRevokeInput['revoked_from'], signal?: AbortSignal): Promise<SiteSnapshot> {
+  const owner = currentOwner(generation);
+  const mirror = await securityRpc<SiteAccessList>('life_site_access_list', {}, signal);
+  if (signal?.aborted) throw signal.reason;
+  currentOwner(generation);
+  if (from !== 'phone') return mirror;
+  // A signed result can remove a pending row. Read the local store after
+  // the mirror so a cached pre-acknowledgment list cannot restore it.
+  const phone = await readPhoneSiteAccess(owner);
+  if (signal?.aborted) throw signal.reason;
+  currentOwner(generation);
+  return phone ? phoneSiteAccess(mirror, phone) : mirror;
+}
+
 export function useSiteAccess(generation: number, demo: boolean, enabled = true) {
-  return useQuery({
+  return useQuery<SiteSnapshot>({
     queryKey: siteAccessKey(generation, demo),
     enabled,
-    async queryFn({signal}) {
-      if (demo) return emptyAccess;
-      const owner = currentOwner(generation);
-      const mirror = await securityRpc<SiteAccessList>('life_site_access_list', {}, signal);
-      if (siteAccessPlatform() !== 'phone') return mirror;
-      if (signal.aborted) throw signal.reason;
-      currentOwner(generation);
-      // A signed result can remove a pending row. Read the local store after
-      // the mirror so a cached pre-acknowledgment list cannot restore it.
-      const phone = await readPhoneSiteAccess(owner);
-      if (signal.aborted) throw signal.reason;
-      currentOwner(generation);
-      return phone ? phoneSiteAccess(mirror, phone) : mirror;
-    },
+    queryFn: ({signal}) => demo ? emptyAccess : readSiteAccess(generation, siteAccessPlatform(), signal),
     refetchInterval: demo ? false : 5_000,
   });
 }
 
-export function SiteAccess({generation, demo}: {generation: number; demo: boolean}) {
+async function requestRevoke(cache: QueryClient, generation: number, demo: boolean,
+  from: SiteAccessRevokeInput['revoked_from'], site: SiteAccessEntry): Promise<PhoneOperation | undefined> {
+  const owner = currentOwner(generation);
+  const target = revokeTarget(site);
+  const receipt = await securityRpc<SiteAccessRevokeResult>('life_site_access_revoke', {p_target: target, p_from: from});
+  if (!acceptedRevocation(receipt)) throw new Error('The revocation was not accepted.');
+  const queryKey = siteAccessKey(generation, demo);
+  await cache.cancelQueries({queryKey});
+  currentOwner(generation);
+  cache.setQueryData<SiteSnapshot>(queryKey, current => {
+    const rows = current?.sites ?? [];
+    const matching = rows.find(row => row.origin === site.origin);
+    if (matching && !samePermission(matching, site)) return current;
+    if (receipt.status === 'revoked') return {...current, sites: rows.filter(row => row !== matching)};
+    const pending: SiteAccessEntry = {...site, status: 'revoking'};
+    return {...current, sites: matching ? rows.map(row => row === matching ? pending : row) : [...rows, pending]};
+  });
+  if (from === 'phone' && receipt.status === 'revoking') return {owner, command: {operation_id: receipt.operation_id, target, revoked_from: from}};
+}
+
+function phoneError(error: unknown) {
+  return error instanceof Error && error.message === phoneUpdateRequired ? phoneUpdateRequired : phoneRevokePending;
+}
+
+export function SiteAccess(props: Props) {
+  return isFlagOn('v8Look') ? <SiteAccessV8 {...props}/> : <SiteAccessLegacy {...props}/>;
+}
+
+function SiteAccessV8({generation, demo}: Props) {
+  const cache = useQueryClient();
+  const access = useSiteAccess(generation, demo);
+  const from = siteAccessPlatform();
+  const deferred = useDeferredRevocations(generation, !demo && from !== 'phone');
+  const [failedSites, setFailedSites] = useState<SiteAccessEntry[]>([]);
+  const [phoneFailures, setPhoneFailures] = useState<Record<string, PhoneFailure>>({});
+  const refresh = () => {
+    if (generation === authGeneration()) void cache.invalidateQueries({queryKey: siteAccessKey(generation, demo)});
+  };
+
+  const retry = useMutation({
+    networkMode: 'always',
+    async mutationFn({site, operation}: PhoneFailure) {
+      if (currentOwner(generation) !== operation.owner || siteAccessPlatform() !== 'phone') return;
+      const fresh = await readSiteAccess(generation, 'phone');
+      if (!fresh.sites.some(row => row.status === 'revoking' && samePermission(site, row))) return;
+      await applyPhoneSiteRevoke(operation.owner, operation.command);
+      currentOwner(generation);
+    },
+    onSuccess(_, {site}) {
+      setPhoneFailures(current => {
+        const next = {...current};
+        delete next[site.origin];
+        return next;
+      });
+    },
+    onError(error, failure) {
+      if (generation === authGeneration()) {
+        setPhoneFailures(current => ({...current, [failure.site.origin]: {...failure, message: phoneError(error)}}));
+      }
+    },
+    onSettled: refresh,
+  });
+
+  function schedule(site: SiteAccessEntry) {
+    if (!deferred.ready) return;
+    const shownOnPhone = access.data?.phoneOrigins?.includes(site.origin) ?? false;
+    setFailedSites(current => current.filter(previous => previous.origin !== site.origin));
+    deferred.schedule({
+      key: site.origin,
+      operation: from === 'phone' ? undefined : {kind: 'site-access', site, from},
+      async commit() {
+        if (siteAccessPlatform() !== from) return 'changed';
+        const fresh = await readSiteAccess(generation, from);
+        const current = fresh.sites.find(row => row.origin === site.origin);
+        const currentOnPhone = fresh.phoneOrigins?.includes(site.origin) ?? false;
+        if (siteAccessPlatform() !== from || current?.status !== 'active' || !samePermission(site, current) ||
+            shownOnPhone !== currentOnPhone) return 'changed';
+        const operation = await requestRevoke(cache, generation, demo, from, current);
+        if (operation) {
+          try {
+            await applyPhoneSiteRevoke(operation.owner, operation.command);
+            currentOwner(generation);
+          } catch (error) {
+            if (generation === authGeneration()) {
+              setPhoneFailures(prior => ({...prior, [site.origin]: {site, operation, message: phoneError(error)}}));
+            }
+            throw error;
+          }
+        }
+        return 'revoked';
+      },
+      revokedMessage: 'Site revocation requested',
+      changedMessage: 'Site access changed. Review it and try again.',
+      errorMessage: revokeErrorMessage,
+      settled(outcome) {
+        if (outcome === 'failed') setFailedSites(current => [...current, site]);
+        if (outcome === 'revoked' && generation === authGeneration()) {
+          // A browser worker can finish the command without touching this document's cache.
+          // Keep the same grant pending until the owner list reports its current status.
+          cache.setQueryData<SiteSnapshot>(siteAccessKey(generation, demo), current => current && {
+            ...current,
+            sites: current.sites.map(row => row.status === 'active' && samePermission(row, site) ? {...row, status: 'revoking'} : row),
+          });
+        }
+        refresh();
+      },
+    });
+  }
+
+  return <section className="v8-security-panel" aria-label="Site access" data-setting-id="site-access">
+    <p>See which sites Claude can use. New or broader access requires your phone and its lock.</p>
+    {access.isPending && <V8Skeleton label="Loading site access…"/>}
+    {access.isError && <Banner kind="error" title="Could not load site access" onRetry={() => void access.refetch()}/>}
+    {access.data?.sites.map(site => {
+      const status = deferred.status(site.origin);
+      const failure = phoneFailures[site.origin];
+      return <article key={site.origin} className="v8-security-card" data-setting-id={`site-access-${site.origin}`}>
+        <div className="v8-security-row">
+          <h2><bdi>{site.origin}</bdi></h2>
+          <span>{levelNames[site.level]}</span>
+        </div>
+        <ConsentDetails
+          canRead="Pages this site’s rules permit Claude to read."
+          canPropose={site.level === 'read-only' ? 'No site changes.' : 'Prepare changes within the site rules. Steps that require you still need your approval.'}
+          cannot="See passwords, codes or payment details, pay for you, or change the site rules."
+          expires={durationNames[site.duration]}
+          revoke={status || site.status === 'revoking' ? <>
+            <span role="status">Revoking…</span>
+            {status === 'waiting' && <button type="button" className="v8-control v8-action-button"
+              aria-label={'Undo revoke ' + site.origin} onClick={() => deferred.undo(site.origin)}>Undo</button>}
+          </> : <button type="button" className="v8-control v8-action-button v8-security-danger"
+            disabled={demo || access.isError || !deferred.ready} aria-label={'Revoke ' + site.origin} onClick={() => schedule(site)}>Revoke</button>}
+        />
+        {site.status === 'active' && failedSites.some(previous => samePermission(previous, site)) &&
+          <p role="alert">{revokeErrorMessage}</p>}
+        {site.status === 'revoking' && failure && samePermission(failure.site, site) && <>
+          <p role="alert">{failure.message}</p>
+          <button type="button" className="v8-control v8-action-button" disabled={retry.isPending || access.isError}
+            onClick={() => retry.mutate(failure)}>Retry phone revocation</button>
+        </>}
+      </article>;
+    })}
+    {access.data?.sites.length === 0 && <p>{access.data.syncing ? 'Checking site access on your phone…' : 'No sites have AI access.'}</p>}
+  </section>;
+}
+
+function SiteAccessLegacy({generation, demo}: Props) {
   const cache = useQueryClient();
   const queryKey = siteAccessKey(generation, demo);
   const [confirm, setConfirm] = useState<SiteAccessEntry | null>(null);
   const submitting = useRef(false);
-  const v8 = isFlagOn('v8Look');
   const from = siteAccessPlatform();
   const access = useSiteAccess(generation, demo);
   const revoke = useMutation({
     networkMode: 'always',
     async mutationFn(site: SiteAccessEntry) {
-      const owner = currentOwner(generation);
-      const target = revokeTarget(site);
-      const receipt = await securityRpc<SiteAccessRevokeResult>('life_site_access_revoke', {p_target: target, p_from: from});
-      if (typeof receipt.operation_id !== 'string' || (receipt.status !== 'revoking' && receipt.status !== 'revoked')) {
-        throw new Error('The revocation was not accepted.');
-      }
-      await cache.cancelQueries({queryKey});
-      currentOwner(generation);
-      cache.setQueryData<SiteAccessList>(queryKey, current => {
-        const rows = current?.sites ?? [];
-        const matching = rows.find(row => row.origin === site.origin);
-        if (matching && !sameSite(matching, site)) return current;
-        if (receipt.status === 'revoked') return {sites: rows.filter(row => row !== matching)};
-        const pending: SiteAccessEntry = {...site, status: 'revoking'};
-        return {sites: matching ? rows.map(row => row === matching ? pending : row) : [...rows, pending]};
-      });
-      if (from === 'phone' && receipt.status === 'revoking') {
-        await applyPhoneSiteRevoke(owner, {operation_id: receipt.operation_id, target, revoked_from: from});
+      const operation = await requestRevoke(cache, generation, demo, from, site);
+      if (operation) {
+        await applyPhoneSiteRevoke(operation.owner, operation.command);
         currentOwner(generation);
       }
     },
@@ -129,33 +260,6 @@ export function SiteAccess({generation, demo}: {generation: number; demo: boolea
     event.preventDefault();
     void finishRevoke();
   }
-
-  if (v8) return <section className="v8-security-panel" aria-label="Site access" data-setting-id="site-access">
-    <p>See which sites Claude can use. New or broader access requires your phone and its lock.</p>
-    {access.isPending && <V8Skeleton label="Loading site access…"/>}
-    {access.isError && <Banner kind="error" title="Could not load site access" onRetry={() => void access.refetch()}/>}
-    {access.data?.sites.map(site => <article key={site.origin} className="v8-security-card" data-setting-id={`site-access-${site.origin}`}>
-      <div className="v8-security-row">
-        <h2><bdi>{site.origin}</bdi></h2>
-        <span>{levelNames[site.level]}</span>
-      </div>
-      <ConsentDetails
-        canRead="Pages this site’s rules permit Claude to read."
-        canPropose={site.level === 'read-only' ? 'No site changes.' : 'Prepare changes within the site rules. Steps that require you still need your approval.'}
-        cannot="See passwords, codes or payment details, pay for you, or change the site rules."
-        expires={durationNames[site.duration]}
-        revoke={site.status === 'revoking' ? <span role="status">Revoking…</span> :
-          <button type="button" className="v8-control v8-action-button v8-security-danger"
-            disabled={demo || revoke.isPending} aria-label={'Revoke ' + site.origin} onClick={() => selectSite(site)}>Revoke</button>}
-      />
-    </article>)}
-    {access.data?.sites.length === 0 && <p>{access.data.syncing ? 'Checking site access on your phone…' : 'No sites have AI access.'}</p>}
-    {confirm && <V8Sheet open title="Revoke site access" onClose={() => selectSite(null)}
-      primary={{label: revoke.isPending ? 'Revoking…' : 'Confirm revoke', disabled: revoke.isPending, onClick: () => finishRevoke()}}>
-      <p>Revoke AI access to <strong>{confirm.origin}</strong>?</p>
-      {revoke.isError && <p role="alert">{revokeError}</p>}
-    </V8Sheet>}
-  </section>;
 
   return <section className="life-security-panel" aria-labelledby="life-site-access-title">
     <h2 id="life-site-access-title">Site access</h2>

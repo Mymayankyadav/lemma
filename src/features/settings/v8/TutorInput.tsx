@@ -5,6 +5,7 @@ import {setTutorAutomatic, setTutorRecognition, useTutorInputPreferences} from '
 import {AndroidModelSettings} from '../../tutor/writingAid/AndroidModelSettings';
 import {readWritingAidWeek} from '../../tutor/writingAid/adaptation';
 import {resetWritingAidPersonalization, setWritingAidPersonalization, useWritingAidPersonalization} from '../../tutor/writingAid/personalization';
+import type {WritingAidMode, WritingAidSurface} from '../../tutor/writingAid/policy';
 import {setFasterWritingAid, setWritingAidMode, setWritingAidSurface, useWritingAidPreferences} from '../../tutor/writingAid/preferences';
 import {SettingsGroup, SettingSwitch} from './SettingControls';
 import {restoreChangedSettings, settingsValuesEqual, useSettingsAutoSave} from './useSettingsAutoSave';
@@ -18,6 +19,10 @@ export const writingAidSurfaces = [
   ['words', 'Keyboard word suggestions'], ['replace', 'Notation replacements'],
   ['correction', 'Spelling corrections'], ['ghost', 'Faded continuations'],
 ] as const;
+
+export function writingAidSurfaceAvailable({available, mode}: {available: boolean; mode: WritingAidMode}, surface: WritingAidSurface) {
+  return available && mode !== 'off' && (mode !== 'strict' || surface !== 'ghost');
+}
 
 export function MathInput() {
   const preferences = useTutorInputPreferences();
@@ -38,7 +43,8 @@ export function MathInput() {
 }
 
 export function WritingAid() {
-  const {scopeKey, available, mode, surfaces, fasterTyping} = useWritingAidPreferences();
+  const preferences = useWritingAidPreferences();
+  const {scopeKey, available, mode, surfaces, fasterTyping} = preferences;
   const personalization = useWritingAidPersonalization();
   const full = isFlagOn('writingAidSettings'), expanded = fasterTyping || isFlagOn('typeaheadV2');
   const weekly = expanded && personalization.enabled ? readWritingAidWeek(personalization.model.adaptation) : undefined;
@@ -64,7 +70,9 @@ export function WritingAid() {
   return <SettingsGroup title="Writing aid" id="writing-aid">
     <SettingSwitch id="faster-typing" label="Try faster typing" checked={fasterTyping} disabled={!available}
       onChange={next => change(fasterTyping, next, value => setFasterWritingAid(value, scopeKey))} />
-    <div className="writing-aid-settings" data-setting-id="suggestion-model"><AndroidModelSettings canInstall={expanded} /></div>
+    <div className="writing-aid-settings" data-setting-id="suggestion-model" data-setting-fallback="faster-typing">
+      <AndroidModelSettings canInstall={expanded} />
+    </div>
     {full && <>
       <div className="settings-writing-mode" data-setting-id="suggestion-mode">
         <span>Suggestion mode</span>
@@ -72,7 +80,7 @@ export function WritingAid() {
           onChange={next => change(mode, next, value => setWritingAidMode(value, scopeKey))} />
       </div>
       {writingAidSurfaces.map(([surface, label]) => {
-        const usable = available && mode !== 'off' && (mode !== 'strict' || surface !== 'ghost');
+        const usable = writingAidSurfaceAvailable(preferences, surface);
         return <SettingSwitch key={surface} id={`writing-aid-${surface}`} label={label} checked={usable && surfaces[surface]} disabled={!usable}
           onChange={next => change(surfaces[surface], next, value => setWritingAidSurface(surface, value, scopeKey))} />;
       })}

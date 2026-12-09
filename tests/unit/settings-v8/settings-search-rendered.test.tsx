@@ -1,4 +1,4 @@
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {onlineManager, QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {createMemoryRouter, RouterProvider} from 'react-router';
@@ -6,6 +6,8 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {SiteAccessList} from '../../../src/contracts';
 import {getApi} from '../../../src/data';
 import {authGeneration} from '../../../src/data/authBoundary';
+// Load the real demo adapter before route interactions start.
+import '../../../src/data/demo/entry';
 import {changeIntegration} from '../../../src/data/life/integrations';
 import {getGoalApi} from '../../../src/data/study-goals';
 import type {SecuritySnapshot} from '../../../src/features/security/data';
@@ -16,6 +18,12 @@ import SettingsV8 from '../../../src/features/settings/v8/SettingsV8';
 import {writeDevicePref} from '../../../src/platform/device';
 import {platformPort} from '../../../src/platform/port';
 import {SnackbarProvider} from '../../../src/ui/v8';
+
+const modelPlatform = vi.hoisted(() => ({android: false}));
+vi.mock('../../../src/features/tutor/writingAid/decoder/androidPack', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../src/features/tutor/writingAid/decoder/androidPack')>();
+  return {...actual, get webModelInstall() {return !modelPlatform.android;}};
+});
 
 let host: HTMLDivElement, root: Root, cache: QueryClient, router: ReturnType<typeof createMemoryRouter> | undefined;
 const outside = '/outside';
@@ -115,6 +123,30 @@ function renderedRows(region: HTMLElement) {
 }
 
 describe('Search against rendered Settings controls', () => {
+  it('opens and highlights the selected focus preset from its label', async () => {
+    await render();
+    await search('25 minutes focus, 5 minutes break');
+    const focusPreset = await findResult('focus-preset-25');
+    expect(focusPreset.textContent).toContain('Selected');
+    await click(focusPreset);
+    await settle(() => {
+      const preset = anchored('focus-preset-25');
+      expect(preset?.getAttribute('aria-pressed')).toBe('true');
+      expect(preset?.hasAttribute('data-setting-highlighted')).toBe(true);
+    });
+  });
+
+  it('opens and highlights the review tuning action from its label', async () => {
+    await render();
+    await search('Tune to my reviews');
+    await click(await findResult('tune-to-my-reviews'));
+    await settle(() => {
+      const tune = anchored('tune-to-my-reviews');
+      expect(tune?.textContent).toBe('Tune to my reviews');
+      expect(tune?.hasAttribute('data-setting-highlighted')).toBe(true);
+    });
+  });
+
   it('reveals and highlights Safety check when its search result returns to the Settings hub', async () => {
     await render();
     await search('Safety check');
@@ -126,8 +158,75 @@ describe('Search against rendered Settings controls', () => {
     expect(anchored('safety-check')?.querySelector('h2')?.textContent).toBe('Safety check');
   });
 
-  it('focuses the actual archived goals disclosure with its populated count', async () => {
+  it('opens the exact goal archive action', async () => {
     const {record} = await getGoalApi().createGoal({period: 'custom', startDate: '2080-01-01', endDate: '2080-01-08', timeZone: 'UTC', targetMinutes: 240});
+    await render();
+    const archiveId = `goal-archive-${record.id}`;
+    await search('Archive goal 2080-01-01');
+    await click(await findResult(archiveId));
+    await settle(() => expect(anchored(archiveId)?.hasAttribute('data-setting-highlighted')).toBe(true));
+    expect(document.activeElement).toBe(anchored(archiveId));
+  });
+
+  it('opens Model health and focuses its Diagnostic key disclosure', async () => {
+    history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,atlasV3');
+    await render();
+    await search('Diagnostic key');
+    const link = await findResult('diagnostic-key');
+    expect(link.textContent).toContain('Diagnostics › Model health');
+    await click(link);
+
+    const button = (label: string) => [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === label);
+    expect(button('Model health')?.getAttribute('aria-expanded')).toBe('true');
+    await settle(() => expect(button('Diagnostic key')?.hasAttribute('data-setting-highlighted')).toBe(true));
+    expect(document.activeElement).toBe(button('Diagnostic key'));
+  });
+
+  it('opens the faster typing opt-in when Android has no suggestion model row', async () => {
+    modelPlatform.android = true;
+    history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,-typeaheadV2');
+    try {
+      await render();
+      await search('Suggestion model');
+      await click(await findResult('suggestion-model'));
+      await settle(() => expect(anchored('faster-typing')?.hasAttribute('data-setting-highlighted')).toBe(true));
+      expect(anchored('suggestion-model')?.childElementCount).toBe(0);
+      const optIn = anchored('faster-typing')?.querySelector<HTMLButtonElement>('[role="switch"]');
+      expect(document.activeElement).toBe(optIn);
+      await click(optIn!);
+      await settle(() => expect(anchored('suggestion-model')?.hasAttribute('data-setting-highlighted')).toBe(true));
+      expect(anchored('suggestion-model')?.textContent).toContain('Optional FP16 model');
+    } finally {
+      modelPlatform.android = false;
+    }
+  });
+
+  it.each([
+    {native: false, id: 'system-notification-settings', label: 'System notification settings', value: 'Blocked'},
+    {native: true, id: 'notification-permission', label: 'Notifications', value: 'Allowed'},
+    {native: true, id: 'on-time-alarms', label: 'On-time alarms', value: 'Within a minute'},
+  ])('shows the current $label status in search and on the destination', async ({native, id, label, value}) => {
+    if (native) {
+      vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+      vi.spyOn(platformPort, 'native').mockResolvedValue({
+        notificationStatus: async () => ({permission: 'granted', exactAlarms: false, channelsBlocked: []}),
+      } as Awaited<ReturnType<typeof platformPort.native>>);
+    } else {
+      vi.stubGlobal('Notification', {permission: 'denied'});
+    }
+    await render();
+    await search(label);
+    const link = await findResult(id);
+    await settle(() => expect(link.querySelector('small:last-child')?.textContent).toBe(value));
+    await click(link);
+    await settle(() => {
+      expect(anchored(id)?.hasAttribute('data-setting-highlighted')).toBe(true);
+      expect(anchored(id)?.textContent).toContain(value);
+    });
+  });
+
+  it('focuses the archived goals count and opens the matching Restore goal action', async () => {
+    const {record} = await getGoalApi().createGoal({period: 'custom', startDate: '2080-02-01', endDate: '2080-02-08', timeZone: 'UTC', targetMinutes: 240});
     await getGoalApi().archiveGoal(record.id, record.version);
     await render();
     await search('Archived goals');
@@ -137,6 +236,16 @@ describe('Search against rendered Settings controls', () => {
     const summary = anchored('archived-goals')?.querySelector('summary')!;
     expect(summary.textContent).toMatch(/^Archived goals \([1-9]\d*\)$/);
     expect(document.activeElement).toBe(summary);
+
+    await open(settingsIndex);
+    const restoreId = `goal-restore-${record.id}`;
+    await search('Restore goal 2080-02-01');
+    const result = await findResult(restoreId);
+    expect(result.querySelector('small:last-child')?.textContent).toBe('4 h · Archived');
+    await click(result);
+    await settle(() => expect(anchored(restoreId)?.hasAttribute('data-setting-highlighted')).toBe(true));
+    expect(anchored(restoreId)?.closest('details')?.open).toBe(true);
+    expect(document.activeElement).toBe(anchored(restoreId));
   });
 
   it('finds the saved device created in Data, shows its expiry and opens the actual row', async () => {
@@ -173,8 +282,8 @@ describe('Search against rendered Settings controls', () => {
     expect(host.querySelector('#capture-token-value')).toBeNull();
   });
 
-  it.each([true, false])('finds the revoke-all action with the Life flag set to %s', async life => {
-    history.replaceState(null, '', `/?demo=1&flags=v7Shell,v8Look,${life ? 'life' : '-life'}`);
+  it.each(['life,money,moneyChat', '-life,-money,-moneyChat'])('finds all grant types in Settings with flags %s', async flags => {
+    history.replaceState(null, '', `/?demo=1&flags=v7Shell,v8Look,${flags}`);
     await render([connections]);
     const button = await settle(() => {
       const row = anchored('revoke-all');
@@ -183,7 +292,7 @@ describe('Search against rendered Settings controls', () => {
       return control!;
     });
     const label = controlLabel(button);
-    expect(label).toBe(life ? 'Revoke all Life and Tutor grants' : 'Revoke all Tutor grants');
+    expect(label).toBe('Revoke all Life, Tutor and Money grants');
     await open(settingsIndex);
     await search(label);
     const link = await findResult('revoke-all');
@@ -217,20 +326,49 @@ describe('Search against rendered Settings controls', () => {
 
     await open(connections);
     const money = anchored('money-chat-grants')!;
-    const label = controlLabel(money);
+    const label = controlLabel(money.querySelector('h2')!);
     expect(label).toBe('Money chat grants');
     await open(settingsIndex);
     await search(label);
     await click(await findResult('money-chat-grants'));
     await settle(() => expect(anchored('money-chat-grants')?.hasAttribute('data-setting-highlighted')).toBe(true));
-    expect(anchored('money-chat-grants')?.getAttribute('href')).toBe('/money/connections');
+    const manage = anchored('money-chat-grants')?.querySelector('a[href="/money/connections"]');
+    expect(manage).toBeDefined();
+    expect(document.activeElement).toBe(manage);
   }, 15_000);
+
+  it.each([
+    {native: false, saved: false, label: 'Set up passkey'},
+    {native: false, saved: true, label: 'Remove passkey'},
+    {native: true, saved: false, label: 'Set up screen lock'},
+    {native: true, saved: true, label: 'Remove screen lock'},
+  ])('finds $label and focuses the matching device protection action', async ({native, saved, label}) => {
+    if (native) {
+      vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+      vi.spyOn(platformPort.life, 'supports').mockImplementation(method => method === 'setSecureWindow');
+      vi.spyOn(platformPort.life, 'setSecureWindow').mockResolvedValue({ok: true});
+    }
+    cache.setQueryData(['security-passkeys', authGeneration(), true], {available: true, saved});
+    await render();
+    await search(label);
+    const link = await findResult('passkeys');
+    expect(link.querySelector('small:last-child')?.textContent).toBe(saved ? 'Set up' : 'Available on this device');
+    await click(link);
+    const control = await settle(() => {
+      const row = anchored('passkeys');
+      expect(row?.hasAttribute('data-setting-highlighted')).toBe(true);
+      return row!.querySelector('button');
+    });
+    expect(control?.textContent).toBe(label);
+    expect(document.activeElement).toBe(control);
+  });
 
   it('searches the actual Android planning controls and reports their device values', async () => {
     vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
     vi.spyOn(platformPort, 'native').mockResolvedValue({
       studyModeStatus: async () => ({access: true, enabled: true, active: false}),
       calendarStatus: async () => ({permission: 'granted'}),
+      calendarList: async () => ({calendars: []}),
     } as Awaited<ReturnType<typeof platformPort.native>>);
     writeDevicePref('calendarSync', true);
     writeDevicePref('busyCalendars', ['fixture-calendar-a', 'fixture-calendar-b']);
@@ -250,6 +388,40 @@ describe('Search against rendered Settings controls', () => {
       await settle(() => expect(result.querySelector('small:last-child')?.textContent).toBe(value));
       await click(result);
       await settle(() => expect(anchored(id)?.hasAttribute('data-setting-highlighted')).toBe(true));
+    }
+  });
+
+  it('finds and opens the exact Android calendar switch while offline', async () => {
+    vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+    vi.spyOn(platformPort, 'native').mockResolvedValue({
+      studyModeStatus: async () => ({access: true, enabled: false, active: false}),
+      calendarStatus: async () => ({permission: 'granted'}),
+      calendarList: async () => ({calendars: [
+        {id: 'work', name: 'Work calendar', account: 'Work', colour: 0},
+        {id: 'travel', name: 'Travel calendar', account: 'Personal', colour: 0},
+      ]}),
+    } as Awaited<ReturnType<typeof platformPort.native>>);
+    writeDevicePref('calendarSync', true);
+    writeDevicePref('busyCalendars', ['work']);
+    const wasOnline = onlineManager.isOnline();
+    onlineManager.setOnline(false);
+    try {
+      await render();
+      await search('Work calendar');
+      const link = await findResult('busy-calendar-work');
+      expect(link.querySelector('strong')?.textContent).toBe('Work calendar · Work');
+      expect(link.querySelector('small:last-child')?.textContent).toBe('On');
+      await click(link);
+      const calendar = await settle(() => {
+        const row = anchored('busy-calendar-work');
+        expect(row?.hasAttribute('data-setting-highlighted')).toBe(true);
+        return row!.querySelector('[role="switch"]');
+      });
+      expect(calendar?.getAttribute('aria-checked')).toBe('true');
+      expect(document.activeElement).toBe(calendar);
+      expect(anchored('busy-calendar-travel')?.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+    } finally {
+      onlineManager.setOnline(wasOnline);
     }
   });
 
@@ -510,7 +682,7 @@ describe('Security search on Android', () => {
     await act(async () => {acknowledge({ok: true}); await pending;});
     for (const grant of [fixture, exam]) {
       await open(settingsIndex);
-      await search(grant.title);
+      await search(`Revoke tutor grant for ${grant.title}`);
       const id = scopedTutorGrantSettingId(grant), link = await findResult(id);
       expect(link.textContent).toContain(`${grant.pathTitle} · Expires`);
       await click(link);

@@ -5,16 +5,29 @@ import {MemoryRouter} from 'react-router';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {authGeneration, publishAuth} from '../../../src/data/authBoundary';
+import {liveClient} from '../../../src/data/live/client';
+import type {MoneyCommand} from '../../../src/data/money/contract';
 import {SecurityCentre} from '../../../src/features/security/SecurityCentre';
+import {revokeTutorGrantInWorker} from '../../../src/features/security/tutorGrantRevocation';
 import {readTutorGrantCounts} from '../../../src/features/security/tutorGrants';
 import {TutorConnector} from '../../../src/features/settings/v8/TutorConnector';
+import * as moneyPlatform from '../../../src/platform/money';
+import {platformPort} from '../../../src/platform/port';
 import {SnackbarProvider} from '../../../src/ui/v8/Snackbar';
 
-const {rpc, from, settings, lifeEnabled} = vi.hoisted(() => ({rpc: vi.fn(), from: vi.fn(), settings: vi.fn(), lifeEnabled: vi.fn()}));
+const {rpc, from, settings, lifeEnabled, moneyEnabled, moneyCommand, hasPin, unlock} = vi.hoisted(() => ({
+  rpc: vi.fn(), from: vi.fn(), settings: vi.fn(), lifeEnabled: vi.fn(), moneyEnabled: vi.fn(), moneyCommand: vi.fn(),
+  hasPin: vi.fn(), unlock: vi.fn(),
+}));
 vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({rpc, from})}));
 vi.mock('../../../src/data/mode', () => ({getMode: () => 'live'}));
 vi.mock('../../../src/data/hooks', () => ({useSettings: settings, useRotateConnectorSecret: () => ({isPending: false})}));
-vi.mock('../../../src/flags', () => ({isFlagOn: (name: string) => name === 'v8Look' || (name === 'life' && lifeEnabled())}));
+vi.mock('../../../src/flags', () => ({isFlagOn: (name: string) => name === 'v8Look' || (name === 'life' && lifeEnabled()) ||
+  (['money', 'moneyChat'].includes(name) && moneyEnabled())}));
+vi.mock('../../../src/data/money', async original => ({...await original<typeof import('../../../src/data/money')>(),
+  getMoneyApi: () => ({mode: 'live', command: moneyCommand})}));
+vi.mock('../../../src/features/money/appLock', async original => ({...await original<typeof import('../../../src/features/money/appLock')>(),
+  hasMoneyWebPin: hasPin, unlockMoneyWeb: unlock}));
 vi.mock('../../../src/features/settings/v7/LifeIntegrations', () => ({LifeIntegrationGrants: () => null}));
 
 type Row = Record<string, string | number | null>;
@@ -23,6 +36,7 @@ const owner = id(700);
 const path = id(500);
 const checkpoint = id(501);
 const exam = id(502);
+const bulkLabel = 'Revoke all Life, Tutor and Money grants';
 const scopeLabels = ['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke'];
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -53,6 +67,10 @@ beforeEach(() => {
   stopped = false;
   unavailableExport = null;
   lifeEnabled.mockReturnValue(false);
+  moneyEnabled.mockReturnValue(false);
+  moneyCommand.mockReset().mockImplementation(async (command: MoneyCommand) => ({status: 'applied', operationId: command.operationId}));
+  hasPin.mockReturnValue(false);
+  unlock.mockReset().mockResolvedValue(true);
   tables = {
     tutor_grants: [grant(10, 100)], exam_tutor_grants: [grant(20, 200)],
     tutor_turns: [{id: id(99), user_id: owner, thread_id: id(199), version: 1},
@@ -95,13 +113,14 @@ beforeEach(() => {
   });
   from.mockImplementation((table: string) => {
     const filters = new Map<string, unknown>();
+    const hiddenByArchive = tables.projects[0].status === 'archived' && ['projects', 'checkpoints'].includes(table);
     const query = {
       select: () => query,
       eq: (key: string, value: unknown) => {filters.set(key, value); return query;},
       is: () => query, lte: () => query, gt: () => query, order: () => query,
       abortSignal: () => query,
       maybeSingle: () => Promise.resolve({error: null, data: table === 'life_policy' ? {enabled: !stopped, generation: stopped ? 2 : 1} :
-        tables[table].find(row => [...filters].every(([key, value]) => row[key] === value)) ?? null}),
+        hiddenByArchive ? null : tables[table].find(row => [...filters].every(([key, value]) => row[key] === value)) ?? null}),
       then: (resolve: (result: {error: null; data: Row[]}) => void) => Promise.resolve({error: null, data: []}).then(resolve),
     };
     return query;
@@ -115,6 +134,7 @@ afterEach(async () => {
   localStorage.clear();
   publishAuth(null);
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function mount(component: ReactNode) {
@@ -127,6 +147,49 @@ const button = (name: string) => [...document.querySelectorAll('button')].find(r
 const until = (assertion: () => void) => vi.waitFor(async () => {await act(async () => {}); assertion();});
 const commands = () => rpc.mock.calls.filter(([name]) => name === 'tutor_owner_command' || name === 'exam_tutor_owner_command');
 const dialogButton = (name: string) => [...document.querySelectorAll('dialog button')].find(row => row.textContent === name);
+const tick = (milliseconds: number) => act(async () => {await vi.advanceTimersByTimeAsync(milliseconds);});
+
+function workerRequest(kind: 'checkpoint' | 'exam' = 'checkpoint') {
+  const examGrant = kind === 'exam';
+  return {kind: 'tutor-grant' as const, grant: {kind, id: id(examGrant ? 20 : 10), turnId: id(examGrant ? 200 : 100),
+    version: examGrant ? 8 : 3, targetId: examGrant ? exam : checkpoint, pathSlug: 'algebra', expiresAt: expiry}};
+}
+
+function workerContext(sessionIsCurrent = vi.fn().mockResolvedValue(true)) {
+  return {db: liveClient(), ownerId: owner, signal: new AbortController().signal, sessionIsCurrent};
+}
+
+test.each(['checkpoint', 'exam'] as const)('the worker revokes the exact current %s Tutor grant', async kind => {
+  const request = workerRequest(kind);
+  const context = workerContext();
+  await expect(revokeTutorGrantInWorker(request, context)).resolves.toBe('revoked');
+  const examGrant = kind === 'exam';
+  expect(commands()).toEqual([[examGrant ? 'exam_tutor_owner_command' : 'tutor_owner_command', {
+    p_owner: owner, p_slug: 'algebra', p_checkpoint: examGrant ? null : checkpoint,
+    ...(examGrant ? {p_sitting: exam} : {}), p_command: {operation: 'revoke', operationId: expect.any(String),
+      turnId: request.grant.turnId, expectedVersion: request.grant.version, grantId: request.grant.id},
+  }]]);
+  expect(context.sessionIsCurrent).toHaveBeenCalledTimes(2);
+});
+
+test('the worker drops a Tutor revoke when the grant changes or the device switches sessions', async () => {
+  const request = workerRequest();
+  tables.tutor_grants[0].expires_at = new Date(Date.parse(expiry) + 60_000).toISOString();
+  await expect(revokeTutorGrantInWorker(request, workerContext())).resolves.toBe('changed');
+  tables.tutor_grants[0].expires_at = expiry;
+  const sessionIsCurrent = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  await expect(revokeTutorGrantInWorker(request, workerContext(sessionIsCurrent))).resolves.toBe('changed');
+  expect(sessionIsCurrent).toHaveBeenCalledTimes(2);
+  expect(commands()).toEqual([]);
+  expect(tables.tutor_grants[0].revoked_at).toBeNull();
+});
+
+test('the worker does not revoke an Exam Tutor grant from an archived path', async () => {
+  tables.projects[0].status = 'archived';
+  await expect(revokeTutorGrantInWorker(workerRequest('exam'), workerContext())).resolves.toBe('changed');
+  expect(commands()).toEqual([]);
+  expect(tables.exam_tutor_grants[0].revoked_at).toBeNull();
+});
 
 test('Security shows checkpoint and exam expirations and revokes each through its exact owner command', async () => {
   tables.tutor_grants.push(grant(11, 100, new Date(Date.now() - 5_000).toISOString()), grant(12, 100, expiry, expiry));
@@ -143,17 +206,30 @@ test('Security shows checkpoint and exam expirations and revokes each through it
   expect(section.textContent).toContain('Checkpoint tutor grant');
   expect(section.textContent).toContain('Exam tutor grant');
 
+  vi.useFakeTimers();
   await act(async () => button('Revoke tutor grant for Rings')!.click());
+  expect(host.querySelector('dialog')).toBeNull();
+  const revoking = button('Revoking tutor grant for Rings');
+  expect(revoking?.textContent).toBe('Revoking…');
+  expect(revoking?.disabled).toBe(true);
+  const rings = revoking!.closest('article')!;
+  expect(button('Undo')).toBeDefined();
   expect(commands()).toHaveLength(0);
-  await act(async () => button('Revoke tutor grant')!.click());
-  await until(() => expect(button('Revoke tutor grant for Rings')).toBeUndefined());
+  await tick(4_999);
+  expect(commands()).toHaveLength(0);
+  await tick(1);
+  await until(() => expect(section.contains(rings)).toBe(false));
   expect(commands()[0]).toEqual(['tutor_owner_command', {
     p_owner: owner, p_slug: 'algebra', p_checkpoint: checkpoint,
     p_command: {operation: 'revoke', operationId: expect.any(String), turnId: id(100), expectedVersion: 3, grantId: id(10)},
   }]);
+  expect(rpc).toHaveBeenCalledWith('lemma_export_page', {
+    p_table: 'tutor_grants', p_cursor: JSON.stringify([id(9)]), p_limit: 1,
+  });
 
   await act(async () => button('Revoke tutor grant for Practice exam')!.click());
-  await act(async () => button('Revoke tutor grant')!.click());
+  expect(commands()).toHaveLength(1);
+  await tick(5_000);
   await until(() => expect(section.textContent).toContain('No unexpired checkpoint or exam tutor grants'));
   expect(commands()[1]).toEqual(['exam_tutor_owner_command', {
     p_owner: owner, p_slug: 'algebra', p_checkpoint: null, p_sitting: exam,
@@ -162,33 +238,90 @@ test('Security shows checkpoint and exam expirations and revokes each through it
   expect(button('Undo')).toBeUndefined();
 });
 
-test('a conflicted tutor revoke keeps the review open and reloads the turn version', async () => {
+test('Undo cancels a queued Tutor revoke before the owner command is sent', async () => {
+  await mount(<SecurityCentre/>);
+  await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke tutor grant for Rings')!.click());
+  expect(button('Undo revoke tutor grant for Rings')).toBeDefined();
+  await act(async () => button('Undo')!.click());
+  await tick(5_000);
+  expect(commands()).toHaveLength(0);
+  expect(tables.tutor_grants[0].revoked_at).toBeNull();
+  expect(button('Revoke tutor grant for Rings')?.disabled).toBe(false);
+  expect(button('Undo revoke tutor grant for Rings')).toBeUndefined();
+});
+
+test.each([
+  {change: 'turn version', apply: () => {tables.tutor_turns[1].version = 4;}},
+  {change: 'grant expiry', apply: () => {tables.tutor_grants[0].expires_at = new Date(Date.parse(expiry) + 60_000).toISOString();}},
+  {change: 'study target', apply: () => {
+    tables.checkpoints.push({id: id(503), user_id: owner, title: 'New checkpoint'});
+    tables.tutor_threads[0].checkpoint_id = id(503);
+  }},
+  {change: 'revocation state', apply: () => {tables.tutor_grants[0].revoked_at = new Date().toISOString();}},
+])('drops a queued Tutor revoke when the $change changed', async ({apply}) => {
+  await mount(<SecurityCentre/>);
+  await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke tutor grant for Rings')!.click());
+  apply();
+  await tick(5_000);
+  await until(() => expect(host.textContent).toContain('Tutor grant changed. Review the current grant before revoking.'));
+  expect(commands()).toHaveLength(0);
+});
+
+test('hiding the page sends the pending Tutor revoke and ends its Undo window', async () => {
+  await mount(<SecurityCentre/>);
+  await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke tutor grant for Rings')!.click());
+  expect(commands()).toHaveLength(0);
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  try {
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    expect(commands()).toHaveLength(1);
+    expect(button('Undo')).toBeUndefined();
+    await tick(5_000);
+    expect(commands()).toHaveLength(1);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
+test('a conflicted tutor revoke shows an error and reloads the turn version', async () => {
   versionConflict = true;
   await mount(<SecurityCentre/>);
   await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
+  vi.useFakeTimers();
   await act(async () => button('Revoke tutor grant for Rings')!.click());
-  await act(async () => button('Revoke tutor grant')!.click());
-  await until(() => expect(document.querySelector('dialog [role="alert"]')?.textContent).toContain('Could not confirm revocation'));
+  await tick(5_000);
+  await until(() => expect(button('Revoke tutor grant for Rings')?.closest('article')?.querySelector('[role="alert"]')?.textContent)
+    .toContain('Could not confirm revocation'));
   expect(tables.tutor_grants[0].revoked_at).toBeNull();
   await until(() => expect(queries.getQueryData<Record<string, unknown>[]>(['security-tutor-grants', authGeneration(), false])?.[0].version).toBe(4));
-  await act(async () => button('Revoke tutor grant')!.click());
-  await until(() => expect(button('Revoke tutor grant for Rings')).toBeUndefined());
+  const retry = button('Revoke tutor grant for Rings')!;
+  const rings = retry.closest('article')!;
+  await act(async () => retry.click());
+  await tick(5_000);
+  await until(() => expect(host.contains(rings)).toBe(false));
   expect(commands().map(([, args]) => args.p_command.expectedVersion)).toEqual([3, 4]);
 });
 
-test('Revoke all works with only Tutor access enabled and revokes both grant kinds after confirmation', async () => {
+test('Revoke all reaches both Tutor grant kinds with the Life and Money management surfaces off', async () => {
   await mount(<SecurityCentre/>);
   await until(() => expect(button('Revoke tutor grant for Practice exam')).toBeDefined());
-  await act(async () => button('Revoke all Tutor grants')!.click());
+  await act(async () => button(bulkLabel)!.click());
   expect(commands()).toHaveLength(0);
-  expect(host.querySelector('dialog')?.textContent).toContain('Manage the private MCP connector address, Money chat grants');
-  await act(async () => dialogButton('Revoke all Tutor grants')!.click());
+  expect(host.querySelector('dialog')?.textContent).toContain('Manage the private MCP connector address, site access');
+  await act(async () => dialogButton(bulkLabel)!.click());
   await until(() => expect(host.textContent).toContain('No unexpired checkpoint or exam tutor grants'));
   expect(tables.tutor_grants[0].revoked_at).not.toBeNull();
   expect(tables.exam_tutor_grants[0].revoked_at).not.toBeNull();
   expect(commands().map(([name]) => name).sort()).toEqual(['exam_tutor_owner_command', 'tutor_owner_command']);
-  expect(rpc.mock.calls.some(([name]) => name.startsWith('life_security_'))).toBe(false);
-  expect(dialogButton('Revoke all Tutor grants')).toBeUndefined();
+  expect(rpc.mock.calls.filter(([name]) => name.startsWith('life_security_'))).toEqual([['life_security_stop', {p_expected_owner: owner}]]);
+  expect(moneyCommand).toHaveBeenCalledOnce();
+  expect(dialogButton(bulkLabel)).toBeUndefined();
 });
 
 test('Revoke all reports Life and exam success when a checkpoint grant changes version, then retries it', async () => {
@@ -196,13 +329,13 @@ test('Revoke all reports Life and exam success when a checkpoint grant changes v
   versionConflict = true;
   await mount(<SecurityCentre/>);
   await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
-  await act(async () => button('Revoke all Life and Tutor grants')!.click());
-  await act(async () => dialogButton('Revoke all Life and Tutor grants')!.click());
-  await until(() => expect(host.querySelector('dialog [role="alert"]')?.textContent).toContain('Life chat grants revoked. 1 Tutor grant remains.'));
+  await act(async () => button(bulkLabel)!.click());
+  await act(async () => dialogButton(bulkLabel)!.click());
+  await until(() => expect(host.querySelector('dialog [role="alert"]')?.textContent).toContain('Life chat grants revoked. Could not revoke 1 Tutor grant. Money chat grants revoked.'));
   expect(stopped).toBe(true);
   expect(tables.tutor_grants[0].revoked_at).toBeNull();
   expect(tables.exam_tutor_grants[0].revoked_at).not.toBeNull();
-  await act(async () => dialogButton('Revoke all Life and Tutor grants')!.click());
+  await act(async () => dialogButton(bulkLabel)!.click());
   await until(() => expect(host.textContent).toContain('No unexpired checkpoint or exam tutor grants'));
   expect(commands().filter(([name]) => name === 'tutor_owner_command').map(([, args]) => args.p_command.expectedVersion)).toEqual([3, 4]);
 });
@@ -211,12 +344,112 @@ test('Revoke all reports unverified Tutor access when one export fails and still
   unavailableExport = 'exam_tutor_grants';
   await mount(<SecurityCentre/>);
   await until(() => expect(host.textContent).toContain('Could not load tutor grants'));
-  await act(async () => button('Revoke all Tutor grants')!.click());
-  await act(async () => dialogButton('Revoke all Tutor grants')!.click());
+  await act(async () => button(bulkLabel)!.click());
+  await act(async () => dialogButton(bulkLabel)!.click());
   await until(() => expect(host.querySelector('dialog [role="alert"]')?.textContent).toContain('Could not verify the remaining Tutor grants'));
   expect(tables.tutor_grants[0].revoked_at).not.toBeNull();
   expect(tables.exam_tutor_grants[0].revoked_at).toBeNull();
   expect(commands().map(([name]) => name)).toEqual(['tutor_owner_command']);
+});
+
+test('Revoke all reaches Money when its management surface is off, requires the PIN and checks the receipt', async () => {
+  tables.tutor_grants = [];
+  tables.exam_tutor_grants = [];
+  hasPin.mockReturnValue(true);
+  unlock.mockResolvedValueOnce(false);
+  moneyCommand.mockImplementationOnce(async (command: MoneyCommand) => ({status: 'rejected', operationId: command.operationId}));
+  await mount(<SecurityCentre/>);
+  await until(() => expect(host.textContent).toContain('No unexpired checkpoint or exam tutor grants'));
+  expect(button(bulkLabel)?.disabled).toBe(false);
+  await act(async () => button(bulkLabel)!.click());
+  expect(host.querySelector('dialog label')?.textContent).toContain('App lock PIN');
+  await act(async () => dialogButton(bulkLabel)!.click());
+  expect(host.querySelector('dialog [role="alert"]')?.textContent).toContain('Unlock the app');
+  expect(moneyCommand).not.toHaveBeenCalled();
+  expect(stopped).toBe(false);
+
+  await act(async () => dialogButton(bulkLabel)!.click());
+  await until(() => expect(host.querySelector('dialog [role="alert"]')?.textContent).toContain('Could not confirm revocation of Money chat grants.'));
+  expect(moneyCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({resource: 'money_grants', operation: 'revoke_all', patch: {}}));
+  expect(commands()).toHaveLength(0);
+  expect(stopped).toBe(true);
+
+  await act(async () => dialogButton(bulkLabel)!.click());
+  await until(() => expect(dialogButton(bulkLabel)).toBeUndefined());
+  expect(moneyCommand).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain('Life, Tutor and Money grants revoked');
+});
+
+test('Revoke all uses Android app lock confirmation without opening a payment handoff', async () => {
+  vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+  moneyEnabled.mockReturnValue(true);
+  localStorage.setItem('lemma.money.device-lock', 'on');
+  const supports = vi.spyOn(platformPort.life, 'supports').mockImplementation(method => ['setSecureWindow', 'confirmAppLock'].includes(method));
+  const protect = vi.spyOn(platformPort.life, 'setSecureWindow').mockResolvedValue({ok: true});
+  const confirm = vi.spyOn(platformPort.life, 'confirmAppLock').mockResolvedValueOnce({authenticated: false}).mockResolvedValue({authenticated: true});
+  const payment = vi.spyOn(moneyPlatform, 'unlockMoney').mockResolvedValue();
+  try {
+    await mount(<SecurityCentre/>);
+    await until(() => expect(button(bulkLabel)?.disabled).toBe(false));
+    await act(async () => button(bulkLabel)!.click());
+    await act(async () => dialogButton(bulkLabel)!.click());
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(payment).not.toHaveBeenCalled();
+    expect(moneyCommand).not.toHaveBeenCalled();
+    expect(stopped).toBe(false);
+    expect(commands()).toHaveLength(0);
+    await act(async () => dialogButton(bulkLabel)!.click());
+    await until(() => expect(host.textContent).toContain('Life, Tutor and Money grants revoked'));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(moneyCommand).toHaveBeenCalledOnce();
+    expect(payment).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.render(null));
+    supports.mockRestore();
+    protect.mockRestore();
+    confirm.mockRestore();
+    payment.mockRestore();
+  }
+});
+
+test('Revoke all sweeps Tutor grants that only appear expired on a fast device clock', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(expiry) + 60_000);
+  try {
+    await mount(<SecurityCentre/>);
+    await until(() => expect(host.textContent).toContain('No unexpired checkpoint or exam tutor grants'));
+    await act(async () => button(bulkLabel)!.click());
+    await act(async () => dialogButton(bulkLabel)!.click());
+    await until(() => expect(host.textContent).toContain('Life, Tutor and Money grants revoked'));
+    expect(commands().map(([, args]) => args.p_command.grantId).sort()).toEqual([id(10), id(20)]);
+    expect(tables.tutor_grants[0].revoked_at).not.toBeNull();
+    expect(tables.exam_tutor_grants[0].revoked_at).not.toBeNull();
+  } finally {now.mockRestore();}
+});
+
+test('Security displays both archived-path grants and revokes the checkpoint grant through Revoke all', async () => {
+  tables.projects[0].status = 'archived';
+  await mount(<SecurityCentre/>);
+  await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
+  const examRevoke = button('Revoke tutor grant for Practice exam');
+  expect(examRevoke?.disabled).toBe(true);
+  const examGrant = examRevoke?.closest('article');
+  expect(examGrant?.querySelector('time')?.dateTime).toBe(expiry);
+  expect(examGrant?.textContent).toContain('Revocation is unavailable while this path is archived.');
+  expect(examGrant?.textContent).toContain('Reopen the study path to manage this grant in Exam Tutor.');
+  await act(async () => button(bulkLabel)!.click());
+  await act(async () => dialogButton(bulkLabel)!.click());
+  await until(() => expect(host.querySelector('dialog [role="alert"]')?.textContent).toContain('Could not revoke 1 Tutor grant.'));
+  expect(commands()).toEqual([['tutor_owner_command', expect.objectContaining({
+    p_owner: owner, p_slug: 'algebra', p_checkpoint: checkpoint,
+    p_command: expect.objectContaining({operation: 'revoke', grantId: id(10), expectedVersion: 3}),
+  })]]);
+  expect(tables.tutor_grants[0].revoked_at).not.toBeNull();
+  expect(tables.exam_tutor_grants[0].revoked_at).toBeNull();
+  expect(tables.projects[0].status).toBe('archived');
+  await until(() => {
+    expect(button('Revoke tutor grant for Rings')).toBeUndefined();
+    expect(button('Revoke tutor grant for Practice exam')?.disabled).toBe(true);
+  });
 });
 
 test('deletion counts every page of issued Tutor grants while active counts exclude revoked and expired records', async () => {

@@ -104,6 +104,8 @@ html[data-v8] .settings-v8 {
 
 html[data-v8] .settings-v8[data-split] { max-inline-size:1200px; }
 
+html[data-v8] .settings-layout-single { display:contents; }
+
 html[data-v8] .settings-layout {
  display:grid;
  grid-template-columns:minmax(264px,344px) minmax(0,680px);
@@ -135,7 +137,7 @@ html[data-v8] .settings-search {
  min-inline-size:0;
  position:sticky;
  inset-block-start:0;
- z-index:2;
+ z-index:var(--v7-z-sticky);
  border-radius:var(--v8-control-radius);
  background:var(--v8-page);
 }

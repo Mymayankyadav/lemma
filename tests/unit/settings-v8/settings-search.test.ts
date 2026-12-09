@@ -11,12 +11,12 @@ const activity: PresetRecord = {...recordTimes, ...scope, id: 'preset-one', labe
 const goal = {...recordTimes, ...scope, id: 'goal-one', period: 'custom', timeZone: 'UTC', startDate: '2026-12-07',
   endDate: '2026-12-13', targetMinutes: 180} as GoalRecord;
 const fixture: SettingsIndexContext = {
-  life: true, captureTokens: true, beta: true, osNavigation: 'B', tutorChat: true, agenda: true, exam: true, atlas: true,
+  life: true, universalSearch: true, captureTokens: true, beta: true, osNavigation: 'B', tutorChat: true, agenda: true, exam: true, atlas: true,
   demo: true, pad: true, native: true, serverReminders: true, muted: true, systemNight: false, hideLife: true,
-  moneyChat: true, nativePlanning: {studyMode: true, calendarSync: true, busyCalendars: 2},
+  moneyChat: true, nativePlanning: {studyMode: true, calendarSync: true, busyCalendars: ['work', 'personal']},
   appearance: {mode: 'auto', dayTheme: 'catppuccin-latte', nightTheme: 'warm-graphite-oled', textSize: 175, highContrast: true},
   effects: {chime: false, sounds: true, reduceEffects: true, haptics: true},
-  settings: {desiredRetention: .92, newPerDay: 15, clock24h: false,
+  settings: {desiredRetention: .92, newPerDay: 15, clock24h: false, tutorRules: 'Ask for a definition first.',
     notify: {enabled: true, mode: 'daily', quiet: {start: '23:30', end: '06:30'}, studyTime: '07:05'}} as Settings,
   math: {recognition: true, automatic: false},
   writing: {scopeKey: 'demo', available: true, fasterTyping: true, mode: 'strict', surfaces: {words: true, replace: true, correction: false, ghost: false}},
@@ -36,19 +36,20 @@ const expectedControls = {
   appearance: ['theme-mode', 'day-colour-theme', 'night-colour-theme', 'warm-paper', 'warm-graphite', 'warm-graphite-oled',
     'catppuccin-latte', 'catppuccin-latte-dark', 'catppuccin-latte-dark-oled', 'text-size', 'reduce-motion', 'high-contrast',
     'muted-background', 'haptics', 'phase-chime', 'sounds', 'hide-life-on-today'],
-  tutor: ['checkpoint-chat', 'manual-handoff', 'chatgpt-plan', 'teaching-style', 'tutor-rules', 'math-input', 'draw-symbols',
+  tutor: ['checkpoint-chat', 'manual-handoff', 'chatgpt-plan', 'teaching-style', 'tutor-rules', 'reset-tutor-rules', 'math-input', 'draw-symbols',
     'automatic-insertion', 'writing-aid', 'faster-typing', 'suggestion-model', 'suggestion-mode', 'writing-aid-words', 'writing-aid-replace',
     'writing-aid-correction', 'writing-aid-ghost', 'personalize-suggestions', 'forget-writing-preferences', 'writing-aid-week'],
-  study: ['target-recall', 'new-cards-a-day', 'focus-mode', 'focus-length', 'break-length', 'long-break', 'focus-cycles',
-    'flowtime-break-ratio', 'long-session-guard', 'focus-drift', 'focus-urges', 'review-cards', 'review-minutes', 'reserve-review-time',
-    'math-shortcuts', 'review-tuning', 'activities', 'add-activity', 'activity-preset-one', 'activity-name-preset-one', 'activity-mode-preset-one',
+  study: ['target-recall', 'new-cards-a-day', 'focus-mode', 'focus-preset-25', 'focus-preset-50', 'focus-preset-90', 'focus-length',
+    'break-length', 'long-break', 'focus-cycles', 'flowtime-break-ratio', 'long-session-guard', 'focus-drift', 'focus-urges', 'review-cards',
+    'review-minutes', 'reserve-review-time', 'math-shortcuts', 'review-tuning', 'tune-to-my-reviews', 'activities', 'add-activity',
+    'activity-preset-one', 'activity-name-preset-one', 'activity-mode-preset-one',
     'activity-focus-minutes-preset-one', 'activity-break-minutes-preset-one', 'activity-long-break-minutes-preset-one', 'activity-cycles-preset-one',
     'activity-order-preset-one', 'activity-archive-preset-one'],
   planning: ['scheduling-algorithm', 'exam-card-creation', 'daily-minimum', 'day-starts', 'day-ends', 'daily-intention', 'week-start', 'time-display',
     'weekly-capacity', 'capacity-0', 'capacity-1', 'capacity-2', 'capacity-3', 'capacity-4', 'capacity-5', 'capacity-6', 'capacity-copy-monday',
     'capacity-weekdays', 'capacity-weekends', 'capacity-copy-last-week', 'gap-between-blocks',
     'longest-stretch', 'study-mode', 'calendar-sync', 'busy-calendars', 'study-goals', 'add-goal', 'goal-goal-one', 'goal-period-goal-one',
-    'goal-target-goal-one', 'goal-subject-goal-one', 'goal-starts-goal-one', 'goal-ends-goal-one'],
+    'goal-target-goal-one', 'goal-subject-goal-one', 'goal-starts-goal-one', 'goal-ends-goal-one', 'goal-archive-goal-one'],
   reminders: ['allow-reminders', 'reminder-schedule', 'preferred-study-time', 'reminder-daily-cap', 'reminder-kind-due',
     'reminder-kind-deadline', 'reminder-kind-behind', 'reminder-kind-resume', 'reminder-kind-tutor', 'reminder-kind-digest',
     'reminder-kind-plan', 'reminder-kind-rhythm', 'reminder-card-proposals', 'due-threshold', 'quiet-hours', 'quiet-hours-start',
@@ -57,6 +58,7 @@ const expectedControls = {
   subjects: ['subject-algebra-example', 'subject-algebra-example-name', 'subject-algebra-example-glyph', 'subject-algebra-example-colour'],
   data: ['account', 'sign-out', 'device-notes', 'backup', 'delete-account', 'capture-tokens', 'capture-device', 'create-capture-token',
     'app-version', 'check-for-updates', 'release-notes'],
+  privacy: ['clear-search-history'],
   security: ['connections', 'tutor-connector', 'tutor-connector-status', 'tutor-grants', 'connector-address', 'replace-connector-address', 'site-access', 'devices', 'passkeys',
     'audit', 'what-claude-saw', 'site-rules', 'browser-safety', 'browser-sms-codes', 'browser-password-fill', 'browser-password-fill-sites',
     'money-chat-grants', 'blocked-for-ai', 'live-sessions', 'revoke-all', 'integration-gmail-grant',
@@ -65,7 +67,7 @@ const expectedControls = {
     'integration-arxiv-config', 'integration-github', 'integration-github-config', 'all-integrations', 'set-up-integration', 'follow-youtube', 'follow-github',
     'gmail-consent-allow', 'gmail-consent-deny'],
   advanced: ['beta-testing', 'main-navigation', 'diagnostics', 'copy-diagnostics', 'decision-details', 'schedule-details', 'knowledge-by-area',
-    'model-health', 'atlas-tuning', 'mastery-threshold', 'stretch-share', 'plan-first-minimum-minutes', 'card-quota-share', 'card-share-of-a-block',
+    'model-health', 'diagnostic-key', 'atlas-tuning', 'mastery-threshold', 'stretch-share', 'plan-first-minimum-minutes', 'card-quota-share', 'card-share-of-a-block',
     'card-weight-in-exam-utility', 'ask-confidence-before-problems'],
 } as const;
 
@@ -94,6 +96,8 @@ describe('Settings search coverage', () => {
     expect(searchSettings(rows, 'FÓNT SCALE')[0]).toMatchObject({id: 'text-size', value: '175%', breadcrumb: ['Settings', 'Appearance']});
     expect(searchSettings(rows, 'reminders')[0]).toMatchObject({id: 'section-reminders', value: 'Daily summary'});
     expect(searchSettings(rows, 'quiet hours start')[0]).toMatchObject({id: 'quiet-hours-start', value: '23:30', breadcrumb: ['Settings', 'Reminders', 'Quiet hours']});
+    expect(searchSettings(rows, 'quiet hours starts')[0]).toMatchObject({id: 'quiet-hours-start', focusLabel: 'Starts',
+      href: '/settings?section=reminders&setting=quiet-hours-start'});
     expect(searchSettings(rows, 'linear algebra glyph')[0]).toMatchObject({id: 'subject-algebra-example-glyph', anchor: 'subject-glyph', value: 'λ'});
     expect(searchSettings(rows, 'deep proofs cycles')[0]).toMatchObject({id: 'activity-cycles-preset-one', anchor: 'activity-cycles', value: '4'});
     expect(searchSettings(rows, 'arxiv search queries')[0]).toMatchObject({id: 'integration-arxiv-config', value: 'cat:math.GN'});
@@ -108,12 +112,13 @@ describe('Settings search coverage', () => {
   });
 
   it('only indexes feature- and platform-specific control rows where they can be opened', () => {
-    const settings = buildSettingsIndex({...fixture, life: false, native: false, captureTokens: false, beta: false,
+    const settings = buildSettingsIndex({...fixture, life: false, universalSearch: false, native: false, captureTokens: false, beta: false,
       osNavigation: null, agenda: false, exam: false, atlas: false, pad: false, writingFull: false, moneyChat: false,
       writing: {...fixture.writing, fasterTyping: false}, serverReminders: false});
     const app = buildSettingsIndex({...fixture, serverReminders: false});
     for (const id of ['section-integrations', 'hide-life-on-today', 'capture-tokens', 'exam-card-creation', 'send-test-reminder',
-      'atlas-tuning', 'app-version', 'personalize-suggestions', 'main-navigation', 'what-claude-saw', 'money-chat-grants']) {
+      'atlas-tuning', 'app-version', 'personalize-suggestions', 'main-navigation', 'what-claude-saw', 'money-chat-grants',
+      'section-privacy', 'clear-search-history']) {
       expect(settings.some(row => row.id === id), id).toBe(false);
     }
     expect(settings.some(row => row.id === 'passkeys')).toBe(true);
@@ -122,10 +127,71 @@ describe('Settings search coverage', () => {
     expect(app.some(row => row.id === 'reminder-card-proposals')).toBe(false);
   });
 
-  it('reports the absence of quiet hours on an already enabled legacy account', () => {
-    const rows = buildSettingsIndex({...fixture, settings: {...fixture.settings!, notify: {enabled: true, mode: 'daily'}}});
-    expect(rows.find(row => row.id === 'quiet-hours')?.value).toBe('No quiet hours set');
-    expect(rows.find(row => row.id === 'quiet-hours-start')?.value).toBeUndefined();
-    expect(rows.find(row => row.id === 'quiet-hours-end')?.value).toBeUndefined();
+  it('finds the connection and site rows by their action labels', () => {
+    const security = fixture.security!;
+    const snapshot = security.snapshot!;
+    const origin = 'https://catalogue.example.invalid';
+    const rows = buildSettingsIndex({...fixture, native: false, security: {...security,
+      snapshot: {...snapshot, connections: snapshot.connections.map(connection => ({...connection, state: 'suspended'}))},
+      siteRows: [{origin, source: 'installed', level: 'read-only', duration: 'installed', since: recordTimes.createdAt, grant_id: null, status: 'active'}],
+    }});
+    for (const query of ['Resume Study assistant', 'Revoke Study assistant']) {
+      expect(searchSettings(rows, query)[0]).toMatchObject({id: 'connection-demo-chat', value: 'Suspended'});
+    }
+    expect(searchSettings(rows, `Revoke ${origin}`)[0]).toMatchObject({id: `site-access-${origin}`, value: 'Active'});
+  });
+
+  it('reports expired connection permissions and active phone sessions', () => {
+    const security = fixture.security!;
+    const snapshot = security.snapshot!;
+    const [phone] = snapshot.phones;
+    const rows = buildSettingsIndex({...fixture, native: false, security: {...security,
+      snapshot: {
+        ...snapshot, connections: snapshot.connections.map(connection => ({...connection, scopes: []})),
+        sessions: [{id: 'session-one', mode: 'watch', expiresAt: '2026-12-08T12:00:00Z', deviceId: phone.id, device: phone.label}],
+      },
+    }});
+    expect(searchSettings(rows, 'Revoke Study assistant')[0]).toMatchObject({id: 'connection-demo-chat', value: 'No active permissions'});
+    expect(searchSettings(rows, 'Tablet')[0]).toMatchObject({id: 'security-device-demo-phone', value: 'In session'});
+  });
+
+  it('finds archived Exam tutor access and reports its revocation status', () => {
+    const rows = buildSettingsIndex({...fixture, native: false, security: {...fixture.security!, tutorGrants: [{
+      kind: 'exam', id: 'archived-exam', turnId: 'exam-turn', version: 1, targetId: 'exam-sitting', expiresAt: '2026-12-09T12:00:00Z',
+      title: 'Practice exam', pathTitle: 'Algebra', pathSlug: 'algebra', archivedExamPath: true,
+    }]}});
+    expect(searchSettings(rows, 'Practice exam')[0]).toMatchObject({
+      id: 'tutor-grant-exam-archived-exam', href: '/settings?section=security&view=connections&setting=tutor-grant-exam-archived-exam',
+      value: expect.stringMatching(/^Algebra · Expires .+ · Revocation unavailable$/),
+    });
+  });
+
+  it('reports the effective writing aids when Strict or an unavailable workspace disables a saved preference', () => {
+    const strict = {...fixture.writing, surfaces: {...fixture.writing.surfaces, ghost: true}};
+    const rows = buildSettingsIndex({...fixture, writing: strict});
+    expect(searchSettings(rows, 'faded continuations')[0]).toMatchObject({id: 'writing-aid-ghost', value: 'Off'});
+    expect(searchSettings(rows, 'keyboard word suggestions')[0]).toMatchObject({id: 'writing-aid-words', value: 'On'});
+
+    const unavailable = buildSettingsIndex({...fixture, writing: {...strict, available: false, mode: 'balanced'}});
+    expect(searchSettings(unavailable, 'keyboard word suggestions')[0]).toMatchObject({id: 'writing-aid-words', value: 'Off'});
+  });
+
+  it.each([
+    {native: false, serverReminders: false, range: '22:00 – 07:00', start: '22:00', end: '07:00'},
+    {native: true, serverReminders: true, range: '22:00 – 07:00 (server reminders)', start: '22:00', end: '07:00'},
+    {native: true, serverReminders: false, range: 'No quiet hours set', start: undefined, end: undefined},
+  ])('reports effective quiet hours ($native, $serverReminders)', ({native, serverReminders, range, start, end}) => {
+    const rows = buildSettingsIndex({...fixture, native, serverReminders,
+      settings: {...fixture.settings!, notify: {enabled: true, mode: 'daily'}}});
+    expect(rows.find(row => row.id === 'quiet-hours')?.value).toBe(range);
+    expect(rows.find(row => row.id === 'quiet-hours-start')?.value).toBe(start);
+    expect(rows.find(row => row.id === 'quiet-hours-end')?.value).toBe(end);
+  });
+
+  it('reports the server fallback for only an invalid endpoint from legacy settings', () => {
+    const settings = {...fixture.settings!, notify: {enabled: true, mode: 'daily', quiet: {start: '23:30', end: 'invalid'}}} as Settings;
+    const rows = buildSettingsIndex({...fixture, native: false, settings});
+    expect(rows.find(row => row.id === 'quiet-hours')?.value).toBe('23:30 – 07:00');
+    expect(searchSettings(rows, 'quiet hours ends')[0]).toMatchObject({id: 'quiet-hours-end', value: '07:00'});
   });
 });

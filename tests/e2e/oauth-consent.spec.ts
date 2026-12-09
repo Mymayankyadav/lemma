@@ -37,6 +37,10 @@ for (const v8Look of [false, true]) test(`Life OAuth saves only the reviewed PKC
     return {url: url.href, verifier, state}
   }
 
+  function waitForConsentForm(client: string) {
+    return page.getByRole('heading', {name: `Connect ${client} to Lemma`, exact: true}).waitFor()
+  }
+
   try {
     const approvedClient = await register('Life PKCE client')
     const deniedClient = await register('Denied PKCE client')
@@ -55,7 +59,7 @@ for (const v8Look of [false, true]) test(`Life OAuth saves only the reviewed PKC
       }
     }, {origin: stack.origin, v8Look})
     await page.reload()
-    await expect(page.getByRole('button', {name: 'Continue with Google'})).toBeVisible()
+    await page.getByRole('button', {name: 'Continue with Google'}).waitFor()
 
     const created = await request.post(`${authUrl}/admin/users`, {headers: adminHeaders, data: {email, password, email_confirm: true}})
     expect(created.ok()).toBeTruthy()
@@ -73,7 +77,7 @@ for (const v8Look of [false, true]) test(`Life OAuth saves only the reviewed PKC
     await expect(page.frameLocator('iframe').getByRole('button', {name: /^Allow /})).toHaveCount(0)
     await page.goto(authorizationPage)
 
-    await expect(page.getByRole('heading', {name: 'Connect Life PKCE client to Lemma'})).toBeVisible()
+    await waitForConsentForm('Life PKCE client')
     await expect(page.getByText(callback, {exact: true})).toBeVisible()
     await expect(page.getByText('email, profile', {exact: true})).toBeVisible()
     if (v8Look) {
@@ -135,7 +139,7 @@ for (const v8Look of [false, true]) test(`Life OAuth saves only the reviewed PKC
     const providerApproval = stack.query('select granted_at::text from auth.oauth_consents where revoked_at is null')
     const returning = authorize(approvedClient)
     await page.goto(returning.url)
-    await expect(page.getByRole('heading', {name: 'Connect Life PKCE client to Lemma'})).toBeVisible()
+    await waitForConsentForm('Life PKCE client')
     await expect(page.getByText(callback, {exact: true})).toBeVisible()
     await expect(page.getByText('email, profile', {exact: true})).toBeVisible()
     await expect(page).toHaveURL(url => url.href.startsWith(`${consent}?authorization_id=`))
@@ -156,7 +160,7 @@ for (const v8Look of [false, true]) test(`Life OAuth saves only the reviewed PKC
 
     const denied = authorize(deniedClient)
     await page.goto(denied.url)
-    await expect(page.getByRole('heading', {name: 'Connect Denied PKCE client to Lemma'})).toBeVisible()
+    await waitForConsentForm('Denied PKCE client')
     await page.getByRole('button', {name: 'Deny', exact: true}).click()
     await expect(page).toHaveURL(url => url.pathname === '/oauth-test-client/callback')
     const refusal = new URL(page.url())
@@ -169,7 +173,7 @@ for (const v8Look of [false, true]) test(`Life OAuth saves only the reviewed PKC
     // request starts a new scope review using the provider's previous identity consent.
     const interrupted = authorize(deniedClient)
     await page.goto(interrupted.url)
-    await expect(page.getByRole('heading', {name: 'Connect Denied PKCE client to Lemma'})).toBeVisible()
+    await waitForConsentForm('Denied PKCE client')
     await page.route('**/rest/v1/rpc/life_record_oauth_consent', route =>
       route.fulfill({status: 503, json: {message: 'Fixture blocked the write'}}), {times: 1})
     await page.getByRole('button', {name: v8Look ? 'Allow selected access' : 'Allow access', exact: true}).click()
@@ -178,7 +182,7 @@ for (const v8Look of [false, true]) test(`Life OAuth saves only the reviewed PKC
     await expect(page.getByRole('alert')).toContainText('Return to the app and start again')
     const resumed = authorize(deniedClient)
     await page.goto(resumed.url)
-    await expect(page.getByRole('heading', {name: 'Connect Denied PKCE client to Lemma'})).toBeVisible()
+    await waitForConsentForm('Denied PKCE client')
     await expect(page).toHaveURL(url => url.href.startsWith(`${consent}?authorization_id=`))
     await page.getByRole('button', {name: 'Deny', exact: true}).click()
     await expect(page).toHaveURL(url => url.pathname === '/oauth-test-client/callback')

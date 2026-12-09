@@ -21,6 +21,7 @@ import StudyDefaults from '../v6/StudyDefaults';
 import Activities from '../v6/Activities';
 import {CaptureTokens} from '../v7/CaptureTokens';
 import {DataAccount} from '../v7/DataAccount';
+import {SearchPrivacy} from '../v7/SearchPrivacy';
 import {PlanningLists, ReminderLists, StudyLists} from '../v7/SettingsLists';
 import {Appearance} from './Appearance';
 import {captureTokenSettingPrefix} from './captureTokenMetadata';
@@ -32,7 +33,7 @@ import {Subjects} from './Subjects';
 import {useSettingsSignOut} from './useSettingsSignOut';
 import {tutorConnectorHref, tutorConnectorStatus} from './TutorConnector';
 import {MathInput, WritingAid} from './TutorInput';
-import {providerNames, securityTitles, settingSections, settingsGroups, settingsSectionValue, type SettingSection} from './settingsIndex';
+import {providerNames, securityTitles, settingSections, settingsGroups, settingsSectionAvailable, settingsSectionValue, type SettingSection} from './settingsIndex';
 
 const LifeIntegrations = retryNamed(() => import('../v7/LifeIntegrations'), module => module.default);
 const PhoneAbout = retryNamed(() => import('../v7/PhoneSettings'), module => module.PhoneAbout);
@@ -46,7 +47,7 @@ const aliases: Readonly<Record<string, {section: SettingSection; view?: string; 
 };
 
 const icons = {appearance: Palette, tutor: MessageCircle, study: MEANING_ICON.study, planning: CalendarClock, reminders: Bell,
-  subjects: Shapes, data: Database, advanced: FlaskConical, security: ShieldCheck, integrations: Link2};
+  subjects: Shapes, data: Database, advanced: FlaskConical, security: ShieldCheck, privacy: ShieldCheck, integrations: Link2};
 
 function TodaySetting() {
   const hidden = useHideLifeOnToday(), undo = useUndo();
@@ -91,7 +92,8 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   const requested = params.get('section');
   const view = params.get('view');
   const life = isFlagOn('life');
-  const section = requested && Object.hasOwn(settingSections, requested) && (requested !== 'integrations' || life)
+  const availability = {life, universalSearch: isFlagOn('universalSearch')};
+  const section = requested && Object.hasOwn(settingSections, requested) && settingsSectionAvailable(requested as SettingSection, availability)
     ? requested as SettingSection : null;
   const shown = section ?? (split ? 'appearance' : null);
   const selectedSubject = section === 'subjects' ? subjects.data?.find(subject => subject.id === params.get('subject')) : undefined;
@@ -148,6 +150,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
     const data = settings.data;
     if (current === 'advanced') return <Advanced beta={beta} diagnostics={diagnostics} />;
     if (current === 'security') return <SecurityCentre />;
+    if (current === 'privacy') return <SearchPrivacy v8 />;
     if (current === 'integrations') return <Suspense fallback={<Skeleton label="Loading integrations" />}><LifeIntegrations /></Suspense>;
     if (!data) return settings.isError ? <Banner kind="error" title="Could not load settings" onRetry={() => {void settings.refetch();}} /> : <Skeleton />;
     switch (current) {
@@ -193,7 +196,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
         <nav aria-label="Settings sections" className="settings-index-groups">
           {settingsGroups.map(group => <section key={group.title} className="settings-index-group">
             <h2 className="settings-title">{group.title}</h2>
-            <ul className="settings-index-card">{group.sections.filter(item => life || item !== 'integrations').map(item => {
+            <ul className="settings-index-card">{group.sections.filter(item => settingsSectionAvailable(item, availability)).map(item => {
               const Icon = icons[item], value = settingsSectionValue(item, context);
               return <li key={item}><Link to={`/settings?section=${item}`} aria-current={item === shown ? 'page' : undefined} className="settings-index-link">
                 <span className="settings-index-icon" aria-hidden="true"><Icon size={20} /></span>
@@ -211,12 +214,13 @@ export default function SettingsV8({beta}: {beta: boolean}) {
     <AppBar title={selectedTitle} eyebrow={eyebrow} onBack={back} headingRef={setHeading}
       actions={[section ? {label: 'Search settings', icon: <Search />, onClick: openSettingsSearch} :
         {label: 'Search workspace', icon: <Search />, onClick: openSearch}]} />
-    {split ? <div className="settings-layout">
-      {navigationIndex()}
-      <section className="settings-detail-pane" aria-label={shown ? settingSections[shown] : undefined}>
-        {!section && shown && <h2 className="settings-title">{settingSections[shown]}</h2>}
-        {shown && contents(shown)}
-      </section>
-    </div> : shown ? contents(shown) : navigationIndex()}
+    <div className={split ? 'settings-layout' : 'settings-layout-single'}>
+      {(split || !shown) && navigationIndex()}
+      {shown && <section className={split ? 'settings-detail-pane' : 'settings-layout-single'}
+        aria-label={split ? settingSections[shown] : undefined}>
+        {!section && <h2 className="settings-title">{settingSections[shown]}</h2>}
+        {contents(shown)}
+      </section>}
+    </div>
   </main>;
 }

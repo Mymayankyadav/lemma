@@ -9,18 +9,21 @@ import type {NotifyPrefs, Settings} from '../../../src/data/types';
 import {planReminders} from '../../../src/platform/reminders';
 import {SnackbarProvider} from '../../../src/ui/v8';
 
-const mocks = vi.hoisted(() => ({write: vi.fn(), flag: true, native: false, requestPermission: vi.fn()}));
+const mocks = vi.hoisted(() => ({write: vi.fn(), flag: true, native: false, server: false, requestPermission: vi.fn()}));
 vi.mock('../../../src/data/hooks', () => ({useUpdateSettings: () => ({mutateAsync: mocks.write, isPending: false})}));
 vi.mock('../../../src/data', async original => ({...await original<typeof import('../../../src/data')>(), getApi: () => ({updateSettings: mocks.write})}));
 vi.mock('../../../src/flags', () => ({isFlagOn: (flag: string) => flag === 'v8Look' && mocks.flag}));
 vi.mock('../../../src/platform/native', () => ({isNative: () => mocks.native}));
 vi.mock('../../../src/platform/permissions', () => ({requestNotificationPermission: mocks.requestPermission}));
-vi.mock('../../../src/platform/push', () => ({serverDelivers: () => false, requestTestNotice: vi.fn()}));
+vi.mock('../../../src/platform/push', () => ({serverDelivers: () => mocks.server, requestTestNotice: vi.fn()}));
 
 const settings = {timeZone: 'UTC', notify: {
   enabled: false, mode: 'off', quiet: {start: '22:00', end: '07:00'},
   kinds: {due: true, deadline: true}, digest: {weekday: 2, time: '10:00'}, future: {keep: true},
 }} as unknown as Settings;
+const eveningBlocks: CalendarBlockRecord[] = [21, 23].map(hour => ({id: `study-${hour}`, kind: 'study', title: 'Real analysis',
+  startsAt: `2026-12-08T${hour}:00:00Z`, endsAt: `2026-12-08T${hour}:30:00Z`, timeZone: 'UTC', status: 'planned', version: 1}));
+const evening = {due: 20, blocks: eveningBlocks, now: Date.parse('2026-12-08T20:00:00Z'), zone: 'UTC', clock24h: true};
 let host: HTMLDivElement, root: Root, cache: QueryClient;
 const findButton = (name: string) => [...host.querySelectorAll('button')].find(button =>
   (button.getAttribute('aria-label') ?? button.textContent?.trim()) === name)!;
@@ -29,7 +32,8 @@ const field = (id: string) => host.querySelector<HTMLInputElement | HTMLSelectEl
 beforeEach(() => {
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
   history.replaceState({}, '', '/lemma/?demo=1');
-  mocks.flag = true;mocks.native = false;mocks.write.mockReset().mockResolvedValue(settings);mocks.requestPermission.mockReset().mockResolvedValue('granted');
+  mocks.flag = true;mocks.native = false;mocks.server = false;
+  mocks.write.mockReset().mockResolvedValue(settings);mocks.requestPermission.mockReset().mockResolvedValue('granted');
   host = document.createElement('div');document.body.append(host);root = createRoot(host);
   cache = new QueryClient({defaultOptions: {queries: {retry: false}, mutations: {retry: false}}});
 });
@@ -97,16 +101,42 @@ describe('OS-L56 Reminders', () => {
     expect(field('quiet-hours-start').value).toBe('22:00');
     await act(async () => findButton('Allow reminders').click());
     expect(mocks.write).toHaveBeenCalledExactlyOnceWith({notify: {enabled: true, mode: 'daily', quiet: {start: '22:00', end: '07:00'}}});
-    const blocks: CalendarBlockRecord[] = [21, 23].map(hour => ({id: `study-${hour}`, kind: 'study', title: 'Real analysis',
-      startsAt: `2026-12-08T${hour}:00:00Z`, endsAt: `2026-12-08T${hour}:30:00Z`, timeZone: 'UTC', status: 'planned', version: 1}));
-    const planned = planReminders({prefs: persisted, due: 20, blocks, now: Date.parse('2026-12-08T20:00:00Z'), zone: 'UTC', clock24h: true, serverDue: false});
+    const planned = planReminders({...evening, prefs: persisted, serverDue: false});
     expect(planned.map(item => item.id)).toEqual(['block:study-21']);
     await act(async () => findButton('Undo').click());
     expect(persisted.enabled).toBe(false);
     expect(persisted.quiet).toBeFalsy();
   });
 
-  it('does not show default quiet hours as active on an already-enabled account without a saved range', async () => {
+  it.each([false, true])('shows the effective server range without writing settings (native: %s)', async native => {
+    history.replaceState({}, '', '/lemma/?demo=0');
+    mocks.native = native;
+    mocks.server = native;
+    const notify: NotifyPrefs = {enabled: true, mode: 'daily', kinds: {plan: true}};
+    await render({...settings, notify});
+    expect(field('quiet-hours-start').value).toBe('22:00');
+    expect(field('quiet-hours-end').value).toBe('07:00');
+    const quietHours = host.querySelector('[data-setting-id="quiet-hours"]');
+    const note = native ? 'Server reminders pause during these hours. Change either time to apply quiet hours to time blocks on this phone.' :
+      'Pause reminders during these hours.';
+    expect(quietHours?.textContent).toContain(note);
+    if (native) {
+      const planned = planReminders({...evening, prefs: notify, serverDue: true});
+      expect(planned.map(item => item.id)).toEqual(['block:study-21', 'block:study-23']);
+    }
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it('shows a server fallback for a null endpoint left by legacy Undo and preserves the saved time', async () => {
+    const legacy = {...settings, notify: {enabled: true, mode: 'daily', quiet: {start: null, end: '06:30'}}} as unknown as Settings;
+    await render(legacy);
+    expect(field('quiet-hours-start').value).toBe('22:00');
+    expect(field('quiet-hours-end').value).toBe('06:30');
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it('shows no quiet hours for local Android schedules without a saved range', async () => {
+    mocks.native = true;
     await render({...settings, notify: {enabled: true, mode: 'daily'}});
     expect(field('quiet-hours-start').value).toBe('');
     expect(field('quiet-hours-end').value).toBe('');

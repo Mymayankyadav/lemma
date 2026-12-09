@@ -16,7 +16,7 @@ import {reminderKindRows} from '../v7/reminderKinds';
 import {SettingLink, SettingSelect, SettingSlider, SettingStepper, SettingSwitch, SettingTime, SettingsGroup} from './SettingControls';
 import {useAutoSaveSettings} from './useAutoSaveSettings';
 import {SettingsSaveError} from './useSettingsAutoSave';
-import {defaultReminderQuietHours, reminderQuietHours} from './reminderQuietHours';
+import {reminderQuietHours, withDefaultReminderQuietHours} from './reminderQuietHours';
 import {captureSettingsOwner, isSettingsOwnerCurrent, settingsOwnerClient} from './settingsOwnerWrite';
 import {WeekdayCapacitySettings} from './WeekdayCapacitySettings';
 
@@ -27,6 +27,18 @@ export const settingWeekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thu
 const focusModes = [{value: 'pomodoro', label: 'Pomodoro'}, {value: 'flowtime', label: 'Flowtime'}, {value: 'open', label: 'Open'}] as const;
 const weekdays = settingWeekdays.map((label, value) => ({value, label}));
 const minutes = (value: number) => `${value} min`;
+
+export const focusPresets = [[25, 5], [50, 10], [90, 15]].map(([focusMinutes, breakMinutes]) => ({
+  id: `focus-preset-${focusMinutes}`,
+  label: `${focusMinutes} minutes focus, ${breakMinutes} minutes break`,
+  focusMinutes,
+  breakMinutes,
+}));
+
+export function focusPresetSelected(focus: Settings['focusDefaults'], {focusMinutes, breakMinutes}: (typeof focusPresets)[number]) {
+  return (focus?.mode ?? 'pomodoro') === 'pomodoro' &&
+    (focus?.focus_minutes ?? 25) === focusMinutes && (focus?.break_minutes ?? 5) === breakMinutes;
+}
 
 export function StudyPreferences({settings}: {settings: Settings}) {
   const {settings: current, update} = useAutoSaveSettings(settings);
@@ -42,12 +54,13 @@ export function StudyPreferences({settings}: {settings: Settings}) {
       <SettingSelect id="focus-mode" label="Default mode" value={focus.mode} options={focusModes}
         onChange={mode => void update({focusDefaults: {mode}})}/>
       <div className="v8-settings-actions" aria-label="Focus presets" role="group">
-        {([[25, 5], [50, 10], [90, 15]] as const).map(([focusMinutes, breakMinutes]) =>
-          <Chip key={focusMinutes} selected={focus.mode === 'pomodoro' && focus.focus_minutes === focusMinutes && focus.break_minutes === breakMinutes}
-            aria-label={`${focusMinutes} minutes focus, ${breakMinutes} minutes break`}
+        {focusPresets.map(preset => {
+          const {id, label, focusMinutes, breakMinutes} = preset;
+          return <Chip key={id} data-setting-id={id} selected={focusPresetSelected(focus, preset)} aria-label={label}
             onClick={() => void update({focusDefaults: {mode: 'pomodoro', focus_minutes: focusMinutes, break_minutes: breakMinutes}})}>
             {focusMinutes} / {breakMinutes} min
-          </Chip>)}
+          </Chip>;
+        })}
       </div>
       <div className="v8-setting-grid">
         <SettingStepper id="focus-length" label="Focus minutes" value={focus.focus_minutes} min={1} max={480}
@@ -132,6 +145,11 @@ const scheduleOptions = [
   {value: 'live', label: 'As things happen'}, {value: 'daily', label: 'Daily summary'}, {value: 'weekly', label: 'Weekly digest'},
 ] as const;
 
+export function browserNotificationLabel() {
+  if (typeof Notification === 'undefined') return 'Unavailable in this browser';
+  return Notification.permission === 'granted' ? 'Allowed' : Notification.permission === 'denied' ? 'Blocked' : 'Ask first';
+}
+
 export function ReminderPreferences({settings}: {settings: Settings}) {
   const {settings: current, update} = useAutoSaveSettings(settings);
   const snackbar = useSnackbar();
@@ -143,7 +161,10 @@ export function ReminderPreferences({settings}: {settings: Settings}) {
   const disabled = !enabled;
   const app = isNative(), server = app && getMode() === 'live' && serverDelivers();
   const rows = reminderKindRows(app, server);
-  const quiet = reminderQuietHours(value);
+  const {range: quiet, serverOnly} = reminderQuietHours(value, app, server);
+  const quietNote = enabled && (!quiet || quiet.start === quiet.end) ? 'No quiet hours set.' :
+    serverOnly ? 'Server reminders pause during these hours. Change either time to apply quiet hours to time blocks on this phone.' :
+      'Pause reminders during these hours.';
   const digest = {weekday: 0 as NonNullable<NotifyPrefs['digest']>['weekday'], time: '09:00', ...value.digest};
 
   function toggleReminders(on: boolean) {
@@ -151,7 +172,7 @@ export function ReminderPreferences({settings}: {settings: Settings}) {
     masterChoice.current = on;
     void update(current => ({notify: {enabled: on,
       ...(on && (!current.notify?.mode || current.notify.mode === 'off') ? {mode: 'daily'} : {}),
-      ...(on && !current.notify?.quiet ? {quiet: defaultReminderQuietHours} : {}),
+      ...(on ? {quiet: withDefaultReminderQuietHours(current.notify?.quiet)} : {}),
     }})).then(saved => { if (saved && on && masterChoice.current && isSettingsOwnerCurrent(scope)) void requestNotificationPermission(); });
   }
 
@@ -195,13 +216,13 @@ export function ReminderPreferences({settings}: {settings: Settings}) {
       <SettingSwitch id="reminder-kind-examFollowup" label="Ask how the exam went" checked={value.kinds?.examFollowup === true} disabled={disabled}
         onChange={examFollowup => void update({notify: {kinds: {examFollowup}}})}/>
     </SettingsGroup>}
-    <SettingsGroup title="Quiet hours" id="quiet-hours" note={enabled && (!quiet || quiet.start === quiet.end) ? 'No quiet hours set.' : 'Pause reminders during these hours.'}>
+    <SettingsGroup title="Quiet hours" id="quiet-hours" note={quietNote}>
       <div className="v8-setting-grid">
         <SettingTime id="quiet-hours-start" label="Starts" value={quiet?.start ?? ''} disabled={disabled} onChange={start => void update(current => ({
-          notify: {quiet: {start, end: current.notify?.quiet?.end ?? defaultReminderQuietHours.end}},
+          notify: {quiet: {...withDefaultReminderQuietHours(current.notify?.quiet), start}},
         }))}/>
         <SettingTime id="quiet-hours-end" label="Ends" value={quiet?.end ?? ''} disabled={disabled} onChange={end => void update(current => ({
-          notify: {quiet: {start: current.notify?.quiet?.start ?? defaultReminderQuietHours.start, end}},
+          notify: {quiet: {...withDefaultReminderQuietHours(current.notify?.quiet), end}},
         }))}/>
       </div>
     </SettingsGroup>
@@ -226,8 +247,7 @@ export function ReminderPreferences({settings}: {settings: Settings}) {
       <p className="v8-settings-note">{rows.inbox.join(' · ')}</p>
     </SettingsGroup>}
     {!app && <SettingsGroup title="On this device">
-      <SettingLink id="system-notification-settings" label="System notification settings" value={typeof Notification === 'undefined' ? 'Unavailable in this browser' :
-        Notification.permission === 'granted' ? 'Allowed' : Notification.permission === 'denied' ? 'Blocked' : 'Ask first'}
+      <SettingLink id="system-notification-settings" label="System notification settings" value={browserNotificationLabel()}
         leading={<ExternalLink size={18}/>} onOpen={() => setBrowserHelp(true)}/>
       <Sheet open={browserHelp} onClose={() => setBrowserHelp(false)} title="System notification settings" cancelLabel="Done" initialDetent="peek">
         <p>Open your browser’s site settings for Lemma to manage notification permission. You can also choose how your browser alerts you in your device’s notification settings.</p>

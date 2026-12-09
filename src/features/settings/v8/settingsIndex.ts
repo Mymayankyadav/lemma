@@ -8,33 +8,38 @@ import type {AtlasSettings} from '../../../../supabase/functions/_shared/adaptiv
 import {requestedAlgorithm} from '../../../../supabase/functions/_shared/agenda/contract';
 import {cardModes} from '../../../data/exam/contract';
 import {formatDateTime, formatDuration} from '../../../lib/format';
+import type {DeviceCalendar} from '../../../platform/bridge';
 import {colourThemes} from '../../../styles/colourThemes';
 import type {useTutorInputPreferences} from '../../tutor/input/inputPreferences';
 import type {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
-import type {SecuritySnapshot} from '../../security/data';
+import {phoneStatus, type SecuritySnapshot} from '../../security/data';
 import {browserFillSettings, passwordFillSitePrefix, passwordFillSites} from '../../security/BrowserSafety';
 import type {RuleSnapshot} from '../../security/rules/model';
+import {revokeAllGrantsLabel} from '../../security/revokeAllGrants';
 import {scopedTutorGrantSettingId, type ScopedTutorGrant} from '../../security/tutorGrants';
 import {REMINDER_KINDS, reminderKindRows} from '../v7/reminderKinds';
+import {busyCalendarSettingPrefix, deviceCalendarLabel} from '../v7/PhoneSettings';
 import type {appearanceEffects} from './Appearance';
 import {activeColourTheme, colourThemeName, themeModeLabels, type resolveAppearancePreferences} from './appearancePreferences';
 import {captureTokenExpiry, captureTokenSettingId, captureTokenState, type CaptureTokenMetadata} from './captureTokenMetadata';
 import {subjectColour} from './Subjects';
 import {atlasTuningRows} from './SettingsDiagnostics';
+import {focusPresets, focusPresetSelected} from './SettingsPreferences';
 import {reminderQuietHours} from './reminderQuietHours';
 import {tutorConnectorStatus} from './TutorConnector';
-import {writingAidModeOptions, writingAidSurfaces} from './TutorInput';
+import {writingAidModeOptions, writingAidSurfaceAvailable, writingAidSurfaces} from './TutorInput';
 
 export const settingSections = {
   appearance: 'Appearance', tutor: 'Tutor', study: 'Study and review', planning: 'Planning', reminders: 'Reminders',
   subjects: 'Subjects', data: 'Data and account', advanced: 'Advanced', security: 'Security', integrations: 'Integrations',
+  privacy: 'Privacy',
 };
 export type SettingSection = keyof typeof settingSections;
 
 export const settingsGroups: ReadonlyArray<{title: string; sections: readonly SettingSection[]}> = [
   {title: 'You and Lemma', sections: ['data']},
   {title: 'Study', sections: ['tutor', 'study', 'planning', 'subjects', 'reminders']},
-  {title: 'Privacy and security', sections: ['security', 'integrations']},
+  {title: 'Privacy and security', sections: ['security', 'privacy', 'integrations']},
   {title: 'Appearance and accessibility', sections: ['appearance']},
   {title: 'Advanced', sections: ['advanced']},
 ];
@@ -76,6 +81,7 @@ export type SettingsIndexContext = {
   integrations?: readonly IntegrationState[];
   weeklyCapacity?: readonly number[] | number | null;
   life: boolean;
+  universalSearch?: boolean;
   captureTokens: boolean;
   captureDevices?: readonly CaptureTokenMetadata[];
   beta: boolean;
@@ -90,8 +96,10 @@ export type SettingsIndexContext = {
   native: boolean;
   allowSecurityRecordNames?: boolean;
   moneyChat?: boolean;
-  nativePlanning?: {studyMode?: boolean; calendarSync: boolean; busyCalendars: number};
+  nativePlanning?: {studyMode?: boolean; calendarSync: boolean; busyCalendars: readonly string[]; calendars?: readonly DeviceCalendar[]};
   serverReminders: boolean;
+  notificationPermission?: string;
+  exactAlarmAccess?: string;
   appearance: ReturnType<typeof resolveAppearancePreferences>;
   effects: ReturnType<typeof appearanceEffects>;
   muted: boolean;
@@ -118,7 +126,14 @@ const sectionsKeywords: Record<SettingSection, string> = {
   planning: 'calendar scheduling capacity goals availability', reminders: 'notifications alerts reminders push quiet hours digest',
   subjects: 'fields disciplines labels symbols', data: 'account storage data export backup', advanced: 'beta testing navigation diagnostics about',
   security: 'privacy grants access permissions passkeys devices connections', integrations: 'Gmail mail YouTube arXiv GitHub sources',
+  privacy: 'search privacy history recents pins',
 };
+
+export function settingsSectionAvailable(section: SettingSection, context: Pick<SettingsIndexContext, 'life' | 'universalSearch'>) {
+  if (section === 'integrations') return context.life;
+  if (section === 'privacy') return !!context.universalSearch;
+  return true;
+}
 
 export function settingsSectionValue(section: SettingSection, ctx: SettingsIndexContext): string | undefined {
   const {settings, appearance, systemNight, tutorChat} = ctx;
@@ -131,6 +146,7 @@ export function settingsSectionValue(section: SettingSection, ctx: SettingsIndex
     case 'subjects': return `${ctx.subjects?.length ?? 0} ${ctx.subjects?.length === 1 ? 'subject' : 'subjects'}`;
     case 'data': return ctx.demo ? 'Local workspace' : 'Study record';
     case 'security': return ctx.security?.connections;
+    case 'privacy': return 'Search history';
     case 'integrations': {
       const count = ctx.integrations?.filter(row => row.status === 'ready').length;
       return count === undefined ? undefined : `${count} connected`;
@@ -185,6 +201,7 @@ function tutorRows(ctx: SettingsIndexContext) {
     ] : []),
     row('teaching-style', 'Teaching style', 'Socratic preferred default tutor method', ctx.style ?? settings?.defaultStyle),
     row('tutor-rules', 'Tutor rules', 'instructions custom guidance preferences', settings?.tutorRules ? 'Customized' : 'Default', 'Teaching style'),
+    ...(settings?.tutorRules ? [row('reset-tutor-rules', 'Reset to default', 'clear custom tutor rules instructions', undefined, 'Teaching style')] : []),
     row('math-input', 'Math input', 'recognition handwriting one symbol choose match'),
     row('draw-symbols', 'Draw single symbols', 'recognize handwriting maths pen', switchValue(math.recognition), 'Math input'),
     row('automatic-insertion', 'Automatic insertion when qualified', 'insert recognized symbol automatically', switchValue(math.automatic), 'Math input'),
@@ -193,7 +210,8 @@ function tutorRows(ctx: SettingsIndexContext) {
     row('suggestion-model', 'Suggestion model', 'optional FP16 offline download install remove file package', undefined, 'Writing aid'),
     ...(writingFull ? [
       row('suggestion-mode', 'Suggestion mode', 'balanced faster strict off keyboard suggestions', writingAidModeOptions.find(option => option.value === writing.mode)?.label, 'Writing aid'),
-      ...writingAidSurfaces.map(([key, label]) => row(`writing-aid-${key}`, label, 'writing aid suggestions', switchValue(writing.surfaces[key] && writing.mode !== 'off'), 'Writing aid')),
+      ...writingAidSurfaces.map(([key, label]) => row(`writing-aid-${key}`, label, 'writing aid suggestions',
+        switchValue(writingAidSurfaceAvailable(writing, key) && writing.surfaces[key]), 'Writing aid')),
     ] : []),
     ...(writingFull || writing.fasterTyping ? [
       row('personalize-suggestions', 'Personalize suggestions', 'adaptation learning writing preferences typed history', switchValue(writingPersonalization), 'Writing aid'),
@@ -210,6 +228,9 @@ function studyRows({settings, activities}: SettingsIndexContext) {
     row('target-recall', 'Target recall', 'desired retention FSRS memory percentage', settings ? `${Math.round(settings.desiredRetention * 100)}%` : undefined, 'Memory'),
     row('new-cards-a-day', 'New cards a day', 'daily fresh cards limit', String(settings?.newPerDay ?? 0), 'Memory'),
     row('focus-mode', 'Default mode', 'focus timer Pomodoro Flowtime open stopwatch', studyFocus[focus?.mode ?? 'pomodoro'], 'Focus'),
+    ...focusPresets.map(preset => row(preset.id, preset.label,
+      `${preset.focusMinutes} / ${preset.breakMinutes} min Pomodoro focus presets`,
+      focusPresetSelected(focus, preset) ? 'Selected' : undefined, 'Focus defaults')),
     row('focus-length', 'Focus minutes', 'session duration Pomodoro focus length', duration(focus?.focus_minutes ?? 25), 'Focus defaults'),
     row('break-length', 'Break minutes', 'pause rest break length', duration(focus?.break_minutes ?? 5), 'Focus defaults'),
     row('long-break', 'Long break minutes', 'rest longer pause long break length', duration(focus?.long_break_minutes ?? 15), 'Focus defaults'),
@@ -221,8 +242,9 @@ function studyRows({settings, activities}: SettingsIndexContext) {
     row('review-cards', 'Cards a day', 'review budget daily number', String(budget?.cards ?? 20), 'Review time'),
     row('review-minutes', 'Minutes a day', 'review budget daily duration time', duration(budget?.minutes ?? 20), 'Review time'),
     row('reserve-review-time', 'Keep review time in day plans', 'reserve budget agenda schedule', switchValue(budget?.reserve_in_plans ?? true), 'Review time'),
-    row('math-shortcuts', 'Math shortcuts', 'macro KaTeX LaTeX notation', settings?.macros ? 'Customized' : 'Default'),
+    row('math-shortcuts', 'Math shortcuts', 'KaTeX macros LaTeX notation', settings?.macros ? 'Customized' : 'Default'),
     row('review-tuning', 'Memory model tuning', 'review history tuning optimizer optimise FSRS weights', settings?.fsrsTunedAt ? 'Personalized' : 'Default'),
+    row('tune-to-my-reviews', 'Tune to my reviews', 'optimize FSRS weights from review history', undefined, 'Memory model tuning'),
     row('activities', 'Activities', 'focus presets timer defaults routines'),
     row('add-activity', 'Add activity', 'new focus preset create', undefined, 'Activities'),
     ...(activities ?? []).flatMap(activity => {
@@ -244,7 +266,9 @@ function studyRows({settings, activities}: SettingsIndexContext) {
 
 function planningRows(ctx: SettingsIndexContext) {
   const {settings, goals, weeklyCapacity, agenda, exam, native} = ctx;
+  const archived = goals?.filter(goal => goal.archivedAt) ?? [];
   const phone = ctx.nativePlanning;
+  const busyCalendarCount = phone?.busyCalendars.length ?? 0;
   const planning = settings?.planning;
   const row = (id: string, label: string, synonyms: string, value?: string, group?: string, params?: Record<string, string>) =>
     setting('planning', id, label, synonyms, {group, params, value});
@@ -273,8 +297,10 @@ function planningRows(ctx: SettingsIndexContext) {
     ...(native ? [
       row('study-mode', 'Study mode during focus', 'Android Do Not Disturb native phone', switchValue(phone?.studyMode), 'On this phone'),
       row('calendar-sync', 'Show time blocks in this phone’s calendar', 'Android sync device events', switchValue(phone?.calendarSync), 'On this phone'),
-      ...(phone?.calendarSync ? [row('busy-calendars', 'Avoid busy times from', 'Android busy calendar block scheduling', phone.busyCalendars
-        ? `${phone.busyCalendars} ${phone.busyCalendars === 1 ? 'calendar' : 'calendars'}` : 'None', 'On this phone')] : []),
+      ...(phone?.calendarSync ? [row('busy-calendars', 'Avoid busy times from', 'Android busy calendar block scheduling', busyCalendarCount
+        ? `${busyCalendarCount} ${busyCalendarCount === 1 ? 'calendar' : 'calendars'}` : 'None', 'On this phone'),
+        ...(phone.calendars ?? []).map(calendar => row(busyCalendarSettingPrefix + calendar.id, deviceCalendarLabel(calendar),
+          'Android busy calendar scheduling avoid events', switchValue(phone.busyCalendars.includes(calendar.id)), 'On this phone › Avoid busy times from'))] : []),
     ] : []),
     row('study-goals', 'Goals', 'study goals progress target weekly monthly', goals ? `${goals.filter(goal => !goal.archivedAt).length} active` : undefined),
     row('add-goal', 'Add a goal', 'create new target study goal', undefined, 'Goals'),
@@ -284,8 +310,9 @@ function planningRows(ctx: SettingsIndexContext) {
       const params = {goal: goal.id};
       const subject = ctx.subjects?.find(row => row.id === goal.subjectId)?.name;
       return [
-        setting('planning', `goal-${goal.id}`, `${period} goal`, 'target edit study goal',
+        setting('planning', `goal-${goal.id}`, `${period} goal`, `target edit study goal ${goal.startDate}`,
           {group: 'Goals', params, anchor: 'goal-target', value: `${duration(goal.targetMinutes)} · ${subject ?? 'All subjects'}`}),
+        row(`goal-archive-${goal.id}`, `Archive goal ${goal.startDate}`, 'remove active study goal', duration(goal.targetMinutes), 'Goals'),
         setting('planning', `goal-period-${goal.id}`, 'Goal period', 'weekly monthly custom repeat', {group, params, anchor: 'goal-period', value: period}),
         setting('planning', `goal-target-${goal.id}`, 'Focus target', 'study minutes hours goal length', {group, params, anchor: 'goal-target', value: duration(goal.targetMinutes)}),
         ...(!goal.projectId ? [setting('planning', `goal-subject-${goal.id}`, 'Subject', 'study goal scope all subjects', {group, params, anchor: 'goal-subject', value: subject ?? 'All subjects'})] : []),
@@ -293,7 +320,9 @@ function planningRows(ctx: SettingsIndexContext) {
           'goal dates custom start end', {group, params, anchor: `goal-${label.toLowerCase()}`, value: i === 0 ? goal.startDate : goal.endDate})) : []),
       ];
     }),
-    ...(goals?.some(goal => goal.archivedAt) ? [row('archived-goals', 'Archived goals', 'restore old study goal', undefined, 'Goals')] : []),
+    ...(archived.length ? [row('archived-goals', 'Archived goals', 'restore old study goal', `${archived.length} archived`, 'Goals'),
+      ...archived.map(goal => row(`goal-restore-${goal.id}`, `Restore goal ${goal.startDate}`, 'unarchive past study target',
+        `${duration(goal.targetMinutes)} · Archived`, 'Goals › Archived goals'))] : []),
   ];
 }
 
@@ -303,9 +332,11 @@ const reminderAliases: Record<(typeof REMINDER_KINDS)[number][0], string> = {
   plan: 'time blocks calendar plan', rhythm: 'study habit cadence',
 };
 
-function reminderRows({settings, native, serverReminders, exam}: SettingsIndexContext) {
+function reminderRows({settings, native, serverReminders, exam, notificationPermission, exactAlarmAccess}: SettingsIndexContext) {
   const prefs: NotifyPrefs = settings?.notify ?? {};
-  const quiet = reminderQuietHours(prefs);
+  const {range: quiet, serverOnly} = reminderQuietHours(prefs, native, serverReminders);
+  const quietHoursValue = quiet && quiet.start !== quiet.end
+    ? `${quiet.start} – ${quiet.end}${serverOnly ? ' (server reminders)' : ''}` : 'No quiet hours set';
   const categories = reminderKindRows(native, serverReminders);
   const row = (id: string, label: string, synonyms: string, value?: string, group?: string, focusLabel?: string) =>
     setting('reminders', id, label, synonyms, {group, value, label: focusLabel});
@@ -318,21 +349,21 @@ function reminderRows({settings, native, serverReminders, exam}: SettingsIndexCo
     ...(categories.proposalsSwitch ? [row('reminder-card-proposals', 'New card proposals', 'approve review cards tutor proposals', switchValue(prefs.approveCards ?? false), 'Remind me about')] : []),
     ...(categories.inbox.length ? [row('reminders-inbox-only', 'In your Inbox on this phone', categories.inbox.join(' '), categories.inbox.join(' · '))] : []),
     row('due-threshold', 'When cards due reach', 'due threshold notify number flashcards', `${prefs.dueThreshold ?? 10} cards`, 'Remind me about'),
-    row('quiet-hours', 'Quiet hours', 'sleep do not disturb silence mute hours', quiet && quiet.start !== quiet.end
-      ? `${quiet.start} – ${quiet.end}` : 'No quiet hours set'),
+    row('quiet-hours', 'Quiet hours', 'sleep do not disturb silence mute hours', quietHoursValue),
     row('quiet-hours-start', 'Quiet hours start', 'sleep do not disturb silence begins', quiet?.start, 'Quiet hours', 'Starts'),
     row('quiet-hours-end', 'Quiet hours end', 'sleep do not disturb silence ends', quiet?.end, 'Quiet hours', 'Ends'),
     row('digest-day', 'Digest day', 'weekly digest weekday', weekdays[prefs.digest?.weekday ?? 0], 'Weekly digest', 'Day'),
     row('digest-time', 'Digest time', 'weekly digest local hour', prefs.digest?.time ?? '09:00', 'Weekly digest', 'Time'),
-    row('system-notification-settings', native ? 'Open system notification settings' : 'System notification settings', 'Android browser push channel device permission'),
+    row('system-notification-settings', native ? 'Open system notification settings' : 'System notification settings',
+      'Android browser push channel device permission', notificationPermission),
     ...(exam && (!native || serverReminders) ? [
       row('reminder-kind-examMorning', 'Morning of the exam', 'exam reminder test morning', switchValue(prefs.kinds?.examMorning ?? false), 'Exam reminders'),
       row('reminder-kind-examFollowup', 'Ask how the exam went', 'exam follow-up result reminder', switchValue(prefs.kinds?.examFollowup ?? false), 'Exam reminders'),
     ] : []),
     ...(serverReminders ? [row('send-test-reminder', 'Send a test reminder', 'test notification push')] : []),
     ...(native ? [
-      row('notification-permission', 'Notifications', 'permission Android app notify', undefined, 'On this phone'),
-      row('on-time-alarms', 'On-time alarms', 'exact alarms device', undefined, 'On this phone'),
+      row('notification-permission', 'Notifications', 'permission Android app notify', notificationPermission, 'On this phone'),
+      row('on-time-alarms', 'On-time alarms', 'exact alarms device', exactAlarmAccess, 'On this phone'),
     ] : []),
   ];
 }
@@ -368,6 +399,10 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
   const mayReadRecords = allowSecurityRecordNames ?? !native;
   const fill = security?.browserRules?.browserSafety;
   const fillSites = fill ? passwordFillSites(security?.browserRules) : [];
+  const deviceProtection = native ? 'screen lock' : 'passkey';
+  const connectionActions = {active: 'revoke', suspended: 'resume revoke', revoked: ''};
+  const connectionStatus = {active: 'Active', suspended: 'Suspended', revoked: 'Revoked'};
+  const snapshot = security?.snapshot;
   const browserRow = (id: string, label: string, synonyms: string, value?: string) =>
     setting('security', id, label, synonyms, {params: {view: 'browser-safety'}, group: 'Browser safety', value});
   return [
@@ -375,14 +410,14 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     row('connections', 'Connections', 'chat grants privileges authorized scopes access', 'connections', security?.connections, disabledLifeAnchor),
     row('tutor-connector', 'Private MCP connector address', 'Study tutor connector setup connect account Claude ChatGPT MCP integration tutor URL', 'connections', tutorConnectorStatus(settings)),
     row('tutor-grants', 'Scoped tutor grants', 'study tutor grant checkpoint exam access handoff revoke expiry bearer', 'connections'),
-    row('revoke-all', life ? 'Revoke all Life and Tutor grants' : 'Revoke all Tutor grants',
+    row('revoke-all', revokeAllGrantsLabel,
       'stop AI access cancel grants checkpoint exam handoff', 'connections'),
     row('tutor-connector-status', 'Last connector activity', 'tutor linked Claude ChatGPT connection status last used', 'connections', tutorConnectorStatus(settings)),
     row('connector-address', 'Connector address', 'MCP URL show hide copy private secret address', 'connections'),
     row('replace-connector-address', 'Replace address', 'revoke Tutor rotate new connector secret', 'connections'),
     row('site-access', 'Sites Claude may use', 'website permissions domains AI idle lookup grants', 'sites', security?.sites, disabledLifeAnchor),
     row('devices', 'Devices', 'phone registered paired device sessions', 'devices', security?.devices, disabledLifeAnchor),
-    row('passkeys', 'Passkeys', 'PIN screen lock fingerprint biometric authentication', 'passkeys', security?.passkeys),
+    row('passkeys', 'Passkeys', `set up ${deviceProtection} remove ${deviceProtection} PIN screen lock fingerprint biometric authentication`, 'passkeys', security?.passkeys),
     row('blocked-for-ai', 'Blocked for AI', 'password codes PIN cards sensitive payments excluded', 'blocked'),
     ...(moneyChat ? [row('money-chat-grants', 'Money chat grants', 'money AI chat permissions scopes expiry disconnect', 'connections')] : []),
     ...(life ? [
@@ -398,18 +433,19 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     ] : []),
     // Android search can index exact records only while it holds an acknowledged secure-window lease.
     ...(life && mayReadRecords ? [
-      ...(security?.snapshot?.connections ?? []).map(connection => row(`connection-${connection.id}`, connection.label, 'chat connection grant AI access',
-        'connections', connection.state === 'active' ? 'Active' : connection.state === 'suspended' ? 'Suspended' : 'Revoked')),
-      ...(security?.snapshot?.phones ?? []).map(phone => row(`security-device-${phone.id}`, phone.label, 'Android phone registered device',
-        'devices', phone.revokedAt ? 'Revoked' : phone.reachable ? 'Reachable' : 'No recent activity')),
-      ...(security?.siteRows ?? []).map(site => row(`site-access-${site.origin}`, site.origin, 'Claude site access visited domain rules',
+      ...(snapshot?.connections ?? []).map(connection => row(`connection-${connection.id}`, connection.label,
+        `chat connection grant AI access ${connectionActions[connection.state]}`,
+        'connections', connection.state === 'active' && !connection.scopes.length ? 'No active permissions' : connectionStatus[connection.state])),
+      ...(snapshot?.phones ?? []).map(phone => row(`security-device-${phone.id}`, phone.label, 'Android phone registered device',
+        'devices', phoneStatus(phone, snapshot?.sessions ?? []))),
+      ...(security?.siteRows ?? []).map(site => row(`site-access-${site.origin}`, site.origin, 'Claude site access revoke visited domain rules',
         'sites', site.status === 'active' ? 'Active' : site.status)),
       ...fillSites.map(({site, decision}) => browserRow(`${passwordFillSitePrefix}${site.target}`, new URL(site.target).host,
         `${site.target} password fill site passkey`, switchValue(decision === 'passkey'))),
     ] : []),
     ...(mayReadRecords ? (security?.tutorGrants ?? []).map(grant => setting('security', scopedTutorGrantSettingId(grant), grant.title,
-      `${grant.kind} tutor grant revoke ${grant.pathTitle} handoff access expiry`, {params: {view: 'connections'}, group: 'Scoped tutor grants',
-        value: `${grant.pathTitle} · Expires ${formatDateTime(grant.expiresAt)}`})) : []),
+      `${grant.kind} revoke tutor grant for ${grant.pathTitle} handoff access expiry`, {params: {view: 'connections'}, group: 'Scoped tutor grants',
+        value: `${grant.pathTitle} · Expires ${formatDateTime(grant.expiresAt)}${grant.archivedExamPath ? ' · Revocation unavailable' : ''}`})) : []),
   ];
 }
 
@@ -467,6 +503,7 @@ function advancedRows(ctx: SettingsIndexContext) {
     ...(ctx.atlas ? [
       row('knowledge-by-area', 'Knowledge by area', 'Atlas mastery select execute transfer', undefined, 'Diagnostics', 'diagnostics'),
       row('model-health', 'Model health', 'calibration track record predicted outcomes', undefined, 'Diagnostics', 'diagnostics'),
+      row('diagnostic-key', 'Diagnostic key', 'Atlas tests baseline calibration D1 D2 D3 D4 D5', undefined, 'Diagnostics › Model health', 'diagnostics'),
       row('atlas-tuning', 'Atlas tuning', 'mastery adaptive parameters optimization', undefined, 'Diagnostics', 'diagnostics'),
       ...atlasTuningRows.map(([key, id, label]) => row(id, label, 'Atlas adaptive tuning',
         ctx.atlasValues ? `${Math.round(ctx.atlasValues[key] * 1000) / 10}%` : undefined, 'Atlas tuning', 'diagnostics')),
@@ -478,11 +515,13 @@ function advancedRows(ctx: SettingsIndexContext) {
 }
 
 export function buildSettingsIndex(ctx: SettingsIndexContext): SearchSetting[] {
-  const summaries: SearchSetting[] = settingsGroups.flatMap(group => group.sections.filter(section => ctx.life || section !== 'integrations').map(section => ({
+  const summaries: SearchSetting[] = settingsGroups.flatMap(group => group.sections.filter(section => settingsSectionAvailable(section, ctx)).map(section => ({
     id: `section-${section}`, label: settingSections[section], breadcrumb: ['Settings', group.title],
     href: `/settings?section=${section}&setting=section-${section}`, synonyms: sectionsKeywords[section], anchor: 'settings-section-heading',
     value: settingsSectionValue(section, ctx),
   })));
+  if (ctx.universalSearch) summaries.push(setting('privacy', 'clear-search-history', 'Clear search history',
+    'delete recent results erase pins remove frequently opened items', {value: 'On this device'}));
   return summaries.concat(appearanceRows(ctx), subjectRows(ctx), tutorRows(ctx), studyRows(ctx), planningRows(ctx), reminderRows(ctx),
     accountRows(ctx), securityRows(ctx), integrationRows(ctx), advancedRows(ctx));
 }
@@ -495,11 +534,13 @@ export function searchSettings(rows: readonly SearchSetting[], input: string): S
   const query = normalize(input), terms = query.split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
   return rows.flatMap(row => {
-    const label = normalize(row.label), description = normalize(`${row.synonyms} ${row.value ?? ''}`);
+    const labels = [normalize(row.label), normalize(row.focusLabel ?? '')];
+    const labelIncludes = (term: string) => labels.some(label => label.includes(term));
+    const description = normalize(`${row.synonyms} ${row.value ?? ''}`);
     const breadcrumb = normalize(row.breadcrumb.join(' '));
-    if (!terms.every(term => label.includes(term) || description.includes(term) || breadcrumb.includes(term))) return [];
-    const rank = label === query ? 0 : label.startsWith(query) ? 1 : label.includes(query) ? 2 :
-      terms.every(term => label.includes(term)) ? 3 : description.includes(query) ? 4 : terms.every(term => description.includes(term)) ? 5 : 6;
+    if (!terms.every(term => labelIncludes(term) || description.includes(term) || breadcrumb.includes(term))) return [];
+    const rank = labels.includes(query) ? 0 : labels.some(label => label.startsWith(query)) ? 1 : labelIncludes(query) ? 2 :
+      terms.every(labelIncludes) ? 3 : description.includes(query) ? 4 : terms.every(term => description.includes(term)) ? 5 : 6;
     const sectionPenalty = rank >= 4 && row.id.startsWith('section-') ? 1 : 0;
     return [{row, rank: rank + sectionPenalty}];
   }).sort((left, right) => left.rank - right.rank).map(result => result.row);

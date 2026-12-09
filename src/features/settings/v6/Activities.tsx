@@ -13,8 +13,8 @@ import {isFlagOn} from '../../../flags';
 import {Skeleton,useSnackbar,useUndo} from '../../../ui/v8';
 import {SettingLink,SettingSelect,SettingStepper,SettingText,SettingsGroup} from '../v8/SettingControls';
 import {restoreChangedSettings,settingsValuesEqual,SettingsSaveError,useSettingsAutoSave} from '../v8/useSettingsAutoSave';
-import {captureSettingsOwner} from '../v8/settingsOwnerWrite';
-import {settingsPresetWrites} from '../v8/studySettingsWrites';
+import {captureSettingsOwner,isSettingsOwnerCurrent,type SettingsOwnerScope} from '../v8/settingsOwnerWrite';
+import {cacheStudyRecord,changedStudyFields,settingsPresetWrites} from '../v8/studySettingsWrites';
 
 type Draft={
  label:string;mode:PresetMode;focusMinutes:string;breakMinutes:string;
@@ -50,6 +50,8 @@ function asInput(draft:Draft):NewPreset{
  };
 }
 export const activityPresetInput=asInput;
+const compareActivityPresets=(a:PresetRecord,b:PresetRecord)=>a.position-b.position||
+ a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id);
 
 /** Load all bounded owner-RLS pages; never present a partial set as complete. */
 export async function loadActivityPresets():Promise<PresetRecord[]>{
@@ -64,8 +66,7 @@ export async function loadActivityPresets():Promise<PresetRecord[]>{
   rows.push(...result.items);
   if(result.nextCursor===null){
    if(rows.length!==result.total)throw Error('Incomplete activity preset list');
-   return rows.sort((a,b)=>a.position-b.position||
-    a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+   return rows.sort(compareActivityPresets);
   }
   if(seen.has(result.nextCursor)||!result.nextCursor)
    throw Error('Repeated activity preset cursor');
@@ -235,23 +236,25 @@ const timingOptions=[
 const activityValues=(row:PresetRecord)=>({...initial(row),position:row.position,archived:row.archivedAt!==null});
 
 function ActivityRow({row,open,onToggle,isCurrent,refresh,onSaved}:{
- row:PresetRecord;open:boolean;onToggle:()=>void;isCurrent:()=>boolean;refresh:()=>void;onSaved:(saved:PresetRecord)=>void;
+ row:PresetRecord;open:boolean;onToggle:()=>void;isCurrent:()=>boolean;refresh:()=>void;
+ onSaved:(saved:PresetRecord,scope:SettingsOwnerScope)=>Promise<boolean>;
 }){
  const version=useRef(row.version);
  const retries=useRef(new Map<string,string>());
  version.current=Math.max(version.current,row.version);
  const editor=useSettingsAutoSave({value:activityValues(row),equal:settingsValuesEqual,restore:restoreChangedSettings,persist:async(next,previous)=>{
   if(!isCurrent())throw new Error('Account changed');
-  const api=settingsPresetWrites(captureSettingsOwner(),retries.current);
+  const scope=captureSettingsOwner();
+  const api=settingsPresetWrites(scope,retries.current);
   try{
    const result=next.archived!==previous.archived?
     await (next.archived?api.archivePreset(row.id,version.current):api.restorePreset(row.id,version.current)):
     next.position!==previous.position?await api.reorderPreset(row.id,version.current,next.position):
-     await api.updatePreset(row.id,version.current,asInput(next));
-   version.current=result.record.version;
-   if(isCurrent())onSaved(result.record);
+     await api.updatePreset(row.id,version.current,changedStudyFields(asInput(previous),asInput(next)));
+   version.current=Math.max(version.current,result.record.version);
+   await onSaved(result.record,scope);
   }catch(error){
-   if(isCurrent())refresh();
+   if(isCurrent()&&isSettingsOwnerCurrent(scope))refresh();
    throw new SettingsSaveError(error instanceof Error?error.message:'Could not update the activity.');
   }
  }});
@@ -299,23 +302,25 @@ function ActivityList({generation}:{generation:number}){
   if(selected===id)next.delete('activity');else next.set('activity',id);
   setParams(next,{replace:true});
  }
- function saved(row:PresetRecord){
-  if(!isCurrent())return;
-  cache.setQueryData<PresetRecord[]>(queryOptions.queryKey,before=>([...(before??[]).filter(item=>item.id!==row.id),row])
-   .sort((a,b)=>a.position-b.position||a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id)));
+ function saved(row:PresetRecord,scope:SettingsOwnerScope){
+  return cacheStudyRecord(cache,queryOptions.queryKey,row,
+   ()=>isCurrent()&&isSettingsOwnerCurrent(scope),compareActivityPresets);
  }
  async function add(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   if(lock.current||!isCurrent())return;
   lock.current=true;setBusy(true);setError('');
   try{
-   const api=settingsPresetWrites(captureSettingsOwner(),retries.current),position=items.reduce((last,row)=>Math.max(last,row.position),-1)+1;
+   const scope=captureSettingsOwner();
+   const api=settingsPresetWrites(scope,retries.current),position=items.reduce((last,row)=>Math.max(last,row.position),-1)+1;
    const {record}=await api.createPreset({...asInput({...defaults,label}),position});
-   if(!isCurrent())return;
-   saved(record);setAdding(false);setLabel('');
+   if(!await saved(record,scope))return;
+   setAdding(false);setLabel('');
    undo({message:'Activity created',apply:()=>{},revert:async()=>{
-    if(isCurrent())saved((await api.archivePreset(record.id,record.version)).record);
-   },onError:()=>{if(isCurrent())snackbar.show({message:'Could not undo the change. Try again.'});}});
+    if(!isCurrent()||!isSettingsOwnerCurrent(scope))return;
+    const result=await api.archivePreset(record.id,record.version);
+    await saved(result.record,scope);
+   },onError:()=>{if(isCurrent()&&isSettingsOwnerCurrent(scope))snackbar.show({message:'Could not undo the change. Try again.'});}});
   }catch(failure){if(isCurrent())setError(failure instanceof Error?failure.message:'Could not add the activity.');}
   finally{lock.current=false;setBusy(false);}
  }

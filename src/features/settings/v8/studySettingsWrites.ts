@@ -1,3 +1,4 @@
+import type {QueryClient, QueryKey} from '@tanstack/react-query';
 import {checked, toDb} from '../../../data/live/helpers';
 import {LemmaError} from '../../../data/api';
 import {getPresetApi} from '../../../data/presets';
@@ -8,6 +9,36 @@ import {assertSettingsOwner, settingsOwnerClient, type SettingsOwnerScope} from 
 type BoundOwner = Awaited<ReturnType<typeof settingsOwnerClient>>;
 type Target = {id: string; version: number};
 type Edit = {operation: string; patch: object; target?: Target};
+
+/** A queued edit carries only the fields the owner changed. */
+export function changedStudyFields<Fields extends object>(previous: Fields, next: Fields): Partial<Fields> {
+  const patch: Partial<Fields> = {};
+  for (const field of Object.keys(next) as (keyof Fields)[]) {
+    if (!Object.is(previous[field], next[field])) patch[field] = next[field];
+  }
+  return patch;
+}
+
+/** An earlier list request must not overwrite an accepted write receipt. */
+export async function cacheStudyRecord<Row extends Target>(cache: QueryClient, queryKey: QueryKey,
+  record: Row, isCurrent: () => boolean, compare?: (left: Row, right: Row) => number) {
+  if (!isCurrent()) return false;
+  const query = {queryKey, exact: true};
+  const interrupted = cache.getQueryState(queryKey)?.fetchStatus !== 'idle';
+  await cache.cancelQueries(query);
+  if (!isCurrent()) return false;
+
+  const rows = cache.getQueryData<Row[]>(queryKey);
+  if (rows) {
+    const previous = rows.find(row => row.id === record.id);
+    if (!previous || previous.version < record.version) {
+      const next = previous ? rows.map(row => row === previous ? record : row) : [...rows, record];
+      cache.setQueryData(queryKey, compare ? next.sort(compare) : next);
+    }
+  }
+  if (interrupted || !rows) void cache.invalidateQueries(query);
+  return true;
+}
 
 async function writeStudyCommand(session: BoundOwner, resource: 'study_goals' | 'presets', edit: Edit, operationId: string) {
   const p = {schemaVersion: 1, resource, operation: edit.operation, operationId, patch: toDb({...edit.patch}),
