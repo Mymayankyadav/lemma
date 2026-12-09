@@ -169,7 +169,8 @@ begin
   end if;
   for cited in
     select distinct ref from (
-      select l.refs from public.reader_layers l where (l.user_id,l.source_id)=(old.user_id,old.source_id)
+      select l.refs from public.reader_layers l
+        where (l.user_id,l.source_id)=(old.user_id,old.source_id) and not l.cleared
       union all
       select t.answer_refs from public.reader_turns t where (t.user_id,t.source_id)=(old.user_id,old.source_id)
     ) citations cross join lateral jsonb_array_elements(citations.refs) as r(ref)
@@ -184,3 +185,8 @@ revoke all on function public.reader_section_page_ref_guard() from public,anon,a
 
 create constraint trigger reader_section_page_refs after update of page_from,page_to or delete on public.reader_sections
   deferrable initially deferred for each row execute function public.reader_section_page_ref_guard();
+
+-- A clear keeps the old refs for Undo. Validate them if that layer comes back.
+create constraint trigger reader_layer_restored_refs after update of cleared on public.reader_layers
+  deferrable initially deferred for each row when (old.cleared and not new.cleared)
+  execute function public.reader_journalled_refs();

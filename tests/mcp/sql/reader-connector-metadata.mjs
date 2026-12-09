@@ -87,7 +87,7 @@ test('connector layers and replies cite known section pages beyond a partial tra
   } finally { await f.db.close(); }
 });
 
-test('undo preserves a page citation backed only by a different section range', async () => {
+for (const removal of ['undo', 'clear']) test(`outline undo preserves active cross-section page citations (${removal})`, async () => {
   const {f,alice,connector,read} = await fixture();
   try {
     const first = section({page_from:1,page_to:1});
@@ -106,9 +106,22 @@ test('undo preserves a page citation backed only by a different section range', 
     await assert.rejects(f.undo(alice.owner,extended.actionNo),/page reference/i);
     assert.equal((await read({what:'reader_section',id:second.id})).pageTo,2);
     assert.deepEqual((await read({what:'reader_section',id:first.id,layer:'crash'})).revision.refs,refs);
-    await f.undo(alice.owner,layer.actionNo);
-    await f.undo(alice.owner,extended.actionNo);
-    assert.equal((await read({what:'reader_section',id:second.id})).pageTo,1);
+    if (removal === 'undo') {
+      await f.undo(alice.owner,layer.actionNo);
+      await f.undo(alice.owner,extended.actionNo);
+      assert.equal((await read({what:'reader_section',id:second.id})).pageTo,1);
+    } else {
+      const cleared = await connector.write({command:{schemaVersion:1,operationId:randomUUID(),resource:'reader_layers',
+        operation:'clear',target:{id:first.id},expectedVersion:readerVersion(layer),patch:{source_id:alice.book,layer:'crash'}}});
+      assert.equal(cleared.status,'ok');
+      const undoOutline = await f.undo(alice.owner,extended.actionNo);
+      assert.equal((await read({what:'reader_section',id:second.id})).pageTo,1);
+      await assert.rejects(f.undo(alice.owner,cleared.actionNo),/page reference/i);
+      await assert.rejects(read({what:'reader_section',id:first.id,layer:'crash'}),/layer unavailable/i);
+      await f.undo(alice.owner,undoOutline.as);
+      await f.undo(alice.owner,cleared.actionNo);
+      assert.deepEqual((await read({what:'reader_section',id:first.id,layer:'crash'})).revision.refs,refs);
+    }
   } finally { await f.db.close(); }
 });
 
