@@ -5,7 +5,7 @@ import {setBetaTesting} from './helpers/beta';
 import type {AxeResults} from 'axe-core';
 
 const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
-const route = (path: string, flags = 'life,money') => '/lemma/?demo=1&flags=' + flags + '#' + path;
+const route = (path: string, flags = 'life,money') => '/lemma/?demo=1&flags=-v8Look,' + flags + '#' + path;
 
 async function expectContrast(page: Page, scope: string) {
   const violations = await page.evaluate(async scope => {
@@ -121,7 +121,7 @@ test('Activity loads each group before paging a busy web feed', async ({page}) =
     }
     return intercepted.fulfill({json: liveTutorFixtureResponse(payload, resource, request.headers().accept)});
   });
-  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life#/life');
+  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life,-v8Look#/life');
   const deliveries = page.locator('.life-feed-group').filter({has: page.getByRole('heading', {name: 'On the way', exact: true})});
   const week = page.locator('.life-feed-group').filter({has: page.getByRole('heading', {name: 'This week', exact: true})});
   await expect(deliveries.getByRole('heading', {name: 'Older notebook delivery', exact: true})).toBeVisible();
@@ -158,7 +158,7 @@ test('an indexed seminar without a time asks the owner to choose one before crea
     if (resource === 'rpc/study_command') writes.push(request.method());
     return intercepted.fulfill({json: liveTutorFixtureResponse(payload, resource, request.headers().accept)});
   });
-  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life#/life/mail');
+  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life,-v8Look#/life/mail');
   const retained = page.getByRole('listitem').filter({has: page.getByRole('heading', {name: 'Retained event announcement'})});
   await expect(retained).toContainText('Original announcement from Gmail.');
   await expect(retained.getByRole('button')).toHaveCount(0);

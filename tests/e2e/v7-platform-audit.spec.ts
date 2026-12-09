@@ -4,7 +4,7 @@ import {setExamDate} from './helpers/exam';
 import {nativeFixture} from '../../scripts/v7/approval-native.mjs';
 
 const now=new Date('2026-11-09T08:13:00Z');
-const url=(path:string,demo='1')=>`/lemma/?demo=${demo}&flags=v7Shell,v6Shell#${path}`;
+const url=(path:string,demo='1')=>`/lemma/?demo=${demo}&flags=v7Shell,v6Shell,-v8Look#${path}`;
 const nativeControls='select,input[type="date"],input[type="time"],input[type="datetime-local"]';
 test.use({locale:'en-IN',timezoneId:'Asia/Kolkata'});
 
@@ -177,7 +177,9 @@ for(const [width,height,text] of [[360,740,130],[390,844,200]] as const){
    });
   });
   expect(collision).toEqual([{width:24,height:18,covered:false},{width:24,height:18,covered:false}]);
-  const primary=page.locator('main .v7-primary').first();
+  const primary=page.getByRole('region',{name:'Your next step'}).getByRole('link',{name:'Start review',exact:true});
+  await expect(primary).toBeVisible();
+  await page.evaluate(()=>document.fonts.ready);
   await primary.evaluate(node=>node.scrollIntoView({block:'center'}));
   expect(await primary.evaluate(node=>{
    const r=node.getBoundingClientRect();

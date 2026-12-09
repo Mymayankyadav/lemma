@@ -7,7 +7,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 test('Quick capture saves text and a photo from the + menu and lists it as waiting to be sorted', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await setBetaTesting(page);
-  await page.goto('/lemma/?demo=1&flags=v7Shell#/');
+  await page.goto('/lemma/?demo=1&flags=v7Shell,-v8Look#/');
   const plus = page.getByRole('button', { name: 'Capture', exact: true });
   const quick = page.getByRole('menu', { name: 'Add', exact: true }).getByRole('menuitem', { name: 'Quick capture', exact: true });
   await plus.click();

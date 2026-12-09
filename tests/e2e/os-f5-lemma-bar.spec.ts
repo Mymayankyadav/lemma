@@ -62,6 +62,21 @@ test('OS-F5 flag off retains the existing search sheet',async({page})=>{
  await expect(page.getByRole('group',{name:'Search scopes'})).toHaveCount(0);
 });
 
+test('OS-F5 the v8 Today slot opens the Lemma bar and regains focus when it closes',async({page})=>{
+ await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,v8Look,universalSearch#/');
+ const today=page.getByRole('main',{name:'Today',exact:true});
+ const opener=today.getByRole('button',{name:'Search or ask Lemma…',exact:true});
+ await opener.click();
+ const bar=page.getByRole('dialog',{name:'Lemma bar',exact:true});
+ const field=bar.getByRole('combobox',{name:'Search',exact:true});
+ await expect(field).toBeFocused();
+ await field.fill('12% of 4,850');
+ await expect(bar.getByRole('option').first()).toContainText('582');
+ await field.press('Escape');
+ await expect(bar).toBeHidden();
+ await expect(opener).toBeFocused();
+});
+
 test('OS-F5 phone expanded groups scroll inside the bar and keep the footer reachable',async({page})=>{
  await page.setViewportSize({width:390,height:844});
  await page.addInitScript(()=>{

@@ -6,7 +6,8 @@ import { Button, Field } from '../../../ui/v7/Controls';
 import { defaultPath, type PathChoice } from './model';
 
 export type AddRequest = { path: PathChoice } & (
-  { kind: 'file'; file: File } | { kind: 'arxiv'; id: string } | { kind: 'photos'; files: readonly File[]; captureId: string }
+  { kind: 'file'; file: File } | { kind: 'arxiv'; id: string } | { kind: 'url'; url: string } |
+  { kind: 'photos'; files: readonly File[]; captureId: string }
 );
 type Format = 'pages' | 'latex' | 'markdown' | 'arxiv' | 'photos';
 const choices = [

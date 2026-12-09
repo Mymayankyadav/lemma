@@ -4,11 +4,15 @@ import {createMemoryRouter, RouterProvider} from 'react-router';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import Page from '../../../src/features/reader/read/Page';
+import {readerRoutes} from '../../../src/features/reader/read/routes';
 import type {LiveReadingBook} from '../../../src/features/reader/shared/liveReader';
 import type {ReadingPosition, ProgressChange} from '../../../src/features/reader/shared/readingModel';
 
 const mocks = vi.hoisted(() => ({book: vi.fn(), section: vi.fn(), view: vi.fn(), resumePosition: vi.fn(), resumeProgress: vi.fn(),
-  savePosition: vi.fn(), saveProgress: vi.fn(), owner: 'owner', flushOnUnmount: false}));
+  savePosition: vi.fn(), saveProgress: vi.fn(), owner: 'owner', flushOnUnmount: false, v8: false, reader: true}));
+vi.mock('../../../src/flags', async original => ({...await original<typeof import('../../../src/flags')>(),
+  isFlagOn: (flag: string) => flag === 'reader' && mocks.reader || flag === 'v8Look' && mocks.v8 || flag === 'v7Shell',
+}));
 vi.mock(import('../../../src/data/authBoundary'), async importOriginal => ({
   ...await importOriginal(),
   authOwner: () => mocks.owner,
@@ -57,6 +61,8 @@ beforeEach(() => {
   mocks.saveProgress.mockReset().mockResolvedValue({...elapsed, state: 'reading'});
   mocks.owner = 'owner';
   mocks.flushOnUnmount = false;
+  mocks.v8 = false;
+  mocks.reader = true;
   window.history.replaceState({}, '');
   client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: 30_000}}});
   host = document.createElement('div');
@@ -169,4 +175,81 @@ it('checks the opening owner before returning a cached section and after an awai
   await rejected;
   await expect(props.loadSection('laptop')).rejects.toThrow('signed-in account changed');
   expect(mocks.section.mock.calls.filter(([, section]) => section.id === 'phone')).toHaveLength(1);
+});
+
+it.each([false, true])('preserves imported Ask and Ask-reply section anchors through the actual route table (v8=%s)', async v8 => {
+  mocks.v8 = v8;
+  const sections = ['intro', 'ask', 'ask-reply'].map((anchor, ord) => ({...book.sections[0], id: `section-${ord}`, anchor, ord}));
+  mocks.book.mockResolvedValue({...book, sections, position: null});
+  router = createMemoryRouter(readerRoutes(), {initialEntries: ['/read/book/ask']});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(host.querySelector('[data-section]')?.textContent).toBe('section-1');
+  });
+  expect(router.state.location.pathname).toBe('/read/book/ask');
+  await act(async () => router.navigate('/read/book/ask-reply'));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(host.querySelector('[data-section]')?.textContent).toBe('section-2');
+  });
+  expect(router.state.location.pathname).toBe('/read/book/ask-reply');
+});
+
+it.each([false, true])('shows the not-found screen for legacy Ask suffix URLs with v8Look off (reader=%s)', async reader => {
+  mocks.reader = reader;
+  mocks.book.mockResolvedValue(book);
+  router = createMemoryRouter(readerRoutes(), {initialEntries: ['/read/book/laptop/ask']});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  expect(router.state.location.pathname).toBe('/read/book/laptop/ask');
+  expect(host.querySelector('[aria-label="Page not found"]')).toBeTruthy();
+  await act(async () => router.navigate('/read/book/laptop/ask-reply'));
+  expect(router.state.location.pathname).toBe('/read/book/laptop/ask-reply');
+  expect(host.querySelector('[aria-label="Page not found"]')).toBeTruthy();
+  expect(mocks.view).not.toHaveBeenCalled();
+  expect(mocks.book).not.toHaveBeenCalled();
+});
+
+it.each(['ask', 'ask-reply'])('redirects the legacy %s suffix into the v8 Ask sheet context', async suffix => {
+  mocks.v8 = true;
+  mocks.book.mockResolvedValue(book);
+  router = createMemoryRouter(readerRoutes(), {initialEntries: ['/read/book/laptop/' + suffix + '?layer=original']});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(host.querySelector('[data-section]')?.textContent).toBe('laptop');
+  });
+  expect(router.state.location.pathname).toBe('/read/book/laptop');
+  expect(router.state.location.search).toBe('?layer=original&ask=1');
+  expect(mocks.view.mock.lastCall?.[1].askOnOpen).toBe(true);
+});
+
+it.each(['ask', 'ask-reply'])('redirects the %s suffix after enabling Beta on the same router', async suffix => {
+  mocks.reader = false;
+  mocks.book.mockResolvedValue(book);
+  router = createMemoryRouter([...readerRoutes(), {path: '/', element: <p>Today</p>},
+    {path: '*', element: <p>Page not found</p>}], {initialEntries: ['/']});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  expect(host.textContent).toBe('Today');
+
+  mocks.reader = true;
+  mocks.v8 = true;
+  await act(async () => router.navigate('/read/book/laptop/' + suffix + '?layer=original'));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(router.state.location.pathname).toBe('/read/book/laptop');
+    expect(mocks.view.mock.lastCall?.[1].askOnOpen).toBe(true);
+  });
+  expect(router.state.location.search).toBe('?layer=original&ask=1');
+});
+
+it('keeps a registered Ask alias unavailable after Beta is turned off', async () => {
+  mocks.v8 = true;
+  const routes = readerRoutes();
+  mocks.v8 = false;
+  router = createMemoryRouter(routes, {initialEntries: ['/read/book/laptop/ask']});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  await vi.waitFor(() => expect(host.querySelector('[aria-label="Page not found"]')).toBeTruthy());
+  expect(router.state.location.pathname).toBe('/read/book/laptop/ask');
+  expect(mocks.view).not.toHaveBeenCalled();
 });

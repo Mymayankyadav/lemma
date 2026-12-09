@@ -4,7 +4,7 @@ import {MotionAudit,fixAuditDate} from './helpers/motion-audit';
 import {NOW} from './v7-scenes';
 // The audit records the full Capture drawer, so it keeps the + tap on that drawer instead of N302's Beta + menu.
 // The search clip records the legacy sheet's separate Escape-to-clear and Escape-to-dismiss transitions.
-const locationFor=(route:string,mode:string)=>'/lemma/?demo=1&flags=v7Shell,v6Shell,-captureMenu,-universalSearch&mode='+mode+'#'+route;
+const locationFor=(route:string,mode:string)=>'/lemma/?demo=1&flags=v7Shell,v6Shell,-captureMenu,-v8Look,-universalSearch&mode='+mode+'#'+route;
 const sizes=[{width:390,height:844},{width:1440,height:900},{width:768,height:1024},{width:1024,height:768}];
 for(const viewport of sizes)test.describe(viewport.width+'px input',()=>{
   test.use({hasTouch:viewport.width<1100});

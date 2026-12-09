@@ -2,8 +2,11 @@ import {useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type R
 import {createPortal} from 'react-dom';
 import {skipToken, useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useNavigate} from 'react-router';
-import {Bookmark, Download, NotebookPen} from 'lucide-react';
+import {Bookmark, Download, Highlighter, NotebookPen, Trash2} from 'lucide-react';
 import {Dock} from '../../../ui/v7/Dock';
+import {useWideSurface} from '../../../ui/v7/ChoiceSurface';
+import {SheetHost} from '../../../ui/v7/Sheet';
+import {Banner, Chip, ListRow, Skeleton, useSnackbar} from '../../../ui/v8';
 import {LemmaError} from '../../../data/api';
 import {subscribeDeviceSession} from '../../../data/deviceSession';
 import type {ReaderColour, ReaderMark, ReaderMarkKind, ReaderQuoteAnchor} from '../../../data/reader';
@@ -11,7 +14,7 @@ import ReaderDialog from '../read/ReaderDialog';
 import type {SectionContent} from '../shared/readingContent';
 import type {ReaderBook, ReadingLayer, ReadingSection, SectionIndex} from '../shared/readingModel';
 import {downloadMarks, filterMarks, markColours, markKinds, markLabel, markPath, marksMarkdown, sameMarkAnchor, type MarkStatus} from './markModel';
-import {listBookMarks, marksOwner, proposeHighlightCard, saveReaderMark, type MarkCommand} from './markStore';
+import {deleteReaderMark, listBookMarks, marksOwner, proposeHighlightCard, saveReaderMark, type MarkCommand} from './markStore';
 import {resolveMarkLocation, resolveMarkSurfaces, type PdfMarkEvidence} from './markResolution';
 import {pdfMarkEvidenceKey} from './pdfMarkEvidence';
 import {usePdfMarkEvidence} from './usePdfMarkEvidence';
@@ -40,6 +43,7 @@ type Options = {
   content?: SectionContent;
   loadSection: (sectionId: string) => Promise<SectionContent>;
   loadPdf?: () => Promise<string | null>;
+  flashTarget?: boolean;
 };
 
 type MarkLocation = {layer: ReadingLayer; anchor: ReaderQuoteAnchor};
@@ -117,9 +121,10 @@ export function useMarkSurfaces(root: Options['root'], page: number | undefined,
   return {surfaces: enabled ? surfaces : [], selection: enabled ? selection : null, evidence: enabled ? evidence : undefined};
 }
 
-export function usePaintMarks(marks: ReaderMark[], positions: ReturnType<typeof resolveMarkSurfaces>, target: string | undefined) {
+export function usePaintMarks(marks: ReaderMark[], positions: ReturnType<typeof resolveMarkSurfaces>, target: string | undefined, flashTarget = false) {
   const revealed = useRef<{target: string; page?: number; node: Node; offset: number} | undefined>(undefined);
   useLayoutEffect(() => {
+    let flashTimer: number | undefined;
     const registry = globalThis.CSS?.highlights;
     if (registry && typeof Highlight === 'function') {
       const byColour = new Map<string, Range[]>();
@@ -140,9 +145,21 @@ export function usePaintMarks(marks: ReaderMark[], positions: ReturnType<typeof 
         before?.node !== range.startContainer || before?.offset !== range.startOffset)) {
       revealed.current = {target, page: position?.page, node: range.startContainer, offset: range.startOffset};
       revealMarkRange(range);
+      if (flashTarget && registry && typeof Highlight === 'function') {
+        const flash = new Highlight(range);
+        flash.priority = 1;
+        registry.set('reader-mark-target', flash);
+        flashTimer = window.setTimeout(() => registry.delete('reader-mark-target'), 1400);
+      }
     }
-    return () => {for (const name of highlightNames) registry?.delete(name);};
-  }, [marks, positions, target]);
+    return () => {
+      for (const name of highlightNames) registry?.delete(name);
+      if (flashTimer !== undefined) {
+        window.clearTimeout(flashTimer);
+        registry?.delete('reader-mark-target');
+      }
+    };
+  }, [marks, positions, target, flashTarget]);
 }
 
 export function useReaderMarks(options: Options) {
@@ -161,7 +178,7 @@ export function useReaderMarks(options: Options) {
   const nativeQuery = usePdfMarkEvidence({owner, book, index: options.index, marks: rows, documentKey, evidence, loadPdf: options.loadPdf});
   const resolved = useMemo(() => resolveMarkSurfaces(rows, section?.id ?? '', surfaces, content, book.pdf, {section, evidence}),
     [rows, section, surfaces, content, book.pdf, evidence]);
-  usePaintMarks(rows, resolved, targetMark);
+  usePaintMarks(rows, resolved, targetMark, options.flashTarget);
 
   const busy = useRef(false);
   const pending = useRef(new Map<string, string>());
@@ -236,15 +253,40 @@ export function useReaderMarks(options: Options) {
     return true;
   }
 
-  async function remove(mark: ReaderMark) {
-    const command = (id: string): MarkCommand => ({resource: 'reader_marks', operation: 'delete', operationId: id,
+  function restoreCachedMark(mark: ReaderMark) {
+    queryClient.setQueryData<ReaderMark[]>(key, old => old?.some(row => row.id === mark.id) ? old : [...(old ?? []), mark]);
+  }
+
+  async function remove(mark: ReaderMark, undoable = false) {
+    const command = (id: string): Extract<MarkCommand, {operation: 'delete'}> => ({resource: 'reader_marks', operation: 'delete', operationId: id,
       target: {source_id: book.id, id: mark.id}, expectedVersion: mark.version});
-    const changed = await apply(JSON.stringify(['delete', mark.id, mark.version]),
-      (id, confirmed) => saveReaderMark(confirmed, command(id)), 'Could not remove the mark. Try again.');
+    const changed = await apply(JSON.stringify(['delete', mark.id, mark.version]), async (id, confirmed) => {
+      if (!undoable) return saveReaderMark(confirmed, command(id));
+      await queryClient.cancelQueries({queryKey: key});
+      if (marksOwner() !== confirmed) throw new LemmaError('auth', 'The signed-in account changed.');
+      queryClient.setQueryData<ReaderMark[]>(key, old => (old ?? []).filter(row => row.id !== mark.id));
+      try {
+        return await deleteReaderMark(confirmed, command(id));
+      } catch (error) {
+        if (marksOwner() === confirmed) restoreCachedMark(mark);
+        throw error;
+      }
+    }, 'Could not remove the mark. Try again.');
     if (!changed || marksOwner() !== owner) return;
     queryClient.setQueryData<ReaderMark[]>(key, old => (old ?? []).filter(row => row.id !== mark.id));
     void queryClient.invalidateQueries({queryKey: key});
-    setNotice({message: markKinds[mark.kind] + ' removed.'});
+    if (typeof changed !== 'function') {
+      setNotice({message: markKinds[mark.kind] + ' removed.'});
+      return;
+    }
+    return async () => {
+      await changed();
+      if (marksOwner() !== owner) return;
+      await queryClient.cancelQueries({queryKey: key});
+      if (marksOwner() !== owner) return;
+      restoreCachedMark(mark);
+      void queryClient.invalidateQueries({queryKey: key});
+    };
   }
 
   async function makeCard(mark: ReaderMark, page = pageFor(mark)) {
@@ -340,10 +382,7 @@ export function MarkToolbar({marks, onOpenMarks}: {marks: Marks; onOpenMarks: ()
   </>;
 }
 
-export function MarksPanel({marks}: {marks: Marks}) {
-  const [kind, setKind] = useState<ReaderMarkKind | ''>('');
-  const [colour, setColour] = useState<ReaderColour | ''>('');
-  const rows = filterMarks(marks.rows, kind, colour);
+function useMarkDetails(marks: Marks) {
   const sections = [...new Set(marks.rows.flatMap(mark => mark.anchor.exact && mark.section_id !== marks.section?.id &&
     marks.index.byId.has(mark.section_id) ? [mark.section_id] : []))];
   const texts = useQueries({queries: sections.map(id => ({
@@ -359,8 +398,16 @@ export function MarksPanel({marks}: {marks: Marks}) {
   const content = new Map(sections.map((id, index) => [id, texts[index].data]));
   const statusFor = (mark: ReaderMark) => marks.statusFor(mark, content.get(mark.section_id));
   const pageFor = (mark: ReaderMark) => marks.pageFor(mark, content.get(mark.section_id));
-  const ordered = [...rows].sort((a, b) =>
+  const ordered = [...marks.rows].sort((a, b) =>
     (marks.index.byId.get(a.section_id)?.ord ?? Infinity) - (marks.index.byId.get(b.section_id)?.ord ?? Infinity));
+  return {ordered, statusFor, pageFor};
+}
+
+export function MarksPanel({marks}: {marks: Marks}) {
+  const [kind, setKind] = useState<ReaderMarkKind | ''>('');
+  const [colour, setColour] = useState<ReaderColour | ''>('');
+  const {ordered: all, statusFor, pageFor} = useMarkDetails(marks);
+  const ordered = filterMarks(all, kind, colour);
   return <div className="reader-mark-panel">
     <div className="reader-mark-filters">
       <label>Kind<select aria-label="Mark kind" value={kind} onChange={event => setKind(event.target.value as ReaderMarkKind | '')}>
@@ -411,4 +458,124 @@ export function MarksPanel({marks}: {marks: Marks}) {
       })}
     </ul>}
   </div>;
+}
+
+const colourTitle = (value: ReaderColour) => value[0].toUpperCase() + value.slice(1);
+const marksHeadings = {highlight: 'Highlights', note: 'Notes', bookmark: 'Bookmarks'} as const;
+const markIcons = {highlight: Highlighter, note: NotebookPen, bookmark: Bookmark};
+
+export function V8MarksPanel({marks, onVisit, onDismiss}: {marks: Marks; onVisit?: () => void; onDismiss: () => void}) {
+  const [colour, setColour] = useState<ReaderColour | ''>('');
+  const [noteAt, setNoteAt] = useState<MarkLocation | null>(null);
+  const [draft, setDraft] = useState('');
+  const {ordered, statusFor, pageFor} = useMarkDetails(marks);
+  const {show} = useSnackbar();
+  const navigate = useNavigate();
+  const root = useRef<HTMLDivElement>(null);
+  const [menuHost, setMenuHost] = useState<HTMLDialogElement | null>(null);
+  const wideMenu = useWideSurface();
+  useLayoutEffect(() => {
+    // A wide row menu must portal inside the native modal to receive input.
+    setMenuHost(wideMenu ? root.current?.closest('dialog') ?? null : null);
+  }, [wideMenu]);
+  const disabled = marks.working || !marks.owner;
+  const rows = ordered.filter(mark => mark.kind !== 'highlight' || !colour || (mark.colour ?? 'yellow') === colour);
+
+  function deletion(mark: ReaderMark) {
+    let undo: Awaited<ReturnType<Marks['remove']>>;
+    return {
+      message: markKinds[mark.kind] + ' deleted',
+      apply: async () => {
+        // Release the modal so the shared snackbar is available to click and focus.
+        onDismiss();
+        undo = await marks.remove(mark, true);
+        if (!undo) throw new Error('The reader did not delete the mark.');
+      },
+      revert: async () => {await undo?.();},
+      onError: () => {
+        if (marks.owner && marks.owner === marksOwner()) show({
+          message: undo ? 'Could not restore the mark. Check Marks for the latest changes.' : 'Could not delete the mark. Try again.',
+        });
+      },
+    };
+  }
+
+  return <div ref={root} className="reader-v8-marks"><SheetHost.Provider value={menuHost}>
+    {marks.section && <div className="reader-v8-marks-actions">
+      <button type="button" className="v8-control v8-action-button" disabled={disabled}
+        onClick={() => {void marks.create({...marks.location(), kind: 'bookmark'});}}>Bookmark</button>
+      <button type="button" className="v8-control v8-action-button" disabled={disabled}
+        onClick={() => {setNoteAt(marks.location());}}>Add note</button>
+    </div>}
+    {noteAt && <form className="reader-v8-mark-note" onSubmit={event => {
+      event.preventDefault();
+      if (!draft.trim()) return;
+      void marks.create({...noteAt, note: draft.trim(), kind: 'note'}).then(saved => {
+        if (saved) {setDraft(''); setNoteAt(null);}
+      });
+    }}>
+      {noteAt.anchor.exact && <blockquote dir="auto">{noteAt.anchor.exact}</blockquote>}
+      <label>Note<textarea autoFocus value={draft} maxLength={4000} rows={3} onChange={event => setDraft(event.currentTarget.value)}/></label>
+      <div className="reader-v8-marks-actions">
+        <button type="submit" className="v8-control v8-action-button v8-primary" disabled={disabled || !draft.trim()}>Save note</button>
+        <button type="button" className="v8-control v8-action-button" onClick={() => setNoteAt(null)}>Cancel</button>
+      </div>
+    </form>}
+    <MarkNotice notice={marks.notice}/>
+    {!marks.owner && <p role="status">Sign in to view your marks.</p>}
+    {marks.owner && marks.query.isPending && <Skeleton rows={2} label="Loading marks"/>}
+    {marks.query.isError && <Banner kind="error" title="Marks could not be loaded" onRetry={() => {void marks.query.refetch();}}/>}
+    {marks.nativeQuery.isError && <Banner kind="error" title="Original marks could not be verified"
+      onRetry={() => {void marks.nativeQuery.refetch();}}/>}
+    {marks.query.isSuccess && !ordered.length && <p role="status">No marks in this book yet.</p>}
+    {(Object.keys(marksHeadings) as ReaderMarkKind[]).map(kind => {
+      const inGroup = rows.filter(mark => mark.kind === kind);
+      const highlights = kind === 'highlight' && ordered.some(mark => mark.kind === 'highlight');
+      if (!highlights && !inGroup.length) return null;
+      return <section key={kind}>
+        <h3>{marksHeadings[kind]}</h3>
+        {highlights && <div className="reader-v8-mark-colours" role="group" aria-label="Filter highlight colours">
+          <Chip selected={!colour} onClick={() => setColour('')}>All</Chip>
+          {markColours.map(value => <Chip key={value} selected={colour === value} className="reader-v8-mark-colour"
+            onClick={() => setColour(value)}><span aria-hidden="true" data-mark-colour={value}/>{colourTitle(value)}</Chip>)}
+        </div>}
+        {!inGroup.length && <p role="status">No {colour} highlights.</p>}
+        <ul>
+          {inGroup.map(mark => {
+            const section = marks.index.byId.get(mark.section_id);
+            const page = pageFor(mark);
+            const status = statusFor(mark);
+            const quote = mark.anchor.exact || section?.title || 'Unavailable section';
+            const MarkIcon = markIcons[mark.kind];
+            return <li key={mark.id} data-reader-mark-status={status}>
+              <ListRow title={<span className="reader-v8-mark-quote" dir="auto">{quote}</span>}
+                leading={mark.kind === 'highlight' ? <span data-mark-colour={mark.colour ?? 'yellow'} className="reader-v8-mark-swatch"/> : <MarkIcon size={18}/>}
+                subtitle={<>
+                  {mark.note && <span className="reader-v8-mark-note-text" dir="auto">{mark.note}</span>}
+                  <span>{[mark.anchor.exact && section?.title, markLabel(mark, page)].filter(Boolean).join(' · ')}</span>
+                  {!section && <span>Section no longer available.</span>}
+                  {mark.anchor.exact && status === 'missing' && <span>Quote no longer found.</span>}
+                  {status === 'ambiguous' && <span>Quote matches multiple passages.</span>}
+                </>}
+                onOpen={section ? () => {
+                  onVisit?.();
+                  void navigate(markPath(marks.book, mark, page), {state: {readerFocus: 'heading'}});
+                } : undefined}
+                menuLabel={'Actions for ' + quote}
+                actions={mark.kind === 'highlight' && mark.anchor.exact ? [{
+                  label: 'Make a card', disabled, onClick: () => {void marks.makeCard(mark, page);},
+                }] : undefined}
+                swipe={{left: {
+                  label: 'Delete ' + markKinds[kind].toLowerCase(), icon: <Trash2 size={18}/>, disabled, destructive: true, undo: deletion(mark),
+                }}}/>
+            </li>;
+          })}
+        </ul>
+      </section>;
+    })}
+    {!!ordered.length && <button type="button" className="v8-control v8-action-button reader-v8-marks-export"
+      disabled={!marks.owner || marks.query.isFetching} onClick={() => {
+        downloadMarks(marks.book.title, marksMarkdown(marks.book, marks.index, marks.rows, statusFor, pageFor));
+      }}><Download size={16} aria-hidden="true"/>Export notes</button>}
+  </SheetHost.Provider></div>;
 }

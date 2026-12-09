@@ -165,3 +165,90 @@ dialog .reader-mark-selection {
   background: color-mix(in srgb, var(--mark-colour, #f2cf57) 36%, var(--reader-card));
   color: inherit;
 }
+
+::highlight(reader-mark-target) {
+  background-color: rgb(232 183 31 / .62);
+  text-decoration: underline;
+}
+.reader-v8-marks,
+.reader-v8-mark-note,
+.reader-v8-mark-note label {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.reader-v8-marks {
+  gap: 12px;
+  font-family: var(--v8-sans);
+}
+.reader-v8-marks h3 {
+  margin: 0;
+  padding-block-end: 6px;
+  color: var(--v8-ink);
+  font: 650 1rem/1.3 var(--v8-sans);
+}
+.reader-v8-marks p {
+  margin-block: 0;
+}
+.reader-v8-marks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reader-v8-marks li {
+  border-block-start: 1px solid var(--v8-border);
+}
+.reader-v8-mark-colours,
+.reader-v8-marks-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.reader-v8-mark-colours {
+  margin-block-end: 8px;
+}
+.reader-v8-mark-colours .reader-v8-mark-colour,
+.reader-v8-marks-export {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.reader-v8-marks .reader-v8-mark-swatch[data-mark-colour] {
+  inline-size: 5px;
+  block-size: 28px;
+  border: 0;
+  border-radius: 3px;
+}
+.reader-v8-mark-quote {
+  font: 600 1rem/1.36 var(--v8-serif);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.reader-v8-marks .v8-list-subtitle > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.reader-v8-mark-note-text {
+  color: var(--v8-ink);
+  white-space: pre-wrap;
+}
+.reader-v8-mark-note :is(blockquote, textarea) {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--v8-control);
+  border-radius: var(--v8-control-radius);
+  background: var(--v8-card);
+  color: var(--v8-ink);
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.reader-v8-mark-note textarea {
+  min-block-size: 48px;
+  resize: vertical;
+}
+.reader-v8-mark-note textarea:focus-visible {
+  outline: 2px solid var(--v8-focus);
+}
+.reader-v8-marks-export {
+  justify-self: start;
+}

@@ -9,6 +9,7 @@ import type {HomeSummary, Settings} from '../../../data/types';
 import {currentEffectiveShell, isFlagOn} from '../../../flags';
 import {deviceKey} from '../../../platform/deviceCommands';
 import {isNative} from '../../../platform/native';
+import {withTodayNeedsYou} from './todayNeedsYouRequest';
 
 type DeviceInfo = Parameters<DeviceCommandApi['register']>[0];
 type Boot = {home: HomeSummary; settings: Settings; device: {id: string}; commands: DeviceCommand[]; checkpoint: number};
@@ -25,10 +26,10 @@ async function readBoot(info: DeviceInfo): Promise<Boot | null> {
     throw new LemmaError('auth', 'Reopen Today for this account.');
   }
   const includeMoney = isFlagOn('money');
-  const {data, error} = await liveClient().rpc('life_workspace_boot', {
+  const {data, error} = await withTodayNeedsYou(liveClient().rpc('life_workspace_boot', {
     p_key: info.key, p_label: info.label, p_platform: info.platform,
     p_include_money: includeMoney, p_include_exam: isFlagOn('examMode'),
-  });
+  }));
   // Independently deployed clients can still use the established APIs until
   // their database has this additive function.
   if (error && ['PGRST202', '42883'].includes(error.code)) return null;

@@ -8,13 +8,15 @@ import {lastReadingPosition, updateBookProgress} from '../shared/access';
 import type {SectionContent} from '../shared/readingContent';
 import {indexSections, resolveReadingVisit, siblingSections, type ReadingPosition, type ProgressChange, type ReaderBook} from '../shared/readingModel';
 import {getMode} from '../../../data/mode';
+import {isFlagOn} from '../../../flags';
+import {legacyAskTarget} from './routes';
 import {useReadAlong, type ReadAlong} from '../ask/useReadAlong';
 import {loadCitationTargets} from '../ask/citations';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import {PROGRESS_FLUSH_MS} from '../shared/readingPosition';
 import ReaderFrame from './ReaderFrame';
 import ReadingView from './ReadingView';
-import type {ReaderSearchFocus} from '../tools/search';
+import type {ReaderFindSession, ReaderSearchFocus} from '../tools/search';
 import BookMarksAccess from '../tools/BookMarksAccess';
 import {CrashPlanReading, PlanPage, useCrashPlanNavigation} from '../plan/PlanPage';
 import {PlanParagraphVisit} from '../plan/PlanParagraphVisit';
@@ -70,6 +72,10 @@ function ReadingPage({bookId, sectionId, owner, sharing}: ReadingPageProps) {
   const openedOwner = book?.ownerId;
   const index = useMemo(() => indexSections(book?.sections ?? []), [book?.sections]);
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  // A normal imported heading may itself be named Ask. Preserve that section
+  // before interpreting the formerly ambiguous book-level Ask URL.
+  const legacyAsk = isFlagOn('v8Look') && (sectionId === 'ask' || sectionId === 'ask-reply') &&
+    !index.byId.has(sectionId) && !index.byAnchor.has(sectionId);
   const readingQuery = new URLSearchParams(query);
   readingQuery.delete('plan');
   const returnTo = location.pathname + (readingQuery.toString() ? '?' + readingQuery : '');
@@ -104,6 +110,7 @@ function ReadingPage({bookId, sectionId, owner, sharing}: ReadingPageProps) {
     !hasOpened && bookQuery.isError ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
     !hasOpened ? <Empty message="Opening book…"/> :
     !book || book.ownerId !== owner || !sharing ? <Empty message="Book unavailable."/> :
+    legacyAsk ? <Navigate to={legacyAskTarget(bookId, undefined, location.search, true)} state={location.state} replace/> :
     query.get('plan') !== '1' && (query.has('checkId') || query.has('questionId')) ?
       <PlanParagraphVisit key={location.key} book={book} query={query} bookKey={bookKey}>
         {({book, index, sectionId, query, content}) => <Visit entry={location.key} book={book} index={index} sectionId={sectionId}
@@ -115,6 +122,7 @@ function ReadingPage({bookId, sectionId, owner, sharing}: ReadingPageProps) {
     <Visit key={location.key} entry={location.key} book={book} index={index} sectionId={sectionId} query={query}
       focus={(location.state as {readerFocus?: 'layer' | 'heading'} | null)?.readerFocus}
       searchFocus={(location.state as {readerSearch?: ReaderSearchFocus} | null)?.readerSearch}
+      findSession={(location.state as {readerFind?: ReaderFindSession} | null)?.readerFind}
       sharing={sharing} bookKey={bookKey} queryClient={queryClient}/>}
   </ReaderFrame>;
 }
@@ -128,12 +136,13 @@ type VisitProps = {
   sharing: ReadAlong;
   focus?: 'layer' | 'heading';
   searchFocus?: ReaderSearchFocus;
+  findSession?: ReaderFindSession;
   bookKey: readonly unknown[];
   queryClient: ReturnType<typeof useQueryClient>;
   pinnedContent?: SectionContent;
 };
 
-function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKey, queryClient, pinnedContent, sharing}: VisitProps) {
+function Visit({book, entry, index, sectionId, query, focus, searchFocus, findSession, bookKey, queryClient, pinnedContent, sharing}: VisitProps) {
   // The navigation entry owns the initial position, even as autosaving updates the book cache.
   const [visitedTarget] = useState(() => !pinnedContent && window.history.state?.readerVisitedTarget === entry);
   const [visit] = useState(() => resolveReadingVisit(index, book.position, sectionId, query, visitedTarget));
@@ -231,6 +240,7 @@ function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKe
       sourceVersion={book.source.version} index={index} section={section} layer={visit.layer} content={sectionContent}
       restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
       searchFocus={visitedTarget ? undefined : searchFocus} mark={visitedTarget ? undefined : query.get('mark') ?? undefined}
+      findSession={findSession} askOnOpen={query.get('ask') === '1'}
       loadPdf={loadPdf} loadSection={loadSection} loadPageTargets={loadPageTargets} error={content.isError && !sectionContent}
       retry={() => {void content.refetch();}} savePosition={savePosition} saveProgress={saveReaderProgress}/>
   </CrashPlanReading>;
