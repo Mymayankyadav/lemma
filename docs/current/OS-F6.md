@@ -105,6 +105,12 @@ Control clarified on 9 December that supported review commands run after the fiv
 
 The first independent review found two missing review cases. A classified entry can return to the queue after a later edit makes it uncategorised, and a posted expense remains reviewable when its category is outside the snapshot projection. Both cases failed before the fixes and pass in `os-l53-review.test.tsx`.
 
+The second independent review verified both fixes. The third reviewed the Entries app-bar integration and found no blocking issue in the full scope.
+
+The affected unit run passed 543 tests. The final search and privacy rerun passed 63. The bundle and v8 foundation passed all 101 distinct Chromium cases, including one Bills pagination case that passed on a single-worker rerun. The capture matrix produced 200 images for 50 Money screens and sheets at 390×844 and 1180×820 in day and night. Both Money SQL suites, contract generation, typecheck, lint and the Chromium static style check passed.
+
+Nothing left in OS-F6 scope.
+
 ### Notes for Control
 
 - Pending bank evidence and category suggestions that would replace split notes or tags use the existing ledger path. [OS-L53](OS-L53.md) records the existing command gaps. Investment Later remains visit-local.
