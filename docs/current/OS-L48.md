@@ -4,6 +4,7 @@ PR #2056 on `task/OS-L48-mini-browser`. Initial implementation by
 `chat-445115#7bra`. Merge continuations by `codex-C-OS-L48-5` and
 `codex-C-OS-L48-6`. Review continuation by `codex-C-OS-L48-7`. CI continuation
 by `codex-C-OS-L48-8`. Unified Lemma bar merge by `codex-C-OS-L48-9`.
+Research Runs merge by `codex-C-OS-L48-10`.
 
 ### What changed
 
@@ -432,6 +433,57 @@ query and focus survive and that Alt+Enter opens the typed result.
 The repository's scope evaluator passed all 56 PR paths without warnings.
 The standard `pr-gate` and `full-e2e` provide CI coverage. The workflow diff is
 empty. Device tests not runnable here (no KVM).
+
+### C-OS-L48-10 merge with Research Runs
+
+Merged `origin/main` at `444ab5fe` over the reviewed `649c1dc` head. The two
+conflicts were the shared Beta defaults and their exact unit-test expectation.
+`miniBrowser` and OS-L47's `researchRuns` each default off, activate together
+on Beta devices, and retain their individual override checks. The merge
+carries the reviewer’s Search input fix, including the mounted test that
+types before peek-only capability discovery and then opens the preserved URL
+with Alt+Enter.
+
+- The affected Vitest run used `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=2
+  --reporter=dot` with the selectors below. It passed 2,956 tests. The heavy
+  Atlas layout case reached the five-second test timeout during concurrent
+  checks. `TZ=UTC LEMMA_PERF=off npm test -- tests/unit/v7/atlas-layout.test.ts
+  --maxWorkers=1 --reporter=verbose` passed all three Atlas cases, including the
+  heavy layout in 2.7 seconds. The two runs verified all 2,957 affected tests
+  across 235 files.
+
+  ```text
+  tests/unit/flags.test.ts tests/unit/platform tests/unit/mini tests/unit/search
+  tests/unit/contracts tests/unit/data/searchEverything.test.ts
+  tests/unit/home/today-lemma-bar.test.ts tests/unit/tutor/mini-browser.test.tsx
+  tests/unit/reader tests/unit/settings/browser-settings.test.tsx tests/unit/money
+  tests/unit/pad/pad-tutor-handoff.test.tsx tests/unit/v7 tests/unit/v8/shell.test.tsx
+  tests/unit/ui/v8-universal-bar.test.tsx tests/unit/life tests/unit/research
+  ```
+
+- Chromium 156 passed all 79 cases in `mini-browser.spec.ts`,
+  `os-f5-lemma-bar.spec.ts`, `v7-n190-search.spec.ts`, `navigation-motion.spec.ts`,
+  `v7-platform-audit.spec.ts`, `v8-today.spec.ts`, `money-ui.spec.ts`, and
+  `life-hub.spec.ts`. The run used the production build, `TZ=UTC LEMMA_PERF=off`,
+  one worker, and `--grep-invert 'golden candidate'`. It verified all three
+  390 × 844 fake-native scenarios, dirty Capture recovery for both Search
+  paths, and Research navigation from Life and the Lemma bar.
+- The production build passed TypeScript, PWA and brand asset checks, and
+  emitted `SearchSheet-Cap0tfoJ.js`. Contract generation and repository lint
+  passed. The static style scan met all three limits, and
+  `node scripts/ui-audit/ratchet-files.mjs compare origin/main` passed.
+- The `search-index`, `cobrowse`, `today-needs-you`, `life-today`, `money`,
+  and `research` SQL suites passed with CI-pinned PGlite 0.5.13. The Today
+  projection passed with and without the Research migrations installed.
+- `TZ=UTC node --import tsx --test tests/mcp/life/profile.test.mjs tests/mcp/life/research.test.mjs`
+  passed all 41 connector tests.
+
+The fresh self-review found no blocker in the full diff. Its focused flag,
+legacy Search preference, and Lemma bar phone suites passed all 45 tests.
+
+The repository's scope evaluator passed all 56 paths without warnings. The
+workflow diff against `main` is empty. The standard `pr-gate` and `full-e2e`
+run the checks. Device tests not runnable here (no KVM).
 
 ### Remaining
 
