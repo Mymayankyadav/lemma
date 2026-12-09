@@ -1,7 +1,7 @@
-# OS-L47 · Research runs
+## OS-L47 · Research runs
 
-PR #2054 continues on `task/OS-L47-research-runs`, built by
-`chat-767003#t2ba`. Research happens in the owner's Claude chat. Lemma stores
+PR #2054 continues on `task/OS-L47-research-runs`, with the final Life navigation
+integration by `codex-C-OS-L47-5`. Research happens in the owner's Claude chat. Lemma stores
 the run, performs bounded public reads and saves the cited report; it makes
 no model call.
 
@@ -70,7 +70,8 @@ no model call.
   document limit. The arXiv path keeps
   its prior input limit and behavior.
 - The default-off `researchRuns` flag has an OS-L47 comment and is enabled in
-  `betaDefaults`. Both v7 and v8 Library views link to Life › Research, with a paginated run list,
+  `betaDefaults`. Both Life layouts link to Research when the flag is on.
+  Both Library views also link to the paginated run list,
   question setup and run detail showing phase, elapsed/page budgets, sources
   and their “used for” text. Pause, Resume, Stop and confirmed Delete use a
   first-party authenticated endpoint. Start in Claude saves the Edge opt-in
@@ -87,21 +88,21 @@ no model call.
 | People/quoting boundary and ≤8,000-character discovery | The separate `research` tool fits in the entire serialized `tools/list` envelope. `profile.test.mjs` checks both protocols, flag on/off, UUID/64/300-character IDs and encoded UTF-8 boundary cases. Discovery IDs have a 320-byte encoded bound and an 8,000-byte response guard. Compact discovery preserves the accepted browser step shapes; runtime operation validation retains the full original schemas. |
 | Reversible cited report on the Research shelf | MCP tests verify exact evidence, text fragments, access dates and quarantine exclusion. SQL tests exercise atomic publication/refusal, published-only journal/export, private-note exclusion, shared-shelf Undo, redo and report retention after run deletion. `reading-text-citations.test.ts` opens actual generated report sections with no storage file or source pages and renders the numbered citation through the live Reader adapter. |
 | Markdown import split by headings | `research-markdown.test.ts` covers heading hierarchy, fenced/indented code, Setext, bounded Unicode splitting, validation, first-party auth, flag, ownership, quota, real section output and legacy arXiv limits. Existing import tests remain unchanged. |
+| Life › Research entry | `tests/e2e/life-hub.spec.ts` checks both Life layouts with the flag on and off, opens the existing Research route and follows its Life breadcrumb back. Both cases failed at the missing link on `2a8d122` and passed with the new link. |
 | Flagged Research screens, controls and report retention | `tests/unit/research/page.test.tsx` and `api.test.ts` cover Library navigation, setup, pagination, run budgets/phase, source use, Pause/Resume/Stop, confirmed deletion, kept shelf/report, owner changes and flag-off isolation. `tests/unit/flags.test.ts` checks the default and beta settings. |
 
 ## Integration boundaries
 
 The Research screens are mounted through the existing Library route:
 `/read?research=1`, with `run=<UUID>` for a run and `new=1` for setup. They have
-a Life › Research breadcrumb. The existing Life route and navigation files are
-outside this task's Scope, so this PR does not alter them.
+a Life › Research breadcrumb. Control's 9 December scope update authorizes
+`src/features/life/Layout.tsx`. Its v7 and v8 tab lists use the same gated link.
 
 Following Control's 8 December adapter rule, the flag-gated `/research` command
 row is contained in `src/features/search/commands/research.ts`. It exports the
 navigation row and carries the optional question in router state. OS-L44 owns
-the command registry in OS-F5; its checked branch has not supplied that registry
-yet. The row is ready for that registry to consume, while Library navigation
-and setup already work independently.
+the command registry in OS-F5. The registry in PR #2053 at `8d81582a` is still
+unmerged. Life and Library both open Research directly.
 
 Main's OS-L55 Reader update (`a9958887`) is merged. The shared Library conflict
 was resolved by retaining its v8 workspace and adding the flagged Research
@@ -109,9 +110,8 @@ entry, report shelf and report-management link in both Library variants.
 
 ## Self-review
 
-Three fresh reviewers who wrote none of the implementation reviewed the whole
-diff against main. All in-scope findings were fixed by the builder with
-regressions and pushed; no fourth round was started.
+The previous builder ran three independent reviews of the whole diff against
+main and fixed their in-scope findings with regression tests.
 
 - Round 1: fixed leading Markdown indentation and the input allowance for a
   complete Deep report. The Life navigation scope gap was left explicit.
@@ -125,7 +125,12 @@ regressions and pushed; no fourth round was started.
 - Round 3: fixed the first-use tool-discovery cache failure with a regression
   that first failed and then passed for flag changes on the same authorization.
   The reviewer verified the correction at `8ef15030` and the OS-L55 integration.
-  Its only remaining blocker is the Life navigation scope gap below.
+  The Life navigation scope gap was resolved by Control on 9 December.
+
+Continuation `C-OS-L47-5`: fixed the external B2 Life navigation finding.
+One fresh non-author reviewer read the updated spec, the full diff against main
+and the rubric. It verified the navigation regressions and reported no blocking
+finding. Scope and migration additivity checks passed independently.
 
 ## Verification
 
@@ -179,19 +184,18 @@ Earlier session verification:
 The MCP Research test is registered in `tests/mcp/sql/life-mcp.mjs`; the existing
 SQL gate discovers `tests/mcp/sql/research.mjs`.
 
-Not runnable here: Chromium e2e/smoke/screenshots (Playwright download returned
-HTTP 403), Docker-backed GoTrue/PostgreSQL integration (no Docker), deployed
-Deno wire checks (no Deno), and the native PostgreSQL concurrent-final-page
-branch (no `NOTIF_TEST_DATABASE_URL`). Node, PGlite and unit checks ran locally.
-No dependency or CI file changed. These unavailable suites do not hold Ready;
-CI's fast-gate/pr-gate runs the applicable checks on the pushed head.
+## Continuation verification
 
-## Exact remaining gap
+- The affected Vitest command above passed again with 287 tests in 11 files.
+- `node tests/mcp/sql/life-mcp.mjs` passed with 113 Node tests, including OAuth
+  against local GoTrue, plus the PostgreSQL Life fixtures and concurrency checks.
+- `node tests/mcp/sql/research.mjs` passed in PGlite and PostgreSQL 17. The
+  native run checked concurrent reservations for the final page slot.
+- Contract generation, app and strict targeted Edge typechecks, lint,
+  the 47-path scope check and migration additivity passed.
+- The production build and 44 Chromium tests passed, including both Life
+  navigation regressions, Life v8 actions and Reader Library at phone and
+  wide sizes. The three specs were `life-hub`, `life-v8-actions` and
+  `reader-library`. Deployed Edge wire checks require a deployment.
 
-Known gap for Control: the required Life → Research navigation entry needs a
-flag-gated link in both variants of `src/features/life/Layout.tsx`, a file
-outside OS-L47's Scope. The screens and controls are complete and reachable
-from Library. A one-file scope exception was requested from the owner and has not been
-approved in this session. The final reviewer confirmed this as the only open
-blocking finding. Per the three-round limit, the branch is posted Ready with
-this exact gap in Notes for Control; no out-of-scope file was changed.
+Nothing left.

@@ -51,6 +51,29 @@ test('Life hub opens its five demo tabs and the original Money screen', async ({
   await expect(page.locator('main h1')).toContainText('Money');
 });
 
+for (const [layout, flag, navClass] of [
+  ['v7', '-v8Look', 'life-data-links'],
+  ['v8', 'v8Look', 'life-v8-tabs'],
+] as const) {
+  test(`Life opens Research only with its flag enabled (${layout})`, async ({page}) => {
+    const life = (research: string) => `/lemma/?demo=1&flags=life,${flag},${research}#/life`;
+    const tabs = page.getByRole('navigation', {name: 'Life pages'});
+    const research = tabs.getByRole('link', {name: 'Research', exact: true});
+
+    await page.goto(life('-researchRuns'));
+    await expect(tabs).toHaveClass(navClass);
+    await expect(research).toHaveCount(0);
+
+    await page.goto(life('researchRuns'));
+    await expect(tabs).toHaveClass(navClass);
+    await research.click();
+    await expect(page).toHaveURL(/#\/read\?research=1$/);
+    await expect(page.getByRole('heading', {name: 'Research', exact: true})).toBeVisible();
+    await page.getByRole('navigation', {name: 'Breadcrumb'}).getByRole('link', {name: 'Life', exact: true}).click();
+    await expect(research).toBeVisible();
+  });
+}
+
 for (const [theme, mode, ink] of [['graph', 'day', '#181716'], ['graph-night', 'night', '#F9F9F5']] as const) {
   test(`Life release audit at 320 px and 200% text in ${theme}`, async ({page}) => {
     await page.setViewportSize({width: 320, height: 800});
