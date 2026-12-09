@@ -23,6 +23,13 @@ The note entry uses Reader's passage-note editor. The OS-L51 Browser destination
 - The full unit run passed 6,746 tests with one skip. The asset lint test exceeded its five-second timeout during that run. A separate unchanged run of its file passed all 15 tests.
 - The broader Chromium run passed 115 of 122 cases. The Reader Open beside regression was fixed and passed on the final branch. Appearance settings, the phone transcription citation, and the checkpoint chooser passed focused reruns. The final 29-case Reader and pop-out run passed 28 on the first pass. The wide Day reader capture timed out there and passed its isolated rerun. Three other failures reproduced at base `a9958887` with the same missing controls. They were the Settings connector status, the Tutor checkpoint continuation, and the Tutor Back, Search and Appearance case.
 
+### Fast-gate continuation
+
+- Focus and Tutor keep their main landmarks at the workspace shell boundary, preserving route snapshots and reduced-motion fades. The live view moves into a matching landmark in the popup. The regression test checks the same DOM and React state after return, live layout attributes, and exactly one shell event per capture and bubble phase.
+- The iPad Reader hint uses the shared Dock. The hint and popup toolbar use the existing stacking tokens. Both static style checks pass.
+- The affected unit run passed 1,454 tests across 122 files. Chromium passed 31 checks, including all nine OS-L49 popup tests at 1180 × 820, the Focus motion and desk clock checks, Tutor inline math, and both design checks. Native Document Picture-in-Picture also preserved the Tutor draft, theme and reduced motion and returned focus on close.
+- All four Reading formats checks in `v8-foundation.spec.ts` reproduced the failures tracked on main. [S0 #2069](https://github.com/Mymayankyadav/lemma/issues/2069)
+
 ### Remaining
 
 Nothing left.
