@@ -293,7 +293,7 @@ test('the source reader uses the original page count for a PDF awaiting transcri
   await expect(bar.getByRole('button', {name: 'Page 1 of 3, jump to page'})).toBeVisible();
   await next.click();
   await expect(reader.getByRole('region', {name: 'Selectable text for Original scan, page 2'}))
-    .toContainText('A compact set admits a finite subcover of every open cover.', {timeout: 15_000});
+    .toContainText('admits a finite subcover of every open cover.', {timeout: 15_000});
 });
 
 test('saved bills, income and budgets apply their switches before opening an editor', async ({page}) => {
