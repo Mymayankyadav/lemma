@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { addDays } from '../../../supabase/functions/_shared/money/stats';
 import { subscribeDeviceSession } from '../../data/deviceSession';
 import { normalizeMoneySnapshot } from '../../data/money/api';
@@ -64,24 +64,31 @@ function mergeProjection<T extends { id: string; version: number }>(
 }
 
 export function useBillCommitments(snapshot: MoneySnapshot, pending?: PendingBill) {
+  const client = useQueryClient();
   const binding = useSyncExternalStore(subscribeDeviceSession, moneySessionKey, () => null);
   const today = moneyViewDate(snapshot);
   const through = addDays(today, 7);
   const enabled = snapshot.mode === 'live' && binding !== null;
+  const queryKey = ['money', binding, 'bill-commitments', today] as const;
   const query = useQuery({
-    queryKey: ['money', binding, 'bill-commitments', today], enabled, staleTime: 15_000, gcTime: 60_000, retry: false,
+    queryKey, enabled, staleTime: 15_000, gcTime: 60_000, retry: false,
     queryFn: ({ signal }) => readBillCommitments(binding!, today, through, signal),
   });
+  const {isFetching, isStale} = query;
+  // Explicit invalidation means the cached status may predate a settled write.
+  const invalidated = enabled && isStale && client.getQueryState(queryKey)?.isInvalidated === true;
   // The bounded snapshot is still useful for older completed commitments.
   const current = enabled ? query.data : undefined;
   const obligations = current ? mergeProjection(current.obligations, snapshot.obligations,
     row => row.status === 'scheduled' || (row.dueOn >= today && row.dueOn <= through)) : snapshot.obligations;
   const series = (current ? mergeProjection(current.series, snapshot.series, row => row.status !== 'ended') : snapshot.series)
     .filter(row => row.status !== 'ended');
+  const visibleSeries = invalidated ? [] : series;
   return {
-    ...groupBillCommitments(obligations, today, series, snapshot.mode, pending), today, series,
-    loading: enabled && query.isPending && !query.isPaused,
-    incomplete: enabled && !current,
+    ...groupBillCommitments(invalidated ? [] : obligations, today, visibleSeries, snapshot.mode, pending),
+    today, series: visibleSeries, invalidated,
+    loading: enabled && (query.isPending || invalidated && isFetching) && !query.isPaused,
+    incomplete: enabled && (!current || invalidated),
     error: enabled && query.isError,
     retry: () => { void query.refetch(); },
   };

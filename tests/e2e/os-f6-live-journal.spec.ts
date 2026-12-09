@@ -149,12 +149,19 @@ test('Bills refreshes a payment that was saved after leaving Money', async ({pag
   snapshot.series = [];
   payload.money_series = [];
   let billReads = 0;
-  await page.route(url => url.pathname.endsWith('/rest/v1/money_obligations'), route => {
+  let releaseRefresh!: () => void;
+  const refresh = new Promise<void>(resolve => { releaseRefresh = resolve; });
+  await page.route(url => url.pathname.endsWith('/rest/v1/money_obligations'), async route => {
     expect(new URL(route.request().url()).searchParams.get('user_id')).toBe(`eq.${owner}`);
     billReads++;
+    if (billReads > 1) await refresh;
     return route.fulfill({json: [{id: bill.id, version: bill.version, label: bill.label, due_on: bill.dueOn,
       amount_minor: bill.amountMinor, account_id: bill.accountId, kind: bill.kind, status: bill.status,
       autopay: bill.autopay, series_id: bill.seriesId, grade: bill.grade}]});
+  });
+  await page.route(url => url.pathname.endsWith('/rest/v1/rpc/money_snapshot'), async route => {
+    if (bill.status === 'paid') await refresh;
+    return route.fulfill({json: snapshot});
   });
   await page.route(url => url.pathname.endsWith('/rest/v1/rpc/money_command'), route => {
     const command: MoneyCommand = route.request().postDataJSON().p;
@@ -184,7 +191,11 @@ test('Bills refreshes a payment that was saved after leaving Money', async ({pag
   expect(billReads).toBe(1);
 
   await page.evaluate(() => { location.hash = '#/money/bills'; });
-  await expect.poll(() => billReads).toBe(2);
+  try {
+    await expect.poll(() => billReads).toBe(2);
+    await expect(page.getByRole('heading', {name: 'Bills & income'})).toBeVisible();
+    await expect(markPaid).toHaveCount(0);
+  } finally { releaseRefresh(); }
   await page.clock.resume();
   await expect(page.getByRole('button', {name: /Water bill.*Paid/})).toBeVisible();
   await expect(markPaid).toHaveCount(0);

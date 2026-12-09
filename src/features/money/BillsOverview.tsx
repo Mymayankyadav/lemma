@@ -43,10 +43,14 @@ export function useBillActions(snapshot: MoneySnapshot) {
   const online = useOnline();
   const scope = billScope(snapshot.mode);
   const pending = usePendingBill(snapshot.mode);
+  const commitments = useBillCommitments(snapshot, pending);
   const offline = snapshot.mode === 'live' && !online;
+  const disabled = Boolean(pending) || offline || commitments.invalidated;
 
   function change(row: Obligation, operation: BillOperation) {
-    if (pending || pendingBills.has(scope) || row.status !== 'scheduled' || offline) return false;
+    if (disabled || pendingBills.has(scope) || row.status !== 'scheduled') return false;
+    const currentBill = commitments.needs.find(item => item.id === row.id) ?? commitments.other.find(item => item.id === row.id);
+    if (currentBill?.status !== 'scheduled' || currentBill.version !== row.version) return false;
     const generation = authGeneration();
     const current = () => generation === authGeneration() && scope === billScope(getMode());
     if (!current()) return false;
@@ -78,15 +82,14 @@ export function useBillActions(snapshot: MoneySnapshot) {
     });
     return true;
   }
-  return { pending, disabled: Boolean(pending) || offline, change };
+  return { pending, disabled, commitments, change };
 }
 
-export function BillsOverview({ snapshot, actions, edit, openSeries, create }: {
-  snapshot: MoneySnapshot; actions: ReturnType<typeof useBillActions>;
+export function BillsOverview({ actions, edit, openSeries, create }: {
+  actions: ReturnType<typeof useBillActions>;
   edit: (row: Obligation) => void; openSeries: (row: RecurringSeries) => void; create: () => void;
 }) {
-  const { pending, disabled, change } = actions;
-  const commitments = useBillCommitments(snapshot, pending);
+  const { disabled, change, commitments } = actions;
   const { needs, other, today, series, through, inMinor, outMinor, loading, incomplete, error, retry } = commitments;
 
   function listRow(row: Obligation, needsAttention = false) {

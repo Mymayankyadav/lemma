@@ -241,7 +241,7 @@ function BillsView({ snapshot, staged }: { snapshot: MoneySnapshot; staged?: Ret
     if (result) setSelectedSeries(null);
   }
   return <div className="money-stack">
-    {staged ? <BillsOverview snapshot={snapshot} actions={staged} edit={openBill} openSeries={openSeries} create={() => openBill('new')}/> : <>
+    {staged ? <BillsOverview actions={staged} edit={openBill} openSeries={openSeries} create={() => openBill('new')}/> : <>
       <div className="money-between"><ShowAmounts/><Button onClick={() => openBill('new')}><Plus size={18} aria-hidden="true"/> Add commitment</Button></div>
       <div className="money-two-columns">
         <MoneySection title="Commitments">{rows.length ? <div className="v7-card money-list">{rows.slice(0, 40).map(row => <ObligationRow key={row.id} row={row} onClick={() => openBill(row)}/>)}</div>

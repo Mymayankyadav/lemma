@@ -38,7 +38,7 @@ An active manual recurring expense due in the next seven days now appears in Nee
 
 The Bill API exposes no transition from paid or skipped back to scheduled. The app saves the intent immediately on the device and sends the exact versioned command after Undo expires. [The bundle note](OS-F6.md) records all three independent review rounds and their verification.
 
-The journal marks cached Money reads stale when a write settles after leaving Money. Those reads refresh on return, so a paid bill moves out of Needs you and the weekly out total reflects the payment. `os-f6-live-journal.spec.ts` verifies this with a single live-shaped write and no commitments read while Money is unmounted.
+The journal marks cached Money reads stale when a write settles after leaving Money. Bills waits for current commitments before showing due actions or weekly totals. `os-f6-live-journal.spec.ts` holds the refresh open to verify that the old Mark paid action stays hidden, then checks the paid row and weekly out total after a single live-shaped write.
 
 The PR review follow-up makes the original entry note searchable locally alongside its split note, reads due bills beyond the historical snapshot, and moves Save split to the sheet footer. The privacy, commitments and responsive Entries tests cover these paths. OS-L50 is merged into `main` and the bundle branch includes it.
 

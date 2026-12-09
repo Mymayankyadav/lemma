@@ -93,7 +93,7 @@ The authenticated SQL review also reproduced loss of a concurrent classification
 
 ### Continuation by `codex-C-OS-F6-9`
 
-A deferred bill payment used to leave the cached Bills view fresh when the journal finished outside Money. The journal now marks inactive Money reads stale without fetching them in the background. `os-f6-live-journal.spec.ts` verifies that returning to Bills refreshes the paid row and weekly total after a single write. The Check price slots record the latest unmerged component interface.
+A deferred bill payment used to leave the cached Bills view unchanged when the journal finished outside Money. The journal now marks inactive Money reads stale without fetching them in the background. Bills hides invalidated commitments and their actions until the current read finishes. `os-f6-live-journal.spec.ts` delays that read and verifies that the stale Mark paid action stays hidden and the paid row and weekly total refresh after one write. The Check price slots record the latest unmerged component interface.
 
 ### Notes for Control
 
