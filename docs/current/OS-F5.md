@@ -44,4 +44,18 @@ A23's fixture was verified against [the Android merge commit](https://github.com
 - The production build, typecheck, PWA and asset checks, v7 kit audit, lint, scope and diff checks passed. The PR contains no workflow changes.
 - The first independent self-review caught the Beta Money regression. Both Money paths passed after the coverage fix. The second independent review checked the full bundle and both merge parents and found no blocking issues.
 
-Nothing left in Core against the published contracts. Android device tests were not runnable here (no KVM). The separate repository-wide merge freeze remains tracked in [issue #2069](https://github.com/Mymayankyadav/lemma/issues/2069).
+Nothing left in Core against the published contracts. Android device tests were not runnable here (no KVM). At that review, the repository-wide merge freeze was tracked in [issue #2069](https://github.com/Mymayankyadav/lemma/issues/2069).
+
+### Fast-gate repair
+
+The [fast-gate run on `4a45004c`](https://github.com/Mymayankyadav/lemma/actions/runs/48201415388) reported two OS-F5 regressions in browser coverage. The dirty Capture test expected the legacy Search dialog even though Beta opened the Lemma bar. It now forces the Search chunk to fail in both dialogs and checks Retry, Close, the unsaved draft, and the original document.
+
+The demo source case now exercises legacy Search explicitly and keeps its original focus, Back, history, and screenshot assertions. The new signed-in Lemma bar case checks the `search_everything` request, the source destination and heading focus, restored query and selection on Back, and exclusion from local search history.
+
+The four v8 Foundation failures also reproduced on `main` because Reader moved its import formats into the Add reading material sheet. [Incident PR #2070](https://github.com/Mymayankyadav/lemma/pull/2070) fixed those cases and landed on `main` at `f9edb081`. OS-F5 merged that commit from `main`.
+
+- The affected selection passed 528 unit tests across 56 files, all 122 Chromium cases across the Lemma bar, navigation and motion, legacy source and Settings search, platform, Money and Today specs, plus all 42 Foundation cases after the merge.
+- Nine PGlite suites passed, including the search-index acceptance SQL. The opt-in 50,000-row smoke returned 40 results in 293.5 ms during the local test run. The test is non-blocking.
+- Production build, typecheck, PWA and asset checks, lint, v7 kit, and all 61 changed paths passed the local checks. One fresh self-review of the full task diff found no blocking finding. The task diff was identical after merging the Reader incident from `main`.
+
+Nothing left in Core against the published contracts. The Core fixture matches the merged A23 contract. Android device tests were not runnable here (no KVM).
