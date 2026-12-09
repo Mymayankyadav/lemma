@@ -30,6 +30,10 @@ The note entry uses Reader's passage-note editor. The OS-L51 Browser destination
 - The affected unit run passed 1,454 tests across 122 files. Chromium passed 31 checks, including all nine OS-L49 popup tests at 1180 × 820, the Focus motion and desk clock checks, Tutor inline math, and both design checks. Native Document Picture-in-Picture also preserved the Tutor draft, theme and reduced motion and returned focus on close.
 - All four Reading formats checks in `v8-foundation.spec.ts` reproduced the failures tracked on main. [S0 #2069](https://github.com/Mymayankyadav/lemma/issues/2069)
 
+### Reader theme in the floating window
+
+Reader sets its palette on its own frame. The floating Note and Reader Ask mirror that frame's theme and contrast, including palette changes while the window is open. The Chromium popup tests check the matching theme attributes and change the palette and contrast while the note is floating. A Chromium smoke check verified the computed surface colors and return on close in both the ordinary popup and native Document Picture-in-Picture.
+
 ### Remaining
 
 Nothing left.

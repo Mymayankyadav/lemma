@@ -128,16 +128,15 @@ function Surface({title, page, pageEvents, children, enabled, host}: Props & {en
       const floatingSlot = doc.createElement(page ? 'main' : 'div');
       if (!page) floatingSlot.className = 'lemma-popout-slot';
       const reader = title === 'Reader Ask' || title === 'Note';
-      if (reader) frame.classList.add('reader-frame');
       let stopAppearance: (() => void) | undefined;
-      let stopPage: (() => void) | undefined;
+      let stopSurfaceAttributes: (() => void) | undefined;
       let stopLinks: (() => void) | undefined;
       let stopTracking: (() => void) | undefined;
       function close(returnView: boolean, focus = false, closeWindow = true) {
         if (active.current?.close !== close) return;
         active.current = null;
         stopAppearance?.();
-        stopPage?.();
+        stopSurfaceAttributes?.();
         stopLinks?.();
         stopTracking?.();
         child!.removeEventListener('pagehide', onClose);
@@ -154,8 +153,15 @@ function Surface({title, page, pageEvents, children, enabled, host}: Props & {en
       const onLeave = () => close(true);
       active.current = {close};
       stopAppearance = preparePopOutDocument(document, doc, title);
-      if (page) stopPage = mirrorAttributes(slot, floatingSlot, Object.keys(page).map(name => name === 'className' ? 'class' : name));
-      if (reader) stopLinks = watchOpenBeside(doc, window);
+      if (page) stopSurfaceAttributes = mirrorAttributes(slot, floatingSlot, Object.keys(page).map(name => name === 'className' ? 'class' : name));
+      if (reader) {
+        frame.classList.add('reader-frame');
+        // Reader uses its own theme scope inside the legacy shell.
+        const readerFrame = slot.closest('.reader-frame');
+        if (readerFrame) stopSurfaceAttributes = mirrorAttributes(readerFrame, frame,
+          ['data-v7', 'data-theme', 'data-colour-theme', 'data-contrast', 'data-v7-beta']);
+        stopLinks = watchOpenBeside(doc, window);
+      }
       frame.append(toolbar, floatingSlot);
       doc.body.append(frame);
       floatingSlot.append(host);

@@ -24,6 +24,14 @@ async function popOut(page: Page, name: string) {
   return popup;
 }
 
+async function expectReaderTheme(opener: Page, popup: Page) {
+  const reader = opener.locator('.reader-frame');
+  const floating = popup.locator('.reader-frame');
+  await expect(floating).toHaveAttribute('data-v7', '');
+  await expect(floating).toHaveAttribute('data-theme', (await reader.getAttribute('data-theme'))!);
+  await expect(floating).toHaveAttribute('data-colour-theme', (await reader.getAttribute('data-colour-theme'))!);
+}
+
 for (const mode of ['tutorScratch', '-tutorScratch']) test(`Tutor moves the ${mode === 'tutorScratch' ? 'rich' : 'plain'} editor into a popup and returns the same draft`, async ({page}) => {
   await page.goto(`/lemma/?demo=1&flags=v7Shell,v6Shell,popOut,${mode}#/p/real-analysis/cp/CP4/tutor`);
   await page.getByRole('button', {name: 'Write a question', exact: true}).click();
@@ -146,6 +154,7 @@ test('Reader Ask keeps its draft in the popup and opens an external link in a se
   await question(page).fill('Why is this invariant?');
   const popup = await popOut(page, 'Reader Ask');
   await expect(question(popup)).toHaveValue('Why is this invariant?');
+  await expectReaderTheme(page, popup);
   await question(popup).fill('When does the winding number change?');
   await popup.getByRole('button', {name: 'Pop in', exact: true}).click();
   await expect(question(page)).toHaveValue('When does the winding number change?');
@@ -290,6 +299,16 @@ test('saves the current Reader note from the popup with the existing account and
   await note(page).fill('The argument starts with the total turn.');
   const popup = await popOut(page, 'Note');
   await expect(note(popup)).toHaveValue('The argument starts with the total turn.');
+  await expectReaderTheme(page, popup);
+  await page.locator('html').evaluate(root => {
+    root.setAttribute('data-theme', 'graph');
+    root.setAttribute('data-colour-theme', 'catppuccin-latte');
+    root.setAttribute('data-contrast', 'high');
+  });
+  const floatingReader = popup.locator('.reader-frame');
+  await expect(floatingReader).toHaveAttribute('data-theme', 'graph');
+  await expect(floatingReader).toHaveAttribute('data-colour-theme', 'catppuccin-latte');
+  await expect(floatingReader).toHaveAttribute('data-contrast', 'high');
   await note(popup).fill('The turn count is independent of the starting point.');
   await popup.getByRole('button', {name: 'Save note', exact: true}).click();
   await expect(page.getByText('Note saved to this passage.')).toBeVisible();
