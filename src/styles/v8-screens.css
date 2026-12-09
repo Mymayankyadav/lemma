@@ -1,0 +1,94 @@
+/* Existing controls keep their visual treatment and share the v8 target size. */
+html[data-v8-screen] :is(
+  button, a[href], select, textarea, summary,
+  input:not([type="hidden"], [type="checkbox"], [type="radio"], .v8-control-input),
+  [contenteditable="true"], [data-math-scroll], .lemma-math-modal-content, [role="button"], [role="tab"], [role="switch"],
+  [role="option"], [role="menuitem"], [role="checkbox"], [role="radio"]
+):not(.v7-sr-only, .v8-visually-hidden, .v8-control-input, [role="presentation"]) {
+  min-inline-size: 48px;
+  min-block-size: 48px;
+}
+
+html[data-v8-screen] :is(label:has(input:is([type="checkbox"], [type="radio"])), .v7-check-choice) {
+  min-inline-size: 48px;
+  min-block-size: 48px;
+}
+
+html[data-v8-screen] :is(label:not([class]):has(> input:is([type="checkbox"], [type="radio"])), .tutor-context-check) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+html[data-v8-screen] :is(main, dialog) a[href]:not([class]) {
+  display: inline-flex;
+  align-items: center;
+}
+
+html[data-v8-screen] .katex[data-math-scroll] {
+  display: inline-block;
+  align-content: center;
+}
+
+html[data-v8-screen] .lemma-math:not(.lemma-tex-inline) .katex:not(.katex-display .katex) {
+  overflow-y: hidden;
+}
+
+html[data-v8-screen] .lemma-math:not(.lemma-tex-inline) .katex:not(.katex-display .katex, [data-math-scroll]) {
+  overflow: clip;
+  overflow-clip-margin: 0.3em;
+}
+
+html[data-v8-screen] .v7-heatmap-frame {
+  width: calc(var(--v7-space-5) + var(--v7-space-2) + var(--v7-heat-weeks) * 48px + (var(--v7-heat-weeks) - 1) * var(--v7-ring));
+  max-inline-size: none;
+}
+
+html[data-v8-screen] .v7-heatmap button {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+}
+
+html[data-v8-screen] .v7-heatmap button > span {
+  inline-size: 24px;
+  block-size: 24px;
+  border: 1px solid var(--v8-border);
+  border-radius: 4px;
+  background: var(--v7-heat-color);
+}
+
+html[data-v8-screen] .v7-log-strip {
+  grid-template-columns: repeat(7, minmax(48px, 1fr));
+  overflow-x: auto;
+}
+
+html[data-v8-screen] :is(.v7-detail-header, .v7-shell[data-v8-task] .v7-hub-bar) {
+  box-sizing: border-box;
+  min-block-size: calc(56px + var(--v7-safe-top, 0px));
+  padding-block: calc(3px + var(--v7-safe-top, 0px)) 4px;
+  background: var(--v8-page);
+  border-block-end: 1px solid var(--v8-border);
+}
+
+html[data-v8-screen] :is(.v7-detail-header .v7-detail-title, [data-v8-task] .v7-hub-title) {
+  font: 650 1rem/1.25 var(--v8-sans);
+  color: var(--v8-ink);
+}
+
+html[data-v8-screen] [data-v8-task] .v7-hub-title > span {
+  scale: 1;
+  transition: none;
+}
+
+html[data-v8-screen] .v7-shell:has(> .v8-shell-dock) :is(main, [role="main"]) {
+  padding-block-end: max(var(--dock-safe-area), var(--v7-scroll-end, 0px));
+}
+
+html[data-v8-screen] .v8-list-search {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  margin-block: 8px;
+}

@@ -1,4 +1,6 @@
-import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
+import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {createPortal} from 'react-dom';
+import {subscribeLayers, topLayerElement} from '../v7/layers';
 import './components.css';
 
 const defaultDurationMs = 5_000;
@@ -7,6 +9,7 @@ export interface SnackbarMessage {
   message: string;
   action?: {label: string; onClick: () => void};
   durationMs?: number;
+  withinModal?: boolean;
 }
 
 type Notice = SnackbarMessage & {id: number; theme?: string};
@@ -61,6 +64,14 @@ function Snackbar({notice, dismissNotice}: {notice: Notice | null; dismissNotice
   const clock = useRef<{id: number; remaining: number} | null>(null);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  // A native modal makes controls outside its DOM inert.
+  const modal = useSyncExternalStore(subscribeLayers, () => notice?.withinModal
+    ? topLayerElement()?.closest<HTMLDialogElement>('dialog[open]') ?? null : null, () => null);
+
+  useEffect(() => {
+    setHovered(false);
+    setFocused(false);
+  }, [modal]);
 
   useEffect(() => {
     if (!notice) {
@@ -86,7 +97,7 @@ function Snackbar({notice, dismissNotice}: {notice: Notice | null; dismissNotice
     };
   }, [dismissNotice, focused, hovered, notice]);
 
-  return <div ref={viewport} className="v8-snackbar" data-v8-visible={!!notice || undefined} data-v8-theme={notice?.theme}
+  const content = <div ref={viewport} className="v8-snackbar" data-v8-visible={!!notice || undefined} data-v8-theme={notice?.theme}
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
     onFocus={() => setFocused(true)} onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
@@ -96,6 +107,7 @@ function Snackbar({notice, dismissNotice}: {notice: Notice | null; dismissNotice
       if (dismissNotice(notice.id)) notice.action?.onClick();
     }}>{notice.action.label}</button>}
   </div>;
+  return modal ? createPortal(content, modal) : content;
 }
 
 export interface UndoOperation {
@@ -103,12 +115,13 @@ export interface UndoOperation {
   apply: () => void | Promise<void>;
   revert: () => void | Promise<void>;
   onError?: (error: unknown) => void;
+  withinModal?: boolean;
 }
 
 /** Apply immediately. Wait for any pending write before reverting it once. */
 export function useUndo() {
   const snackbar = useContext(SnackbarContext);
-  return useCallback(({message, apply, revert, onError}: UndoOperation) => {
+  return useCallback(({message, apply, revert, onError, withinModal}: UndoOperation) => {
     if (!snackbar) throw new Error('useUndo requires a SnackbarProvider');
     const {show} = snackbar;
     const failed = (error: unknown) => {
@@ -129,7 +142,7 @@ export function useUndo() {
       failed(error);
       return;
     }
-    const cancel = show({message, action: {label: 'Undo', onClick: () => {
+    const cancel = show({message, withinModal, action: {label: 'Undo', onClick: () => {
       if (applying) void applying.then(undo, () => {});
       else undo();
     }}});

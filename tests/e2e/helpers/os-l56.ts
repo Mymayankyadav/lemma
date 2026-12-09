@@ -226,8 +226,8 @@ export async function oauthCaptureFixture(page: Page, mode: 'day' | 'night', una
   await page.route('**/auth/v1/oauth/authorizations/**', route => route.fulfill({json: {
     authorization_id: authorizationId,
     client: {id: '77777777-7777-4777-8777-777777777777', name: 'Claude'},
-    user: {id: owner, email: 'learner@example.invalid'},
-    redirect_uri: 'https://chat.example.invalid/oauth/callback', scope: 'email profile',
+    user: {id: owner, email: 'learner@study.invalid'},
+    redirect_uri: 'https://client.study.invalid/oauth/callback', scope: 'email profile',
   }}));
   await page.goto(`/lemma/oauth/consent/?flags=${OS_L56_FLAGS}${unavailable ? '' : `&authorization_id=${authorizationId}`}`);
   await expect(page.locator('.oauth-card')).toBeVisible();

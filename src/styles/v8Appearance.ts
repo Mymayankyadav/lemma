@@ -11,6 +11,20 @@ function address() {
   return {pathname, search};
 }
 
+function hasGoldenLayout(pathname: string, search: string) {
+  const path = pathname.replace(/\/$/, '') || '/';
+  const params = new URLSearchParams(search), view = params.get('view');
+  const atlas = path === '/atlas' && document.querySelector<HTMLElement>('.v7-atlas[data-view]');
+  const pathPage = /^\/p\/[^/]+$/.test(path) && document.querySelector<HTMLElement>('.v7-path[data-path-view]');
+  return path === '/' || path === '/focus' || path === '/review/run' ||
+    (path === '/atlas' && (atlas ? atlas.dataset.view === 'map' : view !== 'list')) ||
+    (path === '/calendar' && (view === null ? !calendarStartsInWeek()?.matches : !['week', 'month', 'agenda'].includes(view))) ||
+    Boolean(pathPage && pathPage.dataset.pathView === 'map');
+}
+
+// Match the Calendar view selected at this breakpoint when the URL has no view.
+const calendarStartsInWeek = () => typeof matchMedia === 'function' ? matchMedia('(min-width: 1100px)') : undefined;
+
 /** Appearance belongs to the document, including routes outside AppShell. */
 export function syncV8Appearance(pathname?: string, search = '') {
   if (typeof document === 'undefined') return;
@@ -20,8 +34,12 @@ export function syncV8Appearance(pathname?: string, search = '') {
   applyPaper();
   if (enabled) {
     const route = pathname === undefined ? address() : {pathname, search};
+    root.toggleAttribute('data-v8-screen', route.pathname !== '/kit' && !hasGoldenLayout(route.pathname, route.search));
     applyV8RouteGround(route.pathname, route.search);
-  } else clearV8RouteGround();
+  } else {
+    root.removeAttribute('data-v8-screen');
+    clearV8RouteGround();
+  }
 }
 
 let started = false;
@@ -33,6 +51,7 @@ export function bootV8Appearance() {
     window.addEventListener('hashchange', sync);
     window.addEventListener('popstate', sync);
     window.addEventListener(SURFACE_BETA_CHANGED, sync);
+    calendarStartsInWeek()?.addEventListener('change', sync);
   }
   syncV8Appearance();
 }

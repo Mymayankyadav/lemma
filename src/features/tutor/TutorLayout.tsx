@@ -1,4 +1,5 @@
 import {useId,useState, type ReactNode, type Ref} from 'react';
+import {isFlagOn} from '../../flags';
 import {Link} from 'react-router';
 import {tutorPresence, type Presence} from './presence';
 import {useToast} from '../../ui/Toast';
@@ -238,7 +239,7 @@ export function TutorOverview({page, busy, hasTurns, onBegin, onContinue, onWrit
     </section>
     <section className="tutor-start-info" data-v7-layer="raised">
       <h2>What counts as unaided?</h2>
-      <p>Try the proof or example in your own words, without notes, hints, or a worked solution. Explain why each step follows.</p>
+      <p>{isFlagOn('v8Look')?'Work through the argument in your own words, without notes, hints, or a worked solution.':'Try the proof or example in your own words, without notes, hints, or a worked solution.'} Explain why each step follows.</p>
       <p>If you need a hint while learning, try a fresh attempt on your own afterward.</p>
     </section>
     <section className="tutor-start-info" data-v7-layer="raised">

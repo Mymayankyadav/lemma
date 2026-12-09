@@ -24,10 +24,13 @@ it('shares the saved consent palette and ground while loading each stylesheet on
  setupV8ConsentAppearance();
  const root=document.documentElement;
  expect(root.hasAttribute('data-v8')).toBe(true);
+ expect(root.hasAttribute('data-v8-screen')).toBe(true);
  expect(root.dataset.colourTheme).toBe('warm-graphite');
  expect(root.dataset.v8Ground).toBe('span-study');
  expect(root.hasAttribute('data-v8-muted')).toBe(true);
  expect(root.dataset.v7Paper).toBe('plain');
  expect(root.dataset.v7Sky).toBe('clear');
- expect(document.querySelectorAll('link[id^="v8-consent-style-"][rel="stylesheet"]')).toHaveLength(2);
+ const links=[...document.querySelectorAll<HTMLLinkElement>('link[id^="v8-consent-style-"][rel="stylesheet"]')];
+ expect(links).toHaveLength(3);
+ expect(links[2].href).toMatch(/v8-screens\.css$/);
 });

@@ -5,12 +5,13 @@ import type { Envelope, MoneyPolicy, MoneySnapshot, Obligation, RecurringSeries 
 import { makeMoneyCommand } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
 import { Button, Sheet } from '../../ui/v7/components';
-import { Checkbox, ListRow, Sheet as V8Sheet, type SheetProps } from '../../ui/v8';
+import { Checkbox, ListRow, Sheet as V8Sheet, Switch, type SheetProps } from '../../ui/v8';
+import { useOnline } from '../../ui/v7/savedCopy';
 import { MoneyField as Field } from './MoneyField';
 import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { CategoryRules } from './CategoryRules';
 import { accountName } from './Accounts';
-import { useMoneyAction } from './actions';
+import { setMoneyRuleEnabled, updateMoneyToggle, useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField } from './forms';
 import { moneyViewDate, moneyDate, parseRupees } from './format';
 import { ObligationRow } from './Overview';
@@ -45,7 +46,8 @@ function budgetPeriod(period?: string): BudgetPeriod {
   return period === 'week' || period === 'month' || period === 'year' ? period : 'fixed';
 }
 
-function BudgetCards({ snapshot, edit }: { snapshot: MoneySnapshot; edit: (row: Envelope) => void }) {
+function BudgetCards({ snapshot, edit, toggleHard, disabled }: { snapshot: MoneySnapshot; edit: (row: Envelope) => void;
+  toggleHard: (row: Envelope, hard: boolean) => void; disabled: boolean }) {
   const { hidden } = useMoneyPrivacy();
   const navigate = useNavigate();
   const today = moneyViewDate(snapshot);
@@ -63,7 +65,7 @@ function BudgetCards({ snapshot, edit }: { snapshot: MoneySnapshot; edit: (row: 
         } });
       };
       return <article className="money-budget-card" key={row.id}>
-        <ListRow title={<PrivateText>{row.label}</PrivateText>} subtitle={row.hard ? 'Hard limit' : 'Soft allowance'} onOpen={open}
+        <ListRow title={<PrivateText>{row.label}</PrivateText>} onOpen={open}
           value={hidden ? undefined : <span className="money-budget-status" data-over={over || ahead || undefined}>
             {over ? 'Over budget' : ahead ? 'Ahead of pace' : 'On track'}
           </span>} actions={[{ label: 'View entries', onClick: open }, { label: 'Edit envelope', onClick: () => edit(row) }]}/>
@@ -73,6 +75,7 @@ function BudgetCards({ snapshot, edit }: { snapshot: MoneySnapshot; edit: (row: 
           {!hidden && timing && <p className="money-meta">{Math.round(spent * 100)}% spent · {Math.round(timing.pace * 100)}% of period elapsed</p>}
           {!hidden && <p className="money-meta"><Amount minor={Math.abs(row.budgetMinor - row.spentMinor)}/> {over ? 'over' : 'left'}
             {timing != null && timing.daysLeft > 0 && ` · ${timing.daysLeft} ${timing.daysLeft === 1 ? 'day' : 'days'} left`}</p>}
+          <Switch label="Hard limit" checked={row.hard} disabled={disabled} onChange={value => toggleHard(row, value)}/>
         </div>
       </article>;
     })}
@@ -85,7 +88,7 @@ export function Budgets({ snapshot }: { snapshot: MoneySnapshot }) {
   const [hard, setHard] = useState(false);
   const editor = useRef<HTMLFormElement>(null);
   const v8 = isFlagOn('v8Look');
-  const action = useMoneyAction();
+  const action = useMoneyAction(), online = useOnline();
   const { hidden } = useMoneyPrivacy();
   const selected = form === 'new' ? null : form;
   function open(row: Envelope | 'new') {
@@ -104,19 +107,23 @@ export function Budgets({ snapshot }: { snapshot: MoneySnapshot }) {
     const budgetMinor = parseRupees(formText(fields, 'budgetMinor'));
     if (!label || !period || budgetMinor === null || budgetMinor <= 0) { action.setError('Enter a name, month and positive allowance.'); return; }
     const result = await action.doCommand(makeMoneyCommand('money_envelopes', selected ? 'update' : 'create',
-      { label, period, budgetMinor, categoryId: formText(fields, 'categoryId') || null, hard: v8 ? hard : fields.get('hard') === 'on' }, selected?.id, selected?.version), { label: 'Allowance saved' });
+      { label, period, budgetMinor, categoryId: formText(fields, 'categoryId') || null,
+        ...(!v8 || !selected ? {hard: v8 ? hard : fields.get('hard') === 'on'} : {}) }, selected?.id, selected?.version), { label: 'Allowance saved' });
     if (result) setForm(null);
   }
   return <div className={v8 ? 'money-stack money-commitments-overview' : 'money-stack'}>
     {v8 ? <div className="money-between"><h2>Budgets</h2><ShowAmounts/></div> :
       <div className="money-between"><ShowAmounts/><Button onClick={() => open('new')}><Plus size={18} aria-hidden="true"/> New envelope</Button></div>}
-    {v8 ? <BudgetCards snapshot={snapshot} edit={open}/> : snapshot.envelopes.length ? <div className="money-two-columns">{snapshot.envelopes.map(row => <article className="v7-card money-stack" key={row.id}>
+    {v8 ? <BudgetCards snapshot={snapshot} edit={open} disabled={!online || action.busy}
+      toggleHard={(row, value) => {void updateMoneyToggle(action, 'money_envelopes', row, 'hard', value, value ? 'Hard limit turned on' : 'Hard limit turned off');}}/>
+      : snapshot.envelopes.length ? <div className="money-two-columns">{snapshot.envelopes.map(row => <article className="v7-card money-stack" key={row.id}>
       <div className="money-between"><h2><PrivateText>{row.label}</PrivateText></h2><span className="money-chip">{row.hard && <Shield aria-hidden="true"/>}{row.hard ? 'Hard limit' : 'Soft allowance'}</span></div>
       <EnvelopeBar row={row} date={snapshot.asOf.slice(0, 10)}/>
       <p><Amount minor={row.spentMinor}/> of <Amount minor={row.budgetMinor}/></p>
       {row.spentMinor > row.budgetMinor && <p className="money-meta"><Amount minor={row.spentMinor - row.budgetMinor}/> over</p>}
       <Button variant="ghost" onClick={() => open(row)}>Edit envelope</Button>
     </article>)}</div> : <MoneyEmpty title="No envelopes yet">Set an allowance for a category you want to keep an eye on.</MoneyEmpty>}
+    {v8 && action.error && !form && <MoneyError>{action.error}</MoneyError>}
     <MoneySection title="Rules"><div className="v7-card money-list"><MoneyRow title="Money rules" meta={`${snapshot.policies.filter(row => row.enabled).length} on`} leading={<Scale/>} to="/money/rules"/></div></MoneySection>
     {v8 && <div className="money-commitment-actions"><button type="button" className="v8-control v8-action-button v8-primary" onClick={() => open('new')}>
       <Plus size={18} aria-hidden="true"/> New envelope
@@ -134,7 +141,7 @@ export function Budgets({ snapshot }: { snapshot: MoneySnapshot }) {
           <Field key={`allowance-${hidden}`} label="Allowance (₹)" name="budgetMinor" inputMode="decimal" defaultValue={selected && !hidden ? String(selected.budgetMinor / 100) : ''} required/></div>
         {selected && hidden && <ShowAmounts>Show current allowance</ShowAmounts>}
         <SelectField label="Category" name="categoryId" defaultValue={selected?.categoryId ?? ''}><option value="">All categories</option>{snapshot.categories.map(category => <option value={category.id} key={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>
-        {v8 ? <Checkbox label="Hard limit" checked={hard} onChange={setHard}/> :
+        {v8 ? !selected && <Checkbox label="Hard limit" checked={hard} onChange={setHard}/> :
           <label className="money-check"><input type="checkbox" name="hard" defaultChecked={selected?.hard}/> Hard limit</label>}
         {action.error && <MoneyError>{action.error}</MoneyError>}
         {!v8 && <Button type="submit" variant="primary" loading={action.busy}>Save envelope</Button>}
@@ -149,6 +156,7 @@ export function Rules({ snapshot }: { snapshot: MoneySnapshot }) {
   const selected = editing === 'new' ? null : editing;
   const [kind, setKind] = useState<MoneyPolicy['kind']>('purchase_cap');
   const action = useMoneyAction();
+  const v8 = isFlagOn('v8Look'), online = useOnline();
   const { hidden } = useMoneyPrivacy();
   function edit(policy: MoneyPolicy | 'new') { action.setError(null); setKind(policy === 'new' ? 'purchase_cap' : policy.kind); setEditing(policy); }
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -157,17 +165,29 @@ export function Rules({ snapshot }: { snapshot: MoneySnapshot }) {
     const label = formText(form, 'label'), limitMinor = parseRupees(formText(form, 'limitMinor')), days = Number(formText(form, 'days'));
     if (!label || (kind === 'cooldown' ? !Number.isInteger(days) || days < 1 : limitMinor == null || limitMinor < 0)) { action.setError('Enter the rule and its limit.'); return; }
     const result = await action.doCommand(makeMoneyCommand('money_policies', selected ? 'update' : 'create', { label, kind,
-      effect: formText(form, 'effect'), enabled: form.get('enabled') === 'on', limitMinor: kind === 'cooldown' ? null : limitMinor,
+      effect: formText(form, 'effect'), ...(!v8 || !selected ? {enabled: form.get('enabled') === 'on'} : {}),
+      limitMinor: kind === 'cooldown' ? null : limitMinor,
       categoryId: formText(form, 'categoryId') || null, days: kind === 'cooldown' ? days : null }, selected?.id, selected?.version), { label: 'Rule saved' });
     if (result) setEditing(null);
   }
   return <div className="money-stack">
     <div className="money-between"><ShowAmounts/><Button onClick={() => edit('new')}><Plus size={18} aria-hidden="true"/> New rule</Button></div>
-    {snapshot.policies.length ? <div className="v7-card money-list">{snapshot.policies.map(row => <MoneyRow key={row.id} leading={row.effect === 'block' ? <Shield/> : <Scale/>}
-      title={<PrivateText>{row.label}</PrivateText>} meta={`${policyLabels[row.kind] ?? row.kind.replaceAll('_', ' ')} · ${row.effect === 'block' ? 'Blocks in Lemma' : 'Advice'} · ${row.enabled ? 'On' : 'Off'}`}
-      onClick={Object.hasOwn(policyLabels, row.kind) ? () => edit(row) : undefined}
-      trailing={row.limitMinor != null ? <Amount minor={row.limitMinor}/> : row.days ? `${row.days} days` : undefined}/>)}</div>
+    {snapshot.policies.length ? <div className="v7-card money-list">{snapshot.policies.map(row => {
+      const editable = Object.hasOwn(policyLabels, row.kind);
+      const control = <MoneyRow key={row.id} leading={row.effect === 'block' ? <Shield/> : <Scale/>}
+        title={<PrivateText>{row.label}</PrivateText>} meta={[
+          policyLabels[row.kind] ?? row.kind.replaceAll('_', ' '), row.effect === 'block' ? 'Blocks in Lemma' : 'Advice',
+          !v8 || !editable ? row.enabled ? 'On' : 'Off' : null,
+        ].filter(Boolean).join(' · ')}
+        onClick={editable ? () => edit(row) : undefined}
+        trailing={row.limitMinor != null ? <Amount minor={row.limitMinor}/> : row.days ? `${row.days} days` : undefined}/>;
+      return v8 && editable ? <div className="money-rule-control" key={row.id}>{control}
+        <Switch label="Rule active" checked={row.enabled} disabled={!online || action.busy}
+          onChange={enabled => {void setMoneyRuleEnabled(action, 'money_policies', row, enabled);}}/>
+      </div> : control;
+    })}</div>
       : <MoneyEmpty title="No rules yet">Set a spending limit or give a purchase a few days.</MoneyEmpty>}
+    {v8 && action.error && !editing && <MoneyError>{action.error}</MoneyError>}
     <CategoryRules snapshot={snapshot}/>
     {editing && <Sheet open title={selected ? 'Edit rule' : 'New rule'} onClose={() => { if (!action.busy) setEditing(null); }} className="money-sheet">
       <form className="money-form" onSubmit={save}>
@@ -179,7 +199,7 @@ export function Rules({ snapshot }: { snapshot: MoneySnapshot }) {
           : <Field key={`limit-${hidden}`} label="Limit (₹)" name="limitMinor" inputMode="decimal" defaultValue={!hidden && selected?.limitMinor != null ? String(selected.limitMinor / 100) : ''} required/>}
         {kind !== 'cooldown' && hidden && selected?.limitMinor != null && <ShowAmounts>Show current limit</ShowAmounts>}
         {kind === 'category_cap' && <SelectField label="Category" name="categoryId" defaultValue={selected?.categoryId ?? ''} required><option value="">Choose category</option>{snapshot.categories.map(row => <option key={row.id} value={row.id}><PrivateText>{row.label}</PrivateText></option>)}</SelectField>}
-        <label className="money-check"><input type="checkbox" name="enabled" defaultChecked={selected?.enabled ?? true}/> Rule on</label>
+        {(!v8 || !selected) && <label className="money-check"><input type="checkbox" name="enabled" defaultChecked={selected?.enabled ?? true}/> Rule on</label>}
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit" loading={action.busy}>Save rule</Button>
       </form>
     </Sheet>}
@@ -223,7 +243,8 @@ function BillsView({ snapshot, staged }: { snapshot: MoneySnapshot; staged?: Ret
     const kind = formText(form, 'kind');
     if (!label || !dueOn || amount == null || amount <= 0) { action.setError('Enter a name, date and positive amount.'); return; }
     const result = await action.doCommand(makeMoneyCommand('money_obligations', bill ? 'update' : 'create', { label, dueOn, kind,
-      amountMinor: amount, accountId: formText(form, 'accountId') || null, autopay: staged ? autopay : form.get('autopay') === 'on' }, bill?.id, bill?.version), { label: 'Commitment saved' });
+      amountMinor: amount, accountId: formText(form, 'accountId') || null,
+      ...(!staged || !bill ? {autopay: staged ? autopay : form.get('autopay') === 'on'} : {}) }, bill?.id, bill?.version), { label: 'Commitment saved' });
     if (result) setSelected(null);
   }
   async function changeBill(operation: 'skip' | 'mark_paid') {
@@ -241,7 +262,9 @@ function BillsView({ snapshot, staged }: { snapshot: MoneySnapshot; staged?: Ret
     if (result) setSelectedSeries(null);
   }
   return <div className="money-stack">
-    {staged ? <BillsOverview actions={staged} edit={openBill} openSeries={openSeries} create={() => openBill('new')}/> : <>
+    {staged ? <BillsOverview actions={staged} edit={openBill} openSeries={openSeries} create={() => openBill('new')}
+      toggleDisabled={action.busy} toggleAutopay={(row, value) => {void updateMoneyToggle(action, 'money_obligations', row, 'autopay', value,
+        value ? 'Automatic payment recorded' : 'Manual payment recorded');}}/> : <>
       <div className="money-between"><ShowAmounts/><Button onClick={() => openBill('new')}><Plus size={18} aria-hidden="true"/> Add commitment</Button></div>
       <div className="money-two-columns">
         <MoneySection title="Commitments">{rows.length ? <div className="v7-card money-list">{rows.slice(0, 40).map(row => <ObligationRow key={row.id} row={row} onClick={() => openBill(row)}/>)}</div>
@@ -251,6 +274,7 @@ function BillsView({ snapshot, staged }: { snapshot: MoneySnapshot; staged?: Ret
           onClick={() => openSeries(row)}/>)}</div> : <MoneyEmpty title="No recurring payments">Confirmed series will show here.</MoneyEmpty>}</MoneySection>
       </div>
     </>}
+    {staged && action.error && !selected && !selectedSeries && <MoneyError>{action.error}</MoneyError>}
     {selected && <CommitmentSheet v8={!!staged} title={bill ? <PrivateText>{bill.label}</PrivateText> : 'Add commitment'}
       onClose={() => { if (!action.busy) setSelected(null); }}
       primary={{ label: 'Save commitment', disabled: action.busy || billPending, onClick: () => editor.current?.requestSubmit() }}>
@@ -261,7 +285,7 @@ function BillsView({ snapshot, staged }: { snapshot: MoneySnapshot; staged?: Ret
         <div className="money-form-columns"><Field key={`bill-${hidden}`} label="Amount (₹)" name="amountMinor" inputMode="decimal" required defaultValue={bill && !hidden ? String(Math.abs(bill.amountMinor) / 100) : ''}/>
           <SelectField label="Account" name="accountId" defaultValue={bill?.accountId ?? ''}><option value="">Choose later</option>{snapshot.accounts.filter(row => !row.archived).map(row => <option key={row.id} value={row.id}><PrivateText>{accountName(row)}</PrivateText></option>)}</SelectField></div>
         {bill && hidden && <ShowAmounts>Show current amount</ShowAmounts>}
-        {staged ? <Checkbox label="Pays automatically" checked={autopay} onChange={setAutopay}/> :
+        {staged ? !bill && <Checkbox label="Pays automatically" checked={autopay} onChange={setAutopay}/> :
           <label className="money-check"><input type="checkbox" name="autopay" defaultChecked={bill?.autopay}/> Pays automatically</label>}
         {action.error && <MoneyError>{action.error}</MoneyError>}
         {!staged && <Button type="submit" variant="primary" loading={action.busy}>Save commitment</Button>}

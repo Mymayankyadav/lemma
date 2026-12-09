@@ -14,6 +14,8 @@ type PageProps = {
   onPage?: (page: number) => void;
   label?: string;
   onReady?: (frame: HTMLElement, page: number) => (() => void) | undefined;
+  onPageCount?: (count: number) => void;
+  exactPage?: boolean;
 };
 
 function useWidth() {
@@ -74,7 +76,7 @@ function addWebLinks(frame: HTMLElement, viewport: PageViewport, annotations: re
   });
 }
 
-export default function PdfOriginal({loadUrl, page, onPage, label, onReady}: PageProps) {
+export default function PdfOriginal({loadUrl, page, onPage, label, onReady, onPageCount, exactPage}: PageProps) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{pdf: PDFDocumentProxy} | {pdf: null; error: string} | null>(null);
   useEffect(() => {
@@ -102,11 +104,18 @@ export default function PdfOriginal({loadUrl, page, onPage, label, onReady}: Pag
     };
   }, [loadUrl, attempt]);
 
+  useEffect(() => {
+    if (result?.pdf) onPageCount?.(result.pdf.numPages);
+  }, [result, onPageCount]);
+
   if (!result) return <p className="reader-support" role="status">Opening original PDF…</p>;
   if (!result.pdf) return <div className="reader-message">
     <p role="status">{result.error}</p>
     <button type="button" className="reader-control" onClick={() => setAttempt(n => n + 1)}>Try again</button>
   </div>;
+  if (exactPage && (page < 1 || page > result.pdf.numPages)) {
+    return <p role="status">The original scan is unavailable for this page.</p>;
+  }
   const shown = Math.min(Math.max(1, page), result.pdf.numPages);
   return <div className="reader-pdf" data-reader-pdf-pages={result.pdf.numPages} data-reader-pdf-id={result.pdf.fingerprints[0]}>
     {onPage && <div className="reader-pdf-bar" aria-label="PDF page controls">

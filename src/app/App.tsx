@@ -62,6 +62,14 @@ const routes = [{element: <AuthGate><StudyUiRelease><AppShell /></StudyUiRelease
  children:[lazyRoute('/pad/:checkpointId?',OfflinePadPage)],
 }]:[])] satisfies RouteObject[]
 const router = createHashRouter(v7?[{element:<RouteHandoff/>,HydrateFallback:surfaceBetaEnabled()?RouteFallback:()=>null,children:routes}]:routes)
+if (import.meta.env.DEV || import.meta.env.VITE_ALLOW_FLAG_OVERRIDES === '1') {
+ // Give the route audit the same inventory the router actually registered in this build.
+ const paths = (entries: readonly RouteObject[], parent = ''): string[] => entries.flatMap(({path, children}) => {
+  const fullPath = path === undefined ? parent : path.startsWith('/') ? path : [parent, path].filter(Boolean).join('/');
+  return [...(path === undefined ? [] : [fullPath]), ...paths(children ?? [], fullPath)];
+ });
+ Object.defineProperty(window, '__lemmaAuditRoutes', {value: paths(router.routes), configurable: true});
+}
 router.subscribe(({navigation,location})=>trackPendingInbox(navigation.location?.pathname,location.pathname));
 export default function App(){
  useEffect(()=>{

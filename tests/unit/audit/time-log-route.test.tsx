@@ -5,6 +5,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {setSurfaceBeta} from '../../../src/app/surfaceBeta';
 import type {StudyEntryRecord,StudyApi} from '../../../src/data/study/contract';
 import TimeLogV7,{warmTimeLog} from '../../../src/features/time-log/v7/TimeLogV7';
+import {SnackbarProvider} from '../../../src/ui/v8/Snackbar';
 
 const fake=vi.hoisted(()=>({api:{
  listStudyEntries:vi.fn<StudyApi['listStudyEntries']>(),
@@ -61,11 +62,14 @@ afterEach(async()=>{
  await act(async()=>root.unmount());
  host.remove();
  setSurfaceBeta(false);
+ vi.unstubAllEnvs();
  vi.useRealTimers();
 });
 
 async function mount(){
- await act(async()=>root.render(<MemoryRouter initialEntries={['/log?day=2026-10-06']}><TimeLogV7/></MemoryRouter>));
+ await act(async()=>root.render(<MemoryRouter initialEntries={['/log?day=2026-10-06']}>
+  <SnackbarProvider><TimeLogV7/></SnackbarProvider>
+ </MemoryRouter>));
 }
 
 async function click(name:string,scope:ParentNode=host){
@@ -123,7 +127,8 @@ it('reuses a navigation warm read but ignores older reads after adding time',asy
  expectRow('Read a new lemma');
 });
 
-it('updates edited, voided and restored rows despite a warm read before every write',async()=>{
+it.each([false,true])('updates edited, voided and restored rows despite a warm read before every write (v8Look=%s)',async v8=>{
+ vi.stubEnv('VITE_FLAGS',[import.meta.env.VITE_FLAGS,v8?'v8Look':'-v8Look'].join(','));
  await mount();
  warmTimeLog('UTC');
  await click('Actions for Original proof');
@@ -135,15 +140,36 @@ it('updates edited, voided and restored rows despite a warm read before every wr
  warmTimeLog('UTC');
  await click('Actions for Corrected proof');
  await click('Void');
- await click('Void entry');
+ if(v8){
+  expect(host.querySelector('dialog[open]')).toBeNull();
+  expect(host.querySelector('.v8-snackbar')?.textContent).toContain('Entry voided');
+ }else{
+  expect(fake.api.voidStudyEntry).not.toHaveBeenCalled();
+  await click('Void entry');
+ }
+ expect(fake.api.voidStudyEntry).toHaveBeenCalledExactlyOnceWith('proof',2);
  expect(host.querySelector('.v7-log-row')?.getAttribute('data-voided')).toBe('true');
 
  warmTimeLog('UTC');
  await click('Actions for Corrected proof');
  await click('Restore');
- await click('Restore entry');
+ if(v8){
+  expect(host.querySelector('dialog[open]')).toBeNull();
+  expect(host.querySelector('.v8-snackbar')?.textContent).toContain('Entry restored');
+ }else{
+  expect(fake.api.restoreStudyEntry).not.toHaveBeenCalled();
+  await click('Restore entry');
+ }
+ expect(fake.api.restoreStudyEntry).toHaveBeenCalledExactlyOnceWith('proof',3);
  expect(host.querySelector('.v7-log-row')?.hasAttribute('data-voided')).toBe(false);
  expect(fake.api.listStudyEntries).toHaveBeenCalledTimes(7);
+ if(v8){
+  warmTimeLog('UTC');
+  await click('Undo');
+  expect(fake.api.voidStudyEntry).toHaveBeenLastCalledWith('proof',4);
+  expect(host.querySelector('.v7-log-row')?.getAttribute('data-voided')).toBe('true');
+  expect(fake.api.listStudyEntries).toHaveBeenCalledTimes(9);
+ }
 });
 
 it('refreshes a remounted log when a previous write finishes',async()=>{

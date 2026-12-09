@@ -281,11 +281,11 @@ test('OS-L51 independently disabled destinations retain an explicit availability
   await mainNavigation(page).getByRole('link', {name: 'Money', exact: true}).click();
   await expect(page.getByText('Money is turned off on this device.', {exact: true})).toBeVisible();
   await expect(mainNavigation(page).getByRole('link', {name: 'Money', exact: true})).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('link', {name: 'Open Beta settings', exact: true})).toHaveAttribute('href', /#\/settings\?section=beta$/);
+  await expect(page.getByRole('link', {name: 'Open Beta settings', exact: true})).toHaveAttribute('href', '#/settings?section=advanced&setting=beta-testing');
   await mainNavigation(page).getByRole('link', {name: 'More', exact: true}).click();
   await page.getByRole('navigation', {name: 'More destinations'}).getByRole('link', {name: 'Reader', exact: true}).click();
   await expect(page.getByText('Reader is turned off on this device.', {exact: true})).toBeVisible();
-  await page.getByRole('link', {name: 'Back to More', exact: true}).click();
+  await page.getByRole('button', {name: 'Back', exact: true}).click();
   await page.getByRole('navigation', {name: 'More destinations'}).getByRole('link', {name: 'Notebook', exact: true}).click();
   await expect(page.getByRole('link', {name: 'Open device Pad', exact: true})).toHaveCount(0);
   await page.evaluate(() => localStorage.setItem('lemma.os-navigation', 'A'));

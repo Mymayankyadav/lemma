@@ -11,6 +11,7 @@ import {useAtlas,useCheckpoint,useHome} from '../../../data/hooks';
 import type {HomeSummary} from '../../../data/types';
 import {getApi} from '../../../data';
 import {FastTex} from '../../../ui/FastTex';
+import {syncV8Appearance} from '../../../styles/v8Appearance';
 import {Button,IconButton} from '../../../ui/v7/components';
 import {Dock} from '../../../ui/v7/Dock';
 import {ErrorEmblem} from '../../../ui/v7/KitPrimitives';
@@ -72,7 +73,7 @@ const stateSummary:Record<StarState,string>={
 
 function ConceptSheet({model,index,expanded,onExpand,onClose,onPick,onPin,onEdit,onPreview,sheetRef,reduced,screens,onHeight,home}:{
  model:AtlasModel;index:number;expanded:boolean;onExpand:(open:boolean)=>void;onClose:()=>void;onPick:(index:number)=>void;
- onPin:()=>void;onEdit:()=>void;onPreview:()=>void;sheetRef:RefObject<HTMLElement|null>;reduced:boolean;screens:boolean;onHeight?:(height:number)=>void;
+ onPin:()=>void;onEdit:()=>void;onPreview?:()=>void;sheetRef:RefObject<HTMLElement|null>;reduced:boolean;screens:boolean;onHeight?:(height:number)=>void;
  home?:HomeSummary;
 }){
  const studyRepair=useStudyUi();
@@ -186,7 +187,7 @@ function ConceptSheet({model,index,expanded,onExpand,onClose,onPick,onPin,onEdit
    <div className="v7-atlas-more-actions">
     <Button small onClick={onPin}>{star.pin?'Edit map pin':'Pin on map'}</Button>
     <Button small onClick={onEdit}>Edit concept</Button>
-    <Button small onClick={onPreview}>Preview edits</Button>
+    {onPreview&&<Button small onClick={onPreview}>Preview edits</Button>}
    </div>
   </div>}
   </InspectorContent>
@@ -253,6 +254,11 @@ export default function AtlasV7(){
  const dense=!!model&&atlasTooDense(model.stars.length,model.edges.length);
  const view=urlView==='list'||(dense&&urlView!=='map')?'list':'map';
  const mapVisible=atlasView==='map'&&view==='map';
+ const displayedView=!model||query.error?'status':!model.stars.length?'empty':mapVisible?'map':'list';
+ const v8=isFlagOn('v8Look');
+ useLayoutEffect(()=>{
+  if(v8)syncV8Appearance();
+ },[v8,displayedView]);
  const [layout,setLayout]=useState<{result:LayoutResult;source:LayoutSource}|null>(null);
  const geometry=useMemo(()=>model?layoutInput(model,'lemma-atlas',
   typeof innerWidth==='number'&&innerWidth>0?Math.min(2,innerHeight/innerWidth):1):null,[model]);
@@ -480,11 +486,11 @@ export default function AtlasV7(){
    </div>
   </div>}
  </header>;
- if(query.isPending)return <main id="main-content" className="v7-atlas" aria-label="Atlas" aria-busy="true">{header}
+ if(query.isPending)return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-view={v8?displayedView:undefined} aria-busy="true">{header}
   <p role="status" className="v7-atlas-state">Loading the Atlas…</p></main>;
- if(query.error||!model)return <main id="main-content" className="v7-atlas" aria-label="Atlas">{header}
+ if(query.error||!model)return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-view={v8?displayedView:undefined}>{header}
   <div className="v7-atlas-state" role="alert"><ErrorEmblem/><Button onClick={()=>{void query.refetch();}}>Retry loading the Atlas</Button></div></main>;
- if(model.stars.length===0)return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-view={view} data-options={!screens&&optionsShown||undefined} data-atlas-layer={view==='list'||dialog!==null||undefined}>{header}
+ if(model.stars.length===0)return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-view={v8?displayedView:view} data-options={!screens&&optionsShown||undefined} data-atlas-layer={view==='list'||dialog!==null||undefined}>{header}
   <div className="v7-atlas-state"><EmptyMoment art="atlas" title="No concepts yet"
    action={home.data?.projects.some(path=>!path.system)?{label:'New concept',onClick:()=>setDialog('new')}
     :{label:'Start a path',to:'/projects/new'}}/></div>
@@ -498,7 +504,8 @@ export default function AtlasV7(){
  const details=selected!==null&&<ConceptSheet sheetRef={inspector} reduced={reduced} model={model} index={selected} expanded={expanded} onExpand={setExpanded}
    screens={screens} onHeight={screens?setPeekHeight:undefined} home={home.data}
    onClose={()=>select(null)} onPick={pickNeighbour}
-   onPin={()=>setDialog('pin')} onEdit={()=>setDialog('edit')} onPreview={()=>setDialog('preview')}/>;
+   onPin={()=>setDialog('pin')} onEdit={()=>setDialog('edit')}
+   onPreview={v8&&!mapVisible?undefined:()=>setDialog('preview')}/>;
  return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-study-ui={repair?'':undefined} data-view={mapVisible?'map':'list'} data-options={!screens&&optionsShown||undefined}
   data-atlas-layer={(!mapVisible||dialog!==null||!screens&&(selectedStar!==null||layers))||undefined}
   data-panning={panning||undefined} data-sheet={selectedStar?(expanded?'expanded':'peek'):'closed'}>
@@ -562,6 +569,6 @@ export default function AtlasV7(){
    onSave={async(id,x,y)=>{await getApi().pinConcept(id,x,y);await refetch();}} onClose={()=>setDialog(null)}/>}
   {(dialog==='edit'||dialog==='new')&&query.data&&<AtlasCommands kit key={'atlas-command:'+(dialog==='new'?'new':selectedStar?.id)} graph={query.data}
    sourceId={dialog==='new'?null:selectedStar?.id??null} onClose={()=>setDialog(null)} onSaved={refetch}/>}
-  {dialog==='preview'&&selectedStar&&query.data&&<AtlasImpactPreview kit key={selectedStar.id} graph={query.data} sourceId={selectedStar.id} onClose={()=>setDialog(null)}/>}
+  {dialog==='preview'&&(!v8||mapVisible)&&selectedStar&&query.data&&<AtlasImpactPreview kit key={selectedStar.id} graph={query.data} sourceId={selectedStar.id} onClose={()=>setDialog(null)}/>}
  </main>;
 }

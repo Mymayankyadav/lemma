@@ -98,3 +98,17 @@ html[data-v8] .v8-money-segments[data-v8-scroll-tabs] > .v8-segment { flex: 1 0 
   background: var(--v8-card);
 }
 .money-pending-changes p { margin: 0; flex: 1; }
+
+.v8-money-page .money-rule-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-inline-end: 8px;
+}
+
+.v8-money-page .money-rule-control > .v8-list-row { flex: 1 1 9rem; }
+
+.v8-money-page .money-rule-control + .money-rule-control {
+  border-block-start: 1px solid var(--v8-border);
+}

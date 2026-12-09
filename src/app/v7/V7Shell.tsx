@@ -607,9 +607,9 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    return <WorkspaceDockTab key={label} {...tab} choices={choices}/>;
   })}
  </nav>;
- const lifeTask=/^\/life\/(?!activity\/?$)[^/]+/.test(location.pathname);
+ const task=/^\/(?:life\/[^/]+|projects\/new|tasks|calendar|log|proposals|practice)\/?$/.test(location.pathname);
  return <UniversalBarProvider onOpen={v8?openUniversalBar:undefined} fallbackOpen={openUniversalFallback}><SnackbarProvider enabled={v8}>
- <div ref={shell} className="v7-shell" data-v8-task={v8&&lifeTask?'':undefined} data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onClick={event=>openWorkspaceBrowserLink(event,recordingScope,location.pathname,beside)} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
+ <div ref={shell} className="v7-shell" data-v8-task={v8&&task?'':undefined} data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onClick={event=>openWorkspaceBrowserLink(event,recordingScope,location.pathname,beside)} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
   onPointerDownCapture={event=>{if(event.button===0){intent.warmLink(event.target);warmSearch(event.target);}}}
   onFocusCapture={event=>{intent.warmLink(event.target);warmSearch(event.target);}} onClickCapture={event=>{
    const moneySearch=event.target instanceof Element?event.target.closest<HTMLElement>('[data-money-search]'):null;

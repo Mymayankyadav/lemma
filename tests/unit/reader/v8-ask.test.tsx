@@ -104,12 +104,12 @@ it('puts all five actions above the selection and opens Ask or Explain without s
     await act(async () => {button('Explain').click();});
     const input = host.querySelector<HTMLInputElement>('dialog input')!;
     expect(input.value).toBe('Explain this passage.');
-    await act(async () => {button('Give an example').click();});
-    expect(input.value).toBe('Give an example');
+    await act(async () => {button('Show a worked case').click();});
+    expect(input.value).toBe('Show a worked case');
     expect(server.ask).not.toHaveBeenCalled();
     await act(async () => {button('Send').click();});
     expect(server.ask).toHaveBeenCalledExactlyOnceWith('owner', expect.objectContaining({patch: expect.objectContaining({
-      question: 'Give an example', anchor: expect.objectContaining({exact: 'A compact set admits a finite subcover.', page: 7}),
+      question: 'Show a worked case', anchor: expect.objectContaining({exact: 'A compact set admits a finite subcover.', page: 7}),
     })}), 'example');
     await act(async () => {button('Back to reading').click();});
 

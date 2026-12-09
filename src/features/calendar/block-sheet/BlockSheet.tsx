@@ -1,6 +1,7 @@
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {useEffect,useId,useLayoutEffect,useRef, useState, type ComponentType, type FormEvent, type ReactElement, type ReactNode} from 'react';
 import {getApi} from '../../../data';
+import {authGeneration} from '../../../data/authBoundary';
 import {getTaskApi} from '../../../data/tasks';
 import type {TaskRecord} from '../../../data/tasks/contract';
 import type {ProjectSummary,CheckpointView} from '../../../data/types';
@@ -18,6 +19,7 @@ import type {
   NewCalendarBlock, StudyApi,
 } from '../../../data/study/contract';
 import {useToast} from '../../../ui/Toast';
+import {useUndo} from '../../../ui/v8/Snackbar';
 import {Link} from 'react-router';
 import {useTravelCalendarLink} from '../../../data/money/travelCalendar';
 import type {CalendarBlockDraft} from './blockDraft';
@@ -74,6 +76,7 @@ function endAfter(start:string,zone:string,minutes?:number):string{
 export interface BlockSheetProps {
  /** v7 shell: the same form, drawn with the kit's sheet and controls. */
  v7?:boolean;
+ deleteWithUndo?:boolean;
  frame?:ComponentType<SheetProps>;
  focusTitle?:boolean;
  returnTarget?:()=>HTMLElement|null;
@@ -90,7 +93,7 @@ function MoneyTravelLink({blockId}:{blockId:string}){
  const link=useTravelCalendarLink({blockId}).data;
  return link?<Link className="v7-button v7-secondary" data-v7-state="button" to={'/money/d/'+encodeURIComponent(link.decisionId)}><span className="v7-button-label">Open travel decision in Money</span></Link>:null;
 }
-export default function BlockSheet({block,date,zone:pageZone,initialStart,onClose,onRefresh,v7=false,initialTitle,initialTaskId,initialMinutes,draft,initialProjectId,frame:V7Frame=Sheet,focusTitle=false,returnTarget,onPlaceInCalendar,onShowInCalendar}:BlockSheetProps) {
+export default function BlockSheet({block,date,zone:pageZone,initialStart,onClose,onRefresh,v7=false,deleteWithUndo=false,initialTitle,initialTaskId,initialMinutes,draft,initialProjectId,frame:V7Frame=Sheet,focusTitle=false,returnTarget,onPlaceInCalendar,onShowInCalendar}:BlockSheetProps) {
  const zone=draft?.zone??pageZone;
  const Frame=V6Frame;
  const look={field,action,primary:action+' bg-amber text-amber-ink',danger:action+' lemma-destructive',label:'text-label',error:'text-label text-again',note:'text-label text-ink-2',
@@ -99,7 +102,7 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
  const requested=initialStart&&Number.isFinite(Date.parse(initialStart))&&/Z$|[+-]\d\d:\d\d$/.test(initialStart)
   ?zonedInput(initialStart,zone):null;
  const proposed=draft?zonedInput(draft.startsAt,zone):requested??suggestedBlockStart(date,zone);
- const notify=useToast();
+ const notify=useToast(), undo=useUndo();
  const [current,setCurrent]=useState(block);
  const [title,setTitle]=useState(draft?.title??block?.title??initialTitle??'');
  const titleEdited=useRef(false);
@@ -233,15 +236,17 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
   }finally{busy.current=false;setSaving(false);}
  }
  async function remove(){
-  if(busy.current||!current||!confirmDelete)return;
-  const prior=current,api=getStudyApi();
+  if(busy.current||!current||(!deleteWithUndo&&!confirmDelete))return;
+  const prior=current,api=getStudyApi(),generation=authGeneration();
   busy.current=true;setSaving(true);setError('');
   try{
    const deletion=await api.deleteCalendarBlock(prior.id,prior.version);
-   notify('Calendar block deleted',{tone:'success',action:{label:'Undo',
-    onClick:()=>{void runUndo(async()=>{
-     await api.undoCalendarBlockDeletion(prior.id,deletion.actionNo);
-    });}}});
+   if(deleteWithUndo&&generation!==authGeneration())return;
+   const restore=()=>runUndo(async()=>{await api.undoCalendarBlockDeletion(prior.id,deletion.actionNo);});
+   if(deleteWithUndo)undo({message:'Calendar block deleted',apply:()=>{},revert:()=>{
+    if(generation===authGeneration())return restore();
+   }});
+   else notify('Calendar block deleted',{tone:'success',action:{label:'Undo',onClick:()=>{void restore();}}});
    onRefresh();onClose();
   }catch(e){
    setError(message(e));
@@ -324,7 +329,8 @@ const day=start.slice(0,10);
     {error&&<p role="alert" className="v7-alert">{error}</p>}
     {isFlagOn('money')&&current?.kind==='busy'&&<MoneyTravelLink blockId={current.id}/>}
     {current&&onShowInCalendar&&<Button variant="secondary" disabled={saving} onClick={showInCalendar}>Show in Calendar</Button>}
-    {current&&!confirmDelete&&<div ref={deleteAction} className="v7-sheet-danger-zone"><Button small variant="ghost" destructive disabled={saving} onClick={()=>setConfirmDelete(true)}>Delete</Button></div>}
+    {current&&!confirmDelete&&<div ref={deleteAction} className="v7-sheet-danger-zone"><Button small variant="ghost" destructive disabled={saving}
+     onClick={()=>{if(deleteWithUndo)void remove();else setConfirmDelete(true);}}>Delete</Button></div>}
     {current&&confirmDelete&&<div ref={confirmation} className="v7-bs-confirm">
      <p>Delete this block? You can restore it with Undo.</p>
      <div className="v7-od-actions"><Button small disabled={saving} onClick={()=>{

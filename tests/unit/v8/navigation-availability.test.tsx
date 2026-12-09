@@ -17,8 +17,9 @@ test.each(['money', 'reader'] as const)('%s offers Beta settings while off and r
   try {
     await act(async () => render('off'));
     expect(host.textContent).toContain('is turned off on this device.');
-    expect(host.querySelector('a[href="/settings?section=beta"]')?.textContent).toBe('Open Beta settings');
-    expect(host.querySelector('a[href="/more"]')?.textContent).toBe('Back to More');
+    expect(host.querySelector('a[href="/settings?section=advanced&setting=beta-testing"]')?.textContent).toBe('Open Beta settings');
+    expect(host.querySelectorAll('main a')).toHaveLength(1);
+    expect(host.querySelector('header button[aria-label="Back"]')).not.toBeNull();
     history.replaceState(null, '', '/?demo=1&flags=v7Shell,v8Look,osNav,' + feature);
     await act(async () => render('on'));
     await vi.waitFor(() => expect(host.querySelector('h1')?.textContent).toBe('Feature destination'));

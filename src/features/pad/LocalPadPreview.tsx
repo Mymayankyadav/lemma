@@ -53,9 +53,10 @@ function previewParts(source: string): PreviewPart[] {
 
 export function LocalPadPreview({source}: {source: string}) {
   const parts = useMemo(() => source.length <= PAD_PREVIEW_LIMIT ? previewParts(source) : null, [source]);
-  return <section aria-label="Local math preview" className="local-pad-preview">
-    {parts === null ? <p>Preview is limited to {PAD_PREVIEW_LIMIT} characters. Your text is unchanged.</p>
-      : parts.length === 0 ? <p>Type or insert a formula to see a preview.</p>
+  const v8 = isFlagOn('v8Look');
+  return <section aria-label={v8 ? 'Rendered maths' : 'Local math preview'} className="local-pad-preview">
+    {parts === null ? <p>{v8 ? 'Rendering' : 'Preview'} is limited to {PAD_PREVIEW_LIMIT} characters. Your text is unchanged.</p>
+      : parts.length === 0 ? <p>{v8 ? 'Type or insert a formula to render it here.' : 'Type or insert a formula to see a preview.'}</p>
         : parts.map((part, i) => part.kind === 'rendered'
           // This is exclusively trusted KaTeX output (not input text or Markdown).
           ? <span key={i} className={part.display ? 'local-pad-display' : 'local-pad-inline'}
@@ -63,3 +64,4 @@ export function LocalPadPreview({source}: {source: string}) {
           : <span key={i} className={part.kind === 'unrendered' ? 'local-pad-unrendered' : undefined}>{part.source}</span>)}
   </section>;
 }
+import {isFlagOn} from '../../flags';

@@ -147,7 +147,7 @@ export function InvestmentLookThrough({ snapshot }: { snapshot: MoneySnapshot })
         {!!exposure.sectors.length && <MoneySection title="Sector exposure"><div className="v7-card money-list">{exposure.sectors.slice(0, 10).map(row => <MoneyRow key={row.name} title={row.name} trailing={hidden ? '•••' : percent(row.weight)}/>)}</div></MoneySection>}
         {!!exposure.sizes.length && <MoneySection title="Market-cap exposure"><div className="v7-card money-list">{exposure.sizes.map(row => <MoneyRow key={row.name} title={row.name} trailing={hidden ? '•••' : percent(row.weight)}/>)}</div></MoneySection>}
       </div>}
-      {exposure && exposure.overlap.length > 0 && <MoneySection title="Overlap"><div className="money-scroll-table v7-card"><table>
+      {exposure && exposure.overlap.length > 0 && <MoneySection title="Overlap"><div className="money-scroll-table v7-card" role="region" aria-label="Fund overlap" tabIndex={0}><table>
         <caption>Share of underlying holdings common to each pair</caption><thead><tr><th scope="col">Holding</th><th scope="col">With</th><th scope="col">Overlap</th></tr></thead>
         <tbody>{exposure.overlap.slice(0, 30).map(row => <tr key={`${row.a}/${row.b}`}><th scope="row"><PrivateText>{label(row.a)}</PrivateText></th><td><PrivateText>{label(row.b)}</PrivateText></td>
           <td>{hidden ? '•••' : `${percent(row.weight)}${row.flagged ? ' · above 50%' : ''}`}</td></tr>)}</tbody>

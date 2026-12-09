@@ -64,7 +64,7 @@
 .v8-settings-link .v8-list-row { min-block-size: 48px; }
 .v8-settings-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .v8-settings-actions > * { max-inline-size: 100%; }
-.v8-settings-danger { color: var(--v7-role-status-danger); }
+.v8-settings-danger { color: var(--v7-role-status-danger-menu); }
 .v8-settings-danger:not(:disabled) { border-color: currentColor; }
 .v8-settings-counts { display: grid; gap: .4rem; margin: 0; }
 .v8-settings-counts > div { display: flex; justify-content: space-between; gap: .5rem; }

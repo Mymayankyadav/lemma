@@ -1,5 +1,5 @@
 import { CalendarDays, Landmark, Plus, Repeat } from 'lucide-react';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { dayNumber } from '../../../supabase/functions/_shared/money/stats';
 import { authGeneration, authOwner } from '../../data/authBoundary';
 import { readDeviceSession } from '../../data/deviceSession';
@@ -7,11 +7,11 @@ import { getDemoProfile, getMode } from '../../data/mode';
 import type { MoneySnapshot, Obligation, RecurringSeries } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { ListRow, useSnackbar } from '../../ui/v8';
-import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneySection, PrivateText } from './components';
+import { ListRow, Switch, useSnackbar } from '../../ui/v8';
+import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneySection, PrivateText, useMoneyPrivacy } from './components';
 import { useBillCommitments } from './billCommitments';
 import type { PendingBill } from './commitmentsPresentation';
-import { moneyDate } from './format';
+import { maskMoney, moneyDate } from './format';
 import { announcePendingMoneyChange, stageMoneyChange, usePendingMoneyChanges } from './pendingMoneyChanges';
 import { SupplyRowGesture } from './SupplyRowGesture';
 import './v8-commitments.css';
@@ -85,12 +85,21 @@ export function useBillActions(snapshot: MoneySnapshot) {
   return { pending, disabled, commitments, change };
 }
 
-export function BillsOverview({ actions, edit, openSeries, create }: {
+export function BillsOverview({ actions, edit, openSeries, create, toggleDisabled, toggleAutopay }: {
   actions: ReturnType<typeof useBillActions>;
   edit: (row: Obligation) => void; openSeries: (row: RecurringSeries) => void; create: () => void;
+  toggleDisabled: boolean; toggleAutopay: (row: Obligation, value: boolean) => void;
 }) {
   const { disabled, change, commitments } = actions;
   const { needs, other, today, series, through, inMinor, outMinor, loading, incomplete, error, retry } = commitments;
+  const { hidden } = useMoneyPrivacy();
+  const [search, setSearch] = useState('');
+  const searchable = needs.length + other.length + series.length > 6;
+  const term = searchable ? search.trim().toLocaleLowerCase() : '';
+  const matches = ({label}: {label: string}) => !term || (hidden ? maskMoney(label) : label).toLocaleLowerCase().includes(term);
+  const matchingNeeds = needs.filter(matches);
+  const matchingOther = other.filter(matches);
+  const matchingSeries = series.filter(matches);
 
   function listRow(row: Obligation, needsAttention = false) {
     const scheduled = row.status === 'scheduled';
@@ -116,17 +125,24 @@ export function BillsOverview({ actions, edit, openSeries, create }: {
         onFinished={() => change(row, 'skip')}>{main}</SupplyRowGesture> : main}
       {needsAttention && canChangeStatus && <button type="button" className="v8-control v8-action-button money-commitment-paid"
         onClick={() => change(row, 'mark_paid')} disabled={disabled}>{paidLabel}</button>}
+      {row.version > 0 && <Switch label="Pays automatically" checked={row.autopay}
+        disabled={disabled || toggleDisabled} onChange={value => toggleAutopay(row, value)}/>}
     </div>;
   }
 
   return <div className="money-stack money-commitments-overview">
     <h2>Bills &amp; income</h2>
-    <MoneySection title="Needs you">
+    {searchable && <input type="search" className="v7-field v8-list-search" aria-label="Search commitments" placeholder="Search commitments"
+      autoComplete="off" maxLength={160} value={search} onChange={event => setSearch(event.currentTarget.value)}/>}
+    {term && !incomplete && !matchingNeeds.length && !matchingOther.length && !matchingSeries.length &&
+      <MoneyEmpty title="No matching commitments" action={<button type="button" className="v8-control v8-action-button"
+        onClick={() => setSearch('')}>Clear search</button>}/>}
+    {(!term || incomplete || matchingNeeds.length > 0) && <MoneySection title="Needs you">
       {loading && <MoneyLoading/>}
       {error && <MoneyError retry={retry}>Could not load current bills.</MoneyError>}
-      {needs.length ? <div className="money-commitment-list">{needs.map(row => listRow(row, true))}</div> :
+      {matchingNeeds.length ? <div className="money-commitment-list">{matchingNeeds.map(row => listRow(row, true))}</div> :
         !incomplete && <p className="money-meta">No manual bills due in the next seven days.</p>}
-    </MoneySection>
+    </MoneySection>}
     <section className="money-commitment-summary" aria-label="Next seven days">
       <div className="money-between"><h3>Next seven days</h3><span className="money-meta">Through {moneyDate(through)}</span></div>
       <dl>
@@ -135,18 +151,18 @@ export function BillsOverview({ actions, edit, openSeries, create }: {
       </dl>
       <MoneyLink to="/money">Cash forecast</MoneyLink>
     </section>
-    <div className="money-two-columns">
-      <MoneySection title="Other commitments">
-        {other.length ? <div className="money-commitment-list">{other.map(row => listRow(row))}</div> :
+    {(!term || matchingOther.length > 0 || matchingSeries.length > 0) && <div className="money-two-columns">
+      {(!term || matchingOther.length > 0) && <MoneySection title="Other commitments">
+        {matchingOther.length ? <div className="money-commitment-list">{matchingOther.map(row => listRow(row))}</div> :
           !incomplete && <MoneyEmpty title="No other commitments">Add a bill or expected income.</MoneyEmpty>}
-      </MoneySection>
-      <MoneySection title="Recurring payments">
-        {series.length ? <div className="money-commitment-list">{series.map(row => <ListRow key={row.id} leading={<Repeat/>}
+      </MoneySection>}
+      {(!term || matchingSeries.length > 0) && <MoneySection title="Recurring payments">
+        {matchingSeries.length ? <div className="money-commitment-list">{matchingSeries.map(row => <ListRow key={row.id} leading={<Repeat/>}
           title={<PrivateText>{row.label}</PrivateText>} subtitle={`${row.cadence} · ${moneyDate(row.nextOn)} · ${row.status}`}
           value={<Amount minor={Math.abs(row.amountMinor) * (row.kind === 'income' ? 1 : -1)} signed/>} onOpen={() => openSeries(row)}/>)}</div> :
           !incomplete && <MoneyEmpty title="No recurring payments">Confirmed series will show here.</MoneyEmpty>}
-      </MoneySection>
-    </div>
+      </MoneySection>}
+    </div>}
     <div className="money-commitment-actions"><button type="button" className="v8-control v8-action-button v8-primary" onClick={create}>
       <Plus size={18} aria-hidden="true"/> Add commitment
     </button></div>

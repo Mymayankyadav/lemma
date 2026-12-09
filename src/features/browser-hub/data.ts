@@ -38,17 +38,18 @@ function displayCollectionRows(rows: CollectionRow[], columns: CollectionColumn[
   });
 }
 
-export async function loadBrowserPage(section: SyncedSection, offset: number, signal: AbortSignal): Promise<BrowserPage> {
+export async function loadBrowserPage(section: SyncedSection, offset: number, signal: AbortSignal, term = ''): Promise<BrowserPage> {
+  const pattern = '%' + term.replace(/[\\%_]/g, '\\$&') + '%';
   switch (section) {
     case 'recent': {
-      const rows = await listWebActivity(30, {signal});
+      const rows = await listWebActivity(30, {signal, titlePattern: term ? pattern : undefined});
       return {items: rows.map(row => ({
         id: row.id, title: row.title, detail: row.summary, url: httpUrl(row.external_url),
         subtitle: [row.source_label, formatDateTime(row.occurred_at)].filter(Boolean).join(' · '),
       }))};
     }
     case 'collections': {
-      const rows = await listCollections(false, offset);
+      const rows = await listCollections(false, offset, Boolean(term), term);
       return {
         items: rows.slice(0, COLLECTION_PAGE_SIZE).map(row => ({
           id: row.id, title: row.title, entries: displayCollectionRows(row.rows, row.columns),
@@ -57,7 +58,7 @@ export async function loadBrowserPage(section: SyncedSection, offset: number, si
       };
     }
     case 'memories': {
-      const rows = await loadMemories(false, offset);
+      const rows = await loadMemories(false, offset, Boolean(term), term ? pattern : undefined);
       return {
         items: rows.slice(0, MEMORY_PAGE_SIZE).map(row => ({
           id: row.id, title: row.title, subtitle: row.source_label, detail: row.body,
@@ -66,8 +67,9 @@ export async function loadBrowserPage(section: SyncedSection, offset: number, si
       };
     }
     case 'drive': {
-      const {data, error} = await liveClient().from('life_browser_sessions').select('id,task,state,started_at')
-        .eq('mode', 'drive').order('started_at', {ascending: false}).order('id').limit(30).abortSignal(signal);
+      let request = liveClient().from('life_browser_sessions').select('id,task,state,started_at').eq('mode', 'drive');
+      if (term) request = request.ilike('task', pattern);
+      const {data, error} = await request.order('started_at', {ascending: false}).order('id').limit(30).abortSignal(signal);
       if (error) throw new Error('Drive tasks could not be loaded.');
       return {items: (data ?? []).map(row => ({
         id: row.id, title: row.task, subtitle: formatDateTime(row.started_at),

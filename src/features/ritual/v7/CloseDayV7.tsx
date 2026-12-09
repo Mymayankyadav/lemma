@@ -14,6 +14,7 @@ import type {CalendarBlockRecord} from '../../../data/study/contract';
 import {getTaskApi,type TaskRecord} from '../../../data/tasks';
 import {ImmersiveHeader} from '../../../app/v7/PageHeaders';
 import {Button,Meter as MeterRow,Picker} from '../../../ui/v7/components';
+import {AppBar} from '../../../ui/v8';
 import {loadSuggestions} from '../../calendar/v7/suggestions';
 import {DEFAULT_PLANNING} from '../../planner/model';
 import {formatClock,formatDuration,formatShortDate,ownerZone} from '../../../lib/format';
@@ -52,6 +53,7 @@ async function collect<T>(fetch:(cursor:string|null)=>Promise<{items:T[];nextCur
 /** PLAN §6.7: Close the day as three steps over the same records as the existing ritual. */
 export default function CloseDayV7(){
  const studyRepair=useStudyUi();
+ const v8=isFlagOn('v8Look');
  const navigate=useNavigate(),notify=useToast(),settings=useSettings(),home=useHome(),[params]=useSearchParams();
  const zone=ownerZone(settings.data),today=useMemo(()=>ownerCivilDate(new Date(),zone),[zone]);
  const given=params.get('date');
@@ -159,21 +161,22 @@ export default function CloseDayV7(){
   <Button variant="primary" className="v7-cd-done" onClick={()=>{if(timer.current)window.clearTimeout(timer.current);navigate('/');}}>Done</Button></main>;
  const already=data?.plan?.status==='closed';
  return <main id="main-content" className="v7-cd" aria-label="Close the day">
-  <ImmersiveHeader leave={leave} center={page?<span className="v7-meta">{dayName}</span>:dots}/>
-  {(page||!data)&&<h1 className={'v7-hub-title v7-cd-page-title'+(!data?' v7-sr-only':'')}>Close the day</h1>}
+  {v8?<AppBar title="Close the day" eyebrow={page?dayName:`Step ${step+1} of 3`} onBack={()=>{void navigate('/');}}/>
+    :<ImmersiveHeader leave={leave} center={page?<span className="v7-meta">{dayName}</span>:dots}/>}
+  {!v8&&(page||!data)&&<h1 className={'v7-hub-title v7-cd-page-title'+(!data?' v7-sr-only':'')}>Close the day</h1>}
   {invalid&&<p role="alert" className="v7-alert">Choose a real YYYY-MM-DD date.</p>}
   {!!error&&<p role="alert" className="v7-alert">{error}</p>}
   {!invalid&&!data&&!error&&<Loader className="v7-meta" label="Loading your day…"/>}
   {data&&(page||step===0)&&<section className="v7-cd-step" aria-label={page?'Today':'Today'}>
    {!page&&<p className="v7-eyebrow">{dayName}</p>}
-   {page?<h2 className="v7-subhead">Today</h2>:<h1 className="v7-hub-title">Today</h1>}
+   {page||v8?<h2 className="v7-subhead">Today</h2>:<h1 className="v7-hub-title">Today</h1>}
    <p className="v7-cd-figure" aria-label={lead.value+' '+lead.unit+' '+lead.line}>{lead.value}<small>{'\u00a0'+lead.unit}</small></p>
    <p className="v7-meta">{lead.line}</p>
    {rows.length>0&&<div className="v7-cd-meters">{rows.map(row=><MeterRow key={row.key} label={row.label} value={row.value} max={row.max}/>)}</div>}
    {data.saved.length>0&&<ul className="v7-cd-sessions" aria-label="Sessions">{data.saved.map(entry=><li key={entry.id}><span>{entry.intent||'Study session'}</span><span className="v7-meta">{formatDuration(focusMinutes(entry))}</span></li>)}</ul>}
   </section>}
   {data&&(page||step===1)&&<section className="v7-cd-step" aria-label={page?'Left open':'Loose ends'}>
-   {page?<h2 className="v7-subhead">Left open</h2>:<h1 className="v7-hub-title">Loose ends</h1>}
+   {page||v8?<h2 className="v7-subhead">{page?'Left open':'Loose ends'}</h2>:<h1 className="v7-hub-title">Loose ends</h1>}
    {ends.length===0?<p className="v7-cd-clear"><span className="v7-qed" aria-hidden="true">∎</span>Nothing left open</p>:<>
     {ends.some(end=>end.kind!=='thought')&&<div className="v7-cd-row-actions"><Button variant="ghost" small disabled={busy} onClick={()=>{void moveAll();}}>Move all to tomorrow</Button></div>}
     <ul className="v7-cd-ends" aria-label="Loose ends">{ends.map(end=><li key={end.kind+end.id}>
@@ -185,7 +188,7 @@ export default function CloseDayV7(){
       <Button small variant="ghost" disabled={busy} aria-label={'Drop '+end.title} onClick={()=>{void settle(end,'drop');}}>Drop</Button></>}</div></li>)}</ul></>}
   </section>}
   {data&&(page||step===2)&&<section className="v7-cd-step" aria-label={page?'Tomorrow opens with':'Tomorrow'}>
-   {page?<h2 className="v7-subhead">Tomorrow opens with</h2>:<h1 className="v7-hub-title">Tomorrow</h1>}
+   {page||v8?<h2 className="v7-subhead">{page?'Tomorrow opens with':'Tomorrow'}</h2>:<h1 className="v7-hub-title">Tomorrow</h1>}
    <div className="v7-cd-hero">{data.tomorrow?<><p className="v7-eyebrow">{data.tomorrow.suggested?'Suggested first block':'First block'}</p><p className="v7-cd-title">{data.tomorrow.title}</p>
      <p className="v7-meta">{formatClock(data.tomorrow.startsAt,{zone:tz})}–{formatClock(data.tomorrow.endsAt,{zone:tz})}</p></>:
      <><p className="v7-cd-title">Nothing planned yet</p><Link className="v7-button v7-secondary v7-small" to={'/calendar?view=day&date='+tomorrowDate}><span>Start a plan for tomorrow</span></Link></>}</div>

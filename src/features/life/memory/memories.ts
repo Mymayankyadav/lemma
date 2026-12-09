@@ -34,11 +34,12 @@ export async function loadCategories(demo: boolean): Promise<Category[]> {
   }
 }
 
-export async function loadMemories(demo: boolean, offset: number, v8 = false): Promise<Memory[]> {
+export async function loadMemories(demo: boolean, offset: number, v8 = false, titlePattern?: string): Promise<Memory[]> {
   if (demo) return demoData().memories.slice(offset, offset + MEMORY_PAGE_SIZE + 1);
   const index = liveClient().from('life_memory_index_v');
-  const query = v8 ? index.select('id,category_id,title,body,source_label,updated_at') :
+  let query = v8 ? index.select('id,category_id,title,body,source_label,updated_at') :
     index.select('id,category_id,title,body,source_label');
+  if (titlePattern) query = query.ilike('title', titlePattern);
   const {data, error} = await query
     .order('updated_at', {ascending: false}).order('id').range(offset, offset + MEMORY_PAGE_SIZE);
   if (error) throw new Error('Memories could not be loaded');

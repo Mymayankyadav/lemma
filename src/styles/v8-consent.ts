@@ -9,12 +9,14 @@ import {applyAppearance,readAppearance} from './appearance';
 const styles = [
   new URL('./v8-roles.css', import.meta.url).href,
   new URL('./v8-grounds.css', import.meta.url).href,
+  new URL('./v8-screens.css', import.meta.url).href,
 ];
 
 /** The consent entry has no AppShell, but shares the device's v8 appearance. */
 export function setupV8ConsentAppearance() {
   const root = document.documentElement;
   root.setAttribute('data-v8', '');
+  root.setAttribute('data-v8-screen', '');
   styles.forEach((href, index) => {
     const id = `v8-consent-style-${index}`;
     if (document.getElementById(id)) return;

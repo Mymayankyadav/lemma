@@ -660,20 +660,20 @@ html[data-v8] .v7-shell:has(> .v8-shell-dock) :is(main#main-content,main.v7-page
 
 /* Services that already own their back button and page actions use the compact bar geometry. */
 html[data-v8] .money-page > .v7-detail-header,
-html[data-v8] .v7-shell[data-v8-task] .v7-hub-bar {
+html[data-v8-screen] .v7-shell[data-v8-task] .v7-hub-bar {
  box-sizing:border-box;min-block-size:calc(56px + var(--v7-safe-top,0px));
  padding-block:calc(3px + var(--v7-safe-top,0px)) 4px;
  background:var(--v8-page);border-block-end:1px solid var(--v8-border);
 }
 html[data-v8] .money-page > .v7-detail-header .v7-detail-title,
-html[data-v8] .v7-shell[data-v8-task] .v7-hub-bar .v7-hub-title,
+html[data-v8-screen] .v7-shell[data-v8-task] .v7-hub-bar .v7-hub-title,
 html[data-v8] .v7-settings-pane-title {
  min-inline-size:0;overflow:visible;white-space:normal;overflow-wrap:anywhere;opacity:1;
  font:650 1rem/1.25 var(--v8-sans);text-align:start;color:var(--v8-ink);
 }
-html[data-v8] .v7-shell[data-v8-task] .v7-hub-bar .v7-hub-title > span {scale:1;transition:none;}
+html[data-v8-screen] .v7-shell[data-v8-task] .v7-hub-bar .v7-hub-title > span {scale:1;transition:none;}
 html[data-v8] .money-page > .v7-detail-header :is(button,a),
-html[data-v8] .v7-shell[data-v8-task] .v7-hub-bar .v7-page-actions > :is(button,a) {
+html[data-v8-screen] .v7-shell[data-v8-task] .v7-hub-bar .v7-page-actions > :is(button,a) {
  min-inline-size:48px;min-block-size:48px;
 }
 html[data-v8] .v7-settings-pane-title {display:flex;align-items:center;min-block-size:56px;}

@@ -52,10 +52,9 @@
 :root[data-v6] .ui-sheet-footer{display:flex;flex:none;gap:8px;align-items:center;border-top:1px solid var(--hair);padding:12px 20px calc(12px + env(safe-area-inset-bottom));background:var(--paper)}
 :root[data-v6] .ui-sheet-footer>button{min-height:48px;flex:1;min-width:0}
 :root[data-v6] .lemma-destructive{color:var(--action-destructive);background:var(--danger-tint);border:1px solid var(--action-destructive)}
-/* Native dialogs lose UA margin:auto to Tailwind preflight. Make them truly
-   centred on desktops; on phones make the form scroll in a bottom sheet. */
-:root[data-v6] dialog:modal:not(.project-action-dialog):not(.lemma-native-sheet){margin:auto;inset:0;max-height:calc(100dvh - 32px);overscroll-behavior:contain}
-@media(max-width:699px){:root[data-v6] dialog:modal:not(.project-action-dialog):not(.lemma-native-sheet){inset:auto 0 0;margin:0 auto;width:100%;max-width:100%;max-height:calc(100dvh - max(16px, env(safe-area-inset-top)));border-radius:14px 14px 0 0;overflow-y:auto}}
+/* Centre legacy native dialogs on desktop. The shared v8 Sheet owns its placement. */
+:root[data-v6] dialog:modal:not(.project-action-dialog):not(.lemma-native-sheet):not(:where(html[data-v8] .v8-sheet)){margin:auto;inset:0;max-height:calc(100dvh - 32px);overscroll-behavior:contain}
+@media(max-width:699px){:root[data-v6] dialog:modal:not(.project-action-dialog):not(.lemma-native-sheet):not(:where(html[data-v8] .v8-sheet)){inset:auto 0 0;margin:0 auto;width:100%;max-width:100%;max-height:calc(100dvh - max(16px, env(safe-area-inset-top)));border-radius:14px 14px 0 0;overflow-y:auto}}
 
 :root[data-v6] .ui-switch-thumb{translate:none!important}
 :root[data-v6] #main-content label{overflow-wrap:anywhere}

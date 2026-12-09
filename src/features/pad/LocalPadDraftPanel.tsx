@@ -1,4 +1,5 @@
 import {Button} from '../../ui/v7/components';
+import {isFlagOn} from '../../flags';
 import {useEffect, useId, useRef, useState, type ChangeEvent} from 'react';
 import {LocalPadWorkspace} from './LocalPadWorkspace';
 import {PadNavigationGuard} from './PadNavigationGuard';
@@ -26,6 +27,7 @@ export function LocalPadDraftPanel({session, onSendSelection, keyboardPreference
 }) {
   const [, redraw] = useState(0);
   const state = session.snapshot();
+  const v8 = isFlagOn('v8Look');
   const [ink, setInk] = useState(() => initializePadInk(state.draft.strokes)!);
   const [candidate, setCandidate] = useState<{source: 'backup' | 'previous'; draft: PadDraft} | null>(null);
   const [fileStatus, setFileStatus] = useState('');
@@ -94,11 +96,11 @@ export function LocalPadDraftPanel({session, onSendSelection, keyboardPreference
     <input id={inputId} type="file" accept="application/json,.json" onChange={event => {void chooseFile(event);}}/>
     {fileStatus && <p role="status">{fileStatus}</p>}
     {candidate && <section aria-label="Review Pad replacement" className="local-pad">
-      <h3>{candidate.source === 'backup' ? 'Preview backup' : 'Previous saved draft'}</h3>
+      <h3>{candidate.source === 'backup' ? v8 ? 'Review backup' : 'Preview backup' : 'Previous saved draft'}</h3>
       <p>This replaces your working notes and ink. It does not overwrite the saved draft until you save.</p>
       <pre className="local-pad-import-text">{candidate.draft.edit.text || 'No text'}</pre>
       <p>{candidate.draft.strokes.length} completed strokes</p>
-      {candidate.draft.strokes.length > 0 && <svg role="img" aria-label="Replacement ink preview"
+      {candidate.draft.strokes.length > 0 && <svg role="img" aria-label={v8 ? 'Ink in this backup' : 'Replacement ink preview'}
         viewBox={'0 0 ' + PAD_PAPER.width + ' ' + PAD_PAPER.height} className="local-pad-import-ink">
         <g fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
           {candidate.draft.strokes.map((stroke, i) => <path key={i} d={padStrokePath(stroke)}/>)}

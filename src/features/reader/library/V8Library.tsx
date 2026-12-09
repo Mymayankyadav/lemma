@@ -96,8 +96,7 @@ function Hero({ book, resume }: { book: LibraryBook; resume: boolean }) {
 
 function EmptyLibrary({ paths, onAdd }: { paths: readonly PathChoice[]; onAdd: (entry: ImportEntry) => void }) {
   const [link, setLink] = useState('');
-  const [example, setExample] = useState(false);
-  const id = useId(), exampleId = useId();
+  const id = useId();
   const field = useRef<HTMLInputElement>(null);
   async function paste() {
     try {
@@ -119,12 +118,6 @@ function EmptyLibrary({ paths, onAdd }: { paths: readonly PathChoice[]; onAdd: (
         <button type="button" className={secondary} onClick={() => void paste()}>Paste a link from the Browser</button>
         <button type="submit" className={primary}><Plus size={18} aria-hidden="true"/>Add material</button>
       </form>
-      <button type="button" className={`${secondary} reader-v8-example-link`} aria-expanded={example} aria-controls={exampleId}
-        onClick={() => setExample(!example)}>Read the Topology example</button>
-      <div className="reader-v8-example" id={exampleId} hidden={!example}>
-        <h3>Compactness</h3>
-        <p>A space is compact if every open cover has a finite subcover. You can always choose finitely many sets from the cover and still cover the space.</p>
-      </div>
     </section>
     <section className="reader-v8-layer-guide" aria-label="Reading layers">
       <dl><div><dt>Original</dt><dd>Read the source with its own notation.</dd></div>

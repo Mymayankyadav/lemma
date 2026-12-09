@@ -4,6 +4,7 @@ import {useSearchParams} from 'react-router';
 import {useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import {ChevronLeft,ChevronRight,Download,Pencil,Scissors,Ban,RotateCcw} from 'lucide-react';
 import {getStudyApi} from '../../../data/study';
+import {authGeneration} from '../../../data/authBoundary';
 import type {StudyEntryRecord,StudyRange} from '../../../data/study/contract';
 import {useProjects,useSettings} from '../../../data/hooks';
 import {HubHeader} from '../../../app/v7/PageHeaders';
@@ -16,6 +17,7 @@ import {StatusBadge} from '../../../ui/v7/Status';
 import {subjectClass} from '../../../ui/v7/Subject';
 import {formatClock,formatDuration,formatLongDate,formatShortDate,ownerZone} from '../../../lib/format';
 import {useToast} from '../../../ui/Toast';
+import {useUndo} from '../../../ui/v8';
 import {kitSubject} from '../../atlas/v7/model';
 import {weekStartDay} from '../../calendar/model';
 import {civilDay,addDays} from '../../progress-v6/model';
@@ -52,11 +54,13 @@ const spanOf=(entry:StudyEntryRecord)=>{const closed=entry.intervals.filter(i=>i
  *  dots; Edit, Split and Void per entry; Add time; Export CSV. */
 export default function TimeLogV7(){
  const settings=useSettings(),projects=useProjects(),notify=useToast(),api=getStudyApi();
+ const v8=isFlagOn('v8Look'),undo=useUndo();
  const zone=ownerZone(settings.data),today=civilDay(new Date(),zone);
  const [search]=useSearchParams(),candidate=search.get('day');
  const selected=candidate&&/^\d{4}-\d{2}-\d{2}$/.test(candidate)&&Number.isFinite(Date.parse(candidate+'T12:00:00Z'))?candidate:null;
  const [week,setWeek]=useState(()=>weekStartDay(selected??today)),[rows,setRows]=useState<StudyEntryRecord[]>([]),[status,setStatus]=useState<'loading'|'ready'|'error'>('loading'),[reload,setReload]=useState(0);
  const [editing,setEditing]=useState<StudyEntryRecord|null>(null),[voiding,setVoiding]=useState<StudyEntryRecord|null>(null),[adding,setAdding]=useState(false),[busy,setBusy]=useState(false);
+ const [query,setQuery]=useState('');
  const [intent,setIntent]=useState(''),[day,setDay]=useState(today),[start,setStart]=useState('09:00'),[end,setEnd]=useState('09:50'),[problem,setProblem]=useState('');
  const revision=useSyncExternalStore(subscribeToEntries,currentEntryRevision,currentEntryRevision);
  const range=useMemo(()=>visibleLogRange(week,zone),[week,zone]);
@@ -69,8 +73,12 @@ export default function TimeLogV7(){
  useEffect(()=>{if(selected)setWeek(weekStartDay(selected));},[selected]);
  useEffect(()=>{if(selected&&status==='ready')document.getElementById('log-'+selected)?.scrollIntoView?.({block:'start'});},[selected,status,rows]);
  const days=Array.from({length:7},(_,index)=>addDays(week,index));
- const byDay=useMemo(()=>{const map=new Map<string,StudyEntryRecord[]>();for(const entry of rows){const key=logDate(entry,zone);map.set(key,[...(map.get(key)??[]),entry]);}return map;},[rows,zone]);
  const look=(entry:StudyEntryRecord)=>{const project=projects.data?.find(row=>row.id===entry.projectId);return {klass:subjectClass(kitSubject(project?.subject.name??'')),path:project?.title??null};};
+ const byDay=useMemo(()=>{const map=new Map<string,StudyEntryRecord[]>();for(const entry of rows){const key=logDate(entry,zone);map.set(key,[...(map.get(key)??[]),entry]);}return map;},[rows,zone]);
+ const term=v8?query.trim().toLocaleLowerCase():'';
+ const matches=(entry:StudyEntryRecord)=>!term||
+  [entry.intent,entry.reflection,look(entry).path].some(value=>value?.toLocaleLowerCase().includes(term));
+ const shownDays=days.filter(item=>byDay.get(item)?.some(matches));
  function exportCsv(){
   const href=URL.createObjectURL(new Blob([csvLog(rows,zone)],{type:'text/csv;charset=utf-8'}));
   const link=document.createElement('a');link.href=href;link.download='lemma-time-'+week+'.csv';document.body.append(link);link.click();link.remove();URL.revokeObjectURL(href);
@@ -83,13 +91,27 @@ export default function TimeLogV7(){
    setAdding(false);setIntent('');refreshAfterWrite();notify('Time added',{tone:'success'});
   }catch(error){setProblem(error instanceof Error?error.message:'Could not add the time.');}finally{setBusy(false);}
  }
- async function voidEntry(entry:StudyEntryRecord){
+ async function changeVoidState(entry:StudyEntryRecord){
+  if(busy)return;
+  const restoring=Boolean(entry.voidedAt);
+  const change=restoring?'restore':'void', reverse=restoring?'void':'restore';
+  const write=async(action:typeof change,version:number)=>action==='void'
+   ?api.voidStudyEntry(entry.id,version):api.restoreStudyEntry(entry.id,version);
   setBusy(true);
+  const generation=authGeneration();
   try{
-   const result=await api.voidStudyEntry(entry.id,entry.version);
+   const result=await write(change,entry.version);
+   if(v8&&generation!==authGeneration())return;
    setVoiding(null);refreshAfterWrite();
-   notify('Entry voided',{tone:'success',action:{label:'Undo',onClick:()=>{void api.restoreStudyEntry(entry.id,result.record.version).then(refreshAfterWrite).catch(()=>notify('Could not restore the entry',{tone:'danger'}));}}});
-  }catch{notify('Could not void the entry',{tone:'danger'});}finally{setBusy(false);}
+   const revert=async()=>{
+    if(v8&&generation!==authGeneration())return;
+    await write(reverse,result.record.version);
+    if(!v8||generation===authGeneration())refreshAfterWrite();
+   };
+   const onError=()=>notify('Could not '+reverse+' the entry',{tone:'danger'});
+   if(v8)undo({message:restoring?'Entry restored':'Entry voided',apply:()=>{},revert,onError});
+   else notify('Entry voided',{tone:'success',action:{label:'Undo',onClick:()=>{void revert().catch(onError);}}});
+  }catch{notify('Could not '+change+' the entry',{tone:'danger'});}finally{setBusy(false);}
  }
  const weekTotal=rows.filter(entry=>!entry.voidedAt).reduce((sum,entry)=>sum+focusMinutes(entry),0);
  return <main id="main-content" className="v7-page v7-log" aria-label="Time log">
@@ -106,28 +128,33 @@ export default function TimeLogV7(){
      <small>{formatShortDate(item,{zone}).slice(0,1)}</small><span>{Number(item.slice(8,10))}</span><i style={{opacity:total?Math.min(1,.3+total/180):0}}/></a></li>;})}</ul>
   </div>
   <div className="v7-log-summary"><span>{formatDuration(weekTotal)} this week</span>
-   <span className="v7-log-actions"><Button small onClick={()=>setAdding(true)}>Add time</Button>
+   <span className="v7-log-actions">{(!v8||status!=='ready'||rows.length>0)&&<Button small onClick={()=>setAdding(true)}>Add time</Button>}
     <RowMenu label="More time log actions" title="Time log" items={[{label:'Export CSV',icon:<Download aria-hidden="true"/>,onClick:exportCsv}]}/></span></div>
+  {v8&&rows.length>0&&<input type="search" className="v7-field v8-list-search" aria-label="Search this week’s time log"
+   placeholder="Search this week’s time log" value={query} onChange={event=>setQuery(event.currentTarget.value)}/>}
   {status==='loading'&&<Skeleton/>}
   {status==='error'&&<div role="alert" className="v7-progress-error"><p>Erratum: the time log didn’t load. Try again.</p><Button onClick={()=>setReload(value=>value+1)}>Retry</Button></div>}
-  {status==='ready'&&(rows.length?days.slice().reverse().filter(item=>byDay.has(item)).map(item=><section key={item} id={'log-'+item} className="v7-log-group" data-selected={item===selected||undefined} aria-label={formatLongDate(item,{zone})}>
+  {status==='ready'&&(shownDays.length?shownDays.reverse().map(item=><section key={item} id={'log-'+item} className="v7-log-group" data-selected={item===selected||undefined} aria-label={formatLongDate(item,{zone})}>
    <h2 className="v7-eyebrow">{formatLongDate(item,{zone})}</h2>
-   <ul>{byDay.get(item)!.map(entry=>{const span=spanOf(entry),{klass,path}=look(entry);return <li key={entry.id} className={'v7-log-row '+klass} data-voided={entry.voidedAt?'true':undefined}>
+   <ul>{byDay.get(item)!.filter(matches).map(entry=>{const span=spanOf(entry),{klass,path}=look(entry);return <li key={entry.id} className={'v7-log-row '+klass} data-voided={entry.voidedAt?'true':undefined}>
     <span className="v7-log-bar" aria-hidden="true"/>
     <div className="v7-log-body"><strong>{entry.intent}</strong>
      <small>{span?formatClock(span.start,{zone})+'–'+formatClock(span.end,{zone})+' · ':''}{formatDuration(focusMinutes(entry))}{path?' · '+path:''}</small>
      {entry.rating!==null&&<span className="v7-log-dots" role="img" aria-label={'Rated '+entry.rating+' of 5'}>{[1,2,3,4,5].map(n=><i key={n} data-on={n<=(entry.rating??0)||undefined}/>)}</span>}
      {entry.voidedAt&&<StatusBadge tone="warning">Voided · not counted</StatusBadge>}
     </div>
-    <RowMenu label={'Actions for '+entry.intent} title={entry.intent} items={entry.voidedAt?[{label:'Restore',icon:<RotateCcw aria-hidden="true"/>,onClick:()=>setEditing(entry)}]:[
+    <RowMenu label={'Actions for '+entry.intent} title={entry.intent} items={entry.voidedAt?[{label:'Restore',icon:<RotateCcw aria-hidden="true"/>,onClick:()=>{if(v8)void changeVoidState(entry);else setEditing(entry);}}]:[
      {label:'Edit',icon:<Pencil aria-hidden="true"/>,onClick:()=>setEditing(entry)},
      {label:'Split',icon:<Scissors aria-hidden="true"/>,onClick:()=>setEditing(entry)},
-     {label:'Void',icon:<Ban aria-hidden="true"/>,onClick:()=>setVoiding(entry)},
+     {label:'Void',icon:<Ban aria-hidden="true"/>,onClick:()=>{if(v8)void changeVoidState(entry);else setVoiding(entry);}},
     ]}/>
-   </li>;})}</ul></section>):<EmptyMoment title="No study time this week">Focus sessions land here. Use Add time for study you did without the timer.</EmptyMoment>)}
+   </li>;})}</ul></section>):term?<EmptyMoment title="No matching entries" action={{label:'Clear search',onClick:()=>setQuery('')}}/>
+    :<EmptyMoment title="No study time this week" action={v8?{label:'Add time',onClick:()=>setAdding(true)}:undefined}>
+     Focus sessions land here. Use Add time for study you did without the timer.
+    </EmptyMoment>)}
   {editing&&<EntrySheetV7 key={editing.id+'-'+editing.version} entry={editing} busy={busy} onClose={()=>setEditing(null)} onChange={async()=>{setEditing(null);refreshAfterWrite();}}/>}
   <Sheet open={!!voiding} onClose={()=>setVoiding(null)} title={voiding?'Void “'+voiding.intent+'”?':'Void entry'}
-   footer={<><Button variant="ghost" onClick={()=>setVoiding(null)}>Keep entry</Button><Button variant="primary" destructive loading={busy} onClick={()=>{if(voiding)void voidEntry(voiding);}}>Void entry</Button></>}>
+   footer={<><Button variant="ghost" onClick={()=>setVoiding(null)}>Keep entry</Button><Button variant="primary" destructive loading={busy} onClick={()=>{if(voiding)void changeVoidState(voiding);}}>Void entry</Button></>}>
    <p>Its time stops counting. You can restore it from the log.</p>
   </Sheet>
   <Sheet open={adding} onClose={()=>setAdding(false)} title="Add time" footer={<Button variant="primary" loading={busy} onClick={()=>{void addTime();}}>Add time</Button>}>

@@ -149,7 +149,7 @@ export function settingsSectionValue(section: SettingSection, ctx: SettingsIndex
     case 'planning': return `Day starts ${settings?.planning?.window_start ?? '08:00'} · Ends ${settings?.planning?.window_end ?? '22:00'}`;
     case 'reminders': return settings?.notify?.enabled ? (schedules[settings.notify.mode ?? 'off']) : 'Off';
     case 'subjects': return `${ctx.subjects?.length ?? 0} ${ctx.subjects?.length === 1 ? 'subject' : 'subjects'}`;
-    case 'data': return ctx.demo ? 'Example workspace' : 'Study record';
+    case 'data': return ctx.demo ? 'Local workspace' : 'Study record';
     case 'security': return ctx.security?.connections;
     case 'privacy': return 'Search history';
     case 'browser': return ctx.browser?.preference ? browserLinkLabels[ctx.browser.preference] : 'Privacy and site settings';
@@ -377,7 +377,7 @@ function reminderRows({settings, native, serverReminders, exam, notificationPerm
 function accountRows(ctx: SettingsIndexContext) {
   const row = (id: string, label: string, synonyms: string, group?: string, value?: string) => setting('data', id, label, synonyms, {group, value});
   return [
-    row('account', 'Account', 'profile Google sign in email', undefined, ctx.demo ? 'Example workspace' : 'Signed in'),
+    row('account', 'Account', 'profile Google sign in email', undefined, ctx.demo ? 'Local workspace' : 'Signed in'),
     row('sign-out', 'Sign out', 'log out exit switch account', 'Account'),
     ...(ctx.pad ? [row('device-notes', 'Open saved Pad notes', 'device notes local drawings')] : []),
     row('backup', ctx.native ? 'Share a backup' : 'Download a backup', 'backup back up now download export archive JSON local all data', 'Backup'),

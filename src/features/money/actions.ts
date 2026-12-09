@@ -2,6 +2,7 @@ import { createContext, createElement, useContext, useEffect, useRef, useState, 
 import { authGeneration, onAccountChange } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { MoneyCommand, MoneyReceipt } from '../../data/money/contract';
+import { makeMoneyCommand } from '../../data/money/value';
 import { useRefreshMoney } from '../../data/money/queries';
 import { useToast } from '../../ui/Toast';
 import { useSnackbar } from '../../ui/v8';
@@ -84,4 +85,21 @@ export function useMoneyAction() {
   }
 
   return { busy, error, setError, doCommand, refresh };
+}
+
+export function setMoneyRuleEnabled(action: ReturnType<typeof useMoneyAction>,
+  resource: 'money_policies' | 'money_category_rules', rule: {id: string; version: number; enabled: boolean}, enabled: boolean) {
+  return updateMoneyToggle(action, resource, rule, 'enabled', enabled, enabled ? 'Rule turned on' : 'Rule turned off');
+}
+
+export function updateMoneyToggle<K extends 'enabled' | 'autopay' | 'hard'>(action: ReturnType<typeof useMoneyAction>,
+  resource: 'money_policies' | 'money_category_rules' | 'money_obligations' | 'money_envelopes',
+  row: {id: string; version: number} & Record<K, boolean>, key: K, next: boolean, label: string) {
+  return action.doCommand(makeMoneyCommand(resource, 'update', {[key]: next}, row.id, row.version), {
+    label,
+    undo: receipt => {
+      const changed = receipt.changed.find(change => change.resource === resource && change.id === row.id);
+      return changed ? makeMoneyCommand(resource, 'update', {[key]: row[key]}, row.id, changed.version) : null;
+    },
+  });
 }

@@ -29,6 +29,10 @@
 
   .money-commitment-item .money-row-wrap { display: block; }
   .money-commitment-item .v8-list-value { font-variant-numeric: tabular-nums; }
+  .money-commitment-item > .v8-switch {
+    grid-column: 1 / -1;
+    margin: 0 12px 8px;
+  }
 
   .money-commitment-paid {
     border-color: var(--v8-control);

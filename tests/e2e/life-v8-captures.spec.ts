@@ -28,8 +28,10 @@ const scenes: Scene[] = [
     await expect(page.getByText('No suggestions waiting', {exact: true})).toBeVisible();
   }},
   {family: 'life-memory-edit', route: '/life/memory', prepare: async page => {
-    await page.getByRole('button', {name: 'Edit', exact: true}).first().click();
-    await expect(page.getByRole('dialog')).toBeVisible();
+    const menu = await openLifeMenu(page, 'Prefers lecture series');
+    await menu.getByRole('menuitem', {name: 'Edit', exact: true}).click();
+    const editor = page.getByRole('dialog', {name: 'Edit memory suggestion', exact: true});
+    await expect(editor.getByRole('textbox', {name: 'Title', exact: true})).toHaveValue('Prefers lecture series');
   }},
   {family: 'life-memory-saved', route: '/life/memory', prepare: async page => {
     await page.getByRole('button', {name: 'Keep memory', exact: true}).click();
