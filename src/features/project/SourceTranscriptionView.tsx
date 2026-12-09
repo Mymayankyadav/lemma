@@ -1,28 +1,42 @@
 import {useEffect,useState} from 'react';
-import {Check,ChevronLeft,ChevronRight,Download,PenLine} from 'lucide-react';
+import {Check,ChevronLeft,ChevronRight,Download,PenLine,ScanText} from 'lucide-react';
 import type {Source,SourceTranscriptionStat} from '../../data/types';
 import {getApi} from '../../data';
+import {getMode} from '../../data/mode';
 import {useSourcePage,useSourcePdfUrl,useUpdateSourcePage} from '../../data/hooks';
 import {MathText} from '../../ui/MathText';
 import {MathPreview} from '../../ui/MathPreview';
 import {useToast} from '../../ui/Toast';
 import {Button} from '../../ui/v7/components';
+import {useOnline} from '../../ui/v7/savedCopy';
+import {Banner,Skeleton} from '../../ui/v8';
+import {V8SourceReader} from './V8SourceReader';
+import {sourceNeedsTranscription,sourceTranscriptionHref} from './sourcePreparation';
 import './sources-surfaces.css';
 import {sourceMarkdown,sourceTex} from './transcriptionExport';
 
-export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCoverage=true,v7=false,onDirtyChange}:{
+function demoBoilerplate(source: Source, page: number, body: string) {
+ return source.id==='source-rudin' && body===`Demo source page ${page}. This fixture illustrates a mathematical study record; it is not a transcription of the named book.`;
+}
+
+export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCoverage=true,v7=false,onDirtyChange,v8}:{
  source:Source;stat:SourceTranscriptionStat|undefined;initiallyOpen?:boolean;showCoverage?:boolean;v7?:boolean;
  onDirtyChange?:(dirty:boolean)=>void;
+ v8?:{path:string;onManage:()=>void};
 }){
  const Control=v7?Button:'button';
  const [open,setOpen]=useState(initiallyOpen),[page,setPage]=useState(1);
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState('');
  const [exporting,setExporting]=useState(false);
  const notify=useToast(),edit=useUpdateSourcePage();
+ const demo=!!v8&&getMode()==='demo';
+ const offline=!useOnline()&&!demo;
  const count=Math.max(1,source.pageCount??1);
  const current=useSourcePage(open?source.id:'',page);
  const pdf=useSourcePdfUrl(open?source.id:'');
  const transcribed=current.data?.transcribedBy;
+ const storedBody=current.data?.body??'';
+ const body=demo&&demoBoilerplate(source,page,storedBody)?'':storedBody;
  useEffect(()=>{setEditing(false);setDraft(current.data?.body??'')},[current.data?.body,page]);
  useEffect(()=>{onDirtyChange?.(editing&&draft!==(current.data?.body??''));},[current.data?.body,draft,editing,onDirtyChange]);
  const go=(next:number)=>{setPage(Math.min(count,Math.max(1,next)));setEditing(false)};
@@ -39,7 +53,8 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
   if(exporting)return;
   setExporting(true);
   try{
-   const pages=await getApi().getTranscribedPagesForExport(source.id);
+   const allPages=await getApi().getTranscribedPagesForExport(source.id);
+   const pages=demo?allPages.filter(item=>!demoBoilerplate(source,item.page,item.body)):allPages;
    if(!pages.length){notify('No transcribed pages to export',{tone:'danger'});return}
    const content=format==='tex'?sourceTex(source.title,pages):sourceMarkdown(source.title,pages);
    const filename=(source.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'transcription')+'.'+format;
@@ -62,6 +77,49 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const origin=source.origin==='claude'?'Claude':source.origin==='chatgpt'?'ChatGPT':null;
  const showProgress=showCoverage&&(label>0||!source.hasText);
  const needsCheck=showCoverage?stat?.needsCheck??0:0;
+ const canCheck=!!(body&&transcribed)&&current.data?.confidence==='check';
+ const pageContent=current.isLoading?(v8?<Skeleton rows={3} label="Loading page"/>:<p>Loading page…</p>)
+   :current.isError?<p role="alert">Could not load page. <Control type="button" className="px-2 source-text-secondary" onClick={()=>void current.refetch()}>Retry</Control></p>
+   :!body?<p className="source-text-secondary">{v8&&offline?'Reconnect to load this page.':'This page has not been transcribed yet.'}</p>
+   :editing?<div className="flex flex-col gap-2">
+     <textarea aria-label="Edit page transcription" maxLength={8000} rows={10} value={draft}
+      onChange={e=>setDraft(e.target.value)} className="w-full rounded-ctl border source-control p-2 source-text-primary"/>
+     <MathPreview source={draft} className="min-w-0 max-w-full overflow-x-auto"/>
+     <div className="flex flex-wrap gap-3">
+      <Control type="button" disabled={edit.isPending||!!v8&&offline} onClick={()=>void save({body:draft})}
+       className="px-2 source-accent">Save page</Control>
+      <Control type="button" onClick={()=>setEditing(false)} className="px-2 source-text-secondary">Cancel</Control>
+     </div>
+    </div>:
+    <div className={v8?'v8-source-page-text':'max-h-96 overflow-auto rounded-s source-card p-3'}><MathText source={body}/></div>;
+ const editActions=body&&transcribed&&!editing&&<div className="mt-2 flex flex-wrap gap-3">
+  <Control type="button" onClick={()=>setEditing(true)} disabled={!!v8&&offline}
+   className="flex items-center gap-1 px-2 source-text-secondary"><PenLine size={15} aria-hidden="true"/>Edit page</Control>
+  {canCheck&&<Control type="button" disabled={edit.isPending||!!v8&&offline}
+   onClick={()=>void save({confidence:'high'})}
+   className="flex items-center gap-1 px-2 source-text-secondary"><Check size={15} aria-hidden="true"/>Mark checked</Control>}
+ </div>;
+ if(v8){
+  const checked=!!(body&&transcribed&&current.data?.confidence==='high');
+  return <V8SourceReader source={source} page={page} count={count} pdfUrl={pdf.data} navigatingDisabled={editing||edit.isPending}
+   onPage={go} onManage={editing?undefined:v8.onManage} record={<>
+    <div><dt>Prepared</dt><dd>{label} of {count} {count===1?'page':'pages'}</dd></div>
+    <div><dt>Page status</dt><dd>{current.isPending?'Loading':current.isError?'Unavailable':canCheck?'Needs checking':checked?'Checked':body?'Text available':'Awaiting transcription'}</dd></div>
+   </>}>
+   {offline&&<Banner kind="offline" detail="You can read pages already saved on this device."/>}
+   <p className="v8-source-page-label">Page {page} of {count}{canCheck?' · Needs checking':checked?' · Checked':''}</p>
+   {pageContent}
+   {editActions}
+   {!demo&&!offline&&!body&&!current.isPending&&!current.isError&&(!!pdf.data||sourceNeedsTranscription(source,stat))&&<a className="v8-control v8-action-button v8-primary"
+    href={sourceTranscriptionHref(source,v8.path)} target="_blank" rel="noopener noreferrer"><ScanText size={17} aria-hidden="true"/>Transcribe with Claude</a>}
+   {body&&label>0&&!editing&&<div className="v8-source-downloads">
+    <Control type="button" disabled={exporting||offline} onClick={()=>void exportPages('md')}
+     className="flex items-center gap-1 px-2 source-text-secondary"><Download size={15} aria-hidden="true"/>Download as .md</Control>
+    <Control type="button" disabled={exporting||offline} onClick={()=>void exportPages('tex')}
+     className="flex items-center gap-1 px-2 source-text-secondary"><Download size={15} aria-hidden="true"/>Download as .tex</Control>
+   </div>}
+  </V8SourceReader>;
+ }
  return <div className="flex flex-col gap-2 text-label" data-source-transcription="" data-source-surface={v7?'reader':undefined}>
   {(origin||showProgress||needsCheck>0)&&<div className="flex flex-wrap items-center gap-2 source-text-secondary">
    {origin&&<span data-source-origin className="source-text-secondary">Transcribed by {origin}</span>}
@@ -104,26 +162,8 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
       Transcription {current.data?.confidence==='check'&&
        <span className="inline-flex items-center gap-1 source-warning"><span className="size-2 rounded-full source-check-dot"/>Check</span>}
      </p>
-     {current.isLoading?<p>Loading page…</p>:current.isError?<p role="alert">Could not load page. <Control type="button" className="px-2 source-text-secondary" onClick={()=>void current.refetch()}>Retry</Control></p>
-      :!current.data?.body?<p className="source-text-secondary">This page has not been transcribed yet.</p>
-      :editing?<div className="flex flex-col gap-2">
-        <textarea aria-label="Edit page transcription" maxLength={8000} rows={10} value={draft}
-         onChange={e=>setDraft(e.target.value)} className="w-full rounded-ctl border source-control p-2 source-text-primary"/>
-        <MathPreview source={draft} className="min-w-0 max-w-full overflow-x-auto" />
-        <div className="flex flex-wrap gap-3">
-         <Control type="button" disabled={edit.isPending} onClick={()=>void save({body:draft})}
-          className="px-2 source-accent">Save page</Control>
-         <Control type="button" onClick={()=>setEditing(false)} className="px-2 source-text-secondary">Cancel</Control>
-        </div>
-       </div>:
-        <div className="max-h-96 overflow-auto rounded-s source-card p-3"><MathText source={current.data.body}/></div>}
-     {current.data?.body&&transcribed&&!editing&&<div className="mt-2 flex flex-wrap gap-3">
-      <Control type="button" onClick={()=>setEditing(true)}
-       className="flex items-center gap-1 px-2 source-text-secondary"><PenLine size={15}/>Edit page</Control>
-      {current.data.confidence==='check'&&<Control type="button" disabled={edit.isPending}
-       onClick={()=>void save({confidence:'high'})}
-       className="flex items-center gap-1 px-2 source-text-secondary"><Check size={15}/>Mark checked</Control>}
-     </div>}
+     {pageContent}
+     {editActions}
     </div>
    </div>
   </section>}

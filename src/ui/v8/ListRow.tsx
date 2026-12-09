@@ -23,7 +23,7 @@ export interface ListRowProps {
   value?: ReactNode;
   onOpen?: () => void;
   actions?: readonly ListRowAction[];
-  swipe?: Readonly<Partial<Record<Direction, SwipeAction>>>;
+  swipe?: Readonly<Partial<Record<Direction, ListRowAction>>>;
   menuLabel?: string;
   menuTriggerRef?: RefObject<HTMLButtonElement | null>;
 }
@@ -35,7 +35,7 @@ export function ListRow({title, subtitle, leading, value, onOpen, actions = [], 
   const gesture = useRef<{pointerId: number; x: number; y: number} | null>(null);
   const suppressClick = useRef(false);
   const [offset, setOffset] = useState(0);
-  const swipeActions = [swipe?.left, swipe?.right].filter((action): action is SwipeAction => !!action);
+  const swipeActions = [swipe?.left, swipe?.right].filter((action): action is ListRowAction => !!action);
   const items = [...actions, ...swipeActions].map(action =>
     'undo' in action ? {...action, onClick: () => runUndo(action.undo)} : action,
   );
@@ -96,7 +96,8 @@ export function ListRow({title, subtitle, leading, value, onOpen, actions = [], 
     resetSwipe();
     if (!position || Math.abs(position.dx) < swipeThreshold) return;
     suppressClick.current = true;
-    runUndo(position.action.undo);
+    if ('undo' in position.action) runUndo(position.action.undo);
+    else position.action.onClick();
   }
 
   return <div className="v8-list-row" onKeyDown={openMenuFromKeyboard}>

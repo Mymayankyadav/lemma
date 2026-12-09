@@ -55,6 +55,11 @@ async function click(label: string, parent: ParentNode = host) {
   await act(async () => button(label, parent)!.click());
 }
 
+async function editSuggestion(title: string) {
+  await click(`Actions for ${title}`);
+  await click('Edit', host.querySelector('[role="menu"]')!);
+}
+
 async function render() {
   const categories = await loadCategories(true);
   await act(async () => root.render(<QueryClientProvider client={cache}><MemoryRouter><SnackbarProvider>
@@ -94,7 +99,7 @@ describe('Life Memory decisions with Undo', () => {
       <LifePendingWrites/><MemoryProposals demo={false} offline={false} categories={[]} onCreate={() => {}}/>
     </SnackbarProvider></MemoryRouter></QueryClientProvider>));
     if (label === 'Keep edited memory') {
-      await click('Edit');
+      await editSuggestion(proposal.title);
       const editor = host.querySelector('dialog[open]')!;
       await setField(editor.querySelector('input')!, 'Edited lecture notes');
       await click(label, editor);
@@ -167,7 +172,7 @@ describe('Life Memory decisions with Undo', () => {
     const before = await loadMemories(true, 0);
     const suggestions = await listMemoryProposals(true);
     await render();
-    await click('Edit');
+    await editSuggestion(suggestions[0].title);
     const sheet = host.querySelector<HTMLDialogElement>('dialog[open]')!;
     expect(sheet.querySelector('h2')?.textContent).toBe('Edit memory suggestion');
     const title = sheet.querySelector('input')!, body = sheet.querySelector('textarea')!, category = sheet.querySelector('select')!;

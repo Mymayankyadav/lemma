@@ -8,6 +8,7 @@ import {brokenScreen} from '../fixtures/os-l58-broken-screen';
 import {readerFixture} from './reader/fixture';
 import {oauthCaptureFixture} from './helpers/os-l56';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
+import {bookTitle, preparePathSources, sourcePath} from './helpers/os-l58-sources';
 
 const flags = 'v6Shell,v7Shell,v8Look,osNav,money,moneyChat,moneyInvest,moneySupplies,moneyAdvanced,reader,life,lifeBriefing,lifeCapture,captureMenu,padLocal';
 test.setTimeout(65_000);
@@ -17,7 +18,8 @@ const wide = {width: 1180, height: 820};
 const emptyReport = {targets: [], dock: [], scaffolding: [], accessibility: []};
 
 type Scene = {route?: string; name: string; path: string; final?: string; ready?: string; reference?: string;
-  setup?: (page: Page) => Promise<void>; prepare?: (page: Page) => Promise<void>; demo?: string; flags?: string; frozen?: boolean};
+  setup?: (page: Page) => Promise<void>; prepare?: (page: Page) => Promise<void>; prepareWide?: (page: Page) => Promise<void>;
+  demo?: string; flags?: string; frozen?: boolean};
 const padBackup = {
   format: 'lemma-pad', version: 1, notes: {text: 'Imported compactness proof', start: 0, end: 0, direction: 'none'},
   ink: {width: 640, height: 400, strokes: [[{x: 12, y: 14}]]},
@@ -91,6 +93,28 @@ const scenes: Scene[] = [
   {route: '/p/:slug', name: 'path-map', path: '/p/real-analysis', frozen: true},
   ...['sources', 'sessions', 'cards'].map(tab => ({name: `path-${tab}`, path: `/p/real-analysis?tab=${tab}`, ready: `[data-path-view="${tab}"]`})),
   {name: 'path-exam', path: '/p/linear-algebra?tab=exam', ready: '[data-path-view="exam"]', flags: 'examMode'},
+  {name: 'source-manager', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-manager',
+    ready: 'dialog .v8-source-record',
+    prepare: async page => {await page.getByRole('button', {name: 'Manage sources', exact: true}).click();}},
+  {name: 'source-reader', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-reader',
+    ready: 'dialog .v8-source-page-text .katex-display',
+    prepare: async page => {
+      await page.getByRole('button', {name: 'Manage sources', exact: true}).click();
+      await page.getByRole('dialog', {name: 'Manage sources', exact: true})
+        .getByRole('button', {name: new RegExp(`^${bookTitle}`)}).click();
+    }, prepareWide: async page => {
+      await page.getByRole('button', {name: 'Show scan'}).click();
+      const scan = page.getByRole('img', {name: 'Original scan, page 1'});
+      await expect(scan).toBeVisible();
+      const transcript = page.getByRole('heading', {name: 'Compactness and separation'});
+      expect((await transcript.boundingBox())!.x).toBeGreaterThan((await scan.boundingBox())!.x);
+    }},
+  {name: 'source-reader-demo', path: sourcePath, ready: 'dialog .v8-source-page-label',
+    prepare: async page => {
+      await page.getByRole('button', {name: /Principles of Mathematical Analysis|^rudin/}).first().click();
+      await expect(page.getByRole('dialog', {name: 'Source reader'}).getByRole('heading', {name: bookTitle})).toBeVisible();
+      await expect(page.getByText('This page has not been transcribed yet.')).toBeVisible();
+    }},
   {name: 'path-source-edit', path: '/p/real-analysis?tab=sources', ready: 'dialog [aria-label="Rendered maths"]',
     prepare: async page => {
       await page.getByRole('button', {name: 'Manage sources'}).click();
@@ -332,6 +356,7 @@ for (const mode of ['day', 'night'] as const) {
                 window.scrollTo({top: 0, behavior: 'instant'});
               });
               await expect(page.locator(scene.ready ?? '#main-content').first()).toBeVisible({timeout: readyTimeout});
+              await scene.prepareWide?.(page);
               expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), scene.name).toBeLessThanOrEqual(wide.width);
               await capture(page, info, `${scene.name}-1180x820-${mode}.png`);
             }, {timeout: 45_000});
@@ -350,6 +375,27 @@ for (const mode of ['day', 'night'] as const) {
       expect(await auditScreen(page)).toEqual(emptyReport);
       await page.setViewportSize(wide);
       await capture(page, info, `oauth-consent-1180x820-${mode}.png`);
+    });
+
+    test('shared desktop Sheets meet the viewport edges with the v6 shell', async ({page}, info) => {
+      const sheet = page.locator('dialog.v8-sheet[open]');
+      const v6 = '-v7Shell';
+      for (const {path, captureName} of [{path: '/money/log', captureName: 'money-log'}, {path: '/read', captureName: 'reader-import'}]) {
+        await page.setViewportSize(wide);
+        await page.goto(url(path, mode, 'first-use', v6));
+        await expect(page.locator('html')).toHaveAttribute('data-v6', '');
+        await expect(page.locator('html')).not.toHaveAttribute('data-v7', '');
+        if (path === '/read') await page.getByRole('button', {name: 'Add material', exact: true}).click();
+        await expect(sheet).toBeVisible();
+        for (const width of [900, wide.width]) {
+          await page.setViewportSize({width, height: wide.height});
+          await expect.poll(async () => {
+            const box = await sheet.boundingBox();
+            return box && [box.y, box.y + box.height, box.x + box.width];
+          }).toEqual([0, wide.height, width]);
+        }
+        await capture(page, info, `${captureName}-v6-shell-1180x820-${mode}.png`);
+      }
     });
   });
 }

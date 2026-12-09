@@ -2,6 +2,7 @@ import {expect, test, type Page} from '@playwright/test';
 import {demoMoneyStorage, moneyScreenFixture} from '../fixtures/os-f6-money';
 import {MONEY_PERSONA_AS_OF, moneyId} from '../../src/data/money/persona';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
+import {bookTitle, pendingTitle, preparePathSources, sourcePath} from './helpers/os-l58-sources';
 
 const flags = 'v7Shell,v6Shell,v8Look,osNav,life,money';
 const route = (path: string, demo = '1') => `/lemma/?demo=${demo}&flags=${flags}#${path}`;
@@ -169,12 +170,70 @@ test('deleting a live Path source uses its exact owner journal receipt for Undo'
   expect(restores).toBe(1);
 });
 
-test('saved bills and budgets apply their switches before opening an editor', async ({page}) => {
+test('the source manager searches long lists, opens rows by swipe and offers pending transcription', async ({page}) => {
+  await preparePathSources(page, true);
+  await page.goto(route(sourcePath, '0'));
+  await page.getByRole('button', {name: 'Manage sources', exact: true}).click();
+  const manager = page.getByRole('dialog', {name: 'Manage sources', exact: true});
+  const upload = manager.getByRole('button', {name: 'Add source', exact: true});
+  await expect(upload).toBeVisible();
+  const search = manager.getByRole('searchbox', {name: 'Search sources'});
+  await expect(manager.locator('[data-source-row]')).toHaveCount(7);
+  await search.fill('unmatched search');
+  await expect(manager.getByText('No matching sources')).toBeVisible();
+  await search.fill('lecture');
+  await expect(manager.locator('[data-source-row]')).toHaveCount(2);
+  const pending = manager.getByRole('button', {name: `Actions for ${pendingTitle}`});
+  await pending.click();
+  const menu = page.getByRole('menu', {name: `Actions for ${pendingTitle}`});
+  await expect(menu.getByRole('menuitem', {name: 'Transcribe with Claude'})).toBeVisible();
+  await menu.getByRole('menuitem', {name: 'Open source'}).click();
+  const reader = page.getByRole('dialog', {name: 'Source reader', exact: true});
+  await expect(reader.getByRole('link', {name: 'Transcribe with Claude'})).toHaveAttribute('href', /^https:\/\/claude\.ai\/new\?q=.*week-7.*real-analysis/);
+  await reader.getByRole('button', {name: 'Close', exact: true}).click();
+  const book = manager.getByRole('button', {name: new RegExp(`^${bookTitle}`)});
+  await expect(book).toBeVisible();
+  const box = (await book.boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 140, box.y + box.height / 2, {steps: 5});
+  await page.mouse.up();
+  await expect(reader.getByRole('heading', {name: bookTitle})).toBeVisible();
+});
+
+test('the source reader keeps page navigation in view and shows the original scan on request', async ({page}) => {
+  await preparePathSources(page);
+  await page.goto(route(sourcePath, '0'));
+  await page.getByRole('button', {name: /Principles of Mathematical Analysis|^analysis/}).first().click();
+  const reader = page.getByRole('dialog', {name: 'Source reader', exact: true});
+  await expect(reader.getByRole('heading', {name: 'Compactness and separation'})).toBeVisible();
+  const bar = reader.getByRole('navigation', {name: 'Source pages'});
+  const top = (await bar.boundingBox())?.y;
+  const scrolled = await reader.locator('.v8-source-reader-scroll').evaluate(element => {
+    element.scrollTop = element.scrollHeight;
+    return element.scrollTop;
+  });
+  expect(scrolled).toBeGreaterThan(0);
+  expect((await bar.boundingBox())?.y).toBe(top);
+  await reader.getByRole('button', {name: 'Show scan'}).click();
+  await expect(reader.getByRole('img', {name: 'Original scan, page 1'})).toBeVisible();
+  await reader.getByRole('button', {name: 'Hide scan'}).click();
+  await expect(reader.getByRole('region', {name: 'Original scan', exact: true})).toHaveCount(0);
+  await bar.getByRole('button', {name: 'Page 1 of 342, jump to page'}).click();
+  await bar.getByRole('spinbutton', {name: 'Page', exact: true}).fill('12');
+  await bar.getByRole('button', {name: 'Go', exact: true}).click();
+  await expect(reader.getByRole('heading', {name: 'Uniform continuity'})).toBeVisible();
+  await expect(bar.getByRole('button', {name: 'Page 12 of 342, jump to page'})).toBeFocused();
+});
+
+test('saved bills, income and budgets apply their switches before opening an editor', async ({page}) => {
   const snapshot = moneyScreenFixture();
   snapshot.settings.blurAmounts = false;
   const bill = snapshot.obligations.find(row => row.status === 'scheduled' && row.kind === 'bill' && row.version > 0)!;
   bill.label = 'Electricity bill';
   bill.autopay = false;
+  const income = snapshot.obligations.find(row => row.status === 'scheduled' && row.kind === 'income' && row.version > 0)!;
+  income.autopay = true;
   const budget = snapshot.envelopes[0];
   budget.hard = false;
   await page.addInitScript(({store, snapshot}) => {
@@ -188,6 +247,19 @@ test('saved bills and budgets apply their switches before opening an editor', as
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await snackbarUndo(page).click();
   await expect(autopay).toHaveAttribute('aria-checked', 'false');
+
+  const automaticIncome = page.locator('.money-commitment-item').filter({hasText: income.label})
+    .getByRole('switch', {name: 'Pays automatically'});
+  await expect(automaticIncome).toHaveAttribute('aria-checked', 'true');
+  await automaticIncome.click();
+  await expect(automaticIncome).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await snackbarUndo(page).click();
+  await expect(automaticIncome).toHaveAttribute('aria-checked', 'true');
+  await automaticIncome.click();
+  await expect(automaticIncome).toHaveAttribute('aria-checked', 'false');
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await expect(automaticIncome).toHaveAttribute('aria-checked', 'false', {timeout: 15_000});
 
   await page.goto(route('/money/budgets'), {waitUntil: 'domcontentloaded'});
   const hardLimit = page.locator('.money-budget-card').first().getByRole('switch', {name: 'Hard limit'});

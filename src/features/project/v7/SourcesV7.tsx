@@ -15,26 +15,40 @@ import {libraryBookHref,readerEnabled} from '../../reader/library/entry';
 const managerModule=createLazyModule(()=>import('../SourcesPanel'));
 const sourcesManager={read:()=>managerModule.read().then(module=>({default:module.V7SourcesManager}))};
 
-export default function SourcesV7({projectId,sources,focusSourceId}: {projectId:string;sources:Source[];focusSourceId?:string|null}) {
+export default function SourcesV7({projectId,pathSlug,sources,focusSourceId}: {projectId:string;pathSlug:string;sources:Source[];focusSourceId?:string|null}) {
   const stats=useSourceTranscriptionStats(projectId);
+  const v8=isFlagOn('v8Look');
   const [params,setParams]=useSearchParams();
   const [selected,setSelected]=useState<string|null>(null);
   const [manageSource,setManageSource]=useState<string|null>();
+  const [readerFromManager,setReaderFromManager]=useState(false);
   const [readerDirty,setReaderDirty]=useState(false);
   const [search,setSearch]=useState('');
-  const searchable=isFlagOn('v8Look')&&sources.length>10;
+  const searchable=v8&&sources.length>6;
   const term=searchable?search.trim().toLocaleLowerCase():'';
   const visible=sources.filter(item=>!term||[item.title,item.short,item.filename].some(value=>value?.toLocaleLowerCase().includes(term)));
   const source=sources.find(item=>item.id===(focusSourceId??selected));
   const followsUrl=!!source&&source.id===focusSourceId;
   const historyEntry=followsUrl&&typeof window!=='undefined'&&window.history.state?.idx>0;
-  function closeReader(){
-    setSelected(null);setReaderDirty(false);
+  function clearReader(){
+    setSelected(null);setReaderDirty(false);setReaderFromManager(false);
     if(followsUrl){
       const next=new URLSearchParams(params);
       next.delete('source');
       setParams(next,{replace:true});
     }
+  }
+  function closeReader(){
+    if(readerFromManager&&source)handoffLayer(()=>{setManageSource(source.id);clearReader();});
+    else clearReader();
+  }
+  function openManagedSource(item:Source){
+    handoffLayer(()=>{setManageSource(undefined);setReaderFromManager(true);setSelected(item.id);});
+  }
+  function manageCurrentSource(){
+    if(!source)return;
+    if(readerDirty){setManageSource(source.id);return;}
+    handoffLayer(()=>{setManageSource(source.id);clearReader();});
   }
   return <>
     {!sources.length?<EmptyMoment title="No sources yet" action={{label:'Add source',onClick:()=>setManageSource(null)}}/>:
@@ -60,15 +74,15 @@ export default function SourcesV7({projectId,sources,focusSourceId}: {projectId:
         })}</ul>:<EmptyMoment title="No matching sources" action={{label:'Clear search',onClick:()=>setSearch('')}}/>}
         <Button small onClick={()=>setManageSource(null)}>Manage sources</Button>
       </section>}
-    {source&&<Sheet key={source.id} open title={source.title} focusTitle historyEntry={historyEntry} dirty={readerDirty} onClose={closeReader}>
-        <p className="v7-meta">{source.short}{source.pageCount!=null?' · '+source.pageCount+' pages':''}</p>
-        <SourceTranscriptionView source={source} stat={stats.data?.find(row=>row.sourceId===source.id)} initiallyOpen v7 onDirtyChange={setReaderDirty}/>
-        <Button small onClick={()=>{
-          if(readerDirty){setManageSource(source.id);return;}
-          handoffLayer(()=>{setManageSource(source.id);closeReader();});
-        }}>Manage this source</Button>
+    {source&&<Sheet key={source.id} open title={v8?'Source reader':source.title} focusTitle historyEntry={historyEntry}
+        full={v8} className={v8?'v8-source-reader-sheet':undefined} dirty={readerDirty} onClose={closeReader}>
+        {!v8&&<p className="v7-meta">{source.short}{source.pageCount!=null?' · '+source.pageCount+' pages':''}</p>}
+        <SourceTranscriptionView source={source} stat={stats.data?.find(row=>row.sourceId===source.id)} initiallyOpen v7 onDirtyChange={setReaderDirty}
+          v8={v8?{path:pathSlug,onManage:manageCurrentSource}:undefined}/>
+        {!v8&&<Button small onClick={manageCurrentSource}>Manage this source</Button>}
     </Sheet>}
     {manageSource!==undefined&&<LazyOverlay title="Manage sources" onClose={()=>setManageSource(undefined)}
-      source={sourcesManager} bodyProps={{projectId,sources,focusSourceId:manageSource,onRemoved:()=>setManageSource(undefined)}}/>}
+      full={v8} className={v8?'v8-source-manager-sheet':undefined} source={sourcesManager}
+      bodyProps={{projectId,pathSlug,sources,focusSourceId:manageSource,onRemoved:()=>setManageSource(undefined),onOpenSource:openManagedSource}}/>}
   </>;
 }

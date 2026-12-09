@@ -117,7 +117,7 @@ export function BillsOverview({ actions, edit, openSeries, create, toggleDisable
         onFinished={() => change(row, 'skip')}>{main}</SupplyRowGesture> : main}
       {needsAttention && canChangeStatus && <button type="button" className="v8-control v8-action-button money-commitment-paid"
         onClick={() => change(row, 'mark_paid')} disabled={disabled}>{paidLabel}</button>}
-      {scheduled && !income && row.version > 0 && <Switch label="Pays automatically" checked={row.autopay}
+      {row.version > 0 && <Switch label="Pays automatically" checked={row.autopay}
         disabled={disabled || toggleDisabled} onChange={value => toggleAutopay(row, value)}/>}
     </div>;
   }
