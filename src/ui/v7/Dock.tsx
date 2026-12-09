@@ -117,15 +117,11 @@ const workspaceDockStyles = `
  }
  html[data-v7]:not([data-v8]) .v7-tabbar[data-os-navigation="B"] .v7-tab-icon:has(.v7-tab-pip) {
   display:flex;
+  align-items:center;
   gap:2px;
  }
  html[data-v7]:not([data-v8]) .v7-tabbar[data-os-navigation="B"] .v7-tab-pip {
   position:static;
-  inline-size:auto;
-  min-inline-size:18px;
-  block-size:auto;
-  min-block-size:18px;
-  padding:2px 4px;
  }
  @media (width < 700px) {
   html[data-v7]:not([data-v8]) .v7-dock:has(.v7-tabbar[data-os-navigation="B"]) {
@@ -181,6 +177,7 @@ type Hold = {pointerId:number;x:number;y:number;timer:number};
 export function WorkspaceDockTab({to,label,Icon,v8,active,named,hint,keyShortcut,due=0,attention=0,choices,onActivate}:WorkspaceDockTabProps){
  const {key:routeKey}=useLocation();
  const [open,setOpen]=useState(false);
+ const linkElement=useRef<HTMLAnchorElement>(null);
  const opener=useRef<HTMLButtonElement>(null);
  const pending=useRef<Hold|null>(null);
  const cancelHold=useCallback((pointerId?:number)=>{
@@ -201,7 +198,6 @@ export function WorkspaceDockTab({to,label,Icon,v8,active,named,hint,keyShortcut
  function startHold(event:PointerEvent<HTMLAnchorElement>){
   if(!event.isPrimary)return;
   const link=event.currentTarget;
-  link.removeAttribute('data-dock-held');
   if(event.button!==0||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
   cancelHold();
   pending.current={
@@ -217,25 +213,14 @@ export function WorkspaceDockTab({to,label,Icon,v8,active,named,hint,keyShortcut
   const hold=pending.current;
   if(hold&&Math.hypot(event.clientX-hold.x,event.clientY-hold.y)>holdSlop)cancelHold(event.pointerId);
  }
- function activate(event:MouseEvent<HTMLAnchorElement>){
-  const link=event.currentTarget,held=link.hasAttribute('data-dock-held');
-  link.removeAttribute('data-dock-held');
-  if(held&&event.detail>0){
-   event.preventDefault();
-   event.stopPropagation();
-   return;
-  }
-  onActivate?.(event);
- }
-
  const menuLabel=label+' shortcuts';
  const canOpen=Boolean(v8&&choices?.length);
  const description=label==='Study'&&due>0?due+' cards due':attention>0?
   `${attention} ${attention===1?'item needs':'items need'} you`:undefined;
- const link=<Link to={to} className={v8?'v7-tab v8-shell-tab':'v7-tab'} data-v7-state="tab"
+ const link=<Link ref={linkElement} to={to} className={v8?'v7-tab v8-shell-tab':'v7-tab'} data-v7-state="tab"
   data-dock-native={Boolean(onActivate)||undefined} aria-label={named?label:undefined} aria-description={description}
   aria-current={active?'page':undefined} aria-keyshortcuts={keyShortcut}
-  onClick={canOpen||onActivate?activate:undefined} draggable={canOpen?false:undefined}
+  onClick={onActivate} draggable={canOpen?false:undefined}
   onPointerDown={canOpen?startHold:undefined} onPointerMove={canOpen?move:undefined}
   onPointerUp={canOpen?event=>cancelHold(event.pointerId):undefined}
   onPointerCancel={canOpen?event=>cancelHold(event.pointerId):undefined}
@@ -264,7 +249,19 @@ export function WorkspaceDockTab({to,label,Icon,v8,active,named,hint,keyShortcut
   </Link>;
  if(!canOpen)return link;
 
- return <div data-dock-shortcut-group="">
+ return <div data-dock-shortcut-group="" onPointerDownCapture={event=>{
+  if(event.isPrimary)linkElement.current?.removeAttribute('data-dock-held');
+ }} onMouseDownCapture={event=>{
+  // A touch release can send mouse events to the newly opened menu.
+  if(linkElement.current?.hasAttribute('data-dock-held'))event.preventDefault();
+ }} onClickCapture={event=>{
+  const link=linkElement.current;
+  if(event.detail>0&&link?.hasAttribute('data-dock-held')){
+   link.removeAttribute('data-dock-held');
+   event.preventDefault();
+   event.stopPropagation();
+  }
+ }}>
   {link}
   <IconButton ref={opener} label={menuLabel} data-dock-shortcut-trigger="" aria-haspopup="menu"
    aria-expanded={open} onClick={()=>{cancelHold();setOpen(value=>!value);}}

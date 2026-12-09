@@ -195,11 +195,22 @@ describe('v8 Life mail actions', () => {
   });
 
   it('schedules defaults in the owner’s zone across daylight saving', () => {
-    expect(lifeSnoozeOptions(new Date('2026-11-01T01:00:00Z'), 'America/New_York')).toEqual([
+    expect(lifeSnoozeOptions(new Date('2026-11-01T01:00:00Z'), 'America/New_York').choices).toEqual([
       '2026-11-01T03:59:00.000Z',
       '2026-11-01T14:00:00.000Z',
       '2026-11-07T14:00:00.000Z',
     ]);
+  });
+
+  it('bounds a provider Snooze by retention and labels an early wake honestly', () => {
+    const now = new Date('2026-12-08T08:00:00Z');
+    const options = (expiry: string) => lifeSnoozeOptions(now, 'UTC', Date.parse(expiry));
+    expect(options('2026-12-14T12:00:00Z')).toEqual({
+      choices: ['2026-12-08T11:00:00.000Z', '2026-12-09T09:00:00.000Z', '2026-12-14T11:00:00.000Z'],
+      retentionLimited: true, beforeNextWeek: false,
+    });
+    expect(options('2026-12-12T12:00:00Z')).toMatchObject({retentionLimited: true, beforeNextWeek: true});
+    expect(options('2026-12-08T08:15:00Z').choices[2]).toBeNull();
   });
 
   it('opens the same menu by long press and keyboard and makes a real calendar block with Undo', async () => {
@@ -217,12 +228,22 @@ describe('v8 Life mail actions', () => {
     const date = sheet.querySelector<HTMLInputElement>('input[type="date"]')!.value;
     const range = {start: date + 'T00:00:00Z', end: '2026-12-10T00:00:00Z'};
     expect(dayKey(new Date(range.start), 'UTC')).toBe(date);
+    const api = getStudyApi();
+    await act(async () => {
+      expect((await api.listCalendarBlocks(range)).some(block => block.title === title)).toBe(false);
+    });
     await click(button(sheet, 'Add to calendar'));
-    expect(dialog('Add to calendar')).toBeUndefined();
+    await vi.waitFor(async () => {
+      await settle();
+      expect(dialog('Add to calendar')).toBeUndefined();
+    });
     expect(host.querySelector('.v8-snackbar')?.textContent).toContain('Added to calendar');
-    expect((await getStudyApi().listCalendarBlocks(range)).some(block => block.title === title)).toBe(true);
+    expect((await api.listCalendarBlocks(range)).some(block => block.title === title)).toBe(true);
     await click(button(host, 'Undo'));
-    expect((await getStudyApi().listCalendarBlocks(range)).some(block => block.title === title)).toBe(false);
+    await vi.waitFor(async () => {
+      await settle();
+      expect((await api.listCalendarBlocks(range)).some(block => block.title === title)).toBe(false);
+    });
     await act(async () => {
       target.focus();
       target.dispatchEvent(new KeyboardEvent('keydown', {key: 'F10', shiftKey: true, bubbles: true, cancelable: true}));
@@ -444,6 +465,39 @@ describe('v8 saved Life content', () => {
     expect(await storedReferences()).toEqual([[1, first], [3, second]]);
   });
 
+  it('persists reference reading and preparation status through confirmed opening, reorder and Undo', async () => {
+    await renderCollection();
+    const read = async (title: string) => (await listCollections(true, 0, true))[0].rows.find(item => item.title === title)!;
+    const original = await read(first);
+    const trigger = row(first)!.querySelector<HTMLButtonElement>('.life-workspace-link')!;
+    const navigate = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    expect(row(first)!.textContent).toContain('Unread');
+    await click(trigger);
+    await click(button(dialog('Open external link')!, 'Cancel'));
+    expect(navigate).not.toHaveBeenCalled();
+    expect((await read(first)).read_at).toBeUndefined();
+    await click(trigger);
+    await click(button(dialog('Open external link')!, 'Open link'));
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect((await read(first)).read_at).toEqual(expect.any(String));
+    expect(row(first)!.textContent).not.toContain('Unread');
+    expect(row(second)!.textContent).toContain('Unread');
+
+    const grip = host.querySelector<HTMLButtonElement>(`[aria-label="Reorder ${first}"]`)!;
+    await act(async () => grip.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true, cancelable: true})));
+    await settle();
+    expect((await read(first)).position).toBe(3);
+    const menuTrigger = row(first)!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    await click(menuTrigger);
+    await click(button(host.querySelector('[role="menu"]')!, 'Mark prepared'));
+    expect(row(first)!.textContent).toContain('Prepared');
+    const prepared = await read(first);
+    expect(prepared.prepared_at).toEqual(expect.any(String));
+    await click(button(host, 'Undo'));
+    expect(await read(first)).toMatchObject({position: 1, reference_id: original.reference_id,
+      prepared_at: prepared.prepared_at, read_at: prepared.read_at});
+  });
+
   it('swipes a reference away without activating its nested link and restores it with Undo', async () => {
     await renderCollection();
     const link = row(first)!.querySelector<HTMLButtonElement>('.life-workspace-link')!;
@@ -536,10 +590,21 @@ describe('v8 Life review regressions', () => {
     await act(async () => pointer(link, 'pointerup', 160));
     await click(link);
     expect(dialog('Open external link')).toBeUndefined();
-    expect([...host.querySelectorAll('[role="menuitem"]')].map(item => item.textContent)).toEqual(['Open in tab', 'Add to collection', 'Remove']);
+    expect([...host.querySelectorAll('[role="menuitem"]')].map(item => item.textContent))
+      .toEqual(['Open in tab', 'Add to collection', 'Ask Claude', 'Remove']);
     await click(button(host.querySelector('[role="menu"]')!, 'Open in tab'));
     expect(dialog('Open external link')!.textContent).toContain('arxiv.org');
     await click(button(dialog('Open external link')!, 'Cancel'));
+    await act(async () => {
+      link.focus(); link.dispatchEvent(new KeyboardEvent('keydown', {key: 'F10', shiftKey: true, bubbles: true, cancelable: true}));
+    });
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    await click(button(host.querySelector('[role="menu"]')!, 'Ask Claude'));
+    expect(open).toHaveBeenCalledTimes(1);
+    const [href, target, features] = open.mock.calls[0];
+    const chat = new URL(String(href));
+    expect([chat.origin, chat.pathname, target, features]).toEqual(['https://claude.ai', '/new', '_blank', 'noopener,noreferrer']);
+    expect(chat.searchParams.get('q')).toBe('Help me decide how to use a web result in my study. Ask me for the link first.');
     await act(async () => {
       link.focus(); link.dispatchEvent(new KeyboardEvent('keydown', {key: 'F10', shiftKey: true, bubbles: true, cancelable: true}));
     });

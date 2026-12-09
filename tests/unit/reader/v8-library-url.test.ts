@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { documentLink, downloadLinkedDocument } from '../../../src/features/reader/library/documentLink';
+import { uploadProblem } from '../../../src/features/reader/library/model';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -20,6 +21,19 @@ it('downloads a public document without forwarding credentials or the app referr
   expect(file.name).toBe('Reading notes.md');
   expect(file.type).toBe('text/markdown');
   expect(await file.text()).toBe('# Reading notes');
+});
+
+it.each([
+  ['attachment; filename="Course notes.pdf"', 'Course notes.pdf'],
+  ["attachment; filename=notes.pdf; filename*=UTF-8''Caf%C3%A9%20notes.pdf", 'Café notes.pdf'],
+])('keeps an exposed attachment filename for extensionless download links (%s)', async (disposition, name) => {
+  const fetch = vi.fn().mockResolvedValue(new Response('%PDF-1.7', { headers: {
+    'content-type': 'application/octet-stream', 'content-disposition': disposition,
+  }}));
+  vi.stubGlobal('fetch', fetch);
+  const file = await downloadLinkedDocument('https://example.invalid/download?id=42');
+  expect(file.name).toBe(name);
+  expect(uploadProblem(file)).toBeNull();
 });
 
 it('reports oversized documents, web pages and blocked hosts without returning importable bytes', async () => {

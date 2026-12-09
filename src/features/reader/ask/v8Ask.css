@@ -1,6 +1,6 @@
 .reader-v8-selection-toolbar {
   position: absolute;
-  z-index: 4;
+  z-index: calc(var(--v7-z-base) + 4);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -45,6 +45,28 @@
 .reader-v8-ask-sheet,
 .reader-v8-answer-sheet {
   display: contents;
+}
+
+/* Override the legacy modal centring for the Reader's Ask composer. */
+html[data-v8] .reader-v8 .reader-v8-ask-sheet > .v8-sheet[open]:modal {
+  inset: auto auto 0 0;
+  margin: 0;
+  inline-size: 100%;
+  max-block-size: 100dvh;
+}
+
+@media (min-width: 900px) {
+  html[data-v8] .reader-v8 .reader-v8-ask-sheet > .v8-sheet[open]:modal {
+    left: var(--reader-ask-left, 0px);
+    inline-size: var(--reader-ask-width, 100%);
+  }
+  .reader-v8-ask-sheet > .v8-sheet[data-v8-detent="peek"] {
+    block-size: min(42dvh, 240px);
+  }
+
+  .reader-v8-ask-sheet > .v8-sheet[data-v8-detent="half"] {
+    block-size: 54dvh;
+  }
 }
 
 .reader-v8-ask-compose {
@@ -148,7 +170,7 @@
   font: 700 .75rem/1.25 var(--v8-sans);
 }
 
-.reader-v8-answer-marker:focus-visible { z-index: 1; }
+.reader-v8-answer-marker:focus-visible { z-index: calc(var(--v7-z-base) + 1); }
 
 .reader-v8-margin-note {
   min-inline-size: 0;

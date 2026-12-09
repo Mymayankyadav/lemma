@@ -4,7 +4,7 @@ import {Link, useLocation, useNavigate} from 'react-router';
 import {openSearch} from '../../app/v7/PageHeaders';
 import {AppBar, Banner, ListRow} from '../../ui/v8';
 import {attentionText, useNavigationAttention} from './navigationAttention';
-import {browserAvailable, openBrowser} from '../../platform/browser';
+import {browserLastTabAvailable, openBrowser} from '../../platform/browser';
 import {isFlagOn} from '../../flags';
 import {recentSession} from '../../ui/v7/recentScope';
 import {toast} from '../../ui/Toast';
@@ -37,7 +37,7 @@ function MoreDestinations() {
   }, [location.key]);
   function openNativeBrowser(event: MouseEvent<HTMLAnchorElement>) {
     if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-      || !isFlagOn('browserLinks') || !browserAvailable()) return;
+      || !isFlagOn('browserLinks') || !browserLastTabAvailable()) return;
     event.preventDefault();
     const openedFrom = visit.current;
     if (opening.current || !openedFrom || scope !== recentSession()) return;

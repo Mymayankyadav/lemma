@@ -10,7 +10,7 @@ vi.mock('../../../src/features/browser-hub/navigationAttention', () => ({
   useNavigationAttention: () => ({life: 0, security: 0, failed: false}),
   attentionText: (count: number) => String(count),
 }));
-vi.mock('../../../src/platform/browser', () => ({browserAvailable: () => true, openBrowser: vi.fn()}));
+vi.mock('../../../src/platform/browser', () => ({browserLastTabAvailable: () => true, openBrowser: vi.fn()}));
 vi.mock('../../../src/ui/Toast', () => ({toast: vi.fn()}));
 
 let host: HTMLDivElement, root: Root;

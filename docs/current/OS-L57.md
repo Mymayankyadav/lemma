@@ -1,10 +1,12 @@
-# OS-L57 — Life and mail actions
+## OS-L57 — Life and mail actions
 
-Task: OS-L57 · Agent: chat-739281#q8mz
+Task: OS-L57 · Agent: codex-C-OS-L57-9
 
-PR: #2064. Stacked on OS-L50, PR #2058, branch `task/OS-L50-v8-foundation`.
-Integrated through foundation commit `096ea49743ad85cfe26245de7061f8ff813bcd7f`
-using normal merges. Its follow-up changes did not overlap the task's source files.
+PR #2064 was implemented by `chat-739281#q8mz` on the OS-L50 stack. The
+builders merged `main` after OS-L50 #2058 landed at `6af24b095c8f` and
+resolved the single foundation conflict by taking the merged OS-L50 note.
+The branch includes concurrent fixes from `codex-C-OS-L57-3` and
+`codex-C-OS-L57-5` through normal merges.
 All new screen behavior is behind OS-L50's default-off `v8Look` flag. The
 existing flag-off Life, Mail, Memory, Web, Progress and weekly paths remain.
 
@@ -30,13 +32,21 @@ YouTube/arXiv result when a provider refresh omits it; legacy visibility stays
 unchanged. Re-observation reuses its identity, and disconnect, source deletion,
 explicit item deletion and TTL purge still clean it up. An early browser clock
 retries the due read until the server acknowledges the wake boundary.
+The first feed read shares the initial wake check. Refreshes read the server's
+wake state before fetching rows, including when the deadline falls between
+those requests. A background refresh that observes the deadline before the
+timer also refreshes the rows from the new server state. The Life tabs keep
+the scheduler active on Money and Memory. The wake query uses the app's bounded
+retries for transient failures. On tab focus, a stale feed waits for the shared
+wake check before fetching rows, including when its observer refetches first.
 
 Task and Calendar actions open an OS-L50 Sheet prefilled with title, date, time,
 place and a validated HTTP(S) link. Date-only deadlines retain their civil date;
 confirmed seminar instants convert to the owner's zone; unknown times remain
 blank. Calendar adds duration choices and an overlap note. Save creates the
 actual task or calendar block, and Undo removes that exact created record with
-its version guard. Calendar place/link metadata is stored atomically with the
+its creation-version guard. A Task read after creation may already include a
+later edit, which Undo preserves. Calendar place/link metadata is stored atomically with the
 block in the Life relation. Saved calendar details on Life read the current
 Calendar block and its edited place/link, even after the source expires. The
 reader follows Calendar edits, deletion and Undo, and links directly to the
@@ -92,6 +102,10 @@ The triage table itself enforces first-party writes, including inverses from
 the shared journal: Study's service-role Undo and authenticated OAuth Undo
 cannot change a Life decision. Only proved parent cleanup and the trusted
 account-purge transaction bypass that boundary; cleanup creates no new history.
+The existing export catalog makes the two new journal resources available to
+first-party owner exports. Study and OAuth exports exclude Life triage and
+Calendar metadata and retain ordinary Calendar records. Direct journal reads
+and cached export pages apply the same first-party boundary to the new rows.
 
 Operation receipts make acknowledgement-loss retries idempotent. Undo checks
 the state/version it created and refuses to overwrite later changes. Account
@@ -124,16 +138,18 @@ retains its unfiltered destinations and offline search identifies its loaded sub
 | Requirement | Evidence |
 | --- | --- |
 | Done/Snooze/Undo and equivalent row actions | `tests/unit/life-actions.test.ts`, `tests/unit/life-v8-ui.test.tsx`, SQL triage/Undo cases in `supabase/tests/life_snooze.sql`, and swipe/menu/long-press cases in `tests/e2e/life-v8-actions.spec.ts` |
-| Snooze hidden until its time, then returned | `life-snooze-clock.test.tsx` verifies browser/server clock skew; `life-actions.test.ts` verifies exact boundaries and Undo; SQL uses actual sync claim/finish for rotation, due return, recurrence and cleanup; phone case advances a picked Snooze without reload |
-| Prefilled task/calendar save with Undo | Deadline, normal Gmail delivery and seminar parser tests; actual Task/Calendar creation; `life-calendar-details.test.ts` checks edited metadata, remount, rescheduling, deletion and Undo; mounted reader regression; phone Sheet/save cases |
+| Snooze hidden until its time, then returned | `life-snooze-clock.test.tsx` covers clock skew, transient read failures, initial and scheduled wakes, background reads and tab focus; `life-actions.test.ts` verifies exact boundaries and Undo; SQL exercises rotation, due return, recurrence and cleanup; the phone case advances a picked Snooze without reload |
+| Prefilled task/calendar save with Undo | Deadline, normal Gmail delivery and seminar parser tests; actual Task/Calendar creation; `life-actions.test.ts` exercises the live adapter's creation guard with a later edit; `life-calendar-details.test.ts` checks edited metadata, remount, rescheduling, deletion and Undo; mounted reader regression; phone Sheet/save cases |
 | Lost acknowledgement recovery | `life-write-recovery.test.tsx` commits and drops the response, hides the row, remounts Life, retries the same operation ID and undoes exactly once; covers Mail, saved Memory, owner switching, malformed responses and past Snooze replay; browser recovery case |
 | Mail search and delivery classification | `life-actions.test.ts` uses the real Gmail indexer, literal wildcard search and pagination ordering; mounted Mail search case and SQL delivery/bounce/search projections |
+| Follow a delivery on v8 Today | `life-today-delivery.spec.ts` exercises the live Mail switch, the Today workspace request and the next refresh after delivery. `life-today-preference.test.tsx` covers cache isolation and cancellation. SQL covers eligible selection, owner access, and separate Gmail confirmations for the same and different tracking references. |
 | Goal charts and next-week planning | `life-study-goal.test.tsx` tests differing report/goal windows, pagination, travel time zones, DST pace and tied/zero/missing extrema; mounted weekly 0% and Tuesday-next-week route regression |
 | Unified landing and inline actions | `/life/activity` redirect and Reconnect/Review controls in `Page.tsx`/`LifeSources.tsx`; activity browser case and both route captures |
 | Workspace links and real host disclosure | `tests/unit/v7/workspace-browser-links.test.tsx` mounts the actual shell handler, tests confirmed/cancelled links and fallback behavior; web collection browser case checks the real anchor and canonical host |
 | Immediate Memory actions with Undo | `tests/unit/life-memory-undo.test.tsx` tests Keep/Dismiss, edited content/category, owner-only RPC calls and exact restoration; SQL tests duplicate requests and later-edit conflicts |
 | Saved-memory and collection reference actions | `tests/unit/life-saved-changes.test.ts`, mounted saved-memory/collection cases in `tests/unit/life-v8-ui.test.tsx`, SQL exact restoration and stale-Undo cases, and phone edit/delete/reorder/remove browser cases |
-| Loading, empty, offline, counts, status and dock | UI tests retain cached mail offline and give empty mail one action; browser tests cover Skeleton-to-data, empty and offline; capture matrix checks no horizontal overflow, dock clearance, page errors and production copy |
+| Loading, empty, offline, counts, status and dock | UI tests retain cached mail offline and give empty mail one action; browser tests cover Skeleton-to-data, empty and offline; capture matrix checks horizontal overflow, dock clearance for the last action (including the Progress daily table), page errors and production copy |
+| First-party data boundary | Full-migration `life_snooze.sql` covers owner-only direct reads and writes, Study `mcp_commit` Undo denial, Study `mcp_read` export exclusion, first-party and OAuth keyset/snapshot behavior, journal read scope, cached snapshot paging, and ordinary Calendar exports |
 | Flag-off behavior | Existing Life unit suites, explicit legacy Mail UI/browser cases, existing workspace-link tests and unchanged legacy render branches |
 
 ## Browser capture matrix
@@ -141,23 +157,25 @@ retains its unfiltered destinations and offline search identifies its loaded sub
 `tests/e2e/life-v8-captures.spec.ts` covers the named Life, Mail/detail,
 Memory/state, Money, Progress, Web/collection and weekly reference families,
 plus changed action Sheets, link confirmation, the activity detail, the
-navigation-B collection route, and empty/disabled states. Every scene runs at
-390×844 and 1180×820, in day and night, with `v8Look` enabled. Captures attach
+navigation-B collection route, the followed delivery on Today, and empty and
+disabled states. Every scene runs at 390×844 and 1180×820, in day and night,
+with `v8Look` enabled. Captures attach
 their image and exact `assets-v9` reference URL for the independent reviewer.
 Approved v7 goldens are not modified.
 
-Playwright discovers 148 new checks: 16 behavior/state cases and 132 captures
-(33 scenes × 2 viewport sizes × 2 themes). Added captures include Mail search,
-the web-result menu and collection picker, saved Calendar details, unconfirmed
-and recovered writes, and seeded current study goals on Progress/Weekly.
+The matrix has 136 captures across 34 scenes, two viewports and two themes.
+The scenes include Mail search, the web-result menu and collection picker,
+saved Calendar details, unconfirmed and recovered writes, and saved study goals
+on Progress and Weekly. The Today follow uses the existing Life highlights
+card and attaches the `today-after` reference.
 
-Chromium execution is unavailable here: the Playwright browser download
-returned HTTP 403, the system Chromium launcher has no backing binary, and
-Playwright's launch probe reports its headless-shell executable missing.
-Browser interaction tests, responsive captures and the existing flag-off
-capture suites therefore require CI. No local image comparison is claimed.
+The continuation ran the browser checks and capture matrix with the system
+Chromium and the workspace Playwright launcher configuration. The capture
+check includes the native daily-table disclosure when measuring the final
+control on Life Progress. Reviewers can use the reference links attached to
+the captures for the design comparison.
 
-## Verification record
+## Pre-merge verification record
 
 - Dependency installation passed without adding a package or changing the lockfile.
 - `TZ=UTC npm run typecheck` passed on the final task implementation.
@@ -196,8 +214,8 @@ capture suites therefore require CI. No local image comparison is claimed.
   Today and Life sync cases. The unchanged `life_09_collections.sql` assertions
   passed in a fully migrated PGlite fallback. The legacy `life-data.mjs` wrapper
   cannot run because Docker is not installed (`spawnSync docker ENOENT`).
-- Browser execution is unavailable as described above; discovery works. No
-  generated image or visual comparison is claimed.
+- The original builder verified browser discovery. The merged-branch browser
+  results are recorded below.
 - `node scripts/v7/check-kit.mjs` passes after foundation integration. The earlier
   inherited raw-colour failure was resolved by OS-L50's generated-token changes.
 
@@ -221,17 +239,229 @@ were fixed by the builder with regressions: authoritative Gmail uncertainty;
 delayed-success Undo; terminal recovery release; unknown category access;
 review-queue totals and independent windows; and collection search before paging.
 The full-window Undo tests include Keep, Dismiss, edited Keep and early Undo.
-No reported finding remains open. Stopped at three rounds; these corrections
-were tested and were not sent through a fourth self-review.
-The later foundation token, consent and Quiet Grounds follow-ups were integrated
-without task-source conflicts and verified as recorded above; they remain part
-of the required OS-L50 stack.
+The original builder finished the three implementation rounds and tested the
+last corrections. The `codex-C-OS-L57-1` post-merge reviewer read the complete scoped diff
+and checked its OS-L50 integration. The reviewer found a browser assertion that
+could run ahead of the confirmation RPC. The test now waits for the confirmed
+Undo control before comparing the intercepted request and retry payloads. The
+Calendar/Undo unit case also waits for the real Calendar adapter and verifies
+the block is absent before saving.
+
+The first `codex-C-OS-L57-3` continuation review found three blockers. The
+regressions cover a wake boundary crossed between server reads, Task creation
+Undo after another device's edit, and Life-only resources exposed by Study and
+OAuth exports. All three reproduced before the fixes.
+The second review found that a background refresh could release a snooze on
+the server before the browser timer without refreshing the cached row. A new
+regression holds the wake response until after the feed read and confirms the
+row returns while the browser timer is still pending.
+
+A continuation review verified the bounded wake retry, the journal and
+cached export guards, and compatibility for the three replaced export helpers.
+The regressions reproduced the missing retry and the journal access gap before
+the fixes. The follow-up reviewer found no blocking findings.
+The third `codex-C-OS-L57-3` whole-diff review found no blockers on `2ee979d2`.
+The integrated follow-up adds the transient read retry, cached export
+authorization and focus-refresh regression.
+
+The `codex-C-OS-L57-5` continuation ran three independent rounds. The first
+found a due row could stay hidden when the server crossed the deadline between
+two reads. A delayed-response regression covers the fix. The second found the
+new export filter replaced a base view. A new catalog view and compatible
+export helper replacements preserve the existing projections and redaction.
+The third reproduced the Snooze race on tab focus and verified the fix using
+the installed query runtime. The legacy brief test checks that flag-off reads
+skip the Snooze query. The Calendar UI test waits for the observed save and
+Undo to finish. All reported findings were resolved.
+
+## Post-merge verification
+
+The previous builder recorded these results before the final continuation fixes.
+
+- The scoped integration run passed 809 tests across 27 files. The Calendar
+  and study-goal rerun passed all 33 tests on `8c62dc63`. Progress and Weekly
+  use compact High and Low labels so the status fits inside each chart column
+  at 390 px.
+- The Life Snooze and Life Today tests passed against the migration history in
+  PGlite. The Life data, access, OAuth consent and embedding suites passed on
+  disposable PostgreSQL containers. The Life MCP gateway passed all 98 Node
+  tests, followed by the PostgreSQL fixtures and concurrent Lookup checks.
+- The four Life Playwright specs passed 162 distinct checks after the Progress
+  dock-check fix and targeted rerun. This covers 16 interaction and state cases,
+  14 existing Life and Today cases, and 132 captures. The final build reran all
+  eight Progress and Weekly captures and the lost-confirmation recovery case.
+  The OS-L50 foundation suite passed 21 dock, accessibility and flag-off checks.
+- Typecheck, lint, contract generation, kit and token checks, the Playwright
+  build with PWA validation, and the 55-asset lint passed. The scope and
+  additive-migration checks passed against the merged `main`.
+- The full unit run on `f6efdaa4` passed 6,629 tests in 787 files, with the
+  existing conditional compiler test skipped. After integrating the concurrent
+  fixes and the final review changes, the same 27 focused files passed all
+  813 tests, including the wake retry and legacy brief. Full-migration Snooze
+  and Today SQL suites passed with the new journal and cached export assertions.
+
+### C-OS-L57-3 verification
+
+- The full unit run during branch reconciliation passed 6,630 tests and
+  skipped the conditional compiler test. The legacy brief mock and chart test
+  failed during that run. Both passed after the corresponding test and source
+  changes were integrated. The 27 affected files passed 814 tests on
+  `369c7147`. Five files covering the latest changes passed 78 tests on
+  `d7443ef1`, including all six Snooze clock cases and both earlier failures.
+- Chromium passed 162 Life checks, including 132 responsive captures. The
+  production build rerun passed all 16 Life interactions and eight refreshed
+  Progress and Weekly captures. The existing flag-off golden suite passed all
+  16 captures. The latest production build passed timed Snooze, loading and
+  offline cases. All five flag-off iPad Today audit cases passed on the serial
+  and isolated reruns.
+- The Life Snooze and Today SQL suites and the existing receipt export suite
+  passed against the full migration history with PGlite. The Life data suite
+  passed against disposable PostgreSQL 17.
+- Typecheck, lint, generated contracts, kit and token checks, the browser
+  build, PWA verification, brand asset lint and `git diff --check` passed.
+
+### C-OS-L57-5 verification
+
+- The affected Life, shared v8, workspace link and capability registry unit
+  suites passed all 815 tests across 27 files, including six Snooze clock cases.
+- All 16 Life actions and states passed in system Chromium, covering touch
+  swipe, keyboard, saved-record Undo, recovery, loading, empty and offline.
+  The 132-case capture matrix and 16 flag-off golden captures passed under
+  the integration verification above. Four legacy browser cases passed on
+  the serial rerun after their loading assertions timed out in parallel.
+- The Life Snooze and Today migration tests and the receipt export checks
+  passed in PGlite. The legacy Life data tests passed in PostgreSQL 17.
+- Typecheck, lint, contracts, token generation, kit, the browser build, PWA
+  verification, and scope passed. GitHub reported the branch mergeable.
+
+## C-OS-L57-7 rework
+
+- **Snooze.** A short-retention provider result can use the Next week preset.
+  When the default wake would outlive the row, the sheet offers a wake one hour
+  before expiry and shows the actual date and time. The SQL retention limit
+  stays in force. A Chromium regression opens a Dec 7 arXiv result on Dec 8,
+  checks the server request's Dec 14 wake, and undoes it. The SQL fixture also
+  exercises ingestion and the expiry boundary.
+- **Mail.** The Unread filter runs before pagination for Gmail and IMSc. Opening
+  an indexed message records that it was read in Life and removes it from the
+  filtered list without closing the detail. The index explains that each mail
+  provider manages its own read status. Tests cover direct entry, reload and
+  first-party access.
+- **Delivery.** Owners can turn on Add to Today until delivered from the indexed
+  detail. An active follow ends when the indexed delivery records confirmation,
+  the owner turns it off or marks the item Done, or the source expires. Separate
+  mail messages need an existing shared resource identity to confirm the same
+  delivery. The owner-only Today snapshot carries the active follow separately
+  from the ordinary highlight rows.
+- **Web.** The result menu opens Ask Claude with a prompt that asks the owner
+  for the link. A collection reference can be marked Prepared, Read or Unread.
+  A confirmed link open marks the reference Read. Progress stays with its
+  identity through reorder and Undo. Browser navigation B and the Life Web
+  collection use the same reference progress. The existing MCP collection
+  response retains its original fields.
+- **CI.** Memory Keep Undo refreshes the Saved memories query before restoring
+  the suggestion. The browser case checks each list separately and verifies
+  persistence and restoration. Two Life stacking values use the existing z-index
+  tokens, and the shared design lint passes with the original budgets.
+
+The C-7 Chromium run passed 212 Life and foundation checks, including all 132
+capture cases. The four rework-specific unit files passed 48 tests. The full
+migration Snooze and Today suites passed on PGlite, and the Life data suite
+passed on PostgreSQL 17. All 16 flag-off v7 captures matched `6af24b095c8f`
+pixel for pixel. The static style rules and additive migration check passed.
+The final four-case Chromium run passed the revised demo follow flow, the live
+flag-off case with a stored follow, the expiring arXiv Snooze and memory Undo.
+The full unit run on the rework passed 6,646 tests in 789 files, with the
+existing conditional JVM test skipped. After the Browser progress fix, all 826
+affected unit tests passed in 29 files. A 15-case Chromium rerun passed,
+including the new cross-route reference test and eight collection captures.
+The final seven-case Chromium run verified the cross-route flow in both shells,
+four Browser captures and live flag-off Today. The memory gate regression also
+passed three consecutive runs.
+
+Independent self-review found that the followed delivery leaked into flag-off
+Today and that the completion check missed common confirmations. The SQL now
+returns the follow separately, and regressions cover retained ordinary rows,
+the flag-aware row selector, shared delivery identity, common confirmations,
+and owner-only access. Round 2 also found that confirming a link through the
+Browser route left its Web collection reference unread. A shared progress
+handler and the cross-route Chromium case cover that fix.
+Round 3 reproduced a Browser render crash in the v6 shell, which does not
+provide the Snackbar context. The v8 Browser collection now provides the
+context locally, and the cross-route test runs in both shells.
+
+## C-OS-L57-8 live Today verification
+
+The existing Life-owned Today preference hook projects the followed delivery
+into the active owner and generation workspace query. Today uses the same
+snapshot request, renderer and layout. The row accessor checks the current
+account and `v8Look` even when a canceled refetch restores a cached snapshot.
+The standard Home query and the workspace freshness timestamp and serialized
+response keep their original values.
+
+The live Chromium regression first reproduced the missing highlight on
+`13686cb1`. It now enables Add to Today from the indexed Mail detail, checks
+the pin RPC, confirms the followed delivery and sleep row on Today, then
+observes the ordinary delivery return on the 30-second workspace refresh.
+Demo and live flag-off browser cases also passed. New unit tests verify the
+owner-scoped cache, timestamp, serialization and cancellation behavior.
+
+All 965 affected unit tests in 65 files passed, covering Life, Today, Settings,
+the UI kit and workspace links. Chromium passed all 220 integration checks on
+`855af0f5`, including 136 responsive captures and the live Today request budgets.
+The Snooze, Today and receipt SQL suites passed on pinned PGlite, and the Life
+data suite passed on PostgreSQL 17. All 16 flag-off golden captures matched
+`main` at `6af24b095c8f` pixel for pixel.
+Typecheck, lint, generated contracts, kit, the static style gate, the app build,
+PWA verification and asset lint passed. A fresh independent whole-diff review
+found no blocking finding.
+
+## C-OS-L57-9 separate Gmail delivery confirmations
+
+A later Gmail confirmation can end a Today follow when the dispatch and
+confirmation share one complete tracking reference in the existing redacted
+mail index. The match uses the same owner and Gmail source, distinct original
+message keys, and the existing delivery-completion check. The lookup uses the
+existing Today workspace request.
+
+`supabase/tests/life_snooze.sql` reproduced the failure on `2a02b6a`. The
+regression sends an unrelated confirmation and checks that the dispatch
+remains followed, then sends the matching confirmation with a different Gmail
+message key and checks that the follow ends. Older, in-transit, foreign-owner
+and other-mailbox controls preserve the original follow. The parser tests cover
+case, a complete reference in a capped field, and partial, masked and ambiguous
+tokens. The existing Gmail indexer retains the synthetic references used by
+the main regression.
+
+The full Life Snooze and Today migration suites passed on PGlite 0.5.13. The
+same Snooze migration and fixture replay passed on disposable PostgreSQL 17.12.
+All 965 affected unit tests passed. Chromium passed 11 Today and delivery
+checks, plus eight Mail and Today delivery captures across 390×844 and
+1180×820 in both themes. Typecheck, lint, generated contracts, kit and static
+style checks passed.
+
+## Known gaps (Harden)
+
+- A masked or grouped tracking reference can leave a follow active after a
+  separate Gmail confirmation. Follow a dispatch with `Tracking number:
+  123456789012`, then sync a later message confirming that delivery with the
+  same number. The index replaces both numbers with its account-number marker.
+  With `482-163` in both messages, the index retains the grouped digits and the
+  matcher leaves the follow active. Done, Off and expiry still end the follow.
+- Whitespace-grouped alphanumeric codes can share a parsed prefix. Follow a
+  Gmail dispatch with `Tracking number: NBOOK-482 163.` and then sync a later
+  confirmation for a different parcel with `Tracking number: NBOOK-482 164.`
+  in the same mailbox. Both parse as `nbook-482`, so Today hides the followed
+  dispatch while its selection stays stored.
+- A confirmation with the subject `Notebook parcel delivered via courier` and
+  only the matching tracking reference in its snippet leaves the follow active.
+  The existing completion heuristic recognizes the simpler `Notebook parcel
+  delivered.` fixture.
 
 ## Completion
 
-Nothing left to implement. All three self-review rounds and their corrections
-are complete. Ready is withheld while the required foundation is
-unmerged. After #2058 merges, fetch and merge `origin/main` (no rebase or
-force-push), rerun tests, push and post Ready for that resulting head.
+Nothing left for OS-L57's blocking rework.
 
-Waiting for base: #2058
+Life opens links through the workspace handler. OS-L48 #2056 owns the
+`miniBrowser` flag and the mini-browser surface. The handler uses its existing
+fallback on this base.

@@ -44,6 +44,38 @@ it('counts and selects distinct repeated native PDF occurrences before the page 
   expect(second.ranges[0].startOffset).toBe(text.lastIndexOf('Every open cover'));
 });
 
+it('counts each native Find match in reading order when a page mixes intact and split words', async () => {
+  const items = [
+    {str: 'Every com'}, {str: 'pact set can be covered.', hasEOL: true},
+    {str: 'Every compact set has an open cover.', hasEOL: true},
+    {str: 'Every com'}, {str: 'pact set has a finite subcover.'},
+  ];
+  const query = 'compact set';
+  const {task} = fixture([[], items]);
+  const hits = await searchPdfDocument(book, query, task, new AbortController().signal, noop, true);
+  expect(hits.map(hit => [hit.page, hit.occurrence, hit.quote])).toEqual([
+    [2, 0, query], [2, 1, query], [2, 2, query],
+  ]);
+
+  const host = document.createElement('div');
+  host.innerHTML = '<div class="reader-pdf-page"><div class="textLayer" aria-label="Selectable text for PDF page 2"></div></div>';
+  const layer = host.querySelector('.textLayer')!;
+  for (const item of items) {
+    const span = document.createElement('span');
+    span.textContent = item.str;
+    layer.append(span);
+    if (item.hasEOL) layer.append(document.createElement('br'));
+  }
+  const runs = layer.querySelectorAll('span');
+  for (const [i, [first, last]] of [[0, 1], [2, 2], [3, 4]].entries()) {
+    const match = findReaderSearchMatch(host, {hit: hits[i], query}, undefined, true);
+    expect(match?.ranges).toHaveLength(3);
+    expect(match?.ranges[0].startContainer).toBe(runs[first].firstChild);
+    expect(match?.ranges[0].endContainer).toBe(runs[last].firstChild);
+    expect(match?.ranges[0].toString()).toBe(query);
+  }
+});
+
 it('retains the Topology prose match when only its heading overlaps the native PDF matches', async () => {
   const {task} = fixture([
     [{str: 'Topology notes.'}],

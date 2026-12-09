@@ -66,8 +66,8 @@ function query(table: keyof typeof example) {
   return builder;
 }
 
-function DockCountProbe() {
-  return <output data-count>{useNavigationAttention().total}</output>;
+function DockCountProbe({read = true}: {read?: boolean}) {
+  return <output data-count>{useNavigationAttention(read).total}</output>;
 }
 
 const flushQueries = () => act(async () => new Promise<void>(resolve => setTimeout(resolve, 0)));
@@ -105,10 +105,31 @@ afterEach(async () => {
   cache.clear();
   host.remove();
   publishAuth(null);
+  sessionStorage.removeItem('lemma.demo');
   history.replaceState(null, '', '/');
 });
 
 describe('More attention', () => {
+  it('uses cached counts while the dock defers its own reads', async () => {
+    const renderDock = async (read: boolean) => {
+      await act(async () => root.render(<QueryClientProvider client={cache}><DockCountProbe read={read}/></QueryClientProvider>));
+      await flushQueries();
+    };
+    await renderDock(false);
+    expect(dockCount()).toBe('0');
+    expect(db.from).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
+
+    await renderDock(true);
+    await vi.waitFor(() => expect(dockCount()).toBe('5'));
+    const calls = db.from.mock.calls.length;
+
+    await renderDock(false);
+    expect(dockCount()).toBe('5');
+    expect(db.from).toHaveBeenCalledTimes(calls);
+    expect(db.rpc).toHaveBeenCalledOnce();
+  });
+
   it('keeps the More return destination available to a device using Option A', async () => {
     localStorage.setItem('lemma.os-navigation', 'A');
     await render();
@@ -166,6 +187,15 @@ describe('More attention', () => {
     expect(dockCount()).toBe('0');
     expect(row('Life').hasAttribute('aria-description')).toBe(false);
     expect(row('Security').hasAttribute('aria-description')).toBe(false);
+  });
+
+  it.each([['1', 3], ['first-use', 2]])('matches Life’s attention count for demo profile %s', async (profile, count) => {
+    history.replaceState(null, '', `/?demo=${profile}&flags=osNav,v8Look,life`);
+    await render();
+    await vi.waitFor(() => expect(dockCount()).toBe(String(count)));
+    expect(row('Life').getAttribute('aria-description')).toBe(`${count} items need you`);
+    expect(row('Life').querySelector('.workspace-more-count')?.textContent).toBe(String(count));
+    expect(row('Security').querySelector('.workspace-more-count')).toBeNull();
   });
 
   it('does not read Life or Security data when Life is turned off', async () => {

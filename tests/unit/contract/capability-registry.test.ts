@@ -193,7 +193,7 @@ describe('N40 complete capability registry',()=>{
   it('documents every Life action field without weakening missing-column or stale-column checks',()=>{
     const schema=columnsFromMigrations(migrationSources());
     const inventories=inventoryDocs();
-    const tables=[...lifeCapabilities.map(row=>row.table),'life_collections'];
+    const tables=[...lifeCapabilities.map(row=>row.table),...Object.keys(lifeCapabilityExtensions)];
     const actual=new Map(tables.map(table=>[table,schema.get(table)!]));
     const classified=new Map(tables.map(table=>[table,inventories.get(table)!]));
     expect(()=>enforceCoverage(actual,classified)).not.toThrow();

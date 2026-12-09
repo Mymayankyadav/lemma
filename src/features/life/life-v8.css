@@ -5,7 +5,7 @@
 
 .life-v8-bar {
   position: sticky;
-  z-index: 8;
+  z-index: var(--v7-z-sticky);
   inset-block-start: 0;
   padding-block-start: calc(3px + var(--v7-safe-top, 0px));
 }
@@ -142,6 +142,12 @@
   gap: 4px;
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+.life-v8-mail-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .life-v8-inline-copy {

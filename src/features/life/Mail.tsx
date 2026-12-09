@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {useInfiniteQuery, useQuery} from '@tanstack/react-query';
+import {useInfiniteQuery, useQuery, useQueryClient} from '@tanstack/react-query';
 import {CalendarClock, CalendarPlus, Info, ListPlus, Mail as MailIcon, X} from 'lucide-react';
 import {Link, useLocation, useNavigate, useSearchParams} from 'react-router';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
@@ -10,13 +10,13 @@ import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {ownerZone} from '../../lib/format';
 import {Button, Segmented} from '../../ui/v7/components';
-import {Banner, Segmented as V8Segmented, Sheet, Skeleton, UniversalBarSlot, type MenuAction} from '../../ui/v8';
+import {Banner, Segmented as V8Segmented, Sheet, Skeleton, UniversalBarSlot, useSnackbar, type MenuAction} from '../../ui/v8';
 import {AddLifeCalendarItem} from './CalendarItem';
 import {LifeGate, LifePanel} from './Layout';
 import {LifeActionSheets} from './LifeActionSheets';
 import {useLifeActions, type LifeActions} from './LifeActions';
 import {LifeItemDetail, LifeItemRow} from './LifeItem';
-import {useLifeMailFeed, useLifeMailMessage, useLifeSnoozeWake, visibleLifeRows} from './LifeQueries';
+import {markLifeMailOpened, useLifeMailFeed, useLifeMailMessage, visibleLifeRows} from './LifeQueries';
 import {LifeReconnect, LifeSourceStatus} from './LifeSources';
 import {LifeEmpty, LifeStatus, useLifeOffline} from './LifeStates';
 
@@ -50,7 +50,7 @@ function IndexedMail() {
   </LifePanel>;
 }
 
-const v8Filters = ['All', 'Deadlines', 'Deliveries', 'Seminars'] as const;
+const v8Filters = ['All', 'Deadlines', 'Deliveries', 'Seminars', 'Unread'] as const;
 type V8MailFilter = typeof v8Filters[number];
 const filterOptions = v8Filters.map(value => ({value, label: value}));
 
@@ -100,11 +100,13 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
       <LifeReconnect source={gmail} demo={demo} offline={offline}/>
     </div>}
     <V8Segmented label="Mail filter" options={filterOptions} value={filter} onChange={setFilter}/>
+    {filter === 'Unread' && <p className="life-v8-muted">Messages you haven’t opened in Life.</p>}
     <section className="life-v8-feed-group" aria-labelledby="life-mail-messages">
       <h3 id="life-mail-messages">Messages</h3>
       {messages.isPending && !offline && <Skeleton label="Loading mail" rows={3}/>}
       {!offline && messages.isSuccess && !rows.length &&
-        <LifeEmpty title={search.trim() ? 'No matching mail' : filter === 'All' ? 'No indexed mail' : `No ${filter.toLowerCase()}`}
+        <LifeEmpty title={search.trim() ? 'No matching mail' : filter === 'All' ? 'No indexed mail' :
+          filter === 'Unread' ? 'No unread mail' : `No ${filter.toLowerCase()}`}
           detail={!search.trim() && filter === 'All' ? 'Messages will appear here when connected sources have synced.' : undefined}
           action={search.trim() ? {label: 'Clear search', onClick: () => setSearch('')} : filter === 'All' ? {label: 'Manage integrations', to: '/settings?section=integrations'} :
             {label: 'Show all mail', onClick: () => setFilter('All')}}/>}
@@ -139,8 +141,19 @@ function MailListV8({demo, zone, offline, actions, information, onOpen, filter, 
 
 function MailDetailV8({id, demo, zone, offline, actions, information, onBack}: ViewProps & {id: string; onBack: () => void}) {
   const message = useLifeMailMessage(demo, id);
+  const client = useQueryClient();
+  const {show} = useSnackbar();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {heading.current?.focus({preventScroll: true});}, [message.data?.id]);
+  const unread = message.data?.id === id && message.data.unread;
+  useEffect(() => {
+    if (offline || !unread) return;
+    let viewing = true;
+    void markLifeMailOpened(client, demo, id).catch(() => {
+      if (viewing) show({message: 'Could not mark this message as read.'});
+    });
+    return () => {viewing = false;};
+  }, [client, demo, id, offline, show, unread]);
   const item = message.data ? {kind: 'mail' as const, row: message.data} : null;
   return <LifePanel page="mail" label="Indexed message" onBack={onBack} menu={item ? [
       {label: 'Add as task', icon: <ListPlus/>, disabled: offline, onClick: () => actions.choose(item, 'task')},
@@ -192,7 +205,6 @@ function MailV8() {
     next.set('message', id);
     setParams(next, {state: {lifeMailList: true}});
   }
-  useLifeSnoozeWake(demo);
   const information = {label: 'Mail index information', icon: <Info/>, onClick: () => setShowInformation(true)};
   return <>
     {selected ? <MailDetailV8 id={selected} demo={demo} zone={zone} offline={offline} actions={actions}
@@ -201,6 +213,7 @@ function MailV8() {
         information={information} onOpen={openMessage} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch}/>}
     <Sheet open={showInformation} title="Mail index" onClose={() => setShowInformation(false)} cancelLabel="Close" initialDetent="peek">
       <p>Lemma indexes the sender, subject and a short snippet. Full messages stay with their provider.</p>
+      <p>Unread shows messages you haven’t opened in Life. Your mail provider manages its own read status.</p>
     </Sheet>
   </>;
 }

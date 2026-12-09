@@ -7,7 +7,6 @@ import {publishAuth} from '../../../src/data/authBoundary';
 import type {MoneyTodayCard} from '../../../src/data/money/contract';
 import type {HomeSummary, TodayNeedsYou as Candidates} from '../../../src/data/types';
 import type {BlockSheetProps} from '../../../src/features/calendar/block-sheet/BlockSheet';
-import BlockSheetActions from '../../../src/features/calendar/block-sheet/BlockSheetActions';
 import TodayNeedsYou from '../../../src/features/home/v7/TodayNeedsYou';
 import {buildTodayNeedsYou} from '../../../src/features/home/v7/todayNeedsYouModel';
 import {cachePendingPosition} from '../../../src/features/reader/shared/positionCache';
@@ -31,6 +30,7 @@ vi.mock('../../../src/features/money/amountReveal', () => ({useAmountsRevealed: 
 vi.mock('../../../src/platform/port', () => ({platformPort: {life: {
   supports: () => fake.native, browserOpen: fake.browserOpen, browserSessions: fake.browserSessions,
 }}}));
+vi.mock('../../../src/features/calendar/block-sheet/BlockSheet', () => ({default: testEditor}));
 
 const day = '2026-12-08', now = Date.parse('2026-12-08T16:00:00Z');
 const expiresAt = '2026-12-08T17:00:00Z';
@@ -58,8 +58,6 @@ function Harness({home, hideLife}: {home: HomeSummary; hideLife: boolean}) {
   return <SnackbarProvider>
     {location.pathname === '/' && <TodayNeedsYou home={home} day={day} now={now} zone="America/Los_Angeles" hideLife={hideLife}
       onRefresh={fake.refresh} onStartReview={() => navigate('/review?start=1')}/>}
-    {location.pathname === '/calendar' && <BlockSheetActions blocks={[]} date={new URLSearchParams(location.search).get('date')!}
-      zone="America/Los_Angeles" ready onRefresh={fake.refresh} showLaunchers={false} editor={testEditor}/>}
     <output data-location>{location.pathname + location.search}</output>
   </SnackbarProvider>;
 }
@@ -99,6 +97,7 @@ beforeEach(() => {
   fake.command.mockReset().mockResolvedValue({status: 'applied', actionNo: 45});
   fake.browserOpen.mockReset().mockResolvedValue({ok: true});
   fake.browserSessions.mockReset().mockResolvedValue({ok: true, sessions: [{id: drive.id, state: 'active'}]});
+  fake.refresh.mockReset();
   fake.locked = fake.native = fake.revealed = false;
   client = new QueryClient();
   host = document.createElement('div');
@@ -163,17 +162,20 @@ describe('Today Needs you', () => {
     expect(preview()?.innerHTML).not.toMatch(/Electricity|1,234|₹/);
   });
 
-  it('opens the exact pending approval on the phone and offers no website grant action', async () => {
-    await mount();
-    await click('Open', preview()!);
-    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_open_approval', {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
-    expect(host.querySelector('dialog[open]')?.textContent).toContain('Open Lemma Browser on the phone running this session');
-    expect(button('Approve')).toBeUndefined();
-    await click('Done');
+  it('wakes the selected approval command and keeps the phone handoff even when the session is listed', async () => {
     fake.native = true;
-    await click('Open', preview()!);
-    expect(fake.browserOpen).toHaveBeenCalledExactlyOnceWith({});
-    expect(host.querySelector('dialog[open]')).toBeNull();
+    const other = {...approval, id: 'other-command', requestId: 'other-approval', sessionId: 'other-session', host: 'other.example'};
+    await mount(snapshot({approvals: [other, approval]}));
+    const [, selected] = preview()!.querySelectorAll('[data-needs-kind="approval"]');
+    expect(selected).toBeDefined();
+    await click('Open', selected);
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_open_approval',
+      {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
+    expect(fake.browserOpen).not.toHaveBeenCalled();
+    const handoff = host.querySelector('dialog[open]');
+    expect(handoff?.querySelector('strong')?.textContent).toBe(approval.host);
+    expect(handoff?.textContent).toContain('Open Lemma Browser on the phone running this session to approve or deny the pending request.');
+    expect(button('Approve')).toBeUndefined();
   });
 
   it('starts Deny immediately and offers success and Undo only after its matching write confirms', async () => {
@@ -207,15 +209,21 @@ describe('Today Needs you', () => {
 
   it('keeps a raced phone claim visible and offers phone Deny after the server refuses the web action', async () => {
     fake.rpc.mockResolvedValueOnce({data: false, error: null});
-    await mount();
+    const other = {...approval, id: 'other-command', requestId: 'other-approval', host: 'other.example'};
+    await mount(snapshot({approvals: [other, approval]}));
     await menu(approval.host, 'Deny');
-    expect(states(preview())).toContain('approval');
+    expect(preview()?.textContent).toContain(approval.host);
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_approval',
+      {p_approval_id: approval.id, p_operation_id: expect.any(String), p_undo: false, p_expected_owner: 'test-owner'});
+    expect(fake.refresh).toHaveBeenCalledTimes(1);
     expect(host.textContent).not.toContain('Approval denied.');
     expect(button('Undo')).toBeUndefined();
     await click('Open', host.querySelector('.v8-snackbar')!);
-    expect(fake.rpc).toHaveBeenLastCalledWith('today_needs_you_open_approval',
+    expect(fake.rpc).toHaveBeenNthCalledWith(2, 'today_needs_you_open_approval',
       {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
-    expect(host.querySelector('dialog[open]')?.textContent).toContain('Deny the pending request in Lemma Browser on the phone running this session.');
+    const handoff = host.querySelector('dialog[open]');
+    expect(handoff?.querySelector('strong')?.textContent).toBe(approval.host);
+    expect(handoff?.textContent).toContain('Deny the pending request in Lemma Browser on the phone running this session.');
   });
 
   it('keeps the overflow menu inside the desktop See all dialog and makes Undo reachable when it closes', async () => {
@@ -231,15 +239,21 @@ describe('Today Needs you', () => {
     expect(states(preview())[0]).toBe('approval');
   });
 
-  it('watches the matched native Drive session and invokes the shared Life Stop', async () => {
+  it('wakes the selected Drive session for Watch and sends the same session ID to Stop', async () => {
     fake.native = true;
-    await mount();
-    await click('Watch', preview()!);
-    expect(fake.browserSessions).toHaveBeenCalledOnce();
-    expect(fake.browserOpen).toHaveBeenCalledExactlyOnceWith({});
+    const other = {...drive, id: 'other-drive', task: 'Read the other list'};
+    await mount(snapshot({drive: [other, drive]}));
+    const [, selected] = preview()!.querySelectorAll('[data-needs-kind="drive"]');
+    expect(selected).toBeDefined();
+    await click('Watch', selected);
+    expect(fake.browserOpen).not.toHaveBeenCalled();
+    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_watch_drive', {p_session_id: drive.id, p_expected_owner: 'test-owner'});
+    expect(host.querySelector('dialog[open] strong')?.textContent).toBe(drive.task);
+    await click('Done');
     await menu(drive.task, 'Stop');
-    expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_stop_drive', {p_session_id: drive.id, p_expected_owner: 'test-owner'});
-    expect(states(preview())).not.toContain('drive');
+    expect(fake.rpc).toHaveBeenCalledTimes(2);
+    expect(fake.rpc).toHaveBeenNthCalledWith(2, 'today_needs_you_stop_drive', {p_session_id: drive.id, p_expected_owner: 'test-owner'});
+    expect(preview()?.textContent).not.toContain(drive.task);
     expect(host.textContent).toContain('Life stopped on your devices.');
     expect(button('Undo')).toBeUndefined();
   });
@@ -258,6 +272,8 @@ describe('Today Needs you', () => {
     expect(host.querySelector('dialog[open]')).not.toBeNull();
     if (action === 'Open') expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_open_approval',
       {p_approval_id: approval.id, p_expected_owner: 'test-owner'});
+    else expect(fake.rpc).toHaveBeenCalledExactlyOnceWith('today_needs_you_watch_drive',
+      {p_session_id: drive.id, p_expected_owner: 'test-owner'});
   });
 
   it('hands off Watch to the connected phone when this device has a different session', async () => {
@@ -267,6 +283,29 @@ describe('Today Needs you', () => {
     await click('Watch', preview()!);
     expect(fake.browserOpen).not.toHaveBeenCalled();
     expect(host.querySelector('dialog[open]')?.textContent).toContain('Open Lemma Browser on the phone running this Drive task');
+  });
+
+  it('refreshes Today when the selected Drive session has ended before Watch', async () => {
+    fake.rpc.mockResolvedValueOnce({data: false, error: null});
+    await mount();
+    await click('Watch', preview()!);
+    expect(host.querySelector('dialog[open]')).toBeNull();
+    expect(host.textContent).toContain('Could not open that Drive task. Refresh Today and try again.');
+    expect(fake.browserOpen).not.toHaveBeenCalled();
+    expect(fake.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('keeps the latest phone handoff when an earlier wake finishes with %s', async accepted => {
+    let finishFirst!: (result: {data: boolean; error: null}) => void;
+    fake.rpc.mockImplementationOnce(() => new Promise(resolve => {finishFirst = resolve;}));
+    await mount();
+    await click('Open', preview()!.querySelector('[data-needs-kind="approval"]')!);
+    await click('Watch', preview()!.querySelector('[data-needs-kind="drive"]')!);
+    expect(host.querySelector('dialog[open] strong')?.textContent).toBe(drive.task);
+    await act(async () => finishFirst({data: accepted, error: null}));
+    expect(host.querySelector('dialog[open] strong')?.textContent).toBe(drive.task);
+    expect(host.textContent).not.toContain('Could not open that approval');
+    expect(fake.refresh).not.toHaveBeenCalled();
   });
 
   it('marks paid through the versioned Money command and undoes against its receipt', async () => {
@@ -301,13 +340,23 @@ describe('Today Needs you', () => {
   ])('opens the Calendar editor with the prefilled date $date, title, and time', async ({scheduleDate, date, start, end}) => {
     await mount(snapshot({mailDeadlines: [{...mail, scheduleDate}]}));
     await click('Add to calendar', preview()!);
-    expect(locationText()).toBe(`/calendar?view=day&date=${date}&new=block`);
+    expect(locationText()).toBe('/');
+    await vi.waitFor(async () => {await act(async () => {}); expect(host.querySelector('[data-editor-date]')).not.toBeNull();});
     const editor = host.querySelector('[data-editor-date]');
     expect(editor?.getAttribute('data-editor-date')).toBe(date);
     expect(editor?.getAttribute('data-start')).toBe(start);
     expect(editor?.getAttribute('data-end')).toBe(end);
     expect(editor?.getAttribute('data-zone')).toBe('America/Los_Angeles');
     expect(editor?.textContent).toBe(mail.title);
+  });
+
+  it('keeps the owner’s open Calendar draft when the refreshed Needs you list becomes empty', async () => {
+    await mount(snapshot());
+    await click('Add to calendar', preview()!);
+    await vi.waitFor(async () => {await act(async () => {}); expect(host.querySelector('[data-editor-date]')).not.toBeNull();});
+    await mount(snapshot({approvals: [], drive: [], bills: [], mailDeadlines: [], research: [], reading: null}, 0));
+    expect(preview()).toBeNull();
+    expect(host.querySelector('[data-editor-date]')?.textContent).toBe(mail.title);
   });
 
   it('starts the normal Review round', async () => {

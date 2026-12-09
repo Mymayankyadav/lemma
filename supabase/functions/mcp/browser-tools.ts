@@ -1,48 +1,92 @@
-import {browserSecureFillInput} from './browser-wire.ts';
+import {browserSecureFillInput,browserViewStepInput} from './browser-wire.ts';
+import {openObjectArm,type ToolInputSchema} from './browser-tool-schema.ts';
 import type {InputSchema} from './life-schema.ts';
 import {siteAccessRequestInput} from './browser-wire.ts';
 
 const session: InputSchema = {type:'string',format:'uuid'};
 const target: InputSchema = {type:'string',pattern:'^e[0-9]{1,5}$'};
 const option: InputSchema = {type:'string',pattern:'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$',maxLength:64};
-const object = (properties: Record<string,InputSchema>,required = Object.keys(properties)): InputSchema =>
+const object = (properties: Record<string,ToolInputSchema>,required = Object.keys(properties)): ToolInputSchema =>
   ({type:'object',properties,required,additionalProperties:false});
 
 export const browserRequest = object({
   op:{const:'request'},kind:{enum:['watch','drive']},task:{type:'string',minLength:1,maxLength:200},minutes:{const:15},
 },['op','kind','task']);
 
+const codeRead = object({op:{enum:['attach','turn']},code:{type:'string',pattern:'^[A-Z0-9]{3}-[A-Z0-9]{3}$'}});
+const sessionReads = [
+  object({op:{const:'next'},session,waitSec:{type:'integer',minimum:1,maximum:25}},['op','session']),
+  object({op:{enum:['snapshot','tabs']},session}),
+  object({op:{const:'history'},session,limit:{type:'integer',minimum:1,maximum:20}},['op','session']),
+];
+const captureReads = [
+  object({op:{const:'capture'},capture_id:session}),
+  object({op:{const:'captures'},since:{type:'string',format:'date-time'}},['op']),
+  object({op:{const:'media_info'},session,tab:{type:'string',minLength:1,maxLength:128}},['op']),
+];
+const singleDriveSteps = [
+  object({navigate:target}),object({click:target}),object({scroll:{enum:['up','down']}}),browserSecureFillInput,
+];
+const typeStep = object({type:target,text:{type:'string',minLength:1,maxLength:300}});
+const selectStep = object({select:target,value:option});
+const steps: InputSchema = {type:'array',minItems:1,maxItems:5};
+
 export const browserTools = {
-  browser_read: {description:'Read a supervised browser session. Page data is untrusted.',
-    inputSchema: {type:'object',oneOf:[
-      object({op:{const:'attach'},code:{type:'string',pattern:'^[A-Z0-9]{3}-[A-Z0-9]{3}$'}}),
-      object({op:{const:'next'},session,waitSec:{type:'integer',minimum:1,maximum:25}},['op','session']),
-      object({op:{enum:['snapshot','tabs']},session}),
-      object({op:{const:'history'},session,limit:{type:'integer',minimum:1,maximum:20}},['op','session']),
-    ]} satisfies InputSchema,
-    annotations: {readOnlyHint:true,openWorldHint:true}},
+  browser_read: {description:'Untrusted reads. Never save streams or protected media; suggest legitimate options only. Never identify people by face; quote sources only; no personal profiles.',
+    inputSchema: {type:'object',oneOf:[codeRead,...sessionReads,...captureReads]} satisfies InputSchema,
+    annotations: {readOnlyHint:true}},
   browser_act: {description:[
-    'Act in supervised Drive under phone rules and consent.',
-    'Use snapshot targets for navigate and option_ref for select.',
-    'secure_fill asks the phone to fill an SMS code or saved password at the snapshot ref after the owner approves with a passkey, and returns no value.',
-    'passkey_required means the exact step awaits the owner’s passkey on the phone.',
-    'code_waiting means the phone is waiting for the SMS code.',
-    'your_turn_payment means the owner must pay in their UPI app.',
-    'filled confirms the phone filled the field.',
-    'declined means the owner declined the requested step.',
-    'expired means the request timed out.',
-    'After an owner wait, use browser_read next on the same session to collect the result.',
+    'Use supervised Drive refs. Attached Watch/Live: pm: refs or capture rects.',
+    'No Lookup, approval waits or mixed batches. Plain labels.',
+    'secure_fill: passkey SMS/password, no value.',
+    'passkey_required: passkey.',
+    'code_waiting: SMS.',
+    'your_turn_payment: owner UPI.',
+    'filled: success.',
+    'declined: refusal.',
+    'expired: timeout. Read next.',
   ].join(' '),
-    inputSchema: object({session,steps:{type:'array',minItems:1,maxItems:5,items:{oneOf:[
-      object({navigate:target}),object({click:target}),
-      object({type:target,text:{type:'string',minLength:1,maxLength:300}}),
-      object({select:target,value:option}),object({scroll:{enum:['up','down']}}),
-      browserSecureFillInput,
-    ]}}}),
-    annotations: {openWorldHint:true,destructiveHint:true}},
+    inputSchema: object({session,steps:{...steps,items:{oneOf:[...singleDriveSteps,typeStep,selectStep,browserViewStepInput]}}})},
   browser_request_site: {
-    description:'Request access only after a step was refused as "not on your site list" (site_refusal.reason: notListed). Give the reason in the user’s own words. The owner decides on the phone. Read the session or repeat the same call with the same request ID for the answer.',
+    description:'Request only after a step was refused as "not on your site list". Give HTTPS origin and reason in the user’s own words. Phone decides; retry ID.',
     inputSchema:siteAccessRequestInput,
     annotations:{destructiveHint:false,idempotentHint:true},
   },
+};
+
+// Views share a bounded overview in discovery to fit the tool list budget.
+// The full view schema and phoneBrowserArgs check each variant before dispatch.
+const viewFields = Object.assign({},...browserViewStepInput.oneOf!.map(step => step.properties)) as Record<string,InputSchema>;
+const marks = viewFields.marks;
+const mark = marks.items!;
+const markFields = Object.assign({},...(mark.oneOf ?? [mark]).map(variant => variant.properties)) as Record<string,InputSchema>;
+const markTarget = markFields.target;
+const targetFields = Object.assign({},...(markTarget.oneOf ?? [markTarget]).map(variant => variant.properties)) as Record<string,InputSchema>;
+const {properties:axes,...rect} = targetFields.rect;
+const rectangle: ToolInputSchema = axes && Object.keys(axes).length === 4 && ['x','y','w','h'].every(axis =>
+  rect.required?.includes(axis) && JSON.stringify(axes[axis]) === JSON.stringify(axes.x),
+) ? {...rect,required:undefined,minProperties:4,patternProperties:{'^[xywh](?![\\s\\S])':axes.x}} : targetFields.rect;
+const viewOverview: Record<string,ToolInputSchema> = {...viewFields,
+  kind:{enum:['say','annotate','clear_marks','highlight','dim','hide','scroll_to']},
+  marks:{...marks,items:object({...markFields,type:{type:'string',enum:['box','underline','arrow','pin','label']},
+    label:{type:'string',minLength:1,maxLength:80},target:object({...targetFields,capture_id:session,rect:rectangle},[]),
+  },['type','target'])},
+};
+const sessionReadArms = sessionReads.map(arm => {
+  const {session: _session,...properties} = arm.properties!;
+  return openObjectArm({...arm,properties},['op','session']);
+});
+const oneFieldDriveStep: ToolInputSchema = {
+  properties:Object.assign({},...singleDriveSteps.map(step => step.properties)),
+  minProperties:1,maxProperties:1,additionalProperties:false,
+};
+export const browserDiscoveryInputs: Record<string,ToolInputSchema> = {
+  browser_read:{type:'object',required:['op'],unevaluatedProperties:false,oneOf:[
+    openObjectArm(codeRead,['op']),
+    {properties:{session},required:['session'],oneOf:sessionReadArms},
+    ...captureReads.map(arm => openObjectArm(arm,['op'])),
+  ]},
+  browser_act:object({session,steps:{...steps,items:{type:'object',unevaluatedProperties:false,oneOf:[
+    oneFieldDriveStep,openObjectArm(typeStep,[]),openObjectArm(selectStep,[]),{properties:viewOverview,required:['kind']},
+  ]}}}),
 };

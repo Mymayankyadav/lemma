@@ -1,10 +1,13 @@
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
 import {useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryKey} from '@tanstack/react-query';
+import {authGeneration} from '../../data/authBoundary';
 import {
   getLifeMail, getLifeReviewQueue, LIFE_PAGE_SIZE, listActivity, listMail, listNeedsReview, type ActivityGroup, type ActivityItem,
   type LifeReviewQueue, type MailFilter, type MailMessage,
 } from '../../data/life/feed';
+import {markLifeMailRead} from '../../data/life/mailRead';
 import {nextLifeSnooze} from '../../data/life/rowActions';
+import {getDemoProfile, getMode} from '../../data/mode';
 import {listMemoryProposals} from './memory/memories';
 import {listLifeInbox} from './web/collections';
 
@@ -12,19 +15,38 @@ const mailKey = (demo: boolean) => ['life-v8-mail', demo] as const;
 const activityKey = (demo: boolean) => ['life-v8-activity', demo] as const;
 const detailKey = (demo: boolean) => ['life-v8-mail-message', demo] as const;
 const snoozeKey = (demo: boolean) => ['life-v8-next-snooze', demo] as const;
+const snoozeQuery = (demo: boolean) => ({queryKey: snoozeKey(demo), queryFn: () => nextLifeSnooze(demo)});
+
+export async function waitForLifeSnoozeCheck(client: QueryClient, demo: boolean) {
+  if (demo) return;
+  const query = snoozeQuery(demo);
+  // Use the same freshness as the observer so a stale feed starts or shares
+  // the necessary wake read, even if it refetches first when focus returns.
+  const options = client.getQueryState(query.queryKey)?.fetchStatus === 'fetching'
+    ? {...query, staleTime: 0} : query;
+  await client.fetchQuery(options).catch(() => undefined);
+}
 
 export function useLifeMailFeed(demo: boolean, filter: MailFilter, search = '') {
+  const client = useQueryClient();
   return useInfiniteQuery({
     queryKey: [...mailKey(demo), filter, search], initialPageParam: 0,
-    queryFn: ({pageParam}) => listMail(demo, filter, pageParam, true, search),
+    queryFn: async ({pageParam}) => {
+      await waitForLifeSnoozeCheck(client, demo);
+      return listMail(demo, filter, pageParam, true, search);
+    },
     getNextPageParam: nextPage,
   });
 }
 
 export function useLifeActivityFeed(demo: boolean, zone: string, group: ActivityGroup, enabled: boolean) {
+  const client = useQueryClient();
   return useInfiniteQuery({
     queryKey: [...activityKey(demo), zone, group], initialPageParam: 0, enabled,
-    queryFn: ({pageParam}) => listActivity(demo, group, pageParam, zone, true),
+    queryFn: async ({pageParam}) => {
+      await waitForLifeSnoozeCheck(client, demo);
+      return listActivity(demo, group, pageParam, zone, true);
+    },
     getNextPageParam: nextPage,
   });
 }
@@ -37,11 +59,34 @@ export function useLifeMailMessage(demo: boolean, id: string) {
   const client = useQueryClient();
   return useQuery({
     queryKey: [...detailKey(demo), id],
-    queryFn: () => getLifeMail(demo, id),
+    queryFn: async () => {
+      await waitForLifeSnoozeCheck(client, demo);
+      return getLifeMail(demo, id);
+    },
     initialData: () => client.getQueriesData<InfiniteData<MailMessage[]>>({queryKey: mailKey(demo)})
       .flatMap(([, data]) => visibleLifeRows(data)).find(row => row.id === id),
     initialDataUpdatedAt: 0,
   });
+}
+
+export async function markLifeMailOpened(client: QueryClient, demo: boolean, id: string) {
+  const generation = authGeneration(), profile = getDemoProfile();
+  const sameAccount = () => demo ? getMode() === 'demo' && getDemoProfile() === profile
+    : getMode() === 'live' && authGeneration() === generation;
+  await markLifeMailRead(demo, id);
+  if (!sameAccount()) return;
+  const list = mailKey(demo), detail = [...detailKey(demo), id] as const;
+  await Promise.all([client.cancelQueries({queryKey: list}), client.cancelQueries({queryKey: detail})]);
+  if (!sameAccount()) return;
+  for (const [key, cache] of client.getQueriesData<InfiniteData<MailMessage[]>>({queryKey: list})) {
+    if (!cache?.pages.some(page => page.some(row => row.id === id && row.unread))) continue;
+    const pages = key[2] === 'Unread'
+      ? cache.pages.map(page => page.filter(row => row.id !== id))
+      : cache.pages.map(page => page.map(row => row.id === id ? {...row, unread: false} : row));
+    client.setQueryData(key, {...cache, pages});
+  }
+  client.setQueryData<MailMessage | null>(detail, row => row?.unread ? {...row, unread: false} : row);
+  await client.invalidateQueries({queryKey: list});
 }
 
 export function useLifeNeedsReview(demo: boolean) {
@@ -80,10 +125,16 @@ export function visibleLifeRows<T extends {id: string}>(data: InfiniteData<T[]> 
   return [...rows.values()];
 }
 
+async function refreshLifeRows(client: QueryClient, demo: boolean) {
+  const queries = [mailKey(demo), activityKey(demo), detailKey(demo), ['life-web-results', demo], ['life-brief-v8', demo]];
+  // An in-flight feed can still be carrying a snapshot from before the wake.
+  await Promise.all(queries.map(queryKey => client.cancelQueries({queryKey})));
+  await Promise.all(queries.map(queryKey => client.invalidateQueries({queryKey})));
+}
+
 export async function refreshLifeFeeds(client: QueryClient, demo: boolean) {
-  await Promise.all([mailKey(demo), activityKey(demo), detailKey(demo), snoozeKey(demo),
-    ['life-web-results', demo], ['life-brief-v8', demo]]
-    .map(queryKey => client.invalidateQueries({queryKey})));
+  await client.invalidateQueries({queryKey: snoozeKey(demo)});
+  await refreshLifeRows(client, demo);
 }
 
 export async function cancelLifeReads(client: QueryClient, demo: boolean, kind: 'mail' | 'activity') {
@@ -93,9 +144,17 @@ export async function cancelLifeReads(client: QueryClient, demo: boolean, kind: 
 
 export function useLifeSnoozeWake(demo: boolean) {
   const client = useQueryClient();
-  const {data} = useQuery({queryKey: snoozeKey(demo), queryFn: () => nextLifeSnooze(demo)});
+  const {data} = useQuery(snoozeQuery(demo));
+  const previousWake = useRef<string | null>(null);
   useEffect(() => {
     const wake = data ? Date.parse(data) : NaN;
+    const previous = previousWake.current;
+    if (data !== undefined) previousWake.current = data;
+    // A background refetch can acknowledge the wake before our timer runs.
+    // Read the feeds again after that acknowledgment to release the due rows.
+    if (previous && (data === null || wake > Date.parse(previous))) {
+      void refreshLifeRows(client, demo);
+    }
     if (!Number.isFinite(wake)) return;
     let timer: number;
     let disposed = false;
@@ -109,14 +168,14 @@ export function useLifeSnoozeWake(demo: boolean) {
         return;
       }
       refreshing = true;
-      void refreshLifeFeeds(client, demo).catch(() => undefined).finally(() => {
+      const queryKey = snoozeKey(demo);
+      void client.invalidateQueries({queryKey}, {cancelRefetch: false}).catch(() => undefined).finally(() => {
         refreshing = false;
         // PostgreSQL decides when a snooze is due. A browser clock ahead of
         // the server can receive the identical wake timestamp on this read;
         // retry until the server acknowledges it instead of relying on a
         // structurally unchanged query value to re-run this effect.
-        const next = client.getQueryData<string | null>(snoozeKey(demo));
-        if (!disposed && next && Date.parse(next) <= Date.now()) {
+        if (!disposed && client.getQueryData(queryKey) === data) {
           timer = window.setTimeout(check, 1_500);
         }
       });

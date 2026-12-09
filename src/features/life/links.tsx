@@ -13,6 +13,7 @@ type LinkProps = {
   className?: string;
   target?: string;
   rel?: string;
+  onConfirm?: () => void;
 };
 
 export function LifeWorkspaceLink({url, ...props}: LinkProps) {
@@ -25,7 +26,7 @@ export function LifeWorkspaceLink({url, ...props}: LinkProps) {
   return href ? <GuardedLink {...props} key={href} href={href}/> : <>{props.children}</>;
 }
 
-function GuardedLink({href, children, className, target = '_blank', rel = 'noopener noreferrer'}: Omit<LinkProps, 'url'> & {href: string}) {
+function GuardedLink({href, children, className, target = '_blank', rel = 'noopener noreferrer', onConfirm}: Omit<LinkProps, 'url'> & {href: string}) {
   const [checking, setChecking] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const anchor = useRef<HTMLAnchorElement>(null);
@@ -33,7 +34,11 @@ function GuardedLink({href, children, className, target = '_blank', rel = 'noope
 
   function open() {
     // A real anchor click reaches the enclosing workspace handler, also in a React portal.
-    anchor.current?.click();
+    const link = anchor.current;
+    if (link) {
+      link.click();
+      onConfirm?.();
+    }
     setChecking(false);
   }
 

@@ -50,6 +50,7 @@ function click(target: HTMLElement, detail = 0) {
 }
 
 beforeEach(() => {
+  picked.mockClear();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -128,6 +129,30 @@ describe('OS-L51 dock shortcuts', () => {
     pointer(study(), 'pointerup');
     click(study(), 1);
     expect(router.state.location.pathname).toBe('/review');
+    expect(menu()).toBeNull();
+  });
+
+  it('suppresses a hold release retargeted to the menu and accepts the next intentional tap', () => {
+    vi.useFakeTimers();
+    render();
+    pointer(study(), 'pointerdown');
+    flushSync(() => vi.advanceTimersByTime(450));
+    const atlas = rows()[2];
+    expect(atlas).toBeDefined();
+
+    pointer(atlas, 'pointerup');
+    const mouseDown = new MouseEvent('mousedown', {button:0, detail:1, bubbles:true, cancelable:true});
+    flushSync(() => atlas.dispatchEvent(mouseDown));
+    expect(mouseDown.defaultPrevented).toBe(true);
+    click(atlas, 1);
+    expect(picked).not.toHaveBeenCalled();
+    expect(menu()).not.toBeNull();
+    expect(document.activeElement).toBe(rows()[0]);
+
+    pointer(atlas, 'pointerdown');
+    pointer(atlas, 'pointerup');
+    click(atlas, 1);
+    expect(picked).toHaveBeenCalledExactlyOnceWith('atlas');
     expect(menu()).toBeNull();
   });
 

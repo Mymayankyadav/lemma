@@ -1,6 +1,7 @@
 import {liveClient} from '../live/client';
 import {dayKey, shiftDay} from '../../features/calendar/model';
 import {getDemoProfile} from '../mode';
+import {demoMailWasRead} from './mailRead';
 import {demoRowVisible} from './rowActions';
 
 export const LIFE_PAGE_SIZE = 30;
@@ -32,6 +33,7 @@ export type MailMessage = {
   snippet: string;
   sender?: string|null;
   important?: boolean;
+  unread?: boolean;
   mail_kind?: ActivityKind;
   received_at: string;
   source: Source | null;
@@ -40,7 +42,7 @@ export type MailMessage = {
   expires_at?: string | null;
   activity: Pick<ActivityItem, 'id' | 'title' | 'kind' | 'occurred_at' | 'summary' | 'schedule_precision' | 'schedule_date' | 'external_url'> | null;
 };
-export type MailFilter = 'Important' | 'All' | 'IMSc' | 'Gmail' | 'Deadlines' | 'Deliveries' | 'Seminars';
+export type MailFilter = 'Important' | 'All' | 'IMSc' | 'Gmail' | 'Deadlines' | 'Deliveries' | 'Seminars' | 'Unread';
 
 export function isCalendarItem(item: Pick<ActivityItem, 'kind'>) {
   return item.kind === 'seminar' || item.kind === 'deadline';
@@ -81,6 +83,7 @@ export function acceptMailFilter(row: MailMessage, filter: MailFilter) {
   if (filter === 'Deadlines') return row.activity?.kind === 'deadline';
   if (filter === 'Deliveries') return (row.mail_kind ?? row.activity?.kind) === 'order' || (row.mail_kind ?? row.activity?.kind) === 'delivery';
   if (filter === 'Seminars') return row.activity?.kind === 'seminar';
+  if (filter === 'Unread') return row.unread === true;
   return true;
 }
 
@@ -94,7 +97,7 @@ const mailColumns =
   'id,subject,snippet,sender,important,received_at,source_label,source_kind,activity_id,activity_title,activity_kind,activity_at,activity_summary,schedule_precision,schedule_date';
 const triageColumns = ',external_url,snoozed_until,expires_at';
 const activityTriageColumns = `${activityColumns}${triageColumns}` as const;
-const mailTriageColumns = `${mailColumns}${triageColumns},mail_kind` as const;
+const mailTriageColumns = `${mailColumns}${triageColumns},mail_kind,unread` as const;
 
 type TriageFields = Pick<ActivityItem, 'external_url' | 'snoozed_until' | 'expires_at'>;
 type SourceFields = {source_label?: string | null; source_kind: string};
@@ -121,7 +124,7 @@ function mapMail(row: MailRecord, triage: boolean): MailMessage {
   return {
     id: row.id, subject: row.subject, snippet: row.snippet, sender: row.sender, important: row.important,
     received_at: row.received_at, source: sourceOf(row), ...triageFields(row, triage),
-    ...(triage && {mail_kind: row.mail_kind ?? row.activity_kind ?? 'mail'}),
+    ...(triage && {mail_kind: row.mail_kind ?? row.activity_kind ?? 'mail', unread: row.unread === true}),
     activity: row.activity_id ? {id: row.activity_id, title: row.activity_title, kind: row.activity_kind,
       occurred_at: row.activity_at, summary: row.activity_summary, schedule_precision: row.schedule_precision, schedule_date: row.schedule_date} : null,
   };
@@ -157,11 +160,13 @@ function demoMail(now: Date, triage: boolean): MailMessage[] {
     .map(activity => ({
       id: activity.id, subject: activity.title, snippet: activity.summary, source: activity.source,
       activity, received_at: daysFrom(now, -1),
-      ...(triage && {external_url: activity.external_url, sender: activity.source?.label, important: isCalendarItem(activity)}),
+      ...(triage && {external_url: activity.external_url, sender: activity.source?.label,
+        important: isCalendarItem(activity), unread: !demoMailWasRead(activity.id)}),
     }));
 }
 
 export async function listMail(demo: boolean, filter: MailFilter, offset: number, triage = false, search = ''): Promise<MailMessage[]> {
+  if (filter === 'Unread' && !triage) return [];
   const term = triage ? search.trim().slice(0, 240) : '';
   if (demo) return demoMail(new Date(), triage).filter(row => acceptMailFilter(row, filter))
     .filter(row => !term || [row.subject, row.snippet, row.sender, row.source?.label].join(' ').toLocaleLowerCase().includes(term.toLocaleLowerCase()))
@@ -175,6 +180,7 @@ export async function listMail(demo: boolean, filter: MailFilter, offset: number
   if (filter === 'Deadlines') query = query.eq('activity_kind', 'deadline');
   if (filter === 'Deliveries') query = query.in(triage ? 'mail_kind' : 'activity_kind', ['order', 'delivery']);
   if (filter === 'Seminars') query = query.eq('activity_kind', 'seminar');
+  if (filter === 'Unread') query = query.eq('unread', true);
   if (term) query = query.ilike('search_text', '%' + term.replace(/[\\%_]/g, '\\$&') + '%');
   if (triage) query = query.order('snoozed_until', {ascending: false, nullsFirst: false});
   const {data, error} = await query.order('received_at', {ascending: false}).order('id').range(offset, offset + LIFE_PAGE_SIZE);

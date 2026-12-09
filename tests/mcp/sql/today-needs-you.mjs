@@ -4,8 +4,10 @@ import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-sche
 import {authJwt} from './fixtures/auth-jwt.mjs';
 
 const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
+async function run(researchInstalled) {
 const db = new PGlite();
-const migration = '20261222061900_today_needs_you.sql';
+const todayMigrations = ['20261222061900_today_needs_you.sql', '20261222061901_today_needs_you_phone_wake.sql',
+  '20261222061902_today_needs_you_research_reports.sql'];
 const migrations = new URL('../../../supabase/migrations/', import.meta.url);
 const q = async (sql, args) => (await db.query(sql, args)).rows[0];
 const load = async name => db.exec(await readFile(new URL(name, migrations), 'utf8'));
@@ -20,7 +22,8 @@ async function home() {
   await db.exec('set role authenticated');
   try {
     return await q(`select public.home_summary() as plain,public.exam_home_summary() as exam,
-      public.money_home_summary(true) as money,public.life_workspace_home(true,true) as workspace`);
+      public.money_home_summary(true) as money,public.life_workspace_home(true,true) as workspace,
+      public.life_workspace_boot('today-sql-boot','Today SQL boot','web',true,true)->'home' as boot`);
   } finally { await db.exec('reset role'); }
 }
 
@@ -40,8 +43,8 @@ try {
   await db.exec(authJwt);
   await db.exec(oauthProviderSchemaSql);
   const files = (await readdir(migrations)).filter(file => file.endsWith('.sql') && !file.includes('_storage')).sort();
-  assert.ok(files.includes(migration));
-  for (const file of files) if (file !== migration) await load(file);
+  assert.ok(todayMigrations.every(file => files.includes(file)));
+  for (const file of files) if (!todayMigrations.includes(file)) await load(file);
   await db.query('insert into auth.users(id) values ($1)', [owner]);
   await db.query('insert into auth.sessions(id,user_id) values ($1,$2)', [session, owner]);
   await db.query(`insert into public.settings(user_id,connector_secret,time_zone)
@@ -59,7 +62,7 @@ try {
   const before = await home();
   assert.equal(before.plain.due, 1);
   assert.equal(before.plain.projects[0].slug, 'logic');
-  await load(migration);
+  for (const file of todayMigrations) await load(file);
   const withoutClock = value => JSON.parse(JSON.stringify(value, (key, item) => key === 'asOf' ? undefined : item));
   assert.deepEqual(withoutClock(await home()), withoutClock(before), 'an old request keeps every field and value');
   await q("select set_config('request.headers','{\"prefer\":\"lemma-today-needs-you=v8.life.money.reader\"}',false)");
@@ -70,6 +73,29 @@ try {
     assert.deepEqual(needsYou.approvals, []);
     assert.equal(needsYou.reading, null);
   }
+  if (researchInstalled && !(await q("select to_regclass('public.life_research_runs') as relation")).relation) {
+    // Pin the sibling's actual storage schema, including its required fields,
+    // generated owner column, foreign keys, RLS and ACLs. It is not the JSON wire.
+    await db.exec(await readFile(new URL('../../fixtures/today-needs-you/research-runs.sql', import.meta.url), 'utf8'));
+  }
+  if (researchInstalled) {
+    const {id: book} = await q(`insert into public.sources(user_id,project_id,title,short,status,page_count)
+      select $1,id,'Published report','report','ready',10 from public.projects where user_id=$1 and slug='logic'
+      returning id`, [owner]);
+    await db.query(`insert into public.reader_sections(user_id,id,source_id,ord,kind,title,structure_version)
+      values ($1,gen_random_uuid(),$2,0,'chapter','Summary',1)`, [owner, book]);
+    const {id: run} = await q(`insert into public.life_research_runs(owner_id,question,depth,budget,state,phase,report_md,reader_ref,deadline_at)
+      values ($1,'Actual completed run','quick','{"pages":10,"minutes":5}','done','writing','## Summary',$2,now()+interval '5 minutes')
+      returning id`, [owner, book]);
+    for (const summary of Object.values(await home())) assert.deepEqual(summary.needsYou.research,
+      [{id: run, question: 'Actual completed run', reportId: book}], 'each Home entry point projects a completed run under published OS-L47 storage');
+  }
+  const researchRows = () => db.query('select to_jsonb(r) as row from public.life_research_runs r order by to_jsonb(r)::text');
+  const installedBefore = researchInstalled ? (await researchRows()).rows : null;
   await db.exec(await readFile(new URL('../../../supabase/tests/today_needs_you.sql', import.meta.url), 'utf8'));
-  console.log('PASS Today preserves old summary fields and projects owner-scoped v8 work with reversible actions.');
+  if (researchInstalled) assert.deepEqual((await researchRows()).rows, installedBefore, 'the fixture leaves an installed research relation intact');
+  console.log(`PASS Today preserves old summary fields and owner-scoped reversible actions (research ${researchInstalled ? 'installed' : 'optional'}).`);
 } finally { await db.close(); }
+}
+await run(false);
+await run(true);

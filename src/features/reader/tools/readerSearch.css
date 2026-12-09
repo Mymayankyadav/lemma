@@ -124,7 +124,7 @@
 .reader-v8-find {
   position: sticky;
   inset-block-start: var(--reader-v8-find-offset, 0px);
-  z-index: 2;
+  z-index: calc(var(--v7-z-base) + 2);
   min-inline-size: 0;
   border-block-end: 1px solid var(--v8-border);
   background: var(--v8-raised);

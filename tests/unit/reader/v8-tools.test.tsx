@@ -6,7 +6,11 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {LemmaError} from '../../../src/data/api';
 import type {ReaderMark} from '../../../src/data/reader';
 import {Sheet, SnackbarProvider} from '../../../src/ui/v8';
+import {DocumentBuilder} from '../../../src/reader/doc/document';
+import {buildMarkdown} from '../../../src/reader/doc/markdown';
+import {bookReferences, indexedSectionBlocks, indexOriginal} from '../../../src/features/reader/shared/documentModel';
 import {indexSections, type ReaderBook, type ReadingSection} from '../../../src/features/reader/shared/readingModel';
+import {originalDocumentSearchHits} from '../../../src/features/reader/tools/originalSearch';
 import {V8ReaderContents} from '../../../src/features/reader/tools/ReaderContents';
 import {V8MarksPanel, useReaderMarks} from '../../../src/features/reader/tools/ReaderMarks';
 import {V8ReaderFind} from '../../../src/features/reader/tools/ReaderSearch';
@@ -303,6 +307,40 @@ it('counts repeated words in the mounted section and steps between distinct text
   expect(match?.ranges[0].startContainer.parentElement?.getAttribute('data-reader-anchor')).toBe('definition');
   expect(match?.ranges.map(range => range.toString())).toEqual(['subcover', 'subcover', 'subcover']);
   expect(host.querySelector('.reader-v8-find-count')?.textContent).toBe('2/3');
+});
+
+it('counts a printed Markdown heading once and keeps its alias and separate text occurrences navigable', async () => {
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown('# Compactness\n\nCompactness and compactness again.', builder);
+  const doc = builder.document;
+  const source = doc.sections.find(section => section.title === 'Compactness')!;
+  const section = {...openSection, title: source.title, anchor: source.id};
+  const imported = {...book, sections: [section]};
+  const indexed = indexOriginal(doc, imported.sections);
+  const blocks = indexedSectionBlocks(indexed, section)!;
+  const content = {
+    original: {blocks, macros: doc.macros, assets: doc.assets, figures: new Map(), unplacedFigures: []},
+    references: bookReferences(imported.sections, indexed),
+  };
+  api.searchPage.mockResolvedValue({hits: [], nextOffset: null});
+  api.originalSearch.mockImplementation(async (_owner, _book, query, _library, _signal, onHits) => {
+    onHits(originalDocumentSearchHits(imported, doc, query, true));
+    return false;
+  });
+  const visit = vi.fn<(result: ReaderSearchHit) => void>();
+  await mount(<V8ReaderFind book={imported} sectionId={section.id} content={content} onVisit={visit} onClose={() => {}}/>);
+  const input = host.querySelector<HTMLInputElement>('[aria-label="Find text"]')!;
+  await act(async () => updateValue(input, 'Compactness'));
+  await settle(() => expect(host.querySelector('.reader-v8-find-count')?.textContent).toBe('0/3'));
+  for (let i = 0; i < 3; i++) await click(button('Next match'));
+  expect(visit.mock.calls.map(([match]) => [match.anchor, match.occurrence])).toEqual([
+    [blocks[0].id, 0], [blocks[1].id, 0], [blocks[1].id, 1],
+  ]);
+
+  await act(async () => updateValue(input, '#compactness'));
+  await settle(() => expect(host.querySelector('.reader-v8-find-count')?.textContent).toBe('0/1'));
+  await click(button('Next match'));
+  expect(visit.mock.lastCall?.[0]).toMatchObject({kind: 'label', anchor: blocks[0].id});
 });
 
 it('counts a native PDF occurrence once when its transcription is also mounted', async () => {

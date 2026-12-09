@@ -1,27 +1,47 @@
-import {act} from 'react';
-import {createRoot} from 'react-dom/client';
-import {afterEach, expect, test, vi} from 'vitest';
-import {recentSessionForMountedView} from '../../../src/ui/v7/recentScope';
-import NewBrowserTab from '../../../src/features/browser-hub/NewTab';
-import {openBrowser} from '../../../src/platform/browser';
+// @vitest-environment-options {"url":"https://localhost/lemma/"}
+import {afterEach, beforeEach, expect, test, vi} from 'vitest';
+import {browserNewTabAvailable, openBrowserNewTab} from '../../../src/platform/browser';
+import {installOsL51AndroidBrowser, type BrowserCall, type BrowserTabs} from '../../e2e/helpers/os-l51-android';
 
-vi.mock('../../../src/platform/browser', () => ({openBrowser: vi.fn()}));
-afterEach(() => vi.clearAllMocks());
+type Fixture = Window & {osL51BrowserCalls: BrowserCall[]; osL51BrowserTabs: BrowserTabs};
 
-test('New tab hands off without sending an address that could replace the selected tab at capacity', async () => {
-  Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
-  vi.mocked(openBrowser).mockResolvedValue('opened');
-  const host = document.body.appendChild(document.createElement('div'));
-  const root = createRoot(host), close = vi.fn();
-  try {
-    await act(async () => root.render(<NewBrowserTab scope={recentSessionForMountedView()} onClose={close} returnTarget={() => null}/>));
-    expect(host.textContent).toContain('In Lemma Browser, open Tabs and choose New tab.');
-    expect(host.textContent).toContain('If all 24 tabs are in use, close a tab first.');
-    const open = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === 'Open Lemma Browser')!;
-    await act(async () => open.click());
-    expect(openBrowser).toHaveBeenCalledExactlyOnceWith();
-    expect(close).toHaveBeenCalledOnce();
-  } finally {
-    await act(async () => root.unmount()); host.remove();
-  }
+beforeEach(() => {
+  for (const name of ['Capacitor', 'androidBridge', 'osL51BrowserCalls', 'osL51BrowserTabs']) vi.stubGlobal(name, undefined);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.removeItem('lemma.android.welcomeSeen');
+  history.replaceState(null, '', '/lemma/');
+});
+
+test.each([23, 24])('dispatches only the atomic New tab method when the host has %i tabs', async count => {
+  installOsL51AndroidBrowser({newTab: 'available', tabCount: count});
+  const {osL51BrowserCalls, osL51BrowserTabs} = window as Fixture;
+  expect(browserNewTabAvailable()).toBe(true);
+  expect(osL51BrowserCalls).toEqual([]);
+  await expect(openBrowserNewTab()).resolves.toBe(count === 24 ? 'tab_limit' : 'opened');
+  expect(osL51BrowserCalls).toEqual([{method: 'browserNewTab', options: {}}]);
+  expect(osL51BrowserTabs).toEqual({count: 24, selected: count === 24 ? 'https://example.org/selected' : 'about:blank'});
+});
+
+test('an old host with browserOpen alone cannot fall back to its URL or last-tab launcher', async () => {
+  installOsL51AndroidBrowser('opened');
+  expect(browserNewTabAvailable()).toBe(false);
+  await expect(openBrowserNewTab()).resolves.toBe('unsupported');
+  expect((window as Fixture).osL51BrowserCalls).toEqual([]);
+});
+
+test('requires the trusted Lemma WebView path even when the method is advertised', async () => {
+  installOsL51AndroidBrowser({newTab: 'available'});
+  history.replaceState(null, '', '/another-app/');
+  expect(browserNewTabAvailable()).toBe(false);
+  await expect(openBrowserNewTab()).resolves.toBe('unsupported');
+  expect((window as Fixture).osL51BrowserCalls).toEqual([]);
+});
+
+test('preserves an unsupported response from an advertised method', async () => {
+  installOsL51AndroidBrowser({newTab: 'unsupported'});
+  expect(browserNewTabAvailable()).toBe(true);
+  await expect(openBrowserNewTab()).resolves.toBe('unsupported');
+  expect((window as Fixture).osL51BrowserCalls).toEqual([{method: 'browserNewTab', options: {}}]);
 });

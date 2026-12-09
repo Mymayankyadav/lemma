@@ -1,6 +1,6 @@
 import {expect, test} from '@playwright/test';
-import {expectNoPaperGrid, openV8Area} from './helpers/v8-foundation';
-import {installOsL51AndroidBrowser} from './helpers/os-l51-android';
+import {expectNoPaperGrid, openV8Area, V8_FLAGS} from './helpers/v8-foundation';
+import {installOsL51AndroidBrowser, serveOsL51WebView} from './helpers/os-l51-android';
 
 const references = 'https://github.com/Mymayankyadav/lemma-control/blob/assets-v9/plan/v9/v8-reference/screens/';
 const surfaces = [
@@ -28,12 +28,10 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
             {id: '7a47b28c-bb1a-4bcb-bf28-04d850d1fa0a', body: 'Plants for the north window\nTry a moth orchid near the window. Check the roots and leaves at the nursery.',
               attachments: [], status: 'open', outcome: null, resolvedAt: null, version: 1, createdAt: '2026-12-08T09:00:00Z'},
           ])));
-          await openV8Area(page, surface.name === 'more-notebook' ? '/more' : surface.route, mode);
+          const flags = 'disabled' in surface ? `${V8_FLAGS},-${surface.disabled}` : V8_FLAGS;
+          await openV8Area(page, surface.name === 'more-notebook' ? '/more' : surface.route, mode, flags);
           if ('disabled' in surface) {
-            const url = new URL(page.url());
-            url.searchParams.set('flags', url.searchParams.get('flags') + ',-' + surface.disabled);
-            url.hash = surface.route;
-            await page.goto(url.toString());
+            expect(new URL(page.url()).hash).toBe('#' + surface.route);
             await expect(page.getByText(surface.disabled === 'money' ? 'Money is turned off on this device.' : 'Reader is turned off on this device.', {exact: true})).toBeVisible();
             await expect(page.locator('html')).toHaveAttribute('data-v8', '');
           }
@@ -93,10 +91,13 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
         });
       }
       for (const surface of ['browser-search', 'browser-shortcuts', 'browser-new-tab', 'notebook-new-note'] as const) {
-        test(surface, async ({page}, testInfo) => {
+        test(surface, async ({page, baseURL}, testInfo) => {
           const native = surface === 'browser-shortcuts' || surface === 'browser-new-tab';
-          if (native) await page.addInitScript(installOsL51AndroidBrowser, 'opened');
-          await openV8Area(page, native ? '/review' : surface === 'notebook-new-note' ? '/more/notebook' : '/browser', mode);
+          const origin = native ? await serveOsL51WebView(page, baseURL) : '';
+          if (native) await page.addInitScript(installOsL51AndroidBrowser, surface === 'browser-new-tab'
+            ? {newTab: 'available', tabCount: 24} : {sessions: 'active'});
+          await openV8Area(page, native ? '/review' : surface === 'notebook-new-note' ? '/more/notebook' : '/browser',
+            mode, surface === 'browser-search' ? `${V8_FLAGS},universalSearch` : V8_FLAGS, origin);
           if (native) {
             const trigger = page.getByRole('navigation', {name: 'Main navigation'}).getByRole('button', {name: 'Browser shortcuts', exact: true});
             await trigger.focus();
@@ -104,11 +105,11 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
             await expect(page.getByRole('menu')).toBeVisible();
             if (surface === 'browser-new-tab') {
               await page.getByRole('menuitem', {name: 'New tab', exact: true}).click();
-              await expect(page.getByRole('dialog', {name: 'New tab', exact: true})).toBeVisible();
-            }
+              await expect(page.getByText('All browser tabs are in use. Close a tab and try again.')).toBeVisible();
+            } else await expect(page.getByRole('menuitem', {name: 'Watch Claude', exact: true})).toBeVisible();
           } else if (surface === 'browser-search') {
             await page.getByRole('button', {name: 'Search Lemma or the web…', exact: true}).click();
-            await expect(page.getByRole('dialog', {name: 'Search', exact: true})).toBeVisible();
+            await expect(page.getByRole('dialog', {name: 'Lemma bar', exact: true})).toBeVisible();
           } else {
             await page.getByRole('button', {name: 'New note', exact: true}).click();
             await expect(page.getByRole('dialog', {name: 'Quick capture', exact: true})).toBeVisible();

@@ -4,7 +4,7 @@ import {authGeneration, authOwner} from '../../data/authBoundary';
 import {exampleBrokenRecipes} from '../../data/life/feed';
 import {integrationQueryKey, readIntegrations} from '../../data/life/integrations';
 import {liveClient} from '../../data/live/client';
-import {getMode} from '../../data/mode';
+import {getDemoProfile, getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
 import {listMemoryProposals} from '../life/memory/memories';
@@ -44,10 +44,11 @@ export function attentionText(count: number) {
 }
 
 /** Shared by the More tab and its two attention rows. Existing invalidations also refresh these counts. */
-export function useNavigationAttention() {
+export function useNavigationAttention(read = true) {
   const scope = useSyncExternalStore(subscribeRecentSession, recentSession, recentSession);
   const demo = getMode() === 'demo', owner = authOwner();
-  const enabled = isFlagOn('life') && (demo || !!owner);
+  const available = isFlagOn('life') && (demo || !!owner);
+  const enabled = available && read;
   const connections = useQuery({
     queryKey: [...integrationQueryKey(demo), 'attention', scope],
     enabled,
@@ -58,7 +59,7 @@ export function useNavigationAttention() {
     queryKey: ['life-needs-review', demo, 'attention', scope],
     enabled,
     queryFn: ({signal}) => currentSession(scope, async () => demo
-      ? exampleBrokenRecipes.length + (await listMemoryProposals(true)).length
+      ? (getDemoProfile() === 'first-use' ? 0 : exampleBrokenRecipes.length) + (await listMemoryProposals(true)).length
       : owner ? pendingLifeReviews(owner, signal) : 0),
   });
   const access = useQuery({
@@ -67,8 +68,8 @@ export function useNavigationAttention() {
     queryFn: ({signal}) => currentSession(scope, () => owner ? pendingSecurityRequests(owner, signal) : Promise.resolve(0)),
     refetchInterval: 30_000,
   });
-  const life = enabled ? (connections.data ?? 0) + (reviews.data ?? 0) : 0;
-  const security = enabled && !demo ? access.data ?? 0 : 0;
+  const life = available ? (connections.data ?? 0) + (reviews.data ?? 0) : 0;
+  const security = available && !demo ? access.data ?? 0 : 0;
   const failed = enabled && (connections.isError || reviews.isError || (!demo && access.isError));
   function retry() {
     if (connections.isError) void connections.refetch();

@@ -6,7 +6,7 @@ select name,gen_random_uuid() as owner_id,gen_random_uuid() as user_session,gen_
   gen_random_uuid() as chat_session,gen_random_uuid() as client_id,gen_random_uuid() as phone,gen_random_uuid() as phone_key,
   gen_random_uuid() as drive_id,gen_random_uuid() as untouched_drive,gen_random_uuid() as grant_id,gen_random_uuid() as grant_request,
   gen_random_uuid() as site_request,gen_random_uuid() as subject_id,gen_random_uuid() as project_id,gen_random_uuid() as book,
-  gen_random_uuid() as reading_section,gen_random_uuid() as deadline,gen_random_uuid() as date_only,gen_random_uuid() as bill
+  gen_random_uuid() as reading_section,gen_random_uuid() as research_id,gen_random_uuid() as deadline,gen_random_uuid() as date_only,gen_random_uuid() as bill
 from (values ('Owner'),('Other')) fixture(name);
 grant select on today_owners to authenticated,service_role;
 
@@ -172,6 +172,7 @@ select pg_temp.today_assert(pg_temp.today_data()->'approvals' @> '[{"host":"othe
   'another owner receives none of the first owner''s actionable rows or amounts');
 select pg_temp.today_assert(not public.today_needs_you_open_approval(o.owner_id,a.command_id)
   and not public.today_needs_you_approval(o.owner_id,a.command_id,a.denial,false)
+  and not public.today_needs_you_watch_drive(o.owner_id,a.drive_id)
   and not public.today_needs_you_stop_drive(o.owner_id,a.drive_id),'another owner cannot act on these rows')
 from today_commands o cross join today_commands a where o.name = 'Other' and a.name = 'Owner';
 select pg_temp.today_identity('Owner',true);
@@ -183,9 +184,85 @@ begin
     raise exception 'An OAuth token unexpectedly opened a phone approval';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform public.today_needs_you_watch_drive(owner_id,drive_id) from today_commands where name = 'Owner';
+    raise exception 'An OAuth token unexpectedly woke a Drive session';
+  exception when insufficient_privilege then null;
+  end;
 end
 $$;
 
+reset role;
+savepoint selected_phone;
+create temporary table today_alternate as
+select owner_id,oauth_id,chat_session,client_id,grant_id,gen_random_uuid() as phone,gen_random_uuid() as phone_key,
+  gen_random_uuid() as drive_id,gen_random_uuid() as request_id from today_owners where name = 'Owner';
+grant select on today_alternate to authenticated,service_role;
+insert into public.app_devices(user_id,id,device_key,platform,label)
+select owner_id,phone,'today-fixture-spare','android','Second fixture phone' from today_alternate;
+insert into public.life_device_keys(user_id,id,app_device_id,label,purpose,public_key,key_id)
+select owner_id,phone_key,phone,'Second phone key','device',
+  decode('036b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296','hex'),repeat('b',64) from today_alternate;
+insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,state,client_id,expires_at)
+select owner_id,drive_id,phone,0,'drive','Second Drive','active',client_id,now()+interval '10 minutes' from today_alternate;
+
+set local role authenticated;
+select pg_temp.today_identity('Owner');
+select pg_temp.today_assert(jsonb_array_length(pg_temp.today_data()->'drive') = 2
+  and public.today_needs_you_watch_drive(owner_id,drive_id),
+  'Watch accepts the selected Drive among two running tasks') from today_alternate;
+reset role;
+select pg_temp.today_assert(count(*) = 1 and bool_and(w.event = 'command_pending' and w.private
+  and w.topic = lemma_life.life_command_topic(a.owner_id,a.phone_key)
+  and w.payload = jsonb_build_object('session_id',a.drive_id)),
+  'Watch wakes only the selected Drive session on its enrolled phone') from today_wakes w cross join today_alternate a;
+select pg_temp.today_assert(s.state = 'active' and not exists (
+  select from public.life_device_commands c where (c.user_id,c.session_id) = (a.owner_id,a.drive_id)),
+  'Watch can wake an idle Drive session without creating commands or changing its state')
+from today_alternate a join public.life_browser_sessions s on (s.user_id,s.id) = (a.owner_id,a.drive_id);
+
+savepoint expired_drive;
+update public.life_browser_sessions s set started_at = now()-interval '2 minutes',expires_at = now()-interval '1 minute'
+from today_alternate a where (s.user_id,s.id) = (a.owner_id,a.drive_id);
+set local role authenticated;
+select pg_temp.today_assert(not public.today_needs_you_watch_drive(owner_id,drive_id),'an expired Drive session cannot wake its phone')
+from today_alternate;
+rollback to expired_drive;
+
+savepoint revoked_phone;
+update public.life_device_keys k set revoked_at = now() from today_alternate a where (k.user_id,k.id) = (a.owner_id,a.phone_key);
+set local role authenticated;
+select pg_temp.today_assert(not public.today_needs_you_watch_drive(owner_id,drive_id),'a revoked phone cannot receive the selected Drive wake')
+from today_alternate;
+rollback to revoked_phone;
+
+insert into lemma_life.browser_attachment_versions(user_id,session_id,version)
+select owner_id,drive_id,1 from today_alternate;
+insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version)
+select owner_id,drive_id,client_id,'life.browser',grant_id,1 from today_alternate;
+set local role service_role;
+select pg_temp.today_assert(public.life_site_access_request(owner_id,oauth_id,chat_session,
+  extract(epoch from now()+interval '4 minutes')::bigint,drive_id,gen_random_uuid(),request_id,
+  jsonb_build_object('origin','https://selected.example.org','level','read-only','reason','Read another source'))
+  #>>'{value,status}' = 'pending','the second phone has its own approval') from today_alternate;
+reset role;
+create temporary table today_alternate_command as
+select a.owner_id,a.phone_key,r.command_id from today_alternate a
+join lemma_life.site_access_requests r on (r.user_id,r.request_id) = (a.owner_id,a.request_id);
+grant select on today_alternate_command to authenticated;
+set local role authenticated;
+select pg_temp.today_assert(jsonb_array_length(pg_temp.today_data()->'approvals') = 2
+  and public.today_needs_you_open_approval(owner_id,command_id),
+  'Open accepts the selected queued request among two approvals') from today_alternate_command;
+reset role;
+select pg_temp.today_assert(count(*) = 2 and bool_and(w.event = 'command_pending' and w.private
+  and w.topic = lemma_life.life_command_topic(a.owner_id,a.phone_key))
+  and count(*) filter (where w.payload = jsonb_build_object('id',a.command_id,'version',1)) = 1,
+  'Open publishes just the selected approval command on the second enrolled phone')
+from today_wakes w cross join today_alternate_command a;
+rollback to selected_phone;
+
+set local role authenticated;
 select pg_temp.today_identity('Owner');
 select pg_temp.today_assert(public.today_needs_you_open_approval(owner_id,command_id),'Open checks the pending phone command')
   from today_commands where name = 'Owner';
@@ -242,13 +319,24 @@ select pg_temp.today_assert(public.life_site_access_request(owner_id,oauth_id,ch
   jsonb_build_object('origin','https://owner.example.org','level','read-only','reason','Read course notes'))
   #>>'{value,status}' = 'pending','the chat sees the reopened, ungranted request after Undo') from today_owners where name='Owner';
 set local role authenticated;
+select pg_temp.today_assert(pg_temp.today_data()->'approvals' @> jsonb_build_array(jsonb_build_object('id',command_id,'onPhone',false)),
+  'Today sees the queued approval before the phone wins the claim') from today_commands where name='Owner';
 select pg_temp.today_assert(public.life_phone_command(phone,command_id,1)->>'kind' = 'site-access-request',
   'the existing relay claims an undone request only on the phone') from today_commands where name='Owner';
 select pg_temp.today_assert(pg_temp.today_data()->'approvals' @> '[{"host":"owner.example.org","onPhone":true}]'
   and not public.today_needs_you_approval(owner_id,command_id,claimed_denial,false),
   'when the phone claim wins the shared policy lock, web Deny refuses and exposes the phone handoff')
 from today_commands where name='Owner';
+select pg_temp.today_assert(public.today_needs_you_open_approval(owner_id,command_id)
+  and not public.today_needs_you_approval(owner_id,command_id,claimed_denial,true),
+  'the raced Deny can hand off to the phone and has no Undo receipt') from today_commands where name='Owner';
 reset role;
+select pg_temp.today_assert(count(*)=1,'the claimed approval handoff re-wakes the exact current command on its enrolled phone')
+from today_wakes w cross join today_owners o join today_commands a using (owner_id)
+join public.life_device_commands c on (c.user_id,c.id)=(a.owner_id,a.command_id)
+where o.name='Owner' and c.status='claimed' and w.event='command_pending' and w.private
+  and w.topic=lemma_life.life_command_topic(o.owner_id,o.phone_key)
+  and w.payload=jsonb_build_object('id',c.id,'version',c.version);
 select pg_temp.today_assert(r.answer is null and r.answered_at is null
   and (lemma_life.live_phone_command(c.owner_id,c.command_id,true)).id = c.command_id
   and not exists (select from lemma_life.today_approval_denials d where (d.user_id,d.operation_id) = (c.owner_id,c.claimed_denial)),
@@ -279,6 +367,8 @@ join public.life_browser_sessions s on (s.user_id,s.id)=(o.owner_id,o.drive_id) 
 set local role authenticated;
 select pg_temp.today_assert(not public.today_needs_you_approval(owner_id,command_id,third_denial,true),
   'Undo cannot resurrect a stopped session') from today_commands where name='Owner';
+select pg_temp.today_assert(not public.today_needs_you_watch_drive(owner_id,drive_id),
+  'Watch cannot wake a stopped session') from today_commands where name='Owner';
 reset role;
 
 create temporary table today_paid(owner_id uuid,bill uuid,receipt jsonb);
@@ -319,17 +409,31 @@ select pg_temp.today_assert(pg_temp.today_data()->'bills' = '[]'::jsonb,'Money h
 reset role;
 
 -- The sibling PR's table is independently deployed. Simulate its published
--- run state and Reader reference without creating a runtime dependency.
-create table public.life_research_runs (user_id uuid, run_id uuid, question text, state text, report jsonb, finished_at timestamptz);
-insert into public.life_research_runs
-select owner_id,gen_random_uuid(),name||' report','done',jsonb_build_object('reader_ref',book),now() from today_owners
-union all select owner_id,gen_random_uuid(),'Running report','running',jsonb_build_object('reader_ref',book),now() from today_owners
-union all select a.owner_id,gen_random_uuid(),'Foreign Reader report','done',jsonb_build_object('reader_ref',b.book),now()
-  from today_owners a cross join today_owners b where a.owner_id <> b.owner_id;
+-- run state and Reader reference only when absent. An installed relation may
+-- have its own required fields; this fixture must not change its schema or data.
+create temporary table today_research_fixture as
+select to_regclass('public.life_research_runs') is null as synthetic;
+grant select on today_research_fixture to authenticated;
+do $$begin
+  if (select synthetic from today_research_fixture) then
+    -- OS-L47 storage uses owner_id, a generated user_id, and top-level reader_ref.
+    -- Its public JSON wire separately nests the same reference under report.
+    create table public.life_research_runs (owner_id uuid,user_id uuid generated always as (owner_id) stored,
+      id uuid,question text,state text,reader_ref uuid,updated_at timestamptz);
+    insert into public.life_research_runs(owner_id,id,question,state,reader_ref,updated_at)
+    select owner_id,research_id,name||' report','done',book,now() from today_owners
+    union all select owner_id,gen_random_uuid(),'Running report','running',book,now() from today_owners
+    union all select a.owner_id,gen_random_uuid(),'Foreign Reader report','done',b.book,now()
+      from today_owners a cross join today_owners b where a.owner_id <> b.owner_id;
+  end if;
+end$$;
 set local role authenticated;
-select pg_temp.today_assert(jsonb_array_length(pg_temp.today_data()->'research') = 1
-  and pg_temp.today_data()->'research' @> '[{"question":"Owner report"}]',
-  'only a finished owner run with an accessible Reader report appears');
+select pg_temp.today_assert(case when synthetic then
+    pg_temp.today_data()->'research' = (select jsonb_build_array(jsonb_build_object(
+      'id',research_id,'question','Owner report','reportId',book)) from today_owners where name='Owner')
+  else pg_temp.today_data()->'research' = '[]'::jsonb end,
+  'only a finished owner run with an accessible Reader report appears; a new owner has no installed runs')
+from today_research_fixture;
 select set_config('request.headers','{"prefer":"lemma-today-needs-you=v8.reader"}',true);
 select pg_temp.today_assert(pg_temp.today_data()->'research' = '[]'::jsonb and pg_temp.today_data()#>>'{reading,title}' = 'Owner book',
   'Reader still projects a book when the Life sources are off');

@@ -1,7 +1,8 @@
 import {useQueryClient, type QueryClient} from '@tanstack/react-query';
 import {Activity, CheckCircle2, Clock3, ShieldAlert, Square, X} from 'lucide-react';
-import {useCallback, useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
+import {Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
 import {useNavigate} from 'react-router';
+import {retryLazy} from '../../../app/lazyModule';
 import {authGeneration, authOwner, onAccountChange} from '../../../data/authBoundary';
 import {getDemoProfile, getMode} from '../../../data/mode';
 import {useRefreshMoney} from '../../../data/money/queries';
@@ -15,10 +16,12 @@ import {useAmountsRevealed} from '../../money/amountReveal';
 import {useMoneyLocked} from '../../money/appLock';
 import {pendingReadingPosition} from '../../reader/shared/positionCache';
 import {indexSections, type ReaderBook} from '../../reader/shared/readingModel';
-import {canOpenTodayLocalBrowser, denyTodayApproval, markTodayBillPaid, openTodayApproval, openTodayBrowser, openTodayLocalBrowser,
-  stopTodayDrive, todayActionScope} from './todayNeedsYouActions';
+import {canOpenTodayLocalBrowser, denyTodayApproval, markTodayBillPaid, openTodayLocalBrowser,
+  stopTodayDrive, todayActionScope, wakeTodayApproval, wakeTodayDrive} from './todayNeedsYouActions';
 import {buildTodayNeedsYou, todayMailCalendar, todayNeedsYouLimit, type NeedsYouRow, type TodayReading} from './todayNeedsYouModel';
 import './todayNeedsYou.css';
+
+const CalendarBlockSheet = retryLazy(() => import('../../calendar/block-sheet/BlockSheet'));
 
 const status = {
   approval: {label: 'Waiting', icon: ShieldAlert},
@@ -72,8 +75,10 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
   const [allHost, setAllHost] = useState<HTMLDialogElement | null>(null);
   const bindAllHost = useCallback((node: HTMLDivElement | null) => setAllHost(node?.closest('dialog') ?? null), []);
   const [handoff, setHandoff] = useState<{key: string; kind: 'approval' | 'drive'; deny?: boolean} | null>(null);
+  const [calendarDraft, setCalendarDraft] = useState<ReturnType<typeof todayMailCalendar>>(null);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const pending = useRef(new Set<string>());
+  const handoffRequest = useRef(0);
   const all = buildTodayNeedsYou(home, {day, zone, now, hideLife, moneyEnabled: isFlagOn('money'), moneyLocked, amountsRevealed,
     readerEnabled, localReading: readerEnabled && !home.life?.needsYou?.reading ? cachedReading(client, authOwner()) : null});
   const rows = all.filter(row => !removed.has(row.key));
@@ -136,7 +141,7 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
       if (!current()) return;
       if (!reversing && row.kind === 'approval') {
         show({message: 'Could not deny this approval. Open it on your phone to deny it there.',
-          action: {label: 'Open', onClick: () => void openPhone(row, true)}});
+          action: {label: 'Open', onClick: () => void showPhoneHandoff(row, true)}});
       } else show({message: reversing ? 'Could not undo the change.' : error});
     }};
     if (row.kind === 'approval') {
@@ -168,19 +173,23 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
     }
   }
 
-  async function openPhone(row: Extract<NeedsYouRow, {kind: 'approval' | 'drive'}>, deny = false) {
+  async function showPhoneHandoff(row: Extract<NeedsYouRow, {kind: 'approval' | 'drive'}>, deny = false) {
     if (pending.current.has(row.key)) return;
+    const request = ++handoffRequest.current;
     const current = todayActionScope();
     pending.current.add(row.key);
     try {
-      const opened = await (row.kind === 'approval' ? openTodayApproval(row.item) : openTodayBrowser(row.item.id));
-      if (!opened && current()) {
+      if (row.kind === 'approval') await wakeTodayApproval(row.item);
+      else await wakeTodayDrive(row.item);
+      if (current() && request === handoffRequest.current) {
         setShowAll(false);
         setHandoff({key: row.key, kind: row.kind, deny});
       }
     } catch {
-      if (current()) {
-        show({message: row.kind === 'approval' ? 'Could not open that approval. Refresh Today and try again.' : 'Could not open Drive. Try again.'});
+      if (current() && request === handoffRequest.current) {
+        setShowAll(false);
+        const item = row.kind === 'approval' ? 'approval' : 'Drive task';
+        show({message: `Could not open that ${item}. Refresh Today and try again.`});
         refresh(row.kind);
       }
     } finally {
@@ -201,18 +210,23 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
 
   function openCalendar(item: Extract<NeedsYouRow, {kind: 'mail'}>['item']) {
     const draft = todayMailCalendar(item, zone);
-    if (draft) void navigate(draft.to, {state: draft.state});
+    if (draft) {
+      setShowAll(false);
+      // This child remounts at every account/profile boundary. Keep mail fields
+      // here: browser history survives both full navigation and account changes.
+      setCalendarDraft(draft);
+    }
     else show({message: 'This deadline could not be added. Open Mail to check its date.'});
   }
 
   function rowActions(row: NeedsYouRow) {
     switch (row.kind) {
       case 'approval':
-        return {label: 'Open', primary: () => void openPhone(row), menu: [{label: row.item.onPhone ? 'Deny on phone' : 'Deny', destructive: true, icon: <X/>,
-          onClick: () => row.item.onPhone ? void openPhone(row, true)
+        return {label: 'Open', primary: () => void showPhoneHandoff(row), menu: [{label: row.item.onPhone ? 'Deny on phone' : 'Deny', destructive: true, icon: <X/>,
+          onClick: () => row.item.onPhone ? void showPhoneHandoff(row, true)
             : reversible(row, 'Approval denied.', 'Could not deny the approval. Try again.', () => denyTodayApproval(row.item))}]};
       case 'drive':
-        return {label: 'Watch', primary: () => void openPhone(row), menu: [{label: 'Stop', destructive: true, icon: <Square/>, onClick: () => void stop(row)}]};
+        return {label: 'Watch', primary: () => void showPhoneHandoff(row), menu: [{label: 'Stop', destructive: true, icon: <Square/>, onClick: () => void stop(row)}]};
       case 'bill':
         return {label: 'Mark paid', primary: () => reversible(row, 'Bill marked paid.', 'Could not mark the bill paid. Try again.', () => markTodayBillPaid(row.item)),
           menu: [{label: 'Open bills', onClick: () => void navigate('/money/bills')}]};
@@ -249,15 +263,15 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
     })}</ul>;
   }
 
-  if (!rows.length) return null;
+  if (!rows.length && !calendarDraft) return null;
   const phoneRow = handoff && rows.find(row => row.key === handoff.key);
   return <>
-    <section className="v8-today-needs" aria-labelledby={heading}>
+    {rows.length > 0 && <section className="v8-today-needs" aria-labelledby={heading}>
       <h2 id={heading}>Needs you</h2>
       {list(rows.slice(0, todayNeedsYouLimit))}
       {rows.length > todayNeedsYouLimit && <button className="v8-control v8-action-button" type="button" aria-haspopup="dialog"
         onClick={() => setShowAll(true)}>See all ({rows.length})</button>}
-    </section>
+    </section>}
     <Sheet open={showAll} onClose={() => setShowAll(false)} title="Needs you" cancelLabel="Done">
       <div ref={bindAllHost}>
         {/* Desktop popovers must belong to the modal instead of its inert background. */}
@@ -268,11 +282,14 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
       {phoneRow && handoff && <div className="v8-today-needs-handoff">
         <strong>{phoneRow.title}</strong>
         <p>{handoff.deny ? 'Deny the pending request in Lemma Browser on the phone running this session.' : handoff.kind === 'approval'
-          ? 'Open Lemma Browser on the phone running this session to review the pending request.'
+          ? 'Open Lemma Browser on the phone running this session to approve or deny the pending request.'
           : 'Open Lemma Browser on the phone running this Drive task to watch it.'}</p>
         {canOpenTodayLocalBrowser() && <button className="v8-control v8-action-button" type="button"
           onClick={() => void openBrowserHere()}>Open Browser on this phone</button>}
       </div>}
     </Sheet>
+    {calendarDraft && <Suspense fallback={null}><CalendarBlockSheet v7 block={null}
+      draft={calendarDraft.draft} date={calendarDraft.date} zone={zone}
+      onClose={() => setCalendarDraft(null)} onRefresh={() => refresh('mail')}/></Suspense>}
   </>;
 }

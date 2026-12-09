@@ -1,19 +1,20 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {BookOpen, ExternalLink, FolderPlus, Globe, GitFork, Play, Trash2} from 'lucide-react';
+import {BookOpen, ExternalLink, FolderPlus, Globe, GitFork, Play, Sparkles, Trash2} from 'lucide-react';
 import {useEffect, useRef, useState, type PointerEvent} from 'react';
 import {Link} from 'react-router';
-import {liveClient} from '../../../data/live/client';
 import {getDemoProfile, getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
+import {chatLink} from '../../../lib/chat';
 import {formatShortDate} from '../../../lib/format';
 import {Button} from '../../../ui/v7/components';
 import {Banner, ListRow, Sheet, Skeleton, useUndo} from '../../../ui/v8';
 import {applyLifeRowAction} from '../../../data/life/rowActions';
 import {demoWebResults, visibleDemoWebResults, type WebResult} from '../../../data/life/webResults';
-import {refreshLifeFeeds} from '../LifeQueries';
+import {refreshLifeFeeds, waitForLifeSnoozeCheck} from '../LifeQueries';
 import {useLifeStoredUndo} from '../storedUndo';
 import {LifeWorkspaceLink} from '../links';
 import {LifeEmpty} from '../LifeStates';
+import {listWebActivity} from './activity';
 import {applyCollectionChange, httpUrl, type Collection} from './collections';
 
 type ResultProps = {
@@ -62,6 +63,10 @@ function WebResultRow({result, disabled, add, remove}: {
           row.current?.querySelector<HTMLButtonElement>('.life-workspace-link')?.click();
         }},
         {label: 'Add to collection', icon: <FolderPlus/>, disabled, onClick: add},
+        {label: 'Ask Claude', icon: <Sparkles/>, disabled, onClick: () => {
+          window.open(chatLink('claude', 'Help me decide how to use a web result in my study. Ask me for the link first.'),
+            '_blank', 'noopener,noreferrer');
+        }},
         {label: 'Remove', icon: <Trash2/>, disabled, destructive: true, onClick: remove},
       ]}/>
   </li>;
@@ -77,19 +82,13 @@ export function ProviderResults({offline = false, term = '', onClear, collection
 
 function useResults(v8: boolean) {
   const demo = getMode() === 'demo';
+  const client = useQueryClient();
   const query = useQuery({
     queryKey: ['life-web-results', demo, v8],
-    queryFn: async () => {
+    queryFn: async ({signal}) => {
       if (demo) return v8 ? getDemoProfile() === 'first-use' ? [] : visibleDemoWebResults() : [...demoWebResults];
-      let request = liveClient().from(v8 ? 'life_activity_triage_v' : 'life_activity_index_v')
-        .select(v8 ? 'id,title,summary,external_url,source_kind,source_label,occurred_at' : 'id,title,summary,external_url,source_kind,source_label')
-        .eq('kind', 'web');
-      if (!v8) request = request.eq('dismissed', false);
-      const {data, error} = await request.not('external_url', 'is', null)
-        .in('source_kind', ['youtube', 'arxiv', 'github'])
-        .order('occurred_at', {ascending: false}).order('id').limit(36);
-      if (error) throw new Error('Web results could not be loaded.');
-      return data as unknown as WebResult[];
+      if (v8) await waitForLifeSnoozeCheck(client, demo);
+      return await listWebActivity(36, {legacy: !v8, providersOnly: true, signal}) as WebResult[];
     },
   });
 

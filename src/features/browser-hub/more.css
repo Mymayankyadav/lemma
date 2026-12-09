@@ -86,14 +86,18 @@
   padding-inline: 12px;
 }
 
-.workspace-more-link:is(:hover, :focus-visible) .v8-list-main {
+.workspace-more-link:focus-visible .v8-list-main {
   background: var(--v8-page);
 }
 
 .workspace-more-link:focus-visible {
-  position: relative;
-  z-index: 1;
-  outline-offset: 2px;
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .workspace-more-link:hover .v8-list-main {
+    background: var(--v8-page);
+  }
 }
 
 .workspace-more-value,

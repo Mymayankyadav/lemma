@@ -1,4 +1,4 @@
-import {Activity, AlarmClock, CalendarClock, CalendarPlus, Check, Clock3, FileText, Globe, ListPlus, Mail, Package} from 'lucide-react';
+import {Activity, AlarmClock, CalendarClock, CalendarPlus, Check, CircleDot, Clock3, FileText, Globe, ListPlus, Mail, Package} from 'lucide-react';
 import {lifeActionDraft, type LifeActionDraft} from '../../data/life/prefill';
 import {formatDateTime, formatShortDate, formatTimeLeft} from '../../lib/format';
 import {chatLink} from '../../lib/chat';
@@ -6,6 +6,7 @@ import {LifeActionRow} from './LifeActionRow';
 import type {LifeActions, LifeActionTarget} from './LifeActions';
 import {LifeStatus} from './LifeStates';
 import {LifeWorkspaceLink} from './links';
+import {TodayDeliverySwitch} from './TodayDeliverySwitch';
 
 const typeStatus = {
   deadline: {icon: AlarmClock, label: 'Deadline', tone: 'attention'},
@@ -28,13 +29,16 @@ export function LifeItemRow({item, zone, offline, actions, onOpen}: {
   const kind = item.kind === 'mail' ? item.row.mail_kind ?? item.row.activity?.kind ?? 'mail' : item.row.kind;
   const {icon: Icon, label, tone} = typeStatus[kind];
   const title = item.kind === 'mail' ? item.row.subject : item.row.title;
+  const kindStatus = <LifeStatus icon={Icon} tone={tone}>{label}</LifeStatus>;
   const byline = item.kind === 'mail'
     ? [item.row.sender || item.row.source?.label, dateLabel(item.row.received_at, zone)].filter(Boolean).join(' · ')
     : [item.row.source?.label, item.row.summary].filter(Boolean).join(' · ');
   return <LifeActionRow title={title} disabled={offline} onOpen={onOpen} leading={<Icon size={18}/>}
     subtitle={<span className="life-v8-row-meta">
       {byline && <span>{byline}</span>}
-      <LifeStatus icon={Icon} tone={tone}>{label}</LifeStatus>
+      {item.kind === 'mail' && item.row.unread ? <span className="life-v8-mail-statuses">
+        {kindStatus}<LifeStatus icon={CircleDot} tone="attention">Unread</LifeStatus>
+      </span> : kindStatus}
     </span>}
     onDone={() => actions.perform(item, {type: 'done'})}
     onDismiss={() => actions.perform(item, {type: 'dismiss'})}
@@ -105,6 +109,7 @@ export function LifeItemDetail({item, zone, offline, actions}: {
             {primary === 'calendar' ? <><CalendarPlus size={18} aria-hidden="true"/>Add to calendar</>
               : <><ListPlus size={18} aria-hidden="true"/>Add as task</>}
           </button>}
+        {delivery && <TodayDeliverySwitch key={`${item.kind}:${item.row.id}`} row={{kind: item.kind, id: item.row.id}} offline={offline}/>}
       </div>
     </section>}
     {draft.link && !delivery && <LifeWorkspaceLink url={draft.link} className="life-v8-detail-link">{linkText}</LifeWorkspaceLink>}

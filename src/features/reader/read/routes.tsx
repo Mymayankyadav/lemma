@@ -17,7 +17,7 @@ function LegacyAsk() {
   const {book = '', section} = useParams();
   const location = useLocation();
   if (!isFlagOn('v8Look')) return isFlagOn('v7Shell') ? <NotFoundV7/> : <Navigate to="/" replace/>;
-  return <Navigate to={isFlagOn('reader') ? legacyAskTarget(book, section, location.search, isFlagOn('v8Look')) : '/'}
+  return <Navigate to={isFlagOn('reader') ? legacyAskTarget(book, section, location.search, true) : '/'}
     state={location.state} replace/>;
 }
 
@@ -26,8 +26,8 @@ export function readerRoutes() {
   const Reader = route.Component!;
   const enabled = () => isFlagOn('reader');
   return [
-    ...(isFlagOn('v8Look') ? ['/read/:book/:section/ask', '/read/:book/:section/ask-reply']
-      .map(path => ({path, Component: LegacyAsk, handle: {notFound: true}})) : []),
+    ...['/read/:book/:section/ask', '/read/:book/:section/ask-reply']
+      .map(path => ({path, Component: LegacyAsk, handle: {notFound: true}})),
     {
     ...route,
     Component() {

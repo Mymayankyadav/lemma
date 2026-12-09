@@ -84,7 +84,7 @@ test('live Today stays within the complete request budget', async ({page}) => {
       }},
     } : {}});
   });
-  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life,money#' + (boot === 'navigate' ? '/life' : '/'));
+  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life,money,-v8Look#' + (boot === 'navigate' ? '/life' : '/'));
   if (boot === 'navigate') {
     await expect(page.getByRole('heading', {name: 'Life · Activity', level: 1})).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -149,23 +149,22 @@ test('live Today stays within the complete request budget', async ({page}) => {
 }
 
 test('Today shows four Life highlights without Money and can hide the card', async ({page}) => {
-  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,life,-money#/');
+  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,life,-money,-v8Look#/');
   const card = page.getByRole('region', {name: 'Life', exact: true});
   await expect(card.getByRole('list', {name: 'Life highlights'}).getByRole('listitem')).toHaveCount(4);
   await expect(card.getByText('Last night’s sleep')).toBeVisible();
-  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,life,-money#/settings?section=appearance');
+  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,life,-money,-v8Look#/settings?section=appearance');
   await page.getByRole('switch', {name: 'Hide Life on Today'}).click();
-  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,life,-money#/');
+  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,life,-money,-v8Look#/');
   await expect(page.getByRole('main', {name: 'Today'}).getByRole('heading', {level: 1})).toBeVisible();
   await expect(card).toHaveCount(0);
-  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,-life,money#/');
+  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,-life,money,-v8Look#/');
   await expect(page.getByRole('region', {name: 'Money', exact: true})).toBeVisible();
   await expect(card).toHaveCount(0);
 });
 
 test('a Beta workspace with no study path still shows the Life card and Morning brief', async ({page}) => {
   await setBetaTesting(page);
-  // Exercise Life alongside the v7 first-run checklist.
   await page.goto('/lemma/?demo=first-use&flags=v7Shell,v6Shell,life,lifeBriefing,-v8Look#/');
   await expect(page.getByRole('heading', {name: 'Welcome to Lemma', level: 1})).toBeVisible();
   await expect(page.getByRole('region', {name: 'Life', exact: true}).getByText('Notebook delivery')).toBeVisible();

@@ -6,7 +6,8 @@ import {visibleDemoWebResults} from '../../../data/life/webResults';
 export type CollectionValue = string | number | boolean | null;
 export type CollectionColumn = {name: string; type: string; key?: string};
 export type CollectionRow = {position: number; title: string | null; url: string | null; note: string;
-  data?: Record<string, CollectionValue>; number_text?: Record<string, string>};
+  data?: Record<string, CollectionValue>; number_text?: Record<string, string>;
+  reference_id?: string; read_at?: string | null; prepared_at?: string | null};
 export type Collection = {id: string; title: string; columns?: CollectionColumn[]; rows: CollectionRow[]; version?: number};
 export type CapturePayload = {type: 'text'; text: string} | {type: 'url'; url: string} | {type: 'file'; name: string; bytes: number};
 export type LifeInboxItem =
@@ -37,6 +38,10 @@ function demoCollections(): Collection[] {
   return JSON.parse(localStorage.getItem(STORAGE) ?? '[]') as Collection[];
 }
 
+function withDemoReferenceIds(collection: Collection): Collection {
+  return {...collection, rows: collection.rows.map(row => row.reference_id ? row : {...row, reference_id: `demo:${row.position}`})};
+}
+
 export async function listLifeInbox(demo: boolean, kinds: ('collection' | 'capture')[], offset: number): Promise<LifeInboxItem[]> {
   if (demo) {
     return offset === 0 && kinds.includes('collection') && !demoCollections().some(row => row.id === demoProposal.id) ? [demoProposal] : [];
@@ -52,9 +57,9 @@ export async function listCollections(demo: boolean, offset: number, v8 = false,
   const term = v8 ? search.trim().slice(0, 240) : '';
   if (demo) return demoCollections().filter(row => row.title.toLocaleLowerCase().includes(term.toLocaleLowerCase()))
     .slice(offset, offset + COLLECTION_PAGE_SIZE + 1)
-    .map(row => v8 ? {...row, version: row.version ?? 1} : row);
+    .map(row => v8 ? withDemoReferenceIds({...row, version: row.version ?? 1}) : row);
   const collections = liveClient().from('life_collections');
-  let query = v8 ? collections.select('id,title,columns,version,rows:life_collection_rows(position,title,url,note,data,number_text)') :
+  let query = v8 ? collections.select('id,title,columns,version,rows:life_collection_rows(position,title,url,note,data,number_text,reference_id,read_at,prepared_at)') :
     collections.select('id,title,columns,rows:life_collection_rows(position,title,url,note,data,number_text)');
   if (term) query = query.ilike('title', '%' + term.replace(/[\\%_]/g, '\\$&') + '%');
   const {data, error} = await query
@@ -89,6 +94,29 @@ export async function saveCollection(demo: boolean, item: Extract<LifeInboxItem,
 
 export type CollectionChange = {type: 'remove'; position: number} | {type: 'move'; position: number; toPosition: number} |
   {type: 'add'; sourceId: string};
+export type ReferenceStatus = 'read' | 'prepared';
+
+export async function setCollectionReferenceStatus(demo: boolean, collection: string, reference: string,
+  status: ReferenceStatus, value: boolean) {
+  if (demo) {
+    const collections = demoCollections();
+    const saved = collections.find(item => item.id === collection);
+    const rows = saved && withDemoReferenceIds(saved).rows;
+    if (!rows?.some(row => row.reference_id === reference)) throw new Error('This collection reference has changed.');
+    const key = status === 'read' ? 'read_at' : 'prepared_at';
+    localStorage.setItem(STORAGE, JSON.stringify(collections.map(item => item.id === collection ? {...item,
+      rows: rows.map(row => row.reference_id === reference ? {...row, [key]: value ? row[key] ?? new Date().toISOString() : null} : row),
+    } : item)));
+    return;
+  }
+  const verify = lifeAccountGuard();
+  verify();
+  const {data, error} = await liveClient().rpc('life_collection_reference_status', {
+    p_collection: collection, p_reference: reference, p_status: status, p_value: value,
+  });
+  verify();
+  if (error || data !== true) throw new Error('Reference status could not be saved.');
+}
 
 function demoCollectionRows(collection: Collection, change: CollectionChange): CollectionRow[] {
   const rows = collection.rows;
@@ -104,7 +132,7 @@ function demoCollectionRows(collection: Collection, change: CollectionChange): C
       return [key, column.type === 'url' ? source.external_url : ['text', 'string'].includes(column.type)
         ? key.toLowerCase() === 'title' ? source.title : key.toLowerCase() === 'note' ? source.summary : null : null];
     }));
-    return [...rows, {position, title: source.title, url: source.external_url, note: source.summary, data}]
+    return [...rows, {position, reference_id: crypto.randomUUID(), title: source.title, url: source.external_url, note: source.summary, data}]
       .sort((a, b) => a.position - b.position);
   }
   const from = rows.findIndex(row => row.position === change.position);
@@ -124,7 +152,8 @@ function demoCollectionChange(collection: Collection, change: CollectionChange):
   const currentVersion = current?.version ?? 1;
   if (!current || currentVersion !== (collection.version ?? 1)) throw new Error('This collection has changed.');
   const version = currentVersion + 1;
-  const rows = demoCollectionRows(current, change);
+  const previous = withDemoReferenceIds(current);
+  const rows = demoCollectionRows(previous, change);
   localStorage.setItem(STORAGE, JSON.stringify(collections.map(item => item.id === current.id ? {...current, rows, version} : item)));
   let undone = false;
   return {undo: async () => {
@@ -132,8 +161,13 @@ function demoCollectionChange(collection: Collection, change: CollectionChange):
     const values = demoCollections();
     const latest = values.find(item => item.id === current.id);
     if (latest?.version !== version) throw new Error('This collection has changed.');
+    const progress = new Map(latest.rows.map(row => [row.reference_id, row]));
+    const restored = previous.rows.map(row => {
+      const updated = progress.get(row.reference_id);
+      return updated ? {...row, read_at: updated.read_at, prepared_at: updated.prepared_at} : row;
+    });
     localStorage.setItem(STORAGE, JSON.stringify(values.map(item =>
-      item.id === current.id ? {...latest, rows: current.rows, version: version + 1} : item)));
+      item.id === current.id ? {...latest, rows: restored, version: version + 1} : item)));
     undone = true;
   }};
 }

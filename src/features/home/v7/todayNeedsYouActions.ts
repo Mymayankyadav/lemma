@@ -19,28 +19,19 @@ export function canOpenTodayLocalBrowser() {
   return platformPort.life.supports('browserOpen');
 }
 
-/** Explicitly open this phone's generic Browser, without claiming a session. */
+/** Open Browser from the separate local-launch control. */
 export async function openTodayLocalBrowser() {
   if (!canOpenTodayLocalBrowser()) return false;
   return (await platformPort.life.browserOpen({}).catch(() => ({ok: false}))).ok;
 }
 
-/** Automatic navigation requires evidence that this phone has the session. */
-export async function openTodayBrowser(sessionId: string) {
-  const current = todayActionScope();
-  if (!canOpenTodayLocalBrowser() || !platformPort.life.supports('browserSessions')) return false;
-  const result = await platformPort.life.browserSessions();
-  // The installed bridge currently returns unsupported here and browserOpen
-  // opens only a generic local Browser. Preserve the phone handoff when the
-  // selected session cannot be verified; another enrolled phone may own it.
-  if (!current() || !result.ok || !result.sessions.some(session => session.id === sessionId && session.state !== 'ended')) return false;
-  return openTodayLocalBrowser();
+/** Wake the enrolled phone for this approval's existing command. */
+export async function wakeTodayApproval(item: TodayApproval) {
+  if (getMode() === 'live') await changed('today_needs_you_open_approval', {p_approval_id: item.id});
 }
 
-export async function openTodayApproval(item: TodayApproval) {
-  const current = todayActionScope();
-  if (getMode() === 'live') await changed('today_needs_you_open_approval', {p_approval_id: item.id});
-  return current() && openTodayBrowser(item.sessionId);
+export async function wakeTodayDrive(item: TodayDrive) {
+  if (getMode() === 'live') await changed('today_needs_you_watch_drive', {p_session_id: item.id});
 }
 
 export async function denyTodayApproval(item: TodayApproval) {

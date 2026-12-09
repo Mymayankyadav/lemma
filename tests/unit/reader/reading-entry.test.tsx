@@ -1,6 +1,6 @@
 import {act, type ReactNode} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
-import {createMemoryRouter, matchRoutes, RouterProvider} from 'react-router';
+import {createMemoryRouter, RouterProvider} from 'react-router';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import Page from '../../../src/features/reader/read/Page';
@@ -196,17 +196,18 @@ it.each([false, true])('preserves imported Ask and Ask-reply section anchors thr
   expect(router.state.location.pathname).toBe('/read/book/ask-reply');
 });
 
-it.each([false, true])('leaves legacy Ask suffix URLs unmatched with v8Look off (reader=%s)', async reader => {
+it.each([false, true])('shows the not-found screen for legacy Ask suffix URLs with v8Look off (reader=%s)', async reader => {
   mocks.reader = reader;
   mocks.book.mockResolvedValue(book);
-  const routes = readerRoutes();
-  expect(matchRoutes(routes, '/read/book/laptop/ask')).toBeNull();
-  expect(matchRoutes(routes, '/read/book/laptop/ask-reply')).toBeNull();
-  router = createMemoryRouter([...routes, {path: '*', element: <p>Unmatched address</p>}], {initialEntries: ['/read/book/laptop/ask']});
+  router = createMemoryRouter(readerRoutes(), {initialEntries: ['/read/book/laptop/ask']});
   await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
   expect(router.state.location.pathname).toBe('/read/book/laptop/ask');
-  expect(host.textContent).toBe('Unmatched address');
+  expect(host.querySelector('[aria-label="Page not found"]')).toBeTruthy();
+  await act(async () => router.navigate('/read/book/laptop/ask-reply'));
+  expect(router.state.location.pathname).toBe('/read/book/laptop/ask-reply');
+  expect(host.querySelector('[aria-label="Page not found"]')).toBeTruthy();
   expect(mocks.view).not.toHaveBeenCalled();
+  expect(mocks.book).not.toHaveBeenCalled();
 });
 
 it.each(['ask', 'ask-reply'])('redirects the legacy %s suffix into the v8 Ask sheet context', async suffix => {
@@ -221,6 +222,25 @@ it.each(['ask', 'ask-reply'])('redirects the legacy %s suffix into the v8 Ask sh
   expect(router.state.location.pathname).toBe('/read/book/laptop');
   expect(router.state.location.search).toBe('?layer=original&ask=1');
   expect(mocks.view.mock.lastCall?.[1].askOnOpen).toBe(true);
+});
+
+it.each(['ask', 'ask-reply'])('redirects the %s suffix after enabling Beta on the same router', async suffix => {
+  mocks.reader = false;
+  mocks.book.mockResolvedValue(book);
+  router = createMemoryRouter([...readerRoutes(), {path: '/', element: <p>Today</p>},
+    {path: '*', element: <p>Page not found</p>}], {initialEntries: ['/']});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  expect(host.textContent).toBe('Today');
+
+  mocks.reader = true;
+  mocks.v8 = true;
+  await act(async () => router.navigate('/read/book/laptop/' + suffix + '?layer=original'));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(router.state.location.pathname).toBe('/read/book/laptop');
+    expect(mocks.view.mock.lastCall?.[1].askOnOpen).toBe(true);
+  });
+  expect(router.state.location.search).toBe('?layer=original&ask=1');
 });
 
 it('keeps a registered Ask alias unavailable after Beta is turned off', async () => {

@@ -9,6 +9,7 @@ import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
 import {useOnline} from '../../ui/v7/savedCopy';
 import {AppBar, Banner, ListRow, Skeleton, UniversalBarSlot} from '../../ui/v8';
 import {loadBrowserPage, type BrowserItem, type SyncedSection} from './data';
+import {openBeside} from './openBeside';
 import './browser-hub.css';
 
 const sections = {
@@ -36,6 +37,14 @@ const emptyActions: Record<SyncedSection, {label: string; to: string}> = {
   drive: {label: 'Open Browser safety', to: '/settings?section=security&view=browser-safety'},
 };
 
+// Life writes invalidate these prefixes. Browser keeps its own data shapes and owner scope.
+const sectionQueryKeys = {
+  recent: ['life-web-results', false, 'browser-hub'],
+  collections: ['life-collections', false, 'browser-hub'],
+  memories: ['life-memories', false, 'editable', 'browser-hub'],
+  drive: ['browser-hub', 'drive'],
+} as const;
+
 function isSynced(section: Section): section is SyncedSection {
   return 'empty' in sections[section];
 }
@@ -54,7 +63,7 @@ function BrowserRow({item}: {item: BrowserItem}) {
   const row = <ListRow title={item.title} subtitle={subtitle || undefined}
     value={item.url && <ExternalLink className="browser-hub-icon" aria-hidden="true"/>}/>;
   return <>
-    {item.url ? <a className="browser-hub-external" href={item.url} target="_blank" rel="noopener noreferrer">{row}</a> : row}
+    {item.url ? <a className="browser-hub-external" {...openBeside(item.url)}>{row}</a> : row}
     {item.detail && <p className="browser-hub-detail">{item.detail}</p>}
   </>;
 }
@@ -69,7 +78,7 @@ function SyncedSectionRows({section}: {section: SyncedSection}) {
   const [search, setSearch] = useState('');
   const term = useDeferredValue(search.trim());
   const query = useInfiniteQuery({
-    queryKey: ['browser-hub', scope, section, term],
+    queryKey: [...sectionQueryKeys[section], scope, term],
     initialPageParam: 0,
     queryFn: ({pageParam, signal}) => loadBrowserPage(section, pageParam, signal, term),
     getNextPageParam: page => page.nextOffset,

@@ -7,23 +7,37 @@ import type {TodayNeedsYou} from '../types';
 const approvalId = 'demo-today-approval';
 const driveId = 'demo-today-drive';
 type State = {denied: boolean; stopped: boolean; billDay?: string};
-const fallback = new Map<string, State>();
+type RememberedState = {state: State; stored: string | null | undefined; pending: boolean};
+const fallback = new Map<string, RememberedState>();
 const stateKey = () => 'lemma.demo.today-needs-you.' + getDemoProfile();
 
 function readState(key: string): State {
   try {
-    const stored = JSON.parse(sessionStorage.getItem(key) ?? 'null') as State | null;
-    if (stored && typeof stored.denied === 'boolean' && typeof stored.stopped === 'boolean') {
-      return {denied: stored.denied, stopped: stored.stopped, ...(validDayKey(stored.billDay ?? null) ? {billDay: stored.billDay} : {})};
-    }
-    return {denied: false, stopped: false};
+    const value = sessionStorage.getItem(key), remembered = fallback.get(key);
+    // A quota failure can leave reads working against the stale saved value.
+    // Keep that pending change authoritative until the saved copy changes.
+    if (remembered?.pending && (remembered.stored === undefined || remembered.stored === value)) return {...remembered.state};
+    const stored = JSON.parse(value ?? 'null') as State | null;
+    const state: State = stored && typeof stored.denied === 'boolean' && typeof stored.stopped === 'boolean'
+      ? {denied: stored.denied, stopped: stored.stopped, ...(validDayKey(stored.billDay ?? null) ? {billDay: stored.billDay} : {})}
+      : {denied: false, stopped: false};
+    fallback.set(key, {state, stored: value, pending: false});
+    return {...state};
   } catch { /* This tab can keep the example in memory. */ }
-  return fallback.get(key) ?? {denied: false, stopped: false};
+  return {...(fallback.get(key)?.state ?? {denied: false, stopped: false})};
 }
 
 function writeState(key: string, state: State) {
-  fallback.set(key, state);
-  try {sessionStorage.setItem(key, JSON.stringify(state));} catch { /* Keep the in-memory example. */ }
+  let stored = fallback.get(key)?.stored;
+  try {stored = sessionStorage.getItem(key);} catch { /* Keep the last readable copy. */ }
+  const remembered: RememberedState = {state: {...state}, stored, pending: true};
+  fallback.set(key, remembered);
+  try {
+    const value = JSON.stringify(state);
+    sessionStorage.setItem(key, value);
+    remembered.stored = value;
+    remembered.pending = false;
+  } catch { /* Keep the in-memory example. */ }
 }
 
 export function demoTodayNeedsYou(life: boolean, money: MoneySnapshot | undefined, firstUse: boolean, now: Date): TodayNeedsYou {

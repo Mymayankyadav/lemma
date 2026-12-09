@@ -7,7 +7,7 @@ import {lifeDraftInstant, saveLifeAction} from '../../data/life/createAction';
 import {lifeActionDraft, type LifeActionDraft} from '../../data/life/prefill';
 import {getStudyApi} from '../../data/study';
 import {useCalendarIdentity} from '../../data/study/calendarRange';
-import {formatDateTime, zoneLongName} from '../../lib/format';
+import {formatDateTime, formatShortDate, zoneLongName} from '../../lib/format';
 import {Segmented, Sheet, useUndo} from '../../ui/v8';
 import {dayKey, shiftDay} from '../calendar/model';
 import {instantInZone, zonedInput} from '../calendar/block-sheet/blockTime';
@@ -18,16 +18,25 @@ import {useLifePendingWrites} from './pendingWrites';
 const snoozeLabels = ['Later today', 'Tomorrow', 'Next week'] as const;
 const calendarDurations = ['30', '60', '90', 'custom'] as const;
 
-export function lifeSnoozeOptions(now: Date, zone: string) {
+export function lifeSnoozeOptions(now: Date, zone: string, end = Infinity) {
   const date = dayKey(now, zone);
   const evening = instantInZone(date + 'T23:59', zone);
   const latest = evening ? Date.parse(evening) : NaN;
   const later = Math.min(now.getTime() + 3 * 3_600_000, latest);
-  return [
-    later > now.getTime() ? new Date(later).toISOString() : null,
-    instantInZone(shiftDay(date, 1) + 'T09:00', zone),
-    instantInZone(shiftDay(date, 7) + 'T09:00', zone),
-  ];
+  const usualNextWeek = instantInZone(shiftDay(date, 7) + 'T09:00', zone);
+  const retentionLimited = usualNextWeek !== null && Date.parse(usualNextWeek) >= end;
+  // Leave time for a returned item to be seen before its existing retention ends.
+  const beforeExpiry = end - 3_600_000;
+  let nextWeek = usualNextWeek;
+  if (retentionLimited) nextWeek = beforeExpiry > now.getTime() ? new Date(beforeExpiry).toISOString() : null;
+  const weekday = new Date(date + 'T12:00:00Z').getUTCDay();
+  const nextMonday = shiftDay(date, 7 - ((weekday + 6) % 7));
+  return {
+    choices: [later > now.getTime() ? new Date(later).toISOString() : null,
+      instantInZone(shiftDay(date, 1) + 'T09:00', zone), nextWeek],
+    retentionLimited,
+    beforeNextWeek: retentionLimited && nextWeek !== null && dayKey(new Date(nextWeek), zone) < nextMonday,
+  };
 }
 
 function SnoozeSheet({item, zone, offline, onSnooze, onClose}: {
@@ -42,10 +51,10 @@ function SnoozeSheet({item, zone, offline, onSnooze, onClose}: {
   const [error, setError] = useState('');
   const form = useRef<HTMLFormElement>(null);
   const now = new Date();
-  const choices = lifeSnoozeOptions(now, zone);
   const icons = [Clock3, CalendarDays, CalendarRange];
   const expiry = Date.parse(item.row.expires_at ?? '');
   const end = Number.isFinite(expiry) ? expiry : Infinity;
+  const {choices, retentionLimited, beforeNextWeek} = lifeSnoozeOptions(now, zone, end);
   const validTime = (value: string) => Date.parse(value) > Date.now() && Date.parse(value) < end;
 
   function submit(event: FormEvent) {
@@ -73,13 +82,15 @@ function SnoozeSheet({item, zone, offline, onSnooze, onClose}: {
         {snoozeLabels.map((label, index) => {
           const choice = choices[index];
           const Icon = icons[index];
+          const limited = index === 2 && retentionLimited;
           return <button key={label} type="button" className="v8-control v8-action-button"
             aria-description={choice ? formatDateTime(choice, {zone}) : undefined}
             disabled={offline || !choice || !validTime(choice)} onClick={() => {if (choice) onSnooze(choice);}}>
-            <Icon size={18} aria-hidden="true"/><span>{label}</span>
-            {choice && <small aria-hidden="true">{zonedInput(choice, zone).slice(11)}</small>}
+            <Icon size={18} aria-hidden="true"/><span>{limited && beforeNextWeek ? 'Before expiry' : label}</span>
+            {choice && <small aria-hidden="true">{limited && `${formatShortDate(choice, {zone})} · `}{zonedInput(choice, zone).slice(11)}</small>}
           </button>;
         })}
+        {retentionLimited && <p className="life-v8-muted">This item expires {formatDateTime(new Date(end), {zone})}.</p>}
         <button type="button" className="v8-control v8-action-button" disabled={offline}
           onClick={() => setPicking(true)}><Clock3 size={18} aria-hidden="true"/>Pick a time</button>
       </div>}

@@ -120,7 +120,7 @@ function MemorySuggestions({demo, offline, categories, onCreate}: ProposalProps)
       heading.current?.focus({preventScroll: true});
       return {undo: async () => {
         await undoMemoryProposal(demo, proposal.id, id);
-        void cache.invalidateQueries({queryKey: ['life-memories', demo]});
+        if (keep) await cache.invalidateQueries({queryKey: ['life-memories', demo]});
         void cache.invalidateQueries({queryKey: ['life-needs-review', demo]});
       }};
     }, 'proposal:' + proposal.id);

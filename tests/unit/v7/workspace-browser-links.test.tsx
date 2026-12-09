@@ -1,16 +1,19 @@
 import React,{act,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {createRoot,type Root} from 'react-dom/client';
-import {Link,MemoryRouter,useLocation} from 'react-router';
+import {Link,MemoryRouter,useLocation,useNavigate} from 'react-router';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {LifeWorkspaceLink} from '../../../src/features/life/links';
 import {platformPort} from '../../../src/platform/port';
 
-const browser=vi.hoisted(()=>({enabled:true,available:true,dock:false,v8:false,open:vi.fn(),toast:vi.fn()}));
-vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'?browser.enabled:(flag==='v8Look'&&browser.v8)||browser.dock&&['v7Shell','osNav','v8Look'].includes(flag)}));
-vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,openBrowser:browser.open}));
+const browser=vi.hoisted(()=>({enabled:true,available:true,dock:false,v8:false,
+ newTabAvailable:false,open:vi.fn(),openNewTab:vi.fn(),toast:vi.fn()}));
+vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'?browser.enabled
+ :flag==='v8Look'?browser.v8||browser.dock:browser.dock&&['v7Shell','osNav'].includes(flag)}));
+vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,browserLastTabAvailable:()=>browser.available,openBrowser:browser.open,
+ browserNewTabAvailable:()=>browser.newTabAvailable,openBrowserNewTab:browser.openNewTab}));
 vi.mock('../../../src/ui/Toast',()=>({clearToasts:vi.fn(),toast:browser.toast}));
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:{projects:[],due:0,pendingProposals:0}}),useSettings:()=>({data:undefined})}));
 vi.mock('../../../src/app/surfaceBeta',async importOriginal=>({...await importOriginal<typeof import('../../../src/app/surfaceBeta')>(),useSurfaceBeta:()=>false}));
@@ -37,6 +40,7 @@ beforeEach(()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  previousUrl=window.location.href;
  browser.enabled=true;browser.available=true;browser.dock=false;browser.v8=false;browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
+ browser.newTabAvailable=false;browser.openNewTab.mockReset();
  cache=new QueryClient({defaultOptions:{queries:{retry:false}}});
  host=document.createElement('div');portal=document.createElement('div');document.body.append(host,portal);root=createRoot(host);
  document.addEventListener('click',suppressNavigation);
@@ -60,6 +64,55 @@ async function click(target:Element,options:MouseEventInit={}){
  await act(async()=>target.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,button:0,...options})));
 }
 function CurrentRoute(){return <output data-route="">{useLocation().pathname}</output>;}
+
+describe('OS-L51 native Browser dock launch',()=>{
+ it('removes an unsupported New tab after navigation without stale feedback',async()=>{
+  browser.dock=true;
+  browser.newTabAvailable=true;
+  let respond!:(result:'unsupported')=>void;
+  browser.openNewTab.mockImplementationOnce(()=>new Promise(resolve=>{respond=resolve;}));
+  await render(<><Link to="/review" data-study>Study</Link><CurrentRoute/></>);
+  const menu=()=>host.querySelector('button[aria-label="Browser shortcuts"]')!;
+  const choices=()=>Array.from(document.body.querySelectorAll('[role="menuitem"]'));
+  await click(menu());
+  const newTab=choices().find(item=>item.textContent==='New tab');
+  expect(newTab).toBeDefined();
+  await click(newTab!);
+  expect(browser.openNewTab).toHaveBeenCalledExactlyOnceWith();
+  await click(host.querySelector('[data-study]')!);
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/review');
+
+  await act(async()=>respond('unsupported'));
+  await click(menu());
+  expect(choices().map(item=>item.textContent)).toEqual(['Last tab']);
+  expect(browser.open).not.toHaveBeenCalled();
+  expect(browser.toast).not.toHaveBeenCalled();
+ });
+
+ it.each(['unsupported','failed'] as const)('discards a delayed %s reply when Back revisits the launch entry',async result=>{
+  browser.dock=true;
+  let respond!:(outcome:'unsupported'|'failed')=>void;
+  browser.open.mockImplementationOnce(()=>new Promise<'unsupported'|'failed'>(resolve=>{respond=resolve;}));
+  function HistoryLinks(){
+   const navigate=useNavigate();
+   return <><Link to="/review" data-study>Study</Link><button type="button" data-back onClick={()=>{void navigate(-1);}}>Back</button><CurrentRoute/></>;
+  }
+  await render(<HistoryLinks/>);
+  const browserLink=()=>host.querySelector('nav[aria-label="Main navigation"] a[href="/browser"]')!;
+  await click(browserLink());
+  expect(browser.open).toHaveBeenCalledExactlyOnceWith();
+  await click(host.querySelector('[data-study]')!);
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/review');
+  await click(host.querySelector('[data-back]')!);
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/fixture');
+
+  await act(async()=>respond(result));
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/fixture');
+  expect(browser.toast).not.toHaveBeenCalled();
+  await click(browserLink());
+  expect(browser.open).toHaveBeenCalledTimes(2);
+ });
+});
 
 describe('OS-L39 workspace browser links',()=>{
  it.each(['https://arxiv.org/abs/1234.5678?view=full#page=2','http://example.org/paper','//example.org/paper'])('opens the external link %s once through Lemma’s browser',async href=>{

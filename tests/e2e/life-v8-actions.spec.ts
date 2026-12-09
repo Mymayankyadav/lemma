@@ -35,6 +35,42 @@ test('swipe Snooze opens choices; tomorrow hides the row and Undo restores it', 
   await expect(lifeRow(page, 'Notebook delivery')).toBeVisible();
 });
 
+test('Next week snoozes a short-retention provider result and can undo it', async ({page}) => {
+  const {payload} = await mockLiveLife(page);
+  const row = {
+    id: '22222222-2222-4222-8222-222222222258', title: 'Compactness preprint',
+    kind: 'web', summary: 'New paper from arXiv', occurred_at: '2026-12-07T12:00:00Z',
+    expires_at: '2026-12-14T12:00:00Z', source_label: 'arXiv', source_kind: 'arxiv',
+  };
+  let snoozed = false;
+  await page.route(/\/rest\/v1\/life_activity_triage_v(?:\?|$)/, async route => {
+    const kind = new URL(route.request().url()).searchParams.get('kind');
+    await route.fulfill({json: !snoozed && kind === 'not.in.(order,delivery)' ? [row] : []});
+  });
+  await page.route('**/rest/v1/rpc/life_triage_command', async route => {
+    const input = route.request().postDataJSON().p;
+    expect(input).toMatchObject({id: row.id, kind: 'activity', action: 'snooze', until: '2026-12-14T11:00:00.000Z'});
+    snoozed = true;
+    payload.life_next_snooze_v = [{snoozed_until: input.until}];
+    await route.fulfill({json: {status: 'applied', actionNo: 573}});
+  });
+  await page.route('**/rest/v1/rpc/life_undo_triage', async route => {
+    snoozed = false;
+    payload.life_next_snooze_v = [];
+    await route.fulfill({json: true});
+  });
+  await configureLifeV8(page);
+  await page.goto(lifeRoute('/life', true));
+  await (await openLifeMenu(page, row.title)).getByRole('menuitem', {name: 'Snooze', exact: true}).click();
+  const nextWeek = page.getByRole('dialog', {name: 'Snooze', exact: true}).getByRole('button', {name: 'Next week', exact: true});
+  await expect(nextWeek).toBeEnabled();
+  await expect(nextWeek).toContainText('Mon 14 Dec · 11:00');
+  await nextWeek.click();
+  await expect(lifeRow(page, row.title)).toHaveCount(0);
+  await page.locator('.v8-snackbar').getByRole('button', {name: 'Undo', exact: true}).click();
+  await expect(lifeRow(page, row.title)).toBeVisible();
+});
+
 test('the keyboard menu has every action and timed Snooze returns without a reload', async ({page}) => {
   await openLifeV8(page);
   await lifeRow(page, 'Algebraic topology seminar').locator('.v8-list-main').focus();
@@ -158,6 +194,30 @@ test('collection links expose the real host before the workspace open action', a
   await expect(page).toHaveURL(/#\/life\/web$/);
 });
 
+for (const shell of ['v7Shell', '-v7Shell'] as const) {
+  test(`opening a reference from Browser shares reading progress with the Web collection (${shell})`, async ({page, context}) => {
+    await context.route('https://arxiv.org/**', route => route.fulfill({body: 'Reference'}));
+    await seedLifeCollection(page);
+    await configureLifeV8(page, 'day', 'B');
+    await page.goto(lifeRoute('/life/browser', false, shell));
+    await expect(page.locator('html')).toHaveAttribute('data-v8', '');
+    const link = page.getByRole('button', {name: /Sequences and limits.*arxiv\.org/});
+    const statuses = link.locator('..');
+    await expect(statuses.getByText('Unread', {exact: true})).toBeVisible();
+    await link.click();
+    const guard = page.getByRole('dialog', {name: 'Open external link', exact: true});
+    await guard.getByRole('button', {name: 'Open link', exact: true}).click();
+    await expect(guard).toBeHidden();
+    await expect(statuses.getByText('Read', {exact: true})).toBeVisible();
+
+    await page.evaluate(() => {window.location.hash = '/life/web';});
+    await page.getByRole('button', {name: /^Analysis reading list/}).click();
+    const reference = lifeRow(page, 'Sequences and limits');
+    await expect(reference.getByText('Read', {exact: true})).toBeVisible();
+    await expect(reference.getByText('Unread', {exact: true})).toHaveCount(0);
+  });
+}
+
 test('saved memory editing and deletion each restore the exact memory with Undo', async ({page}) => {
   await openLifeV8(page, '/life/memory');
   const saved = page.getByRole('region', {name: 'Saved memories', exact: true});
@@ -221,9 +281,11 @@ test('unconfirmed Done survives a Life tab change, retries the same operation an
   await expect(page.getByRole('button', {name: 'Retry confirmation', exact: true})).toBeVisible();
   await page.getByRole('navigation', {name: 'Life pages', exact: true}).getByRole('link', {name: 'Web', exact: true}).click();
   await page.getByRole('button', {name: 'Retry confirmation', exact: true}).click();
+  const undo = page.getByRole('button', {name: 'Undo confirmed change', exact: true});
+  await expect(undo).toBeVisible();
   expect(writes).toHaveLength(2);
   expect(writes[1]).toEqual(writes[0]);
-  await page.getByRole('button', {name: 'Undo confirmed change', exact: true}).click();
+  await undo.click();
   await page.getByRole('navigation', {name: 'Life pages', exact: true}).getByRole('link', {name: 'Mail', exact: true}).click();
   await expect(lifeRow(page, 'Topology seminar')).toBeVisible();
 });
@@ -244,10 +306,14 @@ test('web results expose non-gesture actions and preserve collection neighbors t
 
 test('a memory swipe persists Keep and Dismiss and both have Undo', async ({page}) => {
   await openLifeV8(page, '/life/memory');
+  const suggestions = page.getByRole('list', {name: 'Memory suggestions', exact: true});
+  const saved = lifeRow(page, 'Prefers lecture series', page.getByRole('region', {name: 'Saved memories', exact: true}));
   for (const direction of ['right', 'left'] as const) {
-    await swipeLifeRow(page, 'Prefers lecture series', direction);
+    await swipeLifeRow(page, 'Prefers lecture series', direction, suggestions);
     await expect(page.locator('.life-memory-suggestion')).toHaveCount(0);
+    await expect(saved).toHaveCount(direction === 'right' ? 1 : 0);
     await page.locator('.v8-snackbar').getByRole('button', {name: 'Undo', exact: true}).click();
     await expect(page.locator('.life-memory-suggestion')).toHaveCount(1);
+    await expect(saved).toHaveCount(0);
   }
 });
