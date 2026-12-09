@@ -5,6 +5,8 @@ import {readBrowserWithSiteAccess, relayBrowser, requestBrowserSite, requestLife
 import {lookup, lookupStatus, lookupCancel, accessWithSources} from './lookup.ts';
 import {isStoredCobrowseRead,readCobrowse} from './life-cobrowse.ts';
 import {cleanExpiredCaptureObjects} from './life-device-cobrowse.ts';
+import {lifeOwner} from './life-owner.ts';
+import {admitResearch, callResearch, recordResearchDenial, serveResearchControl} from './research.ts';
 
 const notifyLifeAccess: NotifyLifeAccess = async (owner,requestId,signal) => {
   const secret = Deno.env.get('PUSH_SHARED_SECRET');
@@ -31,6 +33,10 @@ export async function serveLifeEdge(req: Request): Promise<Response> {
   const project = (Deno.env.get('LIFE_MCP_PUBLIC_SUPABASE_URL') ?? Deno.env.get('SUPABASE_URL'))?.replace(/\/$/, '');
   if (!project) return new Response(null, {status: 503, headers: {'Cache-Control': 'no-store'}});
   const db = adminClient();
+  const url = new URL(req.url);
+  if (url.pathname.endsWith('/mcp/life') && url.searchParams.get('research') === 'control') {
+    return serveResearchControl(req,db,() => lifeOwner(req,db,project + '/auth/v1'));
+  }
   return serveLife(req, {
     enabled: true,
     issuer: project + '/auth/v1',
@@ -41,11 +47,18 @@ export async function serveLifeEdge(req: Request): Promise<Response> {
       return error ? null : data?.claims;
     },
     registered: (...args) => registeredLifeClient(db, ...args),
-    admit: (...args) => admitLife(db, ...args),
-    recordDenial: (...args) => recordLifeDenial(db, ...args),
+    async researchEnabled(caller,signal) {
+      const {data,error} = await db.from('settings').select('flags').eq('user_id',caller.owner).abortSignal(signal).maybeSingle();
+      return !error && data?.flags?.researchRuns === true;
+    },
+    admit: (caller,key,op,valid,stop,signal) => op.tool === 'research' ?
+      admitResearch(db,caller,key,op.operation,valid,signal) : admitLife(db,caller,key,op,valid,stop,signal),
+    recordDenial: (caller,key,op,outcome,signal) => op.tool === 'research' ?
+      recordResearchDenial(db,caller,key,op.operation,outcome,signal) : recordLifeDenial(db,caller,key,op,outcome,signal),
     task: (caller,key,op,id,signal) => op === 'cancel' ? lookupCancel(db,caller,key,id,signal,true) :
       lookupStatus(db,caller,key,id,signal,op === 'get' ? 'task_get' : 'task_update'),
     async call(caller,key,tool,args,signal) {
+      if (tool === 'research') return callResearch(db,caller,key,args,signal);
       if (tool === 'lookup') return lookup(db,caller,key,args,signal,undefined,notifyLifeAccess);
       if (tool === 'access' && args.op === 'status') {
         return typeof args.handle === 'string' ? lookupStatus(db,caller,key,args.handle,signal) :

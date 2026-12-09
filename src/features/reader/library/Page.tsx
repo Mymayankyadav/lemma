@@ -1,7 +1,8 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { Link, matchRoutes, Navigate, UNSAFE_DataRouterContext, UNSAFE_DataRouterStateContext, useLocation, useSearchParams } from 'react-router';
+import { retryLazy } from '../../../app/lazyModule';
 import { useSurfaceBeta } from '../../../app/surfaceBeta';
 import { getApi } from '../../../data';
 import { authGeneration, authOwner, onAccountChange } from '../../../data/authBoundary';
@@ -10,6 +11,7 @@ import { getMode } from '../../../data/mode';
 import { isFlagOn } from '../../../flags';
 import { Button, Field, IconButton } from '../../../ui/v7/Controls';
 import { SnackbarProvider } from '../../../ui/v8';
+import { isResearchReport, researchEnabled, researchHref } from '../../research/links';
 import { AddBook, type AddRequest } from './AddBook';
 import { BookPreparation, BookRows } from './BookRows';
 import { libraryKey } from './claudePreparation';
@@ -24,10 +26,15 @@ type Update = Parameters<typeof addToLibrary>[1];
 type Run = (update: Update) => ReturnType<typeof addToLibrary>;
 const stages = { fetching: 'Getting the paper from arXiv…', downloading: 'Downloading the document…',
   reading: 'Reading the file…', saving: 'Saving the source and structure…' };
+const ResearchPage = retryLazy(() => import('../../research/Page'));
 
 export default function ReaderLibraryRoute() {
   useSurfaceBeta();
   const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration);
+  const [params] = useSearchParams();
+  if (researchEnabled() && params.get('research') === '1') {
+    return <Suspense fallback={<p role="status">Loading Research…</p>}><ResearchPage key={generation}/></Suspense>;
+  }
   return readerEnabled() ? <ReaderLibrary key={generation} generation={generation}/> : <Navigate to="/" replace/>;
 }
 
@@ -148,10 +155,15 @@ function ReaderLibrary({ generation }: { generation: number }) {
     ? candidate : undefined;
   const term = search.trim().toLowerCase();
   const filtered = term ? books.filter(book => `${book.source.title} ${book.source.filename} ${book.source.path.title}`.toLowerCase().includes(term)) : books;
+  const researchOn = researchEnabled();
+  const reports = researchOn ? filtered.filter(book => isResearchReport(book.source.filename)) : [];
+  const otherBooks = reports.length ? filtered.filter(book => !isResearchReport(book.source.filename)) : filtered;
   const pathOptions = (paths.data ?? []).filter(path => path.status !== 'archived' && !path.system);
   const bookJob = job?.sourceId === activeId && activeId ? job : null;
   const importJob = job && !job.sourceId ? job : null;
   const retrySource = bookJob?.source;
+  const report = researchOn && active && isResearchReport(active.source.filename) ? active.source : null;
+  const manageHref = report ? `/p/${encodeURIComponent(report.path.slug)}?${new URLSearchParams({tab: 'sources', source: report.id})}` : undefined;
   const retry = retrySource && bookJob ? () => void run(update => prepareExisting(retrySource, update), bookJob.title, undefined, retrySource) : undefined;
   if (v8) return <SnackbarProvider><V8Library books={books} recent={recent} active={active} selectedBook={selectedBook}
     bookJob={bookJob} importJob={importJob} loading={library.isPending} offline={library.isPaused} error={library.isError}
@@ -165,14 +177,17 @@ function ReaderLibrary({ generation }: { generation: number }) {
       }} feedback={importJob && <V8JobStatus job={importJob}/>}/>}/></SnackbarProvider>;
 
   const preparationCard = preparation && (preparation.sections.length > 0 || !bookJob)
-    ? <BookPreparation book={preparation} selected={!!active} readHref={readHref}/> : null;
+    ? <BookPreparation book={preparation} selected={!!active} readHref={readHref} manageHref={manageHref}/> : null;
 
   return <main id="main-content" className="v7-page reader-library" aria-labelledby="reader-title">
     <header className="reader-library-heading">
       <h1 id="reader-title">Library</h1>
-      <IconButton label="Search Library" aria-expanded={showSearch} onClick={() => { setShowSearch(!showSearch); if (showSearch) setSearch(''); }}>
-        <Search aria-hidden="true" size={22}/>
-      </IconButton>
+      <div className="reader-library-actions">
+        {researchOn && <Link className="v7-button v7-secondary" to={researchHref()}>Research runs</Link>}
+        <IconButton label="Search Library" aria-expanded={showSearch} onClick={() => { setShowSearch(!showSearch); if (showSearch) setSearch(''); }}>
+          <Search aria-hidden="true" size={22}/>
+        </IconButton>
+      </div>
     </header>
     {showSearch && <div className="reader-library-search"><Field label="Find a book" type="search" autoFocus value={search} onChange={event => setSearch(event.target.value)}/></div>}
     <div className="reader-library-layout">
@@ -188,9 +203,12 @@ function ReaderLibrary({ generation }: { generation: number }) {
       </div>
       <AddBook key={attempt} paths={pathOptions} preferredPath={lastPath()} loading={paths.isPending} busy={job?.kind === 'busy'} onAdd={add}
         feedback={importJob && <JobStatus job={importJob} revealError/>}/>
-      {library.isSuccess && <section className="reader-library-books reader-library-all" aria-labelledby="reader-all"><h2 id="reader-all">All books</h2>
-        {filtered.length ? <BookRows books={filtered}/> : <p>{term ? 'No books match your search.' : 'No books yet.'}</p>}
-      </section>}
+      {library.isSuccess && (reports.length ? <div className="reader-library-books reader-library-all">
+        <section aria-labelledby="reader-research"><h2 id="reader-research">Research</h2><BookRows books={reports}/></section>
+        {otherBooks.length > 0 && <section aria-labelledby="reader-all"><h2 id="reader-all">Books</h2><BookRows books={otherBooks}/></section>}
+      </div> : <section className="reader-library-books reader-library-all" aria-labelledby="reader-all"><h2 id="reader-all">All books</h2>
+        {otherBooks.length ? <BookRows books={otherBooks}/> : <p>{term ? 'No books match your search.' : 'No books yet.'}</p>}
+      </section>)}
     </div>
   </main>;
 }

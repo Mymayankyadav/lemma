@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {serveLife, lifeErrors, oauthCaller} from '../../../supabase/functions/mcp/life-profile.ts';
 import {admitLife, callLife, recordLifeDenial, registeredLifeClient} from '../../../supabase/functions/mcp/life-gateway.ts';
+import Ajv2020 from 'ajv/dist/2020.js';
 
 const modern = '2026-07-28', legacy = '2025-11-25';
 const issuer = 'http://127.0.0.1:54321/auth/v1';
@@ -17,7 +18,7 @@ const profile = overrides => ({enabled: true, issuer, resource, verify: async to
   recordDenial: async () => true,
   call: async () => ({value: {stopped: true}}), ...overrides});
 
-function request(method, params, {version = modern, headerOverrides, path = resource, notification = false} = {}) {
+function request(method, params, {version = modern, headerOverrides, path = resource, notification = false, id = 71} = {}) {
   const headers = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream',
     'Authorization': 'Bearer a.b.c', 'Mcp-Method': method, ...(version ? {'MCP-Protocol-Version': version} : {}),
     ...(typeof (params?.name ?? params?.taskId) === 'string' ? {'Mcp-Name': params.name ?? params.taskId} : {}), ...headerOverrides};
@@ -25,10 +26,29 @@ function request(method, params, {version = modern, headerOverrides, path = reso
     _meta: {'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {}},
   };
   return new Request(path, {method: 'POST', headers, body: JSON.stringify({
-    jsonrpc: '2.0', ...(notification ? {} : {id: 71}), method, params: {...metadata, ...params},
+    jsonrpc: '2.0', ...(notification ? {} : {id}), method, params: {...metadata, ...params},
   })});
 }
 const call = (tool, args) => request('tools/call', {name: tool, arguments: args});
+
+test('an existing Life draft can carry a payload above the Research operation limit',async () => {
+  const args = {kind:'note',payload:{title:'Field notes',body:'📝'.repeat(8500)},reason:'Keep these notes'};
+  const draft = call('propose',args);
+  assert.ok(Buffer.byteLength(await draft.clone().text()) > 32 * 1024);
+  let writes = 0;
+  const response = await serveLife(draft,profile({
+    researchEnabled:async () => assert.fail('Existing Life calls do not require a Research flag check'),
+    call:async (_caller,_key,tool,received) => {
+      assert.equal(tool,'propose');
+      assert.deepEqual(received,args);
+      writes++;
+      return {value:{status:'drafted'}};
+    },
+  }));
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).result.structuredContent.status,'drafted');
+  assert.equal(writes,1);
+});
 
 function assertInvalidArguments(reply, label) {
   assert.equal(reply.error,undefined,label);
@@ -112,6 +132,100 @@ test('discovers stateless MCP and returns a private, sorted tool list within 8,0
   assert.equal(listed.cacheScope, 'private');
   assert.equal(listed.ttlMs, 86_400_000);
   assert.equal(listed.resultType, 'complete');
+});
+
+test('OS-L47 Research discovery keeps the privacy and quoting boundaries within 8,000 characters',async () => {
+  let enabled = false;
+  const p = profile({researchEnabled:async caller => {
+    assert.equal(caller.owner,owner);
+    return enabled;
+  }});
+  const disabled = await (await serveLife(request('tools/list'),p)).json();
+  assert.equal(disabled.result.tools.some(tool => tool.name === 'research'),false);
+  for (const discovery of [request('server/discover'),request('initialize',
+    {protocolVersion:legacy,capabilities:{},clientInfo:{name:'fixture',version:'1'}},{version:legacy})]) {
+    const {result} = await (await serveLife(discovery,p)).json();
+    assert.match(result.instructions,/start\(question,depth,prefer\?,avoid\?,visible\?\)/);
+    assert.match(result.instructions,/report\(summary,findings,disagreements,unverified\)/);
+    assert.match(result.instructions,/\{text,citations:\[\{source_id,quote\}\]\}/);
+  }
+  enabled = true;
+  for (const version of [modern,legacy]) for (const id of [session,'x'.repeat(64),'x'.repeat(300)]) {
+    const response = await serveLife(request('tools/list',{}, {version,id}),p);
+    const body = await response.text();
+    assert.ok(body.length <= 8_000,body.length);
+    assert.ok(Buffer.byteLength(body) <= 8_000,Buffer.byteLength(body));
+    const tools = JSON.parse(body).result.tools;
+    assert.equal(JSON.parse(body).id,id);
+    const names = tools.map(tool => tool.name);
+    assert.deepEqual(names,[...disabled.result.tools.map(tool => tool.name),'research']);
+    const research = tools.find(tool => tool.name === 'research');
+    assert.deepEqual(research.inputSchema.properties.op.enum,
+      ['start','plan','status','add_source','note','report','finish','stop']);
+    assert.equal(research.description.split('Data fields by op.')[0].trim(),
+      'Read-only ai:public pages on approved sites. Lookup access. Propose for reports. Never identify people by face or compile personal details about a private person. Quote sources only.');
+    const drive = tools.find(tool => tool.name === 'browser_act');
+    for (const term of ['secure_fill','passkey_required','code_waiting','your_turn_payment','filled','declined','expired']) {
+      assert.match(drive.description,new RegExp('(?:^|\\. )' + term + '\\b[^.]+\\.'));
+    }
+    const site = tools.find(tool => tool.name === 'browser_request_site');
+    assert.match(site.description,/only after a step was refused as "not on your site list"/);
+    assert.match(site.description,/reason in the user’s own words/);
+  }
+});
+
+test('flag changes invalidate discovery immediately on the same connector authorization',async () => {
+  let enabled = false;
+  const p = profile({researchEnabled:async () => enabled});
+  for (const next of [false,true,false]) {
+    enabled = next;
+    const {result} = await (await serveLife(request('tools/list',{}, {version:modern}),p)).json();
+    assert.equal(result.cacheScope,'private');
+    assert.equal(result.ttlMs,0,'the next chat must refetch a list filtered by mutable owner flags');
+    assert.equal(result.tools.some(tool => tool.name === 'research'),enabled);
+  }
+});
+
+test('discovery accepts IDs that fit its encoded response and preserves the exact accepted step shapes',async () => {
+  for (const enabled of [false,true]) for (const version of [modern,legacy]) {
+    const p = profile({researchEnabled:async () => enabled});
+    const emptyId = await serveLife(request('tools/list',{}, {version,id:''}),p);
+    assert.equal(emptyId.status,200);
+    const available = 8_000 - Buffer.byteLength(await emptyId.text());
+    for (const id of ['x'.repeat(318),'🙂'.repeat(79),'"'.repeat(159)]) {
+      const response = await serveLife(request('tools/list',{}, {version,id}),p);
+      assert.equal(response.status,200);
+      const body = await response.text();
+      assert.ok(Buffer.byteLength(body) <= 8000,Buffer.byteLength(body));
+      assert.equal(JSON.parse(body).id,id);
+      const act = JSON.parse(body).result.tools.find(tool => tool.name === 'browser_act').inputSchema;
+      const validate = new Ajv2020({strict:true,validateFormats:false}).compile(act);
+      const validStep = step => validate({session,steps:[step]});
+      for (const value of [{click:'e1'},{navigate:'e1'},{type:'e1',text:'Hello'},{select:'e1',value:'choice-ref'}]) {
+        assert.equal(validStep(value),true,JSON.stringify(value));
+      }
+      for (const value of [{click:'e1',navigate:'e2'},{type:'e1'},{click:'e1',headers:{Cookie:'fixture'}}]) {
+        assert.equal(validStep(value),false,JSON.stringify(value));
+      }
+    }
+    const fittingIds = ['x'.repeat(available),'🙂'.repeat(Math.floor(available / 4)),'"'.repeat(Math.floor(available / 2))];
+    if (!enabled) fittingIds.push('x'.repeat(319),'x'.repeat(600));
+    for (const id of fittingIds) {
+      const response = await serveLife(request('tools/list',{}, {version,id}),p);
+      assert.equal(response.status,200);
+      const body = await response.text();
+      assert.ok(Buffer.byteLength(body) <= 8_000);
+      assert.equal(JSON.parse(body).id,id);
+    }
+    for (const id of ['x'.repeat(available + 1),'🙂'.repeat(Math.floor(available / 4) + 1),'"'.repeat(Math.floor(available / 2) + 1)]) {
+      const response = await serveLife(request('tools/list',{}, {version,id}),p);
+      assert.equal(response.status,413);
+      assert.equal(await response.text(),'');
+    }
+  }
+  const id = 'x'.repeat(600);
+  const ping = await serveLife(request('ping',{}, {version:legacy,id}),profile());
+  assert.equal((await ping.json()).id,id,'other RPC methods keep their existing identifier behavior');
 });
 
 test('only a task-capable modern client receives an MCP task and can poll it', async () => {
