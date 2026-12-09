@@ -4,7 +4,11 @@ import {BookOpen, Bookmark, ChevronDown, ChevronLeft, ChevronRight, List, Search
 import {isFlagOn} from '../../../flags';
 import type {ReaderColour} from '../../../data/reader';
 import {Dock} from '../../../ui/v7/Dock';
+import {recentSessionForMountedView} from '../../../ui/v7/recentScope';
 import {AppBar, Banner, Segmented, Sheet as V8Sheet, Skeleton} from '../../../ui/v8';
+import {MiniBrowserPrompt} from '../../mini/MiniBrowserPrompt';
+import {handleWorkspaceBrowserLink} from '../../mini/workspaceLinks';
+import {useMiniBrowserLayout} from '../../mini/useMiniBrowserLayout';
 import {
   bookReadPercent, chapterFor, LAYER_TITLE, READER_LAYERS, sectionCount, sectionPath, siblingSections,
   type ReaderBook, type ReadingLayer, type ReadingPosition, type ReadingAnchor, type ReadingSection,
@@ -106,6 +110,7 @@ export default function ReadingView(props: Props) {
   const pdfReady = renderedPdfPage !== undefined;
   const [saveError, setSaveError] = useState(false);
   const [passageStatus, setPassageStatus] = useState('');
+  const [browserScope] = useState(recentSessionForMountedView);
   const [editor, setEditor] = useState<EditPassage | null>(null);
   const [highlighting, setHighlighting] = useState<Passage | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -140,6 +145,7 @@ export default function ReadingView(props: Props) {
     timePaused: !readingVisible, knownPositionTime: book.position?.updatedAt, previewingPassage: v8 && asking && !!askDraft.range,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
+  useMiniBrowserLayout(session.root);
   const chrome = useReaderChrome(session.scroller, v8, !!sheet || asking || !!editor || !!highlighting,
     splitOriginal ? originalPane : undefined);
   const display = useReaderDisplay(session.scroller, v8);
@@ -449,11 +455,14 @@ export default function ReadingView(props: Props) {
     {!wide && travel}
   </article>;
 
-  return <div ref={session.root} className={v8 ? 'reader-view reader-v8' : 'reader-view'} data-layout={layout}
+  return <div ref={session.root} className={v8 ? 'reader-view reader-v8' : 'reader-view'} data-layout={layout} data-mini-browser-from="reader"
     data-original-open={splitOriginal || undefined}
     data-chrome-collapsed={v8 ? chrome.collapsed : undefined} style={v8 ? display.style : undefined}
-    data-v8-theme={v8 && display.display.theme !== 'app' ? display.display.theme : undefined} onClickCapture={event => {
+    data-v8-theme={v8 && display.display.theme !== 'app' ? display.display.theme : undefined}
+    onClick={event => handleWorkspaceBrowserLink(event, {scope: browserScope, from: 'reader', miniOnly: true})}
+    onClickCapture={event => {
     if (event.target instanceof Element && event.target.closest('a[href^="#/read/"]')) session.flush();
+    handleWorkspaceBrowserLink(event, {scope: browserScope, from: 'reader', miniOnly: true, nestedOnly: true});
   }}>
     {v8 ? <div className="reader-v8-chrome">
       <div className="reader-v8-header-content" inert={chrome.collapsed || undefined}>
@@ -612,5 +621,6 @@ export default function ReadingView(props: Props) {
         onSave={message => {setEditor(null); setPassageStatus(message);}}/>
     </ReaderDialog>)}
     {sheet !== 'original' && selectionActions}
+    <MiniBrowserPrompt/>
   </div>;
 }

@@ -29,6 +29,7 @@ import {useWritingAidPersonalization} from '../../tutor/writingAid/personalizati
 import {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
 import {activityPresetsQuery} from '../v6/Activities';
 import {busyCalendarsQuery, useNativeNotificationLabels} from '../v7/PhoneSettings';
+import type {BrowserSettingsState} from '../browserSettings';
 import {appearanceEffects} from './Appearance';
 import {useAppearancePreferences} from './appearancePreferences';
 import {captureTokenRows, ownerCaptureTokenQuery} from './captureTokenMetadata';
@@ -49,7 +50,7 @@ function useCaptureDeviceSearch(enabled: boolean) {
   return enabled ? captureTokenRows(tokens.data) : undefined;
 }
 
-export function useSettingsIndex(source: Settings | undefined, subjects: readonly Subject[] | undefined, beta: boolean, searchActive: boolean, securitySearchActive: boolean) {
+export function useSettingsIndex(source: Settings | undefined, subjects: readonly Subject[] | undefined, beta: boolean, searchActive: boolean, securitySearchActive: boolean, browser: BrowserSettingsState) {
   const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration), demo = getMode() === 'demo';
   const life = isFlagOn('life'), native = isNative();
   const nativeNotifications = useNativeNotificationLabels(native && searchActive);
@@ -89,7 +90,7 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
     query.isError ? 'Status unavailable' : count === undefined ? 'Checking…' : `${count} ${type}${count === 1 ? '' : 's'}`;
   const context: SettingsIndexContext = {
     settings, subjects, goals: goals.data, activities: activities.data, integrations: integrations.data, weeklyCapacity: capacity.data,
-    life, universalSearch: isFlagOn('universalSearch'), captureTokens, captureDevices, beta, osNavigation, tutorChat, agenda,
+    life, universalSearch: isFlagOn('universalSearch'), browser, captureTokens, captureDevices, beta, osNavigation, tutorChat, agenda,
     exam: isFlagOn('examMode'), atlas: isFlagOn('atlasV3'), atlasValues: atlas.data?.settings,
     demo, pad: isFlagOn('padLocal'), native, allowSecurityRecordNames, serverReminders: native && !demo && serverDelivers(), appearance: preferences,
     notificationPermission: native ? nativeNotifications.permission : browserNotificationLabel(),

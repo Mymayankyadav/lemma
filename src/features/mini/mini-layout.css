@@ -1,0 +1,6 @@
+/* The native layer already gives Lemma the available frame. Keep normal
+   responsive sizing and remove only the physical bottom inset at a dock edge. */
+[data-lemma-peek="dock-bottom"],
+[data-lemma-peek="dock-side"] {min-inline-size:0;max-inline-size:100%;}
+[data-lemma-peek="dock-bottom"] {--v7-safe-bottom:0px;}
+[data-lemma-peek] :is(input,textarea,[contenteditable="true"]) {scroll-margin:12px;}

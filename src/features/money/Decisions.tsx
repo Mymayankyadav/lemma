@@ -27,6 +27,7 @@ import { SharedPurchaseImage } from './SharedPurchaseImage';
 import { SavedDecisionOptions, useSavedDecisionOptions } from './SavedDecisionOptions';
 import { detectDecisionKind, readDecisionQuestion } from './decisionQuestion';
 import { Experiments } from './Experiments';
+import { CheckPrice } from './PriceCheck';
 import { DecisionVerdictBanner } from './DecisionVerdictBanner';
 import { proofVerdict, wishlistVerdict } from './decisionVerdict';
 
@@ -83,6 +84,7 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
   const alternatives = proof.kind === 'meal' || proof.kind === 'transport' ? proof.options.filter(option => option.key !== 'wait' && option.key !== 'skip') : [];
   const engine = proof.engine === 'advanced' ? 'Advanced' : proof.engine === 'simple' ? 'Simple' : 'Saved evidence';
   const purchase = v8 && proof.kind === 'purchase';
+  const checkPrice = proof.kind === 'purchase' ? <CheckPrice key={proof.id} mode={snapshot.mode}/> : null;
   const safeLabel = (label: string) => label === 'Safe to spend' || label === 'Current spending limit';
   const safeFact = proof.facts.find(({ label }) => safeLabel(label))?.fact ?? (proof.watermark === snapshot.watermark ? snapshot.safeToSpend : null);
   const available = safeFact && safeFact.grade !== 'missing' && safeFact.grade !== 'stale' ? safeFact.value : null;
@@ -95,7 +97,7 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
     }}/>);
   return <article className="money-proof money-stack">
     {v8 ? <>
-      {showVerdict && <DecisionVerdictBanner value={proofVerdict(proof)} priceSlot="decision"/>}
+      {showVerdict && <DecisionVerdictBanner value={proofVerdict(proof)} priceSlot="decision" priceAction={checkPrice}/>}
       <h2 className="money-proof-headline"><PrivateText>{proof.title || proof.summary}</PrivateText></h2>
       {purchase && <dl className="money-verdict-amounts">
         <div><dt>Safe to spend</dt><dd><Amount minor={whatIf?.beforeMinor}/></dd></div>
@@ -139,6 +141,7 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
         : <Button key={option.key} disabled={busy} onClick={() => onChoose(option)}>{option.label}</Button>)}
     </div>}
     {!current && proof.status === 'evaluated' && <p className="money-meta">This proof has expired or the underlying figures have changed. Check again with the latest evidence.</p>}
+    {(!v8 || !showVerdict) && checkPrice}
     <footer className="money-proof-footer"><Link className="money-action" to={`/money/d/${proof.id}`}><span>{engine} · {moneyDate(proof.asOf)} {moneyClock(proof.asOf)}</span><ChevronRight size={16} aria-hidden="true"/></Link></footer>
   </article>;
 }
@@ -480,6 +483,7 @@ export function Wishlist({ snapshot }: { snapshot: MoneySnapshot }) {
   const [add, setAdd] = useState(false);
   const [reviewOn, setReviewOn] = useState('');
   const [active, setActive] = useState<WishlistItem | null>(null);
+  const checkPrice = active ? <CheckPrice key={active.id} mode={snapshot.mode}/> : null;
   const action = useMoneyAction();
   const list = snapshot.wishlist.filter(row => row.status === 'waiting' || row.status === 'ready').sort((a, b) => a.checkOn.localeCompare(b.checkOn));
   const bought = snapshot.wishlist.filter(row => row.status === 'bought').length;
@@ -513,9 +517,10 @@ export function Wishlist({ snapshot }: { snapshot: MoneySnapshot }) {
       </form>
     </WishlistSheet>}
     {active && <WishlistSheet open title={<PrivateText>{active.title}</PrivateText>} onClose={() => { if (!action.busy) setActive(null); }} {...sheetStyle}>
-      <div className="money-stack">{v8 && <DecisionVerdictBanner value={wishlistVerdict(snapshot, active)} priceSlot="wishlist"/>}
+      <div className="money-stack">{v8 && <DecisionVerdictBanner value={wishlistVerdict(snapshot, active)} priceSlot="wishlist" priceAction={checkPrice}/>}
         <p><Amount minor={active.amountMinor}/> · Review {moneyDate(active.checkOn)}</p>{action.error && <MoneyError>{action.error}</MoneyError>}
         <Button variant="primary" onClick={() => { setMoneyCaptureText(`₹${active.amountMinor / 100} ${active.title}`); navigate('/money/ask', { state: { backTo: '/money/wishlist' } }); }}>Check again</Button>
+        {!v8 && checkPrice}
         <div className="money-actions"><Button disabled={action.busy} onClick={() => void mark('mark_bought')}>Mark bought</Button><Button disabled={action.busy} variant="ghost" onClick={() => void mark('drop')}>Drop item</Button></div>
       </div>
     </WishlistSheet>}

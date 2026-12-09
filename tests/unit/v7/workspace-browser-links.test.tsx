@@ -9,11 +9,15 @@ import {LifeWorkspaceLink} from '../../../src/features/life/links';
 import {platformPort} from '../../../src/platform/port';
 
 const browser=vi.hoisted(()=>({enabled:true,available:true,dock:false,v8:false,popOut:false,
+ miniEnabled:false,peekAvailable:true,peek:vi.fn(),
  newTabAvailable:false,open:vi.fn(),openNewTab:vi.fn(),toast:vi.fn()}));
 vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'?browser.enabled
+ :flag==='miniBrowser'?browser.miniEnabled
  :flag==='v8Look'?browser.v8||browser.dock:flag==='popOut'?browser.popOut:browser.dock&&['v7Shell','osNav'].includes(flag)}));
 vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,browserLastTabAvailable:()=>browser.available,openBrowser:browser.open,
  browserNewTabAvailable:()=>browser.newTabAvailable,openBrowserNewTab:browser.openNewTab}));
+vi.mock('../../../src/features/mini/browser',()=>({miniBrowserAvailable:()=>browser.peekAvailable,openMiniBrowser:browser.peek}));
+vi.mock('../../../src/features/mini/MiniBrowserPrompt',()=>({MiniBrowserPrompt:()=>null}));
 vi.mock('../../../src/ui/Toast',()=>({clearToasts:vi.fn(),toast:browser.toast}));
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:{projects:[],due:0,pendingProposals:0}}),useSettings:()=>({data:undefined})}));
 vi.mock('../../../src/app/surfaceBeta',async importOriginal=>({...await importOriginal<typeof import('../../../src/app/surfaceBeta')>(),useSurfaceBeta:()=>false}));
@@ -40,6 +44,7 @@ beforeEach(()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  previousUrl=window.location.href;
  browser.enabled=true;browser.available=true;browser.dock=false;browser.v8=false;browser.popOut=false;
+ browser.miniEnabled=false;browser.peekAvailable=true;browser.peek.mockReset().mockResolvedValue('opened');
  browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
  browser.newTabAvailable=false;browser.openNewTab.mockReset();
  cache=new QueryClient({defaultOptions:{queries:{retry:false}}});
@@ -54,10 +59,11 @@ afterEach(async()=>{
  window.history.replaceState(null,'',previousUrl);
  publishAuth(null);
  vi.restoreAllMocks();
+ vi.unstubAllGlobals();
 });
-async function render(children:ReactNode){
+async function render(children:ReactNode,path='/fixture'){
  await act(async()=>root.render(<QueryClientProvider client={cache}>
-  <MemoryRouter initialEntries={['/fixture']}><V7Shell immersive={!browser.dock} capture={false}>{children}</V7Shell></MemoryRouter>
+  <MemoryRouter initialEntries={[path]}><V7Shell immersive={!browser.dock} capture={false}>{children}</V7Shell></MemoryRouter>
  </QueryClientProvider>));
 }
 async function click(target:Element,options:MouseEventInit={}){
@@ -260,6 +266,92 @@ describe('OS-L39 workspace browser links',()=>{
  });
 });
 
+describe('OS-L48 workspace mini-browser links',()=>{
+ beforeEach(()=>{browser.miniEnabled=true;});
+ it.each([
+  ['Today','/','other'],['notes','/notes','other'],['cards','/cards/1','other'],['sources','/p/analysis','other'],
+  ['Tutor','/p/analysis/cp/CP1/tutor','tutor'],['Reader','/read/book','reader'],['Money','/money/wishlist','money'],
+ ])('routes %s links through the mini browser with the correct source',async(label,path,from)=>{
+  await render(<a href="https://example.org/reference">{label}</a>,path);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(true);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url:'https://example.org/reference',from});
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+ it('uses a marked source inside a shell-owned portal',async()=>{
+  await render(createPortal(<section data-mini-browser-from="reader"><a href="https://doi.org/10.1000/example">Reference</a></section>,portal));
+  await click(portal.querySelector('a')!);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url:'https://doi.org/10.1000/example',from:'reader'});
+ });
+ it('works independently of browserLinks and retains the legacy-native fallback seam',async()=>{
+  browser.enabled=false;browser.peekAvailable=false;
+  await render(<a href="https://example.org">Read</a>);
+  await click(host.querySelector('a')!);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url:'https://example.org/',from:'other'});
+ });
+ it('supports a peek-only host without a legacy browserOpen',async()=>{
+  browser.available=false;
+  await render(<a href="https://example.org">Read</a>);
+  await click(host.querySelector('a')!);
+  expect(browser.peek).toHaveBeenCalledTimes(1);
+ });
+ it('keeps a cancelled browser choice on the current page without a fallback',async()=>{
+  browser.peek.mockResolvedValueOnce('cancelled');
+  const fallback=vi.spyOn(HTMLAnchorElement.prototype,'click');
+  await render(<a href="https://example.org">Read</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(true);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url:'https://example.org/',from:'other'});
+  expect(browser.open).not.toHaveBeenCalled();
+  expect(fallback).not.toHaveBeenCalled();
+  expect(browser.toast).not.toHaveBeenCalled();
+ });
+ it.each(['altKey','ctrlKey','metaKey','shiftKey'] as const)('preserves mini-browser %s navigation',async modifier=>{
+  await render(<a href="https://example.org">Read</a>);
+  await click(host.querySelector('a')!,{[modifier]:true});
+  expect(handled).toBe(false);expect(browser.peek).not.toHaveBeenCalled();
+ });
+ it.each(['/lemma/#/cards','mailto:reader@example.org','javascript:void(0)'])('does not capture mini-browser non-external target %s',async href=>{
+  await render(<a href={href}>Read</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(false);expect(browser.peek).not.toHaveBeenCalled();
+ });
+ it('retains current web navigation without either native capability',async()=>{
+  browser.available=false;browser.peekAvailable=false;
+  await render(<a href="https://example.org">Read</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(false);expect(browser.peek).not.toHaveBeenCalled();
+ });
+ it('falls back once with the original attributes after an unsupported mini/native adapter',async()=>{
+  browser.peek.mockResolvedValueOnce('unsupported');
+  const fallback=vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){fallback(this.href,this.target,this.rel,this.getAttribute('referrerpolicy'));});
+  await render(<a href="https://example.org" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Read</a>);
+  await click(host.querySelector('a')!);
+  expect(fallback).toHaveBeenCalledExactlyOnceWith('https://example.org/','_blank','noopener noreferrer','no-referrer');
+  expect(browser.toast).not.toHaveBeenCalled();
+ });
+ it('does not bypass native refusal or dispatch duplicate opens inside router cards',async()=>{
+  browser.peek.mockResolvedValueOnce('failed');
+  const fallback=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  await render(<><Link to="/cards/1"><span dangerouslySetInnerHTML={{__html:'<a href="https://example.org">Paper</a>'}}/></Link><CurrentRoute/></>);
+  await click(host.querySelector('a a')!);
+  expect(browser.peek).toHaveBeenCalledTimes(1);expect(fallback).not.toHaveBeenCalled();
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/fixture');
+  expect(browser.toast).toHaveBeenCalledTimes(1);
+ });
+ it('drops an asynchronous fallback after sign-out',async()=>{
+  window.history.replaceState(null,'','?demo=0');publishAuth({id:'owner-a'});
+  let resolve!:(value:'unsupported')=>void;
+  browser.peek.mockImplementationOnce(()=>new Promise<'unsupported'>(done=>{resolve=done;}));
+  const fallback=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  await render(<a href="https://example.org/private">Read</a>);
+  await click(host.querySelector('a')!);
+  await act(async()=>{publishAuth(null);resolve('unsupported');});
+  expect(fallback).not.toHaveBeenCalled();expect(browser.toast).not.toHaveBeenCalled();
+ });
+});
+
 describe('OS-L51 Watch Claude dock shortcut',()=>{
  it.each([true,false])('discards delayed Watch verification after navigation, still active: %s',async stillActive=>{
   browser.dock=true;
@@ -325,6 +417,21 @@ describe('OS-L57 Life workspace links', () => {
   expect(document.querySelector('dialog[open]')).toBeNull();
  });
 
+ it('opens a confirmed Life link in the mini browser when both beta flags are on', async () => {
+  browser.v8 = true;
+  browser.miniEnabled = true;
+  const url = 'https://reader.invalid/notes';
+  await render(<LifeWorkspaceLink url={url}>Course notes</LifeWorkspaceLink>, '/life/mail');
+  await click(host.querySelector('[aria-haspopup="dialog"]')!);
+  const guard = document.querySelector<HTMLDialogElement>('dialog[open]')!;
+  expect(guard.querySelector('bdi')?.textContent).toBe('reader.invalid');
+  expect(browser.peek).not.toHaveBeenCalled();
+  await click(Array.from(guard.querySelectorAll('button')).find(button => button.textContent === 'Open link')!);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url, from:'other'});
+  expect(browser.open).not.toHaveBeenCalled();
+  expect(document.querySelector('dialog[open]')).toBeNull();
+ });
+
  it('cancels confirmation without opening and returns focus to the source', async () => {
   browser.v8 = true;
   await render(<LifeWorkspaceLink url="https://reader.invalid/notes">Course notes</LifeWorkspaceLink>);
@@ -383,7 +490,7 @@ describe('OS-L57 Life workspace links', () => {
 
 describe('OS-L49 workspace Open beside',()=>{
  it.each([false,true])('opens a desktop window only with popOut=%s',async enabled=>{
-  browser.popOut=enabled;browser.available=false;
+  browser.popOut=enabled;browser.miniEnabled=true;browser.peekAvailable=false;browser.available=false;
   const frame=document.body.appendChild(document.createElement('iframe'));
   const child=frame.contentWindow!;
   const navigate=vi.fn();
@@ -395,6 +502,18 @@ describe('OS-L49 workspace Open beside',()=>{
    expect(handled).toBe(enabled);
    expect(open).toHaveBeenCalledTimes(Number(enabled));
    if(enabled)expect(navigate).toHaveBeenCalledExactlyOnceWith('https://example.test/reading');
+   expect(browser.peek).not.toHaveBeenCalled();
   }finally{frame.remove();}
+ });
+
+ it('opens Android links in the mini browser when both Beta flags are on',async()=>{
+  browser.miniEnabled=true;browser.popOut=true;browser.available=false;
+  vi.stubGlobal('Capacitor',{isNativePlatform:()=>true,getPlatform:()=>'android'});
+  const open=vi.spyOn(window,'open').mockReturnValue(null);
+  await render(<a href="https://example.test/reading"><span>External reading</span></a>,'/read/example');
+  await click(host.querySelector('a span')!);
+  expect(handled).toBe(true);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url:'https://example.test/reading',from:'reader'});
+  expect(open).not.toHaveBeenCalled();
  });
 });

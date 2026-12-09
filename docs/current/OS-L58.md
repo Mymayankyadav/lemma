@@ -56,6 +56,7 @@ The audit attaches 390×844 and 1180×820 day and night PNGs and names the match
 - The existing `life-memory-edit` capture opens that menu for “Prefers lecture series” and verifies the title in the suggestion editor before taking each phone and desktop screenshot in day and night.
 - The audit checks the design reference for the checked and editing Source Reader and each More route. It holds back the section response on the Reader, Ask and answer links and verifies that each capture waits for the original passage.
 - The scope check compares the complete OS-L58 delta with the merged bases on `main`.
+- After OS-L48 merged, the shell kept the current route for external links, the original PDF kept its link annotations, and the tutor kept its embedded browser controls. The mini-browser, Reader and OS-L58 tests exercise those paths alongside task headers and scan page counts.
 
 Nothing left in the Control-defined merge bar.
 

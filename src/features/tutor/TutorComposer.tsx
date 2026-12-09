@@ -10,6 +10,7 @@ import {Button,IconButton,Sheet} from '../../ui/v7/components';
 import {useToast} from '../../ui/Toast';
 import {useNativeVoice} from '../../platform/voice';
 import {authGeneration,authOwner} from '../../data/authBoundary';
+import {appendTutorBrowserContext, TutorBrowserContext} from './TutorBrowserContext';
 import {tutorOwnerDeleted} from '../../data/tutor/local-storage';
 import {MathText} from '../../ui/MathText';
 import {haptic} from '../../ui/v7/haptics';
@@ -832,6 +833,13 @@ export function TutorComposer(props: Props) {
   function change(edit: PadEdit, focus = false) {
     commit(changePadText(history.current, edit), focus);
   }
+  function addBrowserContext(context: string) {
+    if (editingDisabled || composition.current || props.suspended) return false;
+    const current = history.current, text = current.present.text;
+    const next = padEdit(appendTutorBrowserContext(text, context));
+    const append = {start: text.length, end: text.length, insert: next.text.slice(text.length), caret: next.end};
+    return commit(changePadText(current, next), false, true, false, false, undefined, append);
+  }
   function typeText(edit: PadEdit, text: string, focus: boolean) {
     // A candidate supplies its own trailing space. Punctuation replaces only
     // that generated space; learner-authored spaces are left untouched.
@@ -1600,6 +1608,8 @@ export function TutorComposer(props: Props) {
     data-tutor-more="" onPointerDown={keepSelection} onClick={()=>{remember();setMoreScope(sheetScope);}}><Ellipsis aria-hidden="true"/></IconButton>;
   return <div ref={composerRoot} className="keyboard-composer" hidden={props.suspended} data-scratch={screens && scratch || undefined}
     data-keyboard={keyboardVisible ? 'math' : 'hidden'} data-symbols={symbolKeysVisible || undefined}>
+    {!props.suspended && <TutorBrowserContext key={sheetScope} draft={value} limit={MAX_ANSWER_LENGTH}
+      disabled={editingDisabled} onAdd={addBrowserContext}/>}
     {value.includes('$') && !props.ink && <div className="composer-preview"><MathText source={tutorAnswerParts(value).map(part=>part.type==='text'?part.text:' ').join('')}/></div>}
     {answerError && <p className="composer-status" role="alert">{answerError}</p>}
     {recoveryIssue && <div className="composer-status" role={recoveryIssue==='loading'?'status':'alert'}>

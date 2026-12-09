@@ -2,6 +2,7 @@ import {tutorAnswerParts} from '../../../supabase/functions/_shared/tutor-answer
 import {IMAGE_ONLY_ANSWER,type TutorAttachment} from '../../data/tutor/attachment-types';
 import {MathText} from '../../ui/MathText';
 import {TutorImage} from './TutorInk';
+import {TutorMessageLookup} from './TutorMessageLookup';
 
 export function answerParts(question:string,attachments:readonly TutorAttachment[]=[]) {
   const parts=tutorAnswerParts(question,attachments.map(image=>image.id));
@@ -27,11 +28,12 @@ export function tutorAnswerText(question:string,attachments:readonly TutorAttach
   return answerParts(question,attachments).map(part=>part.type==='text'?part.text:'['+labels.get(part.id)+' attached here]').join('');
 }
 
-export function TutorAnswer({question,attachments=[],owner,attachmentStatus}:{question:string;attachments?:readonly TutorAttachment[];owner:string;attachmentStatus?:string}) {
+export function TutorAnswer({question,attachments=[],owner,attachmentStatus,lookup=false}:{question:string;attachments?:readonly TutorAttachment[];owner:string;attachmentStatus?:string;lookup?:boolean}) {
   const labels=answerImageLabels(question,attachments);
-  return <div className="tutor-ordered-answer" aria-label="Your saved answer">
+  return <div className="tutor-ordered-answer" aria-label="Your saved answer" data-tutor-lookup-source={lookup ? '' : undefined}>
     {answerParts(question,attachments).map((part,index)=>part.type==='text'
       ?<MathText key={index} source={part.text}/>
       :<TutorImage key={index} owner={owner} attachment={attachments.find(image=>image.id===part.id)!} label={labels.get(part.id)} status={attachmentStatus}/>)}
+    {lookup && <TutorMessageLookup text={tutorAnswerText(question,attachments)}/>}
   </div>;
 }

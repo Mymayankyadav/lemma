@@ -49,8 +49,11 @@ describe('workflow wiring',()=>{
  it('ci.yml no longer starts on push to main, only on selftest/main and by dispatch',()=>{
   expect(ci).toMatch(/on:\n  push:\n    branches: \['selftest\/main'\]\n  workflow_dispatch:/)
  })
- it('main-batch.yml runs on push to main and on a schedule, can dispatch, and never sees a PR or the bot token',()=>{
+ it('main-batch.yml runs on push to main, after PR checks and on a schedule, can dispatch, and never sees a PR or the bot token',()=>{
   expect(batch).toMatch(/push:\n    branches: \[main\]/)
+  expect(batch).toMatch(/workflow_run:\n    workflows: \['scope', 'PR gate'\]\n    types: \[completed\]/)
+  expect(batch).toContain("if: github.ref == 'refs/heads/main'")
+  expect(batch).not.toContain('github.event.workflow_run.head')
   expect(batch).toContain('schedule:')
   expect(batch).toContain('actions: write')
   expect(batch).toContain('node scripts/ci/main-batch.mjs')

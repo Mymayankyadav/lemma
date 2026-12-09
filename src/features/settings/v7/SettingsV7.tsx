@@ -11,7 +11,7 @@ import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {setHapticsEnabled} from '../../../ui/v7/haptics';
 import {applyReduceEffects,REDUCE_EFFECTS_ATTR} from '../../../ui/v7/effects';
 import {Link,useLocation,useNavigate,useNavigationType,useSearchParams} from 'react-router';
-import {Bell,CalendarClock,ChevronRight,Copy,Database,Eye,EyeOff,LogOut,MessageCircle,Palette,RefreshCw,Search,Shapes} from 'lucide-react';
+import {Bell,CalendarClock,ChevronRight,Copy,Database,Eye,EyeOff,Globe,LogOut,MessageCircle,Palette,RefreshCw,Search,Shapes} from 'lucide-react';
 import {useRotateConnectorSecret,useSettings,useSignOut,useSubjects,useUpdateSettings,useUpdateSubject} from '../../../data/hooks';
 import type {Settings,Subject as DataSubject,UiPreferences} from '../../../data/types';
 import {getMode} from '../../../data/mode';
@@ -44,6 +44,9 @@ import './settings.css';
 import {isNative} from '../../../platform/native';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
 import {isFlagOn} from '../../../flags';
+import {browserLinkLabels} from '../../mini/browserPreferences';
+import {useBrowserSettings} from '../browserSettings';
+import {BrowserSettings} from './BrowserSettings';
 import {PAPERS,SKIES,chooseMutedBackground,choosePaper,chooseSky,readMutedBackground,readPaper,readSky,type Paper,type Sky} from '../../../ui/v7/paper';
 // AW3: the app's version and updates, only inside the Android app.
 const LifeIntegrations=retryNamed(()=>import('./LifeIntegrations'),module=>module.default);
@@ -51,8 +54,8 @@ const PhoneAbout=retryNamed(()=>import('./PhoneSettings'),module=>module.PhoneAb
 const SettingsV8=retryNamed(()=>import('../v8/SettingsV8'),module=>module.default);
 
 type Mode='auto'|'day'|'night';
-type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced'|'beta'|'security'|'integrations'|'privacy';
-const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced',beta:'Beta',security:'Connections and security',integrations:'Integrations',privacy:'Privacy'};
+type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced'|'beta'|'security'|'integrations'|'browser'|'privacy';
+const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced',beta:'Beta',security:'Connections and security',integrations:'Integrations',browser:'Browser',privacy:'Privacy'};
 /** Old `?section=` links keep working: each v6 section id opens the v7 page that now holds it. */
 const legacySection:Record<string,Section>={appearance:'appearance',connector:'tutor',tutor:'tutor',study:'study',activities:'study',focus:'study',planning:'planning',reminders:'reminders',notifications:'reminders',subjects:'subjects',account:'data',export:'data'};
 export const sectionOf=(value:string|null):Section|null=>value?legacySection[value]??((value in sectionTitle)?value as Section:null):null;
@@ -66,6 +69,7 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
   case 'beta':return 'Navigation options';
   case 'security':return 'AI access, site rules and activity';
   case 'integrations':return 'Mail and public web sources';
+  case 'browser':return 'Privacy and site settings';
   case 'privacy':return 'Search history on this device';
   case 'appearance':return mode==='auto'?(systemNight?'Night':'Day')+' · follows the system':modeWord[mode];
   case 'tutor':
@@ -78,7 +82,7 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
   case 'data':return getMode()==='demo'?'Example workspace':'Export, sign out or delete';
  }
 }
-const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes,beta:Shapes,security:Eye,integrations:Database,privacy:Eye};
+const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes,beta:Shapes,security:Eye,integrations:Database,browser:Globe,privacy:Eye};
 const groups:Section[][]=[['appearance','tutor'],['study','planning','reminders'],['subjects','data','advanced']];
 
 function ThemeCard({mode}:{mode:Mode}){
@@ -290,14 +294,16 @@ function LegacySettingsV7(){
  const tutorReleased=usePlanRelease('tutorThreads');
  const osNavigation=useOsNavigation();
  const lifeEnabled=isFlagOn('life');
+ const {preference:browserPreference,showNativeSettings:nativeBrowserSettings}=useBrowserSettings();
  const titleFor=(item:Section)=>item==='security'&&!lifeEnabled?'Security':sectionTitle[item];
  const navigationSections: Section[] = [];
  if(osNavigation&&uiBeta)navigationSections.push('beta');
  if(lifeEnabled)navigationSections.push('integrations');
  if(osNavigation||lifeEnabled)navigationSections.push('security');
+ if(browserPreference||nativeBrowserSettings)navigationSections.push('browser');
  if(isFlagOn('universalSearch'))navigationSections.push('privacy');
  const requestedSection=sectionOf(params.get('section'));
- const section=(requestedSection==='beta'||requestedSection==='security'||requestedSection==='integrations'||requestedSection==='privacy')&&!navigationSections.includes(requestedSection)?null:requestedSection;
+ const section=(requestedSection==='beta'||requestedSection==='security'||requestedSection==='integrations'||requestedSection==='browser'||requestedSection==='privacy')&&!navigationSections.includes(requestedSection)?null:requestedSection;
  const animatePanel=useBaseSurfaceMotion();
  const panelKey=animatePanel?(section??'index')+(section==='study'&&params.get('advanced')==='1'?'-advanced':''):undefined;
  const panelMotion=animatePanel?{'data-v7-panel-motion':'','data-motion-opacity':''}:{};
@@ -319,10 +325,11 @@ function LegacySettingsV7(){
   {settings.isError&&<div role="alert" className="v7-progress-error"><p>Erratum: your settings didn’t load. Try again.</p><Button onClick={()=>{void settings.refetch();}}>Retry</Button></div>}
   {settings.data&&(navigationSections.length?[...groups,navigationSections]:groups).map((group,index)=><ul key={index} className="v7-settings-card">{group.map(item=>{const Icon=icons[item];return <li key={item}>
    <Link className="v7-settings-row" to={'/settings?section='+item} aria-current={item===current?'page':undefined}><span className="v7-settings-icon" aria-hidden="true"><Icon/></span>
-    <span><strong>{titleFor(item)}</strong><small>{settingsSummary(item,settings.data,subjects.data?.length??0,mode,systemNight,tutorReleased)}</small></span><ChevronRight aria-hidden="true"/></Link></li>;})}</ul>)}
+    <span><strong>{titleFor(item)}</strong><small>{item==='browser'&&browserPreference?browserLinkLabels[browserPreference]:settingsSummary(item,settings.data,subjects.data?.length??0,mode,systemNight,tutorReleased)}</small></span><ChevronRight aria-hidden="true"/></Link></li>;})}</ul>)}
  </>;
  const content=(section:Section)=>section==='advanced'
   ?<div className="v7-settings-body"><BetaTesting/>{uiBeta&&osNavigation&&<BetaNavigation/>}<h2 className="v7-subhead">Diagnostics</h2><Diagnostics/></div>
+  :section==='browser'?<BrowserSettings preference={browserPreference} showNativeSettings={nativeBrowserSettings}/>
   :!data?<Skeleton/>:<>
   {section==='appearance'&&<><Appearance settings={data}/>
    {isFlagOn('life')&&<div className="v7-settings-body"><LifeTodaySetting/></div>}</>}

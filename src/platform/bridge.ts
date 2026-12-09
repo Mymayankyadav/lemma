@@ -12,6 +12,26 @@ export type NativeBrowserSessionsResult =
   | {readonly ok: true; readonly sessions: readonly NativeBrowserSession[]}
   | {readonly ok: false; readonly error: string};
 
+export type BrowserPeekMode = 'float' | 'dock' | 'bubble' | 'full';
+export type BrowserPeekFrom = 'tutor' | 'reader' | 'money' | 'search' | 'today' | 'other';
+export type BrowserPeekSize = 'small' | 'medium' | 'large';
+export type BrowserPeekOptions = {readonly url: string; readonly mode: BrowserPeekMode; readonly from: BrowserPeekFrom};
+export type BrowserPeekSetOptions = {readonly mode: BrowserPeekMode; readonly size?: BrowserPeekSize};
+export type BrowserPeekState = {
+  readonly mode: BrowserPeekMode;
+  readonly tabId: string;
+  readonly title: string;
+  readonly url: string;
+  readonly loading: boolean;
+  readonly claude: 'none' | 'watch';
+};
+export type BrowserPeekContext = {readonly title: string; readonly url: string; readonly selection?: string};
+export type BrowserPeekContextReady = {readonly destination: 'tutor' | 'notes'};
+export type BrowserPeekEvents = {
+  browserPeekState: BrowserPeekState | null;
+  browserPeekContextReady: BrowserPeekContextReady;
+};
+
 export const BROWSER_SEARCH_LOCAL_LIMIT = 50;
 export const BROWSER_SEARCH_QUERY_LIMIT = 512;
 
@@ -200,6 +220,11 @@ export interface LemmaLifePlugin {
   browserSearchLocal(options: {readonly q: string; readonly limit: number}): Promise<NativeBrowserSearchResult>;
   browserSuggest(options: {readonly q: string}): Promise<NativeBrowserSuggestResult>;
   browserSettingsOpen(): Promise<NativeBrowserAcknowledgement>;
+  browserPeek(options: BrowserPeekOptions): Promise<{readonly shown: true; readonly tabId: string} | {readonly shown: false; readonly tabId: null} | NativeBrowserFailure>;
+  browserPeekSet(options: BrowserPeekSetOptions): Promise<NativeBrowserAcknowledgement>;
+  browserPeekClose(): Promise<NativeBrowserAcknowledgement>;
+  browserPeekContext(): Promise<BrowserPeekContext | NativeBrowserFailure>;
+  addListener<Event extends keyof BrowserPeekEvents>(event: Event, handler: (state: BrowserPeekEvents[Event]) => void): {remove: () => void};
   browserSessions(): Promise<NativeBrowserSessionsResult>;
   setSecureWindow(options: {enabled: boolean}): Promise<{ok: boolean}>;
   confirmAppLock(): Promise<{authenticated: boolean}>;

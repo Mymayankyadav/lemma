@@ -11,6 +11,7 @@ test('the built consent entry is served at the hosted route and defaults off', a
 
 for (const v8Look of [false, true]) test(`Life OAuth saves only the reviewed PKCE grants or denies the request (${v8Look ? 'v8' : 'flag off'})`, async ({page, request}) => {
   test.setTimeout(120_000)
+  const workerMode = process.env.NODE_ENV
   const stack = await startConsentStack()
   const authUrl = `${stack.origin}/auth/v1`
   const callback = `${stack.origin}/oauth-test-client/callback`
@@ -42,12 +43,14 @@ for (const v8Look of [false, true]) test(`Life OAuth saves only the reviewed PKC
   }
 
   try {
+    expect(process.env.NODE_ENV).toBe(workerMode)
     const approvedClient = await register('Life PKCE client')
     const deniedClient = await register('Denied PKCE client')
     const first = authorize(approvedClient)
     await page.goto(first.url)
     await expect(page).toHaveURL(url => url.href.startsWith(`${consent}?authorization_id=`))
     await expect(page.getByText('OAuth consent is unavailable on this device.')).toBeVisible()
+    await expect(page.locator('script[type="module"][src]')).toHaveAttribute('src', /^\/lemma\/assets\/[^/]+\.js$/)
 
     await page.addInitScript(({origin, v8Look}) => {
       if (location.origin !== origin) return

@@ -1,5 +1,6 @@
 import {BROWSER_SEARCH_LOCAL_LIMIT, BROWSER_SEARCH_QUERY_LIMIT, lemmaNative,
-  type LemmaLifePlugin, type LemmaNativePlugin, type NativeBrowserMatch, type NativeBrowserSession,
+  type BrowserPeekEvents, type BrowserPeekMode, type LemmaLifePlugin, type LemmaNativePlugin,
+  type NativeBrowserAcknowledgement, type NativeBrowserMatch, type NativeBrowserSession,
   type NativeRulesGetResult, type NativeRulesSetResult} from './bridge';
 import {isNative} from './native';
 
@@ -59,15 +60,16 @@ export interface PlatformPort {
   readonly version: 1;
   discover(): PlatformCapabilities;
   native(): Promise<LemmaNativePlugin>;
-  readonly life: LemmaLifePlugin & {supports(method: keyof LemmaLifePlugin): boolean};
+  readonly life: LemmaLifePlugin & {supports: typeof supportsLife};
 }
 
 type MethodHeader = {name?: unknown; rtype?: unknown};
 type PluginHeader = {name?: unknown; methods?: unknown};
+type NativeCallback = (plugin: string, method: string, options: unknown, listener?: (value: unknown) => void) => string | null;
 type NativeCapacitor = {
   PluginHeaders?: unknown;
   nativePromise?: (plugin: string, method: string, options: unknown) => Promise<unknown>;
-  nativeCallback?: unknown;
+  nativeCallback?: NativeCallback;
 };
 type NativeWindow = Window & {
   androidBridge?: {postMessage?: unknown};
@@ -114,31 +116,174 @@ function discover(): PlatformCapabilities {
 }
 
 const lifePlugin = 'LemmaLife';
+type LifePromiseMethod = Exclude<keyof LemmaLifePlugin, 'addListener'>;
+type LifeCapabilityMethod = keyof LemmaLifePlugin | 'browserNewTab';
+type PeekMethod = 'browserPeek' | 'browserPeekSet' | 'browserPeekClose' | 'browserPeekContext';
+const peekMethods = new Set<string>(['browserPeek', 'browserPeekSet', 'browserPeekClose', 'browserPeekContext']);
 
-function lifeTransport(method: keyof LemmaLifePlugin) {
-  const capacitor = nativeCapacitor();
+function lifeCapacitor(allowExternal = false) {
+  if (!allowExternal) {
+    if (typeof window === 'undefined' || window.top !== window || window.location.origin !== 'https://localhost') return;
+    try {
+      const path = decodeURIComponent(window.location.pathname);
+      if (!path.startsWith('/lemma/') || path.split('/').includes('..')) return;
+    } catch { return; }
+  }
+  return nativeCapacitor();
+}
+
+function lifeTransport(method: LifePromiseMethod | 'lifeCapabilities' | 'browserNewTab') {
+  const capacitor = lifeCapacitor(method === 'browserOpen');
   const send = capacitor?.nativePromise;
   if (!capacitor || typeof send !== 'function') return;
-  if (method !== 'browserOpen' && (window.top !== window || window.location.origin !== 'https://localhost' ||
-      !window.location.pathname.startsWith('/lemma/'))) return;
   const advertised = methodHeaders(capacitor.PluginHeaders, lifePlugin);
   if (advertisedMethod(advertised, method)?.rtype === 'promise') return {capacitor, send};
 }
 
-async function callLife(method: keyof LemmaLifePlugin, options: unknown): Promise<Record<string, unknown> | null> {
-  const transport = lifeTransport(method);
-  if (!transport) return {ok: false, error: 'unsupported'};
-  const result = await transport.send.call(transport.capacitor, lifePlugin, method, options);
-  return typeof result === 'object' && result !== null && !Array.isArray(result) ? result as Record<string, unknown> : null;
+const peekCapabilityObservers = new Set<() => void>();
+type PeekCapability = {host: NativeCapacitor; send: NonNullable<NativeCapacitor['nativePromise']>;
+  status: 'pending' | 'valid' | 'failed'; available: boolean; promise: Promise<boolean>};
+let peekCapability: PeekCapability | undefined;
+
+/** A24 resources are fixed by the installed native build; method headers alone are not availability. */
+function probePeekCapability(retryFailure = false): Promise<boolean> {
+  const transport = lifeTransport('lifeCapabilities');
+  if (!transport || !lifeTransport('browserPeek')) return Promise.resolve(false);
+  if (peekCapability?.host === transport.capacitor && peekCapability.send === transport.send &&
+      (peekCapability.status !== 'failed' || !retryFailure)) return peekCapability.promise;
+  const check: PeekCapability = {host: transport.capacitor, send: transport.send, status: 'pending', available: false, promise: Promise.resolve(false)};
+  peekCapability = check;
+  check.promise = Promise.resolve().then(() => transport.send.call(transport.capacitor, lifePlugin, 'lifeCapabilities', {}))
+    .then(raw => {
+      const response = lifeRecord(raw), capabilities = lifeRecord(response?.capabilities), mini = lifeRecord(capabilities?.miniBrowser);
+      const valid = response?.ok === true && response.bridgeVersion === 4 && typeof response.enabled === 'boolean' &&
+        typeof mini?.available === 'boolean' && ['granted', 'denied', 'not-asked', 'not-needed'].includes(String(mini.permission));
+      check.status = valid ? 'valid' : 'failed';
+      return valid && response?.enabled === true && mini?.available === true;
+    }).catch(() => {check.status = 'failed'; return false;}).then(available => {
+      if (peekCapability === check) {check.available = available; peekCapabilityObservers.forEach(notify => notify());}
+      return peekCapability === check && available;
+    });
+  return check.promise;
 }
 
-const invalidBrowserRequest = {ok: false, error: 'invalid_request'} as const;
-const browserFailure = (result: Record<string, unknown> | null) => ({
-  ok: false as const,
-  error: result?.ok === false && typeof result.error === 'string' ? result.error : 'unavailable',
-});
+function invalidatePeekCapability() {
+  peekCapability = undefined;
+  // A native session may become ready after the first discovery refusal.
+  // Active views recheck once; render snapshots never retry failed discovery.
+  if (peekCapabilityObservers.size) void probePeekCapability();
+  peekCapabilityObservers.forEach(notify => notify());
+}
 
-async function browserAction(method: 'browserOpen' | 'browserOpenTab' | 'browserSettingsOpen', options: unknown) {
+/** Metadata observation may precede discovery; opening and context still require a valid reply. */
+export const canObserveBrowserPeekState = () => Boolean(lifeTransport('lifeCapabilities') && lifeTransport('browserPeek'));
+
+export function browserPeekCapabilitySnapshot(): boolean {
+  const transport = lifeTransport('lifeCapabilities');
+  if (!transport || !lifeTransport('browserPeek')) return false;
+  void probePeekCapability();
+  return peekCapability?.host === transport.capacitor && peekCapability.send === transport.send && peekCapability.available;
+}
+
+export function subscribeBrowserPeekCapability(notify: () => void): () => void {
+  peekCapabilityObservers.add(notify);
+  void probePeekCapability();
+  return () => {peekCapabilityObservers.delete(notify);};
+}
+
+function supportsLife(method: PeekMethod): Promise<boolean>;
+function supportsLife(method: Exclude<LifeCapabilityMethod, PeekMethod>): boolean;
+function supportsLife(method: LifeCapabilityMethod): boolean | Promise<boolean>;
+function supportsLife(method: LifeCapabilityMethod): boolean | Promise<boolean> {
+  if (peekMethods.has(method)) return probePeekCapability(true).then(available => available && lifeTransport(method as PeekMethod) !== undefined);
+  return method === 'addListener' ? browserPeekCapabilitySnapshot() : lifeTransport(method) !== undefined;
+}
+
+const unsupportedLife = {ok: false, error: 'unsupported'} as const;
+const unavailableLife = {ok: false, error: 'unavailable'} as const;
+
+function lifeRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+async function dispatchLife(method: LifePromiseMethod, options: unknown): Promise<unknown> {
+  if (peekMethods.has(method) && !await supportsLife(method as PeekMethod)) return unsupportedLife;
+  const transport = lifeTransport(method);
+  if (!transport) return unsupportedLife;
+  return transport.send.call(transport.capacitor, lifePlugin, method, options);
+}
+
+async function callLife(method: LifePromiseMethod, options: unknown): Promise<Record<string, unknown> | null> {
+  return lifeRecord(await dispatchLife(method, options));
+}
+
+function browserFailure(result: Record<string, unknown> | null) {
+  if (result?.ok === false && typeof result.error === 'string') return {ok: false, error: result.error} as const;
+  return unavailableLife;
+}
+
+const browserPeek: LemmaLifePlugin['browserPeek'] = async options => {
+  const result = await callLife('browserPeek', options);
+  if (result?.ok === false) return browserFailure(result);
+  if (result?.shown === true && typeof result.tabId === 'string' && result.tabId.length > 0) return {shown: true, tabId: result.tabId};
+  if (result?.shown === false && result.tabId === null) return {shown: false, tabId: null};
+  return unavailableLife;
+};
+
+async function browserCommand(method: 'browserPeekSet' | 'browserPeekClose' | 'browserSettingsOpen', options: unknown): Promise<NativeBrowserAcknowledgement> {
+  const raw = await dispatchLife(method, options);
+  const result = lifeRecord(raw);
+  // Capacitor's resolve() omits the result. Some hosts acknowledge the command explicitly.
+  if (raw === undefined || result?.ok === true || result && Object.keys(result).length === 0) return {ok: true};
+  return browserFailure(result);
+}
+
+const browserPeekContext: LemmaLifePlugin['browserPeekContext'] = async () => {
+  const result = await callLife('browserPeekContext', {});
+  if (result?.ok === false) return browserFailure(result);
+  if (typeof result?.title !== 'string' || typeof result.url !== 'string' ||
+      result.selection !== undefined && typeof result.selection !== 'string') return unavailableLife;
+  return {title: result.title, url: result.url, ...(result.selection === undefined ? {} : {selection: result.selection})};
+};
+
+function isBrowserPeekMode(value: unknown): value is BrowserPeekMode {
+  return value === 'float' || value === 'dock' || value === 'bubble' || value === 'full';
+}
+
+const addLifeListener: LemmaLifePlugin['addListener'] = (event, handler) => {
+  if (!(event === 'browserPeekState' ? canObserveBrowserPeekState() : browserPeekCapabilitySnapshot())) {
+    throw new Error('LemmaLife listener unavailable');
+  }
+  let active = true;
+  const receive = (message: Event) => {
+    const state = message instanceof CustomEvent ? lifeRecord(message.detail) : null;
+    if (!active || !state) return;
+    if (event === 'browserPeekContextReady') {
+      if (state.destination === 'tutor' || state.destination === 'notes') {
+        handler({destination: state.destination} as BrowserPeekEvents[typeof event]);
+      }
+      return;
+    }
+    const {mode, tabId, title, url, loading, claude} = state;
+    if (mode === null && tabId === null && title === null && url === null && loading === false && claude === 'none') {
+      handler(null as BrowserPeekEvents[typeof event]);
+    }
+    if (isBrowserPeekMode(mode) && typeof tabId === 'string' && tabId && typeof title === 'string' &&
+        typeof url === 'string' && typeof loading === 'boolean' && (claude === 'none' || claude === 'watch')) {
+      handler({mode, tabId, title, url, loading, claude} as BrowserPeekEvents[typeof event]);
+    }
+  };
+  window.addEventListener(event, receive);
+  return {remove: () => {
+    if (!active) return;
+    active = false;
+    window.removeEventListener(event, receive);
+  }};
+};
+
+const invalidBrowserRequest = {ok: false, error: 'invalid_request'} as const;
+
+async function browserAction(method: 'browserOpen' | 'browserOpenTab', options: unknown): Promise<NativeBrowserAcknowledgement> {
   const result = await callLife(method, options);
   return result?.ok === true ? {ok: true as const} : browserFailure(result);
 }
@@ -200,8 +345,6 @@ const browserSuggest: LemmaLifePlugin['browserSuggest'] = async options => {
   return browserFailure(result);
 };
 
-const browserSettingsOpen: LemmaLifePlugin['browserSettingsOpen'] = () => browserAction('browserSettingsOpen', {});
-
 const browserSessionStates = new Set<unknown>(['waiting_for_chat', 'active', 'paused', 'handed_over', 'ended']);
 function isBrowserSession(value: unknown): value is NativeBrowserSession {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -258,7 +401,9 @@ function guardNative(native: LemmaNativePlugin | null): LemmaNativePlugin {
   // Every key is in the exhaustive Core table; forwarding preserves its arguments and result.
   return Object.freeze(Object.fromEntries(methodNames.map(method => [method, async (...args: unknown[]) => {
     const bound = requireMethod(native, method);
-    return Reflect.apply(bound[method], bound, args);
+    const result = await Reflect.apply(bound[method], bound, args);
+    if (method === 'setSession' || method === 'clearSession') invalidatePeekCapability();
+    return result;
   }]))) as unknown as LemmaNativePlugin;
 }
 
@@ -280,6 +425,12 @@ export const platformPort: PlatformPort = {
   version: 1,
   discover,
   native: () => lemmaNative(bindNative),
-  life: {supports: method => lifeTransport(method) !== undefined, browserOpen, browserOpenTab,
-    browserSearchLocal, browserSuggest, browserSettingsOpen, browserSessions, setSecureWindow, confirmAppLock, rulesGet, rulesSet},
+  life: {
+    supports: supportsLife,
+    browserOpen, browserOpenTab, browserSearchLocal, browserSuggest, browserPeek,
+    browserPeekSet: options => browserCommand('browserPeekSet', options),
+    browserPeekClose: () => browserCommand('browserPeekClose', {}),
+    browserPeekContext, browserSettingsOpen: () => browserCommand('browserSettingsOpen', {}),
+    addListener: addLifeListener, browserSessions, setSecureWindow, confirmAppLock, rulesGet, rulesSet,
+  },
 };

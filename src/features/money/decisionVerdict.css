@@ -33,6 +33,10 @@
   overflow-wrap: anywhere;
 }
 
+.money-verdict-banner > .v7-button {
+  justify-self: start;
+}
+
 .money-verdict-banner[data-compact] {
   display: flex;
   align-items: baseline;
@@ -59,6 +63,12 @@
 .money-verdict-item .money-row-wrap > .v8-list-row {
   flex: 1;
   min-width: 0;
+}
+
+.money-basket-price-action {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 12px 8px;
 }
 
 .money-verdict-basket-total {

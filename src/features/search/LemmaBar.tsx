@@ -10,20 +10,26 @@ import {useAmountsRevealed} from '../money/amountReveal';
 import {isFlagOn} from '../../flags';
 import {chatLink} from '../../lib/chat';
 import {browserAvailable,openBrowser} from '../../platform/browser';
+import {Button} from '../../ui/v7/Controls';
+import {Sheet} from '../../ui/v7/Sheet';
 import {recentSession} from '../../ui/v7/recentScope';
 import {toast} from '../../ui/Toast';
+import {openMiniBrowser,useMiniBrowserAvailable} from '../mini/browser';
 import {resolveSearchIntent,startSearch,webSearchUrl} from './engine';
 import {groupSearchRows} from './ranking';
 import {canRememberSearchRow,readSearchHistory,rememberSearchRow,togglePinnedSearchRow} from './history';
 import {runSearchCommand} from './commands';
 import {browserSearchProviders,hasBrowserSearch,hasBrowserSuggestions,hasBrowserSearchSettings,openBrowserSearchSettings} from './browserProviders';
-import type {SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
+import type {SearchAction,SearchGroupName,SearchOptions,SearchRow,SearchScope} from './types';
 import './lemma-bar.css';
 
 const scopeNames:Record<SearchScope,string>={all:'All',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
 const groupIcons={ 'Go to':Globe,Commands:Command,Answers:Calculator,Money:Wallet,Lemma:BookOpen,'Saved links':BookOpen,
  Browser:Globe,Web:Search,Ask:MessageCircle,Recents:History,Pinned:Pin };
 const privateQueryKey=(query:string)=>query.trim().toLowerCase();
+type BrowserAction=Extract<SearchAction,{type:'browser'|'web'}>;
+const isBrowserAction=(action:SearchAction):action is BrowserAction=>action.type==='browser'||action.type==='web';
+const browserUrl=(action:BrowserAction)=>action.type==='browser'?action.url:webSearchUrl(action.query);
 
 function titleParts(title:string,query:string){
  const at=query?title.toLocaleLowerCase().indexOf(query.toLocaleLowerCase()):-1;
@@ -38,8 +44,9 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const [activeId,setActiveId]=useState<string|null>(initial?.activeId??null);
  const [error,setError]=useState(''),[historyRevision,setHistoryRevision]=useState(0);
  const [busy,setBusy]=useState(false),opening=useRef(false);
+ const [resultMenu,setResultMenu]=useState<{row:SearchRow;trigger:HTMLButtonElement}|null>(null);
  const input=useRef<HTMLInputElement>(null),results=useRef<HTMLDivElement>(null);
- const longPress=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),pinnedPress=useRef<string|null>(null);
+ const longPress=useRef<{timer:ReturnType<typeof setTimeout>;x:number;y:number}|null>(null),handledPress=useRef<string|null>(null);
  const listId=useId();
  const client=useQueryClient();
  const privateQueries=useRef(new Set(initial?.universal?.privateMoney?[privateQueryKey(initial.query)]:[]));
@@ -51,6 +58,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const hidden=(money.data?.settings.blurAmounts??true)&&!revealed;
  const waitingForMoney=moneyEnabled&&!locked&&!money.data&&money.isFetching;
  const browser=hasBrowserSearch(),suggestions=hasBrowserSuggestions(),searchSettings=hasBrowserSearchSettings();
+ const miniAvailable=useMiniBrowserAvailable();
+ const miniSearch=isFlagOn('miniBrowser')&&(miniAvailable||browserAvailable());
  const invest=isFlagOn('moneyInvest'),supplies=isFlagOn('moneySupplies'),chat=isFlagOn('moneyChat');
  const options=useMemo<SearchOptions>(()=>({scope,session,
   money:{enabled:moneyEnabled,locked,snapshot:moneyEnabled?money.data:undefined,hidden,invest,supplies,chat},
@@ -72,6 +81,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const rows=result?.query===query&&result.options===options?result.rows:[];
  const groups=groupSearchRows(rows,expanded);
  const list=groups.flatMap(group=>group.rows);
+ const menu=miniSearch&&resultMenu&&list.includes(resultMenu.row)&&isBrowserAction(resultMenu.row.action)?
+  {...resultMenu,url:browserUrl(resultMenu.row.action)}:null;
  const active=Math.max(0,list.findIndex(row=>row.id===activeId)),activeRow=list[active];
  const idle=!query.trim();
  const showMoneyStatus=moneyEnabled&&(intent.privateMoney||intent.scope==='money')&&(locked||!money.data);
@@ -79,7 +90,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const chips:SearchScope[]=['all','web','lemma',...(moneyEnabled?['money' as const]:[]),...(browser?['browser' as const]:[]),'ask'];
  if(intent.scope==='tabs'&&!chips.includes('tabs'))chips.splice(chips.length-1,0,'tabs');
  useLayoutEffect(()=>{input.current?.focus();},[]);
- useEffect(()=>()=>{clearTimeout(longPress.current);},[]);
+ useEffect(()=>()=>{clearTimeout(longPress.current?.timer);},[]);
  useEffect(()=>{
   const changed=()=>setHistoryRevision(value=>value+1);
   window.addEventListener('lemma:search-history-changed',changed);
@@ -93,10 +104,12 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   if(state)onPick(item,snapshot(row.id),state);else onPick(item,snapshot(row.id));
  }
  function updateQuery(value:string){
+  cancelPress();setResultMenu(null);
   setQuery(value);setActiveId(null);setExpanded(new Set());setError('');
   if(results.current)results.current.scrollTop=0;
  }
  function chooseScope(next:SearchScope){
+  cancelPress();setResultMenu(null);
   // Clearing a prefixed chip must also clear the textual prefix, so it truly returns to All.
   if(intent.prefix)updateQuery(intent.query);
   setScope(next);setActiveId(null);setExpanded(new Set());setError('');
@@ -106,31 +119,44 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   togglePinnedSearchRow(row,session);setHistoryRevision(value=>value+1);
   toast(pinned.has(row.id)?'Removed from pinned search':'Pinned on this device');
  }
- function beginPress(event:PointerEvent,row:SearchRow){
-  if(event.button!==0||!canRememberSearchRow(row))return;
-  clearTimeout(longPress.current);pinnedPress.current=null;
-  longPress.current=setTimeout(()=>{pinnedPress.current=row.id;pin(row);},500);
+ function cancelPress(){
+  clearTimeout(longPress.current?.timer);longPress.current=null;
  }
- async function browse(url:string){
+ function showResultActions(row:SearchRow,trigger:HTMLButtonElement){
+  if(session!==recentSession())return;
+  if(miniSearch&&isBrowserAction(row.action))setResultMenu({row,trigger});
+  else pin(row);
+ }
+ function beginPress(event:PointerEvent<HTMLButtonElement>,row:SearchRow){
+  cancelPress();handledPress.current=null;
+  if(event.button!==0||!(canRememberSearchRow(row)||miniSearch&&isBrowserAction(row.action)))return;
+  const {currentTarget:trigger,clientX:x,clientY:y}=event;
+  const timer=setTimeout(()=>{longPress.current=null;handledPress.current=row.id;showResultActions(row,trigger);},500);
+  longPress.current={timer,x,y};
+ }
+ async function browse(url:string,explicitMini:boolean){
   let parsed:URL;
   try{parsed=new URL(url);}catch{throw new Error('This link is not a valid web address.');}
   if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)throw new Error('This link is not a supported web address.');
   // Open synchronously on the website to retain the user's popup activation.
-  if(!browserAvailable()){window.open(parsed.href,'_blank','noopener,noreferrer');return;}
-  const opened=await openBrowser(parsed.href);
+  if(!miniSearch&&!browserAvailable()){window.open(parsed.href,'_blank','noopener,noreferrer');return true;}
+  const opened=miniSearch?await openMiniBrowser({url:parsed.href,from:'search',...(explicitMini?{mode:'float'}:{})}):await openBrowser(parsed.href);
+  if(session!==recentSession()||opened==='cancelled')return false;
   if(opened==='unsupported')window.open(parsed.href,'_blank','noopener,noreferrer');
   else if(opened!=='opened')throw new Error('Couldn’t open the browser. Try again.');
+  return true;
  }
- async function activate(row:SearchRow){
+ async function activate(row:SearchRow,explicitMini=false){
   if(session!==recentSession()||opening.current)return;
-  setActiveId(row.id);setError('');
+  setActiveId(row.id);setError('');setResultMenu(null);
   const action=row.action;
   if(action.type==='command'&&!action.preview.execute)return;
   opening.current=true;setBusy(true);
   try{
    if(action.type==='navigate')navigateRow(row,action.to,action.state);
-   else if(action.type==='browser')await browse(action.url);
-   else if(action.type==='web')await browse(webSearchUrl(action.query));
+   else if(isBrowserAction(action)){
+    if(!await browse(browserUrl(action),explicitMini))return;
+   }
    else if(action.type==='ask')window.open(chatLink('claude',action.query),'_blank','noopener,noreferrer');
    else if(action.type==='copy'){
     if(!navigator.clipboard?.writeText)throw new Error('Copy is unavailable in this browser.');
@@ -159,25 +185,30 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   }catch(failure){if(session===recentSession())setError(failure instanceof Error?failure.message:'Could not open this result.');}
   finally{opening.current=false;setBusy(false);}
  }
- function searchWeb(){
+ function searchWeb(explicitMini=false){
   // Always use the field's text, including in a scoped search, never a selected suggestion.
   if(intent.privateMoney){setError('Money searches stay on this device.');return;}
   if(options.deferExternal){setError('Money search is still preparing. Try again shortly.');return;}
   if(!intent.query)return;
-  void activate({id:'search-web',group:'Web',title:'Search the web',score:0,remember:false,action:{type:'web',query:intent.query}});
+  void activate({id:'search-web',group:'Web',title:'Search the web',score:0,remember:false,action:{type:'web',query:intent.query}},explicitMini);
  }
  const option=(row:SearchRow,index:number)=>{
   const Icon=groupIcons[row.group];
   const disabled=row.action.type==='command'&&!row.action.preview.execute;
   return <button type="button" key={row.id} id={listId+'-'+index} role="option" tabIndex={-1}
    aria-selected={index===active} aria-disabled={disabled||undefined} data-active={index===active?'true':'false'}
+   aria-keyshortcuts={miniSearch&&isBrowserAction(row.action)?'Alt+Enter':undefined}
    aria-label={[row.intent&&row.group==='Money'?'Money answer':row.group==='Answers'?'Answer':undefined,row.title,row.subtitle,row.trailing].filter(Boolean).join(': ')}
    className={'lemma-bar-row'+(row.intent?' lemma-bar-answer':'')} data-group={row.group}
-   onPointerDown={event=>beginPress(event,row)} onPointerUp={()=>clearTimeout(longPress.current)} onPointerCancel={()=>clearTimeout(longPress.current)}
-   onPointerLeave={()=>clearTimeout(longPress.current)} onPointerMove={event=>{if(event.pointerType==='mouse')setActiveId(row.id);}}
-   onContextMenu={event=>{event.preventDefault();pin(row);}}
+   onPointerDown={event=>beginPress(event,row)} onPointerUp={cancelPress} onPointerCancel={cancelPress}
+   onPointerLeave={cancelPress} onPointerMove={event=>{
+    const press=longPress.current;
+    if(miniSearch&&press&&Math.hypot(event.clientX-press.x,event.clientY-press.y)>10)cancelPress();
+    if(event.pointerType==='mouse')setActiveId(row.id);
+   }}
+   onContextMenu={event=>{event.preventDefault();cancelPress();showResultActions(row,event.currentTarget);}}
    onMouseDown={event=>event.preventDefault()} onClick={()=>{
-    if(pinnedPress.current===row.id){pinnedPress.current=null;return;}
+    if(handledPress.current===row.id){handledPress.current=null;return;}
     void activate(row);
    }}>
    <Icon aria-hidden="true"/>
@@ -205,8 +236,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
      }else if(event.key==='Enter'&&activeRow){
       event.preventDefault();
       // Ask is a footer during the brief first-result merge. A default Search keystroke must not select that handoff.
-      if(activeId===null&&activeRow.group==='Ask'&&intent.scope==='all'&&intent.kind==='text')searchWeb();
-      else void activate(activeRow);
+      if(activeId===null&&activeRow.group==='Ask'&&intent.scope==='all'&&intent.kind==='text')searchWeb(event.altKey);
+      else void activate(activeRow,event.altKey);
      }
     }}/>{query&&<button className="lemma-bar-clear" type="button" tabIndex={-1} aria-label="Clear query" onClick={()=>{updateQuery('');input.current?.focus();}}><X aria-hidden="true"/></button>}</div>
    <div className="lemma-bar-scopes" role="group" aria-label="Search scopes">
@@ -234,6 +265,13 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   <footer className="lemma-bar-footer"><p>Try: <code>/timer 25</code> · spent on travel this month · <code>@tabs</code></p>
    {searchSettings&&<button type="button" onClick={()=>{void openBrowserSearchSettings();}}>Search settings</button>}
   </footer>
+  {menu&&<Sheet open title="Web result" onClose={()=>setResultMenu(null)} returnTarget={()=>menu.trigger}>
+   <p style={{overflowWrap:'anywhere'}}>{menu.url}</p>
+   <Button aria-keyshortcuts="Alt+Enter" onClick={()=>{void activate(menu.row,true);}}>Open in mini browser</Button>
+   {canRememberSearchRow(menu.row)&&<Button onClick={()=>{pin(menu.row);setResultMenu(null);}}>
+    {pinned.has(menu.row.id)?'Unpin result':'Pin result'}
+   </Button>}
+  </Sheet>}
   <span className="v7-sr-only" role="status" aria-live="polite">{list.length} {list.length===1?'result':'results'}</span>
  </section>;
 }
