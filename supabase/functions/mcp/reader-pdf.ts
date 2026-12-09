@@ -16,6 +16,8 @@ type PdfBlock =
 const MAX_MEDIA_BYTES = 2 * 1024 * 1024
 const PDF_RANGE_BYTES = 65_536
 
+class PdfPageBoundsError extends Error {}
+
 async function storagePdfBytes(url: string, begin: number, end: number, signal: AbortSignal, total?: number) {
   const response = await fetch(url, {
     headers: { Range: `bytes=${begin}-${end - 1}`, 'Accept-Encoding': 'identity' },
@@ -125,7 +127,7 @@ export async function readerPageImages(
       verbosity: 0,
     })
     const pdf = await readOrFail(task.promise)
-    if (last > pdf.numPages) throw Error('PDF page indexes exceed the stored document.')
+    if (last > pdf.numPages) throw new PdfPageBoundsError(`PDF page indexes exceed the stored document (${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'}).`)
     const blocks: PdfBlock[] = []
     const factory = pdf.canvasFactory as {
       create(width: number, height: number): { context: unknown; canvas: PdfCanvas }
@@ -156,7 +158,8 @@ export async function readerPageImages(
       }
     }
     return blocks
-  } catch {
+  } catch (error) {
+    if (error instanceof PdfPageBoundsError) throw error
     // PDF.js extraction can copy unrelated embedded files into a single-page
     // PDF. Refuse failed rasterization without returning any original bytes.
     throw Error('The PDF pages could not be rendered. Open the original in Lemma or attach the pages to the chat.')

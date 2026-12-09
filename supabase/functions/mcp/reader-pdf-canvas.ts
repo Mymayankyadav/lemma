@@ -186,6 +186,21 @@ const blends: Partial<Record<string, (a: number, b: number) => number>> = {
       : b + (2 * a - 1) * (b <= 0.25 ? ((16 * b - 12) * b + 4) * b - b : Math.sqrt(b) - b),
 }
 
+// PDF Hue takes hue from the source and saturation and luminosity from the backdrop.
+// Scaling deviations from source luminosity applies SetSat and SetLum together.
+function hueBlend(source: Color, data: Uint8ClampedArray, offset: number): readonly number[] {
+  const [r, g, b] = source
+  const lum = 0.3 * r + 0.59 * g + 0.11 * b
+  const low = Math.min(r, g, b), high = Math.max(r, g, b)
+  const dr = data[offset], dg = data[offset + 1], db = data[offset + 2]
+  const backdropLum = 0.3 * dr + 0.59 * dg + 0.11 * db
+  if (high === low) return [backdropLum, backdropLum, backdropLum]
+  const saturation = Math.max(dr, dg, db) - Math.min(dr, dg, db)
+  // Clip to the output gamut around the same luminosity.
+  const scale = Math.min(saturation / (high - low), backdropLum / (lum - low), (255 - backdropLum) / (high - lum))
+  return [backdropLum + (r - lum) * scale, backdropLum + (g - lum) * scale, backdropLum + (b - lum) * scale]
+}
+
 function composite(data: Uint8ClampedArray, offset: number, rgba: Color, opacity: number, op: string) {
   const src = (rgba[3] / 255) * opacity
   if (op === 'source-over') {
@@ -200,14 +215,16 @@ function composite(data: Uint8ClampedArray, offset: number, rgba: Color, opacity
   }
   const dst = data[offset + 3] / 255
   const mode = blends[op]
-  const factors = mode ? alphaOperators['source-over'] : alphaOperators[op]
+  const hue = op === 'hue' ? hueBlend(rgba, data, offset) : null
+  const factors = mode || hue ? alphaOperators['source-over'] : alphaOperators[op]
   if (!factors) throw Error('Unsupported PDF blend mode.')
   const [f, g] = factors(src, dst),
     sa = src * f,
     da = dst * g,
     alpha = sa + da
   for (let i = 0; i < 3; i++) {
-    const channel = mode ? mix(rgba[i], 255 * mode(rgba[i] / 255, data[offset + i] / 255), dst) : rgba[i]
+    const blended = hue ? hue[i] : mode ? 255 * mode(rgba[i] / 255, data[offset + i] / 255) : rgba[i]
+    const channel = mix(rgba[i], blended, dst)
     data[offset + i] = alpha ? (channel * sa + data[offset + i] * da) / alpha : 0
   }
   data[offset + 3] = alpha * 255

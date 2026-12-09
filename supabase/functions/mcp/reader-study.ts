@@ -56,6 +56,9 @@ export async function writeReaderData(c: Context, input: StudyInput, connectorHa
   if (error?.code === '23514' && error.message.includes('reader_figures_spec_check')) {
     throw readerFigureSizeError('spec')
   }
+  if (error?.code === '23514' && error.message.includes('reader_checks_questions_check')) {
+    throw Error('Invalid questions. Use 1–10 distinct question IDs, a prompt, explanation and anchor for each, and 2–8 distinct options. Choice answers must match the options.')
+  }
   if (error) throw Error(error.code === '42501' ? 'Reader or handoff is unavailable.' : error.message)
   return data
 }
