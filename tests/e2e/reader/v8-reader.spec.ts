@@ -7,25 +7,35 @@ const compactness = 'A compact set admits a finite subcover.';
 const v8Url = (book: string, section?: string, query = '') => readerUrl(book, section, query).replace('flags=reader,', 'flags=reader,v8Look,');
 const layoutCases = [{name: 'phone', width: 390, height: 844}, {name: 'wide', width: 1180, height: 820}] as const;
 
+async function settleReaderScroll(page: Page) {
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
 async function select(passage: Locator, text: string, lower = false) {
-  await passage.scrollIntoViewIfNeeded();
-  return passage.evaluateHandle((element, {quote, lower}) => {
+  if (!lower) await passage.scrollIntoViewIfNeeded();
+  const selection = await passage.evaluateHandle((element, quote) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const start = node.textContent?.indexOf(quote) ?? -1;
       if (start < 0) continue;
       const range = document.createRange(); range.setStart(node, start); range.setEnd(node, start + quote.length);
-      if (lower) {
-        const scroller = element.closest<HTMLElement>('[data-reader-scroll]')!;
-        // This scroll can collapse the header before the selected bounds are read.
-        scroller.scrollTop += range.getBoundingClientRect().top - window.innerHeight * 0.72;
-      }
-      document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(range);
-      document.dispatchEvent(new Event('selectionchange'));
       return range;
     }
     throw new Error('Fixture passage is missing');
-  }, {quote: text, lower});
+  }, text);
+  if (lower) {
+    // One positioning scroll avoids reversing direction while the chrome is still reflowing.
+    await selection.evaluate(range => {
+      const scroller = range.startContainer.parentElement!.closest<HTMLElement>('[data-reader-scroll]')!;
+      scroller.scrollTop += range.getBoundingClientRect().top - window.innerHeight * 0.72;
+    });
+    await settleReaderScroll(passage.page());
+  }
+  await selection.evaluate(range => {
+    document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  return selection;
 }
 
 async function capture(page: Page, testInfo: TestInfo, family: string, layout: string, mode: string) {
@@ -115,7 +125,9 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       const lowerSelection = await select(lowerPassage, lowerQuote, true);
       const lowerScroll = await reading.evaluate(element => element.scrollTop);
       expect(await lowerSelection.evaluate(range => range.getBoundingClientRect().top)).toBeGreaterThan(layout.height / 2);
-      await page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Ask', exact: true}).click();
+      const lowerAction = page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Ask', exact: true});
+      await expect(lowerAction).toBeVisible();
+      await lowerAction.click();
       const lowerAsk = page.getByRole('dialog', {name: 'Ask Claude', exact: true});
       await expectHalfHeightAsk(lowerAsk, reading, lowerSelection);
       expect(await reading.evaluate(element => element.scrollTop)).toBeGreaterThan(lowerScroll);
@@ -166,6 +178,9 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       if (layout.name === 'phone') await answer.getByRole('button', {name: 'Back to reading'}).click();
 
       await reading.evaluate(element => {element.scrollTop = 0;});
+      // Let the chrome see the reset before starting the separate downward scroll.
+      await settleReaderScroll(page);
+      await expect(page.locator('.reader-v8')).toHaveAttribute('data-chrome-collapsed', 'false');
       await reading.evaluate(element => {element.scrollTop = Math.min(360, element.scrollHeight - element.clientHeight);});
       await expect(page.locator('.reader-v8')).toHaveAttribute('data-chrome-collapsed', 'true');
       await capture(page, testInfo, 'reader-collapsed', layout.name, mode);
