@@ -238,6 +238,12 @@ test('OS-L54 Entries search stays local and intersects the account, category and
   const filters = page.getByRole('group', {name: 'Entry filters'});
   await moneyPage(page).getByRole('button', {name: 'Search', exact: true}).click();
   await expect(search).toBeFocused();
+  await search.fill('food in November');
+  await expect(entryRow(page, 'Groceries')).toBeVisible();
+  await expect(entryRow(page, 'Chai')).toHaveCount(0);
+  await search.fill('over 500 last week');
+  await expect(entryRow(page, 'Notebooks')).toBeVisible();
+  await expect(entryRow(page, 'Groceries')).toHaveCount(0);
   await search.fill('chai');
   await expect(entryRow(page, 'Chai')).toBeVisible();
   await expect(entryRow(page, 'Groceries')).toHaveCount(0);

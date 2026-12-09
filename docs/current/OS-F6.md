@@ -16,8 +16,8 @@ All product changes use `v8Look` (default off, enabled by Beta testing in OS-L50
 - Stacked start: OS-L50 #2058, `task/OS-L50-v8-foundation`, initial `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b`.
 - Normal two-parent foundation update: merge `63aa8caa880f3ff174440241afbfa06b677744ae`, containing OS-L50 `174ddf4fa66a213a2e96aa603bc50abf49098711`.
 - OS-L50 merged into `main` at `6af24b095c8ff04e70d6c8c76bb26e0453a3cc08`. The published two-parent merge `a177519bcfa19b6c64136754322b8cf9afb8f09b` incorporates it and matches the locally tested tree.
-- OS-F5 #2053 / OS-L44: `7464f635aa1a6f5ee3d944f8eb3c20c9cca56316`. The parser and date module are identical at `4a45004c60e78fd25ad406a1087e0b894a0bfbb3`. The adapter uses the published parser when present and keeps local text search while it is unmerged.
-- OS-L48 #2056: `19d84ab8c711ec4d045c65fea6362cbcd1785bf8`. The four layouts retain documented slots for `CheckPrice`, whose latest interface takes `mode` and an optional `itemName`.
+- OS-F5 #2053 / OS-L44: pre-merge head `7e6e8c708343fb0dce95b63d88cb9edcac87cf4b`, merged main `850ffcc092d44ad5622c7ebbed2a7c9dd3a1e7df`. The Entries adapter imports the merged parser and keeps text filtering for plain search terms.
+- OS-L48 #2056: `47d6485ced3a70c847b3d51ec4d14c3d635fa671`. The four layouts retain documented slots for `CheckPrice`, whose interface takes `mode` and an optional `itemName`.
 
 ### Post-merge verification
 
@@ -44,9 +44,9 @@ Round 1: fresh reviewer on `e6263887c3bca1e5b2542f04fbec4d48ab913b09` against ma
 
 Fixes use existing audited commands only. The review regression suite and persistent-action suite cover approval evidence/masking, ordinary Edit saving, no false draft approval, complete split preservation, reservation impact, recurring dedup, reload, remaining Undo, retry idempotency and owner isolation. The SQL forward classification and inverse both preserve split notes/tags. The live browser regression verifies non-extractable encryption and one original command after reload; native payee and Log-origin browser regressions cover navigation. Focused unit verification: **5 files / 32 tests passed**. A second fresh reviewer follows the fix push.
 
-Round 2: a new independent reviewer examined `f3521c5a04e8ad2143adec395d50cce6b6619e29` against the same main. Eleven findings were reported. Ten are corrected with regressions: suggestion approval evidence; proposal/suggestion collision; supported nested proposal editors; concurrent proposal edit ordering and recoverable partial failure; Reject on posted review items; live replacement split metadata; live envelope Allowance; duplicate seeded Salary; uncategorised Wishlist hard-rule handling; and the ambiguous browser Undo selector. The remaining finding's misleading completion notice and focused expired Undo are corrected: notices say saved on this device and actions expire at their durable deadline. Its strict immediate-server-write requirement remains the API gap below.
+Round 2: a new independent reviewer examined `f3521c5a04e8ad2143adec395d50cce6b6619e29` against the same main. Eleven findings were reported. Ten are corrected with regressions: suggestion approval evidence; proposal/suggestion collision; supported nested proposal editors; concurrent proposal edit ordering and recoverable partial failure; Reject on posted review items; live replacement split metadata; live envelope Allowance; duplicate seeded Salary; uncategorised Wishlist hard-rule handling; and the ambiguous browser Undo selector. The decision notice now says saved on this device, and the action expires at its saved deadline. Control later confirmed the five-second pre-send cancellation behavior.
 
-Round 3 (final): a third fresh reviewer examined `c5cbbc004a669e2903b7833dc1bbed2485b8f2c1` against the same main and reported ten blocking findings. Eight are corrected in full: permanent account deletion of the journal; full Split save/Undo annotations; offline Log Undo with no ledger side effect; the fallback Uncategorised choice; purchase-rule cash-impact explanation; actions for inferred recurring bills; Shopping list proof quantity mismatch; and Wishlist hard-cap rationale. The editable-categorisation portion of the ordinary-review-actions finding is also corrected. The two remaining API requirements are listed below. No fourth review was started.
+Round 3: a third fresh reviewer examined `c5cbbc004a669e2903b7833dc1bbed2485b8f2c1` against the same main. Fixes covered permanent account deletion of the journal, full Split save and Undo annotations, offline Log Undo, the fallback Uncategorised choice, purchase-rule cash impact, inferred recurring bills, Shopping list proof quantity, Wishlist hard-cap rationale and the categorisation editor. Control's scope decision below resolves the remaining API questions.
 
 The final-round implementation is in `4a7206fee340f4c7c8610ceaf6301a90e9d73ae2`. Final browser validation also corrected the new capture selector and excluded the shared checkbox from the generic form-label grid rule. Its regression checks retain the square mark and a touch target of at least 48 px.
 
@@ -75,9 +75,9 @@ Three independent self-review rounds covered the complete diff against `main`. T
 
 Self-review found that an expired categorisation proposal or one with an older watermark could hide the entry's current suggestion. The queue now applies its approval checks to the latest version before hiding another row. Rejecting a stale suggestion also keeps the uncategorised entry available. The second round reproduced an open sheet keeping its Approve button after expiry. The queue now refreshes its rows and controls at each proposal deadline. Four new `os-l53-review.test.tsx` regressions fail before their fixes and pass with them.
 
-The authenticated SQL recheck confirmed that a terminal proposal decision cannot be undone through `money_command` and a pending bank debit cannot be posted or reversed through that API. The two server changes below still require Control to update Scope or provide the commands upstream.
+The authenticated SQL recheck confirmed that `money_command` lacks a terminal proposal inverse or a transition for posting or reversing a pending bank debit. Control later confirmed how the queue handles those cases within scope.
 
-The same SQL review reproduced loss of existing split notes and tags when accepting a category suggestion. The queue now prevents that command from overwriting recorded details. It opens the full editor for a proposal and offers the ledger entry link for a suggestion. The last self-review verified that the linked category editor needed the same protection and that older suggestions needed a lookup beyond the 50-entry snapshot. Both paths have regression coverage. The category suggestion command still needs complete, version-checked splits and an inverse as part of the server work below.
+The same SQL review reproduced loss of existing split notes and tags when accepting a category suggestion. The queue opens the full editor for a proposal and offers the ledger entry link for a suggestion that needs to preserve those details. Regression tests cover the linked category editor and suggestions beyond the recent-entry snapshot.
 
 ### Continuation by `codex-C-OS-F6-7`
 
@@ -87,7 +87,7 @@ Self-review found that Replace from the v8 entry detail could discard splits and
 
 The review journal now compares the persisted encrypted record before a tab can claim or cancel a change. A cancelling tab and a sending tab cannot both succeed on the same record. A tab that observes another tab's active send reads that record until it settles, then refreshes the queue and updates the pending card. If the claim stays unchanged for 30 seconds, it offers an explicit retry with the original operation ID. Local regressions cover both race orders, cleanup after a successful send and idempotent replay after the sender disappears. Chromium IndexedDB probes verified that a successful Undo produces no Money command and that a conflict reaches both tabs with one command.
 
-The Entries adapter uses the upstream `parseMoneyIntent` export. It passes the current ledger date to the shared parser and translates its activity intent to local category, date, payee and amount filters. The fallback stays local while OS-F5 is unmerged. The adapter regression tests use the published result shape, including the date and amount queries in the spec.
+The Entries adapter was tested against the published `parseMoneyIntent` export while OS-F5 was unmerged. It passes the current ledger date to the parser and translates its activity intent to local category, date, payee and amount filters.
 
 The authenticated SQL review also reproduced loss of a concurrent classification edit during Replace. The Money command checks the entry version, while a classification-only edit advances a different version. Exact protection requires the replacement command to check the classification version in the same write.
 
@@ -95,10 +95,14 @@ The authenticated SQL review also reproduced loss of a concurrent classification
 
 A deferred bill payment used to leave the cached Bills view unchanged when the journal finished outside Money. The journal now marks inactive Money reads stale without fetching them in the background. Bills waits for the current commitments read before offering payment actions, including when the local date rolls over. `os-f6-live-journal.spec.ts` holds the reads open in both cases and verifies that the old Mark paid action stays hidden and the paid row and weekly total refresh after one write. The Check price slots record the latest unmerged component interface.
 
+### Continuation by `codex-C-OS-F6-11`
+
+OS-F5's Money parser is merged. Entries uses it directly. The privacy regression exercises category and date, amount and date, and plain text searches without issuing a request or adding Money text to the URL or query cache keys.
+
+Control clarified on 9 December that supported review commands run after the five-second Undo window. A rejection or classification edit now uses the same cancellation and replay path as proposal decisions. The queue tests check that Undo sends zero commands and expiry sends the original versioned command once.
+
 ### Notes for Control
 
-- Terminal proposal decisions reach the server after the five-second cancellation window. Immediate Approve and Reject with exact Undo require a version-checked inverse that restores the proposal and its financial effects.
-- Pending bank evidence needs an audited, version-checked Approve, Edit and Reject command with Undo that resolves the original entry and preserves a single ledger debit. Current matching commands link to entries already posted.
-- Category suggestion acceptance needs a single server command that retains existing splits, notes and tags and supports an audited Undo of the classification and suggestion status.
-- Entry replacement needs an atomic server check of both the original entry and classification versions so a concurrent split edit cannot be overwritten.
+- Pending bank evidence and category suggestions that would replace split notes or tags use the existing ledger path. [OS-L53](OS-L53.md) records the existing command gaps. Investment Later remains visit-local.
+- The concurrent Replace race has an authenticated SQL reproduction in [issue #2077](https://github.com/Mymayankyadav/lemma/issues/2077).
 - The task workflow checks covered Money unit tests, the Playwright behavior and capture matrix, and the ledger and proposal SQL suites. The repository's `pr-gate` runs the affected unit and Chromium checks, and its SQL job discovers both Money suites through `tests/mcp/sql/money.mjs`. Main CI runs the full browser suite. The scope check confirms that the diff contains no workflow files.

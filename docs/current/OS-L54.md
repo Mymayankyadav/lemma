@@ -19,8 +19,8 @@ Built after OS-L53 in the same OS-F6 PR. All new Money presentation uses the exi
 ### Parallel dependencies
 
 - **OS-L50 #2058:** started at `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b`; merged the base's subsequent fixes at `174ddf4fa66a213a2e96aa603bc50abf49098711` with a normal two-parent merge.
-- **OS-F5 #2053 / OS-L44:** built against `7464f635aa1a6f5ee3d944f8eb3c20c9cca56316`. The parser and date module are identical at `4a45004c60e78fd25ad406a1087e0b894a0bfbb3`. Entries adapts `parseMoneyIntent(query, today)` activity results to local ledger filters, including `food in November` and the strict amount threshold in `over 500 last week`. It keeps text matching for `chai` and while the parser module is unmerged. `os-l54-entries.test.tsx` covers both availability states and payee matching.
-- **OS-L48 #2056:** inspected `19d84ab8c711ec4d045c65fea6362cbcd1785bf8`. The unmerged PR exposes `CheckPrice` from `PriceCheck.tsx` with `mode` and an optional `itemName`. Supply `itemName` from a dedicated product-name field or leave it unset for the user to enter a name in the chooser. The four `data-money-check-price-slot` markers identify its locations beside the verdicts in Decisions, Wishlist, Shopping list and Kite basket.
+- **OS-F5 #2053 / OS-L44:** verified on pre-merge head `7e6e8c708343fb0dce95b63d88cb9edcac87cf4b` and merged main `850ffcc092d44ad5622c7ebbed2a7c9dd3a1e7df`. The adapter imports `parseMoneyIntent(query, today)` and applies its activity intent to local ledger filters. `os-l54-entries.test.tsx` checks `food in November`, the strict amount threshold in `over 500 last week`, plain `chai`, the text fallback with no parser, and payee matching. `search-privacy.test.tsx` exercises the merged parser through the live Entries view.
+- **OS-L48 #2056:** inspected `47d6485ced3a70c847b3d51ec4d14c3d635fa671`. The unmerged PR exposes `CheckPrice` from `PriceCheck.tsx` with `mode` and an optional `itemName`. Supply `itemName` from a dedicated product-name field or leave it unset for the user to enter a name in the chooser. The four `data-money-check-price-slot` markers identify its locations beside the verdicts in Decisions, Wishlist, Shopping list and Kite basket.
 
 ### Design and verification
 
@@ -30,7 +30,7 @@ Targeted Entries/privacy, Bills/Budgets, verdict and handoff unit tests pass. Th
 
 ### Status
 
-The optional parser and Check price integration follow the spec's explicit unmerged-dependency behavior. Round 1 added durable Delete/Mark paid recovery and fixed recurring week totals. Round 2 reads complete owner-scoped classification metadata before replacing an edited live entry, preserving all split notes/tags; a multi-part classification cannot be silently collapsed by an amount/category change. Unit UI and actual ledger SQL regressions verify the saved replacement. Bills now respect the existing monthly date anchors and count the shipped demo's legacy unlinked salary occurrence once, while retaining separate identically named live obligations. Both cases have regressions.
+The Check price slots follow the spec's unmerged-dependency behavior. Round 1 added durable Delete/Mark paid recovery and fixed recurring week totals. Round 2 reads complete owner-scoped classification metadata before replacing an edited live entry, preserving split notes and tags. Editing the amount or category requires preserving a multi-part classification. Unit UI and ledger SQL regressions verify the saved replacement. Bills respect the existing monthly date anchors and count the shipped demo's legacy unlinked salary occurrence once, while retaining separate identically named live obligations. Both cases have regressions.
 
 Round 3 extends the complete classification read to Split and its inverse, using the classification's own version. Notes/tags are retained on edited parts and restored in full on Undo. The fallback Uncategorised choice resolves the canonical category instead of retaining the previous one. `os-f6-entry-edit-preservation.test.tsx` exercises both paths, including stale versions and an account change.
 
@@ -48,6 +48,6 @@ Live replacement reads the original ledger description and the complete split cl
 
 The v8 entry detail’s Replace page now uses the same preservation checks as the Entries Edit sheet. `os-f6-entry-edit-preservation.test.tsx` verifies that a merchant-only change from that page keeps the original ledger description and both splits, including their notes and tags.
 
-An authenticated PGlite reproduction showed that replacing an entry can still overwrite a newer split note when a concurrent edit advances only the classification version. The replacement command needs to check both versions atomically. This server change is in the bundle's Notes for Control.
+An authenticated PGlite reproduction showed that replacing an entry can overwrite a newer split note when a concurrent edit advances only the classification version. Control assigned the atomic version check to a separate core bug. [Issue #2077](https://github.com/Mymayankyadav/lemma/issues/2077)
 
 Entries counts a movement restored by reversing a reversal on its new posting date. Restored transfers stay out of spending totals. Historical links outside the loaded date window provide context for the current posting, and the linked audit records remain available. The Entries unit test checks the totals and filters. Both browser suites cover reversal Undo, the audit link, and a restored live debit with an older original.
