@@ -1,7 +1,9 @@
 import {expect, test, type Locator, type Page} from '@playwright/test';
 import {fakeReaderConnector} from './reader/ask-connector';
 import {readerFixture, readerUrl} from './reader/fixture';
-import {at} from './v7-scenes';
+import {at, NOW} from './v7-scenes';
+import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
+import type {SavedTutorTurn, TutorThreadView} from '../../src/data/tutor/manual-api';
 
 test.use({viewport: {width: 1180, height: 820}, deviceScaleFactor: 1, serviceWorkers: 'block'});
 
@@ -22,14 +24,18 @@ async function popOut(page: Page, name: string) {
   return popup;
 }
 
-test('Tutor moves the active editor into a popup and returns the same draft', async ({page}) => {
-  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,popOut,-tutorScratch#/p/real-analysis/cp/CP4/tutor');
+for (const mode of ['tutorScratch', '-tutorScratch']) test(`Tutor moves the ${mode === 'tutorScratch' ? 'rich' : 'plain'} editor into a popup and returns the same draft`, async ({page}) => {
+  await page.goto(`/lemma/?demo=1&flags=v7Shell,v6Shell,popOut,${mode}#/p/real-analysis/cp/CP4/tutor`);
   await page.getByRole('button', {name: 'Write a question', exact: true}).click();
   const answer = (page: Page) => page.getByRole('textbox', {name: 'Your answer', exact: true});
+  const expectAnswer = async (window: Page, text: string) => {
+    if (mode === 'tutorScratch') await expect(answer(window)).toHaveText(text);
+    else await expect(answer(window)).toHaveValue(text);
+  };
   await answer(page).fill('An open cover of the interval');
   const popup = await popOut(page, 'Tutor');
   await expect(answer(page)).toHaveCount(0);
-  await expect(answer(popup)).toHaveValue('An open cover of the interval');
+  await expectAnswer(popup, 'An open cover of the interval');
   await expect(popup.locator('html')).toHaveAttribute('data-motion', 'reduced');
   const theme = await page.locator('html').getAttribute('data-colour-theme');
   expect(theme).toBeTruthy();
@@ -37,18 +43,51 @@ test('Tutor moves the active editor into a popup and returns the same draft', as
   expect(await popup.evaluate(() => window.opener)).toBeNull();
   await expect(popup.getByRole('navigation', {name: 'Main navigation'})).toHaveCount(0);
   await answer(popup).fill('Every open cover has a finite subcover.');
+
   await popup.getByRole('button', {name: 'Pop in', exact: true}).click();
   await expect.poll(() => popup.isClosed()).toBe(true);
-  await expect(answer(page)).toHaveValue('Every open cover has a finite subcover.');
+  await expectAnswer(page, 'Every open cover has a finite subcover.');
   await expect(page.getByRole('button', {name: 'Pop out Tutor'})).toBeFocused();
 });
 
+test('the floating rich Tutor edits equations and returns an open dialog as a native modal', async ({page}) => {
+  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,popOut,tutorScratch#/p/real-analysis/cp/CP4/tutor');
+  await page.getByRole('button', {name: 'Write a question', exact: true}).click();
+  const popup = await popOut(page, 'Tutor');
+  const answer = popup.getByRole('textbox', {name: 'Your answer', exact: true});
+  await answer.fill('Try $x^2+y^2=1$ here.');
+  await answer.getByRole('button', {name: 'Edit equation x^2+y^2=1'}).click();
+  const equation = popup.getByRole('dialog', {name: 'Equation'});
+  const latex = equation.getByRole('textbox', {name: 'LaTeX'});
+  await expect(latex).toHaveValue('x^2+y^2=1');
+  await latex.fill('x^2+y^2=4');
+  await equation.getByRole('button', {name: 'Done', exact: true}).click();
+  await expect(answer.getByRole('button', {name: 'Edit equation x^2+y^2=4'})).toBeVisible();
+  await popup.getByRole('button', {name: 'Session actions', exact: true}).click();
+  await expect(popup.getByRole('dialog', {name: 'Study session'})).toBeVisible();
+  await popup.evaluate(() => window.close());
+  const restored = page.getByRole('dialog', {name: 'Study session'});
+  await expect(restored).toBeVisible();
+  expect(await restored.evaluate(dialog => dialog.matches(':modal'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(restored).toBeHidden();
+  await expect(page.getByRole('button', {name: 'Edit equation x^2+y^2=4'})).toBeVisible();
+});
+
 test('Timer pause follows the running session back after a native window close', async ({page}) => {
+  await page.clock.install({time: NOW});
   await page.goto(at('/').replace('-v8Look', '-v8Look,popOut'));
   await page.getByRole('button', {name: /^(Start now|Start focus)$/}).first().click();
   const popup = await popOut(page, 'Timer');
   await expect(popup.getByTestId('focus-clock')).toBeVisible();
   await expect(page.getByTestId('focus-clock')).toHaveCount(0);
+  await popup.getByRole('button', {name: 'Timer details'}).click();
+  const menu = popup.getByRole('dialog', {name: 'Timer', exact: true});
+  await expect(menu.getByRole('button', {name: /Take control on this device/})).toBeVisible();
+  await expect(page.getByRole('dialog', {name: 'Timer', exact: true})).toHaveCount(0);
+  await popup.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(popup.getByRole('button', {name: 'Timer details'})).toBeFocused();
   await popup.getByRole('button', {name: 'Pause', exact: true}).click();
   await expect(popup.getByRole('button', {name: 'Resume', exact: true})).toBeVisible();
   await popup.evaluate(() => window.close());
@@ -79,6 +118,7 @@ async function selectPassage(passage: Locator) {
 test('Reader Ask keeps its draft in the popup and opens an external link in a separate window', async ({page, context}) => {
   const fixture = await readerFixture({storedText: true});
   await fixture.install(page);
+  await context.route('https://claude.ai/**', route => route.fulfill({contentType: 'text/html', body: '<h1>Claude fixture</h1>'}));
   await context.route('https://en.wikipedia.org/**', route => route.fulfill({contentType: 'text/html', body: '<h1>Reference fixture</h1>'}));
   await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id).replace('flags=reader,', 'flags=reader,v8Look,popOut,'));
   const passage = page.getByText(phrase, {exact: false}).first();
@@ -101,6 +141,78 @@ test('Reader Ask keeps its draft in the popup and opens an external link in a se
   await question(popup).fill('When does the winding number change?');
   await popup.getByRole('button', {name: 'Pop in', exact: true}).click();
   await expect(question(page)).toHaveValue('When does the winding number change?');
+  const reopened = await popOut(page, 'Reader Ask');
+  const [claude] = await Promise.all([
+    reopened.waitForEvent('popup'),
+    reopened.getByRole('button', {name: 'Open Claude', exact: true}).click(),
+  ]);
+  await expect(claude.getByRole('heading', {name: 'Claude fixture'})).toBeVisible();
+  expect(new URL(claude.url()).searchParams.get('q')).toContain('When does the winding number change?');
+  await claude.close();
+});
+
+async function hideOpener(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', {configurable: true, value: 'hidden'});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+test('the floating live Tutor receives a reply while the opener is hidden', async ({page}) => {
+  const {threadId, payload} = await prepareLiveTutor(page);
+  const pending: SavedTutorTurn = {
+    id: '88888888-8888-4888-8888-000000000001', threadId, sequence: 1, version: 1, status: 'awaiting-tutor',
+    snapshot: {question: 'What is the converse?', selectedContext: []},
+  };
+  let thread: TutorThreadView = {
+    head: {threadId, pendingTurnId: pending.id, lastSequence: 1},
+    turns: [pending], recoveredDrafts: [], canSubmit: false, canConnect: false,
+  };
+  await page.route('**/rest/v1/**', route => {
+    const request = route.request();
+    const resource = new URL(request.url()).pathname.split('/rest/v1/')[1];
+    return route.fulfill({json: resource === 'rpc/tutor_thread_state' ? thread
+      : liveTutorFixtureResponse(payload, resource, request.headers().accept)});
+  });
+  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,popOut#/p/logic/cp/CP1/tutor');
+  await expect(page.getByRole('log', {name: 'Conversation'})).toContainText(pending.snapshot.question);
+  const popup = await popOut(page, 'Tutor');
+  await hideOpener(page);
+  const reply = 'The converse switches hypothesis and conclusion.';
+  thread = {...thread, head: {...thread.head, pendingTurnId: null}, turns: [{
+    ...pending, status: 'completed', version: 2, finalReply: {
+      turnId: pending.id, messageId: 'fixture-reply', body: reply, citations: [], suggestions: [],
+      provenance: {kind: 'connector', reportedHost: 'claude', hostVerified: false},
+    },
+  }]};
+  await expect(popup.getByRole('log', {name: 'Conversation'})).toContainText(reply, {timeout: 9000});
+});
+
+test('floating Reader Ask receives its live answer while the opener is hidden', async ({page, context}) => {
+  const fixture = await readerFixture({storedText: true});
+  const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id, {attachments: false});
+  await fixture.install(page);
+  await connector.install(page);
+  await context.route('https://claude.ai/**', route => route.fulfill({contentType: 'text/html', body: '<title>Claude fixture</title>'}));
+  await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id).replace('flags=reader,', 'flags=reader,popOut,'));
+  const [chat] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', {name: 'Read with Claude', exact: true}).click(),
+  ]);
+  await chat.close();
+  connector.attach();
+  const sharing = page.getByRole('dialog', {name: 'Read with Claude'});
+  await expect(sharing.getByText('Claude is reading with you')).toBeVisible({timeout: 10000});
+  await sharing.getByRole('button', {name: 'Close read with claude'}).click();
+  await selectPassage(page.getByText(phrase, {exact: false}).first());
+  await page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Explain', exact: true}).click();
+  await expect.poll(() => connector.turns().length).toBe(1);
+  const popup = await popOut(page, 'Reader Ask');
+  await hideOpener(page);
+  connector.reply(connector.turns()[0].id);
+  await expect(popup.getByText('The winding count is locally constant.', {exact: true})).toBeVisible({timeout: 9000});
+  await popup.close();
+  connector.close();
 });
 
 test('saves the current Reader note from the popup with the existing account and operation', async ({page}) => {
@@ -121,4 +233,5 @@ test('saves the current Reader note from the popup with the existing account and
   await expect.poll(() => popup.isClosed()).toBe(true);
   expect(connector.marks).toHaveLength(1);
   expect(JSON.stringify(connector.marks[0])).toContain('The turn count is independent of the starting point.');
+  connector.close();
 });

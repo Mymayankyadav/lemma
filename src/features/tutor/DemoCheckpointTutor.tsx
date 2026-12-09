@@ -1,3 +1,4 @@
+import {useFloatingWindow} from '../popout/floatingWindow';
 import {importedExamAttempt} from '../../data/exam/demo-assessment'
 import {getExamApi,useExamEvidence,useExamIdeas,useRefreshExam} from '../../data/exam/queries'
 import {TutorIdeaAction} from '../exam/TutorExamTools'
@@ -482,6 +483,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     }
   },[session,draftKey,question,attachedLocal,sourceDraft,live,ownerId,generation])
   const pendingId=session?.thread.head.pendingTurnId
+  const pollingWindow=useFloatingWindow('Tutor')??window
   useEffect(()=>{setGrant(undefined)},[pendingId])
   useEffect(()=>{
     if(!scratchEnabled||!ink.ready||!session)return;
@@ -491,14 +493,19 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   useEffect(()=>{
     if(!live||!activeApi)return
     let active=true,refreshing=false
-    const update=()=>{if(!refreshing&&document.visibilityState!=='hidden'){refreshing=true;void refresh(activeApi,true,true).catch(()=>{
+    const pollingDocument=pollingWindow.document,clearInterval=pollingWindow.clearInterval.bind(pollingWindow)
+    const remove=pollingWindow.removeEventListener.bind(pollingWindow)
+    const update=()=>{if(!refreshing&&pollingDocument.visibilityState!=='hidden'){refreshing=true;void refresh(activeApi,true,true).catch(()=>{
       if(active)setError('Could not refresh. Showing the last confirmed conversation.')
     }).finally(()=>{refreshing=false})}}
-    window.addEventListener('focus',update);window.addEventListener('online',update);window.addEventListener('offline',update)
-    document.addEventListener('visibilitychange',update)
-    const timer=window.setInterval(update,pendingId?3000:10000)
-    return ()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',update);window.removeEventListener('online',update);window.removeEventListener('offline',update);document.removeEventListener('visibilitychange',update)}
-  },[live,activeApi,pendingId,refresh])
+    pollingWindow.addEventListener('focus',update);window.addEventListener('online',update);window.addEventListener('offline',update)
+    pollingDocument.addEventListener('visibilitychange',update)
+    const timer=pollingWindow.setInterval(update,pendingId?3000:10000)
+    return ()=>{
+      active=false;clearInterval(timer);remove('focus',update)
+      window.removeEventListener('online',update);window.removeEventListener('offline',update);pollingDocument.removeEventListener('visibilitychange',update)
+    }
+  },[live,activeApi,pendingId,refresh,pollingWindow])
   async function saveQuestion(text=question.text,options:SendOptions={}) {
     const recovery=scratchEnabled&&!options.keepDraft?ink.snapshot():undefined;
     const issue=tutorInkIssue(text,recovery);

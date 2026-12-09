@@ -69,7 +69,7 @@ export function TutorChat(props: Props) {
 function TutorConversation({page, turns, draft, acceptedSpans, onChange, onSend, canSend, readOnly, pending, offline,
   status, pendingStatus, sendingText, context, connection, transcript, hasContext, sourcePage, draftWarning, listenerSeenAt, resumePrompt, ink, canQueueImage, onDeleteMessages, answerAid, mastery, timedLabel, popOutButton}: Props & {popOutButton: ReactNode}) {
   const beta = useSurfaceBeta();
-  const viewDocument = usePopOutWindow().document;
+  const viewWindow = usePopOutWindow(), viewDocument = viewWindow.document;
   const [examPanel,setExamPanel]=useState<TutorExamPanel>();
   const [view, setView] = useState<'overview' | 'chat'>();
   const [panel, setPanel] = useState<'context' | 'connection' | 'close' | 'question'>();
@@ -172,7 +172,7 @@ function TutorConversation({page, turns, draft, acceptedSpans, onChange, onSend,
     const messages = selectedInConversationOrder();
     if (!messages.length) return;
     try {
-      await navigator.clipboard.writeText(messages.map(entry => entry.text).join('\n\n'));
+      await viewWindow.navigator.clipboard.writeText(messages.map(entry => entry.text).join('\n\n'));
       setSelected(new Map());
       notify(messages.length === 1 ? 'Message copied.' : 'Messages copied.');
     } catch {notify('Could not copy the selected messages.');}
@@ -242,7 +242,7 @@ function TutorConversation({page, turns, draft, acceptedSpans, onChange, onSend,
           {copyHandoff && <section className="tutor-handoff">
             <div><strong role="status">{clientName} isn’t listening</strong><p>Paste the prompt in {clientName} to pick up your answer.</p></div>
             <Button variant="ghost" small aria-label="Copy prompt for your tutor" onClick={() => {
-              void navigator.clipboard.writeText(resumePrompt).then(() => notify('Prompt copied')).catch(openConnection);
+              void viewWindow.navigator.clipboard.writeText(resumePrompt).then(() => notify('Prompt copied')).catch(openConnection);
             }}><Copy aria-hidden="true"/>Copy</Button>
           </section>}
         </>}

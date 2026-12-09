@@ -2,14 +2,14 @@ import {PopOutSurface, usePopIn, usePopOutWindow} from '../../popout/PopOutSurfa
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {deviceToken} from '../../../data/study/live';
 import {focusedMilliseconds} from '../../../lib/studyTime';
-import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {haptic} from '../../../ui/v7/haptics';
 import {playPhaseChime} from '../../../ui/v7/chime';
 import {useMotionReduced} from '../../../ui/v7/effects';
 import {hasOpenLayer,subscribeLayers} from '../../../ui/v7/layers';
 import {Link,useNavigate,useSearchParams} from 'react-router';
 import {Check,ChevronDown,CircleAlert,Clock3,Coffee,MoreHorizontal,Pause,Play,SkipForward,Smartphone,Waves} from 'lucide-react';
-import {ActionSheet} from '../../../ui/v7/ActionSheet';
+import {ActionSheet,type ActionItem} from '../../../ui/v7/ActionSheet';
 import {useHome,useSettings} from '../../../data/hooks';
 import {getStudyApi} from '../../../data/study';
 import {getThoughtApi} from '../../../data/parked-thoughts';
@@ -24,7 +24,7 @@ import {ImmersiveHeader} from '../../../app/v7/PageHeaders';
 import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {DriftCard} from './DriftCard';
 import {timedPhase} from '../../../data/study/phase';
-import {announceFocusChange,focusClock,focusEyebrow,focusWord,useActiveFocus,useNow} from '../../../app/v7/focus';
+import {announceFocusChange,focusClock,focusEyebrow,focusWord,useActiveFocus} from '../../../app/v7/focus';
 import {kitSubject} from '../../atlas/v7/model';
 import {clockTime} from '../../home/v7/todayModel';
 import {useToast} from '../../../ui/Toast';
@@ -72,9 +72,19 @@ export default function FocusV7(){
  return <PopOutSurface title="Timer">{({button})=><FocusView popOutButton={button}/>}</PopOutSurface>;
 }
 
-function FocusView({popOutButton}:{popOutButton:React.ReactNode}){
+function FocusView({popOutButton}:{popOutButton:ReactNode}){
  const viewWindow=usePopOutWindow(),popIn=usePopIn();
- const {entry,loading}=useActiveFocus(),now=useNow(entry&&entry.status!=='paused'?1000:null),navigate=useNavigate(),home=useHome(),notify=useToast();
+ const {entry,loading}=useActiveFocus(),navigate=useNavigate(),home=useHome(),notify=useToast();
+ const running=!!entry&&entry.status!=='paused';
+ const [clockTimeNow,setClockTimeNow]=useState(Date.now);
+ useEffect(()=>{
+  if(!running)return;
+  const tick=()=>setClockTimeNow(Date.now());
+  tick();
+  const timer=viewWindow.setInterval(tick,1000),clearInterval=viewWindow.clearInterval.bind(viewWindow);
+  return ()=>clearInterval(timer);
+ },[running,viewWindow]);
+ const now=running?clockTimeNow:Date.now();
  const signature=useSignatureElement('focus'),sharedNavigation=useSignatureNavigation();
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[menu,setMenu]=useState(false);
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),[thought,setThought]=useState(''),[noted,setNoted]=useState<string|null>(null);
@@ -192,6 +202,12 @@ function FocusView({popOutButton}:{popOutButton:React.ReactNode}){
    <Link className="v7-button v7-primary" to="/"><span>Go to Today</span></Link></div>
  </main>;
  const word=focusWord(entry),clock=focusClock(entry,now),eyebrow=focusEyebrow(entry),onBreak=word==='Break';
+ const menuNote=clock.endsAt?'This phase ends at '+clockTime(clock.endsAt,Intl.DateTimeFormat().resolvedOptions().timeZone)+'.':undefined;
+ const timerActions:ActionItem[]=[
+  ...(deskFlag?[{label:desk?'Leave the desk clock':'Desk clock',hint:'Large digits and the intention; the screen stays awake',icon:<Clock3 aria-hidden="true"/>,onClick:toggleDesk}]:[]),
+  ...(entry.mode&&entry.mode!=='open'?[{label:'Skip to the next phase',hint:'End this phase now',disabled:busy,icon:<SkipForward aria-hidden="true"/>,onClick:()=>{void act(phaseChange);}}]:[]),
+  {label:'Take control on this device',hint:'Run the timer here instead of the other device',disabled:busy,icon:<Smartphone aria-hidden="true"/>,onClick:()=>{void act(fresh=>getStudyApi().takeLease(fresh.id,fresh.version));}},
+ ];
  const offset=clock.progress===null?0:CIRCUMFERENCE*(1-clock.progress),angle=-Math.PI/2+2*Math.PI*(clock.progress??0);
  return <main id="main-content" className={'v7-focus '+subjectClass(subject)} aria-label="Focus" data-word={word}
   data-desk={desk?'':undefined} data-desk-controls={desk&&showChrome?'':undefined}
@@ -201,15 +217,18 @@ function FocusView({popOutButton}:{popOutButton:React.ReactNode}){
   {desk&&<p className="v7-sr-only" role="status">Desk clock. Tap anywhere for the controls.</p>}
   <ImmersiveHeader leave={<Link className="v7-icon-button" to="/" viewTransition={sharedNavigation} aria-label="Minimise"><ChevronDown aria-hidden="true"/></Link>}
    center={project?<span className="v7-focus-subject"><span className={'v7-tag '+subjectClass(subject)}><SubjectMark subject={subject}/><span>{subject==='Other'?project.subject.name:subject}</span></span><span className="v7-meta">{project.title}</span></span>:<span className="v7-meta">Focus</span>}
-   more={<div className="v7-focus-more">{popOutButton}<button type="button" className="v7-icon-button" aria-label="Timer details" aria-haspopup="menu" aria-expanded={menu}
+   more={<div className="v7-focus-more">{popOutButton}<button type="button" className="v7-icon-button" aria-label="Timer details" aria-haspopup={popIn?'dialog':'menu'} aria-expanded={menu}
     onClick={event=>{event.currentTarget.focus();setDeskControls(true);setMenu(true);}}><MoreHorizontal aria-hidden="true"/></button></div>}/>
-  <ActionSheet open={menu} onClose={()=>setMenu(false)} title="Timer" label="Timer details"
-   note={clock.endsAt?'This phase ends at '+clockTime(clock.endsAt,Intl.DateTimeFormat().resolvedOptions().timeZone)+'.':undefined}
-   items={[
-    ...(deskFlag?[{label:desk?'Leave the desk clock':'Desk clock',hint:'Large digits and the intention; the screen stays awake',icon:<Clock3 aria-hidden="true"/>,onClick:toggleDesk}]:[]),
-    ...(entry.mode&&entry.mode!=='open'?[{label:'Skip to the next phase',hint:'End this phase now',disabled:busy,icon:<SkipForward aria-hidden="true"/>,onClick:()=>{void act(phaseChange);}}]:[]),
-    {label:'Take control on this device',hint:'Run the timer here instead of the other device',disabled:busy,icon:<Smartphone aria-hidden="true"/>,onClick:()=>{void act(fresh=>getStudyApi().takeLease(fresh.id,fresh.version));}},
-   ]}/>
+  {popIn ? <Sheet open={menu} onClose={()=>setMenu(false)} title="Timer">
+   {menuNote&&<p className="v7-action-note v7-meta">{menuNote}</p>}
+   <div className="v7-action-list">
+    {timerActions.map(item=><button key={item.label} type="button" className="v7-action-row" disabled={item.disabled}
+     onClick={()=>{setMenu(false);item.onClick();}}>
+     <span className="v7-action-icon" aria-hidden="true">{item.icon}</span>
+     <span className="v7-action-text"><span className="v7-action-label">{item.label}</span><span className="v7-action-hint">{item.hint}</span></span>
+    </button>)}
+   </div>
+  </Sheet> : <ActionSheet open={menu} onClose={()=>setMenu(false)} title="Timer" label="Timer details" note={menuNote} items={timerActions}/>}
   <h1 className="v7-sr-only">Focus · {word}</h1>
   <DriftCard entryId={entry.id}/>
   <section ref={clockSurface} className="v7-focus-centre" aria-label="Timer" data-v7-signature={signature}>

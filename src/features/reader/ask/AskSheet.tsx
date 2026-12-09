@@ -96,9 +96,9 @@ function PassageComposer({
     };
   }, [range, readingColumn]);
 
-  async function send() {
+  async function send(sourceWindow?: Window | null) {
     if (!canSend) return;
-    if (await ask.send(passage, draft.question, draft.intent)) setDraft({question: '', intent: 'question'});
+    if (await ask.send(passage, draft.question, draft.intent, sourceWindow)) setDraft({question: '', intent: 'question'});
   }
 
   return <div className="reader-v8-ask-sheet" ref={wrapper}>
@@ -121,7 +121,7 @@ function PassageComposer({
               input.current?.focus({preventScroll: true});
             }}>{suggestion.question}</Chip>)}
         </div>
-        <form onSubmit={event => {event.preventDefault(); void send();}}>
+        <form onSubmit={event => {event.preventDefault(); void send(event.currentTarget.ownerDocument.defaultView);}}>
           <label className="sr-only" htmlFor={id}>{label}</label>
           <input ref={input} id={id} type="text" className="v8-control" placeholder={label + '…'}
             maxLength={QUESTION_LIMIT} disabled={ask.sending} value={draft.question}
@@ -136,7 +136,7 @@ function PassageComposer({
         {answered && !followUp && <button type="button" className="v8-control v8-action-button reader-v8-ask-view-answer"
           onClick={() => {onClose(); onViewAnswer?.(passage);}}>Return to the passage and answer</button>}
         {floating && <button type="button" className="v8-control v8-action-button v8-primary"
-          disabled={!canSend} onClick={() => {void send();}}>{attached ? 'Send' : 'Open Claude'}</button>}
+          disabled={!canSend} onClick={event => {void send(event.currentTarget.ownerDocument.defaultView);}}>{attached ? 'Send' : 'Open Claude'}</button>}
       </div>}</PopOutSurface>
     </Sheet>
   </div>;

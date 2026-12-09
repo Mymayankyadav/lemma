@@ -40,14 +40,15 @@
 }
 /* The connectivity notice is in flow and can wrap. Allocate the remaining
    viewport height to Tutor without assuming a fixed notice height. */
-.v7-shell:has(> .v7-offline-notice):has(> .lemma-tutor) {
+.v7-shell:has(> .v7-offline-notice):has(> .lemma-tutor, > .lemma-popout-slot > .lemma-popout-content > .lemma-tutor) {
   display:flex;
   flex-direction:column;
   height:var(--tutor-visual-height,100dvh);
   min-height:0;
 }
-.v7-shell:has(> .lemma-tutor) > .v7-offline-notice {flex:none;}
-.v7-shell:has(> .v7-offline-notice) > .lemma-tutor.v7-page {
+.v7-shell:has(> .lemma-tutor, > .lemma-popout-slot > .lemma-popout-content > .lemma-tutor) > .v7-offline-notice {flex:none;}
+.v7-shell:has(> .v7-offline-notice) > .lemma-tutor.v7-page,
+.v7-shell:has(> .v7-offline-notice) > .lemma-popout-slot > .lemma-popout-content > .lemma-tutor.v7-page {
   flex:1 1 0;
   height:auto;
   min-height:0;

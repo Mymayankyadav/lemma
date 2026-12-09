@@ -2,6 +2,10 @@
 .lemma-popout-content { display: contents; }
 
 .lemma-popout-trigger { flex: 0 0 auto; }
+.v7-focus-more:has(.lemma-popout-trigger) { display: flex; align-items: center; gap: 4px; }
+@media (max-width: 520px) {
+  .lemma-tutor .lemma-popout-trigger > span { display: none; }
+}
 .lemma-popout-error { margin: 8px 16px; }
 
 .lemma-ipad-link-hint,
@@ -25,7 +29,7 @@
   background: var(--v7-role-surface-page);
   color: var(--v7-role-text-primary);
 }
-.lemma-popout-window.lemma-popout-window { margin: 0; max-inline-size: none; }
+.lemma-popout-window.reader-frame { margin: 0; max-inline-size: none; }
 .lemma-popout-bar {
   position: sticky;
   z-index: 5;
@@ -37,7 +41,7 @@
   gap: 12px;
   padding: 4px 12px;
   background: var(--v7-role-surface-raised);
-  border-block-end: 1px solid var(--v7-role-stroke-subtle);
+  border-block-end: 1px solid var(--v7-role-border-subtle);
 }
 .lemma-popout-window[data-view="Tutor"] .lemma-tutor,
 .lemma-popout-window[data-view="Timer"] .v7-focus {

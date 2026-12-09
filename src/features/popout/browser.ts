@@ -81,6 +81,13 @@ function placeBeside(win: Window, popup: Window, {currentScreen, screens}: Scree
 /** Called by the activating click so the popup keeps the gesture across the screen-permission request. */
 export function openBeside(win: BrowserWindow, url: URL, link?: Element, stillCurrent = () => true): boolean {
   if (!canOpenBeside(win) || url.origin === win.location.origin || !['https:', 'http:'].includes(url.protocol)) return false;
+  // Opening the blank window consumes activation. Start the browser's permission
+  // request first, then keep that same click available to create the popup.
+  let screens: Promise<ScreenDetails | null> | undefined;
+  if (typeof win.getScreenDetails === 'function') {
+    try {screens = win.getScreenDetails().catch(() => null);}
+    catch {/* Unsupported or disallowed in this context. */}
+  }
   const popup = openBlank(win, 'popup');
   if (!popup) return false;
   const policy = link?.getAttribute('referrerpolicy');
@@ -98,16 +105,12 @@ export function openBeside(win: BrowserWindow, url: URL, link?: Element, stillCu
       destination.click();
     } catch {/* The user already navigated or closed the blank window. */}
   };
-  if (typeof win.getScreenDetails !== 'function') {
-    navigate();
-    return true;
-  }
-  void (async () => {
+  if (!screens) navigate();
+  else void screens.then(details => {
     try {
-      const details = await win.getScreenDetails!();
-      if (!popup.closed && stillCurrent()) placeBeside(win, popup, details);
-    } catch {/* A denied permission or unsupported placement leaves the ordinary window. */}
+      if (details && !popup.closed && stillCurrent()) placeBeside(win, popup, details);
+    } catch {/* Placement restrictions leave the ordinary window. */}
     navigate();
-  })();
+  });
   return true;
 }

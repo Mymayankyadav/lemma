@@ -4,10 +4,11 @@ import {PictureInPicture2} from 'lucide-react';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {canPopOut, openPopOut, popOutEnabled} from './browser';
 import {preparePopOutDocument} from './appearance';
+import {trackFloatingWindow, type FloatingView} from './floatingWindow';
 import './popout.css';
 
 type Controls = {button: ReactNode; floating: boolean};
-type Props = {title: 'Tutor' | 'Timer' | 'Reader Ask' | 'Note'; children: (controls: Controls) => ReactNode};
+type Props = {title: FloatingView; children: (controls: Controls) => ReactNode};
 const PopupContext = createContext<{window: Window; popIn: () => void} | null>(null);
 
 export function usePopOutWindow() {
@@ -26,6 +27,24 @@ export function PopOutSurface({title, children}: Props) {
   const [host] = useState(() => enabled ? document.createElement('div') : null);
   return host ? <Surface title={title} enabled={enabled} host={host}>{children}</Surface>
     : children({button: null, floating: false});
+}
+
+/** Adopting a dialog between documents drops it from the old native top layer. */
+function returnToSlot(host: HTMLElement, slot: HTMLElement | null) {
+  if (!slot) return false;
+  const dialogs = Array.from(host.querySelectorAll<HTMLDialogElement>('dialog[open]'));
+  for (const dialog of dialogs) dialog.close?.();
+  slot.append(host);
+  for (const dialog of dialogs) {
+    try {
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.open = true;
+    } catch {
+      // The opener may itself be leaving and unable to activate a native dialog.
+      dialog.open = true;
+    }
+  }
+  return dialogs.length > 0;
 }
 
 type OpenWindow = {close: (returnView: boolean, focus?: boolean, closeWindow?: boolean) => void};
@@ -90,15 +109,17 @@ function Surface({title, children, enabled, host}: Props & {enabled: boolean; ho
       if (title === 'Reader Ask' || title === 'Note') frame.classList.add('reader-frame');
       const stopAppearance = preparePopOutDocument(document, doc, title);
       doc.body.append(frame);
+      const stopTracking = trackFloatingWindow(title, child);
       function close(returnView: boolean, focus = false, closeWindow = true) {
         if (active.current?.close !== close) return;
         active.current = null;
         stopAppearance();
+        stopTracking();
         child!.removeEventListener('pagehide', onClose);
         window.removeEventListener('pagehide', onLeave);
         if (returnView) {
           focusTrigger.current = focus || document.activeElement === document.body || document.activeElement === returnButton.current;
-          inline.current?.append(host);
+          if (returnToSlot(host, inline.current)) focusTrigger.current = false;
           setPopup(null);
         }
         if (closeWindow && !child!.closed) child!.close();
@@ -121,7 +142,7 @@ function Surface({title, children, enabled, host}: Props & {enabled: boolean; ho
   const popIn = () => active.current?.close(true, true);
   const button = enabled && !popup ? <button ref={trigger} type="button" className="v7-button v7-secondary lemma-popout-trigger"
     aria-label={'Pop out ' + title} aria-disabled={opening || undefined} onClick={() => {void launch();}}>
-    <PictureInPicture2 size={18} aria-hidden="true"/>Pop out
+    <PictureInPicture2 size={18} aria-hidden="true"/><span>Pop out</span>
   </button> : null;
 
   return <>

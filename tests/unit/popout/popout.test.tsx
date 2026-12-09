@@ -127,6 +127,17 @@ describe('floating study views', () => {
     expect(child.document.querySelector('.increment')).toBeNull();
   });
 
+  it('closes the current window when its account view unmounts', async () => {
+    const child = childWindow();
+    vi.spyOn(window, 'open').mockReturnValue(child);
+    const close = vi.spyOn(child, 'close').mockImplementation(() => {});
+    await mountNote();
+    await click(container.querySelector('[aria-label="Pop out Note"]'));
+    await act(async () => root.render(null));
+    expect(close).toHaveBeenCalledOnce();
+    expect(child.document.querySelector('.increment')).toBeNull();
+  });
+
   it('closes a late PiP window after the current view unmounts', async () => {
     const child = childWindow();
     const close = vi.spyOn(child, 'close').mockImplementation(() => {});
@@ -154,7 +165,11 @@ describe('floating study views', () => {
 describe('Open beside', () => {
   it.each(['available', 'absent', 'denied'] as const)('navigates once with Window Management %s', async availability => {
     const child = childWindow();
-    const open = vi.spyOn(window, 'open').mockReturnValue(child);
+    let activated = true;
+    const open = vi.spyOn(window, 'open').mockImplementation(() => {
+      activated = false;
+      return child;
+    });
     const resize = vi.spyOn(child, 'resizeTo').mockImplementation(() => {});
     const move = vi.spyOn(child, 'moveTo').mockImplementation(() => {});
     const opened = vi.fn();
@@ -166,7 +181,7 @@ describe('Open beside', () => {
     const currentScreen = {availLeft: 0, availTop: 0, availWidth: 1200, availHeight: 800};
     const second = {availLeft: -1280, availTop: 0, availWidth: 1280, availHeight: 850};
     const getScreenDetails = vi.fn(async () => {
-      if (availability === 'denied') throw new DOMException('Denied', 'NotAllowedError');
+      if (!activated || availability === 'denied') throw new DOMException('Denied', 'NotAllowedError');
       return {currentScreen, screens: [currentScreen, second]};
     });
     restore.push(browserWith('getScreenDetails', availability === 'absent' ? undefined : getScreenDetails));

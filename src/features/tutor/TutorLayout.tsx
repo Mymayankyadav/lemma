@@ -17,6 +17,7 @@ import type {SittingRecord} from '../../data/exam/contract';
 import {BackToStudy,ExamChatNotice,TutorExamControl,TutorExamHeader,type TutorExamPanel} from '../exam/TutorExamTools';
 import {currentStudyStep} from '../project/v7/pathModel';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
+import {usePopIn, usePopOutWindow} from '../popout/PopOutSurface';
 import {formatShortDate} from '../../lib/format';
 
 
@@ -36,6 +37,7 @@ type Props = {
 
 export function TutorLayout({page, sequence, children, overview, offline, onOverview, onQuestion, onCloseSession, onConnection, onContext, presence = 'Not listening', resumePrompt, headerHidden = false, popOutButton, sessionActionsOpen, onSessionActions, answerActions, examPanel, onExamPanel}: Props) {
   const beta = useSurfaceBeta();
+  const viewWindow=usePopOutWindow(), popIn=usePopIn();
   const [localExamPanel,setLocalExamPanel]=useState<TutorExamPanel>();
   const examView=examPanel??localExamPanel,startExamPanel=onExamPanel??setLocalExamPanel;
   const [localActionsOpen, setLocalActionsOpen] = useState(false);
@@ -133,9 +135,9 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
         {onContext && <Button small onClick={() => sessionAction(onContext)}>Context</Button>}
         {onConnection && <Button small onClick={() => sessionAction(onConnection)}>Connection</Button>}
         {resumePrompt&&<Button small onClick={()=>{
-          void navigator.clipboard.writeText(resumePrompt).then(()=>notify('Prompt copied')).catch(()=>notify('Could not copy the prompt.'));
+          void viewWindow.navigator.clipboard.writeText(resumePrompt).then(()=>notify('Prompt copied')).catch(()=>notify('Could not copy the prompt.'));
         }}><Copy aria-hidden="true"/>Copy prompt</Button>}
-        <Button small aria-haspopup="dialog" onClick={() => sessionAction(() => window.dispatchEvent(new CustomEvent('v7:search')))}>Search</Button>
+        <Button small aria-haspopup="dialog" onClick={() => sessionAction(() => {popIn?.();window.dispatchEvent(new CustomEvent('v7:search'));})}>Search</Button>
         {onCloseSession && <Button small onClick={() => sessionAction(onCloseSession)}>Close session</Button>}
       </div>
     </Sheet>

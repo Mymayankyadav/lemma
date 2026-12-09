@@ -1,4 +1,5 @@
-import {PopOutSurface, usePopIn} from '../../popout/PopOutSurface';
+import {PopOutSurface, usePopIn, usePopOutWindow} from '../../popout/PopOutSurface';
+import {useFloatingPoll} from '../../popout/floatingWindow';
 import { useId, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUp } from 'lucide-react';
@@ -40,11 +41,14 @@ export function useAnswerPageTargets({
 
 function Attachments({ owner, book, section, turn }: AnswerProps) {
   const { figure_id: figureId, check_id: checkId } = turn;
+  const viewWindow = usePopOutWindow();
+  const popup = viewWindow === window ? undefined : viewWindow;
   const attachments = useQuery({
     queryKey: ['reader-reply-attachments', owner, book, section.id, figureId, checkId, turn.version],
     queryFn: ({ signal }) => readAttachment(owner, book, section.id, figureId, checkId, signal),
-    refetchInterval: POLL_MS,
+    refetchInterval: popup ? false : POLL_MS,
   });
+  useFloatingPoll(popup, POLL_MS, attachments.refetch);
   if (attachments.isError) return <p role="status">The figure or quick check could not be loaded.</p>;
   const { figure, check } = attachments.data ?? {};
   return <>
@@ -103,9 +107,9 @@ export default function AskPanel(props: PassageAnswerContext & {ask: PassageAsk;
   const {needsPages, pages} = useAnswerPageTargets(props, turns);
   if (!passage) return null;
   const otherThreads = [...ask.threads].filter(([key]) => key !== currentKey);
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (await ask.send(passage!, draft)) setDraft('');
+    if (await ask.send(passage!, draft, 'question', event.currentTarget.ownerDocument.defaultView)) setDraft('');
   }
 
   return <PopOutSurface title="Reader Ask">{({button}) => <div className="reader-ask-panel">
