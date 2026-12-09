@@ -9,7 +9,7 @@ test('the built consent entry is served at the hosted route and defaults off', a
   await expect(page.locator('meta[name=referrer]')).toHaveAttribute('content', 'no-referrer')
 })
 
-test('Life OAuth consent issues a PKCE code only after grants are saved, or denies the request', async ({page, request}) => {
+for (const v8Look of [false, true]) test(`Life OAuth saves only the reviewed PKCE grants or denies the request (${v8Look ? 'v8' : 'flag off'})`, async ({page, request}) => {
   test.setTimeout(120_000)
   const stack = await startConsentStack()
   const authUrl = `${stack.origin}/auth/v1`
@@ -37,6 +37,10 @@ test('Life OAuth consent issues a PKCE code only after grants are saved, or deni
     return {url: url.href, verifier, state}
   }
 
+  function waitForConsentForm(client: string) {
+    return page.getByRole('heading', {name: `Connect ${client} to Lemma`, exact: true}).waitFor()
+  }
+
   try {
     const approvedClient = await register('Life PKCE client')
     const deniedClient = await register('Denied PKCE client')
@@ -45,11 +49,17 @@ test('Life OAuth consent issues a PKCE code only after grants are saved, or deni
     await expect(page).toHaveURL(url => url.href.startsWith(`${consent}?authorization_id=`))
     await expect(page.getByText('OAuth consent is unavailable on this device.')).toBeVisible()
 
-    await page.addInitScript(origin => {
-      if (location.origin === origin) localStorage.setItem('lemma.v7.beta-testing', '1')
-    }, stack.origin)
+    await page.addInitScript(({origin, v8Look}) => {
+      if (location.origin !== origin) return
+      localStorage.setItem('lemma.v7.beta-testing', '1')
+      if (location.pathname === '/lemma/oauth/consent/') {
+        const url = new URL(location.href)
+        url.searchParams.set('flags', v8Look ? 'v8Look' : '-v8Look')
+        history.replaceState(history.state, '', url)
+      }
+    }, {origin: stack.origin, v8Look})
     await page.reload()
-    await expect(page.getByRole('button', {name: 'Continue with Google'})).toBeVisible()
+    await page.getByRole('button', {name: 'Continue with Google'}).waitFor()
 
     const created = await request.post(`${authUrl}/admin/users`, {headers: adminHeaders, data: {email, password, email_confirm: true}})
     expect(created.ok()).toBeTruthy()
@@ -64,16 +74,27 @@ test('Life OAuth consent issues a PKCE code only after grants are saved, or deni
     await page.route(frame, route => route.fulfill({contentType: 'text/html', body: `<iframe src="${authorizationPage}"></iframe>`}))
     await page.goto(frame)
     await expect(page.frameLocator('iframe').getByText('Open this authorization request in its own tab.')).toBeVisible()
-    await expect(page.frameLocator('iframe').getByRole('button', {name: 'Allow access'})).toHaveCount(0)
+    await expect(page.frameLocator('iframe').getByRole('button', {name: /^Allow /})).toHaveCount(0)
     await page.goto(authorizationPage)
 
-    await expect(page.getByRole('heading', {name: 'Connect Life PKCE client to Lemma'})).toBeVisible()
+    await waitForConsentForm('Life PKCE client')
     await expect(page.getByText(callback, {exact: true})).toBeVisible()
     await expect(page.getByText('email, profile', {exact: true})).toBeVisible()
+    if (v8Look) {
+      await expect(page.locator('.consent-details dt')).toHaveText(['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke'])
+      await expect(page.locator('.consent-details dt').filter({hasText: /^Can read$/}).locator('+ dd'))
+        .toContainText('Browser pages permitted by your site rules during an approved Drive session while you are present.')
+    } else {
+      await expect(page.locator('.consent-details')).toHaveCount(0)
+      await expect(page.getByText('Choose what this app can use without asking each time. Each permission expires.')).toBeVisible()
+    }
     await expect(page.getByRole('checkbox')).toHaveCount(6)
     await expect(page.getByRole('checkbox', {checked: true})).toHaveCount(1)
     await expect(page.getByRole('checkbox', {name: /Connect to Lemma Browser/})).toBeChecked()
-    await page.getByRole('checkbox', {name: /Read life context/}).check()
+    const contextScope = page.getByRole('checkbox', {name: /Read life context/})
+    if (v8Look) await page.locator('label').filter({has: contextScope}).click()
+    else await contextScope.check()
+    await expect(contextScope).toBeChecked()
 
     // Let the real transaction commit, then lose its response. Retrying must
     // reuse the pending redirect and create neither duplicate clients nor grants.
@@ -81,7 +102,7 @@ test('Life OAuth consent issues a PKCE code only after grants are saved, or deni
       expect((await route.fetch()).ok()).toBeTruthy()
       await route.fulfill({status: 503, json: {message: 'Fixture lost the write response'}})
     }, {times: 1})
-    await page.getByRole('button', {name: 'Allow access'}).click()
+    await page.getByRole('button', {name: v8Look ? 'Allow selected access' : 'Allow access', exact: true}).click()
     await expect(page.getByRole('alert')).toContainText("Couldn't finish this decision")
     await expect(page).toHaveURL(url => url.href.startsWith(`${consent}?authorization_id=`))
     await page.getByRole('button', {name: 'Retry approval'}).click()
@@ -118,13 +139,16 @@ test('Life OAuth consent issues a PKCE code only after grants are saved, or deni
     const providerApproval = stack.query('select granted_at::text from auth.oauth_consents where revoked_at is null')
     const returning = authorize(approvedClient)
     await page.goto(returning.url)
-    await expect(page.getByRole('heading', {name: 'Connect Life PKCE client to Lemma'})).toBeVisible()
+    await waitForConsentForm('Life PKCE client')
     await expect(page.getByText(callback, {exact: true})).toBeVisible()
     await expect(page.getByText('email, profile', {exact: true})).toBeVisible()
     await expect(page).toHaveURL(url => url.href.startsWith(`${consent}?authorization_id=`))
     expect(stack.query('select count(*) from public.life_grants where revoked_at is null')).toBe('2')
-    await page.getByRole('checkbox', {name: /Connect to Lemma Browser/}).uncheck()
-    await page.getByRole('button', {name: 'Allow access'}).click()
+    const browserScope = page.getByRole('checkbox', {name: /Connect to Lemma Browser/})
+    if (v8Look) await browserScope.press('Space')
+    else await browserScope.uncheck()
+    await expect(browserScope).not.toBeChecked()
+    await page.getByRole('button', {name: v8Look ? 'Allow sign-in' : 'Allow access', exact: true}).click()
     await expect(page).toHaveURL(url => url.pathname === '/oauth-test-client/callback')
     const repeated = new URL(page.url())
     expect(repeated.searchParams.get('state')).toBe(returning.state)
@@ -136,7 +160,7 @@ test('Life OAuth consent issues a PKCE code only after grants are saved, or deni
 
     const denied = authorize(deniedClient)
     await page.goto(denied.url)
-    await expect(page.getByRole('heading', {name: 'Connect Denied PKCE client to Lemma'})).toBeVisible()
+    await waitForConsentForm('Denied PKCE client')
     await page.getByRole('button', {name: 'Deny', exact: true}).click()
     await expect(page).toHaveURL(url => url.pathname === '/oauth-test-client/callback')
     const refusal = new URL(page.url())
@@ -149,16 +173,16 @@ test('Life OAuth consent issues a PKCE code only after grants are saved, or deni
     // request starts a new scope review using the provider's previous identity consent.
     const interrupted = authorize(deniedClient)
     await page.goto(interrupted.url)
-    await expect(page.getByRole('heading', {name: 'Connect Denied PKCE client to Lemma'})).toBeVisible()
+    await waitForConsentForm('Denied PKCE client')
     await page.route('**/rest/v1/rpc/life_record_oauth_consent', route =>
       route.fulfill({status: 503, json: {message: 'Fixture blocked the write'}}), {times: 1})
-    await page.getByRole('button', {name: 'Allow access'}).click()
+    await page.getByRole('button', {name: v8Look ? 'Allow selected access' : 'Allow access', exact: true}).click()
     await expect(page.getByRole('alert')).toContainText("Couldn't finish this decision")
     await page.reload()
     await expect(page.getByRole('alert')).toContainText('Return to the app and start again')
     const resumed = authorize(deniedClient)
     await page.goto(resumed.url)
-    await expect(page.getByRole('heading', {name: 'Connect Denied PKCE client to Lemma'})).toBeVisible()
+    await waitForConsentForm('Denied PKCE client')
     await expect(page).toHaveURL(url => url.href.startsWith(`${consent}?authorization_id=`))
     await page.getByRole('button', {name: 'Deny', exact: true}).click()
     await expect(page).toHaveURL(url => url.pathname === '/oauth-test-client/callback')

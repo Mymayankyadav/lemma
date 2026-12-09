@@ -48,6 +48,7 @@ import {PAPERS,SKIES,chooseMutedBackground,choosePaper,chooseSky,readMutedBackgr
 // AW3: the app's version and updates, only inside the Android app.
 const LifeIntegrations=retryNamed(()=>import('./LifeIntegrations'),module=>module.default);
 const PhoneAbout=retryNamed(()=>import('./PhoneSettings'),module=>module.PhoneAbout);
+const SettingsV8=retryNamed(()=>import('../v8/SettingsV8'),module=>module.default);
 
 type Mode='auto'|'day'|'night';
 type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced'|'beta'|'security'|'integrations'|'privacy';
@@ -278,6 +279,11 @@ function SettingsCard({children}:{children:ReactNode}){return <div className="v7
 /** PLAN §6.14 Settings: grouped index rows with the current value; Appearance and Subjects rebuilt; the other sections keep
  *  their forms on v7 pages with their `?section=` links. */
 export default function SettingsV7(){
+ const beta=useSurfaceBeta();
+ return isFlagOn('v8Look')?<Suspense fallback={<Skeleton/>}><SettingsV8 beta={beta}/></Suspense>:<LegacySettingsV7/>;
+}
+
+function LegacySettingsV7(){
  const uiBeta=useSurfaceBeta();
  const [params,setParams]=useSearchParams(),navigate=useNavigate(),settings=useSettings(),subjects=useSubjects(),signOut=useSignOut();
  const backToSettings=useDetailBack('/settings');

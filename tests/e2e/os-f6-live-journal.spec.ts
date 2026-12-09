@@ -1,6 +1,8 @@
 import {expect, test, type Page} from '@playwright/test';
+import type {SiteAccessList} from '../../src/contracts';
 import type {MoneyCommand, Obligation} from '../../src/data/money/contract';
 import {MONEY_PERSONA_AS_OF, moneyId} from '../../src/data/money/persona';
+import type {SecuritySnapshot} from '../../src/features/security/data';
 import {moneyScreenFixture} from '../fixtures/os-f6-money';
 import {setBetaTesting} from './helpers/beta';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
@@ -280,7 +282,9 @@ test('Entries counts a restored live debit whose original is outside the ledger 
 });
 
 test('permanent account deletion removes the conflicted live journal and its keys while retaining another owner', async ({page}) => {
-  const {owner, writes} = await start(page, true);
+  const {owner, writes, payload} = await start(page, true);
+  payload['rpc/life_security_overview'] = {stopped: false, sessions: [], connections: [], phones: []} satisfies SecuritySnapshot;
+  payload['rpc/life_site_access_list'] = {sites: []} satisfies SiteAccessList;
   await page.route('**/functions/v1/account-delete', route => route.fulfill({json: {deleted: true}}));
   await page.route('**/auth/v1/logout**', route => route.fulfill({status: 204}));
   await page.goto(`${live}#/money/to-review`);
@@ -314,9 +318,12 @@ test('permanent account deletion removes the conflicted live journal and its key
     db.close();
   }, {otherOwner, device});
   await page.goto(`${live}#/settings?section=data`);
-  await page.getByRole('button', {name: 'Delete…', exact: true}).click();
+  await page.getByRole('button', {name: 'Delete account', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'Delete your account?', exact: true});
-  await dialog.getByRole('checkbox').check();
+  const acknowledgement = dialog.getByRole('checkbox', {name: 'I have a backup, or I chose not to keep one.', exact: true});
+  await acknowledgement.focus();
+  await acknowledgement.press('Space');
+  await expect(acknowledgement).toBeChecked();
   await dialog.getByRole('textbox', {name: 'Type delete confirmation'}).fill('DELETE MY ACCOUNT');
   await dialog.getByRole('button', {name: 'Delete account permanently', exact: true}).click();
   await expect(page).toHaveURL(/#\/sign-in/);

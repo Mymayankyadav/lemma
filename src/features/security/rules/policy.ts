@@ -41,10 +41,15 @@ function activePhoneEdit(edit: PhoneEdit, scope: string | null, snapshot?: RuleS
   return !!row && (ruleChoiceFor(row, ruleScope, action).row?.decision ?? null) === null;
 }
 
-export function useRulesPolicy(generation: number, demo: boolean, enabled = true) {
-  const cache = useQueryClient();
+export function browserRulesQuery(generation: number, demo: boolean) {
   const queryKey = ['life-site-rules', generation, demo] as const;
   const queryFn = ({signal}: {signal: AbortSignal}) => demo ? example : securityRpc<RuleSnapshot>('life_site_rules_snapshot', {}, signal);
+  return {queryKey, queryFn};
+}
+
+export function useRulesPolicy(generation: number, demo: boolean, enabled = true) {
+  const cache = useQueryClient();
+  const {queryKey, queryFn} = browserRulesQuery(generation, demo);
   const rules = useQuery({queryKey, queryFn, enabled});
   const {data, isError, fetchStatus} = rules;
   const [phoneEdits, setPhoneEdits] = useState(() => new Map<string, PhoneEdit>());

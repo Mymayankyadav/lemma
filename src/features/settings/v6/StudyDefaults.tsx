@@ -10,17 +10,124 @@ import {Button, Sheet} from '../../../ui/v7/components';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {requestSettingsClose} from '../v7/SettingsLists';
 import { useToast } from '../../../ui/Toast';
+import {isFlagOn} from '../../../flags';
+import {Skeleton,useSnackbar} from '../../../ui/v8';
+import {SettingSelect,SettingText,SettingsGroup} from '../v8/SettingControls';
+import {useAutoSaveSettings} from '../v8/useAutoSaveSettings';
 
 const button = 'min-h-11 rounded-ctl border settings-section-button px-3 py-2 text-label font-semibold settings-section-text focus-visible:outline-2  disabled:opacity-50';
 const field = 'mt-2 min-h-32 w-full rounded-ctl border settings-section-field p-3 text-body settings-section-text';
 type OptimizerResult = Extract<OptimizerMessage, { type: 'result' }>['result'];
 type Editor = 'rules' | 'macros' | 'optimizer' | null;
+type StudyDefaultsProps = {settings: Settings; part?: 'all' | 'tutor' | 'study'; v7?: boolean};
 
 export {rovingDestination as teachingStyleDestination} from '../../../ui/v7/RadioGroup';
 
 /** N28.2.1: v6 Study defaults. All writes use the existing updateSettings mutation. */
 /** N121 F9: `part` splits the page between Tutor (teaching style, tutor rules) and Study & review (memory, shortcuts). */
-export default function StudyDefaults({ settings, part = 'all', v7 = false }: { settings: Settings; part?: 'all' | 'tutor' | 'study'; v7?: boolean }) {
+export default function StudyDefaults(props: StudyDefaultsProps) {
+  return props.v7 && isFlagOn('v8Look') ? <StudyDefaultsV8 settings={props.settings} part={props.part}/> : <LegacyStudyDefaults {...props}/>;
+}
+
+function useReviewTuning(report: (message: string) => void) {
+  const [progress, setProgress] = useState<number | null>(null);
+  const [result, setResult] = useState<OptimizerResult | null>(null);
+  const worker = useRef<Worker | null>(null);
+  const operationId = useRef('');
+
+  function stop() {
+    operationId.current = '';
+    worker.current?.terminate();
+    worker.current = null;
+  }
+
+  useEffect(() => stop, []);
+
+  function reset() {
+    stop();setProgress(null);setResult(null);
+  }
+
+  function start(settings: Settings, reviews: OptimizerRequest['reviews'], onTuned?: (result: OptimizerResult) => void) {
+    reset();
+    const id = globalThis.crypto?.randomUUID?.() ?? 'optimizer-' + Date.now();
+    try {
+      const next = new Worker(new URL('../../../lib/optimizer.worker.ts', import.meta.url), { type: 'module' });
+      worker.current = next;
+      operationId.current = id;
+      setProgress(0);
+      next.onmessage = (event: MessageEvent<OptimizerMessage>) => {
+        const message = event.data;
+        if (message.id !== operationId.current) return;
+        if (message.type === 'progress') {setProgress(message.fraction);return;}
+        setProgress(null);stop();
+        if (message.type === 'result') {setResult(message.result);onTuned?.(message.result);}
+        else report(message.message);
+      };
+      next.onerror = () => {
+        if (operationId.current !== id) return;
+        setProgress(null);stop();report('Optimization failed.');
+      };
+      const request: OptimizerRequest = {type: 'optimize', id, reviews, settings};
+      next.postMessage(request);
+      return true;
+    } catch {
+      reset();report('Optimization could not start.');return false;
+    }
+  }
+
+  return {progress, result, reset, start};
+}
+
+function StudyDefaultsV8({settings, part = 'all'}: Omit<StudyDefaultsProps, 'v7'>) {
+  const styles = useStyles(), reviews = useReviewLog(), snackbar = useSnackbar();
+  const {settings: current, update, pending} = useAutoSaveSettings(settings);
+  const {progress, result, start} = useReviewTuning(message => snackbar.show({message}));
+  const count = reviews.data?.length ?? 0;
+  const canTune = reviews.isSuccess && count >= 400;
+
+  function tune() {
+    if (!canTune || !reviews.data || pending || progress !== null) return;
+    start(current, reviews.data, optimized => {
+      if (!optimized.skipped) void update({fsrsWeights: optimized.w, fsrsTunedAt: new Date().toISOString()});
+    });
+  }
+
+  return <div className="v7-settings-body">
+    {part !== 'study' && <SettingsGroup title="Teaching style">
+      {styles.isPending ? <Skeleton label="Loading teaching styles" rows={2}/> : styles.isError ?
+        <p role="alert">Teaching styles unavailable. <button className="v8-control" type="button" onClick={() => void styles.refetch()}>Retry styles</button></p> :
+        styles.data?.length ? <SettingSelect id="teaching-style" label="Teaching style" value={current.defaultStyle}
+          options={styles.data.map(style => ({value: style.key, label: style.name}))} onChange={defaultStyle => void update({defaultStyle})}/> :
+          <p>No teaching styles available.</p>}
+      <SettingText id="tutor-rules" label="Tutor rules" multiline value={current.tutorRules ?? ''}
+        onSave={rules => update({tutorRules: rules.trim() || null})}/>
+      {!!current.tutorRules && <div className="v8-settings-actions">
+        <button type="button" className="v8-control" data-setting-id="reset-tutor-rules"
+          onClick={() => void update({tutorRules: null})}>Reset to default</button>
+      </div>}
+    </SettingsGroup>}
+    {part !== 'tutor' && <>
+      <SettingsGroup title="Math shortcuts">
+        <SettingText id="math-shortcuts" label="KaTeX macros" multiline value={current.macros} onSave={macros => update({macros})}/>
+        <div aria-label="Math notation" className="lemma-math" dangerouslySetInnerHTML={{__html: renderMarkdown('$\\R \\quad \\norm{x}$', {macros: current.macros})}}/>
+      </SettingsGroup>
+      <SettingsGroup title="Memory model tuning" id="review-tuning">
+        <p className="v8-settings-note">Tuning uses your review history to adjust how cards are scheduled.</p>
+        {reviews.isPending && <Skeleton label="Loading review history" rows={2}/>}
+        {reviews.isError && <p role="alert">Review history unavailable. <button type="button" className="v8-control" onClick={() => void reviews.refetch()}>Retry reviews</button></p>}
+        {reviews.isSuccess && !canTune && <p className="v8-settings-note">Tuning needs 400 reviews. You have {count}.</p>}
+        <div className="v8-settings-actions"><button type="button" className="v8-control" data-setting-id="tune-to-my-reviews"
+          disabled={!canTune || pending || progress !== null}
+          onClick={tune}>Tune to my reviews</button></div>
+        {progress !== null && <p role="status">Analyzing reviews… {Math.round(progress * 100)}%</p>}
+        {result && <p className="v8-settings-note">{result.skipped ? 'There was not enough usable history to tune the model.' :
+          `Log loss ${result.before.logLoss.toFixed(3)} → ${result.after.logLoss.toFixed(3)} · ${result.items} answers`}</p>}
+      </SettingsGroup>
+    </>}
+  </div>;
+}
+
+function LegacyStudyDefaults({ settings, part = 'all', v7 = false }: StudyDefaultsProps) {
   const styles = useStyles();
   const reviews = useReviewLog();
   const update = useUpdateSettings();
@@ -30,16 +137,7 @@ export default function StudyDefaults({ settings, part = 'all', v7 = false }: { 
   const [rules, setRules] = useState('');
   const [macros, setMacros] = useState('');
   const [retention, setRetention] = useState<number | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [result, setResult] = useState<OptimizerResult | null>(null);
-  const worker = useRef<Worker | null>(null);
-  const operationId = useRef('');
-
-  useEffect(() => () => {
-    operationId.current = '';
-    worker.current?.terminate();
-    worker.current = null;
-  }, []);
+  const {progress, result, reset, start} = useReviewTuning(message => notify(message, {tone:'danger'}));
 
   async function save(patch: SettingsPatch, message = 'Saved', undo?:SettingsPatch): Promise<boolean> {
     try {
@@ -73,49 +171,13 @@ export default function StudyDefaults({ settings, part = 'all', v7 = false }: { 
     setEditor('macros');
   }
   function closeOptimizer() {
-    operationId.current = '';
-    worker.current?.terminate();
-    worker.current = null;
-    setProgress(null);
-    setResult(null);
+    reset();
     setEditor(null);
   }
   function tune() {
     if (busy || reviews.isPending || reviews.isError || !reviews.data || reviews.data.length < 400) return;
     closeOptimizer();
-    const id = globalThis.crypto?.randomUUID?.() ?? 'optimizer-' + Date.now();
-    try {
-      const next = new Worker(new URL('../../../lib/optimizer.worker.ts', import.meta.url), { type: 'module' });
-      worker.current = next;
-      operationId.current = id;
-      setEditor('optimizer');
-      setProgress(0);
-      next.onmessage = (event: MessageEvent<OptimizerMessage>) => {
-        const message = event.data;
-        if (message.id !== operationId.current) return;
-        if (message.type === 'progress') { setProgress(message.fraction); return; }
-        setProgress(null);
-        next.terminate();
-        worker.current = null;
-        if (message.type === 'result') setResult(message.result);
-        else notify(message.message, { tone: 'danger' });
-      };
-      next.onerror = () => {
-        if (operationId.current !== id) return;
-        next.terminate();
-        worker.current = null;
-        setProgress(null);
-        notify('Optimization failed.', { tone: 'danger' });
-      };
-      const request: OptimizerRequest = { type: 'optimize', id, reviews: reviews.data, settings };
-      next.postMessage(request);
-    } catch {
-      worker.current?.terminate();
-      worker.current = null;
-      setProgress(null);
-      setEditor(null);
-      notify('Optimization could not start.', { tone: 'danger' });
-    }
+    if (start(settings, reviews.data)) setEditor('optimizer');
   }
   const reviewCount = reviews.data?.length;
   const canTune = !reviews.isPending && !reviews.isError && (reviewCount ?? 0) >= 400;

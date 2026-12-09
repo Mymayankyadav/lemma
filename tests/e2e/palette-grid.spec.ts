@@ -86,7 +86,7 @@ test('the contrast probe measures a painted state overlay like an equivalent sol
 
 for(const theme of ['day','night'])test('editable Settings and Tutor rules keep readable text and control edges in '+theme,async({page})=>{
  await enableSurfaceBeta(page);
- await page.goto('/lemma/?demo=1&flags=v7Shell&mode='+theme+'#/settings?section=study&advanced=1');
+ await page.goto('/lemma/?demo=1&flags=v7Shell,-v8Look&mode='+theme+'#/settings?section=study&advanced=1');
  const focus=page.getByRole('region',{name:'Focus preferences',exact:true});
  const activities=page.getByRole('region',{name:'Activities',exact:true});
  for(const control of [focus.getByRole('spinbutton',{name:'Focus minutes',exact:true}),activities.getByRole('textbox',{name:'Activity name',exact:true})]){
@@ -95,7 +95,7 @@ for(const theme of ['day','night'])test('editable Settings and Tutor rules keep 
   expect(paint.border).toBeGreaterThanOrEqual(1);
   expect(paint.edge).toBeGreaterThanOrEqual(3);
  }
- await page.goto('/lemma/?demo=1&flags=v7Shell&mode='+theme+'#/settings?section=tutor');
+ await page.goto('/lemma/?demo=1&flags=v7Shell,-v8Look&mode='+theme+'#/settings?section=tutor');
  await page.getByRole('button',{name:'Tutor rules',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Tutor rules',exact:true});
  const rules=dialog.getByRole('textbox',{name:'Tutor rules text'});

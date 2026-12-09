@@ -1,10 +1,13 @@
 import React,{act} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
+import {notifyManager,QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {MemoryRouter} from 'react-router';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import Activities,{activityPresetInput,loadActivityPresets}
+import Activities,{activityPresetInput,activityPresetsQuery,loadActivityPresets}
  from '../../../src/features/settings/v6/Activities';
 import {getPresetApi} from '../../../src/data/presets';
-import type {PresetApi,PresetRecord} from '../../../src/data/presets/contract';
+import type {PresetApi,PresetPage,PresetRecord} from '../../../src/data/presets/contract';
+import {SnackbarProvider} from '../../../src/ui/v8';
 
 vi.mock('../../../src/data/presets',()=>({getPresetApi:vi.fn()}));
 const make=(i:number,archivedAt:string|null=null):PresetRecord=>({
@@ -158,5 +161,68 @@ describe('N77 Activities v6 owner-API management',()=>{
    label:'Valid',mode:'open',focusMinutes:90,
    breakMinutes:4,longBreakMinutes:10,cycles:2,
   });
+ });
+});
+
+async function withActivitiesV8(run:(cache:QueryClient)=>Promise<void>){
+ const url=window.location.href;
+ const demo=sessionStorage.getItem('lemma.demo');
+ const cache=new QueryClient({defaultOptions:{queries:{retry:false}}});
+ notifyManager.setNotifyFunction(notify=>{void act(notify);});
+ window.history.replaceState(null,'','?demo=1&flags=v8Look');
+ try{
+  await act(async()=>root.render(<MemoryRouter initialEntries={['/settings?activity=preset-1']}>
+   <QueryClientProvider client={cache}><SnackbarProvider><Activities v7/></SnackbarProvider></QueryClientProvider>
+  </MemoryRouter>));
+  await vi.waitFor(()=>expect(host.textContent).toContain('Archive activity'));
+  await run(cache);
+ }finally{
+  cache.clear();
+  notifyManager.setNotifyFunction(notify=>notify());
+  window.history.replaceState(null,'',url);
+  if(demo===null)sessionStorage.removeItem('lemma.demo');else sessionStorage.setItem('lemma.demo',demo);
+ }
+}
+
+it('OS-L56 keeps the saved activity version when an older list response arrives',async()=>{
+ await withActivitiesV8(async cache=>{
+  const {queryKey}=activityPresetsQuery();
+  const delayed=Promise.withResolvers<PresetPage>();
+  const snapshot=structuredClone(rows);
+  vi.mocked(api.listPresets).mockReturnValueOnce(delayed.promise);
+  const refetch=cache.refetchQueries({queryKey,exact:true});
+  expect(api.listPresets).toHaveBeenCalledTimes(2);
+
+  await click('Archive activity');
+  await vi.waitFor(()=>expect(host.querySelector('.v8-snackbar-message')?.textContent).toBe('Saved'));
+  await act(async()=>{delayed.resolve({items:snapshot,total:snapshot.length,nextCursor:null});await refetch;});
+  expect(cache.getQueryData<PresetRecord[]>(queryKey)?.find(item=>item.id==='preset-1'))
+   .toMatchObject({version:2,archivedAt:expect.any(String)});
+
+  await click('Undo');
+  await vi.waitFor(()=>expect(host.querySelector('.v8-snackbar-message')?.textContent).toBe('Undone'));
+  expect(api.restorePreset).toHaveBeenCalledWith('preset-1',2);
+  expect(cache.getQueryData<PresetRecord[]>(queryKey)?.find(item=>item.id==='preset-1'))
+   .toMatchObject({version:3,archivedAt:null});
+ });
+});
+
+it('OS-L56 queued activity edits preserve a name that changed elsewhere',async()=>{
+ await withActivitiesV8(async()=>{
+  const update=vi.mocked(api.updatePreset);
+  const write=update.getMockImplementation()!;
+  const first=Promise.withResolvers<Awaited<ReturnType<PresetApi['updatePreset']>>>();
+  update.mockReturnValueOnce(first.promise);
+  await click('Increase Focus minutes');
+  await click('Increase Break minutes');
+  expect(update).toHaveBeenCalledTimes(1);
+
+  const saved=await write('preset-1',1,{focusMinutes:26});
+  const renamed=await write(saved.record.id,saved.record.version,{label:'Renamed elsewhere'});
+  await act(async()=>{first.resolve(renamed);});
+
+  await vi.waitFor(()=>expect(update).toHaveBeenCalledTimes(2));
+  expect(update).toHaveBeenLastCalledWith('preset-1',3,{breakMinutes:6});
+  expect(await api.getPreset('preset-1')).toMatchObject({version:4,label:'Renamed elsewhere',focusMinutes:26,breakMinutes:6});
  });
 });

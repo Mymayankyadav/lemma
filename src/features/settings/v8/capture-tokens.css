@@ -1,0 +1,4 @@
+html[data-v8] .v7-settings .settings-capture-consent {padding:16px;list-style:none;}
+html[data-v8] .v7-settings .settings-capture-expiry {font-size:.875rem;color:var(--v8-secondary);}
+html[data-v8] .v7-settings :is(#capture-device,#capture-token-value) {min-height:48px;border-color:var(--v8-control);}
+html[data-v8] .v7-settings .v7-set-row:has(.settings-capture-expiry) {flex-wrap:wrap;}
