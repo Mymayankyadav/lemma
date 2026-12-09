@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://localhost/lemma/"}
 import {act, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Link, MemoryRouter, useSearchParams} from 'react-router';
@@ -515,4 +516,18 @@ test('Safety check reads the real Security queries and their independent error s
     '/settings?section=security&view=connections', '/settings?section=security&view=sites',
     '/settings?section=security&view=devices', '/settings?section=security&view=passkeys',
   ]);
+});
+
+test('Safety check marks the site inventory incomplete when only the Android phone answers', async () => {
+  rejectSiteReads = true;
+  const nativePromise = vi.fn(async () => ({ok: true, owner_id: owner, sites: []}));
+  vi.stubGlobal('androidBridge', {postMessage: vi.fn()});
+  vi.stubGlobal('Capacitor', {
+    isNativePlatform: () => true, getPlatform: () => 'android', nativePromise,
+    PluginHeaders: [{name: 'LemmaLife', methods: [{name: 'siteAccessList', rtype: 'promise'}]}],
+  });
+  await mount('', <SafetyCheck/>);
+  const sitesLink = host.querySelector('a[href$="view=sites"]');
+  await waitFor(() => expect(sitesLink?.textContent).toContain('Other devices unavailable'));
+  expect(nativePromise).toHaveBeenCalledWith('LemmaLife', 'siteAccessList', {expected_owner: owner});
 });
