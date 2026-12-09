@@ -8,6 +8,7 @@ import {isFlagOn} from '../../flags';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
 import {AppBar, Banner, ListRow, Skeleton, UniversalBarSlot} from '../../ui/v8';
 import {loadBrowserPage, type BrowserItem, type SyncedSection} from './data';
+import {openBeside} from './openBeside';
 import './browser-hub.css';
 
 const sections = {
@@ -47,7 +48,7 @@ function BrowserRow({item}: {item: BrowserItem}) {
   const row = <ListRow title={item.title} subtitle={subtitle || undefined}
     value={item.url && <ExternalLink className="browser-hub-icon" aria-hidden="true"/>}/>;
   return <>
-    {item.url ? <a className="browser-hub-external" href={item.url} target="_blank" rel="noopener noreferrer">{row}</a> : row}
+    {item.url ? <a className="browser-hub-external" {...openBeside(item.url)}>{row}</a> : row}
     {item.detail && <p className="browser-hub-detail">{item.detail}</p>}
   </>;
 }

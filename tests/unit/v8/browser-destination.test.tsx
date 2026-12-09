@@ -125,8 +125,8 @@ test('recent Life activity recovers from a read failure and only real safe URLs 
   await act(async () => retry?.click());
   await waitFor(() => expect(host.textContent).toContain('Account reading'));
 
-  expect(from.mock.calls).toEqual([['life_activity_index_v'], ['life_activity_index_v']]);
-  expect(success.eq.mock.calls).toEqual([['kind', 'web'], ['dismissed', false]]);
+  expect(from.mock.calls).toEqual([['life_activity_triage_v'], ['life_activity_triage_v']]);
+  expect(success.eq.mock.calls).toEqual([['kind', 'web']]);
   expect(success.limit).toHaveBeenCalledExactlyOnceWith(30);
   const panel = host.querySelector('.browser-hub-panel')!;
   const links = panel.querySelectorAll<HTMLAnchorElement>('a');

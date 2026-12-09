@@ -5,7 +5,7 @@ import { deviceSessionId, readDeviceSession } from '../../../data/deviceSession'
 import { supabasePublishableKey, supabaseUrl } from '../../../data/env';
 import { liveClient } from '../../../data/live/client';
 import { checked, sourceRow } from '../../../data/live/helpers';
-import type { ReaderGeneratedLayer, ReaderPosition, ReaderProgress, ReaderSection } from '../../../data/reader';
+import type { ReaderGeneratedLayer, ReaderPlan, ReaderPosition, ReaderProgress, ReaderSection } from '../../../data/reader';
 import type { IngestResult } from '../../../pdf/ingest';
 import { MAX_SOURCE_FILE_BYTES } from '../../../pdf/validate';
 import { readerOriginal } from '../../../../supabase/functions/reader-import/original';
@@ -86,16 +86,16 @@ export async function liveLibrary(): Promise<LibraryData> {
   const [sources, sections, layers, positions, progress] = await Promise.all([
     allRows<SourceRow>((first, last) => db.from('sources').select(librarySourceFields).eq('user_id', userId)
       .neq('projects.status', 'archived').eq('projects.system', false).order('id').range(first, last)),
-    allRows<Pick<ReaderSection, 'id' | 'source_id' | 'parent_id' | 'ord' | 'title' | 'kind' | 'anchor' | 'active' | 'page_from' | 'page_to'>>((first, last) =>
-      db.from('reader_sections').select('id,source_id,parent_id,ord,title,kind,anchor,active,page_from,page_to').eq('user_id', userId)
+    allRows<Pick<ReaderSection, 'id' | 'source_id' | 'parent_id' | 'ord' | 'title' | 'kind' | 'anchor' | 'active' | 'page_from' | 'page_to' | 'minutes'>>((first, last) =>
+      db.from('reader_sections').select('id,source_id,parent_id,ord,title,kind,anchor,active,page_from,page_to,minutes').eq('user_id', userId)
         .or('active.eq.true,anchor.like.lemma:prepared:%').order('id').range(first, last)),
     allRows<{ section_id: string; layer: ReaderGeneratedLayer; author: string; stale: boolean }>((first, last) =>
       db.from('reader_layers').select('section_id,layer,author,stale').eq('user_id', userId)
         .eq('cleared', false).eq('stale', false).order('id').range(first, last)),
-    allRows<Pick<ReaderPosition, 'id' | 'source_id' | 'layer'>>((first, last) =>
-      db.from('reader_positions').select('id,source_id,layer').eq('user_id', userId).order('id').range(first, last)),
-    allRows<Pick<ReaderProgress, 'id' | 'source_id' | 'section_id' | 'layer' | 'status'>>((first, last) =>
-      db.from('reader_progress').select('id,source_id,section_id,layer,status').eq('user_id', userId).order('id').range(first, last)),
+    allRows<Pick<ReaderPosition, 'id' | 'source_id' | 'section_id' | 'layer'>>((first, last) =>
+      db.from('reader_positions').select('id,source_id,section_id,layer').eq('user_id', userId).order('id').range(first, last)),
+    allRows<Pick<ReaderProgress, 'id' | 'source_id' | 'section_id' | 'layer' | 'status' | 'seconds_read'>>((first, last) =>
+      db.from('reader_progress').select('id,source_id,section_id,layer,status,seconds_read').eq('user_id', userId).order('id').range(first, last)),
   ]);
   const visible = new Set(sources.map(source => source.id as string));
   const visiblePositions = positions.filter(position => visible.has(position.source_id));
@@ -123,21 +123,40 @@ export async function liveLibrary(): Promise<LibraryData> {
       if (match) times[query.table].set(match.id, match.time);
     }));
   }
-  const readPositions: PositionSummary[] = visiblePositions.flatMap(({ id, source_id, layer }) => {
+  const readPositions: PositionSummary[] = visiblePositions.flatMap(({ id, source_id, section_id, layer }) => {
     const readAt = times.reader_positions.get(id);
-    return readAt ? [{ sourceId: source_id, layer, readAt }] : [];
+    return readAt ? [{ sourceId: source_id, sectionId: section_id, layer, readAt }] : [];
   });
   verify();
   return {
     sources: sources.map(librarySource),
     sections: sections.filter(row => row.active).map(row => ({ id: row.id, sourceId: row.source_id, parentId: row.parent_id, kind: row.kind, ord: row.ord, title: row.title, anchor: row.anchor,
-      pageFrom: row.page_from, pageTo: row.page_to })),
+      pageFrom: row.page_from, pageTo: row.page_to, minutes: row.minutes })),
     preparationAnchors: sections.filter(row => row.anchor?.startsWith('lemma:prepared:')).map(row => ({ sourceId: row.source_id, anchor: row.anchor })),
     layers: layers.map(row => ({ sectionId: row.section_id, layer: row.layer, author: row.author, stale: row.stale })),
     positions: readPositions,
-    progress: visibleProgress.map(row => ({ sourceId: row.source_id, sectionId: row.section_id, layer: row.layer, state: row.status,
+    progress: visibleProgress.map(row => ({ sourceId: row.source_id, sectionId: row.section_id, layer: row.layer, state: row.status, secondsRead: row.seconds_read,
       readAt: times.reader_progress.get(row.id) })),
   };
+}
+
+export async function liveLibraryPlans() {
+  const { db, userId, verify } = await libraryOwner();
+  const now = new Date().toISOString();
+  const plans = await allRows<Pick<ReaderPlan, 'id' | 'source_id' | 'ends_at' | 'blocks' | 'exam_id'>>((first, last) =>
+    db.from('reader_plans').select('id,source_id,ends_at,blocks,exam_id').eq('user_id', userId)
+      .gte('ends_at', now).order('ends_at').order('id').range(first, last));
+  const exams = new Set(plans.flatMap(plan => plan.exam_id ? [plan.exam_id] : []));
+  const examDates = new Map<string, string>();
+  const ids = [...exams];
+  for (let offset = 0; offset < ids.length; offset += 48) {
+    const rows = checked(await db.from('exam_sittings').select('id,starts_at').eq('user_id', userId)
+      .in('id', ids.slice(offset, offset + 48)).neq('status', 'cancelled')) as { id: string; starts_at: string | null }[];
+    for (const exam of rows) if (exam.starts_at) examDates.set(exam.id, exam.starts_at);
+  }
+  verify();
+  return plans.map(plan => ({ id: plan.id, sourceId: plan.source_id, endsAt: plan.ends_at,
+    blocks: plan.blocks.length, examDate: plan.exam_id ? examDates.get(plan.exam_id) : undefined }));
 }
 
 export async function sourceSectionAnchors(sourceId: string, includeRetired = false): Promise<(string | null)[]> {

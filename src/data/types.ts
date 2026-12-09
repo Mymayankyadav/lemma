@@ -301,9 +301,19 @@ export interface InsightData {
  checkpointEvents: {at: IsoDate; kind: 'demonstrated' | 'recheck_ok' | 'recheck_fail'; checkpointCode: string; projectId: string}[]
  projects: {id: string; title: string; subject: Subject}[]; misconceptions: {label: string; times: number; conceptName: string | null}[]
 }
+/** Compact candidates carried by the existing Today summary for the v8 list. */
+export interface TodayNeedsYou {
+ approvals: {id: string; requestId: string; sessionId: string; host: string; request: string; expiresAt: IsoDate; onPhone?: boolean}[]
+ drive: {id: string; task: string; expiresAt: IsoDate}[]
+ bills: {id: string; label: string; dueOn: string; amountMinor: number | null; version: number}[]
+ billDay?: string | null
+ mailDeadlines: {id: string; title: string; detail: string; at: IsoDate; scheduleDate: string | null}[]
+ research: {id: string; question: string; reportId: string}[]
+ reading: {id: string; title: string; sectionId: string; layer: 'original' | 'explained' | 'crash'} | null
+}
 export interface HomeSummary {
  todayWorkspace?:import('../features/home/v7/readLifeTodayDay').LifeTodayWorkspace|null
- life?:import('./life/today').LifeTodaySummary|null
+ life?:(import('./life/today').LifeTodaySummary & {needsYou?:TodayNeedsYou})|null
  money?:import('./money/contract').MoneyTodayCard
  exam?:{sittings:import('./exam/contract').ExamHomeSitting[]}
  resume: {projectSlug: string; projectTitle: string; glyph: Glyph; checkpointCode: string | null; checkpointTitle: string | null

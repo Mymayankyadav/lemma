@@ -9,8 +9,9 @@ import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useStat
 import {useQuery} from '@tanstack/react-query';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useLifeWorkspaceDeviceCommands} from '../../features/home/v7/useLifeWorkspaceDeviceCommands';
+import {openTodayLemmaBar} from '../../features/home/v7/lemmaBar';
 import {peekCaptureText} from '../../platform/share';
-import {browserAvailable,openBrowser} from '../../platform/browser';
+import {browserAvailable,browserNewTabAvailable,openBrowser,openBrowserNewTab} from '../../platform/browser';
 import {Link,matchPath,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
 import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings,Wallet} from 'lucide-react';
@@ -55,12 +56,12 @@ import {useOsNavigation} from './osNavPreference';
 import {v8WorkspaceNavigationEnabled} from './routeKinds';
 import {moneyDockShortcuts,studyDockShortcuts} from '../TabBar';
 import {useNavigationAttention} from '../../features/browser-hub/navigationAttention';
-import NewBrowserTab from '../../features/browser-hub/NewTab';
 import {activeBrowserUntil} from '../../features/browser-hub/sessions';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
 const browserSearchModule=createLazyModule(()=>import('../../features/browser-hub/Search'));
+const searchOpeners='[data-v7-search-opener], [data-today-lemma-bar] .v8-universal-bar, .browser-hub .v8-universal-bar';
 
 /** PLAN §6.1: floating tab bar, session row, capture button and the three header kinds. */
 export const classicTabs=[
@@ -318,7 +319,7 @@ function ordinaryLinkClick(event:MouseEvent){
 }
 
 function NativeBrowserDockTab({tab,scope,lastTab,newTab}:{
- tab:DockTabProps;scope:string;lastTab:()=>void;newTab:()=>void;
+ tab:DockTabProps;scope:string;lastTab:()=>void;newTab?:()=>void;
 }){
  const location=useLocation(),visit=useRef<object|null>(null);
  useLayoutEffect(()=>{
@@ -329,7 +330,9 @@ function NativeBrowserDockTab({tab,scope,lastTab,newTab}:{
  const active=useQuery({queryKey:['workspace-browser-session',scope],enabled,
   queryFn:()=>activeBrowserUntil(scope),refetchInterval:5_000});
  const now=useNow(enabled&&active.data?1_000:null);
- const choices:DockShortcut[]=[{label:'New tab',onChoose:newTab},{label:'Last tab',onChoose:lastTab}];
+ const choices:DockShortcut[]=[];
+ if(newTab)choices.push({label:'New tab',onChoose:newTab});
+ choices.push({label:'Last tab',onChoose:lastTab});
  if(enabled&&(active.data??0)>now)choices.push({label:'Watch Claude',onChoose:()=>{
   const openedFrom=visit.current;
   if(!openedFrom)return;
@@ -383,7 +386,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  const presentation=useRoutePresentation(shell,location.pathname,location.key,navigation,baseMotion,signature);
  const {announcement,remember,prepareKeyboardNavigation}=useRouteLinkFocus(shell,location.pathname,location.key,navigation,baseMotion);
  const [searching,setSearching]=useState<SearchVisit|null>(null),[shortcuts,setShortcuts]=useState(false);
- const [newBrowserTab,setNewBrowserTab]=useState<{scope:string;key:string}|null>(null);
+ const [newTabUnsupported,setNewTabUnsupported]=useState(false);
  const key=location.pathname+location.search+'\n'+location.key;
  const searchBack=useRef(new Map<string,SearchVisit>()),previousKey=useRef(key);
  const navigationScope=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession);
@@ -391,7 +394,6 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  // ReadyGate remounts the shell for each owner. Until that happens, old route DOM belongs only to the original session.
  const recordingScope=useRef(mountedScope).current;
  useLayoutEffect(()=>{searchBack.current.clear();setSearching(null);},[navigationScope]);
- useLayoutEffect(()=>setNewBrowserTab(null),[location.key,navigationScope]);
  const wide=useMinWidth(v8?900:700);
  const keyboardWide=useMinWidth(700);
  const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide||v8||osNavigation==='B',!immersive,Boolean(entry),capture,osNavigation);
@@ -401,17 +403,25 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   browserVisit.current={};
   return()=>{browserVisit.current=null;};
  },[location.key,nativeBrowser]);
- const lastBrowserTab=useCallback(()=>{
+ const launchBrowserTab=useCallback((newTab:boolean)=>{
   const openedFrom=browserVisit.current;
   if(browserOpening.current||!openedFrom||recordingScope!==recentSessionForMountedView())return;
   browserOpening.current=true;
   if(uiBeta)haptic('select');
-  void openBrowser().then(result=>{
+  const opened=newTab?openBrowserNewTab():openBrowser();
+  void opened.then(result=>{
    if(recordingScope!==recentSessionForMountedView()||browserVisit.current!==openedFrom)return;
-   if(result==='unsupported')void navigate(browserPath);
+   if(result==='unsupported'){
+    if(!newTab){void navigate(browserPath);return;}
+    setNewTabUnsupported(true);
+    toast('New tabs are unavailable in this version of Lemma Browser.');
+   }
+   else if(result==='tab_limit')toast('All browser tabs are in use. Close a tab and try again.');
    else if(result==='failed')toast('Could not open Lemma’s browser. Try again.',{tone:'danger'});
   }).finally(()=>{browserOpening.current=false;});
  },[navigate,recordingScope,uiBeta]);
+ const lastBrowserTab=useCallback(()=>launchBrowserTab(false),[launchBrowserTab]);
+ const newBrowserTab=!newTabUnsupported&&nativeBrowser&&browserNewTabAvailable()?()=>launchBrowserTab(true):undefined;
  const indicateTab=useCallback((path:string)=>{
   if(uiBeta&&path!==location.pathname)haptic('select');
   if(!baseMotion)return;
@@ -456,9 +466,9 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  useLifeWorkspaceDeviceCommands();
  useEffect(()=>{if(typeof reduceEffects==='boolean')applyReduceEffects(reduceEffects);},[reduceEffects]);
  useEffect(()=>{
-  if(location.pathname!=='/'||!settings.data||!home.data||uiBeta)return;
+  if(location.pathname!=='/'||!settings.data||!home.data||uiBeta||v8)return;
   if(needsWelcome(settings.data.ui,home.data.projects.filter(project=>!project.system).length))navigate('/welcome',{replace:true});
- },[location.pathname,settings.data,home.data,navigate,uiBeta]);
+ },[location.pathname,settings.data,home.data,navigate,uiBeta,v8]);
  // Restore only on return to the source history entry, never on an ordinary link to the same URL.
  useLayoutEffect(()=>{
   if(previousKey.current===key)return;
@@ -480,7 +490,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  function searchOpener(){
   const opener=searching?.opener;
   if(opener?.isConnected&&opener!==document.body&&opener.getClientRects().length>0)return opener;
-  return [...document.querySelectorAll<HTMLElement>('[data-v7-search-opener]')].find(candidate=>candidate.getClientRects().length>0)??null;
+  return [...document.querySelectorAll<HTMLElement>(searchOpeners)].find(candidate=>candidate.getClientRects().length>0)??null;
  }
  useEffect(()=>{
   if(!location.state?.v7SearchFocus||location.state.v7SearchDestination||navigation==='POP')return;
@@ -511,10 +521,12 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   intent.warm(item.to);
   navigate(item.to,{state:{v7SearchFocus:true,v7SearchDestination:item.group==='Settings'}});
  }
- const openUniversalFallback:NonNullable<ComponentProps<typeof UniversalBarProvider>['fallbackOpen']>=({query},opener)=>{
-  setSearching(current=>current?.key===key&&current.scope===navigationScope?current:{
+ const openUniversalFallback:NonNullable<ComponentProps<typeof UniversalBarProvider>['fallbackOpen']>=({kind,query},opener)=>{
+  const openSheet=()=>setSearching(current=>current?.key===key&&current.scope===navigationScope?current:{
    key,scope:navigationScope,opener,initial:query?{query,activeId:null,expanded:[]}:undefined,
   });
+  if(v8&&kind==='search'&&opener.closest('[data-today-lemma-bar]'))openTodayLemmaBar(opener,openSheet);
+  else openSheet();
  };
  // A route outside the five destinations (Inbox, Settings) highlights none of them; the Library link shows where you are.
  const due=home.data?.due??0,active=destinations.findIndex(tab=>tab.match(location.pathname));
@@ -552,7 +564,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   };
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
  },[keyboardWide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations,v8,openUniversalBar,v8Navigation,nativeBrowser,lastBrowserTab]);
- function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest('[data-v7-search-opener]'))searchSource.warm();}
+ function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest(searchOpeners))searchSource.warm();}
  const tabs=<nav ref={tabbar} aria-label="Main navigation" className={v8?'v7-tabbar v8-shell-nav':'v7-tabbar'}
   data-os-navigation={osNavigation??undefined} data-labels={v8||osNavigation==='B'?undefined:labelsFit?'all':'selected'}
   style={{'--v7-tab-index':Math.max(0,active),'--v7-tab-count':destinations.length} as CSSProperties}>
@@ -564,7 +576,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    if(v8Navigation&&label==='More')return <MoreDockTab key={label} {...tab}/>;
    if(nativeBrowser&&label==='Browser')return <NativeBrowserDockTab key={label} tab={tab}
     scope={recordingScope} lastTab={lastBrowserTab}
-    newTab={()=>{if(recordingScope===recentSessionForMountedView())setNewBrowserTab({scope:recordingScope,key:location.key});}}/>;
+    newTab={newBrowserTab}/>;
    const choices=!v8Navigation?undefined:label==='Study'?studyDockShortcuts(navigate):
     label==='Money'&&isFlagOn('money')?moneyDockShortcuts(navigate):undefined;
    return <WorkspaceDockTab key={label} {...tab} choices={choices}/>;
@@ -607,9 +619,6 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   {searching?.key===key&&searching.scope===navigationScope&&<LazyOverlay key={key} title={searching.moneyOnly?'Search Money':'Search'} full className="v7-search-dialog"
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchSource}
    bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly}}/>}
-  {nativeBrowser&&newBrowserTab?.key===location.key&&newBrowserTab.scope===mountedScope&&
-   <NewBrowserTab scope={newBrowserTab.scope} onClose={()=>setNewBrowserTab(current=>current===newBrowserTab?null:current)}
-    returnTarget={()=>tabbar.current?.querySelector('a[data-dock-native]')??null}/>}
   {!immersive&&<Dock className={v8?`v7-dock v8-shell-dock ${wide?'v8-shell-shared-rail':'v8-shell-mobile v8-shell-fixed'}`:'v7-dock'} navigation
    workspaceNavigation={Boolean(osNavigation)} v8={v8?{rail:wide,routeKey:location.key}:undefined} role="complementary" aria-label="App controls">
    <div className="v7-rail-head"><Link to="/" className={v8?'v7-rail-brand v8-shell-brand':'v7-rail-brand'} aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link>

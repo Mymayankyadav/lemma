@@ -1,17 +1,30 @@
 import {expect, test, type Page} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
-import {installOsL51AndroidBrowser, type BrowserCall, type BrowserOutcome} from './helpers/os-l51-android';
+import {installOsL51AndroidBrowser, serveOsL51WebView, type BrowserCall, type BrowserFixture, type BrowserTabs} from './helpers/os-l51-android';
 
 const flags = 'v7Shell,v6Shell,osNav,v8Look,life,money,reader,padLocal,browserLinks,-captureMenu';
 const address = (path: string, extra = '') => `/lemma/?demo=1&flags=${flags}${extra}#${path}`;
 const mainNavigation = (page: Page) => page.getByRole('navigation', {name: 'Main navigation'});
-async function androidBrowser(page: Page, result: BrowserOutcome = 'opened') {
+async function androidBrowser(page: Page, result: Parameters<typeof installOsL51AndroidBrowser>[0] = 'opened') {
   await page.addInitScript(installOsL51AndroidBrowser, result);
 }
 
 const browserCalls = (page: Page) => page.evaluate(() =>
-  (window as unknown as {osL51BrowserCalls: BrowserCall[]}).osL51BrowserCalls.filter(call => call.method === 'browserOpen'),
+  (window as unknown as {osL51BrowserCalls: BrowserCall[]}).osL51BrowserCalls.filter(call => call.method !== 'browserSessions'),
 );
+
+async function openNativeWorkspace(page: Page, fixture: BrowserFixture, baseURL: string | undefined) {
+  await androidBrowser(page, fixture);
+  const origin = await serveOsL51WebView(page, baseURL);
+  await page.goto(new URL(address('/review'), origin).href);
+}
+
+async function openBrowserMenu(page: Page) {
+  const trigger = mainNavigation(page).getByRole('button', {name: 'Browser shortcuts', exact: true});
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  return page.getByRole('menu');
+}
 
 test.beforeEach(async ({page}) => {
   await setBetaTesting(page);
@@ -68,26 +81,49 @@ test('OS-L51 browserLinks off keeps Android on the web destination', async ({pag
   expect(await browserCalls(page)).toEqual([]);
 });
 
-test('OS-L51 native New tab and Last tab use the accessible Browser menu', async ({page}) => {
-  await androidBrowser(page);
-  await page.goto(address('/review'));
-  const menu = mainNavigation(page).getByRole('button', {name: 'Browser shortcuts', exact: true});
-  await menu.focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('menuitem', {name: 'Last tab', exact: true}).click();
+test('OS-L51 an older Android host exposes only Last tab in the Browser menu', async ({page, baseURL}) => {
+  await openNativeWorkspace(page, {sessions: 'unsupported'}, baseURL);
+  const menu = await openBrowserMenu(page);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Last tab']);
+  await menu.getByRole('menuitem', {name: 'Last tab', exact: true}).click();
   await expect.poll(() => browserCalls(page)).toEqual([{method: 'browserOpen', options: {}}]);
-  await menu.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('menuitem', {name: 'Watch Claude', exact: true})).toHaveCount(0);
-  await page.getByRole('menuitem', {name: 'New tab', exact: true}).click();
-  const sheet = page.getByRole('dialog', {name: 'New tab', exact: true});
-  await expect(sheet.getByText('In Lemma Browser, open Tabs and choose New tab.', {exact: true})).toBeVisible();
-  await sheet.getByRole('button', {name: 'Open Lemma Browser', exact: true}).click();
-  await expect.poll(() => browserCalls(page)).toEqual([
-    {method: 'browserOpen', options: {}},
-    {method: 'browserOpen', options: {}},
-  ]);
-  await expect(sheet).toBeHidden();
+});
+
+for (const tabCount of [23, 24]) {
+  test(`OS-L51 New tab uses the atomic capability with ${tabCount} tabs open`, async ({page, baseURL}) => {
+    await openNativeWorkspace(page, {newTab: 'available', tabCount}, baseURL);
+    const menu = await openBrowserMenu(page);
+    await expect(menu.getByRole('menuitem')).toHaveText(['New tab', 'Last tab']);
+    await menu.getByRole('menuitem', {name: 'New tab', exact: true}).click();
+    await expect.poll(() => browserCalls(page)).toEqual([{method: 'browserNewTab', options: {}}]);
+    await expect(page).toHaveURL(/#\/review$/);
+    const state = () => page.evaluate(() => (window as unknown as {osL51BrowserTabs: BrowserTabs}).osL51BrowserTabs);
+    await expect.poll(state).toEqual({count: 24, selected: tabCount === 24 ? 'https://example.org/selected' : 'about:blank'});
+    const capacity = page.getByText('All browser tabs are in use. Close a tab and try again.', {exact: true});
+    if (tabCount === 24) await expect(capacity).toBeVisible();
+    else await expect(capacity).toHaveCount(0);
+  });
+}
+
+test('OS-L51 an advertised New tab that answers unsupported is removed without another launch', async ({page, baseURL}) => {
+  await openNativeWorkspace(page, {newTab: 'unsupported'}, baseURL);
+  const menu = await openBrowserMenu(page);
+  await menu.getByRole('menuitem', {name: 'New tab', exact: true}).click();
+  await expect(page.getByText('New tabs are unavailable in this version of Lemma Browser.')).toBeVisible();
+  await expect((await openBrowserMenu(page)).getByRole('menuitem')).toHaveText(['Last tab']);
+  expect(await browserCalls(page)).toEqual([{method: 'browserNewTab', options: {}}]);
+});
+
+test('OS-L51 Watch Claude appears and opens only for an active session reported by this device', async ({page, baseURL}) => {
+  await openNativeWorkspace(page, {sessions: 'active'}, baseURL);
+  await expect.poll(() => page.evaluate(() =>
+    (window as unknown as {osL51BrowserCalls: BrowserCall[]}).osL51BrowserCalls.some(call => call.method === 'browserSessions'),
+  )).toBe(true);
+  const menu = await openBrowserMenu(page);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Last tab', 'Watch Claude']);
+  await menu.getByRole('menuitem', {name: 'Watch Claude', exact: true}).click();
+  await expect.poll(() => browserCalls(page)).toEqual([{method: 'browserOpen', options: {}}]);
+  await expect(page).toHaveURL(/#\/review$/);
 });
 
 for (const host of ['website', 'iPad'] as const) {

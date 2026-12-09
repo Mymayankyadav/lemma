@@ -41,6 +41,18 @@ it('does not paint an explicit TeX match synthesized from separate display or in
   }
 });
 
+it('visits each matching formula in the same paragraph', () => {
+  const root = document.createElement('div');
+  const formula = '<span class="lemma-math"><annotation encoding="application/x-tex">x^2</annotation></span>';
+  root.innerHTML = '<article class="reader-section"><div data-reader-mark-layer="explained">' +
+    '<div data-reader-anchor="p"><p>First ' + formula + ', then ' + formula + ' again.</p></div></div></article>';
+  const formulas = root.querySelectorAll('.lemma-math');
+  for (const occurrence of [0, 1]) {
+    const focus = {hit: {...hit, anchor: 'p', occurrence}, query: 'x^2'};
+    expect(findReaderSearchMatch(root, focus)?.element).toBe(formulas[occurrence]);
+  }
+});
+
 it('resolves a plain layer result to its printed heading without using another layer’s reused id', () => {
   const root = document.createElement('div');
   root.innerHTML = '<article class="reader-section"><h1 data-reader-anchor="heading">Original title</h1>' +

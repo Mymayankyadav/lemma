@@ -1,6 +1,6 @@
 import {expect, test} from '@playwright/test';
 import {expectNoPaperGrid, openV8Area, V8_FLAGS} from './helpers/v8-foundation';
-import {installOsL51AndroidBrowser} from './helpers/os-l51-android';
+import {installOsL51AndroidBrowser, serveOsL51WebView} from './helpers/os-l51-android';
 
 const references = 'https://github.com/Mymayankyadav/lemma-control/blob/assets-v9/plan/v9/v8-reference/screens/';
 const surfaces = [
@@ -91,10 +91,13 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
         });
       }
       for (const surface of ['browser-search', 'browser-shortcuts', 'browser-new-tab', 'notebook-new-note'] as const) {
-        test(surface, async ({page}, testInfo) => {
+        test(surface, async ({page, baseURL}, testInfo) => {
           const native = surface === 'browser-shortcuts' || surface === 'browser-new-tab';
-          if (native) await page.addInitScript(installOsL51AndroidBrowser, 'opened');
-          await openV8Area(page, native ? '/review' : surface === 'notebook-new-note' ? '/more/notebook' : '/browser', mode);
+          const origin = native ? await serveOsL51WebView(page, baseURL) : '';
+          if (native) await page.addInitScript(installOsL51AndroidBrowser, surface === 'browser-new-tab'
+            ? {newTab: 'available', tabCount: 24} : {sessions: 'active'});
+          await openV8Area(page, native ? '/review' : surface === 'notebook-new-note' ? '/more/notebook' : '/browser',
+            mode, V8_FLAGS, origin);
           if (native) {
             const trigger = page.getByRole('navigation', {name: 'Main navigation'}).getByRole('button', {name: 'Browser shortcuts', exact: true});
             await trigger.focus();
@@ -102,8 +105,8 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
             await expect(page.getByRole('menu')).toBeVisible();
             if (surface === 'browser-new-tab') {
               await page.getByRole('menuitem', {name: 'New tab', exact: true}).click();
-              await expect(page.getByRole('dialog', {name: 'New tab', exact: true})).toBeVisible();
-            }
+              await expect(page.getByText('All browser tabs are in use. Close a tab and try again.')).toBeVisible();
+            } else await expect(page.getByRole('menuitem', {name: 'Watch Claude', exact: true})).toBeVisible();
           } else if (surface === 'browser-search') {
             await page.getByRole('button', {name: 'Search Lemma or the web…', exact: true}).click();
             await expect(page.getByRole('dialog', {name: 'Search', exact: true})).toBeVisible();
