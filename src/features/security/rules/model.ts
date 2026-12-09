@@ -54,6 +54,7 @@ export type RuleChange = {
 };
 export type RuleSnapshot = {
   revision: string;
+  signingWindow?: {notBefore: number; waitMs: number};
   defaultsRevision: string | null;
   sessionId: string | null;
   sessionRevision: string | null;

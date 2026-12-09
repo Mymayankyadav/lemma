@@ -13,6 +13,7 @@ type RuleSave = {
   owner: string;
   generation: number;
   change: RuleChange;
+  signingWindow?: RuleSnapshot['signingWindow'];
   snapshotReceivedAt?: number;
   authorize(change: RuleChange): Promise<RuleProof | null>;
   upload(proof: RuleProof): Promise<boolean>;
@@ -20,7 +21,8 @@ type RuleSave = {
   refresh(): Promise<RuleSnapshot>;
 };
 
-export async function saveSignedRule({owner, generation, change, snapshotReceivedAt = 0, authorize, upload, confirm, refresh}: RuleSave) {
+export async function saveSignedRule({owner, generation, change, signingWindow, snapshotReceivedAt = 0,
+  authorize, upload, confirm, refresh}: RuleSave) {
   const assertAccount = () => {
     if (generation !== authGeneration() || owner !== authOwner()) throw new Error('The signed-in account changed.');
   };
@@ -33,14 +35,18 @@ export async function saveSignedRule({owner, generation, change, snapshotReceive
   const cached = pending.get(key);
   let retained = cached?.decision === decision && cached.revision === revision ? cached : undefined;
   if (!retained) {
-    // A9 signs in whole seconds. The loaded policy may have changed anywhere
-    // within its receipt second. Cross that boundary before the native commit.
-    const firstSigningSecond = Math.floor(snapshotReceivedAt / 1000) + 1;
-    const delay = firstSigningSecond * 1000 - Date.now();
-    if (delay > 0) {
-      if (delay > 1000) throw new Error('Refresh the rules after the phone clock changes.');
-      await new Promise(resolve => setTimeout(resolve, delay));
-      assertAccount();
+    if (signingWindow) {
+      // A9 signs in whole seconds. Both the phone and PostgreSQL must reach
+      // the cutoff. Measuring the server's remaining wait from receipt is conservative.
+      const eligibleAt = Math.max(signingWindow.notBefore * 1000, snapshotReceivedAt + signingWindow.waitMs);
+      const delay = eligibleAt - Date.now();
+      if (delay > 0) {
+        // A clock off by a full A9 proof lifetime needs correction on the phone.
+        if (delay > 300_000) throw new Error('Check the phone clock before changing this rule.');
+        await new Promise(resolve => setTimeout(resolve, delay));
+        assertAccount();
+        if (Date.now() < eligibleAt) throw new Error('Check the phone clock before changing this rule.');
+      }
     }
     const proof = await authorize(change);
     assertAccount();

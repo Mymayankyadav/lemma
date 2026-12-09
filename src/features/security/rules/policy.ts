@@ -79,7 +79,8 @@ export function useRulesPolicy(generation: number, demo: boolean, enabled = true
         if (!result.applied) throw new Error('This rule changed. Check its current decision.');
         return false;
       }
-      const result = await saveSignedRule({owner, generation, change, snapshotReceivedAt: rules.dataUpdatedAt,
+      const result = await saveSignedRule({owner, generation, change, signingWindow: data?.signingWindow,
+        snapshotReceivedAt: rules.dataUpdatedAt,
         authorize(candidate) {
           const latest = cache.getQueryData<RuleSnapshot>(queryKey);
           if (!latest || ruleRevisionFor(latest, candidate) !== candidate.revision) {

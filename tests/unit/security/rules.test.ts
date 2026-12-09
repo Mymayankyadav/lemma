@@ -131,23 +131,32 @@ describe('Life rule authority', () => {
 });
 
 describe('Android rule submission', () => {
-  it('signs a fresh edit at the first whole second after observing the changed Core policy', async () => {
+  it.each([
+    {clocks: 'synchronized', serverMs: 420, transitMs: 0, phoneSkewMs: 0, expectedWaitMs: 580},
+    {clocks: 'phone 200 ms behind', serverMs: 80, transitMs: 20, phoneSkewMs: -200, expectedWaitMs: 1100},
+    {clocks: 'phone 200 ms ahead', serverMs: 700, transitMs: 20, phoneSkewMs: 200, expectedWaitMs: 300},
+  ])('signs at an eligible whole second after a Core policy change ($clocks)', async ({
+    serverMs, transitMs, phoneSkewMs, expectedWaitMs,
+  }) => {
     vi.useFakeTimers();
     try {
       publishAuth({id: owner});
-      const snapshotReceivedAt = now * 1000 + 420;
+      const snapshotReceivedAt = now * 1000 + serverMs + transitMs + phoneSkewMs;
       vi.setSystemTime(snapshotReceivedAt);
       const current = {...authority, proofNotBefore: now + 1};
       const authorize = vi.fn(async () => {
         const issued = Math.floor(Date.now() / 1000);
         return proof(change, issued, issued + 300);
       });
-      const upload = vi.fn((candidate: RuleProof) =>
-        verifyRuleEdit(candidate, change, current, Math.floor(Date.now() / 1000)));
-      const attempt = {owner, generation: authGeneration(), change, snapshotReceivedAt, authorize, upload,
-        confirm: noReceipt, refresh: vi.fn<() => Promise<RuleSnapshot>>()};
+      const upload = vi.fn((candidate: RuleProof) => {
+        const serverSecond = Math.floor((Date.now() - phoneSkewMs) / 1000);
+        return verifyRuleEdit(candidate, change, current, serverSecond);
+      });
+      const signingWindow = {notBefore: current.proofNotBefore, waitMs: 1000 - serverMs};
+      const attempt = {owner, generation: authGeneration(), change, snapshotReceivedAt, signingWindow, authorize,
+        upload, confirm: noReceipt, refresh: vi.fn<() => Promise<RuleSnapshot>>()};
       const saved = saveSignedRule(attempt).then(() => true, () => false);
-      await vi.advanceTimersByTimeAsync(579);
+      await vi.advanceTimersByTimeAsync(expectedWaitMs - 1);
       expect(authorize).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       await expect(saved).resolves.toBe(true);
@@ -167,6 +176,7 @@ describe('Android rule submission', () => {
       vi.setSystemTime(snapshotReceivedAt);
       const authorize = vi.fn(async () => proof());
       const attempt = {owner, generation: authGeneration(), change, snapshotReceivedAt, authorize,
+        signingWindow: {notBefore: now + 1, waitMs: 50},
         upload: noReceipt, confirm: noReceipt, refresh: vi.fn<() => Promise<RuleSnapshot>>()};
       const outcome = expect(saveSignedRule(attempt)).rejects.toThrow('The signed-in account changed.');
       publishAuth({id: 'different-owner'});
