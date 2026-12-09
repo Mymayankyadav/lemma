@@ -27,9 +27,15 @@ describe('capture Edge Function', () => {
   it('rejects blank text and counts boundary whitespace toward the capture limit', async () => {
     const submit = vi.fn(async () => ({id: ID}));
     expect((await handleCapture(json({text: '\t  \n'}), submit)).status).toBe(400);
-    const text = ' ' + '🧮'.repeat(7999);
-    expect((await handleCapture(json({text: text + '\n'}), submit)).status).toBe(413);
     expect(submit).not.toHaveBeenCalled();
+    const text = ' ' + '🧮'.repeat(7999);
+    const unkeyed = json({text: text + '\n'});
+    unkeyed.headers.delete('idempotency-key');
+    expect((await handleCapture(unkeyed, submit)).status).toBe(413);
+    expect(submit).not.toHaveBeenCalled();
+    submit.mockRejectedValueOnce({code: '22001'});
+    expect((await handleCapture(json({text: text + '\n'}), submit)).status).toBe(413);
+    expect(submit).toHaveBeenCalledWith(HASH, ID, {kind: 'text', content: text + '\n'});
     expect((await handleCapture(json({text}), submit)).status).toBe(201);
     expect(submit).toHaveBeenCalledWith(HASH, ID, {kind: 'text', content: text});
   });

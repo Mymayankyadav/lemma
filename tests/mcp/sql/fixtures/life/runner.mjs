@@ -46,6 +46,7 @@ async function runFixtures(container, extraFixtures, verify) {
     'supabase/migrations/20261218022900_life_08_browser.sql',
     'supabase/tests/life_08_browser.sql',
     'supabase/migrations/20261218023000_life_05_capture.sql',
+    'supabase/migrations/20261222062001_bug2097_capture_text_replay.sql',
     'supabase/tests/life_05_capture.sql',
     'supabase/migrations/20261218023100_life_09_collections.sql',
     'supabase/tests/life_09_collections.sql',
