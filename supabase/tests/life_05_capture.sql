@@ -20,10 +20,32 @@ select life_test.ok((select token_hash = sha256(convert_to(token->>'token','UTF8
   'only the hash of the returned token is stored');
 
 set local role service_role;
+-- Simulate a capture written by the old Edge function, which trimmed before submitting.
+do $$
+declare
+  digest text := (select encode(sha256(convert_to(token->>'token','UTF8')),'hex') from test_capture);
+  legacy_id uuid := gen_random_uuid();
+  plain_id uuid := gen_random_uuid();
+  retry_text text := E'\t  Saved idea\n' || chr(65279);
+begin
+  perform public.life_submit_capture(digest,legacy_id,'text','Saved idea');
+  perform life_test.ok(public.life_submit_capture(digest,legacy_id,'text_verbatim',retry_text)->>'id' = legacy_id::text,
+    'an unchanged pre-upgrade request replays its old capture');
+  perform life_test.ok(public.life_submit_capture(digest,legacy_id,'text_verbatim',repeat(' ',8000) || 'Saved idea')->>'id' = legacy_id::text,
+    'an old request that fit the trimmed length limit can still replay');
+  perform life_test.denies(format('select public.life_submit_capture(%L,%L,''text_verbatim'',''Another idea'')',digest,legacy_id),'23505');
+  perform public.life_submit_capture(digest,plain_id,'text_verbatim','Saved idea');
+  perform life_test.denies(format('select public.life_submit_capture(%L,%L,''text_verbatim'',%L)',digest,plain_id,retry_text),'23505');
+  perform life_test.denies(format('select public.life_submit_capture(%L,%L,''text_verbatim'',%L)',digest,gen_random_uuid(),
+    repeat(' ',8000) || 'x'),'22001');
+end
+$$;
 select life_test.ok(public.life_submit_capture(encode(sha256(convert_to(token->>'token','UTF8')),'hex'),
-  note_id,'text','Saved idea')->>'id' = note_id::text,'text capture uses hashed token') from test_capture;
+  note_id,'text_verbatim',E'  Saved idea\n')->>'id' = note_id::text,'text capture uses hashed token') from test_capture;
 select life_test.ok(public.life_submit_capture(encode(sha256(convert_to(token->>'token','UTF8')),'hex'),
-  note_id,'text','Saved idea')->>'id' = note_id::text,'capture retry is idempotent') from test_capture;
+  note_id,'text_verbatim',E'  Saved idea\n')->>'id' = note_id::text,'capture retry is idempotent') from test_capture;
+select life_test.denies($sql$select public.life_submit_capture(encode(sha256(convert_to(token->>'token','UTF8')),'hex'),
+  note_id,'text_verbatim','Saved idea') from test_capture$sql$,'23505');
 select life_test.ok(public.life_submit_capture(encode(sha256(convert_to(token->>'token','UTF8')),'hex'),
   url_id,'url','https://example.test/article')->>'id' = url_id::text,'URL capture') from test_capture;
 select life_test.ok(public.life_submit_capture(encode(sha256(convert_to(token->>'token','UTF8')),'hex'),
@@ -35,7 +57,10 @@ select life_test.denies($sql$select public.life_submit_capture(encode(sha256(con
 
 set local role authenticated;
 select life_test.claim('owner');
-select life_test.ok((select count(*) from public.inbox_items_v where domain = 'life' and kind = 'capture') = 3,'Inbox receives three captures');
+select life_test.ok((select count(*) from public.inbox_items_v where domain = 'life' and kind = 'capture') = 5,
+  'Inbox receives five distinct captures across both writer versions');
+select life_test.ok((select payload->>'text' from public.life_proposals where id = note_id) = E'  Saved idea\n',
+  'changed-content retry preserves the exact original capture') from test_capture;
 select life_test.ok(public.life_capture_file(file_id) = 'YWJj','owner can download capture bytes') from test_capture;
 select life_test.claim('other');
 select life_test.ok(public.life_capture_file(file_id) is null,'other owner cannot download') from test_capture;

@@ -86,9 +86,13 @@ async function parseCapture(request: Request): Promise<Capture> {
     throw new RequestError(400, 'Send one text or URL field');
   }
   if ('text' in json && typeof json.text === 'string') {
-    const content = json.text.trim();
-    if (!content || content.includes('\0')) throw new RequestError(400, 'Invalid capture text');
-    if (Array.from(content).length > 8000) throw new RequestError(413, 'Text exceeds 8,000 characters');
+    const content = json.text;
+    const trimmed = content.trim();
+    if (!trimmed || content.includes('\0')) throw new RequestError(400, 'Invalid capture text');
+    // Only the RPC can distinguish an existing legacy key from a new key. It enforces
+    // the exact length on new writes even when an old, padded request could replay.
+    const boundedText = request.headers.has('idempotency-key') ? trimmed : content;
+    if (Array.from(boundedText).length > 8000) throw new RequestError(413, 'Text exceeds 8,000 characters');
     return {kind: 'text', content};
   }
   if ('url' in json && typeof json.url === 'string') {
@@ -116,6 +120,10 @@ export async function handleCapture(request: Request, submit: SubmitCapture): Pr
     return result ? respond(result, 201) : respond({error: 'Invalid capture token'}, 401);
   } catch (cause) {
     if (cause instanceof RequestError) return respond({error: cause.message}, cause.status);
+    if (cause && typeof cause === 'object' && 'code' in cause) {
+      if (cause.code === '23505') return respond({error: 'Idempotency key already used with different content'}, 409);
+      if (cause.code === '22001') return respond({error: 'Text exceeds 8,000 characters'}, 413);
+    }
     return respond({error: 'Capture could not be saved'}, 500);
   }
 }
