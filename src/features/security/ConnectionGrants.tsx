@@ -73,7 +73,7 @@ export function ConnectionGrants({overview, permissions, revocation, demo}: Prop
     const revoking = revocation.isRevoking(client.id);
     return <>
       <button type="button" className="v8-control v8-action-button v8-security-danger"
-        disabled={disabled || revocation.isPending(client.id)}
+        disabled={disabled || !revocation.revokeReady || revocation.isPending(client.id)}
         aria-label={revoking ? `Revoking ${client.label}…` : `Revoke ${client.label}`}
         onClick={() => {if (permissions.data) revocation.revoke(client, permissions.data);}}>{revoking ? 'Revoking…' : 'Revoke'}</button>
       {revocation.canUndo(client.id) && <button type="button" className="v8-control v8-action-button"

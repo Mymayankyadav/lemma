@@ -1,6 +1,6 @@
 import {Suspense, useRef, useState, type FormEvent} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
-import {ClipboardList, Globe, KeyRound, Link2, LockKeyhole, Monitor, ShieldCheck, Smartphone, WalletCards} from 'lucide-react';
+import {ClipboardList, Globe, KeyRound, Link2, LockKeyhole, Monitor, ShieldCheck, Smartphone} from 'lucide-react';
 import {Link} from 'react-router';
 import {retryNamed} from '../../app/lazyModule';
 import {authGeneration} from '../../data/authBoundary';
@@ -14,6 +14,7 @@ import {hasMoneyWebPin, unlockMoneyWeb} from '../money/appLock';
 import {TutorConnector} from '../settings/v8/TutorConnector';
 import {BrowserSafety} from './BrowserSafety';
 import {ConnectionGrants} from './ConnectionGrants';
+import {MoneyGrants} from './MoneyGrants';
 import {Passkeys} from './Passkeys';
 import {SecurityLink} from './SecurityLink';
 import {TutorGrants} from './TutorGrants';
@@ -174,10 +175,7 @@ export function SecurityV8({view, generation, port}: Props) {
   const grants = life ? <ConnectionGrants overview={overview} permissions={permissions} revocation={revocation} demo={demo}/> : lifeUnavailable;
   const revokeAll = <RevokeAll generation={generation} port={port} demo={demo} cancelPending={deferredRevocations.cancelWaiting}/>;
   const tutorGrants = <TutorGrants generation={generation} demo={demo} revocations={deferredRevocations}/>;
-  const moneyGrants = moneyChat && <div className="v8-security-links">
-    <SecurityLink to="/money/connections" title="Money chat grants" icon={<WalletCards/>} settingId="money-chat-grants"
-      status="Review Money scopes and expiry or disconnect a chat in Money"/>
-  </div>;
+  const moneyGrants = moneyChat && <MoneyGrants generation={generation} demo={demo} revocations={deferredRevocations}/>;
 
   return <div className="v7-settings-body v8-security">
     {view === 'connections' ? <>

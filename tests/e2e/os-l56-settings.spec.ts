@@ -172,6 +172,115 @@ test('OS-L56 Life Revoke drops a changed grant before dispatch', async ({page}) 
   expect(fixture.state()).toBe('active');
 });
 
+test('OS-L56 resizing Connections keeps the original Revoke and Undo window', async ({page}) => {
+  await page.setViewportSize({width: 1180, height: 820});
+  const fixture = await settingsOwnerFixture(page);
+  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
+  const revoke = page.getByRole('button', {name: 'Revoke Claude', exact: true});
+  const rowUndo = page.getByRole('button', {name: 'Undo revoke Claude', exact: true});
+  await expect(revoke).toBeEnabled();
+  await pauseSettingsClock(page);
+  await revoke.press('Enter');
+  await expect(rowUndo).toBeVisible();
+  const destination = page.url();
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(page.getByRole('main', {name: 'Connections'})).not.toHaveAttribute('data-split');
+  await expect(rowUndo).toBeVisible();
+  expect(page.url()).toBe(destination);
+  await page.clock.runFor(4_999);
+  expect(fixture.actions).toEqual([]);
+  await rowUndo.press('Enter');
+  await page.clock.runFor(5_000);
+  await expect(revoke).toBeEnabled();
+  expect(fixture.actions).toEqual([]);
+});
+
+test.describe('OS-L56 Life revocation across a document exit', () => {
+  test.use({serviceWorkers: 'allow'});
+
+  for (const changed of [false, true]) test(changed ? 'drops a changed grant after real navigation' :
+    'rechecks and revokes after real navigation', async ({page, context}) => {
+    const releaseRead = Promise.withResolvers<void>();
+    let workerReading = false;
+    const fixture = await settingsOwnerFixture(page, {beforeWorkerLifeGrantRead: () => {
+      workerReading = true;
+      return releaseRead.promise;
+    }});
+    await context.route('**/left-settings.html', route => route.fulfill({contentType: 'text/html',
+      body: '<main><h1>Left Settings</h1></main>'}));
+    await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
+    const revoke = page.getByRole('button', {name: 'Revoke Claude', exact: true});
+    await expect(revoke).toBeEnabled();
+    await pauseSettingsClock(page);
+    await revoke.press('Enter');
+    await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeVisible();
+    expect(fixture.actions).toEqual([]);
+    try {
+      await page.goto('/left-settings.html');
+      await expect(page.getByRole('heading', {name: 'Left Settings'})).toBeVisible();
+      await expect.poll(() => workerReading).toBe(true);
+      expect(fixture.actions).toEqual([]);
+      if (changed) fixture.replaceLifeProposalGrant();
+      const readFinished = context.waitForEvent('requestfinished', request =>
+        !!request.serviceWorker() && new URL(request.url()).pathname.endsWith('/life_grants'));
+      releaseRead.resolve();
+      await readFinished;
+    } finally {
+      releaseRead.resolve();
+    }
+    if (changed) {
+      await expect(context.waitForEvent('request', {predicate: request =>
+        new URL(request.url()).pathname.endsWith('/rpc/life_security_connection'), timeout: 1_000})).rejects.toThrow(/Timeout/);
+      expect(fixture.actions).toEqual([]);
+      expect(fixture.state()).toBe('active');
+    } else {
+      await expect.poll(() => fixture.actions).toEqual(['revoke']);
+      expect(fixture.state()).toBe('revoked');
+    }
+  });
+
+  test('drops a background revoke when the initiating device signs out during the fresh read', async ({page, context}) => {
+    const releaseRead = Promise.withResolvers<void>();
+    let workerReading = false;
+    const fixture = await settingsOwnerFixture(page, {beforeWorkerLifeGrantRead: () => {
+      workerReading = true;
+      return releaseRead.promise;
+    }});
+    await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
+    const revoke = page.getByRole('button', {name: 'Revoke Claude', exact: true});
+    await expect(revoke).toBeEnabled();
+    await pauseSettingsClock(page);
+    await revoke.press('Enter');
+    await page.clock.runFor(5_000);
+    try {
+      await expect.poll(() => workerReading).toBe(true);
+      await page.evaluate(() => {
+        const key = 'sb-yemqnhnztlbyxmjxidis-auth-token';
+        const oldValue = localStorage.getItem(key);
+        localStorage.removeItem(key);
+        window.dispatchEvent(new StorageEvent('storage', {key, oldValue, storageArea: localStorage}));
+      });
+      // Wait for the actual device-session observer to clear the shared marker.
+      await expect.poll(() => page.evaluate(() => new Promise(resolve => {
+        const opened = indexedDB.open('lemma-life-revocation');
+        opened.onsuccess = () => {
+          const request = opened.result.transaction('session').objectStore('session').get('current');
+          request.onsuccess = () => {resolve(request.result === null); opened.result.close();};
+        };
+      }))).toBe(true);
+      const readFinished = context.waitForEvent('requestfinished', request =>
+        !!request.serviceWorker() && new URL(request.url()).pathname.endsWith('/life_grants'));
+      releaseRead.resolve();
+      await readFinished;
+    } finally {
+      releaseRead.resolve();
+    }
+    await expect(revoke).toBeEnabled();
+    expect(fixture.actions).toEqual([]);
+    expect(fixture.state()).toBe('active');
+  });
+});
+
 test('OS-L56 scoped Tutor Revoke can be canceled and then revokes the selected grant', async ({page}) => {
   const fixture = await settingsOwnerFixture(page, {tutor: true});
   await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
@@ -210,6 +319,36 @@ test('OS-L56 archived Exam Tutor access is read-only and names where it is manag
   await expect(row).toContainText(/archived[\s\S]*Exam Tutor/i);
   await expect(row.getByRole('button', {name: 'Revoke tutor grant for Analysis mock exam', exact: true})).toBeDisabled();
   expect(fixture.actions).toEqual([]);
+});
+
+test('OS-L56 Security shows the Money expiry and can Undo or revoke the selected grant', async ({page}) => {
+  const fixture = await settingsOwnerFixture(page, {money: true});
+  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
+  const row = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Money chat', exact: true})});
+  const revoke = row.getByRole('button', {name: 'Revoke Money grant for Money chat', exact: true});
+  const undo = page.getByRole('button', {name: 'Undo', exact: true});
+  await expect(row.locator('time')).toHaveAttribute('datetime', '2026-12-09T08:00:00Z');
+  await expect(revoke).toBeEnabled();
+  await pauseSettingsClock(page);
+
+  await revoke.press('Enter');
+  await expect(row.getByRole('button', {name: 'Revoking Money grant for Money chat', exact: true})).toBeDisabled();
+  await expect(undo).toBeVisible();
+  await undo.press('Enter');
+  await page.clock.runFor(5_000);
+  await expect(revoke).toBeEnabled();
+  expect(fixture.actions).toEqual([]);
+  expect(fixture.moneyActive()).toBe(true);
+
+  await revoke.press('Enter');
+  await expect(undo).toBeVisible();
+  await page.clock.runFor(4_999);
+  expect(fixture.actions).toEqual([]);
+  await page.clock.runFor(1);
+  await expect.poll(() => fixture.actions).toEqual(['money-revoke']);
+  expect(fixture.moneyActive()).toBe(false);
+  await page.clock.resume();
+  await expect(row).toHaveCount(0);
 });
 
 test('OS-L56 website site access has the shared disclosure and only revocation', async ({page}) => {

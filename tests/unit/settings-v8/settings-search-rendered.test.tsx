@@ -326,13 +326,15 @@ describe('Search against rendered Settings controls', () => {
 
     await open(connections);
     const money = anchored('money-chat-grants')!;
-    const label = controlLabel(money);
+    const label = controlLabel(money.querySelector('h2')!);
     expect(label).toBe('Money chat grants');
     await open(settingsIndex);
     await search(label);
     await click(await findResult('money-chat-grants'));
     await settle(() => expect(anchored('money-chat-grants')?.hasAttribute('data-setting-highlighted')).toBe(true));
-    expect(anchored('money-chat-grants')?.getAttribute('href')).toBe('/money/connections');
+    const manage = anchored('money-chat-grants')?.querySelector('a[href="/money/connections"]');
+    expect(manage).toBeDefined();
+    expect(document.activeElement).toBe(manage);
   }, 15_000);
 
   it.each([

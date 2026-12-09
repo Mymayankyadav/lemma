@@ -2,9 +2,9 @@ import {useQuery} from '@tanstack/react-query';
 import {authGeneration, authOwner} from '../../data/authBoundary';
 import {liveClient} from '../../data/live/client';
 import {emptySnapshot, securityRpc, type SecuritySnapshot} from './data';
+import {readLifeGrantSnapshot, type LifeGrants} from './lifeGrantSnapshot';
 
-export type LifeGrant = {id: string; client_id: string; scope: string; expires_at: string};
-export type LifeGrants = {policyGeneration: number | null; grants: LifeGrant[]};
+export type {LifeGrant, LifeGrants} from './lifeGrantSnapshot';
 
 export function currentSecurityOwner(generation: number) {
   const owner = authOwner();
@@ -23,21 +23,7 @@ export function useSecurityOverview(generation: number, demo: boolean, enabled =
 
 export async function readLifeGrants(generation: number, signal?: AbortSignal, clientId?: string): Promise<LifeGrants> {
   const owner = currentSecurityOwner(generation);
-  const client = liveClient();
-  const policy = client.from('life_policy').select('enabled,generation').eq('user_id', owner);
-  const {data, error} = await (signal ? policy.abortSignal(signal) : policy).maybeSingle();
-  currentSecurityOwner(generation);
-  if (error) throw new Error('Could not load active grants.');
-  if (!data?.enabled) return {policyGeneration: null, grants: []};
-  const now = new Date().toISOString();
-  let query = client.from('life_grants').select('id,client_id,scope,expires_at').eq('user_id', owner)
-    .eq('generation', data.generation).is('revoked_at', null).lte('issued_at', now).gt('expires_at', now)
-    .order('expires_at').order('id');
-  if (clientId) query = query.eq('client_id', clientId);
-  const result = await (signal ? query.abortSignal(signal) : query);
-  currentSecurityOwner(generation);
-  if (result.error) throw new Error('Could not load active grants.');
-  return {policyGeneration: data.generation, grants: result.data};
+  return readLifeGrantSnapshot(liveClient(), owner, () => {currentSecurityOwner(generation);}, signal, clientId);
 }
 
 export function useLifeGrants(generation: number, demo: boolean, enabled: boolean) {

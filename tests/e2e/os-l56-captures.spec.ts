@@ -8,20 +8,28 @@ test.beforeEach(async ({page}) => {
 });
 
 type Screen = {
-  name: string; reference: string; route: string; live?: boolean; tutor?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
-  controlledClock?: boolean;
+  name: string; reference: string; route: string; live?: boolean; tutor?: boolean; money?: boolean; captureDevice?: boolean;
+  connectionState?: 'active' | 'suspended';
+  pendingRevoke?: {title: string; action: string; undo: string};
   prepare?: (page: Page) => Promise<void>;
 };
 
-function showPendingRevoke(title: string, action: string) {
-  return async (page: Page) => {
-    const row = page.getByRole('article').filter({has: page.getByRole('heading', {name: title, exact: true})});
-    const revoke = row.getByRole('button', {name: action, exact: true});
-    await expect(revoke).toBeEnabled();
-    await pauseSettingsClock(page);
-    await revoke.press('Enter');
-    await expect(row.getByText('Revoking…', {exact: true})).toBeVisible();
-    await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeVisible();
+function grantRow(page: Page, title: string) {
+  return page.getByRole('article').filter({has: page.getByRole('heading', {name: title, exact: true})});
+}
+
+async function showPendingRevoke(page: Page, {title, action, undo}: NonNullable<Screen['pendingRevoke']>) {
+  const row = grantRow(page, title);
+  const revoke = row.getByRole('button', {name: action, exact: true});
+  await page.bringToFront();
+  await expect(revoke).toBeEnabled();
+  await revoke.evaluate(button => {button.scrollIntoView({block: 'center', behavior: 'instant'});});
+  await pauseSettingsClock(page);
+  await revoke.press('Enter');
+  return async () => {
+    await expect(row.getByText('Revoking…', {exact: true})).toBeInViewport();
+    await expect(row.getByRole('button', {name: undo, exact: true})).toBeInViewport();
+    await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeInViewport();
   };
 }
 
@@ -110,9 +118,17 @@ const screens: Screen[] = [
   {name: 'scoped-tutor-grant', reference: 'oauth-consent-study', route: '/settings?section=security&view=connections&setting=tutor-grants', live: true, tutor: true,
     prepare: async page => {await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();}},
   {name: 'scoped-tutor-revoke', reference: 'oauth-consent-study', route: '/settings?section=security&view=connections&setting=tutor-grants', live: true, tutor: true,
-    controlledClock: true, prepare: showPendingRevoke('Implications', 'Revoke tutor grant for Implications')},
+    pendingRevoke: {title: 'Implications', action: 'Revoke tutor grant for Implications', undo: 'Undo revoke tutor grant for Implications'}},
   {name: 'connection-revoke', reference: 'connections', route: '/settings?section=security&view=connections', live: true,
-    controlledClock: true, prepare: showPendingRevoke('Claude', 'Revoke Claude')},
+    pendingRevoke: {title: 'Claude', action: 'Revoke Claude', undo: 'Undo revoke Claude'}},
+  {name: 'money-chat-grant', reference: 'settings-security-granted', route: '/settings?section=security&view=connections&setting=money-chat-grants',
+    live: true, money: true, prepare: async page => {
+      const row = grantRow(page, 'Money chat');
+      await expect(row.getByRole('button', {name: 'Revoke Money grant for Money chat', exact: true})).toBeEnabled();
+      await expect(row.locator('time')).toHaveAttribute('datetime', '2026-12-09T08:00:00Z');
+    }},
+  {name: 'money-chat-revoke', reference: 'settings-security-granted', route: '/settings?section=security&view=connections&setting=money-chat-grants',
+    live: true, money: true, pendingRevoke: {title: 'Money chat', action: 'Revoke Money grant for Money chat', undo: 'Undo revoke Money grant for Money chat'}},
   {name: 'revoke-all', reference: 'settings-security-granted', route: '/settings?section=security&view=connections', live: true, tutor: true,
     prepare: async page => {await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();
       await page.getByRole('button', {name: 'Revoke all Life, Tutor and Money grants', exact: true}).click();
@@ -130,7 +146,7 @@ const screens: Screen[] = [
       await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeVisible();}},
   {name: 'site-access', reference: 'settings-security-granted', route: '/settings?section=security&view=sites', live: true},
   {name: 'site-revoke', reference: 'settings-security-granted', route: '/settings?section=security&view=sites', live: true,
-    controlledClock: true, prepare: showPendingRevoke('https://catalogue.example.invalid', 'Revoke https://catalogue.example.invalid')},
+    pendingRevoke: {title: 'https://catalogue.example.invalid', action: 'Revoke https://catalogue.example.invalid', undo: 'Undo revoke https://catalogue.example.invalid'}},
   {name: 'devices', reference: 'settings-security', route: '/settings?section=security&view=devices', live: true},
   {name: 'passkeys', reference: 'settings-security', route: '/settings?section=security&view=passkeys', live: true},
   {name: 'audit', reference: 'settings-security-granted', route: '/settings?section=security&view=audit', live: true},
@@ -146,13 +162,23 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
       for (const screen of screens) {
         test(screen.name, async ({page}, testInfo) => {
           testInfo.annotations.push({type: 'v8-reference', description: `assets-v9/plan/v9/v8-reference/screens/${screen.reference}-phone-${mode}.png`});
-          if (screen.live) await settingsOwnerFixture(page, {tutor: screen.tutor, captureDevice: screen.captureDevice, connectionState: screen.connectionState});
-          await openSettingsV8(page, screen.route, mode, screen.live, {controlledClock: screen.controlledClock});
+          const owner = screen.live ? await settingsOwnerFixture(page, {
+            tutor: screen.tutor, money: screen.money, captureDevice: screen.captureDevice, connectionState: screen.connectionState,
+          }) : undefined;
+          await openSettingsV8(page, screen.route, mode, screen.live, {controlledClock: !!screen.pendingRevoke});
           await screen.prepare?.(page);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
           await expect(page.getByText('Offline app setup failed.', {exact: false})).toHaveCount(0);
           const path = testInfo.outputPath(`${screen.name}-${viewport.width}-${mode}.png`);
-          await page.screenshot({path, fullPage: true, animations: 'disabled'});
+          const assertPending = screen.pendingRevoke && await showPendingRevoke(page, screen.pendingRevoke);
+          await assertPending?.();
+          // Capture the visible Undo and its row at the original viewport. A Chromium
+          // capture beyond that viewport can disturb the transient UI being reviewed.
+          await page.screenshot({path, fullPage: !assertPending, animations: 'disabled'});
+          if (assertPending) {
+            await assertPending();
+            expect(owner?.actions).toEqual([]);
+          }
           await testInfo.attach('screen', {path, contentType: 'image/png'});
         });
       }

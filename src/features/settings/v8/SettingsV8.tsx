@@ -211,12 +211,13 @@ export default function SettingsV8({beta}: {beta: boolean}) {
     <AppBar title={selectedTitle} eyebrow={eyebrow} onBack={back} headingRef={setHeading}
       actions={[section ? {label: 'Search settings', icon: <Search />, onClick: openSettingsSearch} :
         {label: 'Search workspace', icon: <Search />, onClick: openSearch}]} />
-    {split ? <div className="settings-layout">
-      {navigationIndex()}
-      <section className="settings-detail-pane" aria-label={shown ? settingSections[shown] : undefined}>
-        {!section && shown && <h2 className="settings-title">{settingSections[shown]}</h2>}
-        {shown && contents(shown)}
-      </section>
-    </div> : shown ? contents(shown) : navigationIndex()}
+    <div className={split ? 'settings-layout' : 'settings-layout-single'}>
+      {(split || !shown) && navigationIndex()}
+      {shown && <section className={split ? 'settings-detail-pane' : 'settings-layout-single'}
+        aria-label={split ? settingSections[shown] : undefined}>
+        {!section && <h2 className="settings-title">{settingSections[shown]}</h2>}
+        {contents(shown)}
+      </section>}
+    </div>
   </main>;
 }

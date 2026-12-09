@@ -38,6 +38,7 @@ export async function waitForSettingsV8(page: Page) {
 /** Network fixture for rendering real owner screens; it never sends a credential or write to a service. */
 export async function settingsOwnerFixture(page: Page, options: {
   tutor?: boolean; archivedExamTutor?: boolean; money?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
+  beforeWorkerLifeGrantRead?: () => Promise<void>;
 } = {}) {
   const {owner, payload, projectId, cpId, threadId} = await prepareLiveTutor(page, true,
     {id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', setupZone: 'UTC'});
@@ -74,7 +75,16 @@ export async function settingsOwnerFixture(page: Page, options: {
   ];
   const countByTable: Record<string, number> = {cards: 12, notes: 8, projects: 1, sources: 2, sessions: 3,
     money_transactions: 4, money_entries: 4, life_items: 5, life_clients: 1, life_capture_tokens: options.captureDevice ? 1 : 0};
-  await page.route('**/rest/v1/**', async route => {
+  const routes = options.beforeWorkerLifeGrantRead ? page.context() : page;
+  if (options.beforeWorkerLifeGrantRead) {
+    await page.context().route('**/auth/v1/user', route => {
+      const token = route.request().headers().authorization?.split('.')[1] ?? '';
+      expect(JSON.parse(Buffer.from(token, 'base64url').toString())).toMatchObject({sub: owner,
+        session_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'});
+      return route.fulfill({json: {id: owner}});
+    });
+  }
+  await routes.route('**/rest/v1/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.split('/rest/v1/')[1];
     if (['tutor_grants', 'exam_tutor_grants', 'money_grants'].includes(path)) {
       return route.fulfill({status: 403, json: {message: 'permission denied for table'}});
@@ -126,10 +136,15 @@ export async function settingsOwnerFixture(page: Page, options: {
     if (path === 'rpc/money_command') {
       const {p} = request.postDataJSON();
       expect(options.money).toBe(true);
-      expect(p).toMatchObject({resource: 'money_grants', operation: 'revoke_all', patch: {}});
+      expect(p).toMatchObject({resource: 'money_grants', patch: {}});
+      if (p.operation === 'revoke') {
+        expect(p).toMatchObject({target: {id: moneyGrant.id}, expectedVersion: moneyGrant.version});
+      } else {
+        expect(p.operation).toBe('revoke_all');
+      }
       const payload = request.headers().authorization?.split('.')[1] ?? '';
       expect(JSON.parse(Buffer.from(payload, 'base64url').toString()).sub).toBe(owner);
-      actions.push('money-revoke-all');
+      actions.push(p.operation === 'revoke' ? 'money-revoke' : 'money-revoke-all');
       moneyGrant.revokedAt = OS_L56_NOW.toISOString();
       moneyGrant.version++;
       return route.fulfill({json: {status: 'applied', operationId: p.operationId, actionNo: 1, conflict: null,
@@ -140,7 +155,10 @@ export async function settingsOwnerFixture(page: Page, options: {
     }
     if (path === 'rpc/life_security_overview') return route.fulfill({json: snapshot()});
     if (path === 'life_policy') return route.fulfill({json: {enabled: !lifeStopped, generation: lifeStopped ? 2 : 1}});
-    if (path === 'life_grants') return route.fulfill({json: grants()});
+    if (path === 'life_grants') {
+      if (request.serviceWorker()) await options.beforeWorkerLifeGrantRead?.();
+      return route.fulfill({json: grants()});
+    }
     if (path === 'rpc/life_security_stop') {
       expect(request.postDataJSON().p_expected_owner).toBe(owner);
       actions.push('life-stop'); lifeStopped = true;
@@ -149,6 +167,12 @@ export async function settingsOwnerFixture(page: Page, options: {
     if (path === 'rpc/life_security_connection') {
       const body = request.postDataJSON();
       expect(body.p_expected_owner).toBe(owner); expect(body.p_client).toBe(client);
+      if (options.beforeWorkerLifeGrantRead) {
+        expect(request.serviceWorker()).toBeTruthy();
+        const token = request.headers().authorization?.split('.')[1] ?? '';
+        expect(JSON.parse(Buffer.from(token, 'base64url').toString())).toMatchObject({sub: owner,
+          session_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'});
+      }
       actions.push(body.p_action);
       state = body.p_action === 'suspend' ? 'suspended' : body.p_action === 'resume' ? 'active' : 'revoked';
       return route.fulfill({json: true});
