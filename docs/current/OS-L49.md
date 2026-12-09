@@ -34,6 +34,15 @@ The note entry uses Reader's passage-note editor. The OS-L51 Browser destination
 
 Reader sets its palette on its own frame. The floating Note and Reader Ask mirror that frame's theme and contrast, including palette changes while the window is open. The Chromium popup tests check the matching theme attributes and change the palette and contrast while the note is floating. A Chromium smoke check verified the computed surface colors and return on close in both the ordinary popup and native Document Picture-in-Picture.
 
+### Merge with main
+
+Merged `850ffcc0` into reviewed head `aaed9e8d`. The shell keeps Money search in the capture handler and passes the Open beside flag to both workspace link handlers. The flag fixture verifies that Beta enables both `universalSearch` and `popOut` and that the explicit overrides still work.
+
+The floating Reader Ask test holds the start RPC until the blank window opens, then waits for the Claude page to load before closing it and attaching the test connector. Under the same delayed start, the old ordering left the Reader waiting for Claude. The repaired test passed. The merge also includes the shared Reader fixture and Reading formats fixes. [Incident PR #2070](https://github.com/Mymayankyadav/lemma/pull/2070)
+
+- All 2,180 selected unit tests passed across 210 files. Chromium passed 92 checks, including all nine popup cases, Focus and navigation motion, both Money search paths, the Reader captures, all four Reading formats cases, and both design checks.
+- Native Document Picture-in-Picture preserved the Tutor draft, theme, and reduced motion and restored focus on close. Typecheck, build, PWA and asset checks, repository lint, and the scope and diff checks passed. The second independent self-review reported no blocking finding.
+
 ### Remaining
 
 Nothing left.
