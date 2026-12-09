@@ -46,6 +46,11 @@ jobs:
       e2e: ${{ steps.aff.outputs.e2e }}
       unit_count: ${{ steps.aff.outputs.unit_count || '0' }}
       e2e_selected: ${{ steps.reuse.outputs.reuse != 'true' && (steps.aff.outputs.all == 'true' || (steps.aff.outputs.e2e_count || '0') != '0') }}
+      # Owner, 9 Dec 2026 (docs/current/ci-e2e-claims.md): one audit shard unless the PR has `full-e2e` or is CI's or a
+      # rules: PR; the approvals carry the reviewers' `E2E: <passed>/<total> passed` claim (scripts/ci/e2e-plan.mjs).
+      e2e_mode: ${{ steps.plan.outputs.mode || 'full' }}
+      e2e_shards: ${{ steps.plan.outputs.shards || '[1,2,3,4]' }}
+      e2e_total: ${{ steps.plan.outputs.total || '4' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,6 +72,14 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.ref || inputs.base || 'main' }}
         run: node scripts/ci/affected.mjs --base "origin/$BASE" --head HEAD
+      - id: plan
+        if: steps.reuse.outputs.reuse != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          ALL: ${{ steps.aff.outputs.all || 'false' }}
+        run: node scripts/ci/e2e-plan.mjs
 
   typecheck-lint:
     needs: changes
@@ -148,13 +161,14 @@ jobs:
   e2e-affected:
     needs: changes
     if: needs.changes.outputs.e2e_selected == 'true'
-    name: e2e-affected-${{ matrix.shard }}-of-${{ strategy.job-total }}
+    name: e2e-affected-${{ matrix.shard }}-of-${{ needs.changes.outputs.e2e_total }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.all == 'true' && '[1,2,3,4,5,6,7,8]' || '[1,2,3,4]') }}
+        # every shard of 8 (shared code changed) or 4, or one audit shard of them (e2e_mode audit)
+        shard: ${{ fromJSON(needs.changes.outputs.e2e_shards) }}
     env:
       CI_JUNIT_NAME: affected-${{ matrix.shard }}
     steps:
@@ -168,7 +182,7 @@ jobs:
       - name: Affected e2e specs (shard)
         env:
           FILES: ${{ needs.changes.outputs.e2e }}
-        run: npm run e2e -- $FILES --shard=${{ matrix.shard }}/${{ strategy.job-total }} --pass-with-no-tests
+        run: npm run e2e -- $FILES --shard=${{ matrix.shard }}/${{ needs.changes.outputs.e2e_total }} --pass-with-no-tests
       - name: Require this shard's JUnit report
         run: |
           report="$CI_JUNIT_DIR/e2e-$CI_JUNIT_NAME.xml"
