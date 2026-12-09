@@ -35,6 +35,7 @@ await runLifeSql('postgres:17', [
   'supabase/migrations/20261218033803_os_l38_site_access_relay.sql',
   'supabase/migrations/20261218033804_os_l38_site_access_results.sql',
   'supabase/migrations/20261218033805_os_l38_site_access_audit.sql',
+  'supabase/migrations/20261222062089_life_revoke_reviewed.sql',
   'tests/mcp/life/profile.sql',
   'tests/fixtures/security/settings.sql',
   'tests/mcp/life/security.sql',

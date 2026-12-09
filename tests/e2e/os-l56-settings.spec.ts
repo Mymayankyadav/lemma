@@ -232,6 +232,67 @@ test('OS-L56 resizing Connections keeps the original Revoke and Undo window', as
   expect(fixture.actions).toEqual([]);
 });
 
+for (const when of ['during the fresh check', 'inside the Undo window']) {
+  test(`blocked-worker Life revoke finishes after navigation ${when}`, async ({page, context}) => {
+    const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let hold = false;
+    const fixture = await settingsOwnerFixture(page, {beforeLifeCheck() {
+      if (hold) {started.resolve(); return release.promise;}
+    }});
+    await context.route('**/left-settings.html', route => route.fulfill({contentType: 'text/html', body: '<h1>Left Settings</h1>'}));
+    await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
+    const revoke = page.getByRole('button', {name: 'Revoke Claude', exact: true});
+    await expect(revoke).toBeEnabled();
+    await pauseSettingsClock(page);
+    await revoke.press('Enter');
+    await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeVisible();
+    hold = true;
+    try {
+      if (when === 'during the fresh check') {
+        await page.clock.runFor(5_000);
+        await started.promise;
+      }
+      await page.goto('/left-settings.html');
+      await expect(page.getByRole('heading', {name: 'Left Settings'})).toBeVisible();
+      await started.promise;
+      expect(fixture.actions).toEqual([]);
+    } finally {
+      release.resolve();
+    }
+    await expect.poll(() => fixture.actions).toEqual(['revoke']);
+    expect(fixture.state()).toBe('revoked');
+  });
+}
+
+for (const label of ['Money chat', 'Household reconciliation']) {
+  test(`Settings search highlights the individual Money grant named ${label}`, async ({page}) => {
+    await settingsOwnerFixture(page, {money: true, moneyLabel: label});
+    await openSettingsV8(page, '/settings', 'day', true);
+    await page.getByRole('searchbox', {name: 'Search settings'}).fill(label);
+    const results = page.getByRole('list', {name: 'Settings search results'});
+    await results.getByText(label, {exact: true}).click();
+    const grant = page.getByRole('article').filter({has: page.getByRole('heading', {name: label, exact: true})});
+    await expect(grant).toHaveAttribute('data-setting-highlighted', '');
+    await expect(grant.getByRole('button', {name: `Revoke Money grant for ${label}`})).toBeVisible();
+  });
+}
+
+test('locking Money removes its named search results from Settings', async ({page}) => {
+  const {owner} = await settingsOwnerFixture(page, {money: true, moneyLabel: 'Household reconciliation'});
+  await openSettingsV8(page, '/settings', 'day', true);
+  await page.getByRole('searchbox', {name: 'Search settings'}).fill('Household');
+  const result = page.getByRole('link', {name: /Household reconciliation/});
+  await expect(result).toBeVisible();
+  await page.evaluate(owner => {
+    const key = `lemma.money.web-lock.v1.${owner}`;
+    const value = JSON.stringify({salt: btoa('a'.repeat(16)), check: btoa('b'.repeat(32)), failures: 0, retryAt: 0});
+    localStorage.setItem(key, value);
+    window.dispatchEvent(new StorageEvent('storage', {key, newValue: value, storageArea: localStorage}));
+  }, owner);
+  await expect(result).toHaveCount(0);
+  await expect(page.getByText('No settings found.', {exact: true})).toBeVisible();
+});
+
 test.describe('OS-L56 background revocation', () => {
   test.use({serviceWorkers: 'allow'});
 

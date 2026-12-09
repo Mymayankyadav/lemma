@@ -1057,6 +1057,18 @@ try {
   for (const id of originalGrantIds) {
     tokens.push((await applied(command('money_grants', 'create', id, 0, bulkGrant))).result.token);
   }
+  const newerRevoked = [];
+  for (let i = 0; i < 50; i++) {
+    const id = randomUUID();
+    await applied(command('money_grants', 'create', id, 0, bulkGrant));
+    await applied(command('money_grants', 'revoke', id, 1));
+    newerRevoked.push(id);
+  }
+  const listed = (await single('select money_snapshot() value')).connections;
+  assert.deepEqual(listed.filter(row => !row.revokedAt).map(row => row.id).sort(), [...originalGrantIds].sort(),
+    'Security lists older active Money grants even after 50 newer revocations');
+  assert.deepEqual(listed.filter(row => row.revokedAt).map(row => row.id).sort(), newerRevoked.sort(),
+    'the snapshot retains recent grant history');
   const otherGrantId = randomUUID();
   await setRole('authenticated', other);
   await applied(command('money_grants', 'create', otherGrantId, 0, bulkGrant));

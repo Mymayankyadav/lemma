@@ -187,6 +187,21 @@ select life_test.ok(public.life_lookup_release(owner,oauth_id,oauth_session,oaut
   #>>'{value,wire,summary}' = 'Overview fixture result','the authorized client can still poll its completed result') from overview_work;
 set local role authenticated;
 select life_test.claim('security-fixture');
+savepoint reviewed_revoke;
+-- Build the visible review from the same public interfaces used by Settings.
+create temporary table reviewed_connection as
+  select w.owner,w.client,jsonb_build_array(w.client,c->'state',c->'scopes',p.generation,
+    (select jsonb_agg(jsonb_build_array(g.id,g.scope,g.expires_at) order by g.id) from public.life_grants g
+     where (g.user_id,g.client_id,g.generation) = (w.owner,w.client,p.generation) and g.revoked_at is null
+       and g.issued_at <= statement_timestamp() and g.expires_at > statement_timestamp())) as review
+  from overview_work w join public.life_policy p on p.user_id = w.owner
+    cross join lateral jsonb_array_elements(public.life_security_overview(w.owner)->'connections') c
+  where c->>'id' = w.client::text;
+select life_test.ok(jsonb_array_length(review->4) > 0 and not public.life_security_revoke_reviewed(owner,client,
+  jsonb_set(review,'{4,0,1}','"changed-scope"')), 'a changed grant drops the reviewed revoke') from reviewed_connection;
+select life_test.ok(public.life_security_revoke_reviewed(owner,client,review),
+  'the current first-party owner can revoke the exact reviewed grants') from reviewed_connection;
+rollback to savepoint reviewed_revoke;
 select life_test.ok(public.life_security_connection(owner,client,'revoke'),'the owner revokes the attached connection') from overview_work;
 select life_test.ok(exists (select 1 from public.life_browser_sessions s where (s.user_id,s.id) = (f.owner,f.attached)
   and s.ended_at is null and s.expires_at > clock_timestamp()),'the revoked attachment has not reached natural expiry') from overview_work f;

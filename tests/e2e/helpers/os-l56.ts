@@ -37,7 +37,8 @@ export async function waitForSettingsV8(page: Page) {
 
 /** Network fixture for rendering real owner screens; it never sends a credential or write to a service. */
 export async function settingsOwnerFixture(page: Page, options: {
-  tutor?: boolean; archivedExamTutor?: boolean; money?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
+  tutor?: boolean; archivedExamTutor?: boolean; money?: boolean; moneyLabel?: string; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
+  beforeLifeCheck?: () => Promise<void> | undefined;
   backgroundRevocation?: {beforeRead: (path: string) => Promise<void> | void; sessionIsActive?: () => boolean};
 } = {}) {
   const {owner, payload, projectId, cpId, threadId} = await prepareLiveTutor(page, true,
@@ -56,7 +57,7 @@ export async function settingsOwnerFixture(page: Page, options: {
   let lifeStopped = false, tutorRevoked = false;
   let proposalGrantId = 'proposal-fixture';
   const workerExpiry = options.backgroundRevocation ? '2099-12-31T00:00:00Z' : undefined;
-  const moneyGrant = {id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', label: 'Money chat', version: 1,
+  const moneyGrant = {id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', label: options.moneyLabel ?? 'Money chat', version: 1,
     scopes: ['money.context.basic'], purposes: ['general'], expiresAt: workerExpiry ?? '2026-12-09T08:00:00Z', lastUsedAt: null, revokedAt: null as string | null};
   let integrationRows: IntegrationState[] = [
     {provider: 'gmail', status: 'ready', config: {}, syncedAt: '2026-12-08T07:30:00Z'},
@@ -77,7 +78,7 @@ export async function settingsOwnerFixture(page: Page, options: {
   const countByTable: Record<string, number> = {cards: 12, notes: 8, projects: 1, sources: 2, sessions: 3,
     money_transactions: 4, money_entries: 4, life_items: 5, life_clients: 1, life_capture_tokens: options.captureDevice ? 1 : 0};
   const background = options.backgroundRevocation;
-  const routes = background ? page.context() : page;
+  const routes = background || options.beforeLifeCheck ? page.context() : page;
   function expectWorkerOwner(authorization: string | undefined) {
     const payload = authorization?.split('.')[1] ?? '';
     expect(JSON.parse(Buffer.from(payload, 'base64url').toString())).toMatchObject({sub: owner,
@@ -166,7 +167,23 @@ export async function settingsOwnerFixture(page: Page, options: {
     }
     if (path === 'rpc/life_security_overview') return route.fulfill({json: snapshot()});
     if (path === 'life_policy') return route.fulfill({json: {enabled: !lifeStopped, generation: lifeStopped ? 2 : 1}});
-    if (path === 'life_grants') return route.fulfill({json: grants()});
+    if (path === 'life_grants') {
+      await options.beforeLifeCheck?.();
+      return route.fulfill({json: grants()});
+    }
+    if (path === 'rpc/life_security_revoke_reviewed') {
+      expectWorkerOwner(request.headers().authorization);
+      const {p_expected_owner, p_client, p_review} = request.postDataJSON();
+      expect([p_expected_owner, p_client]).toEqual([owner, client]);
+      await options.beforeLifeCheck?.();
+      const current = snapshot().connections[0];
+      const signature = [client, current.state, [...current.scopes].sort(), lifeStopped ? null : 1,
+        grants().sort((a, b) => a.id.localeCompare(b.id)).map(g => [g.id, g.scope, g.expires_at])];
+      if (JSON.stringify(p_review) !== JSON.stringify(signature)) return route.fulfill({json: false});
+      actions.push('revoke');
+      state = 'revoked';
+      return route.fulfill({json: true});
+    }
     if (path === 'rpc/life_security_stop') {
       expect(request.postDataJSON().p_expected_owner).toBe(owner);
       actions.push('life-stop'); lifeStopped = true;

@@ -14,6 +14,7 @@ import type {useTutorInputPreferences} from '../../tutor/input/inputPreferences'
 import type {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
 import {browserLinkLabels} from '../../mini/browserPreferences';
 import {browserLinksTitle, nativeBrowserSettingsTitle, type BrowserSettingsState} from '../browserSettings';
+import {moneyGrantSettingId} from '../../security/activeMoneyGrants';
 import {phoneStatus, type SecuritySnapshot} from '../../security/data';
 import {browserFillSettings, passwordFillSitePrefix, passwordFillSites} from '../../security/BrowserSafety';
 import type {RuleSnapshot} from '../../security/rules/model';
@@ -115,6 +116,7 @@ export type SettingsIndexContext = {
   writingPersonalization: boolean;
   style?: string;
   security?: {connections?: string; sites?: string; devices?: string; passkeys?: string; snapshot?: SecuritySnapshot;
+    moneyGrants?: readonly {id: string; label: string}[];
     siteRows?: readonly SiteAccessEntry[]; browserRules?: RuleSnapshot; tutorGrants?: readonly ScopedTutorGrant[]};
 };
 
@@ -426,6 +428,10 @@ function securityRows({settings, life, native, allowSecurityRecordNames, moneyCh
     row('passkeys', 'Passkeys', `set up ${deviceProtection} remove ${deviceProtection} PIN screen lock fingerprint biometric authentication`, 'passkeys', security?.passkeys),
     row('blocked-for-ai', 'Blocked for AI', 'password codes PIN cards sensitive payments excluded', 'blocked'),
     ...(moneyChat ? [row('money-chat-grants', 'Money chat grants', 'money AI chat permissions scopes expiry disconnect', 'connections')] : []),
+    ...(moneyChat && mayReadRecords ? (security?.moneyGrants ?? []).map(grant =>
+      setting('security', moneyGrantSettingId(grant.id), grant.label, 'money chat grant permissions revoke', {
+        params: {view: 'connections'}, group: 'Money chat grants',
+      })) : []),
     ...(life ? [
       row('audit', 'Audit log', 'history access activity tools actions what Claude did', 'audit'),
       row('what-claude-saw', 'What Claude saw', 'audit AI history activity evidence', 'audit'),
