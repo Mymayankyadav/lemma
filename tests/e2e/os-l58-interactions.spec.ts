@@ -190,7 +190,11 @@ test('the source manager searches long lists, opens rows by swipe and offers pen
   await expect(menu.getByRole('menuitem', {name: 'Transcribe with Claude'})).toBeVisible();
   await menu.getByRole('menuitem', {name: 'Open source'}).click();
   const reader = page.getByRole('dialog', {name: 'Source reader', exact: true});
+  await expect(reader.getByRole('heading', {name: 'Lecture notes', exact: true})).toBeVisible();
   await expect(reader.getByRole('link', {name: 'Transcribe with Claude'})).toHaveAttribute('href', /^https:\/\/claude\.ai\/new\?q=.*week-7.*real-analysis/);
+  const bar = reader.getByRole('navigation', {name: 'Source pages'});
+  await expect(bar.getByRole('button', {name: 'Page 1', exact: true})).toBeDisabled();
+  await expect(reader.getByRole('region', {name: 'Page record'}).getByText('1 page', {exact: true})).toBeVisible();
   await reader.getByRole('button', {name: 'Close', exact: true}).click();
   await expect(search).toHaveValue('lecture');
   await search.clear();

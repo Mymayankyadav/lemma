@@ -6,10 +6,11 @@ import {Skeleton} from '../../ui/v8';
 
 const PdfOriginal = lazy(() => import('../reader/read/PdfOriginal'));
 
-export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled, onPage, onScanPageCount, onManage, record, children}: {
+export function V8SourceReader({source, page, count, total, pdfUrl, navigatingDisabled, onPage, onScanPageCount, onManage, record, children}: {
   source: Source;
   page: number;
-  count: number | null;
+  count: number;
+  total: number | null;
   pdfUrl?: string | null;
   navigatingDisabled: boolean;
   onPage: (page: number) => void;
@@ -23,6 +24,8 @@ export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled,
   const scroll = useRef<HTMLDivElement>(null);
   const jumpTrigger = useRef<HTMLButtonElement>(null);
   const loadPdf = useCallback(async () => pdfUrl ?? null, [pdfUrl]);
+  const canJump = total !== null || count > 1;
+  const pageLabel = total ? `Page ${page} of ${total}` : `Page ${page}`;
 
   function move(next: number) {
     onPage(next);
@@ -37,7 +40,7 @@ export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled,
   function jumpTo(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const next = Number(new FormData(event.currentTarget).get('page'));
-    if (!count || !Number.isSafeInteger(next) || next < 1 || next > count || navigatingDisabled) return;
+    if (!Number.isSafeInteger(next) || next < 1 || next > count || navigatingDisabled) return;
     move(next);
     closeJump();
   }
@@ -67,7 +70,7 @@ export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled,
       </button>}
     </div>
     <nav aria-label="Source pages" className="v8-source-page-bar">
-      {jump && !!count && <form onSubmit={jumpTo} aria-label="Jump to a source page">
+      {jump && <form onSubmit={jumpTo} aria-label="Jump to a source page">
         <label>Page <input type="number" className="v7-field" name="page" min={1} max={count} defaultValue={page} required autoFocus/></label>
         <button type="submit" className="v8-control v8-action-button v8-primary">Go</button>
         <button type="button" className="v8-control v8-action-button" onClick={closeJump}>Cancel</button>
@@ -76,10 +79,10 @@ export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled,
         <button type="button" className="v8-control v8-action-button" aria-label="Previous PDF page" disabled={page <= 1 || navigatingDisabled}
           onClick={() => {setJump(false); move(page - 1);}}><ChevronLeft size={20} aria-hidden="true"/></button>
         <button type="button" ref={jumpTrigger} className="v8-control v8-action-button"
-          aria-label={count ? `Page ${page} of ${count}, jump to page` : `Page ${page}`}
-          aria-expanded={jump} disabled={!count || navigatingDisabled}
-          onClick={() => jump ? closeJump() : setJump(true)}>{count ? `${page} / ${count}` : `Page ${page}`}</button>
-        <button type="button" className="v8-control v8-action-button" aria-label="Next PDF page" disabled={!count || page >= count || navigatingDisabled}
+          aria-label={canJump ? `${pageLabel}, jump to page` : pageLabel}
+          aria-expanded={jump} disabled={!canJump || navigatingDisabled}
+          onClick={() => jump ? closeJump() : setJump(true)}>{total ? `${page} / ${total}` : pageLabel}</button>
+        <button type="button" className="v8-control v8-action-button" aria-label="Next PDF page" disabled={page >= count || navigatingDisabled}
           onClick={() => {setJump(false); move(page + 1);}}><ChevronRight size={20} aria-hidden="true"/></button>
       </div>
     </nav>

@@ -16,7 +16,7 @@ export async function preparePathSources(page: Page, longList = false) {
   payload['rpc/money_home_summary'] = payload['rpc/home_summary'];
   const rows = [
     {title: bookTitle, short: 'analysis', kind: 'book', page_count: 342, has_text: true},
-    {title: pendingTitle, short: 'week-7', kind: 'notes', page_count: 13, has_text: true},
+    {title: pendingTitle, short: 'week-7', kind: 'notes', page_count: 1, has_text: true},
     {title: scanTitle, short: 'continuity', kind: 'slides', page_count: 0, has_text: false},
     {title: 'Compactness problem sheet', short: 'compactness', kind: 'problems', page_count: 6, has_text: true},
     ...(longList ? ['Metric spaces', 'Uniform convergence', 'Series of functions'].map((title, index) =>
@@ -43,7 +43,7 @@ export async function preparePathSources(page: Page, longList = false) {
     const file = new URL(route.request().url()).pathname.split('/').at(-1);
     return route.request().method() === 'POST'
       ? route.fulfill({json: {signedURL: `/object/sign/sources/${owner}/${file}?token=local-test`}})
-      : route.fulfill({path: file === 'continuity.pdf' ? multipagePdf : pdf,
+      : route.fulfill({path: file === 'continuity.pdf' || file === 'week-7.pdf' ? multipagePdf : pdf,
         contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
   });
   await page.route('**/rest/v1/**', route => {
@@ -56,10 +56,14 @@ export async function preparePathSources(page: Page, longList = false) {
     }
     if (table === 'source_pages') {
       const index = Number(url.searchParams.get('page')?.slice(3) ?? 1);
-      const primary = url.searchParams.get('source_id') === `eq.${rows[0].id}`;
+      const requested = url.searchParams.get('source_id');
+      const primary = requested === `eq.${rows[0].id}`;
       const pages = primary && (index === 1 || index === 12) ? [{source_id: rows[0].id, page: index, label: String(index),
         body: index === 1 ? body : '## Uniform continuity\n\nDistances are controlled independently of the choice of point.',
-        transcribed_by: 'claude', confidence: index === 1 ? 'check' : 'high'}] : [];
+        transcribed_by: 'claude', confidence: index === 1 ? 'check' : 'high'}] : requested === `eq.${rows[1].id}` && index === 1 ? [
+          {source_id: rows[1].id, page: index, label: '1', body: '## Lecture notes\n\nStart with open covers.',
+            transcribed_by: 'claude', confidence: 'high'},
+        ] : [];
       return route.fulfill({json: liveTutorFixtureResponse({source_pages: pages}, table, accept)});
     }
     return route.fulfill({json: liveTutorFixtureResponse(payload, table, accept)});

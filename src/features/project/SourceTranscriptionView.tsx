@@ -11,7 +11,7 @@ import {Button} from '../../ui/v7/components';
 import {useOnline} from '../../ui/v7/savedCopy';
 import {Banner,Skeleton} from '../../ui/v8';
 import {V8SourceReader} from './V8SourceReader';
-import {demoStudyRecordId,isDemoTranscriptionPlaceholder,sourceNeedsTranscription,sourceTranscriptionHref,withoutDemoTranscription} from './sourcePreparation';
+import {demoStudyRecordId,hasPendingSourcePdf,isDemoTranscriptionPlaceholder,sourceNeedsTranscription,sourceTranscriptionHref,withoutDemoTranscription} from './sourcePreparation';
 import './sources-surfaces.css';
 import {sourceMarkdown,sourceTex} from './transcriptionExport';
 
@@ -28,8 +28,8 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const notify=useToast(),edit=useUpdateSourcePage();
  const demo=!!v8&&getMode()==='demo';
  const offline=!useOnline()&&!demo;
- const knownPageCount=Math.max(source.pageCount??0,scanPageCount);
- const count=Math.max(1,knownPageCount);
+ const availablePageCount=Math.max(source.pageCount??0,scanPageCount);
+ const count=Math.max(1,availablePageCount);
  const current=useSourcePage(open?source.id:'',page);
  const pdf=useSourcePdfUrl(open?source.id:'');
  const hasDemoStudyRecord=demo&&source.id===demoStudyRecordId;
@@ -103,9 +103,11 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
   const checked=!!(body&&transcribed&&current.data?.confidence==='high');
   const prepared=withoutDemoTranscription(stat,studyRecord.data)?.transcribed??0;
   const preparationPending=hasDemoStudyRecord&&studyRecord.isPending;
-  const pageLabel=knownPageCount?`Page ${page} of ${count}`:`Page ${page}`;
-  const preparedLabel=`${prepared}${knownPageCount?` of ${count}`:''} ${(knownPageCount||prepared)===1?'page':'pages'}`;
-  return <V8SourceReader source={source} page={page} count={knownPageCount||null} pdfUrl={pdf.data} navigatingDisabled={editing||edit.isPending}
+  const needsTranscription=sourceNeedsTranscription(source,stat);
+  const total=hasPendingSourcePdf(source)&&!scanPageCount?null:availablePageCount||null;
+  const pageLabel=total?`Page ${page} of ${total}`:`Page ${page}`;
+  const preparedLabel=`${prepared}${total?` of ${total}`:''} ${(total??prepared)===1?'page':'pages'}`;
+  return <V8SourceReader source={source} page={page} count={count} total={total} pdfUrl={pdf.data} navigatingDisabled={editing||edit.isPending}
    onPage={go} onScanPageCount={setScanPageCount} onManage={editing?undefined:v8.onManage} record={<>
     <div><dt>Prepared</dt><dd>{preparationPending?'Loading':preparedLabel}</dd></div>
     <div><dt>Page status</dt><dd>{current.isPending?'Loading':current.isError?'Unavailable':canCheck?'Needs checking':checked?'Checked':body?'Text available':'Awaiting transcription'}</dd></div>
@@ -114,7 +116,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
    <p className="v8-source-page-label">{pageLabel}{canCheck?' · Needs checking':checked?' · Checked':''}</p>
    {pageContent}
    {editActions}
-   {!demo&&!offline&&!body&&!current.isPending&&!current.isError&&(!!pdf.data||sourceNeedsTranscription(source,stat))&&<a className="v8-control v8-action-button v8-primary"
+   {!demo&&!offline&&!editing&&!current.isPending&&!current.isError&&(needsTranscription||!body&&!!pdf.data)&&<a className="v8-control v8-action-button v8-primary"
     href={sourceTranscriptionHref(source,v8.path)} target="_blank" rel="noopener noreferrer"><ScanText size={17} aria-hidden="true"/>Transcribe with Claude</a>}
    {!preparationPending&&prepared>0&&!editing&&<div className="v8-source-downloads">
     <Control type="button" disabled={exporting||offline} onClick={()=>void exportPages('md')}

@@ -11,7 +11,7 @@ import {Button,Sheet} from '../../../ui/v7/components';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {handoffLayer} from '../../../ui/v7/layers';
 import {SourceTranscriptionView} from '../SourceTranscriptionView';
-import {demoStudyRecordId,withoutDemoTranscription} from '../sourcePreparation';
+import {demoStudyRecordId,hasPendingSourcePdf,withoutDemoTranscription} from '../sourcePreparation';
 import {libraryBookHref,readerEnabled} from '../../reader/library/entry';
 
 const managerModule=createLazyModule(()=>import('../SourcesPanel'));
@@ -56,9 +56,10 @@ export default function SourcesV7({projectId,pathSlug,sources,focusSourceId}: {p
           const stored=stats.data?.find(row=>row.sourceId===item.id);
           const summary=hasDemoStudyRecord&&item.id===demoStudyRecordId
             ?studyRecord.isPending?undefined:withoutDemoTranscription(stored,studyRecord.data):stored;
-          const progress=summary&&item.pageCount!=null?`${summary.transcribed} of ${item.pageCount} pages transcribed`
+          const pageCount=v8&&hasPendingSourcePdf(item)?null:item.pageCount;
+          const progress=summary&&pageCount!=null?`${summary.transcribed} of ${pageCount} pages transcribed`
             :summary&&summary.transcribed>0?`${summary.transcribed} pages transcribed`
-            :item.pageCount!=null?`${item.pageCount} pages`:null;
+            :pageCount!=null?`${pageCount} pages`:null;
           const needsCheck=summary?.needsCheck??0;
           const status=needsCheck>0?<span className="v7-meta-chip">{needsCheck} to check</span>
             :item.planCheckedAt===null?<span className="v7-meta-chip">To check</span>:null;

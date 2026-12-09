@@ -4,7 +4,7 @@ import type {Source, SourceKind} from '../../data/types';
 import {useSourcePage, type useSourceTranscriptionStats} from '../../data/hooks';
 import {Tex} from '../../ui/Tex';
 import {Banner, ListRow, Skeleton} from '../../ui/v8';
-import {demoStudyRecordId, sourceNeedsTranscription, sourcePreparation, sourceTranscriptionHref, withoutDemoTranscription} from './sourcePreparation';
+import {demoStudyRecordId, hasPendingSourcePdf, sourceNeedsTranscription, sourcePreparation, sourceTranscriptionHref, withoutDemoTranscription} from './sourcePreparation';
 
 const types = {
   book: {label: 'Book', Icon: BookOpen},
@@ -51,7 +51,8 @@ export function V8SourceList({sources, path, stats, offline, live, storageLabel,
         const {label, Icon} = types[source.kind ?? 'other'];
         const open = () => onOpen(source);
         const canTranscribe = live && sourceNeedsTranscription(source, stat);
-        const meta = [label, source.pageCount ? `${source.pageCount} ${source.pageCount === 1 ? 'page' : 'pages'}` : null,
+        const pageCount = hasPendingSourcePdf(source) ? null : source.pageCount;
+        const meta = [label, pageCount ? `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}` : null,
           stat?.transcribed ? `${stat.transcribed} prepared` : null].filter(Boolean).join(' · ');
         return <li key={source.id} data-source-row data-source-id={source.id} tabIndex={-1} aria-label={source.title}>
           <ListRow title={<Tex source={source.title}/>} menuLabel={`Actions for ${source.title}`} leading={<Icon data-source-kind={source.kind ?? 'other'}/>}

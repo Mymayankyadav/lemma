@@ -14,12 +14,16 @@ export function withoutDemoTranscription(stat: SourceTranscriptionStat | undefin
     needsCheck: Math.max(0, stat.needsCheck - Number(page.confidence === 'check'))};
 }
 
-export function sourceNeedsTranscription(source: Source, stat?: SourceTranscriptionStat) {
-  // Connector attachments can have text from earlier batches while the original is still being transcribed.
-  const savedConnectorPdf = source.status === 'extracting' && source.sha256 == null &&
+export function hasPendingSourcePdf(source: Source) {
+  return source.status === 'extracting' && source.sha256 == null &&
     (source.bytes ?? 0) > 0 && /\.pdf$/i.test(source.filename);
+}
+
+export function sourceNeedsTranscription(source: Source, stat?: SourceTranscriptionStat) {
+  // Connector writes can set page_count to the highest page saved so far.
+  if (hasPendingSourcePdf(source)) return true;
   const remaining = (stat?.transcribed ?? 0) < Math.max(1, source.pageCount ?? 0);
-  return remaining && (savedConnectorPdf || (source.status === 'ready' && !source.hasText));
+  return remaining && source.status === 'ready' && !source.hasText;
 }
 
 export function sourcePreparation(source: Source, stat?: SourceTranscriptionStat) {
