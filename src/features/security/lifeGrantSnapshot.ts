@@ -16,10 +16,16 @@ export async function readLifeGrantSnapshot(client: Pick<SupabaseClient, 'from'>
     .eq('generation', data.generation).is('revoked_at', null).lte('issued_at', now).gt('expires_at', now)
     .order('expires_at').order('id');
   if (clientId) query = query.eq('client_id', clientId);
-  const result = await (signal ? query.abortSignal(signal) : query);
-  assertCurrent();
-  if (result.error) throw new Error('Could not load active grants.');
-  return {policyGeneration: data.generation, grants: result.data};
+  const grants: LifeGrant[] = [];
+  const pageSize = 1000;
+  for (let start = 0; ; start += pageSize) {
+    const page = query.range(start, start + pageSize - 1);
+    const result = await (signal ? page.abortSignal(signal) : page);
+    assertCurrent();
+    if (result.error) throw new Error('Could not load active grants.');
+    grants.push(...result.data);
+    if (result.data.length < pageSize) return {policyGeneration: data.generation, grants};
+  }
 }
 
 // Match PostgreSQL's UTC timestamp with six fractional digits. Date alone drops microseconds.

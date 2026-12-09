@@ -239,7 +239,7 @@ for (const when of ['during the fresh check', 'inside the Undo window']) {
   test(`blocked-worker Life revoke finishes after navigation ${when}`, async ({page, context}) => {
     const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let hold = false;
-    const fixture = await settingsOwnerFixture(page, {extraLifeGrants: 800, beforeLifeCheck() {
+    const fixture = await settingsOwnerFixture(page, {extraLifeGrants: 1000, beforeLifeCheck() {
       if (hold) {started.resolve(); return release.promise;}
     }});
     // Use a listening server: Playwright's document request interception ends on unload.

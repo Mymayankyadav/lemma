@@ -190,7 +190,9 @@ export async function settingsOwnerFixture(page: Page, options: {
     if (path === 'life_policy') return route.fulfill({json: {enabled: !lifeStopped, generation: lifeStopped ? 2 : 1}});
     if (path === 'life_grants') {
       if (url.searchParams.has('client_id')) await options.beforeLifeCheck?.();
-      return route.fulfill({json: grants()});
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const limit = Math.min(1000, Number(url.searchParams.get('limit') ?? 1000));
+      return route.fulfill({json: grants().slice(offset, offset + limit)});
     }
     if (path === 'rpc/life_security_revoke_reviewed') {
       return route.fulfill({json: await revokeReviewedLife(request.postDataJSON(), request.headers().authorization)});
