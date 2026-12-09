@@ -5,7 +5,9 @@ import {liveTutorFixtureResponse, prepareLiveTutor} from './live-tutor';
 export const sourcePath = '/p/real-analysis?tab=sources';
 export const bookTitle = 'Principles of Mathematical Analysis';
 export const pendingTitle = 'Weekly analysis lecture notes';
+export const scanTitle = 'Lecture 8: continuity';
 const pdf = fileURLToPath(new URL('../../fixtures/scanned-source.pdf', import.meta.url));
+const multipagePdf = fileURLToPath(new URL('../../fixtures/sample.pdf', import.meta.url));
 
 export async function preparePathSources(page: Page, longList = false) {
   const {owner, projectId, payload} = await prepareLiveTutor(page, true, {id: '77777777-7777-4777-8777-777777777777'});
@@ -15,13 +17,14 @@ export async function preparePathSources(page: Page, longList = false) {
   const rows = [
     {title: bookTitle, short: 'analysis', kind: 'book', page_count: 342, has_text: true},
     {title: pendingTitle, short: 'week-7', kind: 'notes', page_count: 13, has_text: true},
-    {title: 'Lecture 8: continuity', short: 'continuity', kind: 'slides', page_count: 21, has_text: false},
+    {title: scanTitle, short: 'continuity', kind: 'slides', page_count: 0, has_text: false},
     {title: 'Compactness problem sheet', short: 'compactness', kind: 'problems', page_count: 6, has_text: true},
     ...(longList ? ['Metric spaces', 'Uniform convergence', 'Series of functions'].map((title, index) =>
       ({title, short: `study-${index}`, kind: 'notes', page_count: 2, has_text: true})) : []),
   ].map((row, index) => ({...row, id: `88888888-8888-4888-8888-${String(index + 1).padStart(12, '0')}`,
-    user_id: owner, project_id: projectId, filename: `${row.short}.pdf`, status: row.title === pendingTitle ? 'extracting' : 'ready', outline: [],
-    storage_path: `${owner}/${row.short}.pdf`, bytes: row.title === pendingTitle ? 200_000 : null,
+    user_id: owner, project_id: projectId, filename: `${row.short}.pdf`,
+    status: row.title === pendingTitle || row.title === scanTitle ? 'extracting' : 'ready', outline: [],
+    storage_path: `${owner}/${row.short}.pdf`, bytes: row.title === pendingTitle ? 200_000 : row.title === scanTitle ? 128_000 : null,
     created_at: '2026-11-30T12:00:00Z', position: index}));
   payload.sources = rows;
   payload['rpc/source_transcription_stats'] = [{source_id: rows[0].id, transcribed: 1, needs_check: 1},
@@ -36,9 +39,13 @@ export async function preparePathSources(page: Page, longList = false) {
     'Notice that only the passage to a finite subcover uses compactness. An arbitrary intersection of open neighbourhoods need not itself be open.',
     'It follows that the complement of $K$ is open and $K$ is closed.',
   ].join('\n\n');
-  await page.route('**/storage/v1/**', route => route.request().method() === 'POST'
-    ? route.fulfill({json: {signedURL: `/object/sign/sources/${owner}/analysis.pdf?token=local-test`}})
-    : route.fulfill({path: pdf, contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}}));
+  await page.route('**/storage/v1/**', route => {
+    const file = new URL(route.request().url()).pathname.split('/').at(-1);
+    return route.request().method() === 'POST'
+      ? route.fulfill({json: {signedURL: `/object/sign/sources/${owner}/${file}?token=local-test`}})
+      : route.fulfill({path: file === 'continuity.pdf' ? multipagePdf : pdf,
+        contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
+  });
   await page.route('**/rest/v1/**', route => {
     const request = route.request(), url = new URL(request.url());
     const table = url.pathname.split('/rest/v1/')[1];

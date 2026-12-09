@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {demoMoneyStorage, moneyScreenFixture} from '../fixtures/os-f6-money';
 import {MONEY_PERSONA_AS_OF, moneyId} from '../../src/data/money/persona';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
-import {bookTitle, pendingTitle, preparePathSources, sourcePath} from './helpers/os-l58-sources';
+import {bookTitle, pendingTitle, preparePathSources, scanTitle, sourcePath} from './helpers/os-l58-sources';
 
 const flags = 'v7Shell,v6Shell,v8Look,osNav,life,money';
 const route = (path: string, demo = '1') => `/lemma/?demo=${demo}&flags=${flags}#${path}`;
@@ -271,6 +271,25 @@ test('the source reader keeps page navigation in view and shows the original sca
   await expect(reader.getByText('The original scan is unavailable for this page.')).toBeVisible();
   await expect(reader.getByRole('img', {name: 'Original scan, page 12'})).toHaveCount(0);
   await expect(bar.getByRole('button', {name: 'Page 12 of 342, jump to page'})).toBeFocused();
+});
+
+test('the source reader uses the original page count for a PDF awaiting transcription', async ({page}) => {
+  await preparePathSources(page);
+  await page.goto(route(sourcePath, '0'));
+  await page.getByRole('button', {name: 'Manage sources', exact: true}).click();
+  const manager = page.getByRole('dialog', {name: 'Manage sources', exact: true});
+  await manager.getByRole('button', {name: new RegExp(`^${scanTitle}`)}).click();
+  const reader = page.getByRole('dialog', {name: 'Source reader', exact: true});
+  const bar = reader.getByRole('navigation', {name: 'Source pages'});
+  const next = bar.getByRole('button', {name: 'Next PDF page'});
+  await expect(bar.getByRole('button', {name: 'Page 1', exact: true})).toBeDisabled();
+  await expect(next).toBeDisabled();
+  await reader.getByRole('button', {name: 'Show scan'}).click();
+  await expect(reader.getByRole('img', {name: 'Original scan, page 1'})).toBeVisible({timeout: 15_000});
+  await expect(bar.getByRole('button', {name: 'Page 1 of 3, jump to page'})).toBeVisible();
+  await next.click();
+  await expect(reader.getByRole('region', {name: 'Selectable text for Original scan, page 2'}))
+    .toContainText('A compact set admits a finite subcover of every open cover.', {timeout: 15_000});
 });
 
 test('saved bills, income and budgets apply their switches before opening an editor', async ({page}) => {

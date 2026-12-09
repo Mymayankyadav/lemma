@@ -22,7 +22,7 @@ The sweep uses the existing default-off, Beta-on `v8Look` flag. The app applies 
 | Reader Library, import, reading, Ask, Ask links and unavailable book | Removed the empty Library walkthrough. The existing add-material and arXiv entry open the real import sheet. Reading has an offline banner, and an unavailable book gives an action back to Library. | `reader-empty`, `reader-library`, `reader-import`, `reader-reading`, `reader-ask`, `reader-ask-reply` |
 | Shared Sheet and component kit | The v8 Sheet positions itself when the v6 shell is active. The kit’s existing component specimens are audited, with its fixture copy exempt from the wording check. | `money-log`, `reader-import`, `kit`, `components-*` |
 
-The audit attaches 390×844 and 1180×820 day and night PNGs and names the matching v8 reference family in the test report. The phone comparisons checked the Browser destinations and availability from OS-L51, the compact Appearance controls from OS-L56, the Reader Library’s real import actions from OS-L55, and the active Money rule from OS-F6. The Reader empty state keeps the main Add material action with the stacked arXiv entry. Money Rules keeps the reserve control and respects the saved amount visibility. [Owner’s v8 reference set](https://github.com/Mymayankyadav/lemma-control/tree/assets-v9/plan/v9/v8-reference/screens)
+The audit attaches 390×844 and 1180×820 day and night PNGs and names the matching v8 reference family in the test report. The phone comparisons covered Browser, Appearance, Reader Library, Money Rules, Source Manager and Source Reader. The Source Manager comparison uses document icons and the preparation table with the upload action above the list. The Source Reader comparison uses the named app bar and a sticky page bar, with split transcription and scan on desktop. [Owner’s v8 reference set](https://github.com/Mymayankyadav/lemma-control/tree/assets-v9/plan/v9/v8-reference/screens)
 
 ### Golden exemptions
 
@@ -39,17 +39,16 @@ The audit attaches 390×844 and 1180×820 day and night PNGs and names the match
 
 - `tests/e2e/os-l58-screen-audit.spec.ts` compares its inventory with the active router and checks non-frozen screens at 390×844 in both modes. It reports undersized or clipped controls, dock overlap at the last focusable control and pinned primary actions, scaffolding copy, and serious or critical axe violations.
 - The shared broken page is exercised in Vitest and in Chromium. The Chromium test verifies all four checks against real layout and axe.
-- `tests/e2e/os-l58-interactions.spec.ts` exercises Time Log search, Void, Restore and Undo. It also covers Calendar block deletion, live source deletion with exact journal Undo, source search, swipe and transcription handoff, Source Reader page jump and scan, card deletion across navigation, saving Money switches, the Memory suggestion menu, and Tasks search and offline continuity.
+- `tests/e2e/os-l58-interactions.spec.ts` exercises Time Log search, Void, Restore and Undo. It also covers Calendar block deletion, live source deletion with exact journal Undo, source search, swipe and transcription handoff, card deletion across navigation, saving Money switches, the Memory suggestion menu, and Tasks search and offline continuity. Source Reader cases cover returning to a pending upload queue, source-wide export from a blank page, page jump, a missing scan and navigation using the original PDF's count when the source has no count yet.
 - The desktop Sheet test opens Money Log and Reader Import with `v8Look,v6Shell,-v7Shell`. It checks the right edge and full viewport height at 900 and 1180 px in both modes. The Source Reader scenes cover owned source text and a demo record whose page has no usable transcription.
 - Irreversible data removal retains its confirmation. Permission disclosures, native confirmation and payment handoff prerequisites retain their existing owner actions.
 - The continuation merged the current OS-L51, OS-F6 and OS-L56 heads in that order. The Money branch was deleted after merge, so its recorded PR head was fetched directly. The OS-L51 cache prefixes and owner scope were combined with the Browser search term, and the current Money commitment refresh was combined with the list switches.
 
-### Validation
+### Verification
 
-- `npm run typecheck`, the Vite production and test builds, the PWA artifact check and the asset contrast lint passed. The route inventory hook is absent from the production bundle.
-- The two OS-L58 Playwright specs passed all 109 distinct tests across day and night, including the router comparison, the broken page and all eight interaction cases. They produced 127 audited scenes per mode at both viewports. Local captures are in `test-results/os-l58-final-day` and `test-results/os-l58-final`.
-- Eight existing Chromium checks passed on rerun, including flag-off Browser, Life Mail, Money and Settings, plus palette persistence, Memory swipe Undo, Pad recovery and keyboard maths scrolling.
-- The broad affected Vitest run passed 592 of 631 tests. The files that reported failures passed in the subsequent single-worker runs, including 11 focused tests and 105 existing tests. Three of the earlier timeouts also reproduced on the untouched stack.
-- Three fresh self-review rounds led to fixes for the golden-layout boundaries, cropped targets and pinned actions, checked Undo and saved switches, first-use scenes and Connections contrast. The Chromium audit and interaction tests exercise those cases.
+- Build checks use `npm run typecheck`, the Vite production and Playwright builds, `node scripts/check-pwa.mjs`, `node scripts/brand/asset-lint.mjs` and `git diff --check`. The Playwright build exposes the route inventory to the audit.
+- The two OS-L58 Playwright specs are run in Chromium. The continuation's capture output is `test-results/os-l58-c-release`. The PR records the results against the tested head.
+- The legacy transcription touch test renders both legacy variants and checks the selector granting a 44 px target for Retry, Save page, Cancel, Edit page and Mark checked. The Memory tests retain all write and Undo assertions and reach Edit through the row menu.
+- The scope check for the continuation compares its delta against the ordered stack. The gate covers the stacked PR as a whole after the remaining base merges.
 
-The continuation is verifying the Rework fixes. The merge from `main` and Ready wait for the remaining bases.
+Nothing left in the implementation. The merge from `main` and Ready wait for the remaining base PRs.

@@ -95,7 +95,10 @@ const scenes: Scene[] = [
   {name: 'path-exam', path: '/p/linear-algebra?tab=exam', ready: '[data-path-view="exam"]', flags: 'examMode'},
   {name: 'source-manager', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-manager',
     ready: 'dialog .v8-source-record',
-    prepare: async page => {await page.getByRole('button', {name: 'Manage sources', exact: true}).click();}},
+    prepare: async page => {
+      await page.getByRole('button', {name: 'Manage sources', exact: true}).click();
+      await expect(page.getByText('At least 321 KB of 1 GB', {exact: true})).toBeVisible({timeout: readyTimeout});
+    }},
   {name: 'source-reader', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-reader',
     ready: 'dialog .v8-source-page-text .katex-display',
     prepare: async page => {
@@ -105,13 +108,16 @@ const scenes: Scene[] = [
     }, prepareWide: async page => {
       await page.getByRole('button', {name: 'Show scan'}).click();
       const scan = page.getByRole('img', {name: 'Original scan, page 1'});
-      await expect(scan).toBeVisible();
+      await expect(scan).toBeVisible({timeout: readyTimeout});
       const transcript = page.getByRole('heading', {name: 'Compactness and separation'});
       expect((await transcript.boundingBox())!.x).toBeGreaterThan((await scan.boundingBox())!.x);
     }},
   {name: 'source-reader-demo', path: sourcePath, ready: 'dialog .v8-source-page-label',
     prepare: async page => {
-      await page.getByRole('button', {name: /Principles of Mathematical Analysis|^rudin/}).first().click();
+      const source = page.getByRole('button', {name: /Principles of Mathematical Analysis|^rudin/}).first();
+      await expect(source).toContainText('0 of 342 pages transcribed', {timeout: readyTimeout});
+      await expect(source.locator('..').getByText('1 to check', {exact: true})).toHaveCount(0);
+      await source.click();
       await expect(page.getByRole('dialog', {name: 'Source reader'}).getByRole('heading', {name: bookTitle})).toBeVisible();
       await expect(page.getByText('This page has not been transcribed yet.')).toBeVisible();
       await expect(page.getByRole('dialog', {name: 'Source reader'}).getByText('0 of 342 pages')).toBeVisible();
@@ -156,8 +162,8 @@ const scenes: Scene[] = [
   {route: '/life/mail', name: 'life-mail', path: '/life/mail', reference: 'life-mail'},
   {route: '/life/money', name: 'life-money', path: '/life/money', reference: 'life-money'},
   {route: '/life/browser', name: 'life-browser-legacy', path: '/life/browser', ready: 'main .life-data-panel', prepare: async page => {
-    await expect(page.getByRole('heading', {name: 'Recent AI activity', exact: true})).toBeVisible();
-    await expect(page.getByText('No recent browser activity.', {exact: true})).toBeVisible();
+    await expect(page.getByRole('heading', {name: 'Recent AI activity', exact: true})).toBeVisible({timeout: readyTimeout});
+    await expect(page.getByText('No recent browser activity.', {exact: true})).toBeVisible({timeout: readyTimeout});
   }},
   {name: 'life-browser', path: '/life/browser?section=collections', final: '/browser?section=collections', ready: 'main.browser-hub', reference: 'life-browser'},
   {route: '/life/weekly', name: 'life-weekly', path: '/life/weekly', ready: '.life-v8-page', reference: 'life-weekly'},

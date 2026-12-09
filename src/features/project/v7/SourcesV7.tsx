@@ -4,12 +4,14 @@ import {isFlagOn} from '../../../flags';
 import {Link,useSearchParams} from 'react-router';
 import {createLazyModule} from '../../../app/lazyModule';
 import LazyOverlay from '../../../app/v7/LazyOverlay';
-import {useSourceTranscriptionStats} from '../../../data/hooks';
+import {useSourcePage,useSourceTranscriptionStats} from '../../../data/hooks';
+import {getMode} from '../../../data/mode';
 import type {Source} from '../../../data/types';
 import {Button,Sheet} from '../../../ui/v7/components';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {handoffLayer} from '../../../ui/v7/layers';
 import {SourceTranscriptionView} from '../SourceTranscriptionView';
+import {demoStudyRecordId,withoutDemoTranscription} from '../sourcePreparation';
 import {libraryBookHref,readerEnabled} from '../../reader/library/entry';
 
 const managerModule=createLazyModule(()=>import('../SourcesPanel'));
@@ -18,6 +20,8 @@ const sourcesManager={read:()=>managerModule.read().then(module=>({default:modul
 export default function SourcesV7({projectId,pathSlug,sources,focusSourceId}: {projectId:string;pathSlug:string;sources:Source[];focusSourceId?:string|null}) {
   const stats=useSourceTranscriptionStats(projectId);
   const v8=isFlagOn('v8Look');
+  const hasDemoStudyRecord=v8&&getMode()==='demo'&&sources.some(item=>item.id===demoStudyRecordId);
+  const studyRecord=useSourcePage(hasDemoStudyRecord?demoStudyRecordId:'',1);
   const [params,setParams]=useSearchParams();
   const [selected,setSelected]=useState<string|null>(null);
   const [manageSource,setManageSource]=useState<string|null>();
@@ -49,7 +53,9 @@ export default function SourcesV7({projectId,pathSlug,sources,focusSourceId}: {p
         {searchable&&<input type="search" className="v7-field v8-list-search" aria-label="Search sources" placeholder="Search sources"
           value={search} onChange={event=>setSearch(event.currentTarget.value)}/>}
         {visible.length?<ul>{visible.map(item=>{
-          const summary=stats.data?.find(row=>row.sourceId===item.id);
+          const stored=stats.data?.find(row=>row.sourceId===item.id);
+          const summary=hasDemoStudyRecord&&item.id===demoStudyRecordId
+            ?studyRecord.isPending?undefined:withoutDemoTranscription(stored,studyRecord.data):stored;
           const progress=summary&&item.pageCount!=null?`${summary.transcribed} of ${item.pageCount} pages transcribed`
             :summary&&summary.transcribed>0?`${summary.transcribed} pages transcribed`
             :item.pageCount!=null?`${item.pageCount} pages`:null;

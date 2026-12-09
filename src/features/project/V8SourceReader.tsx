@@ -6,13 +6,14 @@ import {Skeleton} from '../../ui/v8';
 
 const PdfOriginal = lazy(() => import('../reader/read/PdfOriginal'));
 
-export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled, onPage, onManage, record, children}: {
+export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled, onPage, onScanPageCount, onManage, record, children}: {
   source: Source;
   page: number;
-  count: number;
+  count: number | null;
   pdfUrl?: string | null;
   navigatingDisabled: boolean;
   onPage: (page: number) => void;
+  onScanPageCount: (count: number) => void;
   onManage?: () => void;
   record: ReactNode;
   children: ReactNode;
@@ -36,7 +37,7 @@ export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled,
   function jumpTo(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const next = Number(new FormData(event.currentTarget).get('page'));
-    if (!Number.isSafeInteger(next) || next < 1 || next > count || navigatingDisabled) return;
+    if (!count || !Number.isSafeInteger(next) || next < 1 || next > count || navigatingDisabled) return;
     move(next);
     closeJump();
   }
@@ -52,7 +53,7 @@ export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled,
       <div className="v8-source-page-layout" data-scan={scan && !!pdfUrl || undefined}>
         {scan && pdfUrl && <section className="v8-source-scan source-card" aria-label="Original scan">
           <Suspense fallback={<Skeleton rows={2} label="Loading scan"/>}>
-            <PdfOriginal loadUrl={loadPdf} page={page} exactPage label={`Original scan, page ${page}`}/>
+            <PdfOriginal loadUrl={loadPdf} page={page} exactPage onPageCount={onScanPageCount} label={`Original scan, page ${page}`}/>
           </Suspense>
         </section>}
         <div className="v8-source-transcript source-card">{children}</div>
@@ -66,7 +67,7 @@ export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled,
       </button>}
     </div>
     <nav aria-label="Source pages" className="v8-source-page-bar">
-      {jump && <form onSubmit={jumpTo} aria-label="Jump to a source page">
+      {jump && !!count && <form onSubmit={jumpTo} aria-label="Jump to a source page">
         <label>Page <input type="number" className="v7-field" name="page" min={1} max={count} defaultValue={page} required autoFocus/></label>
         <button type="submit" className="v8-control v8-action-button v8-primary">Go</button>
         <button type="button" className="v8-control v8-action-button" onClick={closeJump}>Cancel</button>
@@ -74,9 +75,11 @@ export function V8SourceReader({source, page, count, pdfUrl, navigatingDisabled,
       <div className="v8-source-page-nav">
         <button type="button" className="v8-control v8-action-button" aria-label="Previous PDF page" disabled={page <= 1 || navigatingDisabled}
           onClick={() => {setJump(false); move(page - 1);}}><ChevronLeft size={20} aria-hidden="true"/></button>
-        <button type="button" ref={jumpTrigger} className="v8-control v8-action-button" aria-label={`Page ${page} of ${count}, jump to page`}
-          aria-expanded={jump} disabled={navigatingDisabled} onClick={() => jump ? closeJump() : setJump(true)}>{page} / {count}</button>
-        <button type="button" className="v8-control v8-action-button" aria-label="Next PDF page" disabled={page >= count || navigatingDisabled}
+        <button type="button" ref={jumpTrigger} className="v8-control v8-action-button"
+          aria-label={count ? `Page ${page} of ${count}, jump to page` : `Page ${page}`}
+          aria-expanded={jump} disabled={!count || navigatingDisabled}
+          onClick={() => jump ? closeJump() : setJump(true)}>{count ? `${page} / ${count}` : `Page ${page}`}</button>
+        <button type="button" className="v8-control v8-action-button" aria-label="Next PDF page" disabled={!count || page >= count || navigatingDisabled}
           onClick={() => {setJump(false); move(page + 1);}}><ChevronRight size={20} aria-hidden="true"/></button>
       </div>
     </nav>

@@ -22,12 +22,14 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
 }){
  const Control=v7?Button:'button';
  const [open,setOpen]=useState(initiallyOpen),[page,setPage]=useState(1);
+ const [scanPageCount,setScanPageCount]=useState(0);
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState('');
  const [exporting,setExporting]=useState(false);
  const notify=useToast(),edit=useUpdateSourcePage();
  const demo=!!v8&&getMode()==='demo';
  const offline=!useOnline()&&!demo;
- const count=Math.max(1,source.pageCount??1);
+ const knownPageCount=Math.max(source.pageCount??0,scanPageCount);
+ const count=Math.max(1,knownPageCount);
  const current=useSourcePage(open?source.id:'',page);
  const pdf=useSourcePdfUrl(open?source.id:'');
  const hasDemoStudyRecord=demo&&source.id===demoStudyRecordId;
@@ -101,13 +103,15 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
   const checked=!!(body&&transcribed&&current.data?.confidence==='high');
   const prepared=withoutDemoTranscription(stat,studyRecord.data)?.transcribed??0;
   const preparationPending=hasDemoStudyRecord&&studyRecord.isPending;
-  return <V8SourceReader source={source} page={page} count={count} pdfUrl={pdf.data} navigatingDisabled={editing||edit.isPending}
-   onPage={go} onManage={editing?undefined:v8.onManage} record={<>
-    <div><dt>Prepared</dt><dd>{preparationPending?'Loading':`${prepared} of ${count} ${count===1?'page':'pages'}`}</dd></div>
+  const pageLabel=knownPageCount?`Page ${page} of ${count}`:`Page ${page}`;
+  const preparedLabel=`${prepared}${knownPageCount?` of ${count}`:''} ${(knownPageCount||prepared)===1?'page':'pages'}`;
+  return <V8SourceReader source={source} page={page} count={knownPageCount||null} pdfUrl={pdf.data} navigatingDisabled={editing||edit.isPending}
+   onPage={go} onScanPageCount={setScanPageCount} onManage={editing?undefined:v8.onManage} record={<>
+    <div><dt>Prepared</dt><dd>{preparationPending?'Loading':preparedLabel}</dd></div>
     <div><dt>Page status</dt><dd>{current.isPending?'Loading':current.isError?'Unavailable':canCheck?'Needs checking':checked?'Checked':body?'Text available':'Awaiting transcription'}</dd></div>
    </>}>
    {offline&&<Banner kind="offline" detail="You can read pages already saved on this device."/>}
-   <p className="v8-source-page-label">Page {page} of {count}{canCheck?' · Needs checking':checked?' · Checked':''}</p>
+   <p className="v8-source-page-label">{pageLabel}{canCheck?' · Needs checking':checked?' · Checked':''}</p>
    {pageContent}
    {editActions}
    {!demo&&!offline&&!body&&!current.isPending&&!current.isError&&(!!pdf.data||sourceNeedsTranscription(source,stat))&&<a className="v8-control v8-action-button v8-primary"

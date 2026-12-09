@@ -51,7 +51,7 @@ export function V8SourceList({sources, path, stats, offline, live, storageLabel,
         const {label, Icon} = types[source.kind ?? 'other'];
         const open = () => onOpen(source);
         const canTranscribe = live && sourceNeedsTranscription(source, stat);
-        const meta = [label, source.pageCount != null ? `${source.pageCount} ${source.pageCount === 1 ? 'page' : 'pages'}` : null,
+        const meta = [label, source.pageCount ? `${source.pageCount} ${source.pageCount === 1 ? 'page' : 'pages'}` : null,
           stat?.transcribed ? `${stat.transcribed} prepared` : null].filter(Boolean).join(' · ');
         return <li key={source.id} data-source-row data-source-id={source.id} tabIndex={-1} aria-label={source.title}>
           <ListRow title={<Tex source={source.title}/>} menuLabel={`Actions for ${source.title}`} leading={<Icon data-source-kind={source.kind ?? 'other'}/>}

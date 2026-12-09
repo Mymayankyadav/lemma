@@ -197,7 +197,7 @@ function LegacySourcesPanel({projectId,sources,focusSourceId,onRemoved,pathSlug,
   {v8&&onOpenSource?<>
    {uploadControl}
    <V8SourceList sources={sources} path={pathSlug??''} stats={transcriptStats} live={liveRemoval} offline={offline}
-    storageLabel={sized.length?formatSize(storageBytes):null} onOpen={onOpenSource} onEdit={editSource}
+    storageLabel={sized.length?(unknownSizes?'At least ':'')+formatSize(storageBytes):null} onOpen={onOpenSource} onEdit={editSource}
     onDelete={source=>{if(liveRemoval)void removeWithUndo(source);else confirmDelete(source)}} details={sourceEditor}/>
   </>:<>
   <div role="group" aria-label="Source storage" className="flex flex-col gap-1.5">

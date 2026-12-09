@@ -13,6 +13,7 @@ type PageProps = {
   onPage?: (page: number) => void;
   label?: string;
   onReady?: (frame: HTMLElement, page: number) => (() => void) | undefined;
+  onPageCount?: (count: number) => void;
   exactPage?: boolean;
 };
 
@@ -30,7 +31,7 @@ function useWidth() {
   return {ref, width};
 }
 
-export default function PdfOriginal({loadUrl, page, onPage, label, onReady, exactPage}: PageProps) {
+export default function PdfOriginal({loadUrl, page, onPage, label, onReady, onPageCount, exactPage}: PageProps) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{pdf: PDFDocumentProxy} | {pdf: null; error: string} | null>(null);
   useEffect(() => {
@@ -57,6 +58,10 @@ export default function PdfOriginal({loadUrl, page, onPage, label, onReady, exac
       void task?.destroy().catch(() => {});
     };
   }, [loadUrl, attempt]);
+
+  useEffect(() => {
+    if (result?.pdf) onPageCount?.(result.pdf.numPages);
+  }, [result, onPageCount]);
 
   if (!result) return <p className="reader-support" role="status">Opening original PDF…</p>;
   if (!result.pdf) return <div className="reader-message">
