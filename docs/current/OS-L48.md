@@ -624,6 +624,12 @@ and the native-settings-only host. Browser now participates in the v8
 section index and search using the same device preference as legacy
 Settings. A tap on Open browser settings calls the native bridge.
 
+The full unit gate also exposed a race between the legacy Life Mail and
+locked Money tests. A delayed Mail header read on unmodified `main` made
+one Money snapshot call before the Money screen had even mounted. The Mail
+case now waits for the Home response used by its header before the next
+case changes flags. The locked Money case still requires zero snapshot calls.
+
 ### Remaining
 
 Nothing left in the core implementation.

@@ -285,6 +285,9 @@ describe('v8 Life mail actions', () => {
     expect(host.querySelector('h1')?.textContent).toBe('Life · Mail');
     expect(host.querySelector('button[aria-label="Add Algebraic topology seminar to calendar"]')).toBeTruthy();
     expect(host.querySelector('.v8-list-row')).toBeNull();
+    // The header reads Home lazily. Finish that request while Mail's flag settings still apply.
+    const home = queries.getQueryCache().find({queryKey: ['home'], exact: true});
+    await expect(home?.promise).resolves.toMatchObject({pendingProposals: expect.any(Number)});
   });
 });
 
