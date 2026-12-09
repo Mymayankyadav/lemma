@@ -29,7 +29,8 @@ export default function SearchSheet(props: Props) {
 
 function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
   const miniAvailable = useMiniBrowserAvailable();
-  const enabled = isFlagOn('miniBrowser') && (miniAvailable || browserAvailable());
+  // The Lemma bar handles typed result actions without the legacy DOM adapter.
+  const enabled = !isFlagOn('universalSearch') && isFlagOn('miniBrowser') && (miniAvailable || browserAvailable());
   const host = useRef<HTMLDivElement>(null), mounted = useRef(false), opening = useRef(false);
   const press = useRef<{timer: number; x: number; y: number; target: HTMLElement; url: string} | null>(null);
   const suppressClick = useRef<HTMLElement | null>(null);
@@ -46,8 +47,8 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
     return () => { mounted.current = false; cancelPress(); };
   }, []);
 
-  // OS-L44 web rows can expose an href or data-web-url. Before it lands, the
-  // existing Go-to row identifies exactly the normalized URL in the combobox.
+  // Legacy Search's Go-to row identifies the normalized URL in the combobox.
+  // The compatible-host fallback below can also supply its own explicit URL row.
   function result(target: Element | null): {url: string; opener: HTMLElement} | null {
     const root = host.current;
     if (!root || !target || !root.contains(target)) return null;

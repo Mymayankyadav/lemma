@@ -1,5 +1,6 @@
-import {lemmaNative, type BrowserPeekEvents, type BrowserPeekMode, type LemmaLifePlugin, type LemmaNativePlugin,
-  type NativeBrowserActionResult, type NativeBrowserSession,
+import {BROWSER_SEARCH_LOCAL_LIMIT, BROWSER_SEARCH_QUERY_LIMIT, lemmaNative,
+  type BrowserPeekEvents, type BrowserPeekMode, type LemmaLifePlugin, type LemmaNativePlugin,
+  type NativeBrowserAcknowledgement, type NativeBrowserMatch, type NativeBrowserSession,
   type NativeRulesGetResult, type NativeRulesSetResult} from './bridge';
 import {isNative} from './native';
 
@@ -220,12 +221,6 @@ function browserFailure(result: Record<string, unknown> | null) {
   return unavailableLife;
 }
 
-const browserOpen: LemmaLifePlugin['browserOpen'] = async options => {
-  const result = await callLife('browserOpen', options);
-  if (result?.ok === true) return {ok: true};
-  return browserFailure(result);
-};
-
 const browserPeek: LemmaLifePlugin['browserPeek'] = async options => {
   const result = await callLife('browserPeek', options);
   if (result?.ok === false) return browserFailure(result);
@@ -234,7 +229,7 @@ const browserPeek: LemmaLifePlugin['browserPeek'] = async options => {
   return unavailableLife;
 };
 
-async function browserCommand(method: 'browserPeekSet' | 'browserPeekClose' | 'browserSettingsOpen', options: unknown): Promise<NativeBrowserActionResult> {
+async function browserCommand(method: 'browserPeekSet' | 'browserPeekClose' | 'browserSettingsOpen', options: unknown): Promise<NativeBrowserAcknowledgement> {
   const raw = await dispatchLife(method, options);
   const result = lifeRecord(raw);
   // Capacitor's resolve() omits the result. Some hosts acknowledge the command explicitly.
@@ -283,6 +278,70 @@ const addLifeListener: LemmaLifePlugin['addListener'] = (event, handler) => {
     active = false;
     window.removeEventListener(event, receive);
   }};
+};
+
+const invalidBrowserRequest = {ok: false, error: 'invalid_request'} as const;
+
+async function browserAction(method: 'browserOpen' | 'browserOpenTab', options: unknown): Promise<NativeBrowserAcknowledgement> {
+  const result = await callLife(method, options);
+  return result?.ok === true ? {ok: true as const} : browserFailure(result);
+}
+
+function hasFields(value: unknown, fields: readonly string[]): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) &&
+    Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field));
+}
+
+function isBrowserAddress(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^https?:\/\/[^/\\\s]/i.test(value) || /[\u0000-\u001f\u007f\\]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return Boolean(url.hostname) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+function isPersonalBrowserMatch(value: unknown): value is NativeBrowserMatch {
+  // A23's Personal rows carry only these fields. Drop mistyped rows and any
+  // row with a profile or privacy marker outside that contract.
+  return hasFields(value, ['kind', 'url', 'title']) &&
+    (value.kind === 'tab' || value.kind === 'bookmark' || value.kind === 'history') &&
+    typeof value.title === 'string' && isBrowserAddress(value.url);
+}
+
+function isBrowserQuery(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= BROWSER_SEARCH_QUERY_LIMIT;
+}
+
+const browserOpen: LemmaLifePlugin['browserOpen'] = options => browserAction('browserOpen', options);
+
+const browserOpenTab: LemmaLifePlugin['browserOpenTab'] = async options => {
+  if (!hasFields(options, ['url']) && !hasFields(options, ['url', 'background'])) return invalidBrowserRequest;
+  const {url, background} = options;
+  if (!isBrowserAddress(url) || (background !== undefined && typeof background !== 'boolean')) return invalidBrowserRequest;
+  return browserAction('browserOpenTab', background === undefined ? {url} : {url, background});
+};
+
+const browserSearchLocal: LemmaLifePlugin['browserSearchLocal'] = async options => {
+  if (!hasFields(options, ['q', 'limit']) || !isBrowserQuery(options.q) ||
+      !Number.isInteger(options.limit) || options.limit < 1 || options.limit > BROWSER_SEARCH_LOCAL_LIMIT) {
+    return invalidBrowserRequest;
+  }
+  const result = await callLife('browserSearchLocal', {q: options.q, limit: options.limit});
+  if (result?.ok === true && hasFields(result, ['ok', 'results']) && Array.isArray(result.results)) {
+    return {ok: true, results: result.results.filter(isPersonalBrowserMatch).slice(0, options.limit)};
+  }
+  return browserFailure(result);
+};
+
+const browserSuggest: LemmaLifePlugin['browserSuggest'] = async options => {
+  if (!hasFields(options, ['q']) || !isBrowserQuery(options.q)) return invalidBrowserRequest;
+  const result = await callLife('browserSuggest', {q: options.q});
+  if (result?.ok === true && Array.isArray(result.suggestions) && result.suggestions.every(text => typeof text === 'string')) {
+    return {ok: true, suggestions: result.suggestions};
+  }
+  return browserFailure(result);
 };
 
 const browserSessionStates = new Set<unknown>(['waiting_for_chat', 'active', 'paused', 'handed_over', 'ended']);
@@ -367,7 +426,7 @@ export const platformPort: PlatformPort = {
   native: () => lemmaNative(bindNative),
   life: {
     supports: supportsLife,
-    browserOpen, browserPeek,
+    browserOpen, browserOpenTab, browserSearchLocal, browserSuggest, browserPeek,
     browserPeekSet: options => browserCommand('browserPeekSet', options),
     browserPeekClose: () => browserCommand('browserPeekClose', {}),
     browserPeekContext, browserSettingsOpen: () => browserCommand('browserSettingsOpen', {}),

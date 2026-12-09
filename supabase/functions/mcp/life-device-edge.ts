@@ -1,6 +1,7 @@
 import {adminClient} from './db.ts';
 import {storeSignedPhoneResult} from './browser-result-store.ts';
 import {mcpCorsHeaders} from './http-cors.ts';
+import {storeSignedCobrowseUpload} from './life-device-cobrowse.ts';
 import {lifeOwner} from './life-owner.ts';
 import {readLifeRequest} from './life-profile.ts';
 import {isObject} from './life-schema.ts';
@@ -17,6 +18,11 @@ export async function serveLifeDeviceResult(req: Request) {
   if (!caller) return reply(401);
   const envelope = await readLifeRequest(req.body,2*1024*1024).catch(() => null);
   if (!isObject(envelope) || Object.keys(envelope).length !== 2 ||
-      typeof envelope.result_json !== 'string' || typeof envelope.signature_der_base64 !== 'string') return reply(400);
+      typeof envelope.signature_der_base64 !== 'string') return reply(400);
+  if (typeof envelope.upload_json === 'string') {
+    const uploaded = await storeSignedCobrowseUpload(db,caller,envelope.upload_json,envelope.signature_der_base64,req.signal);
+    return uploaded.status === 200 ? Response.json({turn:uploaded.turn},{headers}) : reply(uploaded.status);
+  }
+  if (typeof envelope.result_json !== 'string') return reply(400);
   return reply(await storeSignedPhoneResult(db,caller,envelope.result_json,envelope.signature_der_base64,req.signal));
 }

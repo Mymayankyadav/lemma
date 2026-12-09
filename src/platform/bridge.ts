@@ -31,8 +31,24 @@ export type BrowserPeekEvents = {
   browserPeekState: BrowserPeekState | null;
   browserPeekContextReady: BrowserPeekContextReady;
 };
+
+export const BROWSER_SEARCH_LOCAL_LIMIT = 50;
+export const BROWSER_SEARCH_QUERY_LIMIT = 512;
+
+export type NativeBrowserMatch = {
+  readonly kind: 'tab' | 'bookmark' | 'history';
+  readonly url: string;
+  readonly title: string;
+};
+
 type NativeBrowserFailure = {readonly ok: false; readonly error: string};
-export type NativeBrowserActionResult = {readonly ok: true} | NativeBrowserFailure;
+export type NativeBrowserAcknowledgement = {readonly ok: true} | NativeBrowserFailure;
+export type NativeBrowserSearchResult =
+  | {readonly ok: true; readonly results: readonly NativeBrowserMatch[]}
+  | NativeBrowserFailure;
+export type NativeBrowserSuggestResult =
+  | {readonly ok: true; readonly suggestions: readonly string[]}
+  | NativeBrowserFailure;
 
 export type NativeRuleChange = {target: string; actionClass: RuleAction; decision: RuleDecision; scope: 'all' | 'session'};
 export type NativeRulesGetResult = {
@@ -199,12 +215,15 @@ export interface LemmaNativePlugin {
 
 /** Android's separate LemmaLife plugin. */
 export interface LemmaLifePlugin {
-  browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<NativeBrowserActionResult>;
+  browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<NativeBrowserAcknowledgement>;
+  browserOpenTab(options: {readonly url: string; readonly background?: boolean}): Promise<NativeBrowserAcknowledgement>;
+  browserSearchLocal(options: {readonly q: string; readonly limit: number}): Promise<NativeBrowserSearchResult>;
+  browserSuggest(options: {readonly q: string}): Promise<NativeBrowserSuggestResult>;
+  browserSettingsOpen(): Promise<NativeBrowserAcknowledgement>;
   browserPeek(options: BrowserPeekOptions): Promise<{readonly shown: true; readonly tabId: string} | {readonly shown: false; readonly tabId: null} | NativeBrowserFailure>;
-  browserPeekSet(options: BrowserPeekSetOptions): Promise<NativeBrowserActionResult>;
-  browserPeekClose(): Promise<NativeBrowserActionResult>;
+  browserPeekSet(options: BrowserPeekSetOptions): Promise<NativeBrowserAcknowledgement>;
+  browserPeekClose(): Promise<NativeBrowserAcknowledgement>;
   browserPeekContext(): Promise<BrowserPeekContext | NativeBrowserFailure>;
-  browserSettingsOpen(): Promise<NativeBrowserActionResult>;
   addListener<Event extends keyof BrowserPeekEvents>(event: Event, handler: (state: BrowserPeekEvents[Event]) => void): {remove: () => void};
   browserSessions(): Promise<NativeBrowserSessionsResult>;
   setSecureWindow(options: {enabled: boolean}): Promise<{ok: boolean}>;

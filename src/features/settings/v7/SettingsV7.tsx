@@ -39,6 +39,7 @@ import {Group,InfoRow,PlanningLists,ReminderLists,StudyLists,SettingsSaveButtons
 import {DataAccount} from './DataAccount';
 import {CaptureTokens} from './CaptureTokens';
 import {SecurityCentre} from '../../security/SecurityCentre';
+import {SearchPrivacy} from './SearchPrivacy';
 import './settings.css';
 import {isNative} from '../../../platform/native';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
@@ -52,8 +53,8 @@ const LifeIntegrations=retryNamed(()=>import('./LifeIntegrations'),module=>modul
 const PhoneAbout=retryNamed(()=>import('./PhoneSettings'),module=>module.PhoneAbout);
 
 type Mode='auto'|'day'|'night';
-type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced'|'beta'|'security'|'integrations'|'browser';
-const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced',beta:'Beta',security:'Connections and security',integrations:'Integrations',browser:'Browser'};
+type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced'|'beta'|'security'|'integrations'|'browser'|'privacy';
+const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced',beta:'Beta',security:'Connections and security',integrations:'Integrations',browser:'Browser',privacy:'Privacy'};
 /** Old `?section=` links keep working: each v6 section id opens the v7 page that now holds it. */
 const legacySection:Record<string,Section>={appearance:'appearance',connector:'tutor',tutor:'tutor',study:'study',activities:'study',focus:'study',planning:'planning',reminders:'reminders',notifications:'reminders',subjects:'subjects',account:'data',export:'data'};
 export const sectionOf=(value:string|null):Section|null=>value?legacySection[value]??((value in sectionTitle)?value as Section:null):null;
@@ -68,6 +69,7 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
   case 'security':return 'AI access, site rules and activity';
   case 'integrations':return 'Mail and public web sources';
   case 'browser':return 'Privacy and site settings';
+  case 'privacy':return 'Search history on this device';
   case 'appearance':return mode==='auto'?(systemNight?'Night':'Day')+' · follows the system':modeWord[mode];
   case 'tutor':
    if(tutorReleased)return settings.connectorLastSeenAt?'Checkpoint chat · Connector used':'Checkpoint chat';
@@ -79,7 +81,7 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
   case 'data':return getMode()==='demo'?'Example workspace':'Export, sign out or delete';
  }
 }
-const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes,beta:Shapes,security:Eye,integrations:Database,browser:Globe};
+const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes,beta:Shapes,security:Eye,integrations:Database,browser:Globe,privacy:Eye};
 const groups:Section[][]=[['appearance','tutor'],['study','planning','reminders'],['subjects','data','advanced']];
 
 function ThemeCard({mode}:{mode:Mode}){
@@ -296,8 +298,9 @@ export default function SettingsV7(){
  if(lifeEnabled)navigationSections.push('integrations');
  if(osNavigation||lifeEnabled)navigationSections.push('security');
  if(browserPreference||nativeBrowserSettings)navigationSections.push('browser');
+ if(isFlagOn('universalSearch'))navigationSections.push('privacy');
  const requestedSection=sectionOf(params.get('section'));
- const section=(requestedSection==='beta'||requestedSection==='security'||requestedSection==='integrations'||requestedSection==='browser')&&!navigationSections.includes(requestedSection)?null:requestedSection;
+ const section=(requestedSection==='beta'||requestedSection==='security'||requestedSection==='integrations'||requestedSection==='browser'||requestedSection==='privacy')&&!navigationSections.includes(requestedSection)?null:requestedSection;
  const animatePanel=useBaseSurfaceMotion();
  const panelKey=animatePanel?(section??'index')+(section==='study'&&params.get('advanced')==='1'?'-advanced':''):undefined;
  const panelMotion=animatePanel?{'data-v7-panel-motion':'','data-motion-opacity':''}:{};
@@ -340,6 +343,7 @@ export default function SettingsV7(){
   {section==='reminders'&&<ReminderLists settings={data}/>}
   {section==='beta'&&<div className="v7-settings-body"><BetaTesting/><BetaNavigation/></div>}
   {section==='integrations'&&<Suspense fallback={<Skeleton/>}><LifeIntegrations/></Suspense>}
+  {section==='privacy'&&<SearchPrivacy/>}
   {section==='security'&&(lifeEnabled?<SecurityCentre/>:
    <section className="v7-settings-body" aria-label="Life security"><p>Life is turned off on this device.</p><Link to="/settings?section=advanced">Open Beta settings</Link></section>)}
   {section==='data'&&<>

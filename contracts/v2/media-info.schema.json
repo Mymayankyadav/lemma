@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/media-info.schema.json",
+  "title": "MediaInfoV2",
+  "description": "Media classification and site-provided options. Direct media, download, caption and app URLs stay on the phone.",
+  "type": "object",
+  "properties": {
+    "media": { "type": "array", "items": { "$ref": "#/$defs/Item" } }
+  },
+  "additionalProperties": false,
+  "required": ["media"],
+  "$defs": {
+    "Item": {
+      "title": "MediaInfoItemV2",
+      "type": "object",
+      "properties": {
+        "element_id": { "$ref": "https://schemas.lemma.invalid/life/v2/browser-view-step.schema.json#/$defs/ElementId" },
+        "kind": { "title": "MediaInfoKindV2", "type": "string", "enum": ["video", "audio"] },
+        "title": { "type": "string" },
+        "duration_s": { "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/Seconds" },
+        "current_s": { "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/Seconds" },
+        "source": { "title": "MediaInfoSourceV2", "type": "string", "enum": ["direct", "stream", "protected", "unknown"] },
+        "site_download_links": { "type": "array", "items": { "$ref": "#/$defs/SiteDownloadLink" } },
+        "licence": { "$ref": "#/$defs/Licence" },
+        "captions": { "type": "array", "items": { "$ref": "#/$defs/Caption" } },
+        "app_link": { "type": "boolean" }
+      },
+      "additionalProperties": false,
+      "required": ["element_id", "kind", "source", "site_download_links", "licence", "captions", "app_link"]
+    },
+    "SiteDownloadLink": {
+      "title": "MediaInfoSiteDownloadLinkV2",
+      "type": "object",
+      "properties": {
+        "element_id": { "$ref": "https://schemas.lemma.invalid/life/v2/browser-view-step.schema.json#/$defs/ElementId" },
+        "text": { "type": "string" }
+      },
+      "additionalProperties": false,
+      "required": ["element_id", "text"]
+    },
+    "Licence": {
+      "title": "MediaInfoLicenceV2",
+      "type": "object",
+      "properties": {
+        "kind": { "title": "MediaInfoLicenceKindV2", "type": "string", "enum": ["cc", "public_domain", "archive_host", "none"] },
+        "label": { "type": "string" },
+        "url": {
+          "description": "A web link to the licence, never a direct media or download link.",
+          "type": "string",
+          "pattern": "^https?://(?:[A-Za-z0-9][A-Za-z0-9.-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?(?:[/?#][^\\s\\u0000-\\u001f\\u007f-\\u009f<>\\\\]*)?(?![\\s\\S])"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["kind"]
+    },
+    "Caption": {
+      "title": "MediaInfoCaptionV2",
+      "type": "object",
+      "properties": {
+        "lang": { "type": "string", "minLength": 1 },
+        "kind": { "title": "MediaInfoCaptionKindV2", "type": "string", "enum": ["captions", "subtitles"] }
+      },
+      "additionalProperties": false,
+      "required": ["lang", "kind"]
+    }
+  }
+}

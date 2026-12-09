@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/handoff-turn.schema.json",
+  "title": "HandoffTurnV2",
+  "description": "A hand-off question with its selected captures. The one-time code expires after 15 minutes and requires the owner's authenticated grant.",
+  "type": "object",
+  "properties": {
+    "code": {
+      "description": "Lookup key. Stored as a hash by the server.",
+      "type": "string",
+      "pattern": "^[A-Z0-9]{3}-[A-Z0-9]{3}(?![\\s\\S])"
+    },
+    "question": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "capture_ids": {
+      "type": "array",
+      "items": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid" }
+    },
+    "url": { "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/PageUrl" },
+    "title": { "type": "string" },
+    "state": { "title": "HandoffTurnStateV2", "type": "string", "enum": ["open", "claimed", "answered", "expired"] },
+    "expires_at": { "$ref": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json#/$defs/Timestamp" }
+  },
+  "additionalProperties": false,
+  "required": ["code", "question", "capture_ids", "url", "title", "state", "expires_at"]
+}

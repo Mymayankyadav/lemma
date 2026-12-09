@@ -3,6 +3,8 @@ import {admitLife, callLife, recordLifeDenial, registeredLifeClient} from './lif
 import {serveLife} from './life-profile.ts';
 import {readBrowserWithSiteAccess, relayBrowser, requestBrowserSite, requestLifeAccess, type NotifyLifeAccess} from './browser-relay.ts';
 import {lookup, lookupStatus, lookupCancel, accessWithSources} from './lookup.ts';
+import {isStoredCobrowseRead,readCobrowse} from './life-cobrowse.ts';
+import {cleanExpiredCaptureObjects} from './life-device-cobrowse.ts';
 
 const notifyLifeAccess: NotifyLifeAccess = async (owner,requestId,signal) => {
   const secret = Deno.env.get('PUSH_SHARED_SECRET');
@@ -16,7 +18,15 @@ const notifyLifeAccess: NotifyLifeAccess = async (owner,requestId,signal) => {
   return typeof delivery?.sent === 'number' && delivery.sent > 0;
 };
 
-export function serveLifeEdge(req: Request): Response | Promise<Response> {
+export async function serveLifeEdge(req: Request): Promise<Response> {
+  const cleanupSecret = req.headers.get('X-Lemma-Capture-Cleanup');
+  if (cleanupSecret !== null) {
+    if (req.method !== 'POST' || !new URL(req.url).pathname.endsWith('/mcp/life')) return new Response(null,{status:404});
+    // Expiry remains active when user-facing Life tools are disabled. The
+    // database-generated maintenance secret authorizes only capture cleanup.
+    const status = await cleanExpiredCaptureObjects(adminClient(),cleanupSecret,req.signal);
+    return new Response(null,{status,headers:{'Cache-Control':'no-store'}});
+  }
   if (Deno.env.get('LIFE_MCP_ENABLED') !== 'true') return new Response(null, {status: 404, headers: {'Cache-Control': 'no-store'}});
   const project = (Deno.env.get('LIFE_MCP_PUBLIC_SUPABASE_URL') ?? Deno.env.get('SUPABASE_URL'))?.replace(/\/$/, '');
   if (!project) return new Response(null, {status: 503, headers: {'Cache-Control': 'no-store'}});
@@ -41,7 +51,8 @@ export function serveLifeEdge(req: Request): Response | Promise<Response> {
         return typeof args.handle === 'string' ? lookupStatus(db,caller,key,args.handle,signal) :
           accessWithSources(db,caller,key,signal);
       }
-      if (tool === 'browser_read') return readBrowserWithSiteAccess(db,caller,key,args,signal,undefined,notifyLifeAccess);
+      if (tool === 'browser_read') return isStoredCobrowseRead(args.op) ? readCobrowse(db,caller,key,args,signal) :
+        readBrowserWithSiteAccess(db,caller,key,args,signal,undefined,notifyLifeAccess);
       if (tool === 'browser_act') return relayBrowser(db,caller,key,tool,args,signal,undefined,notifyLifeAccess);
       if (tool === 'browser_request_site') return requestBrowserSite(db,caller,key,args,signal);
       if (tool === 'access' && args.op === 'request') return requestLifeAccess(db,notifyLifeAccess,caller,key,args,signal);

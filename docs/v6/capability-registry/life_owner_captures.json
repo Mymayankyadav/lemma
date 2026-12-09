@@ -1,0 +1,112 @@
+{
+  "table": "life_owner_captures",
+  "version": 1,
+  "description": "Captures the owner explicitly sends from an enrolled Android device. First-party owner reads use Life RLS. The audited gateway releases captures to a current attachment or the authorized claimant of a hand-off turn.",
+  "columns": {
+    "id": {
+      "classification": "command-managed",
+      "appPath": "The signed phone upload supplies a capture UUID.",
+      "mcpPath": "The capture and captures operations return the UUID to the authorized connector.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged at expiry unless pinned, or when the account is deleted."
+    },
+    "owner_id": {
+      "classification": "derived",
+      "appPath": "The verified app session supplies the owner for Life RLS.",
+      "mcpPath": "The authenticated connector owner scopes each read.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "session_id": {
+      "classification": "command-managed",
+      "appPath": "The signed phone upload binds the capture to its local or attached browser session.",
+      "mcpPath": "The capture wire includes the session ID.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "kind": {
+      "classification": "command-managed",
+      "appPath": "The signed phone upload identifies the kind of capture the owner sent.",
+      "mcpPath": "Audited capture responses include the kind.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "url": {
+      "classification": "command-managed",
+      "appPath": "The phone supplies the origin page URL when available.",
+      "mcpPath": "Audited capture responses include the URL as untrusted page data.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "title": {
+      "classification": "command-managed",
+      "appPath": "The phone supplies the bounded title when available.",
+      "mcpPath": "Audited capture responses include the title as untrusted page data.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "text": {
+      "classification": "command-managed",
+      "appPath": "The phone sends bounded selected or extracted text.",
+      "mcpPath": "Audited capture responses may include untrusted capture text.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "outline": {
+      "classification": "command-managed",
+      "appPath": "The phone sanitizes the outline and the device gateway validates the allowlist.",
+      "mcpPath": "The gateway revalidates and marks any returned outline untrusted.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "meta": {
+      "classification": "command-managed",
+      "appPath": "The phone supplies bounded capture metadata including element references, video timings, stroke labels and image redactions as applicable.",
+      "mcpPath": "Audited reads project the validated metadata, with image metadata restricted to a single capture read.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "image_path": {
+      "classification": "derived",
+      "appPath": "The database ties the private bucket path to the verified owner and capture IDs.",
+      "mcpPath": "The gateway uses the path for a server-side download on an authorized single capture read.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "The hourly worker removes expired unpinned objects through the Storage API. Account deletion purges the owner prefix."
+    },
+    "pinned": {
+      "classification": "command-managed",
+      "appPath": "Captures start unpinned. The expiry worker preserves pinned rows.",
+      "mcpPath": "The gateway uses the retention status to decide whether a capture still exists for release.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "The database timestamps a verified send.",
+      "mcpPath": "The timestamp orders the captures list and serves as its incremental cursor.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "expires_at": {
+      "classification": "derived",
+      "appPath": "The database sets a 24-hour retention deadline.",
+      "mcpPath": "The capture wire includes the deadline.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "attachment_version": {
+      "classification": "derived",
+      "appPath": "The database associates a Live send with the current attachment version.",
+      "mcpPath": "The database checks the version during an audited attachment read and withholds it from the response.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    },
+    "upload_sha256": {
+      "classification": "credential",
+      "appPath": "The verified upload digest distinguishes an exact retry from a conflicting send.",
+      "mcpPath": "No connector exposure.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the capture."
+    }
+  }
+}

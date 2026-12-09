@@ -54,13 +54,13 @@ async function fakeNativeHost(page: Page) {
   });
 }
 
-async function openWebResult(page: Page, opener: Locator) {
+async function openWebResult(page: Page, opener: Locator, title = 'Search') {
   await opener.click();
-  const search = page.getByRole('dialog', {name: 'Search', exact: true});
+  const search = page.getByRole('dialog', {name: title, exact: true});
   const input = search.getByRole('combobox', {name: 'Search', exact: true});
   await expect(input).toBeFocused();
   await input.fill('arxiv.org');
-  await expect(search.getByRole('option', {name: 'Go to arxiv.org', exact: true})).toBeVisible();
+  await expect(search.getByRole('option', {name: title === 'Lemma bar' ? 'Go to arxiv.org: Go' : 'Go to arxiv.org', exact: true})).toBeVisible();
   await input.press('Alt+Enter');
   await expect.poll(() => page.evaluate(() => (window as MiniWindow).__miniHost.calls.filter(call => call.method === 'browserPeek'))).toEqual([
     {method: 'browserPeek', options: {url: 'https://arxiv.org/', mode: 'float', from: 'search'}},
@@ -104,14 +104,17 @@ test('OS-L48: a 390×844 native workspace keeps focused work usable through dock
   await expect(input).toHaveValue('topology');
 });
 
-test('OS-L48 opens a mini-browser result from the Today Lemma bar and restores focus', async ({page}) => {
+for (const universal of [false, true]) test(`OS-L48 opens a mini-browser result and restores Today focus with the ${universal ? 'unified Lemma bar' : 'legacy Search sheet'}`, async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await fakeNativeHost(page);
-  await page.goto('https://localhost/lemma/?demo=1&flags=v7Shell,v6Shell,v8Look,miniBrowser,browserLinks#/');
+  const searchFlag = universal ? 'universalSearch' : '-universalSearch';
+  await page.goto(`https://localhost/lemma/?demo=1&flags=v7Shell,v6Shell,v8Look,miniBrowser,browserLinks,${searchFlag}#/`);
   const opener = page.locator('[data-today-lemma-bar]').getByRole('button', {name: 'Search or ask Lemma…', exact: true});
-  const {search, input} = await openWebResult(page, opener);
-  await page.keyboard.press('Escape');
-  await expect(input).toHaveValue('');
+  const {search, input} = await openWebResult(page, opener, universal ? 'Lemma bar' : 'Search');
+  if (!universal) {
+    await page.keyboard.press('Escape');
+    await expect(input).toHaveValue('');
+  }
   await page.keyboard.press('Escape');
   await expect(search).toHaveCount(0);
   await expect(opener).toBeFocused();

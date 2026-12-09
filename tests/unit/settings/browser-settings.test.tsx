@@ -77,6 +77,19 @@ it('can open native browser settings independently of the mini-browser capabilit
   expect(nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserSettingsOpen', {});
 });
 
+it('keeps Browser preferences and Search privacy available with both flags enabled', async () => {
+  const {nativePromise} = fakeBrowserHost();
+  window.history.replaceState(null, '', '/lemma/?flags=miniBrowser,universalSearch');
+  await mount();
+  expect(browserLink()?.textContent).toBe('BrowserMini browser');
+  await click(host.querySelector<HTMLAnchorElement>('a[href="/settings?section=privacy"]'));
+  expect(host.querySelector('h1')?.textContent).toBe('Privacy');
+  await click(button('Clear search history'));
+  expect(host.querySelector('[role="status"]')?.textContent).toBe('Search history cleared on this device.');
+  expect(readBrowserLinkPreference()).toBe('mini');
+  expect(nativePromise).not.toHaveBeenCalled();
+});
+
 it('hides mini choices when the installed native resource is disabled', async () => {
   const {nativePromise, capabilities} = fakeBrowserHost({miniEnabled: false});
   await mount('/settings?section=browser');

@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/owner-capture.schema.json",
+  "title": "OwnerCaptureV2",
+  "description": "Content the owner sent from the phone. Only a file capture without a source page can have an empty URL. Unpinned captures expire after 24 hours.",
+  "type": "object",
+  "properties": {
+    "capture_id": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid" },
+    "session_id": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid" },
+    "tab_ref": { "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef" },
+    "kind": { "$ref": "#/$defs/Kind" },
+    "url": { "$ref": "#/$defs/PageUrl" },
+    "title": { "type": "string", "maxLength": 300 },
+    "created_at": { "$ref": "#/$defs/Timestamp" },
+    "expires_at": { "$ref": "#/$defs/Timestamp" },
+    "text": { "type": "string", "maxLength": 8000 },
+    "outline": { "$ref": "#/$defs/Outline" },
+    "element_ids": {
+      "type": "array",
+      "items": { "$ref": "https://schemas.lemma.invalid/life/v2/browser-view-step.schema.json#/$defs/ElementId" }
+    },
+    "image": { "$ref": "#/$defs/Image" },
+    "video": { "$ref": "#/$defs/Video" },
+    "strokes": { "$ref": "#/$defs/Strokes" },
+    "private": { "const": false }
+  },
+  "additionalProperties": false,
+  "required": ["capture_id", "session_id", "tab_ref", "kind", "url", "title", "created_at", "expires_at", "private"],
+  "$defs": {
+    "Kind": {
+      "title": "OwnerCaptureKindV2",
+      "type": "string",
+      "enum": ["selection", "element", "image", "video_moment", "area", "page", "file"]
+    },
+    "PageUrl": {
+      "title": "CobrowsePageUrlV2",
+      "description": "An HTTPS page URL without userinfo, or an empty string when the owner shares without a page.",
+      "type": "string",
+      "pattern": "^(?:https://(?:[A-Za-z0-9][A-Za-z0-9.-]*|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?(?:[/?#][^\\s\\u0000-\\u001f\\u007f-\\u009f<>\\\\]*)?)?(?![\\s\\S])"
+    },
+    "Timestamp": {
+      "title": "CobrowseTimestampV2",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6}0*)?(?:Z|[+-][0-9]{2}:[0-9]{2})(?![\\s\\S])"
+    },
+    "Outline": {
+      "title": "OwnerCaptureOutlineV2",
+      "description": "Cleaned HTML limited to 16 KiB of UTF-8. The server checks byte length and revalidates tags, attributes and links.",
+      "type": "string",
+      "maxLength": 16384,
+      "pattern": "^(?:[^<\\u0000]|</?(?:h[1-6]|p|ul|ol|li|table|thead|tbody|tr|th|td|code|pre|figure|figcaption)\\s*>|<a(?:\\s+href\\s*=\\s*(?:\"[^\"<>]*\"|'[^'<>]*'|[^\\s\"'`=<>]+))?\\s*>|</a\\s*>|<img(?:\\s+alt\\s*=\\s*(?:\"[^\"<>]*\"|'[^'<>]*'|[^\\s\"'`=<>]+))?\\s*/?>)*(?![\\s\\S])"
+    },
+    "Image": {
+      "title": "OwnerCaptureImageV2",
+      "type": "object",
+      "properties": {
+        "blob": {
+          "description": "A relative object path in the private owner-captures bucket.",
+          "type": "string",
+          "maxLength": 1024,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*(?![\\s\\S])"
+        },
+        "mime": { "type": "string", "pattern": "^image/(?:jpeg|png)(?![\\s\\S])" },
+        "width": { "$ref": "#/$defs/ImageDimension" },
+        "height": { "$ref": "#/$defs/ImageDimension" },
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 1048576 },
+        "redactions": { "type": "array", "items": { "$ref": "#/$defs/Redaction" } }
+      },
+      "additionalProperties": false,
+      "required": ["blob", "mime", "width", "height", "bytes", "redactions"]
+    },
+    "ImageDimension": {
+      "title": "OwnerCaptureImageDimensionV2",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1600
+    },
+    "Redaction": {
+      "title": "OwnerCaptureRedactionV2",
+      "type": "object",
+      "properties": {
+        "rect": { "$ref": "https://schemas.lemma.invalid/life/v2/browser-view-step.schema.json#/$defs/Rect" },
+        "reason": { "title": "OwnerCaptureRedactionReasonV2", "type": "string", "enum": ["password", "otp", "pin", "card", "payment"] }
+      },
+      "additionalProperties": false,
+      "required": ["rect", "reason"]
+    },
+    "Seconds": {
+      "title": "CobrowseSecondsV2",
+      "description": "A non-negative time in whole seconds.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "Video": {
+      "title": "OwnerCaptureVideoV2",
+      "type": "object",
+      "properties": {
+        "time_s": { "$ref": "#/$defs/Seconds" },
+        "duration_s": { "$ref": "#/$defs/Seconds" },
+        "captions": { "type": "array", "items": { "$ref": "#/$defs/Caption" }, "maxItems": 60 }
+      },
+      "additionalProperties": false,
+      "required": ["time_s", "captions"]
+    },
+    "Caption": {
+      "title": "OwnerCaptureCaptionV2",
+      "type": "object",
+      "properties": {
+        "t": { "$ref": "#/$defs/Seconds" },
+        "text": { "type": "string" }
+      },
+      "additionalProperties": false,
+      "required": ["t", "text"]
+    },
+    "Strokes": {
+      "title": "OwnerCaptureStrokesV2",
+      "type": "object",
+      "properties": {
+        "count": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "labels": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false,
+      "required": ["count", "labels"]
+    }
+  }
+}

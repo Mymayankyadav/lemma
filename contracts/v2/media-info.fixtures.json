@@ -1,0 +1,411 @@
+{
+  "valid": [
+    {
+      "media": [
+        {
+          "element_id": "pm:lecture-video",
+          "kind": "video",
+          "title": "Lecture 8",
+          "duration_s": 3120,
+          "current_s": 751,
+          "source": "direct",
+          "site_download_links": [
+            {
+              "element_id": "pm:download",
+              "text": "Download MP4"
+            }
+          ],
+          "licence": {
+            "kind": "cc",
+            "label": "CC BY 4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "captions"
+            }
+          ],
+          "app_link": true
+        },
+        {
+          "element_id": "pm:stream",
+          "kind": "audio",
+          "title": "Live talk",
+          "current_s": 30,
+          "source": "stream",
+          "site_download_links": [],
+          "licence": {
+            "kind": "none"
+          },
+          "captions": [],
+          "app_link": true
+        },
+        {
+          "element_id": "pm:protected",
+          "kind": "video",
+          "title": "Course video",
+          "source": "protected",
+          "site_download_links": [],
+          "licence": {
+            "kind": "none"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "subtitles"
+            }
+          ],
+          "app_link": true
+        },
+        {
+          "element_id": "pm:preview",
+          "kind": "audio",
+          "source": "unknown",
+          "site_download_links": [],
+          "licence": {
+            "kind": "archive_host",
+            "label": "Archive"
+          },
+          "captions": [],
+          "app_link": false
+        }
+      ]
+    },
+    {
+      "media": [
+        {
+          "element_id": "pm:preview",
+          "kind": "audio",
+          "source": "unknown",
+          "site_download_links": [],
+          "licence": {
+            "kind": "public_domain",
+            "label": "Public Domain"
+          },
+          "captions": [],
+          "app_link": false
+        }
+      ]
+    },
+    {
+      "media": []
+    }
+  ],
+  "invalid": [
+    {
+      "media": [
+        {
+          "element_id": "pm:lecture-video",
+          "kind": "video",
+          "title": "Lecture 8",
+          "duration_s": 3120,
+          "current_s": 751,
+          "source": "direct",
+          "site_download_links": [
+            {
+              "element_id": "pm:download",
+              "text": "Download MP4"
+            }
+          ],
+          "licence": {
+            "kind": "cc",
+            "label": "CC BY 4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "captions"
+            }
+          ],
+          "app_link": true,
+          "url": "https://media.example.invalid/lecture.mp4"
+        }
+      ]
+    },
+    {
+      "media": [
+        {
+          "element_id": "pm:lecture-video",
+          "kind": "video",
+          "title": "Lecture 8",
+          "duration_s": 3120,
+          "current_s": 751,
+          "source": "direct",
+          "site_download_links": [
+            {
+              "element_id": "pm:download",
+              "text": "Download MP4"
+            }
+          ],
+          "licence": {
+            "kind": "cc",
+            "label": "CC BY 4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "captions"
+            }
+          ],
+          "app_link": true,
+          "src": "https://media.example.invalid/lecture.mp4"
+        }
+      ]
+    },
+    {
+      "media": [
+        {
+          "element_id": "pm:stream",
+          "kind": "audio",
+          "title": "Live talk",
+          "current_s": 30,
+          "source": "stream",
+          "site_download_links": [],
+          "licence": {
+            "kind": "none"
+          },
+          "captions": [],
+          "app_link": true,
+          "stream_url": "https://media.example.invalid/talk.m3u8"
+        }
+      ]
+    },
+    {
+      "media": [
+        {
+          "element_id": "pm:protected",
+          "kind": "video",
+          "title": "Course video",
+          "source": "protected",
+          "site_download_links": [],
+          "licence": {
+            "kind": "none"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "subtitles"
+            }
+          ],
+          "app_link": true,
+          "drm_key": "fixture-key"
+        }
+      ]
+    },
+    {
+      "media": [
+        {
+          "element_id": "pm:lecture-video",
+          "kind": "video",
+          "title": "Lecture 8",
+          "duration_s": 3120,
+          "current_s": 751,
+          "source": "direct",
+          "site_download_links": [
+            {
+              "element_id": "pm:download",
+              "text": "Download MP4",
+              "href": "https://media.example.invalid/download.mp4"
+            }
+          ],
+          "licence": {
+            "kind": "cc",
+            "label": "CC BY 4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "captions"
+            }
+          ],
+          "app_link": true
+        }
+      ]
+    },
+    {
+      "media": [
+        {
+          "element_id": "pm:lecture-video",
+          "kind": "video",
+          "title": "Lecture 8",
+          "duration_s": 3120,
+          "current_s": 751,
+          "source": "direct",
+          "site_download_links": [
+            {
+              "element_id": "pm:download",
+              "text": "Download MP4"
+            }
+          ],
+          "licence": {
+            "kind": "cc",
+            "label": "CC BY 4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "captions",
+              "src": "https://media.example.invalid/captions.vtt"
+            }
+          ],
+          "app_link": true
+        }
+      ]
+    },
+    {
+      "media": [
+        {
+          "element_id": "pm:lecture-video",
+          "kind": "video",
+          "title": "Lecture 8",
+          "duration_s": 3120,
+          "current_s": 751,
+          "source": "direct",
+          "site_download_links": [
+            {
+              "element_id": "pm:download",
+              "text": "Download MP4"
+            }
+          ],
+          "licence": {
+            "kind": "cc",
+            "label": "CC BY 4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "captions"
+            }
+          ],
+          "app_link": "https://app.example.invalid/launch"
+        }
+      ]
+    },
+    {
+      "media": [
+        {
+          "element_id": "pm:lecture-video",
+          "kind": "video",
+          "title": "Lecture 8",
+          "duration_s": 3120,
+          "current_s": 751,
+          "source": "downloadable",
+          "site_download_links": [
+            {
+              "element_id": "pm:download",
+              "text": "Download MP4"
+            }
+          ],
+          "licence": {
+            "kind": "cc",
+            "label": "CC BY 4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "captions"
+            }
+          ],
+          "app_link": true
+        }
+      ]
+    },
+    {
+      "media": [
+        {
+          "element_id": "pm:lecture-video",
+          "kind": "video",
+          "title": "Lecture 8",
+          "duration_s": -1,
+          "current_s": 751,
+          "source": "direct",
+          "site_download_links": [
+            {
+              "element_id": "pm:download",
+              "text": "Download MP4"
+            }
+          ],
+          "licence": {
+            "kind": "cc",
+            "label": "CC BY 4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "captions"
+            }
+          ],
+          "app_link": true
+        }
+      ]
+    },
+    {
+      "media": [
+        {
+          "element_id": "pm:lecture-video",
+          "kind": "video",
+          "title": "Lecture 8",
+          "duration_s": 3120,
+          "current_s": 751,
+          "source": "direct",
+          "site_download_links": [
+            {
+              "element_id": "pm:download",
+              "text": "Download MP4"
+            }
+          ],
+          "licence": {
+            "kind": "cc",
+            "url": "javascript:alert(1)"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "captions"
+            }
+          ],
+          "app_link": true
+        }
+      ]
+    },
+    {
+      "media": [
+        {
+          "element_id": "pm:lecture-video",
+          "kind": "video",
+          "title": "Lecture 8",
+          "duration_s": 3120,
+          "current_s": 751,
+          "source": "direct",
+          "site_download_links": [
+            {
+              "element_id": "pm:download",
+              "text": "Download MP4"
+            }
+          ],
+          "licence": {
+            "kind": "cc",
+            "label": "CC BY 4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          },
+          "captions": [
+            {
+              "lang": "en",
+              "kind": "captions"
+            }
+          ],
+          "app_link": true
+        }
+      ],
+      "recommendation": "Try an external downloader"
+    }
+  ]
+}
