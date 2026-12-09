@@ -30,3 +30,18 @@ Review added the `search_documents` capability registry and switched the bar to 
 Three fresh reviewers checked the full bundle against the member specs and the Builder rubric. Round one identified that Product and Reference links shared a pin identity. The destination-specific IDs and the SQL and mounted pin regressions fixed it. Round two found that a URL-only row still showed the primary address when a secondary link matched. The selected-link title and the real-migration URL-only fixture fixed it. Round three reported no blocking findings on `0fcd721b389b9897537082b50c748cc2e180be69`.
 
 Nothing left in the Core implementation against the published schema and A23 contract. The available sources and native contract gaps are recorded above.
+
+### Merge with main
+
+Order `C-OS-F5-6` merged `bcf2898ae6eef0b79157ad014c817de0ad44a278` into the existing PR branch at reviewer head `7564debfc61b41d1811942cb9909430c9bd085fc`. The merge keeps the v8 shell and Settings changes, the Today search slot and Needs you, and the OS-F5 overlay, shortcuts, flags and Privacy controls. The legacy motion audit disables both `v8Look` and `universalSearch` so it still exercises the two Escape transitions.
+
+The new browser regression in `os-f5-lemma-bar.spec.ts` opens the flagged overlay from v8 Today, reads the calculation result and checks focus returns to the Today trigger. The original Beta Money search regression failed on its legacy dialog locator. `money-ui.spec.ts` now exercises both dialogs and verifies the holding detail, masked amounts, merchant filter and filtered ledger.
+
+A23's fixture was verified against [the Android merge commit](https://github.com/Mymayankyadav/lemma-android/commit/ad1866a8a839c26546fb69d2623ff1096712fe8f). Its published fields match Core, so the adapter retains its existing calls.
+
+- 528 affected Vitest tests passed across 56 files. All 86 Chromium cases passed across `os-f5-lemma-bar`, `v7-n190-search`, `v7-platform-audit`, `surface-motion-audit`, `v8-today` and `money-ui`, including the four Lemma bar captures.
+- Nine isolated PGlite suites passed: `search-index`, `today-needs-you`, `reader-search`, `reader-access`, `reader-commands`, `life-today`, `account-delete`, `task-command` and `study-command`. The non-blocking 50,000-row search smoke returned 40 results in 70.9 ms.
+- The production build, typecheck, PWA and asset checks, v7 kit audit, lint, scope and diff checks passed. The PR contains no workflow changes.
+- The first independent self-review caught the Beta Money regression. Both Money paths passed after the coverage fix. The second independent review checked the full bundle and both merge parents and found no blocking issues.
+
+Nothing left in Core against the published contracts. Android device tests were not runnable here (no KVM). The separate repository-wide merge freeze remains tracked in [issue #2069](https://github.com/Mymayankyadav/lemma/issues/2069).
