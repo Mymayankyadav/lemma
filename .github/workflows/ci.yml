@@ -127,7 +127,8 @@ jobs:
           retention-days: 14
   mcp-sql:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 20, not 10: passing runs take 8 to 10 minutes (docs/current/ci-sql-timeout.md).
+    timeout-minutes: 20
     # Isolated PostgreSQL is required to verify two real connections racing
     # against the NOTIF-1a advisory-lock cap; never use live Supabase.
     services:
