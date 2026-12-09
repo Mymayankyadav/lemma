@@ -1,4 +1,7 @@
 import {expect,test} from '@playwright/test';
+import type {SearchDocument} from '../../src/data/search/searchEverything';
+import {liveTutorFixtureResponse,prepareLiveTutor} from './helpers/live-tutor';
+import {enableSurfaceBeta} from './helpers/surface-preview';
 
 // Element screenshots enclose the clip in whole CSS pixels before applying device scale.
 const clipSize=(start:number,length:number,scale:number)=>
@@ -75,6 +78,51 @@ test('OS-F5 the v8 Today slot opens the Lemma bar and regains focus when it clos
  await field.press('Escape');
  await expect(bar).toBeHidden();
  await expect(opener).toBeFocused();
+});
+
+test('OS-F5 account source search focuses the result and Back restores the Lemma bar',async({page})=>{
+ await enableSurfaceBeta(page);
+ const {owner,projectId,payload}=await prepareLiveTutor(page);
+ const id='77777777-7777-4777-8777-777777777777';
+ const title='Implication practice handout',query='sheet seven';
+ const destination=`/p/logic?tab=sources&source=${id}`;
+ const createdAt='2026-12-08T12:00:00Z';
+ payload.sources=[{id,user_id:owner,project_id:projectId,title,short:query,filename:'practice.pdf',
+  kind:'notes',status:'ready',page_count:2,has_text:true,created_at:createdAt}];
+ const result:SearchDocument={kind:'source',ref_id:id,title,snippet:'practice.pdf «sheet» «seven»',
+  url:destination,host:null,updated_at:createdAt,score:.8};
+ await page.route('**/rest/v1/**',route=>{
+  const request=route.request();
+  const resource=new URL(request.url()).pathname.split('/rest/v1/')[1];
+  if(resource==='rpc/search_everything'){
+   expect(request.postDataJSON()).toEqual({q:query,kinds:null,lim:40});
+   return route.fulfill({json:[result]});
+  }
+  return route.fulfill({json:liveTutorFixtureResponse(payload,resource,request.headers().accept)});
+ });
+
+ await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,-v8Look,uiRepairV1,-money#/p/logic');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ const bar=page.getByRole('dialog',{name:'Lemma bar',exact:true});
+ const field=bar.getByRole('combobox',{name:'Search',exact:true});
+ await field.fill(query);
+ const source=bar.getByRole('group',{name:'Lemma, 1 result'}).getByRole('option',{name:new RegExp(title)});
+ await expect(source).toBeVisible();
+ await source.click();
+ await expect(page).toHaveURL(url=>url.hash===`#${destination}`);
+ const heading=page.getByRole('heading',{name:title,exact:true});
+ await expect(heading).toBeVisible();
+ await expect(heading).toBeFocused();
+
+ await page.goBack();
+ await expect(field).toHaveValue(query);
+ await expect(field).toBeFocused();
+ await expect(source).toHaveAttribute('aria-selected','true');
+ await field.press('Enter');
+ await expect(heading).toBeFocused();
+ const history=await page.evaluate(()=>Object.keys(localStorage).filter(key=>key.startsWith('lemma.v7.search-history:'))
+  .map(key=>localStorage.getItem(key)));
+ expect(history.join(' ')).not.toContain(title);
 });
 
 test('OS-F5 phone expanded groups scroll inside the bar and keep the footer reachable',async({page})=>{
