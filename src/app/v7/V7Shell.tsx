@@ -309,8 +309,15 @@ function openWorkspaceBrowserLink(event:MouseEvent<HTMLDivElement>,scope:string,
 
 type DockTabProps=ComponentProps<typeof WorkspaceDockTab>;
 
-function MoreDockTab(props:DockTabProps){
- const {total}=useNavigationAttention();
+function MoreDockTab({deferRead,todayReady,...props}:DockTabProps&{deferRead:boolean;todayReady:boolean}){
+ const [backgroundReady,setBackgroundReady]=useState(false);
+ useEffect(()=>{
+  if(!deferRead||!todayReady||backgroundReady)return;
+  // The badge is secondary to the live Today boot. Opening More reads immediately.
+  const timer=window.setTimeout(()=>setBackgroundReady(true),5_000);
+  return()=>window.clearTimeout(timer);
+ },[backgroundReady,deferRead,todayReady]);
+ const {total}=useNavigationAttention(!deferRead||backgroundReady);
  return <WorkspaceDockTab {...props} attention={total}/>;
 }
 
@@ -574,7 +581,8 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
    const tab:DockTabProps={to,label,Icon,v8,active:index===active,named:Boolean(osNavigation),
     hint:screens?String(index+1):undefined,keyShortcut:screens&&keyboardWide?String(index+1):undefined,
     due:label==='Review'||label==='Study'?due:0};
-   if(v8Navigation&&label==='More')return <MoreDockTab key={label} {...tab}/>;
+   if(v8Navigation&&label==='More')return <MoreDockTab key={label} {...tab}
+    deferRead={compactToday} todayReady={home.isSuccess&&!home.isFetching}/>;
    if(nativeBrowser&&label==='Browser')return <NativeBrowserDockTab key={label} tab={tab}
     scope={recordingScope} lastTab={lastBrowserTab}
     newTab={newBrowserTab}/>;

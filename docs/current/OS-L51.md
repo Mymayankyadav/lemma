@@ -12,6 +12,8 @@ The collection and recent activity links use the adapter in `src/features/browse
 
 More lists Life, Progress, Calendar, Reader, Tasks, Notebook, Security and Settings, with a textual count as well as a dot for attention. Notebook uses the existing quick-note editor and links to the standalone device Pad. Study and Money actions open from long press or the same item's accessible menu button.
 
+On live Today the dock shows cached attention counts and starts its background refresh after the workspace boot. Opening More reads its counts immediately. The Today request-budget tests retain their existing limits and a separate case verifies the refresh after boot.
+
 ### Done-line verification
 
 | Requirement | Evidence |
