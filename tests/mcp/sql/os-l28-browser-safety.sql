@@ -206,6 +206,38 @@ select pg_temp.safety_roundtrip('done','filled','password','password_filled');
 select pg_temp.safety_roundtrip('refused','declined','code');
 select pg_temp.safety_roundtrip('refused','expired','password');
 select pg_temp.safety_roundtrip('done','applied',null,'approved_with_passkey');
+
+-- The poll and release can see different signed waits with the same wire timestamp.
+do $$
+declare
+  f record;
+  request uuid := gen_random_uuid();
+  polled jsonb;
+  released jsonb;
+  sms jsonb := '{"kind":"steps","results":[{"step_index":0,"outcome":"code_waiting"}]}';
+  passkey jsonb := '{"kind":"steps","results":[{"step_index":0,"outcome":"passkey_required"}]}';
+  declined jsonb := '{"kind":"steps","results":[{"step_index":0,"outcome":"declined"}]}';
+begin
+  select * into strict f from safety_sessions where mode = 'drive';
+  perform pg_temp.safety_snapshot();
+  perform life_test.ok(pg_temp.safety_begin('drive',request,'{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"}') ? 'command',
+    'queue the SMS fill');
+  perform life_test.ok(pg_temp.complete_safety(request,'waiting_for_owner',sms),'record the SMS wait');
+  polled := public.life_browser_poll(f.owner,request)->'result';
+  perform life_test.ok(polled->'payload' = sms,'the relay polls the initial signed wait');
+  perform life_test.ok(pg_temp.complete_safety(request,'waiting_for_owner',passkey,false,(polled->>'completed_at')::timestamptz),
+    'record the passkey wait in the same UTC second');
+  released := public.life_browser_release(f.owner,(f.chat->>'oauth')::uuid,(f.chat->>'session')::uuid,
+    extract(epoch from now()+interval '2 minutes')::bigint,request,(polled->>'completed_at')::timestamptz,true);
+  perform life_test.ok(released = jsonb_build_object('code','waiting_for_owner','details',
+    jsonb_build_object('session',f.browser,'untrusted',true,'payload',passkey)), 'release audits and returns the latest signed wait');
+  perform life_test.ok(pg_temp.complete_safety(request,'refused',declined),'the phone can still settle the original claim');
+  perform life_test.ok(pg_temp.safety_next()#>'{details,payload}' = declined,'next delivers the terminal decision');
+  perform life_test.ok((select delivered_at is not null from lemma_life.browser_owner_waits where request_key = request),
+    'the terminal decision is marked delivered');
+end
+$$;
+
 -- If the native timeout races delivery, expiry is visible without inventing an approval or reissuing the click.
 do $$
 declare
@@ -543,7 +575,7 @@ declare
     "payment":{"step_index":0,"origin":"https://catalogue.invalid"}}';
 begin
   select * into strict f from safety_sessions where mode = 'drive';
-  for receipt_before_release,step_kind in select * from (values (true,'click'),(false,'click'),(true,'scroll')) as timing(first,kind) loop
+  for receipt_before_release,step_kind in select * from (values (true,'click'),(false,'click'),(true,'scroll'),(false,'scroll')) as timing(first,kind) loop
     request := gen_random_uuid();
     perform pg_temp.safety_snapshot();
     command := (pg_temp.safety_begin('drive',request,case when step_kind = 'scroll'
@@ -553,6 +585,8 @@ begin
     perform life_test.ok(public.life_phone_command(f.phone,command,1) is not null,'claim the payment step');
     if receipt_before_release then
       perform life_test.ok(pg_temp.complete_safety(request,'handed_over',result),'record payment after the final poll');
+    elsif step_kind = 'scroll' then
+      perform pg_sleep_until(claim_until + interval '100 milliseconds') from lemma_life.browser_owner_waits where request_key = request;
     end if;
     perform public.life_browser_release(f.owner,(f.chat->>'oauth')::uuid,(f.chat->>'session')::uuid,
       extract(epoch from now()+interval '2 minutes')::bigint,request,null,true);
