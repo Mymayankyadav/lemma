@@ -92,7 +92,7 @@ the already-focused control when it is outside the resized viewport.
 | Native state handling and focused docked resize | `tests/unit/mini/browser.test.tsx` covers float/dock/bubble/full/closed transitions and stale context. `tests/unit/mini/layout.test.tsx` checks both dock orientations, ordinary resize, retained focus, close, and flag off. `tests/e2e/mini-browser.spec.ts` supplies the 390×844 fake-native dock/keyboard-strip/restore scenario. |
 | Money data stays out of URLs | The Money entry tests assert the complete native dispatch and URL query, including persisted purchase/wishlist titles containing separate Store/payee text, real capture-parser output with alternative or range prices, saved compact currency ranges, and a Kite item whose symbol is the sole query value; no payee, quantity, price, amount, exchange, side, other item, or financial command is included. |
 
-### Self-review
+### Initial builder self-review
 
 Three fresh GPT-6.2 Sol Max reviewers independently reviewed the whole diff
 against the specification and REVIEW.md. None wrote implementation code. The
@@ -112,7 +112,7 @@ Round three reported three blockers; all three were fixed. No reported finding
 remains open. Review stopped at the required three-round cap; there was no
 fourth review or claim that the third review originally returned no findings.
 
-### Tests run
+### Initial builder tests
 
 - `TZ=UTC LEMMA_PERF=off npm test -- --maxWorkers=4` — all 779 test files passed: 6,593 tests passed and one existing conditional skip in `tests/unit/look-0.test.ts`. The final run uses UTC, as the existing editor-data timezone assertion requires.
 - `TZ=UTC LEMMA_PERF=off npm test -- tests/unit/platform/mini-browser-native-contract.test.tsx tests/unit/platform/mini-browser-session.test.ts tests/unit/platform/browser.test.ts tests/unit/platform/port.test.ts tests/unit/mini tests/unit/money/check-price.test.tsx --maxWorkers=4` — all 77 tests in 7 files passed after the final fixes.
@@ -155,7 +155,7 @@ Unavailable here; CI fast-gate runs the applicable checks on the Ready head:
 - **Android:** device tests not runnable here (no KVM). Native implementation
   and the Android web pin belong to A24/A3; this PR changes core only.
 
-### Built against / Notes for Control
+### Built against
 
 Built against `Mymayankyadav/lemma-android#29` at
 `135f72b997e78b6300f2a2d8a13ed14cd01b83be`, the A24 specification, and v9 plan
@@ -176,10 +176,48 @@ Reader keeps its Wikipedia lookup when the mini browser is off. No
 PR-specific workflow was present. The repository's `pr-gate` and `full-e2e`
 own the checks.
 
-No self-review finding remains open. No new dependency, migration, protected
-path, native window, Drive capability, or Private mode was added.
+### Continuation review and verification
+
+Three fresh reviewers checked the whole diff against REVIEW.md for this
+continuation. The first two rounds found amounts left behind after Money
+capture removed the start of a price range. The third round checked the
+remaining compact and symbolic range spellings. The final round verified the
+correction, including the preservation of model numbers and measurement units.
+The merged v8 Reader and Life checks exercise both features together.
+
+Headless Chromium also reproduced the Search field resetting before Alt+Enter
+could open the web result. The Search wrapper now reads the bubbling change
+event, after the existing field processes it. The 390 × 844 regression waits
+for the actual web result and serves the compiled app at the trusted Android
+origin from the local build. The fixture starts with the existing Android
+welcome preference and checks dock, keyboard-strip and restored viewport
+behavior.
+
+- The focused platform, Reader, Tutor, Money, Settings, Search and shell run
+  passed 1,137 tests. The three-file merge regression run passed 76 tests.
+- The targeted run after the Search and range fixes passed 149 tests. The final
+  Money run passed all 48 tests, including both capture-created decision and
+  wishlist lookups for the new range spellings.
+- The full unit run covered 806 files. It passed 6,855 tests and reported seven
+  timeouts with one existing conditional skip. All 51 tests in the six affected
+  files passed on a serial rerun, including the seven timed-out cases.
+- Chromium 156 passed `tests/e2e/mini-browser.spec.ts` at 390 × 844. The test
+  dispatched Alt+Enter to the fake native host, retained the focused value
+  through the dock and keyboard strip, and restored the workspace without
+  requesting page context.
+- Across the Chromium run and reruns, 93 of 95 cases passed. The two remaining
+  cases are the existing OS-L55 wide Reader toolbar test in Day and Night.
+  Both timed out waiting for Ask after selecting the lower passage. Day
+  reproduced at the same step on unmodified main `a9958887dd29`. Wide PDF Find
+  in both themes and the Settings connector check passed on isolated reruns.
+- Typecheck, contract generation, lint, the static UI ratchet, the production
+  browser build, PWA and brand asset checks, and the scope diff passed.
+- The local SQL/MCP run had 39 passing entry scripts. The two notification
+  concurrency scripts, `first-study-concurrency.mjs`, and `life-01-access.mjs`
+  require an isolated PostgreSQL service. Docker timed out in
+  `life-embedding.mjs`. The full browser and SQL matrices run in CI. Device
+  tests not runnable here (no KVM).
 
 ### Remaining
 
-Nothing left in the core implementation. The exact local verification gaps
-are listed under Tests run; they do not hold Ready under BUILDER.md.
+Nothing left in the core implementation.
