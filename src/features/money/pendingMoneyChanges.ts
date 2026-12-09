@@ -10,6 +10,7 @@ import { isFlagOn } from '../../flags';
 import type { SnackbarMessage } from '../../ui/v8/Snackbar';
 
 const prefix = 'lemma.money.pending-change.';
+export const moneyUndoMs = 5_000;
 // Keep live intents inside the existing owner-deletion boundary. The outbox's
 // keys store is cleared, including every session, by permanent account deletion.
 // Its entries store stays exclusive to the existing manual-entry replay path.
@@ -33,6 +34,7 @@ class JournalChanged extends Error {
 }
 const changes = new Map<string, JournalChange>();
 const appliedEntryDeletions = new Map<string, Set<string>>();
+const completedReviewRefs = new Map<string, Set<string>>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const listeners = new Set<() => void>();
 const loaded = new Map<string, Promise<void>>();
@@ -50,7 +52,7 @@ function publishMoneyChange() {
 
 onAccountChange(() => {
   for (const timer of timers.values()) clearTimeout(timer);
-  timers.clear(); changes.clear(); appliedEntryDeletions.clear(); loaded.clear(); emit();
+  timers.clear(); changes.clear(); appliedEntryDeletions.clear(); completedReviewRefs.clear(); loaded.clear(); emit();
 });
 
 export function pendingMoneyScope() {
@@ -269,6 +271,11 @@ export function useAppliedEntryDeletions(): ReadonlySet<string> | undefined {
   return scope ? appliedEntryDeletions.get(scope) : undefined;
 }
 
+export function completedMoneyReviewRefs(): ReadonlySet<string> | undefined {
+  const scope = pendingMoneyScope();
+  return scope ? completedReviewRefs.get(scope) : undefined;
+}
+
 /** A terminal command is durably accepted on this device before its cancellable five-second window starts. */
 export async function stageMoneyChange(input: Pick<PendingMoneyChange, 'commands' | 'kind' | 'refs' | 'message' | 'delivery' | 'proposalSourceHash'>) {
   const scope = pendingMoneyScope(), generation = authGeneration();
@@ -281,7 +288,7 @@ export async function stageMoneyChange(input: Pick<PendingMoneyChange, 'commands
   if ([...changes.values()].some(row => row.scope === scope && row.refs.some(ref => input.refs.includes(ref))))
     throw new Error('This item already has a pending change');
   if ([...changes.values()].filter(row => row.scope === scope).length >= 20) throw new Error('Finish pending changes first');
-  const row: JournalChange = { ...input, id: input.commands[0].operationId, scope, deadline: Date.now() + 5_000, status: 'waiting' };
+  const row: JournalChange = { ...input, id: input.commands[0].operationId, scope, deadline: Date.now() + moneyUndoMs, status: 'waiting' };
   await save(row, true);
   if (scope !== pendingMoneyScope() || generation !== authGeneration()) throw new Error('Money account changed');
   changes.set(row.id, row);
@@ -381,6 +388,14 @@ export async function sendPendingMoneyChange(id: string, replayInterrupted = fal
       const deleted = appliedEntryDeletions.get(row.scope) ?? new Set<string>();
       for (const command of row.commands) deleted.add(command.target.id);
       appliedEntryDeletions.set(row.scope, deleted);
+    }
+    if (row.kind === 'review') {
+      // Keep reviewed versions out of the queue while its source reads refresh.
+      // Dismissing a suggestion also dismisses its current duplicate ledger row for this visit.
+      const completed = completedReviewRefs.get(row.scope) ?? new Set<string>();
+      for (const ref of row.refs) completed.add(ref);
+      while (completed.size > 500) completed.delete(completed.values().next().value!);
+      completedReviewRefs.set(row.scope, completed);
     }
     changes.delete(id);
     emit();

@@ -1,12 +1,11 @@
 import { purchaseWhatIf, safeToSpend } from '../../../supabase/functions/_shared/money/forecast';
-import type { Entry, MoneyCommand, MoneyProposal, MoneyReceipt, MoneySnapshot, WishlistItem } from '../../data/money/contract';
+import type { Entry, MoneyCommand, MoneyProposal, MoneySnapshot, WishlistItem } from '../../data/money/contract';
 import type { InvestmentPlan } from '../../data/money/investment-report';
 import type { MoneyReviewItem } from '../../data/money/review';
 import { makeMoneyCommand, minor } from '../../data/money/value';
 import { moneyViewDate } from './format';
 import { reserveDecision } from './forecastPresentation';
 import { editedProposalCommands } from './proposalEditor';
-import { restoreClassificationCommand } from './reviewClassification';
 
 type ReviewRecord = { id: string; version: number };
 export type ReviewQueueItem =
@@ -140,14 +139,7 @@ export function reviewImpact(snapshot: MoneySnapshot, item: ReviewQueueItem) {
   return safe.value;
 }
 
-type Inverse = (receipt: MoneyReceipt) => MoneyCommand;
-export type ReviewChange = { command: MoneyCommand; followUp?: MoneyCommand[]; inverse?: Inverse; remember?: boolean } | { command?: undefined; remember: true };
-
-function updatedVersion(receipt: MoneyReceipt, command: MoneyCommand) {
-  const version = receipt.changed.find(change => change.resource === command.resource && change.id === command.target.id)?.version;
-  if (!version) throw new Error('Missing updated Money version');
-  return version;
-}
+export type ReviewChange = { command: MoneyCommand; followUp?: MoneyCommand[] } | { command?: undefined; remember: true };
 
 function commandFor(row: ReviewRecord, resource: MoneyCommand['resource'], operation: string, patch: ReviewPatch = {}) {
   return makeMoneyCommand(resource, operation, patch, row.id, row.version);
@@ -173,8 +165,7 @@ export function makeReviewChange(item: ReviewQueueItem, snapshot: MoneySnapshot,
       if (approve && !isCurrentReviewSuggestion(row, snapshot)) return null;
       const patch = approve ? edits ?? suggestionPatch(row, snapshot) : {};
       if (!patch) return null;
-      const command = commandFor(row, 'money_review_items', approve ? 'accept' : 'dismiss', patch);
-      return !approve && row.status === 'open' ? { command, inverse: receipt => makeMoneyCommand(command.resource, 'reopen', {}, row.id, updatedVersion(receipt, command)) } : { command };
+      return { command: commandFor(row, 'money_review_items', approve ? 'accept' : 'dismiss', patch) };
     }
     case 'entry': {
       const row = item.row;
@@ -185,54 +176,11 @@ export function makeReviewChange(item: ReviewQueueItem, snapshot: MoneySnapshot,
       const categoryId = reviewText(edits?.categoryId);
       if (!snapshot.categories.some(category => category.id === categoryId)) return null;
       if (snapshot.mode === 'live' && row.classificationId && row.classificationVersion) {
-        // Address the versioned classification directly so its complete prior splits are journaled.
-        const resource = 'money_classifications' as MoneyCommand['resource'];
         const splits = edits?.completeSplits;
         if (!Array.isArray(splits) || !splits.length) return null;
-        const command = makeMoneyCommand(resource, 'classify', { splits }, row.classificationId, row.classificationVersion);
-        return { command, inverse: receipt => {
-          const inverse = restoreClassificationCommand(command.target.id, receipt);
-          if (!inverse) throw new Error('Missing classification journal receipt');
-          return inverse;
-        } };
+        return { command: makeMoneyCommand('money_classifications', 'classify', { splits }, row.classificationId, row.classificationVersion) };
       }
-      const command = commandFor(row, 'money_entries', 'classify', edits);
-      return { command, inverse: receipt => makeMoneyCommand(command.resource, 'classify',
-        row.splits.length ? { splits: row.splits } : { categoryId: row.categoryId }, row.id, updatedVersion(receipt, command)) };
+      return { command: commandFor(row, 'money_entries', 'classify', edits) };
     }
   }
-}
-
-export const reviewUndoMs = 5_000;
-
-/** Make an invertible write now, or hold an irreversible write until the Undo window closes. */
-export function runReviewChange<T>({ apply, revert, expired, finished, failed }: {
-  apply: () => T | Promise<T>;
-  revert?: (result: T) => void | Promise<void>;
-  expired?: () => void;
-  finished: (undone: boolean) => void;
-  failed: (undo: boolean) => void;
-}) {
-  let available = true;
-  const deferred = () => Promise.resolve().then(apply);
-  const applying = revert ? deferred() : null;
-  const timer = setTimeout(() => {
-    available = false;
-    expired?.();
-    if (applying) void applying.then(() => finished(false), () => undefined);
-    else void deferred().then(() => finished(false), () => failed(false));
-  }, reviewUndoMs);
-  void applying?.catch(() => {
-    available = false;
-    clearTimeout(timer);
-    failed(false);
-  });
-  return () => {
-    if (!available) return false;
-    available = false;
-    clearTimeout(timer);
-    if (applying && revert) void applying.then(result => Promise.resolve(revert(result)).then(() => finished(true)), () => undefined).catch(() => failed(true));
-    else finished(true);
-    return true;
-  };
 }

@@ -5,16 +5,25 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { authOwner } from '../../../src/data/authBoundary';
 import { setMoneyApiForTests } from '../../../src/data/money';
-import type { MoneyCommand, MoneyProposal, MoneySnapshot } from '../../../src/data/money/contract';
+import type { MoneyCommand, MoneyProposal, MoneyReceipt, MoneySnapshot } from '../../../src/data/money/contract';
 import { createDemoMoneyApi } from '../../../src/data/money/demo';
+import * as moneyOutbox from '../../../src/data/money/outbox';
 import { buildMoneyPersona, moneyId } from '../../../src/data/money/persona';
 import type { MoneyReviewItem } from '../../../src/data/money/review';
+import { makeMoneyCommand } from '../../../src/data/money/value';
 import { MoneyPrivacyProvider } from '../../../src/features/money/components';
+import { announcePendingMoneyChange, cancelPendingMoneyChange, moneyUndoMs, stageMoneyChange } from '../../../src/features/money/pendingMoneyChanges';
 import { MoneyReviewQueue } from '../../../src/features/money/ReviewQueue';
-import { makeReviewChange, mergeReviewQueue, reviewImpact, reviewImpactNote, reviewKey, reviewUndoMs, runReviewChange } from '../../../src/features/money/reviewQueueModel';
+import { makeReviewChange, mergeReviewQueue, reviewImpact, reviewImpactNote, reviewKey } from '../../../src/features/money/reviewQueueModel';
 import { SnackbarProvider } from '../../../src/ui/v8';
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+const initialUrl = window.location.href;
+afterEach(() => {
+  setMoneyApiForTests();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, '', initialUrl);
+});
 
 function pendingProposal(snapshot: MoneySnapshot, patch: Record<string, unknown> = {}): MoneyProposal {
   return { id: moneyId(5001), version: 1, title: 'Pencil supplies', kind: 'supply_item', status: 'pending', reason: 'Costs ₹678.90',
@@ -89,20 +98,21 @@ it.each(['older watermark', 'expired'] as const)('keeps category review availabl
   ]);
 });
 
-it('keeps the uncategorised entry after rejecting its stale suggestion', async () => {
+it.each(['stale', 'current'] as const)('cancels a %s suggestion rejection before submitting its dismissal', async freshness => {
   const snapshot = { ...buildMoneyPersona(), mode: 'live' as const, proposals: [], wishlist: [] };
   const entry = { ...uncategorisedEntry(snapshot), merchantText: 'Entry awaiting a category' };
   snapshot.entries = [entry];
   const suggestion: MoneyReviewItem = { id: moneyId(5010), version: 1, refId: entry.id, kind: 'category_uncertain',
-    label: 'Old category suggestion', detail: '', priority: 1, dueOn: null, status: 'open', meta: {}, watermark: 'older-snapshot' };
+    label: 'Category suggestion', detail: '', priority: 1, dueOn: null, status: 'open', meta: {},
+    watermark: freshness === 'stale' ? 'older-snapshot' : snapshot.watermark };
   let open = true;
   const command = vi.fn(async (request: MoneyCommand): Promise<MoneyReceipt> => {
     open = false;
     return { operationId: request.operationId, status: 'applied', changed: [{ resource: 'money_review_items', id: suggestion.id, version: 2 }],
       actionNo: null, conflict: null };
   });
-  const url = window.location.href;
-  window.history.replaceState(null, '', '/?demo=0');
+  window.history.replaceState(null, '', '/?demo=0&flags=money,v8Look');
+  const binding = vi.spyOn(moneyOutbox, 'moneyOutboxBinding').mockReturnValue(`demo:review-test-${freshness}`);
   setMoneyApiForTests({ ...createDemoMoneyApi(), mode: 'live', command, reviewQueue: async () => open ? [suggestion] : [] });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const client = new QueryClient();
@@ -114,24 +124,35 @@ it('keeps the uncategorised entry after rejecting its stale suggestion', async (
     await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider>
       <MoneyPrivacyProvider blur={false}><MoneyReviewQueue snapshot={snapshot} initialId={suggestion.id}/></MoneyPrivacyProvider>
     </SnackbarProvider></MemoryRouter></QueryClientProvider>));
-    const reject = () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Reject');
+    const button = (label: string) => [...host.querySelectorAll('button')].find(row => row.textContent?.trim() === label);
+    const reject = () => button('Reject');
+    const suggestionRow = () => [...host.querySelectorAll<HTMLButtonElement>('.money-review-list button')]
+      .find(row => row.textContent?.includes(suggestion.label));
+    const entryInQueue = () => Boolean(host.querySelector('.money-review-list')?.textContent?.includes(entry.merchantText));
     expect(reject()).toBeDefined();
-    expect(host.textContent).toContain(entry.merchantText);
+    expect(entryInQueue()).toBe(freshness === 'stale');
 
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     await act(async () => reject()!.click());
-    const remainedDuringUndo = host.textContent?.includes(entry.merchantText);
-    await act(async () => vi.advanceTimersByTimeAsync(reviewUndoMs));
-    expect(command).toHaveBeenCalledWith(expect.objectContaining({ resource: 'money_review_items', operation: 'dismiss',
+    expect(suggestionRow()).toBeUndefined();
+    expect(entryInQueue()).toBe(freshness === 'stale');
+    await act(async () => vi.advanceTimersByTimeAsync(moneyUndoMs - 1));
+    expect(command).not.toHaveBeenCalled();
+    await act(async () => button('Undo')!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(moneyUndoMs));
+    expect(command).not.toHaveBeenCalled();
+    await act(async () => suggestionRow()!.click());
+    await act(async () => reject()!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(moneyUndoMs));
+    expect(command).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ resource: 'money_review_items', operation: 'dismiss',
       expectedVersion: suggestion.version, target: { id: suggestion.id } }));
-    expect(remainedDuringUndo).toBe(true);
-    expect(host.textContent).toContain(entry.merchantText);
+    expect(suggestionRow()).toBeUndefined();
+    expect(entryInQueue()).toBe(freshness === 'stale');
   } finally {
     await act(async () => root.unmount());
     client.clear();
     host.remove();
-    setMoneyApiForTests();
-    window.history.replaceState(null, '', url);
+    binding.mockRestore();
   }
 });
 
@@ -194,63 +215,63 @@ it('shows the current cash forecast for both shapes of a purchase-only reserve r
 });
 
 it.each(['approve', 'reject'] as const)('restores the %s review in the undo window and otherwise commits the actual proposal', async decision => {
+  window.history.replaceState(null, '', '/?demo=1&flags=money,v8Look');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   const snapshot = buildMoneyPersona();
   const proposal = pendingProposal(snapshot, { resource: 'money_wishlist', operation: 'add', target: { id: moneyId(5007) },
     expectedVersion: 0, patch: { title: 'Pencil supplies', amountMinor: 67_890, checkOn: '2026-12-01' } });
   snapshot.proposals = [proposal];
   const api = createDemoMoneyApi({ storage: { getItem: () => JSON.stringify({ state: snapshot }), setItem: () => {} } });
-  const change = makeReviewChange({ type: 'proposal', row: proposal }, snapshot, decision)!;
-  const command = vi.fn((value: MoneyCommand) => api.command(value));
-  const expired = vi.fn(), finished = vi.fn(), failed = vi.fn();
-  const start = () => runReviewChange({ apply: () => command(change.command!), expired, finished, failed });
+  setMoneyApiForTests(api);
+  const command = vi.spyOn(api, 'command');
+  const payload = makeReviewChange({ type: 'proposal', row: proposal }, snapshot, decision)!.command!;
+  const start = () => stageMoneyChange({ commands: [payload], kind: 'review', refs: [], message: 'Decision saved.' });
 
-  const undo = start();
-  await vi.advanceTimersByTimeAsync(reviewUndoMs - 1);
-  expect(undo()).toBe(true);
-  await vi.advanceTimersByTimeAsync(reviewUndoMs);
+  const waiting = await start();
+  await vi.advanceTimersByTimeAsync(moneyUndoMs - 1);
+  expect(await cancelPendingMoneyChange(waiting.id)).toBe(true);
+  await vi.advanceTimersByTimeAsync(moneyUndoMs);
   expect(command).not.toHaveBeenCalled();
-  expect(finished).toHaveBeenCalledWith(true);
   expect((await api.snapshot()).proposals[0].status).toBe('pending');
 
-  const lateUndo = start();
-  await vi.advanceTimersByTimeAsync(reviewUndoMs);
-  expect(lateUndo()).toBe(false);
-  expect(expired).toHaveBeenCalledTimes(1);
-  expect(command).toHaveBeenCalledExactlyOnceWith(change.command);
-  expect(failed).not.toHaveBeenCalled();
+  const sent = await start();
+  await vi.advanceTimersByTimeAsync(moneyUndoMs);
+  expect(await cancelPendingMoneyChange(sent.id)).toBe(false);
+  expect(command).toHaveBeenCalledExactlyOnceWith(payload);
   const saved = await api.snapshot();
   expect(saved.proposals[0].status).toBe(decision === 'approve' ? 'accepted' : 'rejected');
   expect(saved.wishlist.some(row => row.id === moneyId(5007))).toBe(decision === 'approve');
 });
 
-it('classifies a posted entry immediately and undoes it against the receipt version', async () => {
+it('cancels a posted entry classification without a write or inverse', async () => {
+  window.history.replaceState(null, '', '/?demo=1&flags=money,v8Look');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   const snapshot = buildMoneyPersona();
   const row = uncategorisedEntry(snapshot);
   const api = createDemoMoneyApi({ storage: { getItem: () => JSON.stringify({ state: snapshot }), setItem: () => {} } });
+  setMoneyApiForTests(api);
+  const command = vi.spyOn(api, 'command');
   const categoryId = snapshot.categories[0].id;
   const item = { type: 'entry' as const, row };
   expect(makeReviewChange(item, snapshot, 'approve')).toBeNull();
-  const change = makeReviewChange(item, snapshot, 'approve', { categoryId })!;
-  if (!change.command || !change.inverse) throw new Error('Expected a reversible classification');
-  const { command, inverse } = change;
-  const failed = vi.fn(), finished = vi.fn();
-  const undo = runReviewChange({ apply: () => api.command(command), revert: async receipt => {
-    expect(receipt.status).toBe('applied');
-    expect((await api.command(inverse(receipt))).status).toBe('applied');
-  }, finished, failed });
+  const payload = makeReviewChange(item, snapshot, 'approve', { categoryId })!.command!;
+  const start = () => stageMoneyChange({ commands: [payload], kind: 'review', refs: [], message: 'Classification saved.' });
 
-  await vi.advanceTimersByTimeAsync(0);
-  expect((await api.getEntry(row.id))?.categoryId).toBe(categoryId);
-  expect(undo()).toBe(true);
-  await vi.advanceTimersByTimeAsync(reviewUndoMs);
-  expect(finished).toHaveBeenCalledWith(true);
-  expect(failed).not.toHaveBeenCalled();
+  const waiting = await start();
+  await vi.advanceTimersByTimeAsync(moneyUndoMs - 1);
+  expect(command).not.toHaveBeenCalled();
+  expect(await cancelPendingMoneyChange(waiting.id)).toBe(true);
+  await vi.advanceTimersByTimeAsync(moneyUndoMs);
+  expect(command).not.toHaveBeenCalled();
   expect((await api.getEntry(row.id))?.categoryId).toBeNull();
+
+  await start();
+  await vi.advanceTimersByTimeAsync(moneyUndoMs);
+  expect(command).toHaveBeenCalledExactlyOnceWith(payload);
+  expect((await api.getEntry(row.id))?.categoryId).toBe(categoryId);
 });
 
-it('uses the live classification journal and latest receipt for lossless Undo', () => {
+it('targets the live classification version and keeps complete split notes and tags', () => {
   const snapshot = buildMoneyPersona();
   snapshot.mode = 'live';
   const row = uncategorisedEntry(snapshot);
@@ -259,28 +280,33 @@ it('uses the live classification journal and latest receipt for lossless Undo', 
   row.noteText = 'A note from the ledger';
   const categoryId = snapshot.categories[0].id;
   const completeSplits = [{ categoryId, amountBaseMinor: -row.amountMinor, noteText: row.noteText, tags: ['keep'] }];
+  expect(makeReviewChange({ type: 'entry', row }, snapshot, 'approve', { categoryId })).toBeNull();
   const change = makeReviewChange({ type: 'entry', row }, snapshot, 'approve', { categoryId, completeSplits })!;
-  if (!change.command || !change.inverse) throw new Error('Expected a journaled classification');
   expect(change.command).toMatchObject({ resource: 'money_classifications', operation: 'classify', target: { id: row.classificationId }, expectedVersion: 3,
     patch: { splits: completeSplits } });
-  expect(change.inverse({ operationId: change.command.operationId, status: 'applied', conflict: null, actionNo: 17,
-    changed: [{ resource: 'money_classifications', id: row.classificationId, version: 4 }] })).toMatchObject({
-    resource: 'money_classifications', operation: 'restore', target: { id: row.classificationId }, expectedVersion: 4, patch: { actionNo: 17 },
-  });
 });
 
 it('does not leave an Undo action active past expiry while its write is pending', async () => {
+  window.history.replaceState(null, '', '/?demo=1&flags=money,v8Look');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  const expired = vi.fn(), finished = vi.fn();
-  const pending = Promise.withResolvers<void>();
-  const undo = runReviewChange({ apply: () => pending.promise, expired, finished, failed: vi.fn() });
-  await vi.advanceTimersByTimeAsync(reviewUndoMs);
-  expect(expired).toHaveBeenCalledOnce();
-  expect(finished).not.toHaveBeenCalled();
-  expect(undo()).toBe(false);
-  pending.resolve();
+  const api = createDemoMoneyApi();
+  const pending = Promise.withResolvers<MoneyReceipt>();
+  const command = vi.spyOn(api, 'command').mockReturnValue(pending.promise);
+  setMoneyApiForTests(api);
+  const payload = makeMoneyCommand('money_proposals', 'reject', {}, moneyId(5001), 1);
+  const row = await stageMoneyChange({ commands: [payload], kind: 'review', refs: [], message: 'Decision saved.' });
+  const dismiss = vi.fn(() => true);
+  announcePendingMoneyChange(row, () => dismiss, 'Decision saved.', () => true);
+  await vi.advanceTimersByTimeAsync(moneyUndoMs - 1);
+  expect(command).not.toHaveBeenCalled();
+  expect(dismiss).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(dismiss).toHaveBeenCalledOnce();
+  expect(command).toHaveBeenCalledExactlyOnceWith(payload);
+  expect(await cancelPendingMoneyChange(row.id)).toBe(false);
+  pending.resolve({ operationId: payload.operationId, status: 'applied', actionNo: null, changed: [], conflict: null });
   await vi.advanceTimersByTimeAsync(0);
-  expect(finished).toHaveBeenCalledWith(false);
+  expect(localStorage.getItem(`lemma.money.pending-change.${row.id}`)).toBeNull();
 });
 
 it('masks the queue and sheet amounts and omits the private chat details while hidden', async () => {

@@ -5,8 +5,7 @@ import { authGeneration, authOwner } from '../../data/authBoundary';
 import { readDeviceSession } from '../../data/deviceSession';
 import { getDemoProfile, getMode } from '../../data/mode';
 import { getMoneyApi } from '../../data/money';
-import type { Entry, MoneyCommand, MoneySnapshot } from '../../data/money/contract';
-import { useRefreshMoney } from '../../data/money/queries';
+import type { Entry, MoneySnapshot } from '../../data/money/contract';
 import { isFlagOn } from '../../flags';
 import { Checkbox, ListRow, Sheet, useSnackbar } from '../../ui/v8';
 import { useOnline } from '../../ui/v7/savedCopy';
@@ -14,10 +13,10 @@ import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, PrivateText, S
 import { formText } from './forms';
 import { hiddenAmount, maskMoney, moneyDate, parseRupees } from './format';
 import { canApproveProposal, isCurrentReviewSuggestion, makeReviewChange, mergeReviewQueue, proposalEntryNos, reviewImpact, reviewImpactNote, reviewKey, reviewMinor, reviewObject, reviewText,
-  reviewUndoMs, reviewVersionKey, runReviewChange, suggestionPatch, type ReviewPatch, type ReviewQueueItem } from './reviewQueueModel';
+  reviewVersionKey, suggestionPatch, type ReviewPatch, type ReviewQueueItem } from './reviewQueueModel';
 import './reviewQueue.css';
 import { keepsClassificationDetails, readCompleteReviewClassification, readReviewClassification } from './reviewClassification';
-import { announcePendingMoneyChange, stageMoneyChange, usePendingMoneyChanges } from './pendingMoneyChanges';
+import { announcePendingMoneyChange, completedMoneyReviewRefs, moneyUndoMs, stageMoneyChange, usePendingMoneyChanges } from './pendingMoneyChanges';
 import { canApproveOriginalCategorisation, proposalEditorSeed } from './proposalEditor';
 import { ProposalFields, readProposalValues } from './ProposalFields';
 import { CategorisationProposalEditor } from './CategorisationProposalEditor';
@@ -81,8 +80,11 @@ export function useMoneyReviewQueue(snapshot: MoneySnapshot, enabled = true) {
   const durable = usePendingMoneyChanges().filter(row => row.kind === 'review' && row.status !== 'conflict');
   const durableKeys = new Set(durable.flatMap(row => row.refs));
   const remembered = enabled ? readLocalReviews(scope) : null;
-  const items = enabled ? mergeReviewQueue(snapshot, suggestions.data ?? [], isFlagOn('moneyInvest'), now).filter(item =>
-    !pendingKeys?.has(reviewVersionKey(item)) && !durableKeys.has(reviewVersionKey(item)) && !remembered?.has(reviewVersionKey(item))) : [];
+  const completed = completedMoneyReviewRefs();
+  const items = enabled ? mergeReviewQueue(snapshot, suggestions.data ?? [], isFlagOn('moneyInvest'), now).filter(item => {
+    const key = reviewVersionKey(item);
+    return !pendingKeys?.has(key) && !durableKeys.has(key) && !remembered?.has(key) && !completed?.has(key);
+  }) : [];
   return { items, busy: !!pendingKeys || durable.length > 0, pending: enabled && snapshot.mode === 'live' && suggestions.isPending,
     error: suggestions.isError, retry: () => { void suggestions.refetch(); } };
 }
@@ -289,7 +291,6 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
   const queue = useMoneyReviewQueue(snapshot);
   const { hidden } = useMoneyPrivacy();
   const online = useOnline();
-  const refresh = useRefreshMoney();
   const { show } = useSnackbar();
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -354,14 +355,14 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
     const backingEntry = decision === 'reject' && item.type === 'suggestion' && item.row.kind === 'category_uncertain'
       && isCurrentReviewSuggestion(item.row, snapshot)
       ? snapshot.entries.find(row => row.id === item.row.refId) : undefined;
-    const backingKey = backingEntry ? reviewVersionKey({ type: 'entry', row: backingEntry }) : null;
-    const rememberedKeys = [change.remember && key, backingKey].filter((value): value is string => !!value);
-    pendingReviews.set(scope, new Set([key, ...rememberedKeys]));
+    const refs = [key];
+    if (backingEntry) refs.push(reviewVersionKey({ type: 'entry', row: backingEntry }));
+    pendingReviews.set(scope, new Set(refs));
     publishQueueChange();
     close();
-    if (change.command && !change.inverse) {
+    if (change.command) {
       try {
-        const staged = await stageMoneyChange({ commands: [change.command, ...change.followUp ?? []], kind: 'review', refs: [key, ...rememberedKeys], proposalSourceHash,
+        const staged = await stageMoneyChange({ commands: [change.command, ...change.followUp ?? []], kind: 'review', refs, proposalSourceHash,
           message: 'Review decision saved on this device.' });
         pendingReviews.delete(scope);
         publishQueueChange();
@@ -374,35 +375,20 @@ export function MoneyReviewQueue({ snapshot, initialId }: { snapshot: MoneySnaps
       }
       return;
     }
-    async function command(value: MoneyCommand) {
-      if (!current()) throw new Error('Money account changed');
-      const receipt = await getMoneyApi().command(value);
-      if (!current()) throw new Error('Money account changed');
-      await refresh().catch(() => undefined);
-      if (receipt.status !== 'applied' && receipt.status !== 'replayed') throw new Error('Review changed');
-      return receipt;
-    }
-    let dismiss: (() => boolean) | undefined;
-    const restore = runReviewChange({
-      apply: () => change.command ? command(change.command) : null,
-      revert: change.command && change.inverse ? async receipt => { if (receipt) await command(change.inverse!(receipt)); } : undefined,
-      expired: () => { dismiss?.(); },
-      finished: undone => {
+    const deadline = Date.now() + moneyUndoMs;
+    const timer = setTimeout(() => {
+      if (current()) rememberReview(scope, key);
+      pendingReviews.delete(scope);
+      publishQueueChange();
+      dismiss();
+    }, moneyUndoMs);
+    const dismiss = show({ message: item.type === 'entry' && item.row.status === 'posted' ? 'Review dismissed' : 'Set aside for this visit', durationMs: moneyUndoMs,
+      action: { label: 'Undo', onClick: () => {
+        if (!current() || Date.now() >= deadline) return;
+        clearTimeout(timer);
         pendingReviews.delete(scope);
-        if (!undone && current()) for (const remembered of rememberedKeys) rememberReview(scope, remembered);
         publishQueueChange();
-        dismiss?.();
-      },
-      failed: undone => {
-        pendingReviews.delete(scope);
-        if (undone && current()) for (const remembered of rememberedKeys) rememberReview(scope, remembered);
-        publishQueueChange();
-        dismiss?.();
-        if (current()) show({ message: undone ? 'Could not undo this review' : 'Could not save this review. Try again.' });
-      },
-    });
-    dismiss = show({ message: !change.command ? item.type === 'entry' && item.row.status === 'posted' ? 'Review dismissed' : 'Set aside for this visit' : decision === 'approve' ? 'Review approved' : 'Review rejected', durationMs: reviewUndoMs,
-      action: { label: 'Undo', onClick: () => { if (current()) restore(); } } });
+      } } });
   }
 
   const disabled = queue.busy || (!online && snapshot.mode === 'live');

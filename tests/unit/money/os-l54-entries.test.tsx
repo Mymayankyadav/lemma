@@ -11,7 +11,7 @@ import {SnackbarProvider} from '../../../src/ui/v8';
 import {MoneyPrivacyProvider} from '../../../src/features/money/components';
 import {entrySearchFilters, type MoneyEntryParser} from '../../../src/features/money/entrySearchAdapter';
 import {entryRange, groupLedgerDays, initialLedgerScope, ledgerEntries, readLedgerWindow} from '../../../src/features/money/entryLedgerModel';
-import {reviewUndoMs} from '../../../src/features/money/reviewQueueModel';
+import {moneyUndoMs} from '../../../src/features/money/pendingMoneyChanges';
 import {V8Entries} from '../../../src/features/money/V8Entries';
 import {parseMoneyIntent} from '../../../src/features/search/moneyIntent';
 
@@ -173,11 +173,11 @@ it('OS-L54 Delete hides the row immediately, Undo restores it, and expiry record
     expect(chai()).toBeUndefined();
     await click(Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === 'Undo'));
     expect(chai()).toBeDefined();
-    await act(async () => { await vi.advanceTimersByTimeAsync(reviewUndoMs); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(moneyUndoMs); });
     expect(command).not.toHaveBeenCalled();
 
     await remove();
-    await act(async () => { await vi.advanceTimersByTimeAsync(reviewUndoMs); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(moneyUndoMs); });
     const saved = await api.snapshot();
     expect(saved.entries.find(row => row.id === moneyId(24))?.status).toBe('reversed');
     expect(saved.entries.find(row => row.reversesEntryId === moneyId(24))?.amountMinor).toBe(12_000);
