@@ -14,7 +14,7 @@ import { makeMoneyCommand } from '../../../src/data/money/value';
 import { MoneyPrivacyProvider } from '../../../src/features/money/components';
 import { announcePendingMoneyChange, cancelPendingMoneyChange, moneyUndoMs, stageMoneyChange } from '../../../src/features/money/pendingMoneyChanges';
 import { MoneyReviewQueue } from '../../../src/features/money/ReviewQueue';
-import { makeReviewChange, mergeReviewQueue, reviewImpact, reviewImpactNote, reviewKey } from '../../../src/features/money/reviewQueueModel';
+import { makeReviewChange, mergeReviewQueue, reviewImpact, reviewImpactNote, reviewKey, reviewVersionKey } from '../../../src/features/money/reviewQueueModel';
 import { SnackbarProvider } from '../../../src/ui/v8';
 
 const initialUrl = window.location.href;
@@ -65,6 +65,15 @@ it('merges every queue source once and replaces duplicate versions and uncategor
   expect(merged.some(item => item.type === 'suggestion' && item.row.refId === categorisedByProposal.id)).toBe(false);
   snapshot.proposals = snapshot.proposals.map(row => ({...row, status: 'rejected'}));
   expect(mergeReviewQueue(snapshot, [collision], false).some(item => item.type === 'suggestion' && item.row.refId === categorisedByProposal.id)).toBe(true);
+});
+
+it('keeps a posted expense reviewable when its category is outside the snapshot projection', () => {
+  const snapshot = { ...buildMoneyPersona(), mode: 'live' as const, proposals: [], wishlist: [] };
+  const [entry, categorised] = snapshot.entries.filter(row => row.kind === 'expense');
+  entry.categoryId = moneyId(6003);
+  snapshot.entries = [entry, categorised];
+
+  expect(mergeReviewQueue(snapshot, [], false).map(reviewKey)).toEqual([`entry:${entry.id}`]);
 });
 
 it.each(['older watermark', 'expired'] as const)('keeps category review available when a pending proposal is stale (%s)', reason => {
@@ -284,6 +293,48 @@ it('targets the live classification version and keeps complete split notes and t
   const change = makeReviewChange({ type: 'entry', row }, snapshot, 'approve', { categoryId, completeSplits })!;
   expect(change.command).toMatchObject({ resource: 'money_classifications', operation: 'classify', target: { id: row.classificationId }, expectedVersion: 3,
     patch: { splits: completeSplits } });
+});
+
+it('returns an entry to review after a later classification makes it uncategorised again', async () => {
+  window.history.replaceState(null, '', '/?demo=0&flags=money,v8Look');
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  const snapshot = { ...buildMoneyPersona(), mode: 'live' as const, proposals: [], wishlist: [] };
+  const entry = { ...uncategorisedEntry(snapshot), merchantText: 'Mosaic supplies', classificationId: moneyId(6002), classificationVersion: 3 };
+  const categoryId = snapshot.categories[0].id;
+  const item = { type: 'entry' as const, row: entry };
+  const command = makeReviewChange(item, snapshot, 'approve', { categoryId, completeSplits: [{ categoryId, amountBaseMinor: -entry.amountMinor }] })!.command!;
+  const binding = vi.spyOn(moneyOutbox, 'moneyOutboxBinding').mockReturnValue('demo:review-test-reclassify');
+  setMoneyApiForTests({ ...createDemoMoneyApi(), mode: 'live', reviewQueue: async () => [], command: async request => ({
+    operationId: request.operationId, status: 'applied', actionNo: 1, conflict: null,
+    changed: [{ resource: request.resource, id: request.target.id, version: 4 }],
+  }) });
+  const client = new QueryClient();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = (row: typeof entry) => act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider>
+    <MoneyPrivacyProvider blur={false}><MoneyReviewQueue snapshot={{ ...snapshot, entries: [row] }}/></MoneyPrivacyProvider>
+  </SnackbarProvider></MemoryRouter></QueryClientProvider>));
+  const ledgerItem = () => host.querySelector('.money-review-list')?.textContent ?? '';
+  try {
+    await render(entry);
+    expect(ledgerItem()).toContain(entry.merchantText);
+    await act(async () => {
+      await stageMoneyChange({ commands: [command], kind: 'review', refs: [reviewVersionKey(item)], message: 'Classification saved.' });
+      await vi.advanceTimersByTimeAsync(moneyUndoMs);
+    });
+    expect(ledgerItem()).not.toContain(entry.merchantText);
+    await render({ ...entry, categoryId, classificationVersion: 4 });
+    expect(ledgerItem()).not.toContain(entry.merchantText);
+    await render({ ...entry, classificationVersion: 5 });
+    expect(ledgerItem()).toContain(entry.merchantText);
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    host.remove();
+    binding.mockRestore();
+  }
 });
 
 it('does not leave an Undo action active past expiry while its write is pending', async () => {

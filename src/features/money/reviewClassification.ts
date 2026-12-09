@@ -55,7 +55,7 @@ export async function readReplacementEntryNote(entry: Entry): Promise<string> {
 // existing MoneyCommand union only lists resources used by its other callers.
 const classificationResource = 'money_classifications' as MoneyCommand['resource'];
 
-export function makeClassificationCommand(row: Classification, splits: Record<string, unknown>[], version = row.version) {
+export function makeClassificationCommand(row: Pick<Classification, 'id' | 'version'>, splits: Record<string, unknown>[], version = row.version) {
   return makeMoneyCommand(classificationResource, 'classify', { splits }, row.id, version);
 }
 

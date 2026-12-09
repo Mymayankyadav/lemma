@@ -101,6 +101,8 @@ OS-F5's Money parser is merged. Entries uses it directly. The privacy regression
 
 Control clarified on 9 December that supported review commands run after the five-second Undo window. A rejection or classification edit now uses the same cancellation and replay path as proposal decisions. The queue tests check that Undo sends zero commands and expiry sends the original versioned command once.
 
+The first independent review found two missing review cases. A classified entry can return to the queue after a later edit makes it uncategorised, and a posted expense remains reviewable when its category is outside the snapshot projection. Both cases failed before the fixes and pass in `os-l53-review.test.tsx`.
+
 ### Notes for Control
 
 - Pending bank evidence and category suggestions that would replace split notes or tags use the existing ledger path. [OS-L53](OS-L53.md) records the existing command gaps. Investment Later remains visit-local.

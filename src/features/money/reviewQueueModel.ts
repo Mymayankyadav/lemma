@@ -6,6 +6,7 @@ import { makeMoneyCommand, minor } from '../../data/money/value';
 import { moneyViewDate } from './format';
 import { reserveDecision } from './forecastPresentation';
 import { editedProposalCommands } from './proposalEditor';
+import { makeClassificationCommand } from './reviewClassification';
 
 type ReviewRecord = { id: string; version: number };
 export type ReviewQueueItem =
@@ -20,7 +21,9 @@ export function reviewKey(item: ReviewQueueItem) {
 }
 
 export function reviewVersionKey(item: ReviewQueueItem) {
-  return `${reviewKey(item)}:${item.row.version}`;
+  const key = `${reviewKey(item)}:${item.row.version}`;
+  if (item.type !== 'entry' || !item.row.classificationId || item.row.classificationVersion == null) return key;
+  return `${key}:${item.row.classificationId}:${item.row.classificationVersion}`;
 }
 
 export function canApproveProposal(proposal: MoneyProposal, snapshot: MoneySnapshot, now = Date.now()) {
@@ -32,14 +35,15 @@ export function isCurrentReviewSuggestion(row: MoneyReviewItem, snapshot: MoneyS
 }
 
 export function mergeReviewQueue(snapshot: MoneySnapshot, suggestions: readonly MoneyReviewItem[], invest: boolean, now = Date.now()): ReviewQueueItem[] {
-  const uncategorised = new Set(snapshot.categories.filter(category => category.label === 'Uncategorised').map(category => category.id));
+  // Preserve the ledger review fallback for categories outside the snapshot's limited projection.
+  const categorised = new Set(snapshot.categories.filter(category => category.label !== 'Uncategorised').map(category => category.id));
   const today = moneyViewDate(snapshot);
   const items: ReviewQueueItem[] = [
     ...snapshot.proposals.filter(row => row.status === 'pending').map(row => ({ type: 'proposal' as const, row })),
     ...(invest ? (snapshot.investPlans ?? []).filter(row => row.status === 'proposed').map(row => ({ type: 'investment' as const, row })) : []),
     ...suggestions.map(row => ({ type: 'suggestion' as const, row })),
     ...snapshot.entries.filter(row => row.status === 'draft' || (
-      row.status === 'posted' && row.kind === 'expense' && (!row.categoryId || uncategorised.has(row.categoryId))
+      row.status === 'posted' && row.kind === 'expense' && (!row.categoryId || !categorised.has(row.categoryId))
     )).map(row => ({ type: 'entry' as const, row })),
     ...snapshot.wishlist.filter(row => row.status === 'waiting' && row.checkOn <= today).map(row => ({ type: 'wishlist' as const, row })),
   ];
@@ -178,7 +182,7 @@ export function makeReviewChange(item: ReviewQueueItem, snapshot: MoneySnapshot,
       if (snapshot.mode === 'live' && row.classificationId && row.classificationVersion) {
         const splits = edits?.completeSplits;
         if (!Array.isArray(splits) || !splits.length) return null;
-        return { command: makeMoneyCommand('money_classifications', 'classify', { splits }, row.classificationId, row.classificationVersion) };
+        return { command: makeClassificationCommand({ id: row.classificationId, version: row.classificationVersion }, splits) };
       }
       return { command: commandFor(row, 'money_entries', 'classify', edits) };
     }
