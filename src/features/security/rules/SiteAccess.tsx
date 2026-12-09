@@ -11,6 +11,7 @@ import {ConsentDetails} from '../../oauth-consent/ConsentDetails';
 import {securityRpc} from '../data';
 import {useDeferredRevocations} from '../useDeferredRevocations';
 import {applyPhoneSiteRevoke, phoneRevokePending, phoneUpdateRequired, readPhoneSiteAccess} from './siteAccessPhone';
+import {acceptedRevocation, revokeTarget, samePermission, sameSite} from './siteAccessRevocation';
 
 type SiteSnapshot = SiteAccessList & {phoneOrigins?: readonly string[]};
 type Props = {generation: number; demo: boolean};
@@ -21,20 +22,6 @@ const emptyAccess: SiteAccessList = {sites: []};
 const levelNames = {'read-only': 'Read only', everyday: 'Everyday', transaction: 'Transactions'};
 const durationNames = {installed: 'While installed', session: 'This session', 'until-revoked': 'Until revoked'};
 const revokeErrorMessage = 'Could not confirm site revocation. Check the current status.';
-
-function revokeTarget(site: SiteAccessEntry): SiteAccessRevokeInput['target'] {
-  if (site.source === 'installed') return {kind: 'installed', origin: site.origin};
-  if (site.grant_id) return {kind: 'grant', grant_id: site.grant_id};
-  throw new Error('The grant is unavailable.');
-}
-
-function sameSite(left: SiteAccessEntry, right: SiteAccessEntry) {
-  return left.origin === right.origin && left.source === right.source && left.grant_id === right.grant_id;
-}
-
-function samePermission(left: SiteAccessEntry, right: SiteAccessEntry) {
-  return sameSite(left, right) && left.level === right.level && left.duration === right.duration && left.since === right.since;
-}
 
 function currentOwner(generation: number) {
   const owner = authOwner();
@@ -86,9 +73,7 @@ async function requestRevoke(cache: QueryClient, generation: number, demo: boole
   const owner = currentOwner(generation);
   const target = revokeTarget(site);
   const receipt = await securityRpc<SiteAccessRevokeResult>('life_site_access_revoke', {p_target: target, p_from: from});
-  if (typeof receipt.operation_id !== 'string' || (receipt.status !== 'revoking' && receipt.status !== 'revoked')) {
-    throw new Error('The revocation was not accepted.');
-  }
+  if (!acceptedRevocation(receipt)) throw new Error('The revocation was not accepted.');
   const queryKey = siteAccessKey(generation, demo);
   await cache.cancelQueries({queryKey});
   currentOwner(generation);
@@ -114,8 +99,8 @@ export function SiteAccess(props: Props) {
 function SiteAccessV8({generation, demo}: Props) {
   const cache = useQueryClient();
   const access = useSiteAccess(generation, demo);
-  const deferred = useDeferredRevocations(generation);
   const from = siteAccessPlatform();
+  const deferred = useDeferredRevocations(generation, !demo && from !== 'phone');
   const [failedSites, setFailedSites] = useState<SiteAccessEntry[]>([]);
   const [phoneFailures, setPhoneFailures] = useState<Record<string, PhoneFailure>>({});
   const refresh = () => {
@@ -147,10 +132,12 @@ function SiteAccessV8({generation, demo}: Props) {
   });
 
   function schedule(site: SiteAccessEntry) {
+    if (!deferred.ready) return;
     const shownOnPhone = access.data?.phoneOrigins?.includes(site.origin) ?? false;
     setFailedSites(current => current.filter(previous => previous.origin !== site.origin));
     deferred.schedule({
       key: site.origin,
+      operation: from === 'phone' ? undefined : {kind: 'site-access', site, from},
       async commit() {
         if (siteAccessPlatform() !== from) return 'changed';
         const fresh = await readSiteAccess(generation, from);
@@ -177,6 +164,14 @@ function SiteAccessV8({generation, demo}: Props) {
       errorMessage: revokeErrorMessage,
       settled(outcome) {
         if (outcome === 'failed') setFailedSites(current => [...current, site]);
+        if (outcome === 'revoked' && generation === authGeneration()) {
+          // A browser worker can finish the command without touching this document's cache.
+          // Keep the same grant pending until the owner list reports its current status.
+          cache.setQueryData<SiteSnapshot>(siteAccessKey(generation, demo), current => current && {
+            ...current,
+            sites: current.sites.map(row => row.status === 'active' && samePermission(row, site) ? {...row, status: 'revoking'} : row),
+          });
+        }
         refresh();
       },
     });
@@ -204,7 +199,7 @@ function SiteAccessV8({generation, demo}: Props) {
             {status === 'waiting' && <button type="button" className="v8-control v8-action-button"
               aria-label={'Undo revoke ' + site.origin} onClick={() => deferred.undo(site.origin)}>Undo</button>}
           </> : <button type="button" className="v8-control v8-action-button v8-security-danger"
-            disabled={demo || access.isError} aria-label={'Revoke ' + site.origin} onClick={() => schedule(site)}>Revoke</button>}
+            disabled={demo || access.isError || !deferred.ready} aria-label={'Revoke ' + site.origin} onClick={() => schedule(site)}>Revoke</button>}
         />
         {site.status === 'active' && failedSites.some(previous => samePermission(previous, site)) &&
           <p role="alert">{revokeErrorMessage}</p>}

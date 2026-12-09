@@ -3,7 +3,6 @@ import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {formatDateTime} from '../../lib/format';
 import {Banner, Skeleton} from '../../ui/v8';
 import {ConsentDetails} from '../oauth-consent/ConsentDetails';
-import {currentSecurityOwner} from './queries';
 import {archivedExamRevokeReason, revokeScopedTutorGrantIfUnchanged, scopedTutorGrantsQuery, scopedTutorGrantSettingId,
   type ScopedTutorGrant} from './tutorGrants';
 import type {DeferredRevocations} from './useDeferredRevocations';
@@ -18,24 +17,22 @@ export function TutorGrants({generation, demo, revocations}: {generation: number
   const grants = useQuery(options);
 
   function schedule(grant: ScopedTutorGrant) {
-    if (demo || grant.archivedExamPath) return;
+    if (demo || !revocations.ready || grant.archivedExamPath) return;
+    const {kind, id, turnId, version, targetId, pathSlug, expiresAt} = grant;
     const key = scopedTutorGrantSettingId(grant);
     setFailures(current => current.filter(failure => failure !== key));
     revocations.schedule({
       key,
-      async commit() {
-        const outcome = await revokeScopedTutorGrantIfUnchanged(generation, grant);
-        if (outcome === 'revoked') {
-          await cache.cancelQueries({queryKey});
-          currentSecurityOwner(generation);
-          cache.setQueryData<ScopedTutorGrant[]>(queryKey, rows => rows?.filter(row => scopedTutorGrantSettingId(row) !== key));
-        }
-        return outcome;
-      },
+      operation: {kind: 'tutor-grant', grant: {kind, id, turnId, version, targetId, pathSlug, expiresAt}},
+      commit: () => revokeScopedTutorGrantIfUnchanged(generation, grant),
       revokedMessage: 'Tutor grant revoked',
       changedMessage: 'Tutor grant changed. Review the current grant before revoking.',
       errorMessage: revokeError,
       settled(outcome) {
+        if (outcome === 'revoked') {
+          void cache.cancelQueries({queryKey}, {revert: false});
+          cache.setQueryData<ScopedTutorGrant[]>(queryKey, rows => rows?.filter(row => scopedTutorGrantSettingId(row) !== key));
+        }
         if (outcome === 'failed') setFailures(current => [...current, key]);
         void cache.invalidateQueries({queryKey});
       },
@@ -54,7 +51,8 @@ export function TutorGrants({generation, demo, revocations}: {generation: number
         <div className="v8-security-row">
           <div><h3><bdi>{grant.title}</bdi></h3><p>{grantName(grant)} · <bdi>{grant.pathTitle}</bdi></p></div>
           <div className="v8-security-row">
-            <button type="button" className="v8-control v8-action-button v8-security-danger" disabled={demo || !!pending || grant.archivedExamPath}
+            <button type="button" className="v8-control v8-action-button v8-security-danger"
+              disabled={demo || !revocations.ready || !!pending || grant.archivedExamPath}
               aria-label={`${pending ? 'Revoking' : 'Revoke'} tutor grant for ${grant.title}`}
               onClick={() => schedule(grant)}>{pending ? 'Revoking…' : 'Revoke'}</button>
             {pending === 'waiting' && <button type="button" className="v8-control v8-action-button"

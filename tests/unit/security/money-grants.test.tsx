@@ -6,6 +6,8 @@ import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {publishDeviceSessionChange} from '../../../src/data/deviceSession';
 import type {MoneyCommand, MoneyConnection} from '../../../src/data/money/contract';
+import {moneyGrantSignature, revokeMoneyGrantInWorker} from '../../../src/features/security/moneyGrantRevocation';
+import type {RevocationWorkerContext} from '../../../src/features/security/revocationWorkerMessage';
 import {SecurityCentre} from '../../../src/features/security/SecurityCentre';
 
 const {snapshot, command} = vi.hoisted(() => ({snapshot: vi.fn(), command: vi.fn()}));
@@ -148,4 +150,38 @@ test('Security respects the Money app lock before loading or showing grant detai
   expect(host.querySelector('a[href="/money/connections"]')).not.toBeNull();
   expect(host.textContent).not.toContain('Budget chat');
   expect(snapshot).not.toHaveBeenCalled();
+});
+
+test.each([
+  {label: 'current grant and session', versionChanged: false, sessionCurrent: true, expected: 'revoked'},
+  {label: 'changed grant', versionChanged: true, sessionCurrent: true, expected: 'changed'},
+  {label: 'changed session', versionChanged: false, sessionCurrent: false, expected: 'changed'},
+])('the Money worker checks the $label before dispatch', async ({versionChanged, sessionCurrent, expected}) => {
+  const grant = rows[0];
+  let readComplete = false;
+  const rpc = vi.fn((name: string, args?: {p: MoneyCommand}) => ({abortSignal: async () => {
+    if (name === 'money_snapshot') {
+      await Promise.resolve();
+      readComplete = true;
+      return {data: {connections: [{...grant, version: grant.version + Number(versionChanged)}]}, error: null};
+    }
+    const request = args!.p;
+    return {data: {status: 'applied', operationId: request.operationId,
+      changed: [{resource: 'money_grants', id: grant.id, version: grant.version + 1}]}, error: null};
+  }}));
+  const sessionIsCurrent = vi.fn(async () => {
+    expect(readComplete).toBe(true);
+    return sessionCurrent;
+  });
+  const signal = new AbortController().signal;
+  const outcome = await revokeMoneyGrantInWorker({kind: 'money-grant', id: grant.id, signature: moneyGrantSignature(grant)},
+    {db: {rpc} as unknown as RevocationWorkerContext['db'], ownerId: owner, signal, sessionIsCurrent});
+  expect(outcome).toBe(expected);
+  expect(rpc).toHaveBeenNthCalledWith(1, 'money_snapshot');
+  if (expected === 'revoked') {
+    expect(rpc).toHaveBeenNthCalledWith(2, 'money_command', {p: expect.objectContaining({resource: 'money_grants', operation: 'revoke',
+      target: {id: grant.id}, expectedVersion: grant.version, patch: {}})});
+    expect(sessionIsCurrent.mock.invocationCallOrder[0]).toBeGreaterThan(rpc.mock.invocationCallOrder[0]);
+    expect(sessionIsCurrent.mock.invocationCallOrder[0]).toBeLessThan(rpc.mock.invocationCallOrder[1]);
+  } else expect(rpc).toHaveBeenCalledTimes(1);
 });

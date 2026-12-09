@@ -164,7 +164,7 @@ export function SecurityV8({view, generation, port}: Props) {
   const life = isFlagOn('life');
   const overview = useSecurityOverview(generation, demo, life);
   const permissions = useLifeGrants(generation, demo, life && (!view || view === 'connections'));
-  const deferredRevocations = useDeferredRevocations(generation);
+  const deferredRevocations = useDeferredRevocations(generation, !demo && (!view || view === 'connections'));
   const revocation = useConnectionRevocation(generation, life && !demo, deferredRevocations);
   const siteProps = {demo, generation, back: securityHref};
   const moneyChat = isFlagOn('money') && isFlagOn('moneyChat');

@@ -195,17 +195,22 @@ test('OS-L56 resizing Connections keeps the original Revoke and Undo window', as
   expect(fixture.actions).toEqual([]);
 });
 
-test.describe('OS-L56 Life revocation across a document exit', () => {
+test.describe('OS-L56 background revocation', () => {
   test.use({serviceWorkers: 'allow'});
 
-  for (const changed of [false, true]) test(changed ? 'drops a changed grant after real navigation' :
-    'rechecks and revokes after real navigation', async ({page, context}) => {
+  const lifeOutcomes = [{name: 'rechecks and revokes Life after real navigation', change: null},
+    {name: 'drops a changed Life grant after real navigation', change: 'grant'},
+    {name: 'drops a Life revoke if Auth ends the session during the fresh read', change: 'session'}] as const;
+  for (const {name, change} of lifeOutcomes) test(name, async ({page, context}) => {
     const releaseRead = Promise.withResolvers<void>();
     let workerReading = false;
-    const fixture = await settingsOwnerFixture(page, {beforeWorkerLifeGrantRead: () => {
-      workerReading = true;
-      return releaseRead.promise;
-    }});
+    let sessionActive = true;
+    const fixture = await settingsOwnerFixture(page, {backgroundRevocation: {beforeRead(path) {
+      if (path === 'life_grants') {
+        workerReading = true;
+        return releaseRead.promise;
+      }
+    }, sessionIsActive: () => sessionActive}});
     await context.route('**/left-settings.html', route => route.fulfill({contentType: 'text/html',
       body: '<main><h1>Left Settings</h1></main>'}));
     await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
@@ -220,15 +225,18 @@ test.describe('OS-L56 Life revocation across a document exit', () => {
       await expect(page.getByRole('heading', {name: 'Left Settings'})).toBeVisible();
       await expect.poll(() => workerReading).toBe(true);
       expect(fixture.actions).toEqual([]);
-      if (changed) fixture.replaceLifeProposalGrant();
+      if (change === 'grant') fixture.replaceLifeProposalGrant();
+      if (change === 'session') sessionActive = false;
       const readFinished = context.waitForEvent('requestfinished', request =>
         !!request.serviceWorker() && new URL(request.url()).pathname.endsWith('/life_grants'));
+      const authRejection = change === 'session' && context.waitForEvent('response', response =>
+        !!response.request().serviceWorker() && new URL(response.url()).pathname.endsWith('/auth/v1/user') && response.status() === 401);
       releaseRead.resolve();
-      await readFinished;
+      await Promise.all([readFinished, authRejection]);
     } finally {
       releaseRead.resolve();
     }
-    if (changed) {
+    if (change) {
       await expect(context.waitForEvent('request', {predicate: request =>
         new URL(request.url()).pathname.endsWith('/rpc/life_security_connection'), timeout: 1_000})).rejects.toThrow(/Timeout/);
       expect(fixture.actions).toEqual([]);
@@ -242,10 +250,12 @@ test.describe('OS-L56 Life revocation across a document exit', () => {
   test('drops a background revoke when the initiating device signs out during the fresh read', async ({page, context}) => {
     const releaseRead = Promise.withResolvers<void>();
     let workerReading = false;
-    const fixture = await settingsOwnerFixture(page, {beforeWorkerLifeGrantRead: () => {
-      workerReading = true;
-      return releaseRead.promise;
-    }});
+    const fixture = await settingsOwnerFixture(page, {backgroundRevocation: {beforeRead(path) {
+      if (path === 'life_grants') {
+        workerReading = true;
+        return releaseRead.promise;
+      }
+    }}});
     await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
     const revoke = page.getByRole('button', {name: 'Revoke Claude', exact: true});
     await expect(revoke).toBeEnabled();
@@ -262,7 +272,7 @@ test.describe('OS-L56 Life revocation across a document exit', () => {
       });
       // Wait for the actual device-session observer to clear the shared marker.
       await expect.poll(() => page.evaluate(() => new Promise(resolve => {
-        const opened = indexedDB.open('lemma-life-revocation');
+        const opened = indexedDB.open('lemma-security-revocation');
         opened.onsuccess = () => {
           const request = opened.result.transaction('session').objectStore('session').get('current');
           request.onsuccess = () => {resolve(request.result === null); opened.result.close();};
@@ -275,9 +285,47 @@ test.describe('OS-L56 Life revocation across a document exit', () => {
     } finally {
       releaseRead.resolve();
     }
-    await expect(revoke).toBeEnabled();
+    await expect(page.getByRole('main', {name: 'Sign in'})).toBeVisible();
+    await expect(context.waitForEvent('request', {predicate: request =>
+      new URL(request.url()).pathname.endsWith('/rpc/life_security_connection'), timeout: 1_000})).rejects.toThrow(/Timeout/);
     expect(fixture.actions).toEqual([]);
     expect(fixture.state()).toBe('active');
+  });
+
+  const revocations = [
+    {name: 'Money chat', label: 'Revoke Money grant for Money chat', read: 'rpc/money_snapshot', result: 'money-revoke',
+      route: '/settings?section=security&view=connections', options: {money: true}},
+    {name: 'checkpoint Tutor', label: 'Revoke tutor grant for Implications', read: 'rpc/lemma_export_page', result: 'tutor-revoke',
+      route: '/settings?section=security&view=connections', options: {tutor: true}},
+    {name: 'site access', label: 'Revoke https://catalogue.example.invalid', read: 'rpc/life_site_access_list', result: 'site-revoke',
+      route: '/settings?section=security&view=sites', options: {}},
+  ];
+  for (const grant of revocations) test(`rechecks and revokes ${grant.name} after real navigation`, async ({page, context}) => {
+    const releaseRead = Promise.withResolvers<void>();
+    let workerReading = false;
+    const fixture = await settingsOwnerFixture(page, {...grant.options, backgroundRevocation: {beforeRead(path) {
+      if (path === grant.read) {
+        workerReading = true;
+        return releaseRead.promise;
+      }
+    }}});
+    await context.route('**/left-settings.html', route => route.fulfill({contentType: 'text/html',
+      body: '<main><h1>Left Settings</h1></main>'}));
+    await openSettingsV8(page, grant.route, 'day', true, {controlledClock: true});
+    const revoke = page.getByRole('button', {name: grant.label, exact: true});
+    await expect(revoke).toBeEnabled();
+    await pauseSettingsClock(page);
+    await revoke.press('Enter');
+    await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeVisible();
+    try {
+      await page.goto('/left-settings.html');
+      await expect(page.getByRole('heading', {name: 'Left Settings'})).toBeVisible();
+      await expect.poll(() => workerReading).toBe(true);
+      expect(fixture.actions).toEqual([]);
+    } finally {
+      releaseRead.resolve();
+    }
+    await expect.poll(() => fixture.actions).toEqual([grant.result]);
   });
 });
 

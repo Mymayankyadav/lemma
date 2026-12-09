@@ -9,6 +9,8 @@ import {authGeneration, publishAuth} from '../../../src/data/authBoundary';
 import {SiteAccess} from '../../../src/features/security/rules/SiteAccess';
 import {SiteRules} from '../../../src/features/security/rules/SiteRules';
 import {readPhoneSiteAccess} from '../../../src/features/security/rules/siteAccessPhone';
+import {revokeSiteAccessInWorker} from '../../../src/features/security/rules/siteAccessRevocation';
+import type {RevocationWorkerContext, SiteRevocationOperation} from '../../../src/features/security/revocationWorkerMessage';
 import {revokeUndoWindow} from '../../../src/features/security/useDeferredRevocations';
 import {SnackbarProvider} from '../../../src/ui/v8/Snackbar';
 
@@ -19,6 +21,46 @@ const installed: SiteAccessEntry = {
   origin: 'https://catalogue.invalid:8443', source: 'installed', level: 'everyday', duration: 'installed',
   since: '2026-12-06T12:30:00Z', grant_id: null, status: 'active',
 };
+
+const granted: SiteAccessEntry = {...installed, source: 'granted', duration: 'session', grant_id: 'exact-grant'};
+
+function workerSiteFixture(current: SiteAccessEntry) {
+  const abortSignal = vi.fn();
+  const sessionIsCurrent = vi.fn(async () => true);
+  const rpc = vi.fn((name: string) => ({abortSignal: async (signal: AbortSignal) => {
+    abortSignal(signal);
+    return {data: name === 'life_site_access_list' ? {sites: [current]} : {operation_id: 'accepted-fixture', status: 'revoking'},
+      error: null};
+  }}));
+  const context: RevocationWorkerContext = {db: {rpc} as unknown as RevocationWorkerContext['db'],
+    ownerId: 'worker-site-owner', signal: new AbortController().signal, sessionIsCurrent};
+  return {rpc, abortSignal, context};
+}
+
+test.each([
+  {from: 'web' as const, site: granted, target: {kind: 'grant', grant_id: granted.grant_id}},
+  {from: 'ipad' as const, site: installed, target: {kind: 'installed', origin: installed.origin}},
+])('the $from worker rechecks and revokes only the exact site target as the pinned owner', async ({from, site, target}) => {
+  const {rpc, abortSignal, context} = workerSiteFixture({...site});
+  await expect(revokeSiteAccessInWorker({kind: 'site-access', site, from}, context)).resolves.toBe('revoked');
+  expect(rpc.mock.calls).toEqual([
+    ['life_site_access_list', {p_expected_owner: context.ownerId}],
+    ['life_site_access_revoke', {p_expected_owner: context.ownerId, p_target: target, p_from: from}],
+  ]);
+  expect(abortSignal.mock.calls).toEqual([[context.signal], [context.signal]]);
+});
+
+test('the worker drops the site revoke if its verified session or the displayed grant changed', async () => {
+  const operation: SiteRevocationOperation = {kind: 'site-access', site: granted, from: 'web'};
+  const stale = workerSiteFixture({...granted, grant_id: 'replacement-grant'});
+  await expect(revokeSiteAccessInWorker(operation, stale.context)).resolves.toBe('changed');
+  expect(stale.rpc).toHaveBeenCalledTimes(1);
+
+  const signedOut = workerSiteFixture(granted);
+  signedOut.context.sessionIsCurrent = async () => false;
+  await expect(revokeSiteAccessInWorker(operation, signedOut.context)).resolves.toBe('changed');
+  expect(signedOut.rpc).toHaveBeenCalledTimes(1);
+});
 
 function buttonByText(host: ParentNode, text: string) {
   return Array.from(host.querySelectorAll('button')).find(button => button.textContent === text);

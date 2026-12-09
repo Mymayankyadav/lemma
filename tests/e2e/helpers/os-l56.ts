@@ -38,7 +38,7 @@ export async function waitForSettingsV8(page: Page) {
 /** Network fixture for rendering real owner screens; it never sends a credential or write to a service. */
 export async function settingsOwnerFixture(page: Page, options: {
   tutor?: boolean; archivedExamTutor?: boolean; money?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
-  beforeWorkerLifeGrantRead?: () => Promise<void>;
+  backgroundRevocation?: {beforeRead: (path: string) => Promise<void> | void; sessionIsActive?: () => boolean};
 } = {}) {
   const {owner, payload, projectId, cpId, threadId} = await prepareLiveTutor(page, true,
     {id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', setupZone: 'UTC'});
@@ -55,8 +55,9 @@ export async function settingsOwnerFixture(page: Page, options: {
   let state: 'active' | 'suspended' | 'revoked' = options.connectionState ?? 'active';
   let lifeStopped = false, tutorRevoked = false;
   let proposalGrantId = 'proposal-fixture';
+  const workerExpiry = options.backgroundRevocation ? '2099-12-31T00:00:00Z' : undefined;
   const moneyGrant = {id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', label: 'Money chat', version: 1,
-    scopes: ['money.context.basic'], purposes: ['general'], expiresAt: '2026-12-09T08:00:00Z', lastUsedAt: null, revokedAt: null as string | null};
+    scopes: ['money.context.basic'], purposes: ['general'], expiresAt: workerExpiry ?? '2026-12-09T08:00:00Z', lastUsedAt: null, revokedAt: null as string | null};
   let integrationRows: IntegrationState[] = [
     {provider: 'gmail', status: 'ready', config: {}, syncedAt: '2026-12-08T07:30:00Z'},
     {provider: 'youtube', status: 'ready', config: {queries: ['linear algebra lectures']}, syncedAt: '2026-12-08T07:30:00Z'},
@@ -70,22 +71,32 @@ export async function settingsOwnerFixture(page: Page, options: {
     scopes: state === 'active' && !lifeStopped ? ['life.context.read', 'life.propose'] : [], lastUse: '2026-12-08T07:45:00Z'}],
     phones: [{id: phone, label: 'Your phone', createdAt: '2026-12-01T08:00:00Z', revokedAt: null, reachable: true}]});
   const grants = () => state === 'revoked' || lifeStopped ? [] : [
-    {id: 'context-fixture', client_id: client, scope: 'life.context.read', expires_at: '2026-12-09T07:00:00Z'},
-    {id: proposalGrantId, client_id: client, scope: 'life.propose', expires_at: '2026-12-08T08:45:00Z'},
+    {id: 'context-fixture', client_id: client, scope: 'life.context.read', expires_at: workerExpiry ?? '2026-12-09T07:00:00Z'},
+    {id: proposalGrantId, client_id: client, scope: 'life.propose', expires_at: workerExpiry ?? '2026-12-08T08:45:00Z'},
   ];
   const countByTable: Record<string, number> = {cards: 12, notes: 8, projects: 1, sources: 2, sessions: 3,
     money_transactions: 4, money_entries: 4, life_items: 5, life_clients: 1, life_capture_tokens: options.captureDevice ? 1 : 0};
-  const routes = options.beforeWorkerLifeGrantRead ? page.context() : page;
-  if (options.beforeWorkerLifeGrantRead) {
+  const background = options.backgroundRevocation;
+  const routes = background ? page.context() : page;
+  function expectWorkerOwner(authorization: string | undefined) {
+    const payload = authorization?.split('.')[1] ?? '';
+    expect(JSON.parse(Buffer.from(payload, 'base64url').toString())).toMatchObject({sub: owner,
+      session_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'});
+  }
+  if (background) {
     await page.context().route('**/auth/v1/user', route => {
-      const token = route.request().headers().authorization?.split('.')[1] ?? '';
-      expect(JSON.parse(Buffer.from(token, 'base64url').toString())).toMatchObject({sub: owner,
-        session_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'});
+      if (!route.request().serviceWorker()) return route.fallback();
+      expectWorkerOwner(route.request().headers().authorization);
+      if (background.sessionIsActive?.() === false) return route.fulfill({status: 401, json: {message: 'Session ended'}});
       return route.fulfill({json: {id: owner}});
     });
   }
   await routes.route('**/rest/v1/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.split('/rest/v1/')[1];
+    if (request.serviceWorker() && background) {
+      expectWorkerOwner(request.headers().authorization);
+      await background.beforeRead(path);
+    }
     if (['tutor_grants', 'exam_tutor_grants', 'money_grants'].includes(path)) {
       return route.fulfill({status: 403, json: {message: 'permission denied for table'}});
     }
@@ -102,7 +113,7 @@ export async function settingsOwnerFixture(page: Page, options: {
       const {p_table} = request.postDataJSON();
       const rows: Record<string, unknown[]> = {
         tutor_grants: options.tutor ? [{id: tutorGrantId, user_id: owner, turn_id: turnId,
-          expires_at: '2026-12-08T08:30:00Z', revoked_at: tutorRevoked ? OS_L56_NOW.toISOString() : null}] : [],
+          expires_at: workerExpiry ?? '2026-12-08T08:30:00Z', revoked_at: tutorRevoked ? OS_L56_NOW.toISOString() : null}] : [],
         tutor_turns: options.tutor ? [{id: turnId, user_id: owner, thread_id: threadId, version: 1}] : [],
         tutor_threads: options.tutor ? [{id: threadId, user_id: owner, project_id: projectId, checkpoint_id: cpId}] : [],
         exam_tutor_grants: options.archivedExamTutor ? [{id: examGrantId, user_id: owner, turn_id: examTurnId,
@@ -155,10 +166,7 @@ export async function settingsOwnerFixture(page: Page, options: {
     }
     if (path === 'rpc/life_security_overview') return route.fulfill({json: snapshot()});
     if (path === 'life_policy') return route.fulfill({json: {enabled: !lifeStopped, generation: lifeStopped ? 2 : 1}});
-    if (path === 'life_grants') {
-      if (request.serviceWorker()) await options.beforeWorkerLifeGrantRead?.();
-      return route.fulfill({json: grants()});
-    }
+    if (path === 'life_grants') return route.fulfill({json: grants()});
     if (path === 'rpc/life_security_stop') {
       expect(request.postDataJSON().p_expected_owner).toBe(owner);
       actions.push('life-stop'); lifeStopped = true;
@@ -167,12 +175,6 @@ export async function settingsOwnerFixture(page: Page, options: {
     if (path === 'rpc/life_security_connection') {
       const body = request.postDataJSON();
       expect(body.p_expected_owner).toBe(owner); expect(body.p_client).toBe(client);
-      if (options.beforeWorkerLifeGrantRead) {
-        expect(request.serviceWorker()).toBeTruthy();
-        const token = request.headers().authorization?.split('.')[1] ?? '';
-        expect(JSON.parse(Buffer.from(token, 'base64url').toString())).toMatchObject({sub: owner,
-          session_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'});
-      }
       actions.push(body.p_action);
       state = body.p_action === 'suspend' ? 'suspended' : body.p_action === 'resume' ? 'active' : 'revoked';
       return route.fulfill({json: true});

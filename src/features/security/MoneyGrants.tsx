@@ -12,7 +12,9 @@ import {useMoneyLocked} from '../money/appLock';
 import {connectionPermissions} from '../money/connectionAccess';
 import {hiddenAmount, maskMoney} from '../money/format';
 import {ConsentDetails} from '../oauth-consent/ConsentDetails';
+import {activeMoneyGrant, matchingMoneyGrantVersion, moneyGrantSignature, moneyRevocationResult} from './moneyGrantRevocation';
 import {currentSecurityOwner} from './queries';
+import type {MoneyRevocationOperation} from './revocationWorkerMessage';
 import {SecurityLink} from './SecurityLink';
 import type {DeferredRevocations} from './useDeferredRevocations';
 
@@ -26,14 +28,6 @@ function assertSession(generation: number, session: string | null) {
   if (!session || moneySessionKey() !== session) throw new Error('The Money session changed.');
 }
 
-function activeGrant(grant: MoneyConnection) {
-  return !grant.revokedAt && Date.parse(grant.expiresAt) > Date.now();
-}
-
-function authorization(grant: MoneyGrant) {
-  return JSON.stringify([grant.version, grant.expiresAt, [...grant.scopes].sort(), [...grant.purposes].sort()]);
-}
-
 async function readSnapshot(generation: number, session: string | null) {
   const {getMoneyApi} = await import('../../data/money');
   assertSession(generation, session);
@@ -44,20 +38,16 @@ async function readSnapshot(generation: number, session: string | null) {
   return {api, snapshot};
 }
 
-async function revokeIfUnchanged(generation: number, session: string, grant: MoneyGrant) {
-  const {commandApplied} = await import('../money/actions');
+async function revokeIfUnchanged(generation: number, session: string, operation: MoneyRevocationOperation) {
   const {api, snapshot} = await readSnapshot(generation, session);
-  const current = snapshot.connections.find(row => row.id === grant.id);
-  if (!current || !activeGrant(current) || authorization(current) !== authorization(grant)) return 'changed';
-  const command = makeMoneyCommand('money_grants', 'revoke', {}, current.id, current.version);
+  const version = matchingMoneyGrantVersion(snapshot.connections, operation);
+  if (version === null) return 'changed';
+  const command = makeMoneyCommand('money_grants', 'revoke', {}, operation.id, version);
   const receipt = await api.command(command);
   assertSession(generation, session);
-  if (receipt?.operationId === command.operationId && receipt.status === 'conflict') return 'changed';
-  if (receipt?.operationId !== command.operationId || !commandApplied(receipt) ||
-      !receipt.changed?.some(row => row.resource === 'money_grants' && row.id === current.id && row.version > current.version)) {
-    throw new Error(revokeError);
-  }
-  return 'revoked';
+  const outcome = moneyRevocationResult(receipt, command);
+  if (outcome === 'failed') throw new Error(revokeError);
+  return outcome;
 }
 
 function ActiveMoneyGrants({generation, revocations}: GrantControls) {
@@ -70,7 +60,7 @@ function ActiveMoneyGrants({generation, revocations}: GrantControls) {
     async queryFn(): Promise<MoneyGrantsSnapshot> {
       const {snapshot} = await readSnapshot(generation, session);
       // Keep Money amounts and unmasked labels out of the Security query cache.
-      const grants = snapshot.connections.filter(activeGrant).map(({id, version, label, scopes, purposes, expiresAt}) =>
+      const grants = snapshot.connections.filter(activeMoneyGrant).map(({id, version, label, scopes, purposes, expiresAt}) =>
         ({id, version, label: maskMoney(label).replaceAll(hiddenAmount, 'hidden amount'), scopes, purposes, expiresAt}));
       return {grants, zone: snapshot.settings.timeZone};
     },
@@ -79,23 +69,20 @@ function ActiveMoneyGrants({generation, revocations}: GrantControls) {
   function schedule(grant: MoneyGrant) {
     if (!session) return;
     const key = `money:${grant.id}`;
+    const operation: MoneyRevocationOperation = {kind: 'money-grant', id: grant.id, signature: moneyGrantSignature(grant)};
     setFailures(current => current.filter(failure => failure !== key));
     revocations.schedule({
       key,
-      async commit() {
-        const outcome = await revokeIfUnchanged(generation, session, grant);
-        if (outcome === 'revoked') {
-          await cache.cancelQueries({queryKey});
-          assertSession(generation, session);
-          cache.setQueryData<MoneyGrantsSnapshot>(queryKey, current => current &&
-            {...current, grants: current.grants.filter(row => row.id !== grant.id)});
-        }
-        return outcome;
-      },
+      operation,
+      commit: () => revokeIfUnchanged(generation, session, operation),
       revokedMessage: 'Money grant revoked',
       changedMessage: 'Money grant changed. Review the current grant before revoking.',
       errorMessage: revokeError,
-      settled(outcome) {
+      async settled(outcome) {
+        if (outcome === 'revoked') await cache.cancelQueries({queryKey});
+        if (moneySessionKey() !== session) return;
+        if (outcome === 'revoked') cache.setQueryData<MoneyGrantsSnapshot>(queryKey, current => current &&
+          {...current, grants: current.grants.filter(row => row.id !== grant.id)});
         if (outcome === 'failed') setFailures(current => [...current, key]);
         void cache.invalidateQueries({queryKey: ['money', owner]});
       },
@@ -117,7 +104,7 @@ function ActiveMoneyGrants({generation, revocations}: GrantControls) {
         <div className="v8-security-row">
           <h3><bdi>{grant.label}</bdi></h3>
           <div className="v8-security-row">
-            <button type="button" className="v8-control v8-action-button v8-security-danger" disabled={!!pending || query.isError}
+            <button type="button" className="v8-control v8-action-button v8-security-danger" disabled={!revocations.ready || !!pending || query.isError}
               aria-label={`${pending ? 'Revoking' : 'Revoke'} Money grant for ${grant.label}`}
               onClick={() => schedule(grant)}>{pending ? 'Revoking…' : 'Revoke'}</button>
             {pending === 'waiting' && <button type="button" className="v8-control v8-action-button"

@@ -1,11 +1,11 @@
 import {readDeviceSession, subscribeDeviceSession} from '../../data/deviceSession';
 
-export type LifeRevocationSession = NonNullable<ReturnType<typeof readDeviceSession>>;
+export type RevocationSession = NonNullable<ReturnType<typeof readDeviceSession>>;
 
-const databaseName = 'lemma-life-revocation';
+const databaseName = 'lemma-security-revocation';
 const storeName = 'session';
 const currentKey = 'current';
-const trackingKey = 'lemma.life-revocation-session';
+const trackingKey = 'lemma.security-revocation-session';
 let database: Promise<IDBDatabase> | undefined;
 let observing = false;
 
@@ -21,20 +21,20 @@ function openSessionDatabase() {
   return database;
 }
 
-export function sameLifeRevocationSession(left: LifeRevocationSession | null, right: LifeRevocationSession | null) {
+export function sameRevocationSession(left: RevocationSession | null, right: RevocationSession | null) {
   return !!left && !!right && left.ownerId === right.ownerId && left.sessionId === right.sessionId;
 }
 
-export async function isLifeRevocationSessionCurrent(expected: LifeRevocationSession) {
+export async function isRevocationSessionCurrent(expected: RevocationSession) {
   const db = await openSessionDatabase();
   return new Promise<boolean>((resolve, reject) => {
     const request = db.transaction(storeName).objectStore(storeName).get(currentKey);
     request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(sameLifeRevocationSession(request.result, expected));
+    request.onsuccess = () => resolve(sameRevocationSession(request.result, expected));
   });
 }
 
-async function publishLifeRevocationSession() {
+async function publishRevocationSession() {
   const db = await openSessionDatabase();
   return new Promise<void>((resolve, reject) => {
     const transaction = db.transaction(storeName, 'readwrite');
@@ -46,20 +46,20 @@ async function publishLifeRevocationSession() {
   });
 }
 
-export function observeLifeRevocationSession() {
+export function observeRevocationSession() {
   if (observing || typeof window === 'undefined' || !window.isSecureContext || !('indexedDB' in window)) return;
   observing = true;
   const sync = () => {
     try {
-      if (localStorage.getItem(trackingKey)) void publishLifeRevocationSession().catch(() => {});
+      if (localStorage.getItem(trackingKey)) void publishRevocationSession().catch(() => {});
     } catch { /* The worker path is unavailable if browser storage is blocked. */ }
   };
   subscribeDeviceSession(sync);
   sync();
 }
 
-export async function startLifeRevocationSessionTracking() {
-  observeLifeRevocationSession();
+export async function startRevocationSessionTracking() {
+  observeRevocationSession();
   localStorage.setItem(trackingKey, '1');
-  await publishLifeRevocationSession();
+  await publishRevocationSession();
 }

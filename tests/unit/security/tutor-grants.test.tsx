@@ -5,8 +5,10 @@ import {MemoryRouter} from 'react-router';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {authGeneration, publishAuth} from '../../../src/data/authBoundary';
+import {liveClient} from '../../../src/data/live/client';
 import type {MoneyCommand} from '../../../src/data/money/contract';
 import {SecurityCentre} from '../../../src/features/security/SecurityCentre';
+import {revokeTutorGrantInWorker} from '../../../src/features/security/tutorGrantRevocation';
 import {readTutorGrantCounts} from '../../../src/features/security/tutorGrants';
 import {TutorConnector} from '../../../src/features/settings/v8/TutorConnector';
 import * as moneyPlatform from '../../../src/platform/money';
@@ -146,6 +148,48 @@ const until = (assertion: () => void) => vi.waitFor(async () => {await act(async
 const commands = () => rpc.mock.calls.filter(([name]) => name === 'tutor_owner_command' || name === 'exam_tutor_owner_command');
 const dialogButton = (name: string) => [...document.querySelectorAll('dialog button')].find(row => row.textContent === name);
 const tick = (milliseconds: number) => act(async () => {await vi.advanceTimersByTimeAsync(milliseconds);});
+
+function workerRequest(kind: 'checkpoint' | 'exam' = 'checkpoint') {
+  const examGrant = kind === 'exam';
+  return {kind: 'tutor-grant' as const, grant: {kind, id: id(examGrant ? 20 : 10), turnId: id(examGrant ? 200 : 100),
+    version: examGrant ? 8 : 3, targetId: examGrant ? exam : checkpoint, pathSlug: 'algebra', expiresAt: expiry}};
+}
+
+function workerContext(sessionIsCurrent = vi.fn().mockResolvedValue(true)) {
+  return {db: liveClient(), ownerId: owner, signal: new AbortController().signal, sessionIsCurrent};
+}
+
+test.each(['checkpoint', 'exam'] as const)('the worker revokes the exact current %s Tutor grant', async kind => {
+  const request = workerRequest(kind);
+  const context = workerContext();
+  await expect(revokeTutorGrantInWorker(request, context)).resolves.toBe('revoked');
+  const examGrant = kind === 'exam';
+  expect(commands()).toEqual([[examGrant ? 'exam_tutor_owner_command' : 'tutor_owner_command', {
+    p_owner: owner, p_slug: 'algebra', p_checkpoint: examGrant ? null : checkpoint,
+    ...(examGrant ? {p_sitting: exam} : {}), p_command: {operation: 'revoke', operationId: expect.any(String),
+      turnId: request.grant.turnId, expectedVersion: request.grant.version, grantId: request.grant.id},
+  }]]);
+  expect(context.sessionIsCurrent).toHaveBeenCalledTimes(2);
+});
+
+test('the worker drops a Tutor revoke when the grant changes or the device switches sessions', async () => {
+  const request = workerRequest();
+  tables.tutor_grants[0].expires_at = new Date(Date.parse(expiry) + 60_000).toISOString();
+  await expect(revokeTutorGrantInWorker(request, workerContext())).resolves.toBe('changed');
+  tables.tutor_grants[0].expires_at = expiry;
+  const sessionIsCurrent = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  await expect(revokeTutorGrantInWorker(request, workerContext(sessionIsCurrent))).resolves.toBe('changed');
+  expect(sessionIsCurrent).toHaveBeenCalledTimes(2);
+  expect(commands()).toEqual([]);
+  expect(tables.tutor_grants[0].revoked_at).toBeNull();
+});
+
+test('the worker does not revoke an Exam Tutor grant from an archived path', async () => {
+  tables.projects[0].status = 'archived';
+  await expect(revokeTutorGrantInWorker(workerRequest('exam'), workerContext())).resolves.toBe('changed');
+  expect(commands()).toEqual([]);
+  expect(tables.exam_tutor_grants[0].revoked_at).toBeNull();
+});
 
 test('Security shows checkpoint and exam expirations and revokes each through its exact owner command', async () => {
   tables.tutor_grants.push(grant(11, 100, new Date(Date.now() - 5_000).toISOString()), grant(12, 100, expiry, expiry));

@@ -1,14 +1,19 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useLocation} from 'react-router';
 import {authGeneration, authOwner} from '../../data/authBoundary';
+import {readDeviceSession} from '../../data/deviceSession';
 import {useSnackbar} from '../../ui/v8/Snackbar';
+import {canPrepareRevocationWorker, prepareRevocationWorker, sendRevocationToWorker} from './revocationBackground';
+import type {RevocationSession} from './revocationSession';
+import type {RevocationWorkerResult, SecurityRevocationOperation} from './revocationWorkerMessage';
 
 export const revokeUndoWindow = 5_000;
 
-type Outcome = 'revoked' | 'changed' | 'failed';
+type Outcome = RevocationWorkerResult;
 type Phase = 'waiting' | 'sending';
 type Revocation = {
   key: string;
+  operation?: SecurityRevocationOperation;
   commit: () => Promise<Exclude<Outcome, 'failed'>>;
   revokedMessage: string;
   changedMessage: string;
@@ -22,6 +27,7 @@ type PendingRevocation = Revocation & {
   phase: Phase;
   timer: number;
   dismiss: () => boolean;
+  background?: {worker: ServiceWorker; session: RevocationSession; operation: SecurityRevocationOperation};
 };
 
 function belongsToCurrentAccount(job: PendingRevocation) {
@@ -29,7 +35,7 @@ function belongsToCurrentAccount(job: PendingRevocation) {
 }
 
 /** Undo cancels a local intent. Once dispatch starts, the grant can only change through its existing command. */
-export function useDeferredRevocations(generation: number) {
+export function useDeferredRevocations(generation: number, enableBackground = false) {
   const {show} = useSnackbar();
   const {pathname, search} = useLocation();
   const params = new URLSearchParams(search);
@@ -38,6 +44,23 @@ export function useDeferredRevocations(generation: number) {
   const jobs = useRef(new Map<string, PendingRevocation>());
   const mounted = useRef(false);
   const [phases, setPhases] = useState(() => new Map<string, Phase>());
+  const supportsBackground = enableBackground && !!authOwner() && canPrepareRevocationWorker();
+  const [background, setBackground] = useState<{generation: number; worker: ServiceWorker | null}>();
+  const ready = !supportsBackground || background?.generation === generation;
+
+  useEffect(() => {
+    if (!supportsBackground) return;
+    let live = true;
+    const loaded = (worker: ServiceWorker | null) => {
+      clearTimeout(timeout);
+      if (live) setBackground({generation, worker});
+    };
+    // Registration or opening device storage can stall on an unavailable service.
+    // Keep the confirmed, foreground command available in that case.
+    const timeout = window.setTimeout(() => {loaded(null); live = false;}, 4_000);
+    void prepareRevocationWorker().then(loaded);
+    return () => {live = false; clearTimeout(timeout);};
+  }, [generation, supportsBackground]);
 
   const update = useCallback(() => {
     if (mounted.current) setPhases(new Map([...jobs.current].map(([key, job]) => [key, job.phase])));
@@ -58,7 +81,8 @@ export function useDeferredRevocations(generation: number) {
     const dismissSending = hadNotice ? show({message: 'Revoking…'}) : undefined;
     let outcome: Outcome;
     try {
-      outcome = await job.commit();
+      const handoff = job.background;
+      outcome = handoff ? await sendRevocationToWorker(handoff.worker, handoff.session, handoff.operation) : await job.commit();
     } catch {
       outcome = 'failed';
     }
@@ -95,9 +119,15 @@ export function useDeferredRevocations(generation: number) {
 
   function schedule(revocation: Revocation) {
     const owner = authOwner();
-    if (!owner || generation !== authGeneration() || jobs.current.has(revocation.key)) return;
+    if (!owner || generation !== authGeneration() || jobs.current.has(revocation.key) || (revocation.operation && !ready)) return;
+    const worker = supportsBackground && background?.generation === generation ? background.worker : null;
     const job: PendingRevocation = {...revocation, generation, owner, phase: 'waiting',
       deadline: performance.now() + revokeUndoWindow, timer: 0, dismiss: () => false};
+    if (worker && revocation.operation) {
+      const session = readDeviceSession();
+      if (session?.ownerId !== owner) return;
+      job.background = {worker, session, operation: revocation.operation};
+    }
     jobs.current.set(job.key, job);
     job.timer = window.setTimeout(() => {void send(job);}, revokeUndoWindow);
     job.dismiss = show({message: 'Revoking…', durationMs: revokeUndoWindow, action: {label: 'Undo', onClick: () => undo(job.key, true)}});
@@ -130,7 +160,7 @@ export function useDeferredRevocations(generation: number) {
     };
   }, [generation, pathname, section, send, update, view]);
 
-  return {schedule, status: (key: string) => phases.get(key), undo, cancelWaiting};
+  return {schedule, status: (key: string) => phases.get(key), undo, cancelWaiting, ready};
 }
 
 export type DeferredRevocations = ReturnType<typeof useDeferredRevocations>;
