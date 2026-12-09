@@ -3,6 +3,7 @@ import {useNavigate} from 'react-router';
 import {useSettings,useUpdateSettings} from '../../../data/hooks';
 import {useNewPath} from '../../new-project/useNewPath';
 import {Button,Field,Stepper} from '../../../ui/v7/components';
+import {AppBar} from '../../../ui/v8';
 import {useToast} from '../../../ui/Toast';
 import {getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
@@ -13,7 +14,7 @@ const steps=['What are you studying?','Your rhythm','Connect your tutor'] as con
 export default function RoomWelcome(){
  const navigate=useNavigate(),settings=useSettings(),update=useUpdateSettings(),path=useNewPath(),notify=useToast();
  const [step,setStep]=useState(0),[minutes,setMinutes]=useState(settings.data?.planning?.daily_minimum_minutes??30),[start,setStart]=useState(settings.data?.planning?.window_start??'08:00'),[busy,setBusy]=useState(false);
- const data=settings.data,connected=!!data?.connectorLastSeenAt;
+ const data=settings.data,connected=!!data?.connectorLastSeenAt,v8=isFlagOn('v8Look');
  useEffect(()=>{
   if(step!==2||connected)return;
   const timer=window.setInterval(()=>{if(document.visibilityState!=='hidden')void settings.refetch();},3000);
@@ -41,15 +42,16 @@ export default function RoomWelcome(){
   finally{setBusy(false);}
  }
  return <main id="main-content" className="v7-welcome" aria-label="Welcome">
+  {v8&&step===0?<AppBar title={steps[step]} eyebrow={`Step ${step+1} of ${steps.length}`}/>:
   <header className="v7-welcome-head"><p className="v7-eyebrow">Step {step+1} of 3</p>
    <ol className="v7-welcome-dots" aria-label="Setup progress">{steps.map((label,index)=><li key={label} data-done={index<=step||undefined} aria-label={label} aria-current={index===step?'step':undefined}/>)}</ol>
    <h1 className="v7-learn-title">{steps[step]}</h1>
-  </header>
+  </header>}
   {step===0&&<section className="v7-welcome-body" aria-label={steps[0]}>
    <p>Name the subject or question you want to work on. Your tutor can shape the path with you later.</p>
    <Field label="What are you studying?" placeholder="e.g. Abstract Algebra" value={path.name} onChange={event=>path.setName(event.target.value)} disabled={path.saving}/>
    <Button variant="primary" loading={path.saving} disabled={!path.name.trim()} onClick={()=>{void create();}}>Create path</Button>
-   {!isFlagOn('v8Look')&&<a className="v7-button v7-ghost" href="?demo=1&flags=v7Shell,v6Shell,v7Room#/"><span>Explore the example</span></a>}
+   {!v8&&<a className="v7-button v7-ghost" href="?demo=1&flags=v7Shell,v6Shell,v7Room#/"><span>Explore the example</span></a>}
   </section>}
   {step===1&&<section className="v7-welcome-body" aria-label={steps[1]}>
    <p>Start with a daily minimum you can keep. You can change it in Settings.</p>

@@ -1,5 +1,4 @@
 import type {Source, SourceTranscriptionStat, TranscribedSourcePage} from '../../data/types';
-import {chatLink} from '../../lib/chat';
 
 export const demoStudyRecordId = 'source-rudin';
 
@@ -19,7 +18,7 @@ export function hasPendingSourcePdf(source: Source) {
     (source.bytes ?? 0) > 0 && /\.pdf$/i.test(source.filename);
 }
 
-export function sourceNeedsTranscription(source: Source, stat?: SourceTranscriptionStat) {
+function sourceNeedsTranscription(source: Source, stat?: SourceTranscriptionStat) {
   // Connector writes can set page_count to the highest page saved so far.
   if (hasPendingSourcePdf(source)) return true;
   const remaining = (stat?.transcribed ?? 0) < Math.max(1, source.pageCount ?? 0);
@@ -33,8 +32,4 @@ export function sourcePreparation(source: Source, stat?: SourceTranscriptionStat
   if (source.status !== 'ready') return {label: 'Preparing', tone: 'pending'};
   if (stat?.transcribed) return {label: 'Prepared', tone: 'ready'};
   return source.outline.length ? {label: 'Text available', tone: 'ready'} : {label: 'Awaiting structure', tone: 'pending'};
-}
-
-export function sourceTranscriptionHref(source: Source, path: string) {
-  return chatLink('claude', `Use the Lemma connector to transcribe the remaining pages of source ${source.short} on the Path ${path}. Read the page images in order, flag illegible text, and save with save_pages.`);
 }

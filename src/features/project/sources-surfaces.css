@@ -40,6 +40,14 @@ html[data-v8] :is(.v8-source-manager-sheet, .v8-source-reader-sheet) .v7-sheet-t
   font:650 1rem/1.25 var(--v8-sans);
 }
 
+html[data-v8] :is(.v8-source-manager-sheet, .v8-source-reader-sheet) > .v8-snackbar[data-v8-visible] {
+  position:relative;
+  inset:auto;
+  flex:none;
+  margin:0 16px max(12px, var(--v7-safe-bottom, 0px));
+  max-inline-size:none;
+}
+
 .v8-source-upload, .v8-source-reader-heading, .v8-source-downloads {
   display:flex;
   flex-wrap:wrap;
@@ -102,7 +110,6 @@ html[data-v8] .v8-source-reader-sheet > .v7-sheet-body {display:flex;flex:1 1 au
 .v8-source-reader-heading h3 {margin:0;min-inline-size:0;font:400 var(--v8-title-size)/1.16 var(--v8-serif);}
 .v8-source-page-layout {display:grid;min-inline-size:0;align-items:start;gap:12px;}
 .v8-source-transcript {display:grid;align-content:start;gap:12px;}
-.v8-source-transcript a.v8-action-button {justify-self:start;}
 .v8-source-page-label {margin:0;color:var(--v8-secondary);font-size:.875rem;font-weight:650;}
 .v8-source-page-text {font:400 1.125rem/1.65 var(--v8-serif);overflow-wrap:anywhere;}
 .v8-source-page-text .lemma-math {font:inherit;}

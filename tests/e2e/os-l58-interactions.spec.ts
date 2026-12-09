@@ -1,4 +1,4 @@
-import {expect, test, type Page} from '@playwright/test';
+import {expect, test, type Locator, type Page} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {demoMoneyStorage, moneyScreenFixture} from '../fixtures/os-f6-money';
 import {MONEY_PERSONA_AS_OF, moneyId} from '../../src/data/money/persona';
@@ -130,7 +130,35 @@ test('Calendar Agenda deletes one block and the Undo restores it', async ({page}
   await expect(block).toBeVisible();
 });
 
-test('deleting a live Path source uses its exact owner journal receipt for Undo', async ({page}) => {
+async function holdSourceUploads(page: Page) {
+  // Keep the first file in processing so another file has to wait in the queue.
+  const pending = await page.evaluateHandle(() => {
+    const original = crypto.subtle.digest.bind(crypto.subtle);
+    let release!: () => void;
+    const paused = new Promise<void>(resolve => {release = resolve;});
+    crypto.subtle.digest = async (algorithm, data) => {await paused; return original(algorithm, data);};
+    return () => {crypto.subtle.digest = original; release();};
+  });
+  return async () => {
+    await pending.evaluate(release => release());
+    await pending.dispose();
+  };
+}
+
+async function queueSourceFiles(manager: Locator) {
+  await manager.locator('input[type="file"]').setInputFiles([
+    {name: 'compactness-notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Compactness\n\nFinite subcovers')},
+    {name: 'continuity-notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Continuity\n\nUniform bounds')},
+  ]);
+  const queue = manager.getByRole('list', {name: 'Source upload queue'});
+  const first = queue.getByRole('listitem').filter({hasText: 'compactness-notes.md'}).getByLabel('Upload status: reading');
+  const second = queue.getByRole('listitem').filter({hasText: 'continuity-notes.md'}).getByLabel('Upload status: queued');
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  return {first, second};
+}
+
+test('deleting a live Path source retains other uploads and uses its exact owner journal receipt for Undo', async ({page}) => {
   const {owner, projectId, payload} = await prepareLiveTutor(page, true, {id: '77777777-7777-4777-8777-777777777777'});
   const source = {id: '88888888-8888-4888-8888-888888888888', user_id: owner, project_id: projectId,
     title: 'Logic notes', short: 'Logic notes', filename: 'logic.md', page_count: 3,
@@ -161,17 +189,27 @@ test('deleting a live Path source uses its exact owner journal receipt for Undo'
   });
   await page.goto(route('/p/logic?tab=sources', '0'), {waitUntil: 'domcontentloaded'});
   await page.getByRole('button', {name: 'Manage sources', exact: true}).click({timeout: 15_000});
-  await page.getByRole('button', {name: 'Actions for Logic notes', exact: true}).click();
-  await page.getByRole('menuitem', {name: 'Delete', exact: true}).click();
-  await expect(page.getByText('Delete this source and its pages?', {exact: true})).toHaveCount(0);
-  await expect(page.getByRole('dialog', {name: 'Manage sources', exact: true})).toBeHidden();
-  await expect(page.getByRole('button', {name: 'Logic notes', exact: false})).toHaveCount(0);
-  await snackbarUndo(page).click();
-  await expect(page.getByRole('button', {name: 'Logic notes', exact: false})).toBeVisible();
+  const manager = page.getByRole('dialog', {name: 'Manage sources', exact: true});
+  const release = await holdSourceUploads(page);
+  try {
+    const {first, second} = await queueSourceFiles(manager);
+    const row = manager.locator('[data-source-row]', {hasText: 'Logic notes'});
+    await row.getByRole('button', {name: 'Actions for Logic notes', exact: true}).click();
+    await page.getByRole('menuitem', {name: 'Delete', exact: true}).click();
+    await expect(page.getByText('Delete this source and its pages?', {exact: true})).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+    await expect(first).toBeVisible();
+    await expect(second).toBeVisible();
+    await manager.getByRole('button', {name: 'Undo', exact: true}).click();
+    await expect(row).toBeVisible();
+    await expect(second).toBeVisible();
+  } finally {
+    await release();
+  }
   expect(restores).toBe(1);
 });
 
-test('the source manager searches long lists, opens rows by swipe and offers pending transcription', async ({page}) => {
+test('the source manager searches long lists and a partial PDF opens without offering an unsupported handoff', async ({page}) => {
   await preparePathSources(page, true);
   await page.goto(route(sourcePath, '0'));
   await page.getByRole('button', {name: 'Manage sources', exact: true}).click();
@@ -187,14 +225,19 @@ test('the source manager searches long lists, opens rows by swipe and offers pen
   const pending = manager.getByRole('button', {name: `Actions for ${pendingTitle}`});
   await pending.click();
   const menu = page.getByRole('menu', {name: `Actions for ${pendingTitle}`});
-  await expect(menu.getByRole('menuitem', {name: 'Transcribe with Claude'})).toBeVisible();
+  await expect(menu.getByRole('menuitem', {name: 'Transcribe with Claude'})).toHaveCount(0);
   await menu.getByRole('menuitem', {name: 'Open source'}).click();
   const reader = page.getByRole('dialog', {name: 'Source reader', exact: true});
   await expect(reader.getByRole('heading', {name: 'Lecture notes', exact: true})).toBeVisible();
-  await expect(reader.getByRole('link', {name: 'Transcribe with Claude'})).toHaveAttribute('href', /^https:\/\/claude\.ai\/new\?q=.*week-7.*real-analysis/);
+  await expect(reader.getByRole('link', {name: 'Transcribe with Claude'})).toHaveCount(0);
   const bar = reader.getByRole('navigation', {name: 'Source pages'});
   await expect(bar.getByRole('button', {name: 'Page 1', exact: true})).toBeDisabled();
   await expect(reader.getByRole('region', {name: 'Page record'}).getByText('1 page', {exact: true})).toBeVisible();
+  await reader.getByRole('button', {name: 'Show scan'}).click();
+  await expect(reader.getByRole('img', {name: 'Original scan, page 1'})).toBeVisible({timeout: 15_000});
+  await bar.getByRole('button', {name: 'Next PDF page'}).click();
+  await expect(reader.getByText('This page has not been transcribed yet.')).toBeVisible();
+  await expect(reader.getByRole('link', {name: 'Transcribe with Claude'})).toHaveCount(0);
   await reader.getByRole('button', {name: 'Close', exact: true}).click();
   await expect(search).toHaveValue('lecture');
   await search.clear();
@@ -213,33 +256,17 @@ test('opening a source reader keeps files waiting in the manager upload queue', 
   await page.getByRole('button', {name: 'Manage sources', exact: true}).click();
   const manager = page.getByRole('dialog', {name: 'Manage sources', exact: true});
   await expect(manager.getByRole('button', {name: 'Add source', exact: true})).toBeVisible();
-  // Hold the first hash so the second file cannot leave the queue during the round trip.
-  const unblock = await page.evaluateHandle(() => {
-    const original = crypto.subtle.digest.bind(crypto.subtle);
-    let release!: () => void;
-    const paused = new Promise<void>(resolve => {release = resolve;});
-    crypto.subtle.digest = async (algorithm, data) => {await paused; return original(algorithm, data);};
-    return () => {crypto.subtle.digest = original; release();};
-  });
+  const release = await holdSourceUploads(page);
   try {
-    await manager.locator('input[type="file"]').setInputFiles([
-      {name: 'compactness-notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Compactness\n\nFinite subcovers')},
-      {name: 'continuity-notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Continuity\n\nUniform bounds')},
-    ]);
-    const queue = manager.getByRole('list', {name: 'Source upload queue'});
-    const first = queue.getByRole('listitem').filter({hasText: 'compactness-notes.md'});
-    const second = queue.getByRole('listitem').filter({hasText: 'continuity-notes.md'});
-    await expect(first.getByLabel('Upload status: reading')).toBeVisible();
-    await expect(second.getByLabel('Upload status: queued')).toBeVisible();
+    const {first, second} = await queueSourceFiles(manager);
     await manager.getByRole('button', {name: new RegExp(`^${bookTitle}`)}).click();
     const reader = page.getByRole('dialog', {name: 'Source reader', exact: true});
     await expect(reader).toBeVisible();
     await reader.getByRole('button', {name: 'Close', exact: true}).click();
-    await expect(first.getByLabel('Upload status: reading')).toBeVisible();
-    await expect(second.getByLabel('Upload status: queued')).toBeVisible();
+    await expect(first).toBeVisible();
+    await expect(second).toBeVisible();
   } finally {
-    await unblock.evaluate(release => release());
-    await unblock.dispose();
+    await release();
   }
 });
 
@@ -294,6 +321,33 @@ test('the source reader uses the original page count for a PDF awaiting transcri
   await next.click();
   await expect(reader.getByRole('region', {name: 'Selectable text for Original scan, page 2'}))
     .toContainText('admits a finite subcover of every open cover.', {timeout: 15_000});
+});
+
+test('a long income list searches its saved commitments without filtering the forecast', async ({page}) => {
+  const snapshot = moneyScreenFixture();
+  snapshot.settings.blurAmounts = false;
+  const income = snapshot.obligations.find(row => row.status === 'scheduled' && row.kind === 'income' && row.version > 0)!;
+  snapshot.obligations.push(...Array.from({length: 32}, (_, index) => ({
+    ...income, id: moneyId(1100 + index), seriesId: null, label: `Teaching income ${String(index + 1).padStart(2, '0')}`,
+  })));
+  await page.addInitScript(({store, snapshot}) => {
+    sessionStorage.setItem(store, JSON.stringify({state: snapshot}));
+  }, {store: demoMoneyStorage, snapshot});
+  await page.goto(route('/money/bills'));
+  const search = page.getByRole('searchbox', {name: 'Search commitments', exact: true});
+  const rows = page.locator('.money-commitment-item').filter({hasText: /Teaching income/});
+  const totals = page.getByRole('region', {name: 'Next seven days', exact: true}).locator('dd');
+  await expect(rows).toHaveCount(32);
+  const amounts = await totals.allTextContents();
+  expect(amounts).toHaveLength(2);
+  await search.fill('   TEACHING INCOME 32   ');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Teaching income 32');
+  await expect(totals).toHaveText(amounts);
+  await search.fill('No matching label');
+  await expect(page.getByText('No matching commitments', {exact: true})).toBeVisible();
+  await page.getByRole('button', {name: 'Clear search', exact: true}).click();
+  await expect(rows).toHaveCount(32);
 });
 
 test('saved bills, income and budgets apply their switches before opening an editor', async ({page}) => {

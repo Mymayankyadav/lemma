@@ -1,4 +1,4 @@
-import {expect, test, type Page, type TestInfo} from '@playwright/test';
+import {expect, test, type Locator, type Page, type TestInfo} from '@playwright/test';
 import {auditScreen} from './helpers/v8-screen-audit';
 import {setBetaTesting} from './helpers/beta';
 import {decisionId, demoMoneyStorage, moneyScreenFixture, moneyScreenGroups, planId} from '../fixtures/os-f6-money';
@@ -57,10 +57,13 @@ async function prepareNativeMoney(page: Page) {
   snapshot.payees = [{id: moneyId(941), version: 1, label: 'Corner shop', source: 'saved'}];
   snapshot.settings.blurAmounts = false;
   snapshot.investPlans![0].legs = [{symbol: 'DEMOEQ', exchange: 'NSE', side: 'BUY', quantity: 2, priceMinor: 12_500}];
+  const purchase = snapshot.decisions.find(decision => decision.id === decisionId)!;
+  purchase.status = 'chosen';
+  purchase.chosenKey = 'buy';
   snapshot.executions = [{id: handoff, version: 1, channel: 'manual', status: 'reconciled',
     title: 'Corner shop', amountMinor: 42_500, createdAt: MONEY_PERSONA_AS_OF}];
   Object.assign(payload, {
-    'rpc/money_snapshot': snapshot, 'rpc/money_execution_status': null,
+    'rpc/money_snapshot': snapshot,
     'rpc/money_execution_history': snapshot.executions, 'rpc/home_review_outlook': {decks: [], due: 0, forecast: []},
   });
   await page.route('**/rest/v1/**', route => {
@@ -68,8 +71,48 @@ async function prepareNativeMoney(page: Page) {
     if (route.request().method() !== 'GET' && /^rpc\/money_(?:command|invest_plan_decision|try_handoff)/.test(path)) {
       throw new Error('An audit view must not execute a Money command');
     }
+    if (path === 'rpc/money_execution_status') return route.fulfill({json: null});
     return route.fulfill({json: liveTutorFixtureResponse(payload, path, route.request().headers().accept)});
   });
+}
+
+const sourceReader = (page: Page) => page.getByRole('dialog', {name: 'Source reader', exact: true});
+const sourceEditor = (page: Page) => sourceReader(page).getByRole('textbox', {name: 'Edit page transcription'});
+const checkedSourcePage = (page: Page) => sourceReader(page).getByText('Page 1 of 342 · Checked', {exact: true});
+const welcomeBar = (page: Page) => page.locator('main.v7-welcome .v8-app-bar');
+const draftText = '## Compactness and separation\n\nAn open cover of $K$ admits a finite subcover.';
+
+async function expectTaskBar(bar: Locator, title: string) {
+  await expect(bar.getByRole('heading', {name: title, exact: true})).toBeVisible({timeout: readyTimeout});
+  await expect.poll(async () => (await bar.boundingBox())?.height).toBe(56);
+}
+
+async function openPathSourceReader(page: Page) {
+  await page.getByRole('button', {name: 'Manage sources', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Manage sources', exact: true})
+    .getByRole('button', {name: new RegExp(`^${bookTitle}`)}).click();
+}
+
+async function expectCheckedSource(page: Page) {
+  await expectTaskBar(sourceReader(page).locator('.v7-sheet-header'), 'Source reader');
+  await expect(checkedSourcePage(page)).toBeVisible();
+}
+
+async function expectSourceEditor(page: Page) {
+  await expectTaskBar(sourceReader(page).locator('.v7-sheet-header'), 'Source reader');
+  await expect(sourceEditor(page)).toBeVisible();
+  await expect(sourceEditor(page)).toHaveValue(draftText);
+}
+
+async function expectPaymentForm(page: Page) {
+  const main = page.locator('main[data-view="decision"]');
+  await expect(main.getByLabel('Saved payee', {exact: true})).toBeVisible({timeout: readyTimeout});
+  await expect(main.getByRole('button', {name: 'Prepare payment', exact: true})).toBeEnabled();
+}
+
+async function expectBasketControls(page: Page) {
+  await expect(page.getByRole('region', {name: 'Basket items', exact: true})).toContainText('DEMOEQ');
+  await expect(page.getByRole('button', {name: 'Check affordability and orders', exact: true})).toBeEnabled({timeout: readyTimeout});
 }
 
 const scenes: Scene[] = [
@@ -101,17 +144,33 @@ const scenes: Scene[] = [
     }},
   {name: 'source-reader', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-reader',
     ready: 'dialog .v8-source-page-text .katex-display',
-    prepare: async page => {
-      await page.getByRole('button', {name: 'Manage sources', exact: true}).click();
-      await page.getByRole('dialog', {name: 'Manage sources', exact: true})
-        .getByRole('button', {name: new RegExp(`^${bookTitle}`)}).click();
-    }, prepareWide: async page => {
+    prepare: openPathSourceReader, prepareWide: async page => {
       await page.getByRole('button', {name: 'Show scan'}).click();
       const scan = page.getByRole('img', {name: 'Original scan, page 1'});
       await expect(scan).toBeVisible({timeout: readyTimeout});
       const transcript = page.getByRole('heading', {name: 'Compactness and separation'});
       expect((await transcript.boundingBox())!.x).toBeGreaterThan((await scan.boundingBox())!.x);
     }},
+  {name: 'source-reader-checked', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-reader',
+    ready: 'dialog .v8-source-page-text',
+    prepare: async page => {
+      await openPathSourceReader(page);
+      const reader = sourceReader(page);
+      await reader.getByRole('button', {name: 'Mark checked', exact: true}).click();
+      await expectCheckedSource(page);
+      await expect(reader.getByRole('button', {name: 'Mark checked', exact: true})).toHaveCount(0);
+      await reader.locator('.v8-source-reader-scroll').evaluate(element => element.scrollTo({top: 0}));
+    }, prepareWide: expectCheckedSource},
+  {name: 'source-reader-editing', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-reader',
+    ready: 'dialog textarea[aria-label="Edit page transcription"]',
+    prepare: async page => {
+      await openPathSourceReader(page);
+      await sourceReader(page).getByRole('button', {name: 'Edit page', exact: true}).click();
+      await sourceEditor(page).fill(draftText);
+      await expectSourceEditor(page);
+      await expect(sourceReader(page).getByRole('button', {name: 'Save page', exact: true})).toBeEnabled();
+      await sourceReader(page).locator('.v8-source-reader-scroll').evaluate(element => element.scrollTo({top: 0}));
+    }, prepareWide: expectSourceEditor},
   {name: 'source-reader-demo', path: sourcePath, ready: 'dialog .v8-source-page-label',
     prepare: async page => {
       const source = page.getByRole('button', {name: /Principles of Mathematical Analysis|^rudin/}).first();
@@ -226,6 +285,17 @@ const scenes: Scene[] = [
   {route: '/p/:slug/tutor', name: 'path-tutor', path: '/p/real-analysis/tutor', final: '/p/real-analysis/cp/CP4/tutor'},
   {route: '/p/:slug/cp/:code/tutor', name: 'checkpoint-tutor', path: '/p/real-analysis/cp/CP4/tutor'},
   {route: '/welcome', name: 'welcome', path: '/welcome', demo: 'first-use'},
+  {name: 'welcome-create-path', path: '/welcome', demo: 'first-use', flags: '-v7Room', ready: '.v7-welcome .v8-app-bar',
+    prepare: async page => {
+      await page.getByRole('button', {name: 'Next', exact: true}).click();
+      await expectTaskBar(welcomeBar(page), 'Start your first path');
+      await expect(page.getByRole('button', {name: 'Create path', exact: true})).toBeVisible();
+    }, prepareWide: page => expectTaskBar(welcomeBar(page), 'Start your first path')},
+  {name: 'room-welcome-create-path', path: '/welcome', demo: 'first-use', flags: 'v7Room', ready: '.v7-welcome .v8-app-bar',
+    prepare: async page => {
+      await expectTaskBar(welcomeBar(page), 'What are you studying?');
+      await expect(page.getByRole('button', {name: 'Create path', exact: true})).toBeVisible();
+    }, prepareWide: page => expectTaskBar(welcomeBar(page), 'What are you studying?')},
   {route: '*', name: 'not-found', path: '/unknown-address', reference: 'not-found'},
   {route: '/pad/:checkpointId?', name: 'pad', path: '/pad?path=real-analysis&checkpoint=CP4'},
   {name: 'pad-backup', path: '/pad?path=real-analysis&checkpoint=CP4', ready: '.local-pad-import-text',
@@ -254,11 +324,15 @@ const scenes: Scene[] = [
     ['money-executions', '/money/executions', 'execution'],
     ['money-execution', '/money/executions/' + handoff, 'execution'],
     ['money-payees', '/money/payees', 'payees'],
-    ['money-payment', '/money/d/' + decisionId + '/pay', 'decision'],
-    ['money-kite-basket', '/money/invest/plans/' + planId + '/basket', 'invest-plan'],
   ] as const).map(([name, path, view]) => ({
     name, path, ready: `[data-view="${view}"]`, reference: name, demo: '0', flags: 'moneyExecute', setup: prepareNativeMoney,
   })),
+  {name: 'money-payment', path: '/money/d/' + decisionId + '/pay', ready: '[data-view="decision"] form',
+    reference: 'money-payment', demo: '0', flags: 'moneyExecute', setup: prepareNativeMoney,
+    prepare: expectPaymentForm, prepareWide: expectPaymentForm},
+  {name: 'money-kite-basket', path: '/money/invest/plans/' + planId + '/basket', ready: '[aria-label="Basket items"]',
+    reference: 'money-kite-basket', demo: '0', flags: 'moneyExecute', setup: prepareNativeMoney,
+    prepare: expectBasketControls, prepareWide: expectBasketControls},
 ];
 
 const url = (path: string, mode: string, demo = '1', overrides?: string) =>

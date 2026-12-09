@@ -414,7 +414,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
    {tab==='Plan'&&<PathEstimateDetails projectId={project.id} data={estimates.model}/>}
    {tab==='Plan'&&(flags?.recheck_v2||flags?.time_block)&&<Disclosure label={flags?.recheck_v2?'Rechecks':'Study schedule'} mountWhenOpen><ProjectScheduler projectId={project.id}/></Disclosure>}
    {tab==='Sessions'&&<SessionRows slug={slug} sessions={data.sessions}/>}
-   {tab==='Sources'&&<Suspense fallback={<Skeleton/>}><SourcesPanel sources={data.sources} projectId={project.id} pathSlug={slug} focusSourceId={studyRepair?params.get('source'):null}/></Suspense>}
+   {tab==='Sources'&&<Suspense fallback={<Skeleton/>}><SourcesPanel sources={data.sources} projectId={project.id} focusSourceId={studyRepair?params.get('source'):null}/></Suspense>}
    {tab==='Cards'&&showIdeas&&<Segmented label="Card sections" options={['Cards','Ideas ('+visibleIdeas.length+')']}
     value={inIdeas?'Ideas ('+visibleIdeas.length+')':'Cards'} onChange={chooseCards}/>}
    {tab==='Cards'&&inIdeas&&<IdeasList ideas={visibleIdeas} slug={slug} focused={params.get('idea')} canEdit={online}

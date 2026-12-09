@@ -1,10 +1,10 @@
-import {BookOpen, ChevronRight, ClipboardList, FileText, NotebookPen, Pencil, Presentation, ScanText, Trash2} from 'lucide-react';
+import {BookOpen, ChevronRight, ClipboardList, FileText, NotebookPen, Pencil, Presentation, Trash2} from 'lucide-react';
 import {useState, type ReactNode} from 'react';
 import type {Source, SourceKind} from '../../data/types';
 import {useSourcePage, type useSourceTranscriptionStats} from '../../data/hooks';
 import {Tex} from '../../ui/Tex';
 import {Banner, ListRow, Skeleton} from '../../ui/v8';
-import {demoStudyRecordId, hasPendingSourcePdf, sourceNeedsTranscription, sourcePreparation, sourceTranscriptionHref, withoutDemoTranscription} from './sourcePreparation';
+import {demoStudyRecordId, hasPendingSourcePdf, sourcePreparation, withoutDemoTranscription} from './sourcePreparation';
 
 const types = {
   book: {label: 'Book', Icon: BookOpen},
@@ -16,9 +16,8 @@ const types = {
   other: {label: 'Document', Icon: FileText},
 } satisfies Record<SourceKind, {label: string; Icon: typeof FileText}>;
 
-export function V8SourceList({sources, path, stats, offline, live, storageLabel, onOpen, onEdit, onDelete, details}: {
+export function V8SourceList({sources, stats, offline, live, storageLabel, onOpen, onEdit, onDelete, details}: {
   sources: Source[];
-  path: string;
   stats: ReturnType<typeof useSourceTranscriptionStats>;
   offline: boolean;
   live: boolean;
@@ -50,7 +49,6 @@ export function V8SourceList({sources, path, stats, offline, live, storageLabel,
         const preparation = sourcePreparation(source, stat);
         const {label, Icon} = types[source.kind ?? 'other'];
         const open = () => onOpen(source);
-        const canTranscribe = live && sourceNeedsTranscription(source, stat);
         const pageCount = hasPendingSourcePdf(source) ? null : source.pageCount;
         const meta = [label, pageCount ? `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}` : null,
           stat?.transcribed ? `${stat.transcribed} prepared` : null].filter(Boolean).join(' · ');
@@ -58,11 +56,7 @@ export function V8SourceList({sources, path, stats, offline, live, storageLabel,
           <ListRow title={<Tex source={source.title}/>} menuLabel={`Actions for ${source.title}`} leading={<Icon data-source-kind={source.kind ?? 'other'}/>}
             subtitle={<>{meta}<span className="v8-source-status" data-tone={preparation.tone}>{preparation.label}</span></>}
             value={<ChevronRight size={16} aria-hidden="true"/>} onOpen={open}
-            actions={[
-              ...(canTranscribe ? [{label: 'Transcribe with Claude', icon: <ScanText/>, disabled: offline,
-                onClick: () => window.open(sourceTranscriptionHref(source, path), '_blank', 'noopener,noreferrer')}] : []),
-              {label: 'Edit', icon: <Pencil/>, disabled: offline, onClick: () => onEdit(source)},
-            ]}
+            actions={[{label: 'Edit', icon: <Pencil/>, disabled: offline, onClick: () => onEdit(source)}]}
             swipe={{right: {label: 'Open source', icon: <BookOpen/>, onClick: open},
               left: {label: 'Delete', icon: <Trash2/>, destructive: true, disabled: offline, onClick: () => onDelete(source)}}}/>
           {details(source)}

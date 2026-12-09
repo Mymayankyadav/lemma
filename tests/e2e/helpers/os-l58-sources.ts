@@ -1,5 +1,5 @@
 import {fileURLToPath} from 'node:url';
-import type {Page} from '@playwright/test';
+import {expect, type Page} from '@playwright/test';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './live-tutor';
 
 export const sourcePath = '/p/real-analysis?tab=sources';
@@ -29,6 +29,7 @@ export async function preparePathSources(page: Page, longList = false) {
   payload.sources = rows;
   payload['rpc/source_transcription_stats'] = [{source_id: rows[0].id, transcribed: 1, needs_check: 1},
     {source_id: rows[1].id, transcribed: 1, needs_check: 0}];
+  let firstPageConfidence = 'check';
   const body = [
     '## Compactness and separation',
     'Let $K$ be a compact subset of a Hausdorff space. Fix a point $x$ outside $K$.',
@@ -58,9 +59,19 @@ export async function preparePathSources(page: Page, longList = false) {
       const index = Number(url.searchParams.get('page')?.slice(3) ?? 1);
       const requested = url.searchParams.get('source_id');
       const primary = requested === `eq.${rows[0].id}`;
+      if (request.method() === 'PATCH') {
+        expect(primary).toBe(true);
+        expect(index).toBe(1);
+        expect(url.searchParams.get('user_id')).toBe(`eq.${owner}`);
+        expect(request.postDataJSON()).toEqual({confidence: 'high'});
+        firstPageConfidence = 'high';
+        payload['rpc/source_transcription_stats'] = rows.slice(0, 2).map(row => ({
+          source_id: row.id, transcribed: 1, needs_check: 0,
+        }));
+      }
       const pages = primary && (index === 1 || index === 12) ? [{source_id: rows[0].id, page: index, label: String(index),
         body: index === 1 ? body : '## Uniform continuity\n\nDistances are controlled independently of the choice of point.',
-        transcribed_by: 'claude', confidence: index === 1 ? 'check' : 'high'}] : requested === `eq.${rows[1].id}` && index === 1 ? [
+        transcribed_by: 'claude', confidence: index === 1 ? firstPageConfidence : 'high'}] : requested === `eq.${rows[1].id}` && index === 1 ? [
           {source_id: rows[1].id, page: index, label: '1', body: '## Lecture notes\n\nStart with open covers.',
             transcribed_by: 'claude', confidence: 'high'},
         ] : [];

@@ -17,7 +17,7 @@ import {libraryBookHref,readerEnabled} from '../../reader/library/entry';
 const managerModule=createLazyModule(()=>import('../SourcesPanel'));
 const sourcesManager={read:()=>managerModule.read().then(module=>({default:module.V7SourcesManager}))};
 
-export default function SourcesV7({projectId,pathSlug,sources,focusSourceId}: {projectId:string;pathSlug:string;sources:Source[];focusSourceId?:string|null}) {
+export default function SourcesV7({projectId,sources,focusSourceId}: {projectId:string;sources:Source[];focusSourceId?:string|null}) {
   const stats=useSourceTranscriptionStats(projectId);
   const v8=isFlagOn('v8Look');
   const hasDemoStudyRecord=v8&&getMode()==='demo'&&sources.some(item=>item.id===demoStudyRecordId);
@@ -76,13 +76,13 @@ export default function SourcesV7({projectId,pathSlug,sources,focusSourceId}: {p
       </section>}
     {manageSource!==undefined&&<LazyOverlay title="Manage sources" onClose={()=>setManageSource(undefined)}
       full={v8} className={v8?'v8-source-manager-sheet':undefined} source={sourcesManager}
-      bodyProps={{projectId,pathSlug,sources,focusSourceId:manageSource,onRemoved:()=>setManageSource(undefined),
+      bodyProps={{projectId,sources,focusSourceId:manageSource,
         onOpenSource:item=>setSelected(item.id)}}/>}
     {source&&<Sheet key={source.id} open title={v8?'Source reader':source.title} focusTitle historyEntry={historyEntry}
         full={v8} className={v8?'v8-source-reader-sheet':undefined} dirty={readerDirty} onClose={closeReader}>
         {!v8&&<p className="v7-meta">{source.short}{source.pageCount!=null?' · '+source.pageCount+' pages':''}</p>}
         <SourceTranscriptionView source={source} stat={stats.data?.find(row=>row.sourceId===source.id)} initiallyOpen v7 onDirtyChange={setReaderDirty}
-          v8={v8?{path:pathSlug,onManage:manageCurrentSource}:undefined}/>
+          v8={v8?{onManage:manageCurrentSource}:undefined}/>
         {!v8&&<Button small onClick={manageCurrentSource}>Manage this source</Button>}
     </Sheet>}
   </>;

@@ -35,13 +35,12 @@ function SourceUploadProgress({progress,label}:{progress:IngestProgress;label:st
 export function SourcesPanel(props:{projectId:string;sources:Source[];focusSourceId?:string|null}){
  return isFlagOn('v6Shell')?<V6Sources {...props} manage={<LegacySourcesPanel {...props}/>}/>:<LegacySourcesPanel {...props}/>;
 }
-type ManagerProps={projectId:string;sources:Source[];focusSourceId?:string|null;onRemoved?:()=>void;
- pathSlug?:string;onOpenSource?:(source:Source)=>void};
+type ManagerProps={projectId:string;sources:Source[];focusSourceId?:string|null;onOpenSource?:(source:Source)=>void};
 
 export function V7SourcesManager(props:ManagerProps){
  return <LegacySourcesPanel {...props} v7/>;
 }
-function LegacySourcesPanel({projectId,sources,focusSourceId,onRemoved,pathSlug,onOpenSource,v7=false}:ManagerProps&{v7?:boolean}){
+function LegacySourcesPanel({projectId,sources,focusSourceId,onOpenSource,v7=false}:ManagerProps&{v7?:boolean}){
  const Control=v7?Button:'button', manager=useRef<HTMLElement|null>(null);
  const v8=v7&&!!onOpenSource&&isFlagOn('v8Look');
  const liveRemoval=v8&&getMode()==='live';
@@ -125,9 +124,8 @@ function LegacySourcesPanel({projectId,sources,focusSourceId,onRemoved,pathSlug,
    const action=await removeLibraryBook(source.id,owner);
    if(!current())return;
    const updated=refresh();
-   if(manager.current?.isConnected)onRemoved?.();
    if(!action)notify('Source deleted. Undo is available in History.',{tone:'success'});
-   else undo({message:'Source deleted',apply:()=>{},revert:async()=>{
+   else undo({message:'Source deleted',withinModal:true,apply:()=>{},revert:async()=>{
     if(!current())return;
     await undoLibraryRemoval(action,owner);
     if(current())await refresh();
@@ -196,7 +194,7 @@ function LegacySourcesPanel({projectId,sources,focusSourceId,onRemoved,pathSlug,
  return <section ref={manager} aria-label="Sources" className="flex flex-col gap-4" data-source-surface={v7?'manager':undefined}>
   {v8&&onOpenSource?<>
    {uploadControl}
-   <V8SourceList sources={sources} path={pathSlug??''} stats={transcriptStats} live={liveRemoval} offline={offline}
+   <V8SourceList sources={sources} stats={transcriptStats} live={liveRemoval} offline={offline}
     storageLabel={sized.length?(unknownSizes?'At least ':'')+formatSize(storageBytes):null} onOpen={onOpenSource} onEdit={editSource}
     onDelete={source=>{if(liveRemoval)void removeWithUndo(source);else confirmDelete(source)}} details={sourceEditor}/>
   </>:<>

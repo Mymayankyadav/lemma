@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {Check,ChevronLeft,ChevronRight,Download,PenLine,ScanText} from 'lucide-react';
+import {Check,ChevronLeft,ChevronRight,Download,PenLine} from 'lucide-react';
 import type {Source,SourceTranscriptionStat} from '../../data/types';
 import {getApi} from '../../data';
 import {getMode} from '../../data/mode';
@@ -11,14 +11,14 @@ import {Button} from '../../ui/v7/components';
 import {useOnline} from '../../ui/v7/savedCopy';
 import {Banner,Skeleton} from '../../ui/v8';
 import {V8SourceReader} from './V8SourceReader';
-import {demoStudyRecordId,hasPendingSourcePdf,isDemoTranscriptionPlaceholder,sourceNeedsTranscription,sourceTranscriptionHref,withoutDemoTranscription} from './sourcePreparation';
+import {demoStudyRecordId,hasPendingSourcePdf,isDemoTranscriptionPlaceholder,withoutDemoTranscription} from './sourcePreparation';
 import './sources-surfaces.css';
 import {sourceMarkdown,sourceTex} from './transcriptionExport';
 
 export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCoverage=true,v7=false,onDirtyChange,v8}:{
  source:Source;stat:SourceTranscriptionStat|undefined;initiallyOpen?:boolean;showCoverage?:boolean;v7?:boolean;
  onDirtyChange?:(dirty:boolean)=>void;
- v8?:{path:string;onManage:()=>void};
+ v8?:{onManage:()=>void};
 }){
  const Control=v7?Button:'button';
  const [open,setOpen]=useState(initiallyOpen),[page,setPage]=useState(1);
@@ -103,7 +103,6 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
   const checked=!!(body&&transcribed&&current.data?.confidence==='high');
   const prepared=withoutDemoTranscription(stat,studyRecord.data)?.transcribed??0;
   const preparationPending=hasDemoStudyRecord&&studyRecord.isPending;
-  const needsTranscription=sourceNeedsTranscription(source,stat);
   const total=hasPendingSourcePdf(source)&&!scanPageCount?null:availablePageCount||null;
   const pageLabel=total?`Page ${page} of ${total}`:`Page ${page}`;
   const preparedLabel=`${prepared}${total?` of ${total}`:''} ${(total??prepared)===1?'page':'pages'}`;
@@ -116,8 +115,6 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
    <p className="v8-source-page-label">{pageLabel}{canCheck?' · Needs checking':checked?' · Checked':''}</p>
    {pageContent}
    {editActions}
-   {!demo&&!offline&&!editing&&!current.isPending&&!current.isError&&(needsTranscription||!body&&!!pdf.data)&&<a className="v8-control v8-action-button v8-primary"
-    href={sourceTranscriptionHref(source,v8.path)} target="_blank" rel="noopener noreferrer"><ScanText size={17} aria-hidden="true"/>Transcribe with Claude</a>}
    {!preparationPending&&prepared>0&&!editing&&<div className="v8-source-downloads">
     <Control type="button" disabled={exporting||offline} onClick={()=>void exportPages('md')}
      className="flex items-center gap-1 px-2 source-text-secondary"><Download size={15} aria-hidden="true"/>Download as .md</Control>
