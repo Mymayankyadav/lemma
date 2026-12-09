@@ -102,8 +102,6 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
     queryFn: ({signal}) => readLedgerWindow(getMoneyApi(), loadedRange, signal),
     enabled: snapshot.mode === 'live' && online && Boolean(deleteBinding),
     retry: false,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
   });
   const parsed = entrySearchFilters(query, snapshot);
   const ledger = snapshot.mode === 'live' ? read.data ?? snapshot.entries : snapshot.entries;

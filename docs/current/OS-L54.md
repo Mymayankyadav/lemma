@@ -53,3 +53,5 @@ The v8 entry detail’s Replace page now uses the same preservation checks as th
 An authenticated PGlite reproduction showed that replacing an entry can overwrite a newer split note when a concurrent edit advances only the classification version. Control assigned the atomic version check to a separate core bug. [Issue #2077](https://github.com/Mymayankyadav/lemma/issues/2077)
 
 Entries counts a movement restored by reversing a reversal on its new posting date. Restored transfers stay out of spending totals. Historical links outside the loaded date window provide context for the current posting, and the linked audit records remain available. The Entries unit test checks the totals and filters. Both browser suites cover reversal Undo, the audit link, and a restored live debit with an older original.
+
+Entries uses the app's normal cache refresh policy for its loaded ledger window. The browser regression returns to Money after a ledger entry arrives from another session and checks that the entry appears. Searches still run locally against the loaded window.

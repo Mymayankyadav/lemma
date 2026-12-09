@@ -100,6 +100,28 @@ test('Entries searches and preserves the original ledger note alongside a split 
     patch: {merchantText: 'Rent payment', noteText: 'January deposit', splits: [{...splits[0], noteText: 'Apartment 4B'}]}});
 });
 
+test('Entries refreshes a stale ledger window when returning to Money', async ({page}) => {
+  const {payload, snapshot} = await start(page);
+  const original = snapshot.entries.find(row => row.id === moneyId(24))!;
+  const first = {...original, id: moneyId(2252), merchantText: 'First ledger read'};
+  payload['rpc/money_entries_page'] = {items: [first], total: 1,
+    totals: {debitMinor: -first.amountMinor, creditMinor: 0}, nextCursor: null};
+  const main = page.locator('main.money-page[data-view="spend"]');
+  await page.goto(`${live}#/money/spend`);
+  await expect(main.getByText('First ledger read', {exact: true})).toBeVisible();
+
+  await page.evaluate(() => { window.location.hash = '#/'; });
+  await expect(main).toHaveCount(0);
+  await page.clock.fastForward(35_000);
+
+  const entry = {...original, id: moneyId(2253), merchantText: 'Second device chai'};
+  snapshot.watermark = 'changed-in-another-session';
+  payload['rpc/money_entries_page'] = {items: [entry, first], total: 2,
+    totals: {debitMinor: -(entry.amountMinor + first.amountMinor), creditMinor: 0}, nextCursor: null};
+  await page.evaluate(() => { window.location.hash = '#/money/spend'; });
+  await expect(main.getByText('Second device chai', {exact: true})).toBeVisible();
+});
+
 test('Bills and Overview look past paid history and page through current commitments', async ({page}) => {
   const {owner, payload, snapshot} = await start(page);
   const historical: Obligation = { id: moneyId(1900), version: 2, label: 'Older bill', dueOn: '2026-10-01',
