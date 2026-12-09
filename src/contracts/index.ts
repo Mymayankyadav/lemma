@@ -364,10 +364,112 @@ export interface BrowserTabsInput {
   readonly session_id: WireUuid
 }
 
+export interface BrowserViewAnnotateV2 {
+  readonly kind: "annotate"
+  readonly marks: ReadonlyArray<BrowserViewMarkV2>
+}
+
+export type BrowserViewBasicMarkTypeV2 = "box" | "underline" | "arrow"
+
+export interface BrowserViewBasicMarkV2 {
+  readonly type: BrowserViewBasicMarkTypeV2
+  readonly target: BrowserViewMarkTargetV2
+  readonly n?: BrowserViewNumberV2
+  readonly label?: BrowserViewMarkLabelV2
+}
+
+export interface BrowserViewCaptureTargetV2 {
+  readonly capture_id: WireUuid
+  readonly rect: BrowserViewRectV2
+  readonly element_id?: never
+}
+
+export interface BrowserViewClearMarksV2 {
+  readonly kind: "clear_marks"
+}
+
+export type BrowserViewElementIdV2 = string
+
+export interface BrowserViewElementTargetV2 {
+  readonly element_id: BrowserViewElementIdV2
+  readonly capture_id?: never
+  readonly rect?: never
+}
+
+export interface BrowserViewLabelMarkV2 {
+  readonly type: "label"
+  readonly target: BrowserViewMarkTargetV2
+  readonly n?: BrowserViewNumberV2
+  readonly label: BrowserViewMarkLabelV2
+}
+
+export type BrowserViewMarkLabelV2 = string
+
+export type BrowserViewMarkTargetV2 = BrowserViewElementTargetV2 | BrowserViewCaptureTargetV2
+
+export type BrowserViewMarkV2 = BrowserViewBasicMarkV2 | BrowserViewPinMarkV2 | BrowserViewLabelMarkV2
+
+export type BrowserViewNumberV2 = number
+
+export type BrowserViewOverlayKindV2 = "highlight" | "dim" | "hide"
+
+export interface BrowserViewOverlayV2 {
+  readonly kind: BrowserViewOverlayKindV2
+  readonly element_ids: ReadonlyArray<BrowserViewElementIdV2>
+  readonly reason?: string
+}
+
+export interface BrowserViewPinMarkV2 {
+  readonly type: "pin"
+  readonly target: BrowserViewMarkTargetV2
+  readonly n: BrowserViewNumberV2
+  readonly label?: BrowserViewMarkLabelV2
+}
+
+export type BrowserViewPixelV2 = number
+
+export interface BrowserViewRectV2 {
+  readonly x: BrowserViewPixelV2
+  readonly y: BrowserViewPixelV2
+  readonly w: BrowserViewPixelV2
+  readonly h: BrowserViewPixelV2
+}
+
+export interface BrowserViewReferenceV2 {
+  readonly n: BrowserViewNumberV2
+  readonly element_id: BrowserViewElementIdV2
+  readonly quote?: string
+}
+
+export interface BrowserViewSayV2 {
+  readonly kind: "say"
+  readonly text: string
+  readonly refs?: ReadonlyArray<BrowserViewReferenceV2>
+}
+
+export interface BrowserViewScrollToV2 {
+  readonly kind: "scroll_to"
+  readonly element_id: BrowserViewElementIdV2
+}
+
+export interface BrowserViewSecureFieldRefusalV2 {
+  readonly step_index: number
+  readonly outcome: "refused"
+  readonly code: "secure_field"
+}
+
+export type BrowserViewStepV2 = BrowserViewSayV2 | BrowserViewAnnotateV2 | BrowserViewClearMarksV2 | BrowserViewOverlayV2 | BrowserViewScrollToV2
+
 export interface CloseBrowserTabV2 {
   readonly kind: "close_tab"
   readonly tab_ref: OpaqueRef
 }
+
+export type CobrowsePageUrlV2 = string
+
+export type CobrowseSecondsV2 = number
+
+export type CobrowseTimestampV2 = string
 
 export type ContextSection = "agenda" | "deadlines" | "goals" | "notes"
 
@@ -549,6 +651,18 @@ export interface FixedSiteRule {
   readonly decision: "blocked"
 }
 
+export type HandoffTurnStateV2 = "open" | "claimed" | "answered" | "expired"
+
+export interface HandoffTurnV2 {
+  readonly code: string
+  readonly question: string
+  readonly capture_ids: ReadonlyArray<WireUuid>
+  readonly url: CobrowsePageUrlV2
+  readonly title: string
+  readonly state: HandoffTurnStateV2
+  readonly expires_at: CobrowseTimestampV2
+}
+
 export interface HistoryDeviceArgs {
   readonly limit: number
 }
@@ -646,6 +760,49 @@ export interface LookupTextValue {
 
 export type LookupValue = LookupTextValue | LookupIntegerValue | LookupBooleanValue
 
+export type MediaInfoCaptionKindV2 = "captions" | "subtitles"
+
+export interface MediaInfoCaptionV2 {
+  readonly lang: string
+  readonly kind: MediaInfoCaptionKindV2
+}
+
+export interface MediaInfoItemV2 {
+  readonly element_id: BrowserViewElementIdV2
+  readonly kind: MediaInfoKindV2
+  readonly title?: string
+  readonly duration_s?: CobrowseSecondsV2
+  readonly current_s?: CobrowseSecondsV2
+  readonly source: MediaInfoSourceV2
+  readonly site_download_links: ReadonlyArray<MediaInfoSiteDownloadLinkV2>
+  readonly licence: MediaInfoLicenceV2
+  readonly captions: ReadonlyArray<MediaInfoCaptionV2>
+  readonly app_link: boolean
+}
+
+export type MediaInfoKindV2 = "video" | "audio"
+
+export type MediaInfoLicenceKindV2 = "cc" | "public_domain" | "archive_host" | "none"
+
+export interface MediaInfoLicenceV2 {
+  readonly kind: MediaInfoLicenceKindV2
+  readonly label?: string
+  readonly url?: string
+}
+
+export interface MediaInfoSiteDownloadLinkV2 {
+  readonly element_id: BrowserViewElementIdV2
+  readonly text: string
+}
+
+export type MediaInfoSourceV2 = "direct" | "stream" | "protected" | "unknown"
+
+export interface MediaInfoV2 {
+  readonly media: ReadonlyArray<MediaInfoItemV2>
+}
+
+export type MediaSaveSiteDecisionV2 = "blocked" | "ask-every-time" | "allow"
+
 export type NextDeviceArgs = Readonly<Record<PropertyKey, never>>
 
 export interface NextDeviceCommand {
@@ -675,6 +832,62 @@ export interface OpenBrowserTabV2 {
 export interface OpenRecipePage {
   readonly kind: "open_page"
   readonly page_ref: OpaqueRef
+}
+
+export interface OwnerCaptureCaptionV2 {
+  readonly t: CobrowseSecondsV2
+  readonly text: string
+}
+
+export type OwnerCaptureImageDimensionV2 = number
+
+export interface OwnerCaptureImageV2 {
+  readonly blob: string
+  readonly mime: string
+  readonly width: OwnerCaptureImageDimensionV2
+  readonly height: OwnerCaptureImageDimensionV2
+  readonly bytes: number
+  readonly redactions: ReadonlyArray<OwnerCaptureRedactionV2>
+}
+
+export type OwnerCaptureKindV2 = "selection" | "element" | "image" | "video_moment" | "area" | "page" | "file"
+
+export type OwnerCaptureOutlineV2 = string
+
+export type OwnerCaptureRedactionReasonV2 = "password" | "otp" | "pin" | "card" | "payment"
+
+export interface OwnerCaptureRedactionV2 {
+  readonly rect: BrowserViewRectV2
+  readonly reason: OwnerCaptureRedactionReasonV2
+}
+
+export interface OwnerCaptureStrokesV2 {
+  readonly count: number
+  readonly labels: ReadonlyArray<string>
+}
+
+export interface OwnerCaptureV2 {
+  readonly capture_id: WireUuid
+  readonly session_id: WireUuid
+  readonly tab_ref: OpaqueRef
+  readonly kind: OwnerCaptureKindV2
+  readonly url: CobrowsePageUrlV2
+  readonly title: string
+  readonly created_at: CobrowseTimestampV2
+  readonly expires_at: CobrowseTimestampV2
+  readonly text?: string
+  readonly outline?: OwnerCaptureOutlineV2
+  readonly element_ids?: ReadonlyArray<BrowserViewElementIdV2>
+  readonly image?: OwnerCaptureImageV2
+  readonly video?: OwnerCaptureVideoV2
+  readonly strokes?: OwnerCaptureStrokesV2
+  readonly private: false
+}
+
+export interface OwnerCaptureVideoV2 {
+  readonly time_s: CobrowseSecondsV2
+  readonly duration_s?: CobrowseSecondsV2
+  readonly captions: ReadonlyArray<OwnerCaptureCaptionV2>
 }
 
 export type PlainProjectionText = string
@@ -1330,6 +1543,14 @@ export interface SiteRecipe {
 }
 
 export type SiteRule = FixedSiteRule | ScopedSiteRule
+
+export interface SiteRuleV2 {
+  readonly group_id: OpaqueRef
+  readonly site_id: OpaqueRef
+  readonly origin: ExactOrigin
+  readonly action_class: "media.save"
+  readonly decision: MediaSaveSiteDecisionV2
+}
 
 export interface SnapshotDeviceArgs {
   readonly snapshot_ref?: OpaqueRef

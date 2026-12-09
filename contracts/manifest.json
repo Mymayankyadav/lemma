@@ -112,6 +112,26 @@
           "fixtures": "v2/browser-step-result.fixtures.json"
         },
         {
+          "schema": "v2/browser-view-step.schema.json",
+          "fixtures": "v2/browser-view-step.fixtures.json"
+        },
+        {
+          "schema": "v2/owner-capture.schema.json",
+          "fixtures": "v2/owner-capture.fixtures.json"
+        },
+        {
+          "schema": "v2/media-info.schema.json",
+          "fixtures": "v2/media-info.fixtures.json"
+        },
+        {
+          "schema": "v2/handoff-turn.schema.json",
+          "fixtures": "v2/handoff-turn.fixtures.json"
+        },
+        {
+          "schema": "v2/site-rule.schema.json",
+          "fixtures": "v2/site-rule.fixtures.json"
+        },
+        {
           "schema": "v2/research-run.schema.json",
           "fixtures": "v2/research-run.fixtures.json"
         }

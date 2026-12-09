@@ -4,6 +4,7 @@ import {Link, Navigate, useLocation, useSearchParams} from 'react-router';
 import {authGeneration, authOwner, authSignedOut} from '../../data/authBoundary';
 import {getMode} from '../../data/mode';
 import {Button} from '../../ui/v7/Controls';
+import {recentSession} from '../../ui/v7/recentScope';
 import {readerEnabled} from '../reader/library/entry';
 import {readResearchRuns} from './api';
 import {researchEnabled, researchHref, researchId} from './links';
@@ -53,7 +54,9 @@ export default function ResearchPage() {
   if (!researchEnabled()) return <Navigate to="/read" replace/>;
   const selected = params.get('run');
   const setup = params.get('new') === '1';
-  const question = typeof location.state?.question === 'string' ? location.state.question.slice(0, 1000) : '';
+  const state = location.state;
+  const question = state?.researchSession === recentSession() && typeof state.question === 'string' ?
+    state.question.slice(0, 1000) : '';
   const scope = ['research-runs', authOwner(), authGeneration()] as const;
   const available = getMode() === 'live' && !authSignedOut();
 

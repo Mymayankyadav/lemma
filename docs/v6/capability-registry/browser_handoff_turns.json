@@ -1,0 +1,133 @@
+{
+  "table": "browser_handoff_turns",
+  "version": 1,
+  "description": "Phone-signed browser questions the owner sends for a one-time connector claim. Owner RLS exposes the activity projection. A claim atomically records the connector receipt before returning the question and attachment IDs.",
+  "columns": {
+    "id": {
+      "classification": "command-managed",
+      "appPath": "The phone chooses the send UUID and can retry the exact signed request while the turn is open.",
+      "mcpPath": "The gateway releases the hand-off wire to the authorized claimant.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged 30 days after expiry or during owning account deletion."
+    },
+    "owner_id": {
+      "classification": "derived",
+      "appPath": "The verified app session supplies the owner for Life RLS.",
+      "mcpPath": "The authenticated connector owner scopes code lookup.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "session_id": {
+      "classification": "command-managed",
+      "appPath": "The signed send ties the turn to the phone’s browser session.",
+      "mcpPath": "The audit links the claim to the session.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "code_hash": {
+      "classification": "credential",
+      "appPath": "The database stores a hash for lookup. The phone’s send result includes the code.",
+      "mcpPath": "The gateway hashes the supplied code for the owner-bound claim.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "question": {
+      "classification": "command-managed",
+      "appPath": "The owner writes the question and sends it from the phone.",
+      "mcpPath": "A successful audited claim returns the question as untrusted input.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "capture_ids": {
+      "classification": "command-managed",
+      "appPath": "The signed send names the selected captures from that owner and session.",
+      "mcpPath": "The turn claim returns the UUIDs the claimant may request through audited capture reads.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "url": {
+      "classification": "command-managed",
+      "appPath": "The signed send includes the page URL when applicable.",
+      "mcpPath": "A successful audited claim can return the untrusted URL.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "title": {
+      "classification": "command-managed",
+      "appPath": "The signed send includes the page title when applicable.",
+      "mcpPath": "A successful audited claim can return the untrusted title.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "state": {
+      "classification": "command-managed",
+      "appPath": "Owner activity sees whether a turn is open, claimed, answered or expired.",
+      "mcpPath": "The successful claim returns the claimed state.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "The database timestamps the verified send.",
+      "mcpPath": "The send time is excluded from the claim result wire.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "expires_at": {
+      "classification": "derived",
+      "appPath": "The database sets the deadline to 15 minutes after creation.",
+      "mcpPath": "Claims and capture retrieval through a hand-off both observe the deadline.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "claimed_at": {
+      "classification": "derived",
+      "appPath": "The database timestamps the single accepted claim.",
+      "mcpPath": "The audit records the claim before releasing its response.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "answered_at": {
+      "classification": "derived",
+      "appPath": "Records the timestamp associated with the answered state.",
+      "mcpPath": "No direct connector exposure.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "claimed_client_id": {
+      "classification": "derived",
+      "appPath": "The database retains the verified claiming client as internal authorization state.",
+      "mcpPath": "Only the claiming client can use a turn to read its captures.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "claimed_auth_session": {
+      "classification": "credential",
+      "appPath": "The database binds the claim to the verified OAuth session.",
+      "mcpPath": "The same authenticated OAuth session is required for capture reads using the claim.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "claimed_grant_id": {
+      "classification": "derived",
+      "appPath": "The database retains the grant checked by the claim transaction.",
+      "mcpPath": "Capture reads through a turn check that the grant is still current.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "claimed_scope": {
+      "classification": "derived",
+      "appPath": "The database retains the browser scope checked during claim.",
+      "mcpPath": "Audit and later authorization use the checked scope.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    },
+    "upload_sha256": {
+      "classification": "credential",
+      "appPath": "The signed upload digest supports exact send retries.",
+      "mcpPath": "No connector exposure.",
+      "exportPolicy": "Excluded from portable account export.",
+      "deletionPolicy": "Purged with the turn."
+    }
+  }
+}

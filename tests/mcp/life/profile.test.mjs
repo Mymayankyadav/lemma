@@ -31,6 +31,25 @@ function request(method, params, {version = modern, headerOverrides, path = reso
 }
 const call = (tool, args) => request('tools/call', {name: tool, arguments: args});
 
+test('an existing Life draft can carry a payload above the Research operation limit',async () => {
+  const args = {kind:'note',payload:{title:'Field notes',body:'📝'.repeat(8500)},reason:'Keep these notes'};
+  const draft = call('propose',args);
+  assert.ok(Buffer.byteLength(await draft.clone().text()) > 32 * 1024);
+  let writes = 0;
+  const response = await serveLife(draft,profile({
+    researchEnabled:async () => assert.fail('Existing Life calls do not require a Research flag check'),
+    call:async (_caller,_key,tool,received) => {
+      assert.equal(tool,'propose');
+      assert.deepEqual(received,args);
+      writes++;
+      return {value:{status:'drafted'}};
+    },
+  }));
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).result.structuredContent.status,'drafted');
+  assert.equal(writes,1);
+});
+
 function assertInvalidArguments(reply, label) {
   assert.equal(reply.error,undefined,label);
   assert.equal(reply.result?.isError,true,label);
@@ -123,6 +142,13 @@ test('OS-L47 Research discovery keeps the privacy and quoting boundaries within 
   }});
   const disabled = await (await serveLife(request('tools/list'),p)).json();
   assert.equal(disabled.result.tools.some(tool => tool.name === 'research'),false);
+  for (const discovery of [request('server/discover'),request('initialize',
+    {protocolVersion:legacy,capabilities:{},clientInfo:{name:'fixture',version:'1'}},{version:legacy})]) {
+    const {result} = await (await serveLife(discovery,p)).json();
+    assert.match(result.instructions,/start\(question,depth,prefer\?,avoid\?,visible\?\)/);
+    assert.match(result.instructions,/report\(summary,findings,disagreements,unverified\)/);
+    assert.match(result.instructions,/\{text,citations:\[\{source_id,quote\}\]\}/);
+  }
   enabled = true;
   for (const version of [modern,legacy]) for (const id of [session,'x'.repeat(64),'x'.repeat(300)]) {
     const response = await serveLife(request('tools/list',{}, {version,id}),p);
@@ -172,9 +198,9 @@ test('discovery accepts IDs that fit its encoded response and preserves the exac
       const body = await response.text();
       assert.ok(Buffer.byteLength(body) <= 8000,Buffer.byteLength(body));
       assert.equal(JSON.parse(body).id,id);
-      const step = JSON.parse(body).result.tools.find(tool => tool.name === 'browser_act').inputSchema.properties.steps.items;
-      // The disjoint union inherits its property definitions from the parent.
-      const validStep = new Ajv2020({strict:true,strictRequired:false,validateFormats:false}).compile(step);
+      const act = JSON.parse(body).result.tools.find(tool => tool.name === 'browser_act').inputSchema;
+      const validate = new Ajv2020({strict:true,validateFormats:false}).compile(act);
+      const validStep = step => validate({session,steps:[step]});
       for (const value of [{click:'e1'},{navigate:'e1'},{type:'e1',text:'Hello'},{select:'e1',value:'choice-ref'}]) {
         assert.equal(validStep(value),true,JSON.stringify(value));
       }

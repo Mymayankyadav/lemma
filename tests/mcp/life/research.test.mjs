@@ -165,7 +165,7 @@ test('a complete Deep report crosses the wire while unrelated, disabled and unbo
     excerpt:`Survey ${index + 1} measured tree cover annually using the same public sampling method and plot boundaries.`,
   }));
   const findings = Array.from({length:20},(_,index) => ({
-    text:`Finding ${index + 1}. ` + 'The public survey used comparable plot boundaries and measured canopy cover over time. '.repeat(13),
+    text:`Finding ${index + 1}. ` + 'The public survey used comparable plot boundaries and measured canopy cover over time. '.repeat(18),
     citations:sources.slice(index * 4,index * 4 + 4).map(source => ({source_id:source.id,quote:source.excerpt})),
   }));
   const report = {summary:'Compare the eighty public surveys.',findings,disagreements:[],
@@ -189,15 +189,25 @@ test('a complete Deep report crosses the wire while unrelated, disabled and unbo
   assert.ok(published.markdown.includes('[\\[80\\]](<'));
   assert.ok(published.sections.some(section => section.title === 'Findings'));
 
-  const disabled = await serveLife(lifeCall('report',report),{...profile,researchEnabled:async () => false});
-  assert.equal(disabled.status,413);
+  const literal = lifeCall('report',report);
+  const escaped = (await literal.text()).replace(/"[^"\\]*"/g,value =>
+    '"' + value.slice(1,-1).replace(/./g,char => '\\u' + char.charCodeAt(0).toString(16).padStart(4,'0')) + '"');
+  assert.ok(Buffer.byteLength(escaped) > 256 * 1024);
+  const escapedCall = () => new Request(resource,{method:'POST',headers:literal.headers,body:escaped});
+  const escapedReply = await serveLife(escapedCall(),profile);
+  assert.equal(escapedReply.status,200);
+  assert.equal((await escapedReply.json()).result.structuredContent.action_no,42);
+  const disabled = {...profile,researchEnabled:async () => false};
+  assert.equal((await serveLife(lifeCall('report',report),disabled)).status,413);
+  assert.equal((await serveLife(escapedCall(),disabled)).status,413);
   const unrelated = new Request(resource,{method:'POST',headers:lifeCall('status').headers,
-    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'life_context',arguments:{padding:'x'.repeat(33_000)}}})});
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'life_context',arguments:{padding:'x'.repeat(256 * 1024)}}})});
   assert.equal((await serveLife(unrelated,profile)).status,413);
+  assert.equal((await serveLife(lifeCall('status',{padding:'x'.repeat(33_000)}),profile)).status,413);
   const tooLarge = await serveLife(lifeCall('report',{...report,summary:'x'.repeat(2 * 1024 * 1024)}),profile);
   assert.equal(tooLarge.status,413);
-  assert.equal(admissions,1);
-  assert.equal(writes,1);
+  assert.equal(admissions,2);
+  assert.equal(writes,2);
 });
 
 test('public pages use a pinned GET without credentials and cache the classified excerpt within a run',async () => {

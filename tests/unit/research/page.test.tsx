@@ -8,7 +8,7 @@ import ReaderLibraryRoute from '../../../src/features/reader/library/Page';
 import type {LibraryData, LibrarySource} from '../../../src/features/reader/library/model';
 import {researchHref} from '../../../src/features/research/links';
 import type {ResearchControl, ResearchDetail, ResearchRunRow} from '../../../src/features/research/model';
-import {researchCommand} from '../../../src/features/search/commands/research';
+import {previewSearchCommands,runSearchCommand} from '../../../src/features/search/commands';
 
 const mock = vi.hoisted(() => ({
   list: vi.fn(), run: vi.fn(), control: vi.fn(), enable: vi.fn(), library: vi.fn(), prepare: vi.fn(),
@@ -108,6 +108,15 @@ async function click(host: ParentNode, label: string) {
   await act(async () => element!.click());
 }
 
+async function runResearchSearch(router: Awaited<ReturnType<typeof render>>['router'], query: string) {
+  const [preview] = previewSearchCommands(query);
+  expect(preview.id).toBe('research');
+  const getLocation = () => router.state.location.pathname + router.state.location.search;
+  const navigate = (...args: Parameters<typeof router.navigate>) => { void router.navigate(...args); };
+  const outcome = await runSearchCommand(preview,{getLocation,navigate});
+  return outcome.undo;
+}
+
 it.each([false, true])('opens Life Research from the Library and shows the run, budget, sources, and Reader report (v8=%s)', async v8 => {
   window.history.replaceState({}, '', '/?flags=reader,researchRuns,' + (v8 ? 'v8Look' : '-v8Look'));
   const {host, router} = await render('/read');
@@ -201,11 +210,12 @@ it('loads a subsequent run page using the cursor returned by the previous read',
 
 it('prefills the command topic and opens only the owner’s Claude chat after persisting the flag', async () => {
   const {host, router} = await render('/read');
-  const command = researchCommand('/research  How is copper recycled?')!;
-  expect(command.title).toBe('Research “How is copper recycled?” with Claude');
-  expect(command.to).not.toContain('copper');
-  await act(async () => { await router.navigate(command.to, {state: command.state}); });
+  const query = '/research  How is copper recycled?';
+  expect(previewSearchCommands(query)[0].title).toBe('Research “How is copper recycled?” with Claude');
+  expect(previewSearchCommands('/rese').map(row => row.id)).toEqual(['research']);
+  await act(async () => { await runResearchSearch(router,query); });
   await settled(() => expect(host.querySelector('textarea')?.value).toBe('How is copper recycled?'));
+  expect(router.state.location.search).toBe('?research=1&new=1');
   expect(mock.enable).not.toHaveBeenCalled();
 
   let allow!: () => void;
@@ -234,7 +244,8 @@ it('does not show the Research entry or issue account queries with the flag off'
   await settled(() => expect(host.querySelector('[aria-labelledby=reader-all]')?.textContent).toContain(report.title));
   expect(host.querySelector('[aria-labelledby=reader-research]')).toBeNull();
   expect(control(host, 'Research runs')).toBeUndefined();
-  expect(researchCommand('/research topic')).toBeNull();
+  expect(previewSearchCommands('/research topic')).toEqual([]);
+  expect(previewSearchCommands('/rese')).toEqual([]);
   expect(mock.run).not.toHaveBeenCalled();
   expect(mock.list).not.toHaveBeenCalled();
   expect(mock.enable).not.toHaveBeenCalled();
@@ -242,8 +253,7 @@ it('does not show the Research entry or issue account queries with the flag off'
 
 it('keeps the question available when the account flag write fails and offers a link when popups are blocked', async () => {
   const {host, router} = await render('/read');
-  const command = researchCommand('/research What changed?')!;
-  await act(async () => { await router.navigate(command.to, {state: command.state}); });
+  await act(async () => { await runResearchSearch(router,'/research What changed?'); });
   await settled(() => expect(control(host, 'Start in Claude')).toBeDefined());
   const popup = {opener: window, closed: false, close: vi.fn(), location: {replace: vi.fn()}};
   vi.spyOn(window, 'open').mockReturnValueOnce(popup as unknown as Window).mockReturnValueOnce(null);
@@ -255,6 +265,34 @@ it('keeps the question available when the account flag write fails and offers a 
   expect(popup.location.replace).not.toHaveBeenCalled();
   await click(host, 'Start in Claude');
   await settled(() => expect(control(host, 'Open Claude')?.getAttribute('href')).toMatch(/^https:\/\/claude\.ai\/new\?q=/));
+});
+
+it('undoes opening an empty Research setup without enabling the Edge flag', async () => {
+  const {host, router} = await render('/read?book=notes');
+  let undo!: () => Promise<void>;
+  await act(async () => { undo = await runResearchSearch(router,'/research'); });
+  await settled(() => expect(host.querySelector('textarea')?.value).toBe(''));
+  await act(async () => { await undo(); });
+  expect(router.state.location.search).toBe('?book=notes');
+  expect(mock.enable).not.toHaveBeenCalled();
+});
+
+it('does not reopen a previous account session’s Research question after an account change', async () => {
+  const {host, router} = await render('/read');
+  const query = '/research A private draft question';
+  const [previousPreview] = previewSearchCommands(query);
+  await act(async () => { await runResearchSearch(router,query); });
+  await settled(() => expect(host.querySelector('textarea')?.value).toBe('A private draft question'));
+
+  for (const id of ['owner-b','owner-a']) {
+    await act(async () => publishAuth({id}));
+    await settled(() => expect(host.querySelector('textarea')?.value).toBe(''));
+    expect(router.state.location.search).toBe('?research=1&new=1');
+  }
+  const navigate = vi.fn();
+  await expect(runSearchCommand(previousPreview,{getLocation: () => '/read',navigate})).rejects.toThrow('Your account changed.');
+  expect(navigate).not.toHaveBeenCalled();
+  expect(mock.enable).not.toHaveBeenCalled();
 });
 
 it('handles demo and invalid run URLs without hitting live research endpoints', async () => {

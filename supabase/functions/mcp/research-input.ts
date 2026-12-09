@@ -28,11 +28,15 @@ const dataSchemas: Record<ResearchOperation,InputSchema> = {
   stop: object({}),
 };
 
+export const researchInstructions =
+    'When Research is available, send run_id after start. Data fields by op. ' +
+    'start(question,depth,prefer?,avoid?,visible?). plan(sub_questions). add_source(url,used_for?). ' +
+    'note(text,source_id?,used_for?). report(summary,findings,disagreements,unverified). Findings and disagreements use ' +
+    '{text,citations:[{source_id,quote}]}. Unverified is a text list. Choose quick, standard or deep. Status, finish and stop take no data.';
+
 export const researchTool = {
   description: 'Read-only ai:public pages on approved sites. Lookup access. Propose for reports. Never identify people by face or compile personal details about a private person. Quote sources only. ' +
-    'Data fields by op. start(question,depth,prefer?,avoid?,visible?). plan(sub_questions). add_source(url,used_for?). ' +
-    'note(text,source_id?,used_for?). report(summary,findings,disagreements,unverified). Findings and disagreements use ' +
-    '{text,citations:[{source_id,quote}]}. Unverified is a text list. Choose quick, standard or deep.',
+    'Data fields by op. See instructions.',
   inputSchema: object({op:{enum:operations},run_id:id,data:{type:'object'}},['op']),
   annotations: {destructiveHint:false,openWorldHint:true},
 };

@@ -43,10 +43,11 @@ no model call.
   that omits a closing head tag.
   Injection-classified pages are quarantined with no text or quotes to cite.
 - Complete Deep reports have a bounded 2 MiB MCP input allowance after the
-  persisted Research flag is checked. Other operations keep the existing
-  32 KiB limit, and generated Markdown still has its independent 256 KiB cap.
-  Flag-filtered tool discovery is immediately stale, so the same connected
-  chat discovers Research when Start in Claude enables the account flag.
+  persisted Research flag is checked. Other Research operations have a 32 KiB
+  limit. Existing Life requests retain the 256 KiB allowance, including escaped
+  co-browsing views and large proposals. Generated Markdown has its independent
+  256 KiB cap. Flag-filtered tool discovery is immediately stale, so the same
+  connected chat discovers Research when Start in Claude enables the account flag.
 - Reports contain Summary, Findings, Disagreements, What could not be verified,
   and Sources. Every finding and disagreement cites exact text from a read
   source belonging to that run. Numbered citations use text-fragment links;
@@ -85,7 +86,7 @@ no model call.
 | v2 contract, manifest, generation and invalid fixtures | `research-run.schema.json` is in the manifest and generated into `src/contracts/index.ts`. Fixtures reject mismatched depth/budget and quarantined quotes. The SQL lifecycle validates actual returned runs against the schema. |
 | Owner RLS, explicit write/TRUNCATE revokes, trusted provenance | `tests/mcp/sql/research.mjs` installs the real migration chain, checks effective privileges and attempted writes for all three API roles, tests two owners and an OAuth session, and rejects forged provenance. |
 | All eight operations, public read-only profile, server caps and audit | `tests/mcp/life/research.test.mjs` exercises actual MCP dispatch and public transport: pinned credential-free GET, redirects, never-ask rules, owner exclusions, budget refusals, cache reuse, BF4 traps, cancellation and audit-before-result. SQL tests enforce grants, page/time limits and late release denial. |
-| People/quoting boundary and ≤8,000-character discovery | The separate `research` tool fits in the entire serialized `tools/list` envelope. `profile.test.mjs` checks both protocols and flag states with ASCII, escaped and multibyte IDs. The rendered response determines how much room is available for its ID within 8,000 bytes. Compact discovery preserves the accepted browser step shapes, and runtime validation retains the full original schemas. |
+| People/quoting boundary and ≤8,000-character discovery | The separate `research` tool fits in one serialized `tools/list` response with all co-browsing operations. `profile.test.mjs` checks both protocols and flag states with ASCII, escaped and multibyte IDs. `tool-schema.test.mjs` checks browser discovery shapes and bounds. The connector instructions describe Research payload fields and co-browsing targets. Call admission enforces both full schemas. |
 | Reversible cited report on the Research shelf | MCP tests verify exact evidence, text fragments, access dates and quarantine exclusion. SQL tests exercise atomic publication/refusal, published-only journal/export, private-note exclusion, shared-shelf Undo, redo and report retention after run deletion. `reading-text-citations.test.ts` opens actual generated report sections with no storage file or source pages and renders the numbered citation through the live Reader adapter. |
 | Markdown import split by headings | `research-markdown.test.ts` covers heading hierarchy, fenced/indented code, Setext, bounded Unicode splitting, validation, first-party auth, flag, ownership, quota, real section output and legacy arXiv limits. Existing import tests remain unchanged. |
 | Life › Research entry | `tests/e2e/life-hub.spec.ts` checks both Life layouts with the flag on and off, opens the existing Research route and follows its Life breadcrumb back. Both cases failed at the missing link on `2a8d122` and passed with the new link. |
@@ -98,11 +99,12 @@ The Research screens are mounted through the existing Library route:
 a Life › Research breadcrumb. Control's 9 December scope update authorizes
 `src/features/life/Layout.tsx`. Its v7 and v8 tab lists use the same gated link.
 
-Following Control's 8 December adapter rule, the flag-gated `/research` command
-row is contained in `src/features/search/commands/research.ts`. It exports the
-navigation row and carries the optional question in router state. OS-L44 owns
-the command registry in OS-F5. The registry in PR #2053 at `8d81582a` is still
-unmerged. Life and Library both open Research directly.
+The `/research` command is registered with the Lemma bar from OS-F5 (#2053).
+The registry hides the command when `researchRuns` is off. Selecting it opens
+Research setup with the optional question bound to the account session in
+router state. An account change clears the prefill and invalidates a command
+preview from the earlier session. Undo returns to the previous location while
+setup is still open. Life and Library link to the run list directly.
 
 Main's OS-L55 Reader update (`a9958887`) is merged. The shared Library conflict
 was resolved by retaining its v8 workspace and adding the flagged Research
@@ -239,5 +241,47 @@ Foundation repair and Today integration, and found no blocking finding.
   Reader Library, the v8 Reader and Today.
 - The Chromium static style check passed. Contract generation, targeted
   Edge typecheck, lint, scope and migration additivity passed.
+
+## Co-browsing and Lemma bar integration
+
+Continuation `C-OS-L47-8` merged main at `850ffcc`, including OS-L46 (#2055)
+and OS-F5 (#2053). Contract generation includes both sets of extensions.
+The four pending Research migrations use versions `20261222061804` through
+`20261222061807` because OS-L46 uses `20261222061800` on main. The Research
+sequence runs before the Today migrations.
+
+Co-browsing capture maintenance and reads share the Edge handler with the
+Research connector and owner controls. The combined tool catalog shows
+argument types, enum choices and the browser bounds needed to prepare calls.
+The modern discovery and legacy initialization instructions carry the
+Research payload guide and browser view target shapes. Both runtime validators
+continue checking the full schemas. The shared MCP test runner includes the
+co-browsing schema, relay, capture and Research tests.
+
+Self-review reproduced a 413 for an existing 34 KiB Life proposal on the
+initial resolution. `profile.test.mjs` now verifies the same proposal
+is admitted. It passed after restoring the 256 KiB envelope for existing tools.
+`research.test.mjs` verifies that an escaped Deep report over 256 KiB is
+accepted only with the persisted flag, that other Research operations keep the
+32 KiB limit, and that a large unrelated call cannot use the report allowance.
+The run setup regression switches away from the account that opened the
+command and then signs that account back in. Both visits start with a blank
+question, and the earlier command preview cannot navigate.
+
+The first fresh reviewer identified those two regressions. The second fresh
+reviewer checked the updated diff and found no blocking finding.
+
+- Vitest passed 443 tests across 26 affected files, including command
+  registration, account isolation, and migration version uniqueness.
+- The production Chromium run passed 96 tests across the Lemma bar, Life,
+  Reader Library and v8 Foundation. The new Lemma bar case checks flag-off
+  visibility, flag-on question prefill and Undo. All 18 Lemma bar and Life
+  tests passed again after the account-session fix. The static style check passed.
+- The Life MCP runner passed 153 Node tests with local GoTrue. Research SQL
+  passed in PGlite and PostgreSQL 17, including the concurrent final-page
+  reservation. The co-browsing, search index, Today, Reader commands, Reader
+  access, Reader history, export registry and account deletion SQL suites passed.
+- Contract generation, app and targeted Edge typechecks, lint, design tokens,
+  and the scope and migration additivity checks passed across 52 changed paths.
 
 Nothing left.

@@ -183,28 +183,37 @@ for (const navigation of [
   expect(colours.actual).toBe(colours.expected);
 });
 
-test('Money search opens a holding and a merchant-filtered ledger with Beta testing enabled', async ({ page }) => {
-  await setBetaTesting(page);
-  await page.goto(`${money}#/money`);
-  const search = page.getByRole('button', { name: 'Search', exact: true });
-  const field = page.getByRole('combobox', { name: 'Search', exact: true });
-  await search.click();
-  const moneySearch = page.getByRole('dialog', { name: 'Search Money', exact: true });
-  await expect(moneySearch.getByRole('group', { name: 'Money', exact: true })).toBeVisible();
-  await expect(moneySearch.getByRole('group', { name: 'Actions', exact: true })).toHaveCount(0);
-  await field.fill('Nifty 50');
-  await page.getByRole('option', { name: 'Nifty 50 index fund', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`#/money/invest/h/${moneyId(501)}$`));
-  await expect(page.getByRole('button', { name: /Nifty 50 index fund.*amount hidden/i })).toBeVisible();
+for (const universal of [false, true]) {
+  const dialog = universal ? 'Lemma bar' : 'Search Money';
+  test(`Money search opens a holding and a merchant-filtered ledger in ${dialog}`, async ({ page }) => {
+    await setBetaTesting(page);
+    await page.goto(`${money}${universal ? '' : ',-universalSearch'}#/money`);
+    const search = page.getByRole('button', { name: 'Search', exact: true });
+    const moneySearch = page.getByRole('dialog', { name: dialog, exact: true });
+    const field = moneySearch.getByRole('combobox', { name: 'Search', exact: true });
+    await search.click();
+    if (universal) {
+      await expect(moneySearch.getByRole('button', { name: 'Money', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    } else {
+      await expect(moneySearch.getByRole('group', { name: 'Money', exact: true })).toBeVisible();
+    }
+    await expect(moneySearch.getByRole('group', { name: 'Actions', exact: true })).toHaveCount(0);
+    await field.fill('Nifty 50');
+    if (universal) await expect(moneySearch.getByRole('group', { name: /^Money, \d+ results?$/ })).toBeVisible();
+    await moneySearch.getByRole('option', { name: universal ? /^Nifty 50 index fund:/ : 'Nifty 50 index fund', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`#/money/invest/h/${moneyId(501)}$`));
+    await expect(page.getByRole('button', { name: /Nifty 50 index fund.*amount hidden/i })).toBeVisible();
 
-  await search.click();
-  await field.fill('Chai');
-  await page.getByRole('option').filter({ has: page.getByText('Merchant', { exact: true }), hasText: 'Chai' }).click();
-  await expect(page).toHaveURL(new RegExp(`#/money/spend\\?merchant=${moneyId(24)}$`));
-  await expect(page.getByRole('button', { name: 'Clear merchant filter' })).toBeVisible();
-  await expect(page.getByText(/· 1 entry$/)).toBeVisible();
-  await expect(page.getByRole('link').filter({ has: page.getByText('Groceries', { exact: true }) })).toHaveCount(0);
-});
+    await search.click();
+    await field.fill('Chai');
+    const merchant = page.getByText(universal ? / this month$/ : 'Merchant', { exact: true });
+    await moneySearch.getByRole('option').filter({ has: merchant, hasText: 'Chai' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/money/spend\\?merchant=${moneyId(24)}$`));
+    await expect(page.getByRole('button', { name: 'Clear merchant filter' })).toBeVisible();
+    await expect(page.getByText(/· 1 entry$/)).toBeVisible();
+    await expect(page.getByRole('link').filter({ has: page.getByText('Groceries', { exact: true }) })).toHaveCount(0);
+  });
+}
 
 test('recording a coarse stock level preserves its meaning and can be undone', async ({ page }) => {
   await page.goto(`${money}#/money/supplies/${moneyId(402)}`);

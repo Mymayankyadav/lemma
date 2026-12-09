@@ -12,7 +12,7 @@ describe('feature flags',()=>{
   expect(resolveFlags({allowOverrides:true,envFlags:'v8Look',search:'?flags=-v8Look'}).v8Look).toBe(false)
  })
  it('enables Build features for Beta devices and preserves explicit test overrides',()=>{
-  const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true}
+  const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
    .toEqual({...FLAG_DEFAULTS,...money,v8Look:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
   for(const name of Object.keys(money))expect(FLAG_DEFAULTS[name as keyof typeof money],name).toBe(false)
@@ -24,6 +24,10 @@ describe('feature flags',()=>{
   expect(FLAG_DEFAULTS.oauthConsent).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-oauthConsent'}).oauthConsent).toBe(false)
   expect(FLAG_DEFAULTS.reader).toBe(false)
+  expect(FLAG_DEFAULTS.universalSearch).toBe(false)
+  expect(resolveFlags({allowOverrides:false}).universalSearch).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-universalSearch'}).universalSearch).toBe(false)
+  expect(resolveFlags({allowOverrides:true,search:'?flags=universalSearch'}).universalSearch).toBe(true)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-reader'}).reader).toBe(false)
   expect(FLAG_DEFAULTS.browserLinks).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-browserLinks'}).browserLinks).toBe(false)
