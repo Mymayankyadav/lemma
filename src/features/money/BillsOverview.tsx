@@ -45,7 +45,7 @@ export function useBillActions(snapshot: MoneySnapshot) {
   const pending = usePendingBill(snapshot.mode);
   const commitments = useBillCommitments(snapshot, pending);
   const offline = snapshot.mode === 'live' && !online;
-  const disabled = Boolean(pending) || offline || commitments.invalidated;
+  const disabled = Boolean(pending) || offline || commitments.incomplete;
 
   function change(row: Obligation, operation: BillOperation) {
     if (disabled || pendingBills.has(scope) || row.status !== 'scheduled') return false;
@@ -94,6 +94,7 @@ export function BillsOverview({ actions, edit, openSeries, create }: {
 
   function listRow(row: Obligation, needsAttention = false) {
     const scheduled = row.status === 'scheduled';
+    const canChangeStatus = scheduled && !incomplete;
     const income = row.kind === 'income';
     const paidLabel = income ? 'Mark received' : 'Mark paid';
     const status = row.status === 'paid' ? income ? 'Received' : 'Paid' : row.status === 'skipped' ? 'Skipped' : income ? 'Expected' : row.autopay ? 'Autopay' : 'Manual';
@@ -105,15 +106,15 @@ export function BillsOverview({ actions, edit, openSeries, create }: {
     const main = <ListRow title={name} leading={income ? <Landmark/> : <CalendarDays/>}
       subtitle={`${moneyDate(row.dueOn)} · ${timing ?? status}`} onOpen={open}
       value={<span className={income ? 'money-commitment-in' : undefined}><Amount minor={Math.abs(row.amountMinor) * (income ? 1 : -1)} signed/></span>}
-      actions={scheduled ? [
+      actions={canChangeStatus ? [
         ...(!needsAttention ? [{ label: paidLabel, disabled, onClick: () => change(row, 'mark_paid') }] : []),
         { label: 'Skip this commitment', disabled, onClick: () => change(row, 'skip') },
         { label: recurring ? 'View recurring payment' : 'Edit commitment', onClick: open },
       ] : []}/>;
     return <div className="money-commitment-item" key={row.id} data-needs-action={needsAttention || undefined}>
-      {scheduled ? <SupplyRowGesture allowButtons onHold={open} onBought={() => change(row, 'mark_paid')}
+      {canChangeStatus ? <SupplyRowGesture allowButtons onHold={open} onBought={() => change(row, 'mark_paid')}
         onFinished={() => change(row, 'skip')}>{main}</SupplyRowGesture> : main}
-      {needsAttention && <button type="button" className="v8-control v8-action-button money-commitment-paid"
+      {needsAttention && canChangeStatus && <button type="button" className="v8-control v8-action-button money-commitment-paid"
         onClick={() => change(row, 'mark_paid')} disabled={disabled}>{paidLabel}</button>}
     </div>;
   }

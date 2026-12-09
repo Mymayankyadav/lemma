@@ -141,8 +141,13 @@ test('Bills and Overview look past paid history and page through current commitm
   expect(cursors).toEqual(['', moneyId(2199)]);
 });
 
-test('Bills refreshes a payment that was saved after leaving Money', async ({page}) => {
+test('Bills refreshes a payment that was saved after leaving Money', ({page}) => expectDeferredBillRefresh(page, false));
+
+test('Bills refreshes a payment when returning after midnight', ({page}) => expectDeferredBillRefresh(page, true));
+
+async function expectDeferredBillRefresh(page: Page, afterMidnight: boolean) {
   const {owner, payload, snapshot, writes} = await start(page);
+  if (afterMidnight) await page.clock.setSystemTime(new Date('2026-11-28T23:59:40+05:30'));
   const bill: Obligation = {id: moneyId(2250), version: 1, label: 'Water bill', dueOn: '2026-11-29',
     amountMinor: 15_000, accountId: null, kind: 'bill', status: 'scheduled', autopay: false, seriesId: null, grade: 'reported'};
   snapshot.obligations = [bill];
@@ -152,9 +157,13 @@ test('Bills refreshes a payment that was saved after leaving Money', async ({pag
   let releaseRefresh!: () => void;
   const refresh = new Promise<void>(resolve => { releaseRefresh = resolve; });
   await page.route(url => url.pathname.endsWith('/rest/v1/money_obligations'), async route => {
-    expect(new URL(route.request().url()).searchParams.get('user_id')).toBe(`eq.${owner}`);
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get('user_id')).toBe(`eq.${owner}`);
     billReads++;
-    if (billReads > 1) await refresh;
+    if (billReads > 1) {
+      if (afterMidnight) expect(params.get('or')).toContain('due_on.gte.2026-11-29');
+      await refresh;
+    }
     return route.fulfill({json: [{id: bill.id, version: bill.version, label: bill.label, due_on: bill.dueOn,
       amount_minor: bill.amountMinor, account_id: bill.accountId, kind: bill.kind, status: bill.status,
       autopay: bill.autopay, series_id: bill.seriesId, grade: bill.grade}]});
@@ -190,6 +199,7 @@ test('Bills refreshes a payment that was saved after leaving Money', async ({pag
   await expect.poll(async () => (await deviceRecords(page)).keys.filter(key => key.encrypted).length).toBe(0);
   expect(billReads).toBe(1);
 
+  if (afterMidnight) await page.clock.setSystemTime(new Date('2026-11-29T00:00:03+05:30'));
   await page.evaluate(() => { location.hash = '#/money/bills'; });
   try {
     await expect.poll(() => billReads).toBe(2);
@@ -202,7 +212,7 @@ test('Bills refreshes a payment that was saved after leaving Money', async ({pag
   await expect(weeklyOut).toHaveText('₹0');
   expect(billReads).toBe(2);
   expect(writes).toHaveLength(1);
-});
+}
 
 test('a live deletion stays hidden after its Undo window expires outside Money', async ({page}) => {
   const {snapshot, writes} = await start(page);

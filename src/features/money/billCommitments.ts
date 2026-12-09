@@ -86,7 +86,7 @@ export function useBillCommitments(snapshot: MoneySnapshot, pending?: PendingBil
   const visibleSeries = invalidated ? [] : series;
   return {
     ...groupBillCommitments(invalidated ? [] : obligations, today, visibleSeries, snapshot.mode, pending),
-    today, series: visibleSeries, invalidated,
+    today, series: visibleSeries,
     loading: enabled && (query.isPending || invalidated && isFetching) && !query.isPaused,
     incomplete: enabled && (!current || invalidated),
     error: enabled && query.isError,
