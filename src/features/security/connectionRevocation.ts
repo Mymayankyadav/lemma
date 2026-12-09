@@ -11,7 +11,7 @@ export const connectionRestoreWindow = 60_000;
 export type ConnectionRestoreReview = LifeGrants & {connection: Connection; finishAt: number};
 const revocationKey = (clientId: string) => `life:${clientId}`;
 
-function withConnectionLock<T>(generation: number, client: string, work: () => Promise<T>): Promise<T> {
+async function withConnectionLock<T>(generation: number, client: string, work: () => Promise<T>): Promise<T> {
   const owner = currentSecurityOwner(generation);
   return navigator.locks ? navigator.locks.request(`lemma.security.connection.${owner}:${client}`, work) : work();
 }
