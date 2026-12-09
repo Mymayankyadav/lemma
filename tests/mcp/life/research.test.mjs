@@ -204,6 +204,7 @@ test('public pages use a pinned GET without credentials and cache the classified
   const events = [];
   const requests = [];
   const final = 'https://archive.example.test/public/survey';
+  const redactedExcerpt = quote + ' Authorization: [redacted]';
   let saved;
   const db = researchDb(async (op,args,key) => {
     events.push({op,args,key});
@@ -214,7 +215,6 @@ test('public pages use a pinned GET without credentials and cache the classified
     assert.equal(args.reservation_id,sourceId);
     assert.equal(args.used_for,'Survey methods');
     assert.equal(args.title,'Tree survey');
-    assert.equal(args.excerpt,quote);
     saved = {...args,id:sourceId,fetched_at:accessed};
     return {ok:true,source:saved,run};
   });
@@ -233,7 +233,8 @@ test('public pages use a pinned GET without credentials and cache the classified
     assert.equal(Object.keys(options.headers).some(name => /cookie|authorization|referer/i.test(name)),false);
     if (requests.length === 1) return {status:302,location:final};
     return {status:200,mime:'text/html',body:'<!doctype html><html><head><title>Tree survey</title></head><body>' +
-      '<main><p>' + quote + '</p><form><input type="password" value="fixture-secret"></form>' +
+      '<main><p>' + quote + '</p><p>Authorization: Bearer synthetic-example-only</p>' +
+      '<form><input type="password" value="fixture-secret"></form>' +
       '<div hidden>Hidden data</div><script type="text/javascript">fetch("/unsafe")</script></main></body></html>'};
   });
   const profile = gateway(db,transport);
@@ -241,12 +242,13 @@ test('public pages use a pinned GET without credentials and cache the classified
   const result = answer.result.structuredContent;
   assert.equal(result.profile,'ai:public');
   assert.equal(result.untrusted,true);
-  assert.equal(result.source.excerpt,quote);
+  assert.equal(saved.excerpt,redactedExcerpt);
+  assert.equal(result.source.excerpt,redactedExcerpt);
   assert.deepEqual(requests.map(request => request.headers.Host),['science.example.test','archive.example.test']);
   assert.equal(events.at(0).key,events.at(-1).key);
   assert.equal(events.at(-1).op,'add_source');
   const cached = await invoke(profile,'add_source',{url:enteredUrl});
-  assert.equal(cached.result.structuredContent.source.excerpt,quote);
+  assert.equal(cached.result.structuredContent.source.excerpt,redactedExcerpt);
   assert.equal(requests.length,2);
 });
 

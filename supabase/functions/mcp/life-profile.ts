@@ -14,6 +14,7 @@ const serverInfo = {name: 'lemma-life', version: '1.0.0'};
 const tasksId = 'io.modelcontextprotocol/tasks';
 const cache = {ttlMs: 86_400_000, cacheScope: 'private'};
 const bodyLimit = 32 * 1024;
+const toolListLimit = 8_000;
 // OS-L47 reports can cite all 80 Deep sources in one write. This bounds even
 // fully JSON-escaped operation input; the rendered document has its own 256 KiB cap.
 const researchBodyLimit = 2 * 1024 * 1024;
@@ -235,12 +236,6 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     return fail(-32600, 'Request is too large', 413);
   }
   const {jsonrpc, method, params = {}, id: requestId} = body;
-  // Discovery has an 8 KiB response envelope. Refuse an oversized correlation
-  // identifier at the authenticated transport boundary, without substituting it.
-  if (method === 'tools/list' && typeof requestId === 'string' &&
-      new TextEncoder().encode(JSON.stringify(requestId)).byteLength > 320) {
-    return new Response(null,{status:413,headers});
-  }
   if (!impreciseNumbers?.invalidId && (typeof requestId === 'string' ||
       (typeof requestId === 'number' && Number.isSafeInteger(requestId)))) id = requestId;
   if (jsonrpc !== '2.0' || typeof method !== 'string') return fail(-32600, 'Invalid request', 400);
@@ -294,10 +289,15 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     // chat authorization. There is no listChanged transport to invalidate an
     // older list, so a flag-filtered discovery result must be immediately stale.
     const response = result({tools, ...(modern ? {...cache,ttlMs:profile.researchEnabled ? 0 : cache.ttlMs} : {})});
-    if (new TextEncoder().encode(await response.clone().text()).byteLength > 8_000) {
-      return fail(-32603,'Tool discovery exceeds its response limit',503);
+    const size = (await response.clone().arrayBuffer()).byteLength;
+    if (size <= toolListLimit) return response;
+    if (typeof id === 'string') {
+      const idBytes = new TextEncoder().encode(JSON.stringify(id)).byteLength;
+      // Check whether the same list would fit with an empty string ID (two quotes).
+      if (size - idBytes + 2 <= toolListLimit) return new Response(null,{status:413,headers});
     }
-    return response;
+    id = null;
+    return fail(-32603,'Tool discovery exceeds its response limit',503);
   }
   if (modern && taskMethod && profile.task) {
     if (!tasks) return fail(-32021,'The Tasks capability is required',400,{

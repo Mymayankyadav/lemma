@@ -44,7 +44,8 @@ function injects(text: string): boolean {
 function redact(text: string): string {
   return text
     .replace(/\b(?:password|passcode|pin|otp|one[- ]time (?:code|password)|verification code|api[-_ ]key)\s*(?:[:=]|\bis\b)\s*["']?[A-Za-z0-9@._!$%*-]{3,}/gi,'[redacted]')
-    .replace(/\b(?:bearer\s+[A-Za-z0-9._~+/=-]{12,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b/g,'[redacted]')
+    .replace(/\bbearer\s+[A-Za-z0-9._~+/=-]{12,}\b/gi,'[redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,'[redacted]')
     .replace(/\b[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}\b/gu,'[redacted]')
     .replace(/\b(?:\d[ -]?){12,18}\d\b/g,match => {
       const digits = match.replace(/\D/g,'');

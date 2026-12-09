@@ -160,9 +160,12 @@ test('flag changes invalidate discovery immediately on the same connector author
   }
 });
 
-test('discovery bounds encoded IDs and preserves the exact accepted step shapes',async () => {
+test('discovery accepts IDs that fit its encoded response and preserves the exact accepted step shapes',async () => {
   for (const enabled of [false,true]) for (const version of [modern,legacy]) {
     const p = profile({researchEnabled:async () => enabled});
+    const emptyId = await serveLife(request('tools/list',{}, {version,id:''}),p);
+    assert.equal(emptyId.status,200);
+    const available = 8_000 - Buffer.byteLength(await emptyId.text());
     for (const id of ['x'.repeat(318),'🙂'.repeat(79),'"'.repeat(159)]) {
       const response = await serveLife(request('tools/list',{}, {version,id}),p);
       assert.equal(response.status,200);
@@ -179,7 +182,16 @@ test('discovery bounds encoded IDs and preserves the exact accepted step shapes'
         assert.equal(validStep(value),false,JSON.stringify(value));
       }
     }
-    for (const id of ['x'.repeat(319),'🙂'.repeat(80),'"'.repeat(160)]) {
+    const fittingIds = ['x'.repeat(available),'🙂'.repeat(Math.floor(available / 4)),'"'.repeat(Math.floor(available / 2))];
+    if (!enabled) fittingIds.push('x'.repeat(319),'x'.repeat(600));
+    for (const id of fittingIds) {
+      const response = await serveLife(request('tools/list',{}, {version,id}),p);
+      assert.equal(response.status,200);
+      const body = await response.text();
+      assert.ok(Buffer.byteLength(body) <= 8_000);
+      assert.equal(JSON.parse(body).id,id);
+    }
+    for (const id of ['x'.repeat(available + 1),'🙂'.repeat(Math.floor(available / 4) + 1),'"'.repeat(Math.floor(available / 2) + 1)]) {
       const response = await serveLife(request('tools/list',{}, {version,id}),p);
       assert.equal(response.status,413);
       assert.equal(await response.text(),'');
