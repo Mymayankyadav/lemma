@@ -16,11 +16,57 @@ export type ReaderSearchHit = ReadingTarget & {
   snippet: string;
   excerpt?: string;
   quote?: string;
+  occurrence?: number;
+  matchContext?: {before: string; after: string};
   rank: number;
 };
 
 export type ReaderSearchFocus = {hit: ReaderSearchHit; query: string};
+export type ReaderFindSession = {query: string; scope: 'book' | 'library'; bookId: string; sourceVersion?: number; hitKey: string};
+
+export function readerSearchHitKey(hit: ReaderSearchHit) {
+  return JSON.stringify([hit.bookId, hit.kind, hit.id]);
+}
+
+export function isGeneratedSearchHit(hit: ReaderSearchHit) {
+  return hit.kind === 'answer' || hit.layer !== 'original';
+}
+
 export type SearchSpan = {start: number; end: number};
+
+type PdfTextRun = {str: string; hasEOL?: boolean};
+type PdfSearchText = {text: string; runs: (SearchSpan & {index: number})[]};
+type PdfTextPoint = {run: number; offset: number};
+type PdfTextMatch = {text: string; span: SearchSpan; first: PdfTextPoint; last: PdfTextPoint};
+
+export function pdfSearchTexts(items: readonly PdfTextRun[]): PdfSearchText[] {
+  // Font runs can split either words or spaces. Physical line breaks survive both views.
+  return [' ', ''].map(gap => {
+    let text = '';
+    const runs = items.map(({str, hasEOL}, index) => {
+      const start = text.length;
+      text += str + (hasEOL ? '\n' : gap);
+      return {index, start, end: start + str.length};
+    });
+    return {text, runs};
+  });
+}
+
+export function pdfTextMatches(texts: readonly PdfSearchText[], query: string): PdfTextMatch[] {
+  const distinct = new Map<string, PdfTextMatch>();
+  for (const {text, runs} of texts) for (const span of searchSpans(text, query)) {
+    const start = runs.find(run => span.start >= run.start && span.start < run.end);
+    const end = runs.find(run => span.end > run.start && span.end <= run.end);
+    if (!start || !end) continue;
+    const first = {run: start.index, offset: span.start - start.start};
+    const last = {run: end.index, offset: span.end - end.start};
+    const key = `${first.run}:${first.offset}:${last.run}:${last.offset}`;
+    // Prefer the spaced view for duplicate quotes, but keep matches unique to the joined view.
+    if (!distinct.has(key)) distinct.set(key, {text, span, first, last});
+  }
+  return [...distinct.values()].sort((a, b) => a.first.run - b.first.run || a.first.offset - b.first.offset ||
+    a.last.run - b.last.run || a.last.offset - b.last.offset);
+}
 
 function unwrappedTex(query: string) {
   const trimmed = query.trim();
@@ -131,7 +177,7 @@ export function rankedSearchHits(hits: readonly ReaderSearchHit[]) {
   const unique = new Map<string, ReaderSearchHit>();
   const targets = new Set<string>();
   for (const hit of [...hits].sort((a, b) => b.rank - a.rank)) {
-    const id = JSON.stringify([hit.bookId, hit.kind, hit.id]);
+    const id = readerSearchHitKey(hit);
     const label = JSON.stringify([hit.bookId, hit.sectionId, hit.layer]);
     if (unique.has(id) || (hit.kind === 'label' && targets.has(label))) continue;
     if (hit.kind === 'label') targets.add(label);
