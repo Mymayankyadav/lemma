@@ -19,11 +19,13 @@ async function expectReadingFocus(page:Page){
 }
 
 test('reading focus is available without a ring on initial, keyboard and Back navigation',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('lemma.os-navigation','A'));
  await page.setViewportSize({width:1000,height:844});
  await page.goto(visit('/'));
  await expectReadingFocus(page);
  await expect(page.locator('html')).toHaveAttribute('data-v7-beta','');
  await expect(page.locator('html[data-v7-beta]')).toHaveCount(1);
+ await expect(page.locator('html')).not.toHaveAttribute('data-v8','');
  await page.keyboard.press('2');
  await expect(page).toHaveURL(/#\/review$/);
  await expectReadingFocus(page);
@@ -39,6 +41,33 @@ test('reading focus is available without a ring on initial, keyboard and Back na
  const calendar=tabs(page).getByRole('link',{name:'Calendar',exact:true});
  await expect(calendar).toBeFocused();
  expect(await calendar.evaluate(node=>node.matches(':focus-visible')&&getComputedStyle(node).outlineStyle==='solid')).toBe(true);
+});
+
+test('v8 reading focus preserves the ring rules with Browser and shortcut buttons',async({page})=>{
+ await page.setViewportSize({width:1000,height:844});
+ await page.goto(visit('/').replace('#',',v8Look#'));
+ await expectReadingFocus(page);
+ await expect(page.locator('html')).toHaveAttribute('data-v7-beta','');
+ await expect(page.locator('html[data-v7-beta]')).toHaveCount(1);
+ await page.keyboard.press('2');
+ await expect(page).toHaveURL(/#\/review$/);
+ await expectReadingFocus(page);
+ await page.keyboard.press('4');
+ await expect(page).toHaveURL(/#\/browser$/);
+ await expectReadingFocus(page);
+ await page.goBack();
+ await expect(page).toHaveURL(/#\/review$/);
+ await expectReadingFocus(page);
+ const link=tabs(page).getByRole('link',{name:'Study',exact:true});
+ await link.focus();
+ await page.keyboard.press('Tab');
+ const shortcuts=tabs(page).getByRole('button',{name:'Study shortcuts',exact:true});
+ await expect(shortcuts).toBeFocused();
+ await expect(shortcuts).toHaveAttribute('aria-haspopup','menu');
+ await page.keyboard.press('Tab');
+ const money=tabs(page).getByRole('link',{name:'Money',exact:true});
+ await expect(money).toBeFocused();
+ expect(await money.evaluate(node=>node.matches(':focus-visible')&&getComputedStyle(node).outlineStyle==='solid')).toBe(true);
 });
 
 for(const size of [{width:1180,height:788},{width:1133,height:712}])test(`the iPad Library clears Settings at ${size.width} × ${size.height}`,async({page})=>{

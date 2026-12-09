@@ -1,0 +1,85 @@
+import {Activity, BookOpen, CalendarDays, ChartColumn, ChevronRight, Globe, ListTodo, NotebookPen, Search, Settings, ShieldCheck, Workflow, type LucideIcon} from 'lucide-react';
+import {useLayoutEffect, useRef, type MouseEvent} from 'react';
+import {Link, useLocation, useNavigate} from 'react-router';
+import {openSearch} from '../../app/v7/PageHeaders';
+import {AppBar, Banner, ListRow} from '../../ui/v8';
+import {attentionText, useNavigationAttention} from './navigationAttention';
+import {browserLastTabAvailable, openBrowser} from '../../platform/browser';
+import {isFlagOn} from '../../flags';
+import {recentSession} from '../../ui/v7/recentScope';
+import {toast} from '../../ui/Toast';
+import './more.css';
+
+const destinations: readonly {
+  to: string;
+  label: string;
+  subtitle: string;
+  Icon: LucideIcon;
+  attention?: 'life' | 'security';
+}[] = [
+  {to: '/life', label: 'Life', subtitle: 'Activity, mail and connected sources', Icon: Activity, attention: 'life'},
+  {to: '/insights', label: 'Progress', subtitle: 'Review your learning activity', Icon: ChartColumn},
+  {to: '/calendar', label: 'Calendar', subtitle: 'See your day and upcoming blocks', Icon: CalendarDays},
+  {to: '/read', label: 'Reader', subtitle: 'Continue reading your books and papers', Icon: BookOpen},
+  {to: '/tasks', label: 'Tasks', subtitle: 'Pick up your next action', Icon: ListTodo},
+  {to: '/more/notebook', label: 'Notebook', subtitle: 'Capture or revisit a quick note', Icon: NotebookPen},
+  {to: '/settings?section=security', label: 'Security', subtitle: 'AI access, site rules and activity', Icon: ShieldCheck, attention: 'security'},
+  {to: '/settings', label: 'Settings', subtitle: 'Manage your Lemma workspace', Icon: Settings},
+];
+
+function MoreDestinations() {
+  const counts = useNavigationAttention();
+  const navigate = useNavigate(), scope = recentSession(), opening = useRef(false);
+  const location = useLocation(), visit = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    visit.current = {};
+    return () => {visit.current = null;};
+  }, [location.key]);
+  function openNativeBrowser(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || !isFlagOn('browserLinks') || !browserLastTabAvailable()) return;
+    event.preventDefault();
+    const openedFrom = visit.current;
+    if (opening.current || !openedFrom || scope !== recentSession()) return;
+    opening.current = true;
+    void openBrowser().then(result => {
+      if (scope !== recentSession() || visit.current !== openedFrom) return;
+      if (result === 'unsupported') void navigate('/browser');
+      else if (result === 'failed') toast('Could not open Lemma’s browser. Try again.', {tone: 'danger'});
+    }).finally(() => {opening.current = false;});
+  }
+  return <main id="main-content" className="v7-page workspace-more">
+    <AppBar title="More" actions={[{label: 'Search', icon: <Search/>, onClick: openSearch}]}/>
+    <p className="workspace-more-intro">Your spaces and workspace settings</p>
+    <section className="workspace-more-browser" aria-labelledby="more-browser-title">
+      <div className="workspace-more-browser-heading"><Globe aria-hidden="true"/>
+        <div><h2 id="more-browser-title">Browser and Claude</h2><p>Pick up your tabs, saved pages and Drive tasks.</p></div>
+      </div>
+      <div className="workspace-more-browser-actions">
+        <Link to="/browser" className="v8-control v8-action-button workspace-more-open" onClick={openNativeBrowser}><Globe aria-hidden="true"/>Open Browser</Link>
+        <Link to="/browser?section=drive" className="v8-control v8-action-button"><Workflow aria-hidden="true"/>Drive tasks</Link>
+      </div>
+    </section>
+    {counts.failed && <Banner kind="error" title="Could not refresh attention counts" onRetry={counts.retry}/>}
+    <h2 className="workspace-more-heading">Spaces</h2>
+    <nav className="workspace-more-list" aria-label="More destinations">
+      {destinations.map(({to, label, subtitle, Icon, attention}) => {
+        const count = attention ? counts[attention] : 0;
+        const readerOff = label === 'Reader' && !isFlagOn('reader');
+        return <Link key={to} to={readerOff ? '/more/availability/reader' : to} className="workspace-more-link" aria-label={label}
+          aria-description={count > 0 ? attentionText(count) : undefined}>
+          <ListRow title={label} subtitle={readerOff ? 'Reader is turned off on this device' : subtitle} leading={<Icon size={18}/>} value={
+            <span className="workspace-more-value" aria-hidden="true">
+              {count > 0 && <span className="workspace-more-count"><span className="workspace-more-dot"/>{count}</span>}
+              <ChevronRight size={16}/>
+            </span>
+          }/>
+        </Link>;
+      })}
+    </nav>
+  </main>;
+}
+
+export default function More() {
+  return <MoreDestinations/>;
+}

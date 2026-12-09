@@ -225,14 +225,17 @@ test('OS-L50 tablet dock keeps pause and resume controls for a running focus ses
   await expect(dock.getByRole('button', {name: 'Pause focus', exact: true})).toBeEnabled();
 });
 
-test('OS-L50 enlarged dock tab stays visible beside a running focus session',async({page})=>{
-  await page.setViewportSize({width:320,height:844});
-  await openCalendarWithFocusRunning(page);
-  await page.locator('html').evaluate(node=>{node.style.fontSize='200%';});
-  const selected=page.locator('.v8-shell-nav a[aria-current="page"]');
-  await expect(selected).toHaveAccessibleName('Calendar');
-  await expectSelectedTabFits(selected);
-});
+for (const [option, activeTab] of [['A', 'Calendar'], ['B', 'More']] as const) {
+  test(`OS-L50 enlarged dock tab stays visible beside a running focus session in Option ${option}`, async ({page}) => {
+    await page.setViewportSize({width:320,height:844});
+    if (option === 'A') await page.addInitScript(() => localStorage.setItem('lemma.os-navigation', 'A'));
+    await openCalendarWithFocusRunning(page);
+    await page.locator('html').evaluate(node => {node.style.fontSize='200%';});
+    const selected=page.locator('.v8-shell-nav a[aria-current="page"]');
+    await expect(selected).toHaveAccessibleName(activeTab);
+    await expectSelectedTabFits(selected);
+  });
+}
 
 test('OS-L50 Muted background applies immediately and stays plain after reload', async ({page}) => {
   await openV8Area(page, '/settings?section=appearance', 'day');

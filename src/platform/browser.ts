@@ -18,19 +18,53 @@ export function browserSearchSupported(method: BrowserSearchMethod): boolean {
 
 /** Whether the Android host advertises a method for opening the browser. */
 export function browserAvailable(): boolean {
-  return browserSearchSupported('browserOpenTab') || supportsBrowserMethod('browserOpen');
+  return browserSearchSupported('browserOpenTab') || browserLastTabAvailable();
+}
+
+/** The last tab can be resumed only through the original browser opener. */
+export function browserLastTabAvailable(): boolean {
+  return supportsBrowserMethod('browserOpen');
 }
 
 export type BrowserOpenResult = 'opened' | 'unsupported' | 'failed';
 
-/** Keep unsupported hosts distinct from validation or policy refusals, which must not trigger a fallback. */
-export async function openBrowser(url: string, {background}: {background?: boolean} = {}): Promise<BrowserOpenResult> {
-  const openTab = browserSearchSupported('browserOpenTab');
-  if (!openTab && (background || !supportsBrowserMethod('browserOpen'))) return 'unsupported';
+type BrowserNewTabResult = BrowserOpenResult | 'tab_limit';
+type AtomicTabHost = Window & {
+  Capacitor?: {nativePromise(plugin: 'LemmaLife', method: 'browserNewTab', options: Record<string, never>): Promise<unknown>};
+};
+
+// This optional extension is separate from the shipped browserOpen contract.
+// Reuse the port's native-host, trusted-origin and promise-header checks.
+const newTabMethod = 'browserNewTab' as Parameters<typeof platformPort.life.supports>[0];
+
+export function browserNewTabAvailable(): boolean {
+  return supportsBrowserMethod(newTabMethod);
+}
+
+/** The host creates a tab atomically or refuses while keeping the selected page. */
+export async function openBrowserNewTab(): Promise<BrowserNewTabResult> {
+  if (!browserNewTabAvailable()) return 'unsupported';
+  try {
+    const result = await (window as AtomicTabHost).Capacitor?.nativePromise('LemmaLife', 'browserNewTab', {});
+    if (!result || typeof result !== 'object' || Array.isArray(result)) return 'failed';
+    if ('ok' in result && result.ok === true) return 'opened';
+    if ('ok' in result && result.ok === false && 'error' in result) {
+      if (result.error === 'tab_limit' || result.error === 'unsupported') return result.error;
+    }
+    return 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
+/** Omitting the address resumes the personal browser's last tab. Refusals never trigger a fallback. */
+export async function openBrowser(url?: string, {background}: {background?: boolean} = {}): Promise<BrowserOpenResult> {
+  const openTab = url !== undefined && browserSearchSupported('browserOpenTab');
+  if (!openTab && (background || !browserLastTabAvailable())) return 'unsupported';
   try {
     const result = openTab
       ? await platformPort.life.browserOpenTab(background === undefined ? {url} : {url, background})
-      : await platformPort.life.browserOpen({url});
+      : await platformPort.life.browserOpen(url === undefined ? {} : {url});
     return result.ok ? 'opened' : result.error === 'unsupported' ? 'unsupported' : 'failed';
   } catch {
     return 'failed';

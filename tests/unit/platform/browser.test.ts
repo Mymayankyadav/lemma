@@ -1,6 +1,6 @@
 // @vitest-environment-options {"url":"https://localhost/lemma/"}
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {browserAvailable, browserSearchSupported, openBrowser, openBrowserSearchSettings} from '../../../src/platform/browser';
+import {browserAvailable, browserLastTabAvailable, browserNewTabAvailable, browserSearchSupported, openBrowser, openBrowserSearchSettings} from '../../../src/platform/browser';
 import {platformPort} from '../../../src/platform/port';
 
 const url = 'https://arxiv.org/search/?query=topology';
@@ -33,6 +33,21 @@ afterEach(() => {
 });
 
 describe('the browser adapter', () => {
+  it('resumes the last tab by omitting the optional native address', async () => {
+    const {nativePromise} = host();
+    await expect(openBrowser()).resolves.toBe('opened');
+    expect(nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserOpen', {});
+  });
+
+  it('preserves native refusals and does not invent a last-tab URL', async () => {
+    const {nativePromise} = host();
+    nativePromise.mockResolvedValueOnce({ok: false, error: 'unsupported'})
+      .mockResolvedValueOnce({ok: false, error: 'policy_denied'});
+    await expect(openBrowser()).resolves.toBe('unsupported');
+    await expect(openBrowser()).resolves.toBe('failed');
+    expect(nativePromise.mock.calls.every(call => Object.keys(call[2]).length === 0)).toBe(true);
+  });
+
   it('opens a URL through the advertised Android Life method', async () => {
     const {nativePromise, proxyGet} = host();
     expect(browserAvailable()).toBe(true);
@@ -71,6 +86,7 @@ describe('the browser adapter', () => {
     const {nativePromise} = host([lifeBrowser], platform);
     expect(browserAvailable()).toBe(false);
     await expect(openBrowser(url)).resolves.toBe('unsupported');
+    await expect(openBrowser()).resolves.toBe('unsupported');
     expect(nativePromise).not.toHaveBeenCalled();
   });
 
@@ -89,15 +105,18 @@ describe('the browser adapter', () => {
     expect(nativePromise).toHaveBeenCalledTimes(5);
   });
 
-  it('prefers the advertised tab opener and passes an optional background setting', async () => {
+  it('prefers the advertised tab opener for addresses and resumes the last tab through the original opener', async () => {
     enableLemmaBar();
     const {nativePromise} = host([{name: 'LemmaLife', methods: [browserOpen, browserOpenTab]}]);
     expect(browserAvailable()).toBe(true);
     await expect(openBrowser(url)).resolves.toBe('opened');
     await expect(openBrowser(url, {background: true})).resolves.toBe('opened');
+    expect(browserLastTabAvailable()).toBe(true);
+    await expect(openBrowser()).resolves.toBe('opened');
     expect(nativePromise.mock.calls).toEqual([
       ['LemmaLife', 'browserOpenTab', {url}],
       ['LemmaLife', 'browserOpenTab', {url, background: true}],
+      ['LemmaLife', 'browserOpen', {}],
     ]);
   });
 
@@ -113,6 +132,11 @@ describe('the browser adapter', () => {
     header.methods.pop();
     enableLemmaBar();
     expect(browserAvailable()).toBe(true);
+    expect(browserLastTabAvailable()).toBe(false);
+    expect(browserNewTabAvailable()).toBe(false);
+    nativePromise.mockClear();
+    await expect(openBrowser()).resolves.toBe('unsupported');
+    expect(nativePromise).not.toHaveBeenCalled();
     await expect(openBrowser(url)).resolves.toBe('opened');
     expect(nativePromise).toHaveBeenLastCalledWith('LemmaLife', 'browserOpenTab', {url});
   });
