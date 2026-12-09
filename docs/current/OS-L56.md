@@ -153,6 +153,10 @@ Goals and activities now cancel earlier list reads before applying a versioned s
 
 The hosted unit job on `52a57c5e` recorded 6,902 passing tests and one unhandled error. A native startup timeout called `getComputedStyle` during JSDOM teardown. The platform fixture now runs that deferred callback while the document is available and verifies that it reads the body style. Existing startup and listener assertions still run. All four browser failures match the Reader incident on `main`. [PR gate run](https://github.com/Mymayankyadav/lemma/actions/runs/48196596458) · [Reader incident](https://github.com/Mymayankyadav/lemma/issues/2069)
 
+### Continuation C-OS-L56-9
+
+The hosted unit job on `1ca3ee75` completed with all 6,902 tests passing across 819 files. Its Reader shard ran against `main` before the incident repair. This branch now incorporates `f9edb081` from `main`, including the Reader import-sheet contrast and enlarged-text checks and the Reader handoff coverage from PR #2070. [Hosted unit job](https://github.com/Mymayankyadav/lemma/actions/runs/48207658154/job/147982390863) · [Reader repair](https://github.com/Mymayankyadav/lemma/pull/2070)
+
 ### Completion
 
 Life connection finalization and restoration need to validate the exact suspension and authorization revision in the server transaction that writes the state. One-tap Life Undo needs to restore the original authorization through that operation. Individual checkpoint and exam Tutor revocation also needs a reversible grant operation for Undo. The current Life RPC accepts an owner, client and action, and the existing Tutor commands terminate grants. An unexpired Exam Tutor grant can remain usable on an archived path, where the current owner revoke command rejects that path. The Tutor server contract needs to let the owner revoke that exact grant. Control needs to authorize additive migrations under `supabase/migrations/` or provide the required server contracts first. Website site access remains view and revoke only.
