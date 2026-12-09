@@ -6,11 +6,14 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import SearchSheet from '../../../src/app/v7/SearchSheet';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {readSearchHistory} from '../../../src/features/search/history';
+import type {SearchDocument} from '../../../src/data/search/searchEverything';
 
-vi.mock('../../../src/data/search/searchEverything', () => ({searchEverything: async () => []}));
+const accountSearch = vi.hoisted(() => vi.fn<(query: string) => Promise<SearchDocument[]>>());
+const money = vi.hoisted(() => ({ locked: false }));
+vi.mock('../../../src/data/search/searchEverything', () => ({searchEverything: accountSearch}));
 vi.mock('../../../src/data/hooks', () => ({useHome: () => ({data: {projects: [], due: 0}}), useAtlas: () => ({})}));
 vi.mock('../../../src/data/money/queries', () => ({useMoneySnapshot: () => ({})}));
-vi.mock('../../../src/features/money/appLock', () => ({useMoneyLocked: () => false}));
+vi.mock('../../../src/features/money/appLock', () => ({useMoneyLocked: () => money.locked}));
 vi.mock('../../../src/features/money/amountReveal', () => ({useAmountsRevealed: () => false}));
 
 const tab = {kind: 'tab', title: 'Garden tab', url: 'https://example.test/garden'};
@@ -42,6 +45,9 @@ const rows = () => [...host.querySelectorAll<HTMLButtonElement>('[role="option"]
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  accountSearch.mockReset().mockResolvedValue([]);
+  nativePromise.mockClear();
+  money.locked = false;
   localStorage.clear();
   window.history.replaceState(null, '', '/lemma/?flags=universalSearch');
   publishAuth({id: 'a23-fixture-owner'});
@@ -92,4 +98,50 @@ it('shows only scoped phone tabs for the @tabs shortcut and hides unavailable Se
   expect(button('Search settings')).toBeUndefined();
   expect(rows().map(row => row.getAttribute('aria-label'))).toEqual(['Garden tab: Tab · on this phone']);
   expect(nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserSearchLocal', {q: 'garden', limit: 50});
+});
+
+it('labels, opens and pins each matching destination in a multi-link collection row', async () => {
+  bridge(['browserOpenTab']);
+  const url = 'https://reference.example/sarracenia?token=synthetic';
+  const reference: SearchDocument = {
+    kind: 'collection_row', ref_id: 'owner:collection:3:reference', title: 'Phalaenopsis Orchard',
+    snippet: 'Typed nursery links · Reference', url, host: 'reference.example',
+    updated_at: '2026-12-08T00:00:00Z', score: 0.8,
+  };
+  const product: SearchDocument = {
+    ...reference, ref_id: 'owner:collection:3:product', url: 'https://vendor.example/55',
+    snippet: 'Typed nursery links · Product page', host: 'vendor.example',
+  };
+  accountSearch.mockImplementation(async query => [query === 'sarracenia' ? reference : product]);
+  await mount('sarracenia');
+  const result = rows().find(row => row.dataset.group === 'Saved links');
+  expect(result?.getAttribute('aria-label')).toContain('Saved in Typed nursery links · Reference · reference.example');
+  await act(async () => result!.click());
+  expect(nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserOpenTab', {url});
+  const pin = (row: HTMLButtonElement) => row.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+  await act(async () => pin(result!));
+  const field = host.querySelector('input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'vendor');
+    field.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  const productRow = rows().find(row => row.dataset.group === 'Saved links')!;
+  expect(productRow.getAttribute('aria-label')).toContain('Saved in Typed nursery links · Product page · vendor.example');
+  expect(productRow.querySelector('[aria-label="Pinned"]')).toBeNull();
+  await act(async () => pin(productRow));
+  expect(readSearchHistory().pins.map(row => row.action)).toEqual([
+    {type: 'browser', url: product.url}, {type: 'browser', url},
+  ]);
+});
+
+it.each(['locked', 'unavailable'] as const)('keeps phone bookmarks and web suggestions in All when Money is %s', async state => {
+  window.history.replaceState(null, '', '/lemma/?flags=universalSearch,money');
+  money.locked = state === 'locked';
+  bridge(['browserSearchLocal', 'browserSuggest']);
+  await mount('garden');
+  expect(host.querySelector('[role="group"][aria-label="Saved links, 1 result"]')?.textContent).toContain(bookmark.title);
+  expect(rows().some(row => row.textContent?.includes('garden design'))).toBe(true);
+  expect(nativePromise).toHaveBeenCalledWith('LemmaLife', 'browserSearchLocal', {q: 'garden', limit: 50});
+  expect(nativePromise).toHaveBeenCalledWith('LemmaLife', 'browserSuggest', {q: 'garden'});
+  expect(accountSearch).toHaveBeenCalledExactlyOnceWith('garden', expect.anything());
 });

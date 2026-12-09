@@ -20,13 +20,14 @@ export function lemmaResult(doc: SearchDocument): SearchRow | null {
   if (!source || !doc.title.trim() || !doc.url) return null;
   const id = `lemma:${doc.kind}:${doc.ref_id}`;
   const common = { id, title: doc.title, score: doc.score, updatedAt: doc.updated_at, trailing: 'Open' };
+  const snippet = doc.snippet?.replace(/[«»]/g, '').replace(/\s+/g, ' ').trim();
   if (doc.host) {
     const url = externalUrl(doc.url);
-    return url ? { ...common, group: 'Saved links', subtitle: `${source} · ${new URL(url).host}`,
+    const origin = doc.kind === 'collection_row' && snippet ? `Saved in ${snippet}` : source;
+    return url ? { ...common, group: 'Saved links', subtitle: `${origin} · ${new URL(url).host}`,
       action: { type: 'browser', url }, remember: true } : null;
   }
   if (!/^\/(?![\/\\])/.test(doc.url) || /[\u0000-\u001f\u007f\\]/.test(doc.url)) return null;
-  const snippet = doc.snippet?.replace(/[«»]/g, '').replace(/\s+/g, ' ').trim();
   return { ...common, group: 'Lemma', subtitle: snippet ? `${source} · ${snippet}` : source,
     action: { type: 'navigate', to: doc.url }, remember: doc.kind !== 'source' && doc.kind !== 'mail' };
 }
