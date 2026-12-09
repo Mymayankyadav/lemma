@@ -125,11 +125,18 @@ function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, obser
   const {results,site_refusal} = receipt.payload;
   const {results:releasedResults,site_refusal:releasedRefusal} = released.payload;
   if (site_refusal?.origin !== releasedRefusal?.origin || site_refusal?.reason !== releasedRefusal?.reason ||
-    results?.length !== releasedResults?.length || results?.some((step,index) =>
-      step.outcome !== releasedResults?.[index].outcome || step.step_index !== releasedResults?.[index].step_index)) {
+    results?.length !== releasedResults?.length || results?.some((step,index) => {
+      const current = releasedResults?.[index];
+      if (step.step_index !== current?.step_index) return true;
+      // Signed progress uses whole seconds. Release can already have the
+      // passkey prompt for the SMS field seen by poll, with the same prefix.
+      const advanced = releasedStatus === 'waiting_for_owner' && index === results.length - 1 &&
+        step.outcome === 'code_waiting' && current.outcome === 'passkey_required';
+      return step.outcome !== current.outcome && !advanced;
+    })) {
     return browserCode(outcome);
   }
-  const statuses = results?.map(({step_index,outcome}) => ({step_index,outcome}));
+  const statuses = releasedResults?.map(({step_index,outcome}) => ({step_index,outcome}));
   const payload = site_refusal ? {code:'denied',site_refusal,...(statuses && {results:statuses})} : {kind:'steps',results:statuses};
   const details = {session:command.session_id,payload,untrusted:true};
   return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
