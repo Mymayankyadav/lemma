@@ -394,6 +394,33 @@ test('the Android editor keeps separate phone-only choices within the matching r
   }
 });
 
+test('a newer policy observed before the A9 signing second cancels the native edit', async () => {
+  vi.useFakeTimers({now: new Date('2026-12-09T12:00:00.100Z')});
+  let snapshot: RuleSnapshot = {revision, defaultsRevision: 'd'.repeat(64), sessionId: null, sessionRevision: null,
+    targets: [{kind: 'site', target: origin, label: 'New site', session: [],
+      permanent: [{action: 'read', decision: 'blocked', unsigned: true}]}]};
+  rpc.mockImplementation(async () => snapshot);
+  const authorize = vi.fn(async () => null);
+  const phone = vi.spyOn(nativeRules, 'phoneRules').mockReturnValue({available: () => true, authorize});
+  try {
+    await withEditor(async (host, cache) => {
+      await act(async () => readRow(host)!.querySelectorAll('input')[3].click());
+      expect(cache.isMutating()).toBe(1);
+      snapshot = {...snapshot, revision: 'e'.repeat(64)};
+      await act(async () => {
+        cache.setQueryData(['life-site-rules', authGeneration(), false], snapshot);
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      await waitForRender(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not save'));
+      expect(authorize).not.toHaveBeenCalled();
+      expect(invoke).not.toHaveBeenCalled();
+    });
+  } finally {
+    phone.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 test('the Android editor confirms a stored site Allow after losing the response and keeps the stricter group choice', async () => {
   const issued = Math.floor(Date.now() / 1000);
   const defaultsRevision = 'd'.repeat(64);

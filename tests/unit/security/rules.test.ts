@@ -131,6 +131,53 @@ describe('Life rule authority', () => {
 });
 
 describe('Android rule submission', () => {
+  it('signs a fresh edit at the first whole second after observing the changed Core policy', async () => {
+    vi.useFakeTimers();
+    try {
+      publishAuth({id: owner});
+      const snapshotReceivedAt = now * 1000 + 420;
+      vi.setSystemTime(snapshotReceivedAt);
+      const current = {...authority, proofNotBefore: now + 1};
+      const authorize = vi.fn(async () => {
+        const issued = Math.floor(Date.now() / 1000);
+        return proof(change, issued, issued + 300);
+      });
+      const upload = vi.fn((candidate: RuleProof) =>
+        verifyRuleEdit(candidate, change, current, Math.floor(Date.now() / 1000)));
+      const attempt = {owner, generation: authGeneration(), change, snapshotReceivedAt, authorize, upload,
+        confirm: noReceipt, refresh: vi.fn<() => Promise<RuleSnapshot>>()};
+      const saved = saveSignedRule(attempt).then(() => true, () => false);
+      await vi.advanceTimersByTimeAsync(579);
+      expect(authorize).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(saved).resolves.toBe(true);
+      expect(authorize).toHaveBeenCalledOnce();
+      expect(upload).toHaveBeenCalledOnce();
+      expect(attempt.refresh).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels before asking the phone to sign if the owner changes during that second', async () => {
+    vi.useFakeTimers();
+    try {
+      publishAuth({id: owner});
+      const snapshotReceivedAt = now * 1000 + 950;
+      vi.setSystemTime(snapshotReceivedAt);
+      const authorize = vi.fn(async () => proof());
+      const attempt = {owner, generation: authGeneration(), change, snapshotReceivedAt, authorize,
+        upload: noReceipt, confirm: noReceipt, refresh: vi.fn<() => Promise<RuleSnapshot>>()};
+      const outcome = expect(saveSignedRule(attempt)).rejects.toThrow('The signed-in account changed.');
+      publishAuth({id: 'different-owner'});
+      await vi.advanceTimersByTimeAsync(50);
+      await outcome;
+      expect(authorize).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('uses the pinned A9 host key from rulesGet, with the canonical origin only in the proof', async () => {
     const pinned: RuleChange = {...change, target: 'https://example.invalid', action: 'read', scope: 'session', sessionId: phone};
     const signed = proof(pinned, now, now + 300, 'session-only');

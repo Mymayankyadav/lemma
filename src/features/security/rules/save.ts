@@ -13,13 +13,14 @@ type RuleSave = {
   owner: string;
   generation: number;
   change: RuleChange;
+  snapshotReceivedAt?: number;
   authorize(change: RuleChange): Promise<RuleProof | null>;
   upload(proof: RuleProof): Promise<boolean>;
   confirm(proof: RuleProof): Promise<boolean>;
   refresh(): Promise<RuleSnapshot>;
 };
 
-export async function saveSignedRule({owner, generation, change, authorize, upload, confirm, refresh}: RuleSave) {
+export async function saveSignedRule({owner, generation, change, snapshotReceivedAt = 0, authorize, upload, confirm, refresh}: RuleSave) {
   const assertAccount = () => {
     if (generation !== authGeneration() || owner !== authOwner()) throw new Error('The signed-in account changed.');
   };
@@ -32,6 +33,15 @@ export async function saveSignedRule({owner, generation, change, authorize, uplo
   const cached = pending.get(key);
   let retained = cached?.decision === decision && cached.revision === revision ? cached : undefined;
   if (!retained) {
+    // A9 signs in whole seconds. The loaded policy may have changed anywhere
+    // within its receipt second. Cross that boundary before the native commit.
+    const firstSigningSecond = Math.floor(snapshotReceivedAt / 1000) + 1;
+    const delay = firstSigningSecond * 1000 - Date.now();
+    if (delay > 0) {
+      if (delay > 1000) throw new Error('Refresh the rules after the phone clock changes.');
+      await new Promise(resolve => setTimeout(resolve, delay));
+      assertAccount();
+    }
     const proof = await authorize(change);
     assertAccount();
     // Each scoped rule can retain the proof for its latest native commit.
