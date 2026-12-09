@@ -19,8 +19,8 @@ Built after OS-L53 in the same OS-F6 PR. All new Money presentation uses the exi
 ### Parallel dependencies
 
 - **OS-L50 #2058:** started at `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b`; merged the base's subsequent fixes at `174ddf4fa66a213a2e96aa603bc50abf49098711` with a normal two-parent merge.
-- **OS-F5 #2053 / OS-L44:** inspected `9faa732889405e94c6f681b1eea217e16192b463`. This head has the search index work but no Money parser. Per the explicit parallel-build instruction, Entries keeps the existing text behavior until the parser lands. The single adapter documents its optional function contract and tests both availability states.
-- **OS-L48 #2056:** inspected `f5bae8e3bb9b1722b1653a4bd2f1411f62d8176a`, which contains its task claim and no Check price component. The documented insertion points are `data-money-check-price-slot="decision|wishlist|shopping-list|kite-basket"`; they are adjacent to each verdict. There is no placeholder payment or browser action.
+- **OS-F5 #2053 / OS-L44:** built against `7464f635aa1a6f5ee3d944f8eb3c20c9cca56316`. Entries adapts the published `parseMoneyIntent(query, today)` activity results to local ledger filters, including `food in November` and the strict amount threshold in `over 500 last week`. It keeps text matching for `chai` and while the parser module is unmerged. `os-l54-entries.test.tsx` covers both availability states and payee matching.
+- **OS-L48 #2056:** inspected `406c446653a1c3be04e6817edb46b3d1bb77eab3`. The unmerged PR exposes `CheckPrice` from `PriceCheck.tsx` with `name` and `mode` props. The four `data-money-check-price-slot` markers identify its locations beside the verdicts in Decisions, Wishlist, Shopping list and Kite basket.
 
 ### Design and verification
 

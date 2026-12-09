@@ -16,8 +16,8 @@ All product changes use `v8Look` (default off, enabled by Beta testing in OS-L50
 - Stacked start: OS-L50 #2058, `task/OS-L50-v8-foundation`, initial `7cf9fe4b378663a96c7f4ac94654bb5d370b8f0b`.
 - Normal two-parent foundation update: merge `63aa8caa880f3ff174440241afbfa06b677744ae`, containing OS-L50 `174ddf4fa66a213a2e96aa603bc50abf49098711`.
 - OS-L50 merged into `main` at `6af24b095c8ff04e70d6c8c76bb26e0453a3cc08`. The published two-parent merge `a177519bcfa19b6c64136754322b8cf9afb8f09b` incorporates it and matches the locally tested tree.
-- OS-F5 #2053 / OS-L44: `9faa732889405e94c6f681b1eea217e16192b463` (no Money parser yet). Entries retains the existing text behavior with one tested optional parser adapter, as the spec directs.
-- OS-L48 #2056: `f5bae8e3bb9b1722b1653a4bd2f1411f62d8176a` (claim only). Check price has four documented insertion slots; no placeholder executable action was added.
+- OS-F5 #2053 / OS-L44: `7464f635aa1a6f5ee3d944f8eb3c20c9cca56316`. The optional adapter uses the published Money intent parser when present and keeps local text search while the parser is unmerged.
+- OS-L48 #2056: `406c446653a1c3be04e6817edb46b3d1bb77eab3`. The four layouts retain documented slots for the published `CheckPrice` component.
 
 ### Post-merge verification
 
@@ -83,9 +83,18 @@ The same SQL review reproduced loss of existing split notes and tags when accept
 
 Self-review found that Replace from the v8 entry detail could discard splits and the original ledger description. The page now runs the same owner-scoped read and preservation checks as the Edit sheet. The replacement-page case in `os-f6-entry-edit-preservation.test.tsx` failed before the fix and verifies the complete payload afterward.
 
+### Continuation by `codex-C-OS-F6-8`
+
+The review journal now compares the persisted encrypted record before a tab can claim or cancel a change. A cancelling tab and a sending tab cannot both succeed on the same record. Local regressions cover both orders, and a Chromium IndexedDB probe verified that a successful Undo produces no Money command in the sending tab.
+
+The Entries adapter uses the upstream `parseMoneyIntent` export. It passes the current ledger date to the shared parser and translates its activity intent to local category, date, payee and amount filters. The fallback stays local while OS-F5 is unmerged. The adapter regression tests use the published result shape, including the date and amount queries in the spec.
+
+The authenticated SQL review also reproduced loss of a concurrent classification edit during Replace. The Money command checks the entry version, while a classification-only edit advances a different version. Exact protection requires the replacement command to check the classification version in the same write.
+
 ### Notes for Control
 
 - Terminal proposal decisions reach the server after the five-second cancellation window. Immediate Approve and Reject with exact Undo require a version-checked inverse that restores the proposal and its financial effects.
 - Pending bank evidence needs an audited, version-checked Approve, Edit and Reject command with Undo that resolves the original entry and preserves a single ledger debit. Current matching commands link to entries already posted.
 - Category suggestion acceptance needs a single server command that retains existing splits, notes and tags and supports an audited Undo of the classification and suggestion status.
+- Entry replacement needs an atomic server check of both the original entry and classification versions so a concurrent split edit cannot be overwritten.
 - The task workflow checks covered Money unit tests, the Playwright behavior and capture matrix, and the ledger and proposal SQL suites. The repository's `pr-gate` runs the affected unit and Chromium checks, and its SQL job discovers both Money suites through `tests/mcp/sql/money.mjs`. Main CI runs the full browser suite. The scope check confirms that the diff contains no workflow files.

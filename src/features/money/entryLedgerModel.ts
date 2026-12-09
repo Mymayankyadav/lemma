@@ -7,7 +7,7 @@ import {moneyViewDate} from './format';
 import type {EntrySearchFilters} from './entrySearchAdapter';
 
 export type EntryRange = {fromOn: string; toOn: string};
-export type LedgerScope = EntryRange & Omit<EntrySearchFilters, 'minMinor' | 'maxMinor' | 'text'> & {periodSelected?: boolean};
+export type LedgerScope = EntryRange & Omit<EntrySearchFilters, 'minMinor' | 'maxMinor' | 'text' | 'payeeText'> & {periodSelected?: boolean};
 export type LedgerEntry = Entry & {originalDescription?: string; referenceOnly?: true; restoresEntryId?: string};
 
 export function monthRange(on: string): EntryRange {
@@ -143,6 +143,7 @@ export function matchesEntry(row: LedgerEntry, filters: EntrySearchFilters, mode
     && (!filters.kind || row.kind === filters.kind)
     && (!filters.grade || row.grade === filters.grade)
     && (!filters.merchantName || merchant === filters.merchantName.toLocaleLowerCase('en-IN'))
+    && (!filters.payeeText || merchant.replace(/\s+/g, ' ').includes(filters.payeeText))
     && textMatches
     && (filters.minMinor === undefined || amount >= filters.minMinor)
     && (filters.maxMinor === undefined || amount <= filters.maxMinor);
