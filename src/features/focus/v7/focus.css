@@ -13,9 +13,9 @@
  :where(html[data-v7][data-v7-beta]) :is(.v7-focus-emblem,.v7-focus-breath) {animation:none;}
  @keyframes v7-focus-turn {to {transform:rotate(360deg);}}
  @keyframes v7-focus-breathe {0% {transform:scale(.7);} 40% {transform:scale(1);} 100% {transform:scale(.7);}}
-:where(html[data-v7]) .v7-focus > :not(.v7-sr-only,dialog) {position:relative;}
+:where(html[data-v7]) :is(.v7-focus,.v7-focus > :where(.lemma-popout-content)) > :not(.v7-sr-only,dialog) {position:relative;}
  /* FO1: the visually hidden heading must not take the flexible row, or the timer drops to the bottom. */
- :where(html[data-v7]) .v7-focus > .v7-sr-only {position:absolute;}
+ :where(html[data-v7]) :is(.v7-focus,.v7-focus > :where(.lemma-popout-content)) > .v7-sr-only {position:absolute;}
  :where(html[data-v7]) .v7-focus-more {position:relative;}
  :where(html[data-v7]) .v7-focus-menu {position:absolute;right:0;top:calc(100% + var(--v7-space-1));z-index:5;min-width:240px;display:grid;gap:var(--v7-space-1);padding:var(--v7-space-2);
   border:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:var(--v7-radius-3);background:var(--v7-role-surface-overlay);box-shadow:var(--v7-shadow-2);}

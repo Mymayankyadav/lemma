@@ -1,3 +1,4 @@
+import {PopOutSurface} from '../../popout/PopOutSurface';
 import {useId, useLayoutEffect, useRef, useState, type RefObject} from 'react';
 import {Chip, Sheet} from '../../../ui/v8';
 import {LAYER_TITLE} from '../shared/readingModel';
@@ -95,16 +96,17 @@ function PassageComposer({
     };
   }, [range, readingColumn]);
 
-  async function send() {
+  async function send(sourceWindow?: Window | null) {
     if (!canSend) return;
-    if (await ask.send(passage, draft.question, draft.intent)) setDraft({question: '', intent: 'question'});
+    if (await ask.send(passage, draft.question, draft.intent, sourceWindow)) setDraft({question: '', intent: 'question'});
   }
 
   return <div className="reader-v8-ask-sheet" ref={wrapper}>
     <Sheet open title={followUp ? 'Follow up' : 'Ask Claude'} initialDetent="half"
       onClose={onClose} returnTarget={returnTarget} cancelLabel="Back to reading"
       primary={{label: attached ? 'Send' : 'Open Claude', onClick: () => {void send();}, disabled: !canSend}}>
-      <div className="reader-v8-ask-compose">
+      <PopOutSurface title="Reader Ask">{({button, floating}) => <div className="reader-v8-ask-compose">
+        {button && <div>{button}</div>}
         <div className="reader-v8-quote">
           <p>{LAYER_TITLE[passage.layer]}{passage.anchor.page ? ` · p. ${passage.anchor.page}` : ''}</p>
           <blockquote>{passage.anchor.exact}</blockquote>
@@ -119,7 +121,7 @@ function PassageComposer({
               input.current?.focus({preventScroll: true});
             }}>{suggestion.question}</Chip>)}
         </div>
-        <form onSubmit={event => {event.preventDefault(); void send();}}>
+        <form onSubmit={event => {event.preventDefault(); void send(event.currentTarget.ownerDocument.defaultView);}}>
           <label className="sr-only" htmlFor={id}>{label}</label>
           <input ref={input} id={id} type="text" className="v8-control" placeholder={label + '…'}
             maxLength={QUESTION_LIMIT} disabled={ask.sending} value={draft.question}
@@ -133,7 +135,9 @@ function PassageComposer({
           target="_blank" rel="noreferrer">Open the question in Claude again</a></p>}
         {answered && !followUp && <button type="button" className="v8-control v8-action-button reader-v8-ask-view-answer"
           onClick={() => {onClose(); onViewAnswer?.(passage);}}>Return to the passage and answer</button>}
-      </div>
+        {floating && <button type="button" className="v8-control v8-action-button v8-primary"
+          disabled={!canSend} onClick={event => {void send(event.currentTarget.ownerDocument.defaultView);}}>{attached ? 'Send' : 'Open Claude'}</button>}
+      </div>}</PopOutSurface>
     </Sheet>
   </div>;
 }

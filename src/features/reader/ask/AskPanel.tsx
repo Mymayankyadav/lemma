@@ -1,3 +1,5 @@
+import {PopOutSurface, usePopIn, usePopOutWindow} from '../../popout/PopOutSurface';
+import {useFloatingPoll} from '../../popout/floatingWindow';
 import { useId, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUp } from 'lucide-react';
@@ -39,11 +41,14 @@ export function useAnswerPageTargets({
 
 function Attachments({ owner, book, section, turn }: AnswerProps) {
   const { figure_id: figureId, check_id: checkId } = turn;
+  const viewWindow = usePopOutWindow();
+  const popup = viewWindow === window ? undefined : viewWindow;
   const attachments = useQuery({
     queryKey: ['reader-reply-attachments', owner, book, section.id, figureId, checkId, turn.version],
     queryFn: ({ signal }) => readAttachment(owner, book, section.id, figureId, checkId, signal),
-    refetchInterval: POLL_MS,
+    refetchInterval: popup ? false : POLL_MS,
   });
+  useFloatingPoll(popup, POLL_MS, attachments.refetch);
   if (attachments.isError) return <p role="status">The figure or quick check could not be loaded.</p>;
   const { figure, check } = attachments.data ?? {};
   return <>
@@ -56,6 +61,7 @@ function Attachments({ owner, book, section, turn }: AnswerProps) {
 
 export function PassageAnswer(props: AnswerProps) {
   const { book, pdf, section, index, turn, edit, passage, pageTargets, onFollowUp, onCitation } = props;
+  const popIn = usePopIn();
   const citations = turn.answer_refs.flatMap<{target: ReadingTarget | null; label: string}>(ref => {
     const target = originalCitation(ref, index, section, pdf, pageTargets);
     if (target) return [{target, label: target.label}];
@@ -72,13 +78,16 @@ export function PassageAnswer(props: AnswerProps) {
         {citations.length > 0 && <nav className="reader-citations" aria-label="Answer citations">
           {citations.map(({target, label}, index) => target ?
             <Link key={index} to={sectionPath(book, target, 'original')} state={{ readerFocus: 'heading' }}
-              onClick={onCitation} className={onFollowUp ? 'v8-control v8-chip' : undefined}>{label}</Link> :
+              onClick={popIn ? event => {
+                onCitation?.();
+                if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) popIn();
+              } : onCitation} className={onFollowUp ? 'v8-control v8-chip' : undefined}>{label}</Link> :
             <span key={index} className="reader-v8-source-page">{label}</span>)}
         </nav>}
         <div className="reader-answer-actions">
           {onFollowUp && <button type="button" className={actionClass} onClick={() => onFollowUp(passage)}>Follow up</button>}
-          <button type="button" className={actionClass} onClick={() => edit({ kind: 'note', passage, answer: turn.answer! })}>Save as note</button>
-          <button type="button" className={actionClass} onClick={() => edit({ kind: 'card', passage, question: turn.question, answer: turn.answer! })}>Make a card</button>
+          <button type="button" className={actionClass} onClick={() => {popIn?.(); edit({ kind: 'note', passage, answer: turn.answer! });}}>Save as note</button>
+          <button type="button" className={actionClass} onClick={() => {popIn?.(); edit({ kind: 'card', passage, question: turn.question, answer: turn.answer! });}}>Make a card</button>
         </div>
       </>}
   </article>;
@@ -98,12 +107,13 @@ export default function AskPanel(props: PassageAnswerContext & {ask: PassageAsk;
   const {needsPages, pages} = useAnswerPageTargets(props, turns);
   if (!passage) return null;
   const otherThreads = [...ask.threads].filter(([key]) => key !== currentKey);
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (await ask.send(passage!, draft)) setDraft('');
+    if (await ask.send(passage!, draft, 'question', event.currentTarget.ownerDocument.defaultView)) setDraft('');
   }
 
-  return <div className="reader-ask-panel">
+  return <PopOutSurface title="Reader Ask">{({button}) => <div className="reader-ask-panel">
+    {button && <div className="lemma-popout-reader-action">{button}</div>}
     <div className="reader-ask-thread">
       <p className="reader-ask-byline">{attached ? 'Claude · in your chat' : 'Ask in Claude'}</p>
       <div className="reader-pin" role="group" aria-label="Pinned to this passage">
@@ -136,5 +146,5 @@ export default function AskPanel(props: PassageAnswerContext & {ask: PassageAsk;
       <button type="submit" className="reader-icon reader-ask-primary" aria-label={attached ? 'Send question' : 'Open question in Claude'}
         disabled={!draft.trim() || ask.sending}><ArrowUp size={21} aria-hidden="true"/></button>
     </form>
-  </div>;
+  </div>}</PopOutSurface>;
 }

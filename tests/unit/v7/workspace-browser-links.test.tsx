@@ -8,10 +8,10 @@ import {publishAuth} from '../../../src/data/authBoundary';
 import {LifeWorkspaceLink} from '../../../src/features/life/links';
 import {platformPort} from '../../../src/platform/port';
 
-const browser=vi.hoisted(()=>({enabled:true,available:true,dock:false,v8:false,
+const browser=vi.hoisted(()=>({enabled:true,available:true,dock:false,v8:false,popOut:false,
  newTabAvailable:false,open:vi.fn(),openNewTab:vi.fn(),toast:vi.fn()}));
 vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'?browser.enabled
- :flag==='v8Look'?browser.v8||browser.dock:browser.dock&&['v7Shell','osNav'].includes(flag)}));
+ :flag==='v8Look'?browser.v8||browser.dock:flag==='popOut'?browser.popOut:browser.dock&&['v7Shell','osNav'].includes(flag)}));
 vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,browserLastTabAvailable:()=>browser.available,openBrowser:browser.open,
  browserNewTabAvailable:()=>browser.newTabAvailable,openBrowserNewTab:browser.openNewTab}));
 vi.mock('../../../src/ui/Toast',()=>({clearToasts:vi.fn(),toast:browser.toast}));
@@ -39,7 +39,7 @@ function suppressNavigation(event:Event){
 beforeEach(()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  previousUrl=window.location.href;
- browser.enabled=true;browser.available=true;browser.dock=false;browser.v8=false;browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
+ browser.enabled=true;browser.available=true;browser.dock=false;browser.v8=false;browser.popOut=false;browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
  browser.newTabAvailable=false;browser.openNewTab.mockReset();
  cache=new QueryClient({defaultOptions:{queries:{retry:false}}});
  host=document.createElement('div');portal=document.createElement('div');document.body.append(host,portal);root=createRoot(host);
@@ -377,5 +377,23 @@ describe('OS-L57 Life workspace links', () => {
   await click(link);
   expect(document.querySelector('dialog[open]')).toBeNull();
   expect(browser.open).toHaveBeenCalledExactlyOnceWith('https://reader.invalid/notes');
+ });
+});
+
+describe('OS-L49 workspace Open beside',()=>{
+ it.each([false,true])('opens a desktop window only with popOut=%s',async enabled=>{
+  browser.popOut=enabled;browser.available=false;
+  const frame=document.body.appendChild(document.createElement('iframe'));
+  const child=frame.contentWindow!;
+  const navigate=vi.fn();
+  child.document.addEventListener('click',event=>{navigate((event.target as HTMLAnchorElement).href);event.preventDefault();});
+  const open=vi.spyOn(window,'open').mockReturnValue(child);
+  try{
+   await render(<a href="https://example.test/reading" target="_blank"><span>External reading</span></a>);
+   await click(host.querySelector('a span')!);
+   expect(handled).toBe(enabled);
+   expect(open).toHaveBeenCalledTimes(Number(enabled));
+   if(enabled)expect(navigate).toHaveBeenCalledExactlyOnceWith('https://example.test/reading');
+  }finally{frame.remove();}
  });
 });

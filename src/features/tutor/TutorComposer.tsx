@@ -4,6 +4,7 @@ import {startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import {createPortal, flushSync} from 'react-dom';
 import {ArrowDown, ArrowUp, ChevronDown, Ellipsis, Eye, EyeOff, HelpCircle, Keyboard, LifeBuoy, Lightbulb, Mic, MoveRight, Paperclip, PenLine, Pin, Radical, Sigma, Undo2, Redo2, SlidersHorizontal, RefreshCw, Signature, X} from 'lucide-react';
 import {isFlagOn} from '../../flags';
+import {usePopOutWindow} from '../popout/PopOutSurface';
 import {needsTutorInkMigration,TutorDraftAttachment,TutorInkTray,type TutorInkState,type TutorInkTrayHandle} from './TutorInk';
 import {Button,IconButton,Sheet} from '../../ui/v7/components';
 import {useToast} from '../../ui/Toast';
@@ -113,6 +114,7 @@ export function TutorComposer(props: Props) {
   // Owner (30 Nov 2026): with Beta testing the Tutor's answer box, keyboard and scratch pad are exactly the regular ones
   // (Android Gboard-style keys, the iPadOS-style iPad keys, Draw symbol, the pencil strip and the composer tool row).
   const screens = false;
+  const viewDocument = usePopOutWindow().document;
   const notify = useToast();
   const voice = useNativeVoice();
   const editMenu = props.sessionActionsOpen;
@@ -462,16 +464,16 @@ export function TutorComposer(props: Props) {
 
   useEffect(() => {
     const reportVisibility = () => {
-      const visible = shown && !editingDisabled && !scratch && !assist.drawing && !aidSettings && !editMenu && slots !== 'ink' && document.visibilityState !== 'hidden';
+      const visible = shown && !editingDisabled && !scratch && !assist.drawing && !aidSettings && !editMenu && slots !== 'ink' && viewDocument.visibilityState !== 'hidden';
       writing.shown('words', visible ? slots === 'unified' ? displayedWordMenu : slots === 'words'
         ? proseSlots.filter((word): word is WritingAidProposal => Boolean(word)) : [] : [], editMenu);
       writing.shown('edit', visible && shownEdit && !suggestionUndoable ? [shownEdit] : [], editMenu);
       writing.shown('ghost', visible && writingGhost ? [writingGhost] : [], editMenu);
     };
     reportVisibility();
-    document.addEventListener('visibilitychange', reportVisibility);
-    return () => document.removeEventListener('visibilitychange', reportVisibility);
-  }, [writing.shown, proseSlots, displayedWordMenu, slots, shownEdit, writingGhost, shown, editingDisabled, scratch, assist.drawing, aidSettings, editMenu, suggestionUndoable]);
+    viewDocument.addEventListener('visibilitychange', reportVisibility);
+    return () => viewDocument.removeEventListener('visibilitychange', reportVisibility);
+  }, [writing.shown, proseSlots, displayedWordMenu, slots, shownEdit, writingGhost, shown, editingDisabled, scratch, assist.drawing, aidSettings, editMenu, suggestionUndoable, viewDocument]);
 
   const typedKey = typedWord ? <TypedWordKey key="typed" word={typedWord} epoch={menuEpoch} disabled={editingDisabled} onKeep={() => {
     remember();
@@ -671,19 +673,19 @@ export function TutorComposer(props: Props) {
     if (!input) return;
     // N232: with field-sizing the browser grows the box itself (see tutor.css); measuring scrollHeight on every tap forced a layout.
     const nativeSizing = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content');
-    if (input instanceof HTMLTextAreaElement && nativeSizing && !ghostSuffix) {
+    if (input === field.current && nativeSizing && !ghostSuffix) {
       input.style.paddingBottom = '';
       input.style.height = '';
-    } else if (input instanceof HTMLTextAreaElement) {
+    } else if (input === field.current) {
       input.style.paddingBottom = '';
       input.style.height = '44px';
-      const mirror = input.previousElementSibling instanceof HTMLElement ? input.previousElementSibling : null;
+      const mirror = input.previousElementSibling as HTMLElement | null;
       if (ghostSuffix && mirror) {
         // The mirror includes faded text, while the native value does not.
         // Reserve its wrapped lines as padding so both short and capped inputs
         // can display the continuation without changing the learner's text.
         const extra = Math.max(0, mirror.scrollHeight - input.scrollHeight);
-        if (extra) input.style.paddingBottom = (parseFloat(getComputedStyle(input).paddingBottom) + extra) + 'px';
+        if (extra) input.style.paddingBottom = (parseFloat(viewDocument.defaultView!.getComputedStyle(input).paddingBottom) + extra) + 'px';
       }
       input.style.height = Math.min(120, Math.max(44, input.scrollHeight)) + 'px';
       if (ghostSuffix && mirror) {
@@ -707,7 +709,7 @@ export function TutorComposer(props: Props) {
       setCursor(history.current.present);
       pendingSelection.current = history.current.present;
     }
-    if (pendingSelection.current && input instanceof HTMLTextAreaElement) {
+    if (pendingSelection.current && input === field.current) {
       // Focusing dispatches remember synchronously. Restore the inserted caret before it can pause Keep drawing.
       selectField(pendingSelection.current);
       pendingSelection.current = null;
@@ -717,7 +719,7 @@ export function TutorComposer(props: Props) {
       input.focus({preventScroll:true});
     }
     const edit = pendingSelection.current;
-    if (edit && document.activeElement === input) {
+    if (edit && input.ownerDocument.activeElement === input) {
       selectField(edit);
       pendingSelection.current = null;
     }
@@ -741,18 +743,19 @@ export function TutorComposer(props: Props) {
 
 
   function fieldSelection(input: HTMLElement) {
-    return input instanceof HTMLTextAreaElement
-      ? padEdit(input.value, input.selectionStart, input.selectionEnd, input.selectionDirection)
+    const textarea = field.current;
+    return input === textarea
+      ? padEdit(textarea.value, textarea.selectionStart, textarea.selectionEnd, textarea.selectionDirection)
       : readTutorAnswer(input);
   }
   function selectField(edit: PadEdit) {
     if (field.current) field.current.setSelectionRange(edit.start, edit.end, edit.direction);
-    else if (richField.current && document.activeElement === richField.current) setTutorAnswerSelection(richField.current, edit);
+    else if (richField.current && richField.current.ownerDocument.activeElement === richField.current) setTutorAnswerSelection(richField.current, edit);
   }
   function remember() {
     if (swipe.current) return;
     const input = fieldElement();
-    if (!input || composition.current || (input === richField.current && document.activeElement !== input)) return;
+    if (!input || composition.current || (input === richField.current && input.ownerDocument.activeElement !== input)) return;
     const edit = fieldSelection(input);
     const present = history.current.present;
     if (edit.text !== present.text || (edit.start === present.start && edit.end === present.end && edit.direction === present.direction)) return;
@@ -790,7 +793,7 @@ export function TutorComposer(props: Props) {
     if(changed)revision.current.editorRevision++;
     if(moved)revision.current.selectionRevision++;
     if(!fromAssist&&(changed||moved))assist.pause();
-    if (focus && !(document.activeElement instanceof HTMLButtonElement)) fieldElement()?.focus({preventScroll: true});
+    if (focus && viewDocument.activeElement?.localName !== 'button') fieldElement()?.focus({preventScroll: true});
     history.current = next;
     if (exact && replayDiagnostics) window.dispatchEvent(new CustomEvent('lemma-typeahead-applied', {
       detail: {revision: offeredTarget.editorRevision, selectionRevision: offeredTarget.selectionRevision, edit: exact, after: edit.text, selection: [edit.start, edit.end], at: performance.now()},
@@ -1002,8 +1005,8 @@ export function TutorComposer(props: Props) {
     const root = composerRoot.current, page = root?.closest<HTMLElement>('.lemma-tutor');
     if (!props.ink || !shown || !root || !page) return;
     const down = (event: globalThis.PointerEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (!target || root.contains(target) || keepsKeyboardOpenFor(target)) return;
+      const target = event.target as Element | null;
+      if (!target?.closest || root.contains(target) || keepsKeyboardOpenFor(target)) return;
       if (pinned) {
         // Keep the answer selected; controls in the chat (Copy, links, Make a card) still work.
         if (!target.closest('button,a[href],input,textarea,select,summary,[contenteditable="true"]')) event.preventDefault();
@@ -1015,7 +1018,7 @@ export function TutorComposer(props: Props) {
     };
     page.addEventListener('pointerdown', down, true);
     return () => page.removeEventListener('pointerdown', down, true);
-  }, [props.ink, shown, pinned, scratch, equationMode, assist.drawing, assist.pause]);
+  }, [props.ink, shown, pinned, scratch, equationMode, assist.drawing, assist.pause, viewDocument]);
   function pinKeys() {
     haptic('snap');
     if (pinned) {setPinned(false); return;}
@@ -1559,7 +1562,7 @@ export function TutorComposer(props: Props) {
       page.removeAttribute('data-tutor-keyboard');
       page.removeAttribute('data-tutor-symbol-keys');
     };
-  }, [keyboardVisible, symbolKeysVisible]);
+  }, [keyboardVisible, symbolKeysVisible, viewDocument]);
 
   const canPin = props.ink && !deviceKeyboard && (keyboardLayout !== 'ipad' || !shown || surface !== 'keys');
   const headerLabel = props.headerHidden ? 'Show header' : 'Hide header';

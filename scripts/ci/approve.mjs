@@ -32,16 +32,50 @@ import { agentKey, validAgentName, NAME_FORMATS, chatParts, orderSigned } from '
 import { forHead, parseVerdict, parseReady, effectiveVerdicts, needsReviewWanted, validReady, isTrusted } from './verdicts.mjs';
 import { loadSessions, saveSessions, checkSession, touchSession, lockMessage } from './sessions.mjs';
 import { loadBoard, boardTaskFor, reviewerOrderIds, commitTrailers, orderApprovals } from './board.mjs';
+import { FULL_LABEL } from './e2e-plan.mjs';
 
 export { parseVerdict, parseReady };
+
+/**
+ * Owner, 9 Dec 2026 (docs/current/ci-e2e-claims.md): the reviewer's own e2e result, a line `E2E: <passed>/<total> passed`
+ * (Playwright cases run on the approved head) anywhere in the verdict. Pure; null when the line is missing.
+ */
+export function e2eClaim(body) {
+  const m = /^\s*E2E:\s*(\d+)\s*\/\s*(\d+)\s+passed\b/im.exec(String(body || ''));
+  return m ? { passed: Number(m[1]), total: Number(m[2]) } : null;
+}
+
+/**
+ * How the PR gate ran the affected e2e specs on a head, from its check runs (pure): 'none' (no e2e shard ran),
+ * 'full' (the latest run of every shard i-of-N succeeded) or 'audit' (only some shards: scripts/ci/e2e-plan.mjs).
+ */
+export function e2eMode(checkRuns) {
+  const latest = new Map();
+  for (const r of checkRuns || []) {
+    if (!/^e2e-affected-\d+-of-\d+$/.test(r.name || '')) continue;
+    const prev = latest.get(r.name);
+    if (!prev || Date.parse(r.started_at || 0) > Date.parse(prev.started_at || 0)) latest.set(r.name, r);
+  }
+  if (!latest.size) return 'none';
+  const ok = new Map();
+  for (const [name, r] of latest) {
+    const [, i, n] = /^e2e-affected-(\d+)-of-(\d+)$/.exec(name).map(Number);
+    if (!ok.has(n)) ok.set(n, new Set());
+    if (r.conclusion === 'success') ok.get(n).add(i);
+  }
+  for (const [n, done] of ok) if (n > 0 && done.size === n) return 'full';
+  return 'audit';
+}
 
 /**
  * Pure decision. ctx = {
  *   pr: { number, title, body, draft, state, baseRef, headSha, headRepo, labels: string[] },
  *   defaultBranch, repo, comments: [{ id, body, created_at, author_association }], headCommitDate (ISO),
  *   checks: { 'fast-gate', scope }, s0: number[], sessions?: {chat-<n>: {tag, seen}}, now?: ms,
- *   board?: tasks from board/tasks.json, boardError?: string, orders?: Set of reviewer order ids, trailers?: Set of names }
- * Returns { merge, reasons, approval, addChangesLabel, attempted, ignored: {invalid, locked}, needsReview }.
+ *   board?: tasks from board/tasks.json, boardError?: string, orders?: Set of reviewer order ids, trailers?: Set of names,
+ *   e2eMode?: 'none'|'audit'|'full' (absent: no claim is needed) }
+ * Returns { merge, reasons, approval, addChangesLabel, attempted, ignored: {invalid, locked}, needsReview, fullE2e }.
+ * fullE2e: the approvals are there but carry no passing E2E claim, so CI must run every e2e shard (full-e2e label).
  */
 export function evaluateMerge(ctx) {
   const { pr } = ctx;
@@ -109,6 +143,22 @@ export function evaluateMerge(ctx) {
     if (v.attempted) reasons.push('there is no valid approval (comment exactly "Approve · Agent: <your name>", with a current Head footer and a valid name different from the PR author)');
   }
   if (labels.has('changes-requested') || addChangesLabel) reasons.push('the changes-requested label is present (the author\'s next push removes it; then a fresh approval is needed)');
+  // Owner, 9 Dec 2026: the PR gate ran one audit shard; the approvals vouch for the rest. Merge only when an approval on
+  // this head carries a passing `E2E: <passed>/<total> passed` claim and none carries a failing one; otherwise every
+  // shard runs first (full-e2e label, gate started again by handle()).
+  let fullE2e = false;
+  if (ctx.e2eMode === 'audit') {
+    const bodyOf = (a) => (ctx.comments.find((x) => x.id === a.id) || {}).body;
+    const claims = approvals.map((a) => ({ agent: a.agent, claim: e2eClaim(bodyOf(a)) }));
+    const failing = claims.filter((x) => x.claim && x.claim.passed < x.claim.total);
+    const passing = claims.filter((x) => x.claim && x.claim.total > 0 && x.claim.passed === x.claim.total);
+    if (failing.length || !passing.length) {
+      reasons.push(failing.length
+        ? `the approval by ${failing[0].agent} reports E2E ${failing[0].claim.passed}/${failing[0].claim.total} passed, so CI runs every affected e2e shard (${FULL_LABEL}) before merging`
+        : `CI ran one audit e2e shard on ${pr.headSha.slice(0, 7)}, and no approval on it carries a passing "E2E: <passed>/<total> passed" line; CI runs every affected shard (${FULL_LABEL}) before merging`);
+      fullE2e = approvals.length >= needed && ctx.checks['fast-gate'] === 'success' && !labels.has(FULL_LABEL);
+    }
+  }
   for (const n of ['fast-gate', 'scope']) if (ctx.checks[n] !== 'success') reasons.push(`${n} is ${ctx.checks[n] ?? 'missing'} on the current head (it must be green)`);
   const own = (ctx.s0 || []).some((n) => new RegExp(`^incident #${n}\\b`).test(pr.title));
   if ((ctx.s0 || []).length && !own) reasons.push(`merges are frozen by S0 incident(s) ${ctx.s0.map((n) => '#' + n).join(', ')}; only the incident's own fix PR ("incident #<n> …") merges`);
@@ -118,7 +168,7 @@ export function evaluateMerge(ctx) {
     merge: reasons.length === 0 && !!ready && approvals.length >= needed,
     reviewRequired: true, task: found?.id ?? null,
     reasons, approval: approvals[0] || null, approvals, ready: ready || null, addChangesLabel, attempted: v.attempted,
-    ignored: { invalid: v.invalid, locked: v.locked }, needsReview,
+    ignored: { invalid: v.invalid, locked: v.locked }, needsReview, fullE2e,
   };
 }
 
@@ -137,6 +187,7 @@ async function loadContext(number) {
   const comments = await paginate(repoPath(`/issues/${number}/comments`));
   const headAt = Date.parse((await api('GET', repoPath(`/commits/${pr.head.sha}`))).commit.committer.date);
   const checks = await requiredStates(pr.head.sha);
+  const e2e = e2eMode(await paginate(repoPath(`/commits/${pr.head.sha}/check-runs`), 'check_runs'));
 
   const incidents = await paginate(repoPath('/issues?state=open&labels=S0,incident'));
   const line1 = parseLine1(pr.body || '');
@@ -153,9 +204,9 @@ async function loadContext(number) {
   }
   return {
     board, boardError, orders, trailers,
-    pr: { number, title: pr.title, body: pr.body || '', draft: pr.draft, state: pr.state, baseRef: pr.base.ref, headSha: pr.head.sha, headRepo: pr.head.repo?.full_name, labels: pr.labels.map((l) => l.name) },
+    pr: { number, title: pr.title, body: pr.body || '', draft: pr.draft, state: pr.state, baseRef: pr.base.ref, headSha: pr.head.sha, headRef: pr.head.ref, headRepo: pr.head.repo?.full_name, labels: pr.labels.map((l) => l.name) },
     defaultBranch: process.env.DEFAULT_BRANCH || (await api('GET', repoPath(''))).default_branch,
-    repo: REPO, comments, headCommitDate: new Date(headAt).toISOString(), checks,
+    repo: REPO, comments, headCommitDate: new Date(headAt).toISOString(), checks, e2eMode: e2e,
     s0: process.env.SELFTEST_IGNORE_S0 === 'true' ? [] : incidents.filter((i) => !i.pull_request).map((i) => i.number),
     sessions: reg.map, registry: reg.issue,
   };
@@ -193,6 +244,16 @@ async function handle(number) {
   if (res.addChangesLabel) { await addLabels(number, ['changes-requested']); console.log(`#${number}: changes-requested added`); }
   if (res.needsReview && !labels.has('needs-review')) { await addLabels(number, ['needs-review']); console.log(`#${number}: needs-review added`); }
   if (!res.needsReview && labels.has('needs-review')) await dropLabel(number, 'needs-review');
+  if (res.fullE2e) {
+    // The audit shard passed and the approvals are in, but no passing E2E claim: run every shard on this head. The label
+    // goes on only once the gate is started, so a run without `actions: write` (ci.yml main-green) leaves it to the
+    // review-merge sweep.
+    try {
+      await api('POST', repoPath('/actions/workflows/pr-gate.yml/dispatches'), { ref: ctx.pr.headRef, inputs: { pr: String(number), base: ctx.pr.baseRef } });
+      await addLabels(number, [FULL_LABEL]);
+      console.log(`#${number}: PR gate started again with every e2e shard (${FULL_LABEL})`);
+    } catch (e) { console.log(`::warning::#${number}: could not start the full e2e run: ${e.message.slice(0, 200)}`); }
+  }
   if (!res.merge) {
     if (res.attempted) {
       const text = renderFeedback({ gate: 'merge', sha: ctx.pr.headSha, ok: false, items: res.reasons });

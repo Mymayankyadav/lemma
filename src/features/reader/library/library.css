@@ -19,6 +19,8 @@
   padding-block: 1.1rem 1.4rem;
 }
 
+.reader-library-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .6rem; }
+
 .reader-library h1 {
   margin: 0;
   font: 400 clamp(2.15rem, 6vw, 3.65rem)/1.1 var(--v7-serif, Georgia);

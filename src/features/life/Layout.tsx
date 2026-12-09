@@ -7,6 +7,7 @@ import NotFoundV7 from '../../app/v7/NotFoundV7';
 import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {AppBar, SnackbarProvider, type AppBarAction, type MenuAction} from '../../ui/v8';
+import {researchEnabled, researchHref} from '../research/links';
 import {useLifeMailFeed, useLifeReviewQueue, useLifeSnoozeWake, visibleLifeRows} from './LifeQueries';
 import {LifePendingWrites} from './pendingWrites';
 import './web/life.css';
@@ -20,6 +21,10 @@ const tabs: readonly {id: LifePage; label: string; path: string}[] = [
   {id: 'web', label: 'Web', path: '/life/web'},
   {id: 'memory', label: 'Memory', path: '/life/memory'},
 ];
+
+function LifeResearchLink() {
+  return researchEnabled() ? <Link to={researchHref()}>Research</Link> : null;
+}
 
 type LifePanelProps = {
   page: LifePage;
@@ -72,6 +77,7 @@ function LifeTabsV8({page, counts}: {page: LifePage; counts?: LifePanelProps['co
         </span>}
       </Link>;
     })}
+    <LifeResearchLink/>
   </nav>;
 }
 
@@ -84,6 +90,7 @@ export function LifePanel(props: LifePanelProps) {
       <nav className="life-data-links" aria-label="Life pages">
         {tabs.map(tab => <Link key={tab.id} to={tab.id === 'money' && isFlagOn('money') ? '/money' : tab.path}
           aria-current={page === tab.id ? 'page' : undefined}>{tab.label}</Link>)}
+        <LifeResearchLink/>
       </nav>
       {children}
     </section>

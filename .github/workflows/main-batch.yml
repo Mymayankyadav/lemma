@@ -1,0 +1,32 @@
+name: main batch
+# Starts the full suite (ci.yml) on main in batches instead of after every merge (Owner, 9 Dec 2026;
+# docs/current/ci-main-batching.md): after 3 merges since the last full run, an hour after that run started, at once
+# after a revert or an incident fix or while an S0 main incident is open, and never twice for the same head.
+# The schedule picks up the last merges of a quiet hour. Main-side only: no pull_request trigger, no bot token.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+  issues: read
+concurrency:
+  group: main-batch
+  cancel-in-progress: false
+jobs:
+  batch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start the full suite when a batch is due
+        run: node scripts/ci/main-batch.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

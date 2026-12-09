@@ -380,7 +380,7 @@
   .lemma-tutor[data-tutor-composer][data-tutor-keyboard] :is(.tutor-header,.tutor-session-progress) {grid-column:1 / -1;}
   .lemma-tutor[data-tutor-composer][data-tutor-keyboard] .tutor-pinned {grid-area:3 / 1;}
   .lemma-tutor[data-tutor-composer][data-tutor-keyboard] .chat {grid-area:4 / 1;max-height:none;}
-  .lemma-tutor[data-tutor-composer][data-tutor-keyboard] > .composer-status {grid-area:3 / 2;}
+  :is(.lemma-tutor[data-tutor-composer][data-tutor-keyboard],.lemma-tutor[data-tutor-composer][data-tutor-keyboard] > :where(.lemma-popout-content)) > .composer-status {grid-area:3 / 2;}
   .lemma-tutor .keyboard-composer[data-keyboard="math"] {grid-area:4 / 2;align-self:end;min-width:0;}
   .lemma-tutor .keyboard-composer[data-keyboard="math"] :is(.composer textarea,.tutor-answer-editor) {max-height:44px;}
 }

@@ -130,6 +130,10 @@
         {
           "schema": "v2/site-rule.schema.json",
           "fixtures": "v2/site-rule.fixtures.json"
+        },
+        {
+          "schema": "v2/research-run.schema.json",
+          "fixtures": "v2/research-run.fixtures.json"
         }
       ]
     }

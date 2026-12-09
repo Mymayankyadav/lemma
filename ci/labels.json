@@ -14,5 +14,6 @@
  {"name":"escalate","color":"ff9f1c","description":"3+ No-progress comments from 2+ agents: priority run decides"},
  {"name":"quarantined","color":"bfd4f2","description":"Perf check with <95% pass rate on unchanged main"},
  {"name":"lease-expired","color":"cccccc","description":"Retired in v4 (the foreman orders continuations); the sweep removes it"},
- {"name":"ci-registry","color":"ededed","description":"CI-maintained state issue; not work"}
+ {"name":"ci-registry","color":"ededed","description":"CI-maintained state issue; not work"},
+ {"name":"full-e2e","color":"5319e7","description":"CI runs every affected e2e shard on this PR (no passing E2E claim in the approvals)"}
 ]

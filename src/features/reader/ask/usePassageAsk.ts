@@ -5,17 +5,20 @@ import {
   type AskCommand, type AskIntent, type Passage, type PassageTurn,
 } from './model';
 import { askTurn, readThread } from './readerApi';
+import {useFloatingPoll, useFloatingWindow} from '../../popout/floatingWindow';
 
 type Pending = { command: AskCommand; intent: AskIntent; key: string };
 
 export function usePassageAsk(owner: string, book: string, title: string, section: string, shown: boolean, attached: boolean) {
   const client = useQueryClient();
   const key = ['reader-thread', owner, book, section];
+  const popup = useFloatingWindow('Reader Ask');
   const query = useQuery({
     queryKey: key, enabled: shown,
     queryFn: ({ signal }) => readThread(owner, book, section, signal),
-    refetchInterval: shown ? POLL_MS : false,
+    refetchInterval: shown && !popup ? POLL_MS : false,
   });
+  useFloatingPoll(popup, shown && POLL_MS, query.refetch);
   const threads = useMemo(() => groupTurns(query.data ?? []), [query.data]);
   const [pinned, setPinned] = useState<Passage | null>(null);
   const [fallback, setFallback] = useState<{ key: string; href: string } | null>(null);
@@ -24,7 +27,7 @@ export function usePassageAsk(owner: string, book: string, title: string, sectio
   const inFlight = useRef(false);
   const last = useRef<Pending | null>(null);
 
-  async function send(passage: Passage, input: string, intent: AskIntent = 'question') {
+  async function send(passage: Passage, input: string, intent: AskIntent = 'question', sourceWindow?: Window | null) {
     const question = input.trim();
     if (inFlight.current || !question || Array.from(question).length > QUESTION_LIMIT) return false;
     const anchorKey = passageKey(passage);
@@ -32,7 +35,7 @@ export function usePassageAsk(owner: string, book: string, title: string, sectio
     if (!attached) {
       const href = askClaudeLink(title, passage, question);
       setFallback({ key: anchorKey, href });
-      window.open(href, '_blank', 'noopener,noreferrer');
+      (sourceWindow ?? window).open(href, '_blank', 'noopener,noreferrer');
       return true;
     }
     setFallback(null);

@@ -7,24 +7,36 @@ import './answer-editor.css';
 
 export interface AnswerImage {id: string; kind: 'drawing' | 'photo'}
 
+function domElement(target: EventTarget | null): target is Element {
+  return (target as Node | null)?.nodeType === Node.ELEMENT_NODE;
+}
+
+function htmlElement(target: EventTarget | null): target is HTMLElement {
+  return domElement(target) && target.namespaceURI === 'http://www.w3.org/1999/xhtml';
+}
+
+function lineBreak(node: Node | null) {
+  return htmlElement(node) && node.localName === 'br';
+}
+
 /** An atomic inline element: a drawing or photo chip, or (N221) a rendered equation. */
-const atomic = (node: Node): node is HTMLElement => node instanceof HTMLElement && Boolean(node.dataset.imageId || node.dataset.math);
+const atomic = (node: Node): node is HTMLElement => htmlElement(node) && Boolean(node.dataset.imageId || node.dataset.math);
 
 function content(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
-  if (node instanceof HTMLElement && node.dataset.imageId) return imageReference(node.dataset.imageId);
+  if (htmlElement(node) && node.dataset.imageId) return imageReference(node.dataset.imageId);
   // N221: an equation is stored as its LaTeX source with its delimiters; the editor shows it rendered.
-  if (node instanceof HTMLElement && node.dataset.math) return node.dataset.math;
-  if (node instanceof HTMLBRElement) return '\n';
+  if (htmlElement(node) && node.dataset.math) return node.dataset.math;
+  if (lineBreak(node)) return '\n';
   return [...node.childNodes].reduce((text, child) => {
-    const line = child instanceof HTMLDivElement && text && !text.endsWith('\n') ? '\n' : '';
+    const line = htmlElement(child) && child.localName === 'div' && text && !text.endsWith('\n') ? '\n' : '';
     return text + line + content(child);
   }, '');
 }
 
 /** The text the editor shows, as stored: chips as their source, no selection work. */
 function domText(root: HTMLElement): string {
-  return root.childNodes.length === 1 && root.firstChild instanceof HTMLBRElement ? '' : content(root);
+  return root.childNodes.length === 1 && lineBreak(root.firstChild) ? '' : content(root);
 }
 
 /**
@@ -38,7 +50,7 @@ function patchText(root: HTMLElement, from: string, to: string): boolean {
   // A native empty contenteditable may contain a placeholder line break.
   // The ordinary renderer represents plain source as a single text node.
   if (!from && to && !risky.test(to) &&
-      (!root.firstChild || root.childNodes.length === 1 && root.firstChild instanceof HTMLBRElement)) {
+      (!root.firstChild || root.childNodes.length === 1 && lineBreak(root.firstChild))) {
     root.replaceChildren(root.ownerDocument.createTextNode(to));
     return true;
   }
@@ -72,7 +84,7 @@ function textBefore(container: Node, boundary: Node, index: number, beforeNode =
   for (let at = 0; at < limit; at++) {
     const child = container.childNodes[at];
     if (beforeNode && child === boundary) return result;
-    if (child instanceof HTMLDivElement && result && !result.endsWith('\n')) result += '\n';
+    if (htmlElement(child) && child.localName === 'div' && result && !result.endsWith('\n')) result += '\n';
     if (child.contains(boundary)) return result + textBefore(child, boundary, index, beforeNode);
     result += content(child);
   }
@@ -99,7 +111,7 @@ export function setTutorAnswerSelection(editor: HTMLElement, {start, end, direct
       if (target <= offset + length) {
         if (child.nodeType === Node.TEXT_NODE) return [child, target - offset];
         if (atomic(child)) return [editor, index + Number(target > offset)];
-        if (child instanceof HTMLBRElement) return [editor, index + Number(target > offset)];
+        if (lineBreak(child)) return [editor, index + Number(target > offset)];
         const walker = editor.ownerDocument.createTreeWalker(child, NodeFilter.SHOW_TEXT);
         let position = offset;
         for (let text = walker.nextNode(); text; text = walker.nextNode()) {
@@ -252,7 +264,7 @@ export function TutorAnswerEditor({editor, value, images, composing, placeholder
     const chips = root.querySelectorAll('[data-image-id]');
     const staleChips = references.length !== chips.length || references.some((part, index) => chips[index]?.getAttribute('data-image-id') !== part.id);
     const nestedText = [...root.childNodes].some(node => node.nodeType !== Node.TEXT_NODE &&
-      !(atomic(node) || node instanceof HTMLElement && node.hasAttribute('data-writing-aid-source')));
+      !(atomic(node) || htmlElement(node) && node.hasAttribute('data-writing-aid-source')));
     // A $…$ just closed by typing is still plain text in the editor: show it as its equation.
     const equations = answerEquations(value);
     const mathChips = [...root.querySelectorAll<HTMLElement>('[data-math]')].map(node => node.dataset.math);
@@ -271,11 +283,11 @@ export function TutorAnswerEditor({editor, value, images, composing, placeholder
     autoCorrect={inputMode === 'none' ? 'off' : undefined} autoCapitalize={inputMode === 'none' ? 'off' : undefined}
     spellCheck={inputMode === 'none' ? false : undefined}
     onPointerDown={event => {
-      if (event.target instanceof Element && event.target.closest('[data-chip-action]')) event.preventDefault();
+      if (domElement(event.target) && event.target.closest('[data-chip-action]')) event.preventDefault();
       else events.onPointerDown?.(event);
     }}
     onSelect={onSelection} onClick={event => {
-      const action = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-chip-action]') : null;
+      const action = domElement(event.target) ? event.target.closest<HTMLButtonElement>('[data-chip-action]') : null;
       const equation = action?.dataset.chipAction === 'math' ? action.closest<HTMLElement>('[data-math]') : null;
       if (equation && !readOnly && onMath) {
         onMath(equation.dataset.math!, textBefore(event.currentTarget, equation, 0, true).length);
