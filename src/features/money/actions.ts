@@ -1,9 +1,29 @@
-import { useRef, useState } from 'react';
-import { authGeneration } from '../../data/authBoundary';
+import { createContext, createElement, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { authGeneration, onAccountChange } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { MoneyCommand, MoneyReceipt } from '../../data/money/contract';
 import { useRefreshMoney } from '../../data/money/queries';
 import { useToast } from '../../ui/Toast';
+import { useSnackbar } from '../../ui/v8';
+
+const MoneySnackbar = createContext<ReturnType<typeof useSnackbar> | null>(null);
+
+export function MoneySnackbarProvider({ children }: { children: ReactNode }) {
+  const snackbar = useSnackbar();
+  useEffect(() => onAccountChange(snackbar.dismiss), [snackbar.dismiss]);
+  return createElement(MoneySnackbar.Provider, { value: snackbar }, children);
+}
+
+export function useMoneyNotice() {
+  const snackbar = useContext(MoneySnackbar);
+  const toast = useToast();
+  if (!snackbar) return toast;
+  return (message: string, options?: Parameters<typeof toast>[1]) =>
+    snackbar.show({ message, action: options?.action, durationMs: options?.duration });
+}
+
+/** The v8 Log sheet can bind its Undo to a durable intent's exact deadline. */
+export function useOptionalMoneySnackbar() { return useContext(MoneySnackbar); }
 
 export function commandApplied(receipt: MoneyReceipt) {
   return receipt.status === 'applied' || receipt.status === 'replayed';
@@ -20,7 +40,7 @@ export function useMoneyAction() {
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
   const refresh = useRefreshMoney();
-  const toast = useToast();
+  const notify = useMoneyNotice();
 
   async function doCommand(command: MoneyCommand, success?: { label: string; undo?: (receipt: MoneyReceipt) => MoneyCommand | null }) {
     if (pending.current) return null;
@@ -40,7 +60,7 @@ export function useMoneyAction() {
       if (generation !== authGeneration()) return null;
       if (success) {
         const undo = success.undo?.(receipt);
-        toast(success.label, { tone: 'success', ...(undo ? {
+        notify(success.label, { tone: 'success', ...(undo ? {
           undoConflictKey: command.resource + ':' + command.target.id,
           action: { label: 'Undo', onClick: async () => {
             if (generation !== authGeneration()) return;
@@ -49,7 +69,7 @@ export function useMoneyAction() {
               if (generation !== authGeneration()) return;
               if (!commandApplied(restored)) throw new Error('Undo rejected');
               await refresh();
-            } catch { toast('Could not undo the change', { tone: 'danger' }); }
+            } catch { notify('Could not undo the change', { tone: 'danger' }); }
           } },
         } : {}) });
       }

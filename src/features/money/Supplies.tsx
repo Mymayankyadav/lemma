@@ -4,13 +4,18 @@ import { useNavigate } from 'react-router';
 import type { MoneySnapshot, ShoppingItem, SupplyItem } from '../../data/money/contract';
 import { useMoneySupplyHistory } from '../../data/money/queries';
 import { makeMoneyCommand } from '../../data/money/value';
-import { Button, Field, Sheet } from '../../ui/v7/components';
+import { isFlagOn } from '../../flags';
+import { Button, Sheet } from '../../ui/v7/components';
+import { Checkbox, Sheet as V8Sheet } from '../../ui/v8';
+import { MoneyField as Field } from './MoneyField';
 import { Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField, useMoneyCaptureDraft } from './forms';
 import { moneyViewDate, moneyDate } from './format';
 import { SupplyRowGesture } from './SupplyRowGesture';
 import { SupplyHistory } from './SupplyHistory';
+import { DecisionVerdictBanner } from './DecisionVerdictBanner';
+import { shoppingVerdict } from './decisionVerdict';
 import './assets.css';
 
 const quantityFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
@@ -244,6 +249,10 @@ export function SupplyDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: st
 }
 
 export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
+  const v8 = isFlagOn('v8Look');
+  const ShoppingSheet = v8 ? V8Sheet : Sheet;
+  const sheetStyle = v8 ? {} : { className: 'money-sheet' };
+  const { hidden } = useMoneyPrivacy();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<ShoppingItem | null>(null);
   const action = useMoneyAction();
@@ -251,6 +260,7 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
   const supplies = snapshot.supplies.filter(item => !item.archived);
   const items = supplies.filter(item => ['out', 'low'].includes(stockStatus(item)) && !list.some(row => row.supplyId === item.id))
     .sort((a, b) => Number(stockStatus(a) !== 'out') - Number(stockStatus(b) !== 'out')).slice(0, 10);
+  const verdict = shoppingVerdict();
   async function add(itemId: string, quantity: string) {
     if (!supplies.some(item => item.id === itemId) || !quantity || !Number.isFinite(Number(quantity)) || Number(quantity) <= 0) { action.setError('Choose a supply and a positive quantity.'); return; }
     const result = await action.doCommand(makeMoneyCommand('supply_list_items', 'add', { itemId, quantity }), { label: 'Added to shopping list' });
@@ -264,24 +274,38 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
     <div className="v7-card money-between"><p className="money-meta">{list.length} to buy</p><Button disabled={!supplies.length} onClick={() => { action.setError(null); setAdding(true); }}>Add item</Button></div>
     {!!list.length && <MoneySection title="To buy"><div className="v7-card money-list">{list.slice(0, 10).map(row => {
       const item = supplies.find(supply => supply.id === row.supplyId);
-      return <div className="money-row-wrap" key={row.id}><MoneyRow title={row.title || item?.label || 'Supply'} meta={`${formatQuantity(row.quantity)} ${item?.unit ?? ''}`} leading={<ShoppingBasket/>} onClick={() => { action.setError(null); setEditing(row); }}/>
-        <button type="button" className="money-chip" data-tone="good" onClick={() => void update(row, 'mark_bought')} disabled={action.busy} aria-label={`Mark ${row.title || item?.label || 'supply'} bought`}><Check aria-hidden="true"/>Bought</button></div>;
+      const title = row.title || item?.label || 'Supply';
+      const content = <div className="money-row-wrap" key={row.id}>
+        <MoneyRow title={v8 ? <PrivateText>{title}</PrivateText> : title} meta={`${formatQuantity(row.quantity)} ${item?.unit ?? ''}`}
+          leading={<ShoppingBasket/>} onClick={() => { action.setError(null); setEditing(row); }}/>
+        {v8 ? <Checkbox checked={false} label="Bought" disabled={action.busy} onChange={() => void update(row, 'mark_bought')}/> :
+          <button type="button" className="money-chip" data-tone="good" onClick={() => void update(row, 'mark_bought')} disabled={action.busy}
+            aria-label={`Mark ${row.title || item?.label || 'supply'} bought`}><Check aria-hidden="true"/>Bought</button>}
+      </div>;
+      return v8 ? <div key={row.id} className="money-verdict-item" role="group" aria-label={hidden ? 'Shopping item' : title}>
+        {content}<DecisionVerdictBanner value={verdict} compact priceSlot="shopping-list"/>
+      </div> : content;
     })}</div></MoneySection>}
-    {items.length ? <MoneySection title="Suggested for your next shop"><div className="v7-card money-list">{items.map(item => <MoneyRow key={item.id} title={item.label} leading={<ShoppingBasket/>}
-      meta={statusLabels[stockStatus(item)]} onClick={() => void add(item.id, '1')} trailing={<span className="money-meta">Add to list</span>}/>)}</div></MoneySection>
+    {items.length ? <MoneySection title="Suggested for your next shop"><div className="v7-card money-list">{items.map(item => {
+      const row = <MoneyRow key={item.id} title={v8 ? <PrivateText>{item.label}</PrivateText> : item.label} leading={<ShoppingBasket/>}
+        meta={statusLabels[stockStatus(item)]} onClick={() => void add(item.id, '1')} trailing={<span className="money-meta">Add to list</span>}/>;
+      return v8 ? <div key={item.id} className="money-verdict-item">{row}<DecisionVerdictBanner value={verdict} compact priceSlot="shopping-list"/></div> : row;
+    })}</div></MoneySection>
       : !list.length && <MoneyEmpty title="Shopping list is clear">Supplies that are low or out appear here as suggestions.</MoneyEmpty>}
     {action.error && !adding && !editing && <MoneyError>{action.error}</MoneyError>}
-    {adding && <Sheet open title="Add to shopping list" onClose={() => { if (!action.busy) setAdding(false); }} className="money-sheet">
+    {adding && <ShoppingSheet open title="Add to shopping list" onClose={() => { if (!action.busy) setAdding(false); }} {...sheetStyle}>
       <form className="money-form" onSubmit={event => { event.preventDefault(); const fields = new FormData(event.currentTarget); void add(formText(fields, 'itemId'), formText(fields, 'quantity')); }}>
         <SelectField name="itemId" label="Supply" required><option value="">Choose a supply</option>{supplies.map(item => <option key={item.id} value={item.id}><PrivateText>{item.label}</PrivateText></option>)}</SelectField>
         <Field name="quantity" label="Quantity" type="number" min="0.0000000001" step="any" defaultValue="1" required/>
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Add item</Button>
       </form>
-    </Sheet>}
-    {editing && <Sheet open title={editing.title || 'Shopping item'} onClose={() => { if (!action.busy) setEditing(null); }} className="money-sheet">
-      <div className="money-stack">{action.error && <MoneyError>{action.error}</MoneyError>}
+    </ShoppingSheet>}
+    {editing && <ShoppingSheet open title={v8 ? <PrivateText>{editing.title || 'Shopping item'}</PrivateText> : editing.title || 'Shopping item'}
+      onClose={() => { if (!action.busy) setEditing(null); }} {...sheetStyle}>
+      <div className="money-stack">{v8 && <DecisionVerdictBanner value={verdict} priceSlot="shopping-list"/>}
+        {action.error && <MoneyError>{action.error}</MoneyError>}
         <div className="money-actions"><Button variant="primary" loading={action.busy} onClick={() => void update(editing, 'mark_bought')}>Mark bought</Button><Button disabled={action.busy} onClick={() => void update(editing, 'remove')}>Remove from list</Button></div>
       </div>
-    </Sheet>}
+    </ShoppingSheet>}
   </div>;
 }

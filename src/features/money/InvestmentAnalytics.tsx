@@ -5,7 +5,9 @@ import { authGeneration, authOwner } from '../../data/authBoundary';
 import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
 import type { InvestmentReport, TaxClass } from '../../data/money/investment-report';
 import { getMoneyApi } from '../../data/money';
-import { Button, Field, Sheet } from '../../ui/v7/components';
+import { isFlagOn } from '../../flags';
+import { Button, Sheet } from '../../ui/v7/components';
+import { MoneyField as Field } from './MoneyField';
 import { Chart } from '../../ui/v7/Chart';
 import { InfoTip } from '../../ui/v7/InfoTip';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
@@ -118,9 +120,16 @@ function HoldingReport({ report, holding }: { report: InvestmentReport; holding:
   </div>;
 }
 
+function demoExposureLabel(stockId: string): string | undefined {
+  if (stockId === 'demo-bank') return 'Bank holdings';
+  if (stockId === 'demo-technology') return 'Technology holdings';
+  if (/^demo-other-\d+$/.test(stockId)) return 'Other holdings';
+}
+
 export function InvestmentLookThrough({ snapshot }: { snapshot: MoneySnapshot }) {
   const query = useInvestReport(snapshot);
   const { hidden } = useMoneyPrivacy();
+  const useDemoLabels = snapshot.mode === 'demo' && isFlagOn('v8Look');
   const tail = useMemo(() => query.data ? portfolioTailRisk(query.data, snapshot.holdings) : null, [query.data, snapshot.holdings]);
   return <div className="money-stack"><ShowAmounts/><ReportStatus query={query}>{report => {
     const exposure = representedExposure(report, snapshot.holdings), risk = portfolioRisk(report, snapshot.holdings);
@@ -129,7 +138,9 @@ export function InvestmentLookThrough({ snapshot }: { snapshot: MoneySnapshot })
       {exposure ? <MoneySection title="Underlying holdings"><div className="v7-card money-list">
         <MoneyRow title="Exposure coverage" meta={report.coverage.disclosureMonth ? `Disclosures as of ${reportDate(report.coverage.disclosureMonth)}` : 'Recorded shares and dated fund disclosures'} trailing={hidden ? '•••' : percent(exposure.coveredWeight)}/>
         {exposure.effectiveHoldings !== null && <MoneyRow title="Effective holdings" meta="Equally weighted holdings with the same concentration in the covered portion" trailing={hidden ? '•••' : exposure.effectiveHoldings.toFixed(1)}/>}
-        {exposure.stocks.slice(0, 10).map(stock => <MoneyRow key={stock.stockId} title={<PrivateText>{exposure.stockLabels.get(stock.stockId) ?? stock.stockId}</PrivateText>}
+        {exposure.stocks.slice(0, 10).map(stock => <MoneyRow key={stock.stockId} title={<PrivateText>{
+          (useDemoLabels ? demoExposureLabel(stock.stockId) : undefined) ?? exposure.stockLabels.get(stock.stockId) ?? stock.stockId
+        }</PrivateText>}
           meta={[stock.sector, stock.size].filter(Boolean).join(' · ')} trailing={hidden ? '•••' : percent(stock.weight)}/>)}
       </div></MoneySection> : <MoneyEmpty title="No exposure evidence yet">Tracked shares appear here. Fund overlap uses dated disclosures for the funds in your portfolio.</MoneyEmpty>}
       {exposure && (exposure.sectors.length > 0 || exposure.sizes.length > 0) && <div className="money-two-columns">

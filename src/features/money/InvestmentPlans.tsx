@@ -10,7 +10,8 @@ import type { InvestmentLeg, InvestmentPlan, InvestmentPlanBasis } from '../../d
 import { makeMoneyCommand } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
 import { isNative } from '../../platform/native';
-import { Button, Field, Sheet } from '../../ui/v7/components';
+import { Button, Sheet } from '../../ui/v7/components';
+import { MoneyField as Field } from './MoneyField';
 import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, ShowAmounts, useMoneyPrivacy } from './components';
 import { fifoForInstrument } from './Harvest';
 import { useMoneyAction } from './actions';
