@@ -97,9 +97,8 @@ export function startSearch(raw: string, options: SearchOptions, onRows: (rows: 
     webFirst: options.webFirst && intent.scope === 'all' && intent.kind === 'text' });
   const local = localRows(intent, moneyRows, options);
   const canLoadProviders = !intent.privateMoney && intent.kind !== 'math' && intent.kind !== 'command';
-  const localScope = intent.scope === 'browser' || intent.scope === 'tabs';
   const providers = canLoadProviders ? [...(!options.deferExternal && (intent.scope === 'all' || intent.scope === 'lemma') && intent.query.length >= 2 ? [lemmaProvider] : []),
-    ...(options.providers ?? []).filter(provider => !options.deferExternal || (localScope && provider.localOnly))] : [];
+    ...(options.providers ?? []).filter(provider => !options.deferExternal || provider.localOnly)] : [];
   // The explicit web action is ready immediately. Give the first results a short
   // window to rank together before painting the fallback for ordinary text.
   const fallback = intent.kind === 'text' && intent.scope === 'all' && providers.length

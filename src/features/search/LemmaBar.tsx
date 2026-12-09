@@ -23,6 +23,7 @@ import './lemma-bar.css';
 const scopeNames:Record<SearchScope,string>={all:'All',web:'Web',lemma:'Lemma',money:'Money',browser:'Browser',tabs:'Tabs',ask:'Ask'};
 const groupIcons={ 'Go to':Globe,Commands:Command,Answers:Calculator,Money:Wallet,Lemma:BookOpen,'Saved links':BookOpen,
  Browser:Globe,Web:Search,Ask:MessageCircle,Recents:History,Pinned:Pin };
+const privateQueryKey=(query:string)=>query.trim().toLowerCase();
 
 function titleParts(title:string,query:string){
  const at=query?title.toLocaleLowerCase().indexOf(query.toLocaleLowerCase()):-1;
@@ -40,36 +41,40 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  const input=useRef<HTMLInputElement>(null),results=useRef<HTMLDivElement>(null);
  const longPress=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),pinnedPress=useRef<string|null>(null);
  const listId=useId();
- const client=useQueryClient(),privateQueries=useRef(new Set<string>());
+ const client=useQueryClient();
+ const privateQueries=useRef(new Set(initial?.universal?.privateMoney?[privateQueryKey(initial.query)]:[]));
  const home=useHome();
  const moneyEnabled=isFlagOn('money'),locked=useMoneyLocked(),revealed=useAmountsRevealed();
- // Fetch the existing snapshot without a query. Wait for it before deciding whether plain text is a private payee.
+ // A first in-flight snapshot can identify bare payees before network search.
+ // A locked, failed or paused Money feature must leave ordinary search usable.
  const money=useMoneySnapshot(moneyEnabled&&!locked);
  const hidden=(money.data?.settings.blurAmounts??true)&&!revealed;
- const waitingForMoney=moneyEnabled&&!locked&&money.isPending;
- const deferExternal=moneyEnabled&&(locked||!money.data);
+ const waitingForMoney=moneyEnabled&&!locked&&!money.data&&money.isFetching;
  const browser=hasBrowserSearch(),suggestions=hasBrowserSuggestions(),searchSettings=hasBrowserSearchSettings();
  const invest=isFlagOn('moneyInvest'),supplies=isFlagOn('moneySupplies'),chat=isFlagOn('moneyChat');
  const options=useMemo<SearchOptions>(()=>({scope,session,
-  money:{enabled:moneyEnabled,locked,snapshot:moneyEnabled&&!locked?money.data:undefined,hidden,invest,supplies,chat},
-  providers:browserSearchProviders,webFirst:browser||suggestions,deferExternal,privateMoneyHint:privateQueries.current.has(query.trim()),
- }),[scope,session,moneyEnabled,locked,money.data,hidden,invest,supplies,chat,browser,suggestions,deferExternal,query]);
+  money:{enabled:moneyEnabled,locked,snapshot:moneyEnabled?money.data:undefined,hidden,invest,supplies,chat},
+  providers:browserSearchProviders,webFirst:browser||suggestions,deferExternal:waitingForMoney,privateMoneyHint:privateQueries.current.has(privateQueryKey(query)),
+ }),[scope,session,moneyEnabled,locked,money.data,hidden,invest,supplies,chat,browser,suggestions,waitingForMoney,query]);
  const intent=useMemo(()=>resolveSearchIntent(query,options),[query,options]);
  const intrinsicPrivate=useMemo(()=>resolveSearchIntent(intent.query,{...options,scope:'all',privateMoneyHint:false}).privateMoney,[intent.query,options]);
  const [result,setResult]=useState<{query:string;options:SearchOptions;rows:readonly SearchRow[]}|null>(null);
  const idleHistoryRevision=query.trim()?0:historyRevision;
  useEffect(()=>{
-  if(intrinsicPrivate)privateQueries.current.add(query.trim());
+  if(intrinsicPrivate||options.privateMoneyHint){
+   privateQueries.current.add(privateQueryKey(query));privateQueries.current.add(privateQueryKey(intent.query));
+  }
   return startSearch(query,options,rows=>{
    if(session===recentSession())setResult({query,options,rows});
   });
- },[query,options,session,idleHistoryRevision,intrinsicPrivate]);
+ },[query,options,session,idleHistoryRevision,intrinsicPrivate,intent.query]);
  // Never display a previous query/account/lock's rows while the new effect is being installed.
  const rows=result?.query===query&&result.options===options?result.rows:[];
  const groups=groupSearchRows(rows,expanded);
  const list=groups.flatMap(group=>group.rows);
  const active=Math.max(0,list.findIndex(row=>row.id===activeId)),activeRow=list[active];
  const idle=!query.trim();
+ const showMoneyStatus=moneyEnabled&&(intent.privateMoney||intent.scope==='money')&&(locked||!money.data);
  const pinned=useMemo(()=>new Set(readSearchHistory(session).pins.map(row=>row.id)),[session,historyRevision]);
  const chips:SearchScope[]=['all','web','lemma',...(moneyEnabled?['money' as const]:[]),...(browser?['browser' as const]:[]),'ask'];
  if(intent.scope==='tabs'&&!chips.includes('tabs'))chips.splice(chips.length-1,0,'tabs');
@@ -81,7 +86,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   return()=>window.removeEventListener('lemma:search-history-changed',changed);
  },[]);
 
- function snapshot(id=activeId):SearchSnapshot{return {query,activeId:id,expanded:[],universal:{scope,expanded:[...expanded]}};}
+ function snapshot(id=activeId):SearchSnapshot{return {query,activeId:id,expanded:[],
+  universal:{scope,expanded:[...expanded],...((intrinsicPrivate||options.privateMoneyHint)?{privateMoney:true}:{})}};}
  function navigateRow(row:SearchRow,to:string,state?:Record<string,unknown>){
   const item:SearchItem={id:row.id,group:to.startsWith('/settings')?'Settings':row.group==='Money'?'Money':'Actions',title:row.title,parent:row.subtitle,to};
   if(state)onPick(item,snapshot(row.id),state);else onPick(item,snapshot(row.id));
@@ -156,7 +162,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  function searchWeb(){
   // Always use the field's text, including in a scoped search, never a selected suggestion.
   if(intent.privateMoney){setError('Money searches stay on this device.');return;}
-  if(options.deferExternal){setError(locked?'Unlock Money before searching the web.':'Load Money before searching the web.');return;}
+  if(options.deferExternal){setError('Money search is still preparing. Try again shortly.');return;}
   if(!intent.query)return;
   void activate({id:'search-web',group:'Web',title:'Search the web',score:0,remember:false,action:{type:'web',query:intent.query}});
  }
@@ -184,7 +190,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
  let cursor=0;
  return <section className="lemma-bar" aria-label="Lemma search">
   <div className="lemma-bar-entry">
-   <div className="lemma-bar-field-wrap"><Search aria-hidden="true"/><input ref={input} type="search" role="combobox" className="lemma-bar-field"
+   <div className="lemma-bar-field-wrap"><Search aria-hidden="true"/><input ref={input} data-v7-autofocus="true" type="search" role="combobox" className="lemma-bar-field"
     aria-label="Search" aria-autocomplete="list" aria-expanded={list.length>0} aria-controls={listId}
     aria-activedescendant={activeRow?listId+'-'+active:undefined} autoComplete="off" autoCorrect="off" spellCheck={false}
     enterKeyHint={intent.kind==='url'?'go':'search'} placeholder="Search, ask or type a command" value={query}
@@ -209,7 +215,7 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
    </div>
   </div>
   {error&&<p role="alert" className="lemma-bar-error">{error}</p>}
-  <div ref={results} className="lemma-bar-results" aria-busy={busy||Boolean(waitingForMoney)}>
+  <div ref={results} className="lemma-bar-results" aria-busy={busy||Boolean(waitingForMoney&&intent.query)}>
    <div id={listId} role="listbox" aria-label="Search results">
     {groups.map(group=><div key={group.id} role="group" aria-label={group.name+', '+group.total+(group.total===1?' result':' results')} className="lemma-bar-group">
      <h3 className="lemma-bar-group-name" aria-hidden="true">{group.name}<span>{group.total}</span></h3>
@@ -217,9 +223,9 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
      {group.showAll&&<button type="button" className="lemma-bar-show-all" onClick={()=>setExpanded(previous=>new Set([...previous,group.name]))}>Show all {group.total}</button>}
     </div>)}
    </div>
-   {deferExternal&&intent.scope!=='browser'&&intent.scope!=='tabs'&&<p role="status" className="v7-meta">
-    {locked?'Unlock Money to search everything.':waitingForMoney?'Preparing private Money search…':'Money could not be loaded. Try again to search everything.'}
-    {!locked&&!waitingForMoney&&<button type="button" onClick={()=>{void money.refetch();}}>Try again</button>}
+   {(showMoneyStatus||(waitingForMoney&&intent.query&&intent.scope!=='browser'&&intent.scope!=='tabs'))&&<p role="status" className="v7-meta">
+    {locked?'Unlock Money to see Money results.':waitingForMoney?'Preparing private Money search…':'Money could not be loaded.'}
+    {showMoneyStatus&&!locked&&!waitingForMoney&&<button type="button" onClick={()=>{void money.refetch();}}>Try again</button>}
    </p>}
    {idle&&<button type="button" className="lemma-bar-suggestion" onClick={()=>navigateRow({id:'suggestion',group:'Lemma',title:(home.data?.due??0)>0?'Start review':'Open your study paths',score:0,action:{type:'navigate',to:(home.data?.due??0)>0?'/review':'/projects'}},(home.data?.due??0)>0?'/review':'/projects')}>
     {(home.data?.due??0)>0?home.data!.due+' reviews due · Start':'Open your study paths'}<ArrowUpRight aria-hidden="true"/>

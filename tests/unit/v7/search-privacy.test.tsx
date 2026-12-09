@@ -3,6 +3,7 @@ import {createRoot,type Root} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import SearchSheet from '../../../src/app/v7/SearchSheet';
+import type {SearchSnapshot} from '../../../src/app/v7/searchModel';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {readRoomRecent,rememberRoomItem} from '../../../src/ui/v7/room';
 import {buildMoneyPersona} from '../../../src/data/money/persona';
@@ -15,7 +16,7 @@ vi.mock('../../../src/data',()=>({getApi:()=>({getProject:async()=>null,searchCa
 vi.mock('../../../src/data/tasks',()=>({getTaskApi:()=>({listTasks:async()=>({items:[]})})}));
 vi.mock('../../../src/data/StudyUiRelease',()=>({useStudyUi:()=>false}));
 vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='v7Room'?f.room:name==='universalSearch'?f.universal:name.startsWith('money')?f.money:false}));
-vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({data:f.snapshot,isPending:f.pending,refetch:vi.fn()})}));
+vi.mock('../../../src/data/money/queries',()=>({useMoneySnapshot:()=>({data:f.snapshot,isFetching:f.pending,refetch:vi.fn()})}));
 vi.mock('../../../src/features/money/appLock',()=>({useMoneyLocked:()=>f.locked}));
 vi.mock('../../../src/features/money/amountReveal',()=>({useAmountsRevealed:()=>false}));
 vi.mock('../../../src/data/search/searchEverything',()=>({searchEverything:f.rpc}));
@@ -105,16 +106,59 @@ describe('OS-L44 S-14 private Money search',()=>{
   await render('Chai');
   expect(host.textContent).toContain('Chai');expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();
  });
- it.each(['locked','unavailable'] as const)('does not send an unclassified merchant query when Money starts %s',async state=>{
+ it.each(['locked','unavailable'] as const)('keeps payee questions local when Money starts %s',async state=>{
   f.universal=true;f.money=true;f.locked=state==='locked';f.snapshot=undefined;f.pending=false;
   const opened=vi.spyOn(window,'open').mockReturnValue(null);
-  await render('Chai');
+  await render('@web last payment to Chai');
   const field=host.querySelector('input')!;
   await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
   expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();expect(opened).not.toHaveBeenCalled();
   expect(host.querySelector('[role="option"][data-group="Web"]')).toBeNull();
   expect(host.querySelector('[role="option"][data-group="Ask"]')).toBeNull();
   expect(host.textContent).toContain(state==='locked'?'Unlock Money':'Money could not be loaded');
+ });
+ it.each(['locked','unavailable'] as const)('still searches Lemma, the Web, and Ask for ordinary text when Money starts %s',async state=>{
+  f.universal=true;f.money=true;f.locked=state==='locked';
+  const opened=vi.spyOn(window,'open').mockReturnValue(null);
+  await render('@lemma eigenvalues');
+  expect(f.rpc).toHaveBeenCalledExactlyOnceWith('eigenvalues',expect.anything());
+  expect(host.querySelector('[role="option"][data-group="Ask"]')?.textContent).toContain('eigenvalues');
+  const web=[...host.querySelectorAll('button')].find(button=>button.textContent==='Web')!;
+  await act(async()=>web.click());
+  expect(web.getAttribute('aria-pressed')).toBe('true');
+  expect(host.querySelector('[role="option"][data-group="Web"]')?.textContent).toContain('eigenvalues');
+  const field=host.querySelector('input')!;
+  await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
+  expect(opened).toHaveBeenCalledExactlyOnceWith('https://www.google.com/search?q=eigenvalues','_blank','noopener,noreferrer');
+ });
+ it('uses a cached ledger only to recognize a payee while Money is locked',async()=>{
+  f.universal=true;f.money=true;f.locked=true;f.snapshot=buildMoneyPersona();
+  f.snapshot.entries.find(row=>row.kind==='expense')!.merchantText='Local fixture payee';
+  const opened=vi.spyOn(window,'open').mockReturnValue(null);
+  await render('Local fixture payee');
+  const field=host.querySelector('input')!;
+  await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();expect(opened).not.toHaveBeenCalled();
+  expect(host.querySelectorAll('[role="option"]')).toHaveLength(0);
+ });
+ it('keeps a restored Money match private after the snapshot has been cleared',async()=>{
+  f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();
+  f.snapshot.entries.find(row=>row.kind==='expense')!.merchantText='Local fixture payee';
+  let saved:SearchSnapshot|undefined;
+  const view=(initial?:SearchSnapshot)=> <QueryClientProvider client={client}>
+   <SearchSheet initial={initial} onPick={(_item,snapshot)=>{saved=snapshot;}}/>
+  </QueryClientProvider>;
+  await act(async()=>root.render(view({query:'Local fixture payee',activeId:null,expanded:[]})));
+  const match=host.querySelector<HTMLButtonElement>('[data-group="Money"]')!;
+  expect(match.textContent).toContain('Local fixture payee');
+  await act(async()=>match.click());
+  expect(saved?.universal?.privateMoney).toBe(true);
+  await act(async()=>root.unmount());
+  f.snapshot=undefined;f.locked=true;root=createRoot(host);
+  await act(async()=>root.render(view(saved)));
+  expect(host.querySelector('input')?.value).toBe('Local fixture payee');
+  expect(host.querySelectorAll('[role="option"]')).toHaveLength(0);
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.suggest).not.toHaveBeenCalled();
  });
  it('keeps maths available in Money scope and clearing the chip enables ordinary search',async()=>{
   f.universal=true;f.money=true;f.snapshot=buildMoneyPersona();

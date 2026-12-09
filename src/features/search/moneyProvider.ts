@@ -125,7 +125,7 @@ interface MoneyMatches { rows: SearchRow[]; privateMatch: boolean }
 
 /** Match and answer entirely from the already acquired snapshot. */
 export function moneyProvider(query: string, access: MoneySearchAccess | undefined, privateMoney: boolean): MoneyMatches {
-  if (!access?.enabled || access.locked || !query) return { rows: [], privateMatch: false };
+  if (!access?.enabled || !query || (access.locked && !access.snapshot)) return { rows: [], privateMatch: false };
   if (/^\+\d[\d,.]*$/.test(query.trim())) query = query.trim().slice(1);
   const snapshot = access.snapshot;
   const hidden = access.hidden ?? snapshot?.settings.blurAmounts ?? true;
@@ -153,6 +153,9 @@ export function moneyProvider(query: string, access: MoneySearchAccess | undefin
   const matchesAmount = queriedAmount !== null && snapshot?.entries.some(entry =>
     entry.kind !== 'opening' && Math.abs(entry.amountMinor) === Math.abs(queriedAmount));
   const privateMatch = matches.some(item => item.id.split(':').length > 2) || !!matchesAmount;
+  // Cached matches can still protect a query while locked, without displaying
+  // any ledger rows or evaluating Money answers.
+  if (access.locked) return { rows: [], privateMatch };
   const localRows = matches.map(item => moneyRow(item.id.slice('money:'.length), safeLabel(item.title, hidden), item.to, {
     subtitle: item.parent ? safeLabel(item.parent, hidden) : undefined, score: fold(item.title) === fold(query) ? .86 : .65,
   }));

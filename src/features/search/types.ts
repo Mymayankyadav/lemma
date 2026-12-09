@@ -39,7 +39,7 @@ export interface SearchProvider {
   id: string;
   budgetMs: number;
   providesSavedLinks?: boolean;
-  /** No network work: explicit device scopes may use this provider while Money loads offline. */
+  /** No network work. Safe to run before the first Money snapshot settles. */
   localOnly?: boolean;
   search: (context: SearchProviderContext, signal: AbortSignal) => readonly SearchRow[] | Promise<readonly SearchRow[]>;
 }

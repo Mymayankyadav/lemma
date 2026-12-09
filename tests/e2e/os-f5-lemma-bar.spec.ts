@@ -1,5 +1,9 @@
 import {expect,test} from '@playwright/test';
 
+// Element screenshots enclose the clip in whole CSS pixels before applying device scale.
+const clipSize=(start:number,length:number,scale:number)=>
+ (Math.ceil(start+length-0.001)-Math.floor(start+0.001))*scale;
+
 for(const viewport of [{name:'phone',width:390,height:844},{name:'wide',width:1180,height:820}]){
  for(const theme of ['day','night'] as const){
   test(`OS-F5 Lemma bar ${viewport.name} ${theme}: groups, keyboard, Back and screenshot`,async({page})=>{
@@ -8,7 +12,7 @@ for(const viewport of [{name:'phone',width:390,height:844},{name:'wide',width:11
    await page.addInitScript(mode=>localStorage.setItem('lemma.ui',JSON.stringify({mode,family:'warm'})),theme);
    await page.clock.setFixedTime(new Date('2026-12-09T05:30:00Z'));
    await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,universalSearch#/');
-   await expect(page.getByRole('main')).toBeVisible();
+   await expect(page.getByRole('main',{name:'Today',exact:true})).toBeVisible();
    await page.keyboard.press('Control+k');
    const bar=page.getByRole('dialog',{name:'Lemma bar'}),field=bar.getByRole('combobox',{name:'Search'});
    await expect(field).toBeFocused();
@@ -17,16 +21,16 @@ for(const viewport of [{name:'phone',width:390,height:844},{name:'wide',width:11
    await expect(bar.getByRole('option').first()).toContainText('582');
    await expect(bar.getByRole('option').last()).toContainText('Ask');
    await expect(bar.getByRole('group',{name:'Web, 1 result'})).toBeVisible();
+   await expect(page.locator('html')).toHaveAttribute('data-theme',theme==='day'?'graph':'graph-night');
+   const scale=await page.evaluate(async()=>{await document.fonts.ready;return window.devicePixelRatio;});
    const rect=await bar.boundingBox();
    expect(rect?.width).toBe(viewport.name==='phone'?390:640);
    if(viewport.name==='phone')expect(rect?.height).toBe(844);
-   await expect(page.locator('html')).toHaveAttribute('data-theme',theme==='day'?'graph':'graph-night');
-   await page.evaluate(()=>document.fonts.ready);
    // The capture is attached for visual review; layout, row geometry and theme are asserted alongside it.
    // It can run on CI's browser without inventing or overwriting an Owner-approved golden image.
    const capture=await bar.screenshot({animations:'disabled'});
-   expect(capture.readUInt32BE(16)).toBe(Math.round(rect!.width*2));
-   expect(capture.readUInt32BE(20)).toBe(Math.round(rect!.height*2));
+   expect(capture.readUInt32BE(16)).toBe(clipSize(rect!.x,rect!.width,scale));
+   expect(capture.readUInt32BE(20)).toBe(clipSize(rect!.y,rect!.height,scale));
    const row=await bar.getByRole('option').first().boundingBox();
    expect(row?.height).toBe(56);
    await test.info().attach(`lemma-bar-${viewport.name}-${theme}.png`,{body:capture,contentType:'image/png'});
@@ -52,7 +56,7 @@ for(const viewport of [{name:'phone',width:390,height:844},{name:'wide',width:11
 
 test('OS-F5 flag off retains the existing search sheet',async({page})=>{
  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,-universalSearch#/');
- await expect(page.getByRole('main')).toBeVisible();
+ await expect(page.getByRole('main',{name:'Today',exact:true})).toBeVisible();
  await page.keyboard.press('Control+k');
  await expect(page.getByRole('dialog',{name:'Search',exact:true})).toBeVisible();
  await expect(page.getByRole('group',{name:'Search scopes'})).toHaveCount(0);
@@ -66,7 +70,7 @@ test('OS-F5 phone expanded groups scroll inside the bar and keep the footer reac
   localStorage.setItem('lemma.v7.search-history:v2:["demo","default"]',JSON.stringify({recents:[],pins,openCounts:{}}));
  });
  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,universalSearch#/');
- await expect(page.getByRole('main')).toBeVisible();
+ await expect(page.getByRole('main',{name:'Today',exact:true})).toBeVisible();
  await page.keyboard.press('Control+k');
  const bar=page.getByRole('dialog',{name:'Lemma bar'}),pane=bar.locator('.lemma-bar-results');
  await bar.getByRole('button',{name:'Show all 20',exact:true}).click();

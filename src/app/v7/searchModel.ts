@@ -17,7 +17,7 @@ export function canonicalSearchItem(item:SearchItem):SearchItem{
 }
 export interface SearchSnapshot{query:string;activeId:string|null;expanded:readonly SearchGroupName[];
  /** OS-L44: preserve the bar's chip and expanded groups on Back without changing legacy search. */
- universal?:{scope:import('../../features/search/types').SearchScope;expanded:readonly import('../../features/search/types').SearchGroupName[]}}
+ universal?:{scope:import('../../features/search/types').SearchScope;expanded:readonly import('../../features/search/types').SearchGroupName[];privateMoney?:boolean}}
 export interface Matched extends SearchItem{before:string;match:string;after:string}
 /** Title split around the first (case-insensitive) occurrence of the query; null when it does not occur. */
 export function matchTitle(item:SearchItem,query:string):Matched|null{
