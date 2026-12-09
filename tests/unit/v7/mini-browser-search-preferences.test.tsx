@@ -100,3 +100,25 @@ it('keeps legacy Search usable after cancelling the browser choice', async () =>
   expect(onPick).not.toHaveBeenCalled();
   expect(row()).toBeTruthy();
 });
+
+it('preserves typed Search input and focus while a peek-only host discovers its capability', async () => {
+  const bridge = fakeBrowserHost({methods: ['browserPeek']});
+  let finishDiscovery: (capabilities: unknown) => void = () => {};
+  bridge.capabilities.mockImplementationOnce(() => new Promise(resolve => {finishDiscovery = resolve;}));
+  await act(async () => root.render(<MiniBrowserSearch onPick={onPick}/>));
+  const input = field();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, url);
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  expect(input.value).toBe(url);
+  expect(document.activeElement).toBe(input);
+  await act(async () => finishDiscovery({
+    ok: true, bridgeVersion: 4, enabled: true,
+    capabilities: {miniBrowser: {available: true, permission: 'not-needed'}},
+  }));
+  expect(field().value).toBe(url);
+  expect(document.activeElement).toBe(input);
+  await key(true);
+  expect(bridge.nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {url, from: 'search', mode: 'float'});
+});

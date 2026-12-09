@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent} from 'react';
 import WorkspaceSearchSheet from '../../app/v7/SearchSheet';
 import {isFlagOn} from '../../flags';
-import {browserAvailable} from '../../platform/browser';
+import {browserAvailable, canObserveBrowserPeekState} from '../../platform/browser';
 import {Button} from '../../ui/v7/Controls';
 import {Sheet} from '../../ui/v7/Sheet';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
@@ -30,7 +30,8 @@ export default function SearchSheet(props: Props) {
 function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
   const miniAvailable = useMiniBrowserAvailable();
   // The Lemma bar handles typed result actions without the legacy DOM adapter.
-  const enabled = !isFlagOn('universalSearch') && isFlagOn('miniBrowser') && (miniAvailable || browserAvailable());
+  const legacyMini = !isFlagOn('universalSearch') && isFlagOn('miniBrowser');
+  const enabled = legacyMini && (miniAvailable || browserAvailable());
   const host = useRef<HTMLDivElement>(null), mounted = useRef(false), opening = useRef(false);
   const press = useRef<{timer: number; x: number; y: number; target: HTMLElement; url: string} | null>(null);
   const suppressClick = useRef<HTMLElement | null>(null);
@@ -111,8 +112,9 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
     press.current = {timer, x: event.clientX, y: event.clientY, target: picked.opener, url: picked.url};
   }
 
-  if (!enabled) return <WorkspaceSearchSheet {...props}/>;
-  const extra = !isFlagOn('browserLinks') || !browserAvailable() ? webUrl(query) : null;
+  // Keep the Search field mounted while a peek-only host confirms its mini capability.
+  if (!legacyMini || (!enabled && !canObserveBrowserPeekState())) return <WorkspaceSearchSheet {...props}/>;
+  const extra = enabled && (!isFlagOn('browserLinks') || !browserAvailable()) ? webUrl(query) : null;
   return <div ref={host} style={{display: 'contents'}} data-mini-browser-from="search"
     onChange={event => {
       if (event.target instanceof HTMLInputElement && event.target.matches('[role="combobox"]')) {
@@ -127,11 +129,13 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
       if (held && Math.hypot(event.clientX - held.x, event.clientY - held.y) > 10) cancelPress();
     }}
     onContextMenuCapture={event => {
+      if (!enabled) return;
       const picked = result(event.target instanceof Element ? event.target : null);
       if (!picked || !current()) return;
       event.preventDefault(); cancelPress(); setMenu(picked);
     }}
     onClickCapture={event => {
+      if (!enabled) return;
       const target = event.target;
       if (target instanceof Node && suppressClick.current?.contains(target)) {
         event.preventDefault(); event.stopPropagation(); suppressClick.current = null;
@@ -148,8 +152,8 @@ function MiniBrowserSearchSession({scope, ...props}: Props & {scope: string}) {
       <button type="button" className="v7-search-row" data-web-url={extra.href} aria-keyshortcuts="Alt+Enter"
         onClick={() => { void open(extra.href); }}>Go to {extra.host}</button>
     </div>}
-    {error && <p className="v7-alert" role="alert">Couldn’t open Lemma’s browser. Try again.</p>}
-    <Sheet open={menu !== null} title="Web result" onClose={() => {suppressClick.current = null; setMenu(null);}} returnTarget={() => menu?.opener ?? null}>
+    {enabled && error && <p className="v7-alert" role="alert">Couldn’t open Lemma’s browser. Try again.</p>}
+    <Sheet open={enabled && menu !== null} title="Web result" onClose={() => {suppressClick.current = null; setMenu(null);}} returnTarget={() => menu?.opener ?? null}>
       {menu && <><p style={{overflowWrap: 'anywhere'}}>{menu.url}</p>
         <Button onClick={() => { void open(menu.url, true); }} aria-keyshortcuts="Alt+Enter">Open in mini browser</Button></>}
     </Sheet>

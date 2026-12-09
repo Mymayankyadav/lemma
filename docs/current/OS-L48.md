@@ -424,6 +424,11 @@ Ask cancellation history bug. The mounted prompt regression failed before
 the fix and now checks zero dispatch or history on Cancel and a single open
 after confirmation. Round two confirmed the fix and found no blocker.
 
+The order review reproduced a Search field reset when a peek-only native host
+finished capability discovery after typing began. The legacy sheet now retains
+the same field throughout discovery. The mounted regression verifies that the
+query and focus survive and that Alt+Enter opens the typed result.
+
 The repository's scope evaluator passed all 56 PR paths without warnings.
 The standard `pr-gate` and `full-e2e` provide CI coverage. The workflow diff is
 empty. Device tests not runnable here (no KVM).

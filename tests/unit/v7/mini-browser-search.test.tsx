@@ -6,7 +6,9 @@ import MiniBrowserSearch from '../../../src/features/search/SearchSheet';
 
 const bridge = vi.hoisted(() => ({mini: true, legacy: true, open: vi.fn(), peek: vi.fn()}));
 const tasks = vi.hoisted(() => ({items: [] as {id: string; title: string}[]}));
-vi.mock('../../../src/platform/browser', () => ({browserAvailable: () => bridge.legacy, openBrowser: bridge.open}));
+vi.mock('../../../src/platform/browser', () => ({
+  browserAvailable: () => bridge.legacy, canObserveBrowserPeekState: () => false, openBrowser: bridge.open,
+}));
 vi.mock('../../../src/features/mini/browser', () => ({useMiniBrowserAvailable: () => bridge.mini, openMiniBrowser: bridge.peek}));
 vi.mock('../../../src/data/money/queries', () => ({useMoneySnapshot: () => ({})}));
 vi.mock('../../../src/features/money/appLock', () => ({useMoneyLocked: () => false}));
