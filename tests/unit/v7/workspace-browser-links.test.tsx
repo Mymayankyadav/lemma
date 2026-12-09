@@ -39,7 +39,8 @@ function suppressNavigation(event:Event){
 beforeEach(()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  previousUrl=window.location.href;
- browser.enabled=true;browser.available=true;browser.dock=false;browser.v8=false;browser.popOut=false;browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
+ browser.enabled=true;browser.available=true;browser.dock=false;browser.v8=false;browser.popOut=false;
+ browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
  browser.newTabAvailable=false;browser.openNewTab.mockReset();
  cache=new QueryClient({defaultOptions:{queries:{retry:false}}});
  host=document.createElement('div');portal=document.createElement('div');document.body.append(host,portal);root=createRoot(host);

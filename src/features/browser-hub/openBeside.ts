@@ -1,15 +1,20 @@
 import type {MouseEvent} from 'react';
+import {externalLink, openBeside as openBesideWindow, popOutEnabled} from '../popout/browser';
+import {recentSessionForMountedView} from '../../ui/v7/recentScope';
 
-type OpenBesideHandler = (url: URL, source: HTMLAnchorElement) => boolean;
-
-/** Give the shared handler first refusal on ordinary clicks; the anchor is the new-tab fallback. */
-export function openBeside(href: string, handler?: OpenBesideHandler) {
+/** Use the shared desktop handler when enabled and keep the anchor as the new-tab fallback. */
+export function openBeside(href: string) {
+  const scope = recentSessionForMountedView();
+  const current = () => scope === recentSessionForMountedView();
   function activate(event: MouseEvent<HTMLAnchorElement>) {
-    if (!handler || event.defaultPrevented || event.button !== 0 ||
-        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const source = event.currentTarget;
-    const url = new URL(source.href);
-    if (url.origin !== source.ownerDocument.location.origin && handler(url, source)) event.preventDefault();
+    const win = source.ownerDocument.defaultView;
+    if (!win || !popOutEnabled()) return;
+    const target = externalLink(event, win.location.origin);
+    if (!target) return;
+    // This link owns the shared-handler attempt, including when the popup is unavailable.
+    event.stopPropagation();
+    if (!current() || openBesideWindow(win, target.url, source, current)) event.preventDefault();
   }
   return {href, target: '_blank', rel: 'noopener noreferrer', onClick: activate};
 }

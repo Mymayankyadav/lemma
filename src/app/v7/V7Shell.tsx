@@ -410,6 +410,12 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   next();
   return()=>cancel();
  },[baseMotion,beta,destinations,compactToday]);
+ const progressOpen=osNavigation==='B'&&location.pathname==='/insights';
+ useEffect(()=>{
+  if(!baseMotion||!progressOpen)return;
+  // Progress moved into More. Warm its default range when the screen opens.
+  return afterPaintOnIdle(()=>warm.current('/insights'));
+ },[baseMotion,progressOpen]);
  useFocusChangeListener(compactToday);
  const shell=useRef<HTMLDivElement>(null),routeTrigger=useRef<HTMLAnchorElement|null>(null);
  const routePending=useRef<RoutePendingHandle>(null);
