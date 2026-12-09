@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Dock } from '../../../ui/v7/Dock';
+import {IPadLinkHint} from '../../popout/IPadLinkHint';
+import {popOutEnabled, watchOpenBeside} from '../../popout/browser';
 import { topLayerElement } from '../../../ui/v7/layers';
 import {useStudyLookupAvailable, studyLookupUrl} from '../../mini/studyLookup';
 import {doiUrl} from '../read/doi';
@@ -18,7 +20,20 @@ type Props = {
   onLookUp?: (url: string) => boolean;
 };
 
-export default function PassageActions({ root, section, sending = false, onAsk, onEdit, v8 = false, onLookUp }: Props) {
+export default function PassageActions(props: Props) {
+  const {root} = props;
+  const beside = popOutEnabled();
+  useEffect(() => {
+    const doc = root.current?.ownerDocument;
+    if (beside && doc) return watchOpenBeside(doc, window);
+  }, [root, beside]);
+  return <>
+    {beside && <IPadLinkHint floating/>}
+    <SelectionActions {...props}/>
+  </>;
+}
+
+function SelectionActions({ root, section, sending = false, onAsk, onEdit, v8 = false, onLookUp }: Props) {
   const lookupAvailable = useStudyLookupAvailable();
   const [selected, setSelected] = useState<Selected | null>(null);
   const firstAction = useRef<HTMLButtonElement>(null);

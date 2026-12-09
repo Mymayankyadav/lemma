@@ -1,6 +1,7 @@
 import {useEffect, useState, type ReactNode} from 'react';
 import {Check, Copy, ThumbsDown, ThumbsUp} from 'lucide-react';
 import {IconButton} from '../../ui/v7/components';
+import {usePopOutWindow} from '../popout/PopOutSurface';
 
 type Rating = 'up' | 'down';
 const RATINGS_KEY = 'lemma.tutor.reply-ratings';
@@ -36,13 +37,14 @@ function saveRating(id: string, rating: Rating | undefined) {
  * are the learner's own note on the reply, kept on this device; Make a card and what the tutor suggested follow.
  */
 export function ReplyActions({id, body, children}: {id: string; body: string; children?: ReactNode}) {
+  const viewWindow = usePopOutWindow();
   const [rating, setRating] = useState<Rating | undefined>(() => replyRating(id));
   const [copied, setCopied] = useState<'yes' | 'no'>();
   useEffect(() => {
     if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(undefined), 1600);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
+    const timer = viewWindow.setTimeout(() => setCopied(undefined), 1600);
+    return () => viewWindow.clearTimeout(timer);
+  }, [copied, viewWindow]);
   const rate = (next: Rating) => {
     const value = rating === next ? undefined : next;
     setRating(value);
@@ -51,7 +53,7 @@ export function ReplyActions({id, body, children}: {id: string; body: string; ch
   const copy = () => {
     const done = (ok: boolean) => setCopied(ok ? 'yes' : 'no');
     try {
-      void navigator.clipboard.writeText(body).then(() => done(true), () => done(false));
+      void viewWindow.navigator.clipboard.writeText(body).then(() => done(true), () => done(false));
     } catch {
       done(false);
     }

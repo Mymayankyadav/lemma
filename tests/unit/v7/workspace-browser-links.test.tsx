@@ -6,9 +6,9 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {LifeWorkspaceLink} from '../../../src/features/life/links';
 
-const browser=vi.hoisted(()=>({enabled:true,available:true,v8:false,open:vi.fn(),toast:vi.fn(),miniEnabled:false,peekAvailable:true,peek:vi.fn()}));
+const browser=vi.hoisted(()=>({enabled:true,available:true,v8:false,popOut:false,open:vi.fn(),toast:vi.fn(),miniEnabled:false,peekAvailable:true,peek:vi.fn()}));
 vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>
- flag==='browserLinks'&&browser.enabled||flag==='v8Look'&&browser.v8||flag==='miniBrowser'&&browser.miniEnabled}));
+ flag==='browserLinks'&&browser.enabled||flag==='v8Look'&&browser.v8||flag==='miniBrowser'&&browser.miniEnabled||flag==='popOut'&&browser.popOut}));
 vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,openBrowser:browser.open}));
 vi.mock('../../../src/features/mini/browser',()=>({miniBrowserAvailable:()=>browser.peekAvailable,openMiniBrowser:browser.peek}));
 vi.mock('../../../src/features/mini/MiniBrowserPrompt',()=>({MiniBrowserPrompt:()=>null}));
@@ -39,7 +39,7 @@ function suppressNavigation(event:Event){
 beforeEach(()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
  previousUrl=window.location.href;
- browser.enabled=true;browser.available=true;browser.v8=false;browser.miniEnabled=false;browser.peekAvailable=true;
+ browser.enabled=true;browser.available=true;browser.v8=false;browser.popOut=false;browser.miniEnabled=false;browser.peekAvailable=true;
  browser.peek.mockReset().mockResolvedValue('opened');browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
  host=document.createElement('div');portal=document.createElement('div');document.body.append(host,portal);root=createRoot(host);
  document.addEventListener('click',suppressNavigation);
@@ -51,6 +51,7 @@ afterEach(async()=>{
  window.history.replaceState(null,'',previousUrl);
  publishAuth(null);
  vi.restoreAllMocks();
+ vi.unstubAllGlobals();
 });
 async function render(children:ReactNode,path='/fixture'){
  await act(async()=>root.render(<MemoryRouter initialEntries={[path]}><V7Shell immersive capture={false}>{children}</V7Shell></MemoryRouter>));
@@ -377,5 +378,35 @@ describe('OS-L57 Life workspace links', () => {
   await click(link);
   expect(document.querySelector('dialog[open]')).toBeNull();
   expect(browser.open).toHaveBeenCalledExactlyOnceWith('https://reader.invalid/notes');
+ });
+});
+
+describe('OS-L49 workspace Open beside',()=>{
+ it.each([false,true])('opens a desktop window only with popOut=%s',async enabled=>{
+  browser.popOut=enabled;browser.miniEnabled=true;browser.peekAvailable=false;browser.available=false;
+  const frame=document.body.appendChild(document.createElement('iframe'));
+  const child=frame.contentWindow!;
+  const navigate=vi.fn();
+  child.document.addEventListener('click',event=>{navigate((event.target as HTMLAnchorElement).href);event.preventDefault();});
+  const open=vi.spyOn(window,'open').mockReturnValue(child);
+  try{
+   await render(<a href="https://example.test/reading" target="_blank"><span>External reading</span></a>);
+   await click(host.querySelector('a span')!);
+   expect(handled).toBe(enabled);
+   expect(open).toHaveBeenCalledTimes(Number(enabled));
+   if(enabled)expect(navigate).toHaveBeenCalledExactlyOnceWith('https://example.test/reading');
+   expect(browser.peek).not.toHaveBeenCalled();
+  }finally{frame.remove();}
+ });
+
+ it('opens Android links in the mini browser when both Beta flags are on',async()=>{
+  browser.miniEnabled=true;browser.popOut=true;browser.available=false;
+  vi.stubGlobal('Capacitor',{isNativePlatform:()=>true,getPlatform:()=>'android'});
+  const open=vi.spyOn(window,'open').mockReturnValue(null);
+  await render(<a href="https://example.test/reading"><span>External reading</span></a>,'/read/example');
+  await click(host.querySelector('a span')!);
+  expect(handled).toBe(true);
+  expect(browser.peek).toHaveBeenCalledExactlyOnceWith({url:'https://example.test/reading',from:'reader'});
+  expect(open).not.toHaveBeenCalled();
  });
 });

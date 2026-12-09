@@ -13,6 +13,8 @@ import {peekCaptureText} from '../../platform/share';
 import {handleWorkspaceBrowserLink} from '../../features/mini/workspaceLinks';
 import {MiniBrowserPrompt} from '../../features/mini/MiniBrowserPrompt';
 import {useMiniBrowserLayout} from '../../features/mini/useMiniBrowserLayout';
+import {externalLink,openBeside,popOutEnabled} from '../../features/popout/browser';
+import {IPadLinkHint} from '../../features/popout/IPadLinkHint';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
 import {Activity,BookOpen,CalendarDays,ChartColumn,ChevronDown,Ellipsis,Globe,GraduationCap,House,Pause,Play,Plus,Route,Search,Settings} from 'lucide-react';
@@ -274,9 +276,14 @@ function OfflineSetupNotice(){
 }
 
 /** One delegated click handler also receives links rendered in the shell's React portals. */
-function openWorkspaceBrowserLink(event:MouseEvent<HTMLDivElement>,scope:string,path:string,nestedOnly=false){
+function openWorkspaceBrowserLink(event:MouseEvent<HTMLDivElement>,scope:string,path:string,beside:boolean,nestedOnly=false){
  const from=/\/tutor(?:\/|$)/.test(path)?'tutor':path.startsWith('/read')?'reader':path.startsWith('/money')?'money':'other';
  handleWorkspaceBrowserLink(event,{scope,from,nestedOnly});
+ if(event.defaultPrevented||!beside)return;
+ const target=externalLink(event,window.location.origin,nestedOnly);
+ if(!target)return;
+ const current=()=>scope===recentSessionForMountedView();
+ if(current()&&openBeside(window,target.url,target.link,current))event.preventDefault();
 }
 
 type Props={children:ReactNode;immersive?:boolean;capture?:boolean;openUniversalBar?:ComponentProps<typeof UniversalBarProvider>['onOpen']};
@@ -284,7 +291,7 @@ type Props={children:ReactNode;immersive?:boolean;capture?:boolean;openUniversal
 /** Wraps every v7 route except the kit. Immersive screens provide their own navigation and actions. */
 export default function V7Shell({children,immersive=false,capture=true,openUniversalBar}:Props){
  const uiBeta=useSurfaceBeta(),osNavigation=useOsNavigation();
- const v8=isFlagOn('v8Look');
+ const v8=isFlagOn('v8Look'),beside=popOutEnabled();
  const destinations=osNavigation==='B'?optionB:osNavigation==='A'?optionA:readerEnabled()?readerTabs:classicTabs;
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
  const searchLocation=useRef(location.pathname+location.search);
@@ -478,7 +485,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  </nav>;
  const lifeTask=/^\/life\/(?!activity\/?$)[^/]+/.test(location.pathname);
  return <UniversalBarProvider onOpen={v8?openUniversalBar:undefined} fallbackOpen={openUniversalFallback}><SnackbarProvider enabled={v8}>
- <div ref={shell} className="v7-shell" data-v8-task={v8&&lifeTask?'':undefined} data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onClick={event=>openWorkspaceBrowserLink(event,recordingScope,location.pathname)} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
+ <div ref={shell} className="v7-shell" data-v8-task={v8&&lifeTask?'':undefined} data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onClick={event=>openWorkspaceBrowserLink(event,recordingScope,location.pathname,beside)} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
   onPointerDownCapture={event=>{if(event.button===0){intent.warmLink(event.target);warmSearch(event.target);}}}
   onFocusCapture={event=>{intent.warmLink(event.target);warmSearch(event.target);}} onClickCapture={event=>{
    const moneySearch=event.target instanceof Element?event.target.closest<HTMLElement>('[data-money-search]'):null;
@@ -487,7 +494,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
     window.dispatchEvent(new CustomEvent('v7:search',{detail:moneySearch}));
     return;
    }
-   openWorkspaceBrowserLink(event,recordingScope,location.pathname,true);
+   openWorkspaceBrowserLink(event,recordingScope,location.pathname,beside,true);
    if(event.defaultPrevented)return;
    const link=remember(event);
    if(link)routePending.current?.preview(link.hash.slice(1).split(/[?#]/,1)[0]);
@@ -510,6 +517,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
   <BootReady/>
   <MiniBrowserPrompt/>
   <OfflineBanner/>
+  {beside&&<IPadLinkHint/>}
   {location.pathname==='/settings'&&<OfflineSetupNotice/>}
   {baseMotion&&<div ref={announcement} className="v7-sr-only" aria-live="polite"/>}
   {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending ref={routePending} shell={shell} trigger={routeTrigger} tabs={destinations} immediate={foundations}/>}</>}
