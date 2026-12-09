@@ -436,6 +436,27 @@ test('audited Drive safety outcomes contain only their bound step index and clos
   }
 });
 
+test('release reports a signed SMS wait advancing to passkey on the same step between poll and release', async () => {
+  const steps = [click,codeFill];
+  const prefix = {step_index:0,outcome:'applied'};
+  const code = {step_index:1,outcome:'code_waiting'};
+  const passkey = {step_index:1,outcome:'passkey_required'};
+  const poll = signedReply('waiting_for_owner',[prefix,code]);
+  const payload = {kind:'steps',results:[prefix,passkey]};
+  const release = {code:'waiting_for_owner',details:{session,payload}};
+  const run = (observed,released) => relayBrowser(safetyFixture(steps,observed,{release:released}).db,
+    caller,key,'browser_act',{session,steps},signal);
+  assert.deepEqual(await run(poll,release),{code:'waiting_for_owner',details:{session,payload,untrusted:true}});
+
+  for (const results of [[{...prefix,outcome:'paused'},passkey],[prefix,{...passkey,step_index:0}],
+    [prefix,{...passkey,outcome:'filled'}],[passkey],[prefix,{...passkey,value:'fixture-only'}]]) {
+    assert.deepEqual(await run(poll,{...release,details:{session,payload:{kind:'steps',results}}}),{code:'waiting_for_owner'});
+  }
+  assert.deepEqual(await run(poll,{...release,details:{session:key,payload}}),{code:'waiting_for_owner'});
+  assert.deepEqual(await run(signedReply('waiting_for_owner',payload.results),
+    {...release,details:{session,payload:poll.payload}}),{code:'waiting_for_owner'});
+});
+
 test('malformed, wrong-step and unreleased safety receipts are refused without echoing data', async () => {
   const origin = 'https://example.invalid';
   const result = {step_index:0,outcome:'filled'};

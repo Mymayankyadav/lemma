@@ -15,12 +15,43 @@ describe('capture Edge Function', () => {
   it('hashes the bearer and forwards safe text and URLs without fetching the URL', async () => {
     expect(await hashToken(TOKEN)).toBe(HASH);
     const submit = vi.fn(async () => ({id: ID}));
-    expect((await handleCapture(json({text: ' Save this '}), submit)).status).toBe(201);
-    expect(submit).toHaveBeenLastCalledWith(HASH, ID, {kind: 'text', content: 'Save this'});
+    const text = '    Save this\n\tand this\n';
+    expect((await handleCapture(json({text}), submit)).status).toBe(201);
+    expect(submit).toHaveBeenLastCalledWith(HASH, ID, {kind: 'text', content: text});
     expect((await handleCapture(json({url: 'https://example.test/page'}), submit)).status).toBe(201);
     expect(submit).toHaveBeenLastCalledWith(HASH, ID, {kind: 'url', content: 'https://example.test/page'});
     expect((await handleCapture(json({url: 'https://owner:credential@example.test'}), submit)).status).toBe(400);
     expect(submit).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects blank text and counts boundary whitespace toward the capture limit', async () => {
+    const submit = vi.fn(async () => ({id: ID}));
+    expect((await handleCapture(json({text: '\t  \n'}), submit)).status).toBe(400);
+    expect(submit).not.toHaveBeenCalled();
+    const text = ' ' + '🧮'.repeat(7999);
+    const unkeyed = json({text: text + '\n'});
+    unkeyed.headers.delete('idempotency-key');
+    expect((await handleCapture(unkeyed, submit)).status).toBe(413);
+    expect(submit).not.toHaveBeenCalled();
+    submit.mockRejectedValueOnce({code: '22001'});
+    expect((await handleCapture(json({text: text + '\n'}), submit)).status).toBe(413);
+    expect(submit).toHaveBeenCalledWith(HASH, ID, {kind: 'text', content: text + '\n'});
+    expect((await handleCapture(json({text}), submit)).status).toBe(201);
+    expect(submit).toHaveBeenCalledWith(HASH, ID, {kind: 'text', content: text});
+  });
+
+  it('returns a conflict for a changed-content retry and keeps other save failures generic', async () => {
+    const submit = vi.fn()
+      .mockResolvedValueOnce({id: ID})
+      .mockRejectedValueOnce({code: '23505', message: 'Capture request id was already used'})
+      .mockRejectedValueOnce({code: '54000', message: 'Internal database details'});
+    expect((await handleCapture(json({text: 'First'}), submit)).status).toBe(201);
+    const conflict = await handleCapture(json({text: 'Changed'}), submit);
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toEqual({error: 'Idempotency key already used with different content'});
+    const failure = await handleCapture(json({text: 'Changed'}), submit);
+    expect(failure.status).toBe(500);
+    expect(await failure.json()).toEqual({error: 'Capture could not be saved'});
   });
 
   it('refuses revoked and malformed credentials', async () => {

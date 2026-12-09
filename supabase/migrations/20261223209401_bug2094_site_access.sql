@@ -523,7 +523,10 @@ begin
   end if;
   if outcome is null then
     select expires_at into grant_expires from public.life_grants where (user_id,id) = (p_owner,checked_grant);
-    if p_op = 'act' and exists (select 1 from jsonb_array_elements(args->'steps') a(step) where step ? 'target_ref') then
+    -- A targetless scroll can also encounter a payment handover. The original
+    -- claim deadline below still bounds dispatch on the phone.
+    if p_op = 'act' and exists (select 1 from jsonb_array_elements(args->'steps') a(step)
+      where step ? 'target_ref' or step->>'kind' = 'scroll') then
       owner_window := case when exists (select 1 from jsonb_array_elements(args->'steps') a(step)
         where step->>'kind' = 'secure_fill' and step->>'fill_kind' = 'code') then interval '5 minutes' else interval '2 minutes' end;
     end if;
