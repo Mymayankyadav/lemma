@@ -1,4 +1,4 @@
-import {act, useState} from 'react';
+import {act, useLayoutEffect, useRef, useState} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {canOpenBeside, externalLink, openBeside} from '../../../src/features/popout/browser';
@@ -64,6 +64,49 @@ async function click(element: Element | null) {
 }
 
 describe('floating study views', () => {
+  it('keeps the route main at the shell boundary and moves the same content into a popup main', async () => {
+    const child = childWindow();
+    vi.spyOn(window, 'open').mockReturnValue(child);
+    vi.spyOn(child, 'close').mockImplementation(() => {});
+    const clicked = vi.fn();
+    const shellCapture = vi.fn();
+    const shellClick = vi.fn();
+    const layout = vi.fn();
+    function Content({button, floating}: {button: React.ReactNode; floating: boolean}) {
+      const ref = useRef<HTMLDivElement>(null);
+      useLayoutEffect(() => {layout(ref.current?.closest('main'));}, [floating]);
+      return <div ref={ref}><Note button={button}/></div>;
+    }
+    const render = (phase: string) => root.render(<div className="v7-shell" onClickCapture={shellCapture} onClick={shellClick}>
+      <PopOutSurface title="Timer" page={{id: 'main-content', 'aria-label': 'Focus', 'data-word': phase}} pageEvents={{onClick: clicked}}>
+        {controls => <Content {...controls}/>}
+      </PopOutSurface>
+    </div>);
+    await act(async () => render('Focus'));
+    const page = container.querySelector('.v7-shell > main');
+    const state = page?.querySelector('.increment');
+    expect(layout).toHaveBeenLastCalledWith(page);
+    await click(page?.querySelector('[aria-label="Pop out Timer"]') ?? null);
+    const floating = child.document.querySelector('main[aria-label="Focus"][data-word="Focus"]');
+    expect(floating?.querySelector('.increment')).toBe(state);
+    expect(layout).toHaveBeenLastCalledWith(floating);
+    expect(container.querySelector('.v7-shell > main')).toBe(page);
+    expect(page?.querySelector('.increment')).toBeNull();
+    await act(async () => render('Paused'));
+    expect(floating?.getAttribute('data-word')).toBe('Paused');
+    clicked.mockClear();
+    shellCapture.mockClear();
+    shellClick.mockClear();
+    await click(floating?.querySelector('.increment') ?? null);
+    expect(clicked).toHaveBeenCalledOnce();
+    expect(shellCapture).toHaveBeenCalledOnce();
+    expect(shellClick).toHaveBeenCalledOnce();
+    await click(child.document.querySelector('.lemma-popout-bar button'));
+    expect(page?.querySelector('.increment')).toBe(state);
+    expect(state?.textContent).toBe('Edits 1');
+    expect(layout).toHaveBeenLastCalledWith(page);
+  });
+
   it('uses document PiP, keeps the same live DOM and restores it on native close', async () => {
     const child = childWindow();
     const requestWindow = vi.fn().mockResolvedValue(child);
@@ -238,8 +281,9 @@ describe('Open beside', () => {
   it('keeps iPad Safari navigation and remembers dismissal of the hint on this device', async () => {
     const device = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 iPad Safari');
     expect(canOpenBeside(window)).toBe(false);
-    await act(async () => root.render(<IPadLinkHint key="first"/>));
+    await act(async () => root.render(<IPadLinkHint key="first" floating/>));
     expect(container.textContent).toContain('Drag a link to the side of the screen to read it next to Lemma');
+    expect(container.querySelector('[role="note"]')).toMatchObject({className: expect.stringContaining('v7-pinned-dock')});
     await click(container.querySelector('button'));
     expect(localStorage.getItem(IPAD_HINT_KEY)).toBe('1');
     await act(async () => root.render(<IPadLinkHint key="next"/>));

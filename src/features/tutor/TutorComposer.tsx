@@ -1005,8 +1005,8 @@ export function TutorComposer(props: Props) {
     const root = composerRoot.current, page = root?.closest<HTMLElement>('.lemma-tutor');
     if (!props.ink || !shown || !root || !page) return;
     const down = (event: globalThis.PointerEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (!target || root.contains(target) || keepsKeyboardOpenFor(target)) return;
+      const target = event.target as Element | null;
+      if (!target?.closest || root.contains(target) || keepsKeyboardOpenFor(target)) return;
       if (pinned) {
         // Keep the answer selected; controls in the chat (Copy, links, Make a card) still work.
         if (!target.closest('button,a[href],input,textarea,select,summary,[contenteditable="true"]')) event.preventDefault();
@@ -1018,7 +1018,7 @@ export function TutorComposer(props: Props) {
     };
     page.addEventListener('pointerdown', down, true);
     return () => page.removeEventListener('pointerdown', down, true);
-  }, [props.ink, shown, pinned, scratch, equationMode, assist.drawing, assist.pause]);
+  }, [props.ink, shown, pinned, scratch, equationMode, assist.drawing, assist.pause, viewDocument]);
   function pinKeys() {
     haptic('snap');
     if (pinned) {setPinned(false); return;}
@@ -1562,7 +1562,7 @@ export function TutorComposer(props: Props) {
       page.removeAttribute('data-tutor-keyboard');
       page.removeAttribute('data-tutor-symbol-keys');
     };
-  }, [keyboardVisible, symbolKeysVisible]);
+  }, [keyboardVisible, symbolKeysVisible, viewDocument]);
 
   const canPin = props.ink && !deviceKeyboard && (keyboardLayout !== 'ipad' || !shown || surface !== 'keys');
   const headerLabel = props.headerHidden ? 'Show header' : 'Hide header';

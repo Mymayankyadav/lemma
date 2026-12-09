@@ -1,7 +1,8 @@
 import {useEffect, useEffectEvent, useSyncExternalStore} from 'react';
 
 export type FloatingView = 'Tutor' | 'Timer' | 'Reader Ask' | 'Note';
-const windows = new Map<FloatingView, Window>();
+type FloatingWindow = {window: Window; popIn: () => void};
+const windows = new Map<FloatingView, FloatingWindow>();
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -9,7 +10,7 @@ function subscribe(listener: () => void) {
   return () => {listeners.delete(listener);};
 }
 
-export function trackFloatingWindow(view: FloatingView, popup: Window) {
+export function trackFloatingWindow(view: FloatingView, popup: FloatingWindow) {
   windows.set(view, popup);
   listeners.forEach(notify => notify());
   return () => {
@@ -19,8 +20,12 @@ export function trackFloatingWindow(view: FloatingView, popup: Window) {
   };
 }
 
-export function useFloatingWindow(view: FloatingView) {
+export function useFloatingView(view: FloatingView) {
   return useSyncExternalStore(subscribe, () => windows.get(view), () => undefined);
+}
+
+export function useFloatingWindow(view: FloatingView) {
+  return useFloatingView(view)?.window;
 }
 
 /** Poll in the visible window even if the window that owns the data is in a background tab. */

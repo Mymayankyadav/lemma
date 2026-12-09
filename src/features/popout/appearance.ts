@@ -6,19 +6,27 @@ const appearanceAttributes = [
 ];
 const stylesheet = 'style,link[rel="stylesheet"]';
 
+export function mirrorAttributes(source: Element, destination: Element, attributes: string[]) {
+  const sync = () => {
+    for (const name of attributes) {
+      const value = source.getAttribute(name);
+      if (value === null) destination.removeAttribute(name);
+      else destination.setAttribute(name, value);
+    }
+  };
+  sync();
+  const observer = new MutationObserver(sync);
+  observer.observe(source, {attributes: true, attributeFilter: attributes});
+  return () => observer.disconnect();
+}
+
 export function preparePopOutDocument(source: Document, destination: Document, label: string) {
   destination.title = 'Lemma · ' + label;
   const base = destination.createElement('base');
   base.href = source.baseURI;
   destination.head.prepend(base);
 
-  const syncAppearance = () => {
-    for (const name of appearanceAttributes) {
-      const value = source.documentElement.getAttribute(name);
-      if (value === null) destination.documentElement.removeAttribute(name);
-      else destination.documentElement.setAttribute(name, value);
-    }
-  };
+  const stopAppearance = mirrorAttributes(source.documentElement, destination.documentElement, appearanceAttributes);
 
   // Lazy routes and editors can load their styles after the window has opened.
   const copies = new Map<Element, Node>();
@@ -42,11 +50,8 @@ export function preparePopOutDocument(source: Document, destination: Document, l
     }
   };
 
-  syncAppearance();
   syncStyles();
-  const root = new MutationObserver(syncAppearance);
-  root.observe(source.documentElement, {attributes: true, attributeFilter: appearanceAttributes});
   const head = new MutationObserver(syncStyles);
   head.observe(source.head, {childList: true, subtree: true, characterData: true});
-  return () => {root.disconnect(); head.disconnect();};
+  return () => {stopAppearance(); head.disconnect();};
 }

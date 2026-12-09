@@ -1,14 +1,19 @@
-import {createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {PictureInPicture2} from 'lucide-react';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {canPopOut, openPopOut, popOutEnabled, watchOpenBeside} from './browser';
-import {preparePopOutDocument} from './appearance';
+import {mirrorAttributes, preparePopOutDocument} from './appearance';
 import {trackFloatingWindow, type FloatingView} from './floatingWindow';
 import './popout.css';
 
 type Controls = {button: ReactNode; floating: boolean};
-type Props = {title: FloatingView; children: (controls: Controls) => ReactNode};
+type MainProps = ComponentPropsWithoutRef<'main'>;
+type Page = Pick<MainProps, 'id' | 'className' | 'aria-label'> & {
+  [attribute: `data-${string}`]: string | boolean | undefined;
+};
+type PageEvents = Pick<MainProps, 'onFocusCapture' | 'onBlurCapture' | 'onClick'>;
+type Props = {title: FloatingView; page?: Page; pageEvents?: PageEvents; children: (controls: Controls) => ReactNode};
 const PopupContext = createContext<{window: Window; popIn: () => void} | null>(null);
 
 export function usePopOutWindow() {
@@ -20,13 +25,19 @@ export function usePopIn() {
 }
 
 /** The same portal container carries the view between documents without mounting another app or losing drafts. */
-export function PopOutSurface({title, children}: Props) {
+export function PopOutSurface({title, page, pageEvents, children}: Props) {
   useSurfaceBeta();
   const enabled = popOutEnabled() && canPopOut(window);
   // Keep the same portal for the visit if the feature is disabled while the view is open.
-  const [host] = useState(() => enabled ? document.createElement('div') : null);
-  return host ? <Surface title={title} enabled={enabled} host={host}>{children}</Surface>
-    : children({button: null, floating: false});
+  const [host] = useState(() => {
+    if (!enabled) return null;
+    const container = document.createElement('div');
+    container.className = 'lemma-popout-content';
+    return container;
+  });
+  if (host) return <Surface title={title} enabled={enabled} host={host} page={page} pageEvents={pageEvents}>{children}</Surface>;
+  const content = children({button: null, floating: false});
+  return page ? <main {...page} {...pageEvents}>{content}</main> : content;
 }
 
 /** Adopting a dialog between documents drops it from the old native top layer. */
@@ -49,8 +60,12 @@ function returnToSlot(host: HTMLElement, slot: HTMLElement | null) {
 
 type OpenWindow = {close: (returnView: boolean, focus?: boolean, closeWindow?: boolean) => void};
 
-function Surface({title, children, enabled, host}: Props & {enabled: boolean; host: HTMLDivElement}) {
-  const inline = useRef<HTMLDivElement>(null);
+function Surface({title, page, pageEvents, children, enabled, host}: Props & {enabled: boolean; host: HTMLDivElement}) {
+  const inline = useRef<HTMLElement | null>(null);
+  const anchor = useCallback((node: HTMLTemplateElement | null) => {
+    inline.current = node?.parentElement ?? null;
+    if (!host.parentNode) inline.current?.append(host);
+  }, [host]);
   const trigger = useRef<HTMLButtonElement>(null);
   const returnButton = useRef<HTMLButtonElement>(null);
   const popupButton = useRef<HTMLButtonElement>(null);
@@ -58,13 +73,13 @@ function Surface({title, children, enabled, host}: Props & {enabled: boolean; ho
   const pending = useRef(false);
   const active = useRef<OpenWindow | null>(null);
   const focusTrigger = useRef(false);
-  const [popup, setPopup] = useState<Window | null>(null);
+  const [popup, setPopup] = useState<{window: Window; toolbar: HTMLElement} | null>(null);
   const [opening, setOpening] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const popIn = useCallback(() => active.current?.close(true, true), []);
 
   useLayoutEffect(() => {
-    host.className = 'lemma-popout-content';
-    inline.current?.append(host);
+    if (!host.parentNode) inline.current?.append(host);
     return () => {
       request.current++;
       active.current?.close(false);
@@ -100,24 +115,31 @@ function Surface({title, children, enabled, host}: Props & {enabled: boolean; ho
     pending.current = false;
     setOpening(false);
     if (!child || child.closed) {setBlocked(true); return;}
+    const slot = inline.current;
+    if (!slot) {child.close(); return;}
 
     try {
       const doc = child.document;
       const frame = doc.createElement('div');
       frame.className = 'lemma-popout-window';
       frame.dataset.view = title;
+      const toolbar = doc.createElement('header');
+      toolbar.className = 'lemma-popout-bar';
+      const floatingSlot = doc.createElement(page ? 'main' : 'div');
+      if (!page) floatingSlot.className = 'lemma-popout-slot';
       const reader = title === 'Reader Ask' || title === 'Note';
       if (reader) frame.classList.add('reader-frame');
-      const stopAppearance = preparePopOutDocument(document, doc, title);
-      const stopLinks = reader ? watchOpenBeside(doc, window) : undefined;
-      doc.body.append(frame);
-      const stopTracking = trackFloatingWindow(title, child);
+      let stopAppearance: (() => void) | undefined;
+      let stopPage: (() => void) | undefined;
+      let stopLinks: (() => void) | undefined;
+      let stopTracking: (() => void) | undefined;
       function close(returnView: boolean, focus = false, closeWindow = true) {
         if (active.current?.close !== close) return;
         active.current = null;
-        stopAppearance();
+        stopAppearance?.();
+        stopPage?.();
         stopLinks?.();
-        stopTracking();
+        stopTracking?.();
         child!.removeEventListener('pagehide', onClose);
         window.removeEventListener('pagehide', onLeave);
         if (returnView) {
@@ -131,10 +153,16 @@ function Surface({title, children, enabled, host}: Props & {enabled: boolean; ho
       const onClose = () => close(true, false, false);
       const onLeave = () => close(true);
       active.current = {close};
+      stopAppearance = preparePopOutDocument(document, doc, title);
+      if (page) stopPage = mirrorAttributes(slot, floatingSlot, Object.keys(page).map(name => name === 'className' ? 'class' : name));
+      if (reader) stopLinks = watchOpenBeside(doc, window);
+      frame.append(toolbar, floatingSlot);
+      doc.body.append(frame);
+      floatingSlot.append(host);
+      stopTracking = trackFloatingWindow(title, {window: child, popIn});
       child.addEventListener('pagehide', onClose, {once: true});
       window.addEventListener('pagehide', onLeave, {once: true});
-      frame.append(host);
-      setPopup(child);
+      setPopup({window: child, toolbar});
     } catch {
       active.current?.close(true);
       if (!child.closed) child.close();
@@ -142,26 +170,30 @@ function Surface({title, children, enabled, host}: Props & {enabled: boolean; ho
     }
   }
 
-  const popIn = () => active.current?.close(true, true);
   const button = enabled && !popup ? <button ref={trigger} type="button" className="v7-button v7-secondary lemma-popout-trigger"
     aria-label={'Pop out ' + title} aria-disabled={opening || undefined} onClick={() => {void launch();}}>
     <PictureInPicture2 size={18} aria-hidden="true"/><span>Pop out</span>
   </button> : null;
 
-  return <>
-    <div ref={inline} className="lemma-popout-slot">
-      {popup && <div className="lemma-popout-notice">
-        <p>{title} is open in another window.</p>
-        <button ref={returnButton} type="button" className="v7-button v7-secondary" onClick={popIn}>Pop in</button>
-      </div>}
-    </div>
-    {createPortal(<PopupContext.Provider value={popup ? {window: popup, popIn} : null}>
-      {popup && <header className="lemma-popout-bar">
-        <strong>{title}</strong>
-        <button ref={popupButton} type="button" className="v7-button v7-secondary" onClick={popIn}>Pop in</button>
-      </header>}
+  // A routed page keeps its main element at the shell boundary for route
+  // motion. Attach the host before its children's layout effects run.
+  const content = <>
+    <template ref={anchor}/>
+    {popup && <div className="lemma-popout-notice">
+      <p>{title} is open in another window.</p>
+      <button ref={returnButton} type="button" className="v7-button v7-secondary" onClick={popIn}>Pop in</button>
+    </div>}
+    {createPortal(<PopupContext.Provider value={popup ? {window: popup.window, popIn} : null}>
       {children({button, floating: !!popup})}
       {enabled && blocked && <p className="lemma-popout-error" role="status">Could not open a window. Allow pop-ups for Lemma and try again.</p>}
     </PopupContext.Provider>, host)}
+  </>;
+  return <>
+    {page ? <main {...page} {...pageEvents}>{content}</main> : <div className="lemma-popout-slot">{content}</div>}
+    {/* The toolbar and view use sibling portal targets so the shell handles a click once. */}
+    {popup && createPortal(<>
+      <strong>{title}</strong>
+      <button ref={popupButton} type="button" className="v7-button v7-secondary" onClick={popIn}>Pop in</button>
+    </>, popup.toolbar)}
   </>;
 }

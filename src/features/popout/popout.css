@@ -20,11 +20,10 @@
 }
 .lemma-ipad-link-hint p,
 .lemma-popout-notice p { margin: 0; }
-.lemma-ipad-link-hint { position: relative; z-index: 2; }
+.lemma-ipad-link-hint:not([data-floating]) { position: relative; z-index: var(--v7-z-sticky); }
 .lemma-ipad-link-hint[data-floating] {
-  position: fixed;
   inset: auto 12px max(12px, env(safe-area-inset-bottom));
-  z-index: 10;
+  z-index: var(--v7-z-dock);
   border: 1px solid var(--v7-role-border-subtle);
   border-radius: var(--v7-radius-3);
 }
@@ -39,7 +38,7 @@
 .lemma-popout-window.reader-frame { margin: 0; max-inline-size: none; }
 .lemma-popout-bar {
   position: sticky;
-  z-index: 5;
+  z-index: var(--v7-z-sticky);
   inset-block-start: 0;
   display: flex;
   flex: none;

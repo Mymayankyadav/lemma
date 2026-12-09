@@ -1,9 +1,9 @@
-import {PopOutSurface, usePopIn, usePopOutWindow} from '../../popout/PopOutSurface';
-import {useFloatingPoll} from '../../popout/floatingWindow';
+import {PopOutSurface} from '../../popout/PopOutSurface';
+import {useFloatingPoll,useFloatingView} from '../../popout/floatingWindow';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {deviceToken} from '../../../data/study/live';
 import {focusedMilliseconds} from '../../../lib/studyTime';
-import {useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore,type ComponentPropsWithoutRef} from 'react';
 import {haptic} from '../../../ui/v7/haptics';
 import {playPhaseChime} from '../../../ui/v7/chime';
 import {useMotionReduced} from '../../../ui/v7/effects';
@@ -70,11 +70,7 @@ function FocusOrbit({entry,now,paused,drifted,reduced}:{entry:StudyEntryRecord;n
 }
 /** PLAN §6.3: one session, nothing else on screen. */
 export default function FocusV7(){
- return <PopOutSurface title="Timer">{({button})=><FocusView popOutButton={button}/>}</PopOutSurface>;
-}
-
-function FocusView({popOutButton}:{popOutButton:ReactNode}){
- const viewWindow=usePopOutWindow(),popIn=usePopIn();
+ const floating=useFloatingView('Timer'),viewWindow=floating?.window??window,popIn=floating?.popIn;
  const {entry,loading,refresh}=useActiveFocus(),navigate=useNavigate(),home=useHome(),notify=useToast();
  // The shared query's regular interval pauses while the workspace document is hidden.
  useFloatingPoll(viewWindow===window?undefined:viewWindow,30_000,()=>{
@@ -200,12 +196,13 @@ function FocusView({popOutButton}:{popOutButton:ReactNode}){
   };
   viewWindow.addEventListener('keydown',handler);return ()=>viewWindow.removeEventListener('keydown',handler);
  },[navigate,popIn,viewWindow]);
- if(loading)return <main id="main-content" className="v7-focus" aria-label="Focus"><Loader className="v7-focus-empty" label="Opening your session…"/></main>;
- if(!entry)return <main id="main-content" className="v7-focus" aria-label="Focus">
+ const main={id:'main-content',className:'v7-focus','aria-label':'Focus'};
+ if(loading)return <PopOutSurface title="Timer" page={main}>{()=><Loader className="v7-focus-empty" label="Opening your session…"/>}</PopOutSurface>;
+ if(!entry)return <PopOutSurface title="Timer" page={main}>{()=><>
   <ImmersiveHeader leave={<Link className="v7-icon-button" to="/" aria-label="Back to Today"><ChevronDown aria-hidden="true"/></Link>} center={<span className="v7-meta">Focus</span>}/>
   <div className="v7-focus-empty"><h1 className="v7-hub-title">No session running</h1><p className="v7-meta">Start one from Today, from a study block, or with Quick focus.</p>
    <Link className="v7-button v7-primary" to="/"><span>Go to Today</span></Link></div>
- </main>;
+ </>}</PopOutSurface>;
  const word=focusWord(entry),clock=focusClock(entry,now),eyebrow=focusEyebrow(entry),onBreak=word==='Break';
  const menuNote=clock.endsAt?'This phase ends at '+clockTime(clock.endsAt,Intl.DateTimeFormat().resolvedOptions().timeZone)+'.':undefined;
  const timerActions:ActionItem[]=[
@@ -214,15 +211,17 @@ function FocusView({popOutButton}:{popOutButton:ReactNode}){
   {label:'Take control on this device',hint:'Run the timer here instead of the other device',disabled:busy,icon:<Smartphone aria-hidden="true"/>,onClick:()=>{void act(fresh=>getStudyApi().takeLease(fresh.id,fresh.version));}},
  ];
  const offset=clock.progress===null?0:CIRCUMFERENCE*(1-clock.progress),angle=-Math.PI/2+2*Math.PI*(clock.progress??0);
- return <main id="main-content" className={'v7-focus '+subjectClass(subject)} aria-label="Focus" data-word={word}
-  data-desk={desk?'':undefined} data-desk-controls={desk&&showChrome?'':undefined}
-  onFocusCapture={event=>{if((event.target as Element).closest('.v7-immersive-header,.v7-focus-bottom')){setChromeFocused(true);setDeskControls(true);}}}
-  onBlurCapture={event=>{if(!(event.relatedTarget instanceof Element)||!event.relatedTarget.closest('.v7-immersive-header,.v7-focus-bottom'))setChromeFocused(false);}}
-  onClick={desk?event=>{if(!(event.target as Element).closest('button,a,input,form,dialog,[role="dialog"]'))setDeskControls(true);}:undefined}>
+ const interactions: Pick<ComponentPropsWithoutRef<'main'>,'onFocusCapture'|'onBlurCapture'|'onClick'>={
+  onFocusCapture:event=>{if((event.target as Element).closest('.v7-immersive-header,.v7-focus-bottom')){setChromeFocused(true);setDeskControls(true);}},
+  onBlurCapture:event=>{if(!(event.relatedTarget as Element|null)?.closest?.('.v7-immersive-header,.v7-focus-bottom'))setChromeFocused(false);},
+  onClick:desk?event=>{if(!(event.target as Element).closest('button,a,input,form,dialog,[role="dialog"]'))setDeskControls(true);}:undefined,
+ };
+ return <PopOutSurface title="Timer" pageEvents={interactions} page={{...main,className:main.className+' '+subjectClass(subject),'data-word':word,
+  'data-desk':desk?'':undefined,'data-desk-controls':desk&&showChrome?'':undefined}}>{({button})=><>
   {desk&&<p className="v7-sr-only" role="status">Desk clock. Tap anywhere for the controls.</p>}
   <ImmersiveHeader leave={<Link className="v7-icon-button" to="/" viewTransition={sharedNavigation} aria-label="Minimise"><ChevronDown aria-hidden="true"/></Link>}
    center={project?<span className="v7-focus-subject"><span className={'v7-tag '+subjectClass(subject)}><SubjectMark subject={subject}/><span>{subject==='Other'?project.subject.name:subject}</span></span><span className="v7-meta">{project.title}</span></span>:<span className="v7-meta">Focus</span>}
-   more={<div className="v7-focus-more">{popOutButton}<button type="button" className="v7-icon-button" aria-label="Timer details" aria-haspopup={popIn?'dialog':'menu'} aria-expanded={menu}
+   more={<div className="v7-focus-more">{button}<button type="button" className="v7-icon-button" aria-label="Timer details" aria-haspopup={popIn?'dialog':'menu'} aria-expanded={menu}
     onClick={event=>{event.currentTarget.focus();setDeskControls(true);setMenu(true);}}><MoreHorizontal aria-hidden="true"/></button></div>}/>
   {popIn ? <Sheet open={menu} onClose={()=>setMenu(false)} title="Timer">
    {menuNote&&<p className="v7-action-note v7-meta">{menuNote}</p>}
@@ -298,5 +297,5 @@ function FocusView({popOutButton}:{popOutButton:ReactNode}){
      :<Button small variant="ghost" destructive onClick={()=>setConfirmDiscard(true)}>Discard session</Button>}</div>
    </div>
   </Sheet>}
- </main>;
+ </>}</PopOutSurface>;
 }

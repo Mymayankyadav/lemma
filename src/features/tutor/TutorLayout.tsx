@@ -17,7 +17,8 @@ import type {SittingRecord} from '../../data/exam/contract';
 import {BackToStudy,ExamChatNotice,TutorExamControl,TutorExamHeader,type TutorExamPanel} from '../exam/TutorExamTools';
 import {currentStudyStep} from '../project/v7/pathModel';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
-import {usePopIn, usePopOutWindow} from '../popout/PopOutSurface';
+import {PopOutSurface} from '../popout/PopOutSurface';
+import {useFloatingView} from '../popout/floatingWindow';
 import {formatShortDate} from '../../lib/format';
 
 
@@ -28,16 +29,16 @@ type Props = {
   onCloseSession?: () => void; onConnection?: () => void; onContext?: () => void;
   presence?: Presence; resumePrompt?:string;
   headerHidden?: boolean;
-  popOutButton?: ReactNode;
+  popOut?: boolean;
   sessionActionsOpen?: boolean; onSessionActions?: (open: boolean) => void;
   answerActions?: Ref<HTMLDivElement>;
   examPanel?:TutorExamPanel;
   onExamPanel?:(panel?:TutorExamPanel)=>void;
 };
 
-export function TutorLayout({page, sequence, children, overview, offline, onOverview, onQuestion, onCloseSession, onConnection, onContext, presence = 'Not listening', resumePrompt, headerHidden = false, popOutButton, sessionActionsOpen, onSessionActions, answerActions, examPanel, onExamPanel}: Props) {
+export function TutorLayout({page, sequence, children, overview, offline, onOverview, onQuestion, onCloseSession, onConnection, onContext, presence = 'Not listening', resumePrompt, headerHidden = false, popOut, sessionActionsOpen, onSessionActions, answerActions, examPanel, onExamPanel}: Props) {
   const beta = useSurfaceBeta();
-  const viewWindow=usePopOutWindow(), popIn=usePopIn();
+  const floating=useFloatingView('Tutor'), viewWindow=floating?.window??window, popIn=floating?.popIn;
   const [localExamPanel,setLocalExamPanel]=useState<TutorExamPanel>();
   const examView=examPanel??localExamPanel,startExamPanel=onExamPanel??setLocalExamPanel;
   const [localActionsOpen, setLocalActionsOpen] = useState(false);
@@ -76,7 +77,9 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
     setActionsOpen(false);
     action();
   };
-  return <main id="main-content" className="v7-page lemma-tutor w-full" aria-label={page.exam?'Exam tutor':'Checkpoint tutor'} data-subject={subject} data-header-hidden={headerHidden || undefined} data-tutor-overview={overview || undefined}>
+  const main = {id: 'main-content', className: 'v7-page lemma-tutor w-full', 'aria-label': page.exam ? 'Exam tutor' : 'Checkpoint tutor',
+    'data-subject': subject, 'data-header-hidden': headerHidden || undefined, 'data-tutor-overview': overview || undefined};
+  const content = (button: ReactNode) => <>
     <header className="tutor-header" data-tutor-exam={Boolean(page.exam) || undefined} inert={headerHidden}>
       <IconButton label="Back" onClick={goBack}><ChevronLeft aria-hidden="true"/></IconButton>
       <div className="tutor-header-title">
@@ -94,7 +97,7 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
         {timerState === 'Focus' ? <Pause aria-hidden="true"/> : timerState ? <Play aria-hidden="true"/> : <Clock3 aria-hidden="true"/>}
         {focus.entry && <span>{clock}</span>}
       </button>}
-      {popOutButton}
+      {!overview && button}
       <IconButton label="Session actions" onClick={() => setActionsOpen(true)} aria-haspopup="dialog" aria-expanded={actionsOpen} data-tutor-session-actions="" data-v7-search-opener=""><Ellipsis aria-hidden="true"/></IconButton>
     </header>
     {!overview&&!page.exam&&<div className="tutor-session-progress" role="list" aria-label="Session parts" inert={headerHidden}>
@@ -169,7 +172,9 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
       </div>
       {focus.entry && <Link className="v7-button v7-secondary" to="/focus">Open timer and finish session</Link>}
     </Sheet>
-  </main>;
+  </>;
+  return popOut ? <PopOutSurface title="Tutor" page={main}>{({button}) => content(button)}</PopOutSurface>
+    : <main {...main}>{content(null)}</main>;
 }
 
 export function useTutorPresence(seenAt?: string | null, expiresAt?: string, offline?: boolean) {
