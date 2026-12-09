@@ -183,7 +183,7 @@ function BoundKiteBasket({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot
       </section>
     </> : <div className="v7-card money-list"><MoneyRow leading={<Shield/>} title={`${legs.length} ${legs.length === 1 ? 'limit order' : 'limit orders'}`}
       meta="Provider review uses exactly the accepted order details" trailing={<Amount minor={grossMinor}/>}/>
-      {canCheckPrice && legs.map((leg, index) => <MoneyRow key={`${leg.symbol}-${index}`} title={leg.symbol}
+      {canCheckPrice && !hidden && legs.map((leg, index) => <MoneyRow key={`${leg.symbol}-${index}`} title={leg.symbol}
         trailing={<CheckPrice itemName={leg.symbol} mode={snapshot.mode}/>}/>)}
     </div>}
     {proof && <div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot} showVerdict={!v8}/></div>}

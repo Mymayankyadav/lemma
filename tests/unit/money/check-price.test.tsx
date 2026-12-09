@@ -161,14 +161,15 @@ describe.each([
     });
     const checkNamedPrice = (item: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="Check price for ${item}"]`);
     const basket = slot === 'kite-basket';
-    if (v8 && basket) {
+    if (basket) {
       const basketItems = container.querySelector('[aria-label="Basket items"]');
-      expect(basketItems?.textContent).toContain('Holding');
-      expect(basketItems?.textContent).not.toContain(symbol);
+      if (v8) expect(basketItems?.textContent).toContain('Holding');
       expect(checkNamedPrice(symbol)).toBeNull();
+      expect(container.textContent).not.toContain(symbol);
+      expect(native).not.toHaveBeenCalled();
       await click(findButton('Show amounts'));
       await click(findButton('Show on this screen only'));
-      expect(basketItems?.textContent).toContain(symbol);
+      if (v8 || enabled) expect(container.textContent).toContain(symbol);
       expect(Boolean(checkNamedPrice('FIXTURE-A'))).toBe(enabled);
     }
     const action = needsName ? findButton('Check price') : checkNamedPrice(name);
