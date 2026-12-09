@@ -1,5 +1,5 @@
 import {resolve, sep} from 'node:path';
-import {expect, test, type Page} from '@playwright/test';
+import {expect, test, type Locator, type Page} from '@playwright/test';
 
 type MiniHost = {
   calls: {method: string; options: unknown}[];
@@ -54,6 +54,20 @@ async function fakeNativeHost(page: Page) {
   });
 }
 
+async function openWebResult(page: Page, opener: Locator) {
+  await opener.click();
+  const search = page.getByRole('dialog', {name: 'Search', exact: true});
+  const input = search.getByRole('combobox', {name: 'Search', exact: true});
+  await expect(input).toBeFocused();
+  await input.fill('arxiv.org');
+  await expect(search.getByRole('option', {name: 'Go to arxiv.org', exact: true})).toBeVisible();
+  await input.press('Alt+Enter');
+  await expect.poll(() => page.evaluate(() => (window as MiniWindow).__miniHost.calls.filter(call => call.method === 'browserPeek'))).toEqual([
+    {method: 'browserPeek', options: {url: 'https://arxiv.org/', mode: 'float', from: 'search'}},
+  ]);
+  return {search, input};
+}
+
 test.use({serviceWorkers: 'block'});
 
 test('OS-L48: a 390×844 native workspace keeps focused work usable through dock, keyboard strip, and restore', async ({page}) => {
@@ -62,15 +76,8 @@ test('OS-L48: a 390×844 native workspace keeps focused work usable through dock
   await page.goto('https://localhost/lemma/?demo=1&flags=v7Shell,v6Shell,miniBrowser,browserLinks#/');
   const shell = page.locator('.v7-shell');
   await expect(shell).toBeVisible();
-  await page.getByRole('navigation', {name: 'Page actions'}).getByRole('button', {name: 'Search', exact: true}).click();
-  const search = page.getByRole('dialog', {name: 'Search', exact: true});
-  const input = search.getByRole('combobox', {name: 'Search', exact: true});
-  await input.fill('arxiv.org');
-  await expect(search.getByRole('option', {name: 'Go to arxiv.org', exact: true})).toBeVisible();
-  await input.press('Alt+Enter');
-  await expect.poll(() => page.evaluate(() => (window as MiniWindow).__miniHost.calls.filter(call => call.method === 'browserPeek'))).toEqual([
-    {method: 'browserPeek', options: {url: 'https://arxiv.org/', mode: 'float', from: 'search'}},
-  ]);
+  const opener = page.getByRole('navigation', {name: 'Page actions'}).getByRole('button', {name: 'Search', exact: true});
+  const {input} = await openWebResult(page, opener);
 
   await page.evaluate(() => (window as MiniWindow).__miniHost.dock('dock-bottom'));
   await page.setViewportSize({width: 390, height: 422});
@@ -95,4 +102,15 @@ test('OS-L48: a 390×844 native workspace keeps focused work usable through dock
   await expect(shell).not.toHaveAttribute('data-lemma-peek');
   await expect(input).toBeFocused();
   await expect(input).toHaveValue('topology');
+});
+
+test('OS-L48 opens a mini-browser result from the Today Lemma bar and restores focus', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await fakeNativeHost(page);
+  await page.goto('https://localhost/lemma/?demo=1&flags=v7Shell,v6Shell,v8Look,miniBrowser,browserLinks#/');
+  const opener = page.locator('[data-today-lemma-bar]').getByRole('button', {name: 'Search or ask Lemma…', exact: true});
+  const {search} = await openWebResult(page, opener);
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveCount(0);
+  await expect(opener).toBeFocused();
 });
