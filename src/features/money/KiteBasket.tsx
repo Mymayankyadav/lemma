@@ -175,7 +175,7 @@ function BoundKiteBasket({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot
             subtitle={<>{leg.side === 'BUY' ? 'Buy' : 'Sell'} · {leg.exchange}{!hidden && ` · ${leg.quantity} ${leg.quantity === 1 ? 'unit' : 'units'}`} · Limit <Amount minor={leg.priceMinor}/></>}
             value={<Amount minor={leg.quantity * leg.priceMinor}/>}/>
           {canCheckPrice && !hidden && <div className="money-basket-price-action">
-            <CheckPrice itemName={leg.symbol} mode={snapshot.mode}/>
+            <CheckPrice holdingSymbol={leg.symbol} mode={snapshot.mode}/>
           </div>}
         </Fragment>)}
         <p className="money-verdict-basket-total"><span>{cashRequired == null ? 'Gross order value' : 'Cash required'} · {legs.length} {legs.length === 1 ? 'order' : 'orders'}</span>
@@ -184,7 +184,7 @@ function BoundKiteBasket({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot
     </> : <div className="v7-card money-list"><MoneyRow leading={<Shield/>} title={`${legs.length} ${legs.length === 1 ? 'limit order' : 'limit orders'}`}
       meta="Provider review uses exactly the accepted order details" trailing={<Amount minor={grossMinor}/>}/>
       {canCheckPrice && !hidden && legs.map((leg, index) => <MoneyRow key={`${leg.symbol}-${index}`} title={leg.symbol}
-        trailing={<CheckPrice itemName={leg.symbol} mode={snapshot.mode}/>}/>)}
+        trailing={<CheckPrice holdingSymbol={leg.symbol} mode={snapshot.mode}/>}/>)}
     </div>}
     {proof && <div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot} showVerdict={!v8}/></div>}
     {!v8 && nextStep}

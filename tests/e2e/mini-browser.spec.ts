@@ -73,6 +73,21 @@ async function openWebResult(page: Page, opener: Locator, title = 'Search') {
 
 test.use({serviceWorkers: 'block'});
 
+test('Beta Settings search opens Browser preferences and waits for a tap before opening native settings', async ({page}) => {
+  await fakeNativeHost(page);
+  await setBetaTesting(page);
+  await page.goto('https://localhost/lemma/?demo=1&flags=v7Shell,v6Shell,osNav,v8Look,miniBrowser#/settings');
+  await page.getByRole('searchbox', {name: 'Search settings'}).fill('Open links from Lemma in');
+  await page.getByRole('link', {name: /Open links from Lemma in/}).click();
+  await expect(page).toHaveURL(/section=browser/);
+  const openSettings = page.getByRole('button', {name: /Open browser settings/i});
+  await expect(openSettings).toBeVisible();
+  const settingsCalls = () => page.evaluate(() => (window as MiniWindow).__miniHost.calls.filter(call => call.method === 'browserSettingsOpen'));
+  expect(await settingsCalls()).toEqual([]);
+  await openSettings.click();
+  await expect.poll(settingsCalls).toEqual([{method: 'browserSettingsOpen', options: {}}]);
+});
+
 test('the Browser dock resumes the last tab and its destination keeps the mini-browser Search action', async ({page}) => {
   await fakeNativeHost(page);
   await setBetaTesting(page);

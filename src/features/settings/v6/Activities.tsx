@@ -2,9 +2,19 @@ import {Button,Picker} from '../../../ui/v7/components';
 import '../section-controls.css';
 // N77: v6 activity presets; all writes remain in the N55 mode-aware PresetApi.
 // No raw table DML, owner fields, or settings mutations.
-import {useEffect,useState,type FormEvent} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore,type FormEvent} from 'react';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {useSearchParams} from 'react-router';
+import {authGeneration,onAccountChange} from '../../../data/authBoundary';
+import {getMode} from '../../../data/mode';
 import {getPresetApi} from '../../../data/presets';
 import type {NewPreset,PresetMode,PresetRecord} from '../../../data/presets/contract';
+import {isFlagOn} from '../../../flags';
+import {Skeleton,useSnackbar,useUndo} from '../../../ui/v8';
+import {SettingLink,SettingSelect,SettingStepper,SettingText,SettingsGroup} from '../v8/SettingControls';
+import {restoreChangedSettings,settingsValuesEqual,SettingsSaveError,useSettingsAutoSave} from '../v8/useSettingsAutoSave';
+import {captureSettingsOwner,isSettingsOwnerCurrent,type SettingsOwnerScope} from '../v8/settingsOwnerWrite';
+import {cacheStudyRecord,changedStudyFields,settingsPresetWrites} from '../v8/studySettingsWrites';
 
 type Draft={
  label:string;mode:PresetMode;focusMinutes:string;breakMinutes:string;
@@ -40,6 +50,8 @@ function asInput(draft:Draft):NewPreset{
  };
 }
 export const activityPresetInput=asInput;
+const compareActivityPresets=(a:PresetRecord,b:PresetRecord)=>a.position-b.position||
+ a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id);
 
 /** Load all bounded owner-RLS pages; never present a partial set as complete. */
 export async function loadActivityPresets():Promise<PresetRecord[]>{
@@ -54,8 +66,7 @@ export async function loadActivityPresets():Promise<PresetRecord[]>{
   rows.push(...result.items);
   if(result.nextCursor===null){
    if(rows.length!==result.total)throw Error('Incomplete activity preset list');
-   return rows.sort((a,b)=>a.position-b.position||
-    a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+   return rows.sort(compareActivityPresets);
   }
   if(seen.has(result.nextCursor)||!result.nextCursor)
    throw Error('Repeated activity preset cursor');
@@ -64,7 +75,15 @@ export async function loadActivityPresets():Promise<PresetRecord[]>{
  }
  throw Error('Activity preset paging limit exceeded');
 }
+export function activityPresetsQuery(generation=authGeneration()){
+ return {queryKey:['settings-activity-presets',getMode(),generation] as const,queryFn:loadActivityPresets};
+}
+
 export default function Activities({v7=false}:{v7?:boolean}={}){
+ return v7&&isFlagOn('v8Look')?<ActivitiesV8/>:<LegacyActivities v7={v7}/>;
+}
+
+function LegacyActivities({v7}:{v7:boolean}){
  const [items,setItems]=useState<PresetRecord[]>([]);
  const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false);
@@ -207,4 +226,124 @@ export default function Activities({v7=false}:{v7?:boolean}={}){
    </article>)}
   </section>}
  </section>;
+}
+
+const modeOptions=(Object.entries(presetModes) as [PresetMode,string][]).map(([value,label])=>({value,label}));
+const timingOptions=[
+ ['focusMinutes','activity-focus-minutes','Focus minutes',480],['breakMinutes','activity-break-minutes','Break minutes',180],
+ ['longBreakMinutes','activity-long-break-minutes','Long break minutes',240],['cycles','activity-cycles','Cycles',24],
+] as const;
+const activityValues=(row:PresetRecord)=>({...initial(row),position:row.position,archived:row.archivedAt!==null});
+
+function ActivityRow({row,open,onToggle,isCurrent,refresh,onSaved}:{
+ row:PresetRecord;open:boolean;onToggle:()=>void;isCurrent:()=>boolean;refresh:()=>void;
+ onSaved:(saved:PresetRecord,scope:SettingsOwnerScope)=>Promise<boolean>;
+}){
+ const version=useRef(row.version);
+ const retries=useRef(new Map<string,string>());
+ version.current=Math.max(version.current,row.version);
+ const editor=useSettingsAutoSave({value:activityValues(row),equal:settingsValuesEqual,restore:restoreChangedSettings,persist:async(next,previous)=>{
+  if(!isCurrent())throw new Error('Account changed');
+  const scope=captureSettingsOwner();
+  const api=settingsPresetWrites(scope,retries.current);
+  try{
+   const result=next.archived!==previous.archived?
+    await (next.archived?api.archivePreset(row.id,version.current):api.restorePreset(row.id,version.current)):
+    next.position!==previous.position?await api.reorderPreset(row.id,version.current,next.position):
+     await api.updatePreset(row.id,version.current,changedStudyFields(asInput(previous),asInput(next)));
+   version.current=Math.max(version.current,result.record.version);
+   await onSaved(result.record,scope);
+  }catch(error){
+   if(isCurrent()&&isSettingsOwnerCurrent(scope))refresh();
+   throw new SettingsSaveError(error instanceof Error?error.message:'Could not update the activity.');
+  }
+ }});
+ const current=editor.value;
+ return <div className="v8-settings-activity" data-setting-id={`activity-${row.id}`}>
+  <SettingLink label={current.label} value={`${presetModes[current.mode]} · ${current.focusMinutes} min focus${current.archived?' · Archived':''}`}
+   onOpen={onToggle}/>
+  {open&&<div className="v8-settings-activity-editor" role="region" aria-label={current.label}>
+   {!current.archived&&<>
+    <SettingText id="activity-name" label="Activity name" value={current.label} maxLength={120} onSave={label=>editor.save(activity=>({...activity,label:label.trim()}))}/>
+    <SettingSelect id="activity-mode" label="Activity mode" options={modeOptions} value={current.mode}
+     onChange={mode=>void editor.save(activity=>({...activity,mode}))}/>
+    <div className="v8-setting-grid">{timingOptions.map(([key,id,label,max])=><SettingStepper key={key} id={id} label={label}
+     value={Number(current[key])} min={1} max={max} onChange={value=>void editor.save(activity=>({...activity,[key]:String(value)}))}/>)}</div>
+    <SettingStepper id="activity-order" label={`Order ${current.label}`} value={current.position} min={0} max={2147483647}
+     onChange={position=>void editor.save(activity=>({...activity,position}))}/>
+   </>}
+   <div className="v8-settings-actions" data-setting-id="activity-archive">
+    <button type="button" className={current.archived?'v8-control':'v8-control v8-settings-danger'}
+     onClick={()=>void editor.save(activity=>({...activity,archived:!activity.archived}))}>
+     {current.archived?'Restore activity':'Archive activity'}
+    </button>
+   </div>
+  </div>}
+ </div>;
+}
+
+function ActivitiesV8(){
+ const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration), mode=getMode();
+ return <ActivityList key={`${mode}:${generation}`} generation={generation}/>;
+}
+
+function ActivityList({generation}:{generation:number}){
+ const queryOptions=activityPresetsQuery(generation);
+ const query=useQuery(queryOptions),cache=useQueryClient(),snackbar=useSnackbar(),undo=useUndo();
+ const [adding,setAdding]=useState(false),[label,setLabel]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const lock=useRef(false),mode=getMode();
+ const retries=useRef(new Map<string,string>());
+ const [params,setParams]=useSearchParams();
+ const selected=params.get('activity');
+ const isCurrent=()=>generation===authGeneration()&&mode===getMode();
+ const items=query.data??[];
+ function select(id:string){
+  const next=new URLSearchParams(params);
+  if(selected===id)next.delete('activity');else next.set('activity',id);
+  setParams(next,{replace:true});
+ }
+ function saved(row:PresetRecord,scope:SettingsOwnerScope){
+  return cacheStudyRecord(cache,queryOptions.queryKey,row,
+   ()=>isCurrent()&&isSettingsOwnerCurrent(scope),compareActivityPresets);
+ }
+ async function add(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(lock.current||!isCurrent())return;
+  lock.current=true;setBusy(true);setError('');
+  try{
+   const scope=captureSettingsOwner();
+   const api=settingsPresetWrites(scope,retries.current),position=items.reduce((last,row)=>Math.max(last,row.position),-1)+1;
+   const {record}=await api.createPreset({...asInput({...defaults,label}),position});
+   if(!await saved(record,scope))return;
+   setAdding(false);setLabel('');
+   undo({message:'Activity created',apply:()=>{},revert:async()=>{
+    if(!isCurrent()||!isSettingsOwnerCurrent(scope))return;
+    const result=await api.archivePreset(record.id,record.version);
+    await saved(result.record,scope);
+   },onError:()=>{if(isCurrent()&&isSettingsOwnerCurrent(scope))snackbar.show({message:'Could not undo the change. Try again.'});}});
+  }catch(failure){if(isCurrent())setError(failure instanceof Error?failure.message:'Could not add the activity.');}
+  finally{lock.current=false;setBusy(false);}
+ }
+ return <SettingsGroup title="Activities" id="activities">
+  {query.isPending&&<Skeleton label="Loading activities" rows={3}/>}
+  {query.isError&&<p role="alert">Could not load activities. <button type="button" className="v8-control" onClick={()=>void query.refetch()}>Retry</button></p>}
+  {query.isSuccess&&<>
+   <div data-setting-id="add-activity" className="v8-settings-actions">
+    {!adding&&<button type="button" className="v8-control" onClick={()=>setAdding(true)}>Add activity</button>}
+   </div>
+   {adding&&<form onSubmit={add} className="v8-settings-activity-editor">
+    <label className="v8-setting-field">Activity name
+     <input required className="v8-control v8-setting-input" maxLength={120} value={label} onChange={event=>setLabel(event.currentTarget.value)}/>
+    </label>
+    {error&&<p role="alert">{error}</p>}
+    <div className="v8-settings-actions">
+     <button type="button" className="v8-control" disabled={busy} onClick={()=>{setAdding(false);setLabel('');setError('');}}>Cancel</button>
+     <button type="submit" className="v8-control v8-primary" disabled={busy||!label.trim()}>Create activity</button>
+    </div>
+   </form>}
+   {items.length===0&&!adding&&<p>No activities yet.</p>}
+   {items.map(row=><ActivityRow key={row.id} row={row} open={selected===row.id} onToggle={()=>select(row.id)}
+    isCurrent={isCurrent} refresh={()=>void query.refetch()} onSaved={saved}/>)}
+  </>}
+ </SettingsGroup>;
 }

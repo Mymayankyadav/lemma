@@ -52,11 +52,10 @@ when a fallback is required. It also fences asynchronous work after sign-out.
   theorem/bookmark previews keep their existing behavior.
 - Money wishlist, purchase decisions, shopping items, and individual Kite
   basket items offer **Check price**. Money settings stores the owner's chosen
-  shopping-site IDs on this device. A shopping row tied to and displaying its
-  tracked item uses the supply's dedicated name when it contains no masked
-  amount. A Kite row uses its symbol after the Owner reveals the holding.
-  Purchase, wishlist, and ambiguous shopping titles open an empty **Item name**
-  field. The selected site receives the product text the Owner enters, with its
+  shopping-site IDs on this device. A Kite row uses its symbol after the Owner
+  reveals the holding. Purchase, wishlist, and shopping items open an empty
+  **Item name** field because their saved labels can include prices and payees.
+  The selected site receives the product text the Owner enters, with its
   model numbers and units intact. Closing the sheet or changing accounts clears
   the draft. The action only opens a shopping search.
 - Today, notes, cards, sources, and other workspace anchors use the same shell
@@ -95,10 +94,10 @@ the already-focused control when it is outside the resized viewport.
 | Reader selection, references, and DOIs | `tests/unit/reader/mini-browser.test.tsx` mounts ReadingView/PdfOriginal, tests selected terms, external references, bare DOIs, local previews, PDF URI annotations, standalone Ask, and flag-off/web/iPad paths. |
 | Check price on every listed Money surface | `tests/unit/money/check-price.test.tsx` checks wishlist, purchase decision, shopping list, and Kite with the flag on and off, chosen sites, owner isolation, old-host fallback, and terminal refusals. |
 | Workspace links and Search actions | `tests/unit/v7/workspace-browser-links.test.tsx` extends the original external/same-origin/modifier/portal/nested-router/fallback cases with mini behavior and source mapping. `tests/unit/v7/mini-browser-search.test.tsx` checks Alt+Enter, long press, cancellation, context menu, legacy and peek-only hosts, flag off, and auth changes. `tests/unit/v7/mini-browser-search-preferences.test.tsx` mounts the real adapter and Ask prompt to verify ordinary Enter/click for every preference on full-capability and peek-only hosts. |
-| Three preference values and native Browser settings row | `tests/unit/settings/browser-settings.test.tsx` and `tests/unit/mini/browser.test.tsx` check the mounted setting, persisted choices, Ask/Cancel, the exact settings bridge call, and errors. |
+| Three preference values and native Browser settings row | `tests/unit/settings/browser-settings.test.tsx`, `browser-settings-v8.test.tsx` and `tests/unit/mini/browser.test.tsx` check the mounted settings, persisted choices, Ask/Cancel and the native settings call. The Beta Settings case in `tests/e2e/mini-browser.spec.ts` reaches the control through Settings search on a fake Android host. |
 | Reviewed Send page to tutor with no early read or automatic send | `tests/unit/tutor/mini-browser.test.tsx` verifies no context call on state observation, one read on the chip tap, plain-data review, edited selection, Add to draft, unchanged send count, and stale/cancelled review responses. The real Pad handoff test covers the inline composer. |
 | Native state handling and focused docked resize | `tests/unit/mini/browser.test.tsx` covers float/dock/bubble/full/closed transitions and stale context. `tests/unit/mini/layout.test.tsx` checks both dock orientations, ordinary resize, retained focus, close, and flag off. `tests/e2e/mini-browser.spec.ts` supplies the 390×844 fake-native dock/keyboard-strip/restore scenario. |
-| Money data stays out of URLs | The mounted Money tests assert zero dispatch before the Owner provides an item name and chooses a site, then compare the full native query. They cover capture-created and saved titles with prices, shipping, budgets, and payees, numeric product names, a tracked supply's dedicated label, and Kite's symbol-only lookup. |
+| Money data stays out of URLs | The mounted Money tests assert zero dispatch before the Owner provides an item name and chooses a site, then compare the full native query. They cover capture-created and saved titles, tracked supply labels carrying amounts or payees, numeric product names, and symbol-only Kite lookups after reveal. |
 
 ### Initial builder self-review
 
@@ -605,16 +604,25 @@ tab and its destination keeps the mini-browser Search action” covers both
 native calls and the Browser destination's web-search footer.
 
 The masked-Kite regression in `check-price.test.tsx` checks both layouts
-before and after reveal. The same audit found a tracked supply label could
-include an inline amount. New mounted cases for both layouts failed on
-`Check price for Gel pens ₹120`. A label containing an amount Money masks
-now opens a blank Item name field. Only the reviewed product name reaches
-the chosen shopping site.
+before and after reveal. New mounted cases failed in both layouts when a
+tracked supply label contained an inline amount. Independent review then
+reproduced an unmarked shipping charge and payee being sent from that same
+free-text field. Every shopping-list lookup now opens a blank Item name
+field, including when the row title matches a tracked supply. Both layouts
+verify that the native request contains only `Gel pens` for labels with
+either `₹120` or `from Fixture payee with 300 in shipping`.
 
 A24 merged in Android PR #29 at `b3631c94` (PR head `6e65913c`). Its v5
 contract explicitly supports core's existing empty v4 capability request.
 The pinned fixture records both versions. The native contract suite checks
 the exact request and compatible reply version, window states and consent.
+
+OS-L56 landed at `c4578e5a` during verification. Its new Beta Settings
+screen bypassed the legacy Browser section. Three mounted regressions
+covered the missing index entry, a direct link during capability discovery
+and the native-settings-only host. Browser now participates in the v8
+section index and search using the same device preference as legacy
+Settings. A tap on Open browser settings calls the native bridge.
 
 ### Remaining
 

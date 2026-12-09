@@ -133,7 +133,7 @@ async function searchByItemName({container, findButton, native}: ReturnType<type
 const surfaces = [
   { label: 'wishlist', path: '/money/wishlist', row: wishName, name: wishName, original: 'Check again', needsName: true, slot: 'wishlist' },
   { label: 'purchase decision', path: `/money/d/${decisionId}`, name: decisionName, original: 'Check with today’s evidence', needsName: true, slot: 'decision' },
-  { label: 'shopping list', path: '/money/supplies/list', row: supplyName, name: supplyName, original: 'Mark bought', slot: 'shopping-list' },
+  { label: 'shopping list', path: '/money/supplies/list', row: supplyName, name: supplyName, original: 'Mark bought', needsName: true, slot: 'shopping-list' },
   { label: 'Kite basket', path: `/money/invest/plans/${planId}/basket`, name: symbol, original: 'Check affordability and orders', slot: 'kite-basket' },
 ];
 
@@ -375,22 +375,26 @@ it('requires the Owner’s item name when a shopping title differs from its trac
   });
 });
 
-it.each([false, true])('keeps an amount in a tracked supply label out of the lookup with v8=%s', async v8 => {
-  const supplyLabel = 'Gel pens ₹120';
-  const money = mountMoney({shoppingTitle: supplyLabel, supplyLabel, v8});
+describe.each([false, true])('tracked supply lookup with v8=%s', v8 => {
+ it.each([
+   {label: 'Gel pens ₹120', masked: true},
+   {label: 'Gel pens from Fixture payee with 300 in shipping', masked: false},
+ ])('keeps the saved label "$label" out of the search', async ({label, masked}) => {
+  const money = mountMoney({shoppingTitle: label, supplyLabel: label, v8});
   const {container, native, visit, switchFor} = money;
   await visit('/money/settings');
   await click(switchFor('Google Search'));
   await visit('/money/supplies/list');
   const row = [...container.querySelectorAll<HTMLButtonElement>('button.money-row-action, button.v8-list-main')]
     .find(button => button.querySelector('.money-row-title, .v8-list-title')?.textContent?.startsWith('Gel pens'));
-  if (v8) expect(row?.textContent).toContain('hidden amount');
+  if (v8 && masked) expect(row?.textContent).toContain('hidden amount');
   await click(row);
   expect(money.findButton('Check price')?.getAttribute('aria-label')).toBe('Check price');
   await searchByItemName(money, 'Gel pens');
   expect(native).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {
     url: 'https://www.google.com/search?q=Gel+pens', mode: 'float', from: 'money',
   });
+ });
 });
 
 it('requires a fresh nonblank item name after closing the price lookup', async () => {

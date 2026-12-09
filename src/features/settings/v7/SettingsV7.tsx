@@ -44,13 +44,14 @@ import './settings.css';
 import {isNative} from '../../../platform/native';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
 import {isFlagOn} from '../../../flags';
-import {useBrowserPeekAvailable,browserSettingsAvailable} from '../../../platform/browser';
-import {browserLinkLabels,useBrowserLinkPreference} from '../../mini/browserPreferences';
+import {browserLinkLabels} from '../../mini/browserPreferences';
+import {useBrowserSettings} from '../browserSettings';
 import {BrowserSettings} from './BrowserSettings';
 import {PAPERS,SKIES,chooseMutedBackground,choosePaper,chooseSky,readMutedBackground,readPaper,readSky,type Paper,type Sky} from '../../../ui/v7/paper';
 // AW3: the app's version and updates, only inside the Android app.
 const LifeIntegrations=retryNamed(()=>import('./LifeIntegrations'),module=>module.default);
 const PhoneAbout=retryNamed(()=>import('./PhoneSettings'),module=>module.PhoneAbout);
+const SettingsV8=retryNamed(()=>import('../v8/SettingsV8'),module=>module.default);
 
 type Mode='auto'|'day'|'night';
 type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced'|'beta'|'security'|'integrations'|'browser'|'privacy';
@@ -282,17 +283,18 @@ function SettingsCard({children}:{children:ReactNode}){return <div className="v7
 /** PLAN §6.14 Settings: grouped index rows with the current value; Appearance and Subjects rebuilt; the other sections keep
  *  their forms on v7 pages with their `?section=` links. */
 export default function SettingsV7(){
+ const beta=useSurfaceBeta();
+ return isFlagOn('v8Look')?<Suspense fallback={<Skeleton/>}><SettingsV8 beta={beta}/></Suspense>:<LegacySettingsV7/>;
+}
+
+function LegacySettingsV7(){
  const uiBeta=useSurfaceBeta();
  const [params,setParams]=useSearchParams(),navigate=useNavigate(),settings=useSettings(),subjects=useSubjects(),signOut=useSignOut();
  const backToSettings=useDetailBack('/settings');
  const tutorReleased=usePlanRelease('tutorThreads');
  const osNavigation=useOsNavigation();
  const lifeEnabled=isFlagOn('life');
- const miniEnabled=isFlagOn('miniBrowser');
- const miniAvailable=useBrowserPeekAvailable(miniEnabled);
- const linkChoice=useBrowserLinkPreference();
- const browserPreference=miniAvailable?linkChoice:undefined;
- const nativeBrowserSettings=miniEnabled&&browserSettingsAvailable();
+ const {preference:browserPreference,showNativeSettings:nativeBrowserSettings}=useBrowserSettings();
  const titleFor=(item:Section)=>item==='security'&&!lifeEnabled?'Security':sectionTitle[item];
  const navigationSections: Section[] = [];
  if(osNavigation&&uiBeta)navigationSections.push('beta');

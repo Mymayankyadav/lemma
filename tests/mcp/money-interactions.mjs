@@ -1050,6 +1050,29 @@ try {
   await setRole('service_role');
   assert.equal((await mcp(grant.result.token, 'status', {})).error.code, 'scope_denied');
 
+  const bulkGrant = { label: 'Owner chat', days: 1, purposes: ['general'], scopes: ['money.context.basic'] };
+  const originalGrantIds = [randomUUID(), randomUUID()];
+  await setRole('authenticated', owner);
+  const tokens = [];
+  for (const id of originalGrantIds) {
+    tokens.push((await applied(command('money_grants', 'create', id, 0, bulkGrant))).result.token);
+  }
+  const otherGrantId = randomUUID();
+  await setRole('authenticated', other);
+  await applied(command('money_grants', 'create', otherGrantId, 0, bulkGrant));
+
+  const revokeAll = command('money_grants', 'revoke_all', randomUUID(), 0);
+  await setRole('authenticated', owner, 'external-client');
+  await assert.rejects(run(revokeAll), /app session/);
+  await setRole('authenticated', owner);
+  const bulkReceipt = await applied(revokeAll);
+  assert.deepEqual(bulkReceipt.changed.map(change => change.id).sort(), originalGrantIds.sort());
+  assert.deepEqual(await run(revokeAll), bulkReceipt);
+  await setRole('service_role');
+  for (const token of tokens) assert.equal((await mcp(token, 'status', {})).error.code, 'scope_denied');
+  await setRole('authenticated', other);
+  assert.equal((await single('select money_snapshot() value')).connections.find(row => row.id === otherGrantId).revokedAt, null);
+
   // Saved options use the current owner's private data and only saved, reported input costs.
   await setRole('authenticated',owner);
   assert.equal((await single('select money_grant_audit($1) value', [readOnlyId]))[0].summary, 'Refused · Recorded spending');

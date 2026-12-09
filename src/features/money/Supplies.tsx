@@ -259,10 +259,7 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
   const action = useMoneyAction();
   const list = snapshot.shoppingList?.filter(row => row.status === 'needed') ?? [];
   const supplies = snapshot.supplies.filter(item => !item.archived);
-  const trackedName = supplies.find(item => item.id === editing?.supplyId)?.label;
-  const shoppingTitle = editing?.title.trim();
-  const itemName = !shoppingTitle || shoppingTitle === trackedName?.trim() ? trackedName : undefined;
-  const checkPrice = editing ? <CheckPrice key={editing.id} itemName={itemName} mode={snapshot.mode}/> : null;
+  const checkPrice = editing ? <CheckPrice key={editing.id} mode={snapshot.mode}/> : null;
   const items = supplies.filter(item => ['out', 'low'].includes(stockStatus(item)) && !list.some(row => row.supplyId === item.id))
     .sort((a, b) => Number(stockStatus(a) !== 'out') - Number(stockStatus(b) !== 'out')).slice(0, 10);
   const verdict = shoppingVerdict();

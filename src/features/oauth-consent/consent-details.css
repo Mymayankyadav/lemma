@@ -1,0 +1,47 @@
+.consent-details {
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.consent-details dl {
+  margin: 0;
+}
+
+.consent-details dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-block-end: 1px solid var(--v8-border);
+}
+
+.consent-details dt {
+  font-weight: 650;
+  color: var(--v8-ink);
+}
+
+.consent-details dd {
+  margin: 0;
+  color: var(--v8-secondary);
+}
+
+.consent-details :is(a, button) {
+  align-content: center;
+  min-block-size: 48px;
+}
+
+.consent-details a {
+  display: inline-block;
+  color: var(--v8-link);
+}
+
+.consent-details .v8-checkbox {
+  padding: 7px 4px;
+}
+
+@media (max-width: 36rem) {
+  .consent-details dl > div { grid-template-columns: minmax(0, 1fr); }
+}

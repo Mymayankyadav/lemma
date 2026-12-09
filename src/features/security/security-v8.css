@@ -1,0 +1,121 @@
+.v8-security {
+  display: grid;
+  gap: 20px;
+  min-inline-size: 0;
+  padding-block-end: var(--dock-safe-area, 96px);
+}
+
+.v8-security-panel,
+.v8-security-card,
+.v8-security-safety {
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.v8-security-card,
+.v8-security-links {
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+  background: var(--v8-card);
+  box-shadow: var(--v8-shadow);
+}
+
+.v8-security-card { padding: clamp(12px, 4vw, 20px); }
+
+:is(.v8-security, .v8-security-panel, .v8-security-safety) :is(h2, h3, p, ul) {
+  margin: 0;
+}
+
+:is(.v8-security, .v8-security-safety) h2 {
+  font-size: 1.125rem;
+  line-height: 1.3;
+}
+
+.v8-security h3 { font-size: 1rem; }
+
+.v8-security :is(p, .v8-security-row > span) { color: var(--v8-secondary); }
+
+.v8-security-links .v8-security-link + .v8-security-link {
+  border-block-start: 1px solid var(--v8-border);
+}
+
+.v8-security-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--v8-control-radius);
+}
+
+.v8-security-link:focus-visible { background: var(--v8-hover); }
+
+@media (hover: hover) {
+  .v8-security-link:hover { background: var(--v8-hover); }
+}
+
+.v8-security-link svg { inline-size: 20px; block-size: 20px; }
+
+.v8-security-records {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.v8-security-records > li + li {
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--v8-border);
+}
+
+.v8-security-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.v8-security-empty > svg {
+  box-sizing: content-box;
+  padding: 10px;
+  border-radius: 100%;
+  color: var(--v8-link);
+  background: var(--v8-raised);
+}
+
+:where(html[data-v8]) :is(.v8-control.v8-security-danger, .v8-control.v8-security-button) {
+  border-color: var(--v8-control);
+  padding-inline: 12px;
+}
+
+:where(html[data-v8]) .v8-control.v8-security-danger {
+  color: var(--v7-role-status-danger-menu, var(--v8-link));
+}
+
+.v8-security-input {
+  display: block;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding: 8px;
+  border: 1px solid var(--v8-control);
+  border-radius: var(--v8-control-radius);
+  background: var(--v8-card);
+  color: var(--v8-ink);
+  font: inherit;
+}
+
+:where(html[data-v8]) .life-security {
+  padding-block-end: var(--dock-safe-area, 96px);
+}
+
+:where(html[data-v8]) .life-security-panel :is(button, a, summary, input:not([type='radio']), select, .life-site-rule-choices label) {
+  min-block-size: 48px;
+}
+
+:where(html[data-v8]) .life-security-filters :is(input, select) {
+  border-color: var(--v8-control);
+}
+
+.v8-security-error { font-weight: 650; }

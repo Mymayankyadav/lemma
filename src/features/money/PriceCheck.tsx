@@ -8,7 +8,6 @@ import { toast } from '../../ui/Toast';
 import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
 import { miniBrowserAvailable, openMiniBrowser, useMiniBrowserAvailable } from '../mini/browser';
 import { MoneyError, MoneyLink, MoneySection } from './components';
-import { maskMoney } from './format';
 
 const shoppingSites = [
   { id: 'amazon-in', label: 'Amazon India', url: 'https://www.amazon.in/s', query: 'k' },
@@ -68,8 +67,8 @@ function ShoppingSiteChoices({ storageKey }: { storageKey: string }) {
   </div></MoneySection>;
 }
 
-/** Supply the name from a dedicated item field, or let the Owner enter it for this search. */
-export function CheckPrice({ itemName, mode }: { itemName?: string; mode: Mode }) {
+/** A revealed Kite symbol is structured. Free-form Money labels need an explicit lookup name. */
+export function CheckPrice({ holdingSymbol, mode }: { holdingSymbol?: string; mode: Mode }) {
   const [draft, setDraft] = useState<LookupDraft | null>(null);
   const [opening, setOpening] = useState(false);
   const pending = useRef(false);
@@ -79,9 +78,7 @@ export function CheckPrice({ itemName, mode }: { itemName?: string; mode: Mode }
   const generation = authGeneration();
   const scope = `${generation}/${key}`;
   const lookup = draft?.scope === scope ? draft : null;
-  const item = itemName?.trim();
-  // A dedicated supply label can still include a price that Money masks on screen.
-  const knownName = item && maskMoney(item) === item ? item : undefined;
+  const knownName = holdingSymbol?.trim();
   const sites = readShoppingSites(key);
   const label = knownName ? `Check price for ${knownName}` : 'Check price';
   const needsSheet = !knownName || sites.length !== 1;
