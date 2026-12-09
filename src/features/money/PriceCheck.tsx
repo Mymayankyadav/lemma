@@ -5,10 +5,9 @@ import { getDemoProfile } from '../../data/mode';
 import { isFlagOn } from '../../flags';
 import { browserAvailable } from '../../platform/browser';
 import { toast } from '../../ui/Toast';
-import { Button, Sheet, Switch } from '../../ui/v7/components';
+import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
 import { miniBrowserAvailable, openMiniBrowser, useMiniBrowserAvailable } from '../mini/browser';
 import { MoneyError, MoneyLink, MoneySection } from './components';
-import { hiddenAmount, maskMoney } from './format';
 
 const shoppingSites = [
   { id: 'amazon-in', label: 'Amazon India', url: 'https://www.amazon.in/s', query: 'k' },
@@ -17,34 +16,7 @@ const shoppingSites = [
 ] as const;
 type ShoppingSite = typeof shoppingSites[number];
 type Mode = MoneySnapshot['mode'];
-
-function lookupItemName(name: string) {
-  // Match Money capture's amount spelling, including alternatives left in a
-  // purchase title after its first price was moved to the separate price field.
-  const scale = '(?:\\s*(?:lakh|lac|crore|cr|k|l)\\b)?';
-  const amount = '[+−–-]?\\s*\\d[\\d,]*(?:\\.\\d+)?' + scale;
-  const amountEnd = '(?![\\p{L}\\p{N}.,])';
-  const masked = hiddenAmount + scale;
-  const bound = `(?:${masked}|${amount})${amountEnd}`;
-  const between = `\\bbetween\\s+(?:${bound}(?:\\s+and\\b(?:\\s+${bound})?|\\s*$)|and\\s+${bound})`;
-  const costLabel = '(?:budget|(?:shipping|delivery)(?:\\s+(?:costs?|fees?|charges?))?|tax(?:es)?|fees?)\\b';
-  const labelBeforeAmount = `${costLabel}(?:\\s+(?:of|is)\\s+|\\s*[:=]\\s*)${bound}`;
-  const labelAfterAmount = `${bound}\\s+(?:for\\s+)?${costLabel}(?=\\s*(?:$|[,.!?;]|(?:and|plus|with)\\b))`;
-  const labeledCost = `(?<![\\p{L}\\p{N}])(?:with\\s+(?:an?\\s+)?|(?:plus|and)\\s+|\\+\\s*)?(?:${labelBeforeAmount}|${labelAfterAmount})`;
-  const rangeSeparator = '(?:[−–—-]\\s*|(?:(?:up[\\s-]*)?to|through|thru|till|until|से)\\s+)';
-  const item = name.split(' · ', 1)[0].normalize('NFKC').replace(/[०-९]/g, digit => String(digit.charCodeAt(0) - 0x0966));
-  // Capture can remove either range bound. Strip the remaining bound while the
-  // range words and masked amounts still identify it as a price.
-  const withoutPrices = maskMoney(item)
-    .replace(new RegExp(between, 'giu'), '')
-    .replace(new RegExp(labeledCost, 'giu'), '')
-    .replace(new RegExp(masked + '(?:\\s*[−–-]\\s*' + amount + ')?', 'gi'), '')
-    .replace(new RegExp('\\b(?:or|for|at|paid|spent|cost)\\s+(?:(?:₹|rs\\.?|inr)\\s*)?' + amount + '(?![\\d.,])', 'gi'), '')
-    .replace(new RegExp('(?:₹|\\b(?:rs\\.?|inr))\\s*' + amount + '(?![\\d.,])', 'gi'), '')
-    .replace(new RegExp('(?:^|\\s)' + rangeSeparator + amount + amountEnd, 'giu'), ' ')
-    .replace(new RegExp('(?:^|\\s)[~/]\\s*' + amount + '(?:\\s+each)?\\s*$', 'iu'), '');
-  return withoutPrices.replace(/\b(?:or|for|at|paid|spent|cost)\s*$/i, '').replace(/\s+/g, ' ').trim();
-}
+type LookupDraft = { name: string; scope: string };
 
 export function priceCheckAvailable() {
   return isFlagOn('miniBrowser') && (miniBrowserAvailable() || browserAvailable());
@@ -95,27 +67,31 @@ function ShoppingSiteChoices({ storageKey }: { storageKey: string }) {
   </div></MoneySection>;
 }
 
-export function CheckPrice({ name, mode }: { name: string; mode: Mode }) {
-  const [choosing, setChoosing] = useState(false);
+/** Supply the name from a dedicated item field, or let the Owner enter it for this search. */
+export function CheckPrice({ itemName, mode }: { itemName?: string; mode: Mode }) {
+  const [draft, setDraft] = useState<LookupDraft | null>(null);
   const [opening, setOpening] = useState(false);
   const pending = useRef(false);
   const available = usePriceCheckAvailable();
-  if (!available) return null;
   const key = shoppingSitesKey(mode);
+  if (!available || !key) return null;
   const generation = authGeneration();
-  // Purchase titles (also copied into wishlists) persist "item · store".
-  // Keep only the item, then remove any inline rupee amount before searching.
-  const itemName = lookupItemName(name);
-  if (!key || !itemName) return null;
+  const scope = `${generation}/${key}`;
+  const lookup = draft?.scope === scope ? draft : null;
+  const knownName = itemName?.trim();
   const sites = readShoppingSites(key);
+  const label = knownName ? `Check price for ${knownName}` : 'Check price';
+  const needsSheet = !knownName || sites.length !== 1;
+  const searchName = knownName || lookup?.name.trim() || '';
+  const isCurrent = () => generation === authGeneration() && key === shoppingSitesKey(mode);
 
-  const search = async (site: ShoppingSite) => {
-    if (pending.current || generation !== authGeneration() || key !== shoppingSitesKey(mode) || !priceCheckAvailable()) return;
-    if (!readShoppingSites(key).includes(site)) { setChoosing(true); return; }
+  const search = async (site: ShoppingSite, name: string) => {
+    if (!name || pending.current || !isCurrent() || !priceCheckAvailable()) return;
+    if (!readShoppingSites(key).includes(site)) { setDraft({name: lookup?.name ?? '', scope}); return; }
     const url = new URL(site.url);
-    url.searchParams.set(site.query, itemName);
+    url.searchParams.set(site.query, name);
     pending.current = true;
-    setChoosing(false);
+    setDraft(null);
     setOpening(true);
     try {
       if (await openMiniBrowser({ url: url.href, from: 'money' }).catch(() => 'failed') === 'opened') return;
@@ -123,15 +99,19 @@ export function CheckPrice({ name, mode }: { name: string; mode: Mode }) {
       pending.current = false;
       setOpening(false);
     }
-    if (generation === authGeneration()) toast('Could not open the browser. Try Check price again.', { tone: 'danger' });
+    if (isCurrent()) toast('Could not open the browser. Try Check price again.', { tone: 'danger' });
   };
 
   return <>
-    <Button loading={opening} aria-label={`Check price for ${itemName}`} aria-haspopup={sites.length === 1 ? undefined : 'dialog'}
-      onClick={() => sites.length === 1 ? void search(sites[0]) : setChoosing(true)}>Check price</Button>
-    {choosing && <Sheet open title={`Check price for ${itemName}`} className="money-sheet" onClose={() => setChoosing(false)}>
+    <Button loading={opening} aria-label={label} aria-haspopup={needsSheet ? 'dialog' : undefined}
+      onClick={() => needsSheet ? setDraft({name: '', scope}) : void search(sites[0], searchName)}>Check price</Button>
+    {lookup && <Sheet open title={label} className="money-sheet" onClose={() => setDraft(null)}>
       <div className="money-stack">
-        {sites.length ? sites.map(site => <Button key={site.id} onClick={() => void search(site)}>{site.label}</Button>)
+        {sites.length ? <>
+          {!knownName && <Field name="lookupItem" label="Item name" autoFocus autoComplete="off" value={lookup.name}
+            hint="Enter just the product name to search for." onChange={event => setDraft({name: event.target.value, scope})}/>}
+          {sites.map(site => <Button key={site.id} disabled={!searchName} onClick={() => void search(site, searchName)}>{site.label}</Button>)}
+        </>
           : <MoneyLink to="/money/settings" primary>Choose shopping sites</MoneyLink>}
       </div>
     </Sheet>}

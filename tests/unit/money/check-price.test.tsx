@@ -21,7 +21,7 @@ const symbol = 'FIXTURE-B';
 const decisionId = moneyId(801);
 const planId = moneyId(802);
 
-function snapshotFixture() {
+function snapshotFixture(shoppingTitle: string) {
   const snapshot = buildMoneyPersona();
   snapshot.mode = 'live';
   snapshot.payees = [{ id: moneyId(803), version: 1, label: 'Fixture payee', source: 'saved' }];
@@ -32,7 +32,7 @@ function snapshotFixture() {
     asOf: snapshot.asOf, expiresAt: snapshot.asOf, watermark: snapshot.watermark, grade: 'reported', chosenKey: 'buy',
     facts: [], options: [], rules: [], assumptions: [], questions: [], evidenceIds: [] }];
   snapshot.supplies[0].label = supplyName;
-  snapshot.shoppingList = [{ id: moneyId(805), version: 1, title: '', supplyId: snapshot.supplies[0].id,
+  snapshot.shoppingList = [{ id: moneyId(805), version: 1, title: shoppingTitle, supplyId: snapshot.supplies[0].id,
     status: 'needed', quantity: '79', neededOn: '2026-11-30' }];
   snapshot.investPlans = [{ id: planId, version: 1, status: 'accepted', kind: 'rebalance', watermark: snapshot.watermark,
     createdAt: snapshot.asOf, legs: [
@@ -59,7 +59,7 @@ afterEach(async () => {
   window.history.replaceState(null, '', '/lemma/');
 });
 
-function mountMoney({ enabled = true, peek = true, platform = 'android', question = '', wishTitle = '' } = {}) {
+function mountMoney({ enabled = true, peek = true, platform = 'android', question = '', wishTitle = '', shoppingTitle = '' } = {}) {
   const flags = `money,moneySupplies,moneyInvest,moneyExecute,${enabled ? 'miniBrowser' : '-miniBrowser'}`;
   window.history.replaceState(null, '', `/lemma/?demo=0&flags=${flags}`);
   const native = vi.fn(async (_plugin: string, method: string, _options: { url: string }): Promise<unknown> =>
@@ -74,7 +74,7 @@ function mountMoney({ enabled = true, peek = true, platform = 'android', questio
       { name: 'browserOpen', rtype: 'promise' }, ...(peek ? [{ name: 'browserPeek', rtype: 'promise' }, {name: 'lifeCapabilities', rtype: 'promise'}] : []),
     ] }],
   });
-  const snapshot = snapshotFixture();
+  const snapshot = snapshotFixture(shoppingTitle);
   if (wishTitle) snapshot.wishlist[0].title = wishTitle;
   if (question) {
     const parsed = readDecisionQuestion(question, 'purchase', snapshot.categories, '2026-12-09');
@@ -110,16 +110,37 @@ const click = async (node: HTMLElement | undefined | null) => {
 };
 const flushQueryNotifications = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 
+const lookupInput = (container: HTMLElement) => container.querySelector<HTMLInputElement>('input[name="lookupItem"]');
+async function enterItemName(container: HTMLElement, name: string) {
+  const input = lookupInput(container);
+  expect(input).toBeTruthy();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, name);
+    input!.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+}
+
+async function searchByItemName({container, findButton, native}: ReturnType<typeof mountMoney>, name: string, site = 'Google Search') {
+  await click(findButton('Check price'));
+  expect(lookupInput(container)?.value).toBe('');
+  expect(findButton(site)?.disabled).toBe(true);
+  expect(native).not.toHaveBeenCalled();
+  await enterItemName(container, name);
+  expect(native).not.toHaveBeenCalled();
+  await click(findButton(site));
+}
+
 const surfaces = [
-  { label: 'wishlist', path: '/money/wishlist', row: wishName, name: wishName, original: 'Check again' },
-  { label: 'purchase decision', path: `/money/d/${decisionId}`, name: decisionName, original: 'Check with today’s evidence' },
+  { label: 'wishlist', path: '/money/wishlist', row: wishName, name: wishName, original: 'Check again', needsName: true },
+  { label: 'purchase decision', path: `/money/d/${decisionId}`, name: decisionName, original: 'Check with today’s evidence', needsName: true },
   { label: 'shopping list', path: '/money/supplies/list', row: supplyName, name: supplyName, original: 'Mark bought' },
   { label: 'Kite basket', path: `/money/invest/plans/${planId}/basket`, name: symbol, original: 'Check affordability and orders' },
 ];
 
 describe.each([{ flag: 'on', enabled: true }, { flag: 'off', enabled: false }])('Check price with the flag $flag', ({ enabled }) => {
-  it.each(surfaces)('checks the $label entry point', async ({ path, row, name, original }) => {
-    const { container, native, moneyCommand, kitePlanDecision, visit, findButton, switchFor } = mountMoney({ enabled });
+  it.each(surfaces)('checks the $label entry point', async ({ path, row, name, original, needsName }) => {
+    const money = mountMoney({ enabled });
+    const { container, native, moneyCommand, kitePlanDecision, visit, findButton, switchFor } = money;
     await visit('/money/settings');
     expect(Boolean(switchFor('Google Search'))).toBe(enabled);
     if (enabled) await click(switchFor('Google Search'));
@@ -133,12 +154,16 @@ describe.each([{ flag: 'on', enabled: true }, { flag: 'off', enabled: false }])(
       await flushQueryNotifications();
       expect(findButton(original)).toBeDefined();
     });
-    const action = container.querySelector<HTMLButtonElement>(`button[aria-label="Check price for ${name}"]`);
+    const action = needsName ? findButton('Check price') : container.querySelector<HTMLButtonElement>(`button[aria-label="Check price for ${name}"]`);
     expect(Boolean(action)).toBe(enabled);
     if (!enabled) expect(findButton('Check price')).toBeUndefined();
     expect(native).not.toHaveBeenCalled();
     if (enabled) {
-      await click(action);
+      if (needsName) await searchByItemName(money, name);
+      else {
+        await click(action);
+        expect(lookupInput(container)).toBeNull();
+      }
       expect(native).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {
         url: expect.any(String), mode: 'float', from: 'money',
       });
@@ -154,14 +179,17 @@ describe.each([{ flag: 'on', enabled: true }, { flag: 'off', enabled: false }])(
 });
 
 it('lets the Owner choose a destination when multiple shopping sites are selected', async () => {
-  const { native, visit, findButton, switchFor } = mountMoney();
+  const { container, native, visit, findButton, switchFor } = mountMoney();
   await visit('/money/settings');
   await click(switchFor('Amazon India'));
   await click(switchFor('Flipkart'));
   await visit(`/money/d/${decisionId}`);
   await click(findButton('Check price'));
-  expect(findButton('Amazon India')).toBeDefined();
+  expect(findButton('Amazon India')?.disabled).toBe(true);
+  expect(findButton('Flipkart')?.disabled).toBe(true);
   expect(findButton('Google Search')).toBeUndefined();
+  expect(native).not.toHaveBeenCalled();
+  await enterItemName(container, decisionName);
   expect(native).not.toHaveBeenCalled();
   await click(findButton('Flipkart'));
   expect(native).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {
@@ -173,7 +201,12 @@ it('requires a destination selected by the current Owner', async () => {
   const { container, native, visit, findButton, switchFor } = mountMoney();
   await visit('/money/settings');
   await click(switchFor('Amazon India'));
+  await visit(`/money/d/${decisionId}`);
+  await click(findButton('Check price'));
+  await enterItemName(container, decisionName);
   await act(async () => publishAuth({ id: 'another-fixture-owner' }));
+  expect(lookupInput(container)).toBeNull();
+  await visit('/money/settings');
   await vi.waitFor(async () => {
     await flushQueryNotifications();
     expect(switchFor('Amazon India')?.checked).toBe(false);
@@ -186,24 +219,26 @@ it('requires a destination selected by the current Owner', async () => {
 });
 
 it('uses the full native browser when the host only supports browserOpen', async () => {
-  const { native, visit, findButton, switchFor } = mountMoney({ peek: false });
+  const money = mountMoney({ peek: false });
+  const { native, visit, switchFor } = money;
   await visit('/money/settings');
   await click(switchFor('Amazon India'));
   await visit(`/money/d/${decisionId}`);
-  await click(findButton('Check price'));
+  await searchByItemName(money, decisionName, 'Amazon India');
   expect(native).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserOpen', {
     url: 'https://www.amazon.in/s?k=Desk+lamp+%2F+warm',
   });
 });
 
 it('reports a refused browser launch without trying the legacy browser or opening a web window', async () => {
-  const { container, native, visit, findButton, switchFor } = mountMoney();
+  const money = mountMoney();
+  const { container, native, visit, findButton, switchFor } = money;
   const webOpen = vi.spyOn(window, 'open');
   native.mockResolvedValueOnce({ ok: false, error: 'policy_denied' });
   await visit('/money/settings');
   await click(switchFor('Amazon India'));
   await visit(`/money/d/${decisionId}`);
-  await click(findButton('Check price'));
+  await searchByItemName(money, decisionName, 'Amazon India');
   expect(native).toHaveBeenCalledTimes(1);
   expect(native.mock.calls[0][1]).toBe('browserPeek');
   expect(webOpen).not.toHaveBeenCalled();
@@ -222,11 +257,12 @@ it.each(['web', 'ios'])('leaves the %s Money screens unchanged', async platform 
 
 
 it.each(surfaces.slice(0, 2))('never includes the separate store/payee saved in a $label title', async ({path, row, name}) => {
-  const {container, native, visit, findButton, switchFor} = mountMoney();
+  const money = mountMoney();
+  const {container, native, visit, switchFor} = money;
   await visit('/money/settings'); await click(switchFor('Google Search')); await visit(path);
   if (row) await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
     .find(button => button.querySelector('.money-row-title')?.textContent?.startsWith(row)));
-  await click(findButton('Check price'));
+  await searchByItemName(money, name);
   expect(native).toHaveBeenCalledTimes(1);
   const url = new URL(native.mock.calls[0][2].url);
   expect([...url.searchParams]).toEqual([['q', name]]);
@@ -256,18 +292,21 @@ describe.each([
   {price: 'for ₹2000 with a budget of 3000', title: 'desk lamp for with a budget of 3000'},
   {price: 'for ₹2000 with a 3000 budget', title: 'desk lamp for with a 3000 budget'},
   {price: 'for ₹2000 plus 300 shipping', title: 'desk lamp for plus 300 shipping'},
+  {price: 'for ₹2000 plus 300 in shipping', title: 'desk lamp for plus 300 in shipping'},
+  {price: 'for ₹2000 with shipping 300', title: 'desk lamp for with shipping 300'},
   {price: 'for ₹2000 and 300 tax', title: 'desk lamp for and 300 tax'},
 ])('Check price after capture with $price', ({price, title, store = 'Fixture Books', amount = '2000'}) => {
   it.each(['purchase decision', 'wishlist'])('keeps prices out of a capture-created %s lookup', async surface => {
     const question = `Should I buy a desk lamp ${price} from Fixture Books?`;
     const parsed = readDecisionQuestion(question, 'purchase', [], '2026-12-09');
     expect(parsed).toMatchObject({title, store, amount});
-    const {container, native, visit, findButton, switchFor} = mountMoney({question});
+    const money = mountMoney({question});
+    const {container, native, visit, switchFor} = money;
     await visit('/money/settings'); await click(switchFor('Google Search'));
     await visit(surface === 'wishlist' ? '/money/wishlist' : `/money/d/${decisionId}`);
     if (surface === 'wishlist') await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
       .find(button => button.querySelector('.money-row-title')?.textContent?.startsWith('desk lamp')));
-    await click(findButton('Check price'));
+    await searchByItemName(money, 'desk lamp');
     expect(native).toHaveBeenCalledTimes(1);
     expect([...new URL(native.mock.calls[0][2].url).searchParams]).toEqual([['q', 'desk lamp']]);
   });
@@ -277,21 +316,55 @@ it.each([
   '₹2000–3000', '₹2k–3k', '₹2k', '₹2000 to 3000', 'for 2000 to 3000', 'between 2000 and 3000', 'between ₹2000 and ₹3000',
   'between ₹2k and 3k',
 ])('keeps a saved %s price out of a wishlist lookup', async price => {
-  const {container, native, visit, findButton, switchFor} = mountMoney({wishTitle: `desk lamp ${price} · Fixture Books`});
+  const money = mountMoney({wishTitle: `desk lamp ${price} · Fixture Books`});
+  const {container, native, visit, switchFor} = money;
   await visit('/money/settings'); await click(switchFor('Google Search')); await visit('/money/wishlist');
   await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
     .find(button => button.querySelector('.money-row-title')?.textContent?.startsWith('desk lamp')));
-  await click(findButton('Check price'));
+  await searchByItemName(money, 'desk lamp');
   expect(native).toHaveBeenCalledTimes(1);
   expect([...new URL(native.mock.calls[0][2].url).searchParams]).toEqual([['q', 'desk lamp']]);
 });
 
-it.each(['USB-C to 3.5mm adapter X-3000', 'Label printer with 300 shipping labels'])('retains the chosen item name %s', async item => {
-  const {container, native, visit, findButton, switchFor} = mountMoney({wishTitle: item});
+it.each([
+  'USB-C to 3.5mm adapter X-3000', 'Label printer with 300 shipping labels',
+  'Case for 3D printer', 'Adapter for 3.5mm jack', 'Cover for 13-inch MacBook Air',
+])('retains the chosen item name %s', async item => {
+  const money = mountMoney({wishTitle: item});
+  const {container, native, visit, switchFor} = money;
   await visit('/money/settings'); await click(switchFor('Google Search')); await visit('/money/wishlist');
   await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
     .find(button => button.querySelector('.money-row-title')?.textContent === item));
-  await click(findButton('Check price'));
+  await searchByItemName(money, item);
   expect(native).toHaveBeenCalledTimes(1);
   expect([...new URL(native.mock.calls[0][2].url).searchParams]).toEqual([['q', item]]);
+});
+
+it('requires the Owner’s item name when a shopping title differs from its tracked supply', async () => {
+  const shoppingTitle = `${supplyName} ₹800 from ${storePayee}`;
+  const money = mountMoney({shoppingTitle});
+  const {container, native, visit, switchFor} = money;
+  await visit('/money/settings'); await click(switchFor('Google Search')); await visit('/money/supplies/list');
+  await click([...container.querySelectorAll<HTMLButtonElement>('button.money-row-action')]
+    .find(button => button.querySelector('.money-row-title')?.textContent === shoppingTitle));
+  await searchByItemName(money, 'Plain oat milk');
+  expect(native).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {
+    url: 'https://www.google.com/search?q=Plain+oat+milk', mode: 'float', from: 'money',
+  });
+});
+
+it('requires a fresh nonblank item name after closing the price lookup', async () => {
+  const {container, native, visit, findButton, switchFor} = mountMoney();
+  await visit('/money/settings'); await click(switchFor('Google Search')); await visit(`/money/d/${decisionId}`);
+  await click(findButton('Check price'));
+  await enterItemName(container, '  ');
+  expect(findButton('Google Search')?.disabled).toBe(true);
+  await enterItemName(container, decisionName);
+  expect(findButton('Google Search')?.disabled).toBe(false);
+  await click(lookupInput(container)?.closest('dialog')?.querySelector<HTMLButtonElement>('button[aria-label="Close"]'));
+  expect(lookupInput(container)).toBeNull();
+  await click(findButton('Check price'));
+  expect(lookupInput(container)?.value).toBe('');
+  expect(findButton('Google Search')?.disabled).toBe(true);
+  expect(native).not.toHaveBeenCalled();
 });

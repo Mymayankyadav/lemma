@@ -250,6 +250,9 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
   const action = useMoneyAction();
   const list = snapshot.shoppingList?.filter(row => row.status === 'needed') ?? [];
   const supplies = snapshot.supplies.filter(item => !item.archived);
+  const trackedName = supplies.find(item => item.id === editing?.supplyId)?.label;
+  const shoppingTitle = editing?.title.trim();
+  const itemName = !shoppingTitle || shoppingTitle === trackedName?.trim() ? trackedName : undefined;
   const items = supplies.filter(item => ['out', 'low'].includes(stockStatus(item)) && !list.some(row => row.supplyId === item.id))
     .sort((a, b) => Number(stockStatus(a) !== 'out') - Number(stockStatus(b) !== 'out')).slice(0, 10);
   async function add(itemId: string, quantity: string) {
@@ -281,7 +284,7 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
     </Sheet>}
     {editing && <Sheet open title={editing.title || 'Shopping item'} onClose={() => { if (!action.busy) setEditing(null); }} className="money-sheet">
       <div className="money-stack">{action.error && <MoneyError>{action.error}</MoneyError>}
-        <CheckPrice name={editing.title.trim() || supplies.find(item => item.id === editing.supplyId)?.label || ''} mode={snapshot.mode}/>
+        <CheckPrice key={editing.id} itemName={itemName} mode={snapshot.mode}/>
         <div className="money-actions"><Button variant="primary" loading={action.busy} onClick={() => void update(editing, 'mark_bought')}>Mark bought</Button><Button disabled={action.busy} onClick={() => void update(editing, 'remove')}>Remove from list</Button></div>
       </div>
     </Sheet>}
