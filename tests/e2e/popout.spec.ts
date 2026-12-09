@@ -180,6 +180,40 @@ async function hideOpener(page: Page) {
   });
 }
 
+test('the floating Timer refreshes changes from another device while the opener is hidden', async ({page}) => {
+  await page.addInitScript(() => {
+    const open = window.open.bind(window);
+    window.open = (...args) => {
+      const popup = open(...args);
+      if (popup) {
+        const setInterval = popup.setInterval.bind(popup);
+        popup.setInterval = (handler, delay, ...params) => setInterval(handler, delay === 30_000 ? 50 : delay, ...params);
+      }
+      return popup;
+    };
+  });
+  const {payload, owner} = await prepareLiveTutor(page);
+  const start = new Date(Date.now() - 10_000).toISOString();
+  let entry = {
+    id: '88888888-8888-4888-8888-000000000002', user_id: owner, source: 'timer', status: 'running',
+    intent: 'Read a proof', created_at: start, updated_at: start, version: 1, mode: 'open',
+    study_intervals: [{id: '88888888-8888-4888-8888-000000000003', kind: 'focus', started_at: start, ended_at: null as string | null}],
+  };
+  await page.route('**/rest/v1/**', route => {
+    const request = route.request();
+    const resource = new URL(request.url()).pathname.split('/rest/v1/')[1];
+    return route.fulfill({json: liveTutorFixtureResponse({...payload, study_entries: [entry]}, resource, request.headers().accept)});
+  });
+  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,popOut#/focus');
+  const popup = await popOut(page, 'Timer');
+  await expect(popup.getByRole('button', {name: 'Pause', exact: true})).toBeVisible();
+  await hideOpener(page);
+  entry = {...entry, status: 'paused', version: 2, study_intervals: [
+    {...entry.study_intervals[0], ended_at: new Date().toISOString()},
+  ]};
+  await expect(popup.getByRole('button', {name: 'Resume', exact: true})).toBeVisible();
+});
+
 test('the floating live Tutor receives a reply while the opener is hidden', async ({page}) => {
   const {threadId, payload} = await prepareLiveTutor(page);
   const pending: SavedTutorTurn = {

@@ -1,4 +1,5 @@
 import {PopOutSurface, usePopIn, usePopOutWindow} from '../../popout/PopOutSurface';
+import {useFloatingPoll} from '../../popout/floatingWindow';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {deviceToken} from '../../../data/study/live';
 import {focusedMilliseconds} from '../../../lib/studyTime';
@@ -74,7 +75,11 @@ export default function FocusV7(){
 
 function FocusView({popOutButton}:{popOutButton:ReactNode}){
  const viewWindow=usePopOutWindow(),popIn=usePopIn();
- const {entry,loading}=useActiveFocus(),navigate=useNavigate(),home=useHome(),notify=useToast();
+ const {entry,loading,refresh}=useActiveFocus(),navigate=useNavigate(),home=useHome(),notify=useToast();
+ // The shared query's regular interval pauses while the workspace document is hidden.
+ useFloatingPoll(viewWindow===window?undefined:viewWindow,30_000,()=>{
+  if(document.visibilityState==='hidden')refresh();
+ });
  const running=!!entry&&entry.status!=='paused';
  const [clockTimeNow,setClockTimeNow]=useState(Date.now);
  useEffect(()=>{
