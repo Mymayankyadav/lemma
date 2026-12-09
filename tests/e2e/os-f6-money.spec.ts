@@ -199,13 +199,23 @@ test('OS-L53 cancelling Log returns to the merchant-filtered Entries link', asyn
 test('OS-L53 the Money app bar preserves search scope for click and the keyboard shortcut', async ({page}) => {
   await prepare(page);
   await openMoney(page, '/money');
-  const search = page.getByRole('dialog', {name: 'Search Money', exact: true});
+  const search = page.getByRole('dialog', {name: 'Lemma bar', exact: true});
+  const moneyScope = search.getByRole('button', {name: 'Money', exact: true, pressed: true});
   await moneyPage(page).getByRole('button', {name: 'Search', exact: true}).click();
-  await expect(search).toBeVisible();
+  await expect(moneyScope).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(search).toHaveCount(0);
   await page.keyboard.press('Control+k');
-  await expect(search).toBeVisible();
+  await expect(moneyScope).toBeVisible();
+
+  await page.goto(moneyUrl('/money').replace('#', ',-universalSearch#'));
+  const legacy = page.getByRole('dialog', {name: 'Search Money', exact: true});
+  await moneyPage(page).getByRole('button', {name: 'Search', exact: true}).click();
+  await expect(legacy).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(legacy).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await expect(legacy).toBeVisible();
 });
 
 test('OS-L54 undoing a completed reversal restores the debit and keeps its audit link', async ({page}) => {
@@ -236,6 +246,11 @@ test('OS-L54 Entries search stays local and intersects the account, category and
   await openMoney(page, '/money/spend');
   const search = page.getByRole('searchbox', {name: 'Search entries'});
   const filters = page.getByRole('group', {name: 'Entry filters'});
+  const bar = page.getByRole('dialog', {name: 'Lemma bar', exact: true});
+  await page.keyboard.press('Control+k');
+  await expect(bar.getByRole('button', {name: 'Money', exact: true, pressed: true})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
   await moneyPage(page).getByRole('button', {name: 'Search', exact: true}).click();
   await expect(search).toBeFocused();
   await search.fill('food in November');

@@ -69,10 +69,26 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   const navigate = useNavigate();
   const { hidden, reveal, conceal } = useMoneyPrivacy();
   const v8 = isFlagOn('v8Look');
+  const localEntriesSearch = v8 && Boolean(onSearch) && isFlagOn('universalSearch');
   const task = isMoneyTaskRoute(pathname);
   const showActions = Boolean(snapshot) && !task;
   const searchAction = { label: 'Search', icon: <Search/>, onClick: onSearch ?? openSearch,
-    'data-money-search': '', 'data-v7-search-opener': '' };
+    'data-money-search': localEntriesSearch ? undefined : '', 'data-v7-search-opener': onSearch ? undefined : '' };
+
+  useEffect(() => {
+    if (!localEntriesSearch) return;
+    // Entries has its own search button. Keep the shell shortcut scoped to Money.
+    function openMoneyBar(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+      if (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable],dialog')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      window.dispatchEvent(new CustomEvent('v7:search'));
+    }
+    window.addEventListener('keydown', openMoneyBar, true);
+    return () => window.removeEventListener('keydown', openMoneyBar, true);
+  }, [localEntriesSearch]);
+
   return <main id="main-content" className={`v7-page money-page${v8 ? ' v8-money-page' : ''}`} data-view={view}>
     {v8 ? <AppBar title={title} onBack={() => { void navigate(back); }} actions={[
       ...(snapshot || view === 'share' ? [{ label: hidden ? 'Show amounts' : 'Hide amounts', icon: hidden ? <Eye/> : <EyeOff/>, onClick: hidden ? reveal : conceal }] : []),

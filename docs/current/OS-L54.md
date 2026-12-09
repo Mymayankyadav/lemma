@@ -42,6 +42,8 @@ The journal marks cached Money reads stale when a write settles after leaving Mo
 
 The PR review follow-up makes the original entry note searchable locally alongside its split note, reads due bills beyond the historical snapshot, and moves Save split to the sheet footer. The privacy, commitments and responsive Entries tests cover these paths. OS-L50 is merged into `main` and the bundle branch includes it.
 
+With the Lemma bar enabled, the Entries toolbar search still focuses the local field. Ctrl+K opens the Lemma bar in Money scope. `os-f6-money.spec.ts` checks both entry points and exercises category, amount and plain text queries alongside the existing filter chips.
+
 The continuation verifies the Entries and Bills reads in a live-shaped browser session and checks the existing RLS policies in PGlite. The browser checks the second page of commitments and taps the first Split amount field in both themes and viewport sizes. A successful reversal stays hidden from cached Entries when its Undo window expires on another screen. `os-f6-live-journal.spec.ts` checks that returning to Entries after a single reversal keeps the original row hidden.
 
 Live replacement reads the original ledger description and the complete split classification. A note edit updates the field the editor showed, and unrelated edits preserve both. The unit and browser regressions and `money-interactions.mjs` verify that “January deposit” survives a merchant correction or a change to its distinct “Apartment” split note.

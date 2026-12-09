@@ -99,6 +99,8 @@ A deferred bill payment used to leave the cached Bills view unchanged when the j
 
 OS-F5's Money parser is merged. Entries uses it directly. The privacy regression exercises category and date, amount and date, and plain text searches without issuing a request or adding Money text to the URL or query cache keys.
 
+Chromium caught the merged Lemma bar handling the Entries app-bar click before the local search could focus. The Entries search button focuses the ledger field. Ctrl+K opens the Money-scoped Lemma bar. The browser tests also check that the Overview app bar and shortcut retain Money scope with the Lemma bar enabled and with the old search sheet.
+
 Control clarified on 9 December that supported review commands run after the five-second Undo window. A rejection or classification edit now uses the same cancellation and replay path as proposal decisions. The queue tests check that Undo sends zero commands and expiry sends the original versioned command once.
 
 The first independent review found two missing review cases. A classified entry can return to the queue after a later edit makes it uncategorised, and a posted expense remains reviewable when its category is outside the snapshot projection. Both cases failed before the fixes and pass in `os-l53-review.test.tsx`.
