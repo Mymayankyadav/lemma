@@ -43,6 +43,13 @@ The floating Reader Ask test holds the start RPC until the blank window opens, t
 - All 2,180 selected unit tests passed across 210 files. Chromium passed 92 checks, including all nine popup cases, Focus and navigation motion, both Money search paths, the Reader captures, all four Reading formats cases, and both design checks.
 - Native Document Picture-in-Picture preserved the Tutor draft, theme, and reduced motion and restored focus on close. Typecheck, build, PWA and asset checks, repository lint, and the scope and diff checks passed. The second independent self-review reported no blocking finding.
 
+### Merge with Research runs
+
+Merged main at `444ab5fe` into reviewed head `ef98fd85`. The conflict resolution in the flag registry and its tests keeps both `researchRuns` and `popOut` off by default, on for Beta devices, and independently overridable in tests. Research setup remained gated in both Life layouts and in the Lemma bar.
+
+- All 2,211 selected unit tests passed across 213 files. The 47 Chromium cases passed across the popup, Reader, Focus motion, Research, Money search, and design checks. The native Path signature reported layout shift in the initial run and in one of two immediate repeats. It then passed all five serial reruns on the merged branch and all four serial runs on main.
+- Native Document Picture-in-Picture with Beta opt-in kept the Tutor draft, palette, and reduced motion, and restored focus on close. Typecheck, build, PWA and asset checks, repository lint, scope, and diff checks passed. An independent self-review found no blockers.
+
 ### Remaining
 
 Nothing left.
