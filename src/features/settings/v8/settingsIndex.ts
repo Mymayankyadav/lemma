@@ -12,6 +12,8 @@ import type {DeviceCalendar} from '../../../platform/bridge';
 import {colourThemes} from '../../../styles/colourThemes';
 import type {useTutorInputPreferences} from '../../tutor/input/inputPreferences';
 import type {useWritingAidPreferences} from '../../tutor/writingAid/preferences';
+import {browserLinkLabels} from '../../mini/browserPreferences';
+import {browserLinksTitle, nativeBrowserSettingsTitle, type BrowserSettingsState} from '../browserSettings';
 import {phoneStatus, type SecuritySnapshot} from '../../security/data';
 import {browserFillSettings, passwordFillSitePrefix, passwordFillSites} from '../../security/BrowserSafety';
 import type {RuleSnapshot} from '../../security/rules/model';
@@ -32,14 +34,14 @@ import {writingAidModeOptions, writingAidSurfaceAvailable, writingAidSurfaces} f
 export const settingSections = {
   appearance: 'Appearance', tutor: 'Tutor', study: 'Study and review', planning: 'Planning', reminders: 'Reminders',
   subjects: 'Subjects', data: 'Data and account', advanced: 'Advanced', security: 'Security', integrations: 'Integrations',
-  privacy: 'Privacy',
+  privacy: 'Privacy', browser: 'Browser',
 };
 export type SettingSection = keyof typeof settingSections;
 
 export const settingsGroups: ReadonlyArray<{title: string; sections: readonly SettingSection[]}> = [
   {title: 'You and Lemma', sections: ['data']},
   {title: 'Study', sections: ['tutor', 'study', 'planning', 'subjects', 'reminders']},
-  {title: 'Privacy and security', sections: ['security', 'privacy', 'integrations']},
+  {title: 'Privacy and security', sections: ['security', 'privacy', 'integrations', 'browser']},
   {title: 'Appearance and accessibility', sections: ['appearance']},
   {title: 'Advanced', sections: ['advanced']},
 ];
@@ -82,6 +84,7 @@ export type SettingsIndexContext = {
   weeklyCapacity?: readonly number[] | number | null;
   life: boolean;
   universalSearch?: boolean;
+  browser?: BrowserSettingsState;
   captureTokens: boolean;
   captureDevices?: readonly CaptureTokenMetadata[];
   beta: boolean;
@@ -127,11 +130,13 @@ const sectionsKeywords: Record<SettingSection, string> = {
   subjects: 'fields disciplines labels symbols', data: 'account storage data export backup', advanced: 'beta testing navigation diagnostics about',
   security: 'privacy grants access permissions passkeys devices connections', integrations: 'Gmail mail YouTube arXiv GitHub sources',
   privacy: 'search privacy history recents pins',
+  browser: 'mini browser full browser open links site settings',
 };
 
-export function settingsSectionAvailable(section: SettingSection, context: Pick<SettingsIndexContext, 'life' | 'universalSearch'>) {
+export function settingsSectionAvailable(section: SettingSection, context: Pick<SettingsIndexContext, 'life' | 'universalSearch' | 'browser'>) {
   if (section === 'integrations') return context.life;
   if (section === 'privacy') return !!context.universalSearch;
+  if (section === 'browser') return !!(context.browser?.preference || context.browser?.showNativeSettings);
   return true;
 }
 
@@ -147,6 +152,7 @@ export function settingsSectionValue(section: SettingSection, ctx: SettingsIndex
     case 'data': return ctx.demo ? 'Example workspace' : 'Study record';
     case 'security': return ctx.security?.connections;
     case 'privacy': return 'Search history';
+    case 'browser': return ctx.browser?.preference ? browserLinkLabels[ctx.browser.preference] : 'Privacy and site settings';
     case 'integrations': {
       const count = ctx.integrations?.filter(row => row.status === 'ready').length;
       return count === undefined ? undefined : `${count} connected`;
@@ -522,6 +528,10 @@ export function buildSettingsIndex(ctx: SettingsIndexContext): SearchSetting[] {
   })));
   if (ctx.universalSearch) summaries.push(setting('privacy', 'clear-search-history', 'Clear search history',
     'delete recent results erase pins remove frequently opened items', {value: 'On this device'}));
+  if (ctx.browser?.preference) summaries.push(setting('browser', 'browser-link-destination', browserLinksTitle,
+    'mini browser full browser ask each time external links', {group: 'On this device', value: browserLinkLabels[ctx.browser.preference]}));
+  if (ctx.browser?.showNativeSettings) summaries.push(setting('browser', 'open-browser-settings', nativeBrowserSettingsTitle,
+    'Android native browser privacy site settings', {group: 'On this device'}));
   return summaries.concat(appearanceRows(ctx), subjectRows(ctx), tutorRows(ctx), studyRows(ctx), planningRows(ctx), reminderRows(ctx),
     accountRows(ctx), securityRows(ctx), integrationRows(ctx), advancedRows(ctx));
 }

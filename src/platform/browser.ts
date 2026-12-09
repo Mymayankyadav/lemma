@@ -1,10 +1,14 @@
+import {useSyncExternalStore} from 'react';
 import {isFlagOn} from '../flags';
-import {BROWSER_SEARCH_LOCAL_LIMIT, type LemmaLifePlugin, type NativeBrowserMatch} from './bridge';
-import {platformPort} from './port';
+import {BROWSER_SEARCH_LOCAL_LIMIT, type BrowserPeekContext, type BrowserPeekContextReady, type BrowserPeekOptions,
+  type BrowserPeekSetOptions, type BrowserPeekState, type NativeBrowserAcknowledgement, type NativeBrowserMatch} from './bridge';
+import {browserPeekCapabilitySnapshot, canObserveBrowserPeekState, platformPort, subscribeBrowserPeekCapability} from './port';
+
+export {canObserveBrowserPeekState} from './port';
 
 type BrowserSearchMethod = 'browserSearchLocal' | 'browserSuggest' | 'browserSettingsOpen' | 'browserOpenTab';
 
-function supportsBrowserMethod(method: keyof LemmaLifePlugin): boolean {
+function supportsBrowserMethod(method: 'browserOpen' | 'browserNewTab' | BrowserSearchMethod): boolean {
   try {
     return platformPort.life.supports(method);
   } catch {
@@ -26,7 +30,24 @@ export function browserLastTabAvailable(): boolean {
   return supportsBrowserMethod('browserOpen');
 }
 
+export const browserPeekAvailable = browserPeekCapabilitySnapshot;
+export const resolveBrowserPeekAvailable = () => platformPort.life.supports('browserPeek');
+const unavailable = () => false;
+const noSubscribe = () => () => {};
+export const useBrowserPeekAvailable = (enabled = true) => useSyncExternalStore(
+  enabled ? subscribeBrowserPeekCapability : noSubscribe, enabled ? browserPeekAvailable : unavailable, unavailable);
+export const browserSettingsAvailable = () => supportsBrowserMethod('browserSettingsOpen');
+
 export type BrowserOpenResult = 'opened' | 'unsupported' | 'failed';
+
+async function browserAction(call: () => Promise<NativeBrowserAcknowledgement>): Promise<BrowserOpenResult> {
+  try {
+    const result = await call();
+    return result.ok ? 'opened' : result.error === 'unsupported' ? 'unsupported' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
 
 type BrowserNewTabResult = BrowserOpenResult | 'tab_limit';
 type AtomicTabHost = Window & {
@@ -35,10 +56,8 @@ type AtomicTabHost = Window & {
 
 // This optional extension is separate from the shipped browserOpen contract.
 // Reuse the port's native-host, trusted-origin and promise-header checks.
-const newTabMethod = 'browserNewTab' as Parameters<typeof platformPort.life.supports>[0];
-
 export function browserNewTabAvailable(): boolean {
-  return supportsBrowserMethod(newTabMethod);
+  return supportsBrowserMethod('browserNewTab');
 }
 
 /** The host creates a tab atomically or refuses while keeping the selected page. */
@@ -61,13 +80,63 @@ export async function openBrowserNewTab(): Promise<BrowserNewTabResult> {
 export async function openBrowser(url?: string, {background}: {background?: boolean} = {}): Promise<BrowserOpenResult> {
   const openTab = url !== undefined && browserSearchSupported('browserOpenTab');
   if (!openTab && (background || !browserLastTabAvailable())) return 'unsupported';
+  return browserAction(() => openTab
+    ? platformPort.life.browserOpenTab(background === undefined ? {url} : {url, background})
+    : platformPort.life.browserOpen(url === undefined ? {} : {url}));
+}
+
+function isBrowserPage(url: string): boolean {
   try {
-    const result = openTab
-      ? await platformPort.life.browserOpenTab(background === undefined ? {url} : {url, background})
-      : await platformPort.life.browserOpen(url === undefined ? {} : {url});
-    return result.ok ? 'opened' : result.error === 'unsupported' ? 'unsupported' : 'failed';
+    const page = new URL(url);
+    return (page.protocol === 'https:' || page.protocol === 'http:') && !page.username && !page.password;
   } catch {
-    return 'failed';
+    return false;
+  }
+}
+
+export async function browserPeek(options: BrowserPeekOptions): Promise<BrowserOpenResult> {
+  if (!await resolveBrowserPeekAvailable()) return 'unsupported';
+  if (!isBrowserPage(options.url)) return Promise.resolve('failed');
+  return browserAction(async () => {
+    const result = await platformPort.life.browserPeek(options);
+    if ('ok' in result) return result;
+    return result.shown ? {ok: true} : {ok: false, error: 'unavailable'};
+  });
+}
+
+export const browserPeekSet = (options: BrowserPeekSetOptions) => browserAction(() => platformPort.life.browserPeekSet(options));
+export const browserPeekClose = () => browserAction(() => platformPort.life.browserPeekClose());
+export const browserSettingsOpen = () => browserAction(() => platformPort.life.browserSettingsOpen());
+
+/** Call only from a user action to review page context. */
+export type BrowserPeekContextResult = BrowserPeekContext | 'consent_required' | null;
+export async function browserPeekContext(): Promise<BrowserPeekContextResult> {
+  try {
+    const context = await platformPort.life.browserPeekContext();
+    if ('ok' in context && context.error === 'consent_required') return 'consent_required';
+    return 'ok' in context || !isBrowserPage(context.url) ? null : context;
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeBrowserPeekContextReady(accept: (event: BrowserPeekContextReady) => void): () => void {
+  if (!browserPeekAvailable()) return () => {};
+  try {
+    const listener = platformPort.life.addListener('browserPeekContextReady', accept);
+    return () => { try {listener.remove();} catch { /* A disconnected host has no further events. */ } };
+  } catch {return () => {};}
+}
+
+export function subscribeBrowserPeekState(accept: (state: BrowserPeekState | null) => void): () => void {
+  if (!canObserveBrowserPeekState()) return () => {};
+  try {
+    const listener = platformPort.life.addListener('browserPeekState', accept);
+    return () => {
+      try { listener.remove(); } catch { /* The host may have disconnected. */ }
+    };
+  } catch {
+    return () => {};
   }
 }
 

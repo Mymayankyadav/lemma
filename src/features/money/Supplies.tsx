@@ -12,6 +12,7 @@ import { Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, Priva
 import { useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField, useMoneyCaptureDraft } from './forms';
 import { moneyViewDate, moneyDate } from './format';
+import { CheckPrice } from './PriceCheck';
 import { SupplyRowGesture } from './SupplyRowGesture';
 import { SupplyHistory } from './SupplyHistory';
 import { DecisionVerdictBanner } from './DecisionVerdictBanner';
@@ -258,6 +259,7 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
   const action = useMoneyAction();
   const list = snapshot.shoppingList?.filter(row => row.status === 'needed') ?? [];
   const supplies = snapshot.supplies.filter(item => !item.archived);
+  const checkPrice = editing ? <CheckPrice key={editing.id} mode={snapshot.mode}/> : null;
   const items = supplies.filter(item => ['out', 'low'].includes(stockStatus(item)) && !list.some(row => row.supplyId === item.id))
     .sort((a, b) => Number(stockStatus(a) !== 'out') - Number(stockStatus(b) !== 'out')).slice(0, 10);
   const verdict = shoppingVerdict();
@@ -302,8 +304,9 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
     </ShoppingSheet>}
     {editing && <ShoppingSheet open title={v8 ? <PrivateText>{editing.title || 'Shopping item'}</PrivateText> : editing.title || 'Shopping item'}
       onClose={() => { if (!action.busy) setEditing(null); }} {...sheetStyle}>
-      <div className="money-stack">{v8 && <DecisionVerdictBanner value={verdict} priceSlot="shopping-list"/>}
+      <div className="money-stack">{v8 && <DecisionVerdictBanner value={verdict} priceSlot="shopping-list" priceAction={checkPrice}/>}
         {action.error && <MoneyError>{action.error}</MoneyError>}
+        {!v8 && checkPrice}
         <div className="money-actions"><Button variant="primary" loading={action.busy} onClick={() => void update(editing, 'mark_bought')}>Mark bought</Button><Button disabled={action.busy} onClick={() => void update(editing, 'remove')}>Remove from list</Button></div>
       </div>
     </ShoppingSheet>}

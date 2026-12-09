@@ -1,5 +1,5 @@
 import { ExternalLink, Shield, TrendingDown, TrendingUp } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { buildKiteBasket, type AcceptedBrokerLeg } from '../../../supabase/functions/_shared/money/execution';
 import { getMoneyApi } from '../../data/money';
 import type { MoneyReceipt, MoneySnapshot, ProofCard } from '../../data/money/contract';
@@ -18,6 +18,7 @@ import { DecisionVerdictBanner } from './DecisionVerdictBanner';
 import { basketVerdict } from './decisionVerdict';
 import { MoneyTaskAction } from './forms';
 import { handoffId, handoffUnlockMs, RecordedHandoff, UnknownHandoff, useHandoffSession, useHandoffStatus } from './handoffStatus';
+import { CheckPrice, usePriceCheckAvailable } from './PriceCheck';
 
 function safeOrders(output: MoneyReceipt['result'], approved: Extract<InvestmentLeg, { symbol: string }>[]): AcceptedBrokerLeg[] | null {
   if (output?.channel !== 'kite_basket' || !Array.isArray(output.orders) || output.orders.length !== approved.length) return null;
@@ -38,6 +39,7 @@ export function KiteBasket(props: { snapshot: MoneySnapshot; id: string }) {
 }
 
 function BoundKiteBasket({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot; id: string; sessionKey: string | null }) {
+  const canCheckPrice = usePriceCheckAvailable();
   const action = useMoneyAction(), online = useOnline();
   const { hidden } = useMoneyPrivacy();
   const v8 = isFlagOn('v8Look');
@@ -167,15 +169,23 @@ function BoundKiteBasket({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot
     {v8 ? <>
       <DecisionVerdictBanner value={basketVerdict(eligible, currentProof)} priceSlot="kite-basket"/>
       <section className="v7-card money-list" aria-label="Basket items">
-        {legs.map((leg, index) => <ListRow key={`${leg.exchange}:${leg.symbol}:${index}`} leading={leg.side === 'BUY' ? <TrendingUp/> : <TrendingDown/>}
-          title={<PrivateText>{hidden ? 'Holding' : leg.symbol}</PrivateText>}
-          subtitle={<>{leg.side === 'BUY' ? 'Buy' : 'Sell'} · {leg.exchange}{!hidden && ` · ${leg.quantity} ${leg.quantity === 1 ? 'unit' : 'units'}`} · Limit <Amount minor={leg.priceMinor}/></>}
-          value={<Amount minor={leg.quantity * leg.priceMinor}/>}/>)}
+        {legs.map((leg, index) => <Fragment key={`${leg.exchange}:${leg.symbol}:${index}`}>
+          <ListRow leading={leg.side === 'BUY' ? <TrendingUp/> : <TrendingDown/>}
+            title={<PrivateText>{hidden ? 'Holding' : leg.symbol}</PrivateText>}
+            subtitle={<>{leg.side === 'BUY' ? 'Buy' : 'Sell'} · {leg.exchange}{!hidden && ` · ${leg.quantity} ${leg.quantity === 1 ? 'unit' : 'units'}`} · Limit <Amount minor={leg.priceMinor}/></>}
+            value={<Amount minor={leg.quantity * leg.priceMinor}/>}/>
+          {canCheckPrice && !hidden && <div className="money-basket-price-action">
+            <CheckPrice holdingSymbol={leg.symbol} mode={snapshot.mode}/>
+          </div>}
+        </Fragment>)}
         <p className="money-verdict-basket-total"><span>{cashRequired == null ? 'Gross order value' : 'Cash required'} · {legs.length} {legs.length === 1 ? 'order' : 'orders'}</span>
           <Amount minor={cashRequired ?? grossMinor}/></p>
       </section>
     </> : <div className="v7-card money-list"><MoneyRow leading={<Shield/>} title={`${legs.length} ${legs.length === 1 ? 'limit order' : 'limit orders'}`}
-      meta="Provider review uses exactly the accepted order details" trailing={<Amount minor={grossMinor}/>}/></div>}
+      meta="Provider review uses exactly the accepted order details" trailing={<Amount minor={grossMinor}/>}/>
+      {canCheckPrice && !hidden && legs.map((leg, index) => <MoneyRow key={`${leg.symbol}-${index}`} title={leg.symbol}
+        trailing={<CheckPrice holdingSymbol={leg.symbol} mode={snapshot.mode}/>}/>)}
+    </div>}
     {proof && <div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot} showVerdict={!v8}/></div>}
     {!v8 && nextStep}
     {(error || action.error) && <MoneyError>{error || action.error}</MoneyError>}

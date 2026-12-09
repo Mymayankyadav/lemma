@@ -1,0 +1,13 @@
+[data-tutor-message-lookup] { color: var(--v7-role-text-secondary); }
+.tutor-browser-lookup { display: grid; gap: var(--v7-space-3); }
+.tutor-browser-lookup a { justify-self: start; }
+.tutor-browser-lookup a[aria-disabled="true"] { opacity: .5; cursor: default; }
+.tutor-browser-page-chip { align-self: flex-start; margin: 2px var(--v7-space-3); border-radius: 9999px; }
+.tutor-browser-page-details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--v7-space-2) var(--v7-space-3);
+  margin-block: 0 var(--v7-space-4);
+}
+.tutor-browser-page-details dt { color: var(--v7-role-text-secondary); }
+.tutor-browser-page-details dd { margin: 0; overflow-wrap: anywhere; }

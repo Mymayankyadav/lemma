@@ -3,9 +3,11 @@ import {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import SearchSheet from '../../../src/app/v7/SearchSheet';
+import SearchSheet from '../../../src/features/search/SearchSheet';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {readSearchHistory} from '../../../src/features/search/history';
+import {setBrowserLinkPreference} from '../../../src/features/mini/browserPreferences';
+import {MiniBrowserPrompt} from '../../../src/features/mini/MiniBrowserPrompt';
 import type {SearchDocument} from '../../../src/data/search/searchEverything';
 
 const accountSearch = vi.hoisted(() => vi.fn<(query: string) => Promise<SearchDocument[]>>());
@@ -21,6 +23,9 @@ const bookmark = {kind: 'bookmark', title: 'Garden bookmark', url: 'https://exam
 const nativePromise = vi.fn(async (_plugin: string, method: string, _request: unknown) => {
   if (method === 'browserSearchLocal') return {ok: true, results: [tab, bookmark]};
   if (method === 'browserSuggest') return {ok: true, suggestions: ['garden design']};
+  if (method === 'lifeCapabilities') return {ok: true, bridgeVersion: 4, enabled: true,
+    capabilities: {miniBrowser: {available: true, permission: 'not-needed'}}};
+  if (method === 'browserPeek') return {shown: true, tabId: 'peek-tab'};
   return {ok: true};
 });
 const pick = vi.fn();
@@ -36,12 +41,23 @@ function bridge(methods: string[]) {
 
 async function mount(query: string) {
   await act(async () => root.render(<QueryClientProvider client={client}>
+    <MiniBrowserPrompt/>
     <SearchSheet onPick={pick} initial={{query, activeId: null, expanded: []}}/>
   </QueryClientProvider>));
 }
 
 const button = (title: string) => [...host.querySelectorAll('button')].find(row => row.textContent === title);
 const rows = () => [...host.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+const methodCalls = (method: string) => nativePromise.mock.calls.filter(([,called]) => called === method);
+
+function enableMiniBrowser(...methods: string[]) {
+  window.history.replaceState(null, '', '/lemma/?flags=universalSearch,miniBrowser');
+  bridge(['lifeCapabilities', 'browserPeek', ...methods]);
+}
+
+const pressEnter = (altKey = false) => act(async () => {
+  host.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', altKey, bubbles: true, cancelable: true}));
+});
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -144,4 +160,94 @@ it.each(['locked', 'unavailable'] as const)('keeps phone bookmarks and web sugge
   expect(nativePromise).toHaveBeenCalledWith('LemmaLife', 'browserSearchLocal', {q: 'garden', limit: 50});
   expect(nativePromise).toHaveBeenCalledWith('LemmaLife', 'browserSuggest', {q: 'garden'});
   expect(accountSearch).toHaveBeenCalledExactlyOnceWith('garden', expect.anything());
+});
+
+it('uses Alt+Enter for a floating result and ordinary Enter follows the full browser preference', async () => {
+  enableMiniBrowser('browserOpenTab');
+  setBrowserLinkPreference('full');
+  await mount('arxiv.org');
+  expect(rows().filter(row => row.getAttribute('aria-label')?.startsWith('Go to arxiv.org'))).toHaveLength(1);
+  await pressEnter(true);
+  expect(methodCalls('browserPeek')).toEqual([
+    ['LemmaLife', 'browserPeek', {url: 'https://arxiv.org/', mode: 'float', from: 'search'}],
+  ]);
+  expect(methodCalls('browserOpenTab')).toHaveLength(0);
+  await pressEnter();
+  expect(methodCalls('browserOpenTab')).toEqual([['LemmaLife', 'browserOpenTab', {url: 'https://arxiv.org/'}]]);
+  expect(methodCalls('browserPeek')).toHaveLength(1);
+});
+
+it('waits for the explicit mini-browser choice after long-pressing a phone bookmark', async () => {
+  enableMiniBrowser('browserSearchLocal', 'browserOpenTab');
+  await mount('garden');
+  const result = rows().find(row => row.textContent?.includes(bookmark.title))!;
+  expect(result).toBeTruthy();
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      result.dispatchEvent(new MouseEvent('pointerdown', {button: 0, bubbles: true}));
+      await vi.advanceTimersByTimeAsync(500);
+      result.dispatchEvent(new MouseEvent('pointerup', {button: 0, bubbles: true}));
+      result.click();
+    });
+    expect(methodCalls('browserPeek')).toHaveLength(0);
+    expect(methodCalls('browserOpenTab')).toHaveLength(0);
+    expect(button('Open in mini browser')).toBeDefined();
+    await act(async () => button('Open in mini browser')!.click());
+    expect(methodCalls('browserPeek')).toEqual([
+      ['LemmaLife', 'browserPeek', {url: bookmark.url, mode: 'float', from: 'search'}],
+    ]);
+    expect(methodCalls('browserPeekContext')).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps an explicit pin action for a saved link alongside its mini-browser action', async () => {
+  enableMiniBrowser('browserOpenTab');
+  const url = 'https://example.test/reference';
+  accountSearch.mockResolvedValue([{kind:'collection_row',ref_id:'owner:collection:4:reference',title:'Topology reference',
+    snippet:'Reading · Reference',url,host:'example.test',updated_at:'2026-12-08T00:00:00Z',score:.8}]);
+  await mount('topology');
+  const row=rows().find(result=>result.dataset.group==='Saved links')!;
+  await act(async()=>row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})));
+  expect(button('Open in mini browser')).toBeDefined();
+  expect(button('Pin result')).toBeDefined();
+  await act(async()=>button('Pin result')!.click());
+  expect(readSearchHistory().pins.map(result=>result.action)).toEqual([{type:'browser',url}]);
+  expect(methodCalls('browserPeek')).toHaveLength(0);
+});
+
+it('does not send a private Money query through the new browser shortcuts', async () => {
+  enableMiniBrowser('browserSearchLocal', 'browserSuggest', 'browserOpenTab');
+  window.history.replaceState(null, '', '/lemma/?flags=universalSearch,miniBrowser,money');
+  await mount('spent on travel this month');
+  await pressEnter(true);
+  await act(async () => host.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',ctrlKey:true,bubbles:true,cancelable:true})));
+  expect(nativePromise.mock.calls.filter(([,method])=>method!=='lifeCapabilities')).toEqual([]);
+  expect(accountSearch).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe('Money searches stay on this device.');
+});
+
+it('records a saved link only after the Owner chooses a browser in the Ask prompt', async () => {
+  enableMiniBrowser('browserOpenTab');
+  setBrowserLinkPreference('ask');
+  const url='https://example.test/reference';
+  accountSearch.mockResolvedValue([{kind:'collection_row',ref_id:'owner:collection:4:reference',title:'Topology reference',
+    snippet:'Reading · Reference',url,host:'example.test',updated_at:'2026-12-08T00:00:00Z',score:.8}]);
+  await mount('topology');
+  const savedLink=()=>rows().find(row=>row.dataset.group==='Saved links')!;
+  await act(async()=>savedLink().click());
+  expect(button('Cancel')).toBeDefined();
+  await act(async()=>button('Cancel')!.click());
+  expect(methodCalls('browserPeek')).toHaveLength(0);
+  expect(methodCalls('browserOpenTab')).toHaveLength(0);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(readSearchHistory()).toEqual({recents:[],pins:[],openCounts:{}});
+
+  await act(async()=>savedLink().click());
+  await act(async()=>button('Mini browser')!.click());
+  expect(methodCalls('browserPeek')).toEqual([['LemmaLife','browserPeek',{url,mode:'float',from:'search'}]]);
+  expect(readSearchHistory().recents.map(row=>row.action)).toEqual([{type:'browser',url}]);
+  expect(Object.values(readSearchHistory().openCounts)).toEqual([1]);
 });

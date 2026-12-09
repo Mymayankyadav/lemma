@@ -32,6 +32,12 @@ import {TutorChat,type SendOptions} from './TutorChat'
 import {TutorChatMessage} from './TutorMessageSelection'
 import type {TutorPageContext} from './TutorLayout'
 import {ReplyActions} from './ReplyActions'
+import {TutorMessageLookup} from './TutorMessageLookup'
+import {appendTutorBrowserContext,TutorBrowserContext} from './TutorBrowserContext'
+import {MiniBrowserPrompt} from '../mini/MiniBrowserPrompt'
+import {handleWorkspaceBrowserLink} from '../mini/workspaceLinks'
+import {useMiniBrowserLayout} from '../mini/useMiniBrowserLayout'
+import {recentSessionForMountedView} from '../../ui/v7/recentScope'
 import {QuestionnaireButton,type QuestionnaireBackup} from './TutorQuestionnaire'
 import type {TutorQuestionnaire} from '../../../supabase/functions/_shared/tutor-questionnaire'
 import type {TutorAnswerAid} from '../../../supabase/functions/_shared/tutor-answer-aids'
@@ -278,13 +284,20 @@ export function CheckpointTutor(props:EntryProps) {
 
 function TutorEntry(props:EntryProps & {live:boolean;readOnly:boolean}) {
   const [open,setOpen] = useState(false)
+  const root=useRef<HTMLElement>(null)
+  const [browserScope]=useState(recentSessionForMountedView)
+  useMiniBrowserLayout(root)
   useEffect(()=>{if(props.handoff)setOpen(true)},[props.handoff])
   if(props.page)return <TutorBody key={String(props.readOnly)} {...props}/>
-  return <section className="v7-learn-card" aria-label={props.live?'Checkpoint tutor':'Manual tutor preview'}>
+  return <section ref={root} className="v7-learn-card" aria-label={props.live?'Checkpoint tutor':'Manual tutor preview'}
+    data-mini-browser-from="tutor"
+    onClick={event=>handleWorkspaceBrowserLink(event,{scope:browserScope,from:'tutor',miniOnly:true})}
+    onClickCapture={event=>handleWorkspaceBrowserLink(event,{scope:browserScope,from:'tutor',miniOnly:true,nestedOnly:true})}>
     <Button onClick={()=>setOpen(true)}>{props.live?'Open checkpoint tutor':'Open manual tutor'}</Button>
     <Sheet title={props.live?'Checkpoint tutor':'Manual tutor'} eyebrow={props.live?undefined:'Demo preview'} open={open} onClose={()=>setOpen(false)}>
       {open && <TutorBody key={String(props.readOnly)} {...props}/>}
     </Sheet>
+    <MiniBrowserPrompt/>
   </section>
 }
 
@@ -859,7 +872,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       if(turn.status!=='completed')return learner?<div key={turn.id}>{learner}</div>:null
       if(turn.replyDeleted){
         if(page)return learner?<article className="turn" key={turn.id} aria-label="Your messages">{learner}</article>:null
-        return !turn.questionDeleted?<TutorAnswer key={turn.id} question={turn.snapshot.question} attachments={turn.snapshot.attachments} owner={ownerId??''}/>:null
+        return !turn.questionDeleted?<TutorAnswer key={turn.id} question={turn.snapshot.question} attachments={turn.snapshot.attachments} owner={ownerId??''} lookup/>:null
       }
       return <article key={turn.id} className={page?"turn":undefined} aria-label={turn.finalReply.provenance.kind==='manual-import'?'Imported reply':'Tutor reply'}>
       {learner}
@@ -868,8 +881,9 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       </TutorChatMessage>:<div>
         <h3>{turn.finalReply.provenance.kind==='manual-import'?'Imported by you':'Tutor reply'}</h3>
         {turn.finalReply.provenance.kind==='connector'&&turn.finalReply.provenance.reportedHost&&<p>The connector reports {turn.finalReply.provenance.reportedHost} as its host (unverified).</p>}
-        {!turn.questionDeleted&&<TutorAnswer question={turn.snapshot.question} attachments={turn.snapshot.attachments} owner={ownerId??''}/>}
-        <div className="bd"><MathText source={turn.finalReply.body}/></div>
+        {!turn.questionDeleted&&<TutorAnswer question={turn.snapshot.question} attachments={turn.snapshot.attachments} owner={ownerId??''} lookup/>}
+        <div className="bd" data-tutor-lookup-source=""><MathText source={turn.finalReply.body}/>
+          <TutorMessageLookup text={turn.finalReply.body}/></div>
       </div>}
       <div className={page?"tutor-details":undefined}>
       {!!turn.finalReply.citations.length&&<Disclosure label="Selected citations">
@@ -962,6 +976,12 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     {session?.thread.canSubmit===false&&!session.thread.offline&&!pending&&<p>New tutor questions are unavailable.</p>}
     {live&&pending&&!draftNext&&!recoveryOnly&&<Button onClick={()=>setDraftNext(true)}>Draft next question</Button>}
     {session&&!recoveryOnly&&(!pending||(live&&draftNext))&&session.thread.canSubmit!==false&&<div className="v7-field-group">
+      <TutorBrowserContext draft={question.text} limit={2000} disabled={busy} onAdd={context=>{
+        const next=appendTutorBrowserContext(question.text,context)
+        if(busy||next.length>2000)return false
+        void editQuestion(next,question.spans)
+        return true
+      }}/>
       <label htmlFor={questionId}>Question</label>
       <textarea id={questionId} className="v7-field" rows={4} maxLength={2000} value={question.text}
         disabled={busy} onChange={e=>editQuestion(e.currentTarget.value)}/>

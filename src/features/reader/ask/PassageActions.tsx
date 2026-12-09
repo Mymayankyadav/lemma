@@ -4,6 +4,8 @@ import { Dock } from '../../../ui/v7/Dock';
 import {IPadLinkHint} from '../../popout/IPadLinkHint';
 import {popOutEnabled, watchOpenBeside} from '../../popout/browser';
 import { topLayerElement } from '../../../ui/v7/layers';
+import {useStudyLookupAvailable, studyLookupUrl} from '../../mini/studyLookup';
+import {doiUrl} from '../read/doi';
 import { askActions, canHighlightPassage, type AskIntent, type Passage } from './model';
 import { passageSelector, selectedPassage } from './anchors';
 import './v8Ask.css';
@@ -32,6 +34,7 @@ export default function PassageActions(props: Props) {
 }
 
 function SelectionActions({ root, section, sending = false, onAsk, onEdit, v8 = false, onLookUp }: Props) {
+  const lookupAvailable = useStudyLookupAvailable();
   const [selected, setSelected] = useState<Selected | null>(null);
   const firstAction = useRef<HTMLButtonElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
@@ -83,6 +86,7 @@ function SelectionActions({ root, section, sending = false, onAsk, onEdit, v8 = 
 
   if (!selected) return null;
   const {passage, pane, host} = selected;
+  const lookup = lookupAvailable ? doiUrl(passage.anchor.exact) ?? studyLookupUrl(passage.anchor.exact) : undefined;
   function dismiss() {
     menuTrigger.current = null;
     setSelected(null);
@@ -108,7 +112,7 @@ function SelectionActions({ root, section, sending = false, onAsk, onEdit, v8 = 
       onClick={() => choose(chosen => onAsk(chosen, '', 'question', selected?.range))}>Ask</button>
     <button type="button" className="v8-control" disabled={sending}
       onClick={() => choose(chosen => onAsk(chosen, askActions[0].question, 'explain', selected?.range))}>Explain</button>
-    <a className="v8-control" href={lookupUrl(passage)} target="_blank" rel="noreferrer" data-browser-from="reader"
+    <a className="v8-control" href={lookup ?? lookupUrl(passage)} target="_blank" rel="noreferrer" data-browser-from="reader"
       onClick={event => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (onLookUp?.(event.currentTarget.href)) event.preventDefault();
@@ -137,6 +141,7 @@ function SelectionActions({ root, section, sending = false, onAsk, onEdit, v8 = 
       onClick={() => choose(chosen => onEdit(chosen, 'highlight'))}>Highlight</button>
     <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'note'))}>Note</button>
     <button type="button" onClick={() => choose(chosen => onEdit(chosen, 'card'))}>Card</button>
+    {lookup && <a href={lookup} target="_blank" rel="noopener noreferrer" onClick={dismiss}>Look up</a>}
     {(sending || !canHighlightPassage(passage)) && <p className="reader-passage-action-status" role="status">
       {sending ? 'Sending your question. Wait before asking about another passage.' : 'Select up to 500 characters to highlight.'}
     </p>}

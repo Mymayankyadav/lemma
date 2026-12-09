@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://localhost/lemma/"}
 import {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {MemoryRouter} from 'react-router';
@@ -7,6 +8,7 @@ import {authGeneration, publishAuth} from '../../../src/data/authBoundary';
 import type {CheckpointDetail} from '../../../src/data/types';
 import type {TutorThreadView} from '../../../src/data/tutor/manual-api';
 import CheckpointPad from '../../../src/features/pad/CheckpointPad';
+import {fakeBrowserHost} from '../platform/fakeBrowserHost';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({rpc})}));
@@ -90,6 +92,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount()); client.clear(); host.remove(); publishAuth(null);
   localStorage.clear(); sessionStorage.clear(); window.history.replaceState(null, '', '/lemma/');
+  vi.unstubAllGlobals();
 });
 
 test('the real Pad sends only a frozen selection through preview, Add and Save question', async () => {
@@ -156,4 +159,43 @@ test('a release hold retains canonical owner history without reopening the Pad o
   await vi.waitFor(() => expect(host.textContent).toContain('Saved owner answer'));
   expect(host.querySelector('textarea.local-pad-paper')).toBeNull();
   expect(host.textContent).not.toContain('Save question'); expect(commands()).toEqual([]);
+});
+
+test.each([false, true])('the Pad checkpoint tutor respects the mini-browser flag (enabled=%s)', async enabled => {
+  window.history.replaceState(null, '', '/lemma/?demo=0&flags=padLocal,tutorThreads,' + (enabled ? '' : '-') + 'miniBrowser');
+  const bridge = fakeBrowserHost();
+  const url = 'https://example.invalid/notes';
+  const body = 'The [lecture notes](' + url + ') explain this result.';
+  thread = {...thread, head: {threadId: 'thread', pendingTurnId: null, lastSequence: 1}, turns: [{
+    id: 'turn', threadId: 'thread', sequence: 1, version: 2, status: 'completed',
+    snapshot: {question: 'How do I get started?', selectedContext: []},
+    finalReply: {turnId: 'turn', messageId: 'reply', body, provenance: {kind: 'manual-import', label: 'Imported by you'},
+      citations: [], suggestions: []},
+  }]};
+  await render();
+  await click('Open checkpoint tutor');
+  await vi.waitFor(() => expect(host.textContent).toContain('lecture notes'));
+  const anchor = [...host.querySelectorAll('a')].find(link => link.textContent === 'lecture notes')!;
+  if (!enabled) {
+    document.addEventListener('click', event => event.preventDefault(), {once: true});
+    await act(async () => anchor.click());
+    expect(host.textContent).not.toContain('Look it up');
+    expect(host.textContent).not.toContain('Send page to tutor');
+    expect(bridge.nativePromise).not.toHaveBeenCalled();
+    return;
+  }
+  expect(host.querySelectorAll('[data-tutor-message-lookup]')).toHaveLength(2);
+  await act(async () => anchor.click());
+  expect(bridge.nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserPeek', {url, from: 'tutor', mode: 'dock'});
+  bridge.nativePromise.mockResolvedValueOnce({title: 'Lecture notes', url, selection: 'The disputed definition.'});
+  await act(async () => bridge.emitBrowserPeekState({mode: 'dock', tabId: 'tab-1', title: 'Lecture notes', url, loading: false, claude: 'none'}));
+  expect(bridge.nativePromise).toHaveBeenCalledTimes(1);
+  await click('Send page to tutor');
+  expect(field('Question').value).toBe('');
+  expect(field('Selected text').value).toBe('The disputed definition.');
+  expect(commands()).toHaveLength(0);
+  await click('Add to draft');
+  expect(field('Question').value).toContain('The disputed definition.');
+  expect(commands()).toHaveLength(0);
+  await act(async () => bridge.emitBrowserPeekState({mode: null, tabId: null, title: null, url: null, loading: false, claude: 'none'}));
 });

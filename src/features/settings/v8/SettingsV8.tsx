@@ -1,5 +1,5 @@
 import {Suspense, useCallback, useEffect, useRef, useState} from 'react';
-import {Bell, CalendarClock, ChevronRight, Database, FlaskConical, Link2, MessageCircle, Palette, Search, Shapes, ShieldCheck} from 'lucide-react';
+import {Bell, CalendarClock, ChevronRight, Database, FlaskConical, Globe, Link2, MessageCircle, Palette, Search, Shapes, ShieldCheck} from 'lucide-react';
 import {Link, Navigate, useLocation, useNavigate, useNavigationType, useSearchParams} from 'react-router';
 import {setSurfaceBeta} from '../../../app/surfaceBeta';
 import {openSearch} from '../../../app/v7/PageHeaders';
@@ -11,10 +11,12 @@ import {useSettings, useSubjects} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
 import {isNative} from '../../../platform/native';
+import {browserSettingsOpen} from '../../../platform/browser';
 import {useToast} from '../../../ui/Toast';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {AppBar, Banner, Segmented, Skeleton, useSnackbar, useUndo} from '../../../ui/v8';
 import {setHideLifeOnToday, useHideLifeOnToday} from '../../life/todayPreference';
+import {setBrowserLinkPreference} from '../../mini/browserPreferences';
 import {SafetyCheck} from '../../security/SafetyCheck';
 import {SecurityCentre} from '../../security/SecurityCentre';
 import StudyDefaults from '../v6/StudyDefaults';
@@ -23,10 +25,12 @@ import {CaptureTokens} from '../v7/CaptureTokens';
 import {DataAccount} from '../v7/DataAccount';
 import {SearchPrivacy} from '../v7/SearchPrivacy';
 import {PlanningLists, ReminderLists, StudyLists} from '../v7/SettingsLists';
+import {browserLinkOptions, browserLinksTitle, nativeBrowserSettingsTitle, useBrowserSettings, type BrowserSettingsState} from '../browserSettings';
 import {Appearance} from './Appearance';
 import {captureTokenSettingPrefix} from './captureTokenMetadata';
 import {PlanningGoalsV8} from './PlanningGoals';
-import {SettingLink, SettingSwitch, SettingsGroup} from './SettingControls';
+import {SettingLink, SettingSelect, SettingSwitch, SettingsGroup} from './SettingControls';
+import {useSettingsAutoSave} from './useSettingsAutoSave';
 import {SettingsSearch, useSettingsIndex, useSettingsTarget} from './SettingsSearch';
 import {SettingsDiagnostics} from './SettingsDiagnostics';
 import {Subjects} from './Subjects';
@@ -47,7 +51,22 @@ const aliases: Readonly<Record<string, {section: SettingSection; view?: string; 
 };
 
 const icons = {appearance: Palette, tutor: MessageCircle, study: MEANING_ICON.study, planning: CalendarClock, reminders: Bell,
-  subjects: Shapes, data: Database, advanced: FlaskConical, security: ShieldCheck, privacy: ShieldCheck, integrations: Link2};
+  subjects: Shapes, data: Database, advanced: FlaskConical, security: ShieldCheck, privacy: ShieldCheck, integrations: Link2, browser: Globe};
+
+function Browser({preference, showNativeSettings}: BrowserSettingsState) {
+  const snackbar = useSnackbar();
+  const {value, save} = useSettingsAutoSave({value: preference ?? 'mini', persist: next => {
+    if (!setBrowserLinkPreference(next)) throw new Error('Could not save the browser preference.');
+  }});
+  async function openSettings() {
+    if (await browserSettingsOpen() !== 'opened') snackbar.show({message: 'Could not open browser settings. Try again.'});
+  }
+  return <div className="v7-settings-body"><SettingsGroup title="On this device">
+    {preference && <SettingSelect id="browser-link-destination" label={browserLinksTitle} options={browserLinkOptions}
+      value={value} onChange={next => {void save(next);}} />}
+    {showNativeSettings && <SettingLink id="open-browser-settings" label={nativeBrowserSettingsTitle} onOpen={() => {void openSettings();}} />}
+  </SettingsGroup></div>;
+}
 
 function TodaySetting() {
   const hidden = useHideLifeOnToday(), undo = useUndo();
@@ -92,7 +111,8 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   const requested = params.get('section');
   const view = params.get('view');
   const life = isFlagOn('life');
-  const availability = {life, universalSearch: isFlagOn('universalSearch')};
+  const browser = useBrowserSettings();
+  const availability = {life, universalSearch: isFlagOn('universalSearch'), browser};
   const section = requested && Object.hasOwn(settingSections, requested) && settingsSectionAvailable(requested as SettingSection, availability)
     ? requested as SettingSection : null;
   const shown = section ?? (split ? 'appearance' : null);
@@ -117,7 +137,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   const targetId = params.get('setting') ?? (section === 'study' && params.get('advanced') === '1' ? 'review-tuning' : null);
   const captureSearchTarget = section === 'data' && isFlagOn('lifeCapture') && targetId?.startsWith(captureTokenSettingPrefix) === true;
   const securitySearchActive = Boolean(((split || !shown) && query.trim()) || (section === 'security' && targetId) || captureSearchTarget);
-  const {rows, context} = useSettingsIndex(settings.data, subjects.data, beta, Boolean(query.trim() || targetId), securitySearchActive);
+  const {rows, context} = useSettingsIndex(settings.data, subjects.data, beta, Boolean(query.trim() || targetId), securitySearchActive, browser);
   const target = rows.find(row => row.id === targetId);
   useSettingsTarget(page, target, location.key);
   useEffect(() => {
@@ -151,6 +171,7 @@ export default function SettingsV8({beta}: {beta: boolean}) {
     if (current === 'advanced') return <Advanced beta={beta} diagnostics={diagnostics} />;
     if (current === 'security') return <SecurityCentre />;
     if (current === 'privacy') return <SearchPrivacy v8 />;
+    if (current === 'browser') return <Browser {...browser} />;
     if (current === 'integrations') return <Suspense fallback={<Skeleton label="Loading integrations" />}><LifeIntegrations /></Suspense>;
     if (!data) return settings.isError ? <Banner kind="error" title="Could not load settings" onRetry={() => {void settings.refetch();}} /> : <Skeleton />;
     switch (current) {

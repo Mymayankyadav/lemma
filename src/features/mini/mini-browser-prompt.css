@@ -1,0 +1,38 @@
+/* Reader also presents the native dialog outside the v7 shell. */
+:where(html:not([data-v7])) .mini-browser-prompt {
+  width: min(calc(100% - 32px), 400px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-sheet);
+  background: var(--paper);
+  color: var(--ink);
+}
+:where(html:not([data-v7])) .mini-browser-prompt::backdrop {
+  background: var(--v7-backdrop, rgb(20 20 19 / 40%));
+}
+:where(html:not([data-v7])) .mini-browser-prompt .v7-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-block-end: 12px;
+}
+:where(html:not([data-v7])) .mini-browser-prompt h2 {
+  margin: 0;
+  font-size: var(--type-title-s);
+  font-weight: 600;
+}
+:where(html:not([data-v7])) .mini-browser-prompt button {
+  min-width: 48px;
+  min-height: 48px;
+  border: 1px solid var(--edge-2);
+  border-radius: var(--r-ctl);
+  background: var(--paper-2);
+}
+:where(html:not([data-v7])) .mini-browser-prompt .v7-icon-button svg {
+  width: 20px;
+  height: 20px;
+  margin-inline: auto;
+}
