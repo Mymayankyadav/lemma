@@ -132,6 +132,7 @@ afterEach(async () => {
   localStorage.clear();
   publishAuth(null);
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function mount(component: ReactNode) {
@@ -144,6 +145,7 @@ const button = (name: string) => [...document.querySelectorAll('button')].find(r
 const until = (assertion: () => void) => vi.waitFor(async () => {await act(async () => {}); assertion();});
 const commands = () => rpc.mock.calls.filter(([name]) => name === 'tutor_owner_command' || name === 'exam_tutor_owner_command');
 const dialogButton = (name: string) => [...document.querySelectorAll('dialog button')].find(row => row.textContent === name);
+const tick = (milliseconds: number) => act(async () => {await vi.advanceTimersByTimeAsync(milliseconds);});
 
 test('Security shows checkpoint and exam expirations and revokes each through its exact owner command', async () => {
   tables.tutor_grants.push(grant(11, 100, new Date(Date.now() - 5_000).toISOString()), grant(12, 100, expiry, expiry));
@@ -160,17 +162,30 @@ test('Security shows checkpoint and exam expirations and revokes each through it
   expect(section.textContent).toContain('Checkpoint tutor grant');
   expect(section.textContent).toContain('Exam tutor grant');
 
+  vi.useFakeTimers();
   await act(async () => button('Revoke tutor grant for Rings')!.click());
+  expect(host.querySelector('dialog')).toBeNull();
+  const revoking = button('Revoking tutor grant for Rings');
+  expect(revoking?.textContent).toBe('Revoking…');
+  expect(revoking?.disabled).toBe(true);
+  const rings = revoking!.closest('article')!;
+  expect(button('Undo')).toBeDefined();
   expect(commands()).toHaveLength(0);
-  await act(async () => button('Revoke tutor grant')!.click());
-  await until(() => expect(button('Revoke tutor grant for Rings')).toBeUndefined());
+  await tick(4_999);
+  expect(commands()).toHaveLength(0);
+  await tick(1);
+  await until(() => expect(section.contains(rings)).toBe(false));
   expect(commands()[0]).toEqual(['tutor_owner_command', {
     p_owner: owner, p_slug: 'algebra', p_checkpoint: checkpoint,
     p_command: {operation: 'revoke', operationId: expect.any(String), turnId: id(100), expectedVersion: 3, grantId: id(10)},
   }]);
+  expect(rpc).toHaveBeenCalledWith('lemma_export_page', {
+    p_table: 'tutor_grants', p_cursor: JSON.stringify([id(9)]), p_limit: 1,
+  });
 
   await act(async () => button('Revoke tutor grant for Practice exam')!.click());
-  await act(async () => button('Revoke tutor grant')!.click());
+  expect(commands()).toHaveLength(1);
+  await tick(5_000);
   await until(() => expect(section.textContent).toContain('No unexpired checkpoint or exam tutor grants'));
   expect(commands()[1]).toEqual(['exam_tutor_owner_command', {
     p_owner: owner, p_slug: 'algebra', p_checkpoint: null, p_sitting: exam,
@@ -179,17 +194,73 @@ test('Security shows checkpoint and exam expirations and revokes each through it
   expect(button('Undo')).toBeUndefined();
 });
 
-test('a conflicted tutor revoke keeps the review open and reloads the turn version', async () => {
+test('Undo cancels a queued Tutor revoke before the owner command is sent', async () => {
+  await mount(<SecurityCentre/>);
+  await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke tutor grant for Rings')!.click());
+  expect(button('Undo revoke tutor grant for Rings')).toBeDefined();
+  await act(async () => button('Undo')!.click());
+  await tick(5_000);
+  expect(commands()).toHaveLength(0);
+  expect(tables.tutor_grants[0].revoked_at).toBeNull();
+  expect(button('Revoke tutor grant for Rings')?.disabled).toBe(false);
+  expect(button('Undo revoke tutor grant for Rings')).toBeUndefined();
+});
+
+test.each([
+  {change: 'turn version', apply: () => {tables.tutor_turns[1].version = 4;}},
+  {change: 'grant expiry', apply: () => {tables.tutor_grants[0].expires_at = new Date(Date.parse(expiry) + 60_000).toISOString();}},
+  {change: 'study target', apply: () => {
+    tables.checkpoints.push({id: id(503), user_id: owner, title: 'New checkpoint'});
+    tables.tutor_threads[0].checkpoint_id = id(503);
+  }},
+  {change: 'revocation state', apply: () => {tables.tutor_grants[0].revoked_at = new Date().toISOString();}},
+])('drops a queued Tutor revoke when the $change changed', async ({apply}) => {
+  await mount(<SecurityCentre/>);
+  await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke tutor grant for Rings')!.click());
+  apply();
+  await tick(5_000);
+  await until(() => expect(host.textContent).toContain('Tutor grant changed. Review the current grant before revoking.'));
+  expect(commands()).toHaveLength(0);
+});
+
+test('hiding the page sends the pending Tutor revoke and ends its Undo window', async () => {
+  await mount(<SecurityCentre/>);
+  await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke tutor grant for Rings')!.click());
+  expect(commands()).toHaveLength(0);
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  try {
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    expect(commands()).toHaveLength(1);
+    expect(button('Undo')).toBeUndefined();
+    await tick(5_000);
+    expect(commands()).toHaveLength(1);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
+test('a conflicted tutor revoke shows an error and reloads the turn version', async () => {
   versionConflict = true;
   await mount(<SecurityCentre/>);
   await until(() => expect(button('Revoke tutor grant for Rings')).toBeDefined());
+  vi.useFakeTimers();
   await act(async () => button('Revoke tutor grant for Rings')!.click());
-  await act(async () => button('Revoke tutor grant')!.click());
-  await until(() => expect(document.querySelector('dialog [role="alert"]')?.textContent).toContain('Could not confirm revocation'));
+  await tick(5_000);
+  await until(() => expect(button('Revoke tutor grant for Rings')?.closest('article')?.querySelector('[role="alert"]')?.textContent)
+    .toContain('Could not confirm revocation'));
   expect(tables.tutor_grants[0].revoked_at).toBeNull();
   await until(() => expect(queries.getQueryData<Record<string, unknown>[]>(['security-tutor-grants', authGeneration(), false])?.[0].version).toBe(4));
-  await act(async () => button('Revoke tutor grant')!.click());
-  await until(() => expect(button('Revoke tutor grant for Rings')).toBeUndefined());
+  const retry = button('Revoke tutor grant for Rings')!;
+  const rings = retry.closest('article')!;
+  await act(async () => retry.click());
+  await tick(5_000);
+  await until(() => expect(host.contains(rings)).toBe(false));
   expect(commands().map(([, args]) => args.p_command.expectedVersion)).toEqual([3, 4]);
 });
 
@@ -320,6 +391,7 @@ test('Security displays both archived-path grants and revokes the checkpoint gra
   const examGrant = examRevoke?.closest('article');
   expect(examGrant?.querySelector('time')?.dateTime).toBe(expiry);
   expect(examGrant?.textContent).toContain('Revocation is unavailable while this path is archived.');
+  expect(examGrant?.textContent).toContain('Reopen the study path to manage this grant in Exam Tutor.');
   await act(async () => button(bulkLabel)!.click());
   await act(async () => dialogButton(bulkLabel)!.click());
   await until(() => expect(host.querySelector('dialog [role="alert"]')?.textContent).toContain('Could not revoke 1 Tutor grant.'));

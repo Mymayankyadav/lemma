@@ -8,14 +8,12 @@ import {libraryChunk} from './v7/libraryChunk';
 import {moneyRoutes} from '../features/money/routes';
 import {readerRoutes} from '../features/reader/read/routes';
 import {bootSettingsAppearance} from '../features/settings/v8/appearancePreferences';
-import {bootConnectionRevocations} from '../features/security/revocationRecovery';
 // N150 (bug #1375): keeps an E pressed on the Inbox before its code has loaded.
 import '../features/proposals/v7/inboxEarlyKeys';
 
 // OS-L56: hydrate device accessibility and paired day/night palettes before a
 // destination paints. The initializer is inert while v8Look is disabled.
 bootSettingsAppearance();
-bootConnectionRevocations();
 
 const v7=isFlagOn('v7Shell');
 const split=v7&&isFlagOn('v7Room');

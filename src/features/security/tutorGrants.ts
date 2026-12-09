@@ -19,7 +19,7 @@ export type ScopedTutorGrant = IssuedGrant & {
 };
 
 export const scopedTutorGrantSettingId = ({kind, id}: Pick<ScopedTutorGrant, 'kind' | 'id'>) => `tutor-grant-${kind}-${id}`;
-export const archivedExamRevokeReason = 'Revocation is unavailable while this path is archived.';
+export const archivedExamRevokeReason = 'Revocation is unavailable while this path is archived. Reopen the study path to manage this grant in Exam Tutor.';
 
 export function scopedTutorGrantsQuery(generation: number, demo: boolean, enabled = true) {
   return {
@@ -176,6 +176,20 @@ export async function revokeScopedTutorGrant(generation: number, grant: ScopedTu
   } finally {
     api.close();
   }
+}
+
+/** Check that the owner is about to revoke the same grant shown when the action was queued. */
+export async function revokeScopedTutorGrantIfUnchanged(generation: number, grant: ScopedTutorGrant) {
+  const scope = await readScope(generation, grant.kind, grant.turnId);
+  if (!scope || scope.archivedExamPath || scope.version !== grant.version ||
+      scope.pathSlug !== grant.pathSlug || scope.targetId !== grant.targetId) return 'changed';
+
+  const row = await readRecord(generation, tutorTable(grant.kind, 'grants'), grant.id);
+  if (!row || row.turn_id !== grant.turnId || row.expires_at !== grant.expiresAt || row.revoked_at !== null ||
+      !(Date.parse(grant.expiresAt) > Date.now())) return 'changed';
+
+  await revokeScopedTutorGrant(generation, grant);
+  return 'revoked';
 }
 
 export async function revokeAllScopedTutorGrants(generation: number): Promise<number | null> {

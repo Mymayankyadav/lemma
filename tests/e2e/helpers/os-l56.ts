@@ -7,21 +7,27 @@ export const OS_L56_FLAGS = 'v7Shell,v6Shell,v8Look,v7Paper,life,lifeCapture,mon
 export const OS_L56_NOW = new Date('2026-12-08T08:00:00Z');
 export const OS_L56_CAPTURE_DEVICE = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
-export async function prepareSettingsV8(page: Page, mode: 'day' | 'night') {
+export async function prepareSettingsV8(page: Page, mode: 'day' | 'night', controlledClock = false) {
   await setBetaTesting(page, true);
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({body: ''}));
   await page.addInitScript(mode => {
     if (!localStorage.getItem('lemma.ui')) localStorage.setItem('lemma.ui', JSON.stringify({mode}));
   }, mode);
-  await page.clock.setFixedTime(OS_L56_NOW);
+  if (controlledClock) await page.clock.install({time: OS_L56_NOW});
+  else await page.clock.setFixedTime(OS_L56_NOW);
 }
 
-export async function openSettingsV8(page: Page, route: string, mode: 'day' | 'night' = 'day', live = false, flags = OS_L56_FLAGS) {
-  await prepareSettingsV8(page, mode);
+export async function openSettingsV8(page: Page, route: string, mode: 'day' | 'night' = 'day', live = false,
+  {flags = OS_L56_FLAGS, controlledClock = false}: {flags?: string; controlledClock?: boolean} = {}) {
+  await prepareSettingsV8(page, mode, controlledClock);
   await page.goto(`/lemma/?demo=${live ? '0' : '1'}&flags=${flags}#${route}`, {waitUntil: 'domcontentloaded'});
   await waitForSettingsV8(page);
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);
+}
+
+export async function pauseSettingsClock(page: Page) {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
 }
 
 export async function waitForSettingsV8(page: Page) {
@@ -31,16 +37,23 @@ export async function waitForSettingsV8(page: Page) {
 
 /** Network fixture for rendering real owner screens; it never sends a credential or write to a service. */
 export async function settingsOwnerFixture(page: Page, options: {
-  tutor?: boolean; money?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
+  tutor?: boolean; archivedExamTutor?: boolean; money?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
 } = {}) {
   const {owner, payload, projectId, cpId, threadId} = await prepareLiveTutor(page, true,
     {id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', setupZone: 'UTC'});
   const turnId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const tutorGrantId = '99999999-9999-4999-8999-999999999999';
+  const examGrantId = '99999999-9999-4999-8999-999999999998';
+  const examTurnId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9';
+  const examThreadId = '66666666-6666-4666-8666-666666666665';
+  const examProject = {id: '22222222-2222-4222-8222-222222222221', user_id: owner,
+    slug: 'analysis', title: 'Analysis', status: 'archived'};
+  const examSitting = {id: '33333333-3333-4333-8333-333333333332', title: 'Analysis mock exam'};
   const client = '77777777-7777-4777-8777-777777777777';
   const phone = '88888888-8888-4888-8888-888888888888';
   let state: 'active' | 'suspended' | 'revoked' = options.connectionState ?? 'active';
   let lifeStopped = false, tutorRevoked = false;
+  let proposalGrantId = 'proposal-fixture';
   const moneyGrant = {id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', label: 'Money chat', version: 1,
     scopes: ['money.context.basic'], purposes: ['general'], expiresAt: '2026-12-09T08:00:00Z', lastUsedAt: null, revokedAt: null as string | null};
   let integrationRows: IntegrationState[] = [
@@ -57,7 +70,7 @@ export async function settingsOwnerFixture(page: Page, options: {
     phones: [{id: phone, label: 'Your phone', createdAt: '2026-12-01T08:00:00Z', revokedAt: null, reachable: true}]});
   const grants = () => state === 'revoked' || lifeStopped ? [] : [
     {id: 'context-fixture', client_id: client, scope: 'life.context.read', expires_at: '2026-12-09T07:00:00Z'},
-    {id: 'proposal-fixture', client_id: client, scope: 'life.propose', expires_at: '2026-12-08T08:45:00Z'},
+    {id: proposalGrantId, client_id: client, scope: 'life.propose', expires_at: '2026-12-08T08:45:00Z'},
   ];
   const countByTable: Record<string, number> = {cards: 12, notes: 8, projects: 1, sources: 2, sessions: 3,
     money_transactions: 4, money_entries: 4, life_items: 5, life_clients: 1, life_capture_tokens: options.captureDevice ? 1 : 0};
@@ -82,10 +95,24 @@ export async function settingsOwnerFixture(page: Page, options: {
           expires_at: '2026-12-08T08:30:00Z', revoked_at: tutorRevoked ? OS_L56_NOW.toISOString() : null}] : [],
         tutor_turns: options.tutor ? [{id: turnId, user_id: owner, thread_id: threadId, version: 1}] : [],
         tutor_threads: options.tutor ? [{id: threadId, user_id: owner, project_id: projectId, checkpoint_id: cpId}] : [],
-        exam_tutor_grants: [], exam_tutor_turns: [], exam_tutor_threads: [],
+        exam_tutor_grants: options.archivedExamTutor ? [{id: examGrantId, user_id: owner, turn_id: examTurnId,
+          expires_at: '2026-12-08T08:30:00Z', revoked_at: null}] : [],
+        exam_tutor_turns: options.archivedExamTutor ? [{id: examTurnId, user_id: owner, thread_id: examThreadId, version: 1}] : [],
+        exam_tutor_threads: options.archivedExamTutor ? [{id: examThreadId, user_id: owner, project_id: examProject.id, sitting_id: examSitting.id}] : [],
+        projects: options.archivedExamTutor ? [examProject] : [],
       };
       expect(p_table in rows).toBe(true);
       return route.fulfill({json: {rows: rows[p_table], nextCursor: null}});
+    }
+    if (options.archivedExamTutor && path === 'projects' && url.searchParams.get('id') === `eq.${examProject.id}`) {
+      return route.fulfill({json: []});
+    }
+    if (options.archivedExamTutor && path === 'exam_sittings' && url.searchParams.get('id') === `eq.${examSitting.id}`) {
+      return route.fulfill({json: examSitting});
+    }
+    if (path === 'rpc/exam_tutor_owner_command') {
+      actions.push('exam-tutor-revoke');
+      return route.fulfill({status: 403, json: {message: 'Exam tutor unavailable on an archived path.'}});
     }
     if (path === 'rpc/tutor_owner_command') {
       const body = request.postDataJSON(), command = body.p_command;
@@ -128,6 +155,8 @@ export async function settingsOwnerFixture(page: Page, options: {
     }
     if (path === 'rpc/life_site_access_list') return route.fulfill({json: {sites}});
     if (path === 'rpc/life_site_access_revoke') {
+      expect(request.postDataJSON()).toMatchObject({p_expected_owner: owner, p_from: 'web',
+        p_target: {kind: 'grant', grant_id: 'site-fixture-grant'}});
       actions.push('site-revoke'); sites = [];
       return route.fulfill({json: {operation_id: 'fixture-site-operation', status: 'revoked'}});
     }
@@ -160,6 +189,7 @@ export async function settingsOwnerFixture(page: Page, options: {
     localStorage.setItem(`lemma.money.amount-passkey.v1.${owner}`, JSON.stringify({kind: 'passkey', id: 'fixture', key: 'fixture', alg: -7}));
   }, owner);
   return {owner, actions, deletions, state: () => state, stopped: () => lifeStopped,
+    replaceLifeProposalGrant: () => {proposalGrantId = 'replacement-proposal-fixture';},
     tutorActive: () => !!options.tutor && !tutorRevoked, moneyActive: () => !!options.money && !moneyGrant.revokedAt};
 }
 

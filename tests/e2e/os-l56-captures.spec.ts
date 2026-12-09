@@ -1,5 +1,5 @@
 import {expect, test, type Page} from '@playwright/test';
-import {oauthCaptureFixture, openSettingsV8, OS_L56_CAPTURE_DEVICE, settingsOwnerFixture} from './helpers/os-l56';
+import {oauthCaptureFixture, openSettingsV8, OS_L56_CAPTURE_DEVICE, pauseSettingsClock, settingsOwnerFixture} from './helpers/os-l56';
 
 test.use({deviceScaleFactor: 1, serviceWorkers: 'block'});
 test.beforeEach(async ({page}) => {
@@ -9,8 +9,21 @@ test.beforeEach(async ({page}) => {
 
 type Screen = {
   name: string; reference: string; route: string; live?: boolean; tutor?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
+  controlledClock?: boolean;
   prepare?: (page: Page) => Promise<void>;
 };
+
+function showPendingRevoke(title: string, action: string) {
+  return async (page: Page) => {
+    const row = page.getByRole('article').filter({has: page.getByRole('heading', {name: title, exact: true})});
+    const revoke = row.getByRole('button', {name: action, exact: true});
+    await expect(revoke).toBeEnabled();
+    await pauseSettingsClock(page);
+    await revoke.press('Enter');
+    await expect(row.getByText('Revoking…', {exact: true})).toBeVisible();
+    await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeVisible();
+  };
+}
 
 // Each canonical screen is captured at the spec's two viewports in both modes.
 // Beta and Advanced, Study and Advanced study, and Connections are shared sources;
@@ -91,16 +104,15 @@ const screens: Screen[] = [
     prepare: async page => {await expect(page.getByRole('button', {name: 'Resume Claude'})).toBeVisible();}},
   {name: 'connection-resume', reference: 'connections', route: '/connections', live: true, connectionState: 'suspended',
     prepare: async page => {await page.getByRole('button', {name: 'Resume Claude'}).click();
-      await expect(page.getByRole('dialog', {name: 'Restore connection access?'})).toContainText('leaves the connection suspended');}},
+      const review = page.getByRole('dialog', {name: 'Restore connection access?'});
+      await expect(review).toContainText('This is a new decision to resume a suspended connection.');
+      await expect(review.getByRole('button', {name: 'Keep access stopped', exact: true})).toBeEnabled();}},
   {name: 'scoped-tutor-grant', reference: 'oauth-consent-study', route: '/settings?section=security&view=connections&setting=tutor-grants', live: true, tutor: true,
     prepare: async page => {await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();}},
   {name: 'scoped-tutor-revoke', reference: 'oauth-consent-study', route: '/settings?section=security&view=connections&setting=tutor-grants', live: true, tutor: true,
-    prepare: async page => {await page.getByRole('button', {name: 'Revoke tutor grant for Implications'}).click();
-      await expect(page.getByRole('dialog', {name: 'Revoke tutor grant?'})).toBeVisible();}},
-  {name: 'connection-restore', reference: 'connections', route: '/settings?section=security&view=connections', live: true,
-    prepare: async page => {await page.getByRole('button', {name: 'Revoke Claude', exact: true}).click();
-      await page.getByRole('button', {name: 'Undo', exact: true}).click();
-      await expect(page.getByRole('dialog', {name: 'Restore connection access?'})).toBeVisible();}},
+    controlledClock: true, prepare: showPendingRevoke('Implications', 'Revoke tutor grant for Implications')},
+  {name: 'connection-revoke', reference: 'connections', route: '/settings?section=security&view=connections', live: true,
+    controlledClock: true, prepare: showPendingRevoke('Claude', 'Revoke Claude')},
   {name: 'revoke-all', reference: 'settings-security-granted', route: '/settings?section=security&view=connections', live: true, tutor: true,
     prepare: async page => {await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();
       await page.getByRole('button', {name: 'Revoke all Life, Tutor and Money grants', exact: true}).click();
@@ -118,8 +130,7 @@ const screens: Screen[] = [
       await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeVisible();}},
   {name: 'site-access', reference: 'settings-security-granted', route: '/settings?section=security&view=sites', live: true},
   {name: 'site-revoke', reference: 'settings-security-granted', route: '/settings?section=security&view=sites', live: true,
-    prepare: async page => {await page.getByRole('button', {name: 'Revoke https://catalogue.example.invalid'}).click();
-      await expect(page.getByRole('dialog', {name: 'Revoke site access'})).toBeVisible();}},
+    controlledClock: true, prepare: showPendingRevoke('https://catalogue.example.invalid', 'Revoke https://catalogue.example.invalid')},
   {name: 'devices', reference: 'settings-security', route: '/settings?section=security&view=devices', live: true},
   {name: 'passkeys', reference: 'settings-security', route: '/settings?section=security&view=passkeys', live: true},
   {name: 'audit', reference: 'settings-security-granted', route: '/settings?section=security&view=audit', live: true},
@@ -136,7 +147,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 1180, height: 820}]) 
         test(screen.name, async ({page}, testInfo) => {
           testInfo.annotations.push({type: 'v8-reference', description: `assets-v9/plan/v9/v8-reference/screens/${screen.reference}-phone-${mode}.png`});
           if (screen.live) await settingsOwnerFixture(page, {tutor: screen.tutor, captureDevice: screen.captureDevice, connectionState: screen.connectionState});
-          await openSettingsV8(page, screen.route, mode, screen.live);
+          await openSettingsV8(page, screen.route, mode, screen.live, {controlledClock: screen.controlledClock});
           await screen.prepare?.(page);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
           await expect(page.getByText('Offline app setup failed.', {exact: false})).toHaveCount(0);

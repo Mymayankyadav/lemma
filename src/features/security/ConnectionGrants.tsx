@@ -1,7 +1,6 @@
-import {useState} from 'react';
+import type {ReactNode} from 'react';
 import {ShieldCheck} from 'lucide-react';
 import {Banner, Skeleton} from '../../ui/v8/Feedback';
-import {Sheet} from '../../ui/v8/Sheet';
 import {ConsentDetails} from '../oauth-consent/ConsentDetails';
 import {lifeBrowserDescription, lifeCannot, lifePermission, lifeReadScopes} from '../oauth-consent/permissionCopy';
 import type {Connection} from './data';
@@ -22,7 +21,7 @@ const amount = (count: number, word: string) => `${count} ${word}${count === 1 ?
 const permissionName = (scope: string) => lifePermission(scope)?.label ?? scope;
 const date = (value: string) => <time dateTime={value}>{new Date(value).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})}</time>;
 
-function Grants({client, grants, busy, revoke}: {client: Connection; grants: LifeGrant[]; busy: boolean; revoke: () => void}) {
+function Grants({client, grants, controls}: {client: Connection; grants: LifeGrant[]; controls: ReactNode}) {
   const browser = grants.some(grant => grant.scope === 'life.browser');
   const propose = grants.some(grant => grant.scope === 'life.propose');
   const reads = [...new Set(grants.filter(grant => lifeReadScopes.has(grant.scope)).map(grant => permissionName(grant.scope)))];
@@ -33,8 +32,7 @@ function Grants({client, grants, busy, revoke}: {client: Connection; grants: Lif
         <h3><bdi>{client.label}</bdi></h3>
         {client.lastUse && <p>Last used {date(client.lastUse)}</p>}
       </div>
-      <button type="button" className="v8-control v8-action-button v8-security-danger" disabled={busy}
-        aria-label={`Revoke ${client.label}`} onClick={revoke}>{busy ? 'Revoking…' : 'Revoke'}</button>
+      {controls}
     </div>
     <ConsentDetails
       canRead={reads.length ? reads.join(' · ') : 'No read permission.'}
@@ -45,13 +43,12 @@ function Grants({client, grants, busy, revoke}: {client: Connection; grants: Lif
       </>}
       cannot={lifeCannot}
       expires={<ul>{grants.map(grant => <li key={grant.id}>{permissionName(grant.scope)} · {date(grant.expires_at)}</li>)}</ul>}
-      revoke="Revoke stops this chat’s active permissions."
+      revoke="Revoke ends this chat’s access. Undo is available before the revocation is sent."
     />
   </article>;
 }
 
 export function ConnectionGrants({overview, permissions, revocation, demo}: Props) {
-  const [confirm, setConfirm] = useState<Connection | null>(null);
   const grantsByClient = new Map<string, LifeGrant[]>();
   const connections = overview.data?.connections ?? [];
   let expiring = 0;
@@ -59,7 +56,7 @@ export function ConnectionGrants({overview, permissions, revocation, demo}: Prop
   const soon = Date.now() + 48 * 60 * 60_000;
 
   for (const client of connections) {
-    if (client.state !== 'active' || revocation.isPending(client.id)) continue;
+    if (client.state !== 'active') continue;
     const grants = permissions.data?.grants.filter(grant => grant.client_id === client.id && client.scopes.includes(grant.scope)) ?? [];
     if (!grants.length) continue;
     count += grants.length;
@@ -70,6 +67,19 @@ export function ConnectionGrants({overview, permissions, revocation, demo}: Prop
   const past = connections.filter(client => !grantsByClient.has(client.id));
   const loading = overview.isPending || permissions.isPending;
   const loaded = !!overview.data && !!permissions.data;
+  const disabled = demo || !loaded || overview.isError || permissions.isError;
+
+  function revokeControls(client: Connection) {
+    const revoking = revocation.isRevoking(client.id);
+    return <>
+      <button type="button" className="v8-control v8-action-button v8-security-danger"
+        disabled={disabled || revocation.isPending(client.id)}
+        aria-label={revoking ? `Revoking ${client.label}…` : `Revoke ${client.label}`}
+        onClick={() => {if (permissions.data) revocation.revoke(client, permissions.data);}}>{revoking ? 'Revoking…' : 'Revoke'}</button>
+      {revocation.canUndo(client.id) && <button type="button" className="v8-control v8-action-button"
+        aria-label={`Undo revoke ${client.label}`} onClick={() => revocation.undo(client.id)}>Undo</button>}
+    </>;
+  }
 
   return <section className="v8-security-panel" aria-labelledby="v8-security-grants" data-setting-id="connections" id="connection-grants">
     <div className="v8-security-row">
@@ -87,27 +97,20 @@ export function ConnectionGrants({overview, permissions, revocation, demo}: Prop
     </div>}
     {connections.map(client => {
       const grants = grantsByClient.get(client.id);
-      return grants && <Grants key={client.id} client={client} grants={grants} busy={demo || revocation.isPending(client.id)}
-        revoke={() => void revocation.revoke(client)}/>;
+      return grants && <Grants key={client.id} client={client} grants={grants} controls={revokeControls(client)}/>;
     })}
     {loaded && past.length > 0 && <section className="v8-security-card" aria-label="Other chat connections">
       <h3>Other chat connections</h3>
       <ul className="v8-security-records">{past.map(client => <li key={client.id} className="v8-security-row" data-setting-id={`connection-${client.id}`}>
-        <div><strong><bdi>{client.label}</bdi></strong><p>{revocation.isPending(client.id) ? 'Revocation in progress' :
-          client.state === 'revoked' ? 'Revoked' : client.state === 'suspended' ? 'Suspended' : 'No active permissions'}</p></div>
+        <div><strong><bdi>{client.label}</bdi></strong><p>{client.state === 'revoked' ? 'Revoked' :
+          client.state === 'suspended' ? 'Suspended' : 'No active permissions'}</p></div>
         {client.state === 'suspended' && <button type="button" className="v8-control v8-action-button"
-          disabled={demo || revocation.isPending(client.id) || overview.isError || permissions.isError}
+          disabled={disabled || revocation.isPending(client.id)}
           aria-label={`Resume ${client.label}`} onClick={() => void revocation.reviewSuspended(client)}>Resume</button>}
-        {client.state !== 'revoked' && <button type="button" className="v8-control v8-action-button v8-security-danger"
-          disabled={demo || revocation.isPending(client.id) || overview.isError || permissions.isError}
-          aria-label={`Revoke ${client.label}`} onClick={() => setConfirm(client)}>Revoke</button>}
+        {(client.state !== 'revoked' || revocation.isRevoking(client.id)) && revokeControls(client)}
       </li>)}</ul>
     </section>}
     {count > 0 && <div className="v8-security-links"><SecurityLink to={securityView('audit')} title="What Claude saw" status="Review recent chat activity"/></div>}
-    {confirm && <Sheet open title="Revoke connection" onClose={() => setConfirm(null)}
-      primary={{label: 'Confirm revoke', onClick: () => {void revocation.revokePermanently(confirm); setConfirm(null);}}}>
-      <p>Disconnect <strong><bdi>{confirm.label}</bdi></strong>. A new authorization is required to reconnect.</p>
-    </Sheet>}
     {revocation.restoreReview && <ConnectionRestore review={revocation.restoreReview}
       pending={revocation.isWorking(revocation.restoreReview.connection.id)}
       confirm={() => void revocation.confirmRestore()} cancel={revocation.cancelRestore}/>}

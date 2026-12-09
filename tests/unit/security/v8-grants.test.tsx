@@ -1,15 +1,14 @@
 import {act, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Link, MemoryRouter, useSearchParams} from 'react-router';
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {notifyManager, QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import type {SiteAccessEntry} from '../../../src/contracts';
 import {publishAuth} from '../../../src/data/authBoundary';
 import type {MoneyCommand} from '../../../src/data/money/contract';
 import type {Connection, SecuritySnapshot} from '../../../src/features/security/data';
 import type {LifeGrant} from '../../../src/features/security/queries';
-import {connectionRestoreWindow, connectionUndoWindow} from '../../../src/features/security/connectionRevocation';
-import {bootConnectionRevocations} from '../../../src/features/security/revocationRecovery';
+import {connectionRestoreWindow} from '../../../src/features/security/connectionRevocation';
 import {SecurityCentre} from '../../../src/features/security/SecurityCentre';
 import {SafetyCheck} from '../../../src/features/security/SafetyCheck';
 import {SnackbarProvider} from '../../../src/ui/v8/Snackbar';
@@ -26,6 +25,7 @@ vi.mock('../../../src/features/settings/v7/LifeIntegrations', () => ({LifeIntegr
 
 const scope = 'life.context.read';
 const owner = 'fixture-owner';
+const undoWindowMs = 5_000;
 const active: Connection = {id: 'first-client', label: 'First chat', scopes: [scope], state: 'active', lastUse: null};
 const second: Connection = {...active, id: 'second-client', label: 'Second chat'};
 const origin = 'https://catalogue.example.invalid';
@@ -40,8 +40,10 @@ let grants: LifeGrant[];
 let sites: SiteAccessEntry[];
 let expiry: string;
 let stopped: boolean;
-let failedAction: string | null;
-let lostSuspensionReply: boolean;
+let policyGeneration: number;
+let failedAction: 'resume' | 'revoke' | null;
+let pendingGrantRead: Promise<void> | null;
+let connectionReadCount: number;
 let rejectSiteReads: boolean;
 
 function reply(data: unknown, error: unknown = null) {
@@ -51,6 +53,7 @@ function reply(data: unknown, error: unknown = null) {
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  notifyManager.setNotifyFunction(callback => {void act(callback);});
   publishAuth({id: owner});
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -60,8 +63,10 @@ beforeEach(() => {
   grants = [{id: 'first-grant', scope, client_id: active.id, expires_at: expiry}];
   sites = [{...site}];
   stopped = false;
+  policyGeneration = 1;
   failedAction = null;
-  lostSuspensionReply = false;
+  pendingGrantRead = null;
+  connectionReadCount = 0;
   rejectSiteReads = false;
   moneyCommand.mockReset().mockImplementation(async (command: MoneyCommand) => ({status: 'applied', operationId: command.operationId}));
   rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
@@ -76,34 +81,42 @@ beforeEach(() => {
     }
     if (name === 'life_security_stop') {
       stopped = true;
+      policyGeneration += 1;
       grants = [];
       connections = connections.map(client => ({...client, scopes: []}));
-      return reply({generation: 2});
+      return reply({generation: policyGeneration});
     }
     if (name !== 'life_security_connection') throw new Error(`Unexpected RPC ${name}`);
     if (args.p_action === failedAction) return reply(null, Error('offline'));
     const client = connections.find(row => row.id === args.p_client)!;
     if (!client || client.state === 'revoked') return reply(null, Error('Reconnect first'));
-    const state = args.p_action === 'revoke' ? 'revoked' : args.p_action === 'suspend' ? 'suspended' : 'active';
+    if (args.p_action !== 'revoke' && args.p_action !== 'resume') throw new Error(`Unexpected action ${args.p_action}`);
+    const state = args.p_action === 'revoke' ? 'revoked' : 'active';
     if (state === 'revoked') grants = grants.filter(grant => grant.client_id !== client.id);
-    connections = connections.map(row => row.id === client.id ? {...row, state, scopes: state === 'active' ? [scope] : []} : row);
-    if (state === 'suspended' && lostSuspensionReply) return reply(null, Error('response lost'));
+    const scopes = state === 'active' ? grants.filter(grant => grant.client_id === client.id && Date.parse(grant.expires_at) > Date.now())
+      .map(grant => grant.scope) : [];
+    connections = connections.map(row => row.id === client.id ? {...row, state, scopes} : row);
     return reply(true);
   });
   from.mockImplementation((table: string) => {
     const filters = new Map<string, unknown>();
     const query = {
       eq: (column: string, value: unknown) => {filters.set(column, value); return query;},
-      select: () => query, is: () => query, lte: () => query, gt: () => query, order: () => query,
-      maybeSingle: () => reply({enabled: !stopped, generation: stopped ? 2 : 1}),
+      gt: (column: string, value: string) => {filters.set(column, value); return query;},
+      select: () => query, is: () => query, lte: () => query, order: () => query,
+      maybeSingle: () => reply({enabled: !stopped, generation: policyGeneration}),
       abortSignal: () => query,
       get then() {const request = result(); return request.then.bind(request);},
     };
     const result = () => {
       if (table !== 'life_grants') throw new Error(`Unexpected table ${table}`);
-      expect(filters.get('user_id')).toBe(owner);
-      expect(filters.get('generation')).toBe(1);
-      return reply(grants.filter(grant => !filters.has('client_id') || grant.client_id === filters.get('client_id')));
+      if (filters.get('user_id') !== owner) return reply([]);
+      expect(filters.get('generation')).toBe(policyGeneration);
+      const rows = grants.filter(grant => (!filters.has('client_id') || grant.client_id === filters.get('client_id')) &&
+        Date.parse(grant.expires_at) > Date.parse(String(filters.get('expires_at'))));
+      if (!filters.has('client_id')) return reply(rows);
+      connectionReadCount += 1;
+      return pendingGrantRead?.then(() => reply(rows)) ?? reply(rows);
     };
     return query;
   });
@@ -111,11 +124,13 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  notifyManager.setNotifyFunction(callback => callback());
   cache.clear();
   host.remove();
   localStorage.clear();
   publishAuth(null);
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -130,27 +145,29 @@ const button = (name: string, container: ParentNode = host) => [...container.que
 const actions = () => rpc.mock.calls.filter(([name]) => name === 'life_security_connection').map(([, args]) => [args.p_client, args.p_action]);
 const waitFor = (assertion: () => void) => vi.waitFor(async () => {await act(async () => {}); assertion();});
 
-test('Security displays live expiry and Undo requires fresh explicit consent to restore the connection', async () => {
+test('Security displays live expiry and Undo cancels revocation before sending any command', async () => {
   await mount('connections');
   await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
   const details = host.querySelector('.consent-details')!;
   expect([...details.querySelectorAll('dt')].map(row => row.textContent)).toEqual(['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke']);
   expect(details.querySelector('time')?.dateTime).toBe(expiry);
 
+  vi.useFakeTimers();
   await act(async () => button('Revoke First chat')!.click());
-  expect(connections[0]).toMatchObject({state: 'suspended', scopes: []});
-  expect(actions()).toEqual([[active.id, 'suspend']]);
+  expect(button('Revoking First chat…')?.disabled).toBe(true);
+  expect(details.querySelector('time')?.dateTime).toBe(expiry);
+  expect(connections[0]).toMatchObject({state: 'active', scopes: [scope]});
+  expect(actions()).toEqual([]);
+  expect(connectionReadCount).toBe(0);
   expect(button('Undo')).toBeDefined();
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs - 1);});
   await act(async () => button('Undo')!.click());
-  expect(actions()).toEqual([[active.id, 'suspend']]);
-  const review = host.querySelector('dialog')!;
-  expect(review.textContent).toContain('This is a new decision to resume this connection');
-  expect([...review.querySelectorAll('dt')].map(row => row.textContent)).toEqual(['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke']);
-  expect(review.querySelector('time')?.dateTime).toBe(expiry);
-  await act(async () => button('Restore existing access')!.click());
-  await waitFor(() => expect(connections[0]).toMatchObject({state: 'active', scopes: [scope]}));
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
+  expect(actions()).toEqual([]);
+  expect(connectionReadCount).toBe(0);
+  expect(host.querySelector('dialog')).toBeNull();
+  expect(button('Revoke First chat')?.disabled).toBe(false);
   expect(grants[0].expires_at).toBe(expiry);
-  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'resume']]);
 });
 
 function SettingsNavigation() {
@@ -162,23 +179,21 @@ function SettingsNavigation() {
   </>;
 }
 
-test.each(['Open Devices', 'Open Appearance'] as const)('Undo opens a protected fresh review after %s', async destination => {
+test.each(['Open Devices', 'Open Appearance'] as const)('navigation through %s sends the pending revoke immediately', async destination => {
   await mount('connections', <SnackbarProvider><SettingsNavigation/></SnackbarProvider>);
   await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
   await act(async () => button('Revoke First chat')!.click());
-  expect(connections[0].state).toBe('suspended');
+  expect(actions()).toEqual([]);
   const link = [...host.querySelectorAll('a')].find(row => row.textContent === destination)!;
   await act(async () => link.click());
-  await waitFor(() => expect(host.textContent).toContain(destination === 'Open Devices' ? 'Registered phones' : 'Appearance settings'));
+  expect(actions()).toEqual([[active.id, 'revoke']]);
+  expect(connectionReadCount).toBe(1);
+  expect(connections[0].state).toBe('revoked');
+  expect(button('Undo')).toBeUndefined();
   expect(host.querySelector('dialog')).toBeNull();
-
-  await act(async () => button('Undo')!.click());
-  await waitFor(() => expect(host.querySelector('dialog')?.textContent).toContain('Restore connection access?'));
-  expect(actions()).toEqual([[active.id, 'suspend']]);
-  expect(host.textContent).toContain('Active Life chat grants');
-  expect(host.textContent).not.toContain('Appearance settings');
-  await act(async () => button('Restore existing access')!.click());
-  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'resume']]);
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
+  expect(actions()).toEqual([[active.id, 'revoke']]);
 });
 
 test('connections are really revoked when the Undo window expires, including concurrent requests', async () => {
@@ -192,12 +207,32 @@ test('connections are really revoked when the Undo window expires, including con
     button('Revoke Second chat')!.click();
     await vi.advanceTimersByTimeAsync(0);
   });
-  expect(connections.map(row => row.state)).toEqual(['suspended', 'suspended']);
-  await act(async () => {await vi.advanceTimersByTimeAsync(connectionUndoWindow + 10);});
+  expect(connections.map(row => row.state)).toEqual(['active', 'active']);
+  expect(actions()).toEqual([]);
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs - 1);});
+  expect(actions()).toEqual([]);
+  await act(async () => {await vi.advanceTimersByTimeAsync(1);});
   expect(connections.map(row => row.state)).toEqual(['revoked', 'revoked']);
   expect(grants).toEqual([]);
-  expect(actions()).toEqual([[active.id, 'suspend'], [second.id, 'suspend'], [active.id, 'revoke'], [second.id, 'revoke']]);
+  expect(actions()).toEqual([[active.id, 'revoke'], [second.id, 'revoke']]);
+  expect(connectionReadCount).toBe(2);
   expect(button('Undo')).toBeUndefined();
+});
+
+test('a row can still cancel its pending revocation when another snackbar is shown', async () => {
+  connections.push({...second});
+  grants.push({id: 'second-grant', scope, client_id: second.id, expires_at: expiry});
+  await mount('connections');
+  await waitFor(() => expect(button('Revoke Second chat')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => {
+    button('Revoke First chat')!.click();
+    button('Revoke Second chat')!.click();
+  });
+  await act(async () => button('Undo revoke First chat')!.click());
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
+  expect(actions()).toEqual([[second.id, 'revoke']]);
+  expect(connections.map(row => row.state)).toEqual(['active', 'revoked']);
 });
 
 test('a previously suspended connection can resume through the same explicit permission review', async () => {
@@ -207,7 +242,7 @@ test('a previously suspended connection can resume through the same explicit per
   await act(async () => button('Resume First chat')!.click());
   expect(actions()).toEqual([]);
   const review = host.querySelector('dialog')!;
-  expect(review.textContent).toContain('Closing this review leaves the connection suspended');
+  expect(review.textContent).toContain('This is a new decision to resume a suspended connection');
   expect(review.querySelector('time')?.dateTime).toBe(expiry);
   expect([...review.querySelectorAll('dt')].map(row => row.textContent)).toEqual(['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke']);
   await act(async () => button('Restore existing access')!.click());
@@ -224,7 +259,7 @@ test('dismissing or timing out an existing suspension review does not create a r
   vi.useFakeTimers();
   await act(async () => button('Resume First chat')!.click());
   await act(async () => button('Keep access stopped')!.click());
-  await act(async () => {await vi.advanceTimersByTimeAsync(connectionUndoWindow + 10);});
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs + 10);});
   expect(actions()).toEqual([]);
   expect(connections[0].state).toBe('suspended');
   await act(async () => button('Resume First chat')!.click());
@@ -258,171 +293,189 @@ test('a new grant issued after opening Resume requires another review', async ()
   expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not restore access');
 });
 
-test('failed suspension reports an error without claiming revocation or offering Undo', async () => {
-  failedAction = 'suspend';
+test('hiding or leaving the browser page sends a queued revoke only once', async () => {
   await mount('connections');
   await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
   await act(async () => button('Revoke First chat')!.click());
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not revoke access');
+  expect(actions()).toEqual([]);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('pagehide'));
+  });
+  expect(actions()).toEqual([[active.id, 'revoke']]);
+  expect(connectionReadCount).toBe(1);
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
+  expect(actions()).toEqual([[active.id, 'revoke']]);
   expect(button('Undo')).toBeUndefined();
+});
+
+test('a pagehide event flushes a queued revoke even before the visibility event', async () => {
+  await mount('connections');
+  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke First chat')!.click());
+  expect(actions()).toEqual([]);
+  await act(async () => {window.dispatchEvent(new Event('pagehide'));});
+  expect(actions()).toEqual([[active.id, 'revoke']]);
+  expect(connectionReadCount).toBe(1);
+});
+
+test.each([
+  {label: 'grant identity', change() {grants = [{...grants[0], id: 'replacement-grant'}];}},
+  {label: 'grant membership', change() {grants = [];}},
+  {label: 'scope', change() {grants = [{...grants[0], scope: 'life.items.read'}];}},
+  {label: 'expiry', change() {grants = [{...grants[0], expires_at: new Date(Date.now() + 60_000).toISOString()}];}},
+  {label: 'policy generation', change() {policyGeneration += 1;}},
+  {label: 'connection state', change() {connections = [{...active, state: 'suspended', scopes: []}];}},
+])('the fresh read drops a pending revoke when its $label changes', async ({change}) => {
+  await mount('connections');
+  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke First chat')!.click());
+  change();
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs + 10);});
+  expect(connectionReadCount).toBe(1);
+  expect(actions()).toEqual([]);
+  expect(button('Undo')).toBeUndefined();
+  expect(button('Revoking First chat…')).toBeUndefined();
+});
+
+test('revocation reads the current grants inside the connection write lock', async () => {
+  let acquireLock!: () => void;
+  const lockAvailable = new Promise<void>(resolve => {acquireLock = resolve;});
+  const request = vi.fn(async (_name: string, work: () => Promise<unknown>) => {
+    await lockAvailable;
+    return work();
+  });
+  const original = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  Object.defineProperty(navigator, 'locks', {configurable: true, value: {request}});
+  try {
+    await mount('connections');
+    await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+    vi.useFakeTimers();
+    await act(async () => button('Revoke First chat')!.click());
+    await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(connectionReadCount).toBe(0);
+    grants = [{...grants[0], id: 'new-authorization'}];
+    await act(async () => acquireLock());
+    expect(connectionReadCount).toBe(1);
+    expect(actions()).toEqual([]);
+  } finally {
+    await act(async () => acquireLock());
+    if (original) Object.defineProperty(navigator, 'locks', original);
+    else Reflect.deleteProperty(navigator, 'locks');
+  }
+});
+
+test('Undo leaves an independently suspended connection suspended without issuing a resume', async () => {
+  await mount('connections');
+  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke First chat')!.click());
+  connections = [{...active, state: 'suspended', scopes: []}];
+  await act(async () => button('Undo')!.click());
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
+  expect(actions()).toEqual([]);
+  expect(connections[0].state).toBe('suspended');
+});
+
+test('pending work is dropped when switching owners during the Undo window', async () => {
+  await mount('connections');
+  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke First chat')!.click());
+  await act(async () => publishAuth({id: 'other-owner'}));
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
+  expect(connectionReadCount).toBe(0);
+  expect(actions()).toEqual([]);
+  expect(button('Undo')).toBeUndefined();
+});
+
+test('switching owners during the fresh read prevents the terminal write', async () => {
+  await mount('connections');
+  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
+  let releaseRead!: () => void;
+  pendingGrantRead = new Promise<void>(resolve => {releaseRead = resolve;});
+  await act(async () => button('Revoke First chat')!.click());
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
+  expect(connectionReadCount).toBe(1);
+  expect(actions()).toEqual([]);
+  await act(async () => publishAuth({id: 'other-owner'}));
+  await act(async () => releaseRead());
+  expect(actions()).toEqual([]);
   expect(connections[0].state).toBe('active');
 });
 
-test('recovery honors a later acknowledged deadline recorded by another tab', async () => {
-  await mount('connections');
-  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
-  vi.useFakeTimers();
-  await act(async () => button('Revoke First chat')!.click());
-  const key = `lemma.security.pending-revocation.${owner}:${active.id}`;
-  const journal = JSON.parse(localStorage.getItem(key)!);
-  // The recovery tab has the original timer, while the originating tab has
-  // acknowledged a slow suspension and extended the durable deadline.
-  localStorage.setItem(key, JSON.stringify({...journal, finishAt: journal.finishAt + connectionUndoWindow}));
-  await act(async () => {await vi.advanceTimersByTimeAsync(connectionUndoWindow + 1);});
-  expect(actions()).toEqual([[active.id, 'suspend']]);
-  expect(connections[0].state).toBe('suspended');
-  await act(async () => {await vi.advanceTimersByTimeAsync(connectionUndoWindow);});
-  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'revoke']]);
-  expect(connections[0].state).toBe('revoked');
-});
-
-test('a lost suspension response recovers restrictively without manufacturing an Undo acknowledgement', async () => {
-  lostSuspensionReply = true;
-  await mount('connections');
-  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
-  vi.useFakeTimers();
-  await act(async () => button('Revoke First chat')!.click());
-  expect(connections[0].state).toBe('suspended');
-  expect(button('Undo')).toBeUndefined();
-  await act(async () => {await vi.advanceTimersByTimeAsync(connectionUndoWindow + 10);});
-  expect(connections[0].state).toBe('revoked');
-  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'revoke']]);
-});
-
-test('Undo cannot silently override an independent suspension with identical grants and policy generation', async () => {
-  await mount('connections');
-  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
-  vi.useFakeTimers();
-  await act(async () => button('Revoke First chat')!.click());
-  // Another owner device issues suspend. The existing RPC exposes no revision
-  // or originating operation, so every observable field is unchanged.
-  connections = connections.map(client => ({...client, state: 'suspended', scopes: []}));
-  await act(async () => button('Undo')!.click());
-  expect(actions()).toEqual([[active.id, 'suspend']]);
-  expect(connections[0].state).toBe('suspended');
-  expect(host.querySelector('dialog')?.textContent).toContain('Another device may have stopped it');
-  await act(async () => button('Keep access stopped')!.click());
-  await act(async () => {await vi.advanceTimersByTimeAsync(10);});
-  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'revoke']]);
-  expect(connections[0].state).toBe('revoked');
-});
-
-test('normal app startup on Today finishes a durable revoke without mounting Security', async () => {
+test('previously suspended connections can be revoked with the same Undo window', async () => {
   connections = [{...active, state: 'suspended', scopes: []}];
-  const key = `lemma.security.pending-revocation.${owner}:${active.id}`;
-  localStorage.setItem(key, JSON.stringify({operation: 'reload-fixture', client: active.id, policyGeneration: 1,
-    grantIds: ['first-grant'], finishAt: Date.now() - 1}));
-  window.history.replaceState(null, '', '/#/');
-  const stop = bootConnectionRevocations();
-  try {
-    await waitFor(() => expect(connections[0].state).toBe('revoked'));
-    expect(host.textContent).toBe('');
-    expect(actions()).toEqual([[active.id, 'revoke']]);
-    expect(localStorage.getItem(key)).toBeNull();
-  } finally {stop();}
-});
-
-test('an abandoned restoration review expires with access stopped and a terminal revoke', async () => {
   await mount('connections');
   await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
   vi.useFakeTimers();
   await act(async () => button('Revoke First chat')!.click());
-  await act(async () => button('Undo')!.click());
-  expect(host.querySelector('dialog')).not.toBeNull();
-  await act(async () => {await vi.advanceTimersByTimeAsync(connectionRestoreWindow + 10);});
+  expect(actions()).toEqual([]);
+  expect(button('Resume First chat')?.disabled).toBe(true);
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
+  expect(actions()).toEqual([[active.id, 'revoke']]);
   expect(connections[0].state).toBe('revoked');
-  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'revoke']]);
-  expect(host.querySelector('dialog')).toBeNull();
 });
 
-test('startup recovery fences owner changes and retries a suspended revoke when the owner returns', async () => {
+test('an old stored revocation intent does not send a new command when Security opens', async () => {
   connections = [{...active, state: 'suspended', scopes: []}];
-  const key = `lemma.security.pending-revocation.${owner}:${active.id}`;
-  localStorage.setItem(key, JSON.stringify({operation: 'owner-fixture', client: active.id, policyGeneration: 1,
-    grantIds: ['first-grant'], finishAt: Date.now() - 1}));
-  publishAuth({id: 'other-owner'});
-  const stop = bootConnectionRevocations();
-  try {
-    await act(async () => {});
-    expect(actions()).toEqual([]);
-    expect(localStorage.getItem(key)).not.toBeNull();
-    publishAuth({id: owner});
-    await waitFor(() => expect(connections[0].state).toBe('revoked'));
-    expect(rpc.mock.calls.filter(([name]) => name === 'life_security_connection')[0][1].p_expected_owner).toBe(owner);
-  } finally {stop();}
-});
-
-test('reopening Security recovers a pending hard revoke for the same owner without recreating Undo', async () => {
+  localStorage.setItem(`lemma.security.pending-revocation.${owner}:${active.id}`, JSON.stringify({
+    operation: 'old-fixture', client: active.id, policyGeneration: 1, grantIds: ['first-grant'], finishAt: Date.now() - 1,
+  }));
   await mount('connections');
-  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  await waitFor(() => expect(button('Resume First chat')).toBeDefined());
   vi.useFakeTimers();
-  await act(async () => button('Revoke First chat')!.click());
-  expect(button('Undo')).toBeDefined();
-  await act(async () => root.unmount());
-  publishAuth({id: 'other-owner'});
-  await act(async () => {await vi.advanceTimersByTimeAsync(connectionUndoWindow + 10);});
+  await act(async () => {await vi.advanceTimersByTimeAsync(connectionRestoreWindow);});
   expect(connections[0].state).toBe('suspended');
-  expect(actions()).toEqual([[active.id, 'suspend']]);
-
-  publishAuth({id: owner});
-  root = createRoot(host);
-  await mount('connections');
-  expect(button('Undo')).toBeUndefined();
-  await act(async () => {await vi.advanceTimersByTimeAsync(10);});
-  expect(connections[0].state).toBe('revoked');
-  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'revoke']]);
+  expect(actions()).toEqual([]);
 });
 
-test('Undo cannot re-enable a connection when its grant set changed', async () => {
-  await mount('connections');
-  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
-  vi.useFakeTimers();
-  await act(async () => button('Revoke First chat')!.click());
-  grants = [{...grants[0], id: 'new-consent'}];
-  await act(async () => button('Undo')!.click());
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not undo');
-  expect(actions()).toEqual([[active.id, 'suspend']]);
-  await act(async () => {await vi.advanceTimersByTimeAsync(connectionUndoWindow + 10);});
-  expect(actions()).toEqual([[active.id, 'suspend']]);
-  expect(connections[0].state).toBe('suspended');
-});
-
-test('a failed finalization leaves access suspended and retries a real revoke', async () => {
-  await mount('connections');
-  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
-  vi.useFakeTimers();
-  await act(async () => button('Revoke First chat')!.click());
+test('a failed terminal command reports the error and lets the owner retry through a new Undo window', async () => {
   failedAction = 'revoke';
-  await act(async () => {await vi.advanceTimersByTimeAsync(connectionUndoWindow + 10);});
-  expect(connections[0].state).toBe('suspended');
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not finish revoking');
+  await mount('connections');
+  await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke First chat')!.click());
+  expect(actions()).toEqual([]);
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
+  expect(actions()).toEqual([[active.id, 'revoke']]);
+  expect(connections[0].state).toBe('active');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not revoke access');
   expect(button('Undo')).toBeUndefined();
   failedAction = null;
   await act(async () => button('Revoke First chat')!.click());
-  await act(async () => button('Confirm revoke')!.click());
+  expect(actions()).toEqual([[active.id, 'revoke']]);
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
   expect(connections[0].state).toBe('revoked');
-  expect(actions()).toEqual([[active.id, 'suspend'], [active.id, 'revoke'], [active.id, 'revoke']]);
+  expect(actions()).toEqual([[active.id, 'revoke'], [active.id, 'revoke']]);
 });
 
-test('Revoke all includes the existing Life Stop RPC', async () => {
+test('confirmed Revoke all includes the existing Life Stop RPC and clears the individual Undo', async () => {
   const label = 'Revoke all Life, Tutor and Money grants';
   await mount('connections');
   await waitFor(() => expect(button('Revoke First chat')).toBeDefined());
+  vi.useFakeTimers();
+  await act(async () => button('Revoke First chat')!.click());
+  expect(button('Undo revoke First chat')).toBeDefined();
   await act(async () => button(label)!.click());
   expect(rpc.mock.calls.some(([name]) => name === 'life_security_stop')).toBe(false);
-  await act(async () => button(label, host.querySelector('dialog')!)!.click());
+  await act(async () => {
+    button(label, host.querySelector('dialog')!)!.click();
+    await vi.dynamicImportSettled();
+  });
   expect(rpc.mock.calls.filter(([name]) => name === 'life_security_stop')).toEqual([['life_security_stop', {p_expected_owner: owner}]]);
   expect(grants).toEqual([]);
+  expect(button('Undo')).toBeUndefined();
+  expect(button('Undo revoke First chat')).toBeUndefined();
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs);});
+  expect(actions()).toEqual([]);
   await waitFor(() => {
     expect(moneyCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({resource: 'money_grants', operation: 'revoke_all'}));
     expect(host.textContent).toContain('No active Life chat grants');
@@ -436,9 +489,12 @@ test('web site access shows the common disclosure with only its exact revocation
   expect([...host.querySelectorAll('.consent-details dt')].map(row => row.textContent)).toEqual(['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke']);
   expect([...host.querySelectorAll('button')].map(row => row.textContent)).toEqual(['Revoke']);
   expect(host.querySelector('a, [role="switch"], select, input')).toBeNull();
+  vi.useFakeTimers();
   await act(async () => button(`Revoke ${origin}`)!.click());
-  await act(async () => button('Confirm revoke')!.click());
-  await waitFor(() => expect(host.textContent).toContain('No sites have AI access'));
+  expect(button(`Undo revoke ${origin}`)).toBeDefined();
+  expect(rpc.mock.calls.some(([name]) => name === 'life_site_access_revoke')).toBe(false);
+  await act(async () => {await vi.advanceTimersByTimeAsync(undoWindowMs + 10);});
+  expect(host.textContent).toContain('No sites have AI access');
   expect(rpc.mock.calls.filter(([name]) => name !== 'life_security_overview' && name !== 'life_site_access_list')).toEqual([
     ['life_site_access_revoke', {p_expected_owner: owner, p_from: 'web', p_target: {kind: 'grant', grant_id: site.grant_id}}],
   ]);

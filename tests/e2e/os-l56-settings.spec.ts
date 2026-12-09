@@ -1,5 +1,5 @@
 import {expect, test, type Locator} from '@playwright/test';
-import {openSettingsV8, OS_L56_CAPTURE_DEVICE, OS_L56_FLAGS, settingsOwnerFixture, waitForSettingsV8} from './helpers/os-l56';
+import {openSettingsV8, OS_L56_CAPTURE_DEVICE, OS_L56_FLAGS, pauseSettingsClock, settingsOwnerFixture, waitForSettingsV8} from './helpers/os-l56';
 
 test.use({serviceWorkers: 'block'});
 
@@ -118,68 +118,167 @@ test('OS-L56 Delete account shows real counts and requires the exact phrase and 
   expect(fixture.deletions).toEqual([]);
 });
 
-test('OS-L56 Security Revoke stops access and Undo restores it after explicit permission review', async ({page}) => {
+test('OS-L56 Life Revoke waits five seconds and Undo cancels it before dispatch', async ({page}) => {
   const fixture = await settingsOwnerFixture(page);
-  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true);
+  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
   await expect(page.getByRole('heading', {name: 'Active Life chat grants'})).toBeVisible();
   await expect(page.getByText('2 grants · 2 expiring within 2 days')).toBeVisible();
-  await page.getByRole('button', {name: 'Revoke Claude', exact: true}).click();
-  await expect.poll(() => fixture.actions).toEqual(['suspend']);
-  expect(fixture.state()).toBe('suspended');
-  await page.getByRole('button', {name: 'Undo', exact: true}).click();
-  const restore = page.getByRole('dialog', {name: 'Restore connection access?'});
-  await expect(restore).toBeVisible();
-  expect(fixture.actions).toEqual(['suspend']);
-  expect(fixture.state()).toBe('suspended');
-  for (const label of ['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke']) {
-    await expect(restore.locator('dt').filter({hasText: new RegExp(`^${label}$`)})).toBeVisible();
-  }
-  await restore.getByRole('button', {name: 'Restore existing access'}).click();
-  await expect.poll(() => fixture.actions).toEqual(['suspend', 'resume']);
-  await expect(page.getByRole('button', {name: 'Revoke Claude', exact: true})).toBeEnabled();
+  const row = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Claude', exact: true})});
+  const revoke = row.getByRole('button', {name: 'Revoke Claude', exact: true});
+  const undo = page.getByRole('button', {name: 'Undo', exact: true});
+  await expect(revoke).toBeEnabled();
+  await pauseSettingsClock(page);
+
+  await revoke.press('Enter');
+  await expect(row.getByRole('button', {name: 'Revoking tutor grant for Implications', exact: true})).toBeDisabled();
+  await expect(undo).toBeVisible();
+  await page.clock.runFor(4_999);
+  expect(fixture.actions).toEqual([]);
   expect(fixture.state()).toBe('active');
+
+  await undo.press('Enter');
+  await page.clock.runFor(5_000);
+  await expect(revoke).toBeEnabled();
+  await expect(page.getByRole('dialog', {name: 'Restore connection access?'})).toHaveCount(0);
+  expect(fixture.actions).toEqual([]);
+  expect(fixture.state()).toBe('active');
+
+  await revoke.press('Enter');
+  await expect(undo).toBeVisible();
+  await page.clock.runFor(4_999);
+  expect(fixture.actions).toEqual([]);
+  await page.clock.runFor(1);
+  await expect.poll(() => fixture.actions).toEqual(['revoke']);
+  expect(fixture.state()).toBe('revoked');
+  await page.clock.resume();
+  await expect(undo).toHaveCount(0);
+});
+
+test('OS-L56 Life Revoke drops a changed grant before dispatch', async ({page}) => {
+  const fixture = await settingsOwnerFixture(page);
+  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
+  const revoke = page.getByRole('button', {name: 'Revoke Claude', exact: true});
+  await expect(revoke).toBeEnabled();
+  await pauseSettingsClock(page);
+  await revoke.press('Enter');
+  await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeVisible();
+  await page.clock.runFor(4_999);
+  expect(fixture.actions).toEqual([]);
+  fixture.replaceLifeProposalGrant();
+  await page.clock.runFor(1);
+  await page.clock.resume();
+  await expect(revoke).toBeEnabled();
+  expect(fixture.actions).toEqual([]);
+  expect(fixture.state()).toBe('active');
+});
+
+test('OS-L56 scoped Tutor Revoke can be canceled and then revokes the selected grant', async ({page}) => {
+  const fixture = await settingsOwnerFixture(page, {tutor: true});
+  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
+  const row = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Implications', exact: true})});
+  const revoke = row.getByRole('button', {name: 'Revoke tutor grant for Implications', exact: true});
+  const undo = page.getByRole('button', {name: 'Undo', exact: true});
+  await expect(revoke).toBeEnabled();
+  await pauseSettingsClock(page);
+
+  await revoke.press('Enter');
+  await expect(row.getByText('Revoking…', {exact: true})).toBeVisible();
+  await expect(undo).toBeVisible();
+  expect(fixture.actions).toEqual([]);
+  await undo.press('Enter');
+  await page.clock.runFor(5_000);
+  await expect(revoke).toBeEnabled();
+  expect(fixture.actions).toEqual([]);
+  expect(fixture.tutorActive()).toBe(true);
+
+  await revoke.press('Enter');
+  await expect(undo).toBeVisible();
+  await page.clock.runFor(4_999);
+  expect(fixture.actions).toEqual([]);
+  await page.clock.runFor(1);
+  await expect.poll(() => fixture.actions).toEqual(['tutor-revoke']);
+  expect(fixture.tutorActive()).toBe(false);
+  await page.clock.resume();
+  await expect(row).toHaveCount(0);
+  await expect(undo).toHaveCount(0);
+});
+
+test('OS-L56 archived Exam Tutor access is read-only and names where it is managed', async ({page}) => {
+  const fixture = await settingsOwnerFixture(page, {archivedExamTutor: true});
+  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true);
+  const row = page.getByRole('article').filter({has: page.getByRole('heading', {name: 'Analysis mock exam', exact: true})});
+  await expect(row).toContainText(/archived[\s\S]*Exam Tutor/i);
+  await expect(row.getByRole('button', {name: 'Revoke tutor grant for Analysis mock exam', exact: true})).toBeDisabled();
+  expect(fixture.actions).toEqual([]);
 });
 
 test('OS-L56 website site access has the shared disclosure and only revocation', async ({page}) => {
   const fixture = await settingsOwnerFixture(page);
-  await openSettingsV8(page, '/settings?section=security&view=sites', 'day', true);
+  await openSettingsV8(page, '/settings?section=security&view=sites', 'day', true, {controlledClock: true});
   const site = page.getByRole('region', {name: 'Site access'});
   for (const label of ['Can read', 'Can propose', 'Cannot', 'Expires', 'Revoke']) {
     await expect(site.locator('dt').filter({hasText: new RegExp(`^${label}$`)})).toBeVisible();
   }
   await expect(site.getByRole('button', {name: /^(Allow|Grant|Extend|Resume|Enable)/})).toHaveCount(0);
-  await site.getByRole('button', {name: 'Revoke https://catalogue.example.invalid'}).click();
-  await page.getByRole('dialog', {name: 'Revoke site access'}).getByRole('button', {name: 'Confirm revoke'}).click();
+  const revoke = site.getByRole('button', {name: 'Revoke https://catalogue.example.invalid', exact: true});
+  const undo = page.getByRole('button', {name: 'Undo', exact: true});
+  await expect(revoke).toBeEnabled();
+  await pauseSettingsClock(page);
+  await revoke.press('Enter');
+  await expect(site.getByText('Revoking…', {exact: true})).toBeVisible();
+  await expect(undo).toBeVisible();
+  expect(fixture.actions).toEqual([]);
+  await undo.press('Enter');
+  await page.clock.runFor(5_000);
+  await expect(revoke).toBeEnabled();
+  expect(fixture.actions).toEqual([]);
+
+  await revoke.press('Enter');
+  await expect(undo).toBeVisible();
+  await page.clock.runFor(4_999);
+  expect(fixture.actions).toEqual([]);
+  await page.clock.runFor(1);
+  await expect.poll(() => fixture.actions).toEqual(['site-revoke']);
+  await page.clock.resume();
   await expect(site).toContainText('No sites have AI access.');
-  expect(fixture.actions).toEqual(['site-revoke']);
-  await expect(page.getByRole('button', {name: 'Undo', exact: true})).toHaveCount(0);
+  await expect(undo).toHaveCount(0);
 });
 
-test('OS-L56 the global Undo returns from Appearance to a fresh connection review', async ({page}) => {
-  await page.setViewportSize({width: 1180, height: 820});
-  const fixture = await settingsOwnerFixture(page);
-  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true);
-  await page.getByRole('button', {name: 'Revoke Claude', exact: true}).click();
-  await expect.poll(() => fixture.actions).toEqual(['suspend']);
-  await page.getByRole('navigation', {name: 'Settings sections'}).getByRole('link', {name: /^Appearance/}).click();
-  await expect(page).toHaveURL(/section=appearance/);
-  await expect(page.getByRole('dialog', {name: 'Restore connection access?'})).toHaveCount(0);
-  await page.getByRole('button', {name: 'Undo', exact: true}).click();
-  await expect(page).toHaveURL(/section=security&view=connections/);
-  const restore = page.getByRole('dialog', {name: 'Restore connection access?'});
-  await expect(restore).toBeVisible();
-  expect(fixture.actions).toEqual(['suspend']);
-  expect(fixture.state()).toBe('suspended');
-  await restore.getByRole('button', {name: 'Restore existing access'}).click();
-  await expect.poll(() => fixture.actions).toEqual(['suspend', 'resume']);
-  expect(fixture.state()).toBe('active');
-});
+for (const exit of ['navigation', 'visibility change', 'pagehide'] as const) {
+  test(`OS-L56 ${exit} commits a pending Life revocation early`, async ({page}) => {
+    await page.setViewportSize({width: 1180, height: 820});
+    const fixture = await settingsOwnerFixture(page);
+    await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
+    const revoke = page.getByRole('button', {name: 'Revoke Claude', exact: true});
+    const undo = page.getByRole('button', {name: 'Undo', exact: true});
+    await expect(revoke).toBeEnabled();
+    await pauseSettingsClock(page);
+    await revoke.press('Enter');
+    await expect(undo).toBeVisible();
+    expect(fixture.actions).toEqual([]);
+
+    if (exit === 'navigation') {
+      await page.getByRole('navigation', {name: 'Settings sections'}).getByRole('link', {name: /^Appearance/}).press('Enter');
+      await expect(page).toHaveURL(/section=appearance/);
+    } else if (exit === 'visibility change') {
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+        Object.defineProperty(document, 'visibilityState', {configurable: true, value: 'hidden'});
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    } else await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    await expect.poll(() => fixture.actions).toEqual(['revoke']);
+    expect(fixture.state()).toBe('revoked');
+    await expect(undo).toHaveCount(0);
+    await expect(page.getByRole('dialog', {name: 'Restore connection access?'})).toHaveCount(0);
+  });
+}
 
 for (const managementVisible of [true, false]) test(`OS-L56 Revoke all ends Life, Tutor and Money access with management controls ${managementVisible ? 'visible' : 'hidden'}`, async ({page}) => {
   const fixture = await settingsOwnerFixture(page, {tutor: true, money: true});
   const label = 'Revoke all Life, Tutor and Money grants';
   const flags = managementVisible ? OS_L56_FLAGS : `${OS_L56_FLAGS},-life,-money,-moneyChat`;
-  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, flags);
+  await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {flags});
   await expect(page.getByRole('button', {name: 'Revoke tutor grant for Implications'})).toBeVisible();
   if (!managementVisible) {
     await expect(page.getByText('Life access is off on this device.')).toBeVisible();

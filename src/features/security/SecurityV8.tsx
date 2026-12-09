@@ -27,13 +27,14 @@ import {securityHref, securityView} from './routes';
 import {SiteAccess} from './rules/SiteAccess';
 import {SiteRules} from './rules/SiteRules';
 import {revokeAllScopedTutorGrants, scopedTutorGrantsQuery} from './tutorGrants';
+import {useDeferredRevocations} from './useDeferredRevocations';
 import './security-v8.css';
 
 const LifeIntegrationGrants = retryNamed(() => import('../settings/v7/LifeIntegrations'), module => module.LifeIntegrationGrants);
 
 type Props = {view: string | null; generation: number; port: ReturnType<typeof securityPlatform>};
 
-function RevokeAll({generation, demo, port}: Omit<Props, 'view'> & {demo: boolean}) {
+function RevokeAll({generation, demo, port, cancelPending}: Omit<Props, 'view'> & {demo: boolean; cancelPending: () => void}) {
   const cache = useQueryClient();
   const {show} = useSnackbar();
   const tutorOptions = scopedTutorGrantsQuery(generation, demo);
@@ -65,6 +66,7 @@ function RevokeAll({generation, demo, port}: Omit<Props, 'view'> & {demo: boolea
         setError(port.canConfirm ? 'Unlock the app to revoke access.' : 'Update the app to revoke access.');
         return;
       }
+      cancelPending();
       const [lifeResult, tutorResult, moneyResult] = await Promise.allSettled([
         securityRpc('life_security_stop', {}),
         revokeAllScopedTutorGrants(generation),
@@ -109,7 +111,7 @@ function RevokeAll({generation, demo, port}: Omit<Props, 'view'> & {demo: boolea
     {open && <Sheet open title={`${revokeAllGrantsLabel}?`} onClose={close} cancelLabel={error ? 'Close' : 'Cancel'}
       primary={{label: pending ? 'Revoking…' : revokeAllGrantsLabel, disabled: pending, onClick: () => void stop()}}>
       <form className="v8-security-panel" onSubmit={submit}>
-        <p>This ends running Life sessions and revokes Life chat permissions, checkpoint and exam Tutor grants, and Money chat grants.
+        <p>This ends running Life sessions and revokes Life and Money chat permissions and the Tutor grants you can revoke from Security.
           Restoring access requires a new authorization.</p>
         <p>Manage the private MCP connector address, site access, and data integrations through their own controls.</p>
         {needsPin() && <label>App lock PIN
@@ -161,7 +163,8 @@ export function SecurityV8({view, generation, port}: Props) {
   const life = isFlagOn('life');
   const overview = useSecurityOverview(generation, demo, life);
   const permissions = useLifeGrants(generation, demo, life && (!view || view === 'connections'));
-  const revocation = useConnectionRevocation(generation, life && !demo);
+  const deferredRevocations = useDeferredRevocations(generation);
+  const revocation = useConnectionRevocation(generation, life && !demo, deferredRevocations);
   const siteProps = {demo, generation, back: securityHref};
   const moneyChat = isFlagOn('money') && isFlagOn('moneyChat');
 
@@ -169,8 +172,8 @@ export function SecurityV8({view, generation, port}: Props) {
   if (life && view === 'browser-safety') return <BrowserSafety {...siteProps}/>;
 
   const grants = life ? <ConnectionGrants overview={overview} permissions={permissions} revocation={revocation} demo={demo}/> : lifeUnavailable;
-  const revokeAll = <RevokeAll generation={generation} port={port} demo={demo}/>;
-  const tutorGrants = <TutorGrants generation={generation} demo={demo}/>;
+  const revokeAll = <RevokeAll generation={generation} port={port} demo={demo} cancelPending={deferredRevocations.cancelWaiting}/>;
+  const tutorGrants = <TutorGrants generation={generation} demo={demo} revocations={deferredRevocations}/>;
   const moneyGrants = moneyChat && <div className="v8-security-links">
     <SecurityLink to="/money/connections" title="Money chat grants" icon={<WalletCards/>} settingId="money-chat-grants"
       status="Review Money scopes and expiry or disconnect a chat in Money"/>
