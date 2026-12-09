@@ -109,7 +109,9 @@ test('OS-L48 opens a mini-browser result from the Today Lemma bar and restores f
   await fakeNativeHost(page);
   await page.goto('https://localhost/lemma/?demo=1&flags=v7Shell,v6Shell,v8Look,miniBrowser,browserLinks#/');
   const opener = page.locator('[data-today-lemma-bar]').getByRole('button', {name: 'Search or ask Lemma…', exact: true});
-  const {search} = await openWebResult(page, opener);
+  const {search, input} = await openWebResult(page, opener);
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
   await page.keyboard.press('Escape');
   await expect(search).toHaveCount(0);
   await expect(opener).toBeFocused();
