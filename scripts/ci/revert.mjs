@@ -41,7 +41,8 @@ export function addRevertedLine(md, id, line) {
 }
 
 async function lastGreenSha() {
-  const runs = await api('GET', repoPath(`/actions/workflows/ci.yml/runs?branch=${encodeURIComponent(branch)}&status=success&event=push&per_page=30`));
+  // Any event: on main the full suite runs by workflow_dispatch from main-batch.yml (9 Dec 2026), not on push.
+  const runs = await api('GET', repoPath(`/actions/workflows/ci.yml/runs?branch=${encodeURIComponent(branch)}&status=success&per_page=30`));
   return runs.workflow_runs.map((r) => r.head_sha).find((s) => s && s !== head) || null;
 }
 
