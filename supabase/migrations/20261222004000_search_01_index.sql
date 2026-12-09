@@ -10,6 +10,7 @@ create table public.search_documents (
   body text not null default '' check (char_length(body) <= 2000),
   url text,
   host text,
+  collection_context jsonb,
   subject_id uuid,
   updated_at timestamptz not null,
   tsv tsvector generated always as (
@@ -81,6 +82,13 @@ create policy search_documents_owner_read on public.search_documents for select 
 revoke insert, update, delete, truncate on table public.search_documents from anon, authenticated;
 grant select on table public.search_documents to authenticated;
 
+create function lemma_life.search_link_path(address text)
+returns text language sql immutable strict set search_path = '' as $path$
+  select case when address ~* '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$' and strpos(address, chr(92)) = 0
+    then regexp_replace(split_part(split_part(address, '?', 1), '#', 1), '^https?://', '', 'i') end
+$path$;
+revoke all on function lemma_life.search_link_path(text) from public, anon, authenticated, service_role;
+
 -- Shared projection for the write trigger and backfill. A null title denotes a
 -- source row that must not appear. Composite source keys include their owner.
 create function lemma_life.search_project_document(source regclass, item jsonb)
@@ -90,10 +98,13 @@ declare
   parent_slug text;
   link text;
   link_path text;
+  legacy_url text;
+  collection_title text;
   collection_columns jsonb;
   column_spec jsonb;
   cell_text text;
-  collection_links text := '';
+  link_words text;
+  collection_links jsonb := '[]';
 begin
   doc.owner_id := (item->>'user_id')::uuid;
   doc.ref_id := item->>'id';
@@ -178,30 +189,46 @@ begin
     when 'public.life_collection_rows'::regclass then
       doc.kind := 'collection_row';
       doc.ref_id := doc.owner_id::text || ':' || (item->>'collection_id') || ':' || (item->>'position');
-      -- Index the cells the collection displays. The first URL is the primary
-      -- destination; every declared URL contributes safe hostname/path words.
-      select c.created_at, c.columns into doc.updated_at, collection_columns
+      -- Keep the displayed column with its URL so the RPC can resolve which
+      -- saved link matched. The preview URL remains the default for row text.
+      select c.created_at, c.title, c.columns into doc.updated_at, collection_title, collection_columns
       from public.life_collections c
       where (c.user_id, c.id) = (doc.owner_id, (item->>'collection_id')::uuid);
-      link := nullif(item->>'url', '');
+      legacy_url := item->>'url';
       doc.title := nullif(btrim(doc.title), '');
       doc.body := item->>'note';
       for column_spec in select value from jsonb_array_elements(coalesce(collection_columns, '[]'::jsonb)) loop
         cell_text := item->'data'->>coalesce(column_spec->>'key', column_spec->>'name');
         if column_spec->>'type' = 'url' then
-          if cell_text ~* '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$' and strpos(cell_text, chr(92)) = 0 then
-            link := coalesce(link, cell_text);
-            link_path := regexp_replace(split_part(split_part(cell_text, '?', 1), '#', 1), '^https?://', '', 'i');
-            collection_links := left(concat_ws(' ', nullif(collection_links, ''), left(link_path, 384),
-              left(regexp_replace(link_path, '[^[:alnum:]]+', ' ', 'g'), 384)), 2000);
+          link_path := lemma_life.search_link_path(cell_text);
+          if link_path is not null then
+            collection_links := collection_links || jsonb_build_array(jsonb_build_object(
+              'url', cell_text, 'column', column_spec->>'name', 'words',
+              concat_ws(' ', left(link_path, 384), left(regexp_replace(link_path, '[^[:alnum:]]+', ' ', 'g'), 384))
+            ));
           end if;
         elsif column_spec->>'type' in ('text', 'string', 'number', 'boolean') then
           if column_spec->>'type' in ('text', 'string') then doc.title := coalesce(doc.title, nullif(left(btrim(cell_text), 240), '')); end if;
           doc.body := left(concat_ws(' ', nullif(doc.body, ''), nullif(cell_text, '')), 2000);
         end if;
       end loop;
+      link_path := lemma_life.search_link_path(legacy_url);
+      if link_path is not null then
+        link := legacy_url;
+        if not (collection_links @> jsonb_build_array(jsonb_build_object('url', legacy_url))) then
+          collection_links := jsonb_build_array(jsonb_build_object('url', legacy_url, 'words',
+            concat_ws(' ', left(link_path, 384), left(regexp_replace(link_path, '[^[:alnum:]]+', ' ', 'g'), 384))
+          )) || collection_links;
+        end if;
+      end if;
+      link := coalesce(link, collection_links->0->>'url');
       doc.title := coalesce(doc.title, link, 'Collection row');
-      doc.body := left(concat_ws(' ', nullif(collection_links, ''), nullif(doc.body, '')), 2000);
+      if link is not null then
+        doc.collection_context := jsonb_build_object('title', collection_title, 'text', coalesce(doc.body, ''), 'links', collection_links);
+        select string_agg(target->>'words', ' ' order by position) into link_words
+        from jsonb_array_elements(collection_links) with ordinality as t(target, position);
+        doc.body := concat_ws(' ', link_words, nullif(doc.body, ''));
+      end if;
       doc.url := '/life/web?collection=' || (item->>'collection_id');
     when 'public.quick_captures'::regclass then
       doc.kind := 'capture';
@@ -253,15 +280,17 @@ begin
     from public.sources s join public.projects p on (p.user_id, p.id) = (s.user_id, s.project_id)
     where (s.user_id, s.id) = (doc.owner_id, (item->>'source_id')::uuid);
   end if;
-  if link ~* '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$' and strpos(link, chr(92)) = 0 then
+  link_path := lemma_life.search_link_path(link);
+  if link_path is not null then
     doc.url := link;
     doc.host := lower(substring(link from '(?i)^https?://([^/?#]+)'));
     -- Saved addresses can match by their hostname and path words.
-    link_path := regexp_replace(split_part(split_part(link, '?', 1), '#', 1), '^https?://', '', 'i');
     if doc.title in (link, left(link, 120)) then doc.title := left(link_path, 120); end if;
     if source = 'public.quick_captures'::regclass then doc.body := null; end if;
-    doc.body := concat_ws(' ', nullif(doc.body, ''), left(link_path, 384),
-      left(regexp_replace(link_path, '[^[:alnum:]]+', ' ', 'g'), 384));
+    if doc.collection_context is null then
+      doc.body := concat_ws(' ', nullif(doc.body, ''), left(link_path, 384),
+        left(regexp_replace(link_path, '[^[:alnum:]]+', ' ', 'g'), 384));
+    end if;
   end if;
   doc.body := left(coalesce(doc.body, ''), 2000);
   doc.updated_at := coalesce(doc.updated_at, '-infinity');
@@ -301,14 +330,15 @@ begin
     end if;
   end if;
   if doc.title is null then return null; end if;
-  insert into public.search_documents as d (owner_id, kind, ref_id, title, body, url, host, subject_id, updated_at)
-  values (doc.owner_id, doc.kind, doc.ref_id, doc.title, doc.body, doc.url, doc.host, doc.subject_id, doc.updated_at)
+  insert into public.search_documents as d (owner_id, kind, ref_id, title, body, url, host, collection_context, subject_id, updated_at)
+  values (doc.owner_id, doc.kind, doc.ref_id, doc.title, doc.body, doc.url, doc.host, doc.collection_context, doc.subject_id, doc.updated_at)
   on conflict (kind, ref_id) do update set
     title = excluded.title, body = excluded.body, url = excluded.url, host = excluded.host,
-    subject_id = excluded.subject_id, updated_at = excluded.updated_at
+    collection_context = excluded.collection_context, subject_id = excluded.subject_id, updated_at = excluded.updated_at
   where d.owner_id = excluded.owner_id
-    and (d.title, d.body, d.url, d.host, d.subject_id, d.updated_at)
-      is distinct from (excluded.title, excluded.body, excluded.url, excluded.host, excluded.subject_id, excluded.updated_at);
+    and (d.title, d.body, d.url, d.host, d.collection_context, d.subject_id, d.updated_at)
+      is distinct from (excluded.title, excluded.body, excluded.url, excluded.host,
+        excluded.collection_context, excluded.subject_id, excluded.updated_at);
   return null;
 end
 $sync$;
@@ -341,8 +371,8 @@ begin
         doc := lemma_life.search_project_document(source, item);
         if doc.title is not null then batch := array_append(batch, doc); end if;
       end loop;
-      insert into public.search_documents (owner_id, kind, ref_id, title, body, url, host, subject_id, updated_at)
-      select b.owner_id, b.kind, b.ref_id, b.title, b.body, b.url, b.host, b.subject_id, b.updated_at
+      insert into public.search_documents (owner_id, kind, ref_id, title, body, url, host, collection_context, subject_id, updated_at)
+      select b.owner_id, b.kind, b.ref_id, b.title, b.body, b.url, b.host, b.collection_context, b.subject_id, b.updated_at
       from unnest(batch) b
       on conflict (kind, ref_id) do nothing;
       exit when exhausted;
@@ -382,6 +412,7 @@ returns table (kind text, ref_id text, title text, snippet text, url text, host 
 language plpgsql stable security invoker set search_path = '' as $search$
 declare
   terms tsquery;
+  any_term tsquery;
 begin
   -- Parse each whitespace-delimited word as data, then quote its literal
   -- lexemes. Only this function adds tsquery syntax.
@@ -389,24 +420,37 @@ begin
     select t.word_no, w.lexeme
     from regexp_split_to_table(left(q, 512), '[[:space:]]+') with ordinality as t(word, word_no)
     cross join lateral unnest(tsvector_to_array(to_tsvector('simple'::regconfig, t.word))) as w(lexeme)
-  ), last_word as (select max(word_no) as n from lexemes)
-  select string_agg(
-    '''' || replace(replace(l.lexeme, chr(92), repeat(chr(92), 2)), '''', '''''') || ''''
-      || case when l.word_no = last_word.n then ':*' else '' end, ' & '
-    order by l.word_no, l.lexeme
-  )::tsquery into terms
-  from lexemes l cross join last_word;
+  ), quoted as (
+    select word_no, lexeme,
+      '''' || replace(replace(lexeme, chr(92), repeat(chr(92), 2)), '''', '''''') || ''''
+      || case when word_no = max(word_no) over () then ':*' else '' end as term
+    from lexemes
+  )
+  select string_agg(term, ' & ' order by word_no, lexeme)::tsquery,
+    string_agg(term, ' | ' order by word_no, lexeme)::tsquery
+  into terms, any_term from quoted;
   if terms is null then return; end if;
   return query
-    select ranked.kind, ranked.ref_id, ranked.title,
-      ts_headline('simple'::regconfig, coalesce(nullif(ranked.body, ''), ranked.title), terms,
-        'StartSel=«, StopSel=», MaxWords=24, MinWords=8, MaxFragments=1'),
-      case when deadline.due_kind = 'instant' then '/calendar?view=day&date=' || to_char(
+    select ranked.kind,
+      -- Link actions have their own identity for pins and opened counts, while
+      -- the derived index keeps one canonical key per collection row.
+      case when target.url is not null then ranked.ref_id || ':' || encode(sha256(convert_to(target.url, 'UTF8')), 'hex')
+        else ranked.ref_id end,
+      ranked.title,
+      case when target.url is not null then
+        ts_headline('simple'::regconfig, concat_ws(' · ', ranked.collection_context->>'title', target.column_name),
+          terms, 'StartSel=«, StopSel=», HighlightAll=true')
+        else ts_headline('simple'::regconfig, coalesce(nullif(ranked.body, ''), ranked.title), terms,
+          'StartSel=«, StopSel=», MaxWords=24, MinWords=8, MaxFragments=1') end,
+      case when ranked.collection_context is not null then
+          coalesce(target.url, '/life/web?collection=' || split_part(ranked.ref_id, ':', 2))
+        when deadline.due_kind = 'instant' then '/calendar?view=day&date=' || to_char(
         deadline.due_at at time zone coalesce(owner_settings.time_zone, 'UTC'), 'YYYY-MM-DD')
         else ranked.url end,
-      ranked.host, ranked.updated_at, ranked.rank
+      case when ranked.collection_context is not null then lower(substring(target.url from '(?i)^https?://([^/?#]+)'))
+        else ranked.host end, ranked.updated_at, ranked.rank
     from (
-      select d.owner_id, d.kind, d.ref_id, d.title, d.body, d.url, d.host, d.updated_at,
+      select d.owner_id, d.kind, d.ref_id, d.title, d.body, d.url, d.host, d.collection_context, d.updated_at,
         least(1, ts_rank_cd(array[0.025,0.05,0.2,1.0]::real[], d.tsv, terms, 32)
           + case when isfinite(d.updated_at) and d.updated_at > statement_timestamp() - interval '30 days'
             then 0.1 * (1 - greatest(0, extract(epoch from (statement_timestamp() - d.updated_at))) / 2592000)
@@ -420,6 +464,18 @@ begin
     -- including after a settings change. Both reads retain invoker RLS.
     left join public.deadlines deadline on ranked.kind = 'deadline' and deadline.user_id = ranked.owner_id and deadline.id::text = ranked.ref_id
     left join public.settings owner_settings on owner_settings.user_id = deadline.user_id
+    left join lateral (
+      select entry->>'url' as url, entry->>'column' as column_name
+      from jsonb_array_elements(ranked.collection_context->'links') with ordinality as l(entry, position)
+      cross join lateral (select to_tsvector('simple'::regconfig, entry->>'words') as words) link
+      -- A match spanning unrelated URLs can open the collection, but must
+      -- not send the user to either URL. Rank eligible links by match before
+      -- falling back to the row's primary link for a text-only match.
+      where (to_tsvector('simple'::regconfig, ranked.title)
+        || to_tsvector('simple'::regconfig, ranked.collection_context->>'text') || link.words) @@ terms
+      order by (link.words @@ terms) desc, ts_rank_cd(link.words, any_term) desc, (entry->>'url' = ranked.url) desc, position
+      limit 1
+    ) target on true
     order by ranked.rank desc, ranked.updated_at desc, ranked.kind, ranked.ref_id;
 end
 $search$;

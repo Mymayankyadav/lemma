@@ -133,7 +133,7 @@ try {
   }
   assert.equal((await lifeSearch(claims, 'tropical', ['collection'])).length, 1);
   const [link] = await lifeSearch(claims, 'oncid', ['collection_row']);
-  assert.equal(link.ref_id, `${owner.owner}:${collection}:1`);
+  assert.match(link.ref_id, new RegExp(`^${owner.owner}:${collection}:1:[0-9a-f]{64}$`));
   assert.equal(link.host, 'plants.example');
   assert.equal(link.url, 'https://plants.example/oncidium');
   // Approve the ordinary typed-column shape through the public Life command.
@@ -155,22 +155,41 @@ try {
   assert.equal((await f.q('select url from public.life_collection_rows where user_id=$1 and collection_id=$2 and position=1',
     [owner.owner, typedCollection]))[0].url, null);
   const [typedLink] = await lifeSearch(claims, 'odontog', ['collection_row']);
-  assert.equal(typedLink.ref_id, `${owner.owner}:${typedCollection}:1`);
+  assert.match(typedLink.ref_id, new RegExp(`^${owner.owner}:${typedCollection}:1:[0-9a-f]{64}$`));
   assert.equal(typedLink.url, 'https://botany.example/odontoglossum?token=Neverindextypedtoken');
   assert.equal(typedLink.host, 'botany.example');
   assert.equal((await lifeSearch(claims, 'milton', ['collection_row']))[0].url, 'https://botany.example/miltoniopsis');
-  for (const term of ['phalaenopsis', 'sarracenia']) {
+  const identities = new Map();
+  for (const [term, url, host, column] of [
+    ['phalaenopsis', 'https://vendor.example/55', 'vendor.example', 'Product page'],
+    ['sarracenia', 'https://reference.example/sarracenia?token=Neverindexsecondarytoken', 'reference.example', 'Reference'],
+    ['phalaenopsis sarrac', 'https://reference.example/sarracenia?token=Neverindexsecondarytoken', 'reference.example', 'Reference'],
+  ]) {
     const [cellMatch] = await lifeSearch(claims, term, ['collection_row']);
-    assert.equal(cellMatch.ref_id, `${owner.owner}:${typedCollection}:3`);
+    assert.match(cellMatch.ref_id, new RegExp(`^${owner.owner}:${typedCollection}:3:[0-9a-f]{64}$`));
     assert.equal(cellMatch.title, 'Phalaenopsis Orchard');
-    assert.equal(cellMatch.url, 'https://vendor.example/55');
-    assert.equal(cellMatch.host, 'vendor.example');
+    assert.equal(cellMatch.url, url, term);
+    assert.equal(cellMatch.host, host, term);
+    assert.equal(cellMatch.snippet, `Typed nursery links · ${column}`, term);
+    identities.set(term, cellMatch.ref_id);
   }
+  assert.notEqual(identities.get('phalaenopsis'), identities.get('sarracenia'));
+  assert.equal(identities.get('sarracenia'), identities.get('phalaenopsis sarrac'));
+  const [combinedMatch] = await lifeSearch(claims, 'vendor sarracenia', ['collection_row']);
+  assert.equal(combinedMatch.url, `/life/web?collection=${typedCollection}`);
+  assert.equal(combinedMatch.host, null);
   assert.deepEqual(await lifeSearch(claims, 'neverindextypedtoken', ['collection_row']), []);
   assert.deepEqual(await lifeSearch(claims, 'neverindexsecondarytoken', ['collection_row']), []);
+  await f.q(`update public.life_collection_rows set data=jsonb_set(data, '{Reference}', '"https://new.example/pinguicula"')
+    where (user_id,collection_id,position)=($1,$2,3)`, [owner.owner, typedCollection]);
+  assert.deepEqual(await lifeSearch(claims, 'sarracenia', ['collection_row']), []);
+  const [updatedLink] = await lifeSearch(claims, 'pinguicula', ['collection_row']);
+  assert.equal(updatedLink.url, 'https://new.example/pinguicula');
+  assert.equal(updatedLink.snippet, 'Typed nursery links · Reference');
   assert.deepEqual(await lifeSearch({...claims, client_id: randomUUID()}, 'odontog', ['collection_row']), []);
   await f.q('delete from public.life_collections where user_id=$1 and id=$2', [owner.owner, typedCollection]);
   assert.deepEqual(await lifeSearch(claims, 'odontog', ['collection_row']), []);
+  assert.deepEqual(await lifeSearch(claims, 'pinguicula', ['collection_row']), []);
   await f.q("insert into public.memories(user_id,title,body) values ($1,'Growers','Visit the local conservatory')", [owner.owner]);
   assert.equal((await lifeSearch(claims, 'conservatory', ['memory'])).length, 1);
   await f.q(`insert into public.life_proposals(user_id,kind,title,payload)
