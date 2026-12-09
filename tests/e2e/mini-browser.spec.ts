@@ -1,3 +1,4 @@
+import {resolve, sep} from 'node:path';
 import {expect, test, type Page} from '@playwright/test';
 
 type MiniHost = {
@@ -6,15 +7,18 @@ type MiniHost = {
 };
 type MiniWindow = Window & {__miniHost: MiniHost};
 
-async function fakeNativeHost(page: Page, baseURL: string) {
+async function fakeNativeHost(page: Page) {
   // Serve the built app at the actual trusted Capacitor origin. No bridge
   // security guard is disabled to make the fixture work.
-  await page.route('https://localhost/**', async route => {
-    const url = new URL(route.request().url());
-    const response = await route.fetch({url: new URL(url.pathname + url.search, baseURL).href});
-    await route.fulfill({response});
+  const dist = resolve('dist');
+  await page.route('https://localhost/lemma/**', async route => {
+    const path = new URL(route.request().url()).pathname.slice('/lemma/'.length);
+    const file = resolve(dist, path || 'index.html');
+    if (!file.startsWith(dist + sep)) return route.abort();
+    await route.fulfill({path: file});
   });
   await page.addInitScript(() => {
+    localStorage.setItem('lemma.android.welcomeSeen', 'true');
     const calls: {method: string; options: unknown}[] = [];
     let state: Record<string, unknown> | null = null;
     const publish = () => window.dispatchEvent(new CustomEvent('browserPeekState', {detail: state ??
@@ -50,11 +54,12 @@ async function fakeNativeHost(page: Page, baseURL: string) {
   });
 }
 
-test('OS-L48: a 390×844 native workspace keeps focused work usable through dock, keyboard strip, and restore', async ({page, baseURL}) => {
+test.use({serviceWorkers: 'block'});
+
+test('OS-L48: a 390×844 native workspace keeps focused work usable through dock, keyboard strip, and restore', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
-  await fakeNativeHost(page, baseURL!);
+  await fakeNativeHost(page);
   await page.goto('https://localhost/lemma/?demo=1&flags=v7Shell,v6Shell,miniBrowser,browserLinks#/');
-  await page.locator('#lemma-native-welcome').getByRole('button', {name: 'Continue', exact: true}).click();
   const shell = page.locator('.v7-shell');
   await expect(shell).toBeVisible();
   await page.getByRole('navigation', {name: 'Page actions'}).getByRole('button', {name: 'Search', exact: true}).click();
