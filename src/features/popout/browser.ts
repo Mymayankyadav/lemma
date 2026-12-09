@@ -80,15 +80,16 @@ function placeBeside(win: Window, popup: Window, {currentScreen, screens}: Scree
 
 /** Called by the activating click so the popup keeps the gesture across the screen-permission request. */
 export function openBeside(win: BrowserWindow, url: URL, link?: Element, stillCurrent = () => true): boolean {
-  if (!canOpenBeside(win) || url.origin === win.location.origin || !['https:', 'http:'].includes(url.protocol)) return false;
+  const source: BrowserWindow = link?.ownerDocument.defaultView ?? win;
+  if (!canOpenBeside(source) || url.origin === win.location.origin || !['https:', 'http:'].includes(url.protocol)) return false;
   // Opening the blank window consumes activation. Start the browser's permission
   // request first, then keep that same click available to create the popup.
   let screens: Promise<ScreenDetails | null> | undefined;
-  if (typeof win.getScreenDetails === 'function') {
-    try {screens = win.getScreenDetails().catch(() => null);}
+  if (typeof source.getScreenDetails === 'function') {
+    try {screens = source.getScreenDetails().catch(() => null);}
     catch {/* Unsupported or disallowed in this context. */}
   }
-  const popup = openBlank(win, 'popup');
+  const popup = openBlank(source, 'popup');
   if (!popup) return false;
   const policy = link?.getAttribute('referrerpolicy');
   const relation = link?.getAttribute('rel');
@@ -108,7 +109,7 @@ export function openBeside(win: BrowserWindow, url: URL, link?: Element, stillCu
   if (!screens) navigate();
   else void screens.then(details => {
     try {
-      if (details && !popup.closed && stillCurrent()) placeBeside(win, popup, details);
+      if (details && !popup.closed && stillCurrent()) placeBeside(source, popup, details);
     } catch {/* Placement restrictions leave the ordinary window. */}
     navigate();
   });

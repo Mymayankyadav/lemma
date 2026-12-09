@@ -703,7 +703,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     finally {setBusy(false)}
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(handoff);setCopyStatus('Question copied.') }
+    try { await pollingWindow.navigator.clipboard.writeText(handoff);setCopyStatus('Question copied.') }
     catch { setCopyStatus('Clipboard unavailable. Select and copy the text yourself.') }
   }
   async function deleteMessages(messages:readonly TutorMessageRef[]) {
@@ -815,7 +815,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
           <label>Connector address<input value={grant.endpoint} readOnly/></label>
           <label>Turn reference<input value={pending.id} readOnly/></label>
           <Button disabled={busy} onClick={()=>void action(async()=>{await session.api.revokeGrant!(pending.id,pending.version,grant.grantId);setGrant(undefined)})}>Revoke this grant</Button>
-          <Button onClick={()=>void navigator.clipboard.writeText(grant.token).then(()=>setCopyStatus('Bearer token copied.')).catch(()=>setCopyStatus('Clipboard unavailable.'))}>Copy bearer token</Button>
+          <Button onClick={()=>void pollingWindow.navigator.clipboard.writeText(grant.token).then(()=>setCopyStatus('Bearer token copied.')).catch(()=>setCopyStatus('Clipboard unavailable.'))}>Copy bearer token</Button>
         </section>}
         <Button disabled={busy} onClick={()=>void action(async()=>{await session.api.stopGrants?.(pending.id,pending.version);setGrant(undefined)})}>Revoke access and switch tutor</Button>
         <Button disabled={busy} onClick={()=>void action(()=>session.api.cancel!(pending.id,pending.version))}>Cancel question</Button>

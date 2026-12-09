@@ -1,5 +1,5 @@
 const appearanceAttributes = [
-  'class', 'dir', 'lang', 'style', 'data-v7', 'data-v7-beta', 'data-v7-qed', 'data-v8',
+  'class', 'dir', 'lang', 'style', 'data-ipad', 'data-v7', 'data-v7-beta', 'data-v7-qed', 'data-v8',
   'data-theme', 'data-colour-theme', 'data-appearance-mode', 'data-density', 'data-effects',
   'data-v7-reduce-effects', 'data-motion', 'data-v7-paper', 'data-v7-sky', 'data-v7-ground',
   'data-v8-muted', 'data-v8-ground',

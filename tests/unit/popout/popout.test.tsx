@@ -201,6 +201,24 @@ describe('Open beside', () => {
     }
   });
 
+  it('opens beside from the window where the link was activated', () => {
+    const floating = childWindow();
+    const child = childWindow();
+    const opener = vi.spyOn(window, 'open').mockReturnValue(null);
+    const open = vi.spyOn(floating, 'open').mockReturnValue(child);
+    const link = floating.document.createElement('a');
+    link.href = 'https://example.test/reference';
+    const destination = vi.fn();
+    child.document.addEventListener('click', event => {
+      destination((event.target as HTMLAnchorElement).href);
+      event.preventDefault();
+    });
+    expect(openBeside(window, new URL(link.href), link)).toBe(true);
+    expect(open).toHaveBeenCalledExactlyOnceWith('about:blank', '_blank', 'popup');
+    expect(opener).not.toHaveBeenCalled();
+    expect(destination).toHaveBeenCalledExactlyOnceWith(link.href);
+  });
+
   it('leaves ordinary navigation available when its new window is blocked', () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     expect(openBeside(window, new URL('https://example.test/'))).toBe(false);

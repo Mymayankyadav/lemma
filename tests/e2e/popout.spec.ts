@@ -149,6 +149,20 @@ test('Reader Ask keeps its draft in the popup and opens an external link in a se
   await expect(claude.getByRole('heading', {name: 'Claude fixture'})).toBeVisible();
   expect(new URL(claude.url()).searchParams.get('q')).toContain('When does the winding number change?');
   await claude.close();
+  await reopened.evaluate(() => {
+    const open = window.open.bind(window);
+    window.open = (...args) => {
+      if (args[2] === 'popup') document.body.dataset.besideActivation = String(navigator.userActivation.isActive);
+      return open(...args);
+    };
+  });
+  const [openedBesidePopup] = await Promise.all([
+    reopened.waitForEvent('popup'),
+    reopened.getByRole('link', {name: 'Open the question in Claude again'}).click(),
+  ]);
+  await expect(openedBesidePopup.getByRole('heading', {name: 'Claude fixture'})).toBeVisible();
+  await expect(reopened.locator('body')).toHaveAttribute('data-beside-activation', 'true');
+  await openedBesidePopup.close();
 });
 
 async function hideOpener(page: Page) {
@@ -186,6 +200,13 @@ test('the floating live Tutor receives a reply while the opener is hidden', asyn
     },
   }]};
   await expect(popup.getByRole('log', {name: 'Conversation'})).toContainText(reply, {timeout: 9000});
+  await popup.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {writeText: async (text: string) => {document.body.dataset.copiedReply = text;}},
+    });
+  });
+  await popup.getByRole('button', {name: 'Copy reply', exact: true}).click();
+  await expect(popup.locator('body')).toHaveAttribute('data-copied-reply', reply);
 });
 
 test('floating Reader Ask receives its live answer while the opener is hidden', async ({page, context}) => {
