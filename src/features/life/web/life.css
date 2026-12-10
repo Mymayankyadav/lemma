@@ -305,8 +305,26 @@ html[data-v8] .life-web-filter {
 }
 
 html[data-v8] :is(.life-memory-form, .life-web-filter) :is(input, textarea, select) {
+  box-sizing: border-box;
   inline-size: 100%;
   min-block-size: 48px;
+  border: 1px solid var(--v8-control);
+  border-radius: var(--v8-control-radius);
+  padding: 8px 10px;
+  background: var(--v8-card);
+  color: var(--v8-ink);
+  font: 400 1rem/1.4 var(--v8-sans);
+}
+
+html[data-v8] :is(.life-memory-form, .life-web-filter) :is(input, textarea, select):focus-visible {
+  outline: 2px solid var(--v8-focus);
+  outline-offset: 2px;
+}
+
+html[data-v8] .life-provider-favicon {
+  inline-size: 20px;
+  block-size: 20px;
+  object-fit: contain;
 }
 
 html[data-v8] .life-metric-charts {

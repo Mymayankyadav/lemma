@@ -130,6 +130,14 @@ export function CollectionDetail({collection, demo, offline, back}: {collection:
   ]}>
     <h2 className="life-v8-title">{collection.title}</h2>
     {offline && <Banner kind="offline" detail="Showing your last loaded collection."/>}
+    <section className="life-v8-group life-v8-card" aria-labelledby="life-collection-details">
+      <h3 id="life-collection-details">Collection details</h3>
+      <dl className="life-v8-values">
+        <div><dt>References</dt><dd>{rows.length}</dd></div>
+        <div><dt>Read</dt><dd>{rows.filter(row => row.read_at).length}</dd></div>
+        <div><dt>Prepared</dt><dd>{rows.filter(row => row.prepared_at).length}</dd></div>
+      </dl>
+    </section>
     <section className="life-v8-group" aria-labelledby="life-saved-references">
       <h3 id="life-saved-references">Saved references</h3>
       {rows.length > 0 ? <ul ref={list} className="life-v8-card-list life-v8-rows">{rows.map((row, index) => {

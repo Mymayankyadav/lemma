@@ -24,13 +24,16 @@
 
 .life-v8-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  min-inline-size: 0;
   gap: 2px;
   border-block-end: 1px solid var(--v8-border);
 }
 
 .life-v8-tabs a {
   display: inline-flex;
+  flex: 1 0 auto;
   align-items: center;
   justify-content: center;
   gap: 4px;
@@ -39,11 +42,12 @@
   border: 1px solid transparent;
   border-block-end-width: 2px;
   border-radius: var(--v8-control-radius) var(--v8-control-radius) 0 0;
-  padding-inline: clamp(4px, 1.6vw, 12px);
+  padding-inline: 4px;
   color: var(--v8-secondary);
   font-size: .875rem;
   font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .life-v8-tabs a[aria-current="page"] {
@@ -276,6 +280,16 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+.life-v8-detail-footer {
+  position: sticky;
+  z-index: calc(var(--v7-z-base) + 1);
+  inset-block-end: var(--dock-safe-area, 96px);
+  padding: 8px;
+  border: 1px solid var(--v8-border);
+  border-radius: var(--v8-radius);
+  background: var(--v8-card);
 }
 
 .life-v8-snooze,

@@ -182,6 +182,20 @@ const seminar = fixture('seminar', 'Algebraic topology seminar', 'Room 327. Read
 });
 
 describe('Life action prefill', () => {
+  it('documents why masked numeric tracking references cannot identify a shipment', () => {
+    const indexed = ['123456789012', '123456789013'].map(reference => indexGmail({
+      id: 'parcel-' + reference, internalDate: String(now.getTime()),
+      payload: {headers: [{name: 'Subject', value: 'Notebook parcel'}]},
+      snippet: `Tracking number: ${reference}.`,
+    }, now)!);
+    expect(indexed.map(item => item.summary)).toEqual([
+      'Tracking number: [phone or account number].',
+      'Tracking number: [phone or account number].',
+    ]);
+    expect(indexed[0].key).not.toBe(indexed[1].key);
+    expect(indexed[0].title).toBe(indexed[1].title);
+  });
+
   it.each([
     ['Registration deadline', 'The materials are dated 2026-12-04 at 08:00. The deadline will be announced later.'],
     ['Seminar December 8, 2026 at 4 pm UTC', 'Seminar December 8, 2026 at 4 pm EST.'],

@@ -121,7 +121,7 @@ export function LifeItemDetail({item, zone, offline, actions}: {
         <CalendarPlus size={18} aria-hidden="true"/>Add to calendar
       </button>
     </div>}
-    <div className="life-v8-detail-actions">
+    <div className={`life-v8-detail-actions${mail && kind === 'deadline' ? ' life-v8-detail-footer' : ''}`}>
       <button type="button" className="v8-control v8-action-button" disabled={offline} onClick={() => actions.perform(item, {type: 'done'})}>
         <Check size={18} aria-hidden="true"/>Done
       </button>

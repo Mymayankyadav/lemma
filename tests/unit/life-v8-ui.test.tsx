@@ -372,6 +372,19 @@ describe('v8 saved Life content', () => {
     return (await listCollections(true, 0, true))[0].rows.map(item => [item.position, item.title]);
   }
 
+  it('keeps collection details and their reference count current through removal and Undo', async () => {
+    await renderCollection();
+    const details = () => host.querySelector('[aria-labelledby="life-collection-details"]');
+    const count = () => [...(details()?.querySelectorAll('dl > div') ?? [])]
+      .find(value => value.querySelector('dt')?.textContent === 'References')?.querySelector('dd')?.textContent;
+    expect(details()?.textContent).toContain('Collection details');
+    expect(count()).toBe('2');
+    await swipe(first, -89);
+    expect(count()).toBe('1');
+    await click(button(host, 'Undo'));
+    expect(count()).toBe('2');
+  });
+
   it('opens a saved memory by tapping its row and undoes the persisted edit', async () => {
     await renderLife('/life/memory', <LifeMemory/>);
     const [before] = await loadMemories(true, 0, true);
@@ -558,6 +571,25 @@ describe('v8 saved Life content', () => {
 });
 
 describe('v8 Life review regressions', () => {
+  it('shows one mail search area while retaining the app-bar search action', async () => {
+    await renderMail();
+    expect(host.querySelectorAll('input[type="search"]')).toHaveLength(1);
+    expect(host.querySelector('.v8-universal-bar')).toBeNull();
+    expect(host.querySelector('button[aria-label="Search"]')).toBeTruthy();
+  });
+
+  it('uses bundled site favicons for recent provider results', async () => {
+    await renderLife('/life/web', <LifeWeb/>);
+    for (const [title, provider] of [['Notes on compact spaces', 'arxiv'], ['Topology lecture series', 'youtube']]) {
+      const result = row(title);
+      expect(result, title).toBeTruthy();
+      const favicon = result!.querySelector<HTMLImageElement>('img');
+      expect(favicon?.getAttribute('src')).toContain(`${provider}.ico`);
+      expect(favicon?.getAttribute('src')).not.toMatch(/^https?:/);
+      expect(favicon?.getAttribute('alt')).toBe('');
+    }
+  });
+
   it('searches indexed subjects and sources in Mail with a clear empty state', async () => {
     await renderMail();
     const field = host.querySelector<HTMLInputElement>('input[type="search"]')!;
