@@ -30,6 +30,7 @@ import {kitSubject} from '../../atlas/v7/model';
 import {resumeRun,type DurableRun} from '../../review-run/v6/adapter';
 import {useReviewEstimate} from '../v6/estimate';
 import {defaultSelection,manageableReviewBatch,reviewBatch} from '../v6/selection';
+import {studyClock} from '../../../lib/calendar';
 import {activeSubject,subjectForecast,memoryStats,selectionFor,selectionForSlug,slugOf} from './reviewModel';
 import {useStartRound} from './useStartRound';
 import FirstCardPanel from '../../cards/v7/FirstCardPanel';
@@ -91,7 +92,17 @@ export default function ReviewHubV7(){
   return [...counts].map(([subject,due])=>({subject,due})).sort((a,b)=>b.due-a.due||a.subject.localeCompare(b.subject));
  },[batch,subjectOf]);
  const current=useMemo(()=>activeSubject(nodes,subjectOf,enabled),[nodes,subjectOf,enabled]);
- const memory=useMemo(()=>memoryStats(insights.data?.reviews??[]),[insights.data]);
+ const aggregate=insights.data?.aggregate;
+ const answerMedian=useQuery({
+  queryKey:['review-answer-median',insights.dataUpdatedAt,settings.data?.timeZone,settings.data?.rolloverHour],
+  enabled:!!aggregate?.reviews&&!!settings.data,staleTime:300_000,
+  queryFn:()=>{
+   const now=insights.dataUpdatedAt,clock=studyClock(settings.data!.rolloverHour,settings.data!.timeZone);
+   const start=clock.dayStart(clock.dayIndex(now)-29);
+   return getApi().getMedianAnswerMs(new Date(start).toISOString(),new Date(now).toISOString());
+  },
+ });
+ const memory=useMemo(()=>memoryStats(insights.data?.reviews??[],aggregate,answerMedian.data),[insights.data,aggregate,answerMedian.data]);
  const outlook=useMemo(()=>subjectForecast(forecast.data??[]),[forecast.data]);
  // Home already includes the after-exam state. Commit the round and its hero together.
  const waitingForExam=examEnabled&&home.isPending&&home.fetchStatus!=='paused';
@@ -99,7 +110,7 @@ export default function ReviewHubV7(){
  // N151: a failed refresh with older numbers still in hand shows them with "as of", not the error.
  const failed=[decks,cards,settings].some(query=>query.isError&&query.data===undefined);
  // N151 · AN3: "as of HH:MM" beside the hub's numbers when any of them come from the saved copy, not the server.
- const asOf=useSavedCopyAt([decks,cards,settings,home,insights,forecast]);
+ const asOf=useSavedCopyAt([decks,cards,settings,home,insights,answerMedian,forecast]);
  function toggleProject(node:DeckNode,value:boolean){
   const next=new Set(enabled);
   for(const key of keysFor(node))value?next.add(key):next.delete(key);

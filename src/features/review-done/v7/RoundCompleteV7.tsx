@@ -1,5 +1,5 @@
 import {GradeGlyph} from '../../../ui/v7/grades';
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef} from 'react';
 import {useNavigate,useSearchParams} from 'react-router';
 import {Check} from 'lucide-react';
 import {useQuery} from '@tanstack/react-query';
@@ -8,10 +8,10 @@ import {useDeckTree,useReviewItems,useSettings} from '../../../data/hooks';
 import {playSound,soundsOn} from '../../../ui/v7/sounds';
 import type {QueueFilter} from '../../../data/types';
 import {Button} from '../../../ui/v7/components';
-import {getRun,type DurableRun} from '../../review-run/v6/adapter';
+import {getRun} from '../../review-run/v6/adapter';
 import {offerNotificationsOnce} from '../../../platform/permissions';
 import {defaultSelection,reviewBatch} from '../../review/v6/selection';
-import {clock,roundSummary,type GradeSplit} from '../../review/v7/reviewModel';
+import {clock,recordedRoundSummary,type GradeSplit} from '../../review/v7/reviewModel';
 import {useStartRound} from '../../review/v7/useStartRound';
 import '../../review/v7/review-hub.css';
 import {Loader} from '../../../ui/v7/Loader';
@@ -27,7 +27,15 @@ const MORE=10;
 /** PLAN §6.4 C: Round complete. Counts come from the saved run and its recorded reviews, never from in-memory answers. */
 export default function RoundCompleteV7(){
  const [search]=useSearchParams(),navigate=useNavigate(),id=search.get('run');
- const [run,setRun]=useState<DurableRun|null>(null),[error,setError]=useState<string|null>(null);
+ const savedRun=useQuery({
+  queryKey:['review-results-run',id],enabled:!!id,staleTime:0,
+  queryFn:async()=>{
+   const value=await getRun(id!);
+   if(!value)throw new Error('This review round was not found.');
+   return value;
+  },
+ });
+ const run=savedRun.data?.id===id?savedRun.data:undefined;
  // N123 · N1: the first finished round is the moment the Android app asks once for notification permission.
  useEffect(()=>{if(run)void offerNotificationsOnce();},[run]);
  // N131 · A5: a page turn once per finished round, when Sounds is on.
@@ -35,18 +43,15 @@ export default function RoundCompleteV7(){
  useEffect(()=>{if(run?.progress.done&&turned.current!==run.id){
   turned.current=run.id;haptic('complete');void playSound('page',sounds);
  }},[run,sounds]);
- useEffect(()=>{
-  let live=true;
-  if(!id)return;
-  void getRun(id).then(value=>{if(live)setRun(value);if(live&&!value)setError('This review round was not found.');})
-   .catch(failure=>{if(live)setError(failure instanceof Error?failure.message:'Could not restore results');});
-  return()=>{live=false;};
- },[id]);
- const insights=useQuery({queryKey:['insights','round',id],queryFn:()=>getApi().getInsightData(7),enabled:!!run,staleTime:0});
+ const receiptIds=useMemo(()=>run?.items.flatMap(item=>item.state==='graded'&&item.reviewId!=null?[item.reviewId]:[])??[],[run]);
+ const receipts=useQuery({queryKey:['round-review-grades',id,run?.version],enabled:!!run,staleTime:0,
+  queryFn:()=>getApi().getRunReviewGrades(receiptIds)});
  const forecast=useQuery({queryKey:['review-forecast'],queryFn:()=>getApi().getReviewForecast(),staleTime:0});
  const decks=useDeckTree(),cards=useReviewItems(allFilter);
  const {start,busy,issue}=useStartRound();
- const summary=useMemo(()=>run?roundSummary(insights.data?.reviews??[],{startedAt:run.startedAt,endedAt:run.endedAt,graded:run.progress.graded}):null,[run,insights.data]);
+ const summary=useMemo(()=>run&&receipts.data?recordedRoundSummary(receipts.data,
+  {startedAt:run.startedAt,endedAt:run.endedAt,graded:run.progress.graded},!receiptIds.length&&run.progress.graded>0):null,
+  [run,receipts.data,receiptIds]);
  const nodes=useMemo(()=>(decks.data??[]).filter(node=>node.due>0||node.children.some(child=>child.due>0)),[decks.data]);
  const more=useMemo(()=>{
   const selected=defaultSelection(nodes);
@@ -59,8 +64,9 @@ export default function RoundCompleteV7(){
   {run?.progress.done?<ProofEnd large/>
    :<span className="v7-rc-proof" aria-hidden="true"><Check/></span>}
   <h1 className="v7-rc-title">{run&&!run.progress.done?'Round paused':id?'Round complete':'Review results'}</h1>
-  {error&&<p role="alert" className="v7-rv-note">{error}</p>}
-  {id&&!run&&!error&&<Loader className="v7-rv-note" label="Loading saved review results…"/>}
+  {savedRun.isError&&<p role="alert" className="v7-rv-note">{savedRun.error.message}</p>}
+  {receipts.isError&&<p role="alert" className="v7-rv-note">Could not load the saved grades for this round.</p>}
+  {id&&!savedRun.isError&&(savedRun.isPending||receipts.isPending)&&<Loader className="v7-rv-note" label="Loading saved review results…"/>}
   {!id&&<p className="v7-rv-note">Finish a review round to see your results.</p>}
   {run&&summary&&<>
    {run.progress.skipped>0&&<p className="v7-rv-note">{run.progress.skipped} {run.progress.skipped===1?'card was':'cards were'} skipped because {run.progress.skipped===1?'it':'they'} changed since you started.</p>}

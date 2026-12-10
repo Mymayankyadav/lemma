@@ -17,10 +17,12 @@ export function shortDate(iso:string|null|undefined):string{
  if(!Number.isFinite(at.getTime()))return '';
  return plain?at.getUTCDate()+' '+months[at.getUTCMonth()]:at.getDate()+' '+months[at.getMonth()];
 }
-/** The nearest earlier checkpoint that is not yet demonstrated: what a locked node is waiting for. */
+/** Name unfinished prerequisites in path display order, including later checkpoints. */
 export function waitingFor(checkpoints:readonly CheckpointView[],index:number):string|null{
- for(let at=index-1;at>=0;at--)if(!isDemonstrated(checkpoints[at].ui))return checkpoints[at].title;
- return null;
+ const required=checkpoints[index]?.prereqs;
+ if(!required?.length)return null;
+ const pending=checkpoints.filter(parent=>required.includes(parent.code)&&!isDemonstrated(parent.ui));
+ return pending.map(parent=>parent.title).join(', ')||null;
 }
 export interface NodeText{state:NodeState;label:string;detail:string}
 /** The text beside each node. The label always carries the state in words, never the mark alone. */
