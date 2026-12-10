@@ -222,7 +222,7 @@ export default function TasksV7(){
      .map(project=>({value:project.id,className:'v7-filter-chip',children:project.title}))]}/>
   </Sheet>
   {editing&&<TaskSheet key={editing.id+':'+editing.version} task={editing} onDismiss={()=>setEditing(null)} onSaved={put}
-   onConflict={()=>{setMessage('Task changed elsewhere. The latest version was loaded.');setReload(value=>value+1);setEditing(null);}}/>}
+   onConflict={()=>{firstPage.invalidate();setReload(value=>value+1);}}/>}
   {creating&&<TaskSheet initialTitle={params.get('title')??undefined} initialDraft={initialDraft} onDismiss={closeNew} onSaved={repair?undefined:add}/>}
  </main>;
 }

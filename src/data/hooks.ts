@@ -3,11 +3,11 @@ import {readDeviceSession} from './deviceSession'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { subscribeOwnerChanges, clearOwnerChangesCursor } from './sync'
-import {LemmaError,type LemmaApi,type NoteStatusGuard} from './api'
+import {LemmaError,type LemmaApi,type NoteStatusGuard,type NoteCommentGuard} from './api'
 import { getApi } from './index'
 import {getMode} from './mode'
 import {currentEffectiveShell,isFlagOn} from '../flags'
-import type {HomeSummary} from './types'
+import type {HomeSummary,TranscribedSourcePage} from './types'
 import {activeFocusKey} from './study/activeFocusKey'
 import {authOwner} from './authBoundary'
 import {isLifeWorkspaceLaunch,lifeWorkspaceBoot} from '../features/home/v7/lifeWorkspaceBoot'
@@ -267,7 +267,13 @@ export function useSetNoteStatus() {
  }, ['card','cards','cards-page','v7-cards','decks','home','project','projects'])
 }
 export function useAddComment() {
- return useWrite((api, value: { noteNo: Parameters<LemmaApi['addComment']>[0]; body: Parameters<LemmaApi['addComment']>[1] }) => api.addComment(value.noteNo, value.body), ['card', 'cards', 'card-comments-page'])
+ return useWrite((api, value: {
+  noteNo:number;body:string;scope?:{adapter:LemmaApi;guard:NoteCommentGuard}
+ }) => {
+  if(value.scope&&(value.scope.adapter!==api||value.scope.guard.ownerId!==authOwner()||value.scope.guard.generation!==authGeneration()))
+   throw new LemmaError('auth','The card account changed.')
+  return value.scope?api.addComment(value.noteNo,value.body,value.scope.guard):api.addComment(value.noteNo,value.body)
+ }, ['card', 'cards', 'card-comments-page'])
 }
 export function useDismissComment() {
  return useWrite((api, value: Parameters<LemmaApi['dismissComment']>[0]) => api.dismissComment(value), ['card', 'cards', 'card-comments-page'])
@@ -294,9 +300,18 @@ export function useSourcePdfUrl(sourceId:string){
   staleTime:240_000})
 }
 export function useUpdateSourcePage(){
- return useWrite((api,value:{sourceId:string;page:number;patch:{body?:string;confidence?:'high'|'check'}})=>
-  api.updateSourcePage(value.sourceId,value.page,value.patch),
-  ['source-transcript-page','source-transcript-stats'])
+ const client=useQueryClient()
+ return useWrite(async(api,value:{sourceId:string;page:number;patch:{body?:string;confidence?:'high'|'check'}})=>{
+  const generation=authGeneration(),key=['source-transcript-page',value.sourceId,value.page]
+  const previousBody=client.getQueryData<TranscribedSourcePage>(key)?.body
+  const saved=await api.updateSourcePage(value.sourceId,value.page,value.patch)
+  // Apply the receipt through failed or paused refreshes, but retain a different
+  // page read while the write was pending so the editor can ask about that conflict.
+  if(authGeneration()===generation)
+   client.setQueryData<TranscribedSourcePage>(key,current=>
+    current&&current.body!==previousBody&&current.body!==saved.body?current:saved)
+  return saved
+ },['source-transcript-page','source-transcript-stats'])
 }
 
 export function useAddPushDevice() {

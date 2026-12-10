@@ -77,7 +77,7 @@ export default function TaskSheetV7({onDismiss,task,initialDraft,initialTitle,on
    onSaved?.(saved.record);onDismiss();
   }catch(e){
    const failure=e as {code?:string;message?:string};
-   if(task&&(failure?.code==='conflict'||/conflict|version|stale/i.test(failure?.message??''))){onConflict?.();setError('This task changed on another device. Close and open it again to see the latest version.');}
+   if(task&&(failure?.code==='conflict'||/conflict|version|stale/i.test(failure?.message??''))){onConflict?.();setError('Task changed elsewhere. Copy your edits before closing, then reopen the latest task to apply them.');}
    else setError('We couldn’t save this task. Your changes are still here; try again.');
   }finally{busy.current=false;setSaving(false);}
  }
@@ -85,13 +85,13 @@ export default function TaskSheetV7({onDismiss,task,initialDraft,initialTitle,on
  const dirty=title!==originalTitle.current||estimate!==(task?.estimateMinutes==null?draft?.estimate??'':String(task.estimateMinutes))||
   priority!==(task?.priority??draft?.priority??'normal')||dueKind!==(task?.due.kind??draft?.dueKind??'none')||dueEdited.current||
   subjectId!==(task?.subjectId??draft?.subjectId??'')||projectId!==(task?.projectId??draft?.projectId??'');
- return <Frame open onClose={onDismiss} dirty={dirty} eyebrow="Task" title={task?'Edit task':'New task'}
+ return <Frame open onClose={()=>{if(!busy.current)onDismiss();}} dirty={dirty&&!saving} eyebrow="Task" title={task?'Edit task':'New task'}
   footer={<><Button variant="ghost" disabled={saving} onClick={event=>{
    const dialog=event.currentTarget.closest('dialog');
    if(Frame===Sheet&&dialog)requestLayerClose(dialog,'close');
    else onDismiss();
   }}>Cancel</Button><Button variant="primary" loading={saving} onClick={()=>{void save();}}>{task?'Save changes':'Save task'}</Button></>}>
-  <form className="v7-form-stack" noValidate onSubmit={event=>{event.preventDefault();void save();}}>
+  <form className="v7-form-stack" inert={saving} noValidate onSubmit={event=>{event.preventDefault();void save();}}>
    <Field label="Title" value={title} maxLength={200} error={titleError} onChange={event=>{setTitle(event.target.value);if(titleError)setError('');}}/>
    <div className="v7-task-sentence" aria-label="Task details">
     <Picker label="Due" value={label(DUE,dueKind)} options={Object.keys(DUE)} onChange={value=>setDueKind(DUE[value])}/>
