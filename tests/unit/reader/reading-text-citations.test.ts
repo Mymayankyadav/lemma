@@ -1,4 +1,5 @@
 import {act, createElement} from 'react';
+import {readFileSync} from 'node:fs';
 import {createRoot} from 'react-dom/client';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createMemoryRouter, MemoryRouter, RouterProvider} from 'react-router';
@@ -8,6 +9,7 @@ import {parseReaderDocument, type ReaderSection} from '../../../src/reader/doc';
 import {MAX_PAGE_CHARS, splitTextSource, type TextKind} from '../../../src/pdf/text-source';
 import {ReadingBlocks} from '../../../src/features/reader/read/ReadingBlocks';
 import {textParts} from '../../../src/features/reader/shared/readingContent';
+import {documentBlocks} from '../../../src/features/reader/shared/documentModel';
 import {indexSections, resolveReadingVisit, sectionPath} from '../../../src/features/reader/shared/readingModel';
 import {scrollToReadingTarget} from '../../../src/features/reader/shared/readingPosition';
 import {OriginalCitations} from '../../../src/features/reader/tools/ReaderReferenceLink';
@@ -226,6 +228,46 @@ it('keeps bundled paragraphs after a full-length paragraph on their own blocks',
   expect(fixture.source.pages.map(page => page.body)).toEqual([full, 'First paragraph.\n\nSecond paragraph.']);
   const {original} = await liveReader.section(book, book.sections[0]);
   expect([...textParts(original.blocks)].map(part => part.text)).toEqual([full, 'First paragraph.', 'Second paragraph.']);
+});
+
+it('demonstrates why a discarded legacy LaTeX preamble needs the original source to recover its macros', async () => {
+  const text = readFileSync('tests/fixtures/reader/reading-view.tex', 'utf8');
+  const alternative = text.replace('\\newcommand{\\C}{\\mathbb{C}}', '\\newcommand{\\C}{\\mathbb{R}}');
+  expect(alternative).not.toBe(text);
+  expect(new TextEncoder().encode(alternative).length).toBe(new TextEncoder().encode(text).length);
+  expect(splitTextSource(text, 'tex')).toEqual(splitTextSource(alternative, 'tex'));
+  const originalDocument = await parseReaderDocument(new File([text], 'reading-view.tex'));
+  const alternativeDocument = await parseReaderDocument(new File([alternative], 'reading-view.tex'));
+  expect(originalDocument.macros['\\C']).toBe('\\mathbb{C}');
+  expect(alternativeDocument.macros['\\C']).toBe('\\mathbb{R}');
+  const {book, liveReader} = await openSource('legacy-preamble-evidence', text, 'tex');
+  const winding = book.sections.find(section => section.title === 'The winding number')!;
+  const {original} = await liveReader.section(book, winding);
+  expect(original.macros).not.toHaveProperty('\\C');
+  // This is evidence for BUG2100's Needs a decision exception, not a guessed
+  // definition: the same persisted input represents two different meanings.
+  book.nativeOriginal = originalDocument;
+  book.source.version = (book.source.version ?? 0) + 1;
+  expect((await liveReader.section(book, winding)).original.macros['\\C']).toBe('\\mathbb{C}');
+});
+
+it('demonstrates the indistinguishable legacy full-paragraph and hard-cut page boundary', async () => {
+  const full = 'a'.repeat(MAX_PAGE_CHARS), tail = 'The second paragraph.';
+  const separate = full + '\n\n' + tail, continuous = full + tail;
+  const continuousSource = '\n\n' + continuous;
+  expect(new TextEncoder().encode(separate).length).toBe(new TextEncoder().encode(continuousSource).length);
+  expect(splitTextSource(separate, 'md')).toEqual(splitTextSource(continuousSource, 'md'));
+  const document = await parseReaderDocument(new File([separate], 'source.md'));
+  expect([...textParts(documentBlocks(document))].map(part => part.text)).toEqual([full, tail]);
+  const {book, liveReader} = await openSource('legacy-boundary-evidence', separate);
+  const {original} = await liveReader.section(book, book.sections[0]);
+  expect([...textParts(original.blocks)].map(part => part.text)).toEqual([continuous]);
+  // Restoring the actual source distinguishes the paragraphs; altering the
+  // legacy length heuristic alone would corrupt the valid hard-cut case.
+  book.nativeOriginal = document;
+  book.source.version = (book.source.version ?? 0) + 1;
+  expect([...textParts((await liveReader.section(book, book.sections[0])).original.blocks)].map(part => part.text))
+    .toEqual([full, tail]);
 });
 
 it('opens a saved research report from Reader sections and renders its exact quote citation', async () => {

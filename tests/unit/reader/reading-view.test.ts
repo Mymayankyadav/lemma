@@ -45,6 +45,19 @@ describe('reading layout and routing', () => {
     expect(resolveReadingVisit(index, saved, next.id, new URLSearchParams())).toMatchObject({section: next, layer: 'original', restore: null});
     expect(resolveReadingVisit(index, saved, 'missing', new URLSearchParams()).section).toBeUndefined();
   });
+
+  it('resumes Original text on a bare visit while an explicit layer keeps its side-pane anchor', () => {
+    const index = indexSections([ch, first, next]);
+    const anchor = {block: null, offset: 0, fraction: 0, originalText: true,
+      quote: {exact: 'Original words', prefix: '', suffix: ''}};
+    const saved = {sectionId: first.id, layer: 'crash' as const, anchor, updatedAt: 50};
+    expect(resolveReadingVisit(index, saved, first.id, new URLSearchParams()))
+      .toMatchObject({layer: 'original', restore: anchor});
+    expect(resolveReadingVisit(index, saved, first.id, new URLSearchParams('layer=crash')))
+      .toMatchObject({layer: 'crash', restore: anchor});
+    expect(resolveReadingVisit(index, saved, first.id, new URLSearchParams('anchor=new-target')))
+      .toMatchObject({layer: 'original', restore: null, anchor: 'new-target'});
+  });
 });
 
 describe('reading progress and position writes', () => {

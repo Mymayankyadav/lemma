@@ -3,7 +3,7 @@ import {createRoot, type Root} from 'react-dom/client';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {useReadingSession} from '../../../src/features/reader/read/useReadingSession';
 import {POSITION_DEBOUNCE_MS, PROGRESS_FLUSH_MS} from '../../../src/features/reader/shared/readingPosition';
-import type {ReadingAnchor, ReadingPosition} from '../../../src/features/reader/shared/readingModel';
+import type {ReadingAnchor, ReadingLayer, ReadingPosition} from '../../../src/features/reader/shared/readingModel';
 
 const savePosition = vi.fn<(position: ReadingPosition) => Promise<void>>();
 const saveProgress = vi.fn(async () => {});
@@ -11,12 +11,12 @@ const reportError = vi.fn();
 let host: HTMLDivElement, root: Root;
 let activeSession: ReturnType<typeof useReadingSession>;
 
-function Session({restore = null, knownPositionTime = 0, pdfPane, trackTime = false, timePaused = false}: {
+function Session({restore = null, knownPositionTime = 0, pdfPane, textPane = false, layer = 'original', timeLayer = layer, trackTime = false, timePaused = false}: {
   restore?: ReadingAnchor | null; knownPositionTime?: number; pdfPane?: 'inline' | 'side' | 'dialog';
-  trackTime?: boolean; timePaused?: boolean;
+  textPane?: boolean; layer?: ReadingLayer; timeLayer?: ReadingLayer; trackTime?: boolean; timePaused?: boolean;
 }) {
   const session = useReadingSession({
-    sectionId: 'section', layer: 'original', restore, knownPositionTime, ready: true, trackTime, timePaused,
+    sectionId: 'section', layer, timeLayer, restore, knownPositionTime, ready: true, trackTime, timePaused,
     savePosition, saveProgress, reportError,
   });
   activeSession = session;
@@ -24,6 +24,7 @@ function Session({restore = null, knownPositionTime = 0, pdfPane, trackTime = fa
     <div ref={session.scroller} data-scroller data-reader-scroll data-reader-pdf-scroll={pdfPane === 'inline' || undefined}><p>Reading text</p></div>
     {pdfPane === 'side' && <aside data-reader-scroll/>}
     {pdfPane === 'dialog' && <dialog data-reader-scroll/>}
+    {textPane && <aside ref={session.original} data-reader-scroll><div data-reader-block="original-paragraph">Original passage to resume.</div></aside>}
   </div>;
 }
 
@@ -37,6 +38,70 @@ beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
+});
+
+it('saves and restores the Original text pane beside an unwritten Crash layer without a passive write', async () => {
+  const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return [this.getBoundingClientRect()] as unknown as DOMRectList;
+  });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return new DOMRect(0, this.dataset.readerBlock ? -(this.parentElement?.scrollTop ?? 0) : 0, 300, 400);
+  });
+  await act(async () => root.render(<Session textPane layer="crash" timeLayer="original"/>));
+  const pane = host.querySelector<HTMLElement>('aside')!;
+  Object.defineProperties(pane, {scrollHeight: {value: 1000}, clientHeight: {value: 400}});
+  await act(async () => {
+    pane.scrollTop = 160;
+    pane.dispatchEvent(new Event('scroll'));
+    await vi.advanceTimersByTimeAsync(POSITION_DEBOUNCE_MS);
+  });
+  const saved = savePosition.mock.lastCall?.[0];
+  expect(saved).toMatchObject({layer: 'crash', anchor: {originalText: true, block: 'original-paragraph', quote: {exact: expect.any(String)}}});
+  expect(saved!.anchor.quote!.exact.length).toBeGreaterThan(0);
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  savePosition.mockClear();
+  // The server stores the quote, not the viewport's fraction or DOM block ID.
+  const restore = {...saved!.anchor, block: null, fraction: 0, offset: 0};
+  await act(async () => root.render(<Session textPane layer="crash" timeLayer="original" restore={restore}/>));
+  const restoredPane = host.querySelector<HTMLElement>('aside')!;
+  expect(restoredPane.scrollTop).toBeGreaterThan(100);
+  expect(host.querySelector<HTMLElement>('[data-scroller]')!.scrollTop).toBe(0);
+  await act(async () => {
+    restoredPane.dispatchEvent(new Event('scroll'));
+    await vi.advanceTimersByTimeAsync(PROGRESS_FLUSH_MS);
+  });
+  expect(savePosition).not.toHaveBeenCalled();
+  rects.mockRestore();
+});
+
+it('attributes time to the pane being read and preserves subsecond time across switches', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.spyOn(performance, 'now').mockImplementation(Date.now);
+  await act(async () => root.render(<Session pdfPane="side" layer="explained" trackTime/>));
+  const pane = host.querySelector<HTMLElement>('aside')!;
+  const primary = host.querySelector<HTMLElement>('[data-scroller]')!;
+  pane.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
+  const frame = document.createElement('div');
+  pane.append(frame);
+  frame.getBoundingClientRect = () => new DOMRect(0, -pane.scrollTop, 300, 2000);
+  activeSession.trackPdf(frame, 1);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1500);
+    pane.scrollTop = 200;
+    pane.dispatchEvent(new Event('scroll'));
+    await vi.advanceTimersByTimeAsync(2500);
+    primary.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+    await vi.advanceTimersByTimeAsync(500);
+    pane.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+    await vi.advanceTimersByTimeAsync(500);
+    activeSession.flush();
+  });
+  expect(saveProgress.mock.calls.map(([change]) => change)).toEqual([
+    {sectionId: 'section', layer: 'explained', seconds: 2, finished: false},
+    {sectionId: 'section', layer: 'original', seconds: 3, finished: false},
+  ]);
 });
 
 afterEach(async () => {

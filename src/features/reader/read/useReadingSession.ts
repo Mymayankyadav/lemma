@@ -24,6 +24,7 @@ type Options = {
 
 export function useReadingSession(options: Options) {
   const scroller = useRef<HTMLDivElement>(null);
+  const original = useRef<HTMLElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const latest = useRef(options);
   latest.current = options;
@@ -33,28 +34,47 @@ export function useReadingSession(options: Options) {
     flush: () => void;
     syncTime: () => boolean;
     trackPdf: (frame: HTMLElement, page: number) => () => void;
+    trackText: (pane: HTMLElement | null) => void;
   } | null>(null);
 
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!options.ready || !element) return;
     if (options.target && scrollToReadingTarget(element, options.target)) return;
-    if (options.restore) restoreReadingAnchor(element, options.restore);
-  }, [options.ready, options.target, options.restore]);
+    const pane = options.restore?.originalText ? original.current ?? (options.layer === 'original' ? element : null) : element;
+    if (options.restore && pane) restoreReadingAnchor(pane, options.restore);
+  }, [options.ready, options.target, options.restore, options.layer]);
 
   useLayoutEffect(() => {
     const element = scroller.current, surface = root.current;
     if (!options.ready || !element || !surface) return;
     const now = () => performance.now();
     const active = () => options.trackTime && !latest.current.timePaused && document.visibilityState === 'visible' && document.hasFocus();
-    const clock = readingClock(now(), active());
+    const defaultTimeLayer = options.timeLayer ?? options.layer;
+    let timeLayer = options.restore?.originalText || options.restore?.pdfOffset !== undefined ? 'original' as const : defaultTimeLayer;
+    const clocks = new Map<ReadingLayer, ReturnType<typeof readingClock>>([[timeLayer, readingClock(now(), active())]]);
+    const clockFor = (layer: ReadingLayer) => {
+      let clock = clocks.get(layer);
+      if (!clock) {clock = readingClock(now(), false); clocks.set(layer, clock);}
+      return clock;
+    };
+    function readingIn(layer: ReadingLayer) {
+      if (layer !== timeLayer) {
+        clockFor(timeLayer).active(now(), false);
+        timeLayer = layer;
+        clockFor(timeLayer).active(now(), active());
+      }
+      if (active()) clockFor(timeLayer).activity(now());
+    }
     let positionTimer: number | undefined;
     const primaryAnchor = captureReadingAnchor(element, options.page);
     const observed = new Map<HTMLElement, string>([[element, JSON.stringify(primaryAnchor)]]);
     const pdfFrames = new Map<HTMLElement, HTMLElement>();
     const pdfPositions = new Map<number, ReadingAnchor>();
-    let positionAnchor = options.restore?.pdfOffset !== undefined ? options.restore : primaryAnchor;
-    let activePane: HTMLElement | null = positionAnchor.pdfOffset === undefined ? element : null;
+    let positionAnchor = options.restore?.pdfOffset !== undefined || options.restore?.originalText ? options.restore : primaryAnchor;
+    let activePane: HTMLElement | null = positionAnchor.originalText ? original.current : positionAnchor.pdfOffset === undefined ? element : null;
+    let textPosition = options.restore?.originalText ? options.restore : undefined;
+    let textPane: HTMLElement | null = null;
     if (positionAnchor.pdfOffset !== undefined && positionAnchor.page) pdfPositions.set(positionAnchor.page, positionAnchor);
     // Restoring a saved location is not a newer reading action. Ignore the
     // restoration's scroll event and leave a newer device's position intact.
@@ -84,20 +104,23 @@ export function useReadingSession(options: Options) {
     }
 
     function saveProgress() {
-      const seconds = clock.take(now());
-      const mark = finished && !completionSaved;
-      if (!seconds && !mark) return;
-      completionSaved ||= mark;
       const current = latest.current;
-      void current.saveProgress({sectionId: current.sectionId, layer: options.timeLayer ?? options.layer, seconds, finished: mark})
-        .catch(current.reportError);
+      for (const [layer, clock] of clocks) {
+        const seconds = clock.take(now());
+        const mark = finished && !completionSaved && layer === options.layer;
+        if (!seconds && !mark) continue;
+        completionSaved ||= mark;
+        void current.saveProgress({sectionId: current.sectionId, layer, seconds, finished: mark})
+          .catch(current.reportError);
+      }
     }
 
     function observe(anchor: ReadingAnchor, pane: HTMLElement | null) {
       positionAnchor = anchor;
       activePane = pane;
       if (anchor.pdfOffset !== undefined && anchor.page) pdfPositions.set(anchor.page, anchor);
-      clock.activity(now());
+      if (anchor.originalText) textPosition = anchor;
+      readingIn(anchor.originalText || anchor.pdfOffset !== undefined ? 'original' : defaultTimeLayer);
       observedAt = nextReadingObservationTime(observedAt, latest.current.knownPositionTime ?? 0);
       window.clearTimeout(positionTimer);
       positionTimer = window.setTimeout(savePosition, POSITION_DEBOUNCE_MS);
@@ -106,7 +129,7 @@ export function useReadingSession(options: Options) {
       observe(anchor ?? captureReadingAnchor(element!, latest.current.page), anchor?.pdfOffset !== undefined ? null : element);
     }
     function scrolled() {
-      if (latest.current.previewingPassage) return;
+      if (latest.current.previewingPassage || element!.hasAttribute('data-reader-sync-scroll')) return;
       // Mounting/replacing an inline canvas can clamp scrollTop before its
       // final geometry is ready. That layout movement is not a reading action.
       if (element!.hasAttribute('data-reader-pdf-scroll') && !pdfFrames.has(element!)) return;
@@ -115,6 +138,20 @@ export function useReadingSession(options: Options) {
       if (key === observed.get(element!)) return;
       observed.set(element!, key);
       observe(anchor, element);
+    }
+    function trackText(pane: HTMLElement | null) {
+      if (pane === textPane) return;
+      if (textPane) observed.delete(textPane);
+      textPane = pane;
+      if (!pane) return;
+      if (textPosition) restoreReadingAnchor(pane, textPosition);
+      const anchor = {...captureReadingAnchor(pane, latest.current.page), originalText: true};
+      observed.set(pane, JSON.stringify(anchor));
+      if (positionAnchor.originalText) {
+        positionAnchor = anchor;
+        activePane = pane;
+        if (positionTimer === undefined && !retryPosition) lastPosition = JSON.stringify(anchor);
+      }
     }
     function trackPdf(frame: HTMLElement, page: number) {
       const pane = frame.closest<HTMLElement>('[data-reader-scroll]');
@@ -142,25 +179,33 @@ export function useReadingSession(options: Options) {
     }
     function syncTime() {
       const visible = active();
-      clock.active(now(), visible);
+      clockFor(timeLayer).active(now(), visible);
       return visible;
     }
     function visibility() { if (!syncTime()) flush(); }
     function finish() {
-      if (options.trackTime && (options.timeLayer ?? options.layer) === options.layer) finished = true;
+      if (options.trackTime && defaultTimeLayer === options.layer) {
+        finished = true;
+        clockFor(options.layer);
+      }
       flush();
     }
 
-    function activity() {
-      if (active()) clock.activity(now());
+    function activity(event: Event) {
+      if (!active()) return;
+      const pane = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-reader-scroll]') : null;
+      if (pane?.hasAttribute('data-reader-sync-scroll')) return;
+      readingIn(pane && (pane === textPane || pdfFrames.has(pane)) ? 'original' : pane === element ? defaultTimeLayer : timeLayer);
     }
     function paneActivity(event: Event) {
       if (event.target === element || latest.current.previewingPassage) return;
-      activity();
       const pane = event.target as HTMLElement;
+      if (!(pane instanceof HTMLElement) || pane.hasAttribute('data-reader-sync-scroll')) return;
+      activity(event);
       const frame = pdfFrames.get(pane);
-      if (!frame) return;
-      const anchor = capturePdfReadingAnchor(pane, frame, Number(frame.dataset.readerPdfPage));
+      if (!frame && pane !== textPane) return;
+      const anchor = frame ? capturePdfReadingAnchor(pane, frame, Number(frame.dataset.readerPdfPage))
+        : {...captureReadingAnchor(pane, latest.current.page), originalText: true};
       const key = JSON.stringify(anchor);
       if (key === observed.get(pane)) return;
       observed.set(pane, key);
@@ -171,7 +216,8 @@ export function useReadingSession(options: Options) {
       if (positionTimer !== undefined || retryPosition) savePosition();
       saveProgress();
     }, PROGRESS_FLUSH_MS);
-    session.current = {finish, changed, flush, trackPdf, syncTime};
+    session.current = {finish, changed, flush, trackPdf, trackText, syncTime};
+    trackText(original.current);
     element.addEventListener('scroll', scrolled, {passive: true});
     surface.addEventListener('scroll', paneActivity, {capture: true, passive: true});
     surface.addEventListener('pointerdown', activity, {passive: true});
@@ -201,6 +247,7 @@ export function useReadingSession(options: Options) {
   }, [options.ready, options.sectionId, options.layer, options.trackTime, options.timeLayer]);
 
   useLayoutEffect(() => { session.current?.syncTime(); }, [options.timePaused]);
+  useLayoutEffect(() => { session.current?.trackText(original.current); });
 
   // A PDF can paint before its section is ready. Changing this callback when
   // the session starts makes the painted frame register with that session too.
@@ -208,7 +255,7 @@ export function useReadingSession(options: Options) {
     [options.ready, options.sectionId, options.layer, options.trackTime, options.timeLayer]);
 
   return {
-    root, scroller, trackPdf,
+    root, scroller, original, trackPdf,
     finish: () => session.current?.finish(), changed: (anchor?: ReadingAnchor) => session.current?.changed(anchor), flush: () => session.current?.flush(),
   };
 }

@@ -536,7 +536,7 @@ export default function ReadingView(props: Props) {
         </header>
         {conversation}
       </aside> : peek ? <ReaderReferencePeek book={book.id} peek={peek} close={closeReference} wide/> :
-        <aside className="reader-original-pane" data-reader-scroll aria-labelledby="reader-original-title">
+        <aside ref={book.pdf ? undefined : session.original} className="reader-original-pane" data-reader-scroll aria-labelledby="reader-original-title">
         <h2 id="reader-original-title" ref={originalHeadingRef} data-reader-scroll-heading tabIndex={-1}>{book.pdf ? 'Original page' : 'Original'}</h2>
         <div className="reader-original-body">{original}</div>
       </aside>)}

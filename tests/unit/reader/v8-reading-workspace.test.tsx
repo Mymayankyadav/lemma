@@ -77,6 +77,7 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   client?.clear(); host?.remove(); publishAuth(null); document.getSelection()?.removeAllRanges();
   vi.restoreAllMocks(); vi.unstubAllGlobals();
+  vi.useRealTimers();
   if (rangeBounds) Object.defineProperty(Range.prototype, 'getBoundingClientRect', rangeBounds);
   else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
 });
@@ -91,6 +92,50 @@ async function render(overrides: Partial<ComponentProps<typeof ReadingView>> = {
 }
 const button = (text: string, scope: ParentNode = host) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find(row => row.textContent === text)!;
 const scroller = () => host.querySelector<HTMLDivElement>('.reader-section-scroll')!;
+
+it('tracks the legacy wide Original text pane beside an unwritten Crash layer', async () => {
+  boundary.v8 = false; boundary.wide = true;
+  vi.useFakeTimers();
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return [this.getBoundingClientRect()] as unknown as DOMRectList;
+  });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const pane = this.closest<HTMLElement>('.reader-original-pane');
+    return new DOMRect(0, this.hasAttribute('data-reader-block') ? -(pane?.scrollTop ?? 0) : 0, 300, 400);
+  });
+  const savePosition = vi.fn(async () => {});
+  await render({layer: 'crash', savePosition});
+  const original = host.querySelector<HTMLElement>('.reader-original-pane')!;
+  Object.defineProperties(original, {scrollHeight: {value: 1000}, clientHeight: {value: 400}});
+  await act(async () => {
+    original.scrollTop = 160;
+    original.dispatchEvent(new Event('scroll'));
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  expect(savePosition).toHaveBeenCalledWith(expect.objectContaining({layer: 'crash',
+    anchor: expect.objectContaining({originalText: true, quote: expect.objectContaining({exact: expect.any(String)})})}));
+});
+
+it('credits the legacy wide PDF pane instead of a written Explained layer', async () => {
+  boundary.v8 = false; boundary.wide = true;
+  vi.useFakeTimers();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.spyOn(performance, 'now').mockImplementation(Date.now);
+  const saveProgress = vi.fn(async () => {});
+  const explained = {...content.original, citations: [], claude: false, writtenAt: null};
+  await render({book: {...book, pdf: true}, layer: 'explained', content: {...content, explained}, saveProgress});
+  const original = host.querySelector<HTMLElement>('.reader-original-pane')!;
+  const frame = original.querySelector<HTMLElement>('.fixture-pdf-frame')!;
+  original.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
+  frame.getBoundingClientRect = () => new DOMRect(0, -original.scrollTop, 300, 2000);
+  await act(async () => {
+    original.scrollTop = 300;
+    original.dispatchEvent(new Event('scroll'));
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  expect(saveProgress.mock.calls).toEqual([[{sectionId: section.id, layer: 'original', seconds: 10, finished: false}]]);
+});
 async function select() {
   await act(async () => {
     const range = document.createRange(); range.selectNodeContents(host.querySelector('.reader-mark-blocks p')!);
