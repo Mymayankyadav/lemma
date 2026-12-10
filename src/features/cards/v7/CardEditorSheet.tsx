@@ -30,7 +30,7 @@ function CheckpointPicker({slug,value,onChange}:{slug:string;value:string;onChan
 }
 
 /** The full-height editor keeps a live preview beside the fields on desktop and below them on phones. */
-export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submitLabel,submitError,lockPath=false,frame:Frame=Sheet}:{frame?:ComponentType<SheetProps>;open:boolean;onClose:()=>void;initial?:CardDetail['note'];draft?:{front:string;back:string;projectSlug:string};submitError?:string;busy:boolean;onSubmit:(value:EditorValue)=>void;
+export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submitLabel,submitError,lockPath=false,frame:Frame=Sheet}:{frame?:ComponentType<SheetProps>;open:boolean;onClose:()=>void;initial?:CardDetail['note'];draft?:{front:string;back:string;projectSlug?:string;notice?:string};submitError?:string;busy:boolean;onSubmit:(value:EditorValue)=>void;
  /** The Inbox edits a proposal before approving it: "Save and approve", with the path fixed. */
  submitLabel?:string;lockPath?:boolean}){
  const uiBeta=useSurfaceBeta();
@@ -89,6 +89,7 @@ export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submit
  return <Frame open={open} onClose={onClose} dirty={dirty} full title={lockPath?'Edit proposed card':creating?'New card':'Edit card'}
   footer={<Button variant="primary" loading={busy} onClick={submit}>{submitLabel??(creating?'Create card':'Save changes')}</Button>}>
   <div className="v7-editor">
+   {draft?.notice&&<p role="status">{draft.notice}</p>}
    {wide?<div className="v7-editor-split">{write}{preview}</div>:<>{write}{preview}</>}
    <div className="v7-editor-pickers">
     {creating?<Picker label="Path" value={slug} options={[...pathLabels.keys()]} optionLabel={value=>pathLabels.get(value)??'Choose a path'}

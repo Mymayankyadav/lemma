@@ -1,7 +1,7 @@
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Link,useNavigate,useSearchParams} from 'react-router';
+import {Link,useSearchParams} from 'react-router';
 import {infiniteQueryOptions,useInfiniteQuery,type QueryClient} from '@tanstack/react-query';
 import {Pause} from 'lucide-react';
 import {getApi} from '../../../data';
@@ -16,6 +16,7 @@ import {ownerZone} from '../../../lib/format';
 import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
 import {PathsTabs} from '../../projects/v7/PathsV7';
+import {useNewCardEditor} from '../useNewCardEditor';
 import type {EditorValue} from '../Editor';
 import {CardEditorSheet} from './CardEditorSheet';
 import FirstCardPanel from './FirstCardPanel';
@@ -71,18 +72,18 @@ export function cardCountLabel({shown,more,exact}:{shown:number;more:boolean;exa
  return n(shown)+' cards shown · more as you scroll';
 }
 export default function CardsV7({embedded=false,selected,onFirst}:{embedded?:boolean;selected?:number;onFirst?:(noteNo:number|null)=>void}={}){
- const [params,setParams]=useSearchParams(),navigate=useNavigate(),notify=useToast();
+ const [params]=useSearchParams(),notify=useToast();
+ const editor=useNewCardEditor();
  const projects=useProjects(),home=useHome(),settings=useSettings(),create=useCreateNote();
  const zone=ownerZone(settings.data),now=useMemo(()=>new Date(),[]);
  const [search,setSearch]=useState(params.get('q')??''),[query,setQuery]=useState(search);
  const [slug,setSlug]=useState(params.get('path')??''),[checkpoint,setCheckpoint]=useState('');
  const [state,setState]=useState<CardStateFilter>('all'),[comments,setComments]=useState(false),[sort,setSort]=useState<CardSort>('due');
  const [filtersOpen,setFiltersOpen]=useState(false);
- const [sheet,setSheet]=useState<'path'|'state'|'checkpoint'|'sort'|null>(null),[creating,setCreating]=useState(params.get('new')==='1');
+ const [sheet,setSheet]=useState<'path'|'state'|'checkpoint'|'sort'|null>(null);
  const sentinel=useRef<HTMLDivElement>(null);
- useEffect(()=>{if(params.get('new')==='1')setCreating(true);},[params]);
  useEffect(()=>{const timer=setTimeout(()=>setQuery(search),250);return()=>clearTimeout(timer);},[search]);
- useEffect(()=>{const open=()=>setCreating(true);window.addEventListener('v7:new-card',open);return()=>window.removeEventListener('v7:new-card',open);},[]);
+ useEffect(()=>{window.addEventListener('v7:new-card',editor.open);return()=>window.removeEventListener('v7:new-card',editor.open);},[editor.open]);
  const filters=cardFilters({query,slug,checkpoint,state,comments});
  const cards=useInfiniteQuery(cardPage(filters));
  const loaded=useMemo(()=>cards.data?.pages.flatMap(page=>page.rows)??[],[cards.data]);
@@ -98,12 +99,8 @@ export default function CardsV7({embedded=false,selected,onFirst}:{embedded?:boo
  async function save(value:EditorValue){
   try{
    const result=await create.mutateAsync({front:value.front,back:value.back,type:value.type,kind:value.kind,projectSlug:value.projectSlug,checkpointCode:value.checkpointCode,operationId:value.operationId});
-   setCreating(false);notify('Card created',{tone:'success'});navigate('/cards/'+result.noteNo);
+   notify('Card created',{tone:'success'});editor.showCreated(result.noteNo);
   }catch{notify('Could not create the card.',{tone:'danger'});}
- }
- function closeEditor(){
-  setCreating(false);
-  if(params.has('new')){const next=new URLSearchParams(params);next.delete('new');setParams(next,{replace:true});}
  }
  const pathTitle=slug?bySlug.get(slug)?.title??slug:'';
  const active=!!(slug||checkpoint||state!=='all'||comments||search);
@@ -144,6 +141,6 @@ export default function CardsV7({embedded=false,selected,onFirst}:{embedded?:boo
   {slug&&<CheckpointChoice slug={slug} value={checkpoint} onChange={setCheckpoint} open={sheet==='checkpoint'} onClose={()=>setSheet(null)}/>}
   <Choice title="Sort" open={sheet==='sort'} onClose={()=>setSheet(null)} value={sort} onChange={value=>setSort(value as CardSort)}
    options={[{value:'due',label:'Due first'},{value:'newest',label:'Newest'}]}/>
-  {creating&&<CardEditorSheet open onClose={closeEditor} busy={create.isPending} onSubmit={value=>{void save(value);}}/>}
+  {editor.visible&&<CardEditorSheet key={editor.key} draft={editor.draft} open onClose={editor.close} busy={create.isPending} onSubmit={value=>{void save(value);}}/>}
  </Tag>;
 }

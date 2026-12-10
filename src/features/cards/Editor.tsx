@@ -63,12 +63,14 @@ function Checkpoints({
 }
 export function Editor({
   initial,
+  draft,
   creating,
   busy,
   onSubmit,
   formId,
 }: {
   initial?: CardDetail["note"];
+  draft?: {front: string; back: string; notice: string};
   creating?: boolean;
   busy: boolean;
   onSubmit: (value: EditorValue) => void;
@@ -79,8 +81,8 @@ export function Editor({
   const [snapshot]=useState(()=>({noteNo:initial?.noteNo,noteId:initial?.noteId,expectedVersion:initial?.version}));
   const [operationId]=useState(()=>crypto.randomUUID());
   const projects = useProjects(),
-    [front, setFront] = useState(initial?.front ?? ""),
-    [back, setBack] = useState(initial?.back ?? ""),
+    [front, setFront] = useState(initial?.front ?? draft?.front ?? ""),
+    [back, setBack] = useState(initial?.back ?? draft?.back ?? ""),
     [type, setType] = useState<NoteType>(initial?.type ?? "basic"),
     [kind, setKind] = useState<NoteKind>(initial?.kind ?? "other"),
     [project, setProject] = useState(initial?.projectSlug ?? ""),
@@ -107,6 +109,7 @@ export function Editor({
         });
       }}
     >
+      {draft?.notice && <p role="status">{draft.notice}</p>}
       <label>
         Front
         <textarea
