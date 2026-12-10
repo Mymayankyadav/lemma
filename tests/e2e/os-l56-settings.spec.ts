@@ -1,3 +1,6 @@
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import type {AddressInfo} from 'node:net';
 import {expect, test, type Locator} from '@playwright/test';
 import {openSettingsV8, OS_L56_CAPTURE_DEVICE, OS_L56_FLAGS, pauseSettingsClock, prepareSettingsV8, settingsOwnerFixture, waitForSettingsV8} from './helpers/os-l56';
 
@@ -230,6 +233,106 @@ test('OS-L56 resizing Connections keeps the original Revoke and Undo window', as
   await page.clock.runFor(5_000);
   await expect(revoke).toBeEnabled();
   expect(fixture.actions).toEqual([]);
+});
+
+for (const when of ['during the fresh check', 'inside the Undo window']) {
+  test(`blocked-worker Life revoke finishes after navigation ${when}`, async ({page, context}) => {
+    const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let hold = false;
+    const fixture = await settingsOwnerFixture(page, {extraLifeGrants: 1000, beforeLifeCheck() {
+      if (hold) {started.resolve(); return release.promise;}
+    }});
+    // Use a listening server: Playwright's document request interception ends on unload.
+    const server = createServer(async (request, response) => {
+      if (request.url === '/left-settings.html') {response.writeHead(200, {'Content-Type': 'text/html'}).end('<h1>Left Settings</h1>'); return;}
+      if (request.url !== '/review') {response.writeHead(404).end(); return;}
+      response.setHeader('Access-Control-Allow-Origin', 'http://localhost:4173');
+      response.setHeader('Access-Control-Allow-Headers', 'apikey, authorization, content-type');
+      response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      if (request.method === 'OPTIONS') {response.writeHead(204).end(); return;}
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      try {
+        expect(Buffer.byteLength(body)).toBeLessThan(1024);
+        const changed = await fixture.revokeReviewedLife(JSON.parse(body), request.headers.authorization);
+        response.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(changed));
+      } catch (error) {
+        response.writeHead(500).end();
+        started.reject(error);
+      }
+    });
+    try {
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      await openSettingsV8(page, '/settings?section=security&view=connections', 'day', true, {controlledClock: true});
+      const revoke = page.getByRole('button', {name: 'Revoke Claude', exact: true});
+      await expect(revoke).toBeEnabled();
+      await pauseSettingsClock(page);
+      await revoke.press('Enter');
+      await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeVisible();
+      // The remaining network is confined to the loopback fixture. Release CDP interception
+      // before exit: the document's interceptor disappears with the renderer.
+      const exitWhileWaiting = when === 'inside the Undo window';
+      await page.evaluate(({endpoint, exitWhileWaiting}) => {
+        const original = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          if (typeof input === 'string' && input.endsWith('/rpc/life_security_revoke_reviewed')) {
+            return original(`${endpoint}/review`, init);
+          }
+          return exitWhileWaiting ? Promise.reject(new Error('Left the Settings fixture')) : original(input, init);
+        };
+      }, {endpoint, exitWhileWaiting});
+      hold = true;
+      if (exitWhileWaiting) {
+        await page.unrouteAll();
+        await context.unrouteAll();
+      } else {
+        await page.clock.runFor(5_000);
+        await started.promise;
+      }
+      await page.goto(`${endpoint}/left-settings.html`);
+      await expect(page.getByRole('heading', {name: 'Left Settings'})).toBeVisible();
+      await started.promise;
+      expect(fixture.actions).toEqual([]);
+      release.resolve();
+      await expect.poll(() => fixture.actions).toEqual(['revoke']);
+      expect(fixture.state()).toBe('revoked');
+    } finally {
+      release.resolve();
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+}
+
+for (const label of ['Money chat', 'Household reconciliation']) {
+  test(`Settings search highlights the individual Money grant named ${label}`, async ({page}) => {
+    await settingsOwnerFixture(page, {money: true, moneyLabel: label});
+    await openSettingsV8(page, '/settings', 'day', true);
+    await page.getByRole('searchbox', {name: 'Search settings'}).fill(label);
+    const results = page.getByRole('list', {name: 'Settings search results'});
+    await results.getByText(label, {exact: true}).click();
+    const grant = page.getByRole('article').filter({has: page.getByRole('heading', {name: label, exact: true})});
+    await expect(grant).toHaveAttribute('data-setting-highlighted', '');
+    await expect(grant.getByRole('button', {name: `Revoke Money grant for ${label}`})).toBeVisible();
+  });
+}
+
+test('locking Money removes its named search results from Settings', async ({page}) => {
+  const {owner} = await settingsOwnerFixture(page, {money: true, moneyLabel: 'Household reconciliation'});
+  await openSettingsV8(page, '/settings', 'day', true);
+  await page.getByRole('searchbox', {name: 'Search settings'}).fill('Household');
+  const result = page.getByRole('link', {name: /Household reconciliation/});
+  await expect(result).toBeVisible();
+  await page.evaluate(owner => {
+    const key = `lemma.money.web-lock.v1.${owner}`;
+    const value = JSON.stringify({salt: btoa('a'.repeat(16)), check: btoa('b'.repeat(32)), failures: 0, retryAt: 0});
+    localStorage.setItem(key, value);
+    window.dispatchEvent(new StorageEvent('storage', {key, newValue: value, storageArea: localStorage}));
+  }, owner);
+  await expect(result).toHaveCount(0);
+  await expect(page.getByText('No settings found.', {exact: true})).toBeVisible();
 });
 
 test.describe('OS-L56 background revocation', () => {

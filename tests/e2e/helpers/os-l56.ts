@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {expect, type Page} from '@playwright/test';
 import {setBetaTesting} from './beta';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './live-tutor';
@@ -37,7 +38,9 @@ export async function waitForSettingsV8(page: Page) {
 
 /** Network fixture for rendering real owner screens; it never sends a credential or write to a service. */
 export async function settingsOwnerFixture(page: Page, options: {
-  tutor?: boolean; archivedExamTutor?: boolean; money?: boolean; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
+  tutor?: boolean; archivedExamTutor?: boolean; money?: boolean; moneyLabel?: string; captureDevice?: boolean; connectionState?: 'active' | 'suspended';
+  extraLifeGrants?: number;
+  beforeLifeCheck?: () => Promise<void> | undefined;
   backgroundRevocation?: {beforeRead: (path: string) => Promise<void> | void; sessionIsActive?: () => boolean};
 } = {}) {
   const {owner, payload, projectId, cpId, threadId} = await prepareLiveTutor(page, true,
@@ -56,7 +59,7 @@ export async function settingsOwnerFixture(page: Page, options: {
   let lifeStopped = false, tutorRevoked = false;
   let proposalGrantId = 'proposal-fixture';
   const workerExpiry = options.backgroundRevocation ? '2099-12-31T00:00:00Z' : undefined;
-  const moneyGrant = {id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', label: 'Money chat', version: 1,
+  const moneyGrant = {id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', label: options.moneyLabel ?? 'Money chat', version: 1,
     scopes: ['money.context.basic'], purposes: ['general'], expiresAt: workerExpiry ?? '2026-12-09T08:00:00Z', lastUsedAt: null, revokedAt: null as string | null};
   let integrationRows: IntegrationState[] = [
     {provider: 'gmail', status: 'ready', config: {}, syncedAt: '2026-12-08T07:30:00Z'},
@@ -73,15 +76,34 @@ export async function settingsOwnerFixture(page: Page, options: {
   const grants = () => state === 'revoked' || lifeStopped ? [] : [
     {id: 'context-fixture', client_id: client, scope: 'life.context.read', expires_at: workerExpiry ?? '2026-12-09T07:00:00Z'},
     {id: proposalGrantId, client_id: client, scope: 'life.propose', expires_at: workerExpiry ?? '2026-12-08T08:45:00Z'},
+    ...Array.from({length: options.extraLifeGrants ?? 0}, (_, i) => ({id: `11111111-1111-4111-8111-${String(i).padStart(12, '0')}`,
+      client_id: client, scope: 'life.context.read', expires_at: '2026-12-09T07:00:00.123456+00:00'})),
   ];
   const countByTable: Record<string, number> = {cards: 12, notes: 8, projects: 1, sources: 2, sessions: 3,
     money_transactions: 4, money_entries: 4, life_items: 5, life_clients: 1, life_capture_tokens: options.captureDevice ? 1 : 0};
   const background = options.backgroundRevocation;
-  const routes = background ? page.context() : page;
+  const routes = background || options.beforeLifeCheck ? page.context() : page;
   function expectWorkerOwner(authorization: string | undefined) {
     const payload = authorization?.split('.')[1] ?? '';
     expect(JSON.parse(Buffer.from(payload, 'base64url').toString())).toMatchObject({sub: owner,
       session_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'});
+  }
+  async function revokeReviewedLife(body: {p_expected_owner: string; p_client: string; p_review: unknown}, authorization?: string) {
+    expectWorkerOwner(authorization);
+    expect([body.p_expected_owner, body.p_client]).toEqual([owner, client]);
+    await options.beforeLifeCheck?.();
+    const current = snapshot().connections[0];
+    const digestInput = grants().map(g => {
+      // The fixture expiry values are UTC. Match six PostgreSQL fractional digits.
+      const expiry = g.expires_at.replace(/(Z|\+00:00)$/, '').split('.');
+      return `${g.id} ${g.scope} ${expiry[0]}.${(expiry[1] ?? '').padEnd(6, '0')}Z`;
+    }).sort().join('\n');
+    const digest = createHash('sha256').update(digestInput).digest('hex');
+    const review = [client, current.state, [...current.scopes].sort(), lifeStopped ? null : 1, digest];
+    if (JSON.stringify(body.p_review) !== JSON.stringify(review)) return false;
+    actions.push('revoke');
+    state = 'revoked';
+    return true;
   }
   if (background) {
     await page.context().route('**/auth/v1/user', route => {
@@ -166,7 +188,15 @@ export async function settingsOwnerFixture(page: Page, options: {
     }
     if (path === 'rpc/life_security_overview') return route.fulfill({json: snapshot()});
     if (path === 'life_policy') return route.fulfill({json: {enabled: !lifeStopped, generation: lifeStopped ? 2 : 1}});
-    if (path === 'life_grants') return route.fulfill({json: grants()});
+    if (path === 'life_grants') {
+      if (url.searchParams.has('client_id')) await options.beforeLifeCheck?.();
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const limit = Math.min(1000, Number(url.searchParams.get('limit') ?? 1000));
+      return route.fulfill({json: grants().slice(offset, offset + limit)});
+    }
+    if (path === 'rpc/life_security_revoke_reviewed') {
+      return route.fulfill({json: await revokeReviewedLife(request.postDataJSON(), request.headers().authorization)});
+    }
     if (path === 'rpc/life_security_stop') {
       expect(request.postDataJSON().p_expected_owner).toBe(owner);
       actions.push('life-stop'); lifeStopped = true;
@@ -214,7 +244,7 @@ export async function settingsOwnerFixture(page: Page, options: {
   await page.addInitScript(owner => {
     localStorage.setItem(`lemma.money.amount-passkey.v1.${owner}`, JSON.stringify({kind: 'passkey', id: 'fixture', key: 'fixture', alg: -7}));
   }, owner);
-  return {owner, actions, deletions, state: () => state, stopped: () => lifeStopped,
+  return {owner, actions, deletions, revokeReviewedLife, state: () => state, stopped: () => lifeStopped,
     replaceLifeProposalGrant: () => {proposalGrantId = 'replacement-proposal-fixture';},
     tutorActive: () => !!options.tutor && !tutorRevoked, moneyActive: () => !!options.money && !moneyGrant.revokedAt};
 }
