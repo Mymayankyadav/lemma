@@ -81,6 +81,9 @@ it('retains the Void receipt and cadence draft when list and history refreshes f
  expect(document.querySelector('[aria-label="Practice history"]')?.textContent).toContain('Voided');
  expect(document.querySelector('dialog input[type=number]')).toBe(field);
  expect(field.value).toBe('5');
+ await press('Refresh history');
+ expect(document.querySelector('dialog')?.textContent).not.toContain('Could not refresh practice history.');
+ expect(document.querySelector('dialog input[type=number]')).toBe(field);expect(field.value).toBe('5');
  const reverted=await api.getTopic(created.id);const update=vi.spyOn(api,'updateTopic');
  await press('Save cadence');
  expect(update).toHaveBeenCalledWith(created.id,reverted!.version,{cadence:{kind:'fixed_days',days:5}});

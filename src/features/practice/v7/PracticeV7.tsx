@@ -151,12 +151,12 @@ function ManageSheet({topic,busy,onClose,onVoid,onCadence,onArchive}:{topic:Prac
  onVoid:(event:PracticeEventRecord)=>Promise<PracticeEventRecord|null>;onCadence:(cadence:PracticeCadence)=>Promise<void>;onArchive:()=>Promise<void>}){
  const [kind,setKind]=useState<typeof kinds[number]>(topic.cadence.kind==='fixed_days'?kinds[0]:kinds[1]);
  const [days,setDays]=useState(topic.cadence.kind==='fixed_days'?[String(topic.cadence.days),'1','3','7','14']:['7',...topic.cadence.daysByRating.map(String)]);
- const [events,setEvents]=useState<PracticeEventRecord[]|null>(null),[problem,setProblem]=useState('');
+ const [events,setEvents]=useState<PracticeEventRecord[]|null>(null),[problem,setProblem]=useState(''),[historyError,setHistoryError]=useState('');
  const [reload,setReload]=useState(0);
  useEffect(()=>{
   let live=true;
-  void loadAllPracticeEvents(topic.id).then(rows=>{if(live)setEvents(rows);}).catch(()=>{
-   if(live){setEvents(rows=>rows??[]);setProblem('Could not refresh practice history.');}
+  void loadAllPracticeEvents(topic.id).then(rows=>{if(live){setEvents(rows);setHistoryError('');}}).catch(()=>{
+   if(live){setEvents(rows=>rows??[]);setHistoryError('Could not refresh practice history.');}
   });
   return()=>{live=false;};
  },[topic.id,reload]);
@@ -175,6 +175,7 @@ function ManageSheet({topic,busy,onClose,onVoid,onCadence,onArchive}:{topic:Prac
    {!!problem&&<p role="alert" className="v7-alert">{problem}</p>}
    <Button variant="primary" loading={busy} onClick={saveCadence}>Save cadence</Button>
    <h3 className="v7-headline">History</h3>
+   {!!historyError&&<p role="alert" className="v7-alert">{historyError} <Button variant="ghost" small disabled={busy} onClick={()=>setReload(value=>value+1)}>Refresh history</Button></p>}
    {events===null?<p className="v7-pr-note" role="status">Loading history…</p>:!events.length?<p className="v7-pr-note">No practice yet.</p>:
     <ul className="v7-pr-history" aria-label="Practice history">{events.map(event=><li key={event.id}>
      <span>{formatDay(event.occurredAt)} · {ratingNames[event.rating]}{event.minutes!==null?' · '+event.minutes+' min':''}{event.voidedAt?' · Voided':''}</span>
