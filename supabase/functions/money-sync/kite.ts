@@ -83,10 +83,10 @@ export async function authoritativeBrokerRows(credentials: { key:string;secret:s
     const price=positive(row.last_price)
     const isin=text(row.isin??(kind==='fund'?row.tradingsymbol:''),12).toUpperCase()
     const statedOn=text(row.last_price_date,10)
-    if (units<=0 || !label || !price) return []
+    if (units<=0 || !label || !price || statedOn>today && Number.isFinite(dayNumber(statedOn))) return []
     const reference=validIsin(isin)?isin:text(row.tradingsymbol,35)
     return [{
-      kind:'api_holding',valueOn:Number.isFinite(dayNumber(statedOn)) && statedOn<=today ? statedOn:today,
+      kind:'api_holding',valueOn:Number.isFinite(dayNumber(statedOn)) ? statedOn:today,
       amountMinor:moneyRound(units*price*100),reference,label,units,priceMinor:moneyRound(price*100),instrumentKind:kind,
       basis:[today,reference,kind,text(row.folio,60),units,price],
     }]
