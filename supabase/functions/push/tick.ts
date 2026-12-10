@@ -11,15 +11,16 @@ import {noticePlan,type ActionSpec,type Display,type NoticeFacts,type NoticePref
  * delivery over FCM (a phone) or Web Push (a browser, only when the owner has no phone), signed action buttons, and the
  * route a button tap calls. The database, the clock and the transports are injected, so this is unit-tested without a network.
  */
-export interface NoticeRow {id: number; kind: string; title: string; body: string; url: string; facts?: {actions?: ActionSpec[]} | null}
+export interface NoticeRow {id: number; delivery_attempt?: number; kind: string; title: string; body: string; url: string; facts?: {actions?: ActionSpec[]} | null}
 export interface WebDevice {id: string; subscription: {endpoint: string; keys: {p256dh: string; auth: string}}; failures: number}
 export interface NoticeDb {
   owners(limit: number): Promise<string[]>;
+  markStarted?(userId: string): Promise<void>;
   facts(userId: string, nowIso: string): Promise<NoticeFacts>;
   prefs(userId: string): Promise<NoticePrefs>;
-  queue(userId: string, rows: {kind: string; key: string; title: string; body: string; url: string; facts: {actions: ActionSpec[]}}[]): Promise<number>;
+  queue(userId: string, rows: {kind: string; key: string; title: string; body: string; url: string; facts: {actions: ActionSpec[]; scope?: string}}[]): Promise<number>;
   claim(userId: string, limit: number): Promise<NoticeRow[]>;
-  record(userId: string, id: number, reason: 'sent' | 'no_device' | 'push_error'): Promise<void>;
+  record(userId: string, id: number, reason: 'sent' | 'no_device' | 'push_error', attempt?: number): Promise<void>;
   tokens(userId: string): Promise<{id: string; token: string}[]>;
   deleteToken(id: string): Promise<void>;
   webDevices(userId: string): Promise<WebDevice[]>;
@@ -84,7 +85,9 @@ export function createNoticeAdapters(db: NoticeDb, sender: Sender, options: Noti
   return {
     listEnabledOwners: () => db.owners(200),
     async load(userId, now) {
-      const [facts, prefs] = await Promise.all([db.facts(userId, new Date(now).toISOString()), db.prefs(userId)]);
+      const [facts, prefs] = await Promise.all([
+        db.facts(userId, new Date(now).toISOString()), db.prefs(userId), db.markStarted?.(userId),
+      ]);
       const plan = noticePlan(facts, prefs, now);
       display.set(userId, plan.display);
       return {candidates: plan.candidates, context: plan.context};
@@ -94,7 +97,8 @@ export function createNoticeAdapters(db: NoticeDb, sender: Sender, options: Noti
       // Only a decision to send is queued: a skipped or deferred key must stay free for a later tick.
       const rows = decisions.filter(decision => decision.status === 'send').flatMap(decision => {
         const item = shown.get(decision.candidate.key);
-        return item ? [{kind: item.kind, key: decision.candidate.key, title: item.title, body: item.body, url: item.url, facts: {actions: item.actions}}] : [];
+        return item ? [{kind: item.kind, key: decision.candidate.key, title: item.title, body: item.body, url: item.url,
+          facts: {actions: item.actions, ...(item.scope && {scope: item.scope})}}] : [];
       });
       return rows.length ? db.queue(userId, rows) : 0;
     },
@@ -102,10 +106,12 @@ export function createNoticeAdapters(db: NoticeDb, sender: Sender, options: Noti
       const rows = await db.claim(userId, maxSends);
       let sent = 0, failed = 0;
       for (const row of rows) {
-        if (signal.aborted) {await db.record(userId, row.id, 'push_error'); failed++; continue;}
-        const outcome = await sendRow(db, sender, userId, row, options);
-        if (outcome.ok) {await db.record(userId,row.id,'sent');sent++;}
-        else {await db.record(userId, row.id, outcome.reason ?? 'push_error'); failed++;}
+        const outcome = signal.aborted
+          ? {ok: false, reason: 'push_error' as const}
+          : await sendRow(db, sender, userId, row, options);
+        await db.record(userId, row.id, outcome.ok ? 'sent' : outcome.reason ?? 'push_error', row.delivery_attempt);
+        if (outcome.ok) sent++;
+        else failed++;
       }
       return {attempted: rows.length, sent, failed};
     },

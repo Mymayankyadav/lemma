@@ -47,6 +47,13 @@ export async function handlePush(request: {method: string; secret: string | null
   for (const group of groups.values()) {
     const ids = group.map(row => row.id), {user_id: userId, entry_id: entryId} = group[0];
     const lastVersion = Math.max(...group.map(row => row.entry_version ?? 0));
+    const retry = async () => {
+      // Coalescing changes must not spend a newer command's remaining attempts.
+      const spent = group.filter(row => row.attempts >= MAX_ATTEMPTS).map(row => row.id);
+      if (spent.length) await deps.db.finish(spent, 'failed');
+      counts.failed += spent.length;
+      counts.retry += group.length - spent.length;
+    };
     try {
       if (!entryId) {await deps.db.finish(ids, 'skipped'); counts.skipped += ids.length; continue;}
       const tokens = await deps.db.tokens(userId);
@@ -62,12 +69,12 @@ export async function handlePush(request: {method: string; secret: string | null
       data.ownerId=userId;data.revision=String(Math.max(...ids));
       const results = await Promise.all(tokens.map(async token => ({token, result: await deps.sender.send(token.token, data, {collapseKey: 'timer', ttlSeconds: 60})})));
       for (const {token, result} of results) if (result === 'gone') await deps.db.deleteToken(token.id);
-      if (results.some(item => item.result === 'sent')) {await deps.db.finish(ids, 'sent'); counts.sent += ids.length;}
-      else if (results.some(item => item.result === 'retry') && Math.max(...group.map(row => row.attempts)) < MAX_ATTEMPTS) counts.retry += ids.length;
+      // One phone accepting the state does not complete another phone's transient failure.
+      if (results.some(item => item.result === 'retry')) await retry();
+      else if (results.some(item => item.result === 'sent')) {await deps.db.finish(ids, 'sent'); counts.sent += ids.length;}
       else {await deps.db.finish(ids, 'failed'); counts.failed += ids.length;}
     } catch {
-      if (Math.max(...group.map(row => row.attempts)) >= MAX_ATTEMPTS) {await deps.db.finish(ids, 'failed').catch(() => {}); counts.failed += ids.length;}
-      else counts.retry += ids.length;
+      await retry().catch(() => {});
     }
   }
   return {status: 200, body: counts};
