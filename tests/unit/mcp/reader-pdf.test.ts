@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { Buffer } from 'node:buffer'
+import { decodePdfPng } from '../../mcp/reader-pdf-png-fixture'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -37,20 +38,22 @@ function makePdf(parts: string[]) {
 }
 const bytes = makePdf(objects)
 const attachment = 'Unrelated private notes outside the requested PDF page.'
-const unsupported = `/Unsupported gs ${pageOne}`
-const embeddedBytes = makePdf([
+const blended = `1 0 0 rg 0 0 100 100 re f /Blend gs ${pageOne}`
+const embeddedPdf = (mode: string) => makePdf([
   '<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(separate.txt) 8 0 R] >> >> >>',
   objects[1],
-  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /ExtGState << /Unsupported 7 0 R >> >> /Contents 5 0 R >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /ExtGState << /Blend 7 0 R >> >> /Contents 5 0 R >>',
   objects[3],
-  `<< /Length ${unsupported.length} >>\nstream\n${unsupported}\nendstream`,
+  `<< /Length ${blended.length} >>\nstream\n${blended}\nendstream`,
   objects[5],
-  '<< /Type /ExtGState /BM /Hue >>',
+  `<< /Type /ExtGState /BM /${mode} >>`,
   '<< /Type /Filespec /F (separate.txt) /EF << /F 9 0 R >> >>',
   `<< /Type /EmbeddedFile /Length ${attachment.length} >>\nstream\n${attachment}\nendstream`,
 ])
+const embeddedBytes = embeddedPdf('Saturation')
+const hueBytes = embeddedPdf('Hue')
 const server = createServer((request, response) => {
-  const body = request.url === '/embedded' ? embeddedBytes : bytes
+  const body = request.url === '/embedded' ? embeddedBytes : request.url === '/hue' ? hueBytes : bytes
   response.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': body.length })
   response.end(body)
 })
@@ -101,7 +104,7 @@ it.each([1, 0, null])('renders a physical PDF page when the transcription count 
 it('uses the stored PDF page count to reject a physical page that does not exist', async () => {
   const { context, signed } = setup(99)
   await expect(readerPageImages(context, { project: 'algebra', source: 'matrix', from: '3', pdf: true }))
-    .rejects.toThrow('The PDF pages could not be rendered.')
+    .rejects.toThrow('PDF page indexes exceed the stored document (2 pages).')
   expect(signed).toHaveBeenCalledTimes(1)
 })
 
@@ -125,4 +128,21 @@ it('refuses an unsupported page without returning an unrelated embedded attachme
   await expect(readerPageImages(context, { project: 'algebra', source: 'matrix', from: '1', pdf: true }))
     .rejects.toThrow('The PDF pages could not be rendered. Open the original in Lemma or attach the pages to the chat.')
   expect(signed).toHaveBeenCalledTimes(1)
+})
+
+it('renders a Hue-blended page as pixels without returning embedded files', async () => {
+  const { context } = setup(2, path, '/hue')
+  const blocks = await readerPageImages(context, { project: 'algebra', source: 'matrix', from: '1', pdf: true })
+  expect(blocks).toHaveLength(2)
+  expect(blocks[0]).toEqual({ type: 'text', text: 'Matrices · PDF page 1' })
+  const visual = blocks[1]
+  if (visual.type !== 'image') throw Error('Expected a rendered page')
+  expect(visual.mimeType).toBe('image/png')
+  const png = await decodePdfPng(visual.data)
+  expect([png.width, png.height]).toEqual([200, 200])
+  // Blue hue with the red backdrop's saturation and luminosity, clipped to sRGB.
+  expect(png.pixel(20, 160)).toEqual([54, 54, 255, 255])
+  expect(png.pixel(150, 160)).toEqual([255, 0, 0, 255])
+  expect(Buffer.from(visual.data, 'base64').includes(Buffer.from(attachment))).toBe(false)
+  expect(JSON.stringify(blocks)).not.toContain('separate.txt')
 })
