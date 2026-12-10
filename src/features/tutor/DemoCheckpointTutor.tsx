@@ -506,7 +506,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   useEffect(()=>{setGrant(undefined)},[pendingId])
   useEffect(()=>{
     if(!scratchEnabled||!ink.ready||!session)return;
-    const submitted=confirmedInkAnswers(session.thread);
+    const submitted=confirmedInkAnswers(session.thread,inkScope);
     if(submitted.length)void cleanupSubmittedInk(submitted).catch(()=>{});
   },[scratchEnabled,session,ink.ready,ink.draft]);
   useEffect(()=>{
@@ -712,10 +712,10 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   useEffect(()=>{
     const queued=ink.draft.queuedText;
     if(!scratchEnabled||!ink.ready||queued===undefined||tutorInkIssue(queued,ink)||!session||session.thread.offline||
-      session.thread.head.pendingTurnId||session.thread.outbox?.length||queuedInkConfirmed(ink.draft,session.thread)||readOnly||busy||connectorLoading)return;
+      session.thread.head.pendingTurnId||session.thread.outbox?.length||queuedInkConfirmed(ink.draft,session.thread,inkScope)||readOnly||busy||connectorLoading)return;
     // Send the queued answer when the tutor is ready and the network is available.
     if(!error)void saveQuestion(queued,{acceptedSpans:ink.draft.queuedAcceptedSpans});
-  },[scratchEnabled,ink.status,ink.draft,session?.thread.offline,session?.thread.head.pendingTurnId,session?.thread.outbox?.length,session?.thread.reconciled,busy,readOnly,error,connectorLoading])
+  },[scratchEnabled,ink.status,ink.draft,session?.thread.offline,session?.thread.head.pendingTurnId,session?.thread.outbox?.length,session?.thread.reconciled,session?.thread.imageReceipts,busy,readOnly,error,connectorLoading])
   const localExcerpt=pending?.snapshot.localExcerpt
   const handoff=pending?[tutorAnswerText(pending.snapshot.question,pending.snapshot.attachments),...pending.snapshot.selectedContext.map(x=>x.excerpt),
     ...(localExcerpt ? ['Local excerpt (learner-provided; not a citation):\n'+localExcerpt.text] : []),

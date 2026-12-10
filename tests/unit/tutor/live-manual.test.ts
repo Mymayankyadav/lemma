@@ -38,8 +38,10 @@ describe('live tutor persistence',()=>{
   expect((await receiver.resume(undefined,true)).reconciled).toContainEqual(expect.objectContaining(expected));
   receiver.close();
   const reopened=open();
-  expect(reopened.readSaved?.()?.reconciled).toContainEqual(expect.objectContaining(expected));
-  expect((await reopened.resume()).reconciled).toContainEqual(expect.objectContaining(expected));
+  expect(reopened.readSaved?.()?.imageReceipts).toContainEqual(expect.objectContaining(expected));
+  const refreshed=await reopened.resume();
+  expect(refreshed.imageReceipts).toContainEqual(expect.objectContaining(expected));
+  expect(refreshed.reconciled).toEqual([]);
   reopened.close();
  });
  it('BUG2103 keeps online history readable when receipt enumeration is unavailable',async()=>{
@@ -66,7 +68,7 @@ describe('live tutor persistence',()=>{
   // failed IndexedDB cleanup after the server/outbox receipt already committed.
   for(let reopen=0;reopen<2;reopen++){
    const receiver=openLiveManualTutor(scope),received=await receiver.resume(undefined,true);
-   expect(received.reconciled).toContainEqual(expect.objectContaining({operationId,status:'submitted',text:answer.question}));
+   expect(received.imageReceipts).toContainEqual(expect.objectContaining({operationId,status:'submitted',text:answer.question}));
    expect(queuedInkConfirmed(queued,received)).toBe(true);
    const later={...queued,queuedSubmissionId:'identical-later-operation'};
    expect(queuedInkConfirmed(later,received)).toBe(false);
@@ -74,7 +76,9 @@ describe('live tutor persistence',()=>{
    if(reopen===1){
     expect(cleanSubmittedInk(scope,queued,confirmedInkAnswers(received))).toMatchObject({queuedText:undefined,queuedSubmissionId:undefined,photos:[]});
     receiver.acknowledgeImages!(operationId);
-    expect((await receiver.resume()).reconciled).toEqual([]);
+    const cleaned=await receiver.resume();
+    expect(cleaned.imageReceipts).toEqual([]);
+    expect(cleaned.reconciled).toEqual([]);
    }
    receiver.close();
   }

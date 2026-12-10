@@ -105,9 +105,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  function usable(thread:TutorThreadView):TutorThreadView {
   const removed=removedMessages()
   const flags=scope.readOnly?{canSubmit:false,canConnect:false}:{}
-  const images=imageReceipts()
-  const reconciled=images.length?{reconciled:[...new Map([...images,...(thread.reconciled??[])].map(item=>[item.operationId,item])).values()]}:{}
-  return {...thread,...flags,...reconciled,turns:withTutorMessageDeletions(thread.turns,removed)}
+  return {...thread,...flags,imageReceipts:imageReceipts(),turns:withTutorMessageDeletions(thread.turns,removed)}
  }
  function readTime(value:string){
   const fraction=/\.(\d+)(?:Z|[+-]\d{2}:?\d{2})$/.exec(value)?.[1]??''

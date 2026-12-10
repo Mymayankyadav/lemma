@@ -45,6 +45,8 @@ export type TutorThreadView={
  canConnect?:boolean
  connectorDelivery?:ConnectorDelivery
  reconciled?:readonly {operationId:string;operation:string;status:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:TutorComposerDraft['attachments']}[]
+ /** Durable image acknowledgements must not replay ordinary composer-draft cleanup. */
+ imageReceipts?:TutorThreadView['reconciled']
  outbox?:readonly {operationId:string;operation:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:TutorComposerDraft['attachments']}[]
 }
 export type ManualTutor={

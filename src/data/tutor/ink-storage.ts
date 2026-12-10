@@ -118,14 +118,16 @@ function retainedInkImages(scope:TutorInkScope,draft:InkDraft):Set<string> {
 export type SubmittedInkAnswer={operationId?:string;question:string;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:readonly {id:string}[]};
 
 /** A transcript can clean unused bytes; only a durable operation receipt can retire a queue. */
-export function confirmedInkAnswers(thread:TutorThreadView):SubmittedInkAnswer[] {
- return [...thread.turns.map(turn=>turn.snapshot),...(thread.reconciled??[])
+export function confirmedInkAnswers(thread:TutorThreadView,scope?:TutorInkScope):SubmittedInkAnswer[] {
+ // The demo adapter persists its operation ID as turn.id; live turn IDs are separate.
+ return [...thread.turns.map(turn=>scope&&'profile' in scope?{...turn.snapshot,operationId:turn.id}:turn.snapshot),
+  ...[...(thread.reconciled??[]),...(thread.imageReceipts??[])]
   .filter(item=>item.operation==='start'&&item.status==='submitted')
   .map(item=>({operationId:item.operationId,question:item.text,acceptedSpans:item.acceptedSpans,attachments:item.attachments}))]
   .filter(answer=>answer.attachments?.length);
 }
-export function queuedInkConfirmed(draft:InkDraft,thread:TutorThreadView):boolean {
- return !!draft.queuedSubmissionId&&confirmedInkAnswers(thread).some(answer=>answer.operationId===draft.queuedSubmissionId);
+export function queuedInkConfirmed(draft:InkDraft,thread:TutorThreadView,scope?:TutorInkScope):boolean {
+ return !!draft.queuedSubmissionId&&confirmedInkAnswers(thread,scope).some(answer=>answer.operationId===draft.queuedSubmissionId);
 }
 
 /** UUIDs have equal lengths, so accepted-span offsets and surrounding prose stay intact. */

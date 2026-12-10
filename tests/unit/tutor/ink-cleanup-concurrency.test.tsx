@@ -5,6 +5,7 @@ import {useTutorInk} from '../../../src/features/tutor/TutorInk';
 import {authGeneration,publishAuth} from '../../../src/data/authBoundary';
 import {cleanSubmittedInk,confirmedInkAnswers,emptyInk,imageData,keepDraftImage,queuedInkConfirmed,readInkDraft,removeSubmittedInk,tutorInkIssue,updateInkDraft,visibleInkDraft,writeInkDraft,writeInkEdit,type InkDraft,type TutorInkScope} from '../../../src/data/tutor/ink-storage';
 import {openLiveManualTutor} from '../../../src/data/tutor/live-manual';
+import {openDemoManualTutor} from '../../../src/data/tutor/demo-manual';
 import {holdTutorDraftImages,readTutorDraft,writeTutorLocal} from '../../../src/data/tutor/local-storage';
 import {imageReference} from '../../../supabase/functions/_shared/tutor-answer';
 
@@ -51,6 +52,29 @@ beforeEach(()=>{
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();publishAuth(null);vi.unstubAllGlobals();});
 
 describe('submitted-image cleanup (#1751)',()=>{
+ it.each(['cp','exam:sitting'])('BUG2103 confirms a demo image queue after closing before cleanup (%s)',async checkpointId=>{
+  history.replaceState({},'','/?demo=1');
+  const demoScope={profile:'default' as const,pathId:'p',checkpointId};
+  const id='11111111-1111-4111-8111-111111111111',operationId='demo-image-operation';
+  const answer={question:'Show my proof',selectedContext:[],attachments:[{id,kind:'photo' as const,mimeType:'image/png' as const}]};
+  const queued={...emptyInk,queuedText:answer.question,queuedSubmissionId:operationId,photos:[photo(id)]};
+  await writeInkDraft(demoScope,queued);
+  const sender=await openDemoManualTutor(demoScope);
+  expect((await sender.submit(operationId,answer)).kind).toBe('submitted');sender.close();
+  const reopened=await openDemoManualTutor(demoScope),received=await reopened.resume();
+  expect(received.turns[0].id).toBe(operationId);
+  expect(queuedInkConfirmed(await readInkDraft(demoScope),received,demoScope)).toBe(true);
+  expect(queuedInkConfirmed({...queued,queuedSubmissionId:'later-identical-attempt'},received,demoScope)).toBe(false);
+  // Live turn IDs alone are never accepted as submission correlation.
+  expect(queuedInkConfirmed(queued,received,scope)).toBe(false);
+  await updateInkDraft(demoScope,current=>cleanSubmittedInk(demoScope,current,confirmedInkAnswers(received,demoScope)));
+  expect(await readInkDraft(demoScope)).toMatchObject({queuedText:undefined,queuedSubmissionId:undefined,photos:[]});
+  expect((await reopened.confirmImport(operationId,1,'reply','A saved reply')).kind).toBe('completed');
+  const completed=await reopened.resume(),restored=await readInkDraft(demoScope);
+  if(restored.queuedText!==undefined&&!queuedInkConfirmed(restored,completed,demoScope))await reopened.submit('duplicate-attempt',answer);
+  expect((await reopened.resume()).turns).toHaveLength(1);
+  reopened.close();
+ });
  it('BUG2103 retains confirmation when a stale tab repeats no-op cleanup of a surviving legacy queue',async()=>{
   const first='11111111-1111-4111-8111-111111111111',second='22222222-2222-4222-8222-222222222222';
   const operationId='legacy-confirmed-operation',question='Proof with a diagram';
