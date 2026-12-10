@@ -168,6 +168,38 @@ it('returns time to the visible Explained layer after closing the wide Original 
   ]);
 });
 
+it('returns time to Explained when legacy Ask replaces the Original PDF pane', async () => {
+  boundary.v8 = false; boundary.wide = true;
+  vi.useFakeTimers();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.spyOn(performance, 'now').mockImplementation(Date.now);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('fixture-pdf-frame')
+      ? new DOMRect(0, -(this.closest<HTMLElement>('.reader-original-pane')?.scrollTop ?? 0), 300, 2000)
+      : new DOMRect();
+  });
+  const saveProgress = vi.fn(async () => {});
+  const explained = {...content.original, citations: [], claude: false, writtenAt: null};
+  await render({book: {...book, pdf: true}, layer: 'explained', content: {...content, explained}, saveProgress});
+  const original = host.querySelector<HTMLElement>('.reader-original-pane')!;
+  await act(async () => {
+    original.scrollTop = 300;
+    original.dispatchEvent(new Event('scroll'));
+    await vi.advanceTimersByTimeAsync(3_000);
+  });
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Ask the book"]')!.click());
+  expect(host.querySelector('.reader-ask-aside')?.textContent).toContain('Ask Claude');
+  expect(host.querySelector('.fixture-pdf-frame')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(7_000));
+  expect(saveProgress.mock.calls).toEqual([
+    [{sectionId: section.id, layer: 'explained', seconds: 7, finished: false}],
+    [{sectionId: section.id, layer: 'original', seconds: 3, finished: false}],
+  ]);
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Close ask claude"]')!.click());
+  expect(host.querySelector<HTMLElement>('.reader-original-pane')!.scrollTop).toBe(300);
+});
+
 it.each([0, 2000])('returns time to Explained when Original closes before its next PDF page paints (%s ms loading)', async loadingTime => {
   boundary.wide = true; boundary.loadingPdfPage = 2;
   vi.useFakeTimers();

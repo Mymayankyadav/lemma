@@ -530,13 +530,13 @@ export default function ReadingView(props: Props) {
           <ReaderSearchPassage focus={searchFocus} fallback={searchFallback} v8/>}
         <div className="reader-v8-margin-layout">{original}{marginAnswers('original')}</div>
       </aside>}
-      {wide && !v8 && (asking ? <aside className="reader-original-pane reader-ask-aside" aria-labelledby="reader-ask-title">
+      {wide && !v8 && (asking ? <aside key="ask" className="reader-original-pane reader-ask-aside" aria-labelledby="reader-ask-title">
         <header><h2 ref={askTitle} id="reader-ask-title" tabIndex={-1}>Ask Claude</h2>
           <button type="button" className="reader-icon" onClick={closeAsk} aria-label="Close ask claude"><X size={19} aria-hidden="true"/></button>
         </header>
         {conversation}
       </aside> : peek ? <ReaderReferencePeek book={book.id} peek={peek} close={closeReference} wide/> :
-        <aside ref={book.pdf ? undefined : session.original} className="reader-original-pane" data-reader-scroll aria-labelledby="reader-original-title">
+        <aside key="original" ref={book.pdf ? undefined : session.original} className="reader-original-pane" data-reader-scroll aria-labelledby="reader-original-title">
         <h2 id="reader-original-title" ref={originalHeadingRef} data-reader-scroll-heading tabIndex={-1}>{book.pdf ? 'Original page' : 'Original'}</h2>
         <div className="reader-original-body">{original}</div>
       </aside>)}
