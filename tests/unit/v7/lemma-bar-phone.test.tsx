@@ -107,6 +107,32 @@ it('uses the Android Browser scope, opens Search settings, and opens bookmarks w
   expect(readSearchHistory()).toEqual({recents: [], pins: [], openCounts: {}});
 });
 
+it('announces a split set of saved links once and keeps keyboard focus on the same option', async () => {
+  bridge(['browserSearchLocal', 'browserOpenTab']);
+  let finish!: (docs: SearchDocument[]) => void;
+  accountSearch.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+  vi.useFakeTimers();
+  try {
+    await mount('garden');
+    await act(() => vi.advanceTimersByTimeAsync(55));
+    const field = host.querySelector('input')!;
+    const early = rows().filter(row => row.dataset.group !== 'Ask');
+    expect(early.map(row => row.dataset.group)).toContain('Saved links');
+    await act(async () => field.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true})));
+    const active = field.getAttribute('aria-activedescendant');
+    await act(async () => finish([
+      {kind:'card', ref_id:'card', title:'Garden card', url:'/cards/4', host:null, snippet:'', score:1, updated_at:''},
+      {kind:'collection_row', ref_id:'link', title:'Garden reference', url:'https://example.test/reference',
+        host:'example.test', snippet:'Reading', score:.5, updated_at:''},
+    ]));
+    expect(rows().slice(0, early.length)).toEqual(early);
+    expect(field.getAttribute('aria-activedescendant')).toBe(active);
+    expect(host.querySelectorAll('[role="group"][aria-label="Saved links, 2 results"]')).toHaveLength(1);
+    expect([...host.querySelectorAll('h3')].filter(h => h.textContent === 'Saved links2')).toHaveLength(1);
+    expect(rows().filter(row => row.dataset.group === 'Saved links')).toHaveLength(2);
+  } finally { vi.useRealTimers(); }
+});
+
 it('shows only scoped phone tabs for the @tabs shortcut and hides unavailable Search settings', async () => {
   bridge(['browserSearchLocal']);
   await mount('@tabs garden');

@@ -248,8 +248,8 @@ export default function LemmaBar({session,initial,moneyOnly=false,onPick,onClose
   {error&&<p role="alert" className="lemma-bar-error">{error}</p>}
   <div ref={results} className="lemma-bar-results" aria-busy={busy||Boolean(waitingForMoney&&intent.query)}>
    <div id={listId} role="listbox" aria-label="Search results">
-    {groups.map(group=><div key={group.id} role="group" aria-label={group.name+', '+group.total+(group.total===1?' result':' results')} className="lemma-bar-group">
-     <h3 className="lemma-bar-group-name" aria-hidden="true">{group.name}<span>{group.total}</span></h3>
+    {groups.map(group=><div key={group.id} role="group" aria-label={group.continued ? group.name+' continued' : group.name+', '+group.total+(group.total===1?' result':' results')} className="lemma-bar-group">
+     {!group.continued&&<h3 className="lemma-bar-group-name" aria-hidden="true">{group.name}<span>{group.total}</span></h3>}
      {group.rows.map(row=>option(row,cursor++))}
      {group.showAll&&<button type="button" className="lemma-bar-show-all" onClick={()=>setExpanded(previous=>new Set([...previous,group.name]))}>Show all {group.total}</button>}
     </div>)}

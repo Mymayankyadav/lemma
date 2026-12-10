@@ -38,7 +38,6 @@ export interface SearchRow {
 export interface SearchProvider {
   id: string;
   budgetMs: number;
-  providesSavedLinks?: boolean;
   /** No network work. Safe to run before the first Money snapshot settles. */
   localOnly?: boolean;
   search: (context: SearchProviderContext, signal: AbortSignal) => readonly SearchRow[] | Promise<readonly SearchRow[]>;

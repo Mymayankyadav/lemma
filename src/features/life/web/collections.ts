@@ -53,14 +53,15 @@ export async function listLifeInbox(demo: boolean, kinds: ('collection' | 'captu
   return (data ?? []).map(row => row.item as LifeInboxItem);
 }
 
-export async function listCollections(demo: boolean, offset: number, v8 = false, search = ''): Promise<Collection[]> {
+export async function listCollections(demo: boolean, offset: number, v8 = false, search = '', id?: string): Promise<Collection[]> {
   const term = v8 ? search.trim().slice(0, 240) : '';
-  if (demo) return demoCollections().filter(row => row.title.toLocaleLowerCase().includes(term.toLocaleLowerCase()))
+  if (demo) return demoCollections().filter(row => (!id || row.id === id) && row.title.toLocaleLowerCase().includes(term.toLocaleLowerCase()))
     .slice(offset, offset + COLLECTION_PAGE_SIZE + 1)
     .map(row => v8 ? withDemoReferenceIds({...row, version: row.version ?? 1}) : row);
   const collections = liveClient().from('life_collections');
   let query = v8 ? collections.select('id,title,columns,version,rows:life_collection_rows(position,title,url,note,data,number_text,reference_id,read_at,prepared_at)') :
     collections.select('id,title,columns,rows:life_collection_rows(position,title,url,note,data,number_text)');
+  if (id) query = query.eq('id', id);
   if (term) query = query.ilike('title', '%' + term.replace(/[\\%_]/g, '\\$&') + '%');
   const {data, error} = await query
     .order('created_at', {ascending: false}).order('id')
