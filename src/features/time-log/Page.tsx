@@ -1,8 +1,9 @@
 import {retryLazy} from '../../app/lazyModule';
-import {Suspense,useEffect,useMemo,useState} from 'react';
+import {Suspense,useEffect,useMemo,useRef,useState} from 'react';
 import {v7Screen} from '../../app/v7Kit';
 import {ChevronLeft,ChevronRight} from 'lucide-react';
 import {getApi} from '../../data';
+import {useSettings} from '../../data/hooks';
 import type {ProjectSummary} from '../../data/types';
 import {ratingText,studyRatings} from '../../lib/labels';
 import {Navigate} from 'react-router';
@@ -77,13 +78,13 @@ export function intervalSummary(entry:StudyEntryRecord):string{
 function focusMinutes(entry:StudyEntryRecord):number{
  return entry.intervals.filter(i=>i.kind==='focus'&&i.end).reduce((sum,i)=>sum+(Date.parse(i.end!)-Date.parse(i.start))/60000,0);
 }
-export function EntryDialog({entry,onChange,onClose,busy}:{entry:StudyEntryRecord;onChange:()=>Promise<void>;onClose:()=>void;busy:boolean}){
+export function EntryDialog({entry,onChange,onClose,busy,zone:displayZone}:{entry:StudyEntryRecord;zone?:string;onChange:()=>Promise<void>;onClose:()=>void;busy:boolean}){
  const api=getStudyApi();
  const [intent,setIntent]=useState(entry.intent);
  const [reflection,setReflection]=useState(entry.reflection??'');
  const [score,setScore]=useState(entry.rating===null?'':String(entry.rating));
  const [relations,setRelations]=useState({subjectId:entry.subjectId??'',projectId:entry.projectId??'',checkpointId:entry.checkpointId??'',sessionId:entry.sessionId??''});
- const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+ const [zone]=useState(()=>displayZone??(Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'));
  const [intervals,setIntervals]=useState(()=>intervalRows(entry.intervals.filter(i=>i.end!==null).map(i=>({
   kind:i.kind,start:i.start,end:i.end as string
  })),zone));
@@ -165,40 +166,58 @@ const TimeLogV7=retryLazy(()=>import('./v7/TimeLogV7'));
 export default function TimeLog(){
  // v7 Time log (PLAN §6.13) behind v7Shell; the v6 log stays for rollback.
  if(v7Screen()==='log')return <Suspense fallback={<div role="status" aria-label="Time log loading" className="min-h-dvh"/>}><TimeLogV7/></Suspense>;
- return <TimeLogV6/>;
+ return isFlagOn('v6Shell')?<OwnerTimeLog/>:<Navigate to="/" replace/>;
 }
-function TimeLogV6(){
- const enabled=isFlagOn('v6Shell');
- const api=getStudyApi(),zone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+function OwnerTimeLog(){
+ const settings=useSettings();
+ if(settings.isPending)return <p role="status">Loading your time zone…</p>;
+ if(!settings.data?.timeZone)return <p role="alert">Could not load your time zone. <button type="button" onClick={()=>{void settings.refetch();}}>Retry</button></p>;
+ return <TimeLogV6 key={settings.data.timeZone} zone={settings.data.timeZone}/>;
+}
+function TimeLogV6({zone}:{zone:string}){
+ const api=getStudyApi();
  const [day,setDay]=useState(()=>weekStartDay(localDay(new Date().toISOString(),zone)));
- const [rows,setRows]=useState<StudyEntryRecord[]>([]),[loading,setLoading]=useState(true);
+ const [loaded,setLoaded]=useState<{range:StudyRange;rows:StudyEntryRecord[]}|null>(null),[loading,setLoading]=useState(true);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[page,setPage]=useState(0);
  const [selected,setSelected]=useState<string|null>(null),[manual,setManual]=useState(false);
  const [mIntent,setMIntent]=useState(''),[mDay,setMDay]=useState(()=>localDay(new Date().toISOString(),zone)),[mStart,setMStart]=useState(''),[mEnd,setMEnd]=useState('');
  const [mReflection,setMReflection]=useState(''),[mError,setMError]=useState('');
  const range=useMemo(()=>visibleLogRange(day,zone),[day,zone]);
+ const activeRange=useRef(range),readVersion=useRef(0);
+ activeRange.current=range;
+ const currentRows=loaded?.range.start===range.start&&loaded.range.end===range.end?loaded.rows:null;
+ const rows=currentRows??[];
+ const exportReady=!loading&&!error&&currentRows!==null;
  const [projects,setProjects]=useState<ProjectSummary[]>([]);
  useEffect(()=>{
-  if(!enabled)return;
   let alive=true;
   try{void getApi().listProjects().then(list=>{if(alive)setProjects(list)}).catch(()=>{/* names are optional */});}catch{/* names are optional */}
   return()=>{alive=false};
- },[enabled]);
+ },[]);
  async function refresh(){
-  const all=await api.listStudyEntries(range);
-  setRows(visibleLogRecords(all));
+  // A write may finish after navigation; refresh the range the owner is viewing now.
+  const target=activeRange.current,version=++readVersion.current;
+  const current=()=>activeRange.current===target&&readVersion.current===version;
+  setLoading(true);setError('');
+  try{
+   const all=await api.listStudyEntries(target);
+   if(current())setLoaded({range:target,rows:visibleLogRecords(all)});
+  }catch(error){
+   if(current())setError(error instanceof Error?error.message:'Unable to load time log.');
+   throw error;
+  }finally{if(current())setLoading(false);}
  }
  useEffect(()=>{
-  if(!enabled)return;
-  let alive=true;setLoading(true);setError('');setPage(0);setSelected(null);
+  let alive=true;const version=++readVersion.current;
+  const current=()=>alive&&readVersion.current===version;
+  setLoading(true);setError('');setPage(0);setSelected(null);
   void api.listStudyEntries(range).then(all=>{
-   if(!alive)return;
-   setRows(visibleLogRecords(all));
-  }).catch(e=>{if(alive)setError(e instanceof Error?e.message:'Unable to load time log.');})
-   .finally(()=>{if(alive)setLoading(false);});
+   if(!current())return;
+   setLoaded({range,rows:visibleLogRecords(all)});
+  }).catch(e=>{if(current())setError(e instanceof Error?e.message:'Unable to load time log.');})
+   .finally(()=>{if(current())setLoading(false);});
   return ()=>{alive=false;};
- },[api,enabled,range]);
- if(!enabled)return <Navigate to="/" replace/>;
+ },[api,range]);
  const totalPages=Math.max(1,Math.ceil(rows.length/PAGE));
  const index=Math.min(page,totalPages-1),shown=rows.slice(index*PAGE,(index+1)*PAGE);
  const grouped:Record<string,StudyEntryRecord[]>={};
@@ -224,7 +243,8 @@ function TimeLogV6(){
   finally{setBusy(false);}
  }
  function exportCsv(){
-  const csv=csvLog(rows,zone);
+  if(!exportReady)return;
+  const csv=csvLog(currentRows!,zone);
   const href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
   const link=document.createElement('a');link.href=href;link.download='lemma-time-'+day+'.csv';
   document.body.append(link);link.click();link.remove();URL.revokeObjectURL(href);
@@ -240,7 +260,7 @@ function TimeLogV6(){
   </nav>
   <div className="flex flex-wrap items-center gap-2">
    <button type="button" className={action+' bg-amber text-amber-ink'} onClick={()=>setManual(true)}>Add time</button>
-   <button type="button" className={action} disabled={busy||loading} onClick={exportCsv}>Export CSV</button>
+   <button type="button" className={action} disabled={busy||!exportReady} onClick={exportCsv}>Export CSV</button>
   </div>
   {manual&&<Dialog title="Add time" eyebrow="TIME LOG" busy={busy} onClose={()=>setManual(false)}
     footer={<>
@@ -287,7 +307,7 @@ function TimeLogV6(){
     </article>;
    })}</div>
   </section>)}
-  {editing&&<EntryDialog key={editing.id+'-'+editing.version} entry={editing} busy={busy}
+  {editing&&<EntryDialog key={editing.id+'-'+editing.version} entry={editing} zone={zone} busy={busy}
    onClose={()=>setSelected(null)} onChange={changed}/>}
   {!loading&&!error&&rows.length===0&&<p className="text-label text-ink-2">No study time saved this week. Use Add time to record a session you studied without the timer.</p>}
   {totalPages>1&&<nav aria-label="Time log pages" className="flex flex-wrap items-center gap-2">

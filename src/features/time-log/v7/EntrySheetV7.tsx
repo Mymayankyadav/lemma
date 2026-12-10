@@ -10,6 +10,7 @@ import {localClockInstant,localWallParts} from '../local-time';
 import {changeStudyProject} from '../relations';
 
 const CLOCK=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const PRECISE_CLOCK=/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?$/;
 const nextDay=(day:string)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);};
 /** One edited interval row as day + start + end; an end before the start ends on the next day. */
 export function rowFromParts(kind:LocalIntervalRow['kind'],day:string,start:string,end:string):LocalIntervalRow{
@@ -17,6 +18,7 @@ export function rowFromParts(kind:LocalIntervalRow['kind'],day:string,start:stri
 }
 /** Typing help for 24-hour times: "930" → "09:30", "1745" → "17:45". */
 export function normaliseClock(value:string):string{
+ if(PRECISE_CLOCK.test(value))return value;
  const digits=value.replace(/[^\d]/g,'').slice(0,4);
  if(/^\d{3}$/.test(digits))return '0'+digits[0]+':'+digits.slice(1);
  if(/^\d{4}$/.test(digits))return digits.slice(0,2)+':'+digits.slice(2);
@@ -28,8 +30,9 @@ export function normaliseClock(value:string):string{
  * the path, the intervals as day + 24-hour start and end, and Split. The app's own date picker; no native select,
  * date or time control; ghost Cancel left and indigo Save right. Corrections use the existing study API unchanged.
  */
-export function EntrySheetV7({entry,onChange,onClose,busy}:{entry:StudyEntryRecord;onChange:()=>Promise<void>;onClose:()=>void;busy:boolean}){
- const api=getStudyApi(),zone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+export function EntrySheetV7({entry,onChange,onClose,busy,zone:displayZone}:{entry:StudyEntryRecord;zone?:string;onChange:()=>Promise<void>;onClose:()=>void;busy:boolean}){
+ const api=getStudyApi();
+ const [zone]=useState(()=>displayZone??(Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'));
  const projects=useProjects(),projectRows=useMemo(()=>(projects.data??[]).filter(p=>p.status!=='archived'||p.id===entry.projectId),[projects.data,entry.projectId]);
  const [intent,setIntent]=useState(entry.intent),[reflection,setReflection]=useState(entry.reflection??'');
  const [rating,setRating]=useState<number|null>(entry.rating);
@@ -55,7 +58,12 @@ export function EntrySheetV7({entry,onChange,onClose,busy}:{entry:StudyEntryReco
  }
  const update=(index:number,next:Partial<{kind:LocalIntervalRow['kind'];day:string;start:string;end:string}>)=>setRows(rows.map((row,i)=>{
   if(i!==index)return row;
-  return rowFromParts(next.kind??row.kind,next.day??row.startDay,next.start??row.startTime,next.end??row.endTime);
+  const day=next.day??row.startDay,start=next.start??row.startTime,end=next.end??row.endTime;
+  if(day===row.startDay&&start===row.startTime&&end===row.endTime)return {...row,kind:next.kind??row.kind};
+  const edited=rowFromParts(next.kind??row.kind,day,start,end);
+  // A start edit must not move an untouched end to the day after a clock rewind.
+  if(day===row.startDay&&end===row.endTime)edited.endDay=row.endDay;
+  return {...row,...edited};
  }));
  if(entry.voidedAt)return <Sheet open onClose={onClose} eyebrow="Time log" title="Restore this entry?"
   footer={<><Button variant="ghost" disabled={disabled} onClick={onClose}>Keep voided</Button><Button variant="primary" loading={submitting} onClick={()=>{void commit(()=>api.restoreStudyEntry(entry.id,entry.version));}}>Restore entry</Button></>}>
@@ -77,8 +85,8 @@ export function EntrySheetV7({entry,onChange,onClose,busy}:{entry:StudyEntryReco
       <IconButton label={'Remove interval '+(index+1)} disabled={rows.length<2} onClick={()=>setRows(rows.filter((_,i)=>i!==index))}><Trash2 aria-hidden="true"/></IconButton></div>
      <DatePicker label="Day" value={row.startDay} onChange={day=>update(index,{day})}/>
      <div className="v7-interval-times">
-      <Field label="Start" inputMode="numeric" maxLength={5} placeholder="09:00" value={row.startTime} onChange={event=>update(index,{start:event.target.value})} onBlur={event=>update(index,{start:normaliseClock(event.target.value)})}/>
-      <Field label="End" inputMode="numeric" maxLength={5} placeholder="09:50" value={row.endTime} onChange={event=>update(index,{end:event.target.value})} onBlur={event=>update(index,{end:normaliseClock(event.target.value)})}
+      <Field label="Start" inputMode="numeric" maxLength={12} placeholder="09:00" value={row.startTime} onChange={event=>update(index,{start:event.target.value})} onBlur={event=>update(index,{start:normaliseClock(event.target.value)})}/>
+      <Field label="End" inputMode="numeric" maxLength={12} placeholder="09:50" value={row.endTime} onChange={event=>update(index,{end:event.target.value})} onBlur={event=>update(index,{end:normaliseClock(event.target.value)})}
        hint={row.endDay!==row.startDay?'Ends the next day':undefined}/>
      </div>
      {validation.errors[index]&&<p className="v7-error" role="alert"><CircleX aria-hidden="true"/>{validation.errors[index]}</p>}

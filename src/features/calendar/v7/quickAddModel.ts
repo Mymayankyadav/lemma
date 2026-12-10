@@ -1,14 +1,11 @@
 import type {CalendarBlockKind,NewCalendarBlock} from '../../../data/study/contract';
-import {instantInZone,suggestedBlockStart,zonedInput} from '../block-sheet/blockTime';
+import {zonedInput} from '../block-sheet/blockTime';
 
 /** PLAN §6.6 quick-add: a title, a length, Study or Busy, and an optional path. */
 export const QUICK_LENGTHS=[25,50,90] as const;
 export const DEFAULT_LENGTH=50;
 /** The instant the block starts: the tapped slot when valid, else the next half hour. */
-export function quickStart(date:string,zone:string,requested?:string|null,now:Date=new Date()):string{
- if(requested&&Number.isFinite(Date.parse(requested))&&/Z$|[+-]\d\d:\d\d$/.test(requested))return new Date(requested).toISOString();
- return instantInZone(suggestedBlockStart(date,zone,now),zone)??new Date(now).toISOString();
-}
+export {blockStartInstant as quickStart} from '../block-sheet/blockTime';
 /** A positive whole number of minutes from the `len` param; anything else is ignored. */
 export function lengthFromParam(value:string|null):number|null{
  if(!value||!/^\d{1,3}$/.test(value))return null;
