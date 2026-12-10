@@ -59,7 +59,7 @@ function addWebLinks(frame: HTMLElement, viewport: PageViewport, annotations: re
     targets.push({link, left, right, top, bottom});
   }
   if (!targets.length) return;
-  frame.addEventListener('click', event => {
+  function onClick(event: MouseEvent) {
     if (event.defaultPrevented || event.button !== 0 || event.detail !== 1 ||
         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
         (event.target instanceof Element && event.target.closest('a')) ||
@@ -73,7 +73,12 @@ function addWebLinks(frame: HTMLElement, viewport: PageViewport, annotations: re
     event.preventDefault();
     event.stopPropagation();
     picked.link.click();
-  });
+  }
+  frame.addEventListener('click', onClick);
+  return () => {
+    frame.removeEventListener('click', onClick);
+    for (const {link} of targets) link.remove();
+  };
 }
 
 export default function PdfOriginal({loadUrl, page, onPage, label, onReady, onPageCount, exactPage}: PageProps) {
@@ -135,18 +140,28 @@ function PdfPage({pdf, number, label, onReady}: {pdf: PDFDocumentProxy; number: 
   const {ref, width} = useWidth();
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const [painted, setPainted] = useState<HTMLElement | null>(null);
+  const [painted, setPainted] = useState<{frame: HTMLElement; page: PDFPageProxy; viewport: PageViewport} | null>(null);
   const webLinks = useStudyLookupAvailable();
 
   useEffect(() => {
-    if (painted && status === 'ready') return onReady?.(painted, number);
+    if (painted && status === 'ready') return onReady?.(painted.frame, number);
   }, [painted, status, number, onReady]);
+
+  useEffect(() => {
+    if (!painted || !webLinks) return;
+    const {frame, page, viewport} = painted;
+    let removed = false;
+    let removeLinks: (() => void) | undefined;
+    void page.getAnnotations({intent: 'display'}).then(annotations => {
+      if (!removed) removeLinks = addWebLinks(frame, viewport, annotations);
+    }).catch(() => {});
+    return () => { removed = true; removeLinks?.(); };
+  }, [painted, webLinks]);
 
   useEffect(() => {
     if (!width) return;
     const mount = ref.current!;
     let removed = false;
-    let page: PDFPageProxy | undefined;
     let paint: ReturnType<PDFPageProxy['render']> | undefined;
     let text: TextLayer | undefined;
     setStatus('loading');
@@ -154,7 +169,7 @@ function PdfPage({pdf, number, label, onReady}: {pdf: PDFDocumentProxy; number: 
 
     void (async () => {
       try {
-        page = await pdf.getPage(number);
+        const page = await pdf.getPage(number);
         if (removed) return;
         const full = page.getViewport({scale: 1});
         const viewport = page.getViewport({scale: Math.min(2, width / full.width)});
@@ -187,16 +202,11 @@ function PdfPage({pdf, number, label, onReady}: {pdf: PDFDocumentProxy; number: 
         const quarterTurn = viewport.rotation % 180 !== 0;
         selectable.style.width = Math.floor(quarterTurn ? viewport.height : viewport.width) + 'px';
         selectable.style.height = Math.floor(quarterTurn ? viewport.width : viewport.height) + 'px';
-        const annotations = webLinks ? page.getAnnotations({intent: 'display'}).catch(() => []) : null;
         await Promise.all([paint.promise, text.render()]);
         if (!removed) {
           mount.replaceChildren(frame);
-          setPainted(frame);
+          setPainted({frame, page, viewport});
           setStatus('ready');
-        }
-        if (annotations) {
-          const links = await annotations;
-          if (!removed) addWebLinks(frame, viewport, links);
         }
       } catch {
         if (!removed) {
@@ -210,7 +220,7 @@ function PdfPage({pdf, number, label, onReady}: {pdf: PDFDocumentProxy; number: 
       paint?.cancel();
       text?.cancel();
     };
-  }, [attempt, number, pdf, ref, width, label, webLinks]);
+  }, [attempt, number, pdf, ref, width, label]);
 
   return <>
     {status === 'loading' && <p className="reader-support" role="status">Loading page {number}…</p>}

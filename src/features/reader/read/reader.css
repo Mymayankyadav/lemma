@@ -630,7 +630,7 @@ ul.reader-list {
   padding: 6px 10px;
   border: 1px solid var(--reader-rule);
 }
-.reader-block a {
+.reader-block a[href] {
   text-decoration: underline;
   text-underline-offset: 2px;
 }

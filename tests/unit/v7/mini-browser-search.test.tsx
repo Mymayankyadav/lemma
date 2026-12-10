@@ -95,6 +95,22 @@ describe('OS-L48 search mini browser entry points', () => {
     await act(async () => action.click());
     expect(bridge.peek).toHaveBeenCalledExactlyOnceWith({url: 'https://example.org/paper', from: 'search'});
   });
+  it('selects the peek-only web option by keyboard alongside a matching workspace result', async () => {
+    history.replaceState(null, '', '?flags=miniBrowser,-browserLinks'); bridge.legacy = false;
+    await render('arxiv.org', 'path:reading-list');
+    const active = () => document.getElementById(field().getAttribute('aria-activedescendant')!);
+    expect(active()?.textContent).toContain('arxiv.org reading list');
+    await act(async () => field().dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true, cancelable: true})));
+    await key();
+    expect(onPick).not.toHaveBeenCalled();
+    expect(bridge.peek).toHaveBeenCalledExactlyOnceWith({url: 'https://arxiv.org/', from: 'search', mode: 'float'});
+    expect(active()).toBe(row());
+    expect(row().getAttribute('role')).toBe('option');
+    expect(row().closest('[role="listbox"]')?.id).toBe(field().getAttribute('aria-controls'));
+    await act(async () => field().dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true, cancelable: true})));
+    await key(false);
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({id: 'path:reading-list'}), expect.any(Object));
+  });
   it('keeps the legacy-native fallback available when peek is absent', async () => {
     bridge.mini = false;
     await render(); await key();

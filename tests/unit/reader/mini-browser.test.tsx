@@ -180,18 +180,7 @@ it('honours Ask each time in the standalone Reader shell', async () => {
   expect(bridge.nativePromise).toHaveBeenCalledExactlyOnceWith('LemmaLife', 'browserOpen', {url: referenceUrl});
 });
 
-it.each([false, true])('opens safe original PDF link annotations according to the flag (enabled=%s)', async enabled => {
-  if (!enabled) window.history.replaceState(null, '', '/lemma/?flags=reader,-miniBrowser,browserLinks');
-  const bridge = fakeBrowserHost();
-  const rect = [12, 30, 120, 42];
-  const annotation = {annotationType: 2, rect};
-  pdfjs.annotations.mockResolvedValue([
-    {...annotation, url: doiUrl, overlaidText: 'Paper DOI'},
-    {...annotation, url: 'javascript:alert(1)'},
-    {...annotation, url: 'https://person:secret@example.invalid/'},
-    {...annotation, dest: 'another page'},
-    {...annotation, url: referenceUrl, rect: [0, 0, 3, 0]},
-  ]);
+async function renderOriginalPage() {
   pdfjs.load.mockReturnValue({destroy: async () => {}, promise: Promise.resolve({
     numPages: 1, fingerprints: ['sample'], getPage: async () => ({
       getAnnotations: pdfjs.annotations,
@@ -207,6 +196,73 @@ it.each([false, true])('opens safe original PDF link annotations according to th
     await act(async () => {await vi.dynamicImportSettled();});
     expect(host.querySelector('dialog[open] .reader-pdf-page canvas')).toBeTruthy();
   });
+}
+
+function pendingPeekDiscovery() {
+  const bridge = fakeBrowserHost({methods: ['browserPeek']});
+  let resolve!: (capabilities: unknown) => void;
+  bridge.capabilities.mockImplementationOnce(() => new Promise(done => {resolve = done;}));
+  return () => act(async () => resolve({
+    ok: true, bridgeVersion: 4, enabled: true,
+    capabilities: {miniBrowser: {available: true, permission: 'not-needed'}},
+  }));
+}
+
+function selectDoi(container: Element) {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const offset = node.textContent!.indexOf(doi);
+    if (offset < 0) continue;
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, offset + doi.length);
+    const selected = document.getSelection()!;
+    selected.removeAllRanges();
+    selected.addRange(range);
+    expect(selected.toString()).toBe(doi);
+    return selected;
+  }
+  throw new Error('Missing DOI text');
+}
+
+it('keeps the selected bare DOI when peek-only discovery enables its Reader link', async () => {
+  const finish = pendingPeekDiscovery();
+  await render();
+  const paragraph = host.querySelector('[data-reader-block="context"] p')!;
+  expect(paragraph.querySelector('a[href="' + doiUrl + '"]')).toBeNull();
+  const selected = selectDoi(paragraph);
+  await finish();
+  expect(link('doi:' + doi)?.href).toBe(doiUrl);
+  expect(selected.toString()).toBe(doi);
+});
+
+it('keeps the original PDF text selection when peek-only discovery adds annotations', async () => {
+  const finish = pendingPeekDiscovery();
+  pdfjs.annotations.mockResolvedValue([{annotationType: 2, rect: [12, 30, 120, 42], url: doiUrl}]);
+  await renderOriginalPage();
+  const layer = host.querySelector('dialog[open] .textLayer')!;
+  expect(host.querySelector('.reader-pdf-web-link')).toBeNull();
+  const selected = selectDoi(layer);
+  await finish();
+  expect(host.querySelector<HTMLAnchorElement>('.reader-pdf-web-link')?.href).toBe(doiUrl);
+  expect(selected.toString()).toBe(doi);
+  expect(host.querySelector('dialog[open] .textLayer')).toBe(layer);
+});
+
+it.each([false, true])('opens safe original PDF link annotations according to the flag (enabled=%s)', async enabled => {
+  if (!enabled) window.history.replaceState(null, '', '/lemma/?flags=reader,-miniBrowser,browserLinks');
+  const bridge = fakeBrowserHost();
+  const rect = [12, 30, 120, 42];
+  const annotation = {annotationType: 2, rect};
+  pdfjs.annotations.mockResolvedValue([
+    {...annotation, url: doiUrl, overlaidText: 'Paper DOI'},
+    {...annotation, url: 'javascript:alert(1)'},
+    {...annotation, url: 'https://person:secret@example.invalid/'},
+    {...annotation, dest: 'another page'},
+    {...annotation, url: referenceUrl, rect: [0, 0, 3, 0]},
+  ]);
+  await renderOriginalPage();
   const targets = host.querySelectorAll<HTMLAnchorElement>('.reader-pdf-page a');
   if (!enabled) {
     expect(targets).toHaveLength(0);
