@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createHash, randomUUID} from 'node:crypto';
+import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {tsImport} from 'tsx/esm/api';
 import {openReaderDb, planBlocks, question, quote, readerCommand, section} from './fixtures/reader.mjs';
@@ -54,5 +54,26 @@ try {
   assert.equal(stopped.activityUntil, (await control({operation: 'status', id: session.id})).activityUntil);
   assert.ok(Date.parse(stopped.activityUntil) < Date.parse(stopped.expiresAt));
   for (const action of attributed.reverse()) assert.equal((await f.undo(owner, action)).undone, action);
+  // The status RPC also reports a rotated secret as stopped. Its synthetic stop
+  // time must never extend the stored stop and make the next chat's reply undoable.
+  const rotated = randomBytes(24).toString('hex');
+  await f.q('update public.settings set connector_secret=$1 where user_id=$2', [rotated, owner]);
+  const replacement = await control({operation: 'start', sourceId: book, operationId: randomUUID()});
+  const asked = await f.call(owner, readerCommand('reader_turns', 'ask', book, 0, {},
+    {section_id: first.id, layer: 'original', anchor: quote, question: 'Why?'}));
+  const turn = asked.changed[0];
+  const command = (operation, expectedVersion, patch) => f.as('', () => f.value(
+    'select public.reader_connector_command($1,$2,$3,$4) as value',
+    [owner, createHash('sha256').update(rotated).digest('hex'), replacement.code, {
+      schemaVersion: 1, operationId: randomUUID(), resource: 'reader_turns', operation,
+      target: {id: turn.id}, expectedVersion, patch,
+    }]), 'service_role');
+  const claim = await command('claim', turn.version, {});
+  const reply = await command('reply', claim.version, {claimId: claim.claimId, generation: claim.generation,
+    answer: 'From the new chat.', refs: [{kind: 'section', section_id: first.id}]});
+  const previous = await control({operation: 'status', id: session.id});
+  assert.equal(await f.value('select created_at < $1::timestamptz as value from public.actions where no=$2',
+    [previous.activityUntil, reply.actionNo]), false, 'the stopped session excludes the replacement reply');
+  assert.equal(previous.activityUntil, stopped.activityUntil);
   console.log('PASS attached and independent Reader writes, stopped session boundaries and Undo');
 } finally {await f.db.close();}

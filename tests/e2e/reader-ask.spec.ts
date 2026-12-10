@@ -73,9 +73,11 @@ for (const layout of layouts) test.describe(layout.name, () => {
       await chat.close();
       connector.attach();
       connector.standaloneWrite('reader_figures', connector.code);
+      connector.standaloneWrite('reader_figures');
       await expect(sharing.getByText('Claude is reading with you')).toBeVisible();
       await expect(sharing.getByText('Following you at')).toBeVisible();
       await expect(sharing.locator('.reader-following')).toContainText(title);
+      await expect(sharing.getByRole('list', {name: 'Writes from this chat'}).getByRole('button', {name: /^Undo Figure/})).toBeVisible();
       await expect(sharing.getByRole('list', {name: 'Recent book updates'})).toContainText('Figure');
       await expect(sharing.getByText('Nothing written yet.', {exact: true})).toHaveCount(0);
       await audit(page);
@@ -172,7 +174,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
       await expect(sharing.getByRole('heading', { name: 'Written in this session' })).toBeVisible();
       await expect(sharing.getByText(/Crash ·/)).toBeVisible();
       const attributed = sharing.getByRole('list', {name: 'Writes from this chat'});
-      await expect(attributed.getByRole('listitem')).toHaveCount(2);
+      await expect(attributed.getByRole('listitem')).toHaveCount(3);
       await expect(attributed.getByText('Crash plan', {exact: true})).toHaveCount(0);
       await expect(attributed.getByRole('listitem').filter({hasText: 'Quick check'})).toHaveCount(1);
       await expect(sharing.getByRole('list', {name: 'Recent book updates'}).getByRole('listitem')).toHaveCount(4);

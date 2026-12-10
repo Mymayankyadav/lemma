@@ -161,5 +161,9 @@ language sql stable set search_path='' as $state$
       when p_handoff.expires_at<=statement_timestamp() then 'expired'
       when p_handoff.connected_at is null then 'waiting' else 'listening' end,
     'sectionId',p_handoff.section_id,'expiresAt',p_handoff.expires_at,
-    'activityFrom',p_handoff.created_at,'activityUntil',least(p_handoff.expires_at,p_handoff.revoked_at))
+    'activityFrom',p_handoff.created_at,
+    -- Status can synthesize a stop time after connector rotation. Retain the
+    -- earlier, recorded stop as the upper bound of this grant's journal.
+    'activityUntil',least(p_handoff.expires_at,p_handoff.revoked_at,
+      (select h.revoked_at from public.reader_handoffs h where (h.user_id,h.id)=(p_handoff.user_id,p_handoff.id))))
 $state$;

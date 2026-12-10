@@ -96,7 +96,7 @@ export function useReadAlong(owner: string, book: string) {
   // Expiration is decided by the server. Keep Stop available while it reports the grant active.
   const phase = missing ? 'stopped' : status.data?.state;
   const terminal = phase === 'stopped' || phase === 'expired';
-  const until = status.data?.activityUntil ?? status.data?.expiresAt;
+  const until = status.data?.activityUntil ?? (phase === 'stopped' ? undefined : status.data?.expiresAt);
   const activityKey = ['reader-handoff-writes', owner, book, start?.id, terminal, until];
   const activity = useQuery({
     queryKey: activityKey, enabled: !!start && !missing && !!until && (phase === 'listening' || terminal),
@@ -222,6 +222,8 @@ export function useReadAlong(owner: string, book: string) {
         client.cancelQueries({ queryKey: activityKey, exact: true }),
       ]);
       client.setQueryData(handoffKey, stopped);
+      // A Stop receipt saved before journal bounds existed needs a fresh status.
+      if (!stopped.activityUntil) void status.refetch();
       if (mounted.current) setChatCode(previous => previous?.id === start.id ? undefined : previous);
       void refreshClaudePreparation(client);
     } catch (failure) {
