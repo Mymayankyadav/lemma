@@ -245,12 +245,16 @@ async function handle(number) {
   if (res.needsReview && !labels.has('needs-review')) { await addLabels(number, ['needs-review']); console.log(`#${number}: needs-review added`); }
   if (!res.needsReview && labels.has('needs-review')) await dropLabel(number, 'needs-review');
   if (res.fullE2e) {
-    // The audit shard passed and the approvals are in, but no passing E2E claim: run every shard on this head. The label
-    // goes on only once the gate is started, so a run without `actions: write` (ci.yml main-green) leaves it to the
-    // review-merge sweep.
+    // The dispatched planner can read the PR immediately. Publish its full-run
+    // input before dispatch, and allow the next sweep to retry a refused dispatch.
     try {
-      await api('POST', repoPath('/actions/workflows/pr-gate.yml/dispatches'), { ref: ctx.pr.headRef, inputs: { pr: String(number), base: ctx.pr.baseRef } });
       await addLabels(number, [FULL_LABEL]);
+      try {
+        await api('POST', repoPath('/actions/workflows/pr-gate.yml/dispatches'), { ref: ctx.pr.headRef, inputs: { pr: String(number), base: ctx.pr.baseRef } });
+      } catch (error) {
+        await dropLabel(number, FULL_LABEL);
+        throw error;
+      }
       console.log(`#${number}: PR gate started again with every e2e shard (${FULL_LABEL})`);
     } catch (e) { console.log(`::warning::#${number}: could not start the full e2e run: ${e.message.slice(0, 200)}`); }
   }
