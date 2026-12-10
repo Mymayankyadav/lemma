@@ -14,6 +14,7 @@ export interface LevelStockInput {
   on: string
   version: number
   sourceId: string
+  sourceOn?: string
   expiresOn: string | null
   dailyRate: number
   lowAt: number
@@ -66,11 +67,16 @@ export function estimateLevelStock(input: LevelStockInput) {
   if (!Number.isFinite(today) || expires < today || !validQuantity(lowAt) || lowAt <= 0 ||
       !Array.isArray(events) || events.length < 1 || events.length > 80) return null
   const validKinds = ['count', 'level', 'enough', 'low', 'out', 'purchase', 'use', 'waste']
+  // Freshness follows recording order, while the calculation retains the 80
+  // most recent effective dates. A historical backfill can be outside that window.
+  const sourceDay = input.sourceOn ? dayNumber(input.sourceOn) : NaN
+  const sourceBeforeWindow = events.length === 80 && Number.isFinite(sourceDay) &&
+    sourceDay >= today - 90 && sourceDay < dayNumber(events[0].on)
   if (events.some((event, index) => {
     const day = dayNumber(event.on)
     return !Number.isFinite(day) || day < today - 90 || day > today ||
       (index > 0 && day < dayNumber(events[index - 1].on)) || !validKinds.includes(event.kind) || !validQuantity(event.quantity)
-  }) || !events.some(event => event.id === input.sourceId)) return null
+  }) || (!sourceBeforeWindow && !events.some(event => event.id === input.sourceId))) return null
   const latest = events.filter(event => observedStock(event.kind)).at(-1)
   if (!latest || today - dayNumber(latest.on) > (input.expiresOn ? 14 : 60)) return null
   const anchorIndex = events.findIndex(event => numericStock(event.kind) || event.kind === 'out')
@@ -106,4 +112,29 @@ export function estimateLevelStock(input: LevelStockInput) {
   return { id: input.id, version: input.version, sourceId: input.sourceId,
     quantity: levelQuantile(particles, .5), low: levelQuantile(particles, .1), high: levelQuantile(particles, .9),
     runout: { low: runout.low, median: runout.median, high: runout.high } }
+}
+
+type SupplyLevelRpc = (name: string, args: Record<string, unknown>) =>
+  PromiseLike<{ data: unknown; error: unknown }>
+
+// Keep paging and checkpointing independent of the edge HTTP adapter so the
+// native SQL regressions execute the same worker path as production.
+export async function refreshSupplyLevelEstimates(rpc: SupplyLevelRpc, jobId: string, leaseId: string) {
+  let after: string | undefined
+  for (;;) {
+    const args = { p_job_id: jobId, p_lease_id: leaseId }
+    const stockInputs = after === undefined ? await rpc('money_supply_level_inputs', args)
+      : await rpc('money_supply_level_page', { ...args, p_after: after })
+    if (stockInputs.error) return 'stock_inputs_unavailable'
+    const stocks = stockInputs.data as LevelStockInput[]
+    const estimates = stocks.map(estimateLevelStock).filter(estimate => estimate !== null)
+    if (estimates.length) {
+      const stored = await rpc('money_supply_level_store', {
+        ...args, p_on: stocks[0].on, p_results: estimates,
+      })
+      if (stored.error) return 'stock_checkpoint_unavailable'
+    }
+    if (stocks.length < 50) return null
+    after = stocks[stocks.length - 1].id
+  }
 }
