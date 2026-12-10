@@ -15,6 +15,12 @@
       [
         "Is the point 0 in (0,1]?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-4023300e1445e0e3a2e99089fa4bd6f8eff1",
+      "v3-4023300e1445e0e3a2e99089fa4bd6f8eff1",
+      "v3-4023300e1445e0e3a2e99089fa4bd6f8eff1",
+      "v3-4023300e1445e0e3a2e99089fa4bd6f8eff1"
     ]
   },
   {
@@ -33,6 +39,12 @@
       [
         "List all the integers in (0,1]."
       ]
+    ],
+    "wireIdentities": [
+      "v3-efe7cf207d9d734263e5bfb57c5356d0bba3",
+      "v3-efe7cf207d9d734263e5bfb57c5356d0bba3",
+      "v3-efe7cf207d9d734263e5bfb57c5356d0bba3",
+      "v3-efe7cf207d9d734263e5bfb57c5356d0bba3"
     ]
   },
   {
@@ -51,6 +63,12 @@
       [
         "Plot the point [3,4]. Is zero in (0,1]?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-fe725f9bd1aa581d451f30f485f6fde7e9d9",
+      "v3-fe725f9bd1aa581d451f30f485f6fde7e9d9",
+      "v3-fe725f9bd1aa581d451f30f485f6fde7e9d9",
+      "v3-fe725f9bd1aa581d451f30f485f6fde7e9d9"
     ]
   },
   {
@@ -69,6 +87,12 @@
       [
         "Find (f(a),g(b)]."
       ]
+    ],
+    "wireIdentities": [
+      "v3-651c81cd12bff64e75bba50646186de470da",
+      "v3-651c81cd12bff64e75bba50646186de470da",
+      "v3-651c81cd12bff64e75bba50646186de470da",
+      "v3-651c81cd12bff64e75bba50646186de470da"
     ]
   },
   {
@@ -87,6 +111,12 @@
       [
         "Is zero in (f(a,b),g(c,d)]?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-aa53304276d542a03a272f92f77d0af5e125",
+      "v3-aa53304276d542a03a272f92f77d0af5e125",
+      "v3-aa53304276d542a03a272f92f77d0af5e125",
+      "v3-aa53304276d542a03a272f92f77d0af5e125"
     ]
   },
   {
@@ -105,6 +135,12 @@
       [
         "Is 0,5 in (0,5; 1,5]?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-52bbc18f022641fe21efb3da0944385b5fbb",
+      "v3-52bbc18f022641fe21efb3da0944385b5fbb",
+      "v3-52bbc18f022641fe21efb3da0944385b5fbb",
+      "v3-52bbc18f022641fe21efb3da0944385b5fbb"
     ]
   },
   {
@@ -118,6 +154,11 @@
       [
         "Is 0,5 in (0,5; 1,5)?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-52bbc18f022641fe21efb3da0944385b5fbb",
+      "v3-52bbc18f022641fe21efb3da0944385b5fbb",
+      "v3-52bbc18f022641fe21efb3da0944385b5fbb"
     ]
   },
   {
@@ -132,6 +173,12 @@
         "Is zero in $\\left(0,1\\right\\rbrack$?",
         "Is zero in (0,1]?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-eed120b8eca34cb76f168cf0c603b6eacabb",
+      "v3-7c199a5be45f0b753dc3f4b25f48732a347b",
+      "v3-eed120b8eca34cb76f168cf0c603b6eacabb",
+      "v3-8c1d1e03c5b03153b956c91cbadf0068516e"
     ]
   },
   {
@@ -146,6 +193,12 @@
         "Is zero in $\\left\\lbrack 0,1\\right)$?",
         "Is zero in [0,1)?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-15e81efe7c91f07111208cbe4f5ef2a5d33c",
+      "v3-7c199a5be45f0b753dc3f4b25f48732a347b",
+      "v3-15e81efe7c91f07111208cbe4f5ef2a5d33c",
+      "v3-fe66a292f7f1eccb4159f5cb249c56bf7fd7"
     ]
   },
   {
@@ -160,6 +213,12 @@
         "Is zero in $\\lparen 0,1\\rparen$?",
         "Is zero in (0,1)?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-8834547895248b4fcc87682a3b456163c16f",
+      "v3-7c199a5be45f0b753dc3f4b25f48732a347b",
+      "v3-a51874ac004ce4e3a17291924d5665f2e321",
+      "v3-a2413606d981f539f29b7b19bf22d97a09c7"
     ]
   },
   {
@@ -171,6 +230,11 @@
         "Is (3,4) connected to [1,2] in the grid graph?",
         "Is (3,4) connected to (1,2) in the grid graph?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-752c6fc4195ab99c12a047f2485789a702f0",
+      "v3-854d2d62cfe5c8fd61a434944e37d458c69c",
+      "v3-9dc68492eb335d34ea633fc4d5e89f3d79b0"
     ]
   },
   {
@@ -181,6 +245,10 @@
         "Is [3,4] connected directly to [1,2] in the grid graph?",
         "Is (3,4) connected directly to [1,2] in the grid graph?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-de5f568a6e5e1de27a879c6ba362a18b7de6",
+      "v3-bc8f79d9ecf97d56fa44006effa03ccdc089"
     ]
   },
   {
@@ -194,6 +262,11 @@
       [
         "For the INTERVAL (0,1), find the magnitude of the vector (3,4)."
       ]
+    ],
+    "wireIdentities": [
+      "v3-7304b2dcd2047eff6de9f1ea52dff11544c9",
+      "v3-9a44011975b3cab1d1e3105f16860cba27ed",
+      "v3-f94b95703244b13a2cee13e337110f5bd013"
     ]
   },
   {
@@ -207,6 +280,11 @@
       [
         "Find the magnitude of the vector (3,4) on the interval (0,1)."
       ]
+    ],
+    "wireIdentities": [
+      "v3-9ba32c325a40420343d0dd947e49b3375c29",
+      "v3-dc4e1daeb4a69c506db20de7318d26270d5d",
+      "v3-4806157260ea4562180ab6fdbd536a6a4001"
     ]
   },
   {
@@ -218,6 +296,11 @@
         "[Exercise 5, part B] Evaluate $f(2)$.",
         "(Exercise 5, part B) Evaluate $f(2)$."
       ]
+    ],
+    "wireIdentities": [
+      "v3-916110c1775dc13af7ec0acb6d678530cc31",
+      "v3-8ca5294fc56cc3b927cc32650f7c7ca269e9",
+      "v3-d9aaa83ee765883b9307b02d81e87d9d1f1b"
     ]
   },
   {
@@ -229,6 +312,11 @@
         "Calculate x. (Show your work, please.)",
         "Calculate x. [Show your work, please.]"
       ]
+    ],
+    "wireIdentities": [
+      "v3-df331d269952a4e307359569e26f91238b63",
+      "v3-c0cb0863879601e892623c3dc7fb0da7204c",
+      "v3-ff2612b99cbf99d267465322b1d045bae32d"
     ]
   },
   {
@@ -242,6 +330,11 @@
       [
         "Exercise 6, part C: Is zero in (0,1)?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-a0db2133c6562018e4eb5b9ce357136df9f4",
+      "v3-a946729884f1650cb1e4cbeb3befc78c6016",
+      "v3-25a99db0f9cbf8f9ec07401135c2853cc1f0"
     ]
   },
   {
@@ -254,6 +347,10 @@
       [
         "Evaluate ]et x."
       ]
+    ],
+    "wireIdentities": [
+      "v3-4d49a75af3c028d1fb726d958075fbbde5a9",
+      "v3-beb013535cd37b25fbb998f10ae545fc5988"
     ]
   },
   {
@@ -266,6 +363,10 @@
       [
         "Prove (0,1) is compact. Draw a connected grid graph."
       ]
+    ],
+    "wireIdentities": [
+      "v3-fb94b9e0db0ace5f8f3df83283915543b4ae",
+      "v3-808263da85771af0f59374517a62c2ce4797"
     ]
   },
   {
@@ -278,6 +379,10 @@
       [
         "Is (0,1) vectoré?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-0898a6109672aada8fa2258278a4b0ded218",
+      "v3-7e126ae36001bd4e325f2419c51972c4332b"
     ]
   },
   {
@@ -288,6 +393,10 @@
         "Compare [([0,1]),([2,3])].",
         "Compare (([0,1]),([2,3]))."
       ]
+    ],
+    "wireIdentities": [
+      "v3-781df76032c0e4f99606e8e72a5eb13e29c5",
+      "v3-781df76032c0e4f99606e8e72a5eb13e29c5"
     ]
   },
   {
@@ -300,6 +409,10 @@
       [
         "Compare the strings \"a;b\" and \"a;b\"."
       ]
+    ],
+    "wireIdentities": [
+      "v3-c391b30c7d4d60f5b146b074acdedf3a3bb5",
+      "v3-dfc895fa1ed13ce0505d0f06e49e9203700a"
     ]
   },
   {
@@ -310,6 +423,10 @@
         "Is zero in [0,1] when read as a list?",
         "Is zero in (0,1) when read as a list?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-e4bff4284148e814d183c4ccdb65978e203b",
+      "v3-e4bff4284148e814d183c4ccdb65978e203b"
     ]
   },
   {
@@ -320,6 +437,10 @@
         "Is 3 in [3,4] as the first coordinate of the vector?",
         "Is 3 in (3,4) as the first coordinate of the vector?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-2324973e44cdb3e2f52f1371d509087a5ed1",
+      "v3-2324973e44cdb3e2f52f1371d509087a5ed1"
     ]
   },
   {
@@ -330,6 +451,10 @@
         "In [3,4], is 3 included as its first coordinate?",
         "In (3,4), is 3 included as its first coordinate?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-a54804f65280d6f15557b263136f267c5227",
+      "v3-a54804f65280d6f15557b263136f267c5227"
     ]
   },
   {
@@ -340,6 +465,10 @@
         "Given the matrix A of sets, is 0 ∈ A[0,1]?",
         "Given the matrix A of sets, is 0 ∈ A(0,1)?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-2a9be5e8cc9e6dce00549d9ae44c70846015",
+      "v3-2a9be5e8cc9e6dce00549d9ae44c70846015"
     ]
   },
   {
@@ -350,6 +479,10 @@
         "Is 0 ∈ A[0,1] if A is a matrix of sets?",
         "Is 0 ∈ A(0,1) if A is a matrix of sets?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-e4b608c6183496693ef0556ba83205c4d8d4",
+      "v3-e4b608c6183496693ef0556ba83205c4d8d4"
     ]
   },
   {
@@ -360,6 +493,10 @@
         "Given two coordinate lists, is zero in [0,1]?",
         "Given two coordinate lists, is zero in (0,1)?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-ed09159e8d8f85857c0d7e08c3c1fe0763f5",
+      "v3-ed09159e8d8f85857c0d7e08c3c1fe0763f5"
     ]
   },
   {
@@ -372,6 +509,10 @@
       [
         "Is (0,1) compact and the grid graph connected?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-7139173bd962b106db2619d672030e0cb5d5",
+      "v3-b08a99f2bbb4a3d1884e6a3fedce28f2d206"
     ]
   },
   {
@@ -382,6 +523,10 @@
         "In the grid graph, are [3,4] and (1,2) connected?",
         "In the grid graph, are (3,4) and (1,2) connected?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-ea778d5fb957cf4aad2a69a38b073bc06448",
+      "v3-548d1e7d2ae2b04aea39a99ff844d674a09a"
     ]
   },
   {
@@ -394,6 +539,10 @@
       [
         "Is zero in $(0\\\\,1)$?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-93163e07476509627a99cd65a72cbd0e382f",
+      "v3-bf813840eee345544daa201fadb1b62f28c1"
     ]
   },
   {
@@ -404,6 +553,10 @@
         "Use [k;l].",
         "Use (k;l)."
       ]
+    ],
+    "wireIdentities": [
+      "v3-720f74e4c09422460e1d0bb9308ea718b3ea",
+      "v3-720f74e4c09422460e1d0bb9308ea718b3ea"
     ]
   },
   {
@@ -416,6 +569,90 @@
       [
         "Does \"Show your work, please.\" equal \"Show your work, please.\"?"
       ]
+    ],
+    "wireIdentities": [
+      "v3-c20bb07faeadc3d6e621529aa2e23ccb38c0",
+      "v3-d95ac6e9619d4d896c166ada6c040671a4c0"
+    ]
+  },
+  {
+    "note": 3,
+    "name": "a decimal-comma lower endpoint with an integer upper endpoint stays an interval",
+    "groups": [
+      [
+        "Is 0,5 in [0,5; 1]?"
+      ],
+      [
+        "Is 0,5 in (0,5; 1)?"
+      ],
+      [
+        "Is 0,5 in [0,5; 1)?"
+      ],
+      [
+        "Is 0,5 in (0,5; 1]?"
+      ]
+    ],
+    "wireIdentities": [
+      "v3-730a9baa4710e1a1928c11527bad170b95e0",
+      "v3-fc2766fec9e13da0a5c2394d3b35eeef46ec",
+      "v3-ef041a8a725a295ef71dfdda276045d7d3d6",
+      "v3-11ad9926be0a57919c5e7dbb03e71a21da21"
+    ]
+  },
+  {
+    "note": 3,
+    "name": "an integer lower endpoint with a decimal-comma upper endpoint stays an interval",
+    "groups": [
+      [
+        "Is zero in [0; 1,5]?"
+      ],
+      [
+        "Is zero in (0; 1,5)?"
+      ],
+      [
+        "Is zero in [0; 1,5)?"
+      ],
+      [
+        "Is zero in (0; 1,5]?"
+      ]
+    ],
+    "wireIdentities": [
+      "v3-65f89fa7b098420f50d6e6064f0b5c263dc5",
+      "v3-df45fb56770f16397278801c046620feab12",
+      "v3-c3039533c15246eee3bc3228f89ecb8d16d8",
+      "v3-7fe45a7e6e5b43b0becb815a515ffcbbe681"
+    ]
+  },
+  {
+    "note": 1,
+    "name": "a point qualifier describes the scalar rather than its interval",
+    "groups": [
+      [
+        "Is 0 in [0,1] as a point of that interval?"
+      ],
+      [
+        "Is 0 in (0,1) as a point of that interval?"
+      ]
+    ],
+    "wireIdentities": [
+      "v3-400b5496a83f440b98bee162299ca6a05e81",
+      "v3-e2513f0e5bc04e74737849ad692db8badf0e"
+    ]
+  },
+  {
+    "note": 1,
+    "name": "a point on the real line does not erase interval notation",
+    "groups": [
+      [
+        "Is 0 in [0,1] as a point on the real line? Use interval notation."
+      ],
+      [
+        "Is 0 in (0,1) as a point on the real line? Use interval notation."
+      ]
+    ],
+    "wireIdentities": [
+      "v3-c4aa21c0f3a71b0115546a177713964369cf",
+      "v3-65b8dd3e4fa4cb2e18c4c77d2dfa1637e81f"
     ]
   }
 ]

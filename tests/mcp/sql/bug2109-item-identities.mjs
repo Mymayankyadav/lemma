@@ -4,7 +4,7 @@ import {readFile,readdir} from 'node:fs/promises';
 import {tsImport} from 'tsx/esm/api';
 import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
-const {fingerprint,pairFingerprint,legacyFingerprint}=await tsImport('../../../supabase/functions/_shared/adaptive/items.ts',import.meta.url);
+const {fingerprint,progressFingerprint,pairFingerprint,legacyFingerprint}=await tsImport('../../../supabase/functions/_shared/adaptive/items.ts',import.meta.url);
 const cases=JSON.parse(await readFile(new URL('../../fixtures/bug2109-item-identities.json',import.meta.url),'utf8'));
 const originalCases=JSON.parse(await readFile(new URL('../../fixtures/bug1812-item-fingerprints.json',import.meta.url),'utf8'));
 const migration='20261223210901_bug2109_item_identities.sql';
@@ -15,6 +15,19 @@ const U=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [owner,otherOwner,subject,project,session]=[210900,210901,210902,210903,210904].map(U);
 const save=events=>q('select public.save_progress($1,$2,$3,$4::jsonb)',[owner,project,session,JSON.stringify({events})]);
 const attempt=(item,fp,item_identity)=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item,fp,...(item_identity===undefined?{}:{item_identity})});
+const command=(item,identity,operation_id,text)=>[{op:'rpc',fn:'save_progress',args:{
+ p_user_id:owner,p_project_id:project,p_session_id:session,
+ p_payload:{events:[{...attempt(item,pairFingerprint(item),identity),text}]},
+ ...(operation_id?{operation_id}:{}),
+}}];
+const commit=async commands=>{
+ await q('begin');
+ try{
+  await q('set local role service_role');
+  const [{result}]=await q('select public.mcp_commit($1,$2,$3,$4,$5::jsonb) result',[owner,'save_progress','chatgpt','BUG2109 retry',JSON.stringify(commands)]);
+  await q('commit');return result;
+ }catch(error){await q('rollback');throw error;}
+};
 const history=async()=>({items:(await q('select * from public.items order by id')).map(row=>({identity_fingerprint:null,...row})),evidence:await q('select * from public.evidence order by id')});
 const contracts=()=>q(`select p.proname,pg_get_function_identity_arguments(p.oid) args,
  pg_get_function_result(p.oid) result,p.prosecdef,p.provolatile,p.proisstrict,p.proconfig,p.proacl
@@ -48,6 +61,27 @@ try{
  const legacyPrompt='Verify the pre-hardening legacy item slot.';
  await save([attempt(legacyPrompt,legacyFingerprint(legacyPrompt))]);
  const [{id:legacyId}]=await q('select id from public.items where user_id=$1 and fingerprint=$2',[owner,legacyFingerprint(legacyPrompt)]);
+ // Preserve real pre-migration receipt inputs for both explicit and derived IDs.
+ const receiptPrompt='Is the point 0 in [0,1]?';
+ const receipts=[];
+ for(const operation of [undefined,U(210905)]){
+  const text=operation?'Explicit lost acknowledgement':'Implicit lost acknowledgement';
+  const commands=command(receiptPrompt,previous.get(receiptPrompt),operation,text);
+  receipts.push({commands,result:await commit(commands),operation,text});
+ }
+ // The old RPC permanently truncated display and evidence text. Seed these with
+ // that actual writer so a display prefix can never establish the longer identity.
+ const historicalPrefix='a'.repeat(2000),historicalLong=historicalPrefix+'x';
+ const exactCap='c'.repeat(2000),legacyLong='l'.repeat(2000)+'x';
+ const ambiguousClosed='b'.repeat(2000)+' Is the point 0 in [0,1]?';
+ const historical=new Map();
+ for(const prompt of [historicalLong,exactCap,ambiguousClosed]){
+  const [{fp}]=await q('select public.n239_item_identity($1) fp',[prompt]);
+  await save([attempt(prompt,pairFingerprint(prompt),fp)]);
+  historical.set(prompt,(await q('select * from public.items where user_id=$1 and fingerprint=$2',[owner,fp]))[0]);
+ }
+ await save([attempt(legacyLong,legacyFingerprint(legacyLong))]);
+ historical.set(legacyLong,(await q('select * from public.items where user_id=$1 and fingerprint=$2',[owner,legacyFingerprint(legacyLong)]))[0]);
  const [foreignItem]=await q("insert into public.items(user_id,origin,text,fingerprint) values($1,'tutor_generated',$2,$3) returning *",[
   otherOwner,cases[0].groups[0][0],previous.get(cases[0].groups[0][0]),
  ]);
@@ -57,6 +91,18 @@ try{
  if(process.env.BUG2109_BASELINE!=='1') await db.exec(await readFile(new URL(migration,dir),'utf8'));
  assert.deepEqual(await history(),oldHistory,'migration installation preserves complete item/evidence history');
  assert.deepEqual(await contracts(),oldContracts,'replacement signatures, security mode, search path and ACLs remain compatible');
+
+ const beforeReplay={...await history(),events:await q('select * from public.session_events order by id'),
+  receipts:await q('select * from public.command_receipts order by operation_id')};
+ for(const retry of receipts){
+  const commands=command(receiptPrompt,await progressFingerprint(receiptPrompt),retry.operation,retry.text);
+  assert.deepEqual(commands,retry.commands,'deployment preserves complete receipt input bytes');
+  assert.deepEqual(await commit(commands),retry.result,'lost acknowledgement returns its original receipt after deployment');
+  assert.deepEqual(await commit(commands),retry.result,'a second retry still returns that receipt');
+ }
+ assert.deepEqual({...await history(),events:await q('select * from public.session_events order by id'),
+  receipts:await q('select * from public.command_receipts order by operation_id')},beforeReplay,
+  'receipt replay writes no duplicate event, evidence, item or receipt');
 
  const failures=[];
  for(const {name,note,groups} of cases){
@@ -82,8 +128,9 @@ try{
    const groupIds=[];
    for(const prompt of group){
     const current=await fingerprint(prompt);
+    assert.equal(await progressFingerprint(prompt),previous.get(prompt),name+' retains the old wire digest');
     const writers=[attempt(prompt,legacyFingerprint(prompt)),attempt(prompt,pairFingerprint(prompt)),
-     attempt(prompt,pairFingerprint(prompt),previous.get(prompt)),attempt(prompt,pairFingerprint(prompt),current)];
+     attempt(prompt,pairFingerprint(prompt),await progressFingerprint(prompt)),attempt(prompt,pairFingerprint(prompt),current)];
     await save(writers);
     const evidence=await q(`select e.item_id,e.ctx->>'fp' recorded,i.fingerprint,i.user_id,i.text
      from public.evidence e join public.items i on i.id=e.item_id
@@ -126,7 +173,7 @@ try{
  // Direct RPC ingress accepts more text than the narrow MCP tool. Identity must
  // cover the suffix beyond the display cap, and the third observation must work.
  const longIds=[];
- for(const prompt of ['a'.repeat(2000)+'x','a'.repeat(2000)+'y']){
+ for(const prompt of ['n'.repeat(2000)+'x','n'.repeat(2000)+'y']){
   const digest=await fingerprint(prompt),ids=[];
   for(let observation=0;observation<3;observation++){
    await save([{...attempt(prompt,pairFingerprint(prompt),digest),text:'Long observation '+observation}]);
@@ -142,6 +189,33 @@ try{
  }
  assert.notEqual(longIds[0],longIds[1],'differences after the display cap remain distinct');
 
+ const observe=async prompt=>{
+  await save([attempt(prompt,pairFingerprint(prompt),await progressFingerprint(prompt))]);
+  return (await q('select item_id from public.evidence where user_id=$1 order by session_event_id desc limit 1',[owner]))[0].item_id;
+ };
+ const prefixId=await observe(historicalPrefix),oldLongId=historical.get(historicalLong).id;
+ assert.notEqual(prefixId,oldLongId,'a truncated display cannot alias its original complete prompt');
+ for(let retry=0;retry<3;retry++)assert.equal(await observe(historicalLong),oldLongId,'an unchanged plain historical long prompt reuses its verified v3 identity');
+ assert.equal(await observe(exactCap),historical.get(exactCap).id,'an exact-cap plain historical prompt also keeps its identity');
+ assert.notEqual(await observe(historicalPrefix+'y'),oldLongId,'a different long suffix does not inherit an old key');
+ assert.notEqual(await observe(legacyLong.slice(0,2000)),historical.get(legacyLong).id,'a lossy legacy key cannot prove a discarded suffix');
+ const ambiguousOpen=ambiguousClosed.replace('[0,1]','(0,1)');
+ const correctedClosed=await observe(ambiguousClosed),correctedOpen=await observe(ambiguousOpen);
+ assert.equal(new Set([correctedClosed,correctedOpen,historical.get(ambiguousClosed).id]).size,3,
+  'an unrecoverable old suffix does not decide which newly distinguished question inherits its history');
+ assert.equal(await observe(ambiguousClosed),correctedClosed);
+ assert.equal(await observe(ambiguousOpen),correctedOpen);
+ for(const row of historical.values()){
+  const [stored]=await q('select * from public.items where id=$1',[row.id]);
+  const observations=row.id===oldLongId?3:row.id===historical.get(exactCap).id?1:0;
+  const expected={identity_fingerprint:null,...row};
+  if(observations){
+   expected.version+=observations;expected.updated_at=stored.updated_at;expected.updated_source='app';
+   assert.ok(new Date(stored.updated_at)>=new Date(row.updated_at),'ordinary observations advance the item update timestamp');
+  }
+  assert.deepEqual(stored,expected,'only ordinary upsert metadata changes; historical prompt and identity are never guessed or rewritten');
+ }
+
  const beforeInvalid=await history();
  const beforeEvents=await q('select * from public.session_events order by id');
  await assert.rejects(save([attempt(collisionOpen,pairFingerprint(collisionOpen),'v3-'+'0'.repeat(36))]),/Item identity does not match/);
@@ -154,5 +228,5 @@ try{
  }
  await q("select set_config('test.uid',$1,false)",[otherOwner]);
  await assert.rejects(save([attempt(collisionClosed,pairFingerprint(collisionClosed))]),/Owner mismatch/);
- console.log(`PASS BUG2109: ${cases.length} cases / six notes; ${prompts.size} JS/SQL identities; four writer versions; immutable migration history; owner isolation; rollback and ACLs`);
+ console.log(`PASS BUG2109: ${cases.length} cases / six notes; ${prompts.size} JS/SQL identities; four writer versions; deployment receipt replay; new/historical long prompts; immutable history; owner isolation; rollback and ACLs`);
 }finally{await db.close();}

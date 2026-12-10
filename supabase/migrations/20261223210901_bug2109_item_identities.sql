@@ -232,7 +232,7 @@ begin
     elsif token=';' then semicolons[depth]:=semicolons[depth]+1;
     else
      current_at:=openers[depth]; is_call:=calls[depth]; depth:=depth-1;
-     is_pair:=(semicolons[depth+1]=0 and commas[depth+1]=1) or (semicolons[depth+1]=1
+     is_pair:=commas[depth+1]=1 or (semicolons[depth+1]=1
       and pg_catalog.substr(source,current_at+1,token_at-current_at-1)~$decimal$^ *[+−-]?[0-9]+,[0-9]+ *; *[+−-]?[0-9]+,[0-9]+ *$$decimal$);
      if depth>0 and not is_call and (child_pairs[depth+1] or is_pair) then child_pairs[depth]:=true; end if;
      if child_pairs[depth+1] or not is_pair then continue; end if;
@@ -248,13 +248,14 @@ begin
      suffix:=pg_catalog.substr(source,token_at+1);
      after_type:=pg_catalog.regexp_replace(suffix,'^ *(?:(?:is|as|of) +(?:(?:a|the) +)?)?','','i');
      context_words:=public.bug2109_item_words(after_type);
-     typed_after:=coalesce(context_words[1]=any(type_words),false) and after_type~*$typed$^(?:vector|point|coordinate|coordinates|list|tuple|pair|sequence|matrix)(?:[^A-Za-z0-9_]|$)$typed$;
+     typed_after:=coalesce(context_words[1]=any(type_words),false) and after_type~*$typed$^(?:vector|point|coordinate|coordinates|list|tuple|pair|sequence|matrix)(?:[^A-Za-z0-9_]|$)$typed$
+      and (not membership or context_words[1]<>'point' or suffix~*'^ *is\M');
      typed_meaning:=typed_meaning or typed_after or prefix~*'\mcoordinate +lists?\M'
       or (is_call and 'matrix'=any(public.bug2109_item_words(pg_catalog.regexp_replace(suffix,$clause$[\[\]().?!;].*$clause$,'','s'))));
      for qualifier in select pg_catalog.regexp_matches(pg_catalog.regexp_replace(suffix,$clause$[\[\]().?!;].*$clause$,'','s'),
       $qualifier$(?:^| )(?:as|of) +(?:(?:a|the|its) +)?(?:(?:first|second|third) +)?([^ ]+)$qualifier$,'gi') loop
       context_words:=public.bug2109_item_words(qualifier[1]);
-      if coalesce(context_words[1]=any(type_words),false) then typed_meaning:=true; end if;
+      if coalesce(context_words[1]=any(type_words),false) and (not membership or context_words[1]<>'point') then typed_meaning:=true; end if;
      end loop;
      sentence:=pg_catalog.regexp_replace(pg_catalog.left(source,current_at-1),'.*[.!?](?: |$)','','s')
       ||pg_catalog.regexp_replace(pg_catalog.substr(source,current_at),'[.!?](?: |$).*','','s');
@@ -289,7 +290,8 @@ grant execute on function public.bug2109_item_identity(text) to service_role;
 alter table public.items add column identity_fingerprint text
  check(identity_fingerprint is null or identity_fingerprint~'^v3-[0-9a-f]{36}$');
 create index items_bug2109_full_identity_lookup on public.items(user_id,identity_fingerprint) where identity_fingerprint is not null;
-create index items_bug2109_identity_lookup on public.items(user_id,public.bug2109_item_identity(text)) where identity_fingerprint is null;
+create index items_bug2109_identity_lookup on public.items(user_id,public.bug2109_item_identity(text))
+ where identity_fingerprint is null and char_length(text)<2000;
 
 -- Preserve the public internal contract and its existing private ACL.
 create or replace function public.n239_item_identity(p_text text) returns text
@@ -305,7 +307,7 @@ declare
  session_row public.sessions; checkpoint_row public.checkpoints; event_row jsonb; event_checkpoint uuid;
  owner_settings public.settings; today date; new_level int; next_days int; event_count int:=0; next_step int;
  exam_ctx jsonb; learning_ctx jsonb;
- requested_fp text; legacy_fp text; paired_fp text; item_fp text; item_shape text; strong_fp text; previous_fp text; safe_fp text; exact_fp text;
+ requested_fp text; legacy_fp text; paired_fp text; item_fp text; item_shape text; strong_fp text; previous_fp text; safe_fp text; exact_fp text; unambiguous_previous boolean;
  v_flag boolean; v_event_id bigint; v_concept uuid; v_level text; v_ekind text; v_conf real; v_cands int; v_subject uuid; v_recall boolean; v_minutes numeric; v_items boolean; v_item uuid; v_atlas boolean;
 begin
  if p_user_id is null then raise exception 'Owner is required'; end if;
@@ -411,6 +413,10 @@ begin
     -- Neither a legacy hash nor a previously conflated v3 slot establishes identity.
     strong_fp:=public.n239_item_identity(event_row->>'item');
     previous_fp:=public.bug2109_previous_item_identity(event_row->>'item');
+    -- Historical rows at the display cap may have lost their true suffix. A
+    -- matching old v3 key proves a plain prompt only when no delimiter could
+    -- have been conflated; otherwise preserve that history and use a new slot.
+    unambiguous_previous:=strong_fp=previous_fp and (event_row->>'item')!~$syntax$[\[\]()\\]$syntax$;
     safe_fp:='v4-'||pg_catalog.substr(strong_fp,4);
     if event_row ? 'item_identity' and (event_row->>'item_identity' is null or
        event_row->>'item_identity' not in (strong_fp,previous_fp)) then
@@ -421,7 +427,9 @@ begin
     -- expression index finds them without rewriting or scanning the owner's history.
     select i.fingerprint into exact_fp from public.items i
      where i.user_id=p_user_id and (i.identity_fingerprint=strong_fp or
-      (i.identity_fingerprint is null and public.bug2109_item_identity(i.text)=strong_fp))
+      (i.identity_fingerprint is null and (
+       (char_length(i.text)<2000 and public.bug2109_item_identity(i.text)=strong_fp) or
+       (unambiguous_previous and i.fingerprint=strong_fp and i.text=left(event_row->>'item',2000)))))
      order by (i.fingerprint=strong_fp) desc,(i.fingerprint=safe_fp) desc,i.created_at,i.id limit 1 for update;
     item_fp:=coalesce(exact_fp,strong_fp);
     loop
@@ -431,7 +439,9 @@ begin
        item_fp,'tutor',strong_fp)
       on conflict(user_id,fingerprint) do update set fingerprint=excluded.fingerprint
       where items.identity_fingerprint=strong_fp or
-       (items.identity_fingerprint is null and public.n239_item_identity(items.text)=strong_fp)
+       (items.identity_fingerprint is null and (
+        (char_length(items.text)<2000 and public.n239_item_identity(items.text)=strong_fp) or
+        (unambiguous_previous and items.fingerprint=strong_fp and items.text=left(event_row->>'item',2000))))
       returning id into v_item;
      exit when found;
      -- A pre-hardening v3 key may now denote another question. Keep its history,

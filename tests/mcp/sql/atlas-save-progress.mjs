@@ -105,16 +105,22 @@ console.log('PASS save_progress before cutover equals the previous function on '
 
 // Replay the same cases as the production handler test, with current and legacy connector payloads.
 await setFlags({recheck_v2:true,items:true});
-// Isolate the historical replay so the same initial state can test the final RPC.
-await B.q('begin');
 const [{id:lastLegacyEvent}]=await B.q('select max(id) id from public.session_events');
 const otherOwner=U(9);
 const vectorKey='10-1ojqslv';
 const vectorPrompt=itemCases.find(c=>c.baseKey===vectorKey).groups[0][1];
-await B.q('insert into auth.users(id) values($1)',[otherOwner]);
-const [foreignItem]=await B.q(`
+let foreignItem;
+for(const db of [A,B]){
+ await db.q('insert into auth.users(id) values($1)',[otherOwner]);
+ const [item]=await db.q(`
  insert into public.items(user_id,origin,text,fingerprint) values($1,'tutor_generated',$2,$3) returning *
 `,[otherOwner,vectorPrompt,vectorKey]);
+ if(db===B)foreignItem=item;
+}
+const beforeHistoricalReplay=await itemHistory(B);
+// Keep the foreign seed in its own transaction: an audited action has one owner.
+// Isolate only the owner replay so both databases keep comparable seed histories.
+await B.q('begin');
 
 for(const [caseIndex,{name,groups,legacy,legacyGroup,baseKey,shapes}] of itemCases.entries()){
  const prompts=groups.flat();
@@ -170,7 +176,7 @@ console.log('PASS BUG1812 shared item fingerprints across '+itemCases.length+' c
 // Keep the historical assertions above, then exercise the deployed replacement
 // against the exact same generic matrix, with comparable initial histories.
 await B.q('rollback');
-assert.deepEqual(await itemHistory(B),legacyHistory,'the historical replay leaves its seed history unchanged');
+assert.deepEqual(await itemHistory(B),beforeHistoricalReplay,'the historical replay leaves its seed history unchanged');
 const exactPrompt='Prove that $f$ is continuous.';
 for(const db of [A,B]) await savePrompts(db,[exactPrompt],legacyFingerprint);
 const beforeHardening=await itemHistory(B);

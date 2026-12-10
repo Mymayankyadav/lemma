@@ -7,7 +7,7 @@ import { day, ladder } from '../derive.ts';
 import { settings } from '../packet.ts';
 import { slug, cut, capped, normalizedFront, number } from '../text.ts';
 import { flagOn, lintNotices, applyScheduler } from '../adaptive.ts';
-import { fingerprint, pairFingerprint } from '../../_shared/adaptive/items.ts';
+import { progressFingerprint, pairFingerprint } from '../../_shared/adaptive/items.ts';
 import {validateAttempt} from '../atlas.ts';
 import {validateTemplate} from '../../_shared/adaptive/template.ts';
 
@@ -50,9 +50,10 @@ export async function saveProgress(c:Context,a:any):Promise<string>{
     if(a[key]!==undefined)payload[key]=a[key];
   }
   if(a.attempt)payload.events=[...((payload.events as any[])??[]),{kind:'attempt',text:'Stage-structured attempt',attempt:a.attempt}];
-  // N170: the posed item is fingerprinted here so the same question, asked again in any subject, is one item.
+  // Keep derived payload bytes stable for receipt replay. SQL verifies this frozen
+  // digest and derives the current item identity from the complete posed question.
   if(Array.isArray(payload.events))payload.events=await Promise.all(payload.events.map(async event=>
-    typeof event?.item==='string'&&event.item?{...event,fp:pairFingerprint(event.item),item_identity:await fingerprint(event.item)}:event));
+    typeof event?.item==='string'&&event.item?{...event,fp:pairFingerprint(event.item),item_identity:await progressFingerprint(event.item)}:event));
   const result=await rpc(c,'save_progress',{
     p_user_id:c.userId,p_project_id:p.id,p_session_id:s.id,p_payload:payload,
     ...(a.operationId?{operation_id:a.operationId}:{})

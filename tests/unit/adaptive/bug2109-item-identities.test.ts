@@ -17,7 +17,7 @@ describe('BUG2109 hardened item identities',()=>{
     expect(new Set(keys).size).toBe(groups.length);
   });
 
-  it.each(cases)('production progress payload: $name',async({groups})=>{
+  it.each(cases)('production progress payload preserves receipt bytes: $name',async({groups,wireIdentities})=>{
     const context={...fakeContext({
       projects:[{id:'p',slug:'algebra',title:'Algebra',status:'active',system:false}],
       sessions:[{id:'s',project_id:'p',number:1,state:'open'}],checkpoints:[],sources:[],
@@ -29,15 +29,8 @@ describe('BUG2109 hardened item identities',()=>{
     const events=context.batch.filter(command=>command.fn==='save_progress')
       .flatMap(command=>command.args.p_payload.events as {item:string;item_identity:string}[]);
     expect(events.map(event=>event.item)).toEqual(groups.flat());
-    const keys=[];
-    let offset=0;
-    for(const group of groups){
-      const identities=events.slice(offset,offset+group.length).map(event=>event.item_identity);
-      expect(identities.every(identity=>/^v3-[0-9a-f]{36}$/.test(identity))).toBe(true);
-      expect(new Set(identities).size,group.join('\n')).toBe(1);
-      keys.push(identities[0]);
-      offset+=group.length;
-    }
-    expect(new Set(keys).size).toBe(groups.length);
+    // Pinned from main 5e0c3eb: mcp_commit hashes these derived bytes too.
+    // SQL derives the corrected canonical identity from the complete item.
+    expect(events.map(event=>event.item_identity)).toEqual(wireIdentities);
   });
 });

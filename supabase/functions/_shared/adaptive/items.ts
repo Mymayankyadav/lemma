@@ -105,7 +105,7 @@ function identityDelimiterOffsets(source: string): Set<number> {
         stack.pop();
         const decimalPair = current.semicolons === 1
           && /^\s*[+−-]?\d+,\d+\s*;\s*[+−-]?\d+,\d+\s*$/.test(source.slice(current.at + 1, index));
-        const pair = decimalPair || (current.semicolons === 0 && current.commas === 1);
+        const pair = decimalPair || current.commas === 1;
         const parent = stack.at(-1);
         if (parent && !current.call && (pair || current.childPair)) parent.childPair = true;
         if (!pair || current.childPair) continue;
@@ -117,10 +117,11 @@ function identityDelimiterOffsets(source: string): Set<number> {
         const after = source.slice(index + 1);
         const afterType = after.replace(/^\s*(?:(?:is|as|of)\s+(?:(?:a|the)\s+)?)?/i, '');
         const typedAfter = /^(?:vector|point|coordinate|coordinates|list|tuple|pair|sequence|matrix)(?:[^A-Za-z0-9_]|$)/i.test(afterType)
-          && LEGACY_PAIR_WORDS.has(words(afterType)[0]);
+          && LEGACY_PAIR_WORDS.has(words(afterType)[0])
+          && (!membership || words(afterType)[0] !== 'point' || /^\s*is\b/i.test(after));
         const afterClause = after.split(/[()[\].?!;]/)[0];
         const typedQualifier = [...afterClause.matchAll(/(?:^|\s)(?:as|of)\s+(?:(?:a|the|its)\s+)?(?:(?:first|second|third)\s+)?([^\s]+)/gi)]
-          .some(match => LEGACY_PAIR_WORDS.has(words(match[1])[0]));
+          .some(match => LEGACY_PAIR_WORDS.has(words(match[1])[0]) && (!membership || words(match[1])[0] !== 'point'));
         const typedMeaning = typedAfter || typedQualifier
           || /\bcoordinate\s+lists?\b/i.test(before)
           || (current.call && (context.includes('matrix') || words(afterClause).includes('matrix')));
@@ -160,7 +161,26 @@ export function itemIdentityText(text: string): string {
 
 /** Collision-resistant identity, paired with the unchanged legacy lookup wire key. */
 export async function fingerprint(text: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(itemIdentityText(text))));
+  return digestItemIdentity(itemIdentityText(text));
+}
+
+/** Frozen N239 payload digest: progress receipts hash these bytes. SQL derives
+ * the current identity independently, so deployment cannot turn a retry into a write. */
+export async function progressFingerprint(text: string): Promise<string> {
+  const source = text.normalize('NFC');
+  const kept = pairDelimiterOffsets(source);
+  const canonical = source
+    .replace(/\\(?:(?:left|right|quad)(?![A-Za-z])|[,;!])|[$()[\]]/g, (token, offset) => {
+      if (token === '(' || token === '[') return kept.has(offset) ? token : '(';
+      if (token === ')' || token === ']') return kept.has(offset) ? token : ')';
+      return ' ';
+    })
+    .replace(/\s*([()[\]{},])\s*/g, '$1').replace(/\s+/g, ' ').trim();
+  return digestItemIdentity(canonical);
+}
+
+async function digestItemIdentity(text: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
   // 144 digest bits plus the version prefix fit the item's 40-character write limit.
   return 'v3-' + Array.from(digest.subarray(0, 18), byte => byte.toString(16).padStart(2, '0')).join('');
 }

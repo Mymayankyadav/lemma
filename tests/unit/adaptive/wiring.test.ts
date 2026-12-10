@@ -7,7 +7,7 @@ import {endSession,saveProgress,startSession} from '../../../supabase/functions/
 import {setPrompt} from '../../../supabase/functions/mcp/tools/control';
 import {studyRules} from '../../../supabase/functions/mcp/rules';
 import {fakeContext,OWNER} from './fakedb';
-import {fingerprint,legacyFingerprint} from '../../../supabase/functions/_shared/adaptive/items.ts';
+import {progressFingerprint,legacyFingerprint} from '../../../supabase/functions/_shared/adaptive/items.ts';
 import pairFingerprintCases from '../../fixtures/bug1812-item-fingerprints.json';
 
 const row=(flags:any={})=>({user_id:OWNER,version:1,flags,time_zone:'Asia/Calcutta',rollover_hour:4,connector_last_client:'claude',master_prompt:null});
@@ -96,7 +96,7 @@ describe('end_session and save_progress',()=>{
     const saved=c.batch.filter(op=>op.op==='rpc'&&op.fn==='save_progress')
       .flatMap(op=>op.args.p_payload.events as {item:string;fp:string;item_identity:string}[]);
     expect(saved.map(e=>e.item)).toEqual(prompts);
-    expect(saved.map(e=>e.item_identity)).toEqual(await Promise.all(prompts.map(fingerprint)));
+    expect(saved.map(e=>e.item_identity)).toEqual(await Promise.all(prompts.map(progressFingerprint)));
     const legacyKey=baseKey??legacyFingerprint(prompts[0]);
     expect(prompts.map(legacyFingerprint)).toEqual(prompts.map(()=>legacyKey));
     const shapedKey=new RegExp('^v2-'+legacyKey+'-[a-z0-9]+-[a-z0-9]+$');
