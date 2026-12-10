@@ -170,6 +170,11 @@ export function prepareSettingsEdit(current:Record<string,unknown>,patch:Record<
 export function settingsEditCommand(current:Record<string,unknown>,
  patch:Record<string,unknown>,ownerId:string,expectedVersion?:number){
  const values=prepareSettingsEdit(current,patch,expectedVersion);
+ // A partial JSON edit replaces a merged section. Keep its exact input snapshot
+ // so mcp_commit can reject a stale merge while accepting unrelated edits.
+ const sectionNames=Object.keys(patch).filter(key=>sections.has(key));
+ const expectedSections=Object.fromEntries(sectionNames.map(key=>[key,copyJson(current[key]??null)]));
  return {op:'update',table:'settings',where:{user_id:ownerId},
-  ...(expectedVersion===undefined?{}:{expected:{version:expectedVersion}}),values};
+  ...(expectedVersion===undefined?{}:{expected:{version:expectedVersion}}),
+  ...(expectedVersion===undefined&&sectionNames.length?{expectedSections}:{}),values};
 }

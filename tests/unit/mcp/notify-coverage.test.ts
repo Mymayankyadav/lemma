@@ -104,3 +104,32 @@ describe('N89 notification MCP owner read boundary',()=>{
   expect(server).not.toMatch(/registerTool\('notifications'/);
  });
 });
+
+describe('BUG2142 notification cursor round trips',()=>{
+ it('accepts UTF-8 continuations through the maximum query length and keeps filters bound',async()=>{
+  for(const query of ['a'.repeat(120),'数'.repeat(120),'😀'.repeat(60)]){
+   const {c}=fixture([{scope:query+'-01'},{scope:query+'-02'}]);
+   const args={resource:'notify_holds',query,limit:1};
+   const first=JSON.parse(await readNotificationRecords(c,args,'search'));
+   const second=JSON.parse(await readNotificationRecords(c,{...args,cursor:first.nextCursor},'search'));
+   expect(first.items[0].scope).toBe(query+'-01');
+   expect(second.items[0].scope).toBe(query+'-02');
+   expect(second.nextCursor).toBeNull();
+   await expect(readNotificationRecords(c,{...args,query:'changed',cursor:first.nextCursor},'search'))
+    .rejects.toThrow(/cursor/i);
+  }
+ });
+ it('follows every issued cursor past ten thousand results',async()=>{
+  const records=Array.from({length:10052},(_,i)=>({scope:'study-'+String(i).padStart(5,'0')}));
+  const {c}=fixture(records);
+  const seen:string[]=[];
+  let cursor:string|null=null;
+  do{
+   const page=JSON.parse(await readNotificationRecords(c,{what:'notify_holds',limit:50,
+    ...(cursor?{cursor}:{})},'get'));
+   seen.push(...page.items.map((item:{scope:string})=>item.scope));
+   cursor=page.nextCursor;
+  }while(cursor);
+  expect(seen).toEqual(records.map(row=>row.scope));
+ });
+});

@@ -134,6 +134,28 @@
         {
           "schema": "v2/research-run.schema.json",
           "fixtures": "v2/research-run.fixtures.json"
+        },
+        {
+          "schema": "v2/life-get.schema.json",
+          "fixtures": "v2/life-get.fixtures.json",
+          "result": "#/$defs/Result"
+        },
+        {
+          "schema": "v2/life-context.schema.json",
+          "fixtures": "v2/life-context.fixtures.json",
+          "result": "#/$defs/Result"
+        },
+        {
+          "schema": "v2/access.schema.json",
+          "fixtures": "v2/access.fixtures.json"
+        },
+        {
+          "schema": "v2/lookup.schema.json",
+          "fixtures": "v2/lookup.fixtures.json"
+        },
+        {
+          "schema": "v2/propose.schema.json",
+          "fixtures": "v2/propose.fixtures.json"
         }
       ]
     }

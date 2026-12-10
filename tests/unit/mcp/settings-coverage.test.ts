@@ -175,3 +175,26 @@ describe('N87 MCP owner settings coverage and optimistic edits',()=>{
    .toThrow(/unsafe JSON key/);
  });
 });
+
+describe('BUG2142 partial settings compare-and-swap',()=>{
+ it('guards only the merged sections when no explicit version is supplied',()=>{
+  const current={...row,planning:{gap_minutes:10,daily_minimum_minutes:20},
+   ui:{future:{order:[1,2]}}};
+  const command=settingsEditCommand(current,{
+   planning:{gap_minutes:35},ui:{tone:'warm'},new_per_day:27,
+  },current.user_id);
+  expect(command.expectedSections).toEqual({
+   planning:{gap_minutes:10,daily_minimum_minutes:20},ui:{future:{order:[1,2]}},
+  });
+  expect(command).not.toHaveProperty('expected');
+  expect(command.values.planning).toEqual({gap_minutes:35,daily_minimum_minutes:20});
+  current.ui.future.order.reverse();
+  expect(command.expectedSections?.ui).toEqual({future:{order:[1,2]}});
+  expect(settingsEditCommand(row,{new_per_day:27},row.user_id))
+   .not.toHaveProperty('expectedSections');
+  expect(settingsEditCommand(row,{planning:{gap_minutes:35}},row.user_id,version))
+   .toMatchObject({expected:{version}});
+  expect(settingsEditCommand(row,{planning:{gap_minutes:35}},row.user_id,version))
+   .not.toHaveProperty('expectedSections');
+ });
+});

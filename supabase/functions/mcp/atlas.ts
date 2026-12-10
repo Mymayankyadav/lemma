@@ -1,4 +1,4 @@
-import {all,scoped,type Context} from './db.ts';
+import {all,paged,scoped,type Context} from './db.ts';
 import {assembleAtlas,atlasCard,type AtlasRows} from '../_shared/adaptive/atlas.ts';
 import {probes} from '../_shared/adaptive/policy.ts';
 import {TEMPLATE_RULES} from '../_shared/adaptive/template.ts';
@@ -17,10 +17,14 @@ export async function allPaged(c:Context,table:string,pageSize=1000,maxPages=50)
  }
  return out;
 }
+const subMillisecond=(at:string)=>Number((/\.(\d+)/.exec(at)?.[1]??'').padEnd(6,'0').slice(3,6));
 export async function loadAtlasRows(c:Context):Promise<Partial<Rows>>{
  const [attempts,attemptTags,instructionEvents,atlasLinks,modelFits,cards,notes,reviews,studyEntries]=await Promise.all([
-  optional(scoped(c,'attempts').order('occurred_at').order('id').limit(5000).then((r:any)=>{if(r.error)throw Error(r.error.message);return r.data??[];})),
-  optional(allPaged(c,'attempt_tags')),optional(allPaged(c,'instruction_events')),optional(allPaged(c,'atlas_links')),optional(all(c,'model_fits')),
+  // PostgreSQL timestamps retain microseconds that Date.parse truncates. Pages
+  // arrive in id order, which the stable sort keeps for exactly simultaneous attempts.
+  optional(paged(c,'attempts').then(rows=>rows.sort((a,b)=>
+   Date.parse(a.occurred_at)-Date.parse(b.occurred_at)||subMillisecond(a.occurred_at)-subMillisecond(b.occurred_at)))),
+  optional(paged(c,'attempt_tags')),optional(allPaged(c,'instruction_events')),optional(allPaged(c,'atlas_links')),optional(all(c,'model_fits')),
   allPaged(c,'cards'),allPaged(c,'notes'),allPaged(c,'reviews'),allPaged(c,'study_entries')]);
  return {attempts,attemptTags,instructionEvents,atlasLinks,modelFits,cards,notes,reviews,studyEntries};
 }

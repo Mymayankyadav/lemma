@@ -36,7 +36,8 @@ function encodeCursor(v:Cursor):string{
 }
 function offsetFor(value:unknown,base:Omit<Cursor,'offset'>):number{
  if(value==null)return 0;
- if(typeof value!=='string'||!/^no1:[a-zA-Z0-9_-]{1,400}$/.test(value))
+ // The bounded id and query may expand in UTF-8 and JSON before base64url.
+ if(typeof value!=='string'||!/^no1:[a-zA-Z0-9_-]{1,4096}$/.test(value))
   throw Error('Invalid notification cursor');
  try{
   const chars=value.slice(4).replace(/-/g,'+').replace(/_/g,'/');
@@ -46,7 +47,7 @@ function offsetFor(value:unknown,base:Omit<Cursor,'offset'>):number{
   if(decoded.v!==1||decoded.resource!==base.resource||decoded.mode!==base.mode||
     decoded.id!==base.id||decoded.query!==base.query||
     decoded.status!==base.status||!Number.isSafeInteger(decoded.offset)||
-    decoded.offset<0||decoded.offset>10000)throw Error('Cursor mismatch');
+    decoded.offset<0||decoded.offset>Number.MAX_SAFE_INTEGER-50)throw Error('Cursor mismatch');
   return decoded.offset;
  }catch{throw Error('Invalid notification cursor or filters')}
 }

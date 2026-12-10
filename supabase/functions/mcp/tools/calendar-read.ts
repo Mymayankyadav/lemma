@@ -47,10 +47,12 @@ export async function readCalendarOverlaps(c:Context,a:CalendarOverlapArgs):Prom
  const range=parseOverlapRange(a);
  const blocks=await c.db.from('calendar_blocks')
   .select('id,title,kind,status,starts_at,ends_at,version')
-  .eq('user_id',c.userId).neq('status','cancelled')
+  .eq('user_id',c.userId).neq('status','cancelled').is('weekly_rule',null)
   .lt('starts_at',range.end).gt('ends_at',range.start)
   .order('starts_at',{ascending:true}).limit(MAX_ROWS+1);
  if(blocks.error)throw new Error(blocks.error.message);
+ const recurring=await c.db.rpc('mcp_recurring_overlap_blocks',{p_user:c.userId,p_start:range.start,p_end:range.end});
+ if(recurring.error)throw new Error(recurring.error.message);
  const intervals=await c.db.from('study_intervals')
   .select('id,entry_id,kind,started_at,ended_at')
   .eq('user_id',c.userId).eq('kind','focus')
@@ -61,15 +63,22 @@ export async function readCalendarOverlaps(c:Context,a:CalendarOverlapArgs):Prom
   .select('id,participants,starts_at,ends_at,disposition,version')
   .eq('user_id',c.userId).lt('starts_at',range.end).gt('ends_at',range.start).limit(MAX_ROWS+1);
  if(acks.error)throw new Error(acks.error.message);
- const b=(blocks.data??[]),i=(intervals.data??[]),k=(acks.data??[]);
+ const b=[...(blocks.data??[]),...(recurring.data??[])].sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at));
+ const i=intervals.data??[],k=acks.data??[];
  if(b.length>MAX_ROWS||i.length>MAX_ROWS||k.length>MAX_ROWS)
   throw new Error('Too many records in this range; narrow start and end');
  const spans:Span[]=[
   ...b.map((x:any)=>({kind:'block' as const,id:x.id,title:x.title,starts_at:x.starts_at,ends_at:x.ends_at,version:x.version})),
   ...i.map((x:any)=>({kind:'interval' as const,id:x.id,title:'Saved focus',starts_at:x.started_at,ends_at:x.ended_at,entry_id:x.entry_id}))];
+ const matchesParticipant=(span:Span,participant:any)=>
+  (participant.kind===span.kind&&participant.id===span.id)||
+  (span.kind==='interval'&&participant.kind==='entry'&&participant.id===span.entry_id);
+ // A stored participant may acknowledge only one side, including when two
+ // different occurrences have the same recurring series ID.
  const ackedPair=(x:Span,y:Span,s:string,e:string)=>k.some((ack:any)=>
   Date.parse(ack.starts_at)<=Date.parse(s)&&Date.parse(ack.ends_at)>=Date.parse(e)&&Array.isArray(ack.participants)&&
-  [x,y].every(p=>ack.participants.some((q:any)=>q.id===p.id||(p.kind==='interval'&&q.kind==='entry'&&q.id===p.entry_id))));
+  ack.participants.some((first:any,index:number)=>matchesParticipant(x,first)&&
+   ack.participants.some((second:any,other:number)=>other!==index&&matchesParticipant(y,second))));
  const overlaps=findOverlaps(spans).map(o=>({
   between:[{kind:o.a.kind,id:o.a.id,title:o.a.title},{kind:o.b.kind,id:o.b.id,title:o.b.title}],
   starts_at:o.starts_at,ends_at:o.ends_at,minutes:o.minutes,

@@ -1,4 +1,4 @@
-import { Context, scoped, all } from '../db.ts';
+import { Context, scoped, all, paged } from '../db.ts';
 import { project, checkpoints, checkpoint, session, source } from '../resolve.ts';
 import { settings, packet } from '../packet.ts';
 import { day, ui, display } from '../derive.ts';
@@ -76,7 +76,8 @@ export async function get(c: Context, a:any):Promise<string>{
     const links=(await scoped(c,'checkpoint_concepts').eq('checkpoint_id',cp.id)).data||[];
     const concepts=(await all(c,'concepts')).filter((x:any)=>links.some((z:any)=>z.concept_id===x.id)).map((x:any)=>x.slug);
     const src=cp.source_id?(await scoped(c,'sources').eq('id',cp.source_id).maybeSingle()).data:null;
-    const events=(await scoped(c,'session_events').eq('checkpoint_id',cp.id).order('created_at',{ascending:false}).limit(8)).data||[];
+    const events=(await scoped(c,'session_events').eq('checkpoint_id',cp.id)
+      .is('superseded_by',null).is('voided_at',null).order('created_at',{ascending:false}).limit(8)).data||[];
     const ss=(await all(c,'sessions')).filter((x:any)=>x.project_id===p.id);
     const lines=[cp.code+' '+cp.title+' ['+status(cp)+', step '+cp.current_step+'/'+cp.steps.length+']','OBJ '+cp.objective,'CRIT '+cp.criterion,'STEPS '+cp.steps.map((x:string,i:number)=>(i+1)+' '+x+(i+1<cp.current_step?' ✓':i+1===cp.current_step?' ←':'')).join(' | ') ];
     if(cp.stage)lines.push('STAGE '+cp.stage);
@@ -97,7 +98,8 @@ export async function get(c: Context, a:any):Promise<string>{
   if(a.what==='session'){
     if(!a.id)throw new Error('Provide session id, e.g. S7');
     const x=await session(c,p,a.id);
-    const ev=(await scoped(c,'session_events').eq('session_id',x.id).order('id',{ascending:true}).limit(100)).data||[];
+    const ev=(await scoped(c,'session_events').eq('session_id',x.id)
+      .is('superseded_by',null).is('voided_at',null).order('id',{ascending:true}).limit(100)).data||[];
     const lines=['S'+x.number+' '+display(x)+' '+date(x.last_activity_at)+' '+(x.minutes||0)+'m goal '+(x.goal_met||'pending'),'GOAL '+x.goal,'SUMMARY '+(x.summary||x.resume_note||'')];
     for(const e of ev.slice(-15))lines.push(e.kind+(e.hint_level?' L'+e.hint_level:'')+': '+cut(e.body,125));
     return capped(lines.join('\n'),2000);
@@ -242,8 +244,10 @@ async function addMissingPrintedPages(pages: SourcePage[], labels: string[], rea
 }
 
 async function printedRangePages(c: Context, sourceIds: string[], labels: string[], plainFallback = false): Promise<SourcePage[]> {
- const exact = (values: string[]) => pageRows(sourcePageQuery(c, sourceIds).in('label', values).limit(40));
- if (labels.length === 1) return exact(labels);
+ // Query each requested label independently so copies of the first label cannot crowd out later ones.
+ const literalCopies = (label: string) => pageRows(sourcePageQuery(c, sourceIds)
+  .eq('label', label).order('source_id').limit(40));
+ if (labels.length === 1) return literalCopies(labels[0]);
 
  const from = labels[0], to = labels[labels.length - 1];
  const intermediate = labels.slice(1, -1);
@@ -251,7 +255,7 @@ async function printedRangePages(c: Context, sourceIds: string[], labels: string
  const paddedBounds = isPadded(from) || isPadded(to) || plainFallback;
  const sources = sourceIds.map(sourceId => ({sourceId, fromPage: 1}));
  const [literal, starts, ends] = await Promise.all([
-  exact(labels), firstPagePerSource(c, sources, [from]), firstPagePerSource(c, sources, [to]),
+  Promise.all(labels.map(literalCopies)).then(groups => groups.flat()), firstPagePerSource(c, sources, [from]), firstPagePerSource(c, sources, [to]),
  ]);
  await advanceClosingPages(c, ends, starts.values(), to);
  const bounds = [...starts.values()].flatMap(first => {
@@ -336,7 +340,7 @@ async function printedRangePages(c: Context, sourceIds: string[], labels: string
    replacements.set(sourceId, [first, ...matches, last]);
   }
  }
- if (!replacements.size) return literal;
+ if (!replacements.size) return orderPrintedPages(literal, from, to);
  const completeSources = new Set(bounds.map(bound => bound.sourceId));
  const complete = literal.filter(row => completeSources.has(row.source_id) && !replacements.has(row.source_id));
  const partial = literal.filter(row => !completeSources.has(row.source_id) &&
@@ -352,7 +356,8 @@ async function printedRangePages(c: Context, sourceIds: string[], labels: string
 
 export async function readPages(c:Context,a:any):Promise<string>{
  const p=await project(c,a.project);
- const selected=a.source?[await source(c,p,a.source)]:(await scoped(c,'sources').eq('project_id',p.id)).data||[];
+ const selected = a.source ? [await source(c,p,a.source)] :
+  await paged(c,'sources','id,short,title,has_text,page_count',q=>q.eq('project_id',p.id));
  if(!selected.length)throw Error('No sources in this project');
  const readable=selected.filter((x:any)=>x.has_text&&x.page_count!==0);
  if(!readable.length)return 'These PDFs have no extractable text. Ask the student to paste the passage or read the attached PDFs.';
@@ -360,10 +365,16 @@ export async function readPages(c:Context,a:any):Promise<string>{
  if(a.pdf&&labels.some((x:string)=>!validPdfPageIndex(x)))
    throw Error('PDF page indexes must be positive integers');
  const sourceIds = readable.map((x:any)=>x.id);
- const pages = a.pdf
-  ? await pageRows(sourcePageQuery(c, sourceIds).gte('page', Number(labels[0]))
-   .lte('page', Number(labels[labels.length - 1])).limit(40))
-  : await printedRangePages(c, sourceIds, labels);
+ let pages: SourcePage[];
+ if (a.pdf) {
+  const indexes = [...new Set(labels.map(Number))];
+  const copies = await Promise.all(indexes.map(index => pageRows(sourcePageQuery(c, sourceIds)
+   .eq('page', index).order('source_id').limit(5))));
+  const distinct = copies.flatMap(group => group.slice(0, 1));
+  pages = distinct.concat(copies.flatMap(group => group.slice(1)));
+ } else {
+  pages = await printedRangePages(c, sourceIds, labels);
+ }
  if (!pages.length) throw Error('No pages found. Use get(what=outline) for page indexes.');
  const parts:string[]=[];
  for(const row of pages.slice(0,5)){
@@ -390,14 +401,14 @@ export async function search(c:Context,a:any):Promise<string>{
   if(a.source&&!sources.length)throw Error('Unknown source '+a.source+'; choose: '+allSources.map((x:any)=>x.short).join(', '));
   if(!sources.length)return 'No PDFs in this project; check the book attached to chat.';
   const ids=sources.map((x:any)=>x.id);
-  const q=scoped(c,'source_pages','source_id,page,label,body').in('source_id',ids).textSearch('tsv',a.query,{type:'websearch',config:'english'}).limit(Math.min(a.limit||5,8));
-  const {data,error}=await q;if(error)throw new Error(error.message);
+  const {data,error}=await c.db.rpc('mcp_search_source_pages',{
+    p_owner:c.userId,p_sources:ids,p_query:a.query,p_limit:Math.min(a.limit||5,8),
+  });
+  if(error)throw new Error(error.message);
   if(!data?.length)return 'No matching pages. Try shorter search terms.';
   const lines=data.map((x:any)=>{
     const src=sources.find((y:any)=>y.id===x.source_id);
-    const words=a.query.toLowerCase().split(/\s+/).filter(Boolean);
-    const idx=Math.max(0,words.map((w:string)=>x.body.toLowerCase().indexOf(w)).filter((v:number)=>v>=0)[0]||0);
-    return (src?.short||'?')+' "'+cut(src?.title||'',35)+'" p.'+(x.label||x.page)+' (pdf '+x.page+'): …'+cut(x.body.slice(Math.max(0,idx-60),idx+210),210)+'…';
+    return (src?.short||'?')+' "'+cut(src?.title||'',35)+'" p.'+(x.label||x.page)+' (pdf '+x.page+'): …'+String(x.snippet??'')+'…';
   });
   return capped(lines.join('\n'),1500);
 }

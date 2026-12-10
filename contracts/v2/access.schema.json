@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/access.schema.json",
+  "title": "LifeAccessInputV2",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "op"
+      ],
+      "properties": {
+        "op": {
+          "const": "status"
+        },
+        "handle": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$"
+        }
+      },
+      "title": "LifeAccessStatusV2"
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "op"
+      ],
+      "properties": {
+        "op": {
+          "const": "stop"
+        }
+      },
+      "title": "LifeAccessStopV2"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "request"
+        },
+        "kind": {
+          "title": "LifeBrowserAccessModeV2",
+          "type": "string",
+          "enum": [
+            "watch",
+            "drive"
+          ]
+        },
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "minutes": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 15
+        }
+      },
+      "required": [
+        "op",
+        "kind",
+        "task"
+      ],
+      "additionalProperties": false,
+      "title": "LifeBrowserRequestV2"
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "op",
+        "kind",
+        "sources",
+        "purpose"
+      ],
+      "properties": {
+        "op": {
+          "const": "request"
+        },
+        "kind": {
+          "const": "lookup"
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          }
+        },
+        "minutes": {
+          "title": "LifeLookupMinutesV2",
+          "type": "integer",
+          "enum": [
+            15,
+            30,
+            60
+          ]
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "title": "LifeLookupRequestV2"
+    }
+  ]
+}

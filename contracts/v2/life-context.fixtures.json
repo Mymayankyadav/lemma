@@ -1,0 +1,102 @@
+{
+  "valid": [
+    {},
+    {
+      "sections": [
+        "today",
+        "money"
+      ],
+      "date": "2024-02-29"
+    }
+  ],
+  "invalid": [
+    {
+      "sections": [
+        "agenda"
+      ]
+    },
+    {
+      "sections": [
+        "today",
+        "today"
+      ]
+    },
+    {
+      "date": "0000-01-01"
+    }
+  ],
+  "validResults": [
+    {
+      "asOf": "2026-07-31T20:30:00+00:00",
+      "timeZone": "UTC",
+      "phone": {
+        "reachable": false
+      },
+      "sections": {
+        "today": [],
+        "health": null,
+        "money": {
+          "status": "denied"
+        }
+      },
+      "untrusted": true
+    },
+    {
+      "asOf": "2026-07-31T20:30:00+00:00",
+      "timeZone": "UTC",
+      "phone": {
+        "reachable": false
+      },
+      "sections": {
+        "today": [],
+        "health": null,
+        "money": {
+          "status": "denied"
+        }
+      },
+      "untrusted": true,
+      "browser": {
+        "session": "a9fd0223-1fad-4f74-8af4-b394f9bbf83d",
+        "kind": "watch",
+        "state": "active"
+      }
+    }
+  ],
+  "invalidResults": [
+    {
+      "asOf": "2026-07-31T20:30:00+00:00",
+      "timeZone": "UTC",
+      "phone": {
+        "reachable": false
+      },
+      "sections": [],
+      "untrusted": true
+    },
+    {
+      "asOf": "2026-07-31T20:30:00+00:00",
+      "timeZone": "UTC",
+      "phone": {
+        "reachable": false
+      },
+      "sections": {
+        "invented": []
+      },
+      "untrusted": true
+    },
+    {
+      "asOf": "2026-07-31T20:30:00+00:00",
+      "timeZone": "UTC",
+      "phone": {
+        "reachable": false
+      },
+      "sections": {
+        "today": [],
+        "health": null,
+        "money": {
+          "status": "denied"
+        }
+      },
+      "untrusted": false
+    }
+  ]
+}

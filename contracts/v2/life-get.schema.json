@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/life-get.schema.json",
+  "title": "LifeGetInputV2",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "handle": {
+      "type": "string",
+      "pattern": "^[a-z]+:[A-Za-z0-9_-]{6,64}$"
+    },
+    "part": {
+      "$ref": "#/$defs/Part"
+    }
+  },
+  "required": [
+    "handle"
+  ],
+  "$defs": {
+    "Part": {
+      "title": "LifeGetPartV2",
+      "type": "string",
+      "enum": [
+        "summary",
+        "body"
+      ]
+    },
+    "Item": {
+      "title": "LifeRetrievedItemV2",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "title": "LifeRetrievedKindV2",
+          "type": "string",
+          "enum": [
+            "activity",
+            "page",
+            "mail",
+            "memory",
+            "collection",
+            "capture"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+        },
+        "source": {
+          "type": "string"
+        },
+        "snippet": {
+          "type": "string"
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sensitivity": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "maxProperties": 6
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "title",
+        "handle",
+        "at",
+        "source",
+        "snippet",
+        "category",
+        "sensitivity"
+      ]
+    },
+    "Result": {
+      "title": "LifeGetResultV2",
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/Item"
+        },
+        "untrusted": {
+          "const": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "untrusted"
+      ]
+    }
+  }
+}

@@ -1,7 +1,7 @@
 // N169 adapter: loads facts, calls the pure core (supabase/functions/_shared/adaptive), renders tutor text.
 // Derived values (rechecks, queue, feasibility) are caches: written best-effort, never registered for undo,
 // and always recomputed from facts, so undo/redo of any fact is exact (I7). No LLM, no clock beyond `now`.
-import {Context,all,scoped} from './db.ts';
+import {Context,all,paged,scoped} from './db.ts';
 import {visibleProjects} from './v3.ts';
 import {assemble,type Rows,type State} from '../_shared/adaptive/facts.ts';
 import {renderQueue} from '../_shared/adaptive/queue.ts';
@@ -48,7 +48,7 @@ export async function loadRows(c:Context,now=new Date()):Promise<Rows>{
     all(c,'items','*').catch(()=>[] as any[]),all(c,'assumptions','id,concept_id,level,mean_at,revoked_at,created_at').catch(()=>[] as any[]),
     all(c,'concept_aliases','concept_a,concept_b').catch(()=>[] as any[])]);
   const [evidence,intervals,busy,dueCards,frozen]=await Promise.all([
-    scoped(c,'evidence','id,occurred_at,session_id,concept_id,item_id,level,role,outcome,hint_level,novelty,kind,origin,confidence,ctx,voided_at').order('id').limit(5000).then(must),
+    paged(c,'evidence','id,occurred_at,session_id,concept_id,item_id,level,role,outcome,hint_level,novelty,kind,origin,confidence,ctx,voided_at'),
     scoped(c,'study_intervals','kind,started_at,ended_at').gte('started_at',sinceDay).limit(500).then(must),
     scoped(c,'calendar_blocks','kind,status,starts_at,ends_at,time_zone').gte('ends_at',sinceDay).limit(500).then(must),
     dueCardsByProject(c),
