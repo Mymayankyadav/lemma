@@ -125,7 +125,10 @@ export function useReadingSession(options: Options) {
       activePane = pane;
       if (anchor.pdfOffset !== undefined && anchor.page) pdfPositions.set(anchor.page, anchor);
       if (anchor.originalText) textPosition = anchor;
-      readingIn(anchor.originalText || anchor.pdfOffset !== undefined ? 'original' : defaultTimeLayer, pane);
+      // Page turns can precede the next canvas. Keep the actual clock owner
+      // until that pane is removed or the reader interacts with another pane.
+      if (pane) readingIn(anchor.originalText || anchor.pdfOffset !== undefined ? 'original' : defaultTimeLayer, pane);
+      else readingIn(timeLayer);
       observedAt = nextReadingObservationTime(observedAt, latest.current.knownPositionTime ?? 0);
       window.clearTimeout(positionTimer);
       positionTimer = window.setTimeout(savePosition, POSITION_DEBOUNCE_MS);
@@ -134,7 +137,7 @@ export function useReadingSession(options: Options) {
       observe(anchor ?? captureReadingAnchor(element!, latest.current.page), anchor?.pdfOffset !== undefined ? null : element);
     }
     function scrolled() {
-      if (latest.current.previewingPassage || element!.hasAttribute('data-reader-sync-scroll')) return;
+      if (latest.current.previewingPassage) return;
       // Mounting/replacing an inline canvas can clamp scrollTop before its
       // final geometry is ready. That layout movement is not a reading action.
       if (element!.hasAttribute('data-reader-pdf-scroll') && !pdfFrames.has(element!)) return;
@@ -142,7 +145,9 @@ export function useReadingSession(options: Options) {
       const key = JSON.stringify(anchor);
       if (key === observed.get(element!)) return;
       observed.set(element!, key);
-      observe(anchor, element);
+      // A synchronized move updates the dedup baseline, not the user's saved
+      // position or clock. A later real return to the old point must still save.
+      if (!element!.hasAttribute('data-reader-sync-scroll')) observe(anchor, element);
     }
     function trackText(pane: HTMLElement | null) {
       if (pane === textPane) return;
@@ -173,9 +178,11 @@ export function useReadingSession(options: Options) {
         activePane = pane;
         if (positionTimer === undefined && !retryPosition) lastPosition = JSON.stringify(anchor);
       }
-      if (timePane === null && timeLayer === 'original') timePane = pane;
       return () => {
-        if (pdfFrames.get(pane) === frame) {pdfFrames.delete(pane); releaseTimePane(pane);}
+        if (pdfFrames.get(pane) === frame) {
+          pdfFrames.delete(pane);
+          if (!pane.isConnected) releaseTimePane(pane);
+        }
         delete frame.dataset.readerPdfPage;
       };
     }
@@ -184,6 +191,7 @@ export function useReadingSession(options: Options) {
       saveProgress();
     }
     function syncTime() {
+      if (timePane && !timePane.isConnected) releaseTimePane(timePane);
       const visible = active();
       clockFor(timeLayer).active(now(), visible);
       return visible;
@@ -208,7 +216,7 @@ export function useReadingSession(options: Options) {
     function paneActivity(event: Event) {
       if (event.target === element || latest.current.previewingPassage) return;
       const pane = event.target as HTMLElement;
-      if (!(pane instanceof HTMLElement) || pane.hasAttribute('data-reader-sync-scroll')) return;
+      if (!(pane instanceof HTMLElement)) return;
       activity(event);
       const frame = pdfFrames.get(pane);
       if (!frame && pane !== textPane) return;
@@ -217,7 +225,7 @@ export function useReadingSession(options: Options) {
       const key = JSON.stringify(anchor);
       if (key === observed.get(pane)) return;
       observed.set(pane, key);
-      observe(anchor, pane);
+      if (!pane.hasAttribute('data-reader-sync-scroll')) observe(anchor, pane);
     }
     if (!options.restore) changed();
     const interval = window.setInterval(() => {
@@ -254,7 +262,8 @@ export function useReadingSession(options: Options) {
     };
   }, [options.ready, options.sectionId, options.layer, options.trackTime, options.timeLayer]);
 
-  useLayoutEffect(() => { session.current?.syncTime(); }, [options.timePaused]);
+  // Pane removal must release its clock even while no PDF frame is registered.
+  useLayoutEffect(() => { session.current?.syncTime(); });
   useLayoutEffect(() => { session.current?.trackText(original.current); });
 
   // A PDF can paint before its section is ready. Changing this callback when

@@ -13,7 +13,8 @@ import {defaultReaderDisplay, readReaderDisplay, READER_DISPLAY_KEY} from '../..
 import {nextChromeState} from '../../../src/features/reader/read/useReaderChrome';
 import {legacyAskTarget} from '../../../src/features/reader/read/routes';
 
-const boundary = vi.hoisted(() => ({v8: true, wide: false, ask: vi.fn(), read: vi.fn(async () => []), marks: vi.fn(async () => [])}));
+const boundary = vi.hoisted(() => ({v8: true, wide: false, loadingPdfPage: 0,
+  ask: vi.fn(), read: vi.fn(async () => []), marks: vi.fn(async () => [])}));
 vi.mock('../../../src/flags', async original => ({...await original<typeof import('../../../src/flags')>(),
   isFlagOn: (flag: string) => flag === 'v8Look' ? boundary.v8 : flag === 'reader',
 }));
@@ -28,15 +29,18 @@ vi.mock('../../../src/features/reader/tools/readerSearchApi', async original => 
 }));
 vi.mock('../../../src/features/reader/read/PdfOriginal', async () => {
   const {useEffect, useRef} = await import('react');
-  return {default: ({onReady, page}: {onReady: (frame: HTMLElement, page: number) => (() => void); page: number}) => {
+  return {default: ({onReady, onPage, page}: {
+    onReady: (frame: HTMLElement, page: number) => (() => void); onPage?: (page: number) => void; page: number;
+  }) => {
     const frame = useRef<HTMLDivElement>(null);
-    useEffect(() => onReady(frame.current!, page), [onReady, page]);
-    return <><div className="reader-pdf-bar"><button type="button">Next page</button></div>
-      <div ref={frame} className="fixture-pdf-frame reader-pdf-page">
+    const painted = page !== boundary.loadingPdfPage;
+    useEffect(() => painted ? onReady(frame.current!, page) : undefined, [onReady, page, painted]);
+    return <><div className="reader-pdf-bar"><button type="button" onClick={() => onPage?.(page + 1)}>Next page</button></div>
+      {painted ? <div ref={frame} className="fixture-pdf-frame reader-pdf-page">
         <div className="textLayer" aria-label={`Selectable text for PDF page ${page}`} data-reader-passage="original" data-reader-page={page}>
           <p>A compact set has a finite subcover.</p>
         </div>
-      </div></>;
+      </div> : <p role="status">Loading page {page}…</p>}</>;
   }};
 });
 
@@ -66,7 +70,7 @@ beforeEach(() => {
     close: {configurable: true, value: function (this: HTMLDialogElement) {this.open = false;}},
   });
   Object.defineProperty(Range.prototype, 'getBoundingClientRect', {configurable: true, value: () => new DOMRect(0, 400, 80, 20)});
-  boundary.v8 = true; boundary.wide = false;
+  boundary.v8 = true; boundary.wide = false; boundary.loadingPdfPage = 0;
   boundary.ask.mockReset().mockResolvedValue(1);
   localStorage.clear(); sessionStorage.clear(); publishAuth({id: 'owner'});
   client = new QueryClient({defaultOptions: {queries: {retry: false}}});
@@ -163,6 +167,71 @@ it('returns time to the visible Explained layer after closing the wide Original 
     [{sectionId: section.id, layer: 'original', seconds: 3, finished: false}],
   ]);
 });
+
+it.each([0, 2000])('returns time to Explained when Original closes before its next PDF page paints (%s ms loading)', async loadingTime => {
+  boundary.wide = true; boundary.loadingPdfPage = 2;
+  vi.useFakeTimers();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.spyOn(performance, 'now').mockImplementation(Date.now);
+  const saveProgress = vi.fn(async () => {});
+  const explained = {...content.original, citations: [], claude: false, writtenAt: null};
+  await render({book: {...book, pdf: true, pageCount: 2}, page: 1, layer: 'explained', openPdf: true,
+    content: {...content, explained}, saveProgress});
+  const original = host.querySelector<HTMLElement>('.reader-v8-original-pane')!;
+  await act(async () => {
+    original.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+    await vi.advanceTimersByTimeAsync(3_000);
+  });
+  await act(async () => button('Next page', original).click());
+  expect(original.textContent).toContain('Loading page 2');
+  expect(original.querySelector('.fixture-pdf-frame')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(loadingTime));
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Close original page"]')!.click());
+  expect(original.isConnected).toBe(false);
+  await act(async () => vi.advanceTimersByTimeAsync(7_000 - loadingTime));
+  expect(saveProgress.mock.calls).toEqual([
+    [{sectionId: section.id, layer: 'explained', seconds: 7 - loadingTime / 1000, finished: false}],
+    [{sectionId: section.id, layer: 'original', seconds: 3 + loadingTime / 1000, finished: false}],
+  ]);
+});
+
+it.each(['text', 'pdf'] as const)('saves a real return in the %s pane after synchronized scrolling', async returnedPane => {
+  boundary.wide = true;
+  vi.useFakeTimers();
+  const savePosition = vi.fn<ComponentProps<typeof ReadingView>['savePosition']>(async () => {});
+  const explained = {...content.original, citations: [], claude: false, writtenAt: null};
+  await render({book: {...book, pdf: true}, layer: 'explained', openPdf: true, content: {...content, explained}, savePosition});
+  const text = scroller(), original = host.querySelector<HTMLElement>('.reader-v8-original-pane')!;
+  for (const pane of [text, original]) {
+    Object.defineProperties(pane, {scrollHeight: {value: 2000}, clientHeight: {value: 400}});
+    pane.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
+  }
+  original.querySelector<HTMLElement>('.fixture-pdf-frame')!.getBoundingClientRect = () => new DOMRect(0, -original.scrollTop, 300, 2000);
+  const paragraph = text.querySelector<HTMLElement>('[data-reader-block]')!;
+  paragraph.getBoundingClientRect = () => new DOMRect(0, -text.scrollTop, 300, 2000);
+  paragraph.getClientRects = () => [paragraph.getBoundingClientRect()] as unknown as DOMRectList;
+  const move = async (source: HTMLElement, target: HTMLElement, top: number) => {
+    await act(async () => {
+      source.scrollTop = top;
+      source.dispatchEvent(new Event('scroll'));
+      expect(target.scrollTop).toBe(top);
+      // jsdom does not emit the browser's scroll event for a scrollTop assignment.
+      target.dispatchEvent(new Event('scroll'));
+      await vi.advanceTimersByTimeAsync(500);
+    });
+  };
+  const [first, second] = returnedPane === 'text' ? [text, original] : [original, text];
+  await move(first, second, 400);
+  const firstAnchor = savePosition.mock.lastCall?.[0]?.anchor;
+  expect(firstAnchor).toBeTruthy();
+  await move(second, first, 800);
+  expect(savePosition.mock.lastCall?.[0]?.anchor).not.toEqual(firstAnchor);
+  await move(first, second, 400);
+  expect(savePosition.mock.lastCall?.[0]?.anchor).toEqual(firstAnchor);
+  expect(savePosition).toHaveBeenCalledTimes(3);
+});
+
 async function select() {
   await act(async () => {
     const range = document.createRange(); range.selectNodeContents(host.querySelector('.reader-mark-blocks p')!);
