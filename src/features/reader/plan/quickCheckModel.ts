@@ -33,6 +33,7 @@ export function cacheCheckAnswer(previous: ReaderCheckAnswer[] | undefined, save
 const normalized = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
 const prosePhrase = /^[\p{L}\p{M}]{2,}(?: [\p{L}\p{M}]{2,})+$/u;
 const proseWord = /^(?:[\p{Ll}\p{M}]+|\p{Lu}[\p{Ll}\p{M}]{2,})$/u;
+const scientificUnit = /^(?:da|[qryzafpnµμmcdhkMGTPEZYRQ])?(?:m|g|s|A|K|mol|cd|rad|sr|Hz|N|Pa|J|W|C|V|F|Ω|S|Wb|T|H|lm|lx|Bq|Gy|Sv|kat|L|l|eV|bar)$/u;
 
 export function canSaveCheckAnswer(question: ReaderQuestion, answer: CheckAnswer) {
   if (question.kind === 'msq') {
@@ -50,10 +51,14 @@ export function isCheckAnswerCorrect(question: ReaderQuestion, answer: CheckAnsw
   if (typeof answer !== 'string') return false;
   if (question.kind !== 'short') return answer === question.answer;
   const expected = normalized(question.answer), received = normalized(answer);
-  // Plain-word phrases tolerate capitalization; symbols, identifiers and notation retain their case.
-  const prose = prosePhrase.test(expected) && expected.split(' ').every(word => proseWord.test(word)) &&
-    (received === received.toUpperCase() || received.split(' ').every(word => proseWord.test(word)));
-  return received === expected || (prose && received.toLowerCase() === expected.toLowerCase());
+  if (received === expected) return true;
+  if (received.toLowerCase() !== expected.toLowerCase()) return false;
+  const words = expected.split(' '), responseWords = received.split(' ');
+  // Ordinary prose tolerates capitalization, but word-shaped units still carry case (ms versus MS).
+  return prosePhrase.test(expected) && words.every(word => proseWord.test(word)) &&
+    (received === received.toUpperCase() || responseWords.every(word => proseWord.test(word))) &&
+    words.every((word, i) => word === responseWords[i] ||
+      (!scientificUnit.test(word) && !scientificUnit.test(responseWords[i])));
 }
 
 export function isQuickCheckComplete(check: ReaderCheck | undefined, answers: readonly ReaderCheckAnswer[] | undefined, refreshing: boolean) {
@@ -306,18 +311,27 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
     const renderedMatches = matching(section);
     if (sourceMatches.length !== originalMatches.length || sourceMatches.length !== renderedMatches.length) continue;
     if (!exact && end > start && !source.slice(start, end).trim()) {
-      // Whitespace is a usable position only when both ends belong to the same rendered block.
-      // Parsing the endpoint distinguishes a paragraph separator from a blank line inside fenced code.
-      const ending = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, end) + marker + source.slice(end), projection.latex)},
-        projection.inlineText);
-      if (normalized(ending.body.replace(marker, '')) !== original.body) continue;
-      const endOffset = ending.body.indexOf(marker);
-      const endSpan = ending.spans.find(span => endOffset >= span.index && endOffset < span.end);
-      if (!endSpan) continue;
-      const endText = text(ending, endSpan);
-      const endMatches = matching(ending, endSpan, endText), originalEndMatches = matching(original, endSpan, endText);
-      if (endMatches.length !== originalEndMatches.length ||
-        originalMatches[sourceMatches.indexOf(selected)] !== originalEndMatches[endMatches.indexOf(endSpan)]) continue;
+      // A partial separator belongs to neither paragraph. Check its entire whitespace run.
+      // Probe before the final line break so an adjacent closing code fence stays intact.
+      const whitespaceStart = start - /\s*$/.exec(source.slice(0, start))![0].length;
+      const whitespaceEnd = end + /^\s*/.exec(source.slice(end))![0].length;
+      const lastBreak = Math.max(source.lastIndexOf('\n', whitespaceEnd - 1), source.lastIndexOf('\r', whitespaceEnd - 1));
+      const positions = lastBreak < whitespaceStart ? [end - 1] : [whitespaceStart,
+        lastBreak - (source[lastBreak] === '\n' && source[lastBreak - 1] === '\r' ? 1 : 0)];
+      const sameBlock = positions.every(position => {
+        const boundary = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, position) + marker + source.slice(position), projection.latex)},
+          projection.inlineText);
+        if (normalized(boundary.body.replace(marker, '')) !== original.body) return false;
+        const boundaryOffset = boundary.body.indexOf(marker);
+        const boundarySpan = boundary.spans.find(span => boundaryOffset >= span.index && boundaryOffset < span.end);
+        if (!boundarySpan) return false;
+        const boundaryText = text(boundary, boundarySpan);
+        const boundaryMatches = matching(boundary, boundarySpan, boundaryText);
+        const originalBoundaryMatches = matching(original, boundarySpan, boundaryText);
+        return boundaryMatches.length === originalBoundaryMatches.length &&
+          originalMatches[sourceMatches.indexOf(selected)] === originalBoundaryMatches[boundaryMatches.indexOf(boundarySpan)];
+      });
+      if (!sameBlock) continue;
     }
     const target = renderedMatches[sourceMatches.indexOf(selected)];
     if (target && (!quote.page || !target.block.page || target.block.page === quote.page)) {

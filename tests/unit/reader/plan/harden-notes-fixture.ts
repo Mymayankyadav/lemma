@@ -101,6 +101,20 @@ export function registerHardenNotesCases(test: (name: string, run: () => void) =
     }
   });
 
+  test('BUG2101 self-review: uppercase prose cannot change a scientific unit in a saved answer', () => {
+    for (const [answer, response] of [['ten ms', 'TEN MS'], ['ms delay', 'MS DELAY'],
+      ['ten mbar', 'ten Mbar'], ['one mrad', 'one Mrad']]) {
+      const symbolic = {...question, answer};
+      const check: ReaderCheck = {id: 'check', source_id: 'book', plan_id: 'plan', block_id: 'block', section_id: null,
+        version: 1, questions: [symbolic]};
+      assert.equal(isCheckAnswerCorrect(symbolic, response), false);
+      assert.equal(isQuickCheckComplete(check, [{id: 'answer', source_id: 'book', check_id: 'check',
+        question_id: symbolic.id, version: 1, answer: response}], false), false);
+      assert.equal(isCheckAnswerCorrect(symbolic, answer), true);
+    }
+    assert.equal(isCheckAnswerCorrect(question, 'WINDING NUMBER'), true);
+  });
+
   function paragraphs(blocks: readonly ReaderBlock[]): ReaderBlock[] {
     return blocks.flatMap(block => [block, ...paragraphs(block.type === 'list' ? block.items.flat()
       : 'blocks' in block ? block.blocks ?? [] : [])]);
@@ -139,6 +153,20 @@ export function registerHardenNotesCases(test: (name: string, run: () => void) =
       '/read/book/section?layer=original&anchor=block-1');
   });
 
+  test('BUG2101 self-review: any portion of a paragraph separator stays outside both paragraphs', () => {
+    for (const newline of ['\n', '\r\n', '\r']) {
+      const source = 'First fact.' + newline.repeat(3) + 'Second fact.';
+      const builder = new DocumentBuilder('markdown');
+      buildMarkdown(source, builder);
+      const blocks = builder.finish().sections.flatMap(section => section.blocks);
+      const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+      for (let line = 0; line < 3; line++) {
+        const start = 11 + line * newline.length;
+        assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start, end: start + newline.length}}), null);
+      }
+    }
+  });
+
   test('BUG2101 self-review: inline operators and whitespace are not Markdown container delimiters', () => {
     for (const [source, selected] of [['Use x > y.', '>'], ['Compute 5 - 3.', '- '], ['Use x + y.', '+ '],
       ['First fact.\nSecond fact.', '\n'], ['A short fact.', ' ']]) {
@@ -163,6 +191,23 @@ export function registerHardenNotesCases(test: (name: string, run: () => void) =
     const start = source.indexOf('\n\n');
     assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start, end: start + 2}}),
       `/read/book/section?layer=original&anchor=${target.id}`);
+  });
+
+  test('BUG2101 self-review: a final blank code line retains its block without changing the closing fence', () => {
+    for (const newline of ['\n', '\r\n', '\r']) {
+      for (const fence of ['```', '  ```', '~~~']) {
+        const source = fence.trim() + newline + 'First' + newline.repeat(2) + fence;
+        const builder = new DocumentBuilder('markdown');
+        buildMarkdown(source, builder);
+        const blocks = builder.finish().sections.flatMap(section => section.blocks);
+        const target = blocks.find(block => block.type === 'code');
+        assert.ok(target, 'the actual Reader parser produces one code block');
+        const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+        const start = source.indexOf(newline.repeat(2)) + newline.length;
+        assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start, end: start + newline.length}}),
+          `/read/book/section?layer=original&anchor=${target.id}`);
+      }
+    }
   });
 
   test('BUG2101 self-review: paragraph and separator anchors honor LF, CRLF and CR source positions', () => {
