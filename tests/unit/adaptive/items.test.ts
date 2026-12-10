@@ -33,7 +33,7 @@ describe('items (§10)',()=>{
       expect(await fingerprint(`Use the ${word} [3,4].`)).toBe(await fingerprint(`Use the ${word} (3,4).`));
     }
     expect(await fingerprint('Is zero in [0,1]?')).toBe(await fingerprint(String.raw`Is zero in $\left[ 0,\,1\right]$?`));
-    expect(await fingerprint('Is zero in [f(0),g(1)]?')).toBe(await fingerprint('Is zero in (f(0),g(1)]?'));
+    expect(await fingerprint('Is zero in [f(0),g(1)]?')).not.toBe(await fingerprint('Is zero in (f(0),g(1)]?'));
     expect(await fingerprint('Evaluate é(x,y).')).toBe(await fingerprint('Evaluate e\u0301(x,y).'));
   });
   it('ignores enclosing brackets when their contents include a square or round group',()=>{

@@ -77,19 +77,72 @@ export function pairFingerprint(text: string): string {
   const offsets = lower.length === text.length ? kept : new Set([...kept].map(offset => text.slice(0, offset).toLowerCase().length));
   return 'v2-' + legacy + '-' + hashItemText(normalizedItemText(lower, offsets));
 }
-/** Mathematical case, punctuation and grouping remain significant. Only layout and
- * the written pair-shape equivalences from BUG1812 are canonicalized. */
+// The v1/v2 wire keys above stay frozen. The canonical identity uses local pair
+// context and a stack so a function endpoint cannot consume the outer interval.
+// Keep this scanner in sync with n239_item_identity in the BUG2109 migration.
+function identityDelimiterOffsets(source: string): Set<number> {
+  const kept = new Set<number>();
+  const words = (text: string) => text.replace(/[A-Z]/g, letter => letter.toLowerCase()).split(WORD_BREAK).filter(Boolean);
+  const allWords = words(source);
+  const legacyPair = allWords.some(word => LEGACY_PAIR_WORDS.has(word)) && !allWords.includes('interval');
+  const stack: {at: number; commas: number; semicolons: number; braces: number; childPair: boolean; call: boolean}[] = [];
+  for (const {0: token, index} of source.matchAll(/\\[\\,;]|[()[\]{},;]/g)) {
+    if (token.startsWith('\\')) continue;
+    if (token === '[' || token === '(') {
+      const before = source.slice(0, index);
+      stack.push({at:index, commas:0, semicolons:0, braces:0, childPair:false,
+        call: /[A-Za-z0-9_}]$|(?:^|[^A-Za-z])(?:[A-Za-z]|min|max|sin|cos|tan|log|exp)\s*$/.test(before)});
+      continue;
+    }
+    const current = stack.at(-1);
+    if (!current) continue;
+    if (token === '{') current.braces++;
+    else if (token === '}') current.braces = Math.max(0, current.braces - 1);
+    else if (current.braces === 0) {
+      if (token === ',') current.commas++;
+      else if (token === ';') current.semicolons++;
+      else {
+        stack.pop();
+        const pair = current.semicolons === 1 || (current.semicolons === 0 && current.commas === 1);
+        const parent = stack.at(-1);
+        if (parent && !current.call && (pair || current.childPair)) parent.childPair = true;
+        if (!pair || current.childPair) continue;
+        const before = source.slice(0, current.at).split(/[()[\].?!;]/).at(-1)!;
+        const context = words(before);
+        const typeAt = context.map(word => LEGACY_PAIR_WORDS.has(word)).lastIndexOf(true);
+        const membership = context.lastIndexOf('in') > typeAt || /[∈∉]|\\(?:in|notin)(?![A-Za-z])/.test(before);
+        const interval = context.includes('interval') || membership;
+        const after = source.slice(index + 1);
+        const afterType = after.replace(/^\s*(?:(?:is|as|of)\s+(?:(?:a|the)\s+)?)?/i, '');
+        const typedAfter = /^(?:vector|point|coordinate|coordinates|list|tuple|pair|sequence|matrix)(?:[^A-Za-z0-9_]|$)/i.test(afterType)
+          && LEGACY_PAIR_WORDS.has(words(afterType)[0]);
+        const sentence = source.slice(0, current.at).split(/[.!?](?:\s|$)/).at(-1)!
+          + source.slice(current.at).split(/[.!?](?:\s|$)/)[0];
+        const gridGraph = /\bgrid\s+graph\b/i.test(sentence) && /\b(?:connected|vertex|vertices|edge)\b/i.test(sentence);
+        if (interval || !(typeAt >= 0 || typedAfter || gridGraph || legacyPair)) {
+          kept.add(current.at);
+          kept.add(index);
+        }
+      }
+    }
+  }
+  return kept;
+}
+
+/** Mathematical case and punctuation remain significant. BUG2109 corrects the
+ * six pair-classification notes without changing the compatibility wire keys. */
 export function itemIdentityText(text: string): string {
-  const source = text.normalize('NFC');
-  const kept = pairDelimiterOffsets(source);
-  return source
-    .replace(/\\(?:(?:left|right|quad)(?![A-Za-z])|[,;!])|[$()[\]]/g, (token, offset) => {
-      if (token === '(' || token === '[') return kept.has(offset) ? token : '(';
-      if (token === ')' || token === ']') return kept.has(offset) ? token : ')';
-      return ' ';
-    })
-    .replace(/\s*([()[\]{},])\s*/g, '$1')
-    .replace(/\s+/g, ' ').trim();
+  const delimiters: Record<string,string> = {'\\lbrack':'[','\\rbrack':']','\\lparen':'(','\\rparen':')'};
+  const source = text.normalize('NFC')
+    .replace(/\\(?:(?:left|right|quad|lbrack|rbrack|lparen|rparen)(?![A-Za-z])|[,;!])|[$]/g,
+      token => delimiters[token] ?? ' ')
+    .replace(/^\s*[[(]\s*(Exercise\s+\d+\s*,\s*part\s+[A-Za-z0-9]+)\s*[)\]]\s*:?\s*/i, '$1: ')
+    .replace(/[[(]\s*(Show\s+your\s+work\s*,\s*please\.?)\s*[)\]]/gi, '$1');
+  const kept = identityDelimiterOffsets(source);
+  return source.replace(/[()[\]]/g, (token, offset) => {
+    if (kept.has(offset)) return token;
+    return token === '(' || token === '[' ? '(' : ')';
+  }).replace(/\s*([()[\]{},])\s*/g, '$1').replace(/\s+/g, ' ').trim();
 }
 
 /** Collision-resistant identity, paired with the unchanged legacy lookup wire key. */

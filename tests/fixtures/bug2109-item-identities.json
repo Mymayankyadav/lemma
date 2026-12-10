@@ -1,0 +1,305 @@
+[
+  {
+    "note": 1,
+    "name": "scalar point membership retains every interval boundary",
+    "groups": [
+      [
+        "Is the point 0 in [0,1]?"
+      ],
+      [
+        "Is the point 0 in (0,1)?"
+      ],
+      [
+        "Is the point 0 in [0,1)?"
+      ],
+      [
+        "Is the point 0 in (0,1]?"
+      ]
+    ]
+  },
+  {
+    "note": 1,
+    "name": "listing integers retains every interval boundary",
+    "groups": [
+      [
+        "List all the integers in [0,1]."
+      ],
+      [
+        "List all the integers in (0,1)."
+      ],
+      [
+        "List all the integers in [0,1)."
+      ],
+      [
+        "List all the integers in (0,1]."
+      ]
+    ]
+  },
+  {
+    "note": 1,
+    "name": "a point elsewhere cannot suppress a membership interval",
+    "groups": [
+      [
+        "Plot the point [3,4]. Is zero in [0,1]?"
+      ],
+      [
+        "Plot the point [3,4]. Is zero in (0,1)?"
+      ],
+      [
+        "Plot the point [3,4]. Is zero in [0,1)?"
+      ],
+      [
+        "Plot the point [3,4]. Is zero in (0,1]?"
+      ]
+    ]
+  },
+  {
+    "note": 2,
+    "name": "function endpoints retain every outer boundary",
+    "groups": [
+      [
+        "Find [f(a),g(b)]."
+      ],
+      [
+        "Find (f(a),g(b))."
+      ],
+      [
+        "Find [f(a),g(b))."
+      ],
+      [
+        "Find (f(a),g(b)]."
+      ]
+    ]
+  },
+  {
+    "note": 2,
+    "name": "multiargument function endpoints retain every outer boundary",
+    "groups": [
+      [
+        "Is zero in [f(a,b),g(c,d)]?"
+      ],
+      [
+        "Is zero in (f(a,b),g(c,d))?"
+      ],
+      [
+        "Is zero in [f(a,b),g(c,d))?"
+      ],
+      [
+        "Is zero in (f(a,b),g(c,d)]?"
+      ]
+    ]
+  },
+  {
+    "note": 3,
+    "name": "decimal commas and a semicolon retain every boundary",
+    "groups": [
+      [
+        "Is 0,5 in [0,5; 1,5]?"
+      ],
+      [
+        "Is 0,5 in (0,5; 1,5)?"
+      ],
+      [
+        "Is 0,5 in [0,5; 1,5)?"
+      ],
+      [
+        "Is 0,5 in (0,5; 1,5]?"
+      ]
+    ]
+  },
+  {
+    "note": 3,
+    "name": "decimal endpoint layout is immaterial",
+    "groups": [
+      [
+        "Is 0,5 in [0,5; 1,5]?",
+        "Is 0,5 in $\\left[ 0,5;\\,1,5\\right]$?"
+      ],
+      [
+        "Is 0,5 in (0,5; 1,5)?"
+      ]
+    ]
+  },
+  {
+    "note": 4,
+    "name": "a named TeX closer retains the literal opener",
+    "groups": [
+      [
+        "Is zero in $\\left[0,1\\right\\rbrack$?",
+        "Is zero in [0,1]?"
+      ],
+      [
+        "Is zero in $\\left(0,1\\right\\rbrack$?",
+        "Is zero in (0,1]?"
+      ]
+    ]
+  },
+  {
+    "note": 4,
+    "name": "a named TeX opener retains the literal closer",
+    "groups": [
+      [
+        "Is zero in $\\left\\lbrack 0,1\\right]$?",
+        "Is zero in [0,1]?"
+      ],
+      [
+        "Is zero in $\\left\\lbrack 0,1\\right)$?",
+        "Is zero in [0,1)?"
+      ]
+    ]
+  },
+  {
+    "note": 4,
+    "name": "named round and square delimiters canonicalize with literal forms",
+    "groups": [
+      [
+        "Is zero in $\\lbrack 0,1\\rbrack$?",
+        "Is zero in [0,1]?"
+      ],
+      [
+        "Is zero in $\\lparen 0,1\\rparen$?",
+        "Is zero in (0,1)?"
+      ]
+    ]
+  },
+  {
+    "note": 5,
+    "name": "grid graph coordinates share an item",
+    "groups": [
+      [
+        "Is [3,4] connected to [1,2] in the grid graph?",
+        "Is (3,4) connected to [1,2] in the grid graph?",
+        "Is (3,4) connected to (1,2) in the grid graph?"
+      ]
+    ]
+  },
+  {
+    "note": 5,
+    "name": "direct grid graph connection shares coordinate spellings",
+    "groups": [
+      [
+        "Is [3,4] connected directly to [1,2] in the grid graph?",
+        "Is (3,4) connected directly to [1,2] in the grid graph?"
+      ]
+    ]
+  },
+  {
+    "note": 5,
+    "name": "vector magnitude ignores only its own brackets beside an interval",
+    "groups": [
+      [
+        "For the INTERVAL [0,1], find the magnitude of the vector [3,4].",
+        "For the INTERVAL [0,1], find the magnitude of the vector (3,4)."
+      ],
+      [
+        "For the INTERVAL (0,1), find the magnitude of the vector (3,4)."
+      ]
+    ]
+  },
+  {
+    "note": 5,
+    "name": "an interval following a vector still keeps its boundaries",
+    "groups": [
+      [
+        "Find the magnitude of the vector [3,4] on the interval [0,1].",
+        "Find the magnitude of the vector (3,4) on the interval [0,1]."
+      ],
+      [
+        "Find the magnitude of the vector (3,4) on the interval (0,1)."
+      ]
+    ]
+  },
+  {
+    "note": 6,
+    "name": "exercise heading brackets are editorial",
+    "groups": [
+      [
+        "Exercise 5, part B: Evaluate $f(2)$.",
+        "[Exercise 5, part B] Evaluate $f(2)$.",
+        "(Exercise 5, part B) Evaluate $f(2)$."
+      ]
+    ]
+  },
+  {
+    "note": 6,
+    "name": "instruction brackets are editorial",
+    "groups": [
+      [
+        "Calculate x. Show your work, please.",
+        "Calculate x. (Show your work, please.)",
+        "Calculate x. [Show your work, please.]"
+      ]
+    ]
+  },
+  {
+    "note": 6,
+    "name": "editorial brackets do not erase interval boundaries",
+    "groups": [
+      [
+        "[Exercise 6, part C] Is zero in [0,1]?",
+        "Exercise 6, part C: Is zero in [0,1]?"
+      ],
+      [
+        "Exercise 6, part C: Is zero in (0,1)?"
+      ]
+    ]
+  },
+  {
+    "note": 4,
+    "name": "delimiter command prefixes remain mathematical",
+    "groups": [
+      [
+        "Evaluate \\rbracket x."
+      ],
+      [
+        "Evaluate ]et x."
+      ]
+    ]
+  },
+  {
+    "note": 5,
+    "name": "an unrelated grid graph sentence cannot erase an interval",
+    "groups": [
+      [
+        "Prove [0,1] is compact. Draw a connected grid graph."
+      ],
+      [
+        "Prove (0,1) is compact. Draw a connected grid graph."
+      ]
+    ]
+  },
+  {
+    "note": 5,
+    "name": "a Unicode suffix does not create a vector type word",
+    "groups": [
+      [
+        "Is [0,1] vectoré?"
+      ],
+      [
+        "Is (0,1) vectoré?"
+      ]
+    ]
+  },
+  {
+    "note": 2,
+    "name": "outer grouping stays immaterial through nested wrappers",
+    "groups": [
+      [
+        "Compare [([0,1]),([2,3])].",
+        "Compare (([0,1]),([2,3]))."
+      ]
+    ]
+  },
+  {
+    "note": 3,
+    "name": "semicolon spacing outside a pair is not erased",
+    "groups": [
+      [
+        "Compare the strings \"a ; b\" and \"a;b\"."
+      ],
+      [
+        "Compare the strings \"a;b\" and \"a;b\"."
+      ]
+    ]
+  }
+]
