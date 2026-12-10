@@ -85,12 +85,25 @@ function SyncedSectionRows({section, snoozeObservedAt = 0}: {section: SyncedSect
     }
     if (!snoozeObservedAt || firstWake.current.observed || scope !== recentSession()) return;
     firstWake.current.observed = true;
-    // The first wake read may have crossed an expiry after the feed already
-    // returned. Refresh only successful snapshots from before that read.
-    void client.invalidateQueries({
+    // A feed request begun before the wake read can return a pre-expiry
+    // snapshot afterward. Let it settle normally, then reconcile once.
+    for (const query of client.getQueryCache().findAll({
       queryKey: [...sectionQueryKeys.recent, scope],
-      predicate: ({state}) => state.status === 'success' && state.dataUpdatedAt < snoozeObservedAt,
-    });
+    })) {
+      const refresh = () => {
+        if (scope === recentSession()) {
+          void client.invalidateQueries({queryKey: query.queryKey, exact: true});
+        }
+      };
+      const pending = query.state.fetchStatus === 'fetching' ? query.promise : undefined;
+      if (pending) {
+        void pending.then(() => {
+          if (query.state.fetchStatus === 'idle' && query.state.status === 'success') refresh();
+        }, () => {});
+      } else if (query.state.status === 'success' && query.state.dataUpdatedAt < snoozeObservedAt) {
+        refresh();
+      }
+    }
   }, [client, scope, section, snoozeObservedAt]);
   const online = useOnline();
   const [search, setSearch] = useState('');

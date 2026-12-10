@@ -192,6 +192,8 @@ test.each([
     refresh: (client: QueryClient) => client.invalidateQueries({queryKey: ['life-memories', false, 'editable']})},
 ])('returning to Browser after a Life change refreshes $sectionName', async ({sectionName, row, empty, refresh}) => {
   cache.setDefaultOptions({queries: {retry: false, staleTime: 30_000}});
+  // This exercises Life's explicit refresh after an already observed snooze read.
+  if (sectionName === 'Recent web activity') cache.setQueryData(['life-v8-next-snooze', false], null);
   from.mockReturnValueOnce(response([row])).mockReturnValueOnce(response([]));
   await render('/browser?section=tabs');
   await act(async () => section(sectionName).click());
@@ -207,6 +209,8 @@ test.each([
 });
 
 test('an account change hides cached browser activity while the next owner loads', async () => {
+  // Start with a warm wake cache so this test isolates the account change.
+  cache.setQueryData(['life-v8-next-snooze', false], null);
   let finish: (result: Response) => void = () => {};
   from.mockReturnValueOnce(response([webActivity('First owner reading')]))
     .mockReturnValueOnce(response(new Promise(resolve => {finish = resolve;})));
@@ -278,6 +282,35 @@ test('refreshes a cold feed if the first snooze read completes after expiry', as
     expect(from).toHaveBeenCalledTimes(2);
   } finally {
     release({data: null, error: null});
+    vi.useRealTimers();
+  }
+});
+
+test('checks for newly due items when an initial feed snapshot is still in flight at the first wake read', async () => {
+  vi.useFakeTimers();
+  let resolveWake!: (result: Response) => void;
+  let releaseFeed!: (result: Response) => void;
+  try {
+    const deadline = Date.now() + 1_000;
+    nextWake.mockReturnValueOnce(new Promise(resolve => { resolveWake = resolve; }));
+    from.mockReturnValueOnce(response(new Promise(resolve => { releaseFeed = resolve; })))
+      .mockImplementation(() => response(Date.now() < deadline ? [] : [webActivity('Returned across expiry')]));
+    await render();
+    expect(from).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('Loading recent web activity');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+      resolveWake({data: null, error: null});
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+      releaseFeed({data: [], error: null});
+    });
+    expect(host.textContent).toContain('Returned across expiry');
+    expect(from).toHaveBeenCalledTimes(2);
+  } finally {
+    resolveWake({data: null, error: null});
+    releaseFeed({data: [], error: null});
     vi.useRealTimers();
   }
 });
