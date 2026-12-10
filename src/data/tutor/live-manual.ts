@@ -106,7 +106,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
   const removed=removedMessages()
   const flags=scope.readOnly?{canSubmit:false,canConnect:false}:{}
   const images=imageReceipts()
-  const reconciled=images.length?{reconciled:[...new Map([...(thread.reconciled??[]),...images].map(item=>[item.operationId,item])).values()]}:{}
+  const reconciled=images.length?{reconciled:[...new Map([...images,...(thread.reconciled??[])].map(item=>[item.operationId,item])).values()]}:{}
   return {...thread,...flags,...reconciled,turns:withTutorMessageDeletions(thread.turns,removed)}
  }
  function readTime(value:string){
@@ -143,6 +143,9 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
    writeTutorLocal(scope,imageReceiptPrefix+command.operationId,JSON.stringify({
     operation:'start',operationId:command.operationId,status:'submitted',text:command.question,
     attachments:command.attachments,acceptedSpans:command.acceptedSpans,
+    ...(command.connectorOperationId?{turnId:result.turnId}:{}),
+    ...(typeof command.localExcerpt==='string'?{localExcerpt:command.localExcerpt}:{}),
+    ...(command.source?{source:command.source}:{}),
    }))
   }
   localStorage.removeItem(prefix+command.operationId)

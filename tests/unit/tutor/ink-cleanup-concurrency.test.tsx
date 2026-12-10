@@ -3,9 +3,13 @@ import {createRoot,type Root} from 'react-dom/client';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {useTutorInk} from '../../../src/features/tutor/TutorInk';
 import {authGeneration,publishAuth} from '../../../src/data/authBoundary';
-import {cleanSubmittedInk,emptyInk,imageData,keepDraftImage,readInkDraft,removeSubmittedInk,tutorInkIssue,updateInkDraft,visibleInkDraft,writeInkDraft,writeInkEdit,type InkDraft,type TutorInkScope} from '../../../src/data/tutor/ink-storage';
+import {cleanSubmittedInk,confirmedInkAnswers,emptyInk,imageData,keepDraftImage,queuedInkConfirmed,readInkDraft,removeSubmittedInk,tutorInkIssue,updateInkDraft,visibleInkDraft,writeInkDraft,writeInkEdit,type InkDraft,type TutorInkScope} from '../../../src/data/tutor/ink-storage';
+import {openLiveManualTutor} from '../../../src/data/tutor/live-manual';
 import {holdTutorDraftImages,readTutorDraft,writeTutorLocal} from '../../../src/data/tutor/local-storage';
 import {imageReference} from '../../../supabase/functions/_shared/tutor-answer';
+
+const rpc=vi.hoisted(()=>vi.fn());
+vi.mock('../../../src/data/live/client',()=>({liveClient:()=>({rpc})}));
 
 // A transaction-shaped store: reads see the last completed write, and each
 // readwrite transaction commits atomically. Separate hook instances model tabs.
@@ -41,12 +45,43 @@ function Tab({index}:{index:number}){tabs[index]=useTutorInk(scope,true);return 
 const photo=(id:string)=>({id,kind:'photo' as const,mimeType:'image/png',blob:new Blob(['bytes:'+id],{type:'image/png'})});
 beforeEach(()=>{
  localStorage.clear();sessionStorage.clear();history.replaceState({},'','/?demo=0');publishAuth(null);publishAuth({id:'ink-owner'});
- scope={ownerId:'ink-owner',generation:authGeneration(),pathId:'p',checkpointId:'cp'};tabs=[];installStore();
+ scope={ownerId:'ink-owner',generation:authGeneration(),pathId:'p',checkpointId:'cp'};tabs=[];installStore();rpc.mockReset();
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});host=document.createElement('div');document.body.append(host);root=createRoot(host);
 });
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();publishAuth(null);vi.unstubAllGlobals();});
 
 describe('submitted-image cleanup (#1751)',()=>{
+ it('BUG2103 retains confirmation when a stale tab repeats no-op cleanup of a surviving legacy queue',async()=>{
+  const first='11111111-1111-4111-8111-111111111111',second='22222222-2222-4222-8222-222222222222';
+  const operationId='legacy-confirmed-operation',question='Proof with a diagram';
+  await act(async()=>root.render(<><Tab index={0}/><Tab index={1}/></>));
+  await vi.waitFor(()=>expect(tabs.every(tab=>tab.ready)).toBe(true));
+  const answer={question,selectedContext:[],attachments:[{id:first,kind:'photo' as const,mimeType:'image/png' as const}]};
+  const saved={head:{threadId:'thread',lastSequence:1,pendingTurnId:null},turns:[],recoveredDrafts:[],canSubmit:true};
+  rpc.mockImplementation(async(name,args)=>({data:name==='tutor_thread_state'?saved:
+   {operationId:args.p_command.operationId,status:'submitted'},error:null,status:200}));
+  const api=openLiveManualTutor(scope);
+  await api.submit(operationId,answer,0);
+  // A peer appended its photo while the original legacy answer was in flight.
+  await writeInkDraft(scope,{...emptyInk,queuedText:question,queuedSubmissionId:operationId,photos:[photo(first),photo(second)]});
+  const answers=confirmedInkAnswers(await api.resume());
+  await act(async()=>{await tabs[0].update(current=>cleanSubmittedInk(scope,current,answers),{latestStored:true});});
+  expect(await readInkDraft(scope)).toMatchObject({queuedSubmissionId:operationId,submittedImageIds:[first]});
+  expect(tabs[1].snapshot().draft.queuedSubmissionId).toBeUndefined();
+  let committed:unknown;
+  await act(async()=>{committed=await tabs[1].update(current=>cleanSubmittedInk(scope,current,answers),{latestStored:true});});
+  // No-op cleanup deliberately leaves the tab's visible projection alone.
+  // Receipt retirement needs the canonical row that the transaction inspected.
+  expect(tabs[1].snapshot().draft.queuedSubmissionId).toBeUndefined();
+  expect(committed).toMatchObject({queuedSubmissionId:operationId,submittedImageIds:[first]});
+  for(const answer of answers)if(answer.operationId&&answer.operationId!==(committed as InkDraft).queuedSubmissionId)api.acknowledgeImages!(answer.operationId);
+  api.close();
+  const reopened=openLiveManualTutor(scope),received=await reopened.resume(undefined,true);
+  expect(queuedInkConfirmed(await readInkDraft(scope),received)).toBe(true);
+  expect((await readInkDraft(scope)).photos.map(image=>image.id)).toEqual([first,second]);
+  expect(rpc.mock.calls.filter(([,args])=>args.p_command?.operation==='start')).toHaveLength(1);
+  reopened.close();
+ });
  it('BUG2103 retains an uncorrelated legacy queue when an old transcript has identical content',()=>{
   const id='11111111-1111-4111-8111-111111111111',question='A proof with a diagram';
   const draft={...emptyInk,photos:[photo(id)],queuedText:question};

@@ -20,6 +20,28 @@ beforeEach(()=>{localStorage.clear();publishAuth(null);publishAuth({id:'owner'})
 afterEach(()=>vi.unstubAllGlobals())
 
 describe('live tutor persistence',()=>{
+ it.each([false,true])('BUG2103 preserves submitted context through image reconciliation and reopen (connector: %s)',async connector=>{
+  const id='12345678-0123-4123-8123-123456789abc',operationId='image-with-context',turnId='confirmed-context-turn';
+  const source={kind:'source' as const,refId:'book',page:2,version:'7',excerpt:'The linked source passage'};
+  const localExcerpt={kind:'local-excerpt' as const,text:'The selected local note'};
+  const answer={question:'Proof '+imageReference(id),selectedContext:[source],localExcerpt,
+   attachments:[{id,kind:'photo' as const,mimeType:'image/png' as const}]};
+  rpc.mockResolvedValueOnce(noNetwork);
+  const sender=open();
+  await expect(connector?sender.submitToConnector!(operationId,answer,0,'https://example.invalid'):sender.submit(operationId,answer,0)).rejects.toThrow('confirm');
+  sender.close();
+  rpc.mockImplementation(async(name,args)=>ok(name==='tutor_thread_state'?thread(1):
+   {operationId:args.p_command.operationId,status:'submitted',turnId,version:1}));
+  const expected={operationId,status:'submitted',text:answer.question,source,localExcerpt:localExcerpt.text,
+   ...(connector?{turnId}:{})};
+  const receiver=open();
+  expect((await receiver.resume(undefined,true)).reconciled).toContainEqual(expect.objectContaining(expected));
+  receiver.close();
+  const reopened=open();
+  expect(reopened.readSaved?.()?.reconciled).toContainEqual(expect.objectContaining(expected));
+  expect((await reopened.resume()).reconciled).toContainEqual(expect.objectContaining(expected));
+  reopened.close();
+ });
  it('BUG2103 keeps online history readable when receipt enumeration is unavailable',async()=>{
   const storage=localStorage;
   vi.stubGlobal('localStorage',new Proxy(storage,{

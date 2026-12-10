@@ -316,10 +316,10 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   useLayoutEffect(()=>{if(ink.ready)question.finishRestoringImages(ink.draft)},[ink.ready,ink.draft])
   async function cleanupSubmittedInk(snapshots:Parameters<typeof cleanSubmittedInk>[2]) {
     if(live)await retireClosedTutorImageHolds(draftKey+':question').catch(()=>{})
-    await ink.update(current=>cleanSubmittedInk(inkScope,current,snapshots,referencedImageIds(question.readPending()??'')),{latestStored:true});
+    const stored=await ink.update(current=>cleanSubmittedInk(inkScope,current,snapshots,referencedImageIds(question.readPending()??'')),{latestStored:true});
     // A peer can add a legacy image while this delivery is in flight. If that
     // prevents exact cleanup, keep its receipt so the old queue cannot resend.
-    const queued=ink.snapshot().draft.queuedSubmissionId;
+    const queued=stored.queuedSubmissionId;
     for(const answer of snapshots??[])if(answer.operationId&&answer.operationId!==queued)session?.api.acknowledgeImages?.(answer.operationId);
   }
   const followupDraft=useDraft(draftKey+':followup',live)
