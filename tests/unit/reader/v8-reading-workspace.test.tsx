@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {act, type ComponentProps} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {MemoryRouter, useLocation} from 'react-router';
@@ -161,7 +162,14 @@ it('keeps the Show original menu usable when an error hides a previously written
 
 it.each([false, true])('compares non-PDF original text inline without leaving Explained (wide=%s)', async wide => {
   boundary.wide = wide;
-  const explained: SectionContent = {...content, explained: {...content.original,
+  const figure = {id: 'original-figure', source_id: book.id, section_id: section.id, version: 1, author: 'claude' as const,
+    spec: JSON.parse(readFileSync('contracts/v2/reader-figure.fixtures.json', 'utf8')).valid[0],
+    caption: 'Original equation figure', anchor: {exact: 'paragraph', prefix: '', suffix: ''},
+  };
+  const explained: SectionContent = {...content,
+    original: {...content.original, figures: new Map([['paragraph', [figure]]]),
+      unplacedFigures: [{...figure, id: 'unplaced-original', caption: 'Unplaced original figure'}]},
+    explained: {...content.original,
     blocks: [{type: 'paragraph', id: 'explanation', content: [{type: 'text', text: 'Count the signed turns around the point.'}]}],
     claude: true, writtenAt: null, stale: false, citations: [],
   }};
@@ -176,6 +184,9 @@ it.each([false, true])('compares non-PDF original text inline without leaving Ex
   await act(async () => toggle.click());
   const original = reading.querySelector<HTMLElement>('[aria-label="Original text"]')!;
   expect(original?.textContent).toContain('The winding number is locally constant.');
+  expect(original.textContent).toContain('Original equation figure');
+  expect(original.textContent).toContain('Unplaced original figure');
+  expect(original.querySelectorAll('[data-reader-block], [data-reader-anchor]')).toHaveLength(0);
   expect(toggle.getAttribute('aria-controls')).toBe(original.id);
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   expect(scroller()).toBe(reading); expect(reading.scrollTop).toBe(37);
@@ -200,6 +211,24 @@ it.each([false, true])('compares non-PDF original text inline without leaving Ex
   expect(reading.scrollTop).toBe(37);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(host.querySelector('[data-reader-test-location]')!.textContent).toBe(location);
+});
+
+it.each([false, true])('explains unavailable original text while keeping the written layer (wide=%s)', async wide => {
+  boundary.wide = wide;
+  const explained: SectionContent = {...content, original: {...content.original, blocks: []},
+    explained: {...content.original, claude: true, writtenAt: null, stale: false, citations: []},
+  };
+  await render({layer: 'explained', content: explained});
+  const reading = scroller();
+  const explanation = reading.querySelector('[data-reader-passage="explained"]');
+  await act(async () => button('Show original', reading).click());
+  const original = reading.querySelector('[aria-label="Original text"]')!;
+  expect(original.textContent).toContain('This section has no original text.');
+  expect(reading.querySelector('[data-reader-passage="explained"]')).toBe(explanation);
+  expect(explanation?.textContent).toContain('The winding number is locally constant.');
+  expect(host.querySelector('[data-reader-test-location]')!.textContent).toBe('/');
+  await act(async () => button('Hide original', reading).click());
+  expect(reading.querySelector('[aria-label="Original text"]')).toBeNull();
 });
 
 it('keeps the PDF Sheet and its tracked page position mounted while asking about a PDF selection', async () => {

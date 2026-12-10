@@ -309,7 +309,7 @@ export default function ReadingView(props: Props) {
       <PdfOriginal key={props.sourceVersion} loadUrl={loadPdf} page={page ?? 1} onPage={changePage} onReady={trackOriginal}/>
     </Suspense></div>
     : content ? <div data-reader-mark-layer="original" data-reader-passage="original"><ReadingBlocks book={book.id} content={content.original}
-      references={content.references} primary={false} onReference={openReference}/></div> : null;
+      references={content.references} primary={false} showFigures={v8 && inlineOriginal} onReference={openReference}/></div> : null;
   const minutes = section.minutes[layer];
   const metadata = [
     section.label && (section.label.startsWith('§') || !/^\d/.test(section.label) ? section.label : '§' + section.label),
@@ -457,7 +457,9 @@ export default function ReadingView(props: Props) {
       {written.stale && <p className="reader-support">The original changed after this layer was written.</p>}
       {v8 && !book.pdf && inlineOriginal && <section id={originalTextId} ref={originalTextRef} className="reader-v8-inline-original"
         aria-label="Original text" data-reader-scroll tabIndex={0}>
-        <h2>Original</h2>{original}
+        <h2>Original</h2>
+        {!hasOriginalText && <p className="reader-support">This section has no original text.</p>}
+        {original}
       </section>}
       <div data-reader-mark-layer={layer} data-reader-passage={layer} data-reader-page={book.pdf ? page : undefined}>
         <ReadingBlocks book={book.id} content={written}

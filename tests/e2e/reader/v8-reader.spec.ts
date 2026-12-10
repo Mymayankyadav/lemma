@@ -98,6 +98,8 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       const explained = reading.locator('[data-reader-passage="explained"]');
       await reading.getByRole('button', {name: 'Show original', exact: true}).click();
       await expect(reading.getByRole('region', {name: 'Original text', exact: true})).toContainText(phrase);
+      await expect(reading.getByRole('region', {name: 'Original text', exact: true})
+        .getByText('Original equation figure', {exact: true})).toBeAttached();
       await expect(explained).toBeVisible();
       await expect(page.getByRole('radio', {name: 'Explained', exact: true})).toBeChecked();
       await expect(page).toHaveURL(explainedUrl);
