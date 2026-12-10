@@ -1,4 +1,5 @@
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
+import {projectPickerLabels} from '../../../lib/projectPickerLabels';
 import {isFlagOn} from '../../../flags';
 import {useLayoutEffect,useMemo,useRef,useState,type ComponentType} from 'react';
 import {ChevronRight} from 'lucide-react';
@@ -42,6 +43,7 @@ export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submit
  const [error,setError]=useState('');
  const target=useRef<'front'|'back'>('front'),frontRef=useRef<HTMLTextAreaElement>(null),backRef=useRef<HTMLTextAreaElement>(null);
  const paths=useMemo(()=>(projects.data??[]).filter(row=>!row.system&&row.status!=='archived'),[projects.data]);
+ const pathLabels=useMemo(()=>projectPickerLabels(paths,'slug','Choose a path'),[paths]);
  const keys=useMemo(()=>editorKeys(settings.data?.macros??''),[settings.data?.macros]);
  const keyRow=useRef<HTMLDivElement>(null),scrollCue=uiBeta;
  useLayoutEffect(()=>{
@@ -89,8 +91,8 @@ export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submit
   <div className="v7-editor">
    {wide?<div className="v7-editor-split">{write}{preview}</div>:<>{write}{preview}</>}
    <div className="v7-editor-pickers">
-    {creating?<Picker label="Path" value={pathTitle||'Choose a path'} options={paths.map(row=>row.title)}
-     onChange={title=>{const row=paths.find(item=>item.title===title);setSlug(row?.slug??'');setCheckpoint('');}}/>
+    {creating?<Picker label="Path" value={slug} options={[...pathLabels.keys()]} optionLabel={value=>pathLabels.get(value)??'Choose a path'}
+     onChange={value=>{setSlug(value);setCheckpoint('');}}/>
      :<p className="v7-meta">{'Path · '+(pathTitle||initial?.projectSlug)}</p>}
     {creating&&slug&&<CheckpointPicker key={slug} slug={slug} value={checkpoint} onChange={setCheckpoint}/>}
     <Picker label="Type" value={cardTypeText(type)} options={types.map(cardTypeText)} onChange={label=>setType(types.find(item=>cardTypeText(item)===label)??'basic')}/>

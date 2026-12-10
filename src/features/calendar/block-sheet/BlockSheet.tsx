@@ -1,4 +1,5 @@
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
+import {projectPickerLabels} from '../../../lib/projectPickerLabels';
 import {useEffect,useId,useLayoutEffect,useRef, useState, type ComponentType, type FormEvent, type ReactElement, type ReactNode} from 'react';
 import {getApi} from '../../../data';
 import {authGeneration} from '../../../data/authBoundary';
@@ -277,14 +278,13 @@ const day=start.slice(0,10);
   // B7/BS1–BS4/KC14/KC19: the kit's Field, Segmented, Date field, Time range field (presets 25 / 50 / 90 / Custom) and Select
   // (a sheet of radio rows on phones) — no native control. Eyebrow "TIME BLOCK"; N220: the sheet opens without focusing the
   // title (no keyboard until it is tapped), and the footer has the secondary on the left and the primary on the right.
-  const pathLabel=(id:string)=>id?projects.find(p=>p.id===id)?.title??'Previously linked path':'No path';
+  const pathLabels=projectPickerLabels(projects,'id','No path');
+  const pathLabel=(id:string)=>id?pathLabels.get(id)??'Previously linked path':'No path';
   const cpLabel=(id:string)=>id?checkpoints.find(c=>c.id===id)?.title??'Previously linked checkpoint':'No checkpoint';
   const taskLabel=(id:string)=>id?tasks.find(t=>t.id===id)?.title??'Previously linked task':'No task';
-  const pick=<T extends {id:string}>(rows:readonly T[],label:(id:string)=>string,value:string,none:string)=>{
-   const ids=['',...(value&&!rows.some(r=>r.id===value)?[value]:[]),...rows.map(r=>r.id)];
-   return {options:ids.map(id=>label(id)),idOf:(text:string)=>ids.find(id=>label(id)===text)??'',none};
-  };
-  const paths=pick(projects,pathLabel,projectId,'No path'),cps=pick(checkpoints,cpLabel,checkpointId,'No checkpoint'),tks=pick(tasks,taskLabel,taskId,'No task');
+  const choices=<T extends {id:string}>(rows:readonly T[],value:string)=>[
+   '',...(value&&!rows.some(row=>row.id===value)?[value]:[]),...rows.map(row=>row.id),
+  ];
   const statuses:Record<string,CalendarBlockStatus>={Planned:'planned',Done:'done',Cancelled:'cancelled'};
   const blockLength=Math.round((Date.parse(instantInZone(end,zone)??'')-Date.parse(instantInZone(start,zone)??''))/60000)||0;
   // N125 (kit rule R1 · F17/F39): the footer holds Cancel and the primary action on one row; Delete is the body's last item.
@@ -319,10 +319,10 @@ const day=start.slice(0,10);
      }}>{formatDuration(minutes)}</Chip>)}
      {blockLength>0&&!BLOCK_LENGTHS.includes(blockLength)&&<span className="v7-meta" aria-live="polite">{formatDuration(blockLength)}</span>}
     </div>
-    <Picker optional label="Path" value={pathLabel(projectId)} options={paths.options} disabled={saving} onChange={text=>{setProjectId(paths.idOf(text));setCheckpointId('');}}/>
+    <Picker optional label="Path" value={projectId} options={choices(projects,projectId)} optionLabel={pathLabel} disabled={saving} onChange={id=>{setProjectId(id);setCheckpointId('');}}/>
     <Disclosure label="More">
-    {projectId&&<Picker optional label="Checkpoint" value={cpLabel(checkpointId)} options={cps.options} disabled={saving} onChange={text=>setCheckpointId(cps.idOf(text))}/>}
-    <Picker optional label="Task" value={taskLabel(taskId)} options={tks.options} disabled={saving} onChange={text=>setTaskId(tks.idOf(text))}/>
+    {projectId&&<Picker optional label="Checkpoint" value={checkpointId} options={choices(checkpoints,checkpointId)} optionLabel={cpLabel} disabled={saving} onChange={setCheckpointId}/>}
+    <Picker optional label="Task" value={taskId} options={choices(tasks,taskId)} optionLabel={taskLabel} disabled={saving} onChange={setTaskId}/>
     {linksError&&<p role="status" className="v7-meta">{linksError}</p>}
     {current&&<Picker label="Status" value={Object.keys(statuses).find(key=>statuses[key]===status)??'Planned'} options={Object.keys(statuses)} onChange={text=>setStatus(statuses[text]??'planned')}/>}
     </Disclosure>

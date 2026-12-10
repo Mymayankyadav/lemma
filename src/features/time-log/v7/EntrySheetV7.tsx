@@ -1,4 +1,5 @@
 import {useMemo,useState} from 'react';
+import {projectPickerLabels} from '../../../lib/projectPickerLabels';
 import {CircleX,Plus,Trash2} from 'lucide-react';
 import {getStudyApi} from '../../../data/study';
 import {useProjects} from '../../../data/hooks';
@@ -38,7 +39,7 @@ export function EntrySheetV7({entry,onChange,onClose,busy}:{entry:StudyEntryReco
  const [splitOpen,setSplitOpen]=useState(false),[splitDay,setSplitDay]=useState(()=>rows[0]?.startDay??localWallParts(new Date().toISOString(),zone).day),[splitTime,setSplitTime]=useState('');
  const [submitting,setSubmitting]=useState(false),[error,setError]=useState('');
  const validation=intervalsFromRows(rows,zone),disabled=busy||submitting;
- const projectNames=['No path',...projectRows.map(p=>p.title)];
+ const pathLabels=useMemo(()=>projectPickerLabels(projectRows,'id','No path'),[projectRows]);
  async function commit(work:()=>Promise<unknown>){
   if(disabled)return;setSubmitting(true);setError('');
   try{await work();await onChange();}
@@ -69,8 +70,8 @@ export function EntrySheetV7({entry,onChange,onClose,busy}:{entry:StudyEntryReco
    <Picker label="How focused" value={ratingText(rating)} options={['Not rated',...studyRatings.map(n=>ratingText(n))]} onChange={text=>setRating(studyRatings.find(n=>ratingText(n)===text)??null)}/>
    <div className="v7-field-group"><label htmlFor={'reflection-'+entry.id}>Reflection <span className="v7-field-optional">· Optional</span></label>
     <textarea id={'reflection-'+entry.id} className="v7-field v7-textarea" rows={3} value={reflection} onChange={event=>setReflection(event.target.value)} placeholder="What did you learn?"/></div>
-   <Picker label="Path" optional value={projectRows.find(p=>p.id===relations.projectId)?.title??'No path'} options={projectNames}
-    onChange={name=>{const project=projectRows.find(p=>p.title===name);setRelations(changeStudyProject(relations,project?{id:project.id,subjectId:project.subject.id}:null));}}/>
+   <Picker label="Path" optional value={relations.projectId} options={['',...pathLabels.keys()]} optionLabel={id=>pathLabels.get(id)??'No path'}
+    onChange={id=>{const project=projectRows.find(p=>p.id===id);setRelations(changeStudyProject(relations,project?{id:project.id,subjectId:project.subject.id}:null));}}/>
    <fieldset className="v7-interval-list"><legend className="v7-subhead">Study intervals</legend>
     {rows.map((row,index)=><div key={index} className="v7-interval-row" role="group" aria-label={'Interval '+(index+1)}>
      <div className="v7-interval-head"><Segmented label={'Interval '+(index+1)+' type'} options={['Focus','Break']} value={row.kind==='focus'?'Focus':'Break'} onChange={value=>update(index,{kind:value==='Focus'?'focus':'break'})}/>

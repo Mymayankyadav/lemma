@@ -48,6 +48,8 @@ export interface PracticeTopicApi {
  archiveTopic(id:string,expectedVersion:number):Promise<StudyReceipt<PracticeTopicRecord>>;
  restoreTopic(id:string,expectedVersion:number):Promise<StudyReceipt<PracticeTopicRecord>>;
  deleteTopic(id:string,expectedVersion:number):Promise<StudyReceipt<{id:string}>>;
+ /** Distinct topic IDs with a non-voided event in [start, end). */
+ listPracticedTopicIds(start:string,end:string):Promise<string[]>;
  listEvents(q?:PracticeEventQuery):Promise<PracticePage<PracticeEventRecord>>;
  recordPractice(topicId:string,expectedVersion:number,input:NewPracticeEvent):Promise<StudyReceipt<PracticeChange>>;
  voidPracticeEvent(eventId:string,expectedVersion:number):Promise<StudyReceipt<PracticeChange>>;
@@ -59,6 +61,7 @@ export function emptyPracticeTopicApi(mode:'demo'|'live'):PracticeTopicApi {
   getTopic:async()=>null,createTopic:reject('createTopic'),
   updateTopic:reject('updateTopic'),archiveTopic:reject('archiveTopic'),
   restoreTopic:reject('restoreTopic'),deleteTopic:reject('deleteTopic'),
+  listPracticedTopicIds:async()=>[],
   listEvents:async()=>({items:[],total:0,nextCursor:null}),
   recordPractice:reject('recordPractice'),voidPracticeEvent:reject('voidPracticeEvent'),
  };
