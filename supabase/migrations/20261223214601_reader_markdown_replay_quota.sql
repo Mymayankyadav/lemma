@@ -21,6 +21,12 @@ begin
 
   prior_result := public.lemma_trusted_receipt_begin(p_owner_id,p_operation_id,'reader_import_markdown',
     jsonb_build_object('path_id',p_path_id,'title',p_title,'markdown',p_markdown));
+  -- A parser upgrade can reject an outline an older version already saved.
+  -- NULL sections request an exact receipt lookup without charging or writing.
+  if p_sections is null then
+    return case when prior_result ? 'source_id' then prior_result
+      else jsonb_build_object('status','not_found') end;
+  end if;
   if prior_result is not null then
     if not prior_result ? 'source_id' then
       raise exception 'Markdown operation ID already used' using errcode = '22023';
@@ -54,3 +60,41 @@ revoke all on function public.life_research_import_markdown_with_quota(uuid,uuid
   from public,anon,authenticated,service_role;
 grant execute on function public.life_research_import_markdown_with_quota(uuid,uuid,text,text,jsonb,uuid)
   to service_role;
+
+-- Standalone section bodies repeat the document's reference definitions. Keep
+-- the existing outline allowance and bound larger outlines by source size,
+-- section length and metadata instead of rejecting that required repetition.
+create or replace function lemma_life.research_write_markdown(p_owner uuid,p_path uuid,p_title text,p_filename text,
+  p_markdown text,p_sections jsonb)
+returns uuid language plpgsql set search_path = '' as $$
+declare
+  book_id uuid := gen_random_uuid();
+  author text := case current_setting('lemma.source',true)
+    when 'claude' then 'claude' when 'chatgpt' then 'chatgpt' when 'other' then 'other' else 'user' end;
+begin
+  if p_title is null or length(btrim(p_title)) not between 1 and 120 or length(p_title) > 120
+    or p_markdown is null or octet_length(p_markdown) not between 1 and 262144 or btrim(p_markdown) = ''
+    or jsonb_typeof(p_sections) is distinct from 'array' then
+    raise exception 'Invalid Markdown document' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_sections) not between 1 and 256 then
+    raise exception 'Invalid Markdown outline' using errcode = '22023';
+  end if;
+  if octet_length(p_sections::text) > 786432 and (
+    (select octet_length(jsonb_agg(section - 'body')::text)
+      from jsonb_array_elements(p_sections) as outline(section)) > 786432
+    or exists (select 1 from jsonb_array_elements(p_sections) as outline(section)
+      where octet_length(section->>'body') > least(240000,4 * octet_length(p_markdown) + 16))
+  ) then
+    raise exception 'Invalid Markdown outline' using errcode = '22023';
+  end if;
+  perform 1 from public.projects p where (p.user_id,p.id) = (p_owner,p_path)
+    and p.status <> 'archived' and not p.system for share;
+  if not found then raise exception 'Reader Path is unavailable' using errcode = 'P0002'; end if;
+  insert into public.sources(id,user_id,project_id,title,short,filename,kind,origin,status,has_text,bytes)
+    values (book_id,p_owner,p_path,btrim(p_title),'md-' || left(replace(book_id::text,'-',''),17),
+      p_filename,'book',author,'ready',true,octet_length(p_markdown));
+  perform public.reader_replace_structure(p_owner,book_id,nextval('lemma_reader_private.revision')::integer,p_sections);
+  return book_id;
+end
+$$;

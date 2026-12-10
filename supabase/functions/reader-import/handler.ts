@@ -20,6 +20,9 @@ export interface ImportDependencies {
   saveMarkdown?: (token: string, userId: string, pathId: string, document: {
     title: string; markdown: string; sections: MarkdownSection[]; operationId: string;
   }) => Promise<string | null>;
+  findMarkdownReceipt?: (token: string, userId: string, pathId: string, document: {
+    title: string; markdown: string; operationId: string;
+  }) => Promise<string | null>;
   fetch?: typeof fetch;
 }
 
@@ -56,7 +59,21 @@ export function readerImport(deps: ImportDependencies) {
         if (!await deps.pathExists(token, auth.userId, body.pathId)) throw new ImportProblem(404, 'Choose an available Path.');
         const operationId = typeof body.operationId === 'string' ? body.operationId : crypto.randomUUID();
         const title = body.title.trim();
-        const sections = await markdownSections(body.markdown, title, operationId);
+        let sections: MarkdownSection[];
+        try { sections = await markdownSections(body.markdown, title, operationId); }
+        catch (error) {
+          // An older parser may already have completed this exact request. Only
+          // recover its trusted receipt; unsupported new input still fails here.
+          if (error instanceof MarkdownProblem && typeof body.operationId === 'string' &&
+              body.markdown.trim() && !body.markdown.includes('\0') &&
+              new TextEncoder().encode(body.markdown).byteLength <= MAX_MARKDOWN_BYTES) {
+            const recovered = await deps.findMarkdownReceipt?.(token, auth.userId, body.pathId, {
+              title, markdown: body.markdown, operationId,
+            });
+            if (recovered) return Response.json({ sourceId: recovered }, { status: 201, headers });
+          }
+          throw error;
+        }
         const sourceId = await deps.saveMarkdown(token, auth.userId, body.pathId, { title, markdown: body.markdown, sections, operationId });
         if (sourceId === null) throw new ImportProblem(429, 'You can import 20 documents an hour. Try again later.');
         return Response.json({ sourceId }, { status: 201, headers });

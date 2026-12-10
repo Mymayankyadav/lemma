@@ -1,3 +1,4 @@
+import type { Token, Tokens } from 'marked';
 import { documentBlocks, referenceContext } from './markdown-lexer.ts';
 
 /** OS-L47: bounded, heading-based Markdown import shared with research reports. */
@@ -27,6 +28,8 @@ interface Span {
 interface Fence extends Span {
   opener: string;
   marker: string;
+  linePrefix: string;
+  closer: string;
 }
 
 interface Draft {
@@ -37,6 +40,7 @@ interface Draft {
   end: number;
   atomic: Span[];
   fences: Fence[];
+  items: (Container & Span)[];
 }
 
 function endBeforeBlankLines(source: string, start: number, end: number) {
@@ -49,28 +53,98 @@ function endBeforeBlankLines(source: string, start: number, end: number) {
   return end;
 }
 
-function protectBlock(draft: Draft, type: string, source: string, start: number, end: number) {
-  if (type !== 'html' && type !== 'readerDisplay' && type !== 'code' && type !== 'def') return;
-  // A terminating newline is separable. A literal of exactly 60,000 characters fits.
+interface Container {
+  scaffold: string;
+  linePrefix: string;
+}
+
+const top: Container = { scaffold: '', linePrefix: '' };
+
+function listContext(parent: Container, item: Tokens.ListItem): Container {
+  const marker = /^( {0,3})([*+-]|\d{1,9}[.)])([ \t]*)/.exec(item.raw)!;
+  const column = marker[1].length + marker[2].length;
+  let width = column;
+  for (const char of marker[3]) width += char === '\t' ? 4 - width % 4 : 1;
+  // CommonMark permits 1–4 columns after the marker. A blank first line
+  // (or 5+ spaces introducing indented code) consumes just one.
+  const padding = width - column;
+  const first = item.raw[marker[0].length];
+  const indent = column + (padding > 0 && padding <= 4 && first && first !== '\n' ? padding : 1);
+  const left = indent - marker[2].length - 1;
+  // Opening an empty item on its own line keeps optional indentation of the
+  // fence separate from list padding. A thematic break, ignored by the Reader,
+  // anchors the indentation when an empty marker would itself be indented code.
+  const stub = left <= 3 ? ' '.repeat(left) + marker[2]
+    : marker[0] + (marker[2] === '*' ? '---' : '***');
+  return { scaffold: parent.scaffold + parent.linePrefix + stub + '\n',
+    linePrefix: parent.linePrefix + ' '.repeat(indent) };
+}
+
+function protectFence(draft: Draft, source: string, raw: string, start: number, end: number, container: Container) {
+  const opening = /^( {0,3})(`{3,}|~{3,})[^\n]*/.exec(raw);
+  if (!opening) return; // Indented code has no delimiter to carry.
+  const newline = source.indexOf('\n', start);
+  const contentStart = newline < 0 ? end : Math.min(end, newline + 1);
+  draft.atomic.push({ start, end: contentStart });
+  draft.fences.push({ start: contentStart, end, marker: opening[2],
+    opener: container.scaffold + container.linePrefix + opening[0] + '\n',
+    linePrefix: container.linePrefix + opening[1],
+    // Marked trims the end of list items. A closing fence keeps trailing spaces
+    // in the last original code line when a list item spans stored sections.
+    closer: container.scaffold ? container.linePrefix + opening[2] : '' });
+  const closing = /\n {0,3}(`{3,}|~{3,})[\t ]*$/.exec(raw);
+  if (closing && closing[1].startsWith(opening[2])) {
+    draft.atomic.push({ start: source.lastIndexOf('\n', end - 1) + 1, end });
+  }
+}
+
+function protectBlock(draft: Draft, token: Token, source: string, start: number, end: number) {
   end = endBeforeBlankLines(source, start, end);
-  if (type !== 'code') {
+  if (token.type === 'list' || token.type === 'blockquote') {
+    if (!token.raw.includes('~~~') && !token.raw.includes('```')) return;
+    // Marked removes quote and list markers when lexing child blocks but keeps
+    // their physical line breaks. Map those lines back to *original* offsets.
+    const lines = [start];
+    for (let i = start; i < end; i++) if (source[i] === '\n') lines.push(i + 1);
+    const breaks = (raw: string) => raw.split('\n').length - 1;
+    function collect(block: Token, line: number, container: Container) {
+      if (block.type === 'code') {
+        const raw = block.raw.slice(0, endBeforeBlankLines(block.raw, 0, block.raw.length));
+        const nextLine = lines[line + breaks(raw) + 1];
+        protectFence(draft, source, raw, lines[line], nextLine === undefined ? end : nextLine - 1, container);
+      } else if (block.type === 'list' || block.type === 'blockquote' || block.type === 'list_item') {
+        let children: Token[];
+        if (block.type === 'list') children = block.items;
+        else {
+          container = block.type === 'list_item' ? listContext(container, block as Tokens.ListItem)
+            : { ...container, linePrefix: container.linePrefix + '> ' };
+          children = (block as Tokens.ListItem | Tokens.Blockquote).tokens;
+        }
+        const firstLine = line;
+        const previousFences = draft.fences.length;
+        for (const child of children) {
+          collect(child, line, container);
+          line += breaks(child.raw);
+        }
+        // A boundary can land between a long item's introduction and its fence.
+        // Reopen the list even when the original opening fence lies ahead.
+        if (block.type === 'list_item' && draft.fences.length > previousFences) {
+          const last = block.raw.trimEnd();
+          const nextLine = lines[firstLine + breaks(last) + 1];
+          draft.items.push({ ...container, start: lines[firstLine], end: nextLine === undefined ? end : nextLine - 1 });
+        }
+      }
+    }
+    collect(token, 0, top);
+  } else if (token.type === 'code') {
+    protectFence(draft, source, source.slice(start, end), start, end, top);
+  } else if (token.type === 'html' || token.type === 'readerDisplay' || token.type === 'def') {
+    // A terminating newline is separable. A literal of exactly 60,000 characters fits.
     if (end - start > MAX_SECTION_CHARS) {
-      if (type === 'def') throw new MarkdownProblem('A link definition exceeds the Reader section limit.');
+      if (token.type === 'def') throw new MarkdownProblem('A link definition exceeds the Reader section limit.');
       throw new MarkdownProblem('A single HTML or display-math block exceeds the 60,000-character Reader section limit.');
     }
     draft.atomic.push({ start, end });
-    return;
-  }
-  const raw = source.slice(start, end);
-  const opening = /^ {0,3}(`{3,}|~{3,})[^\n]*/.exec(raw);
-  if (!opening) return; // Indented code has no delimiter to carry.
-  const opener = opening[0] + '\n';
-  const contentStart = start + opener.length;
-  draft.atomic.push({ start, end: Math.min(end, contentStart) });
-  draft.fences.push({ start: contentStart, end, opener, marker: opening[1] });
-  const closing = /\n {0,3}(`{3,}|~{3,})[\t ]*$/.exec(raw);
-  if (closing && closing[1][0] === opening[1][0] && closing[1].length >= opening[1].length) {
-    draft.atomic.push({ start: start + closing.index + 1, end });
   }
 }
 
@@ -107,7 +181,11 @@ function boundedParts(source: string, draft: Draft, references: (body: string) =
   let offset = start;
   while (offset < end) {
     const previous = offset;
-    const opener = draft.fences.find(fence => fence.start <= offset && offset < fence.end)?.opener ?? '';
+    const active = draft.fences.find(fence => fence.start <= offset && offset < fence.end);
+    const item = draft.items.find(item => item.start < offset && offset < item.end);
+    const prefix = active?.opener ?? item?.scaffold ?? '';
+    const linePrefix = active?.linePrefix ?? item?.linePrefix ?? '';
+    const opener = source[offset - 1] === '\n' ? prefix : prefix + linePrefix;
     let room = MAX_SECTION_CHARS - opener.length;
     while (room > 0) {
       let cut = Math.min(offset + room, end);
@@ -123,7 +201,9 @@ function boundedParts(source: string, draft: Draft, references: (body: string) =
         if (/[\uD800-\uDBFF]/.test(source[cut - 1])) cut--;
       }
       if (cut <= offset) break;
-      const body = opener + source.slice(offset, cut);
+      const closing = cut < end ? draft.fences.find(fence => fence.start <= cut && cut < fence.end)?.closer : '';
+      const suffix = closing ? (source[cut - 1] === '\n' ? '' : '\n') + closing : '';
+      const body = opener + source.slice(offset, cut) + suffix;
       const context = references(body);
       if (body.length + context.length <= MAX_SECTION_CHARS) {
         parts.push(context + body);
@@ -131,7 +211,7 @@ function boundedParts(source: string, draft: Draft, references: (body: string) =
         break;
       }
       // A smaller piece may use fewer definitions. Re-evaluate its actual context.
-      room = Math.max(MAX_SECTION_CHARS - opener.length - context.length, Math.floor((cut - offset) / 2));
+      room = Math.max(MAX_SECTION_CHARS - opener.length - context.length - suffix.length, Math.floor((cut - offset) / 2));
     }
     if (offset === previous) {
       throw new MarkdownProblem('The Markdown delimiters or link definitions exceed the Reader section limit.');
@@ -166,7 +246,7 @@ export async function markdownSections(markdown: string, title = 'Research repor
   const begin = (level: number, heading: string, start: number) => {
     while (stack.length && drafts[stack.at(-1)!].level >= level) stack.pop();
     const draft: Draft = { level, title: Array.from(heading.trim()).slice(0, 1000).join('') || title,
-      parent: stack.at(-1) ?? null, start, end: start, atomic: [], fences: [] };
+      parent: stack.at(-1) ?? null, start, end: start, atomic: [], fences: [], items: [] };
     stack.push(drafts.push(draft) - 1);
     if (drafts.length > MAX_MARKDOWN_SECTIONS) throw new MarkdownProblem('The Markdown document has too many headings.');
     return draft;
@@ -179,7 +259,7 @@ export async function markdownSections(markdown: string, title = 'Research repor
     } else if (current || token.type !== 'space') {
       current ??= begin(0, title, start);
       current.end = end;
-      protectBlock(current, token.type, source, start, end);
+      protectBlock(current, token, source, start, end);
     }
     start = end;
   }
