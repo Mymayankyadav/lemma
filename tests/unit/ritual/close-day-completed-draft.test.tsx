@@ -29,6 +29,7 @@ vi.mock('../../../src/data/practice-topics',()=>({getPracticeTopicApi:()=>({list
 let host:HTMLDivElement,root:Root;
 beforeEach(()=>{
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);sessionStorage.clear();localStorage.clear();
+ sessionStorage.setItem('lemma.v6.demo.tasks.v1',JSON.stringify({schema:1,tasks:[]}));
  fx.tasks=createDemoTaskApi();
  fx.thoughts=[{id:'thought',text:'Refresh this day',status:'open',version:1}];
  fx.close.mockReset().mockResolvedValue({record:{id:'plan',version:4,status:'closed'}});
