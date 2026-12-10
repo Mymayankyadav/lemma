@@ -203,6 +203,13 @@ describe('Life action prefill', () => {
     'Tracking: NB482X 12:30 PM.',
     'Tracking updated 12 Dec 2026.',
     'Tracking update 12 December 2026 at 14:00.',
+    'Tracking number: NBOOK-482 163 was assigned.',
+    'Tracking number: NBOOK-482 164 was delivered.',
+    'Tracking number: NBOOK-482 163 for your records.',
+    'Tracking number: NBOOK-482 164 for your records.',
+    'Tracking: 2026-12-10 - In transit.',
+    'Tracking: 2026-12-10 - Delivered.',
+    'Tracking: NBOOK-482 200-gram package.',
   ])('preserves the real Gmail input for the shipment identity regression: %s', snippet => {
     const indexed = indexGmail({id: 'synthetic-tracking-prose', internalDate: String(now.getTime()),
       payload: {headers: [{name: 'Subject', value: 'Notebook parcel'}]}, snippet}, now)!;

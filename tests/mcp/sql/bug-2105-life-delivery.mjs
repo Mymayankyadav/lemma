@@ -149,6 +149,32 @@ try {
       await followCase(status, status, 'Notebook parcel delivered', false);
     }
   });
+  await check('grouped identities stay distinct before ordinary tracking prose', async () => {
+    for (const suffix of ['was assigned.', 'for your records.']) {
+      const dispatched = 'Tracking number: NBOOK-482 163 ' + suffix;
+      const unrelated = 'Tracking number: NBOOK-482 164 ' + suffix;
+      assert.equal(await reference(dispatched), 'nbook-482163');
+      assert.equal(await reference(unrelated), 'nbook-482164');
+      await followCase(dispatched, unrelated, 'Notebook parcel delivered', true,
+        'Tracking number: NBOOK-482 163 was delivered.');
+    }
+    await followCase('NBOOK-482 163', 'NBOOK-482 164', 'Notebook parcel delivered', true,
+      'NBOOK-482 163 was delivered');
+  });
+  await check('a shared tracking-status date cannot finish an unrelated shipment', async () => {
+    const dispatched = 'Tracking: 2026-12-10 - In transit.';
+    const confirmed = 'Tracking: 2026-12-10 - Delivered.';
+    assert.equal(await reference(dispatched), null);
+    assert.equal(await reference(confirmed), null);
+    await followCase(dispatched, confirmed, 'Notebook parcel delivered', false, confirmed);
+  });
+  await check('hyphenated units and decimal quantities preserve an intact tracking ID', async () => {
+    for (const quantity of ['200-gram package', '200-kilogram shipment', '300-piece order', '200.5 grams']) {
+      const decorated = 'NBOOK-482 ' + quantity;
+      assert.equal(await reference('Tracking: ' + decorated + '.'), 'nbook-482');
+      await followCase('NBOOK-482', 'NBOOK-483', 'Notebook parcel delivered', true, decorated);
+    }
+  });
   await check('masked numeric references remain unmatchable pending an identity-retention decision', () =>
     followCase('[phone or account number]', '[phone or account number]', 'Notebook parcel delivered', false));
 
