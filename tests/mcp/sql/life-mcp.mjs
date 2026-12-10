@@ -38,6 +38,7 @@ await runLifeSql('postgres:17', [
   'supabase/migrations/20261223209101_bug2091_scroll_handover.sql',
   'supabase/migrations/20261223209301_bug2093_site_rule_signing_window.sql',
   'supabase/migrations/20261223209401_bug2094_site_access.sql',
+  'supabase/migrations/20261223213301_bug2133_owner_wait_result.sql',
   'tests/mcp/life/profile.sql',
   'tests/fixtures/security/settings.sql',
   'tests/mcp/life/security.sql',
