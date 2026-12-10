@@ -8,8 +8,11 @@ import BrowserHubPage from '../../../src/features/browser-hub/Page';
 import {refreshLifeFeeds} from '../../../src/features/life/LifeQueries';
 import {UniversalBarProvider} from '../../../src/ui/v8';
 
-const {from} = vi.hoisted(() => ({from: vi.fn()}));
-vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({from})}));
+const {from, nextWake} = vi.hoisted(() => ({from: vi.fn(), nextWake: vi.fn()}));
+vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({
+  from: (table: string) => table === 'life_next_snooze_v'
+    ? {select: () => ({maybeSingle: nextWake})} : from(table),
+})}));
 
 type Response = {data: unknown; error: null | {message: string}};
 const date = '2026-12-08T02:00:00Z';
@@ -29,6 +32,7 @@ let previousUrl: string;
 let previousActEnvironment: unknown;
 
 beforeEach(() => {
+  nextWake.mockReset().mockResolvedValue({data: null, error: null});
   previousActEnvironment = Reflect.get(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   previousUrl = window.location.href;
@@ -109,6 +113,7 @@ test('the shared bar opens from Browser and the demo and phone-owned sections ma
     expect([...message.querySelectorAll('a')].map(link => link.getAttribute('href'))).toEqual(destination ? [destination] : []);
   }
   expect(from).not.toHaveBeenCalled();
+  expect(nextWake).not.toHaveBeenCalled();
 });
 
 test('recent Life activity recovers from a read failure and only real safe URLs activate a new tab', async () => {
@@ -175,6 +180,7 @@ test('only the selected synced section is loaded and collection links handle typ
     ['https://reference.invalid/a', '_blank'], ['https://notes.invalid/a', '_blank'],
   ]);
   expect(from.mock.calls).toEqual([['life_browser_sessions'], ['life_memory_index_v'], ['life_collections']]);
+  expect(nextWake).not.toHaveBeenCalled();
 });
 
 test.each([
@@ -213,4 +219,24 @@ test('an account change hides cached browser activity while the next owner loads
   await act(async () => finish({data: [webActivity('Second owner reading')], error: null}));
   await waitFor(() => expect(host.textContent).toContain('Second owner reading'));
   expect(host.textContent).not.toContain('First owner reading');
+});
+
+test('returns snoozed web activity on its deadline while Browser stays open', async () => {
+  vi.useFakeTimers();
+  try {
+    const deadline = Date.now() + 1_000;
+    const waiting = () => Date.now() < deadline;
+    nextWake.mockImplementation(async () => ({
+      data: {snoozed_until: waiting() ? new Date(deadline).toISOString() : null}, error: null,
+    }));
+    from.mockImplementation(() => response(waiting() ? [] : [webActivity('Returned reading')]));
+    await render();
+    expect(host.textContent).toContain('No recent web activity.');
+    await act(async () => vi.advanceTimersByTimeAsync(999));
+    expect(host.textContent).not.toContain('Returned reading');
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(host.textContent).toContain('Returned reading');
+  } finally {
+    vi.useRealTimers();
+  }
 });

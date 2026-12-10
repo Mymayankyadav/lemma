@@ -288,7 +288,7 @@ function LibraryNav({route,pending,life}:{route:string;pending:number;life:boole
     aria-current={route===to||path===to?'page':undefined}>{label}</Link>)}
    {([['/proposals','Inbox'+(pending?' · '+pending:'')],['/cards','Cards'],['/atlas','Atlas'],['/tasks','Tasks'],['/practice','Practice'],['/log','Time log']] as const).map(([to,label])=><Link key={to} to={to} data-v7-state="row" aria-current={path===to||path.startsWith(to+'/')?'page':undefined}>{label}</Link>)}
   </nav>
-  {more&&<button type="button" className="v7-rail-library-more" aria-controls="v7-rail-library" onClick={showMore}>More <ChevronDown aria-hidden="true" size={16}/></button>}
+  {more&&<button type="button" className="v7-rail-library-more" aria-controls="v7-rail-library" onClick={showMore}>More library links <ChevronDown aria-hidden="true" size={16}/></button>}
  </div>;
 }
 

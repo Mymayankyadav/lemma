@@ -1,7 +1,10 @@
-import {expect, test, type Page} from '@playwright/test';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {expect, type Page} from '@playwright/test';
+import {test, withOsL51WebView} from './helpers/os-l51-webview';
 import {setBetaTesting} from './helpers/beta';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
-import {installOsL51AndroidBrowser, serveOsL51WebView, type BrowserCall, type BrowserFixture, type BrowserTabs} from './helpers/os-l51-android';
+import {installOsL51AndroidBrowser, type BrowserCall, type BrowserFixture, type BrowserTabs} from './helpers/os-l51-android';
 
 const flags = 'v7Shell,v6Shell,osNav,v8Look,life,money,reader,padLocal,browserLinks,-captureMenu';
 const address = (path: string, extra = '') => `/lemma/?demo=1&flags=${flags}${extra}#${path}`;
@@ -14,9 +17,8 @@ const browserCalls = (page: Page) => page.evaluate(() =>
   (window as unknown as {osL51BrowserCalls: BrowserCall[]}).osL51BrowserCalls.filter(call => call.method !== 'browserSessions'),
 );
 
-async function openNativeWorkspace(page: Page, fixture: BrowserFixture, baseURL: string | undefined) {
+async function openNativeWorkspace(page: Page, fixture: BrowserFixture, origin: string) {
   await androidBrowser(page, fixture);
-  const origin = await serveOsL51WebView(page, baseURL);
   await page.goto(new URL(address('/review'), origin).href);
 }
 
@@ -43,6 +45,16 @@ for (const width of [390, 700, 1100]) {
     await expect(page.getByRole('dialog', {name: 'Search', exact: true})).toHaveCount(0);
   });
 }
+
+test('wide Option B distinguishes More from the Library scroll control', async ({page}) => {
+  await page.setViewportSize({width: 1180, height: 820});
+  await page.goto(address('/review'));
+  await page.getByRole('button', {name: 'More library links', exact: true}).click();
+  await expect(page.getByRole('navigation', {name: 'Library'}).locator('a:focus')).toHaveCount(1);
+  await expect(page).toHaveURL(/#\/review$/);
+  await mainNavigation(page).getByRole('link', {name: 'More', exact: true}).click();
+  await expect(page).toHaveURL(/#\/more$/);
+});
 
 test('OS-L51 wide keyboard Browser shortcut also resumes the last tab', async ({page}) => {
   await page.setViewportSize({width: 1100, height: 844});
@@ -82,8 +94,36 @@ test('OS-L51 browserLinks off keeps Android on the web destination', async ({pag
   expect(await browserCalls(page)).toEqual([]);
 });
 
-test('OS-L51 an older Android host exposes only Last tab in the Browser menu', async ({page, baseURL}) => {
-  await openNativeWorkspace(page, {sessions: 'unsupported'}, baseURL);
+test('the WebView drains a pending forwarded response before its fixture ends', async ({page}) => {
+  let finishResponse!: () => void;
+  let sent = false;
+  const server = createServer((_request, response) => {
+    finishResponse = () => { response.end('forwarded asset'); sent = true; };
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing fixture port');
+  let navigation: ReturnType<Page['goto']> | undefined;
+  try {
+    await withOsL51WebView(page, `http://127.0.0.1:${address.port}`, async origin => {
+      const received = once(server, 'request');
+      navigation = page.goto(`${origin}/lemma/asset`);
+      await received;
+      // The test body ends while the upstream server still holds the response.
+      setImmediate(finishResponse);
+    });
+    expect(sent).toBe(true);
+    expect(await (await navigation)?.text()).toBe('forwarded asset');
+  } finally {
+    await navigation;
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('OS-L51 an older Android host exposes only Last tab in the Browser menu', async ({page, webViewOrigin}) => {
+  await openNativeWorkspace(page, {sessions: 'unsupported'}, webViewOrigin);
   const menu = await openBrowserMenu(page);
   await expect(menu.getByRole('menuitem')).toHaveText(['Last tab']);
   await menu.getByRole('menuitem', {name: 'Last tab', exact: true}).click();
@@ -91,8 +131,8 @@ test('OS-L51 an older Android host exposes only Last tab in the Browser menu', a
 });
 
 for (const tabCount of [23, 24]) {
-  test(`OS-L51 New tab uses the atomic capability with ${tabCount} tabs open`, async ({page, baseURL}) => {
-    await openNativeWorkspace(page, {newTab: 'available', tabCount}, baseURL);
+  test(`OS-L51 New tab uses the atomic capability with ${tabCount} tabs open`, async ({page, webViewOrigin}) => {
+    await openNativeWorkspace(page, {newTab: 'available', tabCount}, webViewOrigin);
     const menu = await openBrowserMenu(page);
     await expect(menu.getByRole('menuitem')).toHaveText(['New tab', 'Last tab']);
     await menu.getByRole('menuitem', {name: 'New tab', exact: true}).click();
@@ -106,8 +146,8 @@ for (const tabCount of [23, 24]) {
   });
 }
 
-test('OS-L51 an advertised New tab that answers unsupported is removed without another launch', async ({page, baseURL}) => {
-  await openNativeWorkspace(page, {newTab: 'unsupported'}, baseURL);
+test('OS-L51 an advertised New tab that answers unsupported is removed without another launch', async ({page, webViewOrigin}) => {
+  await openNativeWorkspace(page, {newTab: 'unsupported'}, webViewOrigin);
   const menu = await openBrowserMenu(page);
   await menu.getByRole('menuitem', {name: 'New tab', exact: true}).click();
   await expect(page.getByText('New tabs are unavailable in this version of Lemma Browser.')).toBeVisible();
@@ -115,8 +155,8 @@ test('OS-L51 an advertised New tab that answers unsupported is removed without a
   expect(await browserCalls(page)).toEqual([{method: 'browserNewTab', options: {}}]);
 });
 
-test('OS-L51 Watch Claude appears and opens only for an active session reported by this device', async ({page, baseURL}) => {
-  await openNativeWorkspace(page, {sessions: 'active'}, baseURL);
+test('OS-L51 Watch Claude appears and opens only for an active session reported by this device', async ({page, webViewOrigin}) => {
+  await openNativeWorkspace(page, {sessions: 'active'}, webViewOrigin);
   await expect.poll(() => page.evaluate(() =>
     (window as unknown as {osL51BrowserCalls: BrowserCall[]}).osL51BrowserCalls.some(call => call.method === 'browserSessions'),
   )).toBe(true);

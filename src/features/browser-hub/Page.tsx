@@ -1,4 +1,4 @@
-import {useInfiniteQuery} from '@tanstack/react-query';
+import {useInfiniteQuery, useQueryClient} from '@tanstack/react-query';
 import {Bookmark, ChevronDown, Download, ExternalLink, FolderOpen, Globe, History, NotebookPen, Pin, Smartphone, Workflow} from 'lucide-react';
 import {useDeferredValue, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {Link, useSearchParams} from 'react-router';
@@ -8,6 +8,7 @@ import {isFlagOn} from '../../flags';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
 import {useOnline} from '../../ui/v7/savedCopy';
 import {AppBar, Banner, ListRow, Skeleton, UniversalBarSlot} from '../../ui/v8';
+import {useLifeSnoozeWake, waitForLifeSnoozeCheck} from '../life/LifeQueries';
 import {loadBrowserPage, type BrowserItem, type SyncedSection} from './data';
 import {openBeside} from './openBeside';
 import './browser-hub.css';
@@ -73,6 +74,7 @@ function BrowserRows({items}: {items: BrowserItem[]}) {
 }
 
 function SyncedSectionRows({section}: {section: SyncedSection}) {
+  const client = useQueryClient();
   const scope = useSyncExternalStore(subscribeRecentSession, recentSession, recentSession);
   const online = useOnline();
   const [search, setSearch] = useState('');
@@ -80,7 +82,10 @@ function SyncedSectionRows({section}: {section: SyncedSection}) {
   const query = useInfiniteQuery({
     queryKey: [...sectionQueryKeys[section], scope, term],
     initialPageParam: 0,
-    queryFn: ({pageParam, signal}) => loadBrowserPage(section, pageParam, signal, term),
+    queryFn: async ({pageParam, signal}) => {
+      if (section === 'recent') await waitForLifeSnoozeCheck(client, false);
+      return loadBrowserPage(section, pageParam, signal, term);
+    },
     getNextPageParam: page => page.nextOffset,
   });
   const rows = query.data?.pages.flatMap(page => page.items) ?? [];
@@ -102,6 +107,11 @@ function SyncedSectionRows({section}: {section: SyncedSection}) {
   </>;
 }
 
+function RecentSectionRows() {
+  useLifeSnoozeWake(false);
+  return <SyncedSectionRows section="recent"/>;
+}
+
 function BrowserEmpty({section}: {section: SyncedSection}) {
   const {label, to} = emptyActions[section];
   return <div className="browser-hub-note"><p>{sections[section].empty}</p>
@@ -116,6 +126,7 @@ function SectionContent({section}: {section: Section}): ReactNode {
     <Link className="v8-control v8-action-button" to="/settings?section=advanced">Open Beta settings</Link>
   </div>;
   if (getMode() === 'demo') return <BrowserEmpty section={section}/>;
+  if (section === 'recent') return <RecentSectionRows/>;
   return <SyncedSectionRows key={section} section={section}/>;
 }
 
