@@ -14,10 +14,20 @@ import {sectionPath, type ReadingLayer} from '../shared/readingModel';
 import {ReaderFigure as InteractiveFigure} from '../../../reader/figures';
 import ReaderReferenceLink from '../tools/ReaderReferenceLink';
 import type {OpenReaderPeek} from '../tools/ReaderReferencePeek';
+import {isFlagOn} from '../../../flags';
+import {canObserveBrowserPeekState} from '../../../platform/browser';
 import {useStudyLookupAvailable} from '../../mini/studyLookup';
 import {doiLinks, doiUrl} from './doi';
 import '../../../ui/math.css';
 import 'katex/dist/katex.min.css';
+
+type DoiMode = 'off' | 'placeholder' | 'linked';
+
+function useDoiMode(): DoiMode {
+  if (useStudyLookupAvailable()) return 'linked';
+  // The placeholder's text node stays selected when the host enables its href.
+  return isFlagOn('miniBrowser') && canObserveBrowserPeekState() ? 'placeholder' : 'off';
+}
 
 type Context = {
   book: string;
@@ -26,7 +36,7 @@ type Context = {
   primary: boolean;
   layer: ReadingLayer;
   onReference?: OpenReaderPeek;
-  linkDois: boolean;
+  doiMode: DoiMode;
 };
 
 function MathText({tex, display, macros}: {
@@ -50,18 +60,19 @@ function MathML({source, display}: {source: string; display?: boolean}) {
     data-math-scroll={display ? '' : undefined} dangerouslySetInnerHTML={{__html: html}}/>;
 }
 
-function externalReadingLink(href: string, text: ReactNode) {
-  return <a href={href} target="_blank" rel="noopener noreferrer">{text}</a>;
+function externalReadingLink(href: string | undefined, text: ReactNode) {
+  return <a href={href} target={href ? '_blank' : undefined} rel={href ? 'noopener noreferrer' : undefined}>{text}</a>;
 }
 
-function withDoiLinks(text: string) {
+function withDoiLinks(text: string, mode: DoiMode) {
+  if (mode === 'off') return text;
   const links = doiLinks(text);
   if (!links.length) return text;
   let last = 0;
   return <>{links.map(({index, label, url}) => {
     const before = text.slice(last, index);
     last = index + label.length;
-    return <Fragment key={index}>{before}{externalReadingLink(url, label)}</Fragment>;
+    return <Fragment key={index}>{before}{externalReadingLink(mode === 'linked' ? url : undefined, label)}</Fragment>;
   })}{text.slice(last)}</>;
 }
 
@@ -69,20 +80,22 @@ function Inline({values, context}: {values: ReaderInline[]; context: Context}) {
   return values.map((value, index) => {
     let node: ReactNode;
     switch (value.type) {
-      case 'text': node = context.linkDois ? withDoiLinks(value.text) : value.text; break;
+      case 'text': node = withDoiLinks(value.text, context.doiMode); break;
       case 'code': node = <code>{value.text}</code>; break;
       case 'math': node = <MathText tex={value.tex} macros={context.content.macros} display={value.display}/>; break;
       case 'mathml': node = <MathML source={value.mathml} display={value.display}/>; break;
       case 'emphasis': node = <em><Inline values={value.content} context={context}/></em>; break;
       case 'strong': node = <strong><Inline values={value.content} context={context}/></strong>; break;
       case 'link': {
-        const text = <Inline values={value.content} context={{...context, linkDois: false}}/>;
-        const external = /^(?:https?:|mailto:)/i.test(value.href) ? value.href : context.linkDois ? doiUrl(value.href) : undefined;
+        const text = <Inline values={value.content} context={{...context, doiMode: 'off'}}/>;
+        const external = /^(?:https?:|mailto:)/i.test(value.href);
+        const doi = !external && context.doiMode !== 'off' && doiUrl(value.href);
         const local = context.content.localReferences && resolveTarget(context.content.localReferences.names, value.href);
         const reference = local ?? resolveTarget(context.references.names, value.href);
         node = reference ? <ReaderReferenceLink book={context.book} target={reference} layer={local ? context.layer : 'original'}
           onReference={context.onReference}>{text}</ReaderReferenceLink> :
-          external ? externalReadingLink(external, text) : <Inline values={value.content} context={context}/>;
+          external ? externalReadingLink(value.href, text) :
+          doi ? externalReadingLink(context.doiMode === 'linked' ? doi : undefined, text) : <Inline values={value.content} context={context}/>;
         break;
       }
       case 'reference': {
@@ -92,13 +105,13 @@ function Inline({values, context}: {values: ReaderInline[]; context: Context}) {
         const target = local ?? (!localRefs && value.target ? locationTarget(context.references.sections, value.target) : undefined) ??
           resolveTarget(context.references.names, value.key);
         const label = value.style === 'footnote' ? 'Footnote ' + value.text : undefined;
-        const external = !target && context.linkDois && doiUrl(value.key);
-        const body = value.content ? <Inline values={value.content} context={target || external ? {...context, linkDois: false} : context}/> :
-          !target && !external && context.linkDois ? withDoiLinks(value.text) : value.text;
+        const external = !target && context.doiMode !== 'off' && doiUrl(value.key);
+        const body = value.content ? <Inline values={value.content} context={target || external ? {...context, doiMode: 'off'} : context}/> :
+          !target && !external ? withDoiLinks(value.text, context.doiMode) : value.text;
         const text = target ? value.style === 'footnote'
           ? <Link to={sectionPath(context.book, target, local ? context.layer : 'original')} aria-label={label}>{body}</Link>
           : <ReaderReferenceLink book={context.book} target={target} layer={local ? context.layer : 'original'}
-            onReference={context.onReference}>{body}</ReaderReferenceLink> : external ? externalReadingLink(external, body) : body;
+            onReference={context.onReference}>{body}</ReaderReferenceLink> : external ? externalReadingLink(context.doiMode === 'linked' ? external : undefined, body) : body;
         node = value.style === 'footnote' ? <sup>{text}</sup> : text;
         break;
       }
@@ -248,21 +261,21 @@ export function ReadingHeading({book, content, references, onReference}: {
   book: string; content: ReadingBlocksContent; references: ReadingReferences; onReference?: OpenReaderPeek;
 }) {
   const first = content.blocks[0];
-  const linkDois = useStudyLookupAvailable();
+  const doiMode = useDoiMode();
   return first?.type === 'heading' ? <Inline values={first.content}
-    context={{book, content, references, primary: true, layer: 'original', onReference, linkDois}}/> : null;
+    context={{book, content, references, primary: true, layer: 'original', onReference, doiMode}}/> : null;
 }
 
 export function ReadingBlocks({book, content, references, primary = true, omitHeading = false, layer = 'original', onReference}: {
   book: string; content: ReadingBlocksContent; references: ReadingReferences; primary?: boolean; omitHeading?: boolean; layer?: ReadingLayer; onReference?: OpenReaderPeek;
 }) {
-  const linkDois = useStudyLookupAvailable();
+  const doiMode = useDoiMode();
   const heading = omitHeading && content.blocks[0]?.type === 'heading' ? content.blocks[0] : undefined;
   const blocks = heading ? content.blocks.slice(1) : content.blocks;
   return <>
     {primary && heading && content.figures.get(heading.id)?.map(figure =>
       <div key={figure.id} data-reader-block={figure.id}><Figure entry={figure}/></div>)}
-    <BlockList blocks={blocks} context={{book, content, references, primary, layer, onReference, linkDois}}/>
+    <BlockList blocks={blocks} context={{book, content, references, primary, layer, onReference, doiMode}}/>
     {primary && content.unplacedFigures.map(figure => <div key={figure.id} data-reader-block={primary ? figure.id : undefined}
       data-reader-anchor={primary ? figure.id : undefined} tabIndex={primary ? -1 : undefined}>
       <Figure entry={figure}/>

@@ -19,6 +19,7 @@ import {readRoomRecent,rememberRoomItem} from '../../ui/v7/room';
 import {recentSession,recentStorageKey,subscribeRecentSession} from '../../ui/v7/recentScope';
 import {useStudyUi} from '../../data/StudyUiRelease';
 import LemmaBar from '../../features/search/LemmaBar';
+import {searchAddress} from '../../features/search/intent';
 
 const recentKey='lemma.v7.recent';
 const readRecent=(scope:string):SearchItem[]=>{try{
@@ -28,18 +29,15 @@ const readRecent=(scope:string):SearchItem[]=>{try{
 }catch{return [];}};
 const writeRecent=(item:SearchItem,scope:string)=>{try{const key=recentStorageKey(recentKey,scope);if(key)localStorage.setItem(key,JSON.stringify([item,...readRecent(scope).filter(entry=>entry.id!==item.id)].slice(0,5)));}catch{/* recents are a convenience */}};
 export type SearchProps={moneyOnly?:boolean;onPick:(item:SearchItem,snapshot:SearchSnapshot,state?:Record<string,unknown>)=>void;initial?:SearchSnapshot;
- onClose?:()=>void;onNavigate?:(to:string,options?:{replace?:boolean;state?:Record<string,unknown>})=>void;getLocation?:()=>string};
+ onMiniBrowserOpen?:(url:string)=>void;onClose?:()=>void;onNavigate?:(to:string,options?:{replace?:boolean;state?:Record<string,unknown>})=>void;getLocation?:()=>string};
 type BrowserOption={id:'browser';title:string;url:string;group?:never;parent?:never};
 type SearchOption=SearchItem|BrowserOption;
-// A bare host has a dotted name with a letter in its suffix, so decimals stay search terms.
-const bareHostname=/^(?:[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.)+\p{L}(?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.?$/u;
-function browserOption(query:string):BrowserOption|null{
- const text=query.trim(),absolute=/^https?:\/\/[^/\\\s]/i.test(text);
- if(!absolute&&!bareHostname.test(text))return null;
- try{
-  const url=new URL(absolute?text:'https://'+text);
-  return {id:'browser',title:'Go to '+url.host,url:url.href};
- }catch{return null;}
+function browserOption(query:string,miniOnly:boolean):BrowserOption|null{
+ const address=searchAddress(query);
+ if(!address)return null;
+ const url=new URL(address);
+ if(miniOnly&&(url.username||url.password))return null;
+ return {id:'browser',title:'Go to '+url.host,url:url.href};
 }
 /** PLAN §6.1 G: search or jump to a path, checkpoint, card, concept, task, setting or action from the data the screens already load. */
 export default function SearchSheet(props:SearchProps){
@@ -53,7 +51,7 @@ export default function SearchSheet(props:SearchProps){
  return <ScopedSearchSheet key={scope} {...props} initial={openedScope.current===scope?props.initial:undefined} scope={scope}
   onPick={(item,snapshot)=>{if(scope===recentSession())props.onPick(item,snapshot);}}/>;
 }
-function ScopedSearchSheet({onPick,initial,moneyOnly=false,scope}:SearchProps&{scope:string}){
+function ScopedSearchSheet({onPick,onMiniBrowserOpen,initial,moneyOnly=false,scope}:SearchProps&{scope:string}){
  const room=isFlagOn('v7Room'),studyRepair=useStudyUi();
  const home=useHome(),atlas=useAtlas();
  const [query,setQuery]=useState(initial?.query??''),[activeId,setActiveId]=useState(initial?.activeId??null);
@@ -105,7 +103,8 @@ function ScopedSearchSheet({onPick,initial,moneyOnly=false,scope}:SearchProps&{s
  const recent=useMemo(()=>!moneyOnly?(room?readRoomRecent(scope):readRecent(scope)):[],[room,moneyOnly,scope]);
  const idle=!query.trim(),actionItems=moneyOnly?moneyItems:items.filter(item=>item.group==='Actions');
  const canBrowse=isFlagOn('browserLinks')&&browserAvailable();
- const browser=useMemo(()=>canBrowse?browserOption(query):null,[canBrowse,query]);
+ const miniOnly=!canBrowse&&Boolean(onMiniBrowserOpen);
+ const browser=useMemo(()=>canBrowse||miniOnly?browserOption(query,miniOnly):null,[canBrowse,miniOnly,query]);
  const list:SearchOption[]=idle?[...recent,...actionItems]:browser?[browser,...results.flat]:results.flat;
  const [browserError,setBrowserError]=useState<string|null>(null),openingBrowser=useRef(false);
  // Use the result identity, not its index: asynchronous results can arrive before it after Back.
@@ -156,7 +155,7 @@ function ScopedSearchSheet({onPick,initial,moneyOnly=false,scope}:SearchProps&{s
   if(scope!==recentSession())return;
   if('url' in raw){
    setActiveId(raw.id);
-   void openInBrowser(raw.url);
+   if(miniOnly)onMiniBrowserOpen?.(raw.url);else void openInBrowser(raw.url);
    return;
   }
   const item=canonicalSearchItem(raw);
@@ -169,6 +168,7 @@ function ScopedSearchSheet({onPick,initial,moneyOnly=false,scope}:SearchProps&{s
  const row=(item:SearchOption,index:number,hit?:Matched)=>{const Icon=(item.group==='Actions'?searchActionIcon[item.id]:undefined)??(item.group?searchGroupIcon[item.group]:Globe);
   const name=item.group==='Cards'?[spokenMath(item.title)||'Card',item.parent].filter(Boolean).join(' · '):undefined;
   return <button key={item.id+index} type="button" role="option" tabIndex={-1} aria-label={name} id={'v7-search-'+index} aria-selected={index===active} data-active={index===active?'true':'false'} className="v7-search-row"
+   data-web-url={onMiniBrowserOpen&&'url' in item?item.url:undefined} aria-keyshortcuts={onMiniBrowserOpen&&'url' in item?'Alt+Enter':undefined}
    onMouseDown={event=>event.preventDefault()} onClick={()=>openItem(item)} onPointerMove={()=>{setKeepActiveVisible(false);setActiveId(item.id);}}>
    <Icon aria-hidden="true"/>
    <span style={'url' in item?{overflowWrap:'anywhere'}:undefined}>{hit?.match?<>{hit.before}<mark>{hit.match}</mark><span data-rest="">{hit.after}</span></>:item.group==='Cards'?<FastTex source={item.title}/>:item.title}</span>
@@ -198,7 +198,7 @@ function ScopedSearchSheet({onPick,initial,moneyOnly=false,scope}:SearchProps&{s
    }}/></div>
   <div ref={resultsRef} className="v7-search-groups">
    {browser&&browserError===browser.url&&<p className="v7-alert" role="alert">Couldn’t open Lemma’s browser. Try again.</p>}
-   {list.length>0?<div id="v7-search-results" role="listbox" aria-label="Results" className="v7-search-listbox">
+   {list.length>0&&<div id="v7-search-results" role="listbox" aria-label="Results" className="v7-search-listbox">
     {idle?<>
      {recent.length>0&&group(room?'Jump back in':'Recent',recent.map(item=>row(item,cursor++)))}
      {group(moneyOnly?'Money':'Actions',actionItems.map(item=>row(item,cursor++)),room)}
@@ -206,8 +206,9 @@ function ScopedSearchSheet({onPick,initial,moneyOnly=false,scope}:SearchProps&{s
      {browser&&row(browser,cursor++)}
      {results.groups.map(result=>group(result.name,result.items.map(item=>row(item,cursor++,item))))}
     </>}
-   </div>:<div className="v7-search-create">
-    <p className="v7-meta" role="status">∅ Nothing matches “{query.trim()}”.</p>
+   </div>}
+   {(!list.length||(miniOnly&&browser&&!results.flat.length&&!moneyOnly))&&<div className="v7-search-create">
+    {!list.length&&<p className="v7-meta" role="status">∅ Nothing matches “{query.trim()}”.</p>}
     {!moneyOnly&&<><Button small onClick={()=>onPick({id:'add-task-from-search',group:'Actions',title:'Add task',to:'/tasks?new=1&title='+encodeURIComponent(query.trim().slice(0,200))},{query,activeId,expanded:[...expanded]})}>Add task “{query.trim()}”</Button>
     {projects.find(project=>project.current)?<Button small onClick={()=>{
      const path=projects.find(project=>project.current)!;
