@@ -1,6 +1,6 @@
 import {useInfiniteQuery, useQueryClient} from '@tanstack/react-query';
 import {Bookmark, ChevronDown, Download, ExternalLink, FolderOpen, Globe, History, NotebookPen, Pin, Smartphone, Workflow} from 'lucide-react';
-import {useDeferredValue, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {Link, useSearchParams} from 'react-router';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {getMode} from '../../data/mode';
@@ -8,7 +8,7 @@ import {isFlagOn} from '../../flags';
 import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
 import {useOnline} from '../../ui/v7/savedCopy';
 import {AppBar, Banner, ListRow, Skeleton, UniversalBarSlot} from '../../ui/v8';
-import {useLifeSnoozeWake, waitForLifeSnoozeCheck} from '../life/LifeQueries';
+import {useLifeSnoozeWake} from '../life/LifeQueries';
 import {loadBrowserPage, type BrowserItem, type SyncedSection} from './data';
 import {openBeside} from './openBeside';
 import './browser-hub.css';
@@ -73,19 +73,34 @@ function BrowserRows({items}: {items: BrowserItem[]}) {
   return <ul className="browser-hub-rows">{items.map(item => <li key={item.id}><BrowserRow item={item}/></li>)}</ul>;
 }
 
-function SyncedSectionRows({section}: {section: SyncedSection}) {
+function SyncedSectionRows({section, snoozeObservedAt = 0}: {section: SyncedSection; snoozeObservedAt?: number}) {
   const client = useQueryClient();
   const scope = useSyncExternalStore(subscribeRecentSession, recentSession, recentSession);
+  const firstWake = useRef({scope, observed: snoozeObservedAt > 0});
+  useEffect(() => {
+    if (section !== 'recent') return;
+    if (firstWake.current.scope !== scope) {
+      firstWake.current = {scope, observed: snoozeObservedAt > 0};
+      return;
+    }
+    if (!snoozeObservedAt || firstWake.current.observed || scope !== recentSession()) return;
+    firstWake.current.observed = true;
+    // The first wake read may have crossed an expiry after the feed already
+    // returned. Refresh only successful snapshots from before that read.
+    void client.invalidateQueries({
+      queryKey: [...sectionQueryKeys.recent, scope],
+      predicate: ({state}) => state.status === 'success' && state.dataUpdatedAt < snoozeObservedAt,
+    });
+  }, [client, scope, section, snoozeObservedAt]);
   const online = useOnline();
   const [search, setSearch] = useState('');
   const term = useDeferredValue(search.trim());
   const query = useInfiniteQuery({
     queryKey: [...sectionQueryKeys[section], scope, term],
     initialPageParam: 0,
-    queryFn: async ({pageParam, signal}) => {
-      if (section === 'recent') await waitForLifeSnoozeCheck(client, false);
-      return loadBrowserPage(section, pageParam, signal, term);
-    },
+    // The activity view filters snoozes on the server; the independent wake
+    // observer refreshes the feed without delaying reads when its lookup stalls.
+    queryFn: ({pageParam, signal}) => loadBrowserPage(section, pageParam, signal, term),
     getNextPageParam: page => page.nextOffset,
   });
   const rows = query.data?.pages.flatMap(page => page.items) ?? [];
@@ -108,8 +123,8 @@ function SyncedSectionRows({section}: {section: SyncedSection}) {
 }
 
 function RecentSectionRows() {
-  useLifeSnoozeWake(false);
-  return <SyncedSectionRows section="recent"/>;
+  const {dataUpdatedAt: snoozeObservedAt} = useLifeSnoozeWake(false);
+  return <SyncedSectionRows section="recent" snoozeObservedAt={snoozeObservedAt}/>;
 }
 
 function BrowserEmpty({section}: {section: SyncedSection}) {

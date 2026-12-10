@@ -240,3 +240,44 @@ test('returns snoozed web activity on its deadline while Browser stays open', as
     vi.useRealTimers();
   }
 });
+
+test('loads Recent web activity while the optional snooze lookup is pending', async () => {
+  let release!: (result: Response) => void;
+  const wake = new Promise<Response>(resolve => { release = resolve; });
+  nextWake.mockReturnValueOnce(wake);
+  from.mockImplementation(() => response([webActivity('Available reading')]));
+  try {
+    await render();
+    expect(nextWake).toHaveBeenCalledTimes(1);
+    expect(from).toHaveBeenCalledExactlyOnceWith('life_activity_triage_v');
+    expect(host.textContent).toContain('Available reading');
+  } finally {
+    await act(async () => release({data: null, error: null}));
+  }
+});
+
+test('refreshes a cold feed if the first snooze read completes after expiry', async () => {
+  vi.useFakeTimers();
+  let release!: (result: Response) => void;
+  try {
+    const deadline = Date.now() + 1_000;
+    const wake = new Promise<Response>(resolve => { release = resolve; });
+    nextWake.mockReturnValueOnce(wake);
+    from.mockImplementation(() => response([
+      webActivity('Available now'),
+      ...(Date.now() < deadline ? [] : [webActivity('Returned after wake')]),
+    ]));
+    await render();
+    expect(host.textContent).toContain('Available now');
+    expect(host.textContent).not.toContain('Returned after wake');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+      release({data: null, error: null});
+    });
+    expect(host.textContent).toContain('Returned after wake');
+    expect(from).toHaveBeenCalledTimes(2);
+  } finally {
+    release({data: null, error: null});
+    vi.useRealTimers();
+  }
+});

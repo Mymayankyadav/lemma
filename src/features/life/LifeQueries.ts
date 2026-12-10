@@ -144,7 +144,8 @@ export async function cancelLifeReads(client: QueryClient, demo: boolean, kind: 
 
 export function useLifeSnoozeWake(demo: boolean) {
   const client = useQueryClient();
-  const {data} = useQuery(snoozeQuery(demo));
+  const snooze = useQuery(snoozeQuery(demo));
+  const {data} = snooze;
   const previousWake = useRef<string | null>(null);
   useEffect(() => {
     const wake = data ? Date.parse(data) : NaN;
@@ -188,6 +189,7 @@ export function useLifeSnoozeWake(demo: boolean) {
       document.removeEventListener('visibilitychange', check);
     };
   }, [client, demo, data]);
+  return snooze;
 }
 
 type FeedRow = ActivityItem | MailMessage;
