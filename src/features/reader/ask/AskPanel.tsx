@@ -133,6 +133,7 @@ export default function AskPanel(props: PassageAnswerContext & {ask: PassageAsk;
       {needsPages && pages.isError && <p role="status">Could not load the original citations. <button type="button"
         className="reader-text-button" onClick={() => {void pages.refetch();}}>Retry citations</button></p>}
       {ask.sending && <p role="status" className="reader-support">Sending question…</p>}
+      {ask.restoringPassage && <p role="status" className="reader-support">Loading the saved passage…</p>}
       {ask.error && <p role="alert">{ask.error} <button type="button" className="reader-text-button"
         onClick={ask.retry} disabled={ask.sending || !attached}>Retry question</button></p>}
       {ask.fallback && <p className="reader-support">Your passage and question are ready in Claude. <a href={ask.fallback}
@@ -144,7 +145,7 @@ export default function AskPanel(props: PassageAnswerContext & {ask: PassageAsk;
         placeholder={turns.length ? 'Ask a follow-up…' : 'Ask about this passage…'}
         onChange={event => setDraft(event.target.value)} disabled={ask.sending}/>
       <button type="submit" className="reader-icon reader-ask-primary" aria-label={attached ? 'Send question' : 'Open question in Claude'}
-        disabled={!draft.trim() || ask.sending}><ArrowUp size={21} aria-hidden="true"/></button>
+        disabled={!draft.trim() || ask.sending || ask.restoringPassage}><ArrowUp size={21} aria-hidden="true"/></button>
     </form>
   </div>}</PopOutSurface>;
 }

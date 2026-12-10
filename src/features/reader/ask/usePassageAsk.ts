@@ -5,13 +5,13 @@ import {
   type AskCommand, type AskIntent, type Passage, type PassageTurn,
 } from './model';
 import { restorePassageText } from './anchors';
-import { askTurn, readThread } from './readerApi';
+import { askTurn, readerIdentity, readThread } from './readerApi';
 import {useFloatingPoll, useFloatingWindow} from '../../popout/floatingWindow';
 
 type Pending = { command: AskCommand; intent: AskIntent; key: string };
 
 export function usePassageAsk(owner: string, book: string, title: string, section: string, shown: boolean, attached: boolean,
-  root?: RefObject<HTMLElement | null>) {
+  root?: RefObject<HTMLElement | null>, pdf?: {loadUrl: () => Promise<string | null>; version?: number}) {
   const client = useQueryClient();
   const key = ['reader-thread', owner, book, section];
   const popup = useFloatingWindow('Reader Ask');
@@ -23,6 +23,25 @@ export function usePassageAsk(owner: string, book: string, title: string, sectio
   useFloatingPoll(popup, shown && POLL_MS, query.refetch);
   const threads = useMemo(() => groupTurns(query.data ?? []), [query.data]);
   const [pinned, setPinned] = useState<Passage | null>(null);
+  const legacyPdf = pinned?.layer === 'original' && pinned.anchor.page && !pinned.text && !canHighlightPassage(pinned)
+    ? pinned : null;
+  const restored = useQuery({
+    queryKey: ['reader-saved-pdf-passage', owner, book, pdf?.version, legacyPdf && passageKey(legacyPdf)],
+    enabled: shown && !!pdf && !!legacyPdf,
+    queryFn: async ({signal}) => {
+      if (!pdf || !legacyPdf) return null;
+      const identity = readerIdentity(owner);
+      identity.verify();
+      const mounted = root?.current && restorePassageText(root.current, legacyPdf);
+      if (mounted) return mounted;
+      const {readPdfPassage} = await import('../read/PdfOriginal');
+      const text = await readPdfPassage(pdf.loadUrl, legacyPdf, signal);
+      identity.verify();
+      return text;
+    },
+    retry: false, staleTime: Infinity,
+  });
+  const selectedPassage = pinned && restored.data ? {...pinned, text: restored.data} : pinned;
   const [fallback, setFallback] = useState<{ key: string; href: string } | null>(null);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
   const [sending, setSending] = useState(false);
@@ -92,7 +111,8 @@ export function usePassageAsk(owner: string, book: string, title: string, sectio
 
   const selected = pinned ? passageKey(pinned) : null;
   return {
-    pinned, pin: setPinned, threads, send, pinAndSend, sending, retry, loading: query.isPending, unavailable: query.isError,
+    pinned: selectedPassage, pin: setPinned, threads, send, pinAndSend, sending, retry,
+    restoringPassage: restored.isLoading, loading: query.isPending, unavailable: query.isError,
     fallback: fallback && fallback.key === selected ? fallback.href : null,
     error: error && error.key === selected ? error.message : null,
   };

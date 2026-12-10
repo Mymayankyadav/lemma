@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import axe from 'axe-core';
 import { fakeReaderConnector } from './reader/ask-connector';
-import { readerFixture, readerUrl } from './reader/fixture';
+import { readerFixture, readerPdf, readerUrl } from './reader/fixture';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -487,6 +487,35 @@ for (const reopen of ['reload', 'fresh tab'] as const) {
     }
   });
 }
+
+test('restores a legacy long PDF selection for a follow-up in the wide Reader', async ({page, context}) => {
+  test.setTimeout(45_000);
+  await page.setViewportSize({width: 1440, height: 900});
+  const lines = Array.from({length: 12}, (_, i) => `Step ${i + 1} keeps the same winding count around the loop.`);
+  lines.push('The final point returns to the starting position.');
+  const passage = lines.join(' ');
+  const exact = passage.slice(0, 500).trimEnd();
+  const anchor = {page: 2, start: 0, end: passage.length, exact, prefix: '', suffix: passage.slice(exact.length, exact.length + 64).trim()};
+  const fixture = await readerFixture({pdfOverride: readerPdf([[], lines, []])});
+  await fixture.install(page);
+  await page.route('**/rest/v1/reader_turns?**', route => route.fulfill({json: [{
+    id: '88888888-8888-4888-8888-000000000085', source_id: fixture.ids.pdf, section_id: fixture.pdfSection.id,
+    layer: 'original', anchor, passage_text: null, question: 'Where does the loop end?', requested_at: '2026-12-01T00:00:00Z',
+    version: 1, state: 'answered', answer: 'At its starting position.', answer_refs: [], figure_id: null, check_id: null,
+  }]}));
+  await context.route('https://claude.ai/**', route => route.fulfill({contentType: 'text/html', body: '<title>Claude fixture</title>'}));
+  await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, '?page=2'));
+  await page.getByRole('region', {name: 'Selectable text for PDF page 2'}).waitFor();
+  await page.getByRole('button', {name: 'Ask the book'}).click();
+  const ask = page.getByRole('complementary', {name: 'Ask Claude'});
+  await ask.getByText('Other passage conversations').click();
+  await ask.getByRole('button', {name: 'Original · p. 2 · ' + exact}).click();
+  const question = 'Why does the final point return?';
+  await ask.getByRole('textbox', {name: 'Ask a follow-up'}).fill(question);
+  await ask.getByRole('button', {name: 'Open question in Claude'}).click();
+  await expect.poll(() => context.pages().map(tab => new URL(tab.url())).find(url => url.hostname === 'claude.ai')?.searchParams.get('q'))
+    .toBe(`${question}\n\nFrom Topology notes · Original · p. 2\n\n“${passage}”`);
+});
 
 test('opens a question from the phone’s original PDF sheet with its physical page', async ({ page, context }) => {
   test.setTimeout(45_000);

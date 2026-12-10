@@ -144,7 +144,8 @@ export default function ReadingView(props: Props) {
     timePaused: !readingVisible, knownPositionTime: book.position?.updatedAt, previewingPassage: v8 && asking && !!askDraft.range,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
-  const ask = usePassageAsk(ownerId, book.id, book.title, section.id, v8 || asking, sharing.attached, session.root);
+  const ask = usePassageAsk(ownerId, book.id, book.title, section.id, v8 || asking, sharing.attached, session.root,
+    props.hasOriginalPdf ? {loadUrl: loadPdf, version: props.sourceVersion} : undefined);
   useMiniBrowserLayout(session.root);
   const chrome = useReaderChrome(session.scroller, v8, !!sheet || asking || !!editor || !!highlighting,
     splitOriginal ? originalPane : undefined);
