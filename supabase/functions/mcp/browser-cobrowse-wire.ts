@@ -1,16 +1,18 @@
+import messageContract from '../../../contracts/v2/owner-message.schema.json' with {type:'json'};
 import captureContract from '../../../contracts/v2/owner-capture.schema.json' with {type:'json'};
 import mediaContract from '../../../contracts/v2/media-info.schema.json' with {type:'json'};
 import turnContract from '../../../contracts/v2/handoff-turn.schema.json' with {type:'json'};
 import viewStepContract from '../../../contracts/v2/browser-view-step.schema.json' with {type:'json'};
 import {validateOwnerCaptureSemantics} from '../../../contracts/v2/owner-capture.validate.ts';
-import type {HandoffTurnV2,MediaInfoV2,OwnerCaptureV2} from '../../../src/contracts/index.ts';
+import type {HandoffTurnV2,MediaInfoV2,OwnerCaptureV2,OwnerMessageV2} from '../../../src/contracts/index.ts';
 import {browserContractSchemas} from './browser-contract-schema.ts';
 import {matchesInput,type InputSchema} from './life-schema.ts';
 
-const inline = browserContractSchemas([captureContract,mediaContract,turnContract,viewStepContract]);
+const inline = browserContractSchemas([captureContract,mediaContract,turnContract,viewStepContract,messageContract]);
 const captureSchema = inline(captureContract as InputSchema,captureContract.$id);
 const mediaSchema = inline(mediaContract as InputSchema,mediaContract.$id);
 const turnSchema = inline(turnContract as InputSchema,turnContract.$id);
+const messageSchema = inline(messageContract as InputSchema,messageContract.$id);
 const timestamp: InputSchema = {type:'string',format:'date-time'};
 const turnFields = ['question','capture_ids','url','title'] as const;
 const turnUploadSchema: InputSchema = {
@@ -66,6 +68,10 @@ export function validOwnerCapture(wire: unknown): wire is OwnerCaptureV2 {
   if (!matchesInput(captureSchema,wire) || !validateOwnerCaptureSemantics(wire)) return false;
   const {outline} = wire as OwnerCaptureV2;
   return outline === undefined || validOutline(outline);
+}
+
+export function validOwnerMessage(wire: unknown): wire is OwnerMessageV2 {
+  return matchesInput(messageSchema,wire);
 }
 
 export function validHandoffTurn(wire: unknown): wire is HandoffTurnV2 {

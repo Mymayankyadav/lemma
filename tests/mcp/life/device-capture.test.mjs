@@ -76,6 +76,53 @@ test('device Send stores a validated JPEG at its immutable owner path before com
   assert.deepEqual(calls.map(([name]) => name),['life_cobrowse_upload_authority','life_cobrowse_record_capture']);
 });
 
+test('owner messages bind the event ID, exact message bytes, phone and attached session in the existing A5 frame', async () => {
+  const message = {text:'Please explain 📐',capture_ids:[captureId]};
+  const upload = {...wire,kind:'owner_message',id:turnId,message};
+  const writes = [];
+  const db = {async rpc(name,args) {
+    if (name === 'life_cobrowse_upload_authority') return {data:authority,error:null};
+    assert.equal(name,'life_cobrowse_record_owner_message');
+    writes.push(args);
+    return {data:true,error:null};
+  }};
+  assert.deepEqual(await write(db,upload,{id:turnId}),{status:204});
+  assert.deepEqual(writes,[{...caller,p_session:session,p_device:device,p_generation:5,p_attachment_version:2,
+    p_key:authority.keyId,p_id:turnId,p_payload:message,
+    p_result_sha256:'\\x'+createHash('sha256').update(JSON.stringify(upload)).digest('hex')}]);
+  for (const altered of [{actor:client},{phone:client},{browser:client},{id:captureId},{domain:'lemma.device-result.v1\0'}]) {
+    assert.deepEqual(await write(db,upload,{id:turnId,...altered}),{status:400});
+  }
+  const exact = JSON.stringify(upload);
+  assert.deepEqual(await storeSignedCobrowseUpload(db,caller,exact+' ',signUpload(exact,{id:turnId}),signal),{status:400});
+  assert.equal(writes.length,1);
+  const stale = {rpc:async name => ({data:name === 'life_cobrowse_upload_authority' ? authority : false,error:null})};
+  assert.deepEqual(await write(stale,upload,{id:turnId}),{status:409});
+  const failed = {rpc:async name => name === 'life_cobrowse_upload_authority' ?
+    {data:authority,error:null} : {data:null,error:{message:'database rejected write'}}};
+  assert.deepEqual(await write(failed,upload,{id:turnId}),{status:409});
+  assert.deepEqual(await write(failed,textUpload),{status:503});
+});
+
+test('owner message bounds count Unicode code points and reject an unattached or open-ended upload', async () => {
+  const message = {text:'📐'.repeat(2000),capture_ids:[]};
+  const upload = {...wire,kind:'owner_message',id:turnId,message};
+  let checks = 0;
+  const db = {rpc:async name => {checks++;return {data:name === 'life_cobrowse_upload_authority' ? authority : true,error:null};}};
+  assert.deepEqual(await write(db,upload,{id:turnId}),{status:204});
+  assert.equal(checks,2);
+  for (const patch of [
+    {text:''},{text:message.text+'x'},{text:'\u0001'.repeat(1600)},{text:'\ud800'},{capture_ids:Array(5).fill(captureId)},
+    {capture_ids:['wrong']},{capture_ids:undefined},{text:undefined},{private:false},{image_base64:jpegBase64},
+  ]) assert.deepEqual(await write(db,{...upload,message:{...message,...patch}},{id:turnId}),{status:400});
+  for (const patch of [
+    {id:undefined},{id:turnId+'\n'},{attachment_version:null},{sent:false},{private:true},{extra:true},
+  ]) assert.deepEqual(await write(db,{...upload,...patch},{id:turnId}),{status:400});
+  const duplicate = JSON.stringify(upload).replace('"id":','"id":"'+captureId+'","id":');
+  assert.deepEqual(await storeSignedCobrowseUpload(db,caller,duplicate,signUpload(duplicate,{id:turnId}),signal),{status:400});
+  assert.equal(checks,2);
+});
+
 test('capture and hand-off uploads require explicit Send, non-private context, and closed signed JSON', async () => {
   const {db,calls} = fixture();
   for (const patch of [
