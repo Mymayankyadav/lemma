@@ -22,7 +22,7 @@ export function goalSavedMinutes(entries:StudyEntryRecord[],goal:GoalRecord,now:
   (goal.subjectId==null||entry.subjectId===goal.subjectId)&&
   (goal.projectId==null||entry.projectId===goal.projectId))
   .map((entry):EffortEntry=>({
-   id:entry.id,status:entry.status,subjectId:entry.subjectId,
+   id:entry.id,status:entry.status,subjectId:entry.subjectId,excludedIntervals:entry.excludedIntervals,
    intervals:entry.intervals.filter(i=>i.end!==null).map(i=>({
     kind:i.kind,start:i.start,end:i.end!,
    })),

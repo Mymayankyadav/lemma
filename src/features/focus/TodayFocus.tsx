@@ -28,7 +28,7 @@ export function loggedToday(entries:StudyEntryRecord[],range:StudyRange,zone:str
  const completed=entries.filter(entry=>entry.status==='saved').map(entry=>({
   id:entry.id,
   status:'saved' as const,
-  subjectId:entry.subjectId,
+  subjectId:entry.subjectId,excludedIntervals:entry.excludedIntervals,
   intervals:entry.intervals.flatMap(interval=>interval.end===null?[]:
    [{start:interval.start,end:interval.end,kind:interval.kind}]),
  }));

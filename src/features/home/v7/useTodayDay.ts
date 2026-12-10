@@ -29,7 +29,7 @@ export function useTodayDay(day:string,zone:string,canLoad:boolean){
    const schedule=await readStudyDay(day,zone,range);
    if(!currentScope())throw new LemmaError('auth','Reopen Today for this account.');
    const {blocks,entries,closed,overdue,tasks,topics,answered}=schedule;
-   const saved=entries.filter(item=>item.status==='saved').map(item=>({id:item.id,status:'saved' as const,subjectId:item.subjectId,
+   const saved=entries.filter(item=>item.status==='saved').map(item=>({id:item.id,status:'saved' as const,subjectId:item.subjectId,excludedIntervals:item.excludedIntervals,
      intervals:item.intervals.filter(interval=>interval.end!==null).map(interval=>({start:interval.start,end:interval.end!,kind:interval.kind}))}));
    return {
     blocks:blocks.filter(block=>block.status!=='cancelled'),entries,
