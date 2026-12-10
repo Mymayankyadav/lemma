@@ -168,13 +168,50 @@ async function projectCycle(atlas){
   await restored((await reverse(owner,redo.action)).action);
 }
 
-async function supersessionPreview(){
-  const {owner,project,evidence}=await seed('9');
-  await q("insert into public.evidence(user_id,superseded_by,level,outcome,origin) values($1,$2,'use','pass','tutor')",[owner,evidence]);
+async function supersessionCycle(atlas){
+  const {owner,project,session,evidence}=await seed(atlas?'7':'9');
+  const retained=(await one("insert into public.evidence(user_id,superseded_by,level,outcome,origin) values($1,$2,'use','pass','tutor') returning id",[owner,evidence])).id;
+  if(atlas)await cutover(owner);
+  const before=await fact(retained),original=await fact(evidence);
   const scope=await preview(owner,'projects',project);
   assert.equal(scope.counts.evidence,1);
   assert.equal(scope.unlinked.evidence,1,'a surviving supersession marker is not a detached learning link');
   assert.match(scope.token,/^[0-9a-f]{64}$/);
+  const deleted=async()=>{
+    assert.equal(await snapshot('projects',project),undefined);
+    assert.equal(await snapshot('sessions',session),undefined);
+    assert.equal(await fact(evidence),undefined);
+    assert.deepEqual(await fact(retained),{...before,superseded_by:null});
+  };
+  const restored=async()=>{
+    assert.ok(await snapshot('projects',project));
+    assert.ok(await snapshot('sessions',session));
+    assert.deepEqual(await fact(evidence),original);
+    assert.deepEqual(await fact(retained),before,'Undo restores the exact surviving supersession marker');
+  };
+  const deletion=await remove(owner,'projects',project);
+  await deleted();
+  if(atlas){
+    await q("select set_config('lemma.tool','undo',false)");
+    try{
+      await assert.rejects(q('update public.evidence set superseded_by=$1 where id=$2',[evidence,retained]),/frozen/,
+        'a caller-selected Undo tool cannot reattach a frozen marker');
+    }finally{await q("select set_config('lemma.tool','',false)");}
+  }
+  const undone=await reverse(owner,deletion.action);
+  await restored();
+  if(atlas){
+    await q("select set_config('lemma.tool','undo',false)");
+    try{
+      await assert.rejects(q('update public.evidence set superseded_by=null where id=$1',[retained]),/frozen/);
+      await assert.rejects(q("update public.evidence set outcome='fail' where id=$1",[retained]),/append-only|frozen/);
+    }finally{await q("select set_config('lemma.tool','',false)");}
+  }
+  const redo=await reverse(owner,undone.action);
+  await deleted();
+  const repeated=await reverse(owner,redo.action);
+  await restored();
+  assert.equal(String(await actionLink(redo.action)),String(repeated.action));
 }
 
 async function projectRedoPreservesLaterEvidence(){
@@ -304,7 +341,8 @@ try{
   // Roll the deletion back when its full inverse would require broader replay.
   await preserveProjectCascade(false);
   await preserveProjectCascade(true);
-  await supersessionPreview();
+  await supersessionCycle(false);
+  await supersessionCycle(true);
   await projectCycle(false);
   await projectCycle(true);
   await projectRedoPreservesLaterEvidence();

@@ -175,6 +175,32 @@ begin
   -- Exact journalled link inverses are not new observations.
   if TG_OP='UPDATE' and current_user not in ('anon','authenticated','service_role') then
    if public.bug1759_journal_link_inverse(TG_TABLE_NAME,pg_catalog.to_jsonb(old),pg_catalog.to_jsonb(new)) then return new;end if;
+   -- A surviving observation can lose only its supersession marker in a
+   -- project cascade. Restore that exact marker only from the active inverse
+   -- journal, with its deleted evidence parent and project as proof.
+   if undoing and old.superseded_by is null and new.superseded_by is not null
+    and (to_jsonb(old)-array['superseded_by','version','updated_at','updated_source'])=
+        (to_jsonb(new)-array['superseded_by','version','updated_at','updated_source'])
+    and exists(
+     select 1 from public.actions inverse_action
+     join public.actions original on original.no=inverse_action.undoes and original.user_id=inverse_action.user_id
+     join public.action_changes marker on marker.action_no=original.no and marker.table_name='evidence' and marker.op='update'
+     join public.action_changes parent on parent.action_no=original.no and parent.table_name='evidence' and parent.op='delete'
+     join public.action_changes project on project.action_no=original.no and project.table_name='projects' and project.op='delete'
+     where inverse_action.txid=txid_current() and inverse_action.tool='undo'
+      and inverse_action.undone_by is null and original.undone_by is null
+      and (original.tool='delete' or (original.tool='undo' and original.undoes is not null))
+      and inverse_action.user_id=new.user_id
+      and marker.row_pk=jsonb_build_object('id',new.id)
+      and (marker.new-array['version','updated_at','updated_source'])=
+          (to_jsonb(old)-array['version','updated_at','updated_source'])
+      and (marker.old-array['version','updated_at','updated_source'])=
+          (to_jsonb(new)-array['version','updated_at','updated_source'])
+      and parent.row_pk=jsonb_build_object('id',new.superseded_by)
+      and parent.old->>'user_id'=new.user_id::text
+      and parent.old->'project_id'=project.row_pk->'id'
+      and project.old->>'user_id'=new.user_id::text
+    ) then return new; end if;
   end if;
   if TG_OP='DELETE' and undoing and old.ctx->>'mode'='exam' then return old; end if;
   if TG_OP='INSERT' and (pg_catalog.current_setting('role',true)='service_role' or undoing) and new.ctx->>'mode'='exam'
@@ -323,6 +349,24 @@ begin
     and a.attnum>0 and not a.attisdropped and a.attgenerated='';
    execute format('insert into public.%I (%s) overriding system value select %s from jsonb_populate_record(null::public.%I,$1)',c.table_name,cols,cols,c.table_name) using c.old;
   else
+   -- The project-root Redo already journalled this exact marker detach
+   -- through its FK cascade. Do not replay it as a top-level frozen UPDATE.
+   if c.table_name='evidence' and c.old->'superseded_by'='null'::jsonb
+    and c.new->>'superseded_by' is not null
+    and (c.old-array['superseded_by','version','updated_at','updated_source'])=
+        (c.new-array['superseded_by','version','updated_at','updated_source'])
+    and exists(
+     select 1 from public.action_changes applied join public.evidence current_fact
+      on current_fact.id=(c.row_pk->>'id')::bigint and current_fact.user_id=p_user
+     where applied.action_no=inverse_no and applied.table_name='evidence'
+      and applied.op='update' and applied.row_pk=c.row_pk
+      and (applied.old-array['version','updated_at','updated_source'])=
+          (c.new-array['version','updated_at','updated_source'])
+      and (applied.new-array['version','updated_at','updated_source'])=
+          (c.old-array['version','updated_at','updated_source'])
+      and (to_jsonb(current_fact)-array['version','updated_at','updated_source'])=
+          (c.old-array['version','updated_at','updated_source'])
+    ) then continue; end if;
    select string_agg(format('%1$I = r.%1$I',a.attname),',' order by a.attnum) into assignments
    from pg_catalog.pg_attribute a where a.attrelid=format('public.%I',c.table_name)::regclass
     and a.attnum>0 and not a.attisdropped and a.attgenerated='' and a.attidentity=''
