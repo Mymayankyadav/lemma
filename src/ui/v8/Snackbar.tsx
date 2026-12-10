@@ -121,12 +121,14 @@ export interface UndoOperation {
   onError?: (error: unknown) => void;
   withinModal?: boolean;
   secondaryAction?: SnackbarMessage['secondaryAction'];
+  /** Dismiss only this operation's notice when its editing context changes. */
+  onShow?: (dismiss: () => boolean) => void;
 }
 
 /** Apply immediately. Wait for any pending write before reverting it once. */
 export function useUndo() {
   const snackbar = useContext(SnackbarContext);
-  return useCallback(({message, apply, revert, onError, withinModal, secondaryAction}: UndoOperation) => {
+  return useCallback(({message, apply, revert, onError, withinModal, secondaryAction, onShow}: UndoOperation) => {
     if (!snackbar) throw new Error('useUndo requires a SnackbarProvider');
     const {show} = snackbar;
     const failed = (error: unknown) => {
@@ -154,6 +156,7 @@ export function useUndo() {
       if (applying) void applying.then(undo, () => {});
       else undo();
     }}});
+    onShow?.(cancel);
     void applying?.catch(error => {
       if (cancel()) failed(error);
       else onError?.(error);

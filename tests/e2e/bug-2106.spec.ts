@@ -102,6 +102,30 @@ test('BUG2106 source Undo cannot overwrite a later transcription', async ({page}
   await expect(reader.getByText('Page 1 of 342 · Checked', {exact: true})).toBeVisible();
 });
 
+test('BUG2106 beginning another source edit dismisses the old receipt and protects the new draft', async ({page}) => {
+  const fixture = await preparePathSources(page);
+  const reader = await openSource(page);
+  await reader.getByRole('button', {name: 'Edit page', exact: true}).click();
+  const text = reader.getByRole('textbox', {name: 'Edit page transcription'});
+  await text.fill('First saved correction.');
+  await reader.getByRole('checkbox', {name: 'I checked this text against the source.'}).check();
+  await reader.getByRole('button', {name: 'Save page', exact: true}).click();
+  await expect(reader.getByText('First saved correction.', {exact: true})).toBeVisible();
+  const notice = reader.locator('.v8-snackbar');
+  await expect(notice.getByRole('button', {name: 'Undo', exact: true})).toBeVisible();
+  await expect(notice.getByRole('button', {name: 'Open in Study', exact: true})).toBeVisible();
+  await reader.getByRole('button', {name: 'Edit page', exact: true}).click();
+  await text.fill('Second unsaved correction.');
+  await expect(notice.getByRole('button', {name: 'Undo', exact: true})).toHaveCount(0);
+  await expect(notice.getByRole('button', {name: 'Open in Study', exact: true})).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const guard = page.getByRole('dialog', {name: 'Discard changes?', exact: true});
+  await expect(guard).toBeVisible();
+  await guard.getByRole('button', {name: 'Keep editing', exact: true}).click();
+  await expect(text).toHaveValue('Second unsaved correction.');
+  expect(fixture.writes).toEqual([{body: 'First saved correction.', confidence: 'high'}]);
+});
+
 for (const path of ['/sign-in', '/insights', '/settings']) {
   test(`BUG2106 v6 ${path} has no scaffolding copy or undersized reported controls`, async ({page}) => {
     await page.goto(`/lemma/?demo=1&flags=v8Look,v6Shell,-v7Shell#${path}`);

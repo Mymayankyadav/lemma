@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Check,ChevronLeft,ChevronRight,Download,PenLine} from 'lucide-react';
 import type {Source,SourceTranscriptionStat,TranscribedSourcePage} from '../../data/types';
 import {getApi} from '../../data';
@@ -27,6 +27,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const [acknowledged,setAcknowledged]=useState(false);
  const [exporting,setExporting]=useState(false);
  const notify=useToast(),edit=useUpdateSourcePage(),undo=useUndo();
+ const receipt=useRef<(()=>boolean)|undefined>(undefined);
  const demo=!!v8&&getMode()==='demo';
  const offline=!useOnline()&&!demo;
  const availablePageCount=Math.max(source.pageCount??0,scanPageCount);
@@ -40,6 +41,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const body=demo&&isDemoTranscriptionPlaceholder(source.id,page,storedBody)?'':storedBody;
  useEffect(()=>{setEditing(false);setAcknowledged(false);setDraft(current.data?.body??'')},[current.data?.body,page,source.id]);
  useEffect(()=>{onDirtyChange?.(editing&&draft!==(current.data?.body??''));},[current.data?.body,draft,editing,onDirtyChange]);
+ useEffect(()=>()=>{receipt.current?.();receipt.current=undefined;},[page,source.id]);
  const go=(next:number)=>{setPage(Math.min(count,Math.max(1,next)));setEditing(false)};
  const save=async(patch:{body?:string;confidence?:'high'|'check'})=>{
   const before=current.data;
@@ -47,6 +49,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
    let saved:TranscribedSourcePage;
    undo({
     message:patch.body===undefined?'Page checked':'Page saved',withinModal:true,
+    onShow:dismiss=>{receipt.current=dismiss;},
     apply:async()=>{
      saved=await edit.mutateAsync({sourceId:source.id,page,patch,expected:{version:before.version}});
      setEditing(false);
@@ -121,7 +124,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
     </div>:
     <div className={v8?'v8-source-page-text':'max-h-96 overflow-auto rounded-s source-card p-3'}><MathText source={body}/></div>;
  const editActions=body&&transcribed&&!editing&&<div className="mt-2 flex flex-wrap gap-3">
-  <Control type="button" onClick={()=>{setAcknowledged(false);setEditing(true);}} disabled={edit.isPending||!!v8&&offline}
+  <Control type="button" onClick={()=>{receipt.current?.();receipt.current=undefined;setAcknowledged(false);setEditing(true);}} disabled={edit.isPending||!!v8&&offline}
    className="flex items-center gap-1 px-2 source-text-secondary"><PenLine size={15} aria-hidden="true"/>Edit page</Control>
   {canCheck&&<Control type="button" disabled={edit.isPending||!!v8&&offline}
    onClick={()=>void save({confidence:'high'})}

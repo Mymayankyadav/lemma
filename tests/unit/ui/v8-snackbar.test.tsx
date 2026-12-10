@@ -1,4 +1,4 @@
-import {act, useState} from 'react';
+import {act, useRef, useState} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {SnackbarProvider, useSnackbar, useUndo} from '../../../src/ui/v8';
@@ -183,5 +183,30 @@ describe('v8 Snackbar', () => {
     await act(async () => {if (success) resolve(); else reject(new Error('Page changed elsewhere'));});
     expect(open).toHaveBeenCalledTimes(success ? 1 : 0);
     expect(onError).toHaveBeenCalledTimes(success ? 0 : 1);
+  });
+
+  it('BUG2106 dismisses only the source receipt when a new edit begins', async () => {
+    const revert = vi.fn(), open = vi.fn();
+    function SourceReceipt() {
+      const undo = useUndo(), {show} = useSnackbar();
+      const dismiss = useRef<(() => boolean) | undefined>(undefined);
+      return <>
+        <button onClick={() => {undo({message: 'Page saved', apply: () => {}, revert, onShow: cancel => {dismiss.current = cancel;},
+          secondaryAction: {label: 'Open in Study', onClick: open}});}}>Save page</button>
+        <button onClick={() => {dismiss.current?.();}}>Edit page</button>
+        <button onClick={() => {show({message: 'A different action completed'});}}>Different action</button>
+      </>;
+    }
+    await act(async () => root.render(<SnackbarProvider><SourceReceipt /></SnackbarProvider>));
+    await click('Save page');
+    await click('Edit page');
+    expect(status().textContent).toBe('');
+    expect(host.querySelectorAll('.v8-snackbar button')).toHaveLength(0);
+    expect(revert).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    await click('Save page');
+    await click('Different action');
+    await click('Edit page');
+    expect(status().textContent).toBe('A different action completed');
   });
 });

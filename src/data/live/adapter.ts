@@ -749,8 +749,10 @@ export class LiveAdapter implements LemmaApi {
    .not('transcribed_at','is',null)
   if(expected)update=update.eq('version',expected.version)
   const selected=update.select('source_id,page,label,body,transcribed_by,confidence,version')
-  const data=checked(await (expected?selected.maybeSingle():selected.single())) as Row|null
-  if(!data)throw new LemmaError('conflict','Page changed elsewhere. Reload it before saving or undoing.')
+  const result=await (expected?selected.maybeSingle():selected.single())
+  if(expected&&!result.error&&result.data===null)
+   throw new LemmaError('conflict','Page changed elsewhere. Reload it before saving or undoing.')
+  const data=checked(result) as Row
   return {sourceId:data.source_id,page:data.page,label:data.label??null,body:data.body??'',version:Number(data.version),
    transcribedBy:data.transcribed_by??null,confidence:data.confidence??null}
  }

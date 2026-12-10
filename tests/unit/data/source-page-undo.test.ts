@@ -11,7 +11,7 @@ describe('BUG2106 source page writes and Undo compare the server version', () =>
     mock.getUser.mockResolvedValue({data: {user: {id: 'owner'}}, error: null});
   });
 
-  function livePage(confidence: 'high' | 'check' | null = 'check') {
+  function livePage(confidence: 'high' | 'check' | null = 'check', error?: {code: string; message: string}) {
     const row: Record<string, unknown> = {source_id: 'source', user_id: 'owner', page: 1, label: '1',
       body: 'Original transcription', confidence, version: 1, transcribed_by: 'claude', transcribed_at: '2026-12-01T00:00:00Z'};
     const pageFilters = new Map<string, unknown>();
@@ -27,6 +27,7 @@ describe('BUG2106 source page writes and Undo compare the server version', () =>
         not: vi.fn(() => query),
         maybeSingle: vi.fn(async () => {
           if (table === 'sources') return {data: {id: 'source'}, error: null};
+          if (error) return {data: null, error};
           const matches = [...filters].every(([key, value]) => row[key] === value);
           if (matches && Object.keys(patch).length) Object.assign(row, patch, {version: Number(row.version) + 1});
           const selected = columns === '*' ? {...row} : Object.fromEntries(columns.split(',').map(key => [key, row[key]]));
@@ -95,6 +96,21 @@ describe('BUG2106 source page writes and Undo compare the server version', () =>
     await expect(api.updateSourcePage('source', 1, {confidence: 'high'}, {version: 2}))
       .rejects.toMatchObject({code: 'conflict'});
     expect(row).toEqual(current);
+  });
+
+  it.each([['42501', 'auth'], ['23514', 'invalid']])('preserves a conditional write error (%s)', async (code, expected) => {
+    const {api, row} = livePage('check', {code, message: 'Database rejected the write'});
+    await expect(api.updateSourcePage('source', 1, {confidence: 'high'}, {version: 1}))
+      .rejects.toMatchObject({code: expected});
+    expect(row).toMatchObject({confidence: 'check', version: 1});
+  });
+
+  it('keeps the legacy missing-record error for an unguarded zero-row write', async () => {
+    const {api, row} = livePage();
+    row.page = 2;
+    await expect(api.updateSourcePage('source', 1, {confidence: 'high'}))
+      .rejects.toMatchObject({code: 'not_found'});
+    expect(row).toMatchObject({confidence: 'check', version: 1});
   });
 
   it.each([undefined, 0, -1, 1.5, NaN])('rejects an unavailable or invalid guarded version (%s)', async version => {
