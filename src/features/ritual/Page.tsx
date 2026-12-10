@@ -46,8 +46,11 @@ function LegacyDayForDate({date,today,zone,invalidDate,settingsPending}:{
  const [editedCarry,setCarry]=useState<Set<string>>(),[editedFirst,setFirst]=useState<string>();
  const ritual=plan?.ritual;
  const remembered=ritual?.carryOverTaskIds;
- const carry=editedCarry??new Set(Array.isArray(remembered)?remembered.filter((id):id is string=>typeof id==='string'):[]);
- const first=editedFirst??(typeof ritual?.tomorrowFirstTaskId==='string'?ritual.tomorrowFirstTaskId:plan?.tomorrowFirstTaskId??'');
+ const unfinishedIds=new Set(tasks.map(task=>task.id));
+ const requestedCarry=editedCarry??new Set(Array.isArray(remembered)?remembered.filter((id):id is string=>typeof id==='string'):[]);
+ const carry=new Set([...requestedCarry].filter(id=>unfinishedIds.has(id)));
+ const requestedFirst=editedFirst??(typeof ritual?.tomorrowFirstTaskId==='string'?ritual.tomorrowFirstTaskId:plan?.tomorrowFirstTaskId??'');
+ const first=unfinishedIds.has(requestedFirst)?requestedFirst:'';
  const [tomorrowBlock,setTomorrowBlock]=useState<CalendarBlockRecord|null>(null);
  const [error,setError]=useState<string|null>(null);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);

@@ -52,9 +52,9 @@ function CardPanel({fallback=null,initial,onCancel,onSaved,stayOnSave,reviewEmpt
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  useEffect(()=>{if(open&&!pending)first.current?.focus();},[open,pending]);
  const paths=(projects.data??[]).filter(path=>!path.system&&path.status!=='archived');
- const pathKey=ownerId?'id':'slug';
- const pathLabels=projectPickerLabels(paths,pathKey,'Create a new path');
- const available=chosenPath===null?paths[0]:paths.find(row=>row.id===chosenPath||row.slug===chosenPath);
+ const pathLabels=projectPickerLabels(paths,'slug','Create a new path');
+ // Interactive choices and initial/recovered drafts all carry a slug. The live payload also uses its record's ID.
+ const available=chosenPath===null?paths[0]:paths.find(row=>row.slug===chosenPath);
  const slug=available?.slug??'';
  const path:Path=available?{kind:'existing',slug,...(ownerId?{id:available.id}:{})}:{kind:'new',title:title.trim()};
  const active=()=>live.current&&(!ownerId||ownerId===authOwner()&&epoch===authGeneration());
@@ -153,7 +153,7 @@ function CardPanel({fallback=null,initial,onCancel,onSaved,stayOnSave,reviewEmpt
   {!open&&!pending?<button ref={trigger} type="button" className="v7-button v7-primary" onClick={()=>setOpen(true)}><span>{callToAction}</span></button>
   :<form onSubmit={save} className="v7-form-stack v7-first-card-form">
    {pending?<p role="status">Your draft is saved in this tab. Retry to open the exact saved card.</p>:<>
-    {paths.length>0&&<Picker label="Path" value={available?.[pathKey]??''}
+    {paths.length>0&&<Picker label="Path" value={available?.slug??''}
       options={[...pathLabels.keys(),'']} optionLabel={value=>pathLabels.get(value)??'Create a new path'} onChange={setChosenPath}/>}
     {!slug&&<label className="v7-field-group">Path name<input className="v7-field" value={title}
      required minLength={2} maxLength={80} onChange={event=>setTitle(event.target.value)}/></label>}

@@ -75,7 +75,8 @@ function CloseDayForDate({date,zone,invalid,settings}:{
  const [editedAim,setAim]=useState<string>(),[editedFirst,setFirst]=useState<string>();
  const ritual=data?.plan?.ritual;
  const aim=editedAim??(typeof ritual?.tomorrowAim==='string'?ritual.tomorrowAim:'');
- const first=editedFirst??(typeof ritual?.tomorrowFirstTaskId==='string'?ritual.tomorrowFirstTaskId:data?.plan?.tomorrowFirstTaskId??'');
+ const requestedFirst=editedFirst??(typeof ritual?.tomorrowFirstTaskId==='string'?ritual.tomorrowFirstTaskId:data?.plan?.tomorrowFirstTaskId??'');
+ const first=data?.tasks.some(task=>task.id===requestedFirst)?requestedFirst:'';
  const busy=saving||Boolean(loadError);
  const timer=useRef<number|null>(null);
  const mounted=useRef(false);
