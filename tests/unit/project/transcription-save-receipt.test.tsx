@@ -175,3 +175,28 @@ it.each(['close','escape'])('guards %s after a committed save whose refresh paus
  expect(host.querySelector('textarea')?.value).toBe('A later external correction');
  expect(remote.writes).toHaveLength(1);
 });
+
+it.each(['failed','paused'])('keeps an external edit read before the receipt when its next refresh is %s',async refresh=>{
+ await mount();await press('Edit page');await type('Committed correction');
+ let release!:()=>void;remote.pending=new Promise<void>(resolve=>{release=resolve;});
+ await press('Save page');await until(()=>expect(remote.writes).toHaveLength(1));
+ await type('My later unsaved correction');
+ remote.bodies['s:1']='Another writer’s newer correction';
+ await act(async()=>client.invalidateQueries({queryKey:['source-transcript-page','s',1]}));
+ await until(()=>expect(button('Use saved text')).toBeTruthy());
+ expect(button('Save page').disabled).toBe(true);
+ if(refresh==='failed')remote.failReads=true;
+ await act(async()=>{if(refresh==='paused')onlineManager.setOnline(false);release();});
+ await until(()=>expect(button('Cancel').disabled).toBe(false));
+ const cached=client.getQueryState(['source-transcript-page','s',1]);
+ expect(refresh==='paused'?cached?.fetchStatus:cached?.status).toBe(refresh==='paused'?'paused':'error');
+ expect(cached?.data).toMatchObject({body:'Another writer’s newer correction'});
+ expect(host.querySelector('textarea')?.value).toBe('My later unsaved correction');
+ expect(button('Use saved text').disabled).toBe(false);
+ expect(button('Save page').disabled).toBe(true);
+ expect(dirty).toHaveBeenLastCalledWith(true);
+ await press('Use saved text');
+ expect(host.querySelector('textarea')?.value).toBe('Another writer’s newer correction');
+ expect(dirty).toHaveBeenLastCalledWith(false);
+ expect(remote.writes).toHaveLength(1);
+});

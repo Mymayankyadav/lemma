@@ -7,7 +7,7 @@ import {LemmaError,type LemmaApi,type NoteStatusGuard,type NoteCommentGuard} fro
 import { getApi } from './index'
 import {getMode} from './mode'
 import {currentEffectiveShell,isFlagOn} from '../flags'
-import type {HomeSummary} from './types'
+import type {HomeSummary,TranscribedSourcePage} from './types'
 import {activeFocusKey} from './study/activeFocusKey'
 import {authOwner} from './authBoundary'
 import {isLifeWorkspaceLaunch,lifeWorkspaceBoot} from '../features/home/v7/lifeWorkspaceBoot'
@@ -302,12 +302,14 @@ export function useSourcePdfUrl(sourceId:string){
 export function useUpdateSourcePage(){
  const client=useQueryClient()
  return useWrite(async(api,value:{sourceId:string;page:number;patch:{body?:string;confidence?:'high'|'check'}})=>{
-  const generation=authGeneration()
+  const generation=authGeneration(),key=['source-transcript-page',value.sourceId,value.page]
+  const previousBody=client.getQueryData<TranscribedSourcePage>(key)?.body
   const saved=await api.updateSourcePage(value.sourceId,value.page,value.patch)
-  // The receipt is authoritative even when the follow-up read fails, pauses
-  // offline or has no active observer. A subsequent successful read can replace it.
+  // Apply the receipt through failed or paused refreshes, but retain a different
+  // page read while the write was pending so the editor can ask about that conflict.
   if(authGeneration()===generation)
-   client.setQueryData(['source-transcript-page',value.sourceId,value.page],saved)
+   client.setQueryData<TranscribedSourcePage>(key,current=>
+    current&&current.body!==previousBody&&current.body!==saved.body?current:saved)
   return saved
  },['source-transcript-page','source-transcript-stats'])
 }
