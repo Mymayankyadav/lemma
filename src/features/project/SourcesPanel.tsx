@@ -158,10 +158,10 @@ function LegacySourcesPanel({projectId,sources,focusSourceId,onOpenSource,v7=fal
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[focusSourceId,v7]);
  const visibleKind=(value:SourceKind)=>sources.length<=10?(openKind===null||openKind===value):(openKind??grouped[0]?.kind)===value;
- // The 1 GB quota is for stored PDF binaries, not .tex/.md page text in Postgres.
- // Source.bytes records the original upload size for both kinds; only PDFs
- // consume the storage bucket. Keep unknown PDF sizes explicit.
- const pdfSources=sources.filter(source=>/\.pdf$/i.test(source.filename));
+ // The quota includes native originals stored inside PDF containers, while
+ // text-only .tex/.md sources keep their upload size without using the bucket.
+ // Legacy/demo PDFs may lack storage metadata. Keep unknown sizes explicit.
+ const pdfSources=sources.filter(source=>Boolean(source.storagePath)||/\.pdf$/i.test(source.filename));
  const sized=pdfSources.filter(source=>typeof source.bytes==='number'&&Number.isFinite(source.bytes)&&source.bytes>=0);
  const storageBytes=sized.reduce((total,source)=>total+source.bytes!,0),unknownSizes=pdfSources.length-sized.length;
  const storagePct=Math.min(100,storageBytes/storageLimit*100);

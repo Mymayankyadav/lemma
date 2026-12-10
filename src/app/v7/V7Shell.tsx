@@ -220,7 +220,7 @@ function Capture({v8=false}:{v8?:boolean}){
 }
 
 /** Keep the single-row dock when all names and adjacent controls fit. */
-function useTabLabelsFit(ref:RefObject<HTMLElement|null>,wide:boolean,enabled:boolean,hasSession:boolean,capture:boolean,layout:string|null):boolean{
+function useTabLabelsFit(ref:RefObject<HTMLElement|null>,wide:boolean,enabled:boolean,hasSession:boolean,capture:boolean,destinations:readonly {label:string}[]):boolean{
  const [fit,setFit]=useState(true);
  useLayoutEffect(()=>{
   const nav=ref.current,row=nav?.parentElement;
@@ -251,7 +251,7 @@ function useTabLabelsFit(ref:RefObject<HTMLElement|null>,wide:boolean,enabled:bo
   let active=true;
   void document.fonts?.ready.then(()=>{if(active)check();}).catch(()=>undefined);
   return()=>{active=false;observer?.disconnect();window.removeEventListener('resize',check);};
- },[ref,wide,enabled,hasSession,capture,layout]);
+ },[ref,wide,enabled,hasSession,capture,destinations]);
  return fit;
 }
 
@@ -415,7 +415,7 @@ export default function V7Shell({children,immersive=false,capture=true,openUnive
  useLayoutEffect(()=>{searchBack.current.clear();setSearching(null);},[navigationScope]);
  const wide=useMinWidth(v8?900:700);
  const keyboardWide=useMinWidth(700);
- const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide||v8||osNavigation==='B',!immersive,Boolean(entry),capture,osNavigation);
+ const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide||v8||osNavigation==='B',!immersive,Boolean(entry),capture,destinations);
  const browserOpening=useRef(false),browserVisit=useRef<object|null>(null);
  useLayoutEffect(()=>{
   if(!nativeBrowser)return;

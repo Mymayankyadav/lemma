@@ -165,6 +165,8 @@ export interface TranscribedSourcePage {
 export interface SourceTranscriptionStat {sourceId:string;transcribed:number;needsCheck:number}
 export interface Source {
  origin?:'user'|'claude'|'chatgpt'|'other'|null;
+ /** Stored PDF binary, including a container whose displayed filename is native. */
+ storagePath?: string | null;
  kind?: SourceKind; sha256?: string | null; position?: number; addedAt?: IsoDate; planCheckedAt?: IsoDate | null
  id: string; projectId: string; title: string; short: string; filename: string; bytes?: number | null; pageCount: number | null
  status: 'queued' | 'reading' | 'uploading' | 'saving' | 'extracting' | 'ready' | 'failed'; hasText: boolean
