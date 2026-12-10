@@ -66,5 +66,23 @@ try{
  assert(morning.blocks.some(x=>x.id===overnight),'overnight starts on the previous original date')
  assert.deepEqual(morning.overlaps.map(x=>x.minutes),[15])
 
+
+ const ackSeries=await create('Acknowledged recurring class','2026-04-06T12:00Z','2026-04-06T13:00Z',
+  {weekly_rule:{firstDate:'2026-04-06',lastDate:'2026-04-13',weekdays:[1],start:{time:'12:00'},end:{time:'13:00'}}})
+ const ackBlock=await create('Acknowledged one-off','2026-04-06T12:00Z','2026-04-06T13:00Z')
+ await f.q("insert into overlap_acknowledgements(user_id,participants,starts_at,ends_at,disposition) values($1,$2,'2026-04-06T12:00Z','2026-04-06T13:00Z','keep_both')",
+  [owner,JSON.stringify([{kind:'block',id:ackSeries,version:1},{kind:'block',id:ackBlock,version:1}])])
+ const acknowledged=await readRange('2026-04-06T12:00:00Z','2026-04-06T14:00:00Z')
+ assert.equal(acknowledged.overlaps.length,1)
+ assert.equal(acknowledged.overlaps[0].acknowledged,true,'the saved series/one-off acknowledgement remains valid')
+ await f.q("insert into calendar_occurrence_changes(user_id,series_id,original_date,original_zone,revision,kind,starts_local,ends_local) values($1,$2,'2026-04-13','UTC',1,'move','2026-04-06 12:15','2026-04-06 12:45')",[owner,ackSeries])
+ const selfCollision=await readRange('2026-04-06T12:00:00Z','2026-04-06T14:00:00Z')
+ const sameSeries=selfCollision.overlaps.find(x=>x.between.every(p=>p.id===ackSeries))
+ assert(sameSeries,'moving another occurrence onto the original exposes a same-series collision')
+ assert.equal(sameSeries.acknowledged,false,'one acknowledgement participant cannot satisfy both overlapping occurrences')
+ assert.equal(selfCollision.unacknowledged,1)
+ assert(selfCollision.overlaps.filter(x=>x.between.some(p=>p.id===ackBlock)).every(x=>x.acknowledged),
+  'distinct series/one-off participant matches remain acknowledged')
+
  console.log('PASS weekly repeats, moves, cancellation, DST relevance and overnight overlaps')
 }finally{await f.db.close()}

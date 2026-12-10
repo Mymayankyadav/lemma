@@ -30,5 +30,17 @@ try{
   }else assert.match(result,/No matching pages/);
 
  }
+
+ const longContext='electroencephalography '.repeat(12)+'fundamental theorem of calculus.';
+ for(const text of [longContext,'[[mcp_hit_0]] [[/mcp_hit_0]] '+longContext,
+  '[[mcp_<b>hit</b>_0]] [[/mcp_<b>hit</b>_0]] '+longContext]){
+  await f.q('update source_pages set body=$1 where source_id=$2',[text,book]);
+  for(const query of ['fundamental theorem','"fundamental theorem"','fundamentals theorems']){
+  const result=await search({db,userId:owner},{project:'analysis',query});
+  assert.match(result,/fundamental theorem/,query+' retains its matched words after character bounding');
+   assert.doesNotMatch(result,/\[\[mcp_hit_1\]\]/,'internal hit markers do not leak');
+  }
+ }
+
  console.log('PASS English stems, quoted phrase, literal match and no-match control all return the expected passage');
 }finally{await f.db.close()}

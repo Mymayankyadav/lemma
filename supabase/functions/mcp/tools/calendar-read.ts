@@ -70,9 +70,15 @@ export async function readCalendarOverlaps(c:Context,a:CalendarOverlapArgs):Prom
  const spans:Span[]=[
   ...b.map((x:any)=>({kind:'block' as const,id:x.id,title:x.title,starts_at:x.starts_at,ends_at:x.ends_at,version:x.version})),
   ...i.map((x:any)=>({kind:'interval' as const,id:x.id,title:'Saved focus',starts_at:x.started_at,ends_at:x.ended_at,entry_id:x.entry_id}))];
+ const matchesParticipant=(span:Span,participant:any)=>
+  (participant.kind===span.kind&&participant.id===span.id)||
+  (span.kind==='interval'&&participant.kind==='entry'&&participant.id===span.entry_id);
+ // A stored participant may acknowledge only one side, including when two
+ // different occurrences have the same recurring series ID.
  const ackedPair=(x:Span,y:Span,s:string,e:string)=>k.some((ack:any)=>
   Date.parse(ack.starts_at)<=Date.parse(s)&&Date.parse(ack.ends_at)>=Date.parse(e)&&Array.isArray(ack.participants)&&
-  [x,y].every(p=>ack.participants.some((q:any)=>q.id===p.id||(p.kind==='interval'&&q.kind==='entry'&&q.id===p.entry_id))));
+  ack.participants.some((first:any,index:number)=>matchesParticipant(x,first)&&
+   ack.participants.some((second:any,other:number)=>other!==index&&matchesParticipant(y,second))));
  const overlaps=findOverlaps(spans).map(o=>({
   between:[{kind:o.a.kind,id:o.a.id,title:o.a.title},{kind:o.b.kind,id:o.b.id,title:o.b.title}],
   starts_at:o.starts_at,ends_at:o.ends_at,minutes:o.minutes,

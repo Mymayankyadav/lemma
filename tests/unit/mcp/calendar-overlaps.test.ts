@@ -6,7 +6,7 @@ const OWNER='11111111-1111-1111-1111-111111111111';
 const OTHER='99999999-9999-9999-9999-999999999999';
 const START='2026-11-16T00:00:00Z',END='2026-11-17T00:00:00Z';
 type Row=Record<string,any>;
-function fake(tables:Record<string,Row[]>){
+function fake(tables:Record<string,Row[]>,recurring:Row[]=[]){
  const calls:string[]=[];
  const db={from:(table:string)=>{
   const tests:Array<(r:Row)=>boolean>=[];
@@ -21,7 +21,7 @@ function fake(tables:Record<string,Row[]>){
    limit:()=>Promise.resolve({data:(tables[table]||[]).filter(r=>tests.every(t=>t(r))),error:null}),
   };
   return q;
- },rpc:()=>Promise.resolve({data:null,error:null})};
+ },rpc:()=>Promise.resolve({data:recurring,error:null})};
  return {ctx:{db,userId:OWNER} as unknown as Context,calls};
 }
 const block=(id:string,s:string,e:string,extra:Row={})=>({id,user_id:OWNER,title:id,kind:'study',status:'planned',
@@ -62,5 +62,17 @@ describe('N160.2 calendar overlaps',()=>{
   expect(result.unacknowledged).toBe(1);
   for(const t of ['calendar_blocks','study_intervals','overlap_acknowledgements'])expect(calls).toContain(t+':eq:user_id');
   expect(JSON.stringify(result)).not.toContain(OTHER);
+ });
+ it('requires two distinct acknowledgement participants for two recurring occurrences',async()=>{
+  const {ctx}=fake({
+   calendar_blocks:[block('b','09:00','10:00')],
+   overlap_acknowledgements:[{id:'k',user_id:OWNER,starts_at:'2026-11-16T09:00:00Z',ends_at:'2026-11-16T10:00:00Z',
+    participants:[{kind:'block',id:'s',version:1},{kind:'block',id:'b',version:1}]}],
+  },[block('s','09:00','10:00'),block('s','09:15','09:45')]);
+  const result=JSON.parse(await readCalendarOverlaps(ctx,{start:START,end:END}));
+  expect(result.overlaps).toHaveLength(3);
+  expect(result.overlaps.find((o:any)=>o.between.every((p:any)=>p.id==='s')).acknowledged).toBe(false);
+  expect(result.overlaps.filter((o:any)=>o.between.some((p:any)=>p.id==='b')).every((o:any)=>o.acknowledged)).toBe(true);
+  expect(result.unacknowledged).toBe(1);
  });
 });

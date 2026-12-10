@@ -408,7 +408,7 @@ export async function search(c:Context,a:any):Promise<string>{
   if(!data?.length)return 'No matching pages. Try shorter search terms.';
   const lines=data.map((x:any)=>{
     const src=sources.find((y:any)=>y.id===x.source_id);
-    return (src?.short||'?')+' "'+cut(src?.title||'',35)+'" p.'+(x.label||x.page)+' (pdf '+x.page+'): …'+cut(x.snippet,210)+'…';
+    return (src?.short||'?')+' "'+cut(src?.title||'',35)+'" p.'+(x.label||x.page)+' (pdf '+x.page+'): …'+String(x.snippet??'')+'…';
   });
   return capped(lines.join('\n'),1500);
 }

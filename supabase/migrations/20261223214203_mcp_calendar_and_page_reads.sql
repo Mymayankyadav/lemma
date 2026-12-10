@@ -130,10 +130,37 @@ language sql stable security invoker set search_path='' as $$
     from public.source_pages p cross join terms
     where p.user_id = p_owner and p.source_id = any(p_sources) and p.tsv @@ terms.query
     order by p.source_id, p.page limit greatest(1, least(p_limit, 8))
+  ), fragments as materialized (
+    select m.*, ts_headline('english', m.body, m.query,
+      'StartSel=, StopSel=, MaxWords=24, MinWords=8, MaxFragments=1') as plain
+    from matches m
+  ), marked as materialized (
+    select m.source_id, m.page, m.label, markers.opening, markers.closing,
+      ts_headline('english', m.body, m.query,
+        'StartSel=' || markers.opening || ', StopSel=' || markers.closing ||
+        ', MaxWords=24, MinWords=8, MaxFragments=1') as headline
+    from fragments m cross join lateral (
+      -- Choose delimiters absent from both the document and its rendered
+      -- fragment: stripped source markup cannot impersonate a hit marker.
+      -- LIMIT makes the usual first choice constant work.
+      select '[[mcp_hit_' || n || ']]' as opening, '[[/mcp_hit_' || n || ']]' as closing
+      from generate_series(0, char_length(m.body)) n
+      where strpos(m.body, '[[mcp_hit_' || n || ']]') = 0
+        and strpos(m.body, '[[/mcp_hit_' || n || ']]') = 0
+        and strpos(m.plain, '[[mcp_hit_' || n || ']]') = 0
+        and strpos(m.plain, '[[/mcp_hit_' || n || ']]') = 0
+      limit 1
+    ) markers
+  ), excerpts as (
+    select source_id, page, label, strpos(headline, opening) as hit,
+      replace(replace(headline, opening, ''), closing, '') as plain
+    from marked
   )
-  select m.source_id, m.page, m.label, ts_headline('english', m.body, m.query,
-    'StartSel=, StopSel=, MaxWords=24, MinWords=8, MaxFragments=1')
-  from matches m order by m.source_id, m.page;
+  -- The headline word budget can still exceed the displayed character budget.
+  -- Center the character window on its first matched lexeme before stripping
+  -- presentation markers, retaining up to sixty characters of leading context.
+  select e.source_id, e.page, e.label, substring(e.plain from greatest(1, e.hit - 60) for 210)
+  from excerpts e order by e.source_id, e.page;
 $$;
 revoke all on function public.mcp_search_source_pages(uuid,uuid[],text,integer) from public,anon,authenticated;
 grant execute on function public.mcp_search_source_pages(uuid,uuid[],text,integer) to service_role;
