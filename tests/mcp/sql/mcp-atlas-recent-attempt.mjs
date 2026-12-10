@@ -32,3 +32,14 @@ test('the current adaptive node includes evidence after the first 5,000 IDs',asy
   assert.equal(render(actual),render({...actual,evidence}));
   assert.match(render(actual),/ev:5001/);
 });
+
+test('microsecond chronology keeps a later practice success after an earlier failed stretch', async () => {
+  const { frustration } = await import('../../../supabase/functions/_shared/adaptive/policy.ts');
+  const attempts = [
+    {id:1,occurred_at:'2026-03-10T12:00:00.000900+00:00',item_kind:'practice',legacy_outcome:'pass'},
+    {id:2,occurred_at:'2026-03-10T12:00:00.000100+00:00',item_kind:'stretch',legacy_outcome:'fail',minutes:12},
+  ];
+  const rows = await loadAtlasRows(fakeContext({attempts}));
+  assert.deepEqual(rows.attempts.map(attempt=>attempt.id),[2,1]);
+  assert.equal(frustration(rows.attempts).active,false,'the earlier stretch must not hide the later success');
+});

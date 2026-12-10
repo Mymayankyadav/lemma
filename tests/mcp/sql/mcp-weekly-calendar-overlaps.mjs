@@ -39,5 +39,32 @@ try{
  await create('Make-up study','2026-12-15T12:10Z','2026-12-15T12:40Z')
  assert.equal((await overlaps('2026-12-14')).overlaps.length,0)
  assert.deepEqual((await overlaps('2026-12-15')).overlaps.map(x=>x.minutes),[30])
- console.log('PASS weekly repeats, cancellation, later moved occurrence and ordinary blocks')
+
+ const readRange=async(start,end)=>JSON.parse(await readCalendarOverlaps({db,userId:owner},{start,end}))
+ const dstRule={firstDate:'2026-03-01',lastDate:'2026-03-15',weekdays:[0],start:{time:'02:30'},end:{time:'03:30'}}
+ const dst=await create('Sunday across DST','2026-03-01T07:30Z','2026-03-01T08:30Z',
+  {time_zone:'America/New_York',weekly_rule:dstRule})
+ await create('Tuesday A','2026-03-10T16:00Z','2026-03-10T17:00Z')
+ await create('Tuesday B','2026-03-10T16:30Z','2026-03-10T17:30Z')
+ const tuesday=await readRange('2026-03-10T16:00:00Z','2026-03-10T18:00:00Z')
+ assert.deepEqual(tuesday.overlaps.map(x=>x.minutes),[30],
+  'an unrelated nonexistent Sunday time must not suppress the Tuesday conflict')
+ await assert.rejects(()=>readRange('2026-03-08T06:00:00Z','2026-03-08T09:00:00Z'),
+  /Unresolvable recurring calendar block/,'an unresolved occurrence in the requested range remains explicit')
+ await f.q("insert into calendar_occurrence_changes(user_id,series_id,original_date,original_zone,revision,kind,starts_local,ends_local) values($1,$2,'2026-03-08','America/New_York',1,'move','2026-03-10 12:15','2026-03-10 12:45')",[owner,dst])
+ const repaired=await readRange('2026-03-10T16:00:00Z','2026-03-10T18:00:00Z')
+ assert.deepEqual(repaired.overlaps.filter(x=>x.between.some(y=>y.id===dst)).map(x=>x.minutes).sort((a,b)=>a-b),[15,30],
+  'moving the original gap occurrence into the range preserves its two actual conflicts')
+ await f.q("insert into calendar_occurrence_changes(user_id,series_id,original_date,original_zone,revision,kind,starts_local,ends_local) values($1,$2,'2026-03-01','America/New_York',1,'move','2026-03-10 13:00','2026-03-10 13:15')",[owner,dst])
+ const moved=await readRange('2026-03-10T16:00:00Z','2026-03-10T18:00:00Z')
+ assert.equal(moved.blocks.filter(x=>x.id===dst).length,2,
+  'a moved occurrence is retained even when its original date is outside the lookback')
+ const overnight=await create('Saturday overnight','2026-03-15T03:30Z','2026-03-15T04:30Z',
+  {time_zone:'America/New_York',weekly_rule:{firstDate:'2026-03-14',lastDate:'2026-03-21',weekdays:[6],start:{time:'23:30'},end:{time:'00:30'}}})
+ await create('Sunday early','2026-03-15T04:00Z','2026-03-15T04:15Z')
+ const morning=await readRange('2026-03-15T04:00:00Z','2026-03-15T05:00:00Z')
+ assert(morning.blocks.some(x=>x.id===overnight),'overnight starts on the previous original date')
+ assert.deepEqual(morning.overlaps.map(x=>x.minutes),[15])
+
+ console.log('PASS weekly repeats, moves, cancellation, DST relevance and overnight overlaps')
 }finally{await f.db.close()}

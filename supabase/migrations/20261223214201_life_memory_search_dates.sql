@@ -1,25 +1,26 @@
--- MCP uses the order and ID of each candidate. Restrict both indexes' input
--- to the owner's readable category and the requested inclusive updated_at interval.
+-- BUG2142 / A-054: restrict candidates to the owner's readable category and
+-- requested inclusive updated_at interval before either ranking limit.
+-- Keep the new helper's CREATE visible to the additive migration guard.
+create function lemma_life.mcp_dated_memory_ranks(
+  p_owner uuid,p_query text,p_category uuid,p_limit integer,p_embedding real[],p_since timestamptz,p_until timestamptz)
+returns jsonb language sql stable set search_path = '' as $lexical$
+  with terms as (select pg_catalog.websearch_to_tsquery('simple',p_query) query),
+  matches as (
+    select m.id,pg_catalog.ts_rank_cd(lemma_life.memory_document(m.title,m.body),terms.query) score
+    from public.memories m join public.memory_categories c on (m.user_id,m.category_id) = (c.user_id,c.id)
+    cross join terms
+    where m.user_id = p_owner and c.chat_readable and (p_category is null or c.id = p_category)
+      and (p_since is null or m.updated_at >= p_since) and (p_until is null or m.updated_at <= p_until)
+      and lemma_life.memory_document(m.title,m.body) @@ terms.query
+    order by score desc,m.id limit p_limit
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id',id) order by score desc,id),'[]'::jsonb) from matches
+$lexical$;
+
 do $install$
 begin
-  if pg_catalog.to_regtype('extensions.vector') is null then
-    create function lemma_life.mcp_dated_memory_ranks(
-      p_owner uuid,p_query text,p_category uuid,p_limit integer,p_embedding real[],p_since timestamptz,p_until timestamptz)
-    returns jsonb language sql stable set search_path = '' as $lexical$
-      with terms as (select pg_catalog.websearch_to_tsquery('simple',p_query) query),
-      matches as (
-        select m.id,pg_catalog.ts_rank_cd(lemma_life.memory_document(m.title,m.body),terms.query) score
-        from public.memories m join public.memory_categories c on (m.user_id,m.category_id) = (c.user_id,c.id)
-        cross join terms
-        where m.user_id = p_owner and c.chat_readable and (p_category is null or c.id = p_category)
-          and (p_since is null or m.updated_at >= p_since) and (p_until is null or m.updated_at <= p_until)
-          and lemma_life.memory_document(m.title,m.body) @@ terms.query
-        order by score desc,m.id limit p_limit
-      )
-      select coalesce(jsonb_agg(jsonb_build_object('id',id) order by score desc,id),'[]'::jsonb) from matches
-    $lexical$;
-  else
-    create function lemma_life.mcp_dated_memory_ranks(
+  if pg_catalog.to_regtype('extensions.vector') is not null then
+    create or replace function lemma_life.mcp_dated_memory_ranks(
       p_owner uuid,p_query text,p_category uuid,p_limit integer,p_embedding real[],p_since timestamptz,p_until timestamptz)
     returns jsonb language sql stable set search_path = '' as $blended$
       with terms as (
@@ -54,7 +55,7 @@ begin
       select coalesce(jsonb_agg(jsonb_build_object('id',id) order by score desc,id),'[]'::jsonb) from ranked
     $blended$;
   end if;
-end
+end;
 $install$;
 revoke all on function lemma_life.mcp_dated_memory_ranks(uuid,text,uuid,integer,real[],timestamptz,timestamptz)
   from public, anon, authenticated, service_role;
