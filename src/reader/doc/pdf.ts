@@ -22,6 +22,8 @@ const looksMathematical = (line: string) =>
 // A title word is separated from the rest of the line. Function calls such as Re(z) stay with the equation.
 function hasProseTitle(title: string) {
   const lead = title.replace(/^(?:an?|the)\s+/i, '')
+  // A relation after a function argument is still mathematics: Var (X) = 4.
+  if (/^\p{L}[\p{L}\p{M}]{2,}\s+\(.+\)\s*(?:[=<>±−×÷∈≈≤≥^_+*-]|\\[A-Za-z])/u.test(lead)) return false
   return /^(?=[\p{L}\p{M}]*\p{Lu})\p{L}[\p{L}\p{M}]{2,}\s+\S|^\p{L}{2,}\s+\p{L}{2,}\s+\p{L}/u.test(lead)
 }
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
@@ -125,7 +127,7 @@ function placeOutline(items: OutlineItem[], lines: string[]) {
       }
     }
     const existing = markers.get(at) ?? []
-    existing.push({ ...item, title: number ? item.title : printed, end, numbering })
+    existing.push({ ...item, title: number ? item.title : printed, end, numbering: number ? headingNumber(item.title) : numbering })
     markers.set(at, existing)
     offset = end
   }

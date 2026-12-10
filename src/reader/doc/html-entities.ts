@@ -2130,7 +2130,7 @@ const named: Readonly<Record<string, string>> = {
 
 /** Pure text decoding also works in the Reader worker, which has no DOM. */
 export function decodeEntities(text: string): string {
-  return text.replace(/&(#(?:[xX][0-9a-fA-F]+|[0-9]+)|[a-zA-Z][a-zA-Z0-9]+);/g, (raw, name: string) => {
+  return text.replace(/&(#(?:[xX][0-9a-fA-F]{1,6}|[0-9]{1,7})|[a-zA-Z][a-zA-Z0-9]+);/g, (raw, name: string) => {
     if (name[0] !== '#') return Object.hasOwn(named, name) ? named[name] : raw
     const hexadecimal = name[1].toLowerCase() === 'x'
     const value = Number.parseInt(name.slice(hexadecimal ? 2 : 1), hexadecimal ? 16 : 10)

@@ -116,6 +116,20 @@ it('uses source definitions in the prefix and suffix of a duplicated quote', () 
   expect(link({...one, anchor: {...quote, suffix: 'See [Example B][example].'}})).toBe(second);
 });
 
+it('matches an entity-bearing reference quote without treating inherited definitions as reader blocks', () => {
+  const exact = 'Read [Caf&eacute;][proof].';
+  const definition = '[proof]: https://example.invalid/proof';
+  const source = ['[unused]: https://example.invalid/unused', exact, definition].join('\n\n');
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown(source, builder);
+  const blocks = builder.finish().sections.flatMap(section => section.blocks);
+  expect(blocks.map(block => 'content' in block ? plainText(block.content) : '')).toEqual(['Read Café.']);
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+  expect(link({...one, anchor: {exact, prefix: '', suffix: ''}}))
+    .toBe('/read/book/section?layer=original&anchor=block-1');
+  expect(link({...one, anchor: {exact: definition, prefix: '', suffix: ''}})).toBeNull();
+});
+
 it('identifies the Markdown footnote by source key before a fragment can renumber it', () => {
   const first = 'A useful fact.[^first]';
   const second = 'A useful fact.[^other]';

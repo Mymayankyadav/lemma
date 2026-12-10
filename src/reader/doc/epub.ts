@@ -244,7 +244,7 @@ class EpubChapter {
     for (const group of entry.groups) {
       const previous = this.groups.get(group)
       if (previous) this.builder.resume(previous)
-      else {
+      else if (!group.path) {
         const { title, number } = headingNumber(group.title)
         const section = this.builder.section(group.depth, group.depth === 0 ? 'part' : 'other', title, { number })
         if (!section) return
@@ -428,7 +428,8 @@ class EpubChapter {
   }
 
   block(node: EpubNode, parent?: ReaderBlock[]): ReaderBlock | undefined {
-    if (node.tag === 'p') return this.sequence(node.children, parent, elementId(node))
+    if (this.#pendingHeading && node.tag === 'p' && !this.isFootnote(node) && !node.children.some(hasInlineContent))
+      return this.sequence(node.children, parent, elementId(node))
     if (!parent) this.fallback()
     this.#pendingHeading = undefined
     const id = elementId(node)
@@ -439,6 +440,9 @@ class EpubChapter {
       if (block) this.sequence(node.children, blocks)
     } else {
       switch (node.tag) {
+        case 'p':
+          block = this.sequence(node.children, parent, id)
+          break
         case 'blockquote': {
           const blocks: ReaderBlock[] = []
           block = this.builder.add({ type: 'quote', blocks }, parent)

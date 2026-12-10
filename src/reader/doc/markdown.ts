@@ -194,7 +194,7 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
           break
         case 'link': {
           const link = token as Tokens.Link
-          const content = inlines(link.tokens)
+          const content = link.autolink ? textInline(link.text) : inlines(link.tokens)
           const href = safeLink(link.href)
           if (href) result.push(linkInline(href, content))
           else result.push(...content)

@@ -337,8 +337,11 @@ class LatexReader {
     const builder = this.builder
     if (depth >= MAX_TEX_DEPTH) {
       builder.warn('LaTeX nesting limit reached.')
-      if (visible)
-        builder.add({ type: 'paragraph', content: textInline(cursor.source.slice(cursor.index)) }, parent)
+      if (visible) {
+        const content = textInline(cursor.source.slice(cursor.index))
+        if (options.flow) options.flow.content.push(...content)
+        else builder.add({ type: 'paragraph', content }, parent)
+      }
       cursor.index = cursor.source.length
       return
     }
