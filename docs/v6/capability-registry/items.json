@@ -122,6 +122,14 @@
       "deletionPolicy": "owner account purge via FK cascade; domain change/undo via N36.2",
       "description": "normalised text hash"
     },
+    "identity_fingerprint": {
+      "classification": "derived",
+      "appPath": "not read by the app; internal item matching metadata",
+      "mcpPath": "service-role save_progress derives the full canonical prompt digest in SQL; read-only for the owner",
+      "exportPolicy": "owner-scoped export (N95)",
+      "deletionPolicy": "owner account purge via FK cascade; domain change/undo via N36.2",
+      "description": "BUG2109 full prompt identity, retained before display truncation; null on historical rows"
+    },
     "teaches": {
       "classification": "command-managed",
       "appPath": "not read by the app (N170 adds no UI)",
