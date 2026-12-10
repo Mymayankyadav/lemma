@@ -52,12 +52,13 @@ export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPla
  },[data,busy,inline]);
  async function addAll(only?:string){
   if(!data||locked.current||!count)return;
-  const origin=generation.current;
+  // A receipt can use its captured preview only while no newer read has begun.
+  const origin=generation.current,readAtStart=previewRead.current;
   locked.current=true;setBusy(true);
   try{
    if(only){
     const study=getStudyApi(),done=await acceptSuggestion(data,only,date,zone,study,getTaskApi());
-    if(origin===generation.current){previewRead.current+=1;setData({...data,result:{...data.result,placements:data.result.placements.filter(place=>place.taskId+':'+place.part!==only)}});}
+    if(origin===generation.current&&readAtStart===previewRead.current){previewRead.current+=1;setData({...data,result:{...data.result,placements:data.result.placements.filter(place=>place.taskId+':'+place.part!==only)}});}
     else refreshPreview();
     onChanged();
     notify(done.created?'Added 1 block to your calendar':'This block is already planned',{tone:'success',...(done.created?{action:{label:'Undo',onClick:()=>{
@@ -69,7 +70,7 @@ export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPla
    const selected=selectPlannerPlacements(data.result,new Set(only?[only]:data.result.placements.map(place=>place.taskId+':'+place.part)));
    const done=await commitPlannerSelection({from:date,through:date,zone,selection:selected,tasks:data.tasks,blocks:data.blocks,entries:data.entries},{tasks:getTaskApi(),study:getStudyApi(),plans},id);
    operation.current=null;
-   if(origin===generation.current){previewRead.current+=1;setData(null);}
+   if(origin===generation.current&&readAtStart===previewRead.current){previewRead.current+=1;setData(null);}
    else refreshPreview();
    onChanged();
    const added=only?1:count;

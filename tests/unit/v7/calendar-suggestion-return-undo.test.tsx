@@ -111,3 +111,48 @@ it('keeps the newer Undo preview when the pending return-to-Friday read finishes
   expect(button('Saturday proof')).toBeUndefined();
  }finally{release();await act(async()=>{});}
 });
+it.each(['single','all'])('keeps an earlier Undo when another same-day %s receipt arrives during its refresh',async mode=>{
+ const extra=(await fx.tasks!.createTask({title:'Friday examples',estimateMinutes:30})).record;
+ const initialPreview=fx.load.getMockImplementation()!;
+ fx.load.mockImplementation(async(...args:any[])=>{
+  const preview=await initialPreview(...args);
+  if(args[0]!==friday||preview.blocks.some((block:{taskId:string|null;status:string})=>block.taskId===extra.id&&block.status!=='cancelled'))return preview;
+  const place={taskId:extra.id,date:friday,start:friday+'T11:00:00.000Z',end:friday+'T11:30:00.000Z',minutes:30,part:1};
+  return {...preview,tasks:[...preview.tasks,extra],result:{...preview.result,placements:[...preview.result.placements,place],placedTaskIds:[...preview.result.placedTaskIds,extra.id]}};
+ });
+ await act(async()=>root.render(<CalendarDates/>));
+ await click('Friday lemma');
+ expect((await fridayBlocks()).map(block=>block.title)).toEqual(['Friday lemma']);
+ const undo=fx.notify.mock.calls.find(call=>call[1]?.action?.label==='Undo')?.[1].action;
+ expect(undo).toBeTruthy();
+ let releaseReceipt!:()=>void,releaseRead!:()=>void,markSnapshot!:()=>void;
+ const receiptGate=new Promise<void>(resolve=>{releaseReceipt=resolve;});
+ const readGate=new Promise<void>(resolve=>{releaseRead=resolve;});
+ const snapshotReady=new Promise<void>(resolve=>{markSnapshot=resolve;});
+ if(mode==='single'){
+  const create=fx.study!.createCalendarBlock.bind(fx.study);
+  vi.spyOn(fx.study!,'createCalendarBlock').mockImplementationOnce(async request=>{
+   const receipt=await create(request);await receiptGate;return receipt;
+  });
+ }else{
+  const commit=fx.plans!.commitPlacements.bind(fx.plans);
+  vi.spyOn(fx.plans!,'commitPlacements').mockImplementationOnce(async request=>{
+   const receipt=await commit(request);await receiptGate;return receipt;
+  });
+ }
+ try{
+  await click(mode==='single'?'Friday examples':'Add all');
+  expect(await fridayBlocks()).toHaveLength(2);
+  const readPreview=fx.load.getMockImplementation()!;
+  fx.load.mockImplementationOnce(async(...args:any[])=>{
+   const result=await readPreview(...args);markSnapshot();await readGate;return result;
+  });
+  await act(async()=>undo.onClick());await snapshotReady;
+  expect((await fridayBlocks()).map(block=>block.title)).toEqual(['Friday examples']);
+  await act(async()=>releaseReceipt());
+  await act(async()=>releaseRead());
+  expect(button('Friday lemma')).toBeTruthy();
+  expect(button('Friday examples')).toBeUndefined();
+  expect((await fridayBlocks()).map(block=>block.title)).toEqual(['Friday examples']);
+ }finally{releaseReceipt();releaseRead();await act(async()=>{});}
+});

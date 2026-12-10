@@ -248,10 +248,10 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
  const civilDayOffset=useRef(0);
  const eyebrow='CALENDAR · '+(validDayKey(day)?new Intl.DateTimeFormat('en',{timeZone:'UTC',month:'short',day:'numeric'})
   .format(new Date(day+'T12:00:00Z')).toUpperCase():'');
- function endAfterMinutes(wall:string,minutes:number){
+ function endAfterDuration(wall:string,durationMs:number){
   const first=resolveBlockTime(wall,zone,original.startsAt);
   if(!first){setError('Choose a valid start time first.');return;}
-  const exact=new Date(Date.parse(first)+minutes*60_000).toISOString();
+  const exact=new Date(Date.parse(first)+durationMs).toISOString();
   setOriginal(previous=>({...previous,endsAt:exact}));setEnd(zonedInput(exact,zone));setError('');
  }
  const setPart=(part:'day'|'start'|'end',value:string)=>{
@@ -285,7 +285,8 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
   };
   const paths=pick(projects,pathLabel,projectId,'No path'),cps=pick(checkpoints,cpLabel,checkpointId,'No checkpoint'),tks=pick(tasks,taskLabel,taskId,'No task');
   const statuses:Record<string,CalendarBlockStatus>={Planned:'planned',Done:'done',Cancelled:'cancelled'};
-  const blockLength=Math.round((Date.parse(resolveBlockTime(end,zone,original.endsAt)??'')-Date.parse(resolveBlockTime(start,zone,original.startsAt)??''))/60000)||0;
+  const blockDuration=Date.parse(resolveBlockTime(end,zone,original.endsAt)??'')-Date.parse(resolveBlockTime(start,zone,original.startsAt)??'');
+  const blockLength=Math.round(blockDuration/60000)||0;
   // N125 (kit rule R1 · F17/F39): the footer holds Cancel and the primary action on one row; Delete is the body's last item.
   return <V7Frame open onClose={onClose} dirty={dirty} focusTitle={focusTitle} returnTarget={returnTarget} title={current?'Edit time block':'New time block'} eyebrow="Time block" footer={<>
     {onPlaceInCalendar?<Button variant="secondary" disabled={saving} onClick={showInCalendar}>Place in Calendar</Button>:
@@ -305,14 +306,15 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
     {/^\d{4}-\d\d-\d\d$/.test(day)&&<DatePicker label="Date" value={day} onChange={value=>setPart('day',value)}/>}
     <div className="v7-time-range-row">
      <TimeField label="Start" value={startClock} disabled={saving} onChange={value=>{
-      setError('');setPart('start',value);
-      if(blockLength>0)endAfterMinutes(day+'T'+value,blockLength);
+      setError('');if(value===startClock)return;
+      setPart('start',value);
+      if(blockDuration>0)endAfterDuration(day+'T'+value,blockDuration);
      }}/>
      <TimeField label="End" value={endClock} disabled={saving} onChange={value=>{setPart('end',value);setError('');}}/>
     </div>
     <div className="v7-length-chips" role="group" aria-label="Length">
      {BLOCK_LENGTHS.map(minutes=><Chip key={minutes} selected={blockLength===minutes} onClick={()=>{
-      endAfterMinutes(start,minutes);
+      endAfterDuration(start,minutes*60_000);
      }}>{formatDuration(minutes)}</Chip>)}
      {blockLength>0&&!BLOCK_LENGTHS.includes(blockLength)&&<span className="v7-meta" aria-live="polite">{formatDuration(blockLength)}</span>}
     </div>
@@ -373,7 +375,7 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
      <span className="mr-1 text-ink-2">Length</span>
      {[25,50,90].map(minutes=><button key={minutes} type="button" className={look.action}
       disabled={saving} onClick={()=>{
-       endAfterMinutes(start,minutes);
+       endAfterDuration(start,minutes*60_000);
       }}>{minutes} min</button>)}
     </div>
     <label className={look.label}>Path (optional)
