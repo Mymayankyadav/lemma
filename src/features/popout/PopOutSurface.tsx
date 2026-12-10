@@ -2,6 +2,7 @@ import {createContext, useCallback, useContext, useLayoutEffect, useRef, useStat
 import {createPortal} from 'react-dom';
 import {PictureInPicture2} from 'lucide-react';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
+import {isNative} from '../../platform/native';
 import {canPopOut, openPopOut, popOutEnabled, watchOpenBeside} from './browser';
 import {mirrorAttributes, preparePopOutDocument} from './appearance';
 import {trackFloatingWindow, type FloatingView} from './floatingWindow';
@@ -28,9 +29,9 @@ export function usePopIn() {
 export function PopOutSurface({title, page, pageEvents, children}: Props) {
   useSurfaceBeta();
   const enabled = popOutEnabled() && canPopOut(window);
-  // Keep the same portal for the visit if the feature is disabled while the view is open.
+  // Keep one portal for the visit so toggling Beta never remounts a draft.
   const [host] = useState(() => {
-    if (!enabled) return null;
+    if (typeof window === 'undefined' || isNative() || !canPopOut(window)) return null;
     const container = document.createElement('div');
     container.className = 'lemma-popout-content';
     return container;
@@ -41,11 +42,11 @@ export function PopOutSurface({title, page, pageEvents, children}: Props) {
 }
 
 /** Adopting a dialog between documents drops it from the old native top layer. */
-function returnToSlot(host: HTMLElement, slot: HTMLElement | null) {
-  if (!slot) return false;
+function returnToSlot(host: HTMLElement, anchor: HTMLTemplateElement | null) {
+  if (!anchor?.parentNode) return false;
   const dialogs = Array.from(host.querySelectorAll<HTMLDialogElement>('dialog[open]'));
   for (const dialog of dialogs) dialog.close?.();
-  slot.append(host);
+  anchor.after(host);
   for (const dialog of dialogs) {
     try {
       if (typeof dialog.showModal === 'function') dialog.showModal();
@@ -61,10 +62,10 @@ function returnToSlot(host: HTMLElement, slot: HTMLElement | null) {
 type OpenWindow = {close: (returnView: boolean, focus?: boolean, closeWindow?: boolean) => void};
 
 function Surface({title, page, pageEvents, children, enabled, host}: Props & {enabled: boolean; host: HTMLDivElement}) {
-  const inline = useRef<HTMLElement | null>(null);
+  const inline = useRef<HTMLTemplateElement | null>(null);
   const anchor = useCallback((node: HTMLTemplateElement | null) => {
-    inline.current = node?.parentElement ?? null;
-    if (!host.parentNode) inline.current?.append(host);
+    inline.current = node;
+    if (!host.parentNode) node?.after(host);
   }, [host]);
   const trigger = useRef<HTMLButtonElement>(null);
   const returnButton = useRef<HTMLButtonElement>(null);
@@ -79,7 +80,7 @@ function Surface({title, page, pageEvents, children, enabled, host}: Props & {en
   const popIn = useCallback(() => active.current?.close(true, true), []);
 
   useLayoutEffect(() => {
-    if (!host.parentNode) inline.current?.append(host);
+    if (!host.parentNode) inline.current?.after(host);
     return () => {
       request.current++;
       active.current?.close(false);
@@ -115,7 +116,7 @@ function Surface({title, page, pageEvents, children, enabled, host}: Props & {en
     pending.current = false;
     setOpening(false);
     if (!child || child.closed) {setBlocked(true); return;}
-    const slot = inline.current;
+    const slot = inline.current?.parentElement;
     if (!slot) {child.close(); return;}
 
     try {
@@ -195,7 +196,7 @@ function Surface({title, page, pageEvents, children, enabled, host}: Props & {en
     </PopupContext.Provider>, host)}
   </>;
   return <>
-    {page ? <main {...page} {...pageEvents}>{content}</main> : <div className="lemma-popout-slot">{content}</div>}
+    {page ? <main {...page} {...pageEvents}>{content}</main> : content}
     {/* The toolbar and view use sibling portal targets so the shell handles a click once. */}
     {popup && createPortal(<>
       <strong>{title}</strong>
