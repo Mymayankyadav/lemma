@@ -28,6 +28,17 @@ create trigger money_kite_number_claim before update on public.money_jobs for ea
 -- Kite supplies a market civil date. Preserve it independently of the owner's display zone.
 alter table public.invest_holdings add column kite_value_on date;
 
+-- A verified broker civil date applies only while its valuation is still active.
+-- Other writers retain their established owner-calendar interpretation.
+create function lemma_money.holding_value_day(p_owner uuid,p_holding public.invest_holdings) returns date
+language sql stable set search_path='' as $$
+  select case when (p_holding).kite_value_on is not null
+    and (p_holding).as_of=((p_holding).kite_value_on::timestamp at time zone 'Asia/Kolkata')
+    then (p_holding).kite_value_on
+    else ((p_holding).as_of at time zone (lemma_money.settings(p_owner)->>'timeZone'))::date end;
+$$;
+revoke all on function lemma_money.holding_value_day(uuid,public.invest_holdings) from public, anon, authenticated, service_role;
+
 -- A legacy quote date is recoverable only from the completed snapshot that
 -- actually wrote this holding. Individual observations may be deduplicated or
 -- have the same value as an unrelated multi-folio aggregate.
@@ -125,11 +136,8 @@ begin
         coalesce(i.asset_class,case reported_kind when 'stock' then 'equity' else 'cash' end),
         row.units,row.price,row.value_minor,observation_time,row.value_on,file_key,provider_key_value,false,'confirmed');
     else
-      prior_market_day:=(h.as_of at time zone 'Asia/Kolkata')::date;
-      if h.kite_value_on is not null then
-        -- A subsequent trade or statement can also advance the valuation.
-        prior_market_day:=greatest(prior_market_day,h.kite_value_on);
-      elsif h.provider_key=provider_key_value and h.grade in ('confirmed','missing') then
+      prior_market_day:=lemma_money.holding_value_day(new.user_id,h);
+      if h.kite_value_on is null and h.provider_key=provider_key_value and h.grade in ('confirmed','missing') then
         -- The released materializer stored the market date at owner midnight.
         -- Recover its exact completed aggregate, or retain a conservative date
         -- bound when the old source cannot be proved.
@@ -165,7 +173,7 @@ begin
       kite_value_on=coalesce(holding.kite_value_on,lemma_money.kite_legacy_value_on(holding)),
       version=holding.version+1,updated_at=now()
     where holding.user_id=new.user_id and holding.account_id=account and holding.provider_key like 'kite:%'
-      and holding.grade<>'missing' and holding.units>0
+      and holding.grade in ('confirmed','derived') and holding.units>0
       and not exists (
         select from jsonb_array_elements(new.cursor->'rows') as item(r)
         where r->>'kind'='api_holding' and holding.provider_key='kite:'||(r->>'instrumentKind')||':'||(r->>'reference')
