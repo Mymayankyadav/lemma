@@ -77,9 +77,10 @@ export function inlineTex(input: string | TexCursor, context: TexInlineContext, 
   const { source } = cursor
   if (depth >= MAX_TEX_DEPTH) {
     context.builder.warn('LaTeX nesting limit reached.')
-    const remaining = source.slice(cursor.index)
-    cursor.index = source.length
-    return textInline(remaining)
+    const remaining = group ? cursor.explicitGroup() : { body: cursor.slice(cursor.index), closed: true }
+    if (!group) cursor.index = source.length
+    if (!remaining.closed) context.builder.warn('Unclosed LaTeX group.')
+    return textInline(remaining.body.source)
   }
   const result: ReaderInline[] = []
   const next = /[\\$~{}]/g

@@ -35,10 +35,11 @@ async function epub(chapters: { id: string; body: string }[], toc = '') {
   const html = (body: string) => `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>${body}</body></html>`
   const files = new Map([
     ['META-INF/container.xml', '<container><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'],
-    ['book.opf', `<package><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${chapters.map(({ id }) => `<item id="${id}" href="${id}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest><spine>${chapters.map(({ id }) => `<itemref idref="${id}"/>`).join('')}</spine></package>`],
+    ['book.opf', `<package><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="dot" href="dot.png" media-type="image/png"/>${chapters.map(({ id }) => `<item id="${id}" href="${id}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest><spine>${chapters.map(({ id }) => `<itemref idref="${id}"/>`).join('')}</spine></package>`],
     ['nav.xhtml', html(`<nav epub:type="toc"><ol>${toc}</ol></nav>`)],
     ...chapters.map(({ id, body }): [string, string] => [`${id}.xhtml`, html(body)]),
   ].map(([path, source]) => [path, new TextEncoder().encode(source)]))
+  files.set('dot.png', new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]))
   const builder = new DocumentBuilder('epub')
   await buildEpub(files, builder, readEpubMarkup)
   return builder.finish()
@@ -118,5 +119,56 @@ describe('BUG2110 self-review regressions', () => {
     expect(paragraphs).toHaveLength(1)
     expect(plainText(paragraphs[0].content)).toBe('Before Middle After')
     expect(doc.warnings).toContain('LaTeX nesting limit reached.')
+  })
+
+  it.each(['Var (X+Y)', 'Cov (X+Y, Z)'])('preserves a numbered function with operators inside its argument: %s', (expression) => {
+    const doc = pdf(`1 Overview\n2 ${expression} (1)`)
+    expect(target(doc, '(1)')).toMatchObject({ type: 'equation', text: `2 ${expression}` })
+    expect(doc.references['§2']).toBeUndefined()
+  })
+
+  it.each(['5 of the 6 trials succeeded!', '3 + 3 = 3!'])('keeps an exclamatory numeric body line out of the heading tree: %s', (source) => {
+    const doc = pdf('1 Overview\n' + source)
+    expect(sections(doc.sections)).toHaveLength(1)
+    expect(doc.sections[0].blocks[1]).toMatchObject({ type: 'paragraph', content: [{ type: 'text', text: source }] })
+  })
+
+  it('matches the printed bookmark heading before interpreting earlier prose as an appendix alias', () => {
+    const doc = pdf('1 Overview\nA new method\nproves the bound.\n2 New method\nDetails.', [
+      { title: 'Overview', level: 0, page: 1 }, { title: 'New method', level: 0, page: 1 },
+    ])
+    expect(target(doc, '§2')).toMatchObject({ type: 'heading' })
+    expect(doc.references['§A']).toBeUndefined()
+    expect(doc.sections[0].blocks[1]).toMatchObject({ type: 'paragraph', content: [{ type: 'text', text: 'A new method proves the bound.' }] })
+    expect(doc.sections[1].blocks[1]).toMatchObject({ type: 'paragraph', content: [{ type: 'text', text: 'Details.' }] })
+  })
+
+  it.each(['code', 'pre', 'script'])('preserves entities in a literal Markdown %s region', (tag) => {
+    const source = `A <${tag}>&lt;span&gt; &#65;</${tag}> B`
+    const doc = markdown(source)
+    expect(doc.sections[0].blocks[0]).toMatchObject({ type: 'paragraph' })
+    const paragraph = doc.sections[0].blocks[0] as Extract<ReaderBlock, { type: 'paragraph' }>
+    expect(plainText(paragraph.content)).toBe(source)
+  })
+
+  it('keeps a mixed figure-wrapper anchor on its first visible paragraph', async () => {
+    const doc = await epub([{ id: 'chapter', body: '<h1>Figures</h1><figure><div id="procedure"><p>Read the following steps carefully.</p><img src="dot.png"/></div><figcaption>Figure 1. Setup.</figcaption></figure><p><a href="#procedure">Read the steps.</a></p>' }])
+    expect(target(doc, 'chapter.xhtml#procedure')).toMatchObject({ type: 'paragraph', content: [{ type: 'text', text: 'Read the following steps carefully.' }] })
+    expect(target(doc, 'Fig. 1')).toMatchObject({ type: 'figure', image: 'dot.png' })
+    expect(doc.references['chapter.xhtml#procedure']).not.toEqual(doc.references['Fig. 1'])
+    expect(doc.warnings).toEqual([])
+  })
+
+  it.each([40, 44])('preserves the section after %s nested explicit LaTeX groups', (depth) => {
+    const builder = new DocumentBuilder('latex')
+    const source = String.raw`\section{Before}` + String.raw`\begingroup `.repeat(depth) + 'Inner' +
+      String.raw`\endgroup `.repeat(depth) + String.raw`\section{After}\label{sec:after}After boundary.`
+    buildLatex(builder, source, 'deep-groups.tex')
+    const doc = builder.finish()
+    expect(doc.sections.map(({ title }) => title)).toEqual(['Before', 'After'])
+    expect(target(doc, 'sec:after')).toMatchObject({ type: 'heading' })
+    expect(doc.sections[1].blocks[1]).toMatchObject({ type: 'paragraph', content: [{ type: 'text', text: 'After boundary.' }] })
+    expect(doc.warnings).toContain('LaTeX nesting limit reached.')
+    expect(doc.warnings).not.toContain('Unclosed LaTeX group.')
   })
 })

@@ -337,12 +337,14 @@ class LatexReader {
     const builder = this.builder
     if (depth >= MAX_TEX_DEPTH) {
       builder.warn('LaTeX nesting limit reached.')
+      const remaining = options.group ? cursor.explicitGroup() : { body: cursor.slice(cursor.index), closed: true }
       if (visible) {
-        const content = textInline(cursor.source.slice(cursor.index))
+        const content = textInline(remaining.body.source)
         if (options.flow) options.flow.content.push(...content)
         else builder.add({ type: 'paragraph', content }, parent)
       }
-      cursor.index = cursor.source.length
+      if (!options.group) cursor.index = cursor.source.length
+      if (!remaining.closed) builder.warn('Unclosed LaTeX group.')
       return
     }
 

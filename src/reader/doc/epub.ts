@@ -504,8 +504,9 @@ class EpubChapter {
           )
           if (block && number)
             this.builder.target(block, ['Fig. ' + number, 'Figure ' + number], { number, name: 'Figure' })
-          if (image) for (const wrapper of pathTo(node, image) ?? []) this.anchor(block, elementId(wrapper))
+          if (image) this.anchor(block, elementId(image))
           if (block && blocks) this.sequence(figureContent(node.children, image, caption), blocks)
+          if (image) for (const wrapper of pathTo(node, image) ?? []) this.anchor(block, elementId(wrapper))
           if (caption) this.anchor(block, elementId(caption))
           break
         }

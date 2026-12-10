@@ -10,7 +10,7 @@ const figureCaption =
 const continuesProse = /^\p{Ll}{2,}\s+\p{L}/u
 const equationNumber = /^(.*?)\s*\((\d+(?:\.\d+)*[a-z]?)\)\s*$/i
 const bareExpression = /^(?:\p{L}\s*\(\s*[\p{L}\p{N}]+(?:\s*,\s*[\p{L}\p{N}]+)*\s*\)|[\p{L}\p{N}]\s*-\s*[\p{L}\p{N}]|\p{L}{1,2}(?:\s+\p{N}+)?|\p{N}+)$/u
-const namedFunction = /^(?:sin|cos|tan|cot|sec|csc|log|ln|exp|lim|max|min|det)(?:\s+[\p{L}\p{N}]+|\s*\([^()]+\))$/u
+const namedFunction = /^(?:sin|cos|tan|cot|sec|csc|log|ln|exp|lim|max|min|det|var|cov)(?:\s+[\p{L}\p{N}]+|\s*\([^()]+\))$/iu
 const startsWithProse = /^(?:(?:[Ff]or|[Ii]f|[Ww]hen|[Ss]ince|[Ss]ee|[Uu]sing)\s|\p{Lu}\p{Ll}*\s+\p{Lu}?\p{Ll}{2,}\s+[\p{L}\p{N}])/u
 const shortProse = /^(?:as|at|by|in|of|on|to)$/i
 const looksMathematical = (line: string) =>
@@ -22,6 +22,7 @@ const looksMathematical = (line: string) =>
 // A title word is separated from the rest of the line. Function calls such as Re(z) stay with the equation.
 function hasProseTitle(title: string) {
   const lead = title.replace(/^(?:an?|the)\s+/i, '')
+  if (namedFunction.test(equationNumber.exec(lead)?.[1].trim() ?? lead)) return false
   // A relation after a function argument is still mathematics: Var (X) = 4.
   if (/^\p{L}[\p{L}\p{M}]{2,}\s+\(.+\)\s*(?:[=<>±−×÷∈≈≤≥^_+*-]|\\[A-Za-z])/u.test(lead)) return false
   return /^(?=[\p{L}\p{M}]*\p{Lu})\p{L}[\p{L}\p{M}]{2,}\s+\S|^\p{L}{2,}\s+\p{L}{2,}\s+\p{L}/u.test(lead)
@@ -85,16 +86,17 @@ function placeOutline(items: OutlineItem[], lines: string[]) {
   if (!items.length) return markers
   const headings = lines.map(headingNumber)
   const positions = new Map<string, { at: number; heading: ReturnType<typeof headingNumber> }[]>()
-  headings.forEach((heading, i) => {
-    const appendix = outlineHeadingNumber(lines[i])
-    // Try the literal title first so an unnumbered "A New Method" stays intact.
-    for (const candidate of appendix.number !== heading.number ? [heading, appendix] : [heading]) {
+  // Exhaust literal matches before trying appendix aliases of earlier prose lines.
+  for (const appendix of [false, true]) {
+    headings.forEach((heading, i) => {
+      const candidate = appendix ? outlineHeadingNumber(lines[i]) : heading
+      if (appendix && candidate.number === heading.number) return
       const key = normalize(candidate.title).split(' ', 1)[0]
       const matches = positions.get(key) ?? []
       matches.push({ at: i, heading: candidate })
       positions.set(key, matches)
-    }
-  })
+    })
+  }
   let offset = 0
   for (const item of items) {
     const { title, number } = headingNumber(item.title)
@@ -137,6 +139,8 @@ function placeOutline(items: OutlineItem[], lines: string[]) {
 function detectedHeading(line: string) {
   const number = headingNumber(line)
   if (!number.number || line.length > 160 || /[.]$/.test(number.title)) return
+  // Accept emphatic word titles while leaving numeric prose and factorials in the body.
+  if (/!$/.test(number.title) && !/^\p{Lu}[\p{L}\p{M}]{2,}(?:\s+[\p{L}\p{M}]+)*!$/u.test(number.title)) return
   // A bare single number can also start a list. Require title casing when
   // it is followed by list punctuation and has no explicit section prefix.
   if (!number.prefix && !number.number.includes('.') && /^\d+[.:]/.test(line) && !/^\p{Lu}/u.test(number.title))

@@ -209,7 +209,7 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
         case 'text': {
           const text = token as Tokens.Text
           // Decode the source once: token.text already expands numeric references.
-          result.push(...(text.tokens?.length ? inlines(text.tokens) : textInline(decodeEntities(text.raw))))
+          result.push(...(text.tokens?.length ? inlines(text.tokens) : textInline(text.escaped ? text.text : decodeEntities(text.raw))))
           break
         }
         default:
