@@ -13,6 +13,8 @@ create table browser_owner_message_cursors (
 revoke insert, update, delete, truncate on table browser_owner_message_cursors from anon, authenticated;
 revoke all on table browser_owner_message_cursors from public, anon, authenticated, service_role;
 reset search_path;
+create index life_browser_events_owner_messages on public.life_browser_events(user_id,session_id,seq)
+  where kind = 'owner_message';
 
 -- The existing begin RPC remains the fallback for the ordinary phone path.
 create function public.life_browser_next(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,

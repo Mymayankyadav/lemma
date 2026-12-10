@@ -78,7 +78,7 @@ export async function readBrowserWithSiteAccess(db: LifeDatabase, caller: OAuthC
   signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
   const browser = await relayBrowser(db,caller,key,'browser_read',args,signal,clock,notify);
   if (args.op === 'media_info' || typeof args.session !== 'string' ||
-      ('value' in browser && isObject(browser.value.payload) && browser.value.payload.kind === 'owner_messages') ||
+      (args.op === 'next' && 'value' in browser && isObject(browser.value.payload) && browser.value.payload.kind === 'owner_messages') ||
       ('code' in browser && (browser.code === 'denied' || browser.code === 'expired'))) return browser;
   const receipt = await lifeRpc(db,'life_site_access_answers',{
     ...lifeCallerArgs(caller),p_session:args.session,

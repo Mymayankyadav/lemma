@@ -79,6 +79,7 @@ declare
   phone uuid := gen_random_uuid();
   phone_key text;
   browser uuid := gen_random_uuid();
+  other_browser uuid := gen_random_uuid();
   chat jsonb := pg_temp.browser_chat(owner_id,'life.watch');
   sibling jsonb := chat || jsonb_build_object('session',gen_random_uuid());
   receipt uuid := gen_random_uuid();
@@ -88,6 +89,7 @@ declare
   say jsonb := '{"steps":[{"kind":"say","text":"I can see your note."}]}';
   cmd uuid;
   role_name text;
+  session_state text;
 begin
   insert into auth.sessions(id,user_id,oauth_client_id)
     values ((sibling->>'session')::uuid,owner_id,(chat->>'oauth')::uuid);
@@ -98,7 +100,8 @@ begin
   phone_key := public.life_register_device_key(phone,'device','p256v1:AnIBi6AXVT9a23Ns84EzEcPBjrNtCEx4OYV7VAacb00M')->>'key_id';
   reset role;
   insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,expires_at,state,client_id)
-    values (owner_id,browser,phone,0,'watch','Owner messages',clock_timestamp()+interval '12 minutes','active',(chat->>'client')::uuid);
+    values (owner_id,browser,phone,0,'watch','Owner messages',clock_timestamp()+interval '12 minutes','active',(chat->>'client')::uuid),
+      (owner_id,other_browser,phone,0,'watch','Other session',clock_timestamp()+interval '12 minutes','active',(chat->>'client')::uuid);
   insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id,scope)
     select owner_id,k.id,(chat->>'client')::uuid,'life.watch' from public.life_device_keys k
     where (k.user_id,k.app_device_id) = (owner_id,phone) and k.purpose = 'device';
@@ -118,13 +121,17 @@ begin
   insert into public.life_browser_events(user_id,session_id,kind,payload) values
     (owner_id,browser,'owner_message',jsonb_build_object('text','First','capture_ids',jsonb_build_array(capture))),
     (owner_id,browser,'page','{"title":"Private page title"}'),
-    (owner_id,browser,'owner_message','{"text":"Second","capture_ids":[]}');
+    (owner_id,browser,'owner_message','{"text":"Second","capture_ids":[]}'),
+    (owner_id,other_browser,'owner_message','{"text":"Different session","capture_ids":[]}');
+  perform life_test.ok(pg_temp.owner_message_next(owner_id,chat,other_browser)->>'code' = 'denied',
+    'the chat cannot collect another browser session without its attachment');
   select jsonb_build_object('status','done','session',browser,'untrusted',true,'payload',jsonb_build_object(
     'kind','owner_messages','messages',jsonb_agg(jsonb_build_object('id',e.id,'seq',e.seq,'text',e.payload->'text',
     'capture_ids',e.payload->'capture_ids','created_at',e.created_at) order by e.seq))) into expected
     from public.life_browser_events e where (e.user_id,e.session_id,e.kind) = (owner_id,browser,'owner_message');
   perform life_test.ok(pg_temp.owner_message_next(life_test.id('other'),chat,browser)->>'code' = 'denied',
     'a different owner cannot collect the session messages');
+  insert into public.life_browser_events(user_id,session_id,kind) values (owner_id,browser,'started');
   reply := pg_temp.owner_message_next(owner_id,sibling,browser);
   perform life_test.ok(reply#>>'{value,payload,kind}' is distinct from 'owner_messages',
     'a sibling OAuth session of the attached client cannot collect or advance the messages');
@@ -150,8 +157,8 @@ begin
     and reply#>>'{value,payload,messages,0,text}' = 'Third',
     'an audit collision leaves the new note pending and the two previous notes stay consumed');
   reply := pg_temp.owner_message_next(owner_id,chat,browser);
-  perform life_test.ok(reply#>>'{value,payload,kind}' is distinct from 'owner_messages',
-    'next falls back to the ordinary read after the final owner message');
+  perform life_test.ok(reply#>>'{value,events,0,kind}' = 'started' and reply#>>'{value,session,id}' = browser::text,
+    'next falls back to the ordinary started event after the final owner message');
 
   reply := pg_temp.cobrowse_begin(owner_id,chat,gen_random_uuid(),'act',browser,say);
   cmd := (reply#>>'{command,command_id}')::uuid;
@@ -169,16 +176,36 @@ begin
   perform life_test.ok(jsonb_array_length(reply#>'{value,payload,messages}') = 3
     and reply#>>'{value,payload,messages,0,text}' = 'First' and reply#>>'{value,payload,messages,2,text}' = 'Third',
     'a fresh attachment starts its own message cursor');
-  foreach role_name in array array['paused','handed_over'] loop
+  foreach session_state in array array['paused','handed_over'] loop
     insert into public.life_browser_events(user_id,session_id,kind,payload)
       values (owner_id,browser,'owner_message',jsonb_build_object('text','Sent while active','capture_ids','[]'::jsonb));
-    update public.life_browser_sessions set state = role_name where (user_id,id) = (owner_id,browser);
+    update public.life_browser_sessions set state = session_state where (user_id,id) = (owner_id,browser);
     perform life_test.ok(pg_temp.owner_message_next(owner_id,sibling,browser)#>>'{value,payload,messages,0,text}' = 'Sent while active',
       'a queued owner message can be released after a pause or handover');
-    perform life_test.ok(pg_temp.owner_message_next(owner_id,sibling,browser)->>'code' = role_name,
+    perform life_test.ok(pg_temp.owner_message_next(owner_id,sibling,browser)->>'code' = session_state,
       'an empty cursor preserves the original pause or handover state');
     update public.life_browser_sessions set state = 'active' where (user_id,id) = (owner_id,browser);
   end loop;
+
+  insert into public.life_browser_events(user_id,session_id,kind,payload)
+    select owner_id,browser,'owner_message',jsonb_build_object('text',n::text,'capture_ids','[]'::jsonb)
+    from generate_series(1,21) n order by n;
+  reply := pg_temp.owner_message_next(owner_id,sibling,browser);
+  perform life_test.ok(jsonb_array_length(reply#>'{value,payload,messages}') = 20 and
+    reply#>>'{value,payload,messages,0,text}' = '1' and reply#>>'{value,payload,messages,19,text}' = '20',
+    'a bounded page preserves event sequence across a long queue');
+  reply := pg_temp.owner_message_next(owner_id,sibling,browser);
+  perform life_test.ok(jsonb_array_length(reply#>'{value,payload,messages}') = 1 and reply#>>'{value,payload,messages,0,text}' = '21',
+    'the next page retains the first message beyond the batch boundary');
+  insert into public.life_browser_events(user_id,session_id,kind,payload)
+    values (owner_id,browser,'owner_message','{"text":"Pending","capture_ids":[]}');
+  perform life_test.ok(public.life_browser_next(owner_id,(sibling->>'oauth')::uuid,(sibling->>'session')::uuid,
+    1,gen_random_uuid(),browser,25000)->>'code' = 'denied','an expired OAuth token cannot collect a pending message');
+  reset role;
+  update public.life_grants set revoked_at = clock_timestamp() where (user_id,id) = (owner_id,(chat->>'browser_grant')::uuid);
+  set local role service_role;
+  perform life_test.ok(pg_temp.owner_message_next(owner_id,sibling,browser)->>'code' = 'denied',
+    'revoking the binding grant before the read prevents release');
   reset role;
 end
 $$;

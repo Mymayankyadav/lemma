@@ -56,6 +56,8 @@ try {
     ...['site_access','site_access_requests','site_access_owner','site_access_relay','site_access_results','site_access_audit']
       .map((name,index) => `supabase/migrations/2026121803380${index}_os_l38_${name}.sql`),
     migration,
+    'supabase/migrations/20261223209101_bug2091_scroll_handover.sql',
+    'supabase/migrations/20261223209401_bug2094_site_access.sql',
     'supabase/migrations/20261223214505_os_l59_owner_message_delivery.sql',
     'supabase/tests/cobrowse_01.sql',
   ];
