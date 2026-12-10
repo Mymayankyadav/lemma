@@ -45,7 +45,8 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
  const signature=useSignatureElement('review'),sharedNavigation=useSignatureNavigation();
  const {no='0'}=useParams(),number=selectedNo??Number(no),query=useCard(number),projects=useProjects(),settings=useSettings(),notify=useToast(),navigate=useNavigate();
  const update=useUpdateNote(),status=useSetNoteStatus(),add=useAddComment(),dismiss=useDismissComment();
- const [editing,setEditing]=useState(false),[more,setMore]=useState(false),[deleting,setDeleting]=useState(false),[message,setMessage]=useState('');
+ const [editing,setEditing]=useState(false),[more,setMore]=useState(false),[deleting,setDeleting]=useState(false);
+ const [messages,setMessages]=useState<Record<string,{text:string}>>({});
  const starting=useRef(false),[reviewing,setReviewing]=useState(false);
  const zone=ownerZone(settings.data),now=useMemo(()=>Date.now(),[]);
  const detail=query.data,note=detail?.note,first=detail?.cards[0],card=first?.state;
@@ -122,9 +123,27 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
    ?'This card changed on another device. Your draft is kept; reopen the card to compare before saving.'
    :'Could not save the card.',{tone:'danger'});}
  }
+ const messageKey=authGeneration()+':'+note.noteId;
+ const message=messages[messageKey]?.text??'';
+ function setMessage(value:string){
+  setMessages(current=>{
+   const next={...current};
+   if(value)next[messageKey]={text:value};else delete next[messageKey];
+   return next;
+  });
+ }
  async function comment(){
-  if(!note||!message.trim()||add.isPending)return;
-  try{await add.mutateAsync({noteNo:note.noteNo,body:message.trim()});setMessage('');notify('Saved for your tutor',{tone:'success'});}
+  const submitted=messages[messageKey];
+  if(!note||!submitted?.text.trim()||add.isPending)return;
+  try{
+   await add.mutateAsync({noteNo:note.noteNo,body:submitted.text.trim()});
+   // A receipt belongs to this card and this edit, even after navigation or more typing.
+   setMessages(current=>{
+    if(current[messageKey]!==submitted)return current;
+    const next={...current};delete next[messageKey];return next;
+   });
+   notify('Saved for your tutor',{tone:'success'});
+  }
   catch{notify('Could not save your note.',{tone:'danger'});}
  }
  const comments=detail.comments.filter(item=>item.status!=='dismissed');

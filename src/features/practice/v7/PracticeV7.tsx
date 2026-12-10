@@ -11,7 +11,7 @@ import {useCallback,useEffect,useMemo,useState} from 'react';
 import {Link} from 'react-router';
 import {useHome,useSettings} from '../../../data/hooks';
 import {getPracticeTopicApi} from '../../../data/practice-topics';
-import type {PracticeCadence,PracticeEventRecord,PracticeRating,PracticeTopicRecord} from '../../../data/practice-topics/contract';
+import type {PracticeCadence,PracticeChange,PracticeEventRecord,PracticeRating,PracticeTopicRecord} from '../../../data/practice-topics/contract';
 import {HubHeader} from '../../../app/v7/PageHeaders';
 import {StatusBadge} from '../../../ui/v7/Status';
 import {Tag} from '../../../ui/v7/KitPrimitives';
@@ -51,11 +51,20 @@ export default function PracticeV7(){
  },[reload]);
  const active=items.filter(item=>item.archivedAt===null),archived=items.filter(item=>item.archivedAt!==null);
  const mostOverdue=active.filter(item=>item.nextDueDate!==null&&item.nextDueDate<today).sort((a,b)=>a.nextDueDate!.localeCompare(b.nextDueDate!))[0]?.id??null;
- const change=useCallback(async(work:()=>Promise<unknown>,message:string)=>{
-  if(busy)return false;
+ const change=useCallback(async(work:()=>Promise<{record:PracticeTopicRecord|PracticeChange}>,message:string)=>{
+  if(busy)return null;
   setBusy(true);setError('');
-  try{await work();setItems(await loadAllPracticeTopics());notify(message,{tone:'success'});return true;}
-  catch(failure){setError(failure instanceof Error?failure.message:'Practice operation failed');return false;}
+  try{
+   const {record}=await work();
+   const topic='topic' in record?record.topic:record;
+   setItems(rows=>rows.map(row=>row.id===topic.id?topic:row));
+   setManaging(previous=>previous?.id===topic.id?topic:previous);
+   notify(message,{tone:'success'});
+   // The write is committed. A failed list read must not turn it into a retryable write.
+   topics.invalidate();setReload(value=>value+1);
+   return record;
+  }
+  catch(failure){setError(failure instanceof Error?failure.message:'Practice operation failed');return null;}
   finally{setBusy(false);}
  },[busy,notify]);
  return <main id="main-content" className="v7-page v7-pr" aria-label="Practice">
@@ -69,7 +78,7 @@ export default function PracticeV7(){
   </section>)}
   <AdaptivePractice/>
   {loading&&<p role="status" className="v7-pr-note">Loading practice topics…</p>}
-  {!!error&&<p role="alert" className="v7-alert">{error}</p>}
+  {!!error&&<p role="alert" className="v7-alert">{error} <Button variant="ghost" small onClick={()=>{topics.invalidate();setReload(value=>value+1);}}>Refresh topics</Button></p>}
   {/* PR3: the explanation is a first-run tip, shown only before there is anything to practise. */}
   {!loading&&!active.length&&!error&&<p className="v7-pr-note">No active practice topics yet. Ask your tutor to add one. Practise a topic and rate how it went; the rating sets when it comes back.</p>}
   <ul className="v7-pr-list" aria-label="Practice topics">{active.map(topic=>{
@@ -82,7 +91,7 @@ export default function PracticeV7(){
     <p className="v7-pr-meta">{cadenceText(topic.cadence)} · {lastText(topic.lastPracticedAt,today)}</p>
     <div className="v7-pr-actions">
      <Button variant={topic.id===mostOverdue?'primary':'secondary'} small aria-label={'Practice '+topic.title} disabled={busy} onClick={()=>setRecording(topic)}>Practice</Button>
-     <Button variant="ghost" small aria-label={'Manage '+topic.title} onClick={()=>setManaging(topic)}>Manage</Button>
+     <Button variant="ghost" small aria-label={'Manage '+topic.title} disabled={busy} onClick={()=>setManaging(topic)}>Manage</Button>
     </div>
    </li>;})}</ul>
   {archived.length>0&&<Disclosure label={'Archived topics ('+archived.length+')'}>
@@ -90,8 +99,9 @@ export default function PracticeV7(){
     <Button variant="ghost" small aria-label={'Restore '+topic.title} disabled={busy}
      onClick={()=>{void change(()=>getPracticeTopicApi().restoreTopic(topic.id,topic.version),'Topic restored');}}>Restore</Button></li>)}</ul></Disclosure>}
   {recording&&<RecordSheet key={recording.id} topic={recording} busy={busy} onClose={()=>setRecording(null)}
-   onSave={async input=>{const ok=await change(()=>getPracticeTopicApi().recordPractice(recording.id,recording.version,input),'Practice recorded');if(ok)setRecording(null);}}/>}
+   onSave={async input=>{const ok=await change(()=>getPracticeTopicApi().recordPractice(recording.id,recording.version,input),'Practice recorded');if(ok)setRecording(current=>current?.id===recording.id?null:current);}}/>}
   {managing&&<ManageSheet key={managing.id} topic={managing} busy={busy} onClose={()=>setManaging(null)}
+   onVoid={async event=>{const record=await change(()=>getPracticeTopicApi().voidPracticeEvent(event.id,event.version),'Practice event voided');return record&&'event' in record?record.event:null;}}
    onCadence={async cadence=>{const ok=await change(()=>getPracticeTopicApi().updateTopic(managing.id,managing.version,{cadence}),'Cadence saved');if(ok)setManaging(null);}}
    onArchive={async()=>{const ok=await change(()=>getPracticeTopicApi().archiveTopic(managing.id,managing.version),'Topic archived');if(ok)setManaging(null);}}/>}
  </main>;
@@ -117,9 +127,9 @@ function RecordSheet({topic,busy,onClose,onSave}:{topic:PracticeTopicRecord;busy
   setProblem('');
   void onSave({rating,response:notes.trim()||null,minutes:value});
  }
- return <Sheet open onClose={onClose} title={'Practice: '+topic.title} eyebrow="How did it go?"
+ return <Sheet open onClose={()=>{if(!busy)onClose();}} title={'Practice: '+topic.title} eyebrow="How did it go?"
   footer={<Button variant="primary" loading={busy} disabled={rating===null} onClick={save}>Save</Button>}>
-  <div className="v7-pr-sheet">
+  <div className="v7-pr-sheet" inert={busy}>
    <RadioGroup label="How did it go?" className="v7-pr-ratings" value={rating??undefined} onChange={setRating}
     options={ratings.map(value=>({value,className:'v7-filter-chip',children:ratingNames[value]}))}/>
    <label className="v7-pr-field">Notes (optional)
@@ -137,15 +147,17 @@ function RecordSheet({topic,busy,onClose,onSave}:{topic:PracticeTopicRecord;busy
  </Sheet>;
 }
 
-function ManageSheet({topic,busy,onClose,onCadence,onArchive}:{topic:PracticeTopicRecord;busy:boolean;onClose:()=>void;
- onCadence:(cadence:PracticeCadence)=>Promise<void>;onArchive:()=>Promise<void>}){
+function ManageSheet({topic,busy,onClose,onVoid,onCadence,onArchive}:{topic:PracticeTopicRecord;busy:boolean;onClose:()=>void;
+ onVoid:(event:PracticeEventRecord)=>Promise<PracticeEventRecord|null>;onCadence:(cadence:PracticeCadence)=>Promise<void>;onArchive:()=>Promise<void>}){
  const [kind,setKind]=useState<typeof kinds[number]>(topic.cadence.kind==='fixed_days'?kinds[0]:kinds[1]);
  const [days,setDays]=useState(topic.cadence.kind==='fixed_days'?[String(topic.cadence.days),'1','3','7','14']:['7',...topic.cadence.daysByRating.map(String)]);
  const [events,setEvents]=useState<PracticeEventRecord[]|null>(null),[problem,setProblem]=useState('');
  const [reload,setReload]=useState(0);
  useEffect(()=>{
   let live=true;
-  void loadAllPracticeEvents(topic.id).then(rows=>{if(live)setEvents(rows);}).catch(()=>{if(live)setEvents([]);});
+  void loadAllPracticeEvents(topic.id).then(rows=>{if(live)setEvents(rows);}).catch(()=>{
+   if(live){setEvents(rows=>rows??[]);setProblem('Could not refresh practice history.');}
+  });
   return()=>{live=false;};
  },[topic.id,reload]);
  function saveCadence(){
@@ -154,8 +166,8 @@ function ManageSheet({topic,busy,onClose,onCadence,onArchive}:{topic:PracticeTop
    setProblem('');void onCadence(cadence);
   }catch(failure){setProblem(failure instanceof Error?failure.message:'Invalid cadence');}
  }
- return <Sheet open onClose={onClose} title={'Manage: '+topic.title} eyebrow="Cadence and history">
-  <div className="v7-pr-sheet">
+ return <Sheet open onClose={()=>{if(!busy)onClose();}} title={'Manage: '+topic.title} eyebrow="Cadence and history">
+  <div className="v7-pr-sheet" inert={busy}>
    <Segmented label="Schedule" options={[...kinds]} value={kind} onChange={value=>setKind(value as typeof kinds[number])}/>
    <div className="v7-pr-cadence">{(kind===kinds[0]?[0]:[1,2,3,4]).map(index=><label key={index} className="v7-pr-field">
     {index===0?'Days':'After '+ratingNames[index as PracticeRating]+', days'}
@@ -168,7 +180,10 @@ function ManageSheet({topic,busy,onClose,onCadence,onArchive}:{topic:PracticeTop
      <span>{formatDay(event.occurredAt)} · {ratingNames[event.rating]}{event.minutes!==null?' · '+event.minutes+' min':''}{event.voidedAt?' · Voided':''}</span>
      {event.response&&<small>{event.response}</small>}
      {!event.voidedAt&&<Button variant="ghost" small aria-label={'Void practice from '+formatDay(event.occurredAt)} disabled={busy}
-      onClick={()=>{void getPracticeTopicApi().voidPracticeEvent(event.id,event.version).then(()=>setReload(value=>value+1)).catch(()=>setProblem('Could not void that entry.'));}}>Void</Button>}
+      onClick={()=>{void onVoid(event).then(saved=>{
+       if(saved){setEvents(rows=>rows?.map(row=>row.id===saved.id?saved:row)??[saved]);setReload(value=>value+1);}
+       else setProblem('Could not void that entry.');
+      });}}>Void</Button>}
     </li>)}</ul>}
    <Button variant="ghost" destructive loading={busy} onClick={()=>{void onArchive();}}>Archive topic</Button>
   </div>

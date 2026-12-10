@@ -188,7 +188,7 @@ function Backlog(){
   </>}
   {editing&&<TaskSheet key={editing.id+':'+editing.version} task={editing} onDismiss={dismissEdit}
    onSaved={record=>{setRows(old=>appendTaskPage(old.filter(t=>t.id!==record.id),{items:[record],total,nextCursor:null}));}}
-   onConflict={()=>{setMessage('Task changed elsewhere. The latest version was reloaded.');refresh();dismissEdit();}}/>}
+   onConflict={refresh}/>}
  </section>;
 }
 const TasksV7=retryLazy(()=>import('./v7/TasksV7'));

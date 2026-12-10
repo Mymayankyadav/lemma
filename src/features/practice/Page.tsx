@@ -7,7 +7,7 @@ import {Suspense,useEffect,useState,type FormEvent} from 'react';
 import {v7Screen} from '../../app/v7Kit';
 import {Link} from 'react-router';
 import {getPracticeTopicApi} from '../../data/practice-topics';
-import type {PracticeCadence,PracticeEventRecord,PracticeRating,
+import type {PracticeCadence,PracticeChange,PracticeEventRecord,PracticeRating,
  PracticeTopicRecord} from '../../data/practice-topics/contract';
 import {Screen} from '../../ui/Screen';
 
@@ -124,17 +124,18 @@ function LegacyPracticePage(){
    [String(topic.cadence.days),'1','3','7','14']:
    ['7',...topic.cadence.daysByRating.map(String)]);
  };
- const run=async(fn:()=>Promise<unknown>,message:string)=>{
+ const run=async(fn:()=>Promise<{record:PracticeTopicRecord|PracticeChange}>,message:string)=>{
   if(busy)return;
   setBusy(true);setError('');setNotice('');
   try{
-   await fn();
-   // Always reload the authoritative optimistic versions; never infer a
-   // successful command from local state or from a stale due projection.
-   const rows=await loadAllPracticeTopics();
-   setItems(rows);
-   if(selected)setEvents(await loadAllPracticeEvents(selected));
+   const {record}=await fn();
+   const topic='topic' in record?record.topic:record;
+   setItems(rows=>rows.map(row=>row.id===topic.id?topic:row));
+   if('event' in record&&record.event.topicId===selected){
+    setEvents(rows=>[record.event,...rows.filter(row=>row.id!==record.event.id)]);
+   }
    setNotice(message);
+   setReloadSignal(value=>value+1);
   }catch(e){setError(e instanceof Error?e.message:'Practice operation failed')}
   finally{setBusy(false)}
  };
@@ -147,10 +148,10 @@ function LegacyPracticePage(){
    minutesValue=minutes.trim()?validNumber(minutes,0,1440,'Minutes'):null;
   }catch(e){setError(e instanceof Error?e.message:'Invalid practice entry');return}
   void run(async()=>{
-   await getPracticeTopicApi().recordPractice(current.id,current.version,{
+   const receipt=await getPracticeTopicApi().recordPractice(current.id,current.version,{
     rating:ratingValue,response:response.trim()||null,minutes:minutesValue,
    });
-   setResponse('');setMinutes('');
+   setResponse('');setMinutes('');return receipt;
   },'Practice recorded — due date updated');
  };
  const saveCadence=(event:FormEvent)=>{
@@ -193,7 +194,7 @@ function LegacyPracticePage(){
      </button>
     </div>
     {selected===topic.id&&<div className="mt-3 space-y-4 border-t border-edge pt-3">
-     <form noValidate onSubmit={record} aria-label={'Record '+topic.title} className="space-y-3">
+     <form inert={busy} noValidate onSubmit={record} aria-label={'Record '+topic.title} className="space-y-3">
       <h3 className="text-label font-semibold">Record practice</h3>
       <label className="block text-label">How did it go?
        <select className={field+' ml-2'} aria-label="Practice rating" value={rating}
