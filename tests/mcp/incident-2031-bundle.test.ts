@@ -19,6 +19,15 @@ function resolutionErrors(value: unknown): string[] {
     key === 'error' ? [String(entry)] : resolutionErrors(entry))
 }
 
+Deno.test('incident #2031: the reader type-checks against the vendored page API', async () => {
+  const result = await new Deno.Command(Deno.execPath(), {
+    args: ['check', '--node-modules-dir=none', '--no-lock', 'supabase/functions/mcp/reader-pdf.ts'],
+    cwd: root,
+    stderr: 'piped',
+  }).output()
+  assert.equal(result.code, 0, new TextDecoder().decode(result.stderr))
+})
+
 Deno.test('incident #2031: Edge functions never import the whole PDF.js npm package', async () => {
   const imports = []
   for await (const path of files(functions)) {

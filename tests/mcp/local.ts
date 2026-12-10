@@ -1,4 +1,5 @@
 // Full connector selftest against isolated PostgreSQL. External PGlite module only.
+import assert from 'node:assert/strict';
 import {selftest} from '../../supabase/functions/mcp/selftest.ts';
 import {oauthProviderSchemaSql} from '../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(Deno.env.get('PGLITE_MODULE')!);
@@ -12,7 +13,17 @@ class Query {
  eq(k:string,v:any){return this.filter(k,'=',v);}neq(k:string,v:any){return this.filter(k,'<>',v);}gte(k:string,v:any){return this.filter(k,'>=',v);}lte(k:string,v:any){return this.filter(k,'<=',v);}ilike(k:string,v:any){return this.filter(k,'ilike',v);}is(k:string,v:any){return this.filter(k,'is',v);}
  in(k:string,v:any[]){this.conditions.push(v.length?'"'+k+'" in ('+v.map(x=>this.param(x)).join(',')+')':'false');return this;}
  range(start:number,end:number){this.offset=start;this.count=end-start+1;return this;}
- or(filters:string){this.conditions.push('('+filters.split(',').map(f=>{const m=f.match(/^(old|new)->>(project_id|id)\.eq\.(.+)$/);if(!m)throw Error('Unsupported test filter');return '"'+m[1]+'"->>\''+m[2]+'\' = '+this.param(m[3]);}).join(' or ')+')');return this;}
+ or(filters:string){
+  const terms=filters.split(',').map(filter=>{
+   const match=/^(old|new)(_|->>)(project_id|id)\.eq\.(.+)$/.exec(filter);
+   if(!match)throw Error('Unsupported test filter');
+   const [,side,access,key,value]=match;
+   const column=access==='_'?`"${side}_${key}"`:`"${side}"->>'${key}'`;
+   return column+' = '+this.param(value);
+  });
+  this.conditions.push('('+terms.join(' or ')+')');
+  return this;
+ }
  textSearch(k:string,v:string){this.conditions.push('"'+k+'" @@ plainto_tsquery(\'english\','+this.param(v)+')');return this;}
  order(k:string,o:any={}){this.sort=' order by "'+k+'" '+(o.ascending===false?'desc':'asc');return this;}limit(n:number){this.count=n;return this;}single(){this.one='single';return this;}maybeSingle(){this.one='maybe';return this;}
  then(resolve:any,reject:any){return this.run().then(resolve,reject);}
@@ -29,6 +40,12 @@ try{
  const subject=(await db.query(`insert into public.subjects(user_id,name,glyph,hue) values('${userId}','Existing subject','E','amber') returning id`)).rows[0].id;
  const existing=(await db.query(`insert into public.concepts(user_id,subject_id,slug,name,topic) values($1,$2,'open-cover','Open cover','Owner topic') returning id`,[userId,subject])).rows[0].id;
  const links=(await db.query(`insert into public.concepts(user_id,subject_id,slug,name,topic) values($1,$2,'selftest-links','Selftest links','Owner links') returning id`,[userId,subject])).rows[0].id;
+ // These two concept inserts produced separate journal rows. Only the first
+ // matches the projected history columns for its ID.
+ const journal=await client.from('v_action_changes_owner').select('new_id')
+   .eq('user_id',userId).or(`old_project_id.eq.${existing},old_id.eq.${existing},new_project_id.eq.${existing},new_id.eq.${existing}`);
+ assert.equal(journal.error,null);
+ assert.deepEqual(journal.data,[{new_id:existing}]);
  const result=await selftest({db:client,userId});for(const s of result.steps)console.log((s.ok?'PASS ':'FAIL ')+s.name+(s.detail?': '+s.detail:''));if(!result.ok)throw Error('Connector selftest failed');
  const retained=(await db.query('select name,topic from public.concepts where id=$1',[existing])).rows[0];if(retained?.name!=='Open cover'||retained?.topic!=='Owner topic')throw Error('Selftest altered owner concept');const retainedLinks=(await db.query('select name,topic from public.concepts where id=$1',[links])).rows[0];if(retainedLinks?.name!=='Selftest links'||retainedLinks?.topic!=='Owner links')throw Error('Selftest altered existing relationship fixture');console.log('PASS selftest preserves both colliding owner concepts');
 }finally{await db.close();}
