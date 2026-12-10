@@ -171,4 +171,47 @@ describe('BUG2110 self-review regressions', () => {
     expect(doc.warnings).toContain('LaTeX nesting limit reached.')
     expect(doc.warnings).not.toContain('Unclosed LaTeX group.')
   })
+
+  it.each(['FFT (x+y)', 'Corr (X+Y, Z)', 'Var (X+log(Y))', 'Max (x + log(y))'].flatMap((expression) =>
+    ['2', '1.2'].map((coefficient) => ({ expression, coefficient })),
+  ))('preserves equation precedence for $coefficient $expression', ({ expression, coefficient }) => {
+    const doc = pdf(`1 Overview\n${coefficient} ${expression} (1)`)
+    expect(target(doc, '(1)')).toMatchObject({ type: 'equation', text: `${coefficient} ${expression}` })
+    expect(doc.references['§' + coefficient]).toBeUndefined()
+  })
+
+  it.each([
+    { exercise: true, steps: ['1. Stop the timer!', '2. Record the result!'] },
+    { exercise: true, steps: ['1 Stop the timer!', '2 Record the result!'] },
+    { exercise: false, steps: ['1. Stop!', '2. Record!'] },
+  ])('keeps exclamatory numbered steps in their body: $steps', ({ exercise, steps }) => {
+    const introduction = 'Exercise 1: Perform the following two steps.'
+    const doc = pdf(['1 Overview', ...(exercise ? [introduction] : []), ...steps].join('\n'))
+    expect(sections(doc.sections)).toHaveLength(1)
+    const content = exercise
+      ? (target(doc, 'Exercise 1') as Extract<ReaderBlock, { type: 'theorem' }>).blocks
+      : doc.sections[0].blocks.slice(1)
+    expect(content).toHaveLength(1)
+    expect(content[0]).toMatchObject({ type: 'paragraph', content: [{ type: 'text', text: [
+      ...(exercise ? ['Perform the following two steps.'] : []), ...steps,
+    ].join(' ') }] })
+  })
+
+  it.each([
+    String.raw`\newcommand{\startlocal}{\begingroup}`,
+    String.raw`\newcommand{\startlocal}[1]{{\begingroup #1}}`,
+  ])('ignores an unused replacement while locating a deep explicit-group boundary: %s', (definition) => {
+    const builder = new DocumentBuilder('latex')
+    const source = String.raw`\section{Before}` + String.raw`\begingroup `.repeat(40) + definition +
+      String.raw` Inside \endgroup \section{Recovered}\label{sec:recovered}Outside the innermost group. ` +
+      String.raw`\endgroup`.repeat(39) + String.raw`\section{After}\label{sec:after}After all groups.`
+    buildLatex(builder, source, 'deep-macro.tex')
+    const doc = builder.finish()
+    expect(doc.sections.map(({ title }) => title)).toEqual(['Before', 'Recovered', 'After'])
+    expect(target(doc, 'sec:recovered')).toMatchObject({ type: 'heading' })
+    expect(target(doc, 'sec:after')).toMatchObject({ type: 'heading' })
+    expect(doc.sections[1].blocks[1]).toMatchObject({ type: 'paragraph', content: [{ type: 'text', text: 'Outside the innermost group.' }] })
+    expect(doc.warnings).toContain('LaTeX nesting limit reached.')
+    expect(doc.warnings).not.toContain('Unclosed LaTeX group.')
+  })
 })
