@@ -96,7 +96,7 @@ function browserCode(outcome: LifeCallResult): LifeCallResult {
   return {code:'code' in outcome ? outcome.code : 'refused'};
 }
 
-type SafetyReceipt = {payload:{results?:{step_index:number;outcome:string}[];site_refusal?:JsonObject}};
+type SafetyReceipt = {payload:{results?:{step_index:number;outcome:string}[];site_refusal?:{origin?:unknown;reason?:unknown}}};
 
 function safetyReceipt(command: JsonObject, wire: unknown): SafetyReceipt | null {
   if (!storedResultForBrowserCommand(command,wire)) return null;
@@ -148,7 +148,10 @@ function releasedOwnerResult(outcome: LifeCallResult, session: string | null): L
   if (reply.session !== session || !isBrowserOwnerStepProjection(reply.payload) ||
       !reply.payload.results.every((step,index) => step.step_index === index)) return {code:'refused'};
   const results = reply.payload.results.map(({step_index,outcome}) => ({step_index,outcome}));
-  const details = {session,payload:{kind:'steps',results},untrusted:true};
+  const {site_refusal} = reply.payload;
+  if (site_refusal && (!('value' in outcome) || reply.status !== 'done' || !results.some(step => step.outcome === 'refused'))) return {code:'refused'};
+  const payload = site_refusal ? {code:'denied',site_refusal,results} : {kind:'steps',results};
+  const details = {session,payload,untrusted:true};
   return 'value' in outcome ? {value:{status:'done',...details}} : {code:outcome.code,details};
 }
 

@@ -3,8 +3,9 @@ import {createRoot, type Root} from 'react-dom/client';
 import {MemoryRouter} from 'react-router';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
-import {publishAuth} from '../../../src/data/authBoundary';
+import {authGeneration, publishAuth} from '../../../src/data/authBoundary';
 import {SecurityCentre, securityHref} from '../../../src/features/security/SecurityCentre';
+import {WhatItSaw} from '../../../src/features/security/WhatItSaw';
 import {emptySnapshot, type AuditLine} from '../../../src/features/security/data';
 import {browserSafetyTarget, type RuleChange, type RuleSnapshot} from '../../../src/features/security/rules/model';
 import {platformPort} from '../../../src/platform/port';
@@ -260,4 +261,30 @@ test('What it saw renders the four redacted event names and exact sites with tim
   expect(host.textContent).toContain('Your turn in your UPI app');
   expect(host.textContent).not.toContain('unrendered-fixture-value');
   expect(host.textContent).not.toContain('hidden-fixture-value');
+});
+
+test.each([false, true])('site grant and revoke audit rows show their operation and recorded metadata (v8=%s)', async v8 => {
+  const original = window.location.href;
+  window.history.replaceState(null, '', v8 ? '/lemma/?flags=v8Look' : '/lemma/');
+  const details = {at: '2026-12-06T12:30:00Z', client: null, session: null};
+  const rows = [
+    {...details, id: 'grant', tool: 'browser_request_site', operation: 'grant', outcome: 'allowed',
+      site_access: {origin: 'https://reading.invalid:8443', source: 'phone', level: 'read-only', duration: 'session'}},
+    {...details, id: 'revoke', tool: 'site_access_revoke', operation: 'revoke', outcome: 'applied',
+      site_access: {origin: 'https://installed.invalid', source: 'ipad'}},
+  ];
+  try {
+    fixture(snapshot(), rows);
+    await act(async () => root.render(<QueryClientProvider client={cache}>
+      <WhatItSaw connections={[]} generation={authGeneration()} demo={false}/>
+    </QueryClientProvider>));
+    await waitFor(() => expect(host.querySelectorAll('ol li')).toHaveLength(2));
+    const [grant, revoke] = Array.from(host.querySelectorAll('ol li'));
+    for (const field of ['Granted site access', 'https://reading.invalid:8443', 'Read only', 'This session', 'Phone']) {
+      expect(grant.textContent).toContain(field);
+    }
+    for (const field of ['Revoked site access', 'https://installed.invalid', 'iPad']) expect(revoke.textContent).toContain(field);
+  } finally {
+    window.history.replaceState(null, '', original);
+  }
 });

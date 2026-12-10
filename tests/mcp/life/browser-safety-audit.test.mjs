@@ -180,3 +180,14 @@ test('a transient key lookup or atomic write error asks the phone to resend', as
   }
   assert.equal(await database(command([codeFill]),{store:false}).send(filled()),409);
 });
+
+test('the atomic safety store receives both the site refusal and redacted secure-fill proof', async () => {
+  const {seen,send} = database(command([codeFill,click]));
+  const wire = filled();
+  wire.payload.results.push({step_index:1,outcome:'refused',code:'denied'});
+  wire.payload.site_refusal = {origin:'https://reading.invalid',reason:'notListed'};
+  assert.equal(await send(wire),204);
+  const [name,stored] = seen.at(-1);
+  assert.equal(name,'life_browser_record_safety_result');
+  assert.deepEqual(stored.p_payload,{...wire.payload,audit:wire.payload.audit.map(storedApprovalAudit)});
+});

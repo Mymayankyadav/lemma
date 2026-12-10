@@ -364,23 +364,7 @@
                   "const": "denied"
                 },
                 "site_refusal": {
-                  "title": "SiteAccessBrowserRefusal",
-                  "type": "object",
-                  "properties": {
-                    "origin": {
-                      "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
-                    },
-                    "reason": {
-                      "title": "SiteAccessBlockedReason",
-                      "type": "string",
-                      "pattern": "^(?:notListed|neverAsk|grantInvalid)(?![\\s\\S])"
-                    }
-                  },
-                  "additionalProperties": false,
-                  "required": [
-                    "origin",
-                    "reason"
-                  ]
+                  "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/BrowserSiteRefusal"
                 },
                 "results": {
                   "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserInterruptedStepResults"
@@ -434,23 +418,7 @@
                   "maxItems": 5
                 },
                 "site_refusal": {
-                  "title": "SiteAccessBrowserRefusal",
-                  "type": "object",
-                  "properties": {
-                    "origin": {
-                      "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
-                    },
-                    "reason": {
-                      "title": "SiteAccessBlockedReason",
-                      "type": "string",
-                      "pattern": "^(?:notListed|neverAsk|grantInvalid)(?![\\s\\S])"
-                    }
-                  },
-                  "additionalProperties": false,
-                  "required": [
-                    "origin",
-                    "reason"
-                  ]
+                  "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/BrowserSiteRefusal"
                 }
               },
               "additionalProperties": false,
@@ -470,6 +438,25 @@
             "payload"
           ]
         }
+      ]
+    },
+    "BrowserSiteRefusal": {
+      "title": "SiteAccessBrowserRefusal",
+      "type": "object",
+      "properties": {
+        "origin": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+        },
+        "reason": {
+          "title": "SiteAccessBlockedReason",
+          "type": "string",
+          "pattern": "^(?:notListed|neverAsk|grantInvalid)(?![\\s\\S])"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "origin",
+        "reason"
       ]
     }
   }
