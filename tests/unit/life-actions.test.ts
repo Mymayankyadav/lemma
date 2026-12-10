@@ -197,6 +197,19 @@ describe('Life action prefill', () => {
   });
 
   it.each([
+    'Tracking number: NB482X2.',
+    'Tracking number: NB482X 2 boxes.',
+    'Tracking number: NB482X 2 kg.',
+    'Tracking: NB482X 12:30 PM.',
+    'Tracking updated 12 Dec 2026.',
+    'Tracking update 12 December 2026 at 14:00.',
+  ])('preserves the real Gmail input for the shipment identity regression: %s', snippet => {
+    const indexed = indexGmail({id: 'synthetic-tracking-prose', internalDate: String(now.getTime()),
+      payload: {headers: [{name: 'Subject', value: 'Notebook parcel'}]}, snippet}, now)!;
+    expect(indexed.summary).toBe(snippet);
+  });
+
+  it.each([
     ['Registration deadline', 'The materials are dated 2026-12-04 at 08:00. The deadline will be announced later.'],
     ['Seminar December 8, 2026 at 4 pm UTC', 'Seminar December 8, 2026 at 4 pm EST.'],
   ])('preserves the real Gmail indexer’s rejected schedule for %s', (subject, snippet) => {

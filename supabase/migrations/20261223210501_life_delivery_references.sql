@@ -3,8 +3,9 @@
 create or replace function lemma_life.delivery_tracking_reference(p_subject text,p_snippet text)
 returns text language sql immutable set search_path = '' as $$
   with grammar as (
-    -- Quantities and delivery durations are prose, not another identity group.
-    select '[0-9]+(?:[[:blank:]]+(?:of[[:blank:]]+[0-9]+|parcels?|packages?|items?|(?:business[[:blank:]]+)?(?:days?|hours?|weeks?))\M|-(?:day|hour|week)[[:blank:]]+(?:shipping|delivery)\M)' as prose_number
+    -- The split references use numeric triplets, with an optional hyphenated
+    -- prefix. Do not extend a complete token with arbitrary counts or dates.
+    select '(?:[a-z0-9][a-z0-9-]*-)?[0-9]{3}' as grouped_head
   ), references_found as (
     select pg_catalog.lower(pg_catalog.regexp_replace(match.parts[1],'[[:blank:]]+','','g') collate pg_catalog."C") as reference
     from (values (p_subject,240),(p_snippet,200)) as field(value,max_length)
@@ -12,9 +13,13 @@ returns text language sql immutable set search_path = '' as $$
     cross join lateral pg_catalog.regexp_matches(field.value,
       '\mtracking(?:[[:blank:]]+(?:number|no\.?|id|code|reference|ref\.?))?'
         || '(?:[[:blank:]]*[:=#][[:blank:]]*|[[:blank:]]+is[[:blank:]]+|[[:blank:]]+)'
-        || '([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:[[:blank:]]+(?!' || grammar.prose_number || ')[0-9]+)*)'
-        -- Do not backtrack to a shared prefix before a numeric group or mask.
-        || '(?![[:blank:]]+(?!' || grammar.prose_number || ')[a-z0-9-]*[0-9])(?![.:]?[[:space:]]*\[)'
+        -- A status word followed by a date is not a labelled tracking token.
+        || '(?=[a-z0-9-]*[0-9])('
+        || grammar.grouped_head || '(?:[[:blank:]]+[0-9]{3})+(?![[:blank:]]+[0-9]{3})(?![[:blank:]]+[a-z])'
+        -- Retain an intact token before prose; never fall back to a shared
+        -- prefix of a complete or malformed numeric triplet.
+        || '|(?!' || grammar.grouped_head || '[[:blank:]]+[0-9]{3}(?![[:blank:]]+[a-z]))[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)'
+        || '(?![.:]?[[:space:]]*\[)'
         || '($|[[:space:],;!?()]|[.:](?![a-z0-9]))',
       'gi') as match(parts)
     -- At the field limit an explicit delimiter proves the token survived.

@@ -34,6 +34,10 @@ async function pin() {
   return (await db.query("select public.life_today_delivery_pin('mail',$1) as pinned", [dispatch])).rows[0].pinned;
 }
 
+function trackingSnippet(reference) {
+  return /^tracking\b/i.test(reference) ? reference : 'Tracking number: ' + reference + '.';
+}
+
 async function followCase(reference, unrelated, subject = 'Notebook parcel delivered', ends = true, confirmationReference = reference) {
   await db.exec('begin');
   try {
@@ -41,7 +45,7 @@ async function followCase(reference, unrelated, subject = 'Notebook parcel deliv
       (user_id,id,source_id,message_key,dedupe_key,subject,snippet,received_at,expires_at)
       values ($1,$2,$3,'gmail:bug2105-dispatch','gmail:bug2105-dispatch','Notebook parcel',
         $4,now()-interval '2 days',now()+interval '14 days')`,
-    [owner, dispatch, source, 'Your parcel has shipped. Tracking number: ' + reference + '.']);
+    [owner, dispatch, source, 'Your parcel has shipped. ' + trackingSnippet(reference)]);
     await authenticate();
     assert.equal((await db.query("select public.life_set_today_delivery_pin('mail',$1,true) as pinned", [dispatch])).rows[0].pinned, true);
     assert.equal((await db.query('select public.life_workspace_home(false,false) as home')).rows[0].home.life.followed_delivery.id, dispatch);
@@ -51,7 +55,7 @@ async function followCase(reference, unrelated, subject = 'Notebook parcel deliv
       (user_id,source_id,message_key,dedupe_key,subject,snippet,received_at,expires_at)
       values ($1,$2,'gmail:bug2105-unrelated','gmail:bug2105-unrelated','Notebook parcel delivered',
         $3,now()-interval '1 day',now()+interval '14 days')`,
-    [owner, source, 'Tracking number: ' + unrelated + '.']);
+    [owner, source, trackingSnippet(unrelated)]);
     await authenticate();
     assert.equal(await pin(), true, 'an unrelated confirmation must preserve the follow');
 
@@ -60,7 +64,7 @@ async function followCase(reference, unrelated, subject = 'Notebook parcel deliv
       (user_id,source_id,message_key,dedupe_key,subject,snippet,received_at,expires_at)
       values ($1,$2,'gmail:bug2105-confirmed','gmail:bug2105-confirmed',$3,
         $4,now()-interval '12 hours',now()+interval '14 days')`,
-    [owner, source, subject, 'Tracking number: ' + confirmationReference + '.']);
+    [owner, source, subject, trackingSnippet(confirmationReference)]);
     await authenticate();
     assert.equal(await pin(), ends ? null : true, 'only a matching intact reference and completion can end a follow');
     const followed = (await db.query('select public.life_workspace_home(false,false) as home')).rows[0].home.life.followed_delivery;
@@ -125,6 +129,26 @@ try {
     }
   });
   await check('existing consecutive internal hyphens remain valid', () => followCase('NB--482163', 'NB--482164'));
+  await check('intact identities do not absorb arbitrary quantities, units, times or dates', async () => {
+    await followCase('NB482X2', 'NB482X 2 boxes');
+    await followCase('NBOOK-482200', 'NBOOK-482 200 boxes');
+    for (const prose of ['2 boxes', '2 kg', '12:30 PM', '10/12/2026']) {
+      const decorated = 'NB482X ' + prose;
+      assert.equal(await reference('Tracking: ' + decorated + '.'), 'nb482x');
+      await followCase('NB482X', 'NB483X', 'Notebook parcel delivered', true, decorated);
+    }
+    for (const prose of ['200 boxes', '300 kg']) {
+      const decorated = 'NBOOK-482 ' + prose;
+      assert.equal(await reference('Tracking: ' + decorated + '.'), 'nbook-482');
+      await followCase('NBOOK-482', 'NBOOK-483', 'Notebook parcel delivered', true, decorated);
+    }
+  });
+  await check('ordinary tracking status timestamps are not shipment identities', async () => {
+    for (const status of ['Tracking updated 12 Dec 2026.', 'Tracking update 12 December 2026 at 14:00.']) {
+      assert.equal(await reference(status), null);
+      await followCase(status, status, 'Notebook parcel delivered', false);
+    }
+  });
   await check('masked numeric references remain unmatchable pending an identity-retention decision', () =>
     followCase('[phone or account number]', '[phone or account number]', 'Notebook parcel delivered', false));
 
