@@ -21,8 +21,9 @@ import {getMode} from '../../../data/mode';
 import {openStudyTarget,skipChangedStudyItem,targetFromLink} from './scopedRound';
 import {saveGrade,savedGrade,confirmGrade,type GradeIntent} from './gradeIntent';
 import {useHome,useRecordReview,useSettings} from '../../../data/hooks';
-import type {CardDetail,Confidence,Rating,ReviewItem} from '../../../data/types';
+import type {CardDetail,Confidence,Rating,RecordReviewInput,ReviewItem} from '../../../data/types';
 import {preview,scheduleConfig} from '../../../lib/fsrs';
+import {prepareAnswer} from '../answer';
 import {formatInterval} from '../../../lib/format';
 import {noteKindText} from '../../../lib/labels';
 import {MathText} from '../../../ui/MathText';
@@ -53,7 +54,7 @@ export function swipeGrade(dx:number,dy:number,threshold=96):Rating|null{
 type SwipeOffset={dx:number;dy:number};
 type CommittedSwipe=SwipeOffset&{speed:number};
 type AnswerIdentity={link:string;repair:boolean;atomic:boolean;generation:number;runId?:string;version?:number;itemId?:string};
-type FailedGrade={answer:AnswerIdentity;rating:Rating;message:string};
+type FailedGrade={answer:AnswerIdentity;rating:Rating;message:string;input?:RecordReviewInput};
 export function gradeDirection(rating:Rating):SwipeOffset{
  return rating===1?{dx:-1,dy:0}:rating===2?{dx:0,dy:1}:rating===3?{dx:1,dy:0}:{dx:0,dy:-1};
 }
@@ -79,10 +80,14 @@ function ReviewCard({softExit,signature,...props}:HTMLMotionProps<'article'>&{so
 export default function ReviewRoundV7(){
  const uiBeta=useSurfaceBeta();
  const signature=useSignatureElement('review'),queries=useQueryClient();
- const previewNumber=(useLocation().state as {reviewPreviewCardNo?:number}|null)?.reviewPreviewCardNo;
+ const location=useLocation(),studyRepair=useStudyUi();
+ const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration);
+ const previewNumber=(location.state as {reviewPreviewCardNo?:number}|null)?.reviewPreviewCardNo;
  const preview=uiBeta&&Number.isSafeInteger(previewNumber)?queries.getQueryData<CardDetail>(['card',previewNumber]):undefined;
  if(signature&&preview)return <ReviewOpeningCard detail={preview} signature={signature}/>;
- return <ActiveReviewRound signature={signature} openingCard={preview}/>;
+ // A newly opened run can accept actions while the previous visit's receipts settle.
+ return <ActiveReviewRound key={`${location.key}:${generation}:${studyRepair}`} signature={signature} openingCard={preview}
+  studyRepair={studyRepair} generation={generation}/>;
 }
 
 function ReviewOpeningCard({detail,signature}:{detail:CardDetail;signature?:string}){
@@ -98,9 +103,11 @@ function ReviewOpeningCard({detail,signature}:{detail:CardDetail;signature?:stri
  </main>;
 }
 
-function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCard?:CardDetail}){
+function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
+ signature?:string;openingCard?:CardDetail;studyRepair:boolean;generation:number;
+}){
  const uiBeta=useSurfaceBeta();
- const studyRepair=useStudyUi(),reviewMotion=useBaseSurfaceMotion();
+ const reviewMotion=useBaseSurfaceMotion();
  const foundations=uiBeta;
  const notify=useToast();
  const navigate=useNavigate(),[search]=useSearchParams(),queries=useQueryClient(),home=useHome();
@@ -131,7 +138,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;};},[]);
  const runId=search.get('run'),link=search.toString(),repair=studyRepair;
  const reducedPanel=foundations&&reduced?'':undefined;
- const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration),signedIn=authOwner();
+ const signedIn=authOwner();
  const mode=getMode(),atomic=studyRepair&&mode==='live';
  const [frozen,setFrozen]=useState<GradeIntent|null>(null),[changedItem,setChangedItem]=useState<string|null>(null);
  const item=run?.items[run.position];
@@ -174,6 +181,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
     setMessage('This review selection is not available yet. Reconnect and try again.');return;
    }
    const target=repair?await targetFromLink(parameters):null;
+   if(cancelled||!sameAccount())return;
    const loaded=target?await openStudyTarget(target):runId?await getRun(runId):await resumeRun();
    if(cancelled||authGeneration()!==generation)return;
    if(!loaded){setMessage(target?'There are no eligible cards in this review selection.':null);return;}
@@ -187,10 +195,16 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
     if(!atomic){setMessage('Reconnect to confirm your saved grade.');return;}
     try{
      const confirmed=await confirmGrade(intent);
+     if(!sameAccount())return;
+     if(confirmed.applied){
+      const recorded={...readGrades(loaded.id),[intent.itemId]:intent.rating};
+      writeGrades(loaded.id,recorded);
+      if(!cancelled)setGrades(recorded);
+      void queries.invalidateQueries();
+     }
      if(!cancelled){
       setFrozen(null);setRun(confirmed.run);
       if(!confirmed.applied){setChangedItem(intent.itemId);setMessage('The round changed. Your saved selection did not add a grade.');}
-      else void queries.invalidateQueries();
      }
     }catch{if(!cancelled)setMessage('The grade could not be confirmed. Retry to recover this answer.');}
     return;
@@ -237,7 +251,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
   pendingCard.current=null;setFailedGrade(null);setDrag(null);setRun(result);
   if(result.progress.done)navigate('/review/done?run='+encodeURIComponent(result.id));
  };
- async function done(result:DurableRun,isCurrent=()=>alive.current){
+ async function done(result:DurableRun,isCurrent:()=>boolean){
   if(!isCurrent())return;
   const motion=pendingRef.current,node=cardNode.current;
   let exit:Animation|undefined;
@@ -269,24 +283,25 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  }
  async function recover(intent:GradeIntent){
   const saved=await confirmGrade(intent);
-  if(authOwner()!==intent.ownerId)return;
-  setFrozen(null);
+  if(authOwner()!==intent.ownerId||!sameAccount())return;
+  if(isCurrentAnswer())setFrozen(null);
   if(saved.applied){
-   const nextGrades={...grades,[intent.itemId]:intent.rating};
-   setGrades(nextGrades);writeGrades(intent.runId,nextGrades);
+   const nextGrades={...readGrades(intent.runId),[intent.itemId]:intent.rating};
+   if(isCurrentAnswer())setGrades(nextGrades);
+   writeGrades(intent.runId,nextGrades);
    void queries.invalidateQueries();
-  }else{setChangedItem(intent.itemId);setMessage('The round changed. Your saved selection did not add a grade.');}
-  await done(saved.run);
+  }else if(isCurrentAnswer()){setChangedItem(intent.itemId);setMessage('The round changed. Your saved selection did not add a grade.');}
+  await done(saved.run,isCurrentAnswer);
  }
  async function retryGrade(){
   if(!frozen||gradeLock.current||busy||!atomic)return;
   gradeLock.current=true;setBusy(true);setMessage(null);
   pendingRef.current={itemId:frozen.itemId,rating:frozen.rating};
   try{await recover(frozen);}
-  catch{if(authOwner()===frozen.ownerId)setMessage('The grade could not be confirmed. Retry to recover this answer.');}
+  catch{if(isCurrentAnswer())setMessage('The grade could not be confirmed. Retry to recover this answer.');}
   finally{gradeLock.current=false;pendingRef.current=null;queuedUndo.current=null;setBusy(false);}
  }
- async function grade(rating:Rating,{swipe,redo=false}:{swipe?:CommittedSwipe;redo?:boolean}={}){
+ async function grade(rating:Rating,{swipe,redo=false,retry}:{swipe?:CommittedSwipe;redo?:boolean;retry?:RecordReviewInput}={}){
   if((!revealed&&!redo)||!run||!item||!card||!choices||!settings.data||busy||gradeLock.current||pending||frozen||!isCurrentAnswer())return;
   gradeLock.current=true;pendingRef.current={itemId:item.id,rating,swipe};pendingCard.current={itemId:item.id,card};
   if(swipe)setDrag(swipe);
@@ -296,17 +311,19 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
   // AW6: Good, Hard or Easy is one click, Again two light ticks.
   haptic(rating===1?'gradeAgain':'grade');
   let receipt:PendingGrade|undefined;
+  let input=retry;
   try{
    if(getMode()==='live'&&run.target&&!atomic){
     setMessage('Reconnect to confirm review is available.');return;
    }
+   input??=prepareAnswer(card,settings.data,{rating,confidence,startTime,expectedVersion:item.expectedCardVersion}).input;
    if(atomic){
     let intent:GradeIntent;
-    try{intent=saveGrade(run,{cardId:item.cardId,rating,confidence,durationMs:Math.min(600000,Math.max(0,Date.now()-startTime)),next:choices[rating].card});}
+    try{intent=saveGrade(run,input);}
     catch{setMessage('This device could not keep a recoverable grade. Try again after reloading.');return;}
     setFrozen(intent);
     try{await recover(intent);}
-    catch{if(authOwner()===intent.ownerId)setMessage('The grade could not be confirmed. Retry to recover this answer.');}
+    catch{if(isCurrentAnswer())setMessage('The grade could not be confirmed. Retry to recover this answer.');}
     return;
    }
    const currentVersion=await cardVersion(item.cardId);
@@ -316,14 +333,14 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
     if(isCurrentAnswer())setMessage('Changed card skipped; no duplicate grade recorded.');
     return;
    }
-   const reviewed=await record.mutateAsync({cardId:item.cardId,expectedVersion:item.expectedCardVersion,rating,confidence,durationMs:Math.min(600000,Math.max(0,Date.now()-startTime)),next:choices[rating].card});
+   const reviewed=await record.mutateAsync(input);
    if(!sameAccount())return;
    // A save that completed after navigation still advances its original round.
    // Only the screen that started it can update the visible answer and retry state.
    receipt={runId:run.id,itemId:item.id,reviewId:reviewed.reviewId};
    if(isCurrentAnswer())setPending(receipt);
    writePendingGrade(receipt);
-   const nextGrades={...grades,[item.id]:rating};
+   const nextGrades={...readGrades(run.id),[item.id]:rating};
    if(isCurrentAnswer())setGrades(nextGrades);
    writeGrades(run.id,nextGrades);
    const advanced=await advanceGrade(run,item.id,reviewed.reviewId);
@@ -334,12 +351,12 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
    if(!isCurrentAnswer())return;
    const reason=error instanceof Error?error.message:'Review could not be saved';
    if(receipt)setMessage(reason);
-   else setFailedGrade({answer,rating,message:reason});
+   else setFailedGrade({answer,rating,message:reason,input});
   }
   finally{gradeLock.current=false;pendingRef.current=null;queuedUndo.current=null;setDrag(null);setBusy(false);}
  }
  function retrySavingAnswer(){
-  if(failed&&revealed&&isCurrentAnswer())void grade(failed.rating);
+  if(failed&&revealed&&isCurrentAnswer())void grade(failed.rating,{retry:failed.input});
  }
  async function retryAdvance(){
   if(!run||!item||pending?.runId!==run.id||pending.itemId!==item.id||busy||gradeLock.current||!isCurrentAnswer())return;
@@ -354,14 +371,14 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
   catch(error){if(isCurrentAnswer())setMessage(error instanceof Error?error.message:'Could not advance saved grade');}
   finally{gradeLock.current=false;pendingRef.current=null;queuedUndo.current=null;setBusy(false);}
  }
- async function undoGrade(source:DurableRun,itemId:string,rating:Rating|undefined,isCurrent=()=>alive.current){
+ async function undoGrade(source:DurableRun,itemId:string,rating:Rating|undefined,isCurrent:()=>boolean){
   const result=await undoLast(source);
   if(!sameAccount())return result;
-  const nextGrades={...grades};
+  const nextGrades=readGrades(source.id);
   delete nextGrades[itemId];writeGrades(source.id,nextGrades);
+  void queries.invalidateQueries();
   if(!isCurrent())return result;
   setGrades(nextGrades);
-  void queries.invalidateQueries();
   notify('Answer undone',{action:rating?{label:'Redo',onClick:()=>setRedo({runId:result.id,version:result.version,itemId,rating})}:undefined});
   return result;
  }
@@ -380,15 +397,28 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  }
  async function skip(){
   if(!run||!item||busy||pending||frozen)return;setBusy(true);setMessage(null);
-  try{await done(atomic?await skipChangedStudyItem(run,item.id):await advanceSkip(run,item.id,'Card missing or changed since run snapshot'));setMessage('Stale card skipped.');}
-  catch(error){setMessage(error instanceof Error?error.message:'Could not skip stale card');}
+  try{
+   const updated=atomic?await skipChangedStudyItem(run,item.id):await advanceSkip(run,item.id,'Card missing or changed since run snapshot');
+   if(isCurrentAnswer())setMessage('Stale card skipped.');
+   await done(updated,isCurrentAnswer);
+  }
+  catch(error){if(isCurrentAnswer())setMessage(error instanceof Error?error.message:'Could not skip stale card');}
+  finally{setBusy(false);}
+ }
+ async function resume(){
+  if(!run||busy)return;
+  setBusy(true);
+  try{
+   const resumed=await unpauseRun(run);
+   if(isCurrentAnswer())setRun(resumed);
+  }catch(error){if(isCurrentAnswer())setMessage(String(error));}
   finally{setBusy(false);}
  }
  async function leave(){
   if(!run||busy||frozen){navigate('/review');return;}
   setBusy(true);
-  try{if(run.status==='running')await pauseRun(run);navigate('/review');}
-  catch(error){setMessage(error instanceof Error?error.message:'Could not save the run position');}
+  try{if(run.status==='running')await pauseRun(run);if(isCurrentAnswer())navigate('/review');}
+  catch(error){if(isCurrentAnswer())setMessage(error instanceof Error?error.message:'Could not save the run position');}
   finally{setBusy(false);}
  }
  // Keyboard: Space reveals, 1–4 grade, U undoes.
@@ -468,7 +498,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
    ...(project?[{title:'Why this card',body:<p>{project.title}{card.checkpointTitle?' · '+card.checkpointTitle:''}</p>}]:[]),
    ...(card.sourceShort?[{title:'Source',body:<p>{card.sourceShort}{card.pageLabel?', p. '+card.pageLabel:''}</p>}]:[]),
   ]} sheet={false}/>}
-  {run.status==='paused'&&<Button onClick={()=>{setBusy(true);void unpauseRun(run).then(setRun).catch(error=>setMessage(String(error))).finally(()=>setBusy(false));}}>Resume this round</Button>}
+  {run.status==='paused'&&<Button disabled={busy} onClick={()=>{void resume();}}>Resume this round</Button>}
   {frozen&&!busy&&<div className="v7-review-state">
    <p role="status">Your grade selection is saved on this device.</p>
    <Button disabled={!atomic} onClick={()=>{void retryGrade();}}>Retry grade confirmation</Button>

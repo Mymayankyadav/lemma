@@ -9,6 +9,7 @@ import {ArrowLeft,BookOpen,CircleCheck,CircleDashed,CircleHelp,MessageSquarePlus
 import {useAddComment,useRecordReview,useReviewItems,useSettings,useSetNoteStatus,useUndoReview,useSessions} from '../../data/hooks';
 import type {Confidence,QueueFilter,Rating,ReviewItem} from '../../data/types';
 import {preview,scheduleConfig} from '../../lib/fsrs';
+import {prepareAnswer} from './answer';
 import {useReviewSession} from './store';
 import {Screen} from '../../ui/Screen';
 import {IconButton} from '../../ui/IconButton';
@@ -145,13 +146,15 @@ function LegacyReviewRunPage(){
   if(answers.length)navigate('/review/done');
   else {useReviewSession.getState().close();navigate('/review')}
  }
- async function grade(rating:Rating){
-  if(!current||!revealed||!intervals||useReviewSession.getState().submitting)return;
-  const durationMs=Math.max(0,Math.min(600000,Date.now()-startTime));
+ async function grade(rating:Rating,attempt?:ReturnType<typeof prepareAnswer>){
+  const session=useReviewSession.getState();
+  if(!current||session.current!==current||!revealed||!intervals||!settings.data||session.submitting)return;
   beginGrade();
   try{
-   const result=await mutate.mutateAsync({cardId:current.cardId,expectedVersion:current.version,rating,confidence,durationMs,
-    next:intervals[rating].card});
+   attempt??=prepareAnswer(current,settings.data,{rating,confidence,startTime,expectedVersion:current.version});
+   const {answeredAt,input}=attempt;
+   const {durationMs,next}=input;
+   const result=await mutate.mutateAsync(input);
    const note=confidence==='sure'&&rating===1?'You were sure, so this one comes back soon':
     confidence==='guess'&&(rating===3||rating===4)?'A good guess. It will come back a little sooner.':null;
    setCalibrationNote(note);
@@ -164,14 +167,14 @@ function LegacyReviewRunPage(){
     }catch{/* The durable answer still commits if a visual animation is interrupted. */}
    }
    committed({card:current,reviewId:result.reviewId,rating,confidence,durationMs,
-    next:intervals[rating].card,answeredAt:Date.now()});
+    next,answeredAt});
    try{navigator.vibrate?.(8)}catch{/* not available in every browser */}
    if(!useReviewSession.getState().current)navigate('/review/done');
   }catch(error){
    setStamp(false);void cardMotion.start({opacity:1,x:0,y:0,scale:1,transition:{duration:0}});
    cancelGrade();
    notify((error instanceof Error?error.message:'Could not confirm answer')+'. Current card kept.',
-    {tone:'danger',action:{label:'Retry',onClick:()=>{if(navigator.onLine)void grade(rating);else notify('Reconnect before retrying',{tone:'danger'})}}});
+    {tone:'danger',action:{label:'Retry',onClick:()=>{if(navigator.onLine)void grade(rating,attempt);else notify('Reconnect before retrying',{tone:'danger'})}}});
   }
  }
  async function undoLast(){

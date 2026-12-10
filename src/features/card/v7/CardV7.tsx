@@ -1,11 +1,11 @@
 import {LemmaError} from '../../../data/api';
-import {authGeneration,authOwner} from '../../../data/authBoundary';
+import {authGeneration,authOwner,onAccountChange} from '../../../data/authBoundary';
 import {getApi} from '../../../data';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {Dock} from '../../../ui/v7/Dock';
 import {useStudyUi} from '../../../data/StudyUiRelease';
-import {useMemo,useRef,useState} from 'react';
-import {useNavigate,useParams,Link} from 'react-router';
+import {useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
+import {useLocation,useNavigate,useParams,Link} from 'react-router';
 import {MoreHorizontal,Pause,Play,Trash2,BookOpen} from 'lucide-react';
 import {useAddComment,useCard,useDismissComment,useProjects,useSetNoteStatus,useSettings,useUpdateNote} from '../../../data/hooks';
 import {DetailHeader} from '../../../app/v7/PageHeaders';
@@ -47,6 +47,12 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
  const update=useUpdateNote(),status=useSetNoteStatus(),add=useAddComment(),dismiss=useDismissComment();
  const [editing,setEditing]=useState(false),[more,setMore]=useState(false),[deleting,setDeleting]=useState(false),[message,setMessage]=useState('');
  const starting=useRef(false),[reviewing,setReviewing]=useState(false);
+ const location=useLocation(),account=useSyncExternalStore(onAccountChange,authGeneration,authGeneration);
+ const reviewGeneration=useRef(0);
+ useLayoutEffect(()=>{
+  starting.current=false;setReviewing(false);
+  return ()=>{reviewGeneration.current++;};
+ },[location.key,number,account]);
  const zone=ownerZone(settings.data),now=useMemo(()=>Date.now(),[]);
  const detail=query.data,note=detail?.note,first=detail?.cards[0],card=first?.state;
  const series=useMemo(()=>detail?recallSeries(detail.history,settings.data,now):null,[detail,settings.data,now]);
@@ -60,14 +66,17 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
  async function reviewNow(){
   if(starting.current)return;
   if(!first?.cardId){notify('This card is unavailable for review.',{tone:'danger'});return;}
+  const generation=reviewGeneration.current;
+  const current=()=>reviewGeneration.current===generation&&authGeneration()===account;
   starting.current=true;setReviewing(true);
   try{
    const run=studyRepair?await openStudyTarget({kind:'card',id:first.cardId}):await startExactCard(first.cardId);
+   if(!current())return;
    if(!run)throw Error('No eligible card');
    navigate('/review/run?run='+encodeURIComponent(run.id),{viewTransition:sharedNavigation,flushSync:sharedNavigation,
     state:sharedNavigation?{reviewPreviewCardNo:number}:undefined});
-  }catch{notify('Could not start review for this card. Check that it is due and you have room in today’s review limit.',{tone:'danger'});}
-  finally{starting.current=false;setReviewing(false);}
+  }catch{if(current())notify('Could not start review for this card. Check that it is due and you have room in today’s review limit.',{tone:'danger'});}
+  finally{if(current()){starting.current=false;setReviewing(false);}}
  }
  const recall=recallNow(card,settings.data,now),target=settings.data?.desiredRetention??.9;
  const intervals=new Map(series?.dots.map(dot=>[dot.at,dot.intervalDays])??[]);
