@@ -24,6 +24,7 @@ import {useHome,useRecordReview,useSettings} from '../../../data/hooks';
 import type {CardDetail,Confidence,Rating,RecordReviewInput,ReviewItem} from '../../../data/types';
 import {preview,scheduleConfig} from '../../../lib/fsrs';
 import {prepareAnswer} from '../answer';
+import {beginGradeFlight,pendingGradeFlight} from '../inFlightGrade';
 import {formatInterval} from '../../../lib/format';
 import {noteKindText} from '../../../lib/labels';
 import {MathText} from '../../../ui/MathText';
@@ -182,9 +183,17 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
    }
    const target=repair?await targetFromLink(parameters):null;
    if(cancelled||!sameAccount())return;
-   const loaded=target?await openStudyTarget(target):runId?await getRun(runId):await resumeRun();
+   let loaded=target?await openStudyTarget(target):runId?await getRun(runId):await resumeRun();
    if(cancelled||authGeneration()!==generation)return;
    if(!loaded){setMessage(target?'There are no eligible cards in this review selection.':null);return;}
+   const saving=pendingGradeFlight(generation,loaded.id);
+   if(saving){
+    await saving;
+    if(cancelled||!sameAccount())return;
+    loaded=await getRun(loaded.id);
+    if(cancelled||!sameAccount())return;
+    if(!loaded)throw Error('This review round was not found.');
+   }
    if(target&&target.kind!=='round'){
     navigate('/review/run?run='+encodeURIComponent(loaded.id),{replace:true});return;
    }
@@ -303,6 +312,8 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
  }
  async function grade(rating:Rating,{swipe,redo=false,retry}:{swipe?:CommittedSwipe;redo?:boolean;retry?:RecordReviewInput}={}){
   if((!revealed&&!redo)||!run||!item||!card||!choices||!settings.data||busy||gradeLock.current||pending||frozen||!isCurrentAnswer())return;
+  const finishFlight=beginGradeFlight({account:generation,runId:run.id,itemId:item.id,version:run.version});
+  if(!finishFlight)return;
   gradeLock.current=true;pendingRef.current={itemId:item.id,rating,swipe};pendingCard.current={itemId:item.id,card};
   if(swipe)setDrag(swipe);
   setBusy(true);setMessage(null);setFailedGrade(null);
@@ -353,7 +364,7 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
    if(receipt)setMessage(reason);
    else setFailedGrade({answer,rating,message:reason,input});
   }
-  finally{gradeLock.current=false;pendingRef.current=null;queuedUndo.current=null;setDrag(null);setBusy(false);}
+  finally{finishFlight();gradeLock.current=false;pendingRef.current=null;queuedUndo.current=null;setDrag(null);setBusy(false);}
  }
  function retrySavingAnswer(){
   if(failed&&revealed&&isCurrentAnswer())void grade(failed.rating,{retry:failed.input});
