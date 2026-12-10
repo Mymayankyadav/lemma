@@ -171,6 +171,10 @@ begin
   with missing as (
     update public.invest_holdings as holding set grade='missing',
       kite_value_on=coalesce(holding.kite_value_on,lemma_money.kite_legacy_value_on(holding)),
+      -- Activating a verified legacy civil date also normalizes its valuation
+      -- instant, so later consumers recognize it as the same broker evidence.
+      as_of=coalesce((case when holding.kite_value_on is null then
+        lemma_money.kite_legacy_value_on(holding) end)::timestamp at time zone 'Asia/Kolkata',holding.as_of),
       version=holding.version+1,updated_at=now()
     where holding.user_id=new.user_id and holding.account_id=account and holding.provider_key like 'kite:%'
       and holding.grade in ('confirmed','derived') and holding.units>0

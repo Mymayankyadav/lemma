@@ -131,6 +131,9 @@ try{
  // Absence must preserve that recovered date before changing holding.updated_at.
  assert.equal(await finish(await claim(aggregateAccount),[]),0);
  assert.equal(await f.value('select grade value from invest_holdings where user_id=$1 and account_id=$2',[owner,aggregateAccount]),'missing');
+ assert.equal(await finish(await claim(aggregateAccount),oldReplay),0,'replayed immutable evidence remains deduplicated');
+ assert.equal((await position(aggregateAccount))[0].units,9,'a recovered legacy date must remain active after an empty snapshot');
+ assert.equal(await f.value('select grade value from invest_holdings where user_id=$1 and account_id=$2',[owner,aggregateAccount]),'missing');
  assert.equal(await finish(await claim(aggregateAccount),currentFolios),0);
  assert.equal((await position(aggregateAccount))[0].units,9);
  assert.equal(await f.value('select grade value from invest_holdings where user_id=$1 and account_id=$2',[owner,aggregateAccount]),'confirmed');
