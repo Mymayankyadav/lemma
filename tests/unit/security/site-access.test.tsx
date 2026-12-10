@@ -357,3 +357,34 @@ test('v8 Android Site access waits for the signed result and retries the accepte
     expect(host.textContent).toContain('No sites have AI access.');
   });
 });
+
+test('Android can revoke a local site when the initial Core inventory is unavailable', async () => {
+  const owner = 'local-inventory-owner';
+  const operation_id = '90000000-0000-4000-8000-000000000008';
+  const nativePromise = vi.fn(async (_plugin: string, method: string) =>
+    method === 'siteAccessList' ? {ok: true, owner_id: owner, sites: [installed]} : {ok: true, owner_id: owner});
+  vi.stubGlobal('androidBridge', {postMessage: vi.fn()});
+  vi.stubGlobal('Capacitor', {
+    isNativePlatform: () => true, getPlatform: () => 'android', nativePromise,
+    PluginHeaders: [{name: 'LemmaLife', methods: [
+      {name: 'siteAccessList', rtype: 'promise'}, {name: 'siteAccessRevoke', rtype: 'promise'},
+    ]}],
+  });
+  rpc.mockImplementation(async (name: string) => {
+    if (name === 'life_site_access_list') throw new Error('Core inventory unavailable');
+    if (name === 'life_site_access_revoke') return {status: 'revoking', operation_id};
+    throw new Error(name);
+  });
+  await withV8SiteAccess(owner, async host => {
+    const revoke = buttonByName(host, 'Revoke ' + installed.origin);
+    expect(revoke).toBeDefined();
+    await act(async () => revoke!.click());
+    await tick(revokeUndoWindow + 1);
+    const target = {kind: 'installed', origin: installed.origin};
+    expect(rpc).toHaveBeenCalledWith('life_site_access_revoke', {p_from: 'phone', p_target: target});
+    expect(nativePromise).toHaveBeenCalledWith('LemmaLife', 'siteAccessRevoke', {expected_owner: owner, operation_id, target, revoked_from: 'phone'});
+    await tick(5_001);
+    expect(host.textContent).toContain('Revoking…');
+    expect(buttonByName(host, 'Revoke ' + installed.origin)).toBeUndefined();
+  });
+});

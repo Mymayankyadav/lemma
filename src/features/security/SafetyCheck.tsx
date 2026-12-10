@@ -25,6 +25,9 @@ export function SafetyCheck() {
   const connected = security.data?.connections.filter(client => client.state === 'active' && client.scopes.length).length ?? 0;
   const devices = security.data?.phones.filter(phone => !phone.revokedAt).length ?? 0;
   const granted = sites.data?.sites.filter(site => site.status === 'active').length ?? 0;
+  const siteStatus = sites.data?.mirrorUnavailable ? 'Other devices unavailable' :
+    sites.data?.syncing ? (granted ? `${granted} sites · Syncing` : 'Checking your phone…') :
+      countStatus(granted, 'site with access', 'sites with access');
   const name = amountCheckName();
   const status = (query: {isPending: boolean; isError: boolean}, loaded: string) => !life ? 'Life access is off' :
     query.isError ? 'Could not check status' : query.isPending ? 'Checking…' : loaded;
@@ -35,8 +38,7 @@ export function SafetyCheck() {
       <SecurityLink to={securityView('connections')} title="Connections" icon={<Link2/>}
         status={status(security, countStatus(connected, 'active connection', 'active connections'))}/>
       <SecurityLink to={securityView('sites')} title="Sites Claude may use" icon={<Globe/>}
-        status={status(sites, sites.data?.syncing ? (granted ? `${granted} sites · Syncing` : 'Checking your phone…') :
-          countStatus(granted, 'site with access', 'sites with access'))}/>
+        status={status(sites, siteStatus)}/>
       <SecurityLink to={securityView('devices')} title="Devices" icon={<Smartphone/>}
         status={status(security, countStatus(devices, 'registered phone', 'registered phones'))}/>
       <SecurityLink to={securityView('passkeys')} title="Passkeys" icon={<KeyRound/>}

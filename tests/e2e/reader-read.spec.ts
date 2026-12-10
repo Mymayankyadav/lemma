@@ -35,6 +35,25 @@ for (const mode of modes) test.describe(mode.name, () => {
   test.describe.configure({timeout: 60_000});
   test.use({viewport: mode.viewport, hasTouch: mode.hasTouch, serviceWorkers: 'block', deviceScaleFactor: 1});
 
+  if (mode.layout === 'phone') test('keeps a keyboard-opened reference peek above the Ask Claude footer', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id));
+    const theorem = section(page).getByRole('link', {name: 'Theorem 1.1', exact: true});
+    const footer = page.locator('.reader-askbar');
+    await expect(footer.getByRole('button', {name: 'Ask Claude', exact: true})).toBeInViewport({ratio: 1});
+    await theorem.focus();
+    await page.keyboard.press('Enter');
+
+    const peek = page.getByRole('dialog', {name: 'Reference peek'});
+    await expect(peek.getByText(/If a function is holomorphic on a disk/)).toBeVisible();
+    await expect(peek).toBeInViewport({ratio: 1});
+    const footerTop = await footer.evaluate(element => element.getBoundingClientRect().top);
+    await expect.poll(() => peek.evaluate(element => element.getBoundingClientRect().bottom)).toBeLessThanOrEqual(footerTop);
+    await page.keyboard.press('Escape');
+    await expect(theorem).toBeFocused();
+  });
+
   test('reads a LaTeX book, follows references, opens an original PDF and resumes', async ({page, browser, baseURL}) => {
     const fixture = await readerFixture({localFigureAnchor: true, storedText: true, extensionlessPdf: true});
     await fixture.install(page);

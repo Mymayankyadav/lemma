@@ -44,13 +44,16 @@ export function buildServer(c:Context,tutor?:TutorConnector,reader?:ReaderConnec
           if(!reader)throw Error('Reader is unavailable.');
           const result=a.what==='reader_next'
             ? await reader.next(a.id,a.cursor,toolContext.mcpReq.signal) : await reader.read(a);
+          await c.db.rpc('mcp_seen',{p_user:c.userId});
           return {content:[{type:'text' as const,text:result}]};
         }
         if(n==='read_pages'&&a.images){
           if(!reader)throw Error('Reader is unavailable.');
           await reader.authorize();
           const {readerPageImages}=await import('./reader-pdf.ts');
-          return {content:await readerPageImages(c,a)};
+          const content=await readerPageImages(c,a);
+          await c.db.rpc('mcp_seen',{p_user:c.userId});
+          return {content};
         }
         if(n==='get'&&(a.what==='tutor_turn'||a.what==='tutor_next'||a.what==='tutor_attachment'||a.what==='tutor_questionnaires'||a.what==='tutor_followups'||a.what==='tutor_answer_aids')){
           if(!tutor)throw Error('Tutor connector unavailable.');

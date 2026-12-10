@@ -58,24 +58,27 @@ const browserEvents: Record<BrowserAuditEvent, string> = {
 
 const label = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? labels[key] : undefined;
 
+const siteOperations = {request: 'Requested site access', grant: 'Granted site access', refusal: 'Refused site access', revoke: 'Revoked site access'};
+const siteLevels = {'read-only': 'Read only', everyday: 'Everyday', transaction: 'Transactions'};
+const siteDurations = {session: 'This session', 'until-revoked': 'Until revoked', installed: 'While installed'};
+const siteSources = {phone: 'Phone', ipad: 'iPad', web: 'Web', mcp: 'MCP', app: 'App'};
+
 export function auditText(row: AuditLine) {
+  const site = row.site_access;
+  const operation = row.operation ?? '';
+  if ((row.tool === 'browser_request_site' || row.tool === 'site_access_revoke') && site && exactOrigin(site.origin)) {
+    const title = label(siteOperations, operation);
+    if (title) return {title, site: [site.origin, label(siteLevels, site.level ?? ''), label(siteDurations, site.duration ?? ''),
+      label(siteSources, site.source)].filter(Boolean).join(' · '), outcome: label(outcomes, row.outcome) ?? 'Recorded'};
+  }
   if (row.tool === 'browser_act' && row.event && exactOrigin(row.origin)) {
     const title = label(browserEvents, row.event);
     if (title) return {title, site: new URL(row.origin).host};
   }
-  const operation = row.operation ?? '';
   const title = row.tool === 'lookup' ? label(lookups, operation) :
     row.tool === 'access' ? label(access, operation) : row.tool === 'browser_read' ? label(reads, operation) :
     row.tool === 'browser_act' ? label(steps, operation) : undefined;
   return {title: title ?? label(calls, row.tool) ?? 'Checked an AI permission', outcome: label(outcomes, row.outcome) ?? 'Recorded'};
-}
-
-function securityAuditText(row: AuditLine) {
-  if (exactOrigin(row.site_access?.origin)) {
-    const title = row.tool === 'site_access_revoke' ? 'Revoked site access' : 'Requested site access';
-    return {title, site: new URL(row.site_access.origin).host, outcome: label(outcomes, row.outcome) ?? 'Recorded'};
-  }
-  return auditText(row);
 }
 
 const timeLabel = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
@@ -123,7 +126,7 @@ export function WhatItSaw({connections, generation, demo}: {connections: Connect
     {[...groups].map(([session, lines]) => <div key={session} className="life-security-audit-group">
       {session && <h3>Browser session <time dateTime={lines[0].at}>{timeLabel.format(Date.parse(lines[0].at))}</time></h3>}
       <ol className="life-security-audit">{lines.map(line => {
-        const {title, outcome, site} = v8 ? securityAuditText(line) : auditText(line);
+        const {title, outcome, site} = auditText(line);
         return <li key={line.id}>
           <div><strong>{title}</strong><small><time dateTime={line.at}>{timeLabel.format(Date.parse(line.at))}</time>
             {site ? ' · ' + site : ''}

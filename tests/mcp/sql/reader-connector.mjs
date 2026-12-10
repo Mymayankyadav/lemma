@@ -140,7 +140,7 @@ try {
   await f.undo(alice.owner,removed.actionNo);
   assert.equal((await f.q('select id from public.reader_figures where user_id=$1',[alice.owner])).length,1);
   assert.equal((await content('reader_checks','create',0,{section_id:first.id,questions:[question()]})).status,'ok');
-  await assert.rejects(content('reader_checks','create',0,{section_id:first.id,questions:[question({answer:'missing'})]}),/reader_checks_questions_check/);
+  await assert.rejects(content('reader_checks','create',0,{section_id:first.id,questions:[question({answer:'missing'})]}),/questions.*choice answers must match.*options/i);
   const plan=await content('reader_plans','create',0,{goal:'exam',ends_at:'2026-12-31T12:00:00Z',minutes:15,
     blocks:planBlocks(first.id),exam_id:alice.exam});
   const planId=plan.changed[0].id;
@@ -149,6 +149,11 @@ try {
   assert.deepEqual((await read({what:'reader_book',id:book})).plans.map(({id,version,minutes})=>({id,version,minutes})),
     [{id:planId,version:updatedPlan.changed[0].version,minutes:16}]);
   await assert.rejects(content('reader_plans','update',updatedPlan.changed[0].version,{blocks:planBlocks(strangersSection.id)},planId),/sections must belong/i);
+
+  const discovered=(await read({what:'reader_book',id:book})).plans.find(p=>p.id===planId);
+  assert.deepEqual(discovered.blocks,[{id:'first',title:'Eigenvectors'}]);
+  assert.equal((await content('reader_checks','create',0,{plan_id:discovered.id,block_id:discovered.blocks[0].id,
+    questions:[question()]})).status,'ok');
 
   // All app actions appear as a typed request with the same stored passage.
   const askCommand=(text='Why this vector?')=>aliceBook('reader_turns','ask',0,{}, {...passage,question:text});
@@ -245,6 +250,9 @@ try {
   assert.equal((await appHandoff({operation:'status',id:handoff.id})).expiresAt,listeningExpires,
     'renewing a claim must not restart the listening window');
   assert.equal(renewed.version,future.expectedVersion);
+  const staleReply=turnCommand('reply',claimed.version,{...lease(renewed),answer:'A direction.',
+    refs:[{kind:'page',page:1}]});
+  assert.equal((await toolWrite(staleReply)).status,'conflict');
   assert.deepEqual(await toolWrite(future),recordedConflict);
   await f.q("update public.reader_connector_claims set expires_at=clock_timestamp()-interval '1 second' where turn_id=$1",[turnId]);
   await assert.rejects(toolWrite(turnCommand('renew',renewed.version,lease(renewed))),/expired or unavailable/);
