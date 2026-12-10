@@ -10,9 +10,9 @@ type Draft=QuickCaptureDraftFile&{preview:string|null};
 const size=(bytes:number)=>bytes<1024*1024?Math.max(1,Math.round(bytes/1024))+' KB':(bytes/1024/1024).toFixed(1)+' MB';
 
 /** N303 (Owner): Quick capture. Type, take a photo or add files; it is saved as it is for an agent to sort later. */
-export default function QuickCaptureSheet({onClose}:{onClose:()=>void}){
+export default function QuickCaptureSheet({onClose,initialBody,captureNotice}:{onClose:()=>void;initialBody?:string;captureNotice?:string}){
  const notify=useToast();
- const [body,setBody]=useState(''),[files,setFiles]=useState<Draft[]>([]);
+ const [body,setBody]=useState(initialBody??''),[files,setFiles]=useState<Draft[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [waiting,setWaiting]=useState<{items:QuickCapture[];total:number}|null>(null);
  // One id per draft, so a retry after a lost reply saves the same capture once.
@@ -25,8 +25,8 @@ export default function QuickCaptureSheet({onClose}:{onClose:()=>void}){
  useEffect(()=>{
   refresh();
   // Files left by an earlier removal that failed or lost its reply are removed now; a failure waits for next time.
-  void getQuickCaptureApi().retryCleanup().catch(()=>undefined);
- },[]);
+  if(initialBody===undefined)void getQuickCaptureApi().retryCleanup().catch(()=>undefined);
+ },[initialBody]);
  const reason=useMemo(()=>quickCaptureProblem(body,files),[body,files]);
  function add(event:ChangeEvent<HTMLInputElement>){
   const chosen=[...(event.target.files??[])];
@@ -68,10 +68,11 @@ export default function QuickCaptureSheet({onClose}:{onClose:()=>void}){
   finally{refresh();}
  }
  const dirty=!!body.trim()||files.length>0;
- return <OverlayFrame title="Quick capture" dirty={dirty}
+ return <OverlayFrame title={initialBody===undefined?'Quick capture':'New note'} dirty={dirty}
   footer={<>{reason&&dirty&&<p id="v7-quick-capture-reason" className="v7-disabled-reason v7-footer-reason">{reason}</p>}
    <Button variant="primary" loading={busy} disabled={!!reason} aria-describedby={reason&&dirty?'v7-quick-capture-reason':undefined} onClick={()=>{void save();}}>Save</Button></>}>
   <div className="v7-capture-step v7-quick-capture">
+   {captureNotice&&<p role="status">{captureNotice}</p>}
    {/* Read-only while saving: the saved text is the snapshot sent, so nothing typed meanwhile can be lost. */}
    <textarea data-v7-autofocus="true" className="v7-capture-field" rows={3} maxLength={4000} aria-label="Quick capture text"
     readOnly={busy} aria-busy={busy||undefined}

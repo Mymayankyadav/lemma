@@ -11,6 +11,7 @@ import {MathText} from '../../../ui/MathText';
 import {cardTypeText,noteKindText} from '../../../lib/labels';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
 import type {EditorValue} from '../Editor';
+import {capturedCardProblem} from '../../capture/webDraft';
 import {editorKeys,insertAt} from './editorModel';
 import './cards.css';
 
@@ -30,7 +31,7 @@ function CheckpointPicker({slug,value,onChange}:{slug:string;value:string;onChan
 }
 
 /** The full-height editor keeps a live preview beside the fields on desktop and below them on phones. */
-export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submitLabel,submitError,lockPath=false,frame:Frame=Sheet}:{frame?:ComponentType<SheetProps>;open:boolean;onClose:()=>void;initial?:CardDetail['note'];draft?:{front:string;back:string;projectSlug:string};submitError?:string;busy:boolean;onSubmit:(value:EditorValue)=>void;
+export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submitLabel,submitError,lockPath=false,frame:Frame=Sheet}:{frame?:ComponentType<SheetProps>;open:boolean;onClose:()=>void;initial?:CardDetail['note'];draft?:{front:string;back:string;projectSlug?:string;notice?:string};submitError?:string;busy:boolean;onSubmit:(value:EditorValue)=>void;
  /** The Inbox edits a proposal before approving it: "Save and approve", with the path fixed. */
  submitLabel?:string;lockPath?:boolean}){
  const uiBeta=useSurfaceBeta();
@@ -67,7 +68,9 @@ export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submit
   const next=insertAt(value,at,end,text);set(next.value);
   requestAnimationFrame(()=>{field?.focus();field?.setSelectionRange(next.caret,next.caret);});
  }
+ const problem=draft?.notice!==undefined?capturedCardProblem(front,back):'';
  function submit(){
+  if(problem)return;
   if(!front.trim()||!back.trim()){setError('Write both a front and a back.');return;}
   if(creating&&!slug){setError('Choose a path for this card.');return;}
   setError('');
@@ -87,8 +90,9 @@ export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submit
   {back.trim()&&<div className="v7-editor-back"><MathText source={back}/></div>}
  </section>:null;
  return <Frame open={open} onClose={onClose} dirty={dirty} full title={lockPath?'Edit proposed card':creating?'New card':'Edit card'}
-  footer={<Button variant="primary" loading={busy} onClick={submit}>{submitLabel??(creating?'Create card':'Save changes')}</Button>}>
+  footer={<Button variant="primary" loading={busy} disabled={!!problem} onClick={submit}>{submitLabel??(creating?'Create card':'Save changes')}</Button>}>
   <div className="v7-editor">
+   {draft?.notice&&<p role="status">{draft.notice}</p>}
    {wide?<div className="v7-editor-split">{write}{preview}</div>:<>{write}{preview}</>}
    <div className="v7-editor-pickers">
     {creating?<Picker label="Path" value={slug} options={[...pathLabels.keys()]} optionLabel={value=>pathLabels.get(value)??'Choose a path'}
@@ -98,7 +102,7 @@ export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submit
     <Picker label="Type" value={cardTypeText(type)} options={types.map(cardTypeText)} onChange={label=>setType(types.find(item=>cardTypeText(item)===label)??'basic')}/>
     <Picker label="Kind" value={noteKindText(kind)} options={kinds.map(noteKindText)} onChange={label=>setKind(kinds.find(item=>noteKindText(item)===label)??'other')}/>
    </div>
-   {(error||submitError)&&<p role="alert" className="v7-error">{error||submitError}</p>}
+   {(problem||error||submitError)&&<p role="alert" className="v7-error">{problem||error||submitError}</p>}
   </div>
  </Frame>;
 }
