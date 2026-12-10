@@ -366,8 +366,8 @@ export default function ReadingView(props: Props) {
     }
   }
   const openOriginal = () => {
-    if (v8 && !book.pdf && layer !== 'original') {
-      setInlineOriginal(open => !open);
+    if (v8 && !book.pdf && !error && written) {
+      setInlineOriginal(true);
     } else if (book.pdf && wide && v8) {
       setV8OriginalOpen(true);
     } else if (book.pdf && wide && !v8) {
@@ -439,7 +439,8 @@ export default function ReadingView(props: Props) {
         references={content.references} omitHeading onReference={openReference}/></div>
     </> : written ? <>
       <div className="reader-written-meta"><Attribution written={written}/>
-        <button type="button" className="reader-text-button" onClick={openOriginal}
+        <button type="button" className="reader-text-button"
+          onClick={v8 && !book.pdf ? () => setInlineOriginal(open => !open) : openOriginal}
           aria-expanded={v8 && !book.pdf ? inlineOriginal : undefined}
           aria-controls={v8 && !book.pdf && inlineOriginal ? originalTextId : undefined}>
           {v8 && !book.pdf && inlineOriginal ? 'Hide original' : 'Show original'}

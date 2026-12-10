@@ -6,7 +6,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {SnackbarProvider} from '../../../src/ui/v8';
 import ReadingView from '../../../src/features/reader/read/ReadingView';
-import {indexSections, type ReaderBook} from '../../../src/features/reader/shared/readingModel';
+import {indexSections, sectionPath, type ReaderBook} from '../../../src/features/reader/shared/readingModel';
 import type {SectionContent} from '../../../src/features/reader/shared/readingContent';
 import type {ReadAlong} from '../../../src/features/reader/ask/useReadAlong';
 import {defaultReaderDisplay, readReaderDisplay, READER_DISPLAY_KEY} from '../../../src/features/reader/read/ReaderDisplay';
@@ -97,6 +97,10 @@ async function render(overrides: Partial<ComponentProps<typeof ReadingView>> = {
 }
 const button = (text: string, scope: ParentNode = host) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find(row => row.textContent === text)!;
 const scroller = () => host.querySelector<HTMLDivElement>('.reader-section-scroll')!;
+async function showOriginalFromMenu() {
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!.click());
+  await act(async () => button('Show original', host.querySelector('[role="menu"]')!).click());
+}
 async function select() {
   await act(async () => {
     const range = document.createRange(); range.selectNodeContents(host.querySelector('.reader-mark-blocks p')!);
@@ -136,6 +140,25 @@ it('offers a missing layer as a draft and sends only after the explicit Send act
   expect(boundary.ask.mock.calls[0][1].patch).toMatchObject({section_id: 'section', layer: 'crash'});
 });
 
+it.each(['explained', 'crash'] as const)('keeps the Show original menu usable when the %s layer is missing', async layer => {
+  await render({layer});
+  await showOriginalFromMenu();
+  expect(host.querySelector('[data-reader-test-location]')!.textContent)
+    .toBe(sectionPath(book.id, {sectionId: section.id}, 'original'));
+  expect(scroller().querySelector('[aria-label="Original text"]')).toBeNull();
+  expect(boundary.ask).not.toHaveBeenCalled();
+});
+
+it('keeps the Show original menu usable when an error hides a previously written layer', async () => {
+  await render({layer: 'explained', error: true, content: {...content,
+    explained: {...content.original, claude: true, writtenAt: null, stale: false, citations: []},
+  }});
+  await showOriginalFromMenu();
+  expect(host.querySelector('[data-reader-test-location]')!.textContent)
+    .toBe(sectionPath(book.id, {sectionId: section.id}, 'original'));
+  expect(scroller().querySelector('[aria-label="Original text"]')).toBeNull();
+});
+
 it.each([false, true])('compares non-PDF original text inline without leaving Explained (wide=%s)', async wide => {
   boundary.wide = wide;
   const explained: SectionContent = {...content, explained: {...content.original,
@@ -162,6 +185,10 @@ it.each([false, true])('compares non-PDF original text inline without leaving Ex
   expect(host.querySelector('[data-reader-test-location]')!.textContent).toBe(location);
   expect(host.querySelector('dialog[open]')).toBeNull();
   expect(loadPdf).not.toHaveBeenCalled(); expect(boundary.ask).not.toHaveBeenCalled();
+  await showOriginalFromMenu();
+  expect(reading.querySelector('[aria-label="Original text"]')).toBe(original);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(host.querySelector('[data-reader-test-location]')!.textContent).toBe(location);
   await act(async () => button('Hide original', reading).click());
   expect(reading.querySelector('[aria-label="Original text"]')).toBeNull();
   expect(reading.querySelector('[data-reader-passage="explained"]')).toBe(explanation);

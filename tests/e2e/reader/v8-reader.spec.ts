@@ -1,7 +1,7 @@
 import {expect, test, type JSHandle, type Locator, type Page, type TestInfo} from '@playwright/test';
 import {fakeReaderConnector} from './ask-connector';
 import {readerFixture, readerUrl} from './fixture';
-import {select, settleReaderScroll} from './selection';
+import {collapseReaderChrome, select, settleReaderScroll} from './selection';
 
 const phrase = 'The total number of turns is the winding number.';
 const compactness = 'A compact set admits a finite subcover.';
@@ -106,8 +106,7 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       const lowerQuote = 'Take a Cauchy sequence in the compact space.';
       const lowerPassage = reading.getByText(lowerQuote, {exact: true});
       // Reproduce the collapsed, deeply scrolled state left by a Find result.
-      await reading.evaluate(element => {element.scrollTop = element.scrollHeight;});
-      await settleReaderScroll(page);
+      await collapseReaderChrome(reading);
       await expect(page.locator('.reader-v8')).toHaveAttribute('data-chrome-collapsed', 'true');
       const lowerSelection = await select(lowerPassage, lowerQuote, true);
       const lowerScroll = await reading.evaluate(element => element.scrollTop);

@@ -4,6 +4,15 @@ export async function settleReaderScroll(page: Page) {
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
 
+export async function collapseReaderChrome(reading: Locator) {
+  await reading.evaluate(element => {
+    // Leave space below the viewport: collapsing chrome grows the pane and
+    // would clamp a bottom-aligned scroll upward, immediately revealing it.
+    element.scrollTop = Math.min(1000, Math.max(120, element.scrollHeight - element.clientHeight - window.innerHeight));
+  });
+  await settleReaderScroll(reading.page());
+}
+
 export async function select(passage: Locator, text: string, lower = false) {
   if (!lower) await passage.scrollIntoViewIfNeeded();
   const selection = await passage.evaluateHandle((element, quote) => {
