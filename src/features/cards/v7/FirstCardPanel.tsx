@@ -1,4 +1,5 @@
 import {Picker} from '../../../ui/v7/components';
+import {projectPickerLabels} from '../../../lib/projectPickerLabels';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {useEffect,useId,useRef,useState,useSyncExternalStore,type FormEvent,type ReactNode} from 'react';
 import {useNavigate} from 'react-router';
@@ -51,6 +52,8 @@ function CardPanel({fallback=null,initial,onCancel,onSaved,stayOnSave,reviewEmpt
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  useEffect(()=>{if(open&&!pending)first.current?.focus();},[open,pending]);
  const paths=(projects.data??[]).filter(path=>!path.system&&path.status!=='archived');
+ const pathKey=ownerId?'id':'slug';
+ const pathLabels=projectPickerLabels(paths,pathKey,'Create a new path');
  const available=chosenPath===null?paths[0]:paths.find(row=>row.id===chosenPath||row.slug===chosenPath);
  const slug=available?.slug??'';
  const path:Path=available?{kind:'existing',slug,...(ownerId?{id:available.id}:{})}:{kind:'new',title:title.trim()};
@@ -150,10 +153,8 @@ function CardPanel({fallback=null,initial,onCancel,onSaved,stayOnSave,reviewEmpt
   {!open&&!pending?<button ref={trigger} type="button" className="v7-button v7-primary" onClick={()=>setOpen(true)}><span>{callToAction}</span></button>
   :<form onSubmit={save} className="v7-form-stack v7-first-card-form">
    {pending?<p role="status">Your draft is saved in this tab. Retry to open the exact saved card.</p>:<>
-    {paths.length>0&&<Picker label="Path" value={available?.title??paths.find(row=>row.slug===slug)?.title??'Create a new path'}
-      options={[...paths.map(row=>row.title),'Create a new path']} onChange={title=>{
-       const row=paths.find(path=>path.title===title);setChosenPath((ownerId?row?.id:row?.slug)??'');
-      }}/>}
+    {paths.length>0&&<Picker label="Path" value={available?.[pathKey]??''}
+      options={[...pathLabels.keys(),'']} optionLabel={value=>pathLabels.get(value)??'Create a new path'} onChange={setChosenPath}/>}
     {!slug&&<label className="v7-field-group">Path name<input className="v7-field" value={title}
      required minLength={2} maxLength={80} onChange={event=>setTitle(event.target.value)}/></label>}
     <div className="v7-field-group">

@@ -1,4 +1,5 @@
 import {Disclosure} from '../../../ui/v7/Disclosure';
+import {projectPickerLabels} from '../../../lib/projectPickerLabels';
 import {RulerTime} from '../../../ui/v7/RulerTime';
 import {RulerSlider} from '../../../ui/v7/RulerSlider';
 import {formatDuration} from '../../../lib/format';
@@ -57,8 +58,7 @@ export default function TaskSheetV7({onDismiss,task,initialDraft,initialTitle,on
  const [subjectId,setSubjectId]=useState(task?.subjectId??draft?.subjectId??'');
  const [projectId,setProjectId]=useState(task?.projectId??draft?.projectId??'');
  const subjectRows=subjects.data??[],projectRows=useMemo(()=>(projects.data??[]).filter(p=>p.status!=='archived'),[projects.data]);
- const subjectNames=['Unassigned',...subjectRows.map(s=>s.name)];
- const projectNames=['No path',...projectRows.map(p=>projectRows.filter(q=>q.title===p.title).length>1?p.title+' · '+p.subject.name:p.title)];
+ const pathLabels=useMemo(()=>projectPickerLabels(projectRows,'id','No path'),[projectRows]);
  async function save(){
   if(busy.current)return;
   if(dueKind!=='none'&&!datesReady){
@@ -97,9 +97,9 @@ export default function TaskSheetV7({onDismiss,task,initialDraft,initialTitle,on
     <Picker label="Due" value={label(DUE,dueKind)} options={Object.keys(DUE)} onChange={value=>setDueKind(DUE[value])}/>
     {dueKind!=='none'&&datesReady&&<DatePicker compact label="Due date" today={localWallParts(new Date().toISOString(),zone).day}
       value={dueDate} onChange={value=>{dueEdited.current=true;setDueDate(value);}}/>}
-    <Picker label="Path" optional value={projectNames[projectRows.findIndex(p=>p.id===projectId)+1]??'No path'}
-      options={projectNames} onChange={name=>{
-       const path=projectRows[projectNames.indexOf(name)-1];setProjectId(path?.id??'');if(path)setSubjectId(path.subject.id);
+    <Picker label="Path" optional value={projectId} options={['',...pathLabels.keys()]} optionLabel={id=>pathLabels.get(id)??'No path'}
+      onChange={id=>{
+       const path=projectRows.find(row=>row.id===id);setProjectId(path?.id??'');if(path)setSubjectId(path.subject.id);
       }}/>
    </div>
    {dueKind!=='none'&&!datesReady&&<p role="status">Loading your time zone…</p>}
@@ -112,8 +112,8 @@ export default function TaskSheetV7({onDismiss,task,initialDraft,initialTitle,on
       onChange={event=>setEstimate(event.target.value.replace(/[^\d]/g,''))}/>
     </Disclosure>
     <Picker label="Priority" value={label(PRIORITY,priority)} options={Object.keys(PRIORITY)} onChange={value=>setPriority(PRIORITY[value])}/>
-    <Picker label="Subject" optional value={subjectRows.find(s=>s.id===subjectId)?.name??'Unassigned'}
-     options={subjectNames} onChange={name=>setSubjectId(subjectRows.find(s=>s.name===name)?.id??'')}/>
+    <Picker label="Subject" optional value={subjectId} optionLabel={id=>subjectRows.find(row=>row.id===id)?.name??'Unassigned'}
+     options={['',...subjectRows.map(row=>row.id)]} onChange={setSubjectId}/>
    </Disclosure>
    {error&&!titleError&&<p className="v7-error" role="alert"><CircleX aria-hidden="true"/>{error}</p>}
    <button type="submit" hidden/>

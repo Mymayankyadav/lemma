@@ -1,4 +1,15 @@
 import type {StudyEntryRecord} from '../../data/study';
+import {dayBounds,loggedMinutes} from '../../lib/effort';
+import {closedEntries} from '../progress-v6/model';
+
+/** Rows show the effective time of each saved session. Overlapping sessions count once for the day. */
+export function savedDayFocus(entries:StudyEntryRecord[],day:string,zone:string){
+ const range=dayBounds(day,zone);
+ const saved=closedEntries(entries);
+ const minutes=(records:typeof saved)=>loggedMinutes(records,range,zone,range.end).minutes;
+ return {total:minutes(saved),byEntry:new Map(saved.map(entry=>[entry.id,minutes([entry])]))};
+}
+
 // N69 owner-date ritual eligibility, independent of the browser's timezone.
 // A future civil date must never be marked closed even if device clock changes.
 export function ownerCivilDate(at:Date,zone:string):string{
