@@ -63,6 +63,13 @@ async function edit(field: HTMLTextAreaElement, value: string) {
   });
 }
 
+async function chooseCardPath() {
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label^="Path: "]')!.click());
+  const choice = Array.from(document.querySelectorAll('label.v7-radio-row')).find(label => label.textContent === 'Real Analysis');
+  expect(choice).toBeDefined();
+  await act(async () => choice!.querySelector('input')!.click());
+}
+
 it.each(['v7', 'v6', 'legacy'])('opens an unsaved draft in the active %s card editor and stores the confirmed citation', async shell => {
   const create = vi.spyOn(DemoAdapter.prototype, 'createNote');
   const flags = shell === 'v7' ? 'v7Shell' : shell === 'v6' ? '-v7Shell,v6Shell' : '-v7Shell,-v6Shell';
@@ -73,10 +80,7 @@ it.each(['v7', 'v6', 'legacy'])('opens an unsaved draft in the active %s card ed
   await act(async () => {await cache.invalidateQueries({queryKey: ['projects']});});
   expect(editorFields()[0].value).toBe('Edited in ' + shell);
   if (shell === 'v7') {
-    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label^="Path: "]')!.click());
-    const choice = Array.from(document.querySelectorAll('label.v7-radio-row')).find(label => label.textContent === 'Real Analysis');
-    expect(choice).toBeDefined();
-    await act(async () => choice!.querySelector('input')!.click());
+    await chooseCardPath();
   } else {
     const path = Array.from(document.querySelectorAll<HTMLSelectElement>('form select')).find(select => Array.from(select.options).some(opt => opt.text === 'Real Analysis'));
     expect(path).toBeDefined();
@@ -111,6 +115,22 @@ it('replaces the draft when a second card link arrives, and cancelling clears ca
   await act(async () => close!.click());
   await vi.waitFor(() => expect(router.state.location.search).toBe('?q=Keep'));
   expect(create).not.toHaveBeenCalled();
+});
+
+it('keeps a newer draft visible when an earlier owner-confirmed save finishes', async () => {
+  let finish!: (value: {noteNo: number}) => void;
+  const create = vi.spyOn(DemoAdapter.prototype, 'createNote')
+    .mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+  await open('/cards?' + cardQuery, 'v7Shell', true);
+  await vi.waitFor(() => expect(editorFields()[0]?.value).toBe(front));
+  await chooseCardPath();
+  await act(async () => button('Create card').click());
+  expect(create).toHaveBeenCalledOnce();
+  await act(async () => {await router.navigate('/cards?new=1&front=New+capture');});
+  await act(async () => finish({noteNo: 8080}));
+  expect(router.state.location.pathname).toBe('/cards');
+  expect(editorFields()[0]?.value).toBe('New capture');
+  expect(create).toHaveBeenCalledOnce();
 });
 
 it.each([
