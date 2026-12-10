@@ -17,7 +17,7 @@ try{
  const current=await readFile(new URL('20261223210901_bug2109_item_identities.sql',migrationDir),'utf8');
  // This prefix contains the exact deployed old-key, word and canonical helpers,
  // including their ACLs. The following index/RPC need the full schema suite.
- await db.exec(current.slice(0,current.indexOf('create index items_bug2109_identity_lookup')));
+ await db.exec(current.slice(0,current.indexOf('alter table public.items')));
  const reproduced=new Set();
  for(const {note,name,groups} of cases){
   const oldKeys=[],newKeys=[];

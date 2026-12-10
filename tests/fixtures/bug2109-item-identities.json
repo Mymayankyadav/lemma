@@ -301,5 +301,121 @@
         "Compare the strings \"a;b\" and \"a;b\"."
       ]
     ]
+  },
+  {
+    "note": 1,
+    "name": "explicit list membership keeps its written pair equivalence",
+    "groups": [
+      [
+        "Is zero in [0,1] when read as a list?",
+        "Is zero in (0,1) when read as a list?"
+      ]
+    ]
+  },
+  {
+    "note": 1,
+    "name": "explicit vector coordinate membership stays equivalent",
+    "groups": [
+      [
+        "Is 3 in [3,4] as the first coordinate of the vector?",
+        "Is 3 in (3,4) as the first coordinate of the vector?"
+      ]
+    ]
+  },
+  {
+    "note": 1,
+    "name": "fronted coordinate inclusion stays equivalent",
+    "groups": [
+      [
+        "In [3,4], is 3 included as its first coordinate?",
+        "In (3,4), is 3 included as its first coordinate?"
+      ]
+    ]
+  },
+  {
+    "note": 1,
+    "name": "matrix indexing is not an interval even in a membership question",
+    "groups": [
+      [
+        "Given the matrix A of sets, is 0 ∈ A[0,1]?",
+        "Given the matrix A of sets, is 0 ∈ A(0,1)?"
+      ]
+    ]
+  },
+  {
+    "note": 1,
+    "name": "matrix indexing keeps its equivalence with a following matrix declaration",
+    "groups": [
+      [
+        "Is 0 ∈ A[0,1] if A is a matrix of sets?",
+        "Is 0 ∈ A(0,1) if A is a matrix of sets?"
+      ]
+    ]
+  },
+  {
+    "note": 1,
+    "name": "explicit coordinate lists retain their noninterval meaning",
+    "groups": [
+      [
+        "Given two coordinate lists, is zero in [0,1]?",
+        "Given two coordinate lists, is zero in (0,1)?"
+      ]
+    ]
+  },
+  {
+    "note": 5,
+    "name": "an unrelated graph clause cannot erase topology interval boundaries",
+    "groups": [
+      [
+        "Is [0,1] compact and the grid graph connected?"
+      ],
+      [
+        "Is (0,1) compact and the grid graph connected?"
+      ]
+    ]
+  },
+  {
+    "note": 5,
+    "name": "a fronted grid graph does not imply interval membership",
+    "groups": [
+      [
+        "In the grid graph, are [3,4] and (1,2) connected?",
+        "In the grid graph, are (3,4) and (1,2) connected?"
+      ]
+    ]
+  },
+  {
+    "note": 4,
+    "name": "a TeX line break leaves the following literal comma significant",
+    "groups": [
+      [
+        "Is zero in $[0\\\\,1]$?"
+      ],
+      [
+        "Is zero in $(0\\\\,1)$?"
+      ]
+    ]
+  },
+  {
+    "note": 3,
+    "name": "a semicolon without decimal commas keeps the old grouping equivalence",
+    "groups": [
+      [
+        "Use [k;l].",
+        "Use (k;l)."
+      ]
+    ]
+  },
+  {
+    "note": 6,
+    "name": "instruction wording inside quoted operands remains literal",
+    "groups": [
+      [
+        "Does \"[Show your work, please.]\" equal \"Show your work, please.\"?"
+      ],
+      [
+        "Does \"Show your work, please.\" equal \"Show your work, please.\"?"
+      ]
+    ]
   }
 ]

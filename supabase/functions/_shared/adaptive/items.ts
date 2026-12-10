@@ -103,23 +103,35 @@ function identityDelimiterOffsets(source: string): Set<number> {
       else if (token === ';') current.semicolons++;
       else {
         stack.pop();
-        const pair = current.semicolons === 1 || (current.semicolons === 0 && current.commas === 1);
+        const decimalPair = current.semicolons === 1
+          && /^\s*[+−-]?\d+,\d+\s*;\s*[+−-]?\d+,\d+\s*$/.test(source.slice(current.at + 1, index));
+        const pair = decimalPair || (current.semicolons === 0 && current.commas === 1);
         const parent = stack.at(-1);
         if (parent && !current.call && (pair || current.childPair)) parent.childPair = true;
         if (!pair || current.childPair) continue;
         const before = source.slice(0, current.at).split(/[()[\].?!;]/).at(-1)!;
         const context = words(before);
         const typeAt = context.map(word => LEGACY_PAIR_WORDS.has(word)).lastIndexOf(true);
-        const membership = context.lastIndexOf('in') > typeAt || /[∈∉]|\\(?:in|notin)(?![A-Za-z])/.test(before);
-        const interval = context.includes('interval') || membership;
+        const inAt = context.lastIndexOf('in');
+        const membership = (inAt > 0 && inAt > typeAt) || /[∈∉]|\\(?:in|notin)(?![A-Za-z])/.test(before);
         const after = source.slice(index + 1);
         const afterType = after.replace(/^\s*(?:(?:is|as|of)\s+(?:(?:a|the)\s+)?)?/i, '');
         const typedAfter = /^(?:vector|point|coordinate|coordinates|list|tuple|pair|sequence|matrix)(?:[^A-Za-z0-9_]|$)/i.test(afterType)
           && LEGACY_PAIR_WORDS.has(words(afterType)[0]);
+        const afterClause = after.split(/[()[\].?!;]/)[0];
+        const typedQualifier = [...afterClause.matchAll(/(?:^|\s)(?:as|of)\s+(?:(?:a|the|its)\s+)?(?:(?:first|second|third)\s+)?([^\s]+)/gi)]
+          .some(match => LEGACY_PAIR_WORDS.has(words(match[1])[0]));
+        const typedMeaning = typedAfter || typedQualifier
+          || /\bcoordinate\s+lists?\b/i.test(before)
+          || (current.call && (context.includes('matrix') || words(afterClause).includes('matrix')));
         const sentence = source.slice(0, current.at).split(/[.!?](?:\s|$)/).at(-1)!
           + source.slice(current.at).split(/[.!?](?:\s|$)/)[0];
-        const gridGraph = /\bgrid\s+graph\b/i.test(sentence) && /\b(?:connected|vertex|vertices|edge)\b/i.test(sentence);
-        if (interval || !(typeAt >= 0 || typedAfter || gridGraph || legacyPair)) {
+        const graphContext = /\b(?:in|on|of)\s+(?:(?:the|a)\s+)?grid\s+graph\b/i.test(sentence);
+        const followingRelation = after.replace(/[[(][^()[\]]*[)\]]/g, ' @ ');
+        const graphOperand = graphContext && (
+          /^\s*(?:(?:and|,)\s*@\s*)*(?:(?:is|are)\s+)?connected\b/i.test(followingRelation)
+          || /\bconnected(?:\s+directly)?(?:\s+by\s+an?\s+edge)?\s+to\s*$/i.test(before));
+        if (context.includes('interval') || (!typedMeaning && (membership || !(typeAt >= 0 || graphOperand || legacyPair)))) {
           kept.add(current.at);
           kept.add(index);
         }
@@ -134,15 +146,16 @@ function identityDelimiterOffsets(source: string): Set<number> {
 export function itemIdentityText(text: string): string {
   const delimiters: Record<string,string> = {'\\lbrack':'[','\\rbrack':']','\\lparen':'(','\\rparen':')'};
   const source = text.normalize('NFC')
-    .replace(/\\(?:(?:left|right|quad|lbrack|rbrack|lparen|rparen)(?![A-Za-z])|[,;!])|[$]/g,
-      token => delimiters[token] ?? ' ')
+    .replace(/\\\\|\\(?:(?:left|right|quad|lbrack|rbrack|lparen|rparen)(?![A-Za-z])|[,;!])|[$]/g,
+      token => token === '\\\\' ? token : delimiters[token] ?? ' ')
     .replace(/^\s*[[(]\s*(Exercise\s+\d+\s*,\s*part\s+[A-Za-z0-9]+)\s*[)\]]\s*:?\s*/i, '$1: ')
-    .replace(/[[(]\s*(Show\s+your\s+work\s*,\s*please\.?)\s*[)\]]/gi, '$1');
+    .replace(/(^|[.!?]\s+)[[(]\s*(Show\s+your\s+work\s*,\s*please\.?)\s*[)\]](?=\s*[.!?]?\s*$)/gi, '$1$2');
   const kept = identityDelimiterOffsets(source);
   return source.replace(/[()[\]]/g, (token, offset) => {
     if (kept.has(offset)) return token;
     return token === '(' || token === '[' ? '(' : ')';
-  }).replace(/\s*([()[\]{},])\s*/g, '$1').replace(/\s+/g, ' ').trim();
+  }).replace(/\\(?:(?:left|right|quad)(?![A-Za-z])|[,;!])|[$]/g, ' ')
+    .replace(/\s*([()[\]{},])\s*/g, '$1').replace(/\s+/g, ' ').trim();
 }
 
 /** Collision-resistant identity, paired with the unchanged legacy lookup wire key. */

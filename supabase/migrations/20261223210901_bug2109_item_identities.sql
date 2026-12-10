@@ -195,22 +195,23 @@ declare
  parts text[]; token text; token_at int; next_at int:=1; cursor_at int:=1;
  result text:=''; kept int[]:='{}'; depth int:=0; current_at int;
  openers int[]:='{}'; commas int[]:='{}'; semicolons int[]:='{}'; braces int[]:='{}';
- child_pairs boolean[]:='{}'; calls boolean[]:='{}'; is_call boolean;
+ child_pairs boolean[]:='{}'; calls boolean[]:='{}'; is_call boolean; is_pair boolean;
  context_words text[]; type_words constant text[]:=array['vector','point','coordinate','coordinates','list','tuple','pair','sequence','matrix'];
- legacy_pair boolean; grid_graph boolean; typed_after boolean; is_interval boolean;
+ legacy_pair boolean; grid_graph boolean; typed_after boolean; typed_meaning boolean; explicit_interval boolean; membership boolean;
+ qualifier text[]; after_type text; following_relation text;
  prefix text; suffix text; sentence text; type_at int; in_at int; word_at int;
 begin
  -- Canonicalize complete TeX commands, never prefixes such as \rbracket.
- for parts in select pg_catalog.regexp_matches(source,$layout$(.*?)(\\(?:(?:left|right|quad|lbrack|rbrack|lparen|rparen)(?![A-Za-z])|[,;!])|[$])$layout$,'gs') loop
+ for parts in select pg_catalog.regexp_matches(source,$layout$(.*?)(\\\\|\\(?:(?:left|right|quad|lbrack|rbrack|lparen|rparen)(?![A-Za-z])|[,;!])|[$])$layout$,'gs') loop
   token:=parts[2]; token_at:=next_at+pg_catalog.char_length(parts[1]);
   next_at:=token_at+pg_catalog.char_length(token);
-  result:=result||parts[1]||case token when E'\\lbrack' then '[' when E'\\rbrack' then ']'
+  result:=result||parts[1]||case token when E'\\\\' then token when E'\\lbrack' then '[' when E'\\rbrack' then ']'
    when E'\\lparen' then '(' when E'\\rparen' then ')' else ' ' end;
   cursor_at:=next_at;
  end loop;
  source:=result||pg_catalog.substr(source,cursor_at);
  source:=pg_catalog.regexp_replace(source,$heading$^ *[[(] *(Exercise +[0-9]+ *, *part +[A-Za-z0-9]+) *[)\]] *:? *$heading$,E'\\1: ','i');
- source:=pg_catalog.regexp_replace(source,$instruction$[[(] *(Show +your +work *, *please\.?) *[)\]]$instruction$,E'\\1','gi');
+ source:=pg_catalog.regexp_replace(source,$instruction$(^|[.!?] +)[[(] *(Show +your +work *, *please\.?) *[)\]](?= *[.!?]? *$)$instruction$,E'\\1\\2','gi');
  context_words:=public.bug2109_item_words(source);
  legacy_pair:=context_words&&type_words and not ('interval'=any(context_words));
 
@@ -231,23 +232,37 @@ begin
     elsif token=';' then semicolons[depth]:=semicolons[depth]+1;
     else
      current_at:=openers[depth]; is_call:=calls[depth]; depth:=depth-1;
-     if depth>0 and not is_call and (child_pairs[depth+1] or semicolons[depth+1]=1 or (semicolons[depth+1]=0 and commas[depth+1]=1)) then child_pairs[depth]:=true; end if;
-     if child_pairs[depth+1] or not (semicolons[depth+1]=1 or (semicolons[depth+1]=0 and commas[depth+1]=1)) then continue; end if;
+     is_pair:=(semicolons[depth+1]=0 and commas[depth+1]=1) or (semicolons[depth+1]=1
+      and pg_catalog.substr(source,current_at+1,token_at-current_at-1)~$decimal$^ *[+−-]?[0-9]+,[0-9]+ *; *[+−-]?[0-9]+,[0-9]+ *$$decimal$);
+     if depth>0 and not is_call and (child_pairs[depth+1] or is_pair) then child_pairs[depth]:=true; end if;
+     if child_pairs[depth+1] or not is_pair then continue; end if;
      prefix:=pg_catalog.regexp_replace(pg_catalog.left(source,current_at-1),$prefix$.*[\[\]().?!;]$prefix$,'','s');
      context_words:=public.bug2109_item_words(prefix); type_at:=0; in_at:=0;
      for word_at in 1..pg_catalog.cardinality(context_words) loop
       if context_words[word_at]=any(type_words) then type_at:=word_at; end if;
       if context_words[word_at]='in' then in_at:=word_at; end if;
      end loop;
-     is_interval:='interval'=any(context_words) or in_at>type_at or prefix~$member$[∈∉]|\\(?:in|notin)(?![A-Za-z])$member$;
+     explicit_interval:='interval'=any(context_words);
+     membership:=(in_at>1 and in_at>type_at) or prefix~$member$[∈∉]|\\(?:in|notin)(?![A-Za-z])$member$;
+     typed_meaning:=is_call and 'matrix'=any(context_words);
      suffix:=pg_catalog.substr(source,token_at+1);
-     suffix:=pg_catalog.regexp_replace(suffix,'^ *(?:(?:is|as|of) +(?:(?:a|the) +)?)?','','i');
-     context_words:=public.bug2109_item_words(suffix);
-     typed_after:=coalesce(context_words[1]=any(type_words),false) and suffix~*$typed$^(?:vector|point|coordinate|coordinates|list|tuple|pair|sequence|matrix)(?:[^A-Za-z0-9_]|$)$typed$;
+     after_type:=pg_catalog.regexp_replace(suffix,'^ *(?:(?:is|as|of) +(?:(?:a|the) +)?)?','','i');
+     context_words:=public.bug2109_item_words(after_type);
+     typed_after:=coalesce(context_words[1]=any(type_words),false) and after_type~*$typed$^(?:vector|point|coordinate|coordinates|list|tuple|pair|sequence|matrix)(?:[^A-Za-z0-9_]|$)$typed$;
+     typed_meaning:=typed_meaning or typed_after or prefix~*'\mcoordinate +lists?\M'
+      or (is_call and 'matrix'=any(public.bug2109_item_words(pg_catalog.regexp_replace(suffix,$clause$[\[\]().?!;].*$clause$,'','s'))));
+     for qualifier in select pg_catalog.regexp_matches(pg_catalog.regexp_replace(suffix,$clause$[\[\]().?!;].*$clause$,'','s'),
+      $qualifier$(?:^| )(?:as|of) +(?:(?:a|the|its) +)?(?:(?:first|second|third) +)?([^ ]+)$qualifier$,'gi') loop
+      context_words:=public.bug2109_item_words(qualifier[1]);
+      if coalesce(context_words[1]=any(type_words),false) then typed_meaning:=true; end if;
+     end loop;
      sentence:=pg_catalog.regexp_replace(pg_catalog.left(source,current_at-1),'.*[.!?](?: |$)','','s')
       ||pg_catalog.regexp_replace(pg_catalog.substr(source,current_at),'[.!?](?: |$).*','','s');
-     grid_graph:=sentence~*'\mgrid +graph\M' and sentence~*'\m(connected|vertex|vertices|edge)\M';
-     if is_interval or not (type_at>0 or typed_after or grid_graph or legacy_pair) then kept:=kept||array[current_at,token_at]; end if;
+     following_relation:=pg_catalog.regexp_replace(suffix,$operands$[[(][^\[\]()]*[)\]]$operands$,' @ ','g');
+     grid_graph:=sentence~*'\m(in|on|of) +((the|a) +)?grid +graph\M' and (
+      following_relation~*'^ *(?:(?:and|,) *@ *)*(?:(?:is|are) +)?connected\M'
+      or prefix~*'\mconnected(?: +directly)?(?: +by +an? +edge)? +to *$');
+     if explicit_interval or (not typed_meaning and (membership or not (type_at>0 or grid_graph or legacy_pair))) then kept:=kept||array[current_at,token_at]; end if;
     end if;
    end if;
   end if;
@@ -260,6 +275,7 @@ begin
   cursor_at:=next_at;
  end loop;
  result:=result||pg_catalog.substr(source,cursor_at);
+ result:=pg_catalog.regexp_replace(result,$oldlayout$\\(?:(?:left|right|quad)(?![A-Za-z])|[,;!])|[$]$oldlayout$,' ','g');
  result:=pg_catalog.regexp_replace(result,$spaces$ *([\[\]()\{\},]) *$spaces$,E'\\1','g');
  result:=pg_catalog.btrim(pg_catalog.regexp_replace(result,' +',' ','g'));
  return 'v3-'||pg_catalog.left(pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(result,'UTF8')),'hex'),36);
@@ -270,7 +286,10 @@ end $identity$;
 -- without silently changing what this expression index means for existing rows.
 revoke all on function public.bug2109_item_identity(text) from public,anon,authenticated;
 grant execute on function public.bug2109_item_identity(text) to service_role;
-create index items_bug2109_identity_lookup on public.items(user_id,public.bug2109_item_identity(text));
+alter table public.items add column identity_fingerprint text
+ check(identity_fingerprint is null or identity_fingerprint~'^v3-[0-9a-f]{36}$');
+create index items_bug2109_full_identity_lookup on public.items(user_id,identity_fingerprint) where identity_fingerprint is not null;
+create index items_bug2109_identity_lookup on public.items(user_id,public.bug2109_item_identity(text)) where identity_fingerprint is null;
 
 -- Preserve the public internal contract and its existing private ACL.
 create or replace function public.n239_item_identity(p_text text) returns text
@@ -401,16 +420,18 @@ begin
     -- Different old keys can now describe equivalent spellings. The non-unique
     -- expression index finds them without rewriting or scanning the owner's history.
     select i.fingerprint into exact_fp from public.items i
-     where i.user_id=p_user_id and public.bug2109_item_identity(i.text)=strong_fp
+     where i.user_id=p_user_id and (i.identity_fingerprint=strong_fp or
+      (i.identity_fingerprint is null and public.bug2109_item_identity(i.text)=strong_fp))
      order by (i.fingerprint=strong_fp) desc,(i.fingerprint=safe_fp) desc,i.created_at,i.id limit 1 for update;
     item_fp:=coalesce(exact_fp,strong_fp);
     loop
-     insert into public.items(user_id,origin,text,concept_tags,fingerprint,created_by)
+     insert into public.items(user_id,origin,text,concept_tags,fingerprint,created_by,identity_fingerprint)
       values(p_user_id,'tutor_generated',left(event_row->>'item',2000),
        case when v_concept is null then '[]'::jsonb else jsonb_build_array(jsonb_build_object('concept_id',v_concept,'level',v_level,'role',coalesce(event_row->>'role','primary'))) end,
-       item_fp,'tutor')
+       item_fp,'tutor',strong_fp)
       on conflict(user_id,fingerprint) do update set fingerprint=excluded.fingerprint
-      where public.n239_item_identity(items.text)=strong_fp
+      where items.identity_fingerprint=strong_fp or
+       (items.identity_fingerprint is null and public.n239_item_identity(items.text)=strong_fp)
       returning id into v_item;
      exit when found;
      -- A pre-hardening v3 key may now denote another question. Keep its history,

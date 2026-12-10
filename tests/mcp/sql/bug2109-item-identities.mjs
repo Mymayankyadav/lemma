@@ -15,7 +15,7 @@ const U=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [owner,otherOwner,subject,project,session]=[210900,210901,210902,210903,210904].map(U);
 const save=events=>q('select public.save_progress($1,$2,$3,$4::jsonb)',[owner,project,session,JSON.stringify({events})]);
 const attempt=(item,fp,item_identity)=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item,fp,...(item_identity===undefined?{}:{item_identity})});
-const history=async()=>({items:await q('select * from public.items order by id'),evidence:await q('select * from public.evidence order by id')});
+const history=async()=>({items:(await q('select * from public.items order by id')).map(row=>({identity_fingerprint:null,...row})),evidence:await q('select * from public.evidence order by id')});
 const contracts=()=>q(`select p.proname,pg_get_function_identity_arguments(p.oid) args,
  pg_get_function_result(p.oid) result,p.prosecdef,p.provolatile,p.proisstrict,p.proconfig,p.proacl
  from pg_proc p join pg_namespace n on n.oid=p.pronamespace
@@ -45,6 +45,9 @@ try{
   const prompt=groups[0][0];
   await save([attempt(prompt,pairFingerprint(prompt),previous.get(prompt))]);
  }
+ const legacyPrompt='Verify the pre-hardening legacy item slot.';
+ await save([attempt(legacyPrompt,legacyFingerprint(legacyPrompt))]);
+ const [{id:legacyId}]=await q('select id from public.items where user_id=$1 and fingerprint=$2',[owner,legacyFingerprint(legacyPrompt)]);
  const [foreignItem]=await q("insert into public.items(user_id,origin,text,fingerprint) values($1,'tutor_generated',$2,$3) returning *",[
   otherOwner,cases[0].groups[0][0],previous.get(cases[0].groups[0][0]),
  ]);
@@ -99,7 +102,7 @@ try{
   }
   assert.equal(new Set(ids).size,groups.length,name+' separates different interval answers');
  }
- assert.deepEqual(await q('select * from public.items where user_id=$1',[otherOwner]),[foreignItem],'other owners are untouched');
+ assert.deepEqual(await q('select * from public.items where user_id=$1',[otherOwner]),[{identity_fingerprint:null,...foreignItem}],'other owners are untouched');
  for(const row of oldHistory.evidence){
   assert.deepEqual((await q('select * from public.evidence where id=$1',[row.id]))[0],row,'historical evidence is immutable');
  }
@@ -113,6 +116,31 @@ try{
  const [openRow]=await q('select i.* from public.evidence e join public.items i on i.id=e.item_id where e.user_id=$1 order by e.session_event_id desc limit 1',[owner]);
  assert.notEqual(openRow.id,closedRow.id,'an occupied old digest cannot alias the open interval');
  assert.equal(openRow.fingerprint,'v4-'+(await fingerprint(collisionOpen)).slice(3),'a conflated v3 slot has a deterministic separate storage key');
+
+
+ // A genuine old legacy slot remains reusable by every writer after installation.
+ await save([attempt(legacyPrompt,legacyFingerprint(legacyPrompt)),attempt(legacyPrompt,pairFingerprint(legacyPrompt)),
+  attempt(legacyPrompt,pairFingerprint(legacyPrompt),await fingerprint(legacyPrompt))]);
+ assert.deepEqual((await q('select item_id from public.evidence where user_id=$1 order by session_event_id desc limit 3',[owner])).map(row=>row.item_id),[legacyId,legacyId,legacyId]);
+
+ // Direct RPC ingress accepts more text than the narrow MCP tool. Identity must
+ // cover the suffix beyond the display cap, and the third observation must work.
+ const longIds=[];
+ for(const prompt of ['a'.repeat(2000)+'x','a'.repeat(2000)+'y']){
+  const digest=await fingerprint(prompt),ids=[];
+  for(let observation=0;observation<3;observation++){
+   await save([{...attempt(prompt,pairFingerprint(prompt),digest),text:'Long observation '+observation}]);
+   const [stored]=await q(`select i.id,i.text,i.identity_fingerprint,e.ctx->>'fp' recorded,i.fingerprint
+    from public.evidence e join public.items i on i.id=e.item_id where e.user_id=$1 order by e.session_event_id desc limit 1`,[owner]);
+   assert.equal(stored.text.length,2000,'display text keeps its existing cap');
+   assert.equal(stored.identity_fingerprint,digest,'the complete prompt identity is retained');
+   assert.equal(stored.recorded,stored.fingerprint,'the long observation records its actual storage key');
+   ids.push(stored.id);
+  }
+  assert.equal(new Set(ids).size,1,'all three long observations reuse one item');
+  longIds.push(ids[0]);
+ }
+ assert.notEqual(longIds[0],longIds[1],'differences after the display cap remain distinct');
 
  const beforeInvalid=await history();
  const beforeEvents=await q('select * from public.session_events order by id');

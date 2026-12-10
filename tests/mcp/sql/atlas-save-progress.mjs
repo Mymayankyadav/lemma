@@ -51,7 +51,7 @@ const savePrompts=async (db,prompts,keyFor)=>{
  }
 };
 const itemHistory=async({q})=>({
- items:await q('select * from public.items order by id'),
+ items:(await q('select * from public.items order by id')).map(row=>({identity_fingerprint:null,...row})),
  evidence:await q('select * from public.evidence order by id'),
 });
 
@@ -80,6 +80,7 @@ const shapes=[{},{step:2},{step:9},{step:'2'},{events:'x'},{events:{}},{events:[
  {events:Array.from({length:11},()=>ev())},{events:[ev({text:''})]},{events:[ev({kind:'bogus'})]},{events:[ev({level:'bogus'})]},{events:[ev({role:'bogus'})]},{events:[ev({recall:'yes'})]},{events:[ev({concept:''})]},{step:2,events:[ev(),ev({kind:'evidence'})],misconception:'m',next_question:'q'},
  {events:[ev({kind:'evidence',outcome:'demonstrated'}),ev({kind:'recheck',outcome:'partial'})]}];
 const cases=[...shapes,...events.map(e=>({events:[e]})),...[0,7,13,41,97,150,200].map(i=>({events:[events[i],events[(i*7+3)%events.length],events[(i*11+5)%events.length]],step:1+i%3}))];
+async function compareLegacy(label){
 let compared=0;const differences=[];
 for(const flags of [{},{recheck_v2:true},{recheck_v2:true,items:true},{items:true}]){
  await setFlags(flags);
@@ -88,8 +89,11 @@ for(const flags of [{},{recheck_v2:true},{recheck_v2:true,items:true},{items:tru
   try{assert.deepEqual(b,a);}catch{differences.push({flags,payload:JSON.stringify(payload).slice(0,160),main:JSON.stringify(a).slice(0,200),atlas:JSON.stringify(b).slice(0,200)});}
  }
 }
-console.log('compared',compared,'legacy cases;',differences.length,'differ');
+console.log(label,'compared',compared,'legacy cases;',differences.length,'differ');
 assert.deepEqual(differences,[],'the Atlas save_progress must equal the previous one before cutover: '+JSON.stringify(differences.slice(0,3),null,1));
+ return compared;
+}
+const compared=await compareLegacy('historical N239');
 // The one intended difference before cutover: a structured attempt is refused, never silently dropped.
 await setFlags({});
 const structured={events:[ev({attempt:{kind:'practice',stages:[{stage:'E',result:'ok',tags:[{concept:'compactness',facet:'use',role:'target'}]}]}})]};
@@ -101,6 +105,8 @@ console.log('PASS save_progress before cutover equals the previous function on '
 
 // Replay the same cases as the production handler test, with current and legacy connector payloads.
 await setFlags({recheck_v2:true,items:true});
+// Isolate the historical replay so the same initial state can test the final RPC.
+await B.q('begin');
 const [{id:lastLegacyEvent}]=await B.q('select max(id) id from public.session_events');
 const otherOwner=U(9);
 const vectorKey='10-1ojqslv';
@@ -155,15 +161,26 @@ const allWrites=async()=>({
 });
 const beforeRejectedSave=await allWrites();
 const rolledBackItem='Is zero in [0,10)?';
+await B.q('savepoint rejected_item');
 await assert.rejects(saveItemEvents(B,[ev({item:rolledBackItem,fp:pairFingerprint(rolledBackItem)}),ev({kind:'bogus'})],{step:2}),/Invalid event kind/);
+await B.q('rollback to savepoint rejected_item');
 assert.deepEqual(await allWrites(),beforeRejectedSave,'a later invalid event rolls back the item and linked writes');
 console.log('PASS BUG1812 shared item fingerprints across '+itemCases.length+' cases, including migration history, mixed writers, owner isolation, and rollback');
 
-// The historical compatibility assertions above retain BUG1812's original rule.
-// Current writers use the hardened canonical identity, with the same saved history.
+// Keep the historical assertions above, then exercise the deployed replacement
+// against the exact same generic matrix, with comparable initial histories.
+await B.q('rollback');
+assert.deepEqual(await itemHistory(B),legacyHistory,'the historical replay leaves its seed history unchanged');
+const exactPrompt='Prove that $f$ is continuous.';
+for(const db of [A,B]) await savePrompts(db,[exactPrompt],legacyFingerprint);
 const beforeHardening=await itemHistory(B);
 await B.db.exec(await readFile(new URL(hardeningMigration,dir),'utf8'));
 assert.deepEqual(await itemHistory(B),beforeHardening,'hardening does not rewrite existing item/evidence rows');
+await compareLegacy('BUG2109 deployed replacement');
+await setFlags({});
+assert.deepEqual(await call(B,structured),{error:'Atlas v2 not migrated'});
+for(const db of [A,B]) assert.ok((await call(db,{events:[{kind:'explanation',text:'Compactness explained',concepts:['compactness']}]})).ok);
+await setFlags({recheck_v2:true,items:true});
 
 // The current MCP writer carries both keys. SQL independently checks the digest,
 // preserving exact old identities without accepting a 32-bit/case-folded alias.
@@ -173,7 +190,6 @@ for(const {groups} of itemCases){
   assert.equal(fp,await strongFingerprint(prompt),'JS/SQL strong identity: '+prompt);
  }
 }
-const exactPrompt='Prove that $f$ is continuous.';
 const casePrompt='Prove that $F$ is continuous.';
 await savePrompts(B,[exactPrompt],legacyFingerprint);
 const [{id:originalId}]=await B.q('select id from public.items where user_id=$1 and fingerprint=$2',[owner,legacyFingerprint(exactPrompt)]);
