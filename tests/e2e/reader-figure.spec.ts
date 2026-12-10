@@ -86,7 +86,7 @@ test.describe('reader figure kit', () => {
       const chip = page.getByRole('button', { name: label })
       await chip.press('Enter')
       await expect(chip).toHaveAttribute('aria-pressed', 'true')
-      await expect(turns(page)).toHaveText(count + ' turns')
+      await expect(turns(page)).toHaveText(count + (count === 1 ? ' turn' : ' turns'))
     }
 
     await slider(page).press('Home')
@@ -188,10 +188,79 @@ test.describe('reader figure kit', () => {
     const start = page.getByRole('button', { name: 'Start tick' })
     const next = page.getByRole('button', { name: 'Next tick' })
     await expect(start).toHaveAttribute('aria-pressed', 'true')
+    await expect(amount).toHaveAttribute('aria-valuetext', '-0.78')
     await amount.press('ArrowRight')
     await expect(next).toHaveAttribute('aria-pressed', 'true')
+    await expect(amount).toHaveAttribute('aria-valuetext', '-0.7799999999999995')
     await amount.press('ArrowLeft')
     await expect(start).toHaveAttribute('aria-pressed', 'true')
+    await expect(amount).toHaveAttribute('aria-valuetext', '-0.78')
+  })
+
+  for (const range of [
+    { min: '20000000000', max: '20000000000.001', step: '0.000001' },
+    { min: '1', max: '1.000000000000001', step: '0.0000000000000001' },
+  ]) {
+    test('slider arrows pass coincident decimal stops at ' + range.min, async ({ page }) => {
+      await open(page)
+      await page.evaluate(spec => window.showReaderFigure(spec), {
+        ...fixtures.valid[2], parameters: [{ ...range, id: 'amount', label: 'Amount', initial: range.min }],
+      })
+      const amount = page.getByRole('slider', { name: 'Amount' })
+      const values = [Number(await amount.getAttribute('aria-valuetext'))]
+      const indices = [Number(await amount.inputValue())]
+      for (let n = 0; n < 4; n++) {
+        await amount.press('ArrowRight')
+        const value = Number(await amount.getAttribute('aria-valuetext'))
+        const index = Number(await amount.inputValue())
+        expect(value).toBeGreaterThan(values.at(-1)!)
+        expect(index).toBeGreaterThan(indices.at(-1)!)
+        values.push(value)
+        indices.push(index)
+      }
+      for (let n = values.length - 2; n >= 0; n--) {
+        await amount.press('ArrowLeft')
+        expect(Number(await amount.getAttribute('aria-valuetext'))).toBe(values[n])
+        await expect(amount).toHaveValue(String(indices[n]))
+      }
+      await amount.press('End')
+      expect(Number(await amount.getAttribute('aria-valuetext'))).toBe(Number(range.max))
+      await amount.press('Home')
+      await expect(amount).toHaveValue('0')
+    })
+  }
+
+  test('free point arrows move from a large offset with a sub-ULP snap', async ({ page }) => {
+    await open(page)
+    const base = fixtures.valid[2]
+    await page.evaluate(spec => window.showReaderFigure(spec), {
+      ...base,
+      view_box: { x_min: '20000000000', x_max: '20000000000.001', y_min: '-0.0005', y_max: '0.0005' },
+      elements: [{ ...base.elements[0], position: { kind: 'xy', x: '20000000000', y: '0' },
+        drag: { kind: 'free', snap: '0.000001' } }],
+    })
+    const point = page.getByRole('button', { name: 'Origin' })
+    const left = () => point.evaluate(element => Number.parseFloat(element.style.left))
+    expect(await left()).toBe(0)
+    let previous = 0
+    for (let n = 0; n < 4; n++) {
+      await point.press('ArrowRight')
+      expect(await left()).toBeGreaterThan(previous)
+      previous = await left()
+    }
+    for (let n = 0; n < 4; n++) await point.press('ArrowLeft')
+    expect(await left()).toBe(0)
+  })
+
+  test('the default reciprocal curve does not draw across its pole', async ({ page }) => {
+    await open(page)
+    await page.evaluate(spec => window.showReaderFigure(spec), {
+      ...fixtures.valid[2], view_box: { x_min: '-1', x_max: '1', y_min: '-10', y_max: '10' },
+      elements: [{ kind: 'function', id: 'pole', y: '1/t', domain: { min: '-1', max: '1' } }],
+    })
+    const path = await page.locator('svg > path').getAttribute('d')
+    expect(path?.match(/M/g)).toHaveLength(2)
+    expect(path?.match(/[ML]/g)).toHaveLength(256)
   })
 
   test('slider arrows visit a full step before a nearby decimal endpoint', async ({ page }) => {
@@ -237,6 +306,35 @@ test.describe('reader figure kit', () => {
     await page.mouse.move(plot.x + (2.23 / 7.33) * plot.width, plot.y + (0.94 / 3.88) * plot.height, { steps: 6 })
     await page.mouse.up()
     expect(await sliderValue(page)).toBeCloseTo(Math.PI / 2, 1)
+  })
+
+  test('dragging the focused walker at a shared center leaves z₀ in place', async ({ page }) => {
+    await open(page)
+    await slider(page).press('Home')
+    const origin = page.getByRole('button', { name: 'Move z₀' })
+    const walker = page.getByRole('button', { name: 'Move along the curve' })
+    const plot = (await page.locator('.reader-figure__plot').boundingBox())!
+    const start = (await origin.boundingBox())!
+    const end = (await walker.boundingBox())!
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 4 })
+    await page.mouse.up()
+    await page.keyboard.press('Tab')
+    await expect(walker).toBeFocused()
+    const originBefore = await origin.getAttribute('style')
+    const walkerBefore = await walker.getAttribute('style')
+    const shared = (await walker.boundingBox())!
+    const sharedOrigin = (await origin.boundingBox())!
+    expect(sharedOrigin.x).toBeCloseTo(shared.x, 4)
+    expect(sharedOrigin.y).toBeCloseTo(shared.y, 4)
+    await page.mouse.move(shared.x + shared.width / 2, shared.y + shared.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(plot.x + (2.23 / 7.33) * plot.width, plot.y + (0.94 / 3.88) * plot.height, { steps: 6 })
+    await page.mouse.up()
+    expect(await sliderValue(page)).toBeCloseTo(Math.PI / 2, 1)
+    expect(await walker.getAttribute('style')).not.toBe(walkerBefore)
+    await expect(origin).toHaveAttribute('style', originBefore!)
   })
 
   test('Play pauses, resumes and reaches the final winding value', async ({ page }) => {

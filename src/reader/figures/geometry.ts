@@ -4,6 +4,8 @@ export type Bounds = { readonly x: Range; readonly y: Range }
 
 export type SampledCurve = Range & {
   readonly points: readonly (Coordinate | null)[]
+  /** Indices whose incoming segment crosses an undefined value between samples. */
+  readonly breaks?: ReadonlySet<number>
 }
 
 export const clamp = (value: number, { min, max }: Range) => Math.min(max, Math.max(min, value))
@@ -11,9 +13,20 @@ export const width = ({ min, max }: Range) => max - min
 export const atFraction = (range: Range, fraction: number) =>
   fraction === 1 ? range.max : range.min + fraction * width(range)
 
-export function sampleCurve(range: Range, samples: number, at: (t: number) => Coordinate | null): SampledCurve {
+export function sampleCurve(range: Range, samples: number, at: (t: number) => Coordinate | null, bounds?: Bounds): SampledCurve {
   if (!Number.isInteger(samples) || samples < 2 || samples > 2000) throw new RangeError('Expected 2–2000 samples')
-  return { ...range, points: Array.from({ length: samples }, (_, index) => at(atFraction(range, index / (samples - 1)))) }
+  const points = Array.from({ length: samples }, (_, index) => at(atFraction(range, index / (samples - 1))))
+  const breaks = new Set<number>()
+  const spans = (a: number, b: number, limits: Range) =>
+    (a < limits.min && b > limits.max) || (b < limits.min && a > limits.max)
+  if (bounds) for (let index = 1; index < samples; index++) {
+    const a = points[index - 1]
+    const b = points[index]
+    // A large jump can be a steep continuous line. Probe it before drawing across the viewport.
+    if (a && b && (spans(a.x, b.x, bounds.x) || spans(a.y, b.y, bounds.y)) &&
+        at(atFraction(range, (index - 0.5) / (samples - 1))) === null) breaks.add(index)
+  }
+  return { ...range, points, breaks }
 }
 
 export function interpolate(a: Coordinate, b: Coordinate, fraction: number): Coordinate {
@@ -30,6 +43,7 @@ function atIndex(curve: SampledCurve, index: number): Coordinate | null {
   const previous = Math.floor(index)
   const a = curve.points[previous]
   if (index === previous) return a
+  if (curve.breaks?.has(previous + 1)) return null
   const b = curve.points[previous + 1]
   return a && b ? interpolate(a, b, index - previous) : null
 }
@@ -80,7 +94,7 @@ export function nearestCurveParameter(curve: SampledCurve, target: Coordinate, r
   for (let index = Math.floor(start); index <= Math.floor(end); index++) {
     const a = curve.points[index]
     if (!a) continue
-    const b = curve.points[index + 1]
+    const b = curve.breaks?.has(index + 1) ? null : curve.points[index + 1]
     if (!b && index < start) continue
     const u = b ? clamp(segmentFraction(a, b, target), {
       min: Math.max(0, start - index), max: Math.min(1, end - index),
@@ -132,6 +146,7 @@ export function winding(curve: SampledCurve, origin: Coordinate, upto: number): 
   let previous = angle(curve.points[0])
   let total = 0
   for (let index = 1; index <= Math.ceil(end); index++) {
+    if (curve.breaks?.has(index)) throw new RangeError('The curve is discontinuous')
     const next = angle(index <= end ? curve.points[index] : atIndex(curve, end))
     let delta = next - previous
     if (delta > Math.PI) delta -= 2 * Math.PI
@@ -151,6 +166,7 @@ export function curvePath(curve: SampledCurve, until = curve.max): string {
   let path = ''
   let penDown = false
   for (let index = 0; index <= Math.ceil(end); index++) {
+    if (curve.breaks?.has(index)) penDown = false
     const point = index <= end ? curve.points[index] : atIndex(curve, end)
     if (point) path += (penDown ? 'L' : 'M') + svgPoint(point)
     penDown = point !== null
@@ -180,22 +196,22 @@ function divideTicks(origin: number, step: number, value: number) {
   return { whole: delta / stride, remainder: delta % stride, stride }
 }
 
-export function nearestTickIndex(origin: number, step: number, value: number): number {
-  if (!Number.isFinite(value)) return value
+function nearestDecimalTickIndex(origin: number, step: number, value: number): bigint {
   const { whole, remainder, stride } = divideTicks(origin, step, value)
   // Match Math.round's tie direction while keeping large decimal indices exact.
   const twiceRemainder = 2n * remainder
   let nearest = whole
   if (twiceRemainder >= stride) nearest++
   if (twiceRemainder < -stride) nearest--
-  const index = Number(nearest)
-  if (!Number.isSafeInteger(index)) return index
-
   // A tick can convert to a Number whose shortest decimal representation lies closer to its neighbour.
-  const tick = tickValue(origin, step, index)
-  if (tick === value) return index
-  const adjacent = index + (tick < value ? 1 : -1)
-  return Number.isSafeInteger(adjacent) && tickValue(origin, step, adjacent) === value ? adjacent : index
+  const tick = tickValue(origin, step, nearest)
+  if (tick === value) return nearest
+  const adjacent = nearest + (tick < value ? 1n : -1n)
+  return tickValue(origin, step, adjacent) === value ? adjacent : nearest
+}
+
+export function nearestTickIndex(origin: number, step: number, value: number): number {
+  return Number.isFinite(value) ? Number(nearestDecimalTickIndex(origin, step, value)) : value
 }
 
 export function sliderTickCount(range: Range, step: number): number {
@@ -212,7 +228,7 @@ export function sliderTickCount(range: Range, step: number): number {
   return Number(whole + 1n)
 }
 
-export function tickValue(origin: number, step: number, index: number): number {
+export function tickValue(origin: number, step: number, index: number | bigint): number {
   const start = decimalParts(origin)
   const interval = decimalParts(step)
   // Add and multiply in common decimal units before converting back to a number.
@@ -224,7 +240,7 @@ export function tickValue(origin: number, step: number, index: number): number {
 
 type TickGrid = { range: Range; step: number; origin?: number }
 
-function isAtTick(value: number, tick: number, index: number, { range, step, origin = 0 }: TickGrid): boolean {
+function isAtTick(value: number, tick: number, index: number | bigint, { range, step, origin = 0 }: TickGrid): boolean {
   if (value === tick) return true
   // An expression can reach the same tick through a different sequence of operations.
   // Limit the roundoff comparison to a tiny fraction of a step.
@@ -232,7 +248,7 @@ function isAtTick(value: number, tick: number, index: number, { range, step, ori
   if (difference / step > 1e-9) return false
   // Wide ranges must still distinguish values stated to six decimal places.
   if (decimalParts(value).exponent >= -6 && decimalParts(tick).exponent >= -6) return false
-  if (value === origin + index * step) return true
+  if (value === origin + Number(index) * step) return true
   const scale = Math.max(Math.abs(range.min), Math.abs(range.max), step)
   return difference / scale <= 2 * Number.EPSILON
 }
@@ -242,25 +258,41 @@ export function nextTickIndex(index: number, tick: number, value: number, direct
   return (tick - value) * direction > 0 && !isAtTick(value, tick, index, grid) ? index : index + direction
 }
 
-function snapIndexBounds(range: Range, step: number): Range | undefined {
-  const first = nearestTickIndex(0, step, range.min)
-  const last = nearestTickIndex(0, step, range.max)
-  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) return
+/** Find the next distinct Number without visiting every decimal tick that rounds to the same value. */
+export function distinctTick(index: bigint, bound: bigint, value: number, at: (index: bigint) => number): bigint {
+  if (at(index) !== value) return index
+  const direction = index <= bound ? 1n : -1n
+  let low = 0n
+  let high = (bound - index) * direction
+  while (low < high) {
+    const middle = (low + high) / 2n
+    if (at(index + middle * direction) === value) low = middle + 1n
+    else high = middle
+  }
+  return index + low * direction
+}
+
+function snapIndexBounds(range: Range, step: number) {
+  const first = nearestDecimalTickIndex(0, step, range.min)
+  const last = nearestDecimalTickIndex(0, step, range.max)
   const firstTick = tickValue(0, step, first)
   const lastTick = tickValue(0, step, last)
   const grid = { range, step }
-  const min = firstTick < range.min && !isAtTick(range.min, firstTick, first, grid) ? first + 1 : first
-  const max = lastTick > range.max && !isAtTick(range.max, lastTick, last, grid) ? last - 1 : last
+  const min = firstTick < range.min && !isAtTick(range.min, firstTick, first, grid) ? first + 1n : first
+  const max = lastTick > range.max && !isAtTick(range.max, lastTick, last, grid) ? last - 1n : last
   if (min <= max) return { min, max }
 }
+
+const clampIndex = (index: bigint, { min, max }: { min: bigint; max: bigint }) =>
+  index < min ? min : index > max ? max : index
 
 export function snapToBounds(value: number, range: Range, step?: number) {
   const bounded = clamp(value, range)
   if (!step) return bounded
   const indices = snapIndexBounds(range, step)
-  const index = nearestTickIndex(0, step, bounded)
-  if (!indices || !Number.isSafeInteger(index)) return bounded
-  return clamp(tickValue(0, step, clamp(index, indices)), range)
+  if (!indices) return bounded
+  const index = nearestDecimalTickIndex(0, step, bounded)
+  return clamp(tickValue(0, step, clampIndex(index, indices)), range)
 }
 
 export function stepPointAxis(value: number, direction: number, range: Range, snap?: number) {
@@ -268,9 +300,13 @@ export function stepPointAxis(value: number, direction: number, range: Range, sn
   if (snap === undefined) return clamp(value + direction * (width(range) / 50), range)
   const indices = snapIndexBounds(range, snap)
   if (!indices) return clamp(value + direction * snap, range)
-  const index = nearestTickIndex(0, snap, value)
-  const next = nextTickIndex(index, tickValue(0, snap, index), value, direction, { range, step: snap })
-  const snapped = clamp(tickValue(0, snap, clamp(next, indices)), range)
+  const index = nearestDecimalTickIndex(0, snap, value)
+  const tick = tickValue(0, snap, index)
+  const next = (tick - value) * direction > 0 && !isAtTick(value, tick, index, { range, step: snap })
+    ? index : index + BigInt(direction)
+  const at = (index: bigint) => clamp(tickValue(0, snap, index), range)
+  const distinct = distinctTick(clampIndex(next, indices), direction > 0 ? indices.max : indices.min, value, at)
+  const snapped = at(distinct)
   // At an edge between grid lines, the nearest snap point may be behind the current point.
   return direction > 0 ? Math.max(value, snapped) : Math.min(value, snapped)
 }

@@ -7,7 +7,7 @@ import type { MathValue } from './complex'
 import { compileExpression, isReservedName } from './expression'
 import type { CompiledExpression } from './expression'
 import {
-  atFraction, clamp, closestDefinedParameter, curvePoint, insideRegion, interpolate, nearestCurveParameter, nearestTickIndex,
+  atFraction, clamp, closestDefinedParameter, curvePoint, distinctTick, insideRegion, interpolate, nearestCurveParameter, nearestTickIndex,
   nextTickIndex, sampleCurve, segmentFraction, sliderTickCount, snapToBounds, stepAlongCurve, stepPointAxis, tickValue, width, winding,
 } from './geometry'
 import type { Bounds, Coordinate, Range, SampledCurve } from './geometry'
@@ -141,7 +141,9 @@ export function stepSlider(parameter: Parameter, value: number, direction: numbe
   const next = nextTickIndex(index, sliderValue(parameter, index), value, direction, {
     range: parameter, step: parameter.step, origin: parameter.min,
   })
-  return sliderValue(parameter, clamp(next, { min: 0, max: parameter.ticks }))
+  const distinct = distinctTick(BigInt(clamp(next, { min: 0, max: parameter.ticks })),
+    BigInt(direction > 0 ? parameter.ticks : 0), value, index => sliderValue(parameter, Number(index)))
+  return sliderValue(parameter, Number(distinct))
 }
 
 function geometryAt<K extends Geometry['kind']>(frame: Frame, id: string, kind: K): LocatedGeometry<K> | undefined {
@@ -282,7 +284,7 @@ function compileFigure(spec: ReaderFigureSpecV1): PreparedFigure {
                 return { x: re(value), y: im(value) }
               }
               return { x: x ? real(x.evaluate(values, t)) : t, y: real(y!.evaluate(values, t)) }
-            }))
+            }), bounds)
             cache = { values: dependent.map(name => values.get(name)), curve }
           }
           const end = until ? clamp(real(until.evaluate(values)), domain) : domain.max
@@ -527,5 +529,6 @@ export function formatReadout(value: MathValue | null, spec: ReaderFigureReadout
     text = spec.format === 'scientific' ? value.toExponential(digits)
       : spec.format === 'integer' ? String(Math.round(value)) : format(value)
   }
-  return spec.unit ? text + ' ' + spec.unit : text
+  const unit = spec.unit === 'turns' && Math.abs(Number(text)) === 1 ? 'turn' : spec.unit
+  return unit ? text + ' ' + unit : text
 }
