@@ -105,6 +105,31 @@ try{
   await f.db.exec(upgrade);
   await f.db.exec('alter table public.money_jobs enable trigger money_kite_number_claim');
  }
+ // Once a post-install completion establishes a head, later legacy claims
+ // have a trustworthy order even though all three were admitted before numbering.
+ const orderedLegacyAccount=randomUUID();
+ await cmd('money_accounts','create',orderedLegacyAccount,0,{label:'Ordered rollout portfolio',kind:'investment',openingOn:'2001-01-01',balanceMinor:0});
+ let orderedOlder,orderedNewer,orderedLatest;
+ await f.db.exec('alter table public.money_jobs disable trigger money_kite_number_claim');
+ try {
+  orderedOlder=await claim(orderedLegacyAccount);
+  orderedNewer=await claim(orderedLegacyAccount);
+  orderedLatest=await claim(orderedLegacyAccount);
+  await f.q("update money_jobs set updated_at=updated_at-interval '2 seconds' where id=$1",[orderedOlder.job]);
+  await f.q("update money_jobs set updated_at=updated_at-interval '1 second' where id=$1",[orderedNewer.job]);
+  for(const token of [orderedOlder,orderedNewer,orderedLatest])
+   assert.equal(await f.value("select payload ? 'holdingRevision' value from money_jobs where id=$1",[token.job]),false);
+ } finally {
+  await f.db.exec('alter table public.money_jobs enable trigger money_kite_number_claim');
+ }
+ assert.equal(await finish(orderedOlder,delayedRows),1);
+ assert.equal((await position(orderedLegacyAccount))[0].units,4);
+ assert.equal(await finish(orderedNewer,today),1);
+ assert.equal((await position(orderedLegacyAccount))[0].units,9,
+  'a newer legacy callback finishing after deployment must outrank the recorded older claim');
+ assert.equal(await finish(orderedLatest,await normalize(now,11)),1);
+ assert.equal((await position(orderedLegacyAccount))[0].units,11,
+  'the accepted head retains ordering across more than two legacy completions');
  // The same total can come from unrelated historic rows. Recover the actual
  // aggregate's date, not an earlier individual observation with the same amount.
  await zone('Pacific/Kiritimati');

@@ -92,7 +92,12 @@ begin
     -- Completed legacy jobs lost their claim timestamps. If a legacy success
     -- overlaps this claim, its order cannot be recovered safely: retain the
     -- accepted position until a newly numbered refresh supplies fresh evidence.
-    where old.payload ? 'holdingRevision' or not exists (
+    -- Once a head exists, it has already resolved prior overlap uncertainty;
+    -- compare known claim order directly for subsequent legacy completions.
+    where old.payload ? 'holdingRevision' or exists (
+      select from public.money_kite_holding_heads accepted
+      where accepted.user_id=new.user_id and accepted.account_id=account
+    ) or not exists (
       select from public.money_jobs completed
       where completed.user_id=new.user_id and completed.kind='kite_sync' and completed.status='done'
         and completed.id<>new.id and completed.payload->>'accountId'=new.payload->>'accountId'
