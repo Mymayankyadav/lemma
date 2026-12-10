@@ -1,3 +1,4 @@
+import {eligibleReviewQueue} from './review-queue.ts';
 // N169 adapter: loads facts, calls the pure core (supabase/functions/_shared/adaptive), renders tutor text.
 // Derived values (rechecks, queue, feasibility) are caches: written best-effort, never registered for undo,
 // and always recomputed from facts, so undo/redo of any fact is exact (I7). No LLM, no clock beyond `now`.
@@ -25,16 +26,17 @@ export const flagOn=(s:any,name:FlagName)=>s?.flags?.[name]===true;
 export const tokens=(text:string)=>Math.ceil(text.length/3);              // conservative: chars/3
 const must=(r:{data:any;error:{message:string}|null})=>{if(r.error)throw new Error(r.error.message);return r.data||[]};
 
-async function dueCardsByProject(c:Context):Promise<Record<string,number>>{
-  try{
-    const due=must(await scoped(c,'v_due_cards','card_id,state,due').limit(2000));
-    if(!due.length)return {};
-    const cards=await all(c,'cards','id,note_id'),notes=await all(c,'notes','id,project_id');
-    const noteProject=new Map(notes.map((n:any)=>[n.id,n.project_id])),cardNote=new Map(cards.map((x:any)=>[x.id,x.note_id]));
-    const out:Record<string,number>={};
-    for(const d of due){const p=noteProject.get(cardNote.get(d.card_id));if(p)out[p]=(out[p]??0)+1}
-    return out;
-  }catch{return {}}
+async function dueCardsByProject(c:Context,settings:any,now:Date):Promise<Record<string,number>>{
+ const admitted=await eligibleReviewQueue(c,settings,now.getTime()).catch(()=>null);
+ // Preserve other adaptive facts when review data is unavailable.
+ if(!admitted)return {};
+ const {queue,notesById}=admitted;
+ const counts:Record<string,number>={};
+ for(const face of queue){
+  const projectId=notesById.get(face.note_id).project_id;
+  counts[projectId]=(counts[projectId]??0)+1;
+ }
+ return counts;
 }
 export async function loadRows(c:Context,now=new Date()):Promise<Rows>{
   const sinceDay=new Date(now.getTime()-3*86400000).toISOString();
@@ -51,7 +53,7 @@ export async function loadRows(c:Context,now=new Date()):Promise<Rows>{
     scoped(c,'evidence','id,occurred_at,session_id,concept_id,item_id,level,role,outcome,hint_level,novelty,kind,origin,confidence,ctx,voided_at').order('id').limit(5000).then(must),
     scoped(c,'study_intervals','kind,started_at,ended_at').gte('started_at',sinceDay).limit(500).then(must),
     scoped(c,'calendar_blocks','kind,status,starts_at,ends_at,time_zone').gte('ends_at',sinceDay).limit(500).then(must),
-    dueCardsByProject(c),
+    dueCardsByProject(c,settings,now),
     scoped(c,'scheduler_runs','*').gte('study_day',new Date(now.getTime()-4*86400000).toISOString().slice(0,10)).limit(200).then(must).catch(()=>[] as any[])]);
   let examInputs:Rows['examInputs']=[];
   try {

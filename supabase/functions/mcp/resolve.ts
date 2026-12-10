@@ -28,6 +28,21 @@ export async function checkpoints(c: Context,p: any): Promise<any[]> {
   if(error) throw new Error(error.message);
   return data||[];
 }
+export async function checkpointPrerequisites(c: Context, checkpointIds: string[]): Promise<{checkpoint_id: string; prereq_id: string}[]> {
+  const edges: {checkpoint_id: string; prereq_id: string}[] = [];
+  // Keep each URL short and page through every matching edge on its composite key.
+  for (let start = 0; start < checkpointIds.length; start += 32) {
+    const ids = checkpointIds.slice(start, start + 32);
+    for (let offset = 0; ; offset += 500) {
+      const {data, error} = await scoped(c, 'checkpoint_prereqs', 'checkpoint_id,prereq_id')
+        .in('checkpoint_id', ids).order('checkpoint_id').order('prereq_id').range(offset, offset + 499);
+      if (error) throw new Error(error.message);
+      edges.push(...(data ?? []));
+      if ((data ?? []).length < 500) break;
+    }
+  }
+  return edges;
+}
 export async function checkpoint(c: Context,p: any, code?: string): Promise<any> {
   const items=await checkpoints(c,p);
   if (!items.length) return null;
@@ -35,9 +50,8 @@ export async function checkpoint(c: Context,p: any, code?: string): Promise<any>
     const current=items.find((x:any)=>x.status==='in_progress');
     if(current)return current;
     const done=new Set(items.filter((x:any)=>x.status==='demonstrated').map((x:any)=>x.id));
-    const {data:edges,error}=await scoped(c,'checkpoint_prereqs').in('checkpoint_id',items.map((x:any)=>x.id));
-    if(error)throw new Error(error.message);
-    return items.find((x:any)=>x.status==='not_started'&&(edges||[]).filter((e:any)=>e.checkpoint_id===x.id).every((e:any)=>done.has(e.prereq_id)))||null;
+    const edges = await checkpointPrerequisites(c, items.map((x:any) => x.id));
+    return items.find((x:any)=>x.status==='not_started'&&edges.filter((e:any)=>e.checkpoint_id===x.id).every((e:any)=>done.has(e.prereq_id)))||null;
   }
   const found=items.find((x:any)=>x.code.toLowerCase()===code.toLowerCase());
   if(!found) throw new Error('No checkpoint '+code+'. Valid: '+items.map((x:any)=>x.code).join(', '));
