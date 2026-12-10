@@ -6,13 +6,28 @@ import { project, source } from './resolve.ts'
 import { MAX_SOURCE_BYTES, SOURCE_BUCKET, sourcePath } from './tools/source-upload.ts'
 import { validPdfPageIndex } from './text.ts'
 import { installPdfGeometry, PdfCanvasFactory } from './reader-pdf-canvas.ts'
-import type { PdfCanvas } from './reader-pdf-canvas.ts'
 import { pdfPng } from './reader-pdf-png.ts'
 import { PdfAssets } from './reader-pdf-assets.ts'
 
 type PdfBlock =
   | { type: 'text'; text: string }
   | { type: 'image'; mimeType: 'image/png'; data: string }
+
+// The minified runtime omits the upstream declarations. Describe the page
+// operations this reader uses with its Edge canvas.
+type PdfViewport = { width: number; height: number }
+type PdfCanvasEntry = ReturnType<PdfCanvasFactory['create']>
+interface PdfPage {
+  getViewport(options: { scale: number }): PdfViewport
+  render(options: {
+    canvas: PdfCanvasEntry['canvas']
+    canvasContext: PdfCanvasEntry['context']
+    viewport: PdfViewport
+    annotationMode: number
+  }): { promise: Promise<void> }
+  cleanup(): void
+}
+
 const MAX_MEDIA_BYTES = 2 * 1024 * 1024
 const PDF_RANGE_BYTES = 65_536
 
@@ -129,22 +144,18 @@ export async function readerPageImages(
     const pdf = await readOrFail(task.promise)
     if (last > pdf.numPages) throw new PdfPageBoundsError(`PDF page indexes exceed the stored document (${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'}).`)
     const blocks: PdfBlock[] = []
-    const factory = pdf.canvasFactory as {
-      create(width: number, height: number): { context: unknown; canvas: PdfCanvas }
-      destroy(value: object): void
-    }
+    const factory = pdf.canvasFactory as PdfCanvasFactory
     let remaining = MAX_MEDIA_BYTES
     for (let number = first; number <= last; number++) {
       blocks.push({ type: 'text', text: `${book.title} · PDF page ${number}` })
-      const page = await readOrFail(pdf.getPage(number))
+      const page = await readOrFail<PdfPage>(pdf.getPage(number))
       const natural = page.getViewport({ scale: 1 })
       const viewport = page.getViewport({ scale: Math.min(2, 1400 / Math.max(natural.width, natural.height)) })
       const canvas = factory.create(Math.ceil(viewport.width), Math.ceil(viewport.height))
       try {
-        type RenderInput = Parameters<typeof page.render>[0]
         await readOrFail(page.render({
-          canvas: canvas.canvas as unknown as RenderInput['canvas'],
-          canvasContext: canvas.context as RenderInput['canvasContext'],
+          canvas: canvas.canvas,
+          canvasContext: canvas.context,
           viewport,
           annotationMode: AnnotationMode.DISABLE,
         }).promise)
