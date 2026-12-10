@@ -92,11 +92,19 @@ export function ReaderReferencePeek({book, peek, close, wide}: {
     closeButton.current?.focus({preventScroll: true});
     const element = dialog.current;
     if (!element) return;
+    const footer = element.closest('.reader-view')?.querySelector('.reader-askbar');
     const position = () => {
       const gap = 10;
+      const viewportHeight = window.innerHeight;
+      const availableBottom = Math.min(viewportHeight, footer?.getBoundingClientRect().top ?? viewportHeight);
+      if (footer) {
+        // The legacy phone shell anchors native dialogs by their bottom edge.
+        element.style.bottom = `${viewportHeight - availableBottom + gap}px`;
+        element.style.maxHeight = `min(65dvh, ${Math.max(0, availableBottom - 2 * gap)}px)`;
+      }
       const {top, bottom} = trigger.getBoundingClientRect();
       const height = element.offsetHeight;
-      const lastTop = window.innerHeight - height - gap;
+      const lastTop = availableBottom - height - gap;
       const above = top - height - gap;
       const preferred = bottom + gap <= lastTop ? bottom + gap : above;
       element.style.setProperty('--reader-peek-top', Math.max(gap, Math.min(lastTop, preferred)) + 'px');
@@ -104,6 +112,7 @@ export function ReaderReferencePeek({book, peek, close, wide}: {
     position();
     const observer = new ResizeObserver(position);
     observer.observe(element);
+    if (footer) observer.observe(footer, {box: 'border-box'});
     window.addEventListener('resize', position);
     return () => {
       observer.disconnect();

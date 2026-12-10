@@ -10,7 +10,7 @@ import siteAccessRevoke from '../../../contracts/v2/site-access-revoke.schema.js
 import siteAccessList from '../../../contracts/v2/site-access-list.schema.json' with {type:'json'};
 import viewSteps from '../../../contracts/v2/browser-view-step.schema.json' with {type:'json'};
 import {siteAccessListSemantics,siteAccessSnapshotSemantics} from '../../../contracts/v2/site-access-list.validate.ts';
-import type {BrowserPaymentHandoverV2,DeviceBrowserPaymentCompletionV2} from '../../../src/contracts/index.ts';
+import type {BrowserPaymentHandoverV2,DeviceBrowserPaymentCompletionV2,SiteAccessBrowserRefusal} from '../../../src/contracts/index.ts';
 import {queuedApprovalFrame,browserPerformedAt,type BrowserApproval,type StoredBrowserApproval} from './browser-approval.ts';
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 import {browserContractSchemas} from './browser-contract-schema.ts';
@@ -82,8 +82,9 @@ const v2Outcomes = new Set(['filled','declined','expired','passkey_required','co
 type SafetyStep = {step_index:number;outcome:keyof typeof safetyOutcomes | 'applied'};
 type SafetyAudit<Approval> = {step_index:number;event:'code_filled' | 'password_filled' | 'approved_with_passkey';origin:string;
   approval?:Approval;performed_at?:string};
+type StepProjection = {kind:'steps';results:SafetyStep[];site_refusal?:SiteAccessBrowserRefusal};
 type SafetyResult<Approval> = JsonObject & {completed_at:string;outcome:typeof safetyOutcomes[keyof typeof safetyOutcomes];
-  payload:{kind:'steps';results:SafetyStep[];audit?:SafetyAudit<Approval>[];payment?:BrowserPaymentHandoverV2}};
+  payload:StepProjection & {audit?:SafetyAudit<Approval>[];payment?:BrowserPaymentHandoverV2}};
 
 const safetySchemaId = safetyStepResult.$id;
 const paymentCompletionSchema = inline(safetyStepResult.$defs.PaymentCompletion as InputSchema,safetySchemaId);
@@ -112,10 +113,10 @@ const indexedSteps: InputSchema = {type:'array',minItems:1,maxItems:5,items:{one
   {$ref:`${common.$id}#/$defs/BrowserStepOutcome`},{$ref:safetyStepResult.$id},
 ]}};
 const stepProjection: InputSchema = {type:'object',additionalProperties:false,required:['kind','results'],properties:{
-  kind:{const:'steps'},results:indexedSteps,
+  kind:{const:'steps'},results:indexedSteps,site_refusal:{$ref:`${siteAccessRequest.$id}#/$defs/BrowserSiteRefusal`},
 }};
 const stepProjectionSchema = inline(stepProjection,safetySchemaId);
-const ownerStepProjectionSchema: InputSchema = {
+const ownerStepProjectionSchema = inline({
   ...stepProjection,
   properties:{
     ...stepProjection.properties,
@@ -127,7 +128,7 @@ const ownerStepProjectionSchema: InputSchema = {
       },
     }},
   },
-};
+},safetySchemaId);
 const safetySchema = (audit: InputSchema) => inline({type:'object',additionalProperties:false,
   required:['protocol_version','command_id','completed_at','outcome','payload'],properties:{
     protocol_version:{const:1},command_id:wireUuid,
@@ -185,14 +186,15 @@ export function resultForSiteAccessCommand(command: JsonObject, wire: JsonObject
 
 export const isBrowserPaymentCompletion = (wire: unknown): wire is DeviceBrowserPaymentCompletionV2 =>
   matchesInput(paymentCompletionSchema,wire);
-export const isBrowserStepProjection = (wire: unknown): wire is {kind:'steps';results:SafetyStep[]} =>
+export const isBrowserStepProjection = (wire: unknown): wire is StepProjection =>
   matchesInput(stepProjectionSchema,wire);
-export const isBrowserOwnerStepProjection = (wire: unknown): wire is {kind:'steps';results:SafetyStep[]} =>
+export const isBrowserOwnerStepProjection = (wire: unknown): wire is StepProjection =>
   matchesInput(ownerStepProjectionSchema,wire);
 
 function matchesSafetyReceipt(wire: unknown,schema: InputSchema,allowInterruptedPrefix: boolean): boolean {
   if (!matchesInput(schema,wire)) return false;
-  const {payload:{results,audit,payment},outcome} = wire as SafetyResult<unknown>;
+  const {payload:{results,audit,payment,site_refusal},outcome} = wire as SafetyResult<unknown>;
+  if (site_refusal && (outcome !== 'done' || !results.some(step => step.outcome === 'refused'))) return false;
   // Ordinary v1 batches may finish with indexed refusal, pause or stale-ref
   // receipts. Only v2-specific evidence selects the stricter v2 semantics.
   return audit !== undefined || payment !== undefined || results.some(step => v2Outcomes.has(step.outcome)) ||

@@ -670,3 +670,25 @@ test('Stop sends the policy epoch without request details',async () => {
   }};
   assert.equal(await sendLifeStopNotice(sender,[{id:key,token:'fixture-only'}],'7'),1);
 });
+
+test('a completed mixed batch releases the site refusal alongside the audited fill status', async () => {
+  const steps = [codeFill,click];
+  const approval = approvalAudit();
+  const results = [{step_index:0,outcome:'filled'},{step_index:1,outcome:'refused',code:'denied'}];
+  const reply = signedReply('done',results,[{step_index:0,event:'code_filled',origin:approval.origin},approval]);
+  const site_refusal = {origin:'https://reading.invalid',reason:'notListed'};
+  reply.payload.site_refusal = site_refusal;
+  const {command,db} = safetyFixture(steps,reply);
+  const statuses = results.map(({step_index,outcome}) => ({step_index,outcome}));
+  const expected = {value:{status:'done',session,untrusted:true,payload:{code:'denied',site_refusal,results:statuses}}};
+  assert.equal(resultForBrowserCommand(command,reply),true);
+  assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps},signal),expected);
+  const next = {async rpc() {return {data:{value:{status:'done',session,payload:{kind:'steps',results:statuses,site_refusal}}},error:null};}};
+  assert.deepEqual(await relayBrowser(next,caller,key,'browser_read',{session,op:'next'},signal),expected);
+  const {audit:privateAudit,...withoutAudit} = reply.payload;
+  assert.ok(privateAudit.length);
+  for (const payload of [withoutAudit,{...reply.payload,site_refusal:{...site_refusal,reason:'unknown'}},
+    {...reply.payload,results:[results[0],{step_index:1,outcome:'applied'}]}]) {
+    assert.equal(resultForBrowserCommand(command,{...reply,payload}),false);
+  }
+});

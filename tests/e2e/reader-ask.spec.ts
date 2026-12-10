@@ -239,6 +239,49 @@ for (const layout of layouts) test.describe(layout.name, () => {
   });
 });
 
+test('Open the chat recovers the same handoff when the first tab closes during start', async ({ page, context }) => {
+  const fixture = await readerFixture();
+  const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id);
+  await fixture.install(page);
+  await connector.install(page);
+  await context.route('https://claude.ai/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Claude fixture</title>' }));
+  const startRequested = Promise.withResolvers<void>();
+  const releaseStart = Promise.withResolvers<void>();
+  await page.route('**/rest/v1/rpc/reader_handoff_command', async route => {
+    if (route.request().postDataJSON().p.operation === 'start') {
+      startRequested.resolve();
+      await releaseStart.promise;
+    }
+    await route.fallback();
+  });
+  try {
+    const url = readerUrl(fixture.ids.latex, fixture.winding.id).replace('flags=reader,', 'flags=reader,v8Look,');
+    await page.goto(url);
+    const [blank] = await Promise.all([context.waitForEvent('page'), opening(page).click(), startRequested.promise]);
+    await expect(blank).toHaveURL('about:blank');
+    await blank.close();
+    releaseStart.resolve();
+
+    const sharing = page.getByRole('dialog', { name: 'Read with Claude' });
+    await expect(sharing.getByText('Waiting for Claude', { exact: true })).toBeVisible();
+    await expect(sharing.getByRole('alert')).toHaveCount(0);
+    const [reopened] = await Promise.all([
+      context.waitForEvent('page'),
+      sharing.getByRole('link', { name: 'Open the chat', exact: true }).click(),
+    ]);
+    await expect(reopened).toHaveURL(/^https:\/\/claude\.ai\/new\?/);
+    await expect(reopened).toHaveTitle('Claude fixture');
+    expect(new URL(reopened.url()).searchParams.get('q')).toBe(`Read along with me in Lemma · ${connector.code}`);
+    connector.attach();
+    await expect(sharing.getByText('Claude is reading with you', { exact: true })).toBeVisible({ timeout: 10_000 });
+    expect(connector.startCount()).toBe(1);
+  } finally {
+    releaseStart.resolve();
+    await page.close();
+    connector.close();
+  }
+});
+
 test('keeps Stop sharing available when the device clock is ahead, including after reload', async ({ page, context }) => {
   const fixture = await readerFixture();
   const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id);
