@@ -106,4 +106,3 @@ begin
   return true;
 end
 $$;
-

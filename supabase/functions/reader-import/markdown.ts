@@ -98,20 +98,30 @@ function protectFence(draft: Draft, source: string, raw: string, start: number, 
   }
 }
 
+function protectLiteral(draft: Draft, type: string, start: number, end: number) {
+  // A terminating newline is separable. A literal of exactly 60,000 characters fits.
+  if (end - start > MAX_SECTION_CHARS) {
+    if (type === 'def') throw new MarkdownProblem('A link definition exceeds the Reader section limit.');
+    throw new MarkdownProblem('A single HTML or display-math block exceeds the 60,000-character Reader section limit.');
+  }
+  draft.atomic.push({ start, end });
+}
+
 function protectBlock(draft: Draft, token: Token, source: string, start: number, end: number) {
   end = endBeforeBlankLines(source, start, end);
   if (token.type === 'list' || token.type === 'blockquote') {
-    if (!token.raw.includes('~~~') && !token.raw.includes('```')) return;
     // Marked removes quote and list markers when lexing child blocks but keeps
     // their physical line breaks. Map those lines back to *original* offsets.
     const lines = [start];
     for (let i = start; i < end; i++) if (source[i] === '\n') lines.push(i + 1);
     const breaks = (raw: string) => raw.split('\n').length - 1;
     function collect(block: Token, line: number, container: Container) {
-      if (block.type === 'code') {
+      if (block.type === 'code' || block.type === 'html' || block.type === 'readerDisplay' || block.type === 'def') {
         const raw = block.raw.slice(0, endBeforeBlankLines(block.raw, 0, block.raw.length));
         const nextLine = lines[line + breaks(raw) + 1];
-        protectFence(draft, source, raw, lines[line], nextLine === undefined ? end : nextLine - 1, container);
+        const blockEnd = nextLine === undefined ? end : nextLine - 1;
+        if (block.type === 'code') protectFence(draft, source, raw, lines[line], blockEnd, container);
+        else protectLiteral(draft, block.type, lines[line], blockEnd);
       } else if (block.type === 'list' || block.type === 'blockquote' || block.type === 'list_item') {
         let children: Token[];
         if (block.type === 'list') children = block.items;
@@ -121,14 +131,14 @@ function protectBlock(draft: Draft, token: Token, source: string, start: number,
           children = (block as Tokens.ListItem | Tokens.Blockquote).tokens;
         }
         const firstLine = line;
-        const previousFences = draft.fences.length;
+        const previousLiterals = draft.atomic.length;
         for (const child of children) {
           collect(child, line, container);
           line += breaks(child.raw);
         }
-        // A boundary can land between a long item's introduction and its fence.
-        // Reopen the list even when the original opening fence lies ahead.
-        if (block.type === 'list_item' && draft.fences.length > previousFences) {
+        // A boundary can land between an introduction and a protected literal.
+        // Restore its containers even when the opening delimiter lies ahead.
+        if ((block.type === 'list_item' || block.type === 'blockquote') && draft.atomic.length > previousLiterals) {
           const last = block.raw.trimEnd();
           const nextLine = lines[firstLine + breaks(last) + 1];
           draft.items.push({ ...container, start: lines[firstLine], end: nextLine === undefined ? end : nextLine - 1 });
@@ -139,12 +149,7 @@ function protectBlock(draft: Draft, token: Token, source: string, start: number,
   } else if (token.type === 'code') {
     protectFence(draft, source, source.slice(start, end), start, end, top);
   } else if (token.type === 'html' || token.type === 'readerDisplay' || token.type === 'def') {
-    // A terminating newline is separable. A literal of exactly 60,000 characters fits.
-    if (end - start > MAX_SECTION_CHARS) {
-      if (token.type === 'def') throw new MarkdownProblem('A link definition exceeds the Reader section limit.');
-      throw new MarkdownProblem('A single HTML or display-math block exceeds the 60,000-character Reader section limit.');
-    }
-    draft.atomic.push({ start, end });
+    protectLiteral(draft, token.type, start, end);
   }
 }
 

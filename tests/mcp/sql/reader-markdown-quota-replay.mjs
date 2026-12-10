@@ -150,4 +150,3 @@ try {
 } finally {
   await db.db.close();
 }
-

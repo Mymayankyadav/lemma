@@ -76,4 +76,3 @@ try{
  assert.equal(await markers(owner, qid), 1);
  console.log('PASS live idempotent replay and durable discard on both capture paths');
 }finally{await f.db.close()}
-
