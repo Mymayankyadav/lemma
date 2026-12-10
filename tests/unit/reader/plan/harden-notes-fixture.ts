@@ -88,6 +88,19 @@ export function registerHardenNotesCases(test: (name: string, run: () => void) =
     assert.equal(isCheckAnswerCorrect(question, 'winding number'), true);
   });
 
+  test('BUG2101 self-review: short scientific symbols and incoming mixed case cannot complete a check', () => {
+    for (const [answer, response] of [['ten Pa', 'ten pA'], ['ten pA', 'ten Pa'],
+      ['solid Co', 'solid CO'], ['solid CO', 'solid Co'], ['ten mhz', 'ten mHz'], ['nacl solution', 'NaCl solution']]) {
+      const symbolic = {...question, answer};
+      const check: ReaderCheck = {id: 'check', source_id: 'book', plan_id: 'plan', block_id: 'block', section_id: null,
+        version: 1, questions: [symbolic]};
+      assert.equal(isCheckAnswerCorrect(symbolic, response), false);
+      assert.equal(isQuickCheckComplete(check, [{id: 'answer', source_id: 'book', check_id: 'check',
+        question_id: symbolic.id, version: 1, answer: response}], false), false);
+      assert.equal(isCheckAnswerCorrect(symbolic, answer), true);
+    }
+  });
+
   function paragraphs(blocks: readonly ReaderBlock[]): ReaderBlock[] {
     return blocks.flatMap(block => [block, ...paragraphs(block.type === 'list' ? block.items.flat()
       : 'blocks' in block ? block.blocks ?? [] : [])]);
@@ -136,6 +149,35 @@ export function registerHardenNotesCases(test: (name: string, run: () => void) =
       const start = source.indexOf(selected);
       assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start, end: start + selected.length}}),
         '/read/book/section?layer=original&anchor=block-1');
+    }
+  });
+
+  test('BUG2101 self-review: a blank line inside a code block retains its containing block', () => {
+    const source = '```\nFirst\n\nSecond.\n```';
+    const builder = new DocumentBuilder('markdown');
+    buildMarkdown(source, builder);
+    const blocks = builder.finish().sections.flatMap(section => section.blocks);
+    const target = blocks.find(block => block.type === 'code');
+    assert.ok(target, 'the actual Reader parser produces one code block');
+    const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+    const start = source.indexOf('\n\n');
+    assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start, end: start + 2}}),
+      `/read/book/section?layer=original&anchor=${target.id}`);
+  });
+
+  test('BUG2101 self-review: paragraph and separator anchors honor LF, CRLF and CR source positions', () => {
+    for (const newline of ['\n', '\r\n', '\r']) {
+      const before = 'First.';
+      const source = before + newline.repeat(2) + 'Second.';
+      const builder = new DocumentBuilder('markdown');
+      buildMarkdown(source, builder);
+      const blocks = builder.finish().sections.flatMap(section => section.blocks);
+      const target = blocks.find(block => block.type === 'paragraph' && plainText(block.content) === 'Second.');
+      assert.ok(target, 'the actual Reader parser produces the second paragraph');
+      const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+      const anchor = {exact: '', prefix: '', suffix: '', start: before.length, end: source.length};
+      assert.equal(link({...question, anchor}), `/read/book/section?layer=original&anchor=${target.id}`);
+      assert.equal(link({...question, anchor: {...anchor, end: before.length + newline.length * 2}}), null);
     }
   });
 }

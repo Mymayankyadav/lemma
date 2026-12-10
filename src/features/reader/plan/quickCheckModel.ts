@@ -32,6 +32,7 @@ export function cacheCheckAnswer(previous: ReaderCheckAnswer[] | undefined, save
 
 const normalized = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
 const prosePhrase = /^[\p{L}\p{M}]{2,}(?: [\p{L}\p{M}]{2,})+$/u;
+const proseWord = /^(?:[\p{Ll}\p{M}]+|\p{Lu}[\p{Ll}\p{M}]{2,})$/u;
 
 export function canSaveCheckAnswer(question: ReaderQuestion, answer: CheckAnswer) {
   if (question.kind === 'msq') {
@@ -50,7 +51,8 @@ export function isCheckAnswerCorrect(question: ReaderQuestion, answer: CheckAnsw
   if (question.kind !== 'short') return answer === question.answer;
   const expected = normalized(question.answer), received = normalized(answer);
   // Plain-word phrases tolerate capitalization; symbols, identifiers and notation retain their case.
-  const prose = prosePhrase.test(expected) && expected.split(' ').every(word => /^\p{Lu}?[\p{Ll}\p{M}]+$/u.test(word));
+  const prose = prosePhrase.test(expected) && expected.split(' ').every(word => proseWord.test(word)) &&
+    (received === received.toUpperCase() || received.split(' ').every(word => proseWord.test(word)));
   return received === expected || (prose && received.toLowerCase() === expected.toLowerCase());
 }
 
@@ -235,16 +237,12 @@ function contextMatches(before: string, after: string, prefix: string, suffix: s
 
 function offsetMarkerStart(source: string, start: number, end: number) {
   const range = source.slice(start, end);
-  if (range && !range.trim()) {
-    const before = source.slice(0, start), after = source.slice(end);
-    const gap = before.slice(before.trimEnd().length) + range + after.slice(0, after.length - after.trimStart().length);
-    // A blank paragraph separator has no selected content; inline spaces and soft line breaks still belong to their paragraph.
-    return /\r?\n[ \t]*\r?\n/.test(gap) ? undefined : start;
-  }
+  if (range && !range.trim()) return start;
   const leading = /^(?:\s+|(?:[-+*]|\d{1,9}[.)])[ \t]+|>[ \t]*)*/.exec(range)![0].length;
   const position = start + leading;
   if (position === end) return start;
-  let prefix = source.slice(source.lastIndexOf('\n', position - 1) + 1, position);
+  const lineStart = Math.max(source.lastIndexOf('\n', position - 1), source.lastIndexOf('\r', position - 1)) + 1;
+  let prefix = source.slice(lineStart, position);
   while (prefix) {
     const delimiter = /^(?:[ \t]+|>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)/.exec(prefix);
     if (!delimiter) return start; // A literal operator within prose is not a Markdown container.
@@ -272,7 +270,6 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
     // An offset-only range can begin before its paragraph's whitespace or Markdown container syntax.
     // Put the marker inside the selected content so it neither joins the previous paragraph nor breaks a nested list.
     const markerStart = exact ? start : offsetMarkerStart(source, start, end);
-    if (markerStart === undefined) continue;
     const original = indexSection({sectionId, blocks: sourceQuoteBlocks(source, projection.latex)}, projection.inlineText);
     const marked = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, markerStart) + marker + source.slice(markerStart), projection.latex)},
       projection.inlineText);
@@ -302,11 +299,26 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
     const selected = indexed.spans.find(span => offset >= span.index && offset < span.end);
     if (!selected) continue;
     const selectedText = text(indexed, selected);
-    const matching = (indexed: IndexedSection) => indexed.spans.filter(span =>
-      span.block.type === selected.block.type && text(indexed, span) === selectedText);
+    const matching = (indexed: IndexedSection, candidate = selected, candidateText = selectedText) => indexed.spans.filter(span =>
+      span.block.type === candidate.block.type && text(indexed, span) === candidateText);
     const sourceMatches = matching(indexed);
+    const originalMatches = matching(original);
     const renderedMatches = matching(section);
-    if (sourceMatches.length !== matching(original).length || sourceMatches.length !== renderedMatches.length) continue;
+    if (sourceMatches.length !== originalMatches.length || sourceMatches.length !== renderedMatches.length) continue;
+    if (!exact && end > start && !source.slice(start, end).trim()) {
+      // Whitespace is a usable position only when both ends belong to the same rendered block.
+      // Parsing the endpoint distinguishes a paragraph separator from a blank line inside fenced code.
+      const ending = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, end) + marker + source.slice(end), projection.latex)},
+        projection.inlineText);
+      if (normalized(ending.body.replace(marker, '')) !== original.body) continue;
+      const endOffset = ending.body.indexOf(marker);
+      const endSpan = ending.spans.find(span => endOffset >= span.index && endOffset < span.end);
+      if (!endSpan) continue;
+      const endText = text(ending, endSpan);
+      const endMatches = matching(ending, endSpan, endText), originalEndMatches = matching(original, endSpan, endText);
+      if (endMatches.length !== originalEndMatches.length ||
+        originalMatches[sourceMatches.indexOf(selected)] !== originalEndMatches[endMatches.indexOf(endSpan)]) continue;
+    }
     const target = renderedMatches[sourceMatches.indexOf(selected)];
     if (target && (!quote.page || !target.block.page || target.block.page === quote.page)) {
       yield {sectionId, layer, block: target.block, atOffset: true};
