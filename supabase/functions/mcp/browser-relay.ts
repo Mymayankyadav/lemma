@@ -195,15 +195,15 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
   const requestedSteps = phoneArgs?.steps;
   const secure = Array.isArray(requestedSteps) && requestedSteps.some(isSecureFillStep);
   const cobrowse = op === 'media_info' || Array.isArray(requestedSteps) && requestedSteps.every(validBrowserViewStep);
-  const beginRpc = cobrowse ? 'life_cobrowse_begin' : 'life_browser_begin';
+  const beginRpc = op === 'next' ? 'life_browser_next' : cobrowse ? 'life_cobrowse_begin' : 'life_browser_begin';
   const pollRpc = cobrowse ? 'life_cobrowse_poll' : 'life_browser_poll';
   const releaseRpc = cobrowse ? 'life_cobrowse_release' : 'life_browser_release';
   const requestedSession = typeof args.session === 'string' ? args.session.toLowerCase() : null;
   const wait = op === 'next' && typeof args.waitSec === 'number' ? args.waitSec * 1000 : op === 'next' ? 25_000 : 20_000;
   const rpc = {...lifeCallerArgs(caller),p_request_key:key};
   try {
-    const begin = await lifeRpc(db,beginRpc,{...rpc,...(cobrowse ? {} : {p_tool:tool}),p_op:op,
-      p_session:requestedSession,p_args:phoneArgs,p_wait_ms:wait,...(op === 'next' && {p_owner_messages:true})},signal);
+    const begin = await lifeRpc(db,beginRpc,{...rpc,p_session:requestedSession,p_wait_ms:wait,
+      ...(op !== 'next' && {p_op:op,p_args:phoneArgs,...(cobrowse ? {} : {p_tool:tool})})},signal);
     if (begin.code === 'waiting_for_owner' && typeof begin.requestId === 'string' && uuid.test(begin.requestId)) {
       await notify?.(caller.owner,begin.requestId,signal).catch(() => {});
     }

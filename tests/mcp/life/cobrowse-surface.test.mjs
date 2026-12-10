@@ -248,3 +248,81 @@ test('a paused view receipt preserves its signed applied prefix and interruption
   assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',args,signal,clock),
     {code:'paused',details:{session,payload,untrusted:true}});
 });
+
+test('a pending owner message reaches MCP before the phone wait and keeps site answers pending', async () => {
+  const messages = [
+    {id:key,seq:2,text:'Check the selected paragraph.',capture_ids:[session],created_at:'2026-12-08T10:00:00.123456+00:00'},
+    {id:owner,seq:5,text:'Look at the next line, too.',capture_ids:[],created_at:'2026-12-08T10:00:01+00:00'},
+  ];
+  const value = {status:'done',session,payload:{kind:'owner_messages',messages},untrusted:true};
+  const calls = [];
+  const db = {async rpc(name,args) {
+    calls.push(name);
+    assert.equal(name,'life_browser_next');
+    assert.deepEqual(args,{p_owner:owner,p_oauth_client:client,p_auth_session:authSession,p_expires_at:caller.expiresAt,
+      p_request_key:key,p_session:session,p_wait_ms:25000});
+    return {data:{value:{...value,internal:'private'}},error:null};
+  }};
+  const p = profile({call:async (_caller,_key,tool,args) => {
+    assert.equal(tool,'browser_read');
+    return readBrowserWithSiteAccess(db,caller,key,args,signal,clock);
+  }});
+  const response = await serveLife(request('tools/call',{name:'browser_read',arguments:{op:'next',session}}),p);
+  const {result} = await response.json();
+  assert.deepEqual(result.structuredContent,value);
+  assert.deepEqual(result.content,[{type:'text',text:JSON.stringify(value)}]);
+  assert.deepEqual(calls,['life_browser_next']);
+});
+
+test('owner messages require the exact audited session, a closed payload and strictly increasing sequences', async () => {
+  const message = {id:key,seq:2,text:'A note',capture_ids:[],created_at:'2026-12-08T10:00:00Z'};
+  const payload = {kind:'owner_messages',messages:[message]};
+  const value = {status:'done',session,payload,untrusted:true};
+  for (const data of [
+    {code:'denied',details:value},
+    {value:{...value,session:client}},
+    {value:{...value,status:'paused'}},
+    {value:{...value,untrusted:false}},
+    {value:{...value,payload:{...payload,internal:'private'}}},
+    ...[[],[{...message,text:''}],[{...message,text:'a'.repeat(2001)}],[{...message,capture_ids:Array(5).fill(key)}],
+      [{...message,capture_ids:['no UUID']}],[{...message,created_at:'yesterday'}],[{...message,seq:0}],
+      [{...message,extra:'private'}],[message,{...message,id:client,seq:1}],[message,{...message,seq:3}],
+    ].map(messages => ({value:{...value,payload:{...payload,messages}}})),
+  ]) {
+    const db = {async rpc(name) {
+      assert.equal(name,'life_browser_next');
+      return {data,error:null};
+    }};
+    assert.deepEqual(await relayBrowser(db,caller,key,'browser_read',{op:'next',session},signal,clock),{code:'refused'});
+  }
+});
+
+test('a standalone browser_act say reaches the co-browsing relay with the exact contracted phone step', async () => {
+  const step = views.valid.find(view => view.kind === 'say');
+  const payload = {kind:'steps',results:[{step_index:0,outcome:'applied'}]};
+  const command = {...commands.valid.find(wire => wire.kind === 'act'),args:{steps:[step]},session_id:session,correlation_id:key};
+  const result = {protocol_version:1,command_id:command.command_id,completed_at:command.issued_at,outcome:'done',payload};
+  const calls = [];
+  const db = {async rpc(name,args) {
+    calls.push(name);
+    switch (name) {
+      case 'life_cobrowse_begin':
+        assert.equal(args.p_op,'act');
+        assert.equal(args.p_session,session);
+        assert.deepEqual(args.p_args,command.args);
+        return {data:{command},error:null};
+      case 'life_cobrowse_poll':
+        return {data:{state:'result',result},error:null};
+      default:
+        assert.equal(name,'life_cobrowse_release');
+        assert.equal(args.p_valid,true);
+        assert.equal(args.p_completed_at,result.completed_at);
+        return {data:{value:{status:'done',session,payload}},error:null};
+    }
+  }};
+  const p = profile({call:(_caller,_key,tool,args) => relayBrowser(db,caller,key,tool,args,signal,clock)});
+  const response = await serveLife(request('tools/call',{name:'browser_act',arguments:{session,steps:[step]}}),p);
+  const reply = await response.json();
+  assert.deepEqual(reply.result.structuredContent,{status:'done',session,payload,untrusted:true});
+  assert.deepEqual(calls,['life_cobrowse_begin','life_cobrowse_poll','life_cobrowse_release']);
+});
