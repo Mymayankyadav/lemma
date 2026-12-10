@@ -86,6 +86,9 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
   const connections = security.data?.connections.filter(item => item.state === 'active' && item.scopes.length).length;
   const devices = security.data?.phones.filter(item => !item.revokedAt).length;
   const granted = sites.data?.sites.filter(item => item.status === 'active').length;
+  const siteStatus = !life ? 'Life access is off' : sites.isError ? 'Status unavailable' :
+    sites.data?.mirrorUnavailable ? 'Other devices unavailable' :
+      granted === undefined ? 'Checking…' : `${granted} ${granted === 1 ? 'site' : 'sites'} with access`;
   const showCount = (query: {isError: boolean}, count: number | undefined, type: string) => !life ? 'Life access is off' :
     query.isError ? 'Status unavailable' : count === undefined ? 'Checking…' : `${count} ${type}${count === 1 ? '' : 's'}`;
   const context: SettingsIndexContext = {
@@ -104,7 +107,7 @@ export function useSettingsIndex(source: Settings | undefined, subjects: readonl
     style: styles.data?.find(style => style.key === settings?.defaultStyle)?.name,
     security: {
       connections: showCount(security, connections, 'active connection'), devices: showCount(security, devices, 'registered phone'),
-      sites: !life ? 'Life access is off' : sites.isError ? 'Status unavailable' : granted === undefined ? 'Checking…' : `${granted} ${granted === 1 ? 'site' : 'sites'} with access`,
+      sites: siteStatus,
       passkeys: passkeys.isError ? 'Status unavailable' : !passkeys.data ? 'Checking…' : passkeys.data.saved ? 'Set up' :
         passkeys.data.available ? 'Available on this device' : 'Unavailable on this device',
       snapshot: allowSecurityRecordNames ? security.data : undefined, siteRows: allowSecurityRecordNames ? sites.data?.sites : undefined,

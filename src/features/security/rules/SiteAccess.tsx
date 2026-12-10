@@ -13,7 +13,7 @@ import {useDeferredRevocations} from '../useDeferredRevocations';
 import {applyPhoneSiteRevoke, phoneRevokePending, phoneUpdateRequired, readPhoneSiteAccess} from './siteAccessPhone';
 import {acceptedRevocation, revokeTarget, samePermission, sameSite} from './siteAccessRevocation';
 
-type SiteSnapshot = SiteAccessList & {phoneOrigins?: readonly string[]};
+type SiteSnapshot = SiteAccessList & {phoneOrigins?: readonly string[]; mirrorUnavailable?: boolean};
 type Props = {generation: number; demo: boolean};
 type PhoneOperation = {owner: string; command: SiteAccessRevokeArguments & {revoked_from: 'phone'}};
 type PhoneFailure = {site: SiteAccessEntry; operation: PhoneOperation; message: string};
@@ -45,9 +45,19 @@ function phoneSiteAccess(mirror: SiteAccessList, phone: SiteAccessList): SiteSna
 const siteAccessKey = (generation: number, demo: boolean) => ['life-site-access', generation, demo] as const;
 const siteAccessPlatform = () => isNative() ? 'phone' : isIPadBrowser(navigator) ? 'ipad' : 'web';
 
-async function readSiteAccess(generation: number, from: SiteAccessRevokeInput['revoked_from'], signal?: AbortSignal): Promise<SiteSnapshot> {
+async function readSiteAccess(cache: QueryClient, generation: number, from: SiteAccessRevokeInput['revoked_from'], signal?: AbortSignal): Promise<SiteSnapshot> {
   const owner = currentOwner(generation);
-  const mirror = await securityRpc<SiteAccessList>('life_site_access_list', {}, signal);
+  let mirror: SiteAccessList;
+  let mirrorUnavailable = false;
+  try {
+    mirror = await securityRpc<SiteAccessList>('life_site_access_list', {}, signal);
+  } catch (error) {
+    if (from !== 'phone') throw error;
+    // Only a successful Core read can confirm a pending revocation.
+    const cached = cache.getQueryData<SiteSnapshot>(siteAccessKey(generation, false));
+    mirror = {sites: cached?.sites.filter(site => site.status === 'revoking') ?? []};
+    mirrorUnavailable = true;
+  }
   if (signal?.aborted) throw signal.reason;
   currentOwner(generation);
   if (from !== 'phone') return mirror;
@@ -56,14 +66,16 @@ async function readSiteAccess(generation: number, from: SiteAccessRevokeInput['r
   const phone = await readPhoneSiteAccess(owner);
   if (signal?.aborted) throw signal.reason;
   currentOwner(generation);
-  return phone ? phoneSiteAccess(mirror, phone) : mirror;
+  if (mirrorUnavailable && !phone) throw new Error('Site inventory is unavailable.');
+  return phone ? {...phoneSiteAccess(mirror, phone), mirrorUnavailable} : mirror;
 }
 
 export function useSiteAccess(generation: number, demo: boolean, enabled = true) {
+  const cache = useQueryClient();
   return useQuery<SiteSnapshot>({
     queryKey: siteAccessKey(generation, demo),
     enabled,
-    queryFn: ({signal}) => demo ? emptyAccess : readSiteAccess(generation, siteAccessPlatform(), signal),
+    queryFn: ({signal}) => demo ? emptyAccess : readSiteAccess(cache, generation, siteAccessPlatform(), signal),
     refetchInterval: demo ? false : 5_000,
   });
 }
@@ -111,7 +123,7 @@ function SiteAccessV8({generation, demo}: Props) {
     networkMode: 'always',
     async mutationFn({site, operation}: PhoneFailure) {
       if (currentOwner(generation) !== operation.owner || siteAccessPlatform() !== 'phone') return;
-      const fresh = await readSiteAccess(generation, 'phone');
+      const fresh = await readSiteAccess(cache, generation, 'phone');
       if (!fresh.sites.some(row => row.status === 'revoking' && samePermission(site, row))) return;
       await applyPhoneSiteRevoke(operation.owner, operation.command);
       currentOwner(generation);
@@ -140,7 +152,7 @@ function SiteAccessV8({generation, demo}: Props) {
       operation: from === 'phone' ? undefined : {kind: 'site-access', site, from},
       async commit() {
         if (siteAccessPlatform() !== from) return 'changed';
-        const fresh = await readSiteAccess(generation, from);
+        const fresh = await readSiteAccess(cache, generation, from);
         const current = fresh.sites.find(row => row.origin === site.origin);
         const currentOnPhone = fresh.phoneOrigins?.includes(site.origin) ?? false;
         if (siteAccessPlatform() !== from || current?.status !== 'active' || !samePermission(site, current) ||
@@ -181,6 +193,7 @@ function SiteAccessV8({generation, demo}: Props) {
     <p>See which sites Claude can use. New or broader access requires your phone and its lock.</p>
     {access.isPending && <V8Skeleton label="Loading site access…"/>}
     {access.isError && <Banner kind="error" title="Could not load site access" onRetry={() => void access.refetch()}/>}
+    {access.data?.mirrorUnavailable && <p role="status">Showing this phone’s site access. Other devices are unavailable.</p>}
     {access.data?.sites.map(site => {
       const status = deferred.status(site.origin);
       const failure = phoneFailures[site.origin];
@@ -210,7 +223,7 @@ function SiteAccessV8({generation, demo}: Props) {
         </>}
       </article>;
     })}
-    {access.data?.sites.length === 0 && <p>{access.data.syncing ? 'Checking site access on your phone…' : 'No sites have AI access.'}</p>}
+    {access.data?.sites.length === 0 && !access.data.mirrorUnavailable && <p>{access.data.syncing ? 'Checking site access on your phone…' : 'No sites have AI access.'}</p>}
   </section>;
 }
 
@@ -265,6 +278,7 @@ function SiteAccessLegacy({generation, demo}: Props) {
     <h2 id="life-site-access-title">Site access</h2>
     {access.isPending && <Skeleton/>}
     {access.isError && <p role="alert">Could not load site access. <Button onClick={() => void access.refetch()}>Retry</Button></p>}
+    {access.data?.mirrorUnavailable && <p role="status">Showing this phone’s site access. Other devices are unavailable.</p>}
     {access.data && (access.data.sites.length ? <ul className="life-security-connections">
       {access.data.sites.map(site => <li key={site.origin}>
         <div>
@@ -276,7 +290,7 @@ function SiteAccessLegacy({generation, demo}: Props) {
         {site.status === 'revoking' ? <span role="status">Revoking…</span> :
           <Button disabled={demo || revoke.isPending} aria-label={'Revoke ' + site.origin} onClick={() => selectSite(site)}>Revoke</Button>}
       </li>)}
-    </ul> : <p>{access.data.syncing ? 'Checking site access on your phone…' : 'No sites have AI access.'}</p>)}
+    </ul> : !access.data.mirrorUnavailable && <p>{access.data.syncing ? 'Checking site access on your phone…' : 'No sites have AI access.'}</p>)}
     {confirm && <Sheet open title="Revoke site access" onClose={() => selectSite(null)}>
       <form className="life-security-confirm" onSubmit={submit}>
         <p>Revoke AI access to <strong>{confirm.origin}</strong>?</p>

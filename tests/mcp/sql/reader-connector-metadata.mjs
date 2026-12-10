@@ -87,6 +87,44 @@ test('connector layers and replies cite known section pages beyond a partial tra
   } finally { await f.db.close(); }
 });
 
+for (const removal of ['undo', 'clear']) test(`outline undo preserves active cross-section page citations (${removal})`, async () => {
+  const {f,alice,connector,read} = await fixture();
+  try {
+    const first = section({page_from:1,page_to:1});
+    const second = section({ord:1,page_from:1,page_to:1});
+    const replace = (version,sections) => f.call(alice.owner,
+      readerCommand('reader_sections','replace',alice.book,version,{},{sections}));
+    const initial = await replace(0,[first,second]);
+    await f.q('update public.sources set page_count=1 where user_id=$1 and id=$2',[alice.owner,alice.book]);
+    const extended = await replace(readerVersion(initial),[first,{...second,page_to:2}]);
+    const handoff = await f.as(alice.owner,()=>f.value('select public.reader_handoff_command($1::jsonb) as value',
+      [JSON.stringify({operation:'start',sourceId:alice.book,operationId:randomUUID()})]));
+    const refs = [{kind:'page',page:2}];
+    const layer = await connector.write({command:{schemaVersion:1,operationId:randomUUID(),resource:'reader_layers',
+      operation:'set',target:{id:first.id},expectedVersion:0,patch:{source_id:alice.book,layer:'crash',
+        body:'See page two.',structure_version:readerVersion(extended),refs,handoff:handoff.code}}});
+    await assert.rejects(f.undo(alice.owner,extended.actionNo),/page reference/i);
+    assert.equal((await read({what:'reader_section',id:second.id})).pageTo,2);
+    assert.deepEqual((await read({what:'reader_section',id:first.id,layer:'crash'})).revision.refs,refs);
+    if (removal === 'undo') {
+      await f.undo(alice.owner,layer.actionNo);
+      await f.undo(alice.owner,extended.actionNo);
+      assert.equal((await read({what:'reader_section',id:second.id})).pageTo,1);
+    } else {
+      const cleared = await connector.write({command:{schemaVersion:1,operationId:randomUUID(),resource:'reader_layers',
+        operation:'clear',target:{id:first.id},expectedVersion:readerVersion(layer),patch:{source_id:alice.book,layer:'crash'}}});
+      assert.equal(cleared.status,'ok');
+      const undoOutline = await f.undo(alice.owner,extended.actionNo);
+      assert.equal((await read({what:'reader_section',id:second.id})).pageTo,1);
+      await assert.rejects(f.undo(alice.owner,cleared.actionNo),/page reference/i);
+      await assert.rejects(read({what:'reader_section',id:first.id,layer:'crash'}),/layer unavailable/i);
+      await f.undo(alice.owner,undoOutline.as);
+      await f.undo(alice.owner,cleared.actionNo);
+      assert.deepEqual((await read({what:'reader_section',id:first.id,layer:'crash'})).revision.refs,refs);
+    }
+  } finally { await f.db.close(); }
+});
+
 test('connector discovery retains books and marks after all sections retire', async () => {
   const {f,alice,bob,otherConnector,read} = await fixture();
   try {

@@ -4,6 +4,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {canOpenBeside, externalLink, openBeside} from '../../../src/features/popout/browser';
 import {IPadLinkHint, IPAD_HINT_KEY} from '../../../src/features/popout/IPadLinkHint';
 import {PopOutSurface} from '../../../src/features/popout/PopOutSurface';
+import {bootSurfaceBeta, setSurfaceBeta, SURFACE_BETA_KEY} from '../../../src/app/surfaceBeta';
 
 const origin = window.location.href;
 const popupFrames: HTMLIFrameElement[] = [];
@@ -64,6 +65,38 @@ async function click(element: Element | null) {
 }
 
 describe('floating study views', () => {
+  it('lets the mounted Tutor pop out with its edits after Beta is enabled in another tab', async () => {
+    window.history.replaceState(null, '', '/');
+    setSurfaceBeta(false);
+    bootSurfaceBeta();
+    restore.push(() => {setSurfaceBeta(false); localStorage.removeItem(SURFACE_BETA_KEY);});
+    const child = childWindow();
+    vi.spyOn(window, 'open').mockReturnValue(child);
+    vi.spyOn(child, 'close').mockImplementation(() => {});
+    await act(async () => root.render(<PopOutSurface title="Tutor" page={{'aria-label': 'Tutor'}}>
+      {({button}) => <Note button={button}/>}
+    </PopOutSurface>));
+    const editor = container.querySelector('.increment');
+    await click(editor);
+    expect(container.querySelector('[aria-label="Pop out Tutor"]')).toBeNull();
+
+    async function changeBeta(value: string) {
+      localStorage.setItem(SURFACE_BETA_KEY, value);
+      await act(async () => window.dispatchEvent(new StorageEvent('storage', {
+        key: SURFACE_BETA_KEY, newValue: value, storageArea: localStorage,
+      })));
+    }
+    await changeBeta('1');
+    expect(document.documentElement.hasAttribute('data-v7-beta')).toBe(true);
+    await click(container.querySelector('[aria-label="Pop out Tutor"]'));
+    expect(child.document.querySelector('.increment')).toBe(editor);
+    expect(editor?.textContent).toBe('Edits 1');
+    await changeBeta('0');
+    expect(child.close).toHaveBeenCalledOnce();
+    expect(container.querySelector('.increment')).toBe(editor);
+    expect(container.querySelector('[aria-label="Pop out Tutor"]')).toBeNull();
+  });
+
   it('keeps the route main at the shell boundary and moves the same content into a popup main', async () => {
     const child = childWindow();
     vi.spyOn(window, 'open').mockReturnValue(child);
@@ -276,6 +309,17 @@ describe('Open beside', () => {
     expect(externalLink({...event, [modifier]: true}, window.location.origin)).toBeNull();
     link.href = window.location.origin + '/settings';
     expect(externalLink(event, window.location.origin)).toBeNull();
+  });
+
+  it('hides the mounted iPad link hint when another tab dismisses it', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 iPad Safari');
+    await act(async () => root.render(<IPadLinkHint/>));
+    expect(container.querySelector('[role="note"]')).toBeTruthy();
+    localStorage.setItem(IPAD_HINT_KEY, '1');
+    await act(async () => window.dispatchEvent(new StorageEvent('storage', {
+      key: IPAD_HINT_KEY, newValue: '1', storageArea: localStorage,
+    })));
+    expect(container.querySelector('[role="note"]')).toBeNull();
   });
 
   it('keeps iPad Safari navigation and remembers dismissal of the hint on this device', async () => {

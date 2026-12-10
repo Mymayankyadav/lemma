@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import figures from '../../../contracts/v2/reader-figure.fixtures.json'
@@ -134,6 +136,13 @@ describe('reader MCP commands', () => {
     await expect(connector.write(command('reader_plans', 'create', { source_id: book, blocks: 'a'.repeat(250_001) }))).rejects.toThrow('too large')
     await expect(connector.write(command('reader_turns', 'reply', { handoff: code, answer: 'x'.repeat(20001), refs: cites }, record))).rejects.toThrow('answer')
     expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('typechecks the Edge figure adapter against the generated validator', () => {
+    const require = createRequire(import.meta.url)
+    execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '--strict', '--noEmit', '--skipLibCheck',
+      '--allowImportingTsExtensions', '--target', 'es2022', '--moduleResolution', 'bundler', '--module', 'esnext',
+      'supabase/functions/mcp/reader-figure.ts'])
   })
 
   it.each(figures.valid)('accepts the renderer fixture $title on creation and in replies', async spec => {

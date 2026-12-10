@@ -1,4 +1,5 @@
-import {act, type ReactNode} from 'react';
+// @vitest-environment-options {"url":"https://localhost/lemma/"}
+import {act, useRef, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Link, MemoryRouter, useSearchParams} from 'react-router';
 import {notifyManager, QueryClient, QueryClientProvider} from '@tanstack/react-query';
@@ -11,6 +12,7 @@ import type {LifeGrant} from '../../../src/features/security/queries';
 import {connectionRestoreWindow} from '../../../src/features/security/connectionRevocation';
 import {SecurityCentre} from '../../../src/features/security/SecurityCentre';
 import {SafetyCheck} from '../../../src/features/security/SafetyCheck';
+import {SettingsSearch, useSettingsIndex} from '../../../src/features/settings/v8/SettingsSearch';
 import {SnackbarProvider} from '../../../src/ui/v8/Snackbar';
 
 const {rpc, from, moneyCommand} = vi.hoisted(() => ({rpc: vi.fn(), from: vi.fn(), moneyCommand: vi.fn()}));
@@ -19,7 +21,9 @@ vi.mock('../../../src/data/mode', () => ({getMode: () => 'live'}));
 vi.mock('../../../src/data/money', async original => ({...await original<typeof import('../../../src/data/money')>(),
   getMoneyApi: () => ({mode: 'live', command: moneyCommand})}));
 vi.mock('../../../src/flags', () => ({isFlagOn: (name: string) => ['v8Look', 'life'].includes(name)}));
-vi.mock('../../../src/features/settings/v8/TutorConnector', () => ({TutorConnector: () => null}));
+vi.mock('../../../src/features/settings/v8/TutorConnector', async original => ({
+  ...await original<typeof import('../../../src/features/settings/v8/TutorConnector')>(), TutorConnector: () => null,
+}));
 vi.mock('../../../src/features/security/TutorGrants', () => ({TutorGrants: () => null}));
 vi.mock('../../../src/features/settings/v7/LifeIntegrations', () => ({LifeIntegrationGrants: () => null}));
 
@@ -515,4 +519,38 @@ test('Safety check reads the real Security queries and their independent error s
     '/settings?section=security&view=connections', '/settings?section=security&view=sites',
     '/settings?section=security&view=devices', '/settings?section=security&view=passkeys',
   ]);
+});
+
+function phoneOnlyInventory() {
+  rejectSiteReads = true;
+  const nativePromise = vi.fn(async () => ({ok: true, owner_id: owner, sites: []}));
+  vi.stubGlobal('androidBridge', {postMessage: vi.fn()});
+  vi.stubGlobal('Capacitor', {
+    isNativePlatform: () => true, getPlatform: () => 'android', nativePromise,
+    PluginHeaders: [{name: 'LemmaLife', methods: [{name: 'siteAccessList', rtype: 'promise'}]}],
+  });
+  return nativePromise;
+}
+
+test('Safety check marks the site inventory incomplete when only the Android phone answers', async () => {
+  const nativePromise = phoneOnlyInventory();
+  await mount('', <SafetyCheck/>);
+  const sitesLink = host.querySelector('a[href$="view=sites"]');
+  await waitFor(() => expect(sitesLink?.textContent).toContain('Other devices unavailable'));
+  expect(nativePromise).toHaveBeenCalledWith('LemmaLife', 'siteAccessList', {expected_owner: owner});
+});
+
+test('Settings search marks the site inventory incomplete when only the Android phone answers', async () => {
+  const nativePromise = phoneOnlyInventory();
+  vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), {matches: false}));
+  function Search() {
+    const input = useRef<HTMLInputElement>(null);
+    const {rows} = useSettingsIndex(undefined, undefined, false, true, true,
+      {preference: undefined, showNativeSettings: false});
+    return <SettingsSearch rows={rows} query="Sites Claude may use" onChange={() => {}} focusRequested={false} inputRef={input}/>;
+  }
+  await mount('', <Search/>);
+  await waitFor(() => expect(host.querySelector('a[href$="setting=site-access"]')?.textContent)
+    .toContain('Other devices unavailable'));
+  expect(nativePromise).toHaveBeenCalledWith('LemmaLife', 'siteAccessList', {expected_owner: owner});
 });

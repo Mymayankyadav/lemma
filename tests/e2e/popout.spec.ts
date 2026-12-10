@@ -32,6 +32,37 @@ async function expectReaderTheme(opener: Page, popup: Page) {
   await expect(floating).toHaveAttribute('data-colour-theme', (await reader.getAttribute('data-colour-theme'))!);
 }
 
+test('turning on Beta in Settings lets an open Tutor pop out its draft', async ({page, context}) => {
+  const flags = '/lemma/?demo=1&flags=v7Shell,v6Shell,-tutorScratch';
+  await page.goto(flags + '#/p/real-analysis/cp/CP4/tutor');
+  await page.getByRole('button', {name: 'Write a question', exact: true}).click();
+  const editor = page.getByRole('textbox', {name: 'Your answer', exact: true});
+  await editor.fill('Keep my question open.');
+  await expect(page.getByRole('button', {name: 'Pop out Tutor'})).toHaveCount(0);
+
+  const settings = await context.newPage();
+  await settings.goto(flags + '#/settings?section=advanced');
+  await settings.getByRole('switch', {name: 'Beta testing', exact: true}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-v7-beta', '');
+  await settings.close();
+  const popup = await popOut(page, 'Tutor');
+  await expect(popup.getByRole('textbox', {name: 'Your answer', exact: true})).toHaveValue('Keep my question open.');
+});
+
+test('dismissing the iPad link hint hides it in another open tab', async ({page, context}) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {get: () => 'Mozilla/5.0 iPad Safari'});
+  });
+  const second = await context.newPage();
+  const url = '/lemma/?demo=1&flags=v7Shell,v6Shell,popOut#/settings';
+  const dismiss = (tab: Page) => tab.getByRole('button', {name: 'Dismiss link hint'});
+  await Promise.all([page.goto(url), second.goto(url)]);
+  await expect(dismiss(page)).toBeVisible();
+  await expect(dismiss(second)).toBeVisible();
+  await dismiss(page).click();
+  await expect(dismiss(second)).toHaveCount(0);
+});
+
 for (const mode of ['tutorScratch', '-tutorScratch']) test(`Tutor moves the ${mode === 'tutorScratch' ? 'rich' : 'plain'} editor into a popup and returns the same draft`, async ({page}) => {
   await page.goto(`/lemma/?demo=1&flags=v7Shell,v6Shell,popOut,${mode}#/p/real-analysis/cp/CP4/tutor`);
   await page.getByRole('button', {name: 'Write a question', exact: true}).click();
