@@ -16,6 +16,15 @@ create view lemma_life.search_report_projection with (security_invoker = true) a
 create function lemma_life.search_sync_research_report()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- The source owns the title. A rename can update an existing projection,
+  -- but cannot create one after the publication was withdrawn.
+  if tg_relid = 'public.sources'::regclass and tg_op = 'UPDATE' then
+    update public.search_documents set title = new.title
+      where kind = 'research_report' and owner_id = new.user_id and ref_id = new.id::text
+        and title is distinct from new.title;
+    return null;
+  end if;
+
   if tg_op <> 'INSERT' then
     if tg_op = 'DELETE' or (old.user_id, old.id) is distinct from (new.user_id, new.id) then
       delete from public.search_documents
@@ -24,16 +33,13 @@ begin
   end if;
   if tg_op = 'DELETE' then return null; end if;
 
-  -- Serialize publication with a concurrent Reader title change. Restoring the
-  -- report before its deferred source is also valid: the source insert syncs it.
-  if tg_relid = 'public.life_research_reports'::regclass then
-    perform from public.sources where (user_id, id) = (new.user_id, new.id) for no key update;
-  end if;
+  -- A source insert also handles Undo restoring the report before its
+  -- deferred parent. Report edits own only the body of an existing row.
   insert into public.search_documents as d (owner_id, kind, ref_id, title, body, url, updated_at)
     select p.owner_id, p.kind, p.report_id::text, p.title, p.body, p.url, p.updated_at
     from lemma_life.search_report_projection p where p.owner_id = new.user_id and p.report_id = new.id
-    on conflict (kind, ref_id) do update set title = excluded.title, body = excluded.body
-    where (d.title, d.body) is distinct from (excluded.title, excluded.body);
+    on conflict (kind, ref_id) do update set body = excluded.body
+    where d.body is distinct from excluded.body;
   return null;
 end
 $$;
