@@ -159,6 +159,26 @@ test('OS-L53 v8 off uses the legacy forecast, review, and full-page Log routes',
   await expect(page.getByRole('dialog', {name: 'Log money', exact: true})).toHaveCount(0);
 });
 
+test('BUG2104 Overview identifies its saved confidence while Forecast previews another level', async ({page}) => {
+  const snapshot = buildMoneyPersona();
+  snapshot.settings.blurAmounts = false;
+  await prepare(page, 'day', snapshot);
+  await openMoney(page, '/money');
+  const ceiling = page.locator('.money-answer-ceiling');
+  await expect(ceiling).toContainText('₹3,300');
+  await expect(ceiling).toContainText('Saved · 95% confidence');
+  await page.locator('summary').filter({hasText: 'Forecast details'}).click();
+  await page.getByRole('radio', {name: 'Strict 99%', exact: true}).check();
+  await expect(page.locator('.money-answer-chart .money-chip')).toHaveText('99% · Strict');
+  await expect(page.locator('.money-forecast-level').filter({has: page.getByRole('radio', {name: 'Strict 99%', exact: true})})).toContainText('₹0');
+  await expect(ceiling).toContainText('₹3,300');
+  await expect(ceiling).toContainText('Saved · 95% confidence');
+  await page.getByRole('button', {name: 'Use Strict by default', exact: true}).click();
+  await expect(ceiling).toContainText('Saved · 99% confidence');
+  await expect(ceiling).toContainText('₹0');
+  await expect(ceiling).not.toContainText('95%');
+});
+
 test('OS-L53 cancelling Log retains the budget category, date range and local Entries search', async ({page}) => {
   const snapshot = moneyScreenFixture(); snapshot.settings.blurAmounts = false;
   await prepare(page, 'day', snapshot);
@@ -259,6 +279,14 @@ test('OS-L54 Entries search stays local and intersects the account, category and
   await search.fill('over 500 last week');
   await expect(entryRow(page, 'Notebooks')).toBeVisible();
   await expect(entryRow(page, 'Groceries')).toHaveCount(0);
+  await filters.locator('button').first().click();
+  const period = page.getByRole('dialog', {name: 'Entry period'});
+  await expect(period.locator('input[name="fromOn"]')).toHaveValue('2026-11-16');
+  await expect(period.locator('input[name="toOn"]')).toHaveValue('2026-11-22');
+  await expect(period.getByRole('button', {name: 'This month', exact: true})).toHaveAttribute('aria-pressed', 'false');
+  await expect(period.getByRole('button', {name: 'Last month', exact: true})).toHaveAttribute('aria-pressed', 'false');
+  await period.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await expect(search).toHaveValue('over 500 last week');
   await search.fill('chai');
   await expect(entryRow(page, 'Chai')).toBeVisible();
   await expect(entryRow(page, 'Groceries')).toHaveCount(0);
