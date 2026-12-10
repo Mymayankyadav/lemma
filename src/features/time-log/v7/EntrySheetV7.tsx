@@ -66,18 +66,15 @@ export function EntrySheetV7({entry,onChange,onClose,busy,zone:displayZone}:{ent
   const day=next.day??row.startDay,start=next.start??row.startTime,end=next.end??row.endTime;
   if(day===row.startDay&&start===row.startTime&&end===row.endTime)return {...row,kind:next.kind??row.kind};
   const edited=rowFromParts(next.kind??row.kind,day,start,end);
-  // Move the existing civil-day span with the date, and leave an untouched end alone.
+  // Move the existing civil-day span with the date, and leave an untouched saved end alone.
   if(day!==row.startDay){
    const moved=Date.parse(day+'T00:00:00Z')+Date.parse(row.endDay+'T00:00:00Z')-Date.parse(row.startDay+'T00:00:00Z');
    if(Number.isFinite(moved))edited.endDay=new Date(moved).toISOString().slice(0,10);
-  }else if(end===row.endTime)edited.endDay=row.endDay;
+  }else if(end===row.endTime&&row.originalEnd)edited.endDay=row.endDay;
   else if(row.originalStart&&row.originalEnd){
-   const savedStart=localWallParts(row.originalStart,zone),savedEnd=localWallParts(row.originalEnd,zone);
-   const endAt=Date.parse(day+'T00:00:00Z')+Date.parse(savedEnd.day+'T00:00:00Z')-Date.parse(savedStart.day+'T00:00:00Z');
-   const endDate=Number.isFinite(endAt)?new Date(endAt).toISOString().slice(0,10):null;
-   const from=localClockInstant(day,start,zone,row.originalStart),until=endDate?localClockInstant(endDate,end,zone,row.originalEnd):null;
-   // A later occurrence on the saved end day takes priority over inferring another night.
-   if(endDate&&from&&until&&Date.parse(until)>Date.parse(from))edited.endDay=endDate;
+   const from=localClockInstant(day,start,zone,row.originalStart),until=localClockInstant(day,end,zone,row.originalEnd);
+   // A later fold occurrence can be on this day even when its clock precedes the start.
+   if(from&&until&&Date.parse(until)>Date.parse(from))edited.endDay=day;
   }
   return {...row,...edited};
  }));

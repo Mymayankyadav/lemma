@@ -84,3 +84,30 @@ it('does not publish the returning-day Undo refresh after another navigation',as
   expect(button('Friday lemma')).toBeUndefined();
  }finally{release();await act(async()=>{});}
 });
+it('keeps the newer Undo preview when the pending return-to-Friday read finishes last',async()=>{
+ await act(async()=>root.render(<CalendarDates/>));
+ await click('Friday lemma');
+ expect(await fridayBlocks()).toHaveLength(1);
+ const undo=fx.notify.mock.calls.find(call=>call[1]?.action?.label==='Undo')?.[1].action;
+ expect(undo).toBeTruthy();
+ await click('Saturday');expect(button('Saturday proof')).toBeTruthy();
+ let release!:()=>void,markSnapshot!:()=>void;
+ const pending=new Promise<void>(resolve=>{release=resolve;});
+ const snapshotReady=new Promise<void>(resolve=>{markSnapshot=resolve;});
+ const readPreview=fx.load.getMockImplementation()!;
+ fx.load.mockImplementationOnce(async(...args:any[])=>{
+  const result=await readPreview(...args);
+  markSnapshot();await pending;return result;
+ });
+ try{
+  await click('Friday');await snapshotReady;
+  expect(button('Friday lemma')).toBeUndefined();
+  await act(async()=>undo.onClick());
+  expect(await fridayBlocks()).toHaveLength(0);
+  expect(button('Friday lemma')).toBeTruthy();
+  await act(async()=>release());
+  expect(await fridayBlocks()).toHaveLength(0);
+  expect(button('Friday lemma')).toBeTruthy();
+  expect(button('Saturday proof')).toBeUndefined();
+ }finally{release();await act(async()=>{});}
+});

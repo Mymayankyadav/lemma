@@ -29,16 +29,16 @@ export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPla
 }){
  const repair=useStudyUi(),notify=useToast(),[data,setData]=useState<Suggestions|null>(null),[adjusting,setAdjusting]=useState(false),[busy,setBusy]=useState(false);
  const operation=useRef<{key:string;id:string}|null>(null),locked=useRef(false);
- const generation=useRef(0),visibleKey=useRef<string|null>(null),viewKey=date+'|'+zone+'|'+String(repair);
+ const generation=useRef(0),previewRead=useRef(0),visibleKey=useRef<string|null>(null),viewKey=date+'|'+zone+'|'+String(repair);
  // Invalidate in-flight reads on navigation, while allowing Undo after returning to the same day.
  useLayoutEffect(()=>{
   visibleKey.current=viewKey;
-  return()=>{visibleKey.current=null;generation.current+=1;};
+  return()=>{visibleKey.current=null;generation.current+=1;previewRead.current+=1;};
  },[viewKey]);
  const refreshPreview=useCallback(()=>{
   if(visibleKey.current!==viewKey)return;
-  const origin=generation.current;
-  const publish=(next:Suggestions|null)=>{if(origin===generation.current&&visibleKey.current===viewKey)setData(next);};
+  const origin=generation.current,request=++previewRead.current;
+  const publish=(next:Suggestions|null)=>{if(request===previewRead.current&&origin===generation.current&&visibleKey.current===viewKey)setData(next);};
   void loadSuggestions(date,zone,repair).then(publish,()=>publish(null));
  },[date,zone,repair,viewKey]);
  useEffect(()=>{setData(null);refreshPreview();},[refreshPreview]);
@@ -57,7 +57,7 @@ export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPla
   try{
    if(only){
     const study=getStudyApi(),done=await acceptSuggestion(data,only,date,zone,study,getTaskApi());
-    if(origin===generation.current)setData({...data,result:{...data.result,placements:data.result.placements.filter(place=>place.taskId+':'+place.part!==only)}});
+    if(origin===generation.current){previewRead.current+=1;setData({...data,result:{...data.result,placements:data.result.placements.filter(place=>place.taskId+':'+place.part!==only)}});}
     else refreshPreview();
     onChanged();
     notify(done.created?'Added 1 block to your calendar':'This block is already planned',{tone:'success',...(done.created?{action:{label:'Undo',onClick:()=>{
@@ -69,7 +69,7 @@ export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPla
    const selected=selectPlannerPlacements(data.result,new Set(only?[only]:data.result.placements.map(place=>place.taskId+':'+place.part)));
    const done=await commitPlannerSelection({from:date,through:date,zone,selection:selected,tasks:data.tasks,blocks:data.blocks,entries:data.entries},{tasks:getTaskApi(),study:getStudyApi(),plans},id);
    operation.current=null;
-   if(origin===generation.current)setData(null);
+   if(origin===generation.current){previewRead.current+=1;setData(null);}
    else refreshPreview();
    onChanged();
    const added=only?1:count;

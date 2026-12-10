@@ -42,16 +42,17 @@ it('typing help leaves a precise saved clock intact',()=>{
  expect(normaliseClock('930')).toBe('09:30');
 });
 it.each([
- ['reflection and blur','2026-11-01T06:10:12.345Z','2026-11-01T07:10:18.901Z',null,null,'2026-11-01T06:10:12.345Z','2026-11-01T07:10:18.901Z'],
- ['rewind start only','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z','01:40',null,'2026-11-01T05:40:00.000Z','2026-11-01T06:10:00.000Z'],
- ['rewind end only','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z',null,'01:15','2026-11-01T05:50:00.000Z','2026-11-01T06:15:00.000Z'],
- ['rewind end cleared and restored','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z',null,'01:10','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z'],
- ['ordinary overnight end','2026-11-02T04:30:00.000Z','2026-11-02T05:30:00.000Z',null,'00:45','2026-11-02T04:30:00.000Z','2026-11-02T05:45:00.000Z'],
-])('%s keeps the saved civil-day span and fold occurrence',async(_,start,end,newStart,newEnd,expectedStart,expectedEnd)=>{
+ ['reflection and blur','America/New_York','2026-11-01T06:10:12.345Z','2026-11-01T07:10:18.901Z',null,null,'2026-11-01T06:10:12.345Z','2026-11-01T07:10:18.901Z'],
+ ['rewind start only','America/New_York','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z','01:40',null,'2026-11-01T05:40:00.000Z','2026-11-01T06:10:00.000Z'],
+ ['rewind end only','America/New_York','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z',null,'01:15','2026-11-01T05:50:00.000Z','2026-11-01T06:15:00.000Z'],
+ ['rewind end cleared and restored','America/New_York','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z',null,'01:10','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z'],
+ ['ordinary overnight end','America/New_York','2026-11-02T04:30:00.000Z','2026-11-02T05:30:00.000Z',null,'00:45','2026-11-02T04:30:00.000Z','2026-11-02T05:45:00.000Z'],
+ ['shortened overnight end','UTC','2026-11-02T23:30:00.000Z','2026-11-03T00:30:00.000Z',null,'23:45','2026-11-02T23:30:00.000Z','2026-11-02T23:45:00.000Z'],
+] as const)('%s preserves the intended interval after correction',async(_,zone,start,end,newStart,newEnd,expectedStart,expectedEnd)=>{
  const api=createDemoStudyApi(true);setStudyApiForTests(api);
  const saved=(await api.createManualStudyEntry({intent:'Fold fixture',intervals:[{kind:'focus',start,end}]})).record;
  await act(async()=>root.render(<MemoryRouter><SnackbarProvider>
-  <EntrySheetV7 entry={saved} zone="America/New_York" busy={false} onClose={()=>{}} onChange={async()=>{}}/>
+  <EntrySheetV7 entry={saved} zone={zone} busy={false} onClose={()=>{}} onChange={async()=>{}}/>
  </SnackbarProvider></MemoryRouter>));
  const startField=document.querySelector<HTMLInputElement>('input[placeholder="09:00"]')!;
  const endField=document.querySelector<HTMLInputElement>('input[placeholder="09:50"]')!;
@@ -70,4 +71,22 @@ it.each([
  const result=records.find(row=>row.id===saved.id)!;
  expect(result.reflection).toBe('Saved correction');
  expect([result.intervals[0].start,result.intervals[0].end]).toEqual([expectedStart,expectedEnd]);
+});
+it('infers the next day when a new interval receives its end before its start',async()=>{
+ const api=createDemoStudyApi(true);setStudyApiForTests(api);
+ const saved=(await api.createManualStudyEntry({intent:'Overnight fixture',intervals:[{kind:'focus',start:'2026-11-02T12:00:00.000Z',end:'2026-11-02T13:00:00.000Z'}]})).record;
+ await act(async()=>root.render(<MemoryRouter><SnackbarProvider>
+  <EntrySheetV7 entry={saved} zone="UTC" busy={false} onClose={()=>{}} onChange={async()=>{}}/>
+ </SnackbarProvider></MemoryRouter>));
+ await click('Add interval');
+ const interval=document.querySelector('[aria-label="Interval 2"]')!;
+ await change(interval.querySelector<HTMLInputElement>('input[placeholder="09:50"]')!,'00:30');
+ await change(interval.querySelector<HTMLInputElement>('input[placeholder="09:00"]')!,'23:30');
+ await click('Save changes');
+ const records=await api.listStudyEntries({start:'2026-11-02T00:00:00Z',end:'2026-11-04T00:00:00Z'});
+ const result=records.find(row=>row.id===saved.id)!;
+ expect(result.intervals.map(({kind,start,end})=>({kind,start,end}))).toEqual([
+  {kind:'focus',start:'2026-11-02T12:00:00.000Z',end:'2026-11-02T13:00:00.000Z'},
+  {kind:'focus',start:'2026-11-02T23:30:00.000Z',end:'2026-11-03T00:30:00.000Z'},
+ ]);
 });
