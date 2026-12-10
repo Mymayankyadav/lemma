@@ -11,7 +11,7 @@ import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {setHapticsEnabled} from '../../../ui/v7/haptics';
 import {applyReduceEffects,REDUCE_EFFECTS_ATTR} from '../../../ui/v7/effects';
 import {Link,useLocation,useNavigate,useNavigationType,useSearchParams} from 'react-router';
-import {Bell,CalendarClock,ChevronRight,Copy,Database,Eye,EyeOff,Globe,LogOut,MessageCircle,Palette,RefreshCw,Search,Shapes} from 'lucide-react';
+import {Bell,CalendarClock,Check,ChevronRight,Copy,Database,Eye,EyeOff,Globe,LogOut,MessageCircle,Palette,RefreshCw,Search,Shapes} from 'lucide-react';
 import {useRotateConnectorSecret,useSettings,useSignOut,useSubjects,useUpdateSettings,useUpdateSubject} from '../../../data/hooks';
 import type {Settings,Subject as DataSubject,UiPreferences} from '../../../data/types';
 import {getMode} from '../../../data/mode';
@@ -271,10 +271,11 @@ function BetaNavigation(){
  const option=useOsNavigation();
  if(!option)return null;
  return <Group title="Main navigation" note="Choose the five destinations shown on this device.">
-  <RadioGroup label="Main navigation layout" value={option} options={[
-   {value:'A',children:'Option A · Life and Progress'},
-   {value:'B',children:'Option B · Browser and More'},
-  ]} onChange={value=>setOsNavigation(value==='B'?'B':'A')}/>
+  <li><RadioGroup label="Main navigation layout" value={option} onChange={setOsNavigation}
+   options={(['A','B'] as const).map(value=>({value,className:'v7-pick-row',children:<>
+    <span className="v7-set-text"><span className="v7-set-label">{value==='A'?'Option A · Life and Progress':'Option B · Browser and More'}</span></span>
+    {value===option&&<Check aria-hidden="true"/>}
+   </>}))}/></li>
  </Group>;
 }
 

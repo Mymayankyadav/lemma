@@ -81,7 +81,7 @@ for(const size of [{width:1180,height:788},{width:1133,height:712}])test(`the iP
  await page.goto(visit('/'));
  const library=page.getByRole('navigation',{name:'Library'});
  const links=library.getByRole('link');
- const more=page.getByRole('button',{name:'More',exact:true});
+ const more=page.getByRole('button',{name:'More library links',exact:true});
  await expect(links).toHaveCount(12);
  await expect(library.getByRole('link',{name:'Money',exact:true})).toBeAttached();
  const clipped=await links.last().evaluate(node=>node.getBoundingClientRect().bottom>node.parentElement!.getBoundingClientRect().bottom+1);

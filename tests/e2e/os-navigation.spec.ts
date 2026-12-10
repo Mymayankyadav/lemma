@@ -126,6 +126,26 @@ test('Reader Library stays reachable with five OS destinations on mobile', async
   await expect(nav(page).getByRole('link')).toHaveCount(5);
 });
 
+for (const mode of ['day', 'night'] as const) {
+  test(`Beta navigation separates the choices and marks the selected row in ${mode}`, async ({page}) => {
+    await page.setViewportSize({width: 1180, height: 820});
+    await setBetaTesting(page);
+    await page.addInitScript(mode => localStorage.setItem('lemma.ui', JSON.stringify({mode})), mode);
+    await page.goto(route('/settings?section=beta', '-v8Look'));
+    const choices = page.getByRole('radiogroup', {name: 'Main navigation layout'});
+    const a = choices.getByRole('radio', {name: /^Option A/});
+    const b = choices.getByRole('radio', {name: /^Option B/});
+    const [first, second] = await Promise.all([a.boundingBox(), b.boundingBox()]);
+    expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
+    await expect(b.locator('svg')).toBeVisible();
+    await expect(a.locator('svg')).toHaveCount(0);
+    await a.click();
+    await expect(a).toBeChecked();
+    await expect(a.locator('svg')).toBeVisible();
+    await expect(b.locator('svg')).toHaveCount(0);
+  });
+}
+
 test('Beta Settings defaults to Option B and keeps both explicit choices on the device', async ({page}) => {
   await setBetaTesting(page);
   await page.goto(route('/settings', '-v8Look'));

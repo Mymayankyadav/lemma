@@ -8,8 +8,11 @@ import BrowserHubPage from '../../../src/features/browser-hub/Page';
 import {refreshLifeFeeds} from '../../../src/features/life/LifeQueries';
 import {UniversalBarProvider} from '../../../src/ui/v8';
 
-const {from} = vi.hoisted(() => ({from: vi.fn()}));
-vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({from})}));
+const {from, nextWake} = vi.hoisted(() => ({from: vi.fn(), nextWake: vi.fn()}));
+vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({
+  from: (table: string) => table === 'life_next_snooze_v'
+    ? {select: () => ({maybeSingle: nextWake})} : from(table),
+})}));
 
 type Response = {data: unknown; error: null | {message: string}};
 const date = '2026-12-08T02:00:00Z';
@@ -29,6 +32,7 @@ let previousUrl: string;
 let previousActEnvironment: unknown;
 
 beforeEach(() => {
+  nextWake.mockReset().mockResolvedValue({data: null, error: null});
   previousActEnvironment = Reflect.get(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   previousUrl = window.location.href;
@@ -109,6 +113,7 @@ test('the shared bar opens from Browser and the demo and phone-owned sections ma
     expect([...message.querySelectorAll('a')].map(link => link.getAttribute('href'))).toEqual(destination ? [destination] : []);
   }
   expect(from).not.toHaveBeenCalled();
+  expect(nextWake).not.toHaveBeenCalled();
 });
 
 test('recent Life activity recovers from a read failure and only real safe URLs activate a new tab', async () => {
@@ -175,6 +180,7 @@ test('only the selected synced section is loaded and collection links handle typ
     ['https://reference.invalid/a', '_blank'], ['https://notes.invalid/a', '_blank'],
   ]);
   expect(from.mock.calls).toEqual([['life_browser_sessions'], ['life_memory_index_v'], ['life_collections']]);
+  expect(nextWake).not.toHaveBeenCalled();
 });
 
 test.each([
@@ -186,6 +192,8 @@ test.each([
     refresh: (client: QueryClient) => client.invalidateQueries({queryKey: ['life-memories', false, 'editable']})},
 ])('returning to Browser after a Life change refreshes $sectionName', async ({sectionName, row, empty, refresh}) => {
   cache.setDefaultOptions({queries: {retry: false, staleTime: 30_000}});
+  // This exercises Life's explicit refresh after an already observed snooze read.
+  if (sectionName === 'Recent web activity') cache.setQueryData(['life-v8-next-snooze', false], null);
   from.mockReturnValueOnce(response([row])).mockReturnValueOnce(response([]));
   await render('/browser?section=tabs');
   await act(async () => section(sectionName).click());
@@ -201,6 +209,8 @@ test.each([
 });
 
 test('an account change hides cached browser activity while the next owner loads', async () => {
+  // Start with a warm wake cache so this test isolates the account change.
+  cache.setQueryData(['life-v8-next-snooze', false], null);
   let finish: (result: Response) => void = () => {};
   from.mockReturnValueOnce(response([webActivity('First owner reading')]))
     .mockReturnValueOnce(response(new Promise(resolve => {finish = resolve;})));
@@ -213,4 +223,94 @@ test('an account change hides cached browser activity while the next owner loads
   await act(async () => finish({data: [webActivity('Second owner reading')], error: null}));
   await waitFor(() => expect(host.textContent).toContain('Second owner reading'));
   expect(host.textContent).not.toContain('First owner reading');
+});
+
+test('returns snoozed web activity on its deadline while Browser stays open', async () => {
+  vi.useFakeTimers();
+  try {
+    const deadline = Date.now() + 1_000;
+    const waiting = () => Date.now() < deadline;
+    nextWake.mockImplementation(async () => ({
+      data: {snoozed_until: waiting() ? new Date(deadline).toISOString() : null}, error: null,
+    }));
+    from.mockImplementation(() => response(waiting() ? [] : [webActivity('Returned reading')]));
+    await render();
+    expect(host.textContent).toContain('No recent web activity.');
+    await act(async () => vi.advanceTimersByTimeAsync(999));
+    expect(host.textContent).not.toContain('Returned reading');
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(host.textContent).toContain('Returned reading');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('loads Recent web activity while the optional snooze lookup is pending', async () => {
+  let release!: (result: Response) => void;
+  const wake = new Promise<Response>(resolve => { release = resolve; });
+  nextWake.mockReturnValueOnce(wake);
+  from.mockImplementation(() => response([webActivity('Available reading')]));
+  try {
+    await render();
+    expect(nextWake).toHaveBeenCalledTimes(1);
+    expect(from).toHaveBeenCalledExactlyOnceWith('life_activity_triage_v');
+    expect(host.textContent).toContain('Available reading');
+  } finally {
+    await act(async () => release({data: null, error: null}));
+  }
+});
+
+test('refreshes a cold feed if the first snooze read completes after expiry', async () => {
+  vi.useFakeTimers();
+  let release!: (result: Response) => void;
+  try {
+    const deadline = Date.now() + 1_000;
+    const wake = new Promise<Response>(resolve => { release = resolve; });
+    nextWake.mockReturnValueOnce(wake);
+    from.mockImplementation(() => response([
+      webActivity('Available now'),
+      ...(Date.now() < deadline ? [] : [webActivity('Returned after wake')]),
+    ]));
+    await render();
+    expect(host.textContent).toContain('Available now');
+    expect(host.textContent).not.toContain('Returned after wake');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+      release({data: null, error: null});
+    });
+    expect(host.textContent).toContain('Returned after wake');
+    expect(from).toHaveBeenCalledTimes(2);
+  } finally {
+    release({data: null, error: null});
+    vi.useRealTimers();
+  }
+});
+
+test('checks for newly due items when an initial feed snapshot is still in flight at the first wake read', async () => {
+  vi.useFakeTimers();
+  let resolveWake!: (result: Response) => void;
+  let releaseFeed!: (result: Response) => void;
+  try {
+    const deadline = Date.now() + 1_000;
+    nextWake.mockReturnValueOnce(new Promise(resolve => { resolveWake = resolve; }));
+    from.mockReturnValueOnce(response(new Promise(resolve => { releaseFeed = resolve; })))
+      .mockImplementation(() => response(Date.now() < deadline ? [] : [webActivity('Returned across expiry')]));
+    await render();
+    expect(from).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('Loading recent web activity');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+      resolveWake({data: null, error: null});
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+      releaseFeed({data: [], error: null});
+    });
+    expect(host.textContent).toContain('Returned across expiry');
+    expect(from).toHaveBeenCalledTimes(2);
+  } finally {
+    resolveWake({data: null, error: null});
+    releaseFeed({data: [], error: null});
+    vi.useRealTimers();
+  }
 });
