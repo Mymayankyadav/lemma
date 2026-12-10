@@ -1,3 +1,4 @@
+import {useClockRefresh} from '../../calendar/useOwnerDay';
 import {LemmaError} from '../../../data/api';
 import {authGeneration,authOwner} from '../../../data/authBoundary';
 import {getApi} from '../../../data';
@@ -47,8 +48,10 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
  const update=useUpdateNote(),status=useSetNoteStatus(),add=useAddComment(),dismiss=useDismissComment();
  const [editing,setEditing]=useState(false),[more,setMore]=useState(false),[deleting,setDeleting]=useState(false),[message,setMessage]=useState('');
  const starting=useRef(false),[reviewing,setReviewing]=useState(false);
- const zone=ownerZone(settings.data),now=useMemo(()=>Date.now(),[]);
+ const zone=ownerZone(settings.data),now=Date.now();
  const detail=query.data,note=detail?.note,first=detail?.cards[0],card=first?.state;
+ const dueAt=card?Date.parse(card.due):NaN;
+ useClockRefresh(dueAt>now?dueAt:undefined,dueAt>now?30_000:undefined);
  const series=useMemo(()=>detail?recallSeries(detail.history,settings.data,now):null,[detail,settings.data,now]);
  const project=projects.data?.find(row=>row.slug===note?.projectSlug),subject=kitSubject(project?.subject.name??'');
  if(query.isPending)return <main id="main-content" className="v7-page v7-learn" aria-label="Card"><DetailHeader title="Card" back="/cards"/><Skeleton/><Skeleton/></main>;

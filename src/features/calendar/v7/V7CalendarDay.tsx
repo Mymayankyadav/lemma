@@ -27,6 +27,7 @@ import {SubjectGlyph,subjectClass} from '../../../ui/v7/Subject';
 import {StatusBadge} from '../../../ui/v7/Status';
 import {formatDuration,formatShortDate} from '../../../lib/format';
 import {overdueSummary} from './overdue';
+import {useOverdueClock} from '../useOwnerDay';
 import {readTasks} from '../../planner/readTasks';
 import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
@@ -99,7 +100,8 @@ export default function V7CalendarDay(){
   const adjusted={...block,startsAt,endsAt};
   return rawBlocks.some(item=>item.id===block.id)?rawBlocks.map(item=>item.id===block.id?adjusted:item):[...rawBlocks,adjusted];
  },[pendingMove,rawBlocks,identity]);
- const [now,setNow]=useState(()=>Date.now()),[suggested,setSuggested]=useState<SuggestedBlock[]>([]);
+ const now=useOverdueClock(zone,overdueTasks.data??[],30_000);
+ const [suggested,setSuggested]=useState<SuggestedBlock[]>([]);
  const [scrub,setScrub]=useState<{date:string;minute:number}|null>(null);
  const [pickingDate,setPickingDate]=useState<boolean|null>(null),[browse,setBrowse]=useState(false),[collapsed,setCollapsed]=useState(false);
  const [addedSlots,setAddedSlots]=useState<ReadonlyMap<string,CalendarBlockRecord>>(new Map()),changingSlot=useRef(false);
@@ -147,7 +149,6 @@ export default function V7CalendarDay(){
   });
  },[desktop,firstDay,monthStart,today,zone]);
  const enter=useEnterMarks(blocks.map(block=>block.id),ready,date+'|'+view);
- useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),30_000);return()=>window.clearInterval(timer);},[]);
  useEffect(()=>{
   if(!continuity||!ready||authSignedOut())return;
   const prefetch=()=>{
@@ -173,7 +174,7 @@ export default function V7CalendarDay(){
  const dayRange=useMemo(()=>calendarRange(shownDay,zone),[shownDay,zone]);
  const dayBlocks=useMemo(()=>blocks.filter(block=>block.status!=='cancelled'&&Date.parse(block.endsAt)>Date.parse(dayRange.start)&&Date.parse(block.startsAt)<Date.parse(dayRange.end)),[blocks,dayRange]);
  // B3: one shared overdue count — tasks, deadlines and practice topics together, the same number Today and Tasks show.
- const overdueCount=useMemo(()=>overdueSummary({tasks:overdueTasks.data??[],dues},zone).total,[overdueTasks.data,dues,zone]);
+ const overdueCount=useMemo(()=>overdueSummary({tasks:overdueTasks.data??[],dues},zone,new Date(now)).total,[overdueTasks.data,dues,zone,now]);
  const dueToday=useMemo(()=>dueForDay(date,date,zone,dues),[date,zone,dues]);
  const displayedDues=useMemo(()=>shownDay===date?dueToday:dueForDay(shownDay,date,zone,dues),[shownDay,date,zone,dues,dueToday]);
  const currentPage=useRef({date,view,params});currentPage.current={date,view,params};
@@ -434,7 +435,7 @@ export default function V7CalendarDay(){
     <AnimatedCalendarTransition paneKey={paneKey} busy={!showSkeleton&&!ready} transition={paneMotion}>{pane}</AnimatedCalendarTransition>
    </Suspense>:paneKey!==null&&<div key={paneKey} className="v7-cal-pane">{pane}</div>}
   </div>
-  {overdueOpen!==null&&<Suspense fallback={null}><OverdueSheetV7 open={overdueOpen} dues={dues} zone={zone} onClose={()=>setOverdueOpen(false)} onRefresh={refresh}/></Suspense>}
+  {overdueOpen!==null&&<Suspense fallback={null}><OverdueSheetV7 open={overdueOpen} dues={dues} zone={zone} now={now} onClose={()=>setOverdueOpen(false)} onRefresh={refresh}/></Suspense>}
   {loggedEntry&&<Suspense fallback={null}><LoggedSessionSheet key={loggedEntry.id+'-'+loggedEntry.version} entry={loggedEntry} look={lookOf({projectId:loggedEntry.projectId} as CalendarBlockRecord)} zone={zone} clock={clock}
    onClose={closeEntry} onChanged={refresh} onEdit={entry=>{const next=new URLSearchParams(params);next.delete('logged');setParams(next,{replace:true});setEditingEntry(entry);}}/></Suspense>}
   {editingEntry&&<Suspense fallback={null}><EntrySheetV7 key={editingEntry.id+'-'+editingEntry.version} entry={editingEntry} busy={false} onClose={()=>{setEditingEntry(null);restoreFocus();}}

@@ -1,3 +1,4 @@
+import {useOwnerDay} from '../../calendar/useOwnerDay';
 import {StudyTabs} from '../../../app/v7/StudyTabs';
 import {useOsNavigation} from '../../../app/v7/osNavPreference';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
@@ -7,7 +8,7 @@ import '../../exam/exam.css';
 import {AdaptivePractice} from '../../adaptive/panels/LearningDetails';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {useStudyUi} from '../../../data/StudyUiRelease';
-import {useCallback,useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useState} from 'react';
 import {Link} from 'react-router';
 import {useHome,useSettings} from '../../../data/hooks';
 import {getPracticeTopicApi} from '../../../data/practice-topics';
@@ -38,7 +39,7 @@ export default function PracticeV7(){
  // PR4/KC2: a topic shows its subject as a Tag (glyph plus name).
  const subjectName=(id:string|null)=>id?home.data?.projects.find(project=>project.subject.id===id)?.subject.name??null:null;
  const zone=ownerZone(settings.data);
- const today=useMemo(()=>new Intl.DateTimeFormat('en-CA',{timeZone:zone}).format(new Date()),[zone]);
+ const today=useOwnerDay(zone);
  const [items,setItems]=useState<PracticeTopicRecord[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const [reload,setReload]=useState(0),[busy,setBusy]=useState(false);
  const [recording,setRecording]=useState<PracticeTopicRecord|null>(null),[managing,setManaging]=useState<PracticeTopicRecord|null>(null);
@@ -79,7 +80,7 @@ export default function PracticeV7(){
     <h2 className="v7-headline">{topic.title}</h2>
     <p className="v7-pr-badges">{subject&&<Tag subject={kitSubject(subject)}/>}
      <StatusBadge tone={chip.tone==='overdue'?'warning':'info'}>{chip.label}</StatusBadge></p>
-    <p className="v7-pr-meta">{cadenceText(topic.cadence)} · {lastText(topic.lastPracticedAt,today)}</p>
+    <p className="v7-pr-meta">{cadenceText(topic.cadence)} · {lastText(topic.lastPracticedAt,today,zone)}</p>
     <div className="v7-pr-actions">
      <Button variant={topic.id===mostOverdue?'primary':'secondary'} small aria-label={'Practice '+topic.title} disabled={busy} onClick={()=>setRecording(topic)}>Practice</Button>
      <Button variant="ghost" small aria-label={'Manage '+topic.title} onClick={()=>setManaging(topic)}>Manage</Button>
@@ -91,7 +92,7 @@ export default function PracticeV7(){
      onClick={()=>{void change(()=>getPracticeTopicApi().restoreTopic(topic.id,topic.version),'Topic restored');}}>Restore</Button></li>)}</ul></Disclosure>}
   {recording&&<RecordSheet key={recording.id} topic={recording} busy={busy} onClose={()=>setRecording(null)}
    onSave={async input=>{const ok=await change(()=>getPracticeTopicApi().recordPractice(recording.id,recording.version,input),'Practice recorded');if(ok)setRecording(null);}}/>}
-  {managing&&<ManageSheet key={managing.id} topic={managing} busy={busy} onClose={()=>setManaging(null)}
+  {managing&&<ManageSheet key={managing.id} topic={managing} zone={zone} busy={busy} onClose={()=>setManaging(null)}
    onCadence={async cadence=>{const ok=await change(()=>getPracticeTopicApi().updateTopic(managing.id,managing.version,{cadence}),'Cadence saved');if(ok)setManaging(null);}}
    onArchive={async()=>{const ok=await change(()=>getPracticeTopicApi().archiveTopic(managing.id,managing.version),'Topic archived');if(ok)setManaging(null);}}/>}
  </main>;
@@ -137,7 +138,7 @@ function RecordSheet({topic,busy,onClose,onSave}:{topic:PracticeTopicRecord;busy
  </Sheet>;
 }
 
-function ManageSheet({topic,busy,onClose,onCadence,onArchive}:{topic:PracticeTopicRecord;busy:boolean;onClose:()=>void;
+function ManageSheet({topic,zone,busy,onClose,onCadence,onArchive}:{topic:PracticeTopicRecord;zone:string;busy:boolean;onClose:()=>void;
  onCadence:(cadence:PracticeCadence)=>Promise<void>;onArchive:()=>Promise<void>}){
  const [kind,setKind]=useState<typeof kinds[number]>(topic.cadence.kind==='fixed_days'?kinds[0]:kinds[1]);
  const [days,setDays]=useState(topic.cadence.kind==='fixed_days'?[String(topic.cadence.days),'1','3','7','14']:['7',...topic.cadence.daysByRating.map(String)]);
@@ -165,9 +166,9 @@ function ManageSheet({topic,busy,onClose,onCadence,onArchive}:{topic:PracticeTop
    <h3 className="v7-headline">History</h3>
    {events===null?<p className="v7-pr-note" role="status">Loading history…</p>:!events.length?<p className="v7-pr-note">No practice yet.</p>:
     <ul className="v7-pr-history" aria-label="Practice history">{events.map(event=><li key={event.id}>
-     <span>{formatDay(event.occurredAt)} · {ratingNames[event.rating]}{event.minutes!==null?' · '+event.minutes+' min':''}{event.voidedAt?' · Voided':''}</span>
+     <span>{formatDay(event.occurredAt,{zone})} · {ratingNames[event.rating]}{event.minutes!==null?' · '+event.minutes+' min':''}{event.voidedAt?' · Voided':''}</span>
      {event.response&&<small>{event.response}</small>}
-     {!event.voidedAt&&<Button variant="ghost" small aria-label={'Void practice from '+formatDay(event.occurredAt)} disabled={busy}
+     {!event.voidedAt&&<Button variant="ghost" small aria-label={'Void practice from '+formatDay(event.occurredAt,{zone})} disabled={busy}
       onClick={()=>{void getPracticeTopicApi().voidPracticeEvent(event.id,event.version).then(()=>setReload(value=>value+1)).catch(()=>setProblem('Could not void that entry.'));}}>Void</Button>}
     </li>)}</ul>}
    <Button variant="ghost" destructive loading={busy} onClick={()=>{void onArchive();}}>Archive topic</Button>

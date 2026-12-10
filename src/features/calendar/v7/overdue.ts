@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useMemo,useState} from 'react';
 import type {TaskRecord} from '../../../data/tasks/contract';
 import {readTasks} from '../../planner/readTasks';
 import {deadlineDay,type CalendarDues} from '../deadlines/DueDayItems';
@@ -17,12 +17,19 @@ export function overdueSummary(input:{tasks:readonly Pick<TaskRecord,'status'|'d
  const topics=input.dues.topics.filter(row=>row.archivedAt===null&&row.nextDueDate!==null&&row.nextDueDate<today).length;
  return {tasks,deadlines,topics,total:tasks+deadlines+topics};
 }
-export async function loadOverdueSummary(zone:string,now:Date=new Date()):Promise<OverdueSummary>{
+async function readOverdueInputs(){
  const [dues,tasks]=await Promise.all([loadCalendarDues(),readTasks()]);
- return overdueSummary({tasks,dues},zone,now);
+ return {dues,tasks};
 }
-export function useOverdueSummary(zone:string,version:unknown=0):OverdueSummary{
- const [value,setValue]=useState(noOverdue);
- useEffect(()=>{let live=true;void loadOverdueSummary(zone).then(next=>{if(live)setValue(next);}).catch(()=>{});return()=>{live=false;};},[zone,version]);
- return value;
+export async function loadOverdueSummary(zone:string,now:Date=new Date()):Promise<OverdueSummary>{
+ return overdueSummary(await readOverdueInputs(),zone,now);
+}
+export function useOverdueSummary(zone:string,version:unknown=0,now?:Date):OverdueSummary{
+ const [inputs,setInputs]=useState<Awaited<ReturnType<typeof readOverdueInputs>>|null>(null);
+ useEffect(()=>{
+  let live=true;
+  void readOverdueInputs().then(next=>{if(live)setInputs(next);}).catch(()=>{});
+  return ()=>{live=false;};
+ },[zone,version]);
+ return useMemo(()=>inputs?overdueSummary(inputs,zone,now):noOverdue,[inputs,zone,now]);
 }

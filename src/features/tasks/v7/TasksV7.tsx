@@ -24,6 +24,7 @@ import {ownerZone} from '../../../lib/format';
 import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
 import {useOverdueSummary} from '../../calendar/v7/overdue';
+import {useOverdueClock} from '../../calendar/useOwnerDay';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
 import {useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import TaskSheet from './TaskSheetV7';
@@ -57,10 +58,10 @@ export default function TasksV7(){
  const [{rows,total,cursor},setPage]=useState<{rows:TaskRecord[];total:number;cursor:string|null}>({rows:[],total:0,cursor:null});
  const [phase,setPhase]=useState<'loading'|'ready'|'error'>('loading'),[message,setMessage]=useState(''),[reload,setReload]=useState(0),[busy,setBusy]=useState(false);
  const [segment,setSegment]=useState<Segment>('To do'),[filter,setFilter]=useState<TaskFilter>(noFilter),[picker,setPicker]=useState(false);
- const [editing,setEditing]=useState<TaskRecord|null>(null),[now,setNow]=useState(()=>new Date());
- const overdue=useOverdueSummary(zone,rows);
+ const [editing,setEditing]=useState<TaskRecord|null>(null);
+ const timestamp=useOverdueClock(zone,rows,60_000),now=useMemo(()=>new Date(timestamp),[timestamp]);
+ const overdue=useOverdueSummary(zone,rows,now);
  const epoch=useRef(0),pageReady=useRef(false);
- useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),60_000);return()=>window.clearInterval(timer);},[]);
  useEffect(()=>{
   let live=true;const mine=++epoch.current;pageReady.current=false;setPhase('loading');
   void firstPage.read(undefined).then(page=>{

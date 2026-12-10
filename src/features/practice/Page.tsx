@@ -1,7 +1,9 @@
+import {useSettings} from '../../data/hooks';
+import {useOwnerDay} from '../calendar/useOwnerDay';
 import {retryLazy} from '../../app/lazyModule';
 import {useStudyUi} from '../../data/StudyUiRelease';
 // N78: v6-only practice topic management. Practice records are distinct from card reviews.
-import {formatDay,formatInterval} from '../../lib/format';
+import {formatDay,formatInterval,ownerZone} from '../../lib/format';
 import {practiceRatingText} from '../../lib/labels';
 import {Suspense,useEffect,useState,type FormEvent} from 'react';
 import {v7Screen} from '../../app/v7Kit';
@@ -79,6 +81,7 @@ export default function PracticePage(){
  return v7Screen()==='practice'?<Suspense fallback={<div role="status" aria-label="Practice loading" className="min-h-dvh"/>}><PracticeV7/></Suspense>:<LegacyPracticePage/>;
 }
 function LegacyPracticePage(){
+ const settings=useSettings(),zone=ownerZone(settings.data),today=useOwnerDay(zone);
  const studyRepair=useStudyUi();
  const [items,setItems]=useState<PracticeTopicRecord[]>([]);
  const [selected,setSelected]=useState<string|null>(null);
@@ -164,10 +167,9 @@ function LegacyPracticePage(){
    'Practice cadence saved');
  };
  // N121 F11: today is the owner's civil day (not the UTC date), and labels say which day.
- const today=new Intl.DateTimeFormat('en-CA',{timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'}).format(new Date());
  const due=(topic:PracticeTopicRecord)=>!topic.nextDueDate?'Not scheduled':
-  topic.nextDueDate<today?(formatDay(topic.nextDueDate)==='Yesterday'?'Due yesterday':'Overdue · '+formatDay(topic.nextDueDate)):
-  topic.nextDueDate===today?'Due today':'Due '+formatDay(topic.nextDueDate);
+  topic.nextDueDate<today?(formatDay(topic.nextDueDate,{zone})==='Yesterday'?'Due yesterday':'Overdue · '+formatDay(topic.nextDueDate,{zone})):
+  topic.nextDueDate===today?'Due today':'Due '+formatDay(topic.nextDueDate,{zone});
  return <Screen title="Practice" back="/" className="pb-8">
   <section aria-label="Practice topics" className="space-y-4">
    <div>
@@ -241,12 +243,12 @@ function LegacyPracticePage(){
       <h3 className="text-label font-semibold">Practice history</h3>
       {!events.length?<p className="text-label">No practice events yet.</p>:null}
       {events.map(history=><div key={history.id} className="rounded-ctl bg-fill-1 p-3 text-label">
-       <p>{formatDay(history.occurredAt)} · {practiceRatingText(history.rating)}
+       <p>{formatDay(history.occurredAt,{zone})} · {practiceRatingText(history.rating)}
         {history.minutes!==null?' · '+history.minutes+' min':''}
         {history.voidedAt?' · Voided':''}</p>
        {history.response?<p className="break-words">{history.response}</p>:null}
        {!history.voidedAt&&<button className={action+' mt-2'} type="button"
-        disabled={busy} aria-label={'Void practice from '+formatDay(history.occurredAt)}
+        disabled={busy} aria-label={'Void practice from '+formatDay(history.occurredAt,{zone})}
         onClick={()=>void run(()=>getPracticeTopicApi().voidPracticeEvent(
          history.id,history.version),'Practice event voided; due date restored')}>
         Void event
