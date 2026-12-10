@@ -301,13 +301,15 @@ export function useSourcePdfUrl(sourceId:string){
 }
 export function useUpdateSourcePage(){
  const client=useQueryClient()
- const mutation=useWrite((api,value:{sourceId:string;page:number;patch:{body?:string;confidence?:'high'|'check'}})=>
-  api.updateSourcePage(value.sourceId,value.page,value.patch),
-  ['source-transcript-page','source-transcript-stats'])
- // Read the settled cache directly: the observer rendered by the editor may lag
- // the invalidation that its successful mutation just awaited.
- return {...mutation,refreshFailed:(sourceId:string,page:number)=>
-  client.getQueryState(['source-transcript-page',sourceId,page])?.status==='error'}
+ return useWrite(async(api,value:{sourceId:string;page:number;patch:{body?:string;confidence?:'high'|'check'}})=>{
+  const generation=authGeneration()
+  const saved=await api.updateSourcePage(value.sourceId,value.page,value.patch)
+  // The receipt is authoritative even when the follow-up read fails, pauses
+  // offline or has no active observer. A subsequent successful read can replace it.
+  if(authGeneration()===generation)
+   client.setQueryData(['source-transcript-page',value.sourceId,value.page],saved)
+  return saved
+ },['source-transcript-page','source-transcript-stats'])
 }
 
 export function useAddPushDevice() {

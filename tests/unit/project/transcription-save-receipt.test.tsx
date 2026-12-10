@@ -1,6 +1,6 @@
 import {act,useState} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
-import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {QueryClient,QueryClientProvider,onlineManager} from '@tanstack/react-query';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {SourceTranscriptionView} from '../../../src/features/project/SourceTranscriptionView';
 import {Sheet} from '../../../src/ui/v7/Sheet';
@@ -27,13 +27,13 @@ const source:Source={id:'s',projectId:'p',short:'notes',title:'Synthetic notes',
 let host:HTMLDivElement,root:Root,client:QueryClient;
 const dirty=vi.fn();
 beforeEach(()=>{
- vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);onlineManager.setOnline(true);
  remote.bodies={'s:1':'Original first page','s:2':'Original second page','other:1':'Another source'};
  remote.writes=[];remote.pending=null;remote.failReads=false;dirty.mockClear();
  client=new QueryClient({defaultOptions:{queries:{retry:false}}});
  host=document.body.appendChild(document.createElement('div'));root=createRoot(host);
 });
-afterEach(()=>{act(()=>root.unmount());host.remove();client.clear();vi.restoreAllMocks();vi.unstubAllGlobals();});
+afterEach(()=>{act(()=>root.unmount());host.remove();client.clear();onlineManager.setOnline(true);vi.restoreAllMocks();vi.unstubAllGlobals();});
 async function until(check:()=>void){await vi.waitFor(async()=>{await act(async()=>{await new Promise(resolve=>setTimeout(resolve,10));});check();},{timeout:5000});}
 function button(label:string){return [...host.querySelectorAll('button')].find(b=>b.textContent?.trim()===label||b.getAttribute('aria-label')===label)!;}
 async function press(label:string){expect(button(label)).toBeTruthy();await act(async()=>button(label).click());}
@@ -92,14 +92,15 @@ it('keeps a draft on a clamped same-page action and resets it on a real source c
  expect(dirty).toHaveBeenLastCalledWith(false);
 });
 
+function Reader(){
+ const [open,setOpen]=useState(true),[isDirty,setIsDirty]=useState(false);
+ return <Sheet open={open} title="Source reader" closeLabel="Close source" dirty={isDirty} onClose={()=>setOpen(false)}>
+  <SourceTranscriptionView source={source} stat={{sourceId:source.id,transcribed:2,needsCheck:0}} initiallyOpen
+   onDirtyChange={value=>{dirty(value);setIsDirty(value)}}/>
+ </Sheet>;
+}
+
 it.each(['close','escape'])('guards %s when pending input returns to the original saved text',async dismissal=>{
- function Reader(){
-  const [open,setOpen]=useState(true),[isDirty,setIsDirty]=useState(false);
-  return <Sheet open={open} title="Source reader" closeLabel="Close source" dirty={isDirty} onClose={()=>setOpen(false)}>
-   <SourceTranscriptionView source={source} stat={{sourceId:source.id,transcribed:2,needsCheck:0}} initiallyOpen
-    onDirtyChange={value=>{dirty(value);setIsDirty(value)}}/>
-  </Sheet>;
- }
  await act(async()=>root.render(<QueryClientProvider client={client}><Reader/></QueryClientProvider>));
  await until(()=>expect(button('Edit page')).toBeTruthy());
  await press('Edit page');await type('Submitted correction');
@@ -141,5 +142,36 @@ it('uses the acknowledged transcription after a failed refresh until a successfu
  expect(host.querySelector('textarea')?.value).toBe('A newer remote correction');
  expect(button('Use saved text')).toBeUndefined();
  expect(button('Save page').disabled).toBe(false);
+ expect(remote.writes).toHaveLength(1);
+});
+
+it.each(['close','escape'])('guards %s after a committed save whose refresh pauses offline',async dismissal=>{
+ await act(async()=>root.render(<QueryClientProvider client={client}><Reader/></QueryClientProvider>));
+ await until(()=>expect(button('Edit page')).toBeTruthy());
+ await press('Edit page');await type('Committed correction');
+ let release!:()=>void;remote.pending=new Promise<void>(resolve=>{release=resolve;});
+ await press('Save page');await until(()=>expect(remote.writes).toHaveLength(1));
+ await type('Original first page');
+ await act(async()=>{onlineManager.setOnline(false);release();});
+ await until(()=>expect(button('Save page').disabled).toBe(false));
+ const cached=client.getQueryState(['source-transcript-page','s',1]);
+ expect(cached?.fetchStatus).toBe('paused');
+ expect(cached?.data).toMatchObject({body:'Committed correction'});
+ expect(host.querySelector('textarea')?.value).toBe('Original first page');
+ expect(dirty).toHaveBeenLastCalledWith(true);
+ if(dismissal==='close')await press('Close source');
+ else await act(async()=>host.querySelector('dialog')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
+ expect(host.textContent).toContain('Discard changes?');
+ expect(host.querySelector('textarea')?.value).toBe('Original first page');
+ await press('Keep editing');
+ await act(async()=>onlineManager.setOnline(true));
+ await until(()=>expect(client.getQueryState(['source-transcript-page','s',1])?.fetchStatus).toBe('idle'));
+ expect(dirty).toHaveBeenLastCalledWith(true);
+ remote.bodies['s:1']='A later external correction';
+ await act(async()=>client.invalidateQueries({queryKey:['source-transcript-page','s',1]}));
+ await until(()=>expect(button('Use saved text')).toBeTruthy());
+ expect(host.querySelector('textarea')?.value).toBe('Original first page');
+ await press('Use saved text');
+ expect(host.querySelector('textarea')?.value).toBe('A later external correction');
  expect(remote.writes).toHaveLength(1);
 });
