@@ -1,3 +1,4 @@
+import {capturedCardProblem} from '../capture/webDraft';
 import {MathPreview} from '../../ui/MathPreview';
 import { useState } from "react";
 import { useProject, useProjects } from "../../data/hooks";
@@ -88,12 +89,14 @@ export function Editor({
     [project, setProject] = useState(initial?.projectSlug ?? ""),
     [checkpoint, setCheckpoint] = useState(initial?.checkpointCode ?? ""),
     [tags, setTags] = useState(initial?.tags.join(", ") ?? "");
+  const problem = draft && capturedCardProblem(front, back);
   return (
     <form
       id={formId}
       className="flex flex-col gap-4 text-body text-ink-2"
       onSubmit={(e) => {
         e.preventDefault();
+        if (problem) return;
         onSubmit({
           ...snapshot,operationId,
           front,
@@ -110,6 +113,7 @@ export function Editor({
       }}
     >
       {draft?.notice && <p role="status">{draft.notice}</p>}
+      {problem && <p role="alert">{problem}</p>}
       <label>
         Front
         <textarea
@@ -213,7 +217,7 @@ export function Editor({
       </div>
       {!formId&&<Button
         type="submit"
-        disabled={busy || !front.trim() || (!!creating && !project)}
+        disabled={busy || !!problem || !front.trim() || (!!creating && !project)}
       >
         {creating ? "Create card" : "Save changes"}
       </Button>}

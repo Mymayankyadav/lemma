@@ -1,4 +1,4 @@
-import {useCallback, useMemo, useState} from 'react';
+import {useCallback, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {useLocation, useNavigate, useSearchParams} from 'react-router';
 import {cardCaptureDraft} from '../capture/webDraft';
 
@@ -8,6 +8,11 @@ export function useNewCardEditor() {
   const navigate = useNavigate();
   const [manual, setManual] = useState(false);
   const draft = useMemo(() => pathname === '/cards' ? cardCaptureDraft(params) : undefined, [pathname, params]);
+  const activeVisit = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    activeVisit.current = key;
+    return () => {activeVisit.current = null;};
+  }, [key]);
   const open = useCallback(() => setManual(true), []);
   const close = useCallback(() => {
     setManual(false);
@@ -17,6 +22,7 @@ export function useNewCardEditor() {
     setParams(next, {replace: true});
   }, [draft, params, setParams]);
   function showCreated(noteNo: number) {
+    if (activeVisit.current !== key) return;
     setManual(false);
     void navigate('/cards/' + noteNo, {replace: !!draft});
   }

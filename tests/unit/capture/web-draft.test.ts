@@ -19,11 +19,17 @@ describe('web capture links', () => {
     expect(quoteCaptureDraft(params)).toEqual({body: '“Quoted”\n\n' + citation, notice: ''});
   });
   it.each(['ftp://example.org/', 'javascript:print(1)', 'data:text/plain,hello', '//example.org', '/a', 'https:example.org',
-    'https://', 'https://example.org/a\nb', 'https://example.org/' + 'x'.repeat(2048)])('omits an unsafe or malformed source', source => {
+    'https://', 'https:///example.org', 'https://example.org/\0tail', 'https://example.org/a\nb', 'https://example.org/' + 'x'.repeat(2048)])('omits an unsafe or malformed source', source => {
     const params = query({new: '1', back: 'Answer', text: 'Quote', source});
     expect(cardCaptureDraft(params)?.back).toBe('Answer');
     expect(quoteCaptureDraft(params).body).toBe('Quote');
     expect(quoteCaptureDraft(params).notice).toContain('source was omitted');
+  });
+  it('keeps the draft storable when captured text includes a database-incompatible null character', () => {
+    const params = new URLSearchParams('new=1&front=a%00b&back=c%00d&title=t%00u&text=e%00f');
+    expect(cardCaptureDraft(params)).toMatchObject({front: 'ab', back: 'cd\n\nPage: tu'});
+    expect(quoteCaptureDraft(params).body).toBe('ef\n\nPage: tu');
+    expect(quoteCaptureDraft(params).notice).toContain('null character');
   });
   it('preserves complete HTTP URLs and caps card sides by Unicode code point, reserving room for the citation', () => {
     const params = query({new: '1', front: '🌱'.repeat(1501), back: '🌱'.repeat(3000), title: '📚'.repeat(161), source: 'http://example.org/p'});

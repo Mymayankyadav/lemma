@@ -15,15 +15,22 @@ function bounded(text: string, limit: number, utf16 = false) {
   return text.slice(0, end);
 }
 
+function field(params: URLSearchParams, key: string, notices: string[]) {
+  const value = params.get(key) ?? '';
+  if (!value.includes('\0')) return value;
+  notices.push('Removed a null character from the ' + key + '.');
+  return value.replaceAll('\0', '');
+}
+
 function citation(params: URLSearchParams, notices: string[]) {
-  const title = params.get('title')?.trim() ?? '';
+  const title = field(params, 'title', notices).trim();
   const name = bounded(title, TITLE_LIMIT);
   if (title !== name) notices.push('The page title was shortened.');
   const raw = params.get('source') ?? '';
   let source = '';
   if (raw) {
     try {
-      if (raw.length <= SOURCE_LIMIT && /^https?:\/\//i.test(raw) && !/[\s\\]/u.test(raw)) {
+      if (raw.length <= SOURCE_LIMIT && /^https?:\/\/[^/?#]/i.test(raw) && !/[\u0000-\u0020\u007f\s\\]/u.test(raw)) {
         const parsed = new URL(raw);
         if (parsed.hostname && (parsed.protocol === 'http:' || parsed.protocol === 'https:')) source = raw;
       }
@@ -41,18 +48,24 @@ function withCitation(text: string, attribution: string, limit: number, utf16: b
   return body ? body + suffix : attribution;
 }
 
+export function capturedCardProblem(front: string, back: string) {
+  if (bounded(front, CARD_FRONT_LIMIT) !== front) return 'Keep the card front to 1,500 characters or fewer.';
+  if (bounded(back, CARD_BACK_LIMIT) !== back) return 'Keep the card back, including its citation, to 3,000 characters or fewer.';
+  return '';
+}
+
 export function cardCaptureDraft(params: URLSearchParams) {
   if (params.get('new') !== '1') return undefined;
   const notices: string[] = [];
-  const text = params.get('front') ?? '';
+  const text = field(params, 'front', notices);
   const front = bounded(text, CARD_FRONT_LIMIT);
   if (front !== text) notices.push('The card front was shortened to fit.');
-  const back = withCitation(params.get('back') ?? '', citation(params, notices), CARD_BACK_LIMIT, false, notices);
+  const back = withCitation(field(params, 'back', notices), citation(params, notices), CARD_BACK_LIMIT, false, notices);
   return {front, back, notice: notices.join(' ')};
 }
 
 export function quoteCaptureDraft(params: URLSearchParams) {
   const notices: string[] = [];
-  const body = withCitation(params.get('text') ?? '', citation(params, notices), QUICK_CAPTURE_TEXT_LIMIT, true, notices);
+  const body = withCitation(field(params, 'text', notices), citation(params, notices), QUICK_CAPTURE_TEXT_LIMIT, true, notices);
   return {body, notice: notices.join(' ')};
 }
