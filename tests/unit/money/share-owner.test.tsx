@@ -101,6 +101,28 @@ describe('Money share destination', () => {
     await act(async () => renderChoice(false));
     expect(host.textContent).toContain(file.name);
   });
+  it('BUG2103 retains acknowledged files when a text share unmounts the chooser, until a choice or cancellation', async () => {
+    const first = new File(['pdf'], 'Retained statement.pdf', {type:'application/pdf'});
+    const second = new File(['csv'], 'Later statement.csv', {type:'text/csv'});
+    holdMoneyShare([first]);
+    await act(async () => renderChoice(false));
+    expect(host.textContent).toContain(first.name);
+    await act(async () => root.render(<h1>Capture shared text</h1>));
+    holdMoneyShare([second]);
+    await act(async () => renderChoice(false));
+    expect(Array.from(host.querySelectorAll('option')).map(option=>option.textContent)).toEqual([first.name,second.name]);
+    await act(async () => Array.from(host.querySelectorAll('button')).find(button=>button.textContent==='Use as a study source')!.click());
+    expect(takeSharedSources()).toEqual([first]);
+    await act(async () => root.render(<h1>Another route</h1>));
+    await act(async () => renderChoice(false));
+    expect(host.textContent).toContain(second.name);
+    expect(host.textContent).not.toContain(first.name);
+    await act(async () => Array.from(host.querySelectorAll('button')).find(button=>button.textContent==='Cancel')!.click());
+    await act(async () => root.render(<h1>Another route</h1>));
+    await act(async () => renderChoice(false));
+    expect(host.textContent).toContain('No shared file waiting');
+    expect(takeMoneyShare()).toEqual([]);
+  });
 
   it('shows every previously received file when more arrive in the open chooser', async () => {
     const files = Array.from({length: 12}, (_, index) => new File(['csv'], 'Statement ' + index + '.csv', {type: 'text/csv'}));

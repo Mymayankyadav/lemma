@@ -11,6 +11,14 @@ let n=0;
 const ev=(p:Partial<EvidenceFact>={}):EvidenceFact=>({id:'e'+(++n),at:1e12+n*1000,day:'2026-11-16',concept_id:'c',level:'use',role:'primary',outcome:'pass',hint_level:0,novelty:'novel',...p});
 
 describe('items (§10)',()=>{
+  it('BUG2103 keeps all nested-endpoint interval boundaries distinct in strong identities',async()=>{
+    const forms=['[f(0),g(1)]','(f(0),g(1))','[f(0),g(1))','(f(0),g(1)]'];
+    const keys=await Promise.all(forms.map(form=>fingerprint('Is zero in '+form+'?')));
+    expect(new Set(keys).size).toBe(4);
+    expect(await fingerprint(String.raw`Is zero in $\left[ f(0),\,g(1)\right]$?`)).toBe(keys[0]);
+    expect(await fingerprint('Is zero in [max(0,1),min(2,3)]?')).not.toBe(await fingerprint('Is zero in (max(0,1),min(2,3)]?'));
+    expect(await fingerprint('Use the vector [f(0),g(1)].')).toBe(await fingerprint('Use the vector (f(0),g(1)).'));
+  });
   it('strong fingerprint ignores whitespace while preserving mathematical case and notation',async()=>{
     const continuous=await fingerprint('Prove that $f$ is continuous.');
     expect(await fingerprint('Prove that  $f$ is continuous.')).toBe(continuous);
@@ -33,7 +41,7 @@ describe('items (§10)',()=>{
       expect(await fingerprint(`Use the ${word} [3,4].`)).toBe(await fingerprint(`Use the ${word} (3,4).`));
     }
     expect(await fingerprint('Is zero in [0,1]?')).toBe(await fingerprint(String.raw`Is zero in $\left[ 0,\,1\right]$?`));
-    expect(await fingerprint('Is zero in [f(0),g(1)]?')).toBe(await fingerprint('Is zero in (f(0),g(1)]?'));
+    expect(await fingerprint('Is zero in [f(0),g(1)]?')).not.toBe(await fingerprint('Is zero in (f(0),g(1)]?'));
     expect(await fingerprint('Evaluate é(x,y).')).toBe(await fingerprint('Evaluate e\u0301(x,y).'));
   });
   it('ignores enclosing brackets when their contents include a square or round group',()=>{

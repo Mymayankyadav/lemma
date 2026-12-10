@@ -147,7 +147,8 @@ export async function syncCalendar(): Promise<void> {
   } catch {/* retried on the next resume */}
 }
 
-const SHARED_FILE_LIMIT = 20 * 1024 * 1024;
+// ShareIntake and the source importer both accept complete files up to 50 MiB.
+const SHARED_FILE_LIMIT = 50 * 1024 * 1024;
 const SHARE_RETRY_KEY = 'lemma.android.pending-shared-files';
 const cachedSharePath = /\/cache\/shared\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}-[^/\\\u0000-\u001f]+$/i;
 type ShareFileSession = ReturnType<typeof readDeviceSession>;
@@ -155,6 +156,9 @@ let shareReads = Promise.resolve();
 let pendingFileShares: {item: SharedItem; isCurrent: () => boolean}[] = [];
 let waitingForShareSession = false;
 const awaitingShareAck = new Map<string, {session: string; paths?: string[]}>();
+const unsupportedShareNotices = new Map<string, string>();
+const shareNoticeKey = (item: SharedItem) => JSON.stringify([item.id, item.kind,
+  item.files?.map(file => file.path), item.text, item.subject]);
 
 function shareFileSession(): ShareFileSession {
   if (getMode() !== 'live' || authSignedOut()) return null;
@@ -206,6 +210,9 @@ if (typeof window !== 'undefined') subscribeDeviceSession(() => {
   for (const [id, receipt] of awaitingShareAck) {
     if (receipt.session !== current) awaitingShareAck.delete(id);
   }
+  for (const [key, session] of unsupportedShareNotices) {
+    if (session !== current) unsupportedShareNotices.delete(key);
+  }
   if (waitingForShareSession && current) void takeShares();
 });
 
@@ -244,6 +251,10 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
     return true;
   });
   pendingFileShares = items.filter(item => item?.kind === 'file' && !item.id && item.files?.length).map(item => ({item, isCurrent}));
+  const noticeKeys = new Set(items.filter(Boolean).map(shareNoticeKey));
+  for (const [key, ownerSession] of unsupportedShareNotices) {
+    if (ownerSession !== session || !noticeKeys.has(key)) unsupportedShareNotices.delete(key);
+  }
   saveShareRetries(binding);
   const finishLegacyFileShare = (item: SharedItem, stagedPaths: string[]) => {
     pendingFileShares = pendingFileShares.flatMap(share => {
@@ -278,6 +289,8 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
     let stagedPaths: string[] | undefined;
     try {
       const target = routeShare(item, {money: isFlagOn('money')});
+      const noticeKey = shareNoticeKey(item);
+      if (target.kind !== 'unsupported') unsupportedShareNotices.delete(noticeKey);
       if (target.kind === 'capture') {
         holdCaptureText(target.text);
         go('/');
@@ -294,7 +307,10 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
         const {Capacitor} = await import('@capacitor/core');
         if (!isCurrent()) return;
         const files = await Promise.all(target.files.map(async file => {
-          const response = await fetch(Capacitor.convertFileSrc(file.path), {cache: 'no-store'});
+          // convertFileSrc builds a URL from the raw filesystem path. Escape each
+          // segment so the WebView decodes a literal %, # or ? exactly once.
+          const path = file.path.split('/').map(encodeURIComponent).join('/');
+          const response = await fetch(Capacitor.convertFileSrc(path), {cache: 'no-store'});
           if (!response.ok || response.status === 206) throw new Error('Could not read the complete shared file.');
           const blob = await response.blob();
           if (blob.size !== file.size) throw new Error('Shared file size did not match.');
@@ -323,7 +339,10 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
         go(destination);
         if (target.kind === 'money-share') window.dispatchEvent(new Event(MONEY_SHARE_RECEIVED));
       } else if (target.kind === 'unsupported') {
-        toast(target.reason, {tone: 'danger'});
+        if (unsupportedShareNotices.get(noticeKey) !== session) {
+          unsupportedShareNotices.set(noticeKey, session);
+          toast(target.reason, {tone: 'danger'});
+        }
       }
       if (item?.id && (stagedPaths || item.kind === 'text' || !item.files?.length)) {
         await acknowledge(item.id, stagedPaths);

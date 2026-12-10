@@ -313,7 +313,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   const question=useDraft(draftKey+':question',live,true,inkScope,scratchEnabled), context=useDraft(draftKey+':context',live)
   const ink=useTutorInk(inkScope,scratchEnabled,{keep:question.retainImages,visible:question.visibleInk});
   useLayoutEffect(()=>{if(ink.ready)question.finishRestoringImages(ink.draft)},[ink.ready,ink.draft])
-  async function cleanupSubmittedInk(snapshots:readonly TutorComposerDraft[]) {
+  async function cleanupSubmittedInk(snapshots:Parameters<typeof cleanSubmittedInk>[2]) {
     if(live)await retireClosedTutorImageHolds(draftKey+':question').catch(()=>{})
     return ink.update(current=>cleanSubmittedInk(inkScope,current,snapshots,referencedImageIds(question.readPending()??'')),{latestStored:true});
   }
@@ -468,7 +468,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   const activeApi=session?.api
   async function clearReconciledStart(item:{operationId:string;text:string;acceptedSpans?:readonly TutorAcceptedSpan[];localExcerpt?:string;source?:TutorContextSelection;attachments?:readonly {id:string}[]}) {
     const keepEditor=live&&!finishSubmission(item.operationId)
-    let answer={question:item.text,acceptedSpans:item.acceptedSpans,attachments:item.attachments}
+    let answer={operationId:item.operationId,question:item.text,acceptedSpans:item.acceptedSpans,attachments:item.attachments}
     if(live&&item.attachments?.length){
       // The receipt may arrive before the composer finishes restoring IndexedDB.
       // Read the durable aliases, rather than relying on the current React view.
@@ -479,6 +479,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       item.localExcerpt&&attachedLocal.clearIfUnchanged(item.localExcerpt,undefined,{keepEditor}),
       item.source&&sourceDraft.clearIfUnchanged(JSON.stringify(item.source),undefined,{keepEditor}),
     ])
+    if(item.attachments?.length)await cleanupSubmittedInk([answer]).catch(()=>{})
   }
   const processed=useRef<TutorThreadView|undefined>(undefined)
   useEffect(()=>{
@@ -531,13 +532,14 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     const hasImages=Boolean(inline?ids.length:inkDraft.strokes.length||inkDraft.photos.length);
     if((session?.thread.offline||session?.thread.head.pendingTurnId)&&hasImages&&!readOnly&&!busy&&!options.keepDraft) {
       setBusy(true);setQueueSaving(true);setError('');
+      const queuedSubmissionId=crypto.randomUUID();
       try {
-        await ink.update(current=>current===inkDraft?{...current,queuedText:text,queuedAcceptedSpans:options.acceptedSpans}:current);
-        if(ink.snapshot().draft.queuedText!==text)throw new Error('The answer changed before it could be queued.');
+        await ink.update(current=>current===inkDraft?{...current,queuedText:text,queuedAcceptedSpans:options.acceptedSpans,queuedSubmissionId}:current);
+        if(ink.snapshot().draft.queuedSubmissionId!==queuedSubmissionId)throw new Error('The answer changed before it could be queued.');
       } catch {
         if(text!==question.text)question.change(text,false,options.acceptedSpans);
         setError('Could not queue this answer. Your answer and images are still here.');
-        await ink.update(current=>current.queuedText===text?{...current,queuedText:undefined,queuedAcceptedSpans:undefined}:current).catch(()=>{});
+        await ink.update(current=>current.queuedSubmissionId===queuedSubmissionId?{...current,queuedText:undefined,queuedAcceptedSpans:undefined,queuedSubmissionId:undefined}:current).catch(()=>{});
       } finally {setQueueSaving(false);setBusy(false);}
       return;
     }
@@ -600,6 +602,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
           ...(!scope.sittingId && !options.keepDraft && attachedSource?[attachedSource]:[])],
       }
       let id:string|undefined
+      let queuedSubmissionId=inkDraft.queuedSubmissionId
       const sequence=session.thread.head.lastSequence
       const result=await submitTutorImages(ownerId??'',images,ink.snapshot().draft.uploadAliases??{},assertCurrent,
         aliases=>ink.update(current=>{
@@ -610,6 +613,14 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         async (uploaded,ids)=>{
           const wireDraft={...draft,question:remapTutorImageReferences(draft.question,ids),...(uploaded.length&&{attachments:uploaded})}
           const operationId=crypto.randomUUID();id=operationId
+          if(inkDraft.queuedText!==undefined&&!options.keepDraft){
+            await ink.update(current=>{
+              if(current.queuedText!==inkDraft.queuedText||current.queuedSubmissionId!==queuedSubmissionId)
+                throw new Error('The queued answer changed before it could be sent.');
+              return {...current,queuedSubmissionId:operationId};
+            },{latestStored:true});
+            queuedSubmissionId=operationId;
+          }
           if(live&&!options.keepDraft)rememberSubmission(operationId)
           try {
             return session.thread.canConnect && connectorUrl && session.api.submitToConnector
@@ -625,7 +636,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
           question.clearIfUnchanged(text,draft.acceptedSpans??[],{submittedImages:attachments.map(image=>image.id)}),
           attachedLocal.clearIfUnchanged(attachedLocal.text),sourceDraft.clearIfUnchanged(sourceDraft.text),
         ])
-        if(hasImages)await cleanupSubmittedInk([draft]).catch(()=>{})
+        if(hasImages)await cleanupSubmittedInk([{...draft,operationId:id}]).catch(()=>{})
       }
       if(live&&!options.keepDraft&&id)finishSubmission(id)
       await refresh(session.api).catch(()=>setError('Question confirmed. Reconnect to refresh the conversation.'))
@@ -947,7 +958,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       <Button small disabled={readOnly||busy||!ink.ready} onClick={async()=>{
         const queued=ink.snapshot().draft.queuedText;
         if(queued===undefined||!await question.change(queued,false,ink.snapshot().draft.queuedAcceptedSpans))return;
-        void ink.update(current=>({...current,queuedText:undefined,queuedAcceptedSpans:undefined})).catch(()=>{});
+        void ink.update(current=>({...current,queuedText:undefined,queuedAcceptedSpans:undefined,queuedSubmissionId:undefined})).catch(()=>{});
       }}>Keep as draft</Button>
     </p>}{statusControls}{session&&thread?.canSubmit===false&&!thread.offline&&!readOnly&&<p role="status">New tutor questions are currently paused.</p>}
       {live&&session&&thread&&!thread.offline&&(readOnly||!thread.canSubmit)&&!pending&&

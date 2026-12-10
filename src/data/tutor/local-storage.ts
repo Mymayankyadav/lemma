@@ -12,7 +12,7 @@ const tutorOpenImagesPrefix=(questionKey:string)=>questionKey+':open-images:'
 const tutorDraftWritePrefix=(key:string)=>key+':pending-write:'
 
 type DraftValue=string|null
-type PendingDraftWrite={key:string;baseline:DraftValue;value:DraftValue;savedAt:number}
+type PendingDraftWrite={key:string;baseline:DraftValue;value:DraftValue;savedAt:number;superseded?:true}
 const journalId=/^[0-9a-f-]{36}$/
 
 function pendingDraftWrites(key:string):PendingDraftWrite[] {
@@ -40,7 +40,17 @@ export function rememberTutorDraftWrite(scope:Scope,key:string,baseline:DraftVal
 }
 
 function recoverableDraftWrite(key:string,current:DraftValue):PendingDraftWrite|undefined {
- return pendingDraftWrites(key).find(write=>write.value===current||canApplyTutorDraftWrite(current,write.baseline,write.value))
+ return pendingDraftWrites(key).find(write=>!write.superseded&&(write.value===current||
+  canApplyTutorDraftWrite(current,write.baseline,write.value)))
+}
+
+/** Under the draft lock, remember a conflict before a receipt can remove its evidence. */
+function retainConflictingDraftWrites(scope:Scope,key:string,current:DraftValue):void {
+ for(const {key:journalKey,...write} of pendingDraftWrites(key)){
+  if(!write.superseded&&write.value!==current&&write.baseline!==current){
+   writeTutorLocal(scope,journalKey,JSON.stringify({...write,superseded:true}))
+  }
+ }
 }
 
 export function readTutorDraft(key:string):DraftValue {
@@ -50,7 +60,9 @@ export function readTutorDraft(key:string):DraftValue {
 
 export function recoverTutorDraftWrite(scope:Scope,key:string):Promise<DraftValue> {
  return withTutorDraftLock(scope,key,locked=>{
-  const current=localStorage.getItem(key),write=locked&&recoverableDraftWrite(key,current)
+  const current=localStorage.getItem(key)
+  if(locked&&current!==null)retainConflictingDraftWrites(scope,key,current)
+  const write=locked&&recoverableDraftWrite(key,current)
   if(!write)return current
   if(write.value!==current){
    if(write.value===null)localStorage.removeItem(key)
@@ -231,7 +243,12 @@ export function removeTutorDraftIf(scope:Scope,key:string,matches:(saved:string)
   if(!locked)return false
   const saved=localStorage.getItem(key)
   const removed=saved!==null&&matches(saved)
-  if(removed)localStorage.removeItem(key)
+  if(removed){
+   // Keep the conflicting bytes and image holds as a backup, but never let an
+   // older closed composer become current just because this answer was sent.
+   retainConflictingDraftWrites(scope,key,saved)
+   localStorage.removeItem(key)
+  }
   removeConfirmedTutorDraftWrites(key,matches)
   return removed
  })

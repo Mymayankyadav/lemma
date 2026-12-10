@@ -88,6 +88,32 @@ describe('owner-scoped tutor local cleanup',()=>{
    expect(localStorage.getItem(key)).toBe('Newer answer')
   } finally {vi.unstubAllGlobals()}
  })
+ it.each(['Original answer',null])('BUG2103 does not promote a conflicting close journal from %s after a peer receipt',async baseline=>{
+  const scope={ownerId:owner,generation:authGeneration()},key=keys()[3]
+  if(baseline!==null)localStorage.setItem(key,baseline)
+  const journal=rememberTutorDraftWrite(scope,key,baseline,'Closing edit')
+  localStorage.setItem(key,'Newer peer answer')
+  vi.stubGlobal('navigator',{locks:{request:async (_name:string,change:()=>unknown)=>change()}})
+  try {
+   expect(await removeTutorDraftIf(scope,key,saved=>saved==='Newer peer answer')).toBe(true)
+   expect(readTutorDraft(key)).toBeNull()
+   expect(await recoverTutorDraftWrite(scope,key)).toBeNull()
+   expect(localStorage.getItem(key)).toBeNull()
+   expect(JSON.parse(localStorage.getItem(journal)!)).toMatchObject({baseline,value:'Closing edit',superseded:true})
+  } finally {vi.unstubAllGlobals()}
+ })
+ it('BUG2103 still recovers a later close edit based on the answer that was just confirmed',async()=>{
+  const scope={ownerId:owner,generation:authGeneration()},key=keys()[3]
+  localStorage.setItem(key,'Confirmed answer')
+  const journal=rememberTutorDraftWrite(scope,key,'Confirmed answer','Later edit')
+  vi.stubGlobal('navigator',{locks:{request:async (_name:string,change:()=>unknown)=>change()}})
+  try {
+   expect(await removeTutorDraftIf(scope,key,saved=>saved==='Confirmed answer')).toBe(true)
+   expect(await recoverTutorDraftWrite(scope,key)).toBe('Later edit')
+   expect(localStorage.getItem(key)).toBe('Later edit')
+   expect(localStorage.getItem(journal)).toBeNull()
+  } finally {vi.unstubAllGlobals()}
+ })
  it('checks account generation after waiting for the lock shared by a draft save and a receipt',async()=>{
   const scope={ownerId:owner,generation:authGeneration()},key=keys()[3]
   localStorage.setItem(key,'Original answer')

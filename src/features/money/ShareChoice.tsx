@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { subscribeDeviceSession } from '../../data/deviceSession';
 import { setMoneyCaptureText } from '../../data/money/capture';
 import { isFlagOn } from '../../flags';
-import { MONEY_SHARE_RECEIVED, bindShareSession, holdMoneyShare, holdSharedSources, isSharedMoneyFile, isSharedStudyFile, takeMoneyShare } from '../../platform/share';
+import { MONEY_SHARE_RECEIVED, acknowledgeMoneyShare, bindShareSession, holdSharedSources, isSharedMoneyFile, isSharedStudyFile, peekMoneyShare } from '../../platform/share';
 import { Button } from '../../ui/v7/components';
 import { MoneyEmpty, MoneyLink, ShowAmounts, useMoneyPrivacy } from './components';
 import { SelectField } from './forms';
@@ -21,8 +21,7 @@ export function MoneyShareChoice() {
   useEffect(() => {
     function receive() {
       if (!isCurrent()) return;
-      const incoming = takeMoneyShare();
-      if (incoming.length) setFiles(existing => [...existing, ...incoming]);
+      setFiles(peekMoneyShare());
     }
     const unsubscribe = subscribeDeviceSession(() => { if (!isCurrent()) setFiles([]); });
     window.addEventListener(MONEY_SHARE_RECEIVED, receive);
@@ -55,13 +54,12 @@ export function MoneyShareChoice() {
   const workbook = /\.(?:xls|xlsx)$/i.test(file.name) || /^application\/(?:vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)$/.test(file.type);
   function choose(route: MoneyImportRoute | '/projects/new') {
     if (!isCurrent()) { setFiles([]); return; }
-    const remaining = files.filter((_, index) => index !== selected);
-    if (remaining.length) holdMoneyShare(remaining);
     if (route === '/projects/new') holdSharedSources([file]);
     else {
       setMoneyImportFile(file, route);
       if (route === '/money/ask') setMoneyCaptureText('Shared product', '/money/ask');
     }
+    acknowledgeMoneyShare(file);
     setFiles([]);
     setSelected(0);
     if (isCurrent()) navigate(route);
@@ -78,6 +76,6 @@ export function MoneyShareChoice() {
     {picture && <><Button variant="primary" onClick={() => choose('/money/receipt')}>Review receipt</Button>
       <Button onClick={() => choose('/money/ask')}>Should I buy this?</Button></>}
     {study && <Button variant={suggestion === 'study' ? 'primary' : 'secondary'} onClick={() => choose('/projects/new')}>Use as a study source{suggestion === 'study' ? ' · suggested' : ''}</Button>}
-    <Button onClick={() => { setFiles([]); navigate('/money'); }}>Cancel</Button>
+    <Button onClick={() => { if (!isCurrent()) return; files.forEach(acknowledgeMoneyShare); setFiles([]); navigate('/money'); }}>Cancel</Button>
   </section>;
 }

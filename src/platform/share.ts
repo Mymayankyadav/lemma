@@ -91,6 +91,15 @@ export function holdMoneyShare(files: File[]): void {
   stageForCurrentSession();
   pendingMoney.push(...files);
 }
+/** Keep acknowledged native bytes until the chooser commits a destination or cancellation. */
+export function peekMoneyShare(): File[] {
+  return activeStaging?.() ? [...pendingMoney] : [];
+}
+export function acknowledgeMoneyShare(file: File): void {
+  if (!activeStaging?.()) return;
+  const index = pendingMoney.indexOf(file);
+  if (index >= 0) pendingMoney.splice(index, 1);
+}
 export function takeMoneyShare(): File[] {
   const files = activeStaging?.() ? pendingMoney : [];
   pendingMoney = [];

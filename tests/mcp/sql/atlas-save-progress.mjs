@@ -32,7 +32,8 @@ async function build(names){
 }
 const itemMigration='20261218022530_bug1812_item_fingerprints.sql';
 const identityMigration='20261218031239_n239_item_identity.sql';
-const before=all.filter(n=>n<'20261218'),A=await build(before),B=await build(all.filter(n=>n!==itemMigration&&n!==identityMigration));
+const hardeningMigration='20261223210301_n239_hardening.sql';
+const before=all.filter(n=>n<'20261218'),A=await build(before),B=await build(all.filter(n=>n!==itemMigration&&n!==identityMigration&&n!==hardeningMigration));
 const call=async({q},payload)=>{await q('begin');try{const r=(await q('select public.save_progress($1,$2,$3,$4::jsonb) r',[owner,project,sess,JSON.stringify(payload)]))[0].r;
  const state={r,events:await q("select kind,body,outcome,hint_level from public.session_events order by id"),
   evidence:await q("select e.level,e.role,e.outcome,e.hint_level,e.novelty,e.kind,e.origin,e.confidence,c.slug,c.subject_id=$1 own_subject from public.evidence e left join public.concepts c on c.id=e.concept_id order by e.id",[subject]),
@@ -68,6 +69,7 @@ assert.deepEqual(originalAttempts.map(e=>e.item_id),[seeded.get(originalKey).id,
  'the pre-migration RPC reproduces the conflated item in issue #1812');
 await B.db.exec(await readFile(new URL(itemMigration,dir),'utf8'));
 await B.db.exec(await readFile(new URL(identityMigration,dir),'utf8'));
+await B.db.exec(await readFile(new URL(hardeningMigration,dir),'utf8'));
 assert.deepEqual(await itemHistory(B),legacyHistory,'applying the migration preserves the full item and evidence history');
 
 const events=[];

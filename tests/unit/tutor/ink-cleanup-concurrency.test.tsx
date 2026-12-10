@@ -47,6 +47,28 @@ beforeEach(()=>{
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();publishAuth(null);vi.unstubAllGlobals();});
 
 describe('submitted-image cleanup (#1751)',()=>{
+ it('BUG2103 retains an uncorrelated legacy queue when an old transcript has identical content',()=>{
+  const id='11111111-1111-4111-8111-111111111111',question='A proof with a diagram';
+  const draft={...emptyInk,photos:[photo(id)],queuedText:question};
+  expect(removeSubmittedInk(draft,new Set([id]),{question})).toBe(draft);
+  expect(removeSubmittedInk(draft,new Set([id]),{question,operationId:'old-attempt'})).toBe(draft);
+ });
+ it('BUG2103 keeps an identical later queued delivery through an old receipt and its replay',async()=>{
+  const id='11111111-1111-4111-8111-111111111111',question='Let '+imageReference(id);
+  const acceptedSpans=[{start:0,end:3,text:'Let',source:'tutor' as const}];
+  const queued={...emptyInk,inlineImages:true as const,photos:[photo(id)],queuedText:question,
+   queuedAcceptedSpans:acceptedSpans,queuedSubmissionId:'later-delivery'};
+  await writeInkDraft(scope,queued);
+  const receipt={operationId:'older-delivery',question,acceptedSpans,attachments:[{id}]};
+  for(let replay=0;replay<2;replay++)await updateInkDraft(scope,current=>cleanSubmittedInk(scope,current,[receipt]));
+  const kept=await readInkDraft(scope);
+  expect(kept.queuedText).toBe(question);
+  expect(kept.queuedAcceptedSpans).toEqual(acceptedSpans);
+  expect(kept.photos.map(image=>image.id)).toEqual([id]);
+  expect(await imageData(kept.photos[0].blob)).toBe(await imageData(queued.photos[0].blob));
+  await updateInkDraft(scope,current=>cleanSubmittedInk(scope,current,[{...receipt,operationId:'later-delivery'}]));
+  expect(await readInkDraft(scope)).toMatchObject({photos:[],queuedText:undefined,queuedAcceptedSpans:undefined,queuedSubmissionId:undefined});
+ });
  it('keeps a peer’s unsent question and image bytes after a late receipt and its replay',async()=>{
   const first='11111111-1111-4111-8111-111111111111',second='22222222-2222-4222-8222-222222222222';
   const key='lemma.tutor.draft:'+JSON.stringify(['ink-owner','p','cp'])+':question';
@@ -155,25 +177,25 @@ describe('submitted-image cleanup (#1751)',()=>{
   await writeInkDraft(scope,{...emptyInk,inlineImages:true,photos:[photo(first)]});
   await act(async()=>root.render(<><Tab index={0}/><Tab index={1}/></>));
   await vi.waitFor(()=>expect(tabs.every(tab=>tab.ready)).toBe(true));
-  await act(async()=>{await tabs[1].update(current=>({...current,photos:[...current.photos,photo(second)],queuedText,queuedAcceptedSpans}));});
+  await act(async()=>{await tabs[1].update(current=>({...current,photos:[...current.photos,photo(second)],queuedText,queuedAcceptedSpans,queuedSubmissionId:'queued-attempt'}));});
   await act(async()=>{await tabs[0].update(current=>removeSubmittedInk(current,new Set([first])),{latestStored:true});});
   const saved=await readInkDraft(scope);
   expect(saved.photos.map(item=>item.id)).toEqual([second]);
   expect(saved.queuedText).toBe(queuedText);
   expect(saved.queuedAcceptedSpans).toEqual(queuedAcceptedSpans);
   expect(tabs[0].draft.queuedText).toBe(queuedText);
-  await act(async()=>{await tabs[0].update(current=>removeSubmittedInk(current,new Set([second]),{question:queuedText,acceptedSpans:queuedAcceptedSpans}),{latestStored:true});});
+  await act(async()=>{await tabs[0].update(current=>removeSubmittedInk(current,new Set([second]),{operationId:'queued-attempt',question:queuedText,acceptedSpans:queuedAcceptedSpans}),{latestStored:true});});
   expect(await readInkDraft(scope)).toMatchObject({photos:[],queuedText:undefined,queuedAcceptedSpans:undefined});
  });
  it.each(['text','provenance'])('preserves a newer queued answer that reuses the sent image but changes its %s',async change=>{
   const id='11111111-1111-4111-8111-111111111111',original='Let '+imageReference(id);
   const queuedText=(change==='text'?'New ':'Let ')+imageReference(id);
   const queuedAcceptedSpans=[{start:0,end:3,text:queuedText.slice(0,3),source:'tutor' as const}];
-  const submitted={question:original,acceptedSpans:[{start:0,end:3,text:'Let',source:'word' as const}]};
+  const submitted={operationId:'queued-attempt',question:original,acceptedSpans:[{start:0,end:3,text:'Let',source:'word' as const}]};
   await writeInkDraft(scope,{...emptyInk,inlineImages:true,photos:[photo(id)]});
   await act(async()=>root.render(<><Tab index={0}/><Tab index={1}/></>));
   await vi.waitFor(()=>expect(tabs.every(tab=>tab.ready)).toBe(true));
-  await act(async()=>{await tabs[1].update(current=>({...current,queuedText,queuedAcceptedSpans}));});
+  await act(async()=>{await tabs[1].update(current=>({...current,queuedText,queuedAcceptedSpans,queuedSubmissionId:'queued-attempt'}));});
   await act(async()=>{await tabs[0].update(current=>removeSubmittedInk(current,new Set([id]),submitted),{latestStored:true});});
   const saved=await readInkDraft(scope);
   expect(saved.photos.map(item=>item.id)).toEqual([id]);
@@ -181,14 +203,14 @@ describe('submitted-image cleanup (#1751)',()=>{
   expect(saved.queuedAcceptedSpans).toEqual(queuedAcceptedSpans);
   expect(await imageData(saved.photos[0].blob)).toBe(await imageData(photo(id).blob));
   await act(async()=>{await tabs[0].update(current=>removeSubmittedInk(current,new Set([id]),
-   {question:queuedText,acceptedSpans:queuedAcceptedSpans}),{latestStored:true});});
+   {operationId:'queued-attempt',question:queuedText,acceptedSpans:queuedAcceptedSpans}),{latestStored:true});});
   expect(await readInkDraft(scope)).toMatchObject({photos:[],queuedText:undefined,queuedAcceptedSpans:undefined});
  });
  it('recognizes the confirmed answer after transcript whitespace and accepted-span normalization',()=>{
   const id='11111111-1111-4111-8111-111111111111',question='Let '+imageReference(id);
-  const draft={...emptyInk,inlineImages:true as const,photos:[photo(id)],queuedText:'  '+question+'  ',
+  const draft={...emptyInk,inlineImages:true as const,photos:[photo(id)],queuedText:'  '+question+'  ',queuedSubmissionId:'normalized-attempt',
    queuedAcceptedSpans:[{start:2,end:5,text:'Let',source:'tutor' as const}]};
-  expect(removeSubmittedInk(draft,new Set([id]),{question,
+  expect(removeSubmittedInk(draft,new Set([id]),{operationId:'normalized-attempt',question,
    acceptedSpans:[{start:0,end:3,text:'Let',source:'tutor'}]})).toMatchObject({
    photos:[],queuedText:undefined,queuedAcceptedSpans:undefined,
   });
@@ -196,9 +218,9 @@ describe('submitted-image cleanup (#1751)',()=>{
  it('preserves a legacy queued answer whose images are a subset of an earlier submission',()=>{
   const id='11111111-1111-4111-8111-111111111111',removed='22222222-2222-4222-8222-222222222222';
   const question='A proof with a diagram';
-  const draft={...emptyInk,photos:[photo(id)],queuedText:question};
-  expect(removeSubmittedInk(draft,new Set([id,removed]),{question})).toBe(draft);
-  expect(removeSubmittedInk(draft,new Set([id]),{question})).toMatchObject({photos:[],queuedText:undefined});
+  const draft={...emptyInk,photos:[photo(id)],queuedText:question,queuedSubmissionId:'legacy-attempt'};
+  expect(removeSubmittedInk(draft,new Set([id,removed]),{operationId:'legacy-attempt',question})).toBe(draft);
+  expect(removeSubmittedInk(draft,new Set([id]),{operationId:'legacy-attempt',question})).toMatchObject({photos:[],queuedText:undefined});
  });
  it('keeps a peer’s legacy photos without offering them to the sender again',async()=>{
   const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
@@ -208,8 +230,8 @@ describe('submitted-image cleanup (#1751)',()=>{
   const sender=holdTutorDraftImages(owner,key),peer=holdTutorDraftImages(owner,key);
   sender.keep([]);peer.keep(ids);
   try {
-   const queued={...emptyInk,queuedText:question,photos:ids.map(photo)};
-   const confirmed=cleanSubmittedInk(scope,queued,[{question,attachments:ids.map(id=>({id}))}]);
+   const queued={...emptyInk,queuedText:question,queuedSubmissionId:'legacy-attempt',photos:ids.map(photo)};
+   const confirmed=cleanSubmittedInk(scope,queued,[{operationId:'legacy-attempt',question,attachments:ids.map(id=>({id}))}]);
    expect(confirmed).toMatchObject({queuedText:undefined,submittedImageIds:ids});
    expect(visibleInkDraft(confirmed,new Set()).photos).toEqual([]);
    const kept=visibleInkDraft(confirmed,new Set(ids));
