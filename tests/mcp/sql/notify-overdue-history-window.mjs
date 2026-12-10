@@ -30,4 +30,50 @@ try{
  const b=await observed();assert.equal(b.outcome,'suppressed','12 days is shorter than the dismissal-adjusted 14-day cooldown');
  assert.equal(b.last,Date.parse(at(12)));
  console.log('PASS 50 unrelated sends cannot erase the active checkpoint cooldown');
+
+ // A terminally failed repeat must not occupy every future week's key. Exercise
+ // facts, planning and the real unique queue together, while pending work stays stable.
+ const recovery=await f.student('weekly-recovery');
+ await f.q("update public.settings set time_zone='UTC',rollover_hour=0,notify=$2 where user_id=$1",[recovery.owner,prefs]);
+ await f.q("insert into public.checkpoints(user_id,project_id,code,position,title,objective,criterion,due_on,steps) values($1,$2,'CP1',1,'Review rings','Understand','Prove','2026-11-20','[\"Practice\"]')",[recovery.owner,recovery.project]);
+ const scope='behind:weekly-recovery:CP1';
+ await f.q("insert into public.notifications(user_id,kind,key,title,body,url,status,due_at,sent_at,created_at) values($1,'behind',$2,'Title','Body','#/','sent','2026-11-26T12:00:00Z','2026-11-26T12:00:00Z','2026-11-26T12:00:00Z')",[recovery.owner,scope]);
+ const service=task=>f.as(null,task,'service_role');
+ const recoveryAt=async iso=>{
+  const facts=await service(()=>f.value('select public.money_notice_facts($1,$2) value',[recovery.owner,iso]));
+  const plan=noticePlan(facts,prefs,Date.parse(iso));
+  const decision=decideNotifications(plan.candidates,plan.context).find(item=>item.candidate.kind==='behind');
+  assert(decision);return {facts,decision};
+ };
+ const enqueue=key=>service(()=>f.value('select public.notify_queue($1,$2) value',[recovery.owner,JSON.stringify([
+  {kind:'behind',key,title:'Review rings',body:'A checkpoint is overdue',url:'#/p/weekly-recovery',facts:{scope}},
+ ])]));
+ const first=(await recoveryAt('2026-12-03T12:00:00Z')).decision;
+ assert.equal(first.status,'send');
+ assert.equal(await enqueue(first.candidate.key),1);
+ await f.q("update public.notifications set created_at='2026-12-03T12:00:00Z',due_at='2026-12-03T12:00:00Z' where user_id=$1 and key=$2",[recovery.owner,first.candidate.key]);
+ const firstId=await f.value('select id::text value from public.notifications where user_id=$1 and key=$2',[recovery.owner,first.candidate.key]);
+ for(const iso of ['2026-12-04T12:00:00Z','2026-12-17T12:00:00Z']){
+  const pending=await recoveryAt(iso);
+  assert.equal(pending.facts.history.behindOccurrences[scope].status,'queued');
+  assert.equal(pending.decision.candidate.key,first.candidate.key,'a pending occurrence survives midnight and later weeks');
+  assert.equal(await enqueue(pending.decision.candidate.key),0);
+ }
+ await f.q("update public.notifications set status='failed',reason='push_error',delivery_attempts=8,delivery_claimed_at=null where user_id=$1 and key=$2",[recovery.owner,first.candidate.key]);
+ assert.equal((await recoveryAt('2026-12-03T12:01:00Z')).decision.status,'defer','exhaustion does not immediately reset its attempt budget');
+ assert.equal((await recoveryAt('2026-12-10T11:59:59Z')).decision.status,'defer');
+ const next=await recoveryAt('2026-12-10T12:00:00Z');
+ assert.equal(next.facts.history.behindOccurrences[scope].id,firstId,'the DB preserves the bigint as text');
+ assert.equal(next.decision.status,'send');
+ assert.notEqual(next.decision.candidate.key,first.candidate.key);
+ assert.equal(await enqueue(next.decision.candidate.key),1,'a new week can be durably queued after terminal failure');
+ assert.equal(await enqueue(next.decision.candidate.key),0);
+ await f.q("update public.notifications set status='sent',created_at='2026-12-10T12:00:00Z',sent_at='2026-12-10T12:00:00Z' where user_id=$1 and key=$2",[recovery.owner,next.decision.candidate.key]);
+ const delivered=await recoveryAt('2026-12-10T12:01:00Z');
+ assert.equal(delivered.facts.history.behindOccurrences[scope],undefined,'a later success retires the failed occurrence');
+ const following=(await recoveryAt('2026-12-17T12:00:00Z')).decision;
+ assert.equal(following.status,'send');
+ assert.notEqual(following.candidate.key,next.decision.candidate.key);
+ assert.equal(await enqueue(following.candidate.key),1,'ordinary weekly recurrence continues after recovery');
+ console.log('PASS pending, failed, recovered and following weekly occurrences have correct durable identities');
 }finally{await f.db.close();}

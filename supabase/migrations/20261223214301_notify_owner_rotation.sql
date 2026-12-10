@@ -6,6 +6,9 @@ create table public.notify_owner_tick_starts (
 );
 alter table public.notify_owner_tick_starts enable row level security;
 revoke all on table public.notify_owner_tick_starts from public, anon, authenticated;
+create trigger lemma_account_delete_write_guard
+  before insert or update or delete on public.notify_owner_tick_starts
+  for each row execute function public.lemma_block_account_deletion_writes();
 
 create function public.notify_mark_owner_started(p_user uuid) returns void
 language plpgsql security definer set search_path = '' as $$

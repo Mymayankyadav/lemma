@@ -3,29 +3,55 @@
 create index notify_behind_checkpoint_sent on public.notifications
   (user_id, split_part(key, ':', 2), split_part(key, ':', 3), sent_at desc)
   where kind = 'behind' and sent_at is not null;
+create index notify_behind_checkpoint_created on public.notifications
+  (user_id, split_part(key, ':', 2), split_part(key, ':', 3), created_at desc)
+  where kind = 'behind';
 
 -- money_notice_facts delegates to this function for all non-Money reminders.
 create or replace function public.exam_notice_facts(p_user uuid,p_now timestamptz) returns jsonb
 language sql stable security definer set search_path='' as $$
  with base as materialized (
    select public.notify_candidates(p_user,p_now) as facts where current_setting('role',true)='service_role'
- ), recent as (
-   select 'behind:'||(item->>'slug')||':'||(item->>'code') as key, behind.sent_at
+ ), active_behind as (
+   select item, 'behind:'||(item->>'slug')||':'||(item->>'code') as scope
    from base cross join lateral jsonb_array_elements(base.facts->'late') with ordinality as active(item,position)
+   where active.position<=5
+ ), recent as (
+   select active.scope as key, behind.sent_at
+   from active_behind active
    cross join lateral (
      select n.sent_at from public.notifications n
      where n.user_id=p_user and n.kind='behind' and n.sent_at<=p_now
+       and split_part(n.key,':',1)='behind'
        and split_part(n.key,':',2)=item->>'slug' and split_part(n.key,':',3)=item->>'code'
      order by n.sent_at desc limit 1
-   ) behind where active.position<=5
+   ) behind
    union all
    (select n.key,n.sent_at from public.notifications n
     where n.user_id=p_user and n.kind='rhythm' and n.sent_at between p_now-interval '72 hours' and p_now
     order by n.sent_at desc limit 1)
+ ), occurrences as (
+   select active.scope, jsonb_build_object('id',notice.id::text,'key',notice.key,
+     'status',notice.status,'createdAt',notice.created_at) as value
+   from active_behind active
+   cross join lateral (
+     select n.id,n.key,n.status,n.created_at from public.notifications n
+     where n.user_id=p_user and n.kind='behind' and split_part(n.key,':',1)='behind'
+       and split_part(n.key,':',2)=item->>'slug' and split_part(n.key,':',3)=item->>'code'
+       and ((n.status='sent' and n.sent_at<=p_now)
+         or (n.status in ('queued','failed') and n.created_at<=p_now))
+     order by (n.status='queued') desc,
+       case when n.status='sent' then n.sent_at else n.created_at end desc,n.id desc
+     limit 1
+   ) notice
+   -- A later success retires the old failure; an outstanding queue row always
+   -- retains its identity instead of creating parallel weekly attempts.
+   where notice.status in ('queued','failed')
  )
  select jsonb_set(base.facts,'{history}',
    (base.facts->'history') || jsonb_build_object('lastByKey',
-     (base.facts#>'{history,lastByKey}') || coalesce((select jsonb_object_agg(key,sent_at) from recent),'{}'::jsonb))
+     (base.facts#>'{history,lastByKey}') || coalesce((select jsonb_object_agg(key,sent_at) from recent),'{}'::jsonb),
+     'behindOccurrences',coalesce((select jsonb_object_agg(scope,value) from occurrences),'{}'::jsonb))
    || jsonb_strip_nulls(jsonb_build_object('dueLaterAt',(
      select n.action_at from public.notifications n
      where n.user_id=p_user and n.kind='due' and n.key='due:'||(base.facts->>'today')

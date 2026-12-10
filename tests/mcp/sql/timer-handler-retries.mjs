@@ -97,3 +97,15 @@ test('controls: every row receives three attempts, and permanent failures do not
   const permanent = fixture([row(1)], {B: 'failed'});
   assert.deepEqual(await permanent.drain(), {sent: 0, skipped: 0, failed: 1, retry: 0});
 });
+
+test('a failed completion write still accounts for an exhausted timer row', async () => {
+  const f = fixture([row(1, 2)], {B: 'retry'});
+  f.db.finish = async () => { throw new Error('completion write unavailable'); };
+  assert.deepEqual(await f.drain(), {sent: 0, skipped: 0, failed: 1, retry: 0});
+});
+
+test('a failed completion write accounts for both spent and still-eligible timer rows once', async () => {
+  const f = fixture([row(1, 2), row(2)], {B: 'retry'});
+  f.db.finish = async () => { throw new Error('completion write unavailable'); };
+  assert.deepEqual(await f.drain(), {sent: 0, skipped: 0, failed: 1, retry: 1});
+});

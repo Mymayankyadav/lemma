@@ -22,7 +22,8 @@ export interface NoticeFacts {
   tutor?: {pending?: {card?: number; card_edit?: number; plan?: number; plan_change?: number}; newestAt?: string | null; cardIds?: string[];
     origins?: string[]; projects?: string[]; answeredNotes?: number; endedSession?: {number?: number | string; summary?: string; endedAt?: string} | null};
   week?: {daysStudied?: number; reviews?: number; demonstrated?: string[]; next?: {code: string; title: string; dueOn?: string} | null};
-  history?: {sentToday?: number; lastSentAt?: string | null; lastByKey?: Record<string, string>; dismissStreak?: Record<string, number>; dueLaterAt?: string};
+  history?: {sentToday?: number; lastSentAt?: string | null; lastByKey?: Record<string, string>; dismissStreak?: Record<string, number>; dueLaterAt?: string;
+    behindOccurrences?: Record<string, {id: string; key: string; status: 'queued' | 'failed'; createdAt: string}>};
 }
 export interface NoticePrefs {
   enabled?: boolean; mode?: string; studyTime?: string; quiet?: {start?: string; end?: string}; maxPerDay?: number;
@@ -154,10 +155,16 @@ export function noticePlan(facts: NoticeFacts, prefs: NoticePrefs, now: number):
   // K3 behind: one per late checkpoint (three days past its date), repeated after 7 days (14 after three dismissals).
   for (const item of (facts.late ?? []).slice(0, 5)) {
     const scope = 'behind:' + item.slug + ':' + item.code;
-    const lastSentAt = latestSend(scope);
-    // Keep a repeat's identity stable on every tick until the queue records its delivery.
-    const key = lastSentAt === undefined ? scope : scope + ':after:' + lastSentAt;
-    const candidate: ReminderCandidate = {kind: 'behind', key, lastSentAt, enabled: kinds.behind !== false, dismissals: history.dismissStreak?.behind ?? 0,
+    const lastSentAt = latestSend(scope), occurrence = history.behindOccurrences?.[scope];
+    const dismissals = history.dismissStreak?.behind ?? 0;
+    // Preserve pending work across tick days. A terminal failure permits a new
+    // occurrence only after its 7/14-day interval, without reusing its spent key.
+    const key = occurrence?.status === 'queued' ? occurrence.key
+      : occurrence?.status === 'failed' ? scope + ':after-failure:' + occurrence.id
+      : lastSentAt === undefined ? scope : scope + ':after:' + lastSentAt;
+    const failedAt = occurrence?.status === 'failed' ? ms(occurrence.createdAt) : undefined;
+    const candidate: ReminderCandidate = {kind: 'behind', key, lastSentAt, enabled: kinds.behind !== false, dismissals,
+      ...(failedAt !== undefined && {dueAt: failedAt + (dismissals >= 3 ? 14 : 7) * DAY}),
       behindTransitionAt: zonedInstant(addDays(item.dueOn, 3), studyTime, zone), lateDueOn: ms(item.dueOn), projectSentToday: sentToday('behind:' + item.slug + ':')};
     const targetDate = ms(item.targetDate); if (targetDate !== undefined) candidate.targetDate = targetDate;
     add(candidate, {kind: 'behind', ...(key !== scope && {scope}), ...pick(notificationCopy({kind: 'behind', project: item.project, code: item.code, dueDate: shortDate(item.dueOn)})),

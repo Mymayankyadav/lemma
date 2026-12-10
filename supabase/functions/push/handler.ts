@@ -50,7 +50,10 @@ export async function handlePush(request: {method: string; secret: string | null
     const retry = async () => {
       // Coalescing changes must not spend a newer command's remaining attempts.
       const spent = group.filter(row => row.attempts >= MAX_ATTEMPTS).map(row => row.id);
-      if (spent.length) await deps.db.finish(spent, 'failed');
+      // Preserve the outcome accounting even when the best-effort receipt fails.
+      if (spent.length) {
+        try { await deps.db.finish(spent, 'failed'); } catch { /* Retry cleanup can finish the row later. */ }
+      }
       counts.failed += spent.length;
       counts.retry += group.length - spent.length;
     };
@@ -74,7 +77,7 @@ export async function handlePush(request: {method: string; secret: string | null
       else if (results.some(item => item.result === 'sent')) {await deps.db.finish(ids, 'sent'); counts.sent += ids.length;}
       else {await deps.db.finish(ids, 'failed'); counts.failed += ids.length;}
     } catch {
-      await retry().catch(() => {});
+      await retry();
     }
   }
   return {status: 200, body: counts};

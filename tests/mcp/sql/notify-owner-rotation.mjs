@@ -41,4 +41,25 @@ try {
   }
   assert.equal(visited.size, 201, 'all eligible owners start within three bounded ticks');
   console.log('PASS all 201 eligible owners started across three interrupted ticks; disabled and no-device controls excluded');
+
+  // A page selected before account deletion may reach load after cleanup. The
+  // rotation table must obey the same guard as every owner-keyed public table.
+  const deleting = ownerId(1), active = ownerId(2);
+  assert.equal(await f.value('select count(*)::int as value from public.notify_owner_tick_starts where user_id=$1', [deleting]), 1);
+  await service(() => f.q('select public.lemma_begin_account_delete($1)', [deleting]));
+  await assert.rejects(service(() => f.q('select public.notify_mark_owner_started($1)', [deleting])),
+    error => error.code === '42501', 'a selected owner cannot update its start after deletion begins');
+  await assert.rejects(service(() => f.q('update public.notify_owner_tick_starts set started_at=clock_timestamp() where user_id=$1', [deleting])),
+    error => error.code === '42501', 'a direct service-role update cannot bypass the deletion guard');
+  const purged = await service(() => f.value('select public.lemma_purge_account_rows($1) as value', [deleting]));
+  assert.equal(purged.status, 'purged');
+  assert.equal(await f.value('select count(*)::int as value from auth.users where id=$1', [deleting]), 1,
+    'the race occurs while the Auth row still exists');
+  await assert.rejects(service(() => f.q('select public.notify_mark_owner_started($1)', [deleting])),
+    error => error.code === '42501', 'a delayed worker cannot recreate the purged start');
+  assert.equal(await f.value('select count(*)::int as value from public.notify_owner_tick_starts where user_id=$1', [deleting]), 0);
+  await service(() => f.q('select public.notify_mark_owner_started($1)', [active]));
+  assert.equal(await f.value('select count(*)::int as value from public.notify_owner_tick_starts where user_id=$1', [active]), 1,
+    'an unmarked owner still advances');
+  console.log('PASS rotation writes respect account deletion before and after the owner purge');
 } finally { await f.db.close(); }
