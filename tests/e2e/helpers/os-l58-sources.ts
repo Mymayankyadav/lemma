@@ -29,7 +29,8 @@ export async function preparePathSources(page: Page, longList = false) {
   payload.sources = rows;
   payload['rpc/source_transcription_stats'] = [{source_id: rows[0].id, transcribed: 1, needs_check: 1},
     {source_id: rows[1].id, transcribed: 1, needs_check: 0}];
-  let firstPageConfidence = 'check';
+  let firstPageConfidence: 'high' | 'check' | null = 'check';
+  const writes: {body?: string; confidence?: 'high' | 'check' | null}[] = [];
   const body = [
     '## Compactness and separation',
     'Let $K$ be a compact subset of a Hausdorff space. Fix a point $x$ outside $K$.',
@@ -40,6 +41,7 @@ export async function preparePathSources(page: Page, longList = false) {
     'Notice that only the passage to a finite subcover uses compactness. An arbitrary intersection of open neighbourhoods need not itself be open.',
     'It follows that the complement of $K$ is open and $K$ is closed.',
   ].join('\n\n');
+  let firstPageBody = body;
   await page.route('**/storage/v1/**', route => {
     const file = new URL(route.request().url()).pathname.split('/').at(-1);
     return route.request().method() === 'POST'
@@ -63,14 +65,25 @@ export async function preparePathSources(page: Page, longList = false) {
         expect(primary).toBe(true);
         expect(index).toBe(1);
         expect(url.searchParams.get('user_id')).toBe(`eq.${owner}`);
-        expect(request.postDataJSON()).toEqual({confidence: 'high'});
-        firstPageConfidence = 'high';
+        const patch = request.postDataJSON();
+        expect(Object.keys(patch).every(key => key === 'body' || key === 'confidence')).toBe(true);
+        expect(Object.keys(patch).length).toBeGreaterThan(0);
+        if ('body' in patch) expect(typeof patch.body).toBe('string');
+        if ('confidence' in patch) expect(['high', 'check', null]).toContain(patch.confidence);
+        const expectedBody = url.searchParams.get('body'), expectedConfidence = url.searchParams.get('confidence');
+        if (expectedBody !== null && expectedBody !== `eq.${firstPageBody}` ||
+            expectedConfidence !== null && expectedConfidence !== (firstPageConfidence === null ? 'is.null' : `eq.${firstPageConfidence}`)) {
+          return route.fulfill({json: null});
+        }
+        writes.push(patch);
+        if ('body' in patch) firstPageBody = patch.body;
+        if ('confidence' in patch) firstPageConfidence = patch.confidence;
         payload['rpc/source_transcription_stats'] = rows.slice(0, 2).map(row => ({
-          source_id: row.id, transcribed: 1, needs_check: 0,
+          source_id: row.id, transcribed: 1, needs_check: row.id === rows[0].id && firstPageConfidence === 'check' ? 1 : 0,
         }));
       }
       const pages = primary && (index === 1 || index === 12) ? [{source_id: rows[0].id, page: index, label: String(index),
-        body: index === 1 ? body : '## Uniform continuity\n\nDistances are controlled independently of the choice of point.',
+        body: index === 1 ? firstPageBody : '## Uniform continuity\n\nDistances are controlled independently of the choice of point.',
         transcribed_by: 'claude', confidence: index === 1 ? firstPageConfidence : 'high'}] : requested === `eq.${rows[1].id}` && index === 1 ? [
           {source_id: rows[1].id, page: index, label: '1', body: '## Lecture notes\n\nStart with open covers.',
             transcribed_by: 'claude', confidence: 'high'},
@@ -79,4 +92,5 @@ export async function preparePathSources(page: Page, longList = false) {
     }
     return route.fulfill({json: liveTutorFixtureResponse(payload, table, accept)});
   });
+  return {writes, body, replacePage: (replacement: string) => {firstPageBody = replacement;}};
 }

@@ -157,7 +157,7 @@ export interface LemmaApi {
  /** Export reads all transcribed pages only when the owner explicitly requests a download. */
  getTranscribedPagesForExport(sourceId:string):Promise<TranscribedSourcePage[]>
  /** Owner edits or verifies a transcribed page (changes are logged for undo). */
- updateSourcePage(sourceId:string,page:number,patch:{body?:string;confidence?:'high'|'check'}):Promise<TranscribedSourcePage>
+ updateSourcePage(sourceId:string,page:number,patch:{body?:string;confidence?:'high'|'check'|null},expected?:Pick<TranscribedSourcePage,'body'|'confidence'>):Promise<TranscribedSourcePage>
  /** Short-lived URL for the owner's original PDF, when present. */
  getSourcePdfUrl(sourceId:string):Promise<string|null>
  /** List sessions, optionally for one project. */

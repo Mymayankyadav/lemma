@@ -8,6 +8,7 @@ const defaultDurationMs = 5_000;
 export interface SnackbarMessage {
   message: string;
   action?: {label: string; onClick: () => void};
+  secondaryAction?: {label: string; onClick: () => void};
   durationMs?: number;
   withinModal?: boolean;
 }
@@ -106,6 +107,9 @@ function Snackbar({notice, dismissNotice}: {notice: Notice | null; dismissNotice
     {notice?.action && <button type="button" className="v8-control v8-action-button" onClick={() => {
       if (dismissNotice(notice.id)) notice.action?.onClick();
     }}>{notice.action.label}</button>}
+    {notice?.secondaryAction && <button type="button" className="v8-control v8-action-button" onClick={() => {
+      if (dismissNotice(notice.id)) notice.secondaryAction?.onClick();
+    }}>{notice.secondaryAction.label}</button>}
   </div>;
   return modal ? createPortal(content, modal) : content;
 }
@@ -116,12 +120,13 @@ export interface UndoOperation {
   revert: () => void | Promise<void>;
   onError?: (error: unknown) => void;
   withinModal?: boolean;
+  secondaryAction?: SnackbarMessage['secondaryAction'];
 }
 
 /** Apply immediately. Wait for any pending write before reverting it once. */
 export function useUndo() {
   const snackbar = useContext(SnackbarContext);
-  return useCallback(({message, apply, revert, onError, withinModal}: UndoOperation) => {
+  return useCallback(({message, apply, revert, onError, withinModal, secondaryAction}: UndoOperation) => {
     if (!snackbar) throw new Error('useUndo requires a SnackbarProvider');
     const {show} = snackbar;
     const failed = (error: unknown) => {
@@ -142,7 +147,10 @@ export function useUndo() {
       failed(error);
       return;
     }
-    const cancel = show({message, withinModal, action: {label: 'Undo', onClick: () => {
+    const cancel = show({message, withinModal, secondaryAction: secondaryAction && {label: secondaryAction.label, onClick: () => {
+      if (applying) void applying.then(secondaryAction.onClick, () => {});
+      else secondaryAction.onClick();
+    }}, action: {label: 'Undo', onClick: () => {
       if (applying) void applying.then(undo, () => {});
       else undo();
     }}});

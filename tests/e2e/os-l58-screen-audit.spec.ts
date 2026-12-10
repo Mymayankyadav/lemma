@@ -17,8 +17,11 @@ const phone = {width: 390, height: 844};
 const wide = {width: 1180, height: 820};
 const emptyReport = {targets: [], dock: [], scaffolding: [], accessibility: []};
 const referenceScreens = 'https://github.com/Mymayankyadav/lemma-control/blob/assets-v9/plan/v9/v8-reference/screens';
+const browserDesignSpec = 'https://github.com/Mymayankyadav/lemma-control/blob/main/plan/v9/03-browser-chrome-parity.md#11-website-and-ipad';
+const consentReference = 'oauth-consent-ready';
 
 type Scene = {route?: string; name: string; path: string; final?: string; ready?: string; reference?: string;
+  designSpec?: string;
   setup?: (page: Page) => Promise<void>; prepare?: (page: Page) => Promise<void>; prepareWide?: (page: Page) => Promise<void>;
   demo?: string; flags?: string; frozen?: boolean};
 const padBackup = {
@@ -105,6 +108,9 @@ async function expectSourceEditor(page: Page) {
   await expectTaskBar(sourceReader(page).locator('.v7-sheet-header'), 'Source reader');
   await expect(sourceEditor(page)).toBeVisible();
   await expect(sourceEditor(page)).toHaveValue(draftText);
+  await expect(sourceReader(page).getByRole('checkbox', {name: 'I checked this text against the source.'})).not.toBeChecked();
+  await expect(sourceReader(page).getByRole('button', {name: 'Save page', exact: true})).toBeDisabled();
+  await expect(page.getByRole('img', {name: 'Original scan, page 1'})).toBeVisible({timeout: readyTimeout});
 }
 
 async function expectPaymentForm(page: Page) {
@@ -173,7 +179,7 @@ const scenes: Scene[] = [
       await sourceReader(page).getByRole('button', {name: 'Edit page', exact: true}).click();
       await sourceEditor(page).fill(draftText);
       await expectSourceEditor(page);
-      await expect(sourceReader(page).getByRole('button', {name: 'Save page', exact: true})).toBeEnabled();
+      await expect(sourceReader(page).getByText('Tick the box to save.', {exact: true})).toBeVisible();
       await sourceReader(page).locator('.v8-source-reader-scroll').evaluate(element => element.scrollTo({top: 0}));
     }, prepareWide: expectSourceEditor},
   {name: 'source-reader-demo', path: sourcePath, ready: 'dialog .v8-source-page-label',
@@ -229,7 +235,7 @@ const scenes: Scene[] = [
     await expect(page.getByRole('heading', {name: 'Recent AI activity', exact: true})).toBeVisible({timeout: readyTimeout});
     await expect(page.getByText('No recent browser activity.', {exact: true})).toBeVisible({timeout: readyTimeout});
   }},
-  {name: 'life-browser', path: '/life/browser?section=collections', final: '/browser?section=collections', ready: 'main.browser-hub', reference: 'life-browser'},
+  {name: 'life-browser', path: '/life/browser?section=collections', final: '/browser?section=collections', ready: 'main.browser-hub', designSpec: browserDesignSpec},
   {route: '/life/weekly', name: 'life-weekly', path: '/life/weekly', ready: '.life-v8-page', reference: 'life-weekly'},
   {route: '/life/web', name: 'life-web', path: '/life/web', reference: 'life-web'},
   {route: '/life/memory', name: 'life-memory', path: '/life/memory', reference: 'life-memory'},
@@ -242,16 +248,16 @@ const scenes: Scene[] = [
       await expect(page.getByRole('dialog', {name: 'Edit memory suggestion'})).toBeVisible();
     }},
   {route: '/more', name: 'more', path: '/more', reference: 'more'},
-  {route: '/browser', name: 'browser', path: '/browser', reference: 'life-browser'},
-  {name: 'browser-drive', path: '/browser?section=drive', ready: '.browser-hub-note a[href*="browser-safety"]', reference: 'life-browser'},
+  {route: '/browser', name: 'browser', path: '/browser', designSpec: browserDesignSpec},
+  {name: 'browser-drive', path: '/browser?section=drive', ready: '.browser-hub-note a[href*="browser-safety"]', designSpec: browserDesignSpec},
   {name: 'browser-synced-drive', path: '/browser?section=drive', ready: '.browser-hub-rows', demo: '0', setup: prepareSyncedBrowser,
-    reference: 'life-browser', prepare: async page => {
+    designSpec: browserDesignSpec, prepare: async page => {
       const rows = page.locator('.browser-hub-rows > li');
       await expect(rows).toHaveCount(30, {timeout: readyTimeout});
       await expect(page.getByText('Find algebra references', {exact: true})).toHaveCount(0);
     }},
   {name: 'browser-synced-drive-search', path: '/browser?section=drive', ready: '.browser-hub-rows', demo: '0', setup: prepareSyncedBrowser,
-    reference: 'life-browser', prepare: async page => {
+    designSpec: browserDesignSpec, prepare: async page => {
       await expect(page.locator('.browser-hub-rows > li')).toHaveCount(30, {timeout: readyTimeout});
       await page.getByRole('searchbox', {name: 'Search drive tasks'}).fill('algebra');
       await expect(page.getByText('Find algebra references', {exact: true})).toBeVisible({timeout: readyTimeout});
@@ -262,7 +268,15 @@ const scenes: Scene[] = [
       await page.getByRole('link', {name: 'Open Browser safety'}).click();
       await expect(page.getByRole('heading', {name: 'Browser safety', exact: true, level: 1})).toBeVisible();
     }},
-  {route: '/more/notebook', name: 'notebook', path: '/more/notebook', reference: 'more-notebook'},
+  {route: '/more/notebook', name: 'notebook', path: '/more/notebook', reference: 'more-notebook',
+    setup: async page => {
+      await page.addInitScript(() => sessionStorage.setItem('lemma.v7.demo.quick-captures.v1', JSON.stringify([
+        {id: '7a47b28c-bb1a-4bcb-bf28-04d850d1fa0a', body: 'Plants for the north window\nTry a moth orchid near the window. Check the roots and leaves at the nursery.',
+          attachments: [], status: 'open', outcome: null, resolvedAt: null, version: 1, createdAt: '2026-12-08T09:00:00Z'},
+      ])));
+    }, prepare: async page => {
+      await expect(page.getByRole('heading', {name: 'Plants for the north window', exact: true})).toBeVisible({timeout: readyTimeout});
+    }},
   {route: '/more/availability/:feature', name: 'availability', path: '/more/availability/reader', flags: '-reader', reference: 'more'},
   {route: '/insights/life', name: 'life-progress', path: '/insights/life', reference: 'life-progress'},
   {route: '/read', name: 'reader-library', path: '/read', ready: '.reader-v8-books', reference: 'reader-library'},
@@ -323,7 +337,7 @@ const scenes: Scene[] = [
   {name: 'money-log', path: '/money/log', ready: 'dialog[open]', reference: 'money-log'},
   {name: 'money-old-forecast', path: '/money/spend/forecast', final: '/money', ready: '[data-view="overview"]', reference: 'money-overview'},
   ...Object.values(moneyScreenGroups).flat().map(([name, path, view]) => ({
-    name, path, ready: `[data-view="${view}"]`, reference: name === 'money-statement' ? 'money-import' : name,
+    name, path, ready: `[data-view="${view}"]`, reference: name,
   })),
   ...([
     ['money-executions', '/money/executions', 'execution'],
@@ -396,7 +410,14 @@ test('audited source states, menus and Reader links use their matching design re
     more: 'more', notebook: 'more-notebook', availability: 'more',
     'memory-suggestion-menu': 'life-memory', 'memory-suggestion-edit': 'life-memory-edit',
     'reader-ask-link': 'reader-ask', 'reader-answer-link': 'reader-ask',
+    'money-statement': 'money-statement',
   });
+  expect(consentReference).toBe('oauth-consent-ready');
+  for (const name of ['life-browser', 'browser', 'browser-drive', 'browser-synced-drive', 'browser-synced-drive-search']) {
+    const scene = scenes.find(scene => scene.name === name)!;
+    expect(scene.reference, name + ' must not compare the synced hub with the native New tab').toBeUndefined();
+    expect(scene.designSpec).toBe(browserDesignSpec);
+  }
 });
 
 for (const name of ['reader-item', 'reader-ask-link', 'reader-answer-link']) {
@@ -466,6 +487,7 @@ for (const mode of ['day', 'night'] as const) {
             await test.step(scene.name, async () => {
               if (scene.reference) info.annotations.push({type: 'v8-reference',
                 description: `${referenceScreens}/${scene.reference}-phone-${mode}.png`});
+              if (scene.designSpec) info.annotations.push({type: 'design-spec', description: scene.designSpec});
               await page.setViewportSize(phone);
               await openScene(page, scene, mode);
               await capture(page, info, `${scene.name}-390x844-${mode}.png`);
@@ -492,7 +514,7 @@ for (const mode of ['day', 'night'] as const) {
 
     test('OS-L58 standalone consent', async ({page}, info) => {
       info.annotations.push({type: 'v8-reference',
-        description: `${referenceScreens}/oauth-consent-phone-${mode}.png`});
+        description: `${referenceScreens}/${consentReference}-phone-${mode}.png`});
       await oauthCaptureFixture(page, mode, false);
       await capture(page, info, `oauth-consent-390x844-${mode}.png`);
       expect(await auditScreen(page)).toEqual(emptyReport);

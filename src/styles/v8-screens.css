@@ -92,3 +92,9 @@ html[data-v8-screen] .v8-list-search {
   min-inline-size: 0;
   margin-block: 8px;
 }
+
+/* The v6 shell's more specific physical sizes must also honor the v8 target. */
+html:root[data-v6][data-v8-screen] :is(.ui-segmented button, .lemma-header-cluster summary, .lemma-header-inbox) {
+  min-width: 48px;
+  min-height: 48px;
+}

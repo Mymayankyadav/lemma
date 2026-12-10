@@ -1,17 +1,18 @@
 import {BookOpen, ChevronLeft, ChevronRight, ScanText} from 'lucide-react';
-import {lazy, Suspense, useCallback, useRef, useState, type FormEvent, type ReactNode} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import type {Source} from '../../data/types';
 import {Tex} from '../../ui/Tex';
 import {Skeleton} from '../../ui/v8';
 
 const PdfOriginal = lazy(() => import('../reader/read/PdfOriginal'));
 
-export function V8SourceReader({source, page, count, total, pdfUrl, navigatingDisabled, onPage, onScanPageCount, onManage, record, children}: {
+export function V8SourceReader({source, page, count, total, pdfUrl, editing = false, navigatingDisabled, onPage, onScanPageCount, onManage, record, children}: {
   source: Source;
   page: number;
   count: number;
   total: number | null;
   pdfUrl?: string | null;
+  editing?: boolean;
   navigatingDisabled: boolean;
   onPage: (page: number) => void;
   onScanPageCount: (count: number) => void;
@@ -20,6 +21,7 @@ export function V8SourceReader({source, page, count, total, pdfUrl, navigatingDi
   children: ReactNode;
 }) {
   const [scan, setScan] = useState(false);
+  useEffect(() => {if (editing) setScan(true);}, [editing]);
   const [jump, setJump] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const jumpTrigger = useRef<HTMLButtonElement>(null);

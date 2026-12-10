@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Check,ChevronLeft,ChevronRight,Download,PenLine} from 'lucide-react';
-import type {Source,SourceTranscriptionStat} from '../../data/types';
+import type {Source,SourceTranscriptionStat,TranscribedSourcePage} from '../../data/types';
 import {getApi} from '../../data';
 import {getMode} from '../../data/mode';
 import {useSourcePage,useSourcePdfUrl,useUpdateSourcePage} from '../../data/hooks';
@@ -9,7 +9,7 @@ import {MathPreview} from '../../ui/MathPreview';
 import {useToast} from '../../ui/Toast';
 import {Button} from '../../ui/v7/components';
 import {useOnline} from '../../ui/v7/savedCopy';
-import {Banner,Skeleton} from '../../ui/v8';
+import {Banner,Skeleton,useUndo} from '../../ui/v8';
 import {V8SourceReader} from './V8SourceReader';
 import {demoStudyRecordId,hasPendingSourcePdf,isDemoTranscriptionPlaceholder,withoutDemoTranscription} from './sourcePreparation';
 import './sources-surfaces.css';
@@ -24,8 +24,9 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const [open,setOpen]=useState(initiallyOpen),[page,setPage]=useState(1);
  const [scanPageCount,setScanPageCount]=useState(0);
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState('');
+ const [acknowledged,setAcknowledged]=useState(false);
  const [exporting,setExporting]=useState(false);
- const notify=useToast(),edit=useUpdateSourcePage();
+ const notify=useToast(),edit=useUpdateSourcePage(),undo=useUndo();
  const demo=!!v8&&getMode()==='demo';
  const offline=!useOnline()&&!demo;
  const availablePageCount=Math.max(source.pageCount??0,scanPageCount);
@@ -37,10 +38,30 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const transcribed=current.data?.transcribedBy;
  const storedBody=current.data?.body??'';
  const body=demo&&isDemoTranscriptionPlaceholder(source.id,page,storedBody)?'':storedBody;
- useEffect(()=>{setEditing(false);setDraft(current.data?.body??'')},[current.data?.body,page]);
+ useEffect(()=>{setEditing(false);setAcknowledged(false);setDraft(current.data?.body??'')},[current.data?.body,page,source.id]);
  useEffect(()=>{onDirtyChange?.(editing&&draft!==(current.data?.body??''));},[current.data?.body,draft,editing,onDirtyChange]);
  const go=(next:number)=>{setPage(Math.min(count,Math.max(1,next)));setEditing(false)};
  const save=async(patch:{body?:string;confidence?:'high'|'check'})=>{
+  const before=current.data;
+  if(v8&&before){
+   let saved:TranscribedSourcePage;
+   undo({
+    message:patch.body===undefined?'Page checked':'Page saved',withinModal:true,
+    apply:async()=>{
+     saved=await edit.mutateAsync({sourceId:source.id,page,patch,expected:{body:before.body,confidence:before.confidence}});
+     setEditing(false);
+     setAcknowledged(false);
+    },
+    revert:async()=>{
+     await edit.mutateAsync({sourceId:source.id,page,
+      patch:{...(patch.body===undefined?{}:{body:before.body}),confidence:before.confidence},
+      expected:{body:saved.body,confidence:saved.confidence}});
+    },
+    secondaryAction:{label:'Open in Study',onClick:()=>{window.location.hash='/review';}},
+    onError:error=>notify(error instanceof Error?error.message:'Could not save this page',{tone:'danger'}),
+   });
+   return;
+  }
   try{
    await edit.mutateAsync({sourceId:source.id,page,patch});
    setEditing(false);
@@ -83,17 +104,24 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
    :!body?<p className="source-text-secondary">{v8&&offline?'Reconnect to load this page.':'This page has not been transcribed yet.'}</p>
    :editing?<div className="flex flex-col gap-2">
      <textarea aria-label="Edit page transcription" maxLength={8000} rows={10} value={draft}
-      onChange={e=>setDraft(e.target.value)} className="w-full rounded-ctl border source-control p-2 source-text-primary"/>
+      onChange={e=>{setDraft(e.target.value);setAcknowledged(false);}} className="w-full rounded-ctl border source-control p-2 source-text-primary"/>
      <MathPreview source={draft} className="min-w-0 max-w-full overflow-x-auto"/>
+     {v8&&<>
+      <label className="flex items-center gap-2 source-text-primary">
+       <input type="checkbox" checked={acknowledged} onChange={event=>setAcknowledged(event.currentTarget.checked)}/>
+       I checked this text against the source.
+      </label>
+      {!acknowledged&&<p className="source-text-secondary">Tick the box to save.</p>}
+     </>}
      <div className="flex flex-wrap gap-3">
-      <Control type="button" disabled={edit.isPending||!!v8&&offline} onClick={()=>void save({body:draft})}
+      <Control type="button" disabled={edit.isPending||!!v8&&(offline||!acknowledged)} onClick={()=>void save(v8?{body:draft,confidence:'high'}:{body:draft})}
        className="px-2 source-accent">Save page</Control>
       <Control type="button" onClick={()=>setEditing(false)} className="px-2 source-text-secondary">Cancel</Control>
      </div>
     </div>:
     <div className={v8?'v8-source-page-text':'max-h-96 overflow-auto rounded-s source-card p-3'}><MathText source={body}/></div>;
  const editActions=body&&transcribed&&!editing&&<div className="mt-2 flex flex-wrap gap-3">
-  <Control type="button" onClick={()=>setEditing(true)} disabled={!!v8&&offline}
+  <Control type="button" onClick={()=>{setAcknowledged(false);setEditing(true);}} disabled={edit.isPending||!!v8&&offline}
    className="flex items-center gap-1 px-2 source-text-secondary"><PenLine size={15} aria-hidden="true"/>Edit page</Control>
   {canCheck&&<Control type="button" disabled={edit.isPending||!!v8&&offline}
    onClick={()=>void save({confidence:'high'})}
@@ -106,7 +134,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
   const total=hasPendingSourcePdf(source)&&!scanPageCount?null:availablePageCount||null;
   const pageLabel=total?`Page ${page} of ${total}`:`Page ${page}`;
   const preparedLabel=`${prepared}${total?` of ${total}`:''} ${(total??prepared)===1?'page':'pages'}`;
-  return <V8SourceReader source={source} page={page} count={count} total={total} pdfUrl={pdf.data} navigatingDisabled={editing||edit.isPending}
+  return <V8SourceReader source={source} page={page} count={count} total={total} pdfUrl={pdf.data} editing={editing} navigatingDisabled={editing||edit.isPending}
    onPage={go} onScanPageCount={setScanPageCount} onManage={editing?undefined:v8.onManage} record={<>
     <div><dt>Prepared</dt><dd>{preparationPending?'Loading':preparedLabel}</dd></div>
     <div><dt>Page status</dt><dd>{current.isPending?'Loading':current.isError?'Unavailable':canCheck?'Needs checking':checked?'Checked':body?'Text available':'Awaiting transcription'}</dd></div>

@@ -144,4 +144,44 @@ describe('v8 Snackbar', () => {
     await click('Move note');
     expect(host.querySelector('.v8-snackbar')).toBeNull();
   });
+
+  it('BUG2106 offers either Undo or Open in Study, and consumes the notice once', async () => {
+    const revert = vi.fn(), open = vi.fn();
+    function SourceChecked() {
+      const undo = useUndo();
+      return <button onClick={() => undo({message: 'Page checked', apply: () => {}, revert,
+        secondaryAction: {label: 'Open in Study', onClick: open}})}>Mark checked</button>;
+    }
+    await act(async () => root.render(<SnackbarProvider><SourceChecked /></SnackbarProvider>));
+    await click('Mark checked');
+    expect([...host.querySelectorAll('.v8-snackbar button')].map(button => button.textContent))
+      .toEqual(['Undo', 'Open in Study']);
+    await click('Undo');
+    expect(revert).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+    await click('Mark checked');
+    const action = [...host.querySelectorAll('button')].find(button => button.textContent === 'Open in Study')!;
+    await act(async () => {action.click(); action.click();});
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(revert).toHaveBeenCalledTimes(1);
+    expect(status().textContent).toBe('');
+  });
+
+  it.each([true, false])('BUG2106 waits for the page write before opening Study (success=%s)', async success => {
+    let resolve!: () => void, reject!: (error: Error) => void;
+    const applying = new Promise<void>((yes, no) => {resolve = yes; reject = no;});
+    const open = vi.fn(), onError = vi.fn();
+    function SourceChecked() {
+      const undo = useUndo();
+      return <button onClick={() => undo({message: 'Page checked', apply: () => applying, revert: () => {}, onError,
+        secondaryAction: {label: 'Open in Study', onClick: open}})}>Mark checked</button>;
+    }
+    await act(async () => root.render(<SnackbarProvider><SourceChecked /></SnackbarProvider>));
+    await click('Mark checked');
+    await click('Open in Study');
+    expect(open).not.toHaveBeenCalled();
+    await act(async () => {if (success) resolve(); else reject(new Error('Page changed elsewhere'));});
+    expect(open).toHaveBeenCalledTimes(success ? 1 : 0);
+    expect(onError).toHaveBeenCalledTimes(success ? 0 : 1);
+  });
 });

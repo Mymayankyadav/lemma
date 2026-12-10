@@ -1,3 +1,4 @@
+import {isFlagOn} from '../../../flags';
 import {useState,type KeyboardEvent,type ReactNode} from 'react';
 import {useNavigate,useSearchParams} from 'react-router';
 import {Copy,Eye,EyeOff,RefreshCw} from 'lucide-react';
@@ -229,7 +230,7 @@ export default function V6Settings({legacy}: {legacy:ReactNode}) {
         <span aria-hidden="true">›</span>
       </button>)}
     </nav>
-    <p className="notebook-example-note">Lemma · {getMode()==='demo'?'Example workspace':'Your study record'}</p>
+    <p className="notebook-example-note">Lemma · {getMode()==='demo'?(isFlagOn('v8Look')?'Demo data':'Example workspace'):'Your study record'}</p>
   </Screen>;
   return <Screen title="Settings" back="/" className="pb-8">
     <div className="lemma-settings-page">

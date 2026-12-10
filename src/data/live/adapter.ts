@@ -727,7 +727,7 @@ export class LiveAdapter implements LemmaApi {
   }
   return result
  }
- async updateSourcePage(sourceId:string,page:number,patch:{body?:string;confidence?:'high'|'check'}):Promise<import('../types').TranscribedSourcePage>{
+ async updateSourcePage(sourceId:string,page:number,patch:{body?:string;confidence?:'high'|'check'|null},expected?:Pick<import('../types').TranscribedSourcePage,'body'|'confidence'>):Promise<import('../types').TranscribedSourcePage>{
   if(!Number.isSafeInteger(page)||page<1)throw new LemmaError('invalid','Invalid PDF page')
   const db=liveClient(),uid=await owner(db)
   const source=checked(await db.from('sources').select('id').eq('user_id',uid).eq('id',sourceId).single()) as Row
@@ -738,14 +738,20 @@ export class LiveAdapter implements LemmaApi {
    changes.body=patch.body
   }
   if(patch.confidence!==undefined){
-   if(patch.confidence!=='high'&&patch.confidence!=='check')throw new LemmaError('invalid','Unknown confidence')
+   if(patch.confidence!==null&&patch.confidence!=='high'&&patch.confidence!=='check')throw new LemmaError('invalid','Unknown confidence')
    changes.confidence=patch.confidence
   }
   if(!Object.keys(changes).length)throw new LemmaError('invalid','No page change requested')
-  const data=checked(await db.from('source_pages').update(changes)
+  let update=db.from('source_pages').update(changes)
    .eq('user_id',uid).eq('source_id',source.id).eq('page',page)
    .not('transcribed_at','is',null)
-   .select('source_id,page,label,body,transcribed_by,confidence').single()) as Row
+  if(expected){
+   update=update.eq('body',expected.body)
+   update=expected.confidence===null?update.is('confidence',null):update.eq('confidence',expected.confidence)
+  }
+  const selected=update.select('source_id,page,label,body,transcribed_by,confidence')
+  const data=checked(await (expected?selected.maybeSingle():selected.single())) as Row|null
+  if(!data)throw new LemmaError('conflict','Page changed elsewhere. Reload it before saving or undoing.')
   return {sourceId:data.source_id,page:data.page,label:data.label??null,body:data.body??'',
    transcribedBy:data.transcribed_by??null,confidence:data.confidence??null}
  }

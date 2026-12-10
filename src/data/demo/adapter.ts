@@ -3009,19 +3009,21 @@ export class DemoAdapter implements LemmaApi {
       .map(p=>({sourceId:source.id,page:p.page,label:p.label??null,body:p.body,
         transcribedBy:p.transcribedBy??null,confidence:p.confidence??null}));
   }
-  async updateSourcePage(sourceId:string,page:number,patch:{body?:string;confidence?:'high'|'check'}):Promise<import('../types').TranscribedSourcePage>{
+  async updateSourcePage(sourceId:string,page:number,patch:{body?:string;confidence?:'high'|'check'|null},expected?:Pick<import('../types').TranscribedSourcePage,'body'|'confidence'>):Promise<import('../types').TranscribedSourcePage>{
     return this.transaction(()=>{
       const source=found(this.store.sources.find(s=>s.id===sourceId),'Source');
       const item=found(source.pages.find(p=>p.page===page),'Page');
       if(!item.transcribedAt&&!item.transcribedBy)invalid('This page has no transcription to edit');
+      if(expected&&(item.body!==expected.body||(item.confidence??null)!==expected.confidence))
+        throw new LemmaError('conflict','Page changed elsewhere. Reload it before saving or undoing.');
       if(patch.body!==undefined){
         if(!patch.body.trim()||patch.body.length>8000||/<\/?[a-z][a-z0-9]*\b[^>]*>/i.test(patch.body)||/<!--/.test(patch.body))
           invalid('Transcriptions must contain 1–8,000 Markdown/LaTeX characters, without HTML');
         item.body=patch.body;
       }
       if(patch.confidence!==undefined){
-        if(!['high','check'].includes(patch.confidence))invalid('Invalid confidence');
-        item.confidence=patch.confidence;
+        if(patch.confidence!==null&&!['high','check'].includes(patch.confidence))invalid('Invalid confidence');
+        if(patch.confidence===null)delete item.confidence;else item.confidence=patch.confidence;
       }
       return {sourceId:source.id,page:item.page,label:item.label??null,body:item.body,
         confidence:item.confidence??null,transcribedBy:item.transcribedBy??null};

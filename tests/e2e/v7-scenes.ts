@@ -22,6 +22,9 @@ export const shots:Shot[]=[
    if(await start.first().isVisible())await start.first().click();
    else await back.click();
    await page.waitForURL(/#\/focus/);
+   await expect(page.getByRole('region',{name:'Timer',exact:true})).toBeVisible();
+   await expect(page.getByTestId('focus-clock')).toBeVisible();
+   await expect(page.getByRole('button',{name:'Pause',exact:true})).toBeEnabled();
   }},
  {name:"today-quick-focus",hash:"/",prepare:async page=>{
    // PA3: Quick focus is offered in every hero state; Search's "Quick focus" action opens the same sheet (/?quick=1).

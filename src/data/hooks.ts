@@ -294,8 +294,8 @@ export function useSourcePdfUrl(sourceId:string){
   staleTime:240_000})
 }
 export function useUpdateSourcePage(){
- return useWrite((api,value:{sourceId:string;page:number;patch:{body?:string;confidence?:'high'|'check'}})=>
-  api.updateSourcePage(value.sourceId,value.page,value.patch),
+ return useWrite((api,value:{sourceId:string;page:number;patch:{body?:string;confidence?:'high'|'check'|null};expected?:Pick<import('./types').TranscribedSourcePage,'body'|'confidence'>})=>
+  value.expected?api.updateSourcePage(value.sourceId,value.page,value.patch,value.expected):api.updateSourcePage(value.sourceId,value.page,value.patch),
   ['source-transcript-page','source-transcript-stats'])
 }
 

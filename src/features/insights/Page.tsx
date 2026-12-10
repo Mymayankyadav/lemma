@@ -106,7 +106,7 @@ function ProgressNotebook(){
  const demonstrated=values?values.checkpointWeeks.slice(-weeks).reduce((n,w)=>n+w.demonstrated,0):0;
  const words=rangeWords(range);
  return <div className="notebook-progress">
-  {getMode()==='demo'&&<div className="notebook-page-intro"><small className="lemma-sample-label basis-full">Example workspace · demonstration history</small></div>}
+  {getMode()==='demo'&&<div className="notebook-page-intro"><small className="lemma-sample-label basis-full">{isFlagOn('v8Look')?'Demo study history':'Example workspace · demonstration history'}</small></div>}
   <Segmented label="Time range" value={range} onChange={value=>set('range',value)} options={rangeOptions}/>
   <Segmented label="Progress views" value={view} onChange={value=>set('view',value)} options={[...views]}/>
   {needsAttention(issues)&&<div role="status" className="lemma-log-warning">
