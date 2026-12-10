@@ -26,7 +26,7 @@ function adaptDay(data: WireSnapshot, now: Date) {
   const tasks = data.tasks.map(mapTask), topics = data.topics.map(mapTopic), entries = data.entries.map(mapStudy);
   const range = dayBounds(day, ownerZone({timeZone:zone}));
   const saved = entries.filter(item => item.status === 'saved').map(item => ({
-    id: item.id, status: 'saved' as const, subjectId: item.subjectId,
+    id: item.id, status: 'saved' as const, subjectId: item.subjectId, excludedIntervals: item.excludedIntervals,
     intervals: item.intervals.flatMap(interval => interval.end === null ? [] :
       [{start: interval.start, end: interval.end, kind: interval.kind}]),
   }));

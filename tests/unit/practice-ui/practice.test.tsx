@@ -8,6 +8,7 @@ import PracticePage,{loadAllPracticeTopics,loadAllPracticeEvents,
 import {getPracticeTopicApi} from '../../../src/data/practice-topics';
 import type {PracticeTopicApi,PracticeTopicRecord,PracticeEventRecord} from
  '../../../src/data/practice-topics/contract';
+vi.mock('../../../src/data/hooks',()=>({useSettings:()=>({data:{timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'}})}));
 vi.mock('../../../src/data/practice-topics',()=>({getPracticeTopicApi:vi.fn()}));
 vi.mock('../../../src/ui/Screen',async()=>{
  const React=await import('react');

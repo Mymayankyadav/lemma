@@ -70,6 +70,10 @@ export function estimateFinish(input:{
  }
  const dates=dueDates.map(date=>targetMs(date)).filter((value):value is number=>Number.isFinite(value))
  const target=targetMs(targetDate)
+ // A target projects remaining work; a nonempty completed plan has already finished.
+ // An elapsed target does not establish when that completion happened.
+ if(total>0&&remaining===0)return {pace:0,finish:new Date(now),source:'plan',
+  spare:Number.isFinite(target)&&target>now?Math.floor((target-now)/DAY):null}
  const planEnd=Math.max(...dates,...(Number.isFinite(target)?[target]:[]),Number.NEGATIVE_INFINITY)
  if(Number.isFinite(planEnd)&&planEnd>now){
   const pace=remaining>0?Math.max(.01,remaining*7*DAY/(planEnd-now)):0

@@ -1,3 +1,4 @@
+import {dayKey} from '../../calendar/model';
 import type {PracticeCadence} from '../../../data/practice-topics/contract';
 import {formatInterval} from '../../../lib/format';
 
@@ -16,9 +17,12 @@ export function cadenceText(cadence:PracticeCadence):string{
  return cadence.kind==='fixed_days'?'Every '+formatInterval(cadence.days):'Adapts to your rating';
 }
 /** "Last practised today / yesterday / N days ago", never a raw timestamp. */
-export function lastText(last:string|null,today:string):string{
+export function lastText(last:string|null,today:string,zone='UTC'):string{
  if(!last)return 'Not practised yet';
- const days=Math.round(ordinal(today)-ordinal(last));
+ const at=new Date(last);
+ if(!Number.isFinite(at.getTime()))return 'Not practised yet';
+ const lastDay=last.length===10?last:dayKey(at,zone);
+ const days=Math.round(ordinal(today)-ordinal(lastDay));
  if(Number.isNaN(days))return 'Not practised yet';
  if(days<=0)return 'Last practised today';
  if(days===1)return 'Last practised yesterday';

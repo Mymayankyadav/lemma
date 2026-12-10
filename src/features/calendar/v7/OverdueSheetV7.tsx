@@ -16,12 +16,13 @@ import {deadlineDay,type CalendarDues} from '../deadlines/DueDayItems';
 import {overdueItems} from '../deadlines/OverdueBanner';
 
 /** PLAN §6.6 overdue sheet: Done, Reschedule, Hide until tomorrow. Same writes as the v6 banner. */
-export default function OverdueSheetV7({open,dues,zone,onClose,onRefresh}:{open:boolean;dues:CalendarDues;zone:string;onClose:()=>void;onRefresh:()=>void}){
- const notify=useToast(),{today,deadlines,topics}=overdueItems(dues,zone);
+export default function OverdueSheetV7({open,dues,zone,now=Date.now(),onClose,onRefresh}:{open:boolean;dues:CalendarDues;zone:string;now?:number;onClose:()=>void;onRefresh:()=>void}){
+ const instant=new Date(now),notify=useToast(),{today,deadlines,topics}=overdueItems(dues,zone,instant);
  const [moving,setMoving]=useState<string|null>(null),[date,setDate]=useState(shiftDay(today,1)),[busy,setBusy]=useState(false);
  // B3: the sheet lists tasks too, so its count is the shared overdue count.
- const [tasks,setTasks]=useState<TaskRecord[]>([]),[version,setVersion]=useState(0);
- useEffect(()=>{if(!open)return;let live=true;void readTasks().then(rows=>{if(live)setTasks(rows.filter(task=>isOverdue(task,new Date(),zone)));}).catch(()=>{});return()=>{live=false;};},[open,zone,version]);
+ const [rows,setTasks]=useState<TaskRecord[]>([]),[version,setVersion]=useState(0);
+ useEffect(()=>{if(!open)return;let live=true;void readTasks().then(rows=>{if(live)setTasks(rows);}).catch(()=>{});return()=>{live=false;};},[open,zone,version]);
+ const tasks=rows.filter(task=>isOverdue(task,instant,zone));
  async function completeTask(task:TaskRecord){
   if(busy)return;setBusy(true);
   try{
