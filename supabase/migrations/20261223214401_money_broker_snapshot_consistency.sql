@@ -28,6 +28,33 @@ create trigger money_kite_number_claim before update on public.money_jobs for ea
 -- Kite supplies a market civil date. Preserve it independently of the owner's display zone.
 alter table public.invest_holdings add column kite_value_on date;
 
+-- A legacy quote date is recoverable only from the completed snapshot that
+-- actually wrote this holding. Individual observations may be deduplicated or
+-- have the same value as an unrelated multi-folio aggregate.
+create function lemma_money.kite_legacy_value_on(p_holding public.invest_holdings) returns date
+language sql stable set search_path='' as $$
+  select max(snapshot.value_on)
+  from public.money_jobs j
+  cross join lateral (
+    select max(x."valueOn") value_on,sum(x.units) units,sum(x."amountMinor") value_minor
+    from pg_catalog.jsonb_to_recordset(case when pg_catalog.jsonb_typeof(j.cursor->'rows')='array'
+      then j.cursor->'rows' else '[]'::jsonb end) as x(
+      kind text,reference text,"instrumentKind" text,"valueOn" date,
+      units numeric,"amountMinor" bigint,"priceMinor" bigint)
+    where x.kind='api_holding'
+      and (p_holding).provider_key='kite:'||x."instrumentKind"||':'||x.reference
+      and x.units>0 and x."amountMinor">0 and x."priceMinor">0
+      and abs(lemma_money.round_even(x.units*x."priceMinor")-x."amountMinor")<=100
+  ) snapshot
+  where j.user_id=(p_holding).user_id and j.kind='kite_sync' and j.status='done'
+    and j.payload->>'accountId'=(p_holding).account_id::text
+    and j.updated_at=(p_holding).updated_at
+    and snapshot.units=(p_holding).units and snapshot.value_minor=(p_holding).value_minor
+    and snapshot.value_on between ((p_holding).as_of at time zone 'Etc/GMT+12')::date
+                              and ((p_holding).as_of at time zone 'Pacific/Kiritimati')::date;
+$$;
+revoke all on function lemma_money.kite_legacy_value_on(public.invest_holdings) from public, anon, authenticated, service_role;
+
 create or replace function lemma_money.materialize_kite_holdings() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -51,14 +78,14 @@ begin
 
   insert into public.money_kite_holding_heads as head(user_id,account_id,revision,claimed_at,job_id)
     select new.user_id,account,coalesce((old.payload->>'holdingRevision')::bigint,0),old.updated_at,new.id
-    -- No head was written for snapshots completed before deployment. If a
-    -- successful legacy job was even created after this job was claimed,
-    -- it was necessarily claimed later. Completion order alone cannot prove that.
+    -- Completed legacy jobs lost their claim timestamps. If a legacy success
+    -- overlaps this claim, its order cannot be recovered safely: retain the
+    -- accepted position until a newly numbered refresh supplies fresh evidence.
     where old.payload ? 'holdingRevision' or not exists (
       select from public.money_jobs completed
       where completed.user_id=new.user_id and completed.kind='kite_sync' and completed.status='done'
         and completed.id<>new.id and completed.payload->>'accountId'=new.payload->>'accountId'
-        and not (completed.payload ? 'holdingRevision') and completed.created_at>old.updated_at
+        and not (completed.payload ? 'holdingRevision') and completed.updated_at>=old.updated_at
     )
     on conflict(user_id,account_id) do update set
       revision=excluded.revision,claimed_at=excluded.claimed_at,job_id=excluded.job_id
@@ -103,15 +130,11 @@ begin
         -- A subsequent trade or statement can also advance the valuation.
         prior_market_day:=greatest(prior_market_day,h.kite_value_on);
       elsif h.provider_key=provider_key_value and h.grade in ('confirmed','missing') then
-        -- Before this column existed a broker date was saved at the owner's
-        -- midnight. Match the previous confirmed position to its recorded date.
-        select max(o.value_on) into prior_market_day from public.money_observations o
-        where o.user_id=h.user_id and o.account_id=h.account_id and o.kind='api_holding'
-          and o.ref_text=row.reference and o.amount_minor=h.value_minor and o.created_at<=h.updated_at
-          and o.value_on between (h.as_of at time zone 'Etc/GMT+12')::date
-                             and (h.as_of at time zone 'Pacific/Kiritimati')::date;
-        -- Missing or ambiguous historic evidence must not admit an older quote.
-        prior_market_day:=coalesce(prior_market_day,(h.as_of at time zone 'Pacific/Kiritimati')::date);
+        -- The released materializer stored the market date at owner midnight.
+        -- Recover its exact completed aggregate, or retain a conservative date
+        -- bound when the old source cannot be proved.
+        prior_market_day:=coalesce(lemma_money.kite_legacy_value_on(h),
+          (h.as_of at time zone 'Pacific/Kiritimati')::date);
       end if;
       if row.value_on < prior_market_day then continue; end if;
       select sum(l.quantity_open) into matched_lot_units from public.invest_lots l
@@ -138,7 +161,9 @@ begin
 
   -- Absence alone cannot establish a sale. Retain quantities, cost and lots.
   with missing as (
-    update public.invest_holdings as holding set grade='missing',version=holding.version+1,updated_at=now()
+    update public.invest_holdings as holding set grade='missing',
+      kite_value_on=coalesce(holding.kite_value_on,lemma_money.kite_legacy_value_on(holding)),
+      version=holding.version+1,updated_at=now()
     where holding.user_id=new.user_id and holding.account_id=account and holding.provider_key like 'kite:%'
       and holding.grade<>'missing' and holding.units>0
       and not exists (

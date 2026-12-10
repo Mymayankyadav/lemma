@@ -75,5 +75,64 @@ try{
  const delayedRows=await normalize(now,4);
  assert.equal(await finish(delayed,delayedRows),1,'retain the older observation across deployment');
  assert.equal((await position(legacyAccount))[0].units,9,'a late legacy claim cannot replace a provably newer pre-install success');
+ // Both OAuth sessions can be created before either callback is claimed.
+ // The released schema loses a completed job's claim time, so retain the
+ // accepted snapshot when those legacy claim intervals overlap at rollout.
+ const overlappingAccount=randomUUID();
+ await cmd('money_accounts','create',overlappingAccount,0,{label:'Overlapping rollout portfolio',kind:'investment',openingOn:'2001-01-01',balanceMinor:0});
+ const beginLegacy=()=>f.as(null,async()=>{
+  const state=createHash('sha256').update(randomUUID()).digest('hex'),lease=randomUUID();
+  return {state,lease,job:await f.value('select money_sync_begin_kite($1,$2,$3) value',[owner,overlappingAccount,state])};
+ },'service_role');
+ await f.db.exec(release);
+ await f.db.exec('alter table public.money_jobs disable trigger money_kite_number_claim');
+ try {
+  const older=await beginLegacy(),newer=await beginLegacy();
+  for(const token of [older,newer]){
+   assert.equal(await f.as(null,()=>f.value('select money_sync_claim_kite($1,$2) value',[token.state,token.lease]),'service_role'),token.job);
+   assert.equal(await f.value("select payload ? 'holdingRevision' value from money_jobs where id=$1",[token.job]),false);
+  }
+  assert.equal(await f.value('select b.created_at<=a.updated_at value from money_jobs a cross join money_jobs b where a.id=$1 and b.id=$2',[older.job,newer.job]),true,
+   'both sessions existed before either claim; creation order cannot establish claim order');
+  assert.equal(await finish(newer,today),1);
+  assert.equal((await position(overlappingAccount))[0].units,9);
+  await f.db.exec(upgrade);
+  await f.db.exec('alter table public.money_jobs enable trigger money_kite_number_claim');
+  assert.equal(await finish(older,delayedRows),1,'the overlapping legacy observation remains immutable evidence');
+  assert.equal((await position(overlappingAccount))[0].units,9,
+   'an ambiguous late legacy claim cannot replace the snapshot accepted before deployment');
+ } finally {
+  await f.db.exec(upgrade);
+  await f.db.exec('alter table public.money_jobs enable trigger money_kite_number_claim');
+ }
+ // The same total can come from unrelated historic rows. Recover the actual
+ // aggregate's date, not an earlier individual observation with the same amount.
+ await zone('Pacific/Kiritimati');
+ const aggregateAccount=randomUUID();
+ await cmd('money_accounts','create',aggregateAccount,0,{label:'Aggregate rollout portfolio',kind:'investment',openingOn:'2001-01-01',balanceMinor:0});
+ const aggregateRow=(valueOn,units,priceMinor,label)=>({
+  ...today[0],instrumentKind:'fund',valueOn,units,priceMinor,amountMinor:units*priceMinor,
+  rowHash:createHash('sha256').update(label).digest('hex'),
+ });
+ const previousSingle=[aggregateRow(previous[0].valueOn,8,11250,'old equal total')];
+ const currentFolios=[aggregateRow(today[0].valueOn,4,10000,'current folio four'),aggregateRow(today[0].valueOn,5,10000,'current folio five')];
+ await f.db.exec(release);
+ assert.equal(await finish(await claim(aggregateAccount),previousSingle),1);
+ assert.equal(await finish(await claim(aggregateAccount),currentFolios),2);
+ const aggregateBefore=await position(aggregateAccount);
+ assert.equal(aggregateBefore[0].units,9);
+ await f.db.exec(upgrade);
+ await zone('Pacific/Honolulu');
+ const oldReplay=[aggregateRow(previous[0].valueOn,3,10000,'replayed old aggregate')];
+ assert.equal(await finish(await claim(aggregateAccount),oldReplay),1);
+ assert.equal((await position(aggregateAccount))[0].units,9,
+  'an earlier observation with the same total cannot date the newer combined folios');
+ assert.equal((await position(aggregateAccount))[0].as_of,aggregateBefore[0].as_of);
+ // Absence must preserve that recovered date before changing holding.updated_at.
+ assert.equal(await finish(await claim(aggregateAccount),[]),0);
+ assert.equal(await f.value('select grade value from invest_holdings where user_id=$1 and account_id=$2',[owner,aggregateAccount]),'missing');
+ assert.equal(await finish(await claim(aggregateAccount),currentFolios),0);
+ assert.equal((await position(aggregateAccount))[0].units,9);
+ assert.equal(await f.value('select grade value from invest_holdings where user_id=$1 and account_id=$2',[owner,aggregateAccount]),'confirmed');
  console.log('PASS pre-install UTC+14 position retains its later market value after owner timezone changes');
 }finally{await f.db.close();}
