@@ -98,6 +98,10 @@ test('owner messages bind the event ID, exact message bytes, phone and attached 
   assert.equal(writes.length,1);
   const stale = {rpc:async name => ({data:name === 'life_cobrowse_upload_authority' ? authority : false,error:null})};
   assert.deepEqual(await write(stale,upload,{id:turnId}),{status:409});
+  const failed = {rpc:async name => name === 'life_cobrowse_upload_authority' ?
+    {data:authority,error:null} : {data:null,error:{message:'database rejected write'}}};
+  assert.deepEqual(await write(failed,upload,{id:turnId}),{status:409});
+  assert.deepEqual(await write(failed,textUpload),{status:503});
 });
 
 test('owner message bounds count Unicode code points and reject an unattached or open-ended upload', async () => {

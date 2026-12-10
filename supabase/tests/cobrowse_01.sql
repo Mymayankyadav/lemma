@@ -83,6 +83,8 @@ declare
   message_wire jsonb;
   message_seq bigint;
   foreign_capture uuid := gen_random_uuid();
+  chatless_browser uuid := gen_random_uuid();
+  used_id uuid := gen_random_uuid();
   late_capture_id uuid := gen_random_uuid();
   pinned_capture_id uuid := gen_random_uuid();
   expired_text_id uuid := gen_random_uuid();
@@ -299,8 +301,12 @@ begin
     (capture_wire - 'image') || jsonb_build_object('capture_id',live_capture_id,'session_id',live_browser),valid_digest),
     'a capture can be explicitly sent to an active attachment');
 
-  -- Give the other owner a committed capture under the very same session UUID.
+  -- An active session can have a designated client without a completed chat attachment.
   reset role;
+  insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,expires_at,state,client_id)
+    values (owner_id,chatless_browser,phone,0,'watch','No attachment',clock_timestamp()+interval '12 minutes','active',(watch_chat->>'client')::uuid);
+  insert into public.life_browser_events(user_id,session_id,id,kind) values (owner_id,live_browser,used_id,'page');
+  -- Give the other owner a committed capture under the very same session UUID.
   insert into lemma_life.cobrowse_upload_sessions(owner_id,session_id,device_id,device_key_id,generation)
     values (other_id,live_browser,gen_random_uuid(),gen_random_uuid(),0);
   insert into public.life_owner_captures(id,owner_id,session_id,kind,url,title,meta,created_at,expires_at,upload_sha256)
@@ -327,6 +333,9 @@ begin
     and not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
     gen_random_uuid(),jsonb_set(message_wire,'{capture_ids}',to_jsonb(array[gen_random_uuid()])),valid_digest),
     'foreign-owner, other-session and uncommitted capture references cannot be used');
+  perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    used_id,message_wire,valid_digest) and not public.life_cobrowse_record_owner_message(owner_id,owner_session,chatless_browser,
+    phone,0,1,phone_key,gen_random_uuid(),message_wire,valid_digest),'a non-message ID collision and an active but unbound session both refuse');
   perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,local_browser,phone,0,null,phone_key,
     gen_random_uuid(),'{"text":"offline","capture_ids":[]}',valid_digest)
     and not public.life_cobrowse_record_owner_message(other_id,owner_session,live_browser,phone,0,1,phone_key,
@@ -344,6 +353,17 @@ begin
     gen_random_uuid(),jsonb_build_object('text','many','capture_ids',array_fill(live_capture_id,array[5])),valid_digest),
     'the database enforces code-point, serialized payload byte and reference count limits');
 
+  -- Exercise the normal event retention boundary without advancing the whole database clock.
+  reset role;
+  update public.life_browser_events e set created_at = clock_timestamp() - interval '25 hours'
+    where (e.user_id,e.session_id,e.id) = (owner_id,live_browser,message_id);
+  perform lemma_life.purge_browser_history();
+  set local role service_role;
+  perform life_test.ok(public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    message_id,message_wire,valid_digest) and not exists (select 1 from public.life_browser_events e
+    where (e.user_id,e.session_id,e.id) = (owner_id,live_browser,message_id)) and
+    (select s.last_event_seq from public.life_browser_sessions s where (s.user_id,s.id) = (owner_id,live_browser)) = message_seq,
+    'an exact retry after event retention succeeds without recreating the pruned message');
   for i in 1..50 loop
     perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,live_browser,phone,0,1,phone_key,
       (capture_wire - 'image') || jsonb_build_object('capture_id',gen_random_uuid(),'session_id',live_browser),valid_digest),
@@ -507,6 +527,8 @@ begin
 
   update public.life_grants g set revoked_at = clock_timestamp() where (g.user_id,g.id) = (owner_id,(watch_chat->>'browser_grant')::uuid);
   set local role service_role;
+  perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,2,phone_key,
+    gen_random_uuid(),message_wire,valid_digest),'a revoked chat grant cannot receive a new owner message through an old binding');
   perform life_test.ok(pg_temp.cobrowse_read(owner_id,watch_chat,'capture',capture_args,capture_request)->>'code' = 'denied',
     'revoking the owner grant invalidates the image recheck despite the previous immutable receipt');
   reset role;
