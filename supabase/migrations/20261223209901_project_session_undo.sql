@@ -257,11 +257,12 @@ begin
  -- A project hard delete records children in trigger order. Restore the deleted
  -- graph in one statement: PostgreSQL checks immediate foreign keys at its end,
  -- even across tables. Then replay intermediate FK updates in reverse sequence.
- -- Restrict this path to deletion journals containing a project and its fact.
+ -- Include a project's deleted sessions even without observations: an
+ -- instruction link must never advance a session ahead of its deleted project.
  if (original.tool='delete' or (original.tool='undo' and original.undoes is not null))
   and exists(select 1 from public.action_changes project
    join public.action_changes fact on fact.action_no=project.action_no
-    and fact.table_name in ('evidence','attempts') and fact.op='delete'
+    and fact.table_name in ('evidence','attempts','sessions') and fact.op='delete'
     and fact.old->'project_id'=project.row_pk->'id' and fact.old->>'user_id'=p_user::text
    where project.action_no=p_no and project.table_name='projects' and project.op='delete'
      and project.old->>'user_id'=p_user::text)
@@ -311,7 +312,7 @@ begin
     and j.table_name='projects' and j.op='insert' and exists(
      select 1 from public.action_changes project
      join public.action_changes fact on fact.action_no=project.action_no
-      and fact.table_name in ('evidence','attempts') and fact.op='delete'
+      and fact.table_name in ('evidence','attempts','sessions') and fact.op='delete'
       and fact.old->'project_id'=project.row_pk->'id' and fact.old->>'user_id'=p_user::text
      where project.action_no=original.undoes and project.table_name='projects'
        and project.op='delete' and project.row_pk=j.row_pk and project.old->>'user_id'=p_user::text
