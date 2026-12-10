@@ -38,7 +38,7 @@ export function readerFigureSizeError(field: FigureField): Error {
 
 export function validateReaderFigure(spec: unknown, field: FigureField): unknown {
   const result = prepareReaderFigure(spec)
-  if (!result.ok) {
+  if (result.figure === undefined) {
     // A figure over the renderer's compact limit also exceeds the stored limit.
     if (result.message === '$: Figure exceeds 64 KB of JSON') throw readerFigureSizeError(field)
     throw Error(`${field} ${result.message}`)

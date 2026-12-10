@@ -8,7 +8,6 @@ import { formatCivilDay } from './dates';
 import { parseMoneyIntent, type MoneyIntent } from './moneyIntent';
 import type { MoneySearchAccess, SearchRow } from './types';
 
-export const MONEY_BUDGET_MS = 20;
 const SNAPSHOT_ENTRY_LIMIT = 50;
 const fold = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -123,7 +122,7 @@ function moneyAnswer(intent: MoneyIntent, snapshot: MoneySnapshot, today: string
 
 interface MoneyMatches { rows: SearchRow[]; privateMatch: boolean }
 
-/** Match and answer entirely from the already acquired snapshot. */
+/** Match and answer from the already acquired snapshot, targeting 20 ms on device. */
 export function moneyProvider(query: string, access: MoneySearchAccess | undefined, privateMoney: boolean): MoneyMatches {
   if (!access?.enabled || !query || (access.locked && !access.snapshot)) return { rows: [], privateMatch: false };
   if (/^\+\d[\d,.]*$/.test(query.trim())) query = query.trim().slice(1);

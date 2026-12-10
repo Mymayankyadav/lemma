@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { Buffer } from 'node:buffer'
+import { decodePdfPng } from './reader-pdf-png-fixture.ts'
 import { createMcpHandler } from '../../supabase/functions/mcp/deps.ts'
 import type { Context } from '../../supabase/functions/mcp/db.ts'
 import { parseMcpReply } from '../../supabase/functions/mcp/protocol.ts'
@@ -74,6 +74,8 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
   const active = await on.call('initialize', init)
   assert.match(active.instructions, /Never invent page numbers/)
   assert.match(active.instructions, /10-minute listening window/)
+  assert.match(active.instructions, /command.expectedVersion to the latest claim or renew receipt.s version/)
+  assert.match(active.instructions, /patch with handoff, claimId and generation/)
   assert.match(active.instructions, /check:\{questions:\[\.\.\.\]\}/)
   assert.doesNotMatch((await off.call('initialize', init)).instructions, /reader_next/)
   const list = await on.call('tools/list')
@@ -101,7 +103,7 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
   assert.equal(result(await on.tool('study', study('reader_turns','reply',2,{ handoff: code, claimId: randomUUID(),
     generation: 1, answer: '$Av=\\lambda v$', refs: [{ kind: 'page', page: 1 }], check },turn))).status, 'answered')
   assert.equal(result(await on.tool('study', study('reader_plans','create',0,{ source_id: book }))).actionNo, 7)
-  assert.deepEqual(calls, ['mcp_seen','reader_connector_read','reader_connector_command','reader_connector_command',
+  assert.deepEqual(calls, ['mcp_seen','reader_connector_read','mcp_seen','reader_connector_command','mcp_seen','reader_connector_command',
     'reader_connector_command','reader_connector_write'])
   assert.equal((await readerSelftest(c, readerConnector(c, secret))).ok, true)
   assert.equal((await readerSelftest(c)).ok, true)
@@ -119,7 +121,7 @@ function pdfFixture() {
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 140] /Resources << /Font << /Math 7 0 R >> >> /Contents 6 0 R >>',
     ...shapes.map(shape => `<< /Length ${shape.length} >>\nstream\n${shape}\nendstream`),
     '<< /Type /Font /Subtype /Type3 /FontBBox [0 0 600 700] /FontMatrix [.001 0 0 .001 0 0] /CharProcs << /A 8 0 R >> /Encoding << /Type /Encoding /Differences [65 /A] >> /FirstChar 65 /LastChar 65 /Widths [600] /Resources <<>> >>',
-    `<< /Length ${glyph.length} >>\nstream\n${glyph}\nendstream`, '<< /Type /ExtGState /BM /Hue >>']
+    `<< /Length ${glyph.length} >>\nstream\n${glyph}\nendstream`, '<< /Type /ExtGState /BM /Saturation >>']
   // Keep the page objects past the first range so the Storage path must fetch more bytes.
   let pdf = '%PDF-1.4\n' + ('% PDF storage padding\n'.repeat(4000))
   const offsets = objects.map((object, i) => {
@@ -128,28 +130,6 @@ function pdfFixture() {
     return String(position).padStart(10,'0') + ' 00000 n \n'
   })
   return pdf + `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`
-}
-
-async function decodePdfPng(encoded: string) {
-  const png = Buffer.from(encoded, 'base64')
-  assert.deepEqual(Array.from(png.subarray(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10])
-  const width = png.readUInt32BE(16), height = png.readUInt32BE(20)
-  const chunks: Buffer[] = []
-  for (let i = 8; i < png.length;) {
-    const length = png.readUInt32BE(i)
-    if (png.subarray(i + 4, i + 8).toString() === 'IDAT') chunks.push(png.subarray(i + 8, i + 8 + length))
-    i += length + 12
-  }
-  const zlib = new Blob([Buffer.concat(chunks)]).stream().pipeThrough(new DecompressionStream('deflate'))
-  const scanlines = new Uint8Array(await new Response(zlib).arrayBuffer())
-  assert.equal(scanlines.length, height * (1 + width * 4))
-  return { width, height, pixel(x: number, y: number) {
-    const begin = y * (1 + width * 4)
-    assert.equal(scanlines[begin], 1)
-    const pixel = [0, 0, 0, 0]
-    for (let i = 0; i <= x; i++) for (let n = 0; n < 4; n++) pixel[n] = (pixel[n] + scanlines[begin + 1 + i * 4 + n]) & 255
-    return pixel
-  } }
 }
 
 for (const supportsRanges of [false, true]) Deno.test(`read_pages renders physical pages with split HTTP chunks (${supportsRanges ? 'ranges' : 'full response'})`, async () => {
@@ -180,11 +160,16 @@ for (const supportsRanges of [false, true]) Deno.test(`read_pages renders physic
         ...(range ? { 'Content-Length': String(end - start), 'Content-Range': `bytes ${start}-${end - 1}/${bytes.length}` } : {}),
       } })
     })
-  let signed = 0
+  let signed = 0, seen = 0
   const project = randomUUID()
   const path = `${owner}/${book}.pdf`
   const db: Context['db'] = {
     async rpc(name, params) {
+      if (name === 'mcp_seen') {
+        assert.equal(params?.p_user, owner)
+        seen++
+        return { data: null, error: null }
+      }
       assert.equal(name,'reader_connector_access')
       assert.equal(params?.p_owner, owner)
       return { data: true, error: null }
@@ -214,9 +199,11 @@ for (const supportsRanges of [false, true]) Deno.test(`read_pages renders physic
     assert.equal((await on.tool('read_pages', { ...args, from: '1', to: '3' })).isError, true)
     assert.equal((await on.tool('read_pages', { ...args, pdf: false })).isError, true)
     assert.equal(signed, 0)
+    assert.equal(seen, 0)
     const page = await on.tool('read_pages', args)
     assert.notEqual(page.isError,true,JSON.stringify(page))
     assert.equal(signed,1)
+    assert.equal(seen,1)
     assert.equal(page.content[0].text,'Matrices · PDF page 2')
     const visual = page.content[1]
     assert.deepEqual([visual.type, visual.mimeType], ['image', 'image/png'])
@@ -240,6 +227,7 @@ for (const supportsRanges of [false, true]) Deno.test(`read_pages renders physic
     assert.ok(unsupported.content.every((block: { type: string }) => block.type === 'text'))
     assert.ok(JSON.stringify(unsupported).includes('attach the pages to the chat'))
     assert.ok(!JSON.stringify(unsupported).includes('/private'))
+    assert.equal(seen,1)
     if (supportsRanges) {
       unavailableRange = true
       const failed = await on.tool('read_pages', args)
