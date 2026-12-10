@@ -1,29 +1,33 @@
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {openReaderDb} from './fixtures/reader.mjs';
 
-// A-006: both proposal inserts must hold their immediate FK locks before either
-// approval starts. Sequentially committing two prepared batches misses this race.
+// A-006: keep both parent FK-style locks while the real MCP batches race.
+// No journalled insert precedes the barrier: the owner audit feed serializes
+// writes, so waiting for two such inserts would deadlock the test itself.
 const url=process.env.NOTIF_TEST_DATABASE_URL;
 if(!url)throw Error('This regression requires the isolated local PostgreSQL service via NOTIF_TEST_DATABASE_URL');
 const f=await openReaderDb(url);
 try {
- const {owner,project}=await f.student('parallel-direct-cards');
+ const {owner,project}=await f.student('parallel-cards');
  const front='What is 7 plus 8?';
- let inserted=0,release;
- const bothInserted=new Promise(resolve=>{release=resolve;});
+ let locked=0,release;
+ const bothLocked=new Promise(resolve=>{release=resolve;});
  const compete=()=>f.db.transaction(async c=>{
   try {
    await c.query('set local role service_role');
    await c.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:owner,role:'service_role'})]);
-   await c.query(`select set_config('lemma.source','claude',true),
-    set_config('lemma.tool','propose_cards',true),set_config('lemma.summary','Concurrent direct proposal',true)`);
-   const {rows:[proposal]}=await c.query(`insert into public.proposals(user_id,project_id,kind,payload,origin)
-    values($1,$2,'card',$3::jsonb,'claude') returning id`,
-    [owner,project,JSON.stringify({front,back:'15',direct:true})]);
-   inserted++;
-   if(inserted===2)release();
-   await bothInserted;
-   const commands=[{op:'rpc',fn:'approve_proposal',args:{p_id:proposal.id}}];
+   // These compatible locks represent the immediate parent FK checks made by
+   // concurrent proposal inserts. They are acquired before either audit write.
+   await c.query('select id from public.projects where user_id=$1 and id=$2 for key share',[owner,project]);
+   locked++;
+   if(locked===2)release();
+   await bothLocked;
+   const id=randomUUID();
+   const commands=[
+    {op:'insert',table:'proposals',values:{id,project_id:project,kind:'card',payload:{front,back:'15',direct:true},origin:'claude'}},
+    {op:'rpc',fn:'approve_proposal',args:{p_id:id}},
+   ];
    const {rows:[row]}=await c.query(
     "select public.mcp_commit($1,'propose_cards','claude','Concurrent direct proposal',$2::jsonb) value",
     [owner,JSON.stringify(commands)]);
