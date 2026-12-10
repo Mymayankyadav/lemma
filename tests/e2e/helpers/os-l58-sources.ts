@@ -30,6 +30,7 @@ export async function preparePathSources(page: Page, longList = false) {
   payload['rpc/source_transcription_stats'] = [{source_id: rows[0].id, transcribed: 1, needs_check: 1},
     {source_id: rows[1].id, transcribed: 1, needs_check: 0}];
   let firstPageConfidence: 'high' | 'check' | null = 'check';
+  let firstPageVersion = 1;
   const writes: {body?: string; confidence?: 'high' | 'check' | null}[] = [];
   const body = [
     '## Compactness and separation',
@@ -70,12 +71,15 @@ export async function preparePathSources(page: Page, longList = false) {
         expect(Object.keys(patch).length).toBeGreaterThan(0);
         if ('body' in patch) expect(typeof patch.body).toBe('string');
         if ('confidence' in patch) expect(['high', 'check', null]).toContain(patch.confidence);
-        const expectedBody = url.searchParams.get('body'), expectedConfidence = url.searchParams.get('confidence');
-        if (expectedBody !== null && expectedBody !== `eq.${firstPageBody}` ||
-            expectedConfidence !== null && expectedConfidence !== (firstPageConfidence === null ? 'is.null' : `eq.${firstPageConfidence}`)) {
+        expect(url.searchParams.has('body')).toBe(false);
+        expect(url.searchParams.has('confidence')).toBe(false);
+        const expectedVersion = url.searchParams.get('version');
+        expect(expectedVersion).toMatch(/^eq\.[1-9]\d*$/);
+        if (expectedVersion !== `eq.${firstPageVersion}`) {
           return route.fulfill({json: null});
         }
         writes.push(patch);
+        firstPageVersion++;
         if ('body' in patch) firstPageBody = patch.body;
         if ('confidence' in patch) firstPageConfidence = patch.confidence;
         payload['rpc/source_transcription_stats'] = rows.slice(0, 2).map(row => ({
@@ -84,13 +88,13 @@ export async function preparePathSources(page: Page, longList = false) {
       }
       const pages = primary && (index === 1 || index === 12) ? [{source_id: rows[0].id, page: index, label: String(index),
         body: index === 1 ? firstPageBody : '## Uniform continuity\n\nDistances are controlled independently of the choice of point.',
-        transcribed_by: 'claude', confidence: index === 1 ? firstPageConfidence : 'high'}] : requested === `eq.${rows[1].id}` && index === 1 ? [
+        transcribed_by: 'claude', confidence: index === 1 ? firstPageConfidence : 'high', version: index === 1 ? firstPageVersion : 1}] : requested === `eq.${rows[1].id}` && index === 1 ? [
           {source_id: rows[1].id, page: index, label: '1', body: '## Lecture notes\n\nStart with open covers.',
-            transcribed_by: 'claude', confidence: 'high'},
+            transcribed_by: 'claude', confidence: 'high', version: 1},
         ] : [];
       return route.fulfill({json: liveTutorFixtureResponse({source_pages: pages}, table, accept)});
     }
     return route.fulfill({json: liveTutorFixtureResponse(payload, table, accept)});
   });
-  return {writes, body, replacePage: (replacement: string) => {firstPageBody = replacement;}};
+  return {writes, body, replacePage: (replacement: string) => {firstPageBody = replacement;firstPageVersion++;}};
 }

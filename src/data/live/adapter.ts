@@ -704,10 +704,10 @@ export class LiveAdapter implements LemmaApi {
   const db=liveClient(),uid=await owner(db)
   const src=checked(await db.from('sources').select('id').eq('id',sourceId).eq('user_id',uid).single()) as Row
   const {data,error}=await db.from('source_pages')
-   .select('source_id,page,label,body,transcribed_by,confidence')
+   .select('source_id,page,label,body,transcribed_by,confidence,version')
    .eq('user_id',uid).eq('source_id',src.id).eq('page',page).maybeSingle()
   if(error)fail(error)
-  return data?{sourceId:data.source_id,page:data.page,label:data.label??null,body:data.body??'',
+  return data?{sourceId:data.source_id,page:data.page,label:data.label??null,body:data.body??'',version:Number(data.version),
    transcribedBy:data.transcribed_by??null,confidence:data.confidence??null}:null
  }
  async getTranscribedPagesForExport(sourceId:string):Promise<import('../types').TranscribedSourcePage[]>{
@@ -716,19 +716,21 @@ export class LiveAdapter implements LemmaApi {
   const result:import('../types').TranscribedSourcePage[]=[]
   for(let offset=0;;offset+=100){
    const rows=checked(await db.from('source_pages')
-    .select('source_id,page,label,body,transcribed_by,confidence')
+    .select('source_id,page,label,body,transcribed_by,confidence,version')
     .eq('user_id',uid).eq('source_id',sourceId).not('transcribed_at','is',null)
     .order('page').range(offset,offset+99)) as Row[]
    for(const row of rows)result.push({
     sourceId:row.source_id,page:row.page,label:row.label??null,
-    body:row.body??'',transcribedBy:row.transcribed_by??null,confidence:row.confidence??null,
+    body:row.body??'',transcribedBy:row.transcribed_by??null,confidence:row.confidence??null,version:Number(row.version),
    })
    if(rows.length<100)break
   }
   return result
  }
- async updateSourcePage(sourceId:string,page:number,patch:{body?:string;confidence?:'high'|'check'|null},expected?:Pick<import('../types').TranscribedSourcePage,'body'|'confidence'>):Promise<import('../types').TranscribedSourcePage>{
+ async updateSourcePage(sourceId:string,page:number,patch:{body?:string;confidence?:'high'|'check'|null},expected?:Pick<import('../types').TranscribedSourcePage,'version'>):Promise<import('../types').TranscribedSourcePage>{
   if(!Number.isSafeInteger(page)||page<1)throw new LemmaError('invalid','Invalid PDF page')
+  if(expected&&(!Number.isSafeInteger(expected.version)||expected.version<1))
+   throw new LemmaError('conflict','Page version unavailable. Reload it before saving or undoing.')
   const db=liveClient(),uid=await owner(db)
   const source=checked(await db.from('sources').select('id').eq('user_id',uid).eq('id',sourceId).single()) as Row
   const changes:Row={}
@@ -745,14 +747,11 @@ export class LiveAdapter implements LemmaApi {
   let update=db.from('source_pages').update(changes)
    .eq('user_id',uid).eq('source_id',source.id).eq('page',page)
    .not('transcribed_at','is',null)
-  if(expected){
-   update=update.eq('body',expected.body)
-   update=expected.confidence===null?update.is('confidence',null):update.eq('confidence',expected.confidence)
-  }
-  const selected=update.select('source_id,page,label,body,transcribed_by,confidence')
+  if(expected)update=update.eq('version',expected.version)
+  const selected=update.select('source_id,page,label,body,transcribed_by,confidence,version')
   const data=checked(await (expected?selected.maybeSingle():selected.single())) as Row|null
   if(!data)throw new LemmaError('conflict','Page changed elsewhere. Reload it before saving or undoing.')
-  return {sourceId:data.source_id,page:data.page,label:data.label??null,body:data.body??'',
+  return {sourceId:data.source_id,page:data.page,label:data.label??null,body:data.body??'',version:Number(data.version),
    transcribedBy:data.transcribed_by??null,confidence:data.confidence??null}
  }
  async getSourcePdfUrl(sourceId:string):Promise<string|null>{

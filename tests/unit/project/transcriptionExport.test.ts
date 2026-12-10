@@ -3,8 +3,8 @@ import {sourceMarkdown,sourceTex} from '../../../src/features/project/transcript
 import type {TranscribedSourcePage} from '../../../src/data/types';
 
 const pages:TranscribedSourcePage[]=[
- {sourceId:'s',page:10,label:'10',body:'An equation: $$x^2+y^2=z^2$$',transcribedBy:'claude',confidence:'check'},
- {sourceId:'s',page:2,label:'2',body:'A & B. We know $x<y$.\n# Example',transcribedBy:'claude',confidence:'high'},
+ {sourceId:'s',page:10,label:'10',body:'An equation: $$x^2+y^2=z^2$$',transcribedBy:'claude',confidence:'check',version:1},
+ {sourceId:'s',page:2,label:'2',body:'A & B. We know $x<y$.\n# Example',transcribedBy:'claude',confidence:'high',version:1},
 ];
 
 describe('transcribed source export',()=>{
@@ -31,7 +31,7 @@ describe('transcribed source export',()=>{
   const mixed:TranscribedSourcePage[]=[{
    sourceId:'s',page:1,label:'1',
    body:String.raw`Let \(x^2\) be positive; \[\frac{1}{2}\] and $a+b$ are maths. A & B.`,
-   transcribedBy:'claude',confidence:'high'
+   transcribedBy:'claude',confidence:'high',version:1
   }];
   const tex=sourceTex('Math',mixed);
   expect(tex).toContain(String.raw`\(x^2\)`);

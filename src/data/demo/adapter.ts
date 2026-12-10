@@ -2997,24 +2997,24 @@ export class DemoAdapter implements LemmaApi {
   }
   async getSourcePage(sourceId:string,page:number):Promise<import('../types').TranscribedSourcePage|null>{
     const source=found(this.store.sources.find(s=>s.id===sourceId),'Source');
-    const item=source.pages.find(p=>p.page===page) ?? stressSourcePage(source,page);
+    const item:DemoSource['pages'][number]|null|undefined=source.pages.find(p=>p.page===page) ?? stressSourcePage(source,page);
     return item?{
-      sourceId:source.id,page:item.page,label:item.label??null,body:item.body,
+      sourceId:source.id,page:item.page,label:item.label??null,body:item.body,version:item.version??1,
       confidence:item.confidence??null,transcribedBy:item.transcribedBy??null
     }:null;
   }
   async getTranscribedPagesForExport(sourceId:string):Promise<import('../types').TranscribedSourcePage[]>{
     const source=found(this.store.sources.find(s=>s.id===sourceId),'Source');
     return source.pages.filter(p=>!!p.transcribedAt||!!p.transcribedBy).sort((a,b)=>a.page-b.page)
-      .map(p=>({sourceId:source.id,page:p.page,label:p.label??null,body:p.body,
+      .map(p=>({sourceId:source.id,page:p.page,label:p.label??null,body:p.body,version:p.version??1,
         transcribedBy:p.transcribedBy??null,confidence:p.confidence??null}));
   }
-  async updateSourcePage(sourceId:string,page:number,patch:{body?:string;confidence?:'high'|'check'|null},expected?:Pick<import('../types').TranscribedSourcePage,'body'|'confidence'>):Promise<import('../types').TranscribedSourcePage>{
+  async updateSourcePage(sourceId:string,page:number,patch:{body?:string;confidence?:'high'|'check'|null},expected?:Pick<import('../types').TranscribedSourcePage,'version'>):Promise<import('../types').TranscribedSourcePage>{
     return this.transaction(()=>{
       const source=found(this.store.sources.find(s=>s.id===sourceId),'Source');
       const item=found(source.pages.find(p=>p.page===page),'Page');
       if(!item.transcribedAt&&!item.transcribedBy)invalid('This page has no transcription to edit');
-      if(expected&&(item.body!==expected.body||(item.confidence??null)!==expected.confidence))
+      if(expected&&(!Number.isSafeInteger(expected.version)||expected.version<1||expected.version!==(item.version??1)))
         throw new LemmaError('conflict','Page changed elsewhere. Reload it before saving or undoing.');
       if(patch.body!==undefined){
         if(!patch.body.trim()||patch.body.length>8000||/<\/?[a-z][a-z0-9]*\b[^>]*>/i.test(patch.body)||/<!--/.test(patch.body))
@@ -3025,7 +3025,8 @@ export class DemoAdapter implements LemmaApi {
         if(patch.confidence!==null&&!['high','check'].includes(patch.confidence))invalid('Invalid confidence');
         if(patch.confidence===null)delete item.confidence;else item.confidence=patch.confidence;
       }
-      return {sourceId:source.id,page:item.page,label:item.label??null,body:item.body,
+      item.version=(item.version??1)+1;
+      return {sourceId:source.id,page:item.page,label:item.label??null,body:item.body,version:item.version,
         confidence:item.confidence??null,transcribedBy:item.transcribedBy??null};
     });
   }

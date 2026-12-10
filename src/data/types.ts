@@ -159,7 +159,7 @@ export interface CheckpointDetail {
  recheckPrompt: string | null; events: SessionEvent[]; cardsCount: number; sessions: SessionSummary[]
 }
 export interface TranscribedSourcePage {
- sourceId:string;page:number;label:string|null;body:string;
+ sourceId:string;page:number;label:string|null;body:string;version:number;
  transcribedBy:'claude'|'chatgpt'|null;confidence:'high'|'check'|null;
 }
 export interface SourceTranscriptionStat {sourceId:string;transcribed:number;needsCheck:number}

@@ -48,14 +48,14 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
    undo({
     message:patch.body===undefined?'Page checked':'Page saved',withinModal:true,
     apply:async()=>{
-     saved=await edit.mutateAsync({sourceId:source.id,page,patch,expected:{body:before.body,confidence:before.confidence}});
+     saved=await edit.mutateAsync({sourceId:source.id,page,patch,expected:{version:before.version}});
      setEditing(false);
      setAcknowledged(false);
     },
     revert:async()=>{
      await edit.mutateAsync({sourceId:source.id,page,
       patch:{...(patch.body===undefined?{}:{body:before.body}),confidence:before.confidence},
-      expected:{body:saved.body,confidence:saved.confidence}});
+      expected:{version:saved.version}});
     },
     secondaryAction:{label:'Open in Study',onClick:()=>{window.location.hash='/review';}},
     onError:error=>notify(error instanceof Error?error.message:'Could not save this page',{tone:'danger'}),

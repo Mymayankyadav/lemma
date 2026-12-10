@@ -17,12 +17,13 @@ const phone = {width: 390, height: 844};
 const wide = {width: 1180, height: 820};
 const emptyReport = {targets: [], dock: [], scaffolding: [], accessibility: []};
 const referenceScreens = 'https://github.com/Mymayankyadav/lemma-control/blob/assets-v9/plan/v9/v8-reference/screens';
-const browserDesignSpec = 'https://github.com/Mymayankyadav/lemma-control/blob/main/plan/v9/03-browser-chrome-parity.md#11-website-and-ipad';
+const browserDesignSpec = 'https://github.com/Mymayankyadav/lemma-control/blob/main/plan/v9/03-browser-chrome-parity.md#11-wide-screens-and-the-website';
 const consentReference = 'oauth-consent-ready';
 
 type Scene = {route?: string; name: string; path: string; final?: string; ready?: string; reference?: string;
   designSpec?: string;
-  setup?: (page: Page) => Promise<void>; prepare?: (page: Page) => Promise<void>; prepareWide?: (page: Page) => Promise<void>;
+  setup?: (page: Page) => Promise<unknown>; prepare?: (page: Page) => Promise<void>; prepareWide?: (page: Page) => Promise<void>;
+  captureReady?: (page: Page) => Promise<void>;
   demo?: string; flags?: string; frozen?: boolean};
 const padBackup = {
   format: 'lemma-pad', version: 1, notes: {text: 'Imported compactness proof', start: 0, end: 0, direction: 'none'},
@@ -100,8 +101,14 @@ async function openPathSourceReader(page: Page) {
 }
 
 async function expectCheckedSource(page: Page) {
+  const notice = sourceReader(page).locator('.v8-snackbar');
+  const undo = notice.getByRole('button', {name: 'Undo', exact: true});
+  // Focus uses the existing accessible pause, preserving the brief state through axe and both captures.
+  await undo.focus();
   await expectTaskBar(sourceReader(page).locator('.v7-sheet-header'), 'Source reader');
   await expect(checkedSourcePage(page)).toBeVisible();
+  await expect(undo).toBeVisible();
+  await expect(notice.getByRole('button', {name: 'Open in Study', exact: true})).toBeVisible();
 }
 
 async function expectSourceEditor(page: Page) {
@@ -163,6 +170,7 @@ const scenes: Scene[] = [
       expect((await transcript.boundingBox())!.x).toBeGreaterThan((await scan.boundingBox())!.x);
     }},
   {name: 'source-reader-checked', path: sourcePath, demo: '0', setup: preparePathSources, reference: 'source-checked',
+    captureReady: expectCheckedSource,
     ready: 'dialog .v8-source-page-text',
     prepare: async page => {
       await openPathSourceReader(page);
@@ -381,6 +389,17 @@ async function capture(page: Page, info: TestInfo, name: string) {
   await info.attach(name, {path, contentType: 'image/png'});
 }
 
+async function prepareWideScene(page: Page, scene: Scene) {
+  await page.setViewportSize(wide);
+  await page.evaluate(() => {
+    // Keep a transient action focused so its production pause survives the viewport change.
+    if (document.activeElement instanceof HTMLElement && !document.activeElement.closest('.v8-snackbar')) document.activeElement.blur();
+    window.scrollTo({top: 0, behavior: 'instant'});
+  });
+  await expect(page.locator(scene.ready ?? '#main-content').first()).toBeVisible({timeout: readyTimeout});
+  await scene.prepareWide?.(page);
+}
+
 // Reuse a booted document for adjacent routes. Fixture and overlay cases start
 // on their own page so they can't pass because an earlier scene left it open.
 const groups: Scene[][] = [];
@@ -418,6 +437,28 @@ test('audited source states, menus and Reader links use their matching design re
     expect(scene.reference, name + ' must not compare the synced hub with the native New tab').toBeUndefined();
     expect(scene.designSpec).toBe(browserDesignSpec);
   }
+});
+
+test('BUG2106 checked captures retain both actions through a slow phone audit and wide capture', async ({page}, info) => {
+  await setBetaTesting(page, false);
+  await page.clock.install({time: new Date(MONEY_PERSONA_AS_OF)});
+  const scene = scenes.find(candidate => candidate.name === 'source-reader-checked')!;
+  await scene.setup!(page);
+  await page.setViewportSize(phone);
+  await openScene(page, scene, 'day');
+  await scene.captureReady!(page);
+  await capture(page, info, 'source-checked-slow-audit-phone.png');
+  await page.clock.fastForward(6_000);
+  expect(await auditScreen(page)).toEqual(emptyReport);
+  await prepareWideScene(page, scene);
+  await page.clock.fastForward(6_000);
+  await scene.captureReady!(page);
+  await capture(page, info, 'source-checked-slow-audit-wide.png');
+  // Releasing focus still expires the notice after the unchanged five-second lifetime.
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => {if (document.activeElement instanceof HTMLElement) document.activeElement.blur();});
+  await page.clock.fastForward(5_001);
+  await expect(sourceReader(page).locator('.v8-snackbar').getByRole('button', {name: 'Undo', exact: true})).toHaveCount(0);
 });
 
 for (const name of ['reader-item', 'reader-ask-link', 'reader-answer-link']) {
@@ -490,19 +531,15 @@ for (const mode of ['day', 'night'] as const) {
               if (scene.designSpec) info.annotations.push({type: 'design-spec', description: scene.designSpec});
               await page.setViewportSize(phone);
               await openScene(page, scene, mode);
+              await scene.captureReady?.(page);
               await capture(page, info, `${scene.name}-390x844-${mode}.png`);
               expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), scene.name).toBeLessThanOrEqual(phone.width);
               // The kit is test-build-only and intentionally displays component fixtures.
               const report = await auditScreen(page, {checkCopy: scene.route !== '/kit'});
               expect.soft(report, scene.name).toEqual(emptyReport);
-              await page.setViewportSize(wide);
-              await page.evaluate(() => {
-                if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-                window.scrollTo({top: 0, behavior: 'instant'});
-              });
-              await expect(page.locator(scene.ready ?? '#main-content').first()).toBeVisible({timeout: readyTimeout});
-              await scene.prepareWide?.(page);
+              await prepareWideScene(page, scene);
               expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), scene.name).toBeLessThanOrEqual(wide.width);
+              await scene.captureReady?.(page);
               await capture(page, info, `${scene.name}-1180x820-${mode}.png`);
             }, {timeout: 45_000});
           } catch (error) {
