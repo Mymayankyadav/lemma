@@ -890,6 +890,11 @@ export interface OwnerCaptureVideoV2 {
   readonly captions: ReadonlyArray<OwnerCaptureCaptionV2>
 }
 
+export interface OwnerMessageV2 {
+  readonly text: string
+  readonly capture_ids: ReadonlyArray<WireUuid>
+}
+
 export type PlainProjectionText = string
 
 export type PolicyError = "denied" | "unsupported" | "stale_ref" | "offline" | "expired" | "owner_required" | "invalid_request"
