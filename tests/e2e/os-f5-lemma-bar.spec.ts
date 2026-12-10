@@ -195,3 +195,37 @@ test('OS-F5 Spend search uses Money answers and command Undo is outside the clos
  await page.getByRole('button',{name:'Undo',exact:true}).click();
  await expect(page.getByText('Undone',{exact:true})).toBeVisible();
 });
+
+test('a mixed saved-link result opens its collection directly and Back restores the result', async ({page}) => {
+  const {payload} = await prepareLiveTutor(page);
+  const id = 'eeeeeeee-0000-4000-8000-000000000024';
+  const destination = '/life/web?collection=' + id;
+  const query = 'vendor reference';
+  const collection = {id, title: 'Botanical references', rows: [{position: 1, title: 'Two nursery links',
+    url: null, note: '', reference_id: 'fixture', read_at: null, prepared_at: null}], version: 1};
+  const result: SearchDocument = {kind: 'collection_row', ref_id: 'fixture:24:1', title: 'Two nursery links',
+    snippet: 'Saved references', url: destination, host: null, updated_at: '2026-12-09T12:00:00Z', score: .9};
+  await page.route('**/rest/v1/**', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const resource = url.pathname.split('/rest/v1/')[1];
+    if (resource === 'rpc/search_everything') return route.fulfill({json: [result]});
+    if (resource === 'life_collections') {
+      return route.fulfill({json: url.searchParams.get('id') === 'eq.' + id ? [collection] : []});
+    }
+    return route.fulfill({json: liveTutorFixtureResponse(payload, resource, request.headers().accept)});
+  });
+  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,v8Look,life,universalSearch,-money#/p/logic');
+  await page.getByRole('button', {name: 'Search', exact: true}).first().click();
+  const field = page.getByRole('combobox', {name: 'Search', exact: true});
+  await field.fill(query);
+  const hit = page.getByRole('option', {name: /Two nursery links/});
+  await hit.click();
+  await expect(page).toHaveURL(url => url.hash === '#' + destination);
+  const detail = page.getByRole('region', {name: 'Web collection'});
+  await expect(detail.getByRole('heading', {name: collection.title})).toBeVisible();
+  await expect(detail.getByText('Two nursery links', {exact: true})).toBeVisible();
+  await page.goBack();
+  await expect(field).toHaveValue(query);
+  await expect(hit).toHaveAttribute('aria-selected', 'true');
+});

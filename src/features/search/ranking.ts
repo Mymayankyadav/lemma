@@ -56,6 +56,7 @@ export interface SearchResultGroup {
   rows: SearchRow[];
   total: number;
   showAll: boolean;
+  continued: boolean;
 }
 
 /** Group contiguous rows without moving an earlier row to make room for a late one. */
@@ -71,7 +72,7 @@ export function groupSearchRows(rows: readonly SearchRow[], expanded: ReadonlySe
     if (count > limit && !expanded.has(row.group)) continue;
     const previous = groups.at(-1);
     const group = previous?.name === row.group ? previous
-      : { id: `${row.group}:${row.id}`, name: row.group, rows: [], total, showAll: false };
+      : { id: `${row.group}:${row.id}`, name: row.group, rows: [], total, showAll: false, continued: count > 1 };
     group.rows.push(row);
     group.showAll = count === limit && total > limit && !expanded.has(row.group);
     if (group !== previous) groups.push(group);

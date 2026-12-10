@@ -33,7 +33,7 @@ export function lemmaResult(doc: SearchDocument): SearchRow | null {
 }
 
 export const lemmaProvider: SearchProvider = {
-  id: 'lemma', budgetMs: 250, providesSavedLinks: true,
+  id: 'lemma', budgetMs: 250,
   async search(context, signal) {
     if (context.privateMoney || (context.scope !== 'all' && context.scope !== 'lemma') || context.query.length < 2) return [];
     // For an entered address, seek matches for the host without including the address's path or query string.

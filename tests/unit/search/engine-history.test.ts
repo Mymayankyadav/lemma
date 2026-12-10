@@ -56,6 +56,7 @@ describe('Lemma bar ranking', () => {
     expect(grouped.map(group => [group.name, group.rows.length, group.total, group.showAll])).toEqual([
       ['Lemma', 1, 5, false], ['Web', 1, 1, false], ['Lemma', 3, 5, true], ['Ask', 1, 1, false],
     ]);
+    expect(grouped.map(group => group.continued)).toEqual([false, false, true, false]);
     expect(new Set(grouped.map(group => group.id)).size).toBe(4);
     expect(groupSearchRows(settled, new Set(['Lemma'])).flatMap(group => group.rows)).toEqual(settled);
   });
@@ -124,15 +125,15 @@ describe('Lemma bar provider engine', () => {
       { kind: 'collection_row', ref_id: 'orchids', title: 'Orchid care', snippet: '', url: 'https://orchids.example/care',
         host: 'orchids.example', score: .8, updated_at: now.toISOString() },
     ]), 90)));
-    const phone: SearchProvider = { id: 'phone', budgetMs: 50, providesSavedLinks: true, search: () =>
+    const phone: SearchProvider = { id: 'phone', budgetMs: 50, search: () =>
       new Promise(resolve => setTimeout(() => resolve([row('tab', 'Browser'), row('bookmark', 'Saved links')]), 10)) };
     const search = collect('orchid', options({ providers: [phone] }));
     await vi.advanceTimersByTimeAsync(50);
-    expect(search.last().map(item => item.id)).toEqual(['tab', 'search-web', 'ask']);
+    expect(search.last().map(item => item.id)).toEqual(['tab', 'bookmark', 'search-web', 'ask']);
     await vi.advanceTimersByTimeAsync(40);
     const groups = groupSearchRows(search.last());
-    expect(groups.map(group => group.name)).toEqual(['Browser', 'Web', 'Saved links', 'Ask']);
-    expect(groups.find(group => group.name === 'Saved links')?.rows.map(item => item.id)).toEqual(['lemma:collection_row:orchids', 'bookmark']);
+    expect(groups.filter(group => !group.continued).map(group => group.name)).toEqual(['Browser', 'Saved links', 'Web', 'Ask']);
+    expect(groups.filter(group => group.name === 'Saved links').flatMap(group => group.rows.map(item => item.id))).toEqual(['bookmark', 'lemma:collection_row:orchids']);
   });
 
   it('blocks all outside providers for Money, including lock, prefix overrides and snapshot matches', async () => {

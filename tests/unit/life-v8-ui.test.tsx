@@ -352,6 +352,22 @@ describe('v8 saved Life content', () => {
     await click(entry);
   }
 
+  it.each([true, false])('opens the collection named by a search hit beyond the first page (v8=%s)', async v8 => {
+    window.history.replaceState(null, '', '/?demo=1&flags=life,' + (v8 ? 'v8Look' : '-v8Look'));
+    const records = Array.from({length: 25}, (_, i) => ({id: 'list-' + i, title: 'Collection ' + i,
+      rows: [{position: 1, title: 'Reference ' + i, url: null, note: ''}]}));
+    localStorage.setItem('lemma.example.life-collections.v1', JSON.stringify(records));
+    await renderLife('/life/web?collection=list-24', <LifeWeb/>);
+    expect(host.textContent).toContain('Collection 24');
+    expect(host.textContent).toContain('Reference 24');
+    expect(host.textContent).not.toContain('Collection 0');
+    if (v8) {
+      expect(host.querySelector('[aria-label="Web collection"]')).toBeTruthy();
+      await click(host.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!);
+      expect(host.textContent).toContain('Collection 0');
+    }
+  });
+
   async function storedReferences() {
     return (await listCollections(true, 0, true))[0].rows.map(item => [item.position, item.title]);
   }

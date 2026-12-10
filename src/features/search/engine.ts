@@ -108,8 +108,6 @@ export function startSearch(raw: string, options: SearchOptions, onRows: (rows: 
 
   let waitingForFirstResults = !!fallback;
   let remainingProviders = providers.length;
-  let remainingSavedLinkSources = providers.filter(provider => provider.providesSavedLinks).length;
-  let savedLinks: SearchRow[] = [];
   let pending: SearchRow[] = [];
   let scheduled = false;
   let cancelled = false;
@@ -130,12 +128,7 @@ export function startSearch(raw: string, options: SearchOptions, onRows: (rows: 
   const merge = fallback ? setTimeout(publishFirstResults, INITIAL_MERGE_MS) : undefined;
   const stop = providers.map(provider => launch(provider, intent, rows => {
     remainingProviders--;
-    if (provider.providesSavedLinks) {
-      remainingSavedLinkSources--;
-      savedLinks.push(...rows.filter(row => row.group === 'Saved links'));
-      pending.push(...rows.filter(row => row.group !== 'Saved links'));
-      if (remainingSavedLinkSources === 0) { pending.push(...savedLinks); savedLinks = []; }
-    } else pending.push(...rows);
+    pending.push(...rows);
     if (waitingForFirstResults) {
       if (remainingProviders === 0 || pending.some(row => row.group === 'Lemma')) publishFirstResults();
     } else if (!scheduled && pending.length) { scheduled = true; queueMicrotask(publish); }

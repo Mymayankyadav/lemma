@@ -22,7 +22,11 @@ try {
   assert.equal((await query('orchid search owner', ['source'])).length, 0);
   const source = await f.source(owner.owner, owner.project, 'orchid-source');
   await f.q("update public.sources set kind='notes' where id=$1", [source]);
-  assert.equal((await query('orchid-source', ['source'])).length, 1);
+  const sources = await query('orchid-source', ['source']);
+  assert.equal(sources.length, 1);
+  const [sourceResult] = sources;
+  assert.equal(sourceResult.url, `/p/orchid-search-owner?tab=sources&source=${source}`);
+  assert.equal(sourceResult.host, null);
 
   const [card] = await f.q(`insert into public.notes(user_id,project_id,front,back)
     values ($1,$2,'Orchid flashcard','Rhizome') returning id,no`, [owner.owner, owner.project]);
@@ -123,6 +127,30 @@ try {
   await f.q('delete from public.life_activity_items where id=$1', [activity]);
   assert.equal((await life()).length, 1);
 
+  // Published Reader copies survive their private run. Search indexes the
+  // published document, including reports restored independently by Undo.
+  const report = await f.source(owner.owner, owner.project, 'orchid-report');
+  await f.q("update public.sources set kind='book' where id=$1", [report]);
+  await f.q('insert into public.life_research_reports(user_id,id,run_id,markdown) values ($1,$2,$3,$4)',
+    [owner.owner, report, randomUUID(), '# Orchid report\n\nEpiphyte survey ' + 'x'.repeat(2000) + ' beyondsearchbound']);
+  const reports = term => lifeSearch(claims, term, ['research_report']);
+  const [published] = await reports('epiphyt');
+  assert.equal(published?.url, `/read/${report}`);
+  assert.equal(published.title, 'orchid-report');
+  assert.deepEqual(await reports('beyondsearchbound'), []);
+  await f.q("update public.sources set title='Cattleya field report' where id=$1", [report]);
+  assert.equal((await reports('cattleya field'))[0]?.title, 'Cattleya field report');
+  assert.deepEqual(await query('epiphyt', ['research_report']), []);
+  assert.deepEqual(await lifeSearch({...claims, sub: other.owner}, 'epiphyt', ['research_report']), []);
+  await f.q("update public.projects set status='archived' where id=$1", [owner.project]);
+  assert.deepEqual(await reports('epiphyt'), []);
+  await f.q("update public.projects set status='active' where id=$1", [owner.project]);
+  await f.q('update public.life_research_reports set markdown=$2 where id=$1', [report, '# Orchid update\n\nBrassavola survey']);
+  assert.deepEqual(await reports('epiphyt'), []);
+  assert.equal((await reports('brassavola'))[0]?.url, `/read/${report}`);
+  await f.q('delete from public.life_research_reports where id=$1', [report]);
+  assert.deepEqual(await reports('brassavola'), []);
+
   const collection = randomUUID();
   const proposal = randomUUID();
   for (const record of [owner, other]) {
@@ -133,7 +161,9 @@ try {
     await f.q(`insert into public.life_collection_rows(user_id,collection_id,position,title,url,data)
       values ($1,$2,1,'Botany store','https://plants.example/oncidium','{}')`, [record.owner, collection]);
   }
-  assert.equal((await lifeSearch(claims, 'tropical', ['collection'])).length, 1);
+  const collections = await lifeSearch(claims, 'tropical', ['collection']);
+  assert.equal(collections.length, 1);
+  assert.equal(collections[0].url, `/life/web?collection=${collection}`);
   const [link] = await lifeSearch(claims, 'oncid', ['collection_row']);
   assert.match(link.ref_id, new RegExp(`^${owner.owner}:${collection}:1:[0-9a-f]{64}$`));
   assert.equal(link.host, 'plants.example');
@@ -199,7 +229,11 @@ try {
   assert.deepEqual(await lifeSearch(claims, 'odontog', ['collection_row']), []);
   assert.deepEqual(await lifeSearch(claims, 'pinguicula', ['collection_row']), []);
   await f.q("insert into public.memories(user_id,title,body) values ($1,'Growers','Visit the local conservatory')", [owner.owner]);
-  assert.equal((await lifeSearch(claims, 'conservatory', ['memory'])).length, 1);
+  const memories = await lifeSearch(claims, 'conservatory', ['memory']);
+  assert.equal(memories.length, 1);
+  const [memory] = memories;
+  assert.equal(memory.url, '/life/memory');
+  assert.equal(memory.host, null);
   await f.q(`insert into public.life_proposals(user_id,kind,title,payload)
     values ($1,'capture','Remember this','{"type":"url","url":"https://orchids.example/cymbidium"}'),
       ($1,'note','Tracking blossoms','{"body":"Water only on Sundays"}')`, [owner.owner]);

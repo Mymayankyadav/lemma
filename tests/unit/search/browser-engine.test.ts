@@ -95,14 +95,18 @@ it('merges a fast phone bookmark and late account links once without sending pho
   const visible = observe('garden');
   await vi.advanceTimersByTimeAsync(60);
   expect(visible().some(row => row.title === tab.title)).toBe(true);
-  expect(visible().some(row => row.group === 'Saved links')).toBe(false);
+  expect(visible().filter(row => row.group === 'Saved links').map(row => row.title)).toEqual([bookmark.title]);
+  const published = visible().filter(row => row.group !== 'Ask').map(row => row.id);
 
   await vi.advanceTimersByTimeAsync(130);
   const groups = groupSearchRows(visible()).filter(group => group.name === 'Saved links');
+  expect(visible().slice(0, published.length).map(row => row.id)).toEqual(published);
   expect(groups).toHaveLength(1);
-  expect(groups[0].rows.map(row => row.title)).toEqual(expect.arrayContaining([bookmark.title, ...accountLinks.map(row => row.title)]));
-  expect(groups[0].rows.find(row => row.title === bookmark.title)).toMatchObject({subtitle: 'Bookmark · on this phone', remember: false});
-  expect(groups[0].rows.every(row => Boolean(row.subtitle))).toBe(true);
+  const links = groups.flatMap(group => group.rows);
+  expect(links).toHaveLength(4);
+  expect(links.map(row => row.title)).toEqual(expect.arrayContaining([bookmark.title, ...accountLinks.map(row => row.title)]));
+  expect(links.find(row => row.title === bookmark.title)).toMatchObject({subtitle: 'Bookmark · on this phone', remember: false});
+  expect(links.every(row => Boolean(row.subtitle))).toBe(true);
   expect(accountSearch.mock.calls.map(([q]) => q)).toEqual(['garden']);
   expect(nativePromise).toHaveBeenCalledWith('LemmaLife', 'browserSearchLocal', {q: 'garden', limit: 50});
 });
