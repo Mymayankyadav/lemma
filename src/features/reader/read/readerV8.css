@@ -48,6 +48,12 @@
 .reader-v8 .reader-section-heading h1 { font: 500 1.6em/1.15 var(--reader-reading-font, var(--v8-serif)); }
 .reader-v8 .reader-section-heading p { color: var(--v8-link); font: 600 .78rem/1.5 var(--v8-sans); letter-spacing: 0; text-transform: none; }
 .reader-v8 .reader-section h2 { font-family: var(--reader-reading-font, var(--v8-serif)); font-size: 1.15em; }
+.reader-v8-inline-original {
+  max-block-size: 32dvh; overflow: auto;
+  padding: 12px; border-inline-start: 2px solid var(--v8-border);
+  background: var(--v8-card);
+}
+.reader-v8-inline-original > h2 { margin-block: 0 12px; }
 .reader-v8 :is(.reader-attribution, .reader-support, .reader-written-meta, .reader-travel, .reader-v8-selection-hint) { font-family: var(--v8-sans); }
 .reader-v8 .reader-v8-selection-hint { color: var(--v8-secondary); font-size: .875rem; line-height: 1.5; }
 .reader-v8 :is(.reader-theorem, .reader-proof, .reader-illustration) { border-radius: var(--v8-radius); }

@@ -1,42 +1,12 @@
 import {expect, test, type JSHandle, type Locator, type Page, type TestInfo} from '@playwright/test';
 import {fakeReaderConnector} from './ask-connector';
 import {readerFixture, readerUrl} from './fixture';
+import {select, settleReaderScroll} from './selection';
 
 const phrase = 'The total number of turns is the winding number.';
 const compactness = 'A compact set admits a finite subcover.';
 const v8Url = (book: string, section?: string, query = '') => readerUrl(book, section, query).replace('flags=reader,', 'flags=reader,v8Look,');
 const layoutCases = [{name: 'phone', width: 390, height: 844}, {name: 'wide', width: 1180, height: 820}] as const;
-
-async function settleReaderScroll(page: Page) {
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-}
-
-async function select(passage: Locator, text: string, lower = false) {
-  if (!lower) await passage.scrollIntoViewIfNeeded();
-  const selection = await passage.evaluateHandle((element, quote) => {
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const start = node.textContent?.indexOf(quote) ?? -1;
-      if (start < 0) continue;
-      const range = document.createRange(); range.setStart(node, start); range.setEnd(node, start + quote.length);
-      return range;
-    }
-    throw new Error('Fixture passage is missing');
-  }, text);
-  if (lower) {
-    // One positioning scroll avoids reversing direction while the chrome is still reflowing.
-    await selection.evaluate(range => {
-      const scroller = range.startContainer.parentElement!.closest<HTMLElement>('[data-reader-scroll]')!;
-      scroller.scrollTop += range.getBoundingClientRect().top - window.innerHeight * 0.72;
-    });
-    await settleReaderScroll(passage.page());
-  }
-  await selection.evaluate(range => {
-    document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(range);
-    document.dispatchEvent(new Event('selectionchange'));
-  });
-  return selection;
-}
 
 async function capture(page: Page, testInfo: TestInfo, family: string, layout: string, mode: string) {
   const name = `${family}-${layout}-${mode}.png`;
@@ -119,12 +89,33 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await page.getByRole('button', {name: 'Close find'}).click();
       await revealControls(page);
       await expect(page.getByRole('radio', {name: 'Explained', exact: true})).toBeChecked();
+      await reading.evaluate(element => {element.scrollTop = 0;});
+      await settleReaderScroll(page);
+      await expect(reading.locator('.reader-attribution')).toBeInViewport({ratio: 1});
+      await expect(reading.locator('.reader-attribution')).toContainText('Written by Claude');
       await capture(page, testInfo, 'reader-explained', layout.name, mode);
+      const explainedUrl = page.url();
+      const explained = reading.locator('[data-reader-passage="explained"]');
+      await reading.getByRole('button', {name: 'Show original', exact: true}).click();
+      await expect(reading.getByRole('region', {name: 'Original text', exact: true})).toContainText(phrase);
+      await expect(explained).toBeVisible();
+      await expect(page.getByRole('radio', {name: 'Explained', exact: true})).toBeChecked();
+      await expect(page).toHaveURL(explainedUrl);
+      await reading.getByRole('button', {name: 'Hide original', exact: true}).click();
+      await expect(reading.getByRole('region', {name: 'Original text', exact: true})).toHaveCount(0);
       const lowerQuote = 'Take a Cauchy sequence in the compact space.';
       const lowerPassage = reading.getByText(lowerQuote, {exact: true});
+      // Reproduce the collapsed, deeply scrolled state left by a Find result.
+      await reading.evaluate(element => {element.scrollTop = element.scrollHeight;});
+      await settleReaderScroll(page);
+      await expect(page.locator('.reader-v8')).toHaveAttribute('data-chrome-collapsed', 'true');
       const lowerSelection = await select(lowerPassage, lowerQuote, true);
       const lowerScroll = await reading.evaluate(element => element.scrollTop);
       expect(await lowerSelection.evaluate(range => range.getBoundingClientRect().top)).toBeGreaterThan(layout.height / 2);
+      const lowerBounds = await lowerSelection.evaluate(range => range.getBoundingClientRect().toJSON());
+      const readingBounds = (await reading.boundingBox())!;
+      expect(lowerBounds.top).toBeGreaterThanOrEqual(readingBounds.y);
+      expect(lowerBounds.bottom).toBeLessThanOrEqual(readingBounds.y + readingBounds.height);
       const lowerAction = page.getByRole('group', {name: 'Selected passage actions'}).getByRole('button', {name: 'Ask', exact: true});
       await expect(lowerAction).toBeVisible();
       await lowerAction.click();
@@ -314,6 +305,18 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await expect(pdf.getByRole('img', {name: 'Original PDF page 2'})).toBeVisible({timeout: 15_000});
       await expect(pdf.locator('.textLayer[data-reader-search-match]')).toContainText('every open cover');
       await expect(page.getByRole('searchbox', {name: 'Find text'})).toHaveValue('every open cover');
+      const queryFits = await page.getByRole('searchbox', {name: 'Find text'}).evaluate((input: HTMLInputElement) => {
+        const style = getComputedStyle(input);
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d')!;
+        context.font = style.font;
+        return context.measureText(input.value).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      });
+      expect(queryFits).toBe(true);
+      for (const name of ['Previous match', 'Next match', 'Close find']) {
+        await expect(page.getByRole('button', {name})).toBeInViewport({ratio: 1});
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(layout.width);
       if (layout.name === 'wide') {
         await expect(page.getByRole('dialog', {name: 'Original page', exact: true})).toHaveCount(0);
         await expect(reading).toBeVisible();

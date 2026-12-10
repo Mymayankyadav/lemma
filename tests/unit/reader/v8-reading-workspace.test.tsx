@@ -1,6 +1,6 @@
 import {act, type ComponentProps} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
-import {MemoryRouter} from 'react-router';
+import {MemoryRouter, useLocation} from 'react-router';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
@@ -81,8 +81,14 @@ afterEach(async () => {
   else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
 });
 
+function Location() {
+  const location = useLocation();
+  return <output data-reader-test-location>{location.pathname + location.search}</output>;
+}
+
 async function render(overrides: Partial<ComponentProps<typeof ReadingView>> = {}) {
   await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider>
+    <Location/>
     <ReadingView ownerId="owner" book={book} index={indexSections(book.sections)} section={section} layer="original"
       sharing={sharing} content={content} restore={null} openPdf={false} error={false} retry={() => {}}
       loadPdf={async () => null} loadSection={async () => content} savePosition={async () => {}} saveProgress={async () => {}}
@@ -128,6 +134,40 @@ it('offers a missing layer as a draft and sends only after the explicit Send act
   await act(async () => button('Send', sheet).click());
   expect(boundary.ask).toHaveBeenCalledTimes(1);
   expect(boundary.ask.mock.calls[0][1].patch).toMatchObject({section_id: 'section', layer: 'crash'});
+});
+
+it.each([false, true])('compares non-PDF original text inline without leaving Explained (wide=%s)', async wide => {
+  boundary.wide = wide;
+  const explained: SectionContent = {...content, explained: {...content.original,
+    blocks: [{type: 'paragraph', id: 'explanation', content: [{type: 'text', text: 'Count the signed turns around the point.'}]}],
+    claude: true, writtenAt: null, stale: false, citations: [],
+  }};
+  const loadPdf = vi.fn(async () => null);
+  await render({layer: 'explained', content: explained, loadPdf});
+  const reading = scroller();
+  const explanation = reading.querySelector('[data-reader-passage="explained"]');
+  const location = host.querySelector('[data-reader-test-location]')!.textContent;
+  reading.scrollTop = 37;
+  const toggle = button('Show original', reading);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  await act(async () => toggle.click());
+  const original = reading.querySelector<HTMLElement>('[aria-label="Original text"]')!;
+  expect(original?.textContent).toContain('The winding number is locally constant.');
+  expect(toggle.getAttribute('aria-controls')).toBe(original.id);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(scroller()).toBe(reading); expect(reading.scrollTop).toBe(37);
+  expect(reading.querySelector('[data-reader-passage="explained"]')).toBe(explanation);
+  expect(explanation?.textContent).toBe('Count the signed turns around the point.');
+  expect(host.querySelector<HTMLInputElement>('input[value="explained"]')?.checked).toBe(true);
+  expect(host.querySelector('[data-reader-test-location]')!.textContent).toBe(location);
+  expect(host.querySelector('dialog[open]')).toBeNull();
+  expect(loadPdf).not.toHaveBeenCalled(); expect(boundary.ask).not.toHaveBeenCalled();
+  await act(async () => button('Hide original', reading).click());
+  expect(reading.querySelector('[aria-label="Original text"]')).toBeNull();
+  expect(reading.querySelector('[data-reader-passage="explained"]')).toBe(explanation);
+  expect(reading.scrollTop).toBe(37);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(host.querySelector('[data-reader-test-location]')!.textContent).toBe(location);
 });
 
 it('keeps the PDF Sheet and its tracked page position mounted while asking about a PDF selection', async () => {

@@ -1,4 +1,4 @@
-import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router';
 import {BookOpen, Bookmark, ChevronDown, ChevronLeft, ChevronRight, List, Search, SlidersHorizontal, SquarePen, X} from 'lucide-react';
 import {isFlagOn} from '../../../flags';
@@ -99,6 +99,8 @@ export default function ReadingView(props: Props) {
   const [v8AskOpen, setV8AskOpen] = useState(v8 && !!props.askOnOpen);
   const [v8FindOpen, setV8FindOpen] = useState(v8 && !!props.findSession);
   const [v8OriginalOpen, setV8OriginalOpen] = useState(v8 && wide && book.pdf && !findInText && (props.openPdf || restore?.pdfOffset !== undefined));
+  const [inlineOriginal, setInlineOriginal] = useState(false);
+  const originalTextId = useId();
   const [answerRequest, setAnswerRequest] = useState<{passage: Passage; id: number} | null>(null);
   const originalPane = useRef<HTMLElement>(null);
   const sheet = wide && (openSheet === 'original' || openSheet === 'contents') ? null : openSheet;
@@ -364,7 +366,9 @@ export default function ReadingView(props: Props) {
     }
   }
   const openOriginal = () => {
-    if (book.pdf && wide && v8) {
+    if (v8 && !book.pdf && layer !== 'original') {
+      setInlineOriginal(open => !open);
+    } else if (book.pdf && wide && v8) {
       setV8OriginalOpen(true);
     } else if (book.pdf && wide && !v8) {
       if (peek || asking) {
@@ -435,9 +439,17 @@ export default function ReadingView(props: Props) {
         references={content.references} omitHeading onReference={openReference}/></div>
     </> : written ? <>
       <div className="reader-written-meta"><Attribution written={written}/>
-        <button type="button" className="reader-text-button" onClick={openOriginal}>Show original</button>
+        <button type="button" className="reader-text-button" onClick={openOriginal}
+          aria-expanded={v8 && !book.pdf ? inlineOriginal : undefined}
+          aria-controls={v8 && !book.pdf && inlineOriginal ? originalTextId : undefined}>
+          {v8 && !book.pdf && inlineOriginal ? 'Hide original' : 'Show original'}
+        </button>
       </div>
       {written.stale && <p className="reader-support">The original changed after this layer was written.</p>}
+      {v8 && !book.pdf && inlineOriginal && <section id={originalTextId} className="reader-v8-inline-original"
+        aria-label="Original text" data-reader-scroll tabIndex={0}>
+        <h2>Original</h2>{original}
+      </section>}
       <div data-reader-mark-layer={layer} data-reader-passage={layer} data-reader-page={book.pdf ? page : undefined}>
         <ReadingBlocks book={book.id} content={written}
         references={content.references} layer={layer} onReference={openReference}/></div>
