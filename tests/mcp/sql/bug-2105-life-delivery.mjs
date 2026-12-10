@@ -34,7 +34,7 @@ async function pin() {
   return (await db.query("select public.life_today_delivery_pin('mail',$1) as pinned", [dispatch])).rows[0].pinned;
 }
 
-async function followCase(reference, unrelated, subject = 'Notebook parcel delivered', ends = true) {
+async function followCase(reference, unrelated, subject = 'Notebook parcel delivered', ends = true, confirmationReference = reference) {
   await db.exec('begin');
   try {
     await db.query(`insert into public.life_mail_messages
@@ -60,7 +60,7 @@ async function followCase(reference, unrelated, subject = 'Notebook parcel deliv
       (user_id,source_id,message_key,dedupe_key,subject,snippet,received_at,expires_at)
       values ($1,$2,'gmail:bug2105-confirmed','gmail:bug2105-confirmed',$3,
         $4,now()-interval '12 hours',now()+interval '14 days')`,
-    [owner, source, subject, 'Tracking number: ' + reference + '.']);
+    [owner, source, subject, 'Tracking number: ' + confirmationReference + '.']);
     await authenticate();
     assert.equal(await pin(), ends ? null : true, 'only a matching intact reference and completion can end a follow');
     const followed = (await db.query('select public.life_workspace_home(false,false) as home')).rows[0].home.life.followed_delivery;
@@ -102,6 +102,29 @@ try {
   await check('whitespace-grouped references do not share a prefix identity', () => followCase('NBOOK-482 163', 'NBOOK-482 164'));
   await check('delivered via courier ends the matching follow', () => followCase('NBOOK-482163', 'NBOOK-482164', 'Notebook parcel delivered via courier'));
   await check('a delivery promise via courier keeps its follow', () => followCase('NBOOK-482163', 'NBOOK-482164', 'Notebook parcel will be delivered via courier', false));
+  await check('contracted negatives via courier keep the matching follow', async () => {
+    for (const title of ["Notebook parcel hasn't been delivered via courier.", 'Notebook parcel wasn’t delivered via courier.',
+      "Notebook parcel won't be delivered via courier."]) {
+      await followCase('NBOOK-482163', 'NBOOK-482164', title, false);
+    }
+  });
+  await check('parcel quantities cannot extend or collide with the tracking identity', async () => {
+    for (const quantity of ['1 of 2 parcels', '2 parcels', '2 items']) {
+      const decorated = 'NBOOK-482163 ' + quantity;
+      assert.equal(await reference('Tracking number: ' + decorated + '.'), 'nbook-482163');
+      await followCase('NBOOK-482163', 'NBOOK-482164', 'Notebook parcel delivered', true, decorated);
+    }
+    await followCase('NBOOK-4821631', 'NBOOK-482163 1 of 2 parcels');
+    assert.equal(await reference('Tracking number: NBOOK-482 163 1 of 2 parcels.'), 'nbook-482163');
+  });
+  await check('shipping durations stay outside an intact tracking identity', async () => {
+    for (const duration of ['2-day shipping', '2 days delivery', '24-hour delivery']) {
+      const decorated = 'NBOOK-482163 ' + duration;
+      assert.equal(await reference('Tracking reference: ' + decorated + '.'), 'nbook-482163');
+      await followCase('NBOOK-482163', 'NBOOK-482164', 'Notebook parcel delivered', true, decorated);
+    }
+  });
+  await check('existing consecutive internal hyphens remain valid', () => followCase('NB--482163', 'NB--482164'));
   await check('masked numeric references remain unmatchable pending an identity-retention decision', () =>
     followCase('[phone or account number]', '[phone or account number]', 'Notebook parcel delivered', false));
 
@@ -123,7 +146,10 @@ try {
       'Tracking number: 48-21.',
       'Tracking number: ' + 'N'.repeat(40) + '482163.',
     ]) assert.equal(await reference(text), null, text);
-    assert.equal(await reference(null, 'Tracking number: NBOOK-482 163'.padStart(200, 'x')), null);
+    const field = 'Tracking number: NBOOK-482 163';
+    assert.equal(await reference(null, field.padStart(199, ' ')), 'nbook-482163');
+    assert.equal(await reference(null, field.padStart(200, ' ')), null);
+    assert.equal(await reference(null, (field + '.').padStart(200, ' ')), 'nbook-482163');
   });
   await check('completion wording retains negation and question guards', async () => {
     for (const title of ['Notebook parcel not delivered via courier', 'Notebook parcel to be delivered via courier',

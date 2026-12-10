@@ -22,6 +22,7 @@ for (const mode of ['day', 'night'] as const) {
       for (const route of ['/life', '/life/activity']) {
         await openLifeV8(page, route, mode);
         const nav = page.getByRole('navigation', {name: 'Life pages', exact: true});
+        await expect(nav.locator('.life-v8-count')).toHaveCount(3);
         const bounds = await nav.boundingBox();
         const tabs = await nav.getByRole('link').evaluateAll(elements => elements.map(element => {
           const rect = element.getBoundingClientRect();
@@ -55,8 +56,10 @@ for (const mode of ['day', 'night'] as const) {
       const done = page.getByRole('button', {name: 'Done', exact: true});
       const footer = done.locator('..');
       await expect(footer).toHaveCSS('position', 'sticky');
+      let scrolled = false;
       for (const offset of [0, 48, 96]) {
         await page.evaluate(y => window.scrollTo(0, y), offset);
+        scrolled ||= await page.evaluate(() => window.scrollY > 0);
         await expect(done).toBeInViewport();
         await expect(footer.getByRole('button', {name: 'Snooze', exact: true})).toBeInViewport();
         await expect(footer.getByRole('link', {name: 'Ask Claude', exact: true})).toBeInViewport();
@@ -64,6 +67,7 @@ for (const mode of ['day', 'night'] as const) {
         const dock = (await page.locator('.v8-shell-dock').boundingBox())!;
         expect(bottom.y + bottom.height).toBeLessThanOrEqual(dock.y + 1);
       }
+      expect(scrolled).toBe(true);
       await done.click();
       await expect(page.getByRole('region', {name: 'Mail index', exact: true})).toBeVisible();
       await expect(lifeRow(page, 'Problem set 6')).toHaveCount(0);
@@ -76,7 +80,10 @@ for (const mode of ['day', 'night'] as const) {
       const menu = await openLifeMenu(page, 'Prefers lecture series');
       await menu.getByRole('menuitem', {name: 'Edit', exact: true}).click();
       const editor = page.getByRole('dialog', {name: 'Edit memory suggestion', exact: true});
-      for (const field of await editor.locator('input,textarea,select').all()) await expectVisibleField(field);
+      await expect(editor).toBeVisible();
+      const fields = editor.locator('input,textarea,select');
+      await expect(fields).toHaveCount(3);
+      for (const field of await fields.all()) await expectVisibleField(field);
     });
 
     test('shows the unfocused Web search field boundary', async ({page}) => {
