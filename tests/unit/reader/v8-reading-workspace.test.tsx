@@ -185,7 +185,12 @@ it.each([false, true])('compares non-PDF original text inline without leaving Ex
   expect(host.querySelector('[data-reader-test-location]')!.textContent).toBe(location);
   expect(host.querySelector('dialog[open]')).toBeNull();
   expect(loadPdf).not.toHaveBeenCalled(); expect(boundary.ask).not.toHaveBeenCalled();
+  const revealOriginal = vi.fn();
+  Object.defineProperty(original, 'scrollIntoView', {configurable: true, value: revealOriginal});
   await showOriginalFromMenu();
+  expect(revealOriginal).toHaveBeenCalledWith({block: 'nearest'});
+  await showOriginalFromMenu();
+  expect(revealOriginal).toHaveBeenCalledTimes(2);
   expect(reading.querySelector('[aria-label="Original text"]')).toBe(original);
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   expect(host.querySelector('[data-reader-test-location]')!.textContent).toBe(location);

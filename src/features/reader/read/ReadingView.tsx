@@ -100,7 +100,9 @@ export default function ReadingView(props: Props) {
   const [v8FindOpen, setV8FindOpen] = useState(v8 && !!props.findSession);
   const [v8OriginalOpen, setV8OriginalOpen] = useState(v8 && wide && book.pdf && !findInText && (props.openPdf || restore?.pdfOffset !== undefined));
   const [inlineOriginal, setInlineOriginal] = useState(false);
+  const [originalReveal, setOriginalReveal] = useState(0);
   const originalTextId = useId();
+  const originalTextRef = useRef<HTMLElement>(null);
   const [answerRequest, setAnswerRequest] = useState<{passage: Passage; id: number} | null>(null);
   const originalPane = useRef<HTMLElement>(null);
   const sheet = wide && (openSheet === 'original' || openSheet === 'contents') ? null : openSheet;
@@ -121,6 +123,11 @@ export default function ReadingView(props: Props) {
   const layerRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLButtonElement>(null);
   const askTitle = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    // A menu request may originate far below the inline comparison. The
+    // request counter also reveals a comparison that is already open.
+    if (originalReveal) originalTextRef.current?.scrollIntoView?.({block: 'nearest'});
+  }, [originalReveal]);
   const [askDraft, setAskDraft] = useState<{question: string; intent: AskIntent; followUp: boolean; range?: Range}>({question: '', intent: 'question', followUp: false});
   const [findFocus, setFindFocus] = useState(props.searchFocus);
   const searchFocus = v8 ? findFocus : props.searchFocus;
@@ -368,6 +375,7 @@ export default function ReadingView(props: Props) {
   const openOriginal = () => {
     if (v8 && !book.pdf && !error && written) {
       setInlineOriginal(true);
+      setOriginalReveal(request => request + 1);
     } else if (book.pdf && wide && v8) {
       setV8OriginalOpen(true);
     } else if (book.pdf && wide && !v8) {
@@ -447,7 +455,7 @@ export default function ReadingView(props: Props) {
         </button>
       </div>
       {written.stale && <p className="reader-support">The original changed after this layer was written.</p>}
-      {v8 && !book.pdf && inlineOriginal && <section id={originalTextId} className="reader-v8-inline-original"
+      {v8 && !book.pdf && inlineOriginal && <section id={originalTextId} ref={originalTextRef} className="reader-v8-inline-original"
         aria-label="Original text" data-reader-scroll tabIndex={0}>
         <h2>Original</h2>{original}
       </section>}

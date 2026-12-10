@@ -105,6 +105,26 @@ for (const layout of layoutCases) for (const mode of ['day', 'night'] as const) 
       await expect(reading.getByRole('region', {name: 'Original text', exact: true})).toHaveCount(0);
       const lowerQuote = 'Take a Cauchy sequence in the compact space.';
       const lowerPassage = reading.getByText(lowerQuote, {exact: true});
+      // The global action must reveal the comparison from deep in Explained,
+      // both when opening it and when it is already open above the viewport.
+      for (const opened of [false, true]) {
+        await lowerPassage.scrollIntoViewIfNeeded();
+        await settleReaderScroll(page);
+        await revealControls(page);
+        const originalText = reading.getByRole('region', {name: 'Original text', exact: true});
+        if (opened) await expect(originalText).not.toBeInViewport();
+        else await expect(originalText).toHaveCount(0);
+        await page.getByRole('button', {name: 'More actions', exact: true}).click();
+        await page.getByRole('menuitem', {name: 'Show original', exact: true}).click();
+        await expect(originalText).toBeInViewport({ratio: 1});
+        const originalBounds = (await originalText.boundingBox())!;
+        const paneBounds = (await reading.boundingBox())!;
+        expect(originalBounds.y).toBeGreaterThanOrEqual(paneBounds.y);
+        expect(originalBounds.y + originalBounds.height).toBeLessThanOrEqual(paneBounds.y + paneBounds.height);
+        await expect(page.getByRole('radio', {name: 'Explained', exact: true})).toBeChecked();
+        await expect(page).toHaveURL(explainedUrl);
+      }
+      await reading.getByRole('button', {name: 'Hide original', exact: true}).click();
       // Reproduce the collapsed, deeply scrolled state left by a Find result.
       await collapseReaderChrome(reading);
       await expect(page.locator('.reader-v8')).toHaveAttribute('data-chrome-collapsed', 'true');
