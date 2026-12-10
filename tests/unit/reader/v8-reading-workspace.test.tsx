@@ -136,6 +136,33 @@ it('credits the legacy wide PDF pane instead of a written Explained layer', asyn
   });
   expect(saveProgress.mock.calls).toEqual([[{sectionId: section.id, layer: 'original', seconds: 10, finished: false}]]);
 });
+
+it('returns time to the visible Explained layer after closing the wide Original PDF', async () => {
+  boundary.wide = true;
+  vi.useFakeTimers();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.spyOn(performance, 'now').mockImplementation(Date.now);
+  const saveProgress = vi.fn(async () => {});
+  const explained = {...content.original, citations: [], claude: false, writtenAt: null};
+  await render({book: {...book, pdf: true}, layer: 'explained', openPdf: true, content: {...content, explained}, saveProgress});
+  const original = host.querySelector<HTMLElement>('.reader-v8-original-pane')!;
+  const frame = original.querySelector<HTMLElement>('.fixture-pdf-frame')!;
+  original.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
+  frame.getBoundingClientRect = () => new DOMRect(0, -original.scrollTop, 300, 2000);
+  await act(async () => {
+    original.scrollTop = 300;
+    original.dispatchEvent(new Event('scroll'));
+    await vi.advanceTimersByTimeAsync(3_000);
+  });
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Close original page"]')!.click());
+  expect(original.isConnected).toBe(false);
+  await act(async () => vi.advanceTimersByTimeAsync(7_000));
+  expect(saveProgress.mock.calls).toEqual([
+    [{sectionId: section.id, layer: 'explained', seconds: 7, finished: false}],
+    [{sectionId: section.id, layer: 'original', seconds: 3, finished: false}],
+  ]);
+});
 async function select() {
   await act(async () => {
     const range = document.createRange(); range.selectNodeContents(host.querySelector('.reader-mark-blocks p')!);

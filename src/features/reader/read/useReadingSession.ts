@@ -51,20 +51,25 @@ export function useReadingSession(options: Options) {
     const now = () => performance.now();
     const active = () => options.trackTime && !latest.current.timePaused && document.visibilityState === 'visible' && document.hasFocus();
     const defaultTimeLayer = options.timeLayer ?? options.layer;
-    let timeLayer = options.restore?.originalText || options.restore?.pdfOffset !== undefined ? 'original' as const : defaultTimeLayer;
+    let timePane: HTMLElement | null = options.restore?.originalText && original.current ? original.current : element;
+    let timeLayer = timePane === original.current ? 'original' as const : defaultTimeLayer;
     const clocks = new Map<ReadingLayer, ReturnType<typeof readingClock>>([[timeLayer, readingClock(now(), active())]]);
     const clockFor = (layer: ReadingLayer) => {
       let clock = clocks.get(layer);
       if (!clock) {clock = readingClock(now(), false); clocks.set(layer, clock);}
       return clock;
     };
-    function readingIn(layer: ReadingLayer) {
+    function readingIn(layer: ReadingLayer, pane: HTMLElement | null = timePane) {
+      timePane = pane;
       if (layer !== timeLayer) {
         clockFor(timeLayer).active(now(), false);
         timeLayer = layer;
         clockFor(timeLayer).active(now(), active());
       }
       if (active()) clockFor(timeLayer).activity(now());
+    }
+    function releaseTimePane(pane: HTMLElement) {
+      if (timePane === pane) readingIn(defaultTimeLayer, element);
     }
     let positionTimer: number | undefined;
     const primaryAnchor = captureReadingAnchor(element, options.page);
@@ -120,7 +125,7 @@ export function useReadingSession(options: Options) {
       activePane = pane;
       if (anchor.pdfOffset !== undefined && anchor.page) pdfPositions.set(anchor.page, anchor);
       if (anchor.originalText) textPosition = anchor;
-      readingIn(anchor.originalText || anchor.pdfOffset !== undefined ? 'original' : defaultTimeLayer);
+      readingIn(anchor.originalText || anchor.pdfOffset !== undefined ? 'original' : defaultTimeLayer, pane);
       observedAt = nextReadingObservationTime(observedAt, latest.current.knownPositionTime ?? 0);
       window.clearTimeout(positionTimer);
       positionTimer = window.setTimeout(savePosition, POSITION_DEBOUNCE_MS);
@@ -141,7 +146,7 @@ export function useReadingSession(options: Options) {
     }
     function trackText(pane: HTMLElement | null) {
       if (pane === textPane) return;
-      if (textPane) observed.delete(textPane);
+      if (textPane) {observed.delete(textPane); releaseTimePane(textPane);}
       textPane = pane;
       if (!pane) return;
       if (textPosition) restoreReadingAnchor(pane, textPosition);
@@ -168,8 +173,9 @@ export function useReadingSession(options: Options) {
         activePane = pane;
         if (positionTimer === undefined && !retryPosition) lastPosition = JSON.stringify(anchor);
       }
+      if (timePane === null && timeLayer === 'original') timePane = pane;
       return () => {
-        if (pdfFrames.get(pane) === frame) pdfFrames.delete(pane);
+        if (pdfFrames.get(pane) === frame) {pdfFrames.delete(pane); releaseTimePane(pane);}
         delete frame.dataset.readerPdfPage;
       };
     }
@@ -195,7 +201,9 @@ export function useReadingSession(options: Options) {
       if (!active()) return;
       const pane = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-reader-scroll]') : null;
       if (pane?.hasAttribute('data-reader-sync-scroll')) return;
-      readingIn(pane && (pane === textPane || pdfFrames.has(pane)) ? 'original' : pane === element ? defaultTimeLayer : timeLayer);
+      if (pane && (pane === textPane || pdfFrames.has(pane))) readingIn('original', pane);
+      else if (pane === element) readingIn(defaultTimeLayer, element);
+      else readingIn(timeLayer);
     }
     function paneActivity(event: Event) {
       if (event.target === element || latest.current.previewingPassage) return;

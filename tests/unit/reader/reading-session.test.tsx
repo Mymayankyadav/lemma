@@ -104,6 +104,34 @@ it('attributes time to the pane being read and preserves subsecond time across s
   ]);
 });
 
+it('starts the visible Explained clock when a saved Original text pane is absent', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.spyOn(performance, 'now').mockImplementation(Date.now);
+  const restore = {block: null, offset: 0, fraction: 0, originalText: true,
+    quote: {exact: 'Original passage', prefix: '', suffix: ''}};
+  await act(async () => root.render(<Session layer="explained" restore={restore} trackTime/>));
+  await act(async () => vi.advanceTimersByTimeAsync(10_000));
+  expect(saveProgress.mock.calls).toEqual([[{sectionId: 'section', layer: 'explained', seconds: 10, finished: false}]]);
+});
+
+it('returns time to Explained when its secondary Original text pane is removed', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.spyOn(performance, 'now').mockImplementation(Date.now);
+  await act(async () => root.render(<Session textPane layer="explained" trackTime/>));
+  await act(async () => {
+    host.querySelector('aside')!.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+    await vi.advanceTimersByTimeAsync(3_000);
+  });
+  await act(async () => root.render(<Session layer="explained" trackTime/>));
+  await act(async () => vi.advanceTimersByTimeAsync(7_000));
+  expect(saveProgress.mock.calls).toEqual([
+    [{sectionId: 'section', layer: 'explained', seconds: 7, finished: false}],
+    [{sectionId: 'section', layer: 'original', seconds: 3, finished: false}],
+  ]);
+});
+
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
