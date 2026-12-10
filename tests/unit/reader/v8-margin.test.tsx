@@ -49,7 +49,7 @@ it('keeps a saved answer on the same occurrence through reflow and exposes the a
   const send = vi.fn();
   const ask: PassageAsk = {
     pinned: null, pin: vi.fn(), pinAndSend: vi.fn(), retry: vi.fn(), send, threads: new Map(),
-    sending: false, loading: false, unavailable: false, fallback: null, error: null,
+    sending: false, restoringPassage: false, loading: false, unavailable: false, fallback: null, error: null,
   };
 
   function Answers({prefix}: {prefix: boolean}) {

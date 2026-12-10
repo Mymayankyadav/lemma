@@ -45,7 +45,7 @@ const columns = {
     derived: ['user_id', 'source_id', 'exam_project_id', 'version'],
   },
   reader_turns: {
-    'owner-editable': ['section_id', 'layer', 'anchor', 'question', 'request_kind'],
+    'owner-editable': ['section_id', 'layer', 'anchor', 'question', 'request_kind', 'passage_text'],
     'command-managed': ['id', 'state', 'answer', 'answer_refs', 'figure_id', 'check_id'],
     derived: ['user_id', 'source_id', 'version', 'tsv', 'requested_at'],
   },
