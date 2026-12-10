@@ -8,7 +8,7 @@ import {setSurfaceBeta} from '../../../src/app/surfaceBeta';
 import {EntrySheetV7,normaliseClock} from '../../../src/features/time-log/v7/EntrySheetV7';
 import {SnackbarProvider} from '../../../src/ui/v8/Snackbar';
 
-vi.mock('../../../src/data/hooks',()=>({useProjects:()=>({data:[]})}));
+vi.mock('../../../src/data/hooks',()=>({useProjects:()=>({data:[]}),useSettings:()=>({data:{timeZone:'America/New_York'}})}));
 vi.mock('../../../src/data/mode',()=>({getMode:()=>'demo',getDemoProfile:()=>'first-use'}));
 vi.mock('../../../src/ui/Toast',()=>({useToast:()=>()=>{}}));
 let host:HTMLDivElement,root:Root;
@@ -42,9 +42,12 @@ it('typing help leaves a precise saved clock intact',()=>{
  expect(normaliseClock('930')).toBe('09:30');
 });
 it.each([
- ['reflection and blur','2026-11-01T06:10:12.345Z','2026-11-01T07:10:18.901Z',null,'2026-11-01T06:10:12.345Z'],
- ['rewind start only','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z','01:40','2026-11-01T05:40:00.000Z'],
-])('%s preserves every untouched endpoint in the saved entry',async(_,start,end,newStart,expectedStart)=>{
+ ['reflection and blur','2026-11-01T06:10:12.345Z','2026-11-01T07:10:18.901Z',null,null,'2026-11-01T06:10:12.345Z','2026-11-01T07:10:18.901Z'],
+ ['rewind start only','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z','01:40',null,'2026-11-01T05:40:00.000Z','2026-11-01T06:10:00.000Z'],
+ ['rewind end only','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z',null,'01:15','2026-11-01T05:50:00.000Z','2026-11-01T06:15:00.000Z'],
+ ['rewind end cleared and restored','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z',null,'01:10','2026-11-01T05:50:00.000Z','2026-11-01T06:10:00.000Z'],
+ ['ordinary overnight end','2026-11-02T04:30:00.000Z','2026-11-02T05:30:00.000Z',null,'00:45','2026-11-02T04:30:00.000Z','2026-11-02T05:45:00.000Z'],
+])('%s keeps the saved civil-day span and fold occurrence',async(_,start,end,newStart,newEnd,expectedStart,expectedEnd)=>{
  const api=createDemoStudyApi(true);setStudyApiForTests(api);
  const saved=(await api.createManualStudyEntry({intent:'Fold fixture',intervals:[{kind:'focus',start,end}]})).record;
  await act(async()=>root.render(<MemoryRouter><SnackbarProvider>
@@ -53,14 +56,18 @@ it.each([
  const startField=document.querySelector<HTMLInputElement>('input[placeholder="09:00"]')!;
  const endField=document.querySelector<HTMLInputElement>('input[placeholder="09:50"]')!;
  if(newStart)await change(startField,newStart);
+ if(newEnd){
+  await change(endField,'');
+  await change(endField,newEnd);
+ }
  await act(async()=>{
   startField.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));
   endField.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));
  });
- await change(document.querySelector<HTMLTextAreaElement>('textarea')!,'Reflection only');
+ await change(document.querySelector<HTMLTextAreaElement>('textarea')!,'Saved correction');
  await click('Save changes');
- const records=await api.listStudyEntries({start:'2026-11-01T00:00:00Z',end:'2026-11-02T00:00:00Z'});
+ const records=await api.listStudyEntries({start:'2026-10-30T00:00:00Z',end:'2026-11-05T00:00:00Z'});
  const result=records.find(row=>row.id===saved.id)!;
- expect(result.reflection).toBe('Reflection only');
- expect([result.intervals[0].start,result.intervals[0].end]).toEqual([expectedStart,end]);
+ expect(result.reflection).toBe('Saved correction');
+ expect([result.intervals[0].start,result.intervals[0].end]).toEqual([expectedStart,expectedEnd]);
 });

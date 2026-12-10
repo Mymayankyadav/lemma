@@ -14,7 +14,9 @@ const PRECISE_CLOCK=/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?$/;
 const nextDay=(day:string)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);};
 /** One edited interval row as day + start + end; an end before the start ends on the next day. */
 export function rowFromParts(kind:LocalIntervalRow['kind'],day:string,start:string,end:string):LocalIntervalRow{
- return {kind,startDay:day,startTime:start,endDay:CLOCK.test(start)&&CLOCK.test(end)&&end<=start?nextDay(day):day,endTime:end};
+ const overnight=PRECISE_CLOCK.test(start)&&PRECISE_CLOCK.test(end)&&
+  Date.parse('2000-01-01T'+end+'Z')<=Date.parse('2000-01-01T'+start+'Z');
+ return {kind,startDay:day,startTime:start,endDay:overnight?nextDay(day):day,endTime:end};
 }
 /** Typing help for 24-hour times: "930" → "09:30", "1745" → "17:45". */
 export function normaliseClock(value:string):string{
@@ -37,7 +39,10 @@ export function EntrySheetV7({entry,onChange,onClose,busy,zone:displayZone}:{ent
  const [intent,setIntent]=useState(entry.intent),[reflection,setReflection]=useState(entry.reflection??'');
  const [rating,setRating]=useState<number|null>(entry.rating);
  const [relations,setRelations]=useState({subjectId:entry.subjectId??'',projectId:entry.projectId??'',checkpointId:entry.checkpointId??'',sessionId:entry.sessionId??''});
- const [rows,setRows]=useState(()=>intervalRows(entry.intervals.filter(i=>i.end!==null).map(i=>({kind:i.kind,start:i.start,end:i.end as string})),zone));
+ const [rows,setRows]=useState<LocalIntervalRow[]>(()=>{
+  const intervals=entry.intervals.filter(i=>i.end!==null).map(i=>({kind:i.kind,start:i.start,end:i.end as string}));
+  return intervalRows(intervals,zone).map((row,index)=>({...row,originalStart:intervals[index].start,originalEnd:intervals[index].end}));
+ });
  const [splitOpen,setSplitOpen]=useState(false),[splitDay,setSplitDay]=useState(()=>rows[0]?.startDay??localWallParts(new Date().toISOString(),zone).day),[splitTime,setSplitTime]=useState('');
  const [submitting,setSubmitting]=useState(false),[error,setError]=useState('');
  const validation=intervalsFromRows(rows,zone),disabled=busy||submitting;
@@ -61,8 +66,19 @@ export function EntrySheetV7({entry,onChange,onClose,busy,zone:displayZone}:{ent
   const day=next.day??row.startDay,start=next.start??row.startTime,end=next.end??row.endTime;
   if(day===row.startDay&&start===row.startTime&&end===row.endTime)return {...row,kind:next.kind??row.kind};
   const edited=rowFromParts(next.kind??row.kind,day,start,end);
-  // A start edit must not move an untouched end to the day after a clock rewind.
-  if(day===row.startDay&&end===row.endTime)edited.endDay=row.endDay;
+  // Move the existing civil-day span with the date, and leave an untouched end alone.
+  if(day!==row.startDay){
+   const moved=Date.parse(day+'T00:00:00Z')+Date.parse(row.endDay+'T00:00:00Z')-Date.parse(row.startDay+'T00:00:00Z');
+   if(Number.isFinite(moved))edited.endDay=new Date(moved).toISOString().slice(0,10);
+  }else if(end===row.endTime)edited.endDay=row.endDay;
+  else if(row.originalStart&&row.originalEnd){
+   const savedStart=localWallParts(row.originalStart,zone),savedEnd=localWallParts(row.originalEnd,zone);
+   const endAt=Date.parse(day+'T00:00:00Z')+Date.parse(savedEnd.day+'T00:00:00Z')-Date.parse(savedStart.day+'T00:00:00Z');
+   const endDate=Number.isFinite(endAt)?new Date(endAt).toISOString().slice(0,10):null;
+   const from=localClockInstant(day,start,zone,row.originalStart),until=endDate?localClockInstant(endDate,end,zone,row.originalEnd):null;
+   // A later occurrence on the saved end day takes priority over inferring another night.
+   if(endDate&&from&&until&&Date.parse(until)>Date.parse(from))edited.endDay=endDate;
+  }
   return {...row,...edited};
  }));
  if(entry.voidedAt)return <Sheet open onClose={onClose} eyebrow="Time log" title="Restore this entry?"

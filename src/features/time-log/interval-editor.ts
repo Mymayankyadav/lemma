@@ -22,7 +22,7 @@ function resolveEndpoint(day:string,time:string,zone:string,original?:string):st
     const wall=localWallParts(original,zone);
     if(wall.day===day&&wall.clock===time)return original;
   }
-  return localClockInstant(day,time,zone);
+  return localClockInstant(day,time,zone,original);
 }
 
 /** Convert persisted instants into editable owner-local wall-clock rows. */
