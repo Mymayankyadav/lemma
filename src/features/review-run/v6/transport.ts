@@ -92,14 +92,19 @@ export async function readDurableRun(id:string):Promise<DurableRun|null>{
   endedAt:record.ended_at==null?null:String(record.ended_at),items,progress,
   ...(scope?{target:scope as ReviewDomainTarget,scopeLabel:typeof (record.filters as Row).targetLabel==='string'?String((record.filters as Row).targetLabel):undefined}:{}),...(typeof target==='string'?{targetCardId:target}:{})};
 }
-export async function resumeDurableRun():Promise<DurableRun|null>{
+export async function resumeDurableRun(beforeRead?:(id:string)=>Promise<void>):Promise<DurableRun|null>{
  const c=await db();
  const rows=await c.from('review_runs').select('id')
   .in('status',['running','paused']).order('updated_at',{ascending:false}).limit(1);
  if(rows.error)throw new Error(rows.error.message);
  if(!Array.isArray(rows.data)||rows.data.length>1)
   throw new Error('Malformed bounded active review-run response');
- return rows.data.length?readDurableRun(String((rows.data[0] as Row).id)):null;
+ if(!rows.data.length)return null;
+ const id=String((rows.data[0] as Row).id);
+ // Navigation may discover this identity only here. Commands still use the
+ // direct readDurableRun path for their own receipt verification.
+ await beforeRead?.(id);
+ return readDurableRun(id);
 }
 async function command(operation:Operation,patch:Row,target?:{
  id:string;expectedVersion:number

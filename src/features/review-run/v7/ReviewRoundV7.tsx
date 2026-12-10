@@ -25,7 +25,7 @@ import {useHome,useRecordReview,useSettings} from '../../../data/hooks';
 import type {CardDetail,Confidence,Rating,RecordReviewInput,ReviewItem} from '../../../data/types';
 import {preview,scheduleConfig} from '../../../lib/fsrs';
 import {prepareAnswer} from '../answer';
-import {beginGradeFlight,pendingGradeFlight} from '../inFlightGrade';
+import {beginGradeFlight,pendingGradeFlight,trackRunMutation,waitForRunMutations} from '../inFlightGrade';
 import {formatInterval} from '../../../lib/format';
 import {noteKindText} from '../../../lib/labels';
 import {MathText} from '../../../ui/MathText';
@@ -176,6 +176,10 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
  useEffect(()=>{
   let cancelled=false;pendingCard.current=null;queuedUndo.current=null;setFailedGrade(null);setLoading(true);setRun(null);setFrozen(null);setPending(null);setMessage(null);
   void (async()=>{
+   const beforeRead=async(id:string)=>{
+    await waitForRunMutations(generation,id);
+    if(cancelled||!sameAccount())throw Error('The opened review changed.');
+   };
    const parameters=new URLSearchParams(link);
    // A scoped URL must never fall through to a different active round while its
    // release check is pending, unavailable, or switched off for this owner.
@@ -187,18 +191,13 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
    // Live run headers and items are separate reads. Wait before either read (or
    // an implicit unpause) can straddle the original visit's atomic confirmation.
    const requestedRun=target?.kind==='round'?target.id:runId;
-   const savingRequested=requestedRun?pendingGradeFlight(generation,requestedRun):null;
-   if(savingRequested){
-    await savingRequested;
-    if(cancelled||!sameAccount())return;
-   }
-   let loaded=target?await openStudyTarget(target):runId?await getRun(runId):await resumeRun();
+   if(requestedRun)await beforeRead(requestedRun);
+   let loaded=target?await openStudyTarget(target):runId?await getRun(runId):await resumeRun(beforeRead);
    if(cancelled||authGeneration()!==generation)return;
    if(!loaded){setMessage(target?'There are no eligible cards in this review selection.':null);return;}
    const saving=pendingGradeFlight(generation,loaded.id);
    if(saving){
-    await saving;
-    if(cancelled||!sameAccount())return;
+    await beforeRead(loaded.id);
     loaded=await getRun(loaded.id);
     if(cancelled||!sameAccount())return;
     if(!loaded)throw Error('This review round was not found.');
@@ -233,7 +232,8 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
     if(current?.id===receipt.itemId){
      setPending(receipt);
      try{
-      const next=await advanceGrade(loaded,current.id,receipt.reviewId);
+      const source=loaded;
+      const next=await trackRunMutation(generation,source.id,()=>advanceGrade(source,current.id,receipt.reviewId));
       if(authGeneration()===generation)clearPendingGrade(receipt);
       if(!cancelled){setPending(null);setRun(next);}return;
      }
@@ -385,7 +385,7 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
   gradeLock.current=true;setBusy(true);setMessage(null);
   const rating=grades[item.id];if(rating)pendingRef.current={itemId:item.id,rating};
   try{
-   const result=await advanceGrade(run,item.id,pending.reviewId);
+   const result=await trackRunMutation(generation,run.id,()=>advanceGrade(run,item.id,pending.reviewId));
    if(sameAccount())clearPendingGrade(pending);
    if(isCurrentAnswer())setPending(null);
    await done(result,isCurrentAnswer);
@@ -394,7 +394,7 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
   finally{gradeLock.current=false;pendingRef.current=null;queuedUndo.current=null;setBusy(false);}
  }
  async function undoGrade(source:DurableRun,itemId:string,rating:Rating|undefined,isCurrent:()=>boolean){
-  const result=await undoLast(source);
+  const result=await trackRunMutation(generation,source.id,()=>undoLast(source));
   if(!sameAccount())return result;
   const nextGrades=readGrades(source.id);
   delete nextGrades[itemId];writeGrades(source.id,nextGrades);
@@ -420,7 +420,7 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
  async function skip(){
   if(!run||!item||busy||pending||frozen)return;setBusy(true);setMessage(null);
   try{
-   const updated=atomic?await skipChangedStudyItem(run,item.id):await advanceSkip(run,item.id,'Card missing or changed since run snapshot');
+   const updated=await trackRunMutation(generation,run.id,()=>atomic?skipChangedStudyItem(run,item.id):advanceSkip(run,item.id,'Card missing or changed since run snapshot'));
    if(isCurrentAnswer())setMessage('Stale card skipped.');
    await done(updated,isCurrentAnswer);
   }
@@ -431,7 +431,7 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
   if(!run||busy)return;
   setBusy(true);
   try{
-   const resumed=await unpauseRun(run);
+   const resumed=await trackRunMutation(generation,run.id,()=>unpauseRun(run));
    if(isCurrentAnswer())setRun(resumed);
   }catch(error){if(isCurrentAnswer())setMessage(String(error));}
   finally{setBusy(false);}
@@ -439,7 +439,7 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
  async function leave(){
   if(!run||busy||frozen){navigate('/review');return;}
   setBusy(true);
-  try{if(run.status==='running')await pauseRun(run);if(isCurrentAnswer())navigate('/review');}
+  try{if(run.status==='running')await trackRunMutation(generation,run.id,()=>pauseRun(run));if(isCurrentAnswer())navigate('/review');}
   catch(error){if(isCurrentAnswer())setMessage(error instanceof Error?error.message:'Could not save the run position');}
   finally{setBusy(false);}
  }
