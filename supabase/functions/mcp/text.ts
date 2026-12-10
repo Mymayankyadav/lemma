@@ -7,12 +7,20 @@ export function cut(value: unknown, max: number): string {
 export function capped(s: string, n: number): string { if (s.length<=n) return s;
   const prefix=s.slice(0,n-1);
   return prefix.slice(0,Math.max(prefix.lastIndexOf(' '),prefix.lastIndexOf('\n'),n-80))+'…'; }
-export function date(s?: string): string {
+export function date(s?: string, timeZone = 'UTC'): string {
   if (!s) return '';
-  return new Date(s).toLocaleDateString('en-GB', {day:'numeric',month:'short',timeZone:'UTC'});
+  return new Date(s).toLocaleDateString('en-GB', {day:'numeric',month:'short',timeZone});
 }
 export function slug(s: string): string {
-  return s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40);
+  return s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-/,'').slice(0,40).replace(/-$/,'');
+}
+export function availableSlug(base: string, used: Set<string>): string {
+  let candidate = base;
+  for (let i = 2; used.has(candidate); i++) {
+    const suffix = '-' + i;
+    candidate = base.slice(0, 40 - suffix.length).replace(/-$/, '') + suffix;
+  }
+  return candidate;
 }
 export function number(s: string, letter: string): number {
   const m = new RegExp('^' + letter + '(\\d+)$','i').exec(s);

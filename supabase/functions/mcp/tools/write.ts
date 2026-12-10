@@ -1,11 +1,11 @@
 import { planningFields } from '../planning.ts';
 import { requireStageStructure, projectedPlanCheckpoints, requireIdeaHierarchy, requireLearningGoal, longCardAdvice } from '../stress-guards.ts';
 import { reuseSubject } from '../v3.ts';
-import { Context, scoped, insert, update, rpc, all } from '../db.ts';
+import { Context, scoped, insert, update, rpc, all, paged } from '../db.ts';
 import { project, checkpoint, checkpoints, session, source } from '../resolve.ts';
 import { day, ladder } from '../derive.ts';
 import { settings } from '../packet.ts';
-import { slug, cut, capped, normalizedFront, number } from '../text.ts';
+import { availableSlug, slug, cut, capped, normalizedFront, number } from '../text.ts';
 import { flagOn, lintNotices, applyScheduler } from '../adaptive.ts';
 import { fingerprint, pairFingerprint } from '../../_shared/adaptive/items.ts';
 import {validateAttempt} from '../atlas.ts';
@@ -17,6 +17,18 @@ async function origin(c:Context,sess?:any):Promise<string>{
 async function addProposal(c:Context,p:any,kind:string,payload:any,reason?:string,sess?:any,versions?:Record<string,unknown>){
   return insert(c,'proposals',{project_id:p.id,session_id:sess?.id||null,kind,payload,reason:reason||null,origin:await origin(c,sess),...(versions?{base_target_versions:versions}:{})});
 }
+async function closeOpenSession(c:Context,session:any,values:Record<string,unknown>){
+  const expected={state:'open',last_activity_at:session.last_activity_at};
+  if(c.batch){
+    c.batch.push({op:'update',table:'sessions',where:{id:session.id},expected,values});
+    return;
+  }
+  const {data,error}=await c.db.from('sessions').update(values).eq('user_id',c.userId)
+    .eq('id',session.id).eq('state',expected.state).eq('last_activity_at',expected.last_activity_at)
+    .select('id').maybeSingle();
+  if(error)throw Error(error.message);
+  if(!data)throw Error('Session changed before it could be closed');
+}
 export async function startSession(c:Context,a:any):Promise<string>{
   const p=await project(c,a.project),cp=await checkpoint(c,p,a.checkpoint);
   if(!cp)throw new Error('No unlocked checkpoint. Approve a plan or finish its prerequisites first.');
@@ -26,7 +38,7 @@ export async function startSession(c:Context,a:any):Promise<string>{
   const found=(data||[]).find((x:any)=>x.checkpoint_id===(cp?.id||null)&&now-new Date(x.last_activity_at).getTime()<3*3600000);
   if(found)return 'continuing S'+found.number;
   const v2=flagOn(await settings(c),'recheck_v2');
-  for(const x of data||[])if(now-new Date(x.last_activity_at).getTime()>3*3600000)await update(c,'sessions',x.id,{state:'ended',ended_at:new Date().toISOString(),summary:'Interrupted',goal_met:null,...(v2?{abandoned:true}:{})});
+  for(const x of data||[])if(now-new Date(x.last_activity_at).getTime()>3*3600000)await closeOpenSession(c,x,{state:'ended',ended_at:new Date().toISOString(),summary:'Interrupted',goal_met:null,...(v2?{abandoned:true}:{})});
   // Optimistic compare-and-set avoids assigning the same project-local number twice.
   if(c.batch)c.batch.push({op:'update',table:'projects',where:{id:p.id},expected:{next_session_number:p.next_session_number},values:{next_session_number:p.next_session_number+1}});
   else await update(c,'projects',p.id,{next_session_number:p.next_session_number+1});
@@ -63,7 +75,7 @@ export async function endSession(c:Context,a:any):Promise<string>{
   const p=await project(c,a.project),s=await session(c,p,a.session);
   if(s.state!=='open')throw new Error('Session already ended');
   const mins=Math.min(600,Math.max(0,Math.round((Date.now()-Date.parse(s.started_at))/60000)));
-  await update(c,'sessions',s.id,{state:'ended',summary:a.summary,goal_met:a.goal_met,ended_at:new Date().toISOString(),minutes:mins,last_activity_at:new Date().toISOString()});
+  await closeOpenSession(c,s,{state:'ended',summary:a.summary,goal_met:a.goal_met,ended_at:new Date().toISOString(),minutes:mins,last_activity_at:new Date().toISOString()});
   // recheck_v2: a recheck comes only from evidence, so the generic end-of-session prompt is ignored.
   if(a.recheck_prompt&&s.checkpoint_id&&!flagOn(await settings(c),'recheck_v2'))await update(c,'checkpoints',s.checkpoint_id,{recheck_prompt:a.recheck_prompt});
   c.notices=[...(c.notices??[]),...lintNotices([['summary',a.summary]])];
@@ -72,25 +84,46 @@ export async function endSession(c:Context,a:any):Promise<string>{
   if(error)throw new Error(error.message);
   return 'closed S'+s.number+' ('+mins+' min). '+(data?.length??0)+' proposals wait in Lemma.';
 }
+async function cardPageSource(c:Context,p:any,cp:any,requested?:string):Promise<string|undefined>{
+  if(requested)return (await source(c,p,requested)).short;
+  const books=scoped(c,'sources','short').eq('project_id',p.id);
+  if(cp){
+    const links=await scoped(c,'checkpoint_sources','source_id').eq('checkpoint_id',cp.id).limit(2);
+    if(links.error)throw Error(links.error.message);
+    if(links.data?.length>1)throw Error('Specify a source for a page cited from multiple checkpoint books');
+    const id=links.data?.[0]?.source_id??cp.source_id;
+    if(id){
+      const {data,error}=await books.eq('id',id).maybeSingle();
+      if(error)throw Error(error.message);
+      if(!data)throw Error('Checkpoint source not found');
+      return data.short;
+    }
+  }
+  const {data,error}=await books.limit(2);
+  if(error)throw Error(error.message);
+  if(data?.length>1)throw Error('Specify a source for a page cited in a project with multiple books');
+  return data?.[0]?.short;
+}
 export async function proposeCards(c:Context,a:any):Promise<string>{
   const p=await project(c,a.project),s=a.session?await session(c,p,a.session):null;
-  const notes=(await scoped(c,'notes','front').eq('project_id',p.id).eq('status','active').limit(1000)).data||[];
+  const notes=await paged(c,'notes','id,front',q=>q.eq('project_id',p.id).eq('status','active'));
   const existing=new Set(notes.map((x:any)=>normalizedFront(x.front)));
   const cps=await checkpoints(c,p);let added=0,skipped=0;
-  const {data:sources,error:sourceError}=await scoped(c,'sources','short').eq('project_id',p.id).order('created_at').limit(1);
-  if(sourceError)throw new Error(sourceError.message);
-  const book=sources?.[0]?.short;
   for(const card of a.cards){
     const front=normalizedFront(card.front);
     if(existing.has(front)){skipped++;continue}
     existing.add(front);
-    if(card.checkpoint&&!cps.some((x:any)=>x.code.toLowerCase()===card.checkpoint.toLowerCase()))throw new Error('Unknown checkpoint '+card.checkpoint);
-    const payload={front:card.front,back:card.back||'',type:card.type||'basic',kind:card.kind||'other',checkpoint:card.checkpoint,concept:card.concept,page:card.page,...(card.page&&book?{source:book}:{}),direct:!!a.direct};
+    const cp=card.checkpoint?cps.find(x=>x.code.toLowerCase()===card.checkpoint.toLowerCase()):undefined;
+    if(card.checkpoint&&!cp)throw new Error('Unknown checkpoint '+card.checkpoint);
+    const book=card.page?await cardPageSource(c,p,cp,card.source):undefined;
+    const payload={front:card.front,back:card.back||'',type:card.type||'basic',kind:card.kind||'other',checkpoint:cp?.code,concept:card.concept,page:card.page,...(book?{source:book}:{}),direct:!!a.direct};
     const row=await addProposal(c,p,'card',payload,card.reason,s);
     if(a.direct)await rpc(c,'approve_proposal',{p_id:row.id});
     added++;
   }
-  return (a.direct?added+' cards added':added+' cards wait for approval in Lemma')+(skipped?'; skipped '+skipped+' duplicate':'')+longCardAdvice(a.cards);
+  if(!added)c.next='continue with the user';
+  else if(a.direct)c.next='tell the user the cards are available';
+  return (a.direct?added+' cards available':added+' cards wait for approval in Lemma')+(skipped?'; skipped '+skipped+' duplicate':'')+longCardAdvice(a.cards);
 }
 export async function proposeCardEdits(c:Context,a:any):Promise<string>{
   const comments=await all(c,'card_comments','no,note_id,status');
@@ -187,9 +220,9 @@ export async function createProject(c:Context,a:any):Promise<string>{
   const existingSubjects=a.subject?await all(c,'subjects','id,name'):[];
   const found=a.subject?reuseSubject(existingSubjects,a.subject):null;
   const subject=a.subject?(found||await insert(c,'subjects',{name:a.subject,glyph:a.glyph||a.subject.slice(0,1),hue:'amber'})):null;
-  const existing=await all(c,'projects','slug');
+  const existing=await paged(c,'projects','id,slug');
   let base=slug(a.title);if(base.length<2)base='study';
-  let unique=base;for(let i=2;existing.some((p:any)=>p.slug===unique);i++)unique=base.slice(0,35)+'-'+i;
+  const unique=availableSlug(base,new Set(existing.map(p=>p.slug)));
   const p=await insert(c,'projects',{subject_id:subject?.id||null,title:a.title,slug:unique,goal:a.goal||null,status:'planning',style:chosen,target_date:a.target_date??null,target_label:a.target_label??null});
   let attached=0;
   if(a.book){

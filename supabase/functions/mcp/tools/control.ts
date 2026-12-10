@@ -8,7 +8,7 @@ import {settings} from '../packet.ts';
 import {ownerEditableSettingsFields,settingsEditCommand} from './settings-edit.ts';
 import {projectEditFields,isLearningEditTable,learningEditCommand,validateProjectEditPatch} from './learning-edit.ts';
 import {assertValidAtlasParent,assertNoPrerequisiteCycle} from './learning-graph.ts';
-import {slug,cut} from '../text.ts';
+import {availableSlug,slug,cut} from '../text.ts';
 import {flagOn,lintNotices} from '../adaptive.ts';
 import {cardMovePatch} from './card-move.ts';
 import {confirmedSourceUpload,pageCount} from './source-upload.ts';
@@ -52,8 +52,16 @@ async function idea(c:Context,name:string,subject_id:string){
  // Queued inserts have UUIDs already, but are not visible to database reads yet.
  const pending=c.batch?.find(x=>x.op==='insert'&&x.table==='concepts'&&matches(x.values));
  if(pending)return pending.values;
- const existing=(await all(c,'concepts')).find(matches);
- return existing||insert(c,'concepts',{subject_id,slug:slug(name),name});
+ const concepts=await paged(c,'concepts','id,user_id,subject_id,name,slug',q=>q.eq('subject_id',subject_id));
+ const existing=concepts.find(matches);
+ if(existing)return existing;
+ const used=new Set<string>(concepts.map(x=>x.slug));
+ for(const op of c.batch??[]){
+  if(op.op==='insert'&&op.table==='concepts'&&op.values.subject_id===subject_id)used.add(op.values.slug);
+ }
+ // Keep names with no ASCII letters or digits distinguishable in generated identifiers.
+ const base=slug(name)||slug('idea-'+Array.from(name,ch=>ch.codePointAt(0)!.toString(16)).join('-'));
+ return insert(c,'concepts',{subject_id,slug:availableSlug(base,used),name});
 }
 async function ideaLinks(c:Context,row:any,fields:any,replace:boolean){
  const kinds={prereqs:'prereq',related:'related'} as const;
@@ -248,7 +256,7 @@ export async function add(c:Context,a:any){const f={...a.fields};planningFields(
  if(Object.keys(patch).length)enqueue(c,'concepts',{id:row.id},patch);await ideaLinks(c,row,f,false);}
  else if(a.kind==='style'){if(f.position!==undefined&&(typeof f.position!=='number'||!Number.isFinite(f.position)))throw Error('Position must be finite');const key=f.key||slug(f.name).replace(/-/g,'_').slice(0,20);if(!/^[a-z_]{2,20}$/.test(key))throw Error('Style key must contain lowercase letters or underscores');c.batch!.push({op:'insert',table:'styles',values:{user_id:c.userId,key,name:f.name,instructions:f.instructions,icon:f.icon??'sparkles',...(f.position===undefined?{}:{position:f.position})}});}
  else if(a.kind==='comment'){const n=await find(c,'notes','no',Number(String(f.card).replace(/^N/i,'')));await insert(c,'card_comments',{note_id:n.id,body:f.body});}
- else if(a.kind==='book'){await insert(c,'sources',{project_id:p.id,title:f.title,short:f.short||slug(f.title).slice(0,20),filename:'attached.pdf',status:'ready',has_text:false,page_count:0});}
+ else if(a.kind==='book'){await insert(c,'sources',{project_id:p.id,title:f.title,...(f.short?{short:f.short}:{}),filename:'attached.pdf',status:'ready',has_text:false,page_count:0});}
  else throw Error('Unknown kind');return 'added '+a.kind;
 }
 export async function remove(c:Context,a:any){

@@ -85,7 +85,7 @@ async function basePacket(c:Context,args:{project?:string;mix?:boolean;brief?:bo
   const lines=['LEMMA '+p.title+' ['+p.slug+'] style '+p.style,'GOAL '+cut(p.goal,160)+goalEta(p,cps)+scheduleHint(p,cps)];
   if(cp){const step=cp.steps?.[Math.max(0,(open?.resume_step||cp.current_step||1)-1)];lines.push('NOW '+cp.code+' '+cp.title+', step '+(open?.resume_step||cp.current_step||1)+'/'+(cp.steps||[]).length+(step?': '+cut(step,100):''));lines.push('CRIT '+cut(cp.criterion,400))}
   else lines.push('NOW all checkpoints done');
-  if(latest){const last='LAST S'+latest.number+' '+date(latest.last_activity_at)+' '+display(latest)+(latest.goal_met?' goal '+latest.goal_met:'')+(latest.state==='ended'&&latest.summary?': '+cut(latest.summary,160):latest.resume_note?': '+cut(latest.resume_note,160):'')+(latest.state==='open'&&latest.resume_question?' | ask: '+cut(latest.resume_question,300):'');lines.push(last)}
+  if(latest){const last='LAST S'+latest.number+' '+date(latest.last_activity_at,s.time_zone)+' '+display(latest)+(latest.goal_met?' goal '+latest.goal_met:'')+(latest.state==='ended'&&latest.summary?': '+cut(latest.summary,160):latest.resume_note?': '+cut(latest.resume_note,160):'')+(latest.state==='open'&&latest.resume_question?' | ask: '+cut(latest.resume_question,300):'');lines.push(last)}
   if(fix.length)lines.push('FIX '+cut(fix.map((x:any)=>x.label+' ('+x.times+'x)').join('; '),250));
   if(warm.length)lines.push('WARM '+cut(warm.map((x:any)=>x.code+': '+x.recheck_prompt).join('; '),300));
   lines.push('CARDS '+n.due+' due; '+n.pending+' proposals waiting; '+n.comments+' card notes');
@@ -137,7 +137,7 @@ async function packetV2(c:Context,args:{project?:string;mix?:boolean;brief?:bool
     const r=state.rechecks.rechecks.find(y=>(names.get(y.class_id)??y.class_id)+'/'+y.level===x.ref);return x.ref+': '+(r?.prompt??'')});
   const body=resumeBlocks(state,rows,p.slug,args.brief?'(rules as in the last resume)':rules,{
     now:cp?'NOW '+cp.code+' '+cut(cp.title,60)+', step '+(open?.resume_step||cp.current_step||1)+'/'+(cp.steps||[]).length+(step?': '+cut(step,100):'')+'\nCRIT '+cut(cp.criterion,300):'NOW all checkpoints done',
-    last:latest?'LAST S'+latest.number+' '+date(latest.last_activity_at)+' '+display(latest)+(latest.goal_met?' goal '+latest.goal_met:'')+(latest.state==='ended'&&latest.summary?': '+cut(latest.summary,140):latest.resume_note?': '+cut(latest.resume_note,140):'')+(latest.state==='open'&&latest.resume_question?' | ask: '+cut(latest.resume_question,250):''):undefined,
+    last:latest?'LAST S'+latest.number+' '+date(latest.last_activity_at,st.time_zone)+' '+display(latest)+(latest.goal_met?' goal '+latest.goal_met:'')+(latest.state==='ended'&&latest.summary?': '+cut(latest.summary,140):latest.resume_note?': '+cut(latest.resume_note,140):'')+(latest.state==='open'&&latest.resume_question?' | ask: '+cut(latest.resume_question,250):''):undefined,
     fix:fix.length?'FIX '+cut(fix.map((x:any)=>x.label+' ('+x.times+'x)').join('; '),200):undefined,
     cards:'CARDS '+n.due+' due; '+n.pending+' proposals waiting; '+n.comments+' card notes',src,adapt,mandatory:mandatory.slice(0,3),nodes:briefNodes(state,rows,cp?.id)},agenda);
   return capped(body,RESUME_BUDGET_CHARS);
