@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0'
 import { readBoundedText } from '../_shared/money/edge-input.ts'
 import { learnMoneyPreferences } from './preferences.ts'
 import { moneyInsights } from './insights.ts'
@@ -26,7 +26,7 @@ export async function authorisedMoneyWorker(request: Request) {
   return difference === 0
 }
 
-export async function handleMoneyWorker(request: Request): Promise<Response> {
+export async function handleMoneyWorker(request: Request, adminClient?: Pick<SupabaseClient, 'rpc'>): Promise<Response> {
   if (request.method !== 'POST') return answer({ error: 'method' }, 405)
   if (!await authorisedMoneyWorker(request)) return answer({ error: 'unauthorised' }, 401)
   const url = Deno.env.get('SUPABASE_URL')
@@ -35,7 +35,8 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams
   const requested = params.get('job')
   if (requested !== null && !uuid.test(requested)) return answer({ error: 'invalid_job' }, 400)
-  const admin = createClient(url,service,{ auth: { persistSession:false, autoRefreshToken:false, detectSessionInUrl:false } })
+  const admin = adminClient ?? (await import('npm:@supabase/supabase-js@2.118.0')).createClient(
+    url,service,{ auth: { persistSession:false, autoRefreshToken:false, detectSessionInUrl:false } })
   const action = params.get('action')
   const configuredSource = Deno.env.get('MONEY_ENGINE_SOURCE_SHA256')
   const sourceSha256 = configuredSource===moneyEngineCodeSha256 ? moneyEngineCodeSha256 : undefined
@@ -113,16 +114,29 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
       return answer({error:'insights_input_invalid'},422)
     }
   }
+  let moreOrigins = false
   if (action === 'close' || params.get('enqueue') === 'daily') {
     const closed=await admin.rpc('money_engine_close_origins',{p_limit:20})
     if (closed.error) return answer({error:'calibration_unavailable'},503)
-    if (action === 'close') return answer({status:'ok',closed:closed.data})
+    moreOrigins = closed.data === 20
+    if (action === 'close') {
+      if (moreOrigins) {
+        const next = await admin.rpc('money_worker_kick',{p_action:'close'})
+        if (next.error || next.data !== true) return answer({error:'calibration_continuation_unavailable'},503)
+      }
+      return answer({status:'ok',closed:closed.data})
+    }
   }
   if (params.get('enqueue') === 'daily') {
     const queued = await admin.rpc('money_engine_enqueue_due',{ p_limit:25 })
     if (queued.error) return answer({ error: 'queue_unavailable' }, 503)
     const supplies = await admin.rpc('money_supply_level_enqueue_due',{p_limit:25})
     if (supplies.error) return answer({error:'stock_queue_unavailable'},503)
+    // Saturated batches continue through the same durable dispatch as the daily cron.
+    if (queued.data === 25 || supplies.data === 25 || moreOrigins) {
+      const next = await admin.rpc('money_worker_kick',{p_action:'enqueue'})
+      if (next.error || next.data !== true) return answer({error:'daily_continuation_unavailable'},503)
+    }
   }
   const lease = crypto.randomUUID()
   const claimed = await admin.rpc('money_engine_claim',{ p_job_id:requested,p_lease_id:lease })
