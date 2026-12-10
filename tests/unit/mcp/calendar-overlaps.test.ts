@@ -13,6 +13,7 @@ function fake(tables:Record<string,Row[]>){
   const q:any={
    select:()=>q,
    eq:(c:string,v:unknown)=>{calls.push(table+':eq:'+c);tests.push(r=>r[c]===v);return q},
+   is:(c:string,v:unknown)=>{tests.push(r=>(r[c]??null)===v);return q},
    neq:(c:string,v:unknown)=>{tests.push(r=>r[c]!==v);return q},
    lt:(c:string,v:string)=>{tests.push(r=>r[c]<v);return q},
    gt:(c:string,v:string)=>{tests.push(r=>r[c]>v);return q},

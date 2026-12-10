@@ -1,0 +1,60 @@
+{
+  "valid": [
+    {
+      "source": "calendar",
+      "action": "find"
+    },
+    {
+      "source": "calendar",
+      "action": "find",
+      "args": {
+        "day": "2026-08-20",
+        "tags": [
+          "work"
+        ]
+      },
+      "page": 3
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "calendar",
+      "query": "work"
+    },
+    {
+      "source": "calendar",
+      "action": "find",
+      "page": 4
+    },
+    {
+      "source": "calendar",
+      "action": "find",
+      "args": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "source": "calendar",
+      "action": "find",
+      "args": {
+        "field0": 0,
+        "field1": 1,
+        "field2": 2,
+        "field3": 3,
+        "field4": 4,
+        "field5": 5,
+        "field6": 6,
+        "field7": 7,
+        "field8": 8
+      }
+    }
+  ]
+}

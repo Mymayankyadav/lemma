@@ -4,6 +4,8 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { lifeTools } from '../../../supabase/functions/mcp/life-profile'
+import { matchesInput } from '../../../supabase/functions/mcp/life-schema'
 import { generateContracts } from '../../../contracts/generate.mjs'
 import type { BrowserActInput, BrowserDocumentProjection, BrowserNavigate } from '../../../src/contracts'
 
@@ -31,6 +33,11 @@ function temporary(test: (path: string) => void) {
 
 describe('OS-L1 contracts', () => {
   const validator = new Ajv2020({ strict: true })
+  validator.addFormat('date', (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false
+    const instant = new Date(value + 'T00:00:00Z')
+    return Number.isFinite(instant.getTime()) && instant.toISOString().slice(0,10) === value
+  })
   validator.addFormat('date-time', (value: string) => {
     const date = new Date(value)
     return Number.isFinite(date.getTime()) && date.toISOString().replace('.000Z', 'Z') === value
@@ -60,6 +67,46 @@ describe('OS-L1 contracts', () => {
       const id = entry.schemaDoc.$id as string
       checkFixtures(id, entry.examples.valid, entry.examples.invalid)
       if (entry.result) checkFixtures(id + entry.result, entry.examples.validResults, entry.examples.invalidResults)
+    })
+  }
+
+  const currentRequests = [
+    ['life-get', lifeTools.life_get.inputSchema, [
+      { handle: 'memory:abcdef' }, { handle: 'capture:abcdEF12', part: 'body' },
+      { kind: 'memory', item_ref: 'abcdef' }, { handle: 'memory:abcdef', part: 'unknown' },
+    ]],
+    ['life-context', lifeTools.life_context.inputSchema, [
+      { sections: ['today', 'money'], date: '2024-02-29' }, {}, { sections: ['agenda'] },
+      { sections: ['today', 'today'] }, { date: '2025-02-29' }, { date: '0000-01-01' },
+    ]],
+    ['access', lifeTools.access.inputSchema, [
+      { op: 'status' }, { op: 'stop' },
+      { op: 'request', kind: 'lookup', sources: ['calendar'], purpose: 'Find meetings' },
+      { op: 'request', kind: 'watch', task: 'Read' }, { kind: 'status' },
+    ]],
+    ['lookup', lifeTools.lookup.inputSchema, [
+      { source: 'calendar', action: 'find', args: { day: 'tomorrow' }, page: 2 },
+      { source: 'calendar', action: 'find', page: 4 }, { kind: 'calendar', query: 'work' },
+    ]],
+    ['propose', lifeTools.propose.inputSchema, [
+      { kind: 'task', payload: { title: 'Read' }, reason: 'Prepare' },
+      { kind: 'task', payload: [], reason: 'Prepare' },
+      { proposal: { kind: 'create_task', title: 'Read' }, idempotency_key: 'local-key' },
+    ]],
+  ] as const
+
+  for (const [name, schema, requests] of currentRequests) {
+    it(`publishes current ${name} requests alongside the released v1 contract`, () => {
+      const versions = contractsByEntry.filter(entry => entry.schema.endsWith('/' + name + '.schema.json'))
+      expect(versions.some(entry => entry.schema.startsWith('v1/'))).toBe(true)
+      const current = versions.at(-1)!
+      const validate = validator.getSchema(current.schemaDoc.$id)
+      for (const request of requests) {
+        expect(validate(request), JSON.stringify(request)).toBe(matchesInput(schema, request))
+      }
+      for (const sample of current.examples.valid) expect(matchesInput(schema, sample)).toBe(true)
+      for (const sample of current.examples.invalid) expect(matchesInput(schema, sample)).toBe(false)
+      expect(() => generateContracts()).not.toThrow()
     })
   }
 

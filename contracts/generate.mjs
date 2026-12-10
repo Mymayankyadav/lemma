@@ -7,7 +7,7 @@ const contractDir = dirname(fileURLToPath(import.meta.url))
 const repoDir = resolve(contractDir, '..')
 const draft = 'https://json-schema.org/draft/2020-12/schema'
 const identifier = /^[A-Z][A-Za-z0-9]*$/
-const wireField = /^[a-z][a-z0-9_]*$/
+const wireField = /^[a-z][a-zA-Z0-9_]*$/
 const kotlinKeywords = new Set([
   'as', 'break', 'class', 'continue', 'do', 'else', 'false', 'for', 'fun', 'if', 'in', 'interface', 'is',
   'null', 'object', 'package', 'return', 'super', 'this', 'throw', 'true', 'try', 'typealias', 'typeof',
@@ -56,12 +56,18 @@ function oneOfObjectVariants(schema) {
   if (key) return { variants, tagged: true }
 
   // Different required keys alone do not prove exclusivity. Every pair must
-  // require a key forbidden by the other variant's closed property list.
+  // have disjoint tags or require a key forbidden by the other closed object.
   const requiresExcludedField = (variant, other) =>
     (variant.required ?? []).some(field => !has(other.properties ?? {}, field))
+  // A mixed union can be disjoint by tags for one pair and by fields for another.
+  const distinctTags = (left, right) => (left.required ?? []).some(field => {
+    if (!right.required?.includes(field)) return false
+    const a = discriminator(left.properties, field), b = discriminator(right.properties, field)
+    return a?.length && b?.length && a.every(value => !b.includes(value))
+  })
   const disjoint = variants.every((variant, index) =>
     variant.additionalProperties === false && variants.slice(0, index).every(other =>
-      requiresExcludedField(variant, other) || requiresExcludedField(other, variant)))
+      requiresExcludedField(variant, other) || requiresExcludedField(other, variant) || distinctTags(variant, other)))
   if (!disjoint) fail('oneOf variants must have disjoint required string tags or disjoint closed object shapes')
   return { variants, tagged: false }
 }
@@ -94,6 +100,7 @@ export function generateContracts(directory = contractDir) {
   const refs = new Map()
   const variantsOf = new Map()
   const excludedVariantFields = new Map()
+  let usesWireJson = false
 
   function register(schema, id) {
     if (!identifier.test(schema.title ?? '')) fail('Schema needs an UpperCamelCase title')
@@ -148,6 +155,17 @@ export function generateContracts(directory = contractDir) {
       })
       return { kind: 'union', variants: names }
     }
+    if (schema.type === 'object' && has(schema, 'maxProperties') && !has(schema, 'properties')) {
+      checkKeys(schema, 'type', 'maxProperties', 'propertyNames')
+      if (schema.propertyNames !== undefined) {
+        checkKeys(schema.propertyNames, 'enum')
+        const keys = schema.propertyNames.enum
+        if (!Array.isArray(keys) || !keys.length || keys.some(key => typeof key !== 'string')) fail('Invalid dictionary key set')
+      }
+      if (!Number.isSafeInteger(schema.maxProperties) || schema.maxProperties < 0) fail('Invalid JSON object size')
+      usesWireJson = true
+      return { kind: 'dictionary', keys: schema.propertyNames?.enum }
+    }
     if (schema.type === 'object') {
       checkKeys(schema, 'type', 'properties', 'required', 'additionalProperties')
       const properties = schema.properties ?? {}
@@ -163,11 +181,17 @@ export function generateContracts(directory = contractDir) {
       return { kind: 'object', fields }
     }
     if (schema.type === 'array') {
-      checkKeys(schema, 'type', 'items', 'minItems', 'maxItems')
+      checkKeys(schema, 'type', 'items', 'minItems', 'maxItems', 'uniqueItems')
+      if (has(schema, 'uniqueItems') && typeof schema.uniqueItems !== 'boolean') fail('Invalid array uniqueness constraint')
       return { kind: 'array', item: inspect(schema.items, id) }
     }
     if (has(schema, 'enum')) {
       checkKeys(schema, 'type', 'enum')
+      if (schema.type === 'integer' && identifier.test(schema.title ?? '') && Array.isArray(schema.enum) &&
+          schema.enum.length && new Set(schema.enum).size === schema.enum.length &&
+          schema.enum.every(value => Number.isInteger(value) && value >= 0 && value <= 2147483647)) {
+        return { kind: 'enum', integers: true, symbols: schema.enum.map(value => 'N' + value), values: schema.enum }
+      }
       if (schema.type !== 'string' || !identifier.test(schema.title ?? '') ||
           !Array.isArray(schema.enum) || !schema.enum.length ||
           schema.enum.some(value => typeof value !== 'string' || !/^[a-z][a-z0-9_.-]*$/.test(value))) {
@@ -180,7 +204,7 @@ export function generateContracts(directory = contractDir) {
     if (schema.type === 'string') {
       checkKeys(schema, 'type', 'minLength', 'maxLength', 'pattern', 'format', 'not')
       if (has(schema, 'not')) checkKeys(schema.not, 'pattern')
-      if (has(schema, 'format') && schema.format !== 'date-time') fail('Unsupported string format')
+      if (has(schema, 'format') && !['date', 'date-time'].includes(schema.format)) fail('Unsupported string format')
     } else if (schema.type === 'integer') {
       checkKeys(schema, 'type', 'minimum', 'maximum')
       if (!Number.isInteger(schema.minimum) || !Number.isInteger(schema.maximum) ||
@@ -207,6 +231,11 @@ export function generateContracts(directory = contractDir) {
   function rendered(type, language) {
     const kotlin = language === 'kt'
     switch (type.kind) {
+      case 'dictionary':
+        if (kotlin) return 'Map<String, WireJsonValue>'
+        return type.keys
+          ? `Readonly<Partial<Record<${type.keys.map(quote).join(' | ')}, WireJsonValue>>>`
+          : 'Readonly<Record<string, WireJsonValue>>'
       case 'ref': return type.target
       case 'literal': return kotlin
         ? ({ string: 'String', boolean: 'Boolean', number: 'Int' })[typeof type.value]
@@ -234,6 +263,17 @@ export function generateContracts(directory = contractDir) {
     '    data class Present<T>(val value: T) : WireField<T>',
     '}',
   ]
+  if (usesWireJson) {
+    ts.push('', 'export type WireJsonValue = null | boolean | number | string | ReadonlyArray<WireJsonValue> | {readonly [key: string]: WireJsonValue}')
+    kt.push('', 'sealed interface WireJsonValue {',
+      '    data object Null : WireJsonValue',
+      '    data class Bool(val value: Boolean) : WireJsonValue',
+      '    data class Number(val json: String) : WireJsonValue',
+      '    data class Text(val value: String) : WireJsonValue',
+      '    data class Sequence(val value: List<WireJsonValue>) : WireJsonValue',
+      '    data class Object(val value: Map<String, WireJsonValue>) : WireJsonValue',
+      '}')
+  }
   for (const name of sorted) {
     const type = types.get(name)
     ts.push('')
@@ -273,7 +313,7 @@ export function generateContracts(directory = contractDir) {
       kt.push(`sealed interface ${name}`)
     } else if (type.kind === 'enum') {
       ts.push(`export type ${name} = ${type.values.map(quote).join(' | ')}`)
-      kt.push(`enum class ${name}(val wireValue: String) {`)
+      kt.push(`enum class ${name}(val wireValue: ${type.integers ? 'Int' : 'String'}) {`)
       type.values.forEach((value, index) => kt.push(`    ${type.symbols[index]}(${quote(value)}),`))
       kt.push('}')
     } else {

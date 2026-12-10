@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/life-context.schema.json",
+  "title": "LifeContextInputV2",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "sections": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/Section"
+      }
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?!0000-)"
+    }
+  },
+  "$defs": {
+    "Section": {
+      "title": "LifeContextSectionV2",
+      "type": "string",
+      "enum": [
+        "today",
+        "activity",
+        "mail",
+        "calendar",
+        "health",
+        "memory",
+        "money"
+      ]
+    },
+    "Phone": {
+      "title": "LifeReachabilityV2",
+      "type": "object",
+      "properties": {
+        "reachable": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "reachable"
+      ]
+    },
+    "Browser": {
+      "title": "LifeContextBrowserV2",
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "kind": {
+          "title": "LifeContextBrowserKindV2",
+          "type": "string",
+          "enum": [
+            "watch",
+            "drive"
+          ]
+        },
+        "state": {
+          "title": "LifeContextBrowserStateV2",
+          "type": "string",
+          "enum": [
+            "active",
+            "paused",
+            "handed_over"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "session",
+        "kind",
+        "state"
+      ]
+    },
+    "Result": {
+      "title": "LifeContextResultV2",
+      "type": "object",
+      "properties": {
+        "asOf": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+        },
+        "timeZone": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "object",
+          "maxProperties": 7,
+          "propertyNames": {
+            "enum": [
+              "today",
+              "activity",
+              "mail",
+              "calendar",
+              "health",
+              "memory",
+              "money"
+            ]
+          }
+        },
+        "phone": {
+          "$ref": "#/$defs/Phone"
+        },
+        "browser": {
+          "$ref": "#/$defs/Browser"
+        },
+        "untrusted": {
+          "const": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "asOf",
+        "timeZone",
+        "sections",
+        "phone",
+        "untrusted"
+      ]
+    }
+  }
+}

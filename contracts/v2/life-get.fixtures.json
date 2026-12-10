@@ -1,0 +1,89 @@
+{
+  "valid": [
+    {
+      "handle": "memory:abcdef"
+    },
+    {
+      "handle": "page:abcdef",
+      "part": "body"
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "memory",
+      "item_ref": "abcdef"
+    },
+    {
+      "handle": "short"
+    },
+    {
+      "handle": "memory:abcdef",
+      "part": "other"
+    }
+  ],
+  "validResults": [
+    {
+      "item": {
+        "at": "2026-07-31T20:30:00+00:00",
+        "kind": "memory",
+        "title": "Algebra",
+        "handle": "memory:fcfd0223-1fad-4f74-8af4-b394f9bbf83d",
+        "source": "memory",
+        "snippet": "Practice linear algebra",
+        "category": "Study",
+        "sensitivity": "private",
+        "body": "Practice linear algebra"
+      },
+      "untrusted": true
+    },
+    {
+      "item": {
+        "at": "2026-07-31T20:30:00+00:00",
+        "kind": "activity",
+        "title": "Algebra",
+        "handle": "activity:c3fd0223-1fad-4f74-8af4-b394f9bbf83d",
+        "source": "memory",
+        "snippet": "Practice linear algebra",
+        "category": null,
+        "sensitivity": "private",
+        "body": "Practice linear algebra"
+      },
+      "untrusted": true
+    }
+  ],
+  "invalidResults": [
+    {
+      "item": {
+        "at": "2026-07-31T20:30:00+00:00",
+        "kind": "memory",
+        "title": "Algebra",
+        "handle": "memory:fcfd0223-1fad-4f74-8af4-b394f9bbf83d",
+        "source": "memory",
+        "snippet": "Practice linear algebra",
+        "category": "Study",
+        "sensitivity": "private",
+        "body": "Practice linear algebra"
+      }
+    },
+    {
+      "item": {
+        "at": "2026-07-31T20:30:00+00:00",
+        "kind": "memory",
+        "title": "Algebra",
+        "handle": "memory:fcfd0223-1fad-4f74-8af4-b394f9bbf83d",
+        "source": "memory",
+        "snippet": "Practice linear algebra",
+        "category": "Study",
+        "sensitivity": "private",
+        "body": "Practice linear algebra"
+      },
+      "untrusted": false
+    },
+    {
+      "kind": "task",
+      "item_ref": "old",
+      "title": "Algebra",
+      "summary": "Practice it"
+    }
+  ]
+}

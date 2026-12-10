@@ -1,0 +1,68 @@
+{
+  "valid": [
+    {
+      "op": "status"
+    },
+    {
+      "op": "status",
+      "handle": "12345678-1234-1234-1234-123456789abc"
+    },
+    {
+      "op": "stop"
+    },
+    {
+      "op": "request",
+      "kind": "watch",
+      "task": "Read my timetable"
+    },
+    {
+      "op": "request",
+      "kind": "drive",
+      "task": "Open my calendar",
+      "minutes": 15
+    },
+    {
+      "op": "request",
+      "kind": "lookup",
+      "sources": [
+        "calendar"
+      ],
+      "purpose": "List meetings",
+      "minutes": 60
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "status"
+    },
+    {
+      "op": "status",
+      "task": "Read"
+    },
+    {
+      "op": "stop",
+      "handle": "12345678-1234-1234-1234-123456789abc"
+    },
+    {
+      "op": "request",
+      "kind": "lookup",
+      "sources": [],
+      "purpose": "List meetings"
+    },
+    {
+      "op": "request",
+      "kind": "watch",
+      "task": "Read",
+      "minutes": 30
+    },
+    {
+      "op": "request",
+      "kind": "lookup",
+      "sources": [
+        "calendar"
+      ],
+      "purpose": "List meetings",
+      "minutes": 45
+    }
+  ]
+}

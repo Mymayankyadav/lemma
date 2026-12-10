@@ -47,10 +47,12 @@ export async function readCalendarOverlaps(c:Context,a:CalendarOverlapArgs):Prom
  const range=parseOverlapRange(a);
  const blocks=await c.db.from('calendar_blocks')
   .select('id,title,kind,status,starts_at,ends_at,version')
-  .eq('user_id',c.userId).neq('status','cancelled')
+  .eq('user_id',c.userId).neq('status','cancelled').is('weekly_rule',null)
   .lt('starts_at',range.end).gt('ends_at',range.start)
   .order('starts_at',{ascending:true}).limit(MAX_ROWS+1);
  if(blocks.error)throw new Error(blocks.error.message);
+ const recurring=await c.db.rpc('mcp_recurring_overlap_blocks',{p_user:c.userId,p_start:range.start,p_end:range.end});
+ if(recurring.error)throw new Error(recurring.error.message);
  const intervals=await c.db.from('study_intervals')
   .select('id,entry_id,kind,started_at,ended_at')
   .eq('user_id',c.userId).eq('kind','focus')
@@ -61,7 +63,8 @@ export async function readCalendarOverlaps(c:Context,a:CalendarOverlapArgs):Prom
   .select('id,participants,starts_at,ends_at,disposition,version')
   .eq('user_id',c.userId).lt('starts_at',range.end).gt('ends_at',range.start).limit(MAX_ROWS+1);
  if(acks.error)throw new Error(acks.error.message);
- const b=(blocks.data??[]),i=(intervals.data??[]),k=(acks.data??[]);
+ const b=[...(blocks.data??[]),...(recurring.data??[])].sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at));
+ const i=intervals.data??[],k=acks.data??[];
  if(b.length>MAX_ROWS||i.length>MAX_ROWS||k.length>MAX_ROWS)
   throw new Error('Too many records in this range; narrow start and end');
  const spans:Span[]=[

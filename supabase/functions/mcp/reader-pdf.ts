@@ -157,7 +157,8 @@ export async function readerPageImages(
           canvas: canvas.canvas,
           canvasContext: canvas.context,
           viewport,
-          annotationMode: AnnotationMode.DISABLE,
+          // Match the Reader's display intent, including visible static annotations.
+          annotationMode: AnnotationMode.ENABLE,
         }).promise)
         const bytes = await pdfPng(canvas.canvas)
         if (bytes.byteLength > remaining) throw Error('Page image exceeds media budget.')
