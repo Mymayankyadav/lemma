@@ -1,4 +1,4 @@
--- A fresh matching suggestion updates freshness while preserving the owner’s status and due date.
+-- A fresh matching suggestion updates its evidence and explanation while preserving the owner's status and due date.
 create or replace function public.money_insights_save(p_job_id uuid,p_lease_id uuid,p_watermark text,p_suggestions jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -57,10 +57,11 @@ begin
     insert into public.money_review_items(user_id,kind,ref_id,label,detail,priority,metadata,origin_key,source_watermark)
     values(job.user_id,kind,ref,lemma_money.text_value(item,'label',120,true),coalesce(lemma_money.text_value(item,'detail',400),''),
       priority,extra,origin_key_value,p_watermark)
-    on conflict(user_id,origin_key) do update set source_watermark=excluded.source_watermark,
+    on conflict(user_id,origin_key) do update set source_watermark=excluded.source_watermark,detail=excluded.detail,
       updated_at=pg_catalog.now(),version=money_review_items.version+1
       where money_review_items.status in ('open','snoozed')
-        and money_review_items.source_watermark is distinct from excluded.source_watermark;
+        and (money_review_items.source_watermark is distinct from excluded.source_watermark
+          or money_review_items.detail is distinct from excluded.detail);
     if found then inserted:=inserted+1; end if;
   end loop;
   update public.money_jobs set status='done',lease_id=null,lease_until=null,updated_at=pg_catalog.clock_timestamp()

@@ -44,6 +44,25 @@ try {
  assert(refreshed.some(x=>x.id===persistent),'retain non-worker notices without a watermark');
  assert(overview.every(x=>current.some(c=>c.id===x.id)),'worker notices must reference fresh review evidence');
  assert(!overview.some(x=>x.id===review.id));
+ // High-priority obsolete or ineligible rows must not consume the five-notice
+ // quota. Due open/snoozed rows and durable owner notices remain eligible.
+ const tomorrow=await f.value('select (lemma_money.owner_day($1)+1)::text value',[owner]);
+ const addNotice=async(status,dueOn,priority,watermark=null)=>{
+  const id=randomUUID();
+  await f.q(`insert into public.money_review_items(id,user_id,kind,ref_id,label,detail,priority,status,due_on,source_watermark)
+    values($1,$2,'reconcile_difference',$3,'Synthetic review control','Review eligibility control',$4,$5,$6,$7)`,
+    [id,owner,randomUUID(),priority,status,dueOn,watermark]);
+  return id;
+ };
+ for(let i=0;i<6;i++)await addNotice('open',null,1000+i,'obsolete-evidence');
+ await addNotice('open',tomorrow,2000);
+ await addNotice('snoozed',tomorrow,2001);
+ await addNotice('done',day,2002);
+ await addNotice('dismissed',day,2003);
+ const dueOpen=await addNotice('open',day,80),dueSnooze=await addNotice('snoozed',day,70);
+ const lower=await addNotice('open',null,60),lowest=await addNotice('open',null,50);
+ assert.deepEqual(new Set((await snapshot()).notices.map(row=>row.id)),
+  new Set([persistent,dueOpen,dueSnooze,lower,lowest]),'eligibility is applied before the five-notice limit');
  const stored=await f.q('select id,status,source_watermark=lemma_money.watermark(user_id) as current from money_review_items where id=$1',[review.id]);
  console.log(JSON.stringify({first,second,stored,queue:current,overview},null,2));
  console.log('PASS stale resolved duplicate absent from overview, fresh worker and persistent owner notices retained');
