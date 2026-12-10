@@ -27,12 +27,12 @@ async function read(){
  expect(result).toHaveLength(1);
  return result[0][1]!;
 }
-const addGoal=(startDate:string,endDate:string,timeZone:string)=>fx.goals!.createGoal({period:'custom',startDate,endDate,timeZone,targetMinutes:60});
+const addGoal=(startDate:string,endDate:string,timeZone:string,subjectId:string|null=null)=>fx.goals!.createGoal({period:'custom',startDate,endDate,timeZone,subjectId,targetMinutes:60});
 
 it('joins overlapping owner-local goal windows without reading unrelated gaps or charting historical study',async()=>{
  await addGoal('2026-01-01','2026-01-03','UTC');
  const {record:may}=await addGoal('2026-05-29','2026-05-31','America/Los_Angeles');
- await addGoal('2026-05-30','2026-05-31','UTC');
+ await addGoal('2026-05-30','2026-05-31','UTC','other-synthetic-subject');
  await fx.study!.createManualStudyEntry({intent:'Late Sunday',intervals:[
   {kind:'focus',start:'2026-06-01T06:50:00Z',end:'2026-06-01T07:15:00Z'},
  ]});
