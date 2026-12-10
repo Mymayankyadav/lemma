@@ -50,7 +50,7 @@ export function isCheckAnswerCorrect(question: ReaderQuestion, answer: CheckAnsw
   if (question.kind !== 'short') return answer === question.answer;
   const expected = normalized(question.answer), received = normalized(answer);
   // Plain-word phrases tolerate capitalization; symbols, identifiers and notation retain their case.
-  const prose = prosePhrase.test(expected) && expected.split(' ').every(word => /\p{Ll}/u.test(word));
+  const prose = prosePhrase.test(expected) && expected.split(' ').every(word => /^\p{Lu}?[\p{Ll}\p{M}]+$/u.test(word));
   return received === expected || (prose && received.toLowerCase() === expected.toLowerCase());
 }
 
@@ -233,6 +233,26 @@ function contextMatches(before: string, after: string, prefix: string, suffix: s
   return (!prefix || normalized(before).endsWith(prefix)) && (!suffix || normalized(after).startsWith(suffix));
 }
 
+function offsetMarkerStart(source: string, start: number, end: number) {
+  const range = source.slice(start, end);
+  if (range && !range.trim()) {
+    const before = source.slice(0, start), after = source.slice(end);
+    const gap = before.slice(before.trimEnd().length) + range + after.slice(0, after.length - after.trimStart().length);
+    // A blank paragraph separator has no selected content; inline spaces and soft line breaks still belong to their paragraph.
+    return /\r?\n[ \t]*\r?\n/.test(gap) ? undefined : start;
+  }
+  const leading = /^(?:\s+|(?:[-+*]|\d{1,9}[.)])[ \t]+|>[ \t]*)*/.exec(range)![0].length;
+  const position = start + leading;
+  if (position === end) return start;
+  let prefix = source.slice(source.lastIndexOf('\n', position - 1) + 1, position);
+  while (prefix) {
+    const delimiter = /^(?:[ \t]+|>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)/.exec(prefix);
+    if (!delimiter) return start; // A literal operator within prose is not a Markdown container.
+    prefix = prefix.slice(delimiter[0].length);
+  }
+  return position;
+}
+
 /** Map Unicode positions in the connector's raw body to a rendered paragraph. */
 function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuoteAnchor, projection: QuoteProjection): Generator<Hit> {
   if (quote.start === undefined) return;
@@ -251,9 +271,8 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
     while (source.includes(marker)) marker += '\uFDEF';
     // An offset-only range can begin before its paragraph's whitespace or Markdown container syntax.
     // Put the marker inside the selected content so it neither joins the previous paragraph nor breaks a nested list.
-    const leading = !exact ? /^(?:\s+|(?:[-+*]|\d+[.)])[ \t]+|>[ \t]*)*/.exec(source.slice(start, end))![0].length : 0;
-    const markerStart = start + leading;
-    if (!exact && end > start && markerStart === end) continue;
+    const markerStart = exact ? start : offsetMarkerStart(source, start, end);
+    if (markerStart === undefined) continue;
     const original = indexSection({sectionId, blocks: sourceQuoteBlocks(source, projection.latex)}, projection.inlineText);
     const marked = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, markerStart) + marker + source.slice(markerStart), projection.latex)},
       projection.inlineText);

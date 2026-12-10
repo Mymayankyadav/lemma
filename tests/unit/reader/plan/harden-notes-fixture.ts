@@ -35,6 +35,26 @@ export function registerHardenNotesCases(test: (name: string, run: () => void) =
       ['dense', 'energy', 'power']);
   });
 
+  test('BUG2101 self-review: a range follows the outline when sibling ordinals interleave chapters', () => {
+    const chapter = (id: string, ord: number): PlanSection => ({id, parentId: null, ord, kind: 'chapter',
+      title: id, label: String(ord), minutes: {}});
+    const book = [chapter('chapter-1', 1), {...sections[0], parentId: 'chapter-1', ord: 1, label: '1.1'},
+      {...sections[1], parentId: 'chapter-2', ord: 1}, chapter('chapter-2', 2),
+      {...sections[3], parentId: 'chapter-1', ord: 2, label: '1.2', theoremCount: 8},
+      {...sections[2], parentId: 'chapter-2', ord: 2}];
+    const named = examSectionIds(book, [{key: 'problems', title: 'Sections 2.1–2.2', marks: 10}], 'book');
+    assert.deepEqual(named, ['energy', 'power']);
+    assert.deepEqual(buildPlanBlocks({sections: book, minutes: 20, examSectionIds: named}).map(block => block.id),
+      ['energy', 'power']);
+  });
+
+  test('BUG2101 self-review: an incomplete range retains its individually recognized endpoints', () => {
+    for (const present of [sections[1], sections[2]]) {
+      assert.deepEqual(examSectionIds([sections[0], present], [{key: 'problems', title: 'Sections 2.1–2.2', marks: 10}], 'book'),
+        [present.id]);
+    }
+  });
+
   const question: ReaderQuestion = {id: 'quantity', kind: 'short', prompt: 'What quantity counts signed turns around a point?',
     options: ['Winding number', 'Arc length'], answer: 'Winding number', explanation: 'Signed turns are counted by winding number.',
     anchor: {exact: '', prefix: '', suffix: ''}};
@@ -58,6 +78,14 @@ export function registerHardenNotesCases(test: (name: string, run: () => void) =
       assert.equal(isCheckAnswerCorrect({...question, answer}, answer), true);
     }
     assert.equal(isCheckAnswerCorrect({...question, kind: 'mcq'}, 'winding number'), false);
+  });
+
+  test('BUG2101 self-review: mixed-case scientific tokens retain their meaning within a phrase', () => {
+    for (const [answer, response] of [['ten mHz', 'ten MHz'], ['ten MHz', 'ten mHz'], ['NaCl solution', 'NACL solution']]) {
+      assert.equal(isCheckAnswerCorrect({...question, answer}, response), false);
+      assert.equal(isCheckAnswerCorrect({...question, answer}, answer), true);
+    }
+    assert.equal(isCheckAnswerCorrect(question, 'winding number'), true);
   });
 
   function paragraphs(blocks: readonly ReaderBlock[]): ReaderBlock[] {
@@ -96,5 +124,18 @@ export function registerHardenNotesCases(test: (name: string, run: () => void) =
     assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start: 11, end: 13}}), null);
     assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start: 0, end: 0}}),
       '/read/book/section?layer=original&anchor=block-1');
+  });
+
+  test('BUG2101 self-review: inline operators and whitespace are not Markdown container delimiters', () => {
+    for (const [source, selected] of [['Use x > y.', '>'], ['Compute 5 - 3.', '- '], ['Use x + y.', '+ '],
+      ['First fact.\nSecond fact.', '\n'], ['A short fact.', ' ']]) {
+      const builder = new DocumentBuilder('markdown');
+      buildMarkdown(source, builder);
+      const blocks = builder.finish().sections.flatMap(section => section.blocks);
+      const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+      const start = source.indexOf(selected);
+      assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start, end: start + selected.length}}),
+        '/read/book/section?layer=original&anchor=block-1');
+    }
   });
 }

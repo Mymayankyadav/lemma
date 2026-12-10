@@ -1,5 +1,5 @@
 import type {BlueprintRow} from '../../../data/exam/contract';
-import type {ReadingSection} from '../shared/readingModel';
+import {indexSections, type ReadingSection} from '../shared/readingModel';
 
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[\s_*]+/g, ' ').trim();
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -66,6 +66,7 @@ function labeledSections(sections: readonly SectionReference[], prose: string) {
       const range = referenceRange.exec(label);
       if (!range) {include(label, qualifier); continue;}
       const first = matchingLabel(range[1], qualifier), last = matchingLabel(range[2], qualifier);
+      for (const section of [...first, ...last]) matched.add(section);
       // Book order includes intermediate labels without inventing numbers or crossing section kinds.
       if (first.length !== 1 || last.length !== 1 || first[0].kind !== last[0].kind) continue;
       const start = sections.indexOf(first[0]), end = sections.indexOf(last[0]);
@@ -106,7 +107,7 @@ function* specificTitleIds(sections: readonly SectionReference[], prose: string)
 export function examSectionIds(
   sections: readonly ReadingSection[], blueprint: readonly BlueprintRow[], sourceId: string,
 ) {
-  const references = sections.map(sectionReference);
+  const references = indexSections(sections).ordered.map(({section}) => sectionReference(section));
   const matched = new Set<string>();
   for (const row of blueprint) {
     if (row.source && uuid.test(row.source) && row.source.toLowerCase() !== sourceId.toLowerCase()) continue;

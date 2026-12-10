@@ -660,6 +660,9 @@ test('opening the ordinary Next href in a fresh tab keeps completion on its orig
   await other.clock.setFixedTime(started);
   await other.goto(nextUrl);
   await expect(other.getByRole('heading', {level: 1, name: fixture.winding.title, exact: true})).toBeVisible();
+  const passage = other.getByRole('region', {name: fixture.winding.title, exact: true})
+    .getByText(/The integral measures the accumulated change of angle/);
+  await expect(passage).toBeVisible();
   const query = new URLSearchParams(new URL(other.url()).hash.split('?')[1]);
   expect(query.get('planId')).toBe(planId);
   expect(query.get('blockId')).toBe(firstId);
@@ -668,6 +671,7 @@ test('opening the ordinary Next href in a fresh tab keeps completion on its orig
   await expect.poll(() => fixture.plans.get(planId)?.blocks.map(block => block.state)).toEqual(['doing', 'done', 'todo']);
   await other.goto(nextUrl);
   await other.reload();
+  await expect(passage).toBeVisible();
   await other.getByRole('link', {name: `Next section, ${fixture.example.title}`}).click();
   await other.getByRole('link', {name: 'Crash plan'}).click();
   await expect(other.getByRole('button', {name: 'Replan'})).toBeEnabled();
