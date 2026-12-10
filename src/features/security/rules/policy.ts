@@ -79,13 +79,20 @@ export function useRulesPolicy(generation: number, demo: boolean, enabled = true
         if (!result.applied) throw new Error('This rule changed. Check its current decision.');
         return false;
       }
-      const result = await saveSignedRule({owner, generation, change, authorize: candidate => phone.authorize(candidate, scopedPrior,
-        async (device, revision) => {
-          const recorded = await securityRpc<boolean>('life_site_rule_phone_revision', {
-            p_device: device, p_session: candidate.sessionId, p_revision: revision,
+      const result = await saveSignedRule({owner, generation, change, signingWindow: data?.signingWindow,
+        snapshotReceivedAt: rules.dataUpdatedAt,
+        authorize(candidate) {
+          const latest = cache.getQueryData<RuleSnapshot>(queryKey);
+          if (!latest || ruleRevisionFor(latest, candidate) !== candidate.revision) {
+            throw new Error('This rule changed. Check its current decision.');
+          }
+          return phone.authorize(candidate, scopedPrior, async (device, revision) => {
+            const recorded = await securityRpc<boolean>('life_site_rule_phone_revision', {
+              p_device: device, p_session: candidate.sessionId, p_revision: revision,
+            });
+            if (!recorded) throw new Error('The phone rule revision could not be saved.');
           });
-          if (!recorded) throw new Error('The phone rule revision could not be saved.');
-        }),
+        },
         async upload(proof) {
           const {data: receipt, error} = await liveClient().functions.invoke('mcp/life/rules', {
             body: {expectedOwner: owner, change, proof},

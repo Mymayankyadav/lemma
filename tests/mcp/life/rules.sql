@@ -43,6 +43,35 @@ select life_test.ok(public.life_site_rules_snapshot(owner)->>'sessionId' = other
   and public.life_site_rules_snapshot(owner)->>'defaultsRevision' = repeat('e',64),
   'saved and session rules share the active revision and current phone defaults') from rule_session_fixture;
 reset role;
+
+-- Use a fixed fractional change time ahead of the read so even a slow
+-- fixture can compare the absolute cutoff and the database clock sample.
+savepoint signing_window;
+select date_trunc('second',clock_timestamp()) + interval '10.125 seconds' as policy_time \gset
+update lemma_life.rule_policy_revisions p set invalidated_at = :'policy_time'::timestamptz
+  from rule_session_fixture f where p.user_id = f.owner;
+set local role authenticated;
+select clock_timestamp() as before_snapshot \gset
+select coalesce(public.life_site_rules_snapshot(owner)->'signingWindow','{}'::jsonb) as signing_window
+  from rule_session_fixture \gset
+select life_test.ok((:'signing_window'::jsonb->>'notBefore')::bigint = cutoff
+  and (:'signing_window'::jsonb->>'serverTimeMs')::bigint between
+    floor(1000 * extract(epoch from :'before_snapshot'::timestamptz)) and
+    floor(1000 * extract(epoch from clock_timestamp())),
+  'the editor receives the first whole second after the Core change and the database clock sample')
+  from (select ceil(extract(epoch from :'policy_time'::timestamptz)) as cutoff) expected;
+reset role;
+insert into lemma_life.rule_phone_revisions(user_id,rules_key_id,revision,accepted_at)
+  select f.owner,k.id,repeat('9',64),:'policy_time'::timestamptz + interval '2 seconds'
+  from rule_session_fixture f join public.life_device_keys k on k.user_id = f.owner and k.key_id = :'other_rules_key';
+set local role authenticated;
+select life_test.ok((public.life_site_rules_snapshot(owner)#>>'{signingWindow,notBefore}')::bigint =
+    ceil(extract(epoch from :'policy_time'::timestamptz + interval '2 seconds')),
+  'the signing window covers the other phone even when it owns the current session') from rule_session_fixture;
+reset role;
+rollback to savepoint signing_window;
+release savepoint signing_window;
+
 create temporary table shared_active_rule_edits as
   select f.owner,o.session_id as auth_session,edit.scope,
     jsonb_build_object('scope',edit.scope,'sessionId',case when edit.scope = 'session' then f.other_session end,
