@@ -39,5 +39,23 @@ try{
    assert.equal(note.code,'CP1')
  }
  const control=await run('CP1','Uppercase control',false);assert.equal(control.note.code,'CP1')
+
+ // An older server could persist a lowercase payload before this fix deployed.
+ // Approval must repair that accepted path without rewriting historical drafts.
+ const legacy=await f.value(`insert into public.proposals(user_id,project_id,kind,payload,origin)
+  values($1,$2,'card',$3::jsonb,'claude') returning id value`,
+  [owner,project,JSON.stringify({checkpoint:'cp1',front:'Legacy lowercase pending',back:'Seven'})]);
+ const accepted=await f.as(owner,()=>f.value('select public.approve_proposal($1) value',[legacy]));
+ assert.equal(await f.value('select checkpoint_id value from public.notes where user_id=$1 and no=$2',
+  [owner,accepted.note_no]),cp1,'a pre-upgrade lowercase pending proposal can be approved');
+ assert.equal(await f.value('select status value from public.proposals where id=$1',[legacy]),'approved');
+
+ const missing=await f.value(`insert into public.proposals(user_id,project_id,kind,payload,origin)
+  values($1,$2,'card',$3::jsonb,'claude') returning id value`,
+  [owner,project,JSON.stringify({checkpoint:'cp404',front:'Unknown checkpoint pending',back:'Seven'})]);
+ await assert.rejects(f.as(owner,()=>f.value('select public.approve_proposal($1) value',[missing])),/Unknown checkpoint/);
+ assert.equal(await f.value('select status value from public.proposals where id=$1',[missing]),'pending',
+  'an unknown checkpoint still rejects atomically');
+ assert.equal(await f.value("select count(*)::int value from public.notes where user_id=$1 and front='Unknown checkpoint pending'",[owner]),0);
  console.log('PASS mixed-case accepted checkpoint reference survives direct and pending approval')
 }finally{await f.db.close()}

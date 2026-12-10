@@ -9,7 +9,12 @@ export function capped(s: string, n: number): string { if (s.length<=n) return s
   return prefix.slice(0,Math.max(prefix.lastIndexOf(' '),prefix.lastIndexOf('\n'),n-80))+'…'; }
 export function date(s?: string, timeZone = 'UTC'): string {
   if (!s) return '';
-  return new Date(s).toLocaleDateString('en-GB', {day:'numeric',month:'short',timeZone});
+  const instant = new Date(s);
+  try {
+    return instant.toLocaleDateString('en-GB', {day:'numeric',month:'short',timeZone});
+  } catch {
+    return instant.toLocaleDateString('en-GB', {day:'numeric',month:'short',timeZone:'UTC'});
+  }
 }
 export function slug(s: string): string {
   return s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-/,'').slice(0,40).replace(/-$/,'');

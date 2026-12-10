@@ -123,7 +123,7 @@ export async function proposeCards(c:Context,a:any):Promise<string>{
   }
   if(!added)c.next='continue with the user';
   else if(a.direct)c.next='tell the user the cards are available';
-  return (a.direct?added+' cards available':added+' cards wait for approval in Lemma')+(skipped?'; skipped '+skipped+' duplicate':'')+longCardAdvice(a.cards);
+  return (a.direct?added+' cards '+(added?'available':'added'):added+' cards wait for approval in Lemma')+(skipped?'; skipped '+skipped+' duplicate':'')+longCardAdvice(a.cards);
 }
 export async function proposeCardEdits(c:Context,a:any):Promise<string>{
   const comments=await all(c,'card_comments','no,note_id,status');

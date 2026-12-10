@@ -24,7 +24,13 @@ begin
  select * into p from public.proposals where id=p_id for update;
  if not found then raise exception 'Proposal not found'; end if;
  if p.status<>'pending' or p.withdrawn_at is not null then raise exception 'Proposal is not active and pending'; end if;
- select * into strict project_row from public.projects where id=p.project_id and user_id=p.user_id for update;
+ if p.kind='card' then
+  -- Pending-proposal inserts already hold FK KEY SHARE locks on the project.
+  -- NO KEY UPDATE serializes approvals without deadlocking those insert locks.
+  select * into strict project_row from public.projects where id=p.project_id and user_id=p.user_id for no key update;
+ else
+  select * into strict project_row from public.projects where id=p.project_id and user_id=p.user_id for update;
+ end if;
  if p.base_target_versions <> '{}'::jsonb then
    perform public.lemma_proposal_assert_versions(p.user_id,p.base_target_versions);
  end if;
@@ -41,7 +47,7 @@ begin
    payload:=payload || p_edit;
   end if;
   if payload ? 'checkpoint' then
-   select id into cp from public.checkpoints where user_id=p.user_id and project_id=p.project_id and code=payload->>'checkpoint';
+   select id into cp from public.checkpoints where user_id=p.user_id and project_id=p.project_id and lower(code)=lower(payload->>'checkpoint');
    if not found then raise exception 'Unknown checkpoint: %',payload->>'checkpoint'; end if;
   end if;
   if payload ? 'source' then

@@ -36,3 +36,16 @@ test('a failed active-note lookup never queues or approves a repeated card',asyn
   await assert.rejects(proposeCards(c,{project:'algebra',direct:true,cards:[{front:'Existing',back:'Answer'}]}),/read interrupted/);
   assert.equal(c.batch.length,0);
 });
+
+test('a direct duplicate reports no new card instead of zero available cards',async()=>{
+  const front='Existing question';
+  const context={...fakeContext({
+    projects:[{id:'p',slug:'algebra',title:'Algebra',status:'active'}],
+    settings:[{connector_last_client:'other'}],
+    notes:[{id:'n',project_id:'p',status:'active',front}],
+  },[],{project:true}),batch:[] as any[]};
+  const result=await proposeCards(context,{project:'algebra',direct:true,cards:[{front,back:'Answer'}]});
+  assert.match(result,/^0 cards added; skipped 1 duplicate/);
+  assert.equal(context.batch.length,0);
+  assert.equal((context as any).next,'continue with the user');
+});

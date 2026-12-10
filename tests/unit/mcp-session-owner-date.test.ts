@@ -19,3 +19,16 @@ for(const [zone,at] of [['America/Los_Angeles','2026-08-01T01:30Z'],['Pacific/Au
 }
 assert.equal(date('2026-08-01'),'1 Aug','stored civil dates retain their original day')
 });
+
+test('an invalid legacy owner time zone cannot break session detail or resume',async()=>{
+ const at='2026-08-01T01:30Z';
+ const c=fakeContext({
+  settings:[{rollover_hour:0,time_zone:'Unknown/Zone',new_per_day:10,reviews_per_day:20,flags:{}}],
+  projects:[{id:'p',title:'Algebra',slug:'algebra',status:'active',style:'socratic',system:false}],
+  sessions:[{id:'s',project_id:'p',number:1,state:'ended',started_at:at,last_activity_at:at,
+   goal:'Read',summary:'Completed',goal_met:'yes',minutes:0}],
+ },[],{project:true});
+ assert.ok((await get(c,{what:'session',id:'S1',project:'algebra'})).split('\n')[0].includes('1 Aug'));
+ assert.ok((await packet(c,{project:'algebra',brief:true})).split('\n').find(line=>line.startsWith('LAST '))?.includes('1 Aug'));
+ assert.equal(date(at,'Unknown/Zone'),'1 Aug');
+});
