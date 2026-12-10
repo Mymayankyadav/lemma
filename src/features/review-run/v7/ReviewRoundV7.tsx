@@ -19,7 +19,8 @@ import {getApi} from '../../../data';
 import {authGeneration,authOwner,onAccountChange} from '../../../data/authBoundary';
 import {getMode} from '../../../data/mode';
 import {openStudyTarget,skipChangedStudyItem,targetFromLink} from './scopedRound';
-import {saveGrade,savedGrade,confirmGrade,type GradeIntent} from './gradeIntent';
+import {saveGrade,savedGrade,type GradeIntent} from './gradeIntent';
+import {confirmGradeFlight} from './gradeFlight';
 import {useHome,useRecordReview,useSettings} from '../../../data/hooks';
 import type {CardDetail,Confidence,Rating,RecordReviewInput,ReviewItem} from '../../../data/types';
 import {preview,scheduleConfig} from '../../../lib/fsrs';
@@ -183,6 +184,14 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
    }
    const target=repair?await targetFromLink(parameters):null;
    if(cancelled||!sameAccount())return;
+   // Live run headers and items are separate reads. Wait before either read (or
+   // an implicit unpause) can straddle the original visit's atomic confirmation.
+   const requestedRun=target?.kind==='round'?target.id:runId;
+   const savingRequested=requestedRun?pendingGradeFlight(generation,requestedRun):null;
+   if(savingRequested){
+    await savingRequested;
+    if(cancelled||!sameAccount())return;
+   }
    let loaded=target?await openStudyTarget(target):runId?await getRun(runId):await resumeRun();
    if(cancelled||authGeneration()!==generation)return;
    if(!loaded){setMessage(target?'There are no eligible cards in this review selection.':null);return;}
@@ -203,7 +212,7 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
     setFrozen(intent);
     if(!atomic){setMessage('Reconnect to confirm your saved grade.');return;}
     try{
-     const confirmed=await confirmGrade(intent);
+     const confirmed=await confirmGradeFlight(generation,intent);
      if(!sameAccount())return;
      if(confirmed.applied){
       const recorded={...readGrades(loaded.id),[intent.itemId]:intent.rating};
@@ -291,7 +300,7 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
   if(isCurrent())showRun(result);
  }
  async function recover(intent:GradeIntent){
-  const saved=await confirmGrade(intent);
+  const saved=await confirmGradeFlight(generation,intent);
   if(authOwner()!==intent.ownerId||!sameAccount())return;
   if(isCurrentAnswer())setFrozen(null);
   if(saved.applied){
@@ -312,8 +321,10 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
  }
  async function grade(rating:Rating,{swipe,redo=false,retry}:{swipe?:CommittedSwipe;redo?:boolean;retry?:RecordReviewInput}={}){
   if((!revealed&&!redo)||!run||!item||!card||!choices||!settings.data||busy||gradeLock.current||pending||frozen||!isCurrentAnswer())return;
-  const finishFlight=beginGradeFlight({account:generation,runId:run.id,itemId:item.id,version:run.version});
-  if(!finishFlight)return;
+  // Atomic submissions, retries and restored intents share the confirmation's
+  // reservation; non-atomic writes hold theirs through receipt advancement.
+  const finishFlight=atomic?null:beginGradeFlight({account:generation,runId:run.id,itemId:item.id,version:run.version});
+  if(!atomic&&!finishFlight)return;
   gradeLock.current=true;pendingRef.current={itemId:item.id,rating,swipe};pendingCard.current={itemId:item.id,card};
   if(swipe)setDrag(swipe);
   setBusy(true);setMessage(null);setFailedGrade(null);
@@ -364,7 +375,7 @@ function ActiveReviewRound({signature,openingCard,studyRepair,generation}:{
    if(receipt)setMessage(reason);
    else setFailedGrade({answer,rating,message:reason,input});
   }
-  finally{finishFlight();gradeLock.current=false;pendingRef.current=null;queuedUndo.current=null;setDrag(null);setBusy(false);}
+  finally{finishFlight?.();gradeLock.current=false;pendingRef.current=null;queuedUndo.current=null;setDrag(null);setBusy(false);}
  }
  function retrySavingAnswer(){
   if(failed&&revealed&&isCurrentAnswer())void grade(failed.rating,{retry:failed.input});
