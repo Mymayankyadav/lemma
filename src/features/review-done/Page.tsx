@@ -10,6 +10,7 @@ import {motion,useReducedMotion} from 'motion/react';
 import {useCalm} from '../../ui/useCalm';
 import {formatMinutes} from '../../lib/text';
 import {useReviewSession} from '../review-run/store';
+import {afterCardWrites} from '../review-run/retry';
 import {Screen} from '../../ui/Screen';
 import {Tile} from '../../ui/Tile';
 import {Slab} from '../../ui/Slab';
@@ -77,11 +78,15 @@ function LegacyReviewDonePage(){
  function retryMissed(){
   if(!settings.data||!missed.length)return;
   const latest=new Map(answers.map(a=>[a.card.cardId,a]));
+  const {current,initialize}=useReviewSession.getState();
+  const due=new Date().toISOString();
   const cards=missed.map(a=>{
    const last=latest.get(a.card.cardId)!;
-   return {...a.card,state:{...last.next,due:new Date().toISOString()}};
+   // Undo restores the previous schedule while advancing the version beyond its last remaining grade.
+   const reviewed=current?.cardId===last.card.cardId?current:afterCardWrites(last.card,1);
+   return {...reviewed,state:{...last.next,due}};
   });
-  useReviewSession.getState().initialize(cards,settings.data,filter);
+  initialize(cards,settings.data,filter);
   navigate('/review/run');
  }
  async function reviewNewFromSession(){

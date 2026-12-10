@@ -1,4 +1,4 @@
-import type {DeckNode,InsightData,Rating} from '../../../data/types';
+import type {DeckNode,InsightData,Rating,ReviewGrade} from '../../../data/types';
 import {median} from '../../../lib/insights';
 import type {Subject} from '../../../ui/v7/Subject';
 import type {PathReviewForecastDay} from '../../../data/path-review-forecast';
@@ -79,29 +79,36 @@ export function subjectForecast(days:readonly PathReviewForecastDay[]){
 
 export interface MemoryStats{recallPct:number|null;reviews:number;typicalSeconds:number|null}
 /** Recall and review count over the insight window, and the typical answer time (median, not mean). */
-export function memoryStats(reviews:InsightData['reviews']):MemoryStats{
+export function memoryStats(reviews:InsightData['reviews'],aggregate?:InsightData['aggregate'],medianMs:number|null=null):MemoryStats{
  const rated=reviews.filter(review=>review.rating>=1);
- const times=rated.map(review=>review.durationMs).filter(ms=>ms>0&&ms<=600_000);
- const middle=median(times);
+ const total=aggregate?.reviews??rated.length;
+ const right=aggregate?.right??rated.filter(review=>review.rating>1).length;
+ const middle=aggregate?medianMs:median(rated.map(review=>review.durationMs).filter(ms=>ms>0&&ms<=600_000));
  return {
-  recallPct:rated.length?Math.round(100*rated.filter(review=>review.rating>1).length/rated.length):null,
-  reviews:rated.length,
-  typicalSeconds:middle===null?null:Math.max(1,Math.round(middle/1000)),
+  recallPct:total?Math.round(100*right/total):null,
+  reviews:total,
+  typicalSeconds:total&&middle!==null?Math.max(1,Math.round(middle/1000)):null,
  };
 }
 
 export interface GradeSplit{again:number;hard:number;good:number;easy:number}
 export interface RoundSummary{cards:number;seconds:number;recalledPct:number|null;grades:GradeSplit;counted:number}
 const names:Record<Rating,keyof GradeSplit>={1:'again',2:'hard',3:'good',4:'easy'};
-/** The reviews recorded between a run's start and end; the durable run itself stores no grades. */
-export function roundSummary(reviews:InsightData['reviews'],run:{startedAt:string;endedAt:string|null;graded:number}):RoundSummary{
+type SummaryRun={startedAt:string;endedAt:string|null;graded:number};
+/** Historical raw review logs can be summarized over a time window. */
+export function roundSummary(reviews:InsightData['reviews'],run:SummaryRun):RoundSummary{
  const from=Date.parse(run.startedAt),to=run.endedAt?Date.parse(run.endedAt):Infinity;
  const inside=reviews.filter(review=>{const at=Date.parse(review.reviewedAt);return at>=from&&at<=to;});
+ return recordedRoundSummary(inside,run,true);
+}
+
+/** A durable round supplies its own grades. Older runs without receipt IDs can only report elapsed time. */
+export function recordedRoundSummary(reviews:readonly ReviewGrade[],run:SummaryRun,allowElapsed=false):RoundSummary{
  const grades:GradeSplit={again:0,hard:0,good:0,easy:0};
- for(const review of inside)grades[names[review.rating]]+=1;
- const timed=inside.reduce((sum,review)=>sum+Math.max(0,review.durationMs),0);
- const window=run.endedAt?Math.max(0,Date.parse(run.endedAt)-Date.parse(run.startedAt)):0;
- const counted=inside.length;
+ for(const review of reviews)grades[names[review.rating]]+=1;
+ const timed=reviews.reduce((sum,review)=>sum+Math.max(0,review.durationMs),0);
+ const window=allowElapsed&&run.endedAt?Math.max(0,Date.parse(run.endedAt)-Date.parse(run.startedAt)):0;
+ const counted=reviews.length;
  return {
   cards:run.graded,
   seconds:Math.round((timed>0?timed:window)/1000),

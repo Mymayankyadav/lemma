@@ -1,4 +1,4 @@
-import type { Settings, Style, Subject, HomeSummary, ProjectSummary, ProjectDetail, Project, ProjectDeletion, ProjectDeletePreview, NewProjectInput, CheckpointDetail, IngestProgress, Source, TranscribedSourcePage, SourceTranscriptionStat, SessionSummary, SessionDetail, Proposal, DeckNode, QueueFilter, ReviewItem, RecordReviewInput, CardState, CardRow, CardSearchFilters, CardSearchPage, CardDetail, CardHistoryPage, CardCommentsPage, NoteType, NoteKind, NoteStatus, CardComment, AtlasGraph, InsightData, Rating, PlanRevision, NewProjectDraftInput, PushDevice, SentNotification, NotifyHold, NotifyPreviewRow } from './types'
+import type { Settings, Style, Subject, HomeSummary, ProjectSummary, ProjectDetail, Project, ProjectDeletion, ProjectDeletePreview, NewProjectInput, CheckpointDetail, IngestProgress, Source, TranscribedSourcePage, SourceTranscriptionStat, SessionSummary, SessionDetail, Proposal, DeckNode, QueueFilter, ReviewItem, RecordReviewInput, CardState, CardRow, CardSearchFilters, CardSearchPage, CardDetail, CardHistoryPage, CardCommentsPage, NoteType, NoteKind, NoteStatus, CardComment, AtlasGraph, InsightData, ReviewGrade, Rating, PlanRevision, NewProjectDraftInput, PushDevice, SentNotification, NotifyHold, NotifyPreviewRow } from './types'
 
 export type LemmaErrorCode = 'not_found' | 'invalid' | 'conflict' | 'offline' | 'auth' | 'server' | 'not_implemented'
 export class LemmaError extends Error {
@@ -225,6 +225,12 @@ export interface LemmaApi {
  mergeConcept(id:string,expectedVersion:number,keepId:string,keepVersion:number):Promise<AtlasMutationResult>
  /** Read non-undone reviews for the FSRS optimizer. */
  getReviewLog(): Promise<ReviewLogEntry[]>
+ /** Grades of the owner's non-undone receipts for one durable round. */
+ getRunReviewGrades(ids: readonly number[]): Promise<ReviewGrade[]>
+ /** Median eligible answer duration in a closed study window. */
+ getMedianAnswerMs(start: string, end: string): Promise<number | null>
+ /** Non-undone reviews between civil midnights, including the start and excluding the end. */
+ getReviewCountInRange(start: string, end: string): Promise<number>
  /** Read raw insight rows for the selected period. */
  getInsightData(days: InsightDays): Promise<InsightData>
  /** Export every owner record from registered undo tables, with a count and schema manifest.

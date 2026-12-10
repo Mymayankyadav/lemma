@@ -134,6 +134,8 @@ export interface Project {
  id: string; slug: string; title: string; goal: string; style: string; status: ProjectStatus; subjectId: string; createdAt: IsoDate
 }
 export interface CheckpointView {
+ /** Declared prerequisite codes, when supplied by the saved project summary. */
+ prereqs?: string[];
  planState?: 'active' | 'deferred' | 'skipped';
  deferredReason?: string | null;
  deferredAt?: IsoDate | null;
@@ -293,6 +295,7 @@ export interface InsightAggregate {
  checkpointDays: {date: IsoDate; demonstrated: number; rechecked: number}[]
  mostRevisited: {label: string; times: number; conceptName: string | null} | null
 }
+export type ReviewGrade = Pick<InsightData['reviews'][number], 'rating' | 'durationMs'>
 export interface InsightData {
  /** ST-5: server aggregate, supplied instead of unbounded raw rows in live mode. */
  aggregate?: InsightAggregate

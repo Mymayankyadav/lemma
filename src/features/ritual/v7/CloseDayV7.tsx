@@ -23,7 +23,7 @@ import {calendarRange} from '../../calendar/model';
 import {loadAllPracticeTopics} from '../../practice/Page';
 import {practiceProgress} from '../../practice/progress';
 import {ownerCivilDate,savedFocusTouchesOwnerDay} from '../model';
-import {civilDay} from '../../tasks/v7/tasksModel';
+
 import {STEPS,blockTomorrow,closeDayRecord,focusMinutes,looseEnds,meters,nextDay,type CloseStep,type LooseEnd} from './closeModel';
 import {Illustration} from '../../../ui/v7/Illustration';
 import {haptic} from '../../../ui/v7/haptics';
@@ -85,7 +85,9 @@ export default function CloseDayV7(){
    const firstStudy=await getStudyApi().listCalendarBlocks(calendarRange(nextDay(date),tz)).then(list=>list.filter(block=>block.status==='planned'&&block.kind==='study').sort((a,b)=>a.startsAt.localeCompare(b.startsAt))[0]??null).catch(()=>null);
    const tomorrow=firstStudy?{title:firstStudy.title,startsAt:firstStudy.startsAt,endsAt:firstStudy.endsAt,suggested:false}
     :await loadSuggestions(nextDay(date),tz).then(next=>{const place=next.result.placements[0];return place?{title:next.tasks.find(task=>task.id===place.taskId)?.title??'Study task',startsAt:place.start,endsAt:place.end,suggested:true}:null;}).catch(()=>null);
-   const reviewsDone=await getApi().getInsightData(7).then(insight=>insight.reviews.filter(review=>civilDay(review.reviewedAt,tz)===date).length).catch(()=>null);
+   let reviewsDone:number|null=null;
+   try{reviewsDone=await getApi().getReviewCountInRange(range.start,range.end);}
+   catch{/* The review meter is optional when the count is unavailable. */}
    // V03: the same definition as Today's Practice target.
    const practice=await loadAllPracticeTopics('active').then(topics=>practiceProgress(topics,date,tz)).catch(()=>null);
    if(!live)return;

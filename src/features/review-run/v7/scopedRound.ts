@@ -4,17 +4,24 @@ import {getMode} from '../../../data/mode';
 import {reviewTarget,type ReviewDomainTarget,type ReviewTarget} from '../../../data/review-target';
 import {demoScopedRun,demoStart} from '../v6/demo';
 import {getRun,unpauseRun,type DurableRun} from '../v6/adapter';
+import {trackRunMutation,waitForRunMutations} from '../inFlightGrade';
 
 /** The stored operation covers creating a scoped snapshot and resuming the matching one after lost ACK. */
 export async function openStudyTarget(target:ReviewTarget):Promise<DurableRun|null>{
+ const generation=authGeneration();
+ const readSettled=async(id:string)=>{
+  await waitForRunMutations(generation,id);
+  if(authGeneration()!==generation)throw Error('The signed-in account changed.');
+  return getRun(id);
+ };
  if(target.kind==='round'){
-  const run=await getRun(target.id);
-  return run?.status==='paused'?unpauseRun(run):run;
+  const run=await readSettled(target.id);
+  return run?.status==='paused'?trackRunMutation(generation,run.id,()=>unpauseRun(run)):run;
  }
  const domain=target as ReviewDomainTarget;
  if(getMode()==='demo'){
   const existing=demoScopedRun(domain);
-  if(existing)return existing;
+  if(existing)return readSettled(existing.id);
   const api=getApi(),selected=await api.getReviewTargetItems?.(domain);
   if(!selected)throw Error('Review target unavailable');
   if(!selected.length)return null;
@@ -24,7 +31,7 @@ export async function openStudyTarget(target:ReviewTarget):Promise<DurableRun|nu
  }
  const {liveClient}=await import('../../../data/live/client');
  const {owner,checked}=await import('../../../data/live/helpers');
- const generation=authGeneration(),db=liveClient(),uid=await owner(db);
+ const db=liveClient(),uid=await owner(db);
  const sameOwner=()=>{if(authOwner()!==uid||authGeneration()!==generation)throw Error('The signed-in account changed.');};
  sameOwner();
  const key=['lemma.study.target.v1',uid,domain.kind,domain.id].join('.');
@@ -35,7 +42,7 @@ export async function openStudyTarget(target:ReviewTarget):Promise<DurableRun|nu
  if(receipt.operationId!==operationId)throw Error('Could not confirm the requested review target.');
  if(receipt.status==='empty'){sessionStorage.removeItem(key);return null;}
  if(receipt.status!=='applied'||typeof receipt.runId!=='string')throw Error('The requested review changed. Reopen the target.');
- const run=await getRun(receipt.runId);
+ const run=await readSettled(receipt.runId);
  sameOwner();
  if(run?.target?.id!==domain.id||run.target.kind!==domain.kind||!run.items.length)throw Error('Could not verify the requested review scope.');
  sessionStorage.removeItem(key);
