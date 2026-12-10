@@ -107,12 +107,33 @@ export function reconcilePlan(data, incidents, openPrs, now = Date.now()) {
 
 async function reconcile(data, openPulls, incidents) {
   const openPrs = [];
-  const wanted = new Set();
-  for (const v of Object.values(data.signatures)) for (const c of Object.keys(v.contexts || {})) if (c.startsWith('pr:')) wanted.add(Number(c.slice(3)));
+  const reports = new Map();
+  for (const signature of Object.values(data.signatures)) {
+    for (const [context, info] of Object.entries(signature.contexts || {})) {
+      if (!context.startsWith('pr:')) continue;
+      const number = Number(context.slice(3));
+      if (!reports.has(number)) reports.set(number, []);
+      reports.get(number).push({ signature, context, info });
+    }
+  }
+  const checkedRuns = new Map();
   for (const p of openPulls) {
     let headDate = null;
-    if (wanted.has(p.number)) {
+    if (reports.has(p.number)) {
       try { const c = await api('GET', repoPath(`/commits/${p.head.sha}`)); headDate = c.commit?.committer?.date || c.commit?.author?.date || null; } catch { /* unknown head: treat as live */ }
+      for (const { signature, context, info } of reports.get(p.number)) {
+        if (!/^\d+$/.test(String(info.run)) || headDate && Date.parse(info.at) < Date.parse(headDate)) continue;
+        if (!checkedRuns.has(info.run)) {
+          let result = null;
+          try { result = await api('GET', repoPath(`/actions/runs/${info.run}`)); } catch { /* retain an unverified failure */ }
+          checkedRuns.set(info.run, result);
+        }
+        const run = checkedRuns.get(info.run);
+        // The exact workflow run which reported the failure now has a successful attempt for this same head.
+        if (run?.status === 'completed' && run.conclusion === 'success' && run.run_attempt > 1 && run.head_sha === p.head.sha) {
+          delete signature.contexts[context];
+        }
+      }
     }
     openPrs.push({ number: p.number, headDate });
   }
@@ -184,7 +205,7 @@ async function main() {
       }
     }
     for (const c of plan.close) {
-      await api('POST', repoPath(`/issues/${c.number}/comments`), { body: `Resolved: ${c.why} (the failing run predates the PR's current head, or the PR is closed). Closing automatically; if the signature fails again on 2+ PRs a new incident opens.` });
+      await api('POST', repoPath(`/issues/${c.number}/comments`), { body: `Resolved: ${c.why} (a newer head, successful rerun, or closed PR retired the failure). Closing automatically; if the signature fails again on 2+ PRs a new incident opens.` });
       await api('PATCH', repoPath(`/issues/${c.number}`), { state: 'closed', state_reason: 'completed' });
       console.log(`reconciled incident #${c.number}: ${c.why}`);
     }

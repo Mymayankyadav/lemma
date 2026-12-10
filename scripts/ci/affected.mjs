@@ -18,6 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { matches, matchesAny, readJson } from './lib.mjs';
 
 const EXTS = ['', '.ts', '.tsx', '.js', '.mjs', '.cjs', '.json', '/index.ts', '/index.tsx', '/index.js'];
+const E2E_SPEC = /^tests\/e2e\/.+\.spec\.ts$/;
 const GRAPH_DIRS = ['src', 'scripts', 'supabase/functions', 'tests/unit', 'tests/helpers', 'tests/mcp'];
 const CODE = /\.(?:[cm]?[jt]sx?)$/;
 
@@ -103,11 +104,11 @@ export function computeAffected({ changed, root = '.', map, perf, graph }) {
     }
     for (const t of unitTests) if (reachOf(t).has(f) && t !== f) { known = true; unitFiles.add(t); }
     if (/^tests\/unit\/.+\.test\.[jt]sx?$/.test(f)) { known = true; if (existsSync(join(root, f))) unitFiles.add(f); }
-    if (/^tests\/e2e\/[^/]+\.spec\.ts$/.test(f)) { known = true; if (existsSync(join(root, f))) e2eFiles.add(f); }
+    if (E2E_SPEC.test(f)) { known = true; if (existsSync(join(root, f))) e2eFiles.add(f); }
     if (/^tests\/mcp\//.test(f) || /^supabase\//.test(f)) { known = true; sql = true; }
     if (!known) { all = true; reasons.push(`${f}: not covered by any rule -> all tests (unsure)`); }
   }
-  const allE2e = walk(root, 'tests/e2e').filter((f) => /^tests\/e2e\/[^/]+\.spec\.ts$/.test(f)).sort();
+  const allE2e = walk(root, 'tests/e2e').filter((f) => E2E_SPEC.test(f)).sort();
   const skip = new Set([...(map.smoke || []), ...perfPaths]);
   let unit;
   let e2e;

@@ -27,6 +27,10 @@ function attrs(tag) {
 
 /** Parse the testcases of a JUnit document: [{file, name, time, failed, message}]. */
 export function parseJUnit(xml) {
+  // Playwright puts stdout and failure details in CDATA. Escape their literal
+  // text before matching JUnit elements, including the original ampersands.
+  xml = xml.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_match, content) =>
+    content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
   const cases = [];
   const suiteRe = /<testsuite\b([^>]*)>([\s\S]*?)<\/testsuite>/g;
   let sm;
@@ -41,7 +45,7 @@ export function parseJUnit(xml) {
       let message = '';
       if (fm) {
         const fa = attrs(fm[2]);
-        const text = unescapeXml((fm[3] || '').replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'));
+        const text = unescapeXml(fm[3] || '');
         const first = (s) => String(s || '').split('\n').map((l) => l.trim()).find((l) => l && !/^[─—-]+$/.test(l));
         message = first(fa.message) || first(text) || fa.type || 'failed';
       }

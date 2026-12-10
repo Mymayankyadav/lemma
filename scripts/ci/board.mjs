@@ -23,10 +23,10 @@ export async function loadBoard(fetchFn = fetch, token = process.env.CI_BOT_TOKE
   return data.tasks;
 }
 
-/** IDs of every reviewer order (open or closed), newest 300. */
+/** IDs of every reviewer order, open or closed. */
 export async function reviewerOrderIds(api) {
   const ids = new Set();
-  for (let page = 1; page <= 3; page++) {
+  for (let page = 1; ; page++) {
     const list = await api('GET', `/repos/${CONTROL_REPO}/issues?labels=order-reviewer&state=all&per_page=100&page=${page}`);
     for (const i of list || []) {
       const m = /^(R-[A-Za-z0-9.-]+)\s*·/.exec(i.title || '');
