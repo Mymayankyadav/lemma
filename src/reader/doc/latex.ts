@@ -64,10 +64,11 @@ interface Theorem {
 }
 
 type LabelBlock = {
-  block: ReaderBlock
+  block?: ReaderBlock
   number?: string
   name?: string
   title?: string
+  pending?: string[]
 }
 type TableBlock = Extract<ReaderBlock, { type: 'table' }>
 type LatexMath = ReturnType<typeof createLatexMath>
@@ -77,6 +78,7 @@ type PendingFootnote = {
   source: TexCursor
   bindings: ReturnType<LatexMath['snapshot']>
 }
+type ParagraphFlow = { content: ReaderInline[]; footnotes: PendingFootnote[] }
 
 const ignoredCommands = new Set([
   'documentclass',
@@ -194,6 +196,7 @@ class LatexReader {
   #expanded = 0
   #bibliographyItems = 0
   #footnotes = 0
+  #footnoteIds = 0
   #documentClass = ''
   #standardBook = false
   #chaptered = false
@@ -223,6 +226,15 @@ class LatexReader {
 
   private inlines(source: string, depth: number) {
     return this.#math.scope(() => inlineTex(source, this.inlineContext(), depth))
+  }
+
+  private scope<T>(work: () => T): T {
+    const label = this.#lastLabel
+    try {
+      return this.#math.scope(work)
+    } finally {
+      this.#lastLabel = label
+    }
   }
 
   run(source: string, file: string) {
@@ -317,6 +329,8 @@ class LatexReader {
       depth: number
       parent?: ReaderBlock[]
       until?: string
+      flow?: ParagraphFlow
+      group?: boolean
     },
   ) {
     const { visible, depth, parent, until } = options
@@ -329,24 +343,24 @@ class LatexReader {
       return
     }
 
-    let content: ReaderInline[] = []
-    let footnotes: PendingFootnote[] = []
-    const footnote = (source: TexCursor) => {
-      const number = String(++this.#footnotes)
-      const key = 'footnote:' + number
-      footnotes.push({ key, number, source, bindings: this.#math.snapshot() })
+    const flow = options.flow ?? { content: [], footnotes: [] }
+    const footnote = (source: TexCursor, mark?: string) => {
+      const number = mark ?? String(++this.#footnotes)
+      const key = 'footnote:' + ++this.#footnoteIds
+      flow.footnotes.push({ key, number, source, bindings: this.#math.snapshot() })
       return builder.reference('footnote', key, number)
     }
     const inlineContext = this.inlineContext(visible ? footnote : undefined)
     const flush = () => {
+      const content = flow.content
       if (content[0]?.type === 'text') content[0].text = content[0].text.trimStart()
       const last = content.at(-1)
       if (last?.type === 'text') last.text = last.text.trimEnd()
       if (content.some((item) => item.type !== 'text' || item.text.trim()))
         builder.add({ type: 'paragraph', content }, parent)
-      content = []
-      const pending = footnotes
-      footnotes = []
+      flow.content = []
+      const pending = flow.footnotes
+      flow.footnotes = []
       for (const note of pending) {
         const blocks: ReaderBlock[] = []
         const block = builder.add({ type: 'footnote', number: note.number, blocks }, parent)
@@ -367,7 +381,7 @@ class LatexReader {
       }
     }
     const append = (text: string) => {
-      if (visible && text) content.push(...textInline(text.replace(/\s+/g, ' ')))
+      if (visible && text) flow.content.push(...textInline(text.replace(/\s+/g, ' ')))
     }
 
     const next = /[\\$~{}]|\n[ \t]*\n[\n \t]*/g
@@ -396,10 +410,7 @@ class LatexReader {
           builder.warn('Unclosed LaTeX group.')
           cursor.index++
           append('{')
-        } else if (visible) {
-          const group = this.#math.scope(() => inlineTex(argument, inlineContext, depth + 1))
-          for (const inline of group) content.push(inline)
-        } else this.#math.scope(() => this.parse(argument, file, { visible, depth: depth + 1 }))
+        } else this.scope(() => this.parse(argument, file, { visible, depth: depth + 1, parent, flow }))
         continue
       }
       if (token[0] === '$') {
@@ -412,7 +423,7 @@ class LatexReader {
         } else if (visible && display) {
           flush()
           this.equations(math, 'equation*', parent)
-        } else if (visible) content.push(this.#math.inline(math))
+        } else if (visible) flow.content.push(this.#math.inline(math))
         continue
       }
 
@@ -427,7 +438,12 @@ class LatexReader {
       const atFile = cursor.origin?.(token.index) ?? file
       const section = sectioning.indexOf(bare as Sectioning)
       if (command === 'setcounter' && this.setSectionDepth(cursor)) continue
-      if (section >= 0) {
+      if (command === 'begingroup') {
+        this.scope(() => this.parse(cursor, file, { visible, depth: depth + 1, parent, flow, group: true }))
+      } else if (command === 'endgroup') {
+        if (options.group) return
+        builder.warn('Unexpected LaTeX group end.')
+      } else if (section >= 0) {
         cursor.argument('[')
         const title = cursor.argument()
         if (title === undefined) builder.warn('Missing title for LaTeX \\' + command + '.')
@@ -443,7 +459,7 @@ class LatexReader {
           continue
         }
         flush()
-        if (visible) this.#math.scope(() => this.environment(cursor, environment, atFile, depth, parent))
+        if (visible) this.scope(() => this.environment(cursor, environment, atFile, depth, parent))
         else if (environment !== 'document') cursor.environment(environment, verbatimEnvs.has(environment))
       } else if (command === 'end') {
         const environment = cursor.argument()?.trim()
@@ -527,11 +543,12 @@ class LatexReader {
       } else if (!noOutputCommands.has(command)) {
         const inlines = texInlineCommand(cursor, command, inlineContext, depth)
         if (visible) {
-          for (const inline of inlines) content.push(inline)
+          for (const inline of inlines) flow.content.push(inline)
         }
       }
     }
-    flush()
+    if (!options.flow) flush()
+    if (options.group && !builder.full) builder.warn('Unclosed LaTeX group.')
     if (until && !builder.full) builder.warn('Unclosed LaTeX environment: ' + until + '.')
   }
 
@@ -599,6 +616,10 @@ class LatexReader {
       return
     }
     const { block, number, name, title } = label
+    if (!block) {
+      label.pending?.push(key)
+      return
+    }
     this.builder.target(block, [key], { number, name, title })
     if (block.type === 'heading' && this.builder.current?.blocks[0] === block) this.builder.current.label ??= key
   }
@@ -731,14 +752,20 @@ class LatexReader {
       else if (bare === 'tabular' || bare === 'tabularx') this.table(raw.source, depth, parent)
       else if (bare === 'itemize' || bare === 'enumerate' || bare === 'description') {
         const items: ReaderBlock[][] = []
-        if (!builder.add({ type: 'list', ordered: bare === 'enumerate', items }, parent)) return
+        const list = builder.add({ type: 'list', ordered: bare === 'enumerate', items }, parent)
+        if (!list) return
         for (const part of splitTex(raw.source, 'item')) {
           if (!part.text.trim() || builder.full) continue
           const content: ReaderBlock[] = []
           items.push(content)
           const item = raw.slice(part.start, part.start + part.text.length)
           const label = item.argument('[')
+          const previous = this.#lastLabel
+          const itemLabel: LabelBlock = { number: String(items.length), name: 'item', pending: [] }
+          if (bare === 'enumerate') this.#lastLabel = itemLabel
           nested(label ? joinTex([new TexCursor(label + ' '), item.slice(item.index)]) : item, content)
+          this.#lastLabel = previous
+          builder.target(content[0] ?? list, itemLabel.pending!, { number: itemLabel.number, name: 'item' })
         }
       } else if (bare === 'quote' || bare === 'quotation') {
         const blocks: ReaderBlock[] = []
@@ -797,7 +824,7 @@ class LatexReader {
     const starred = environment.endsWith('*') || name === 'displaymath'
     const within = this.#chaptered && this.#documentClass !== 'amsbook' ? 'chapter' : undefined
     let multlineNumber: string | undefined
-    if (name === 'multline' && !starred && !cleaned.some((row) => row.tag))
+    if (name === 'multline' && !starred && !cleaned.some((row) => row.tag || row.suppress))
       multlineNumber = this.count('equation', within)
     const rows: EquationRow[] = cleaned.map((row, i) => {
       let number = row.tag

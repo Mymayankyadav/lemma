@@ -4,7 +4,7 @@ import { safeLink } from './paths'
 import type { ReaderInline, ReferenceStyle } from './types'
 
 export const MAX_TEX_DEPTH = 40
-export type TexFootnote = (source: TexCursor) => ReaderInline
+export type TexFootnote = (source: TexCursor, mark?: string) => ReaderInline
 export const texMacroCommands = new Set(['newcommand', 'renewcommand', 'DeclareMathOperator', 'def'])
 
 export interface TexInlineContext {
@@ -72,12 +72,14 @@ export const texReferenceCommands: Readonly<Record<string, ReferenceStyle>> = {
   cite: 'cite',
 }
 
-export function inlineTex(input: string | TexCursor, context: TexInlineContext, depth = 0): ReaderInline[] {
+export function inlineTex(input: string | TexCursor, context: TexInlineContext, depth = 0, group = false): ReaderInline[] {
   const cursor = typeof input === 'string' ? new TexCursor(input) : input
   const { source } = cursor
   if (depth >= MAX_TEX_DEPTH) {
     context.builder.warn('LaTeX nesting limit reached.')
-    return textInline(source.slice(cursor.index))
+    const remaining = source.slice(cursor.index)
+    cursor.index = source.length
+    return textInline(remaining)
   }
   const result: ReaderInline[] = []
   const next = /[\\$~{}]/g
@@ -85,12 +87,20 @@ export function inlineTex(input: string | TexCursor, context: TexInlineContext, 
     next.lastIndex = start
     const token = next.exec(source)
     result.push(...textInline(source.slice(start, token?.index ?? source.length)))
-    if (!token) break
+    if (!token) {
+      cursor.index = source.length
+      break
+    }
     cursor.index = token.index + 1
     if (token[0] === '\\') {
       cursor.index--
       const command = cursor.command()
-      if (command) {
+      if (command === 'begingroup') {
+        for (const inline of context.scope(() => inlineTex(cursor, context, depth + 1, true))) result.push(inline)
+      } else if (command === 'endgroup') {
+        if (group) return result
+        context.builder.warn('Unexpected LaTeX group end.')
+      } else if (command) {
         for (const inline of texInlineCommand(cursor, command, context, depth)) result.push(inline)
       } else {
         cursor.index++
@@ -114,6 +124,7 @@ export function inlineTex(input: string | TexCursor, context: TexInlineContext, 
       }
     } else result.push(...textInline('}'))
   }
+  if (group) context.builder.warn('Unclosed LaTeX group.')
   return result
 }
 
@@ -187,9 +198,9 @@ export function texInlineCommand(
     return href ? [{ type: 'link', href, content }] : content
   }
   if (command === 'footnote' && footnote) {
-    cursor.argument('[')
+    const mark = cursor.argument('[')?.trim()
     const source = cursor.argumentCursor()
-    if (source !== undefined) return [footnote(source)]
+    if (source !== undefined) return [footnote(source, mark || undefined)]
   }
 
   const start = cursor.index

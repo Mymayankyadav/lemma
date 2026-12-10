@@ -2,6 +2,7 @@ import { Marked } from 'marked'
 import type { Token, Tokens, TokenizerAndRendererExtension } from 'marked'
 import { DocumentBuilder, plainText, textInline } from './document'
 import { headingKind, headingNumber } from './headings'
+import { decodeEntities } from './html-entities'
 import { safeLink } from './paths'
 import type { ReaderBlock, ReaderInline } from './types'
 
@@ -132,7 +133,8 @@ function* splitParagraphImages(
     if (token.type === 'image') {
       if (run.length) yield { tokens: run }
       const image = token as Tokens.Image
-      yield { image, tokens: [{ type: 'text', text: image.text, raw: image.text }] }
+      // Marked has already decoded numeric references in image alt text.
+      yield { image, tokens: [{ type: 'escape', text: image.text, raw: image.text }] }
       run = []
     } else if (token.type === 'em' || token.type === 'strong' || token.type === 'link') {
       const wrapper = token as Tokens.Em | Tokens.Strong | Tokens.Link
@@ -206,7 +208,8 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
           break
         case 'text': {
           const text = token as Tokens.Text
-          result.push(...(text.tokens?.length ? inlines(text.tokens) : textInline(text.text)))
+          // Decode the source once: token.text already expands numeric references.
+          result.push(...(text.tokens?.length ? inlines(text.tokens) : textInline(decodeEntities(text.raw))))
           break
         }
         default:
@@ -345,6 +348,7 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
         }
         case 'space':
         case 'hr':
+        case 'def':
           break
         default:
           builder.add({ type: 'paragraph', content: textInline(token.raw.trim()) }, parent)
