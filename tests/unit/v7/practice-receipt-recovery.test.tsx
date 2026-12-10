@@ -103,3 +103,64 @@ it('keeps the originating recording sheet mounted while its receipt is pending',
  expect(document.querySelector('dialog textarea')).toBeNull();
  expect((await api.listEvents({topicId:topic.id})).items).toHaveLength(1);
 });
+
+function holdNextTopicList(){
+ const read=api.listTopics.bind(api);
+ let release!:()=>void;
+ const gate=new Promise<void>(resolve=>{release=resolve;});
+ const list=vi.spyOn(api,'listTopics').mockImplementationOnce(async query=>{
+  const page=await read(query);
+  await gate;
+  return page;
+ });
+ return {list,release:()=>act(async()=>release())};
+}
+
+it('legacy history failure survives the parallel topic refresh and retry clears just the history error',async()=>{
+ const topic=(await api.createTopic({title,cadence:{kind:'fixed_days',days:1}})).record;
+ await act(async()=>root.render(<QueryClientProvider client={queries}><MemoryRouter><PracticePage/></MemoryRouter></QueryClientProvider>));
+ await press('Practice '+title);
+ const record=vi.spyOn(api,'recordPractice');
+ const history=vi.spyOn(api,'listEvents').mockRejectedValueOnce(Error('History unavailable'));
+ const refresh=holdNextTopicList();
+ await press('Record practice');
+ expect(record).toHaveBeenCalledOnce();
+ expect(refresh.list).toHaveBeenCalledOnce();
+ expect(history).toHaveBeenCalledOnce();
+ expect(host.textContent).toContain('History unavailable');
+ await refresh.release();
+ expect(host.textContent).toContain('History unavailable');
+ vi.spyOn(api,'archiveTopic').mockRejectedValueOnce(Error('Archive unavailable'));
+ await press('Archive '+title);
+ await press('Refresh history');
+ expect(history).toHaveBeenCalledTimes(2);
+ expect(refresh.list).toHaveBeenCalledOnce();
+ expect(host.textContent).not.toContain('History unavailable');
+ expect(host.textContent).toContain('Archive unavailable');
+ expect(record).toHaveBeenCalledOnce();
+ expect((await api.listEvents({topicId:topic.id})).items).toHaveLength(1);
+});
+
+it('current Restore failure survives an earlier recording refresh until Restore is retried',async()=>{
+ const archived=await api.listTopics({archived:'archived'});
+ const target=archived.items[0];
+ const recorded=await openRecord();
+ const record=vi.spyOn(api,'recordPractice');
+ const restore=vi.spyOn(api,'restoreTopic').mockRejectedValueOnce(Error('Restore unavailable'));
+ const refresh=holdNextTopicList();
+ await press('Save');
+ expect(record).toHaveBeenCalledOnce();expect(refresh.list).toHaveBeenCalledOnce();
+ expect(document.querySelector('dialog textarea')).toBeNull();
+ await press('Archived topics ('+archived.total+')');
+ await press('Restore '+target.title);
+ expect(restore).toHaveBeenCalledWith(target.id,target.version);
+ expect(host.textContent).toContain('Restore unavailable');
+ await refresh.release();
+ expect(host.textContent).toContain('Restore unavailable');
+ await press('Restore '+target.title);
+ expect(restore).toHaveBeenCalledTimes(2);
+ expect((await api.getTopic(target.id))?.archivedAt).toBeNull();
+ expect(host.textContent).not.toContain('Restore unavailable');
+ expect(record).toHaveBeenCalledOnce();
+ expect((await api.listEvents({topicId:recorded.id})).items).toHaveLength(1);
+});

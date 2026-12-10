@@ -2,10 +2,10 @@ import {act,type ReactNode} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
 import {createMemoryRouter,RouterProvider} from 'react-router';
 import {DemoAdapter,demoSeedFixture} from '../../../src/data/demo/adapter';
-import {QueryClientProvider,QueryClient,useQuery} from '@tanstack/react-query';
+import {QueryClientProvider,QueryClient,useQuery,onlineManager} from '@tanstack/react-query';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import CardV7 from '../../../src/features/card/v7/CardV7';
-import type {CardDetail} from '../../../src/data/types';
+import {publishAuth} from '../../../src/data/authBoundary';
 
 const f=vi.hoisted(()=>({api:null as DemoAdapter|null,settings:null as Awaited<ReturnType<DemoAdapter['getSettings']>>|null,notify:vi.fn()}));
 vi.mock('../../../src/data',()=>({getApi:()=>f.api}));
@@ -33,12 +33,13 @@ vi.mock('../../../src/ui/v7/components',()=>({
 let host:HTMLDivElement,root:Root,queries:QueryClient,router:ReturnType<typeof createMemoryRouter>;
 beforeEach(()=>{
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);sessionStorage.clear();sessionStorage.setItem('lemma.demo','1');
+ onlineManager.setOnline(true);publishAuth({id:'synthetic-owner-a'});
  f.api=new DemoAdapter({timeZone:'UTC'}); queries=new QueryClient({defaultOptions:{queries:{retry:false}}});
  const start=demoSeedFixture.notes[0].note.noteNo;
  host=document.body.appendChild(document.createElement('div'));root=createRoot(host);
  router=createMemoryRouter([{path:'/cards/:no',element:<CardV7/>},{path:'/paths',element:<h1>Paths</h1>},{path:'/review/run',element:<h1>Review</h1>}],{initialEntries:['/cards/'+start]});
 });
-afterEach(()=>{act(()=>root.unmount());router.dispose();host.remove();queries.clear();vi.restoreAllMocks();vi.useRealTimers();vi.unstubAllGlobals();});
+afterEach(()=>{act(()=>root.unmount());router.dispose();host.remove();queries.clear();onlineManager.setOnline(true);publishAuth(null);vi.restoreAllMocks();vi.useRealTimers();vi.unstubAllGlobals();});
 const first=demoSeedFixture.notes[0].note.noteNo,second=demoSeedFixture.notes[1].note.noteNo;
 const input=()=>host.querySelector<HTMLTextAreaElement>('textarea[placeholder="What is unclear or wrong on this card?"]')!;
 const button=(text:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text);
@@ -84,4 +85,29 @@ it('retains a new edit even when its text becomes identical to the pending submi
  await act(async()=>release());
  expect(input().value).toBe(text);
  expect((await f.api!.getCard(first)).comments.filter(c=>c.body===text)).toHaveLength(1);
+});
+
+it.each([false,true])('binds a paused tutor note to the account that accepted the input; account changed=%s',async changed=>{
+ const body='Private question from the original account';
+ await mount();await type(body);
+ const original=f.api!,originalWrite=vi.spyOn(original,'addComment');
+ await act(async()=>{onlineManager.setOnline(false);button('Save note')!.click();});
+ const queued=queries.getMutationCache().getAll().at(-1)!;
+ expect(queued.state.isPaused).toBe(true);
+ expect(originalWrite).not.toHaveBeenCalled();
+ const other=new DemoAdapter({timeZone:'UTC'}),otherWrite=vi.spyOn(other,'addComment');
+ if(changed){publishAuth({id:'synthetic-owner-b'});f.api=other;}
+ await act(async()=>{onlineManager.setOnline(true);await queries.resumePausedMutations();});
+ if(changed){
+  expect(queued.state.error).toMatchObject({code:'auth'});
+  expect(originalWrite).not.toHaveBeenCalled();
+  expect(otherWrite).not.toHaveBeenCalled();
+  expect((await other.getCard(first)).comments.some(comment=>comment.body===body)).toBe(false);
+  expect((await original.getCard(first)).comments.some(comment=>comment.body===body)).toBe(false);
+ }else{
+  expect(queued.state.status).toBe('success');
+  expect(originalWrite).toHaveBeenCalledOnce();
+  expect((await original.getCard(first)).comments.filter(comment=>comment.body===body)).toHaveLength(1);
+  expect(input().value).toBe('');
+ }
 });

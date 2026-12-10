@@ -16,6 +16,7 @@ import type {
   CreateNoteInput,
   NotePatch,
   NoteStatusGuard,
+  NoteCommentGuard,
   InsightDays,
   ReviewLogEntry,
   SubjectPatch,
@@ -2647,11 +2648,15 @@ export class DemoAdapter implements LemmaApi {
     this.authoredCards?.save(this.store);
     this.dueSnapshotCache=null;
   }
-  async addComment(noteNo: number, body: string): Promise<CardComment> {
+  async addComment(noteNo: number, body: string, guard?: NoteCommentGuard): Promise<CardComment> {
     return this.transaction(() => {
+      if(guard&&(guard.ownerId!==authOwner()||guard.generation!==authGeneration()))
+        throw new LemmaError('auth','The card account changed.');
       text(body, 1, 500, "Comment");
-      const n = this.note(noteNo),
-        comment: CardComment = {
+      const n = this.note(noteNo);
+      if(guard&&n.note.noteId!==guard.noteId)
+        throw new LemmaError('conflict','The selected card changed.');
+      const comment: CardComment = {
           no:
             Math.max(
               0,

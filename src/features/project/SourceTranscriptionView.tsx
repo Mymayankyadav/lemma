@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {Check,ChevronLeft,ChevronRight,Download,PenLine} from 'lucide-react';
-import type {Source,SourceTranscriptionStat} from '../../data/types';
+import type {Source,SourceTranscriptionStat,TranscribedSourcePage} from '../../data/types';
 import {getApi} from '../../data';
 import {getMode} from '../../data/mode';
 import {useSourcePage,useSourcePdfUrl,useUpdateSourcePage} from '../../data/hooks';
@@ -24,6 +24,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const [open,setOpen]=useState(initiallyOpen),[page,setPage]=useState(1);
  const [scanPageCount,setScanPageCount]=useState(0);
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),[editBase,setEditBase]=useState('');
+ const [savedPage,setSavedPage]=useState<{key:string;value:TranscribedSourcePage}|null>(null);
  const editSession=useRef(0),editRevision=useRef(0);
  const pageKey=source.id+':'+page,pageRef=useRef(pageKey);
  pageRef.current=pageKey;
@@ -37,12 +38,16 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const pdf=useSourcePdfUrl(open?source.id:'');
  const hasDemoStudyRecord=demo&&source.id===demoStudyRecordId;
  const studyRecord=useSourcePage(hasDemoStudyRecord?source.id:'',1);
- const transcribed=current.data?.transcribedBy;
- const storedBody=current.data?.body??'';
+ // A failed invalidation leaves an older cached page. Keep the acknowledged page
+ // until a successful read replaces it; a later failed read must not resurrect it.
+ const displayedPage=savedPage?.key===pageKey&&current.isError?savedPage.value:current.data;
+ const transcribed=displayedPage?.transcribedBy;
+ const storedBody=displayedPage?.body??'';
  const body=demo&&isDemoTranscriptionPlaceholder(source.id,page,storedBody)?'':storedBody;
  const conflict=editing&&storedBody!==editBase&&draft!==storedBody;
  useEffect(()=>{editSession.current++;setEditing(false)},[source.id,page]);
- useEffect(()=>{onDirtyChange?.(editing&&draft!==editBase&&draft!==storedBody)},[draft,editBase,editing,onDirtyChange,storedBody]);
+ useEffect(()=>{if(current.isSuccess)setSavedPage(null)},[current.isSuccess,pageKey]);
+ useEffect(()=>{onDirtyChange?.(editing&&(edit.isPending||draft!==storedBody))},[draft,edit.isPending,editing,onDirtyChange,storedBody]);
  const beginEdit=()=>{editSession.current++;setDraft(storedBody);setEditBase(storedBody);setEditing(true)};
  const go=(next:number)=>{
   const target=Math.min(count,Math.max(1,next));
@@ -53,9 +58,12 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
   if(edit.isPending)return;
   const saveFor=pageKey,session=editSession.current,revision=editRevision.current;
   try{
-   await edit.mutateAsync({sourceId:source.id,page,patch});
+   const saved=await edit.mutateAsync({sourceId:source.id,page,patch});
+   if(pageRef.current===saveFor&&saved&&edit.refreshFailed(source.id,page)){
+    setSavedPage({key:saveFor,value:saved});
+   }
    if(pageRef.current===saveFor&&editSession.current===session&&patch.body!==undefined){
-    setEditBase(patch.body);
+    setEditBase(saved?.body??patch.body);
     if(editRevision.current===revision)setEditing(false);
    }
    notify('Page saved · Undo available in History',{tone:'success'});
@@ -91,7 +99,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
  const origin=source.origin==='claude'?'Claude':source.origin==='chatgpt'?'ChatGPT':null;
  const showProgress=showCoverage&&(label>0||!source.hasText);
  const needsCheck=showCoverage?stat?.needsCheck??0:0;
- const canCheck=!!(body&&transcribed)&&current.data?.confidence==='check';
+ const canCheck=!!(body&&transcribed)&&displayedPage?.confidence==='check';
  const pageContent=editing?<div className="flex flex-col gap-2">
      <textarea aria-label="Edit page transcription" maxLength={8000} rows={10} value={draft}
       onChange={e=>{editRevision.current++;setDraft(e.target.value)}} className="w-full rounded-ctl border source-control p-2 source-text-primary"/>
@@ -118,7 +126,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
    className="flex items-center gap-1 px-2 source-text-secondary"><Check size={15} aria-hidden="true"/>Mark checked</Control>}
  </div>;
  if(v8){
-  const checked=!!(body&&transcribed&&current.data?.confidence==='high');
+  const checked=!!(body&&transcribed&&displayedPage?.confidence==='high');
   const prepared=withoutDemoTranscription(stat,studyRecord.data)?.transcribed??0;
   const preparationPending=hasDemoStudyRecord&&studyRecord.isPending;
   const total=hasPendingSourcePdf(source)&&!scanPageCount?null:availablePageCount||null;
@@ -180,7 +188,7 @@ export function SourceTranscriptionView({source,stat,initiallyOpen=false,showCov
     </div>}
     <div className="min-w-0">
      <p className="mb-2 flex flex-wrap items-center gap-2 font-semibold source-text-secondary">
-      Transcription {current.data?.confidence==='check'&&
+      Transcription {displayedPage?.confidence==='check'&&
        <span className="inline-flex items-center gap-1 source-warning"><span className="size-2 rounded-full source-check-dot"/>Check</span>}
      </p>
      {pageContent}

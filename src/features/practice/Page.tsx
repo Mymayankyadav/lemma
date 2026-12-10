@@ -86,6 +86,8 @@ function LegacyPracticePage(){
  const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
+ const [topicError,setTopicError]=useState(''),[historyError,setHistoryError]=useState('');
+ const [historyReload,setHistoryReload]=useState(0);
  const [notice,setNotice]=useState('');
  const [rating,setRating]=useState(()=>studyRepair?'':'3');
  const [response,setResponse]=useState('');
@@ -100,24 +102,24 @@ function LegacyPracticePage(){
   let alive=true;
   setLoading(true);
   void loadAllPracticeTopics().then(rows=>{
-   if(alive){setItems(rows);setError('');setLoading(false);}
+   if(alive){setItems(rows);setTopicError('');setLoading(false);}
   }).catch(e=>{
-   if(alive){setError(e instanceof Error?e.message:'Could not load practice topics');setLoading(false);}
+   if(alive){setTopicError(e instanceof Error?e.message:'Could not load practice topics');setLoading(false);}
   });
   return()=>{alive=false};
  },[reloadSignal]);
  useEffect(()=>{
-  if(!selected){setEvents([]);return;}
+  if(!selected){setEvents([]);setHistoryError('');return;}
   let alive=true;
-  void loadAllPracticeEvents(selected).then(rows=>{if(alive)setEvents(rows)})
-   .catch(e=>{if(alive)setError(e instanceof Error?e.message:'Could not load event history')});
+  void loadAllPracticeEvents(selected).then(rows=>{if(alive){setEvents(rows);setHistoryError('');}})
+   .catch(e=>{if(alive)setHistoryError(e instanceof Error?e.message:'Could not load event history')});
   return()=>{alive=false};
- },[selected,reloadSignal]);
+ },[selected,reloadSignal,historyReload]);
  const active=items.filter(x=>x.archivedAt===null);
  const archived=items.filter(x=>x.archivedAt!==null);
  const current=items.find(x=>x.id===selected);
  const open=(topic:PracticeTopicRecord)=>{
-  setSelected(topic.id);setError('');setNotice('');
+  setSelected(topic.id);setError('');setHistoryError('');setNotice('');
   if(studyRepair)setRating('');
   setCadenceKind(topic.cadence.kind);
   setCadenceDays(topic.cadence.kind==='fixed_days'?
@@ -177,6 +179,8 @@ function LegacyPracticePage(){
    </div>
    {loading?<p role="status">Loading practice topics…</p>:null}
    {error?<p role="alert" className="text-label text-again">{error}</p>:null}
+   {topicError?<p role="alert" className="text-label text-again">{topicError} <button type="button" className={action} onClick={()=>setReloadSignal(value=>value+1)}>Refresh topics</button></p>:null}
+   {historyError?<p role="alert" className="text-label text-again">{historyError} <button type="button" className={action} onClick={()=>setHistoryReload(value=>value+1)}>Refresh history</button></p>:null}
    {notice?<p role="status" className="text-label text-ink-2">{notice}</p>:null}
    {!loading&&!active.length?<p>No active practice topics yet.</p>:null}
    {!loading&&active.map(topic=><article key={topic.id} id={'topic-'+topic.id} className="rounded-slab border border-edge p-4">

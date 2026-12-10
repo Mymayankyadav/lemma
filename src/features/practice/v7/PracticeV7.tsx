@@ -40,13 +40,14 @@ export default function PracticeV7(){
  const zone=ownerZone(settings.data);
  const today=useMemo(()=>new Intl.DateTimeFormat('en-CA',{timeZone:zone}).format(new Date()),[zone]);
  const [items,setItems]=useState<PracticeTopicRecord[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const [topicError,setTopicError]=useState('');
  const [reload,setReload]=useState(0),[busy,setBusy]=useState(false);
  const [recording,setRecording]=useState<PracticeTopicRecord|null>(null),[managing,setManaging]=useState<PracticeTopicRecord|null>(null);
  useEffect(()=>{const again=()=>setReload(value=>value+1);window.addEventListener('focus',again);return()=>window.removeEventListener('focus',again);},[]);
  useEffect(()=>{
   let live=true;
-  void topics.read(undefined).then(rows=>{if(live){setItems(rows);setError('');setLoading(false);}})
-   .catch(failure=>{if(live){setError(failure instanceof Error?failure.message:'Erratum: practice topics didn’t load. Try again.');setLoading(false);}});
+  void topics.read(undefined).then(rows=>{if(live){setItems(rows);setTopicError('');setLoading(false);}})
+   .catch(failure=>{if(live){setTopicError(failure instanceof Error?failure.message:'Erratum: practice topics didn’t load. Try again.');setLoading(false);}});
   return()=>{live=false;};
  },[reload]);
  const active=items.filter(item=>item.archivedAt===null),archived=items.filter(item=>item.archivedAt!==null);
@@ -78,9 +79,10 @@ export default function PracticeV7(){
   </section>)}
   <AdaptivePractice/>
   {loading&&<p role="status" className="v7-pr-note">Loading practice topics…</p>}
-  {!!error&&<p role="alert" className="v7-alert">{error} <Button variant="ghost" small onClick={()=>{topics.invalidate();setReload(value=>value+1);}}>Refresh topics</Button></p>}
+  {!!error&&<p role="alert" className="v7-alert">{error}</p>}
+  {!!topicError&&<p role="alert" className="v7-alert">{topicError} <Button variant="ghost" small onClick={()=>{topics.invalidate();setReload(value=>value+1);}}>Refresh topics</Button></p>}
   {/* PR3: the explanation is a first-run tip, shown only before there is anything to practise. */}
-  {!loading&&!active.length&&!error&&<p className="v7-pr-note">No active practice topics yet. Ask your tutor to add one. Practise a topic and rate how it went; the rating sets when it comes back.</p>}
+  {!loading&&!active.length&&!error&&!topicError&&<p className="v7-pr-note">No active practice topics yet. Ask your tutor to add one. Practise a topic and rate how it went; the rating sets when it comes back.</p>}
   <ul className="v7-pr-list" aria-label="Practice topics">{active.map(topic=>{
    const chip=dueChip(topic.nextDueDate,today),subject=subjectName(topic.subjectId);
    // PR2: one primary per view — only the most overdue topic carries it; the rest are 44 px secondaries.
