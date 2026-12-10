@@ -45,6 +45,8 @@ describe('Ask the book model', () => {
     const text = 'The running example stays fixed. '.repeat(20) + 'The final example crosses the boundary.';
     const long = { ...passage, text, anchor: { ...passage.anchor, exact: text.slice(0, 500) } };
     const command = newAsk('book', long, 'Why does the final example cross the boundary?', 'operation');
+    const restored = groupTurns([{...turn('1'), ...command.patch}]).get(passageKey(long))!;
+    expect(new URL(askClaudeLink('Linear Algebra', restored.passage, 'Follow up')).searchParams.get('q')).toContain(text);
     expect(command.patch.anchor.exact).toHaveLength(500);
     expect(new URL(askClaudeLink('Linear Algebra', long, command.patch.question)).searchParams.get('q')).toContain(text);
   });

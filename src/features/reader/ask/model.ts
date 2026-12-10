@@ -11,8 +11,9 @@ export const CARD_BACK_LIMIT = 3000;
 
 export type Passage = { sectionId: string; layer: ReaderLayer; anchor: ReaderQuoteAnchor; text?: string };
 export type AskIntent = 'question' | 'explain' | 'example' | 'visualise' | 'quiz';
-export type PassageTurn = ReaderTurn & { requested_at: string };
-export type AskCommand = Extract<ReaderCommand, { operation: 'ask' }>;
+export type PassageTurn = ReaderTurn & { requested_at: string; passage_text?: string | null };
+type ReaderAsk = Extract<ReaderCommand, { operation: 'ask' }>;
+export type AskCommand = ReaderAsk & {patch: ReaderAsk['patch'] & {passage_text?: string}};
 
 export const askActions = [
   { label: 'Explain', intent: 'explain', question: 'Explain this passage.' },
@@ -40,8 +41,8 @@ export function sectionPassage(section: ReadingSection, layer: ReaderLayer, page
   } };
 }
 
-export function turnPassage(turn: ReaderTurn): Passage {
-  return { sectionId: turn.section_id, layer: turn.layer, anchor: turn.anchor };
+export function turnPassage(turn: PassageTurn): Passage {
+  return { sectionId: turn.section_id, layer: turn.layer, anchor: turn.anchor, ...(turn.passage_text && {text: turn.passage_text}) };
 }
 
 export function passageKey({ sectionId, layer, anchor }: Passage): string {
@@ -55,7 +56,10 @@ export function groupTurns(turns: readonly PassageTurn[]) {
     const passage = turnPassage(turn);
     const key = passageKey(passage);
     const thread = threads.get(key);
-    if (thread) thread.turns.push(turn);
+    if (thread) {
+      thread.turns.push(turn);
+      if (!thread.passage.text && passage.text) thread.passage = passage;
+    }
     else threads.set(key, { passage, turns: [turn] });
   }
   return threads;
@@ -65,7 +69,8 @@ export function newAsk(book: string, passage: Passage, question: string, operati
   return {
     resource: 'reader_turns', operation: 'ask', operationId, expectedVersion: 0,
     target: { source_id: book, id: operationId },
-    patch: { section_id: passage.sectionId, layer: passage.layer, anchor: passage.anchor, question: question.trim() },
+    patch: { section_id: passage.sectionId, layer: passage.layer, anchor: passage.anchor, question: question.trim(),
+      ...(passage.text && passage.text !== passage.anchor.exact && {passage_text: passage.text}) },
   };
 }
 

@@ -122,7 +122,6 @@ export default function ReadingView(props: Props) {
   const [askDraft, setAskDraft] = useState<{question: string; intent: AskIntent; followUp: boolean; range?: Range}>({question: '', intent: 'question', followUp: false});
   const [findFocus, setFindFocus] = useState(props.searchFocus);
   const searchFocus = v8 ? findFocus : props.searchFocus;
-  const ask = usePassageAsk(ownerId, book.id, book.title, section.id, v8 || asking, sharing.attached);
   const {previous, next} = siblingSections(index, section);
   const {number, total} = sectionCount(index, section);
   const chapter = chapterFor(index, section);
@@ -145,6 +144,7 @@ export default function ReadingView(props: Props) {
     timePaused: !readingVisible, knownPositionTime: book.position?.updatedAt, previewingPassage: v8 && asking && !!askDraft.range,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
+  const ask = usePassageAsk(ownerId, book.id, book.title, section.id, v8 || asking, sharing.attached, session.root);
   useMiniBrowserLayout(session.root);
   const chrome = useReaderChrome(session.scroller, v8, !!sheet || asking || !!editor || !!highlighting,
     splitOriginal ? originalPane : undefined);
@@ -358,7 +358,7 @@ export default function ReadingView(props: Props) {
   }
   function share() {
     setSheet('share');
-    if (sharing.canStart && !sharing.busy && !sharing.needsEnable) {
+    if (sharing.canStart && !sharing.handoff && !sharing.busy && !sharing.needsEnable) {
       session.flush();
       void sharing.start();
     }

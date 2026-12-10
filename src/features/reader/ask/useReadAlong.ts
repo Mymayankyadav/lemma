@@ -77,7 +77,8 @@ export function useReadAlong(owner: string, book: string) {
   const [chatCode, setChatCode] = useState<{ id: string; value: string }>();
   const [busy, setBusy] = useState<'start' | 'stop' | 'chat' | null>(null);
   const [error, setError] = useState('');
-  const [needsEnable, setNeedsEnable] = useState(false);
+  const [deniedStart, setDeniedStart] = useState<string>();
+  const needsEnable = !!deniedStart && deniedStart === saved?.operationId && !saved.start;
   const [undoing, setUndoing] = useState<number>();
   const mounted = useRef(false);
   const chat = useRef<{ id: string; tab: Window } | null>(null);
@@ -94,11 +95,14 @@ export function useReadAlong(owner: string, book: string) {
   const missing = handoffMissing(status.error);
   // Expiration is decided by the server. Keep Stop available while it reports the grant active.
   const phase = missing ? 'stopped' : status.data?.state;
-  const activityKey = ['reader-handoff-writes', owner, book, start?.id];
+  const terminal = phase === 'stopped' || phase === 'expired';
+  const until = status.data?.activityUntil ?? status.data?.expiresAt;
+  const activityKey = ['reader-handoff-writes', owner, book, start?.id, terminal, until];
   const activity = useQuery({
-    queryKey: activityKey, enabled: !!start && phase === 'listening',
+    queryKey: activityKey, enabled: !!start && !missing && !!until && (phase === 'listening' || terminal),
     queryFn: async ({ signal }) => {
-      const rows = await readActivity(owner, book, start!.at, status.data!.expiresAt, signal);
+      const rows = await readActivity(owner, book, status.data!.activityFrom ?? start!.at, until!, signal);
+      if (terminal) return rows;
       // A newer handoff can revoke this one while the journal is being read.
       // Keep the last verified snapshot if that happened.
       const confirmed = await handoffCommand(owner, { operation: 'status', id: start!.id }, book, signal);
@@ -172,7 +176,7 @@ export function useReadAlong(owner: string, book: string) {
     try {
       if (enable) {
         await enableConnectorReader(owner);
-        if (mounted.current) setNeedsEnable(false);
+        if (mounted.current) setDeniedStart(undefined);
       }
       const session = await handoffCommand(owner, { operation: 'start', sourceId: book, operationId }, book);
       if (!current()) { tab?.close(); return; }
@@ -195,7 +199,7 @@ export function useReadAlong(owner: string, book: string) {
       const flagDenied = !recover && failure instanceof LemmaError && failure.code === 'auth' && failure.message === 'Reader unavailable' &&
         await connectorReaderAllowed(owner).then(allowed => !allowed, () => false);
       if (mounted.current) {
-        if (flagDenied) setNeedsEnable(true);
+        if (flagDenied) setDeniedStart(operationId);
         else setError(failure instanceof Error ? failure.message : 'Could not start sharing. Try again.');
       }
     } finally {
@@ -255,7 +259,7 @@ export function useReadAlong(owner: string, book: string) {
     attached: phase === 'listening' && !status.isError && busy !== 'stop',
     canStart: !start || phase === 'expired' || phase === 'stopped',
     canStop: !!start && phase !== 'stopped' && phase !== 'expired',
-    activity: activity.data ?? [], activityError: activity.isError,
+    activity: activity.data ?? [], activityLoading: activity.isLoading, activityError: activity.isError,
     chatUrl: code && active(phase) ? readAlongLink(code) : undefined,
   };
 }

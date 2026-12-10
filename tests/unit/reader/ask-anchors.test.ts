@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { quotedRange, selectedPassage } from '../../../src/features/reader/ask/anchors';
+import { quotedRange, restorePassageText, selectedPassage } from '../../../src/features/reader/ask/anchors';
 import { passageKey } from '../../../src/features/reader/ask/model';
 
 function mount(layer = 'explained', html = '<p>🌱 First uses <em>the same quote</em>.</p><p>Second uses <b>the same quote</b> again.</p>') {
@@ -49,6 +49,7 @@ describe('passage anchors', () => {
     expect(anchor).toEqual({ exact: '🌱'.repeat(500), prefix: 'Proof:', suffix: '🌱'.repeat(50) + ' continues.',
       page: 2, start: 7, end: 557 });
     expect(quotedRange(pane, anchor)?.toString()).toBe(selected);
+    expect(restorePassageText(root, {sectionId: 'section', layer: 'original', anchor})).toBe(selected);
 
     range.setStart(first.firstChild!, 0);
     const across = selectedPassage(root, range, 'section')!.anchor;

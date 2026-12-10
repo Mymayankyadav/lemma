@@ -374,6 +374,7 @@ test('stops the original Claude handoff after reopening the book in a new tab', 
 test('a beta reader can opt in to account connector access before the first handoff', async ({ page, context }) => {
   const fixture = await readerFixture();
   const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id, { needsEnable: true });
+  const second = await context.newPage();
   await fixture.install(page);
   await connector.install(page);
   await context.route('https://claude.ai/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Claude fixture</title>' }));
@@ -386,6 +387,13 @@ test('a beta reader can opt in to account connector access before the first hand
     await expect(sharing.getByText('Enable Reader access for your connector')).toBeVisible();
     expect(connector.settings()).toEqual({ flags: { reader: false, anotherFlag: true }, flagWrites: 0 });
     expect(connector.startCount()).toBe(0);
+    await fixture.install(second);
+    await connector.install(second);
+    await second.goto(page.url());
+    await opening(second).click();
+    const otherPanel = second.getByRole('dialog', {name: 'Read with Claude'});
+    const explanation = otherPanel.getByText(/This lets your Lemma connector read books/);
+    await expect(explanation).toBeVisible();
     const opened = page.waitForEvent('popup');
     await sharing.getByRole('button', { name: 'Enable Reader and open Claude' }).click();
     const chat = await opened;
@@ -393,13 +401,90 @@ test('a beta reader can opt in to account connector access before the first hand
     expect(new URL(chat.url()).searchParams.get('q')).toBe(`Read along with me in Lemma · ${connector.code}`);
     await expect(sharing.getByText('Waiting for Claude', { exact: true })).toBeVisible();
     expect(connector.settings()).toEqual({ flags: { reader: true, anotherFlag: true }, flagWrites: 1 });
+    connector.attach();
+    await expect(otherPanel.getByText('Claude is reading with you')).toBeVisible();
+    await expect(explanation).toHaveCount(0);
     expect(connector.startCount()).toBe(1);
     await chat.close();
   } finally {
+    await second.close();
     await page.close();
     connector.close();
   }
 });
+
+for (const reopen of ['reload', 'fresh tab'] as const) {
+  test(`restores a stopped session’s Undo and saved long selection after ${reopen}`, async ({page, context}) => {
+    const longPassage = originalQuote + ' ' + 'Following a point around the loop preserves its winding count. '.repeat(10) + 'The final point returns.';
+    const fixture = await readerFixture({longPassage});
+    const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id);
+    const url = readerUrl(fixture.ids.latex, fixture.winding.id);
+    const releaseStatus = Promise.withResolvers<void>();
+    let restored = page;
+    try {
+      await fixture.install(page);
+      await connector.install(page);
+      await context.route('https://claude.ai/**', route => route.fulfill({body: '<title>Claude fixture</title>'}));
+      await page.goto(url);
+      const sharing = page.getByRole('dialog', {name: 'Read with Claude'});
+      await opening(page).click();
+      await expect(sharing.getByText('Waiting for Claude', {exact: true})).toBeVisible();
+      connector.attach();
+      await expect(sharing.getByText('Claude is reading with you')).toBeVisible();
+      await sharing.getByRole('button', {name: 'Close read with claude'}).click();
+      await select(page.getByRole('region', {name: title, exact: true}).getByText(originalQuote, {exact: false}), longPassage);
+      await actions(page).getByRole('button', {name: 'Explain', exact: true}).click();
+      const ask = page.getByRole('dialog', {name: 'Ask Claude'});
+      await expect(ask.getByText('Waiting for Claude…')).toBeVisible();
+      connector.reply(connector.turns()[0].id);
+      connector.standaloneWrite('reader_figures', connector.code);
+      await ask.getByRole('button', {name: 'Close ask claude'}).click();
+      await opening(page).click();
+      await expect(sharing.getByRole('button', {name: /Undo Crash/})).toBeVisible();
+      await sharing.getByRole('button', {name: 'Stop sharing', exact: true}).click();
+      await expect(sharing.getByText('Sharing stopped')).toBeVisible();
+
+      if (reopen === 'fresh tab') {
+        await page.close();
+        restored = await context.newPage();
+        await fixture.install(restored);
+        await connector.install(restored);
+      }
+      await restored.route('**/rest/v1/rpc/reader_handoff_command', async route => {
+        if (route.request().postDataJSON().p.operation === 'status') await releaseStatus.promise;
+        await route.fallback();
+      });
+      if (reopen === 'reload') await restored.reload();
+      else await restored.goto(url);
+      await opening(restored).click();
+      const stopped = restored.getByRole('dialog', {name: 'Read with Claude'});
+      await expect(stopped.getByText('Checking sharing…')).toBeVisible();
+      releaseStatus.resolve();
+      await expect(stopped.getByText('Sharing stopped')).toBeVisible();
+      await expect(stopped.getByRole('list', {name: 'Writes from this chat'})).toContainText('Answer pinned');
+      await expect(stopped.getByRole('button', {name: /^Undo Figure/})).toBeVisible();
+      await stopped.getByRole('button', {name: /Undo Crash/}).click();
+      await expect(stopped.getByRole('button', {name: /Undo Crash/})).toHaveCount(0);
+      expect(connector.startCount()).toBe(1);
+
+      await stopped.getByRole('button', {name: 'Close read with claude'}).click();
+      await restored.getByRole('button', {name: 'Ask Claude', exact: true}).click();
+      const thread = restored.getByRole('dialog', {name: 'Ask Claude'});
+      await thread.getByText('Other passage conversations').click();
+      await thread.getByRole('button', {name: 'Original · ' + connector.turns()[0].anchor.exact, exact: true}).click();
+      await thread.getByRole('textbox', {name: 'Ask a follow-up'}).fill('Where does the final point go?');
+      const popup = restored.waitForEvent('popup');
+      await thread.getByRole('button', {name: 'Open question in Claude'}).click();
+      const chat = await popup;
+      await chat.waitForURL('https://claude.ai/new?**');
+      expect(new URL(chat.url()).searchParams.get('q')).toContain('“' + longPassage + '”');
+    } finally {
+      releaseStatus.resolve();
+      await restored.close();
+      connector.close();
+    }
+  });
+}
 
 test('opens a question from the phone’s original PDF sheet with its physical page', async ({ page, context }) => {
   test.setTimeout(45_000);

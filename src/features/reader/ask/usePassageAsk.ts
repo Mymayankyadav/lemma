@@ -1,15 +1,17 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  askClaudeLink, groupTurns, newAsk, passageKey, POLL_MS, QUESTION_LIMIT,
+  askClaudeLink, canHighlightPassage, groupTurns, newAsk, passageKey, POLL_MS, QUESTION_LIMIT,
   type AskCommand, type AskIntent, type Passage, type PassageTurn,
 } from './model';
+import { restorePassageText } from './anchors';
 import { askTurn, readThread } from './readerApi';
 import {useFloatingPoll, useFloatingWindow} from '../../popout/floatingWindow';
 
 type Pending = { command: AskCommand; intent: AskIntent; key: string };
 
-export function usePassageAsk(owner: string, book: string, title: string, section: string, shown: boolean, attached: boolean) {
+export function usePassageAsk(owner: string, book: string, title: string, section: string, shown: boolean, attached: boolean,
+  root?: RefObject<HTMLElement | null>) {
   const client = useQueryClient();
   const key = ['reader-thread', owner, book, section];
   const popup = useFloatingWindow('Reader Ask');
@@ -32,6 +34,14 @@ export function usePassageAsk(owner: string, book: string, title: string, sectio
     if (inFlight.current || !question || Array.from(question).length > QUESTION_LIMIT) return false;
     const anchorKey = passageKey(passage);
     setError(null);
+    if (!passage.text && !canHighlightPassage(passage)) {
+      const text = root?.current && restorePassageText(root.current, passage);
+      if (text) passage = {...passage, text};
+      else if (!attached) {
+        setError({key: anchorKey, message: 'Open the original selection in its reading layer to send the full passage.'});
+        return false;
+      }
+    }
     if (!attached) {
       const href = askClaudeLink(title, passage, question);
       setFallback({ key: anchorKey, href });

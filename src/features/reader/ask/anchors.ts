@@ -138,3 +138,17 @@ export function quotedRange(pane: HTMLElement, anchor: ReaderQuoteAnchor): Range
   else range.setEnd(last.node, end - last.start);
   return range;
 }
+
+/** Older turns saved offsets and an excerpt. Recover their full selection from the same reading surface. */
+export function restorePassageText(root: HTMLElement, passage: Passage): string | undefined {
+  const {start, end} = passage.anchor;
+  if (start === undefined || end === undefined) return;
+  for (const pane of root.querySelectorAll<HTMLElement>(passageSelector)) {
+    if (pane.dataset.readerPassage !== passage.layer) continue;
+    const range = quotedRange(pane, passage.anchor);
+    if (!range) continue;
+    const restored = selectedPassage(root, range, passage.sectionId);
+    if (restored?.anchor.exact === passage.anchor.exact && restored.anchor.start !== undefined &&
+        restored.anchor.end === restored.anchor.start + (end - start)) return restored.text;
+  }
+}
