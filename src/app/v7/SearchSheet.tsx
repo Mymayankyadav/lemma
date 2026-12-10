@@ -198,7 +198,7 @@ function ScopedSearchSheet({onPick,onMiniBrowserOpen,initial,moneyOnly=false,sco
    }}/></div>
   <div ref={resultsRef} className="v7-search-groups">
    {browser&&browserError===browser.url&&<p className="v7-alert" role="alert">Couldn’t open Lemma’s browser. Try again.</p>}
-   {list.length>0?<div id="v7-search-results" role="listbox" aria-label="Results" className="v7-search-listbox">
+   {list.length>0&&<div id="v7-search-results" role="listbox" aria-label="Results" className="v7-search-listbox">
     {idle?<>
      {recent.length>0&&group(room?'Jump back in':'Recent',recent.map(item=>row(item,cursor++)))}
      {group(moneyOnly?'Money':'Actions',actionItems.map(item=>row(item,cursor++)),room)}
@@ -206,8 +206,9 @@ function ScopedSearchSheet({onPick,onMiniBrowserOpen,initial,moneyOnly=false,sco
      {browser&&row(browser,cursor++)}
      {results.groups.map(result=>group(result.name,result.items.map(item=>row(item,cursor++,item))))}
     </>}
-   </div>:<div className="v7-search-create">
-    <p className="v7-meta" role="status">∅ Nothing matches “{query.trim()}”.</p>
+   </div>}
+   {(!list.length||(miniOnly&&browser&&!results.flat.length&&!moneyOnly))&&<div className="v7-search-create">
+    {!list.length&&<p className="v7-meta" role="status">∅ Nothing matches “{query.trim()}”.</p>}
     {!moneyOnly&&<><Button small onClick={()=>onPick({id:'add-task-from-search',group:'Actions',title:'Add task',to:'/tasks?new=1&title='+encodeURIComponent(query.trim().slice(0,200))},{query,activeId,expanded:[...expanded]})}>Add task “{query.trim()}”</Button>
     {projects.find(project=>project.current)?<Button small onClick={()=>{
      const path=projects.find(project=>project.current)!;

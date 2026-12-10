@@ -95,6 +95,20 @@ describe('OS-L48 search mini browser entry points', () => {
     await act(async () => action.click());
     expect(bridge.peek).toHaveBeenCalledExactlyOnceWith({url: 'https://example.org/paper', from: 'search'});
   });
+  it('keeps empty workspace actions alongside the peek-only web option', async () => {
+    history.replaceState(null, '', '?flags=miniBrowser,-browserLinks'); bridge.legacy = false;
+    const query = 'https://example.org/paper';
+    await render(query);
+    expect(row().getAttribute('role')).toBe('option');
+    expect(host.querySelector('.v7-search-create a')?.textContent).toBe('Ask your tutor');
+    const addTask = [...host.querySelectorAll('button')].find(button => button.textContent === 'Add task “' + query + '”');
+    expect(addTask).toBeDefined();
+    await act(async () => addTask!.click());
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      id: 'add-task-from-search', to: '/tasks?new=1&title=' + encodeURIComponent(query),
+    }), expect.objectContaining({query}));
+    expect(bridge.peek).not.toHaveBeenCalled();
+  });
   it('selects the peek-only web option by keyboard alongside a matching workspace result', async () => {
     history.replaceState(null, '', '?flags=miniBrowser,-browserLinks'); bridge.legacy = false;
     await render('arxiv.org', 'path:reading-list');
