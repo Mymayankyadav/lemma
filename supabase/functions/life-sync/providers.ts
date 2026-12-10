@@ -582,7 +582,7 @@ export function indexGmail(response: unknown, now: Date): Item | null {
 }
 
 export class ProviderError extends Error {
-  constructor(readonly kind: 'needs_auth' | 'quota' | 'error') {
+  constructor(readonly kind: 'needs_auth' | 'quota' | 'error', readonly invalidContinuation = false) {
     super(kind);
   }
 }
@@ -627,7 +627,10 @@ export async function gmail(get: Fetch, accessToken: string, now: Date, continua
     const response = await get(url, {headers, signal: AbortSignal.timeout(9000), redirect: 'error'});
     if (response.status === 401) throw new ProviderError('needs_auth');
     if (response.status === 404) return null;
-    if (!response.ok) throw new ProviderError(response.status === 429 ? 'quota' : 'error');
+    // Only rejection of the continued list invalidates its saved cursor.
+    // Failures reading metadata or refreshing access must retry the same page.
+    if (!response.ok) throw new ProviderError(response.status === 429 ? 'quota' : 'error',
+      response.status === 400 && url === list && !!continuation);
     return object(await response.json());
   }
   const page = await getGmail(list);

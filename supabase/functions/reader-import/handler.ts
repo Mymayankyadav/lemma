@@ -19,7 +19,7 @@ export interface ImportDependencies {
   markdownEnabled?: (token: string, userId: string) => Promise<boolean>;
   saveMarkdown?: (token: string, userId: string, pathId: string, document: {
     title: string; markdown: string; sections: MarkdownSection[]; operationId: string;
-  }) => Promise<string>;
+  }) => Promise<string | null>;
   fetch?: typeof fetch;
 }
 
@@ -57,8 +57,8 @@ export function readerImport(deps: ImportDependencies) {
         const operationId = typeof body.operationId === 'string' ? body.operationId : crypto.randomUUID();
         const title = body.title.trim();
         const sections = await markdownSections(body.markdown, title, operationId);
-        if (!await deps.reserve(auth.userId)) throw new ImportProblem(429, 'You can import 20 documents an hour. Try again later.');
         const sourceId = await deps.saveMarkdown(token, auth.userId, body.pathId, { title, markdown: body.markdown, sections, operationId });
+        if (sourceId === null) throw new ImportProblem(429, 'You can import 20 documents an hour. Try again later.');
         return Response.json({ sourceId }, { status: 201, headers });
       }
       if (bytes.byteLength > 2048) throw invalid;

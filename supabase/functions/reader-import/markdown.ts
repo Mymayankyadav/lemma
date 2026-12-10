@@ -1,3 +1,5 @@
+import { documentBlocks, referenceContext } from './markdown-lexer.ts';
+
 /** OS-L47: bounded, heading-based Markdown import shared with research reports. */
 export const MAX_MARKDOWN_BYTES = 256 * 1024;
 export const MAX_MARKDOWN_SECTIONS = 256;
@@ -17,39 +19,124 @@ export interface MarkdownSection {
 
 export class MarkdownProblem extends Error {}
 
+interface Span {
+  start: number;
+  end: number;
+}
+
+interface Fence extends Span {
+  opener: string;
+  marker: string;
+}
+
 interface Draft {
   level: number;
   title: string;
-  lines: string[];
   parent: number | null;
+  start: number;
+  end: number;
+  atomic: Span[];
+  fences: Fence[];
 }
 
-function sectionBody(lines: string[]): string {
-  let start = 0, end = lines.length;
-  while (start < end && /^[\t ]*$/.test(lines[start])) start++;
-  while (end > start && /^[\t ]*$/.test(lines[end - 1])) end--;
-  return lines.slice(start, end).join('\n');
-}
-
-const setext = (line: string) => /^ {0,3}(=+|-+)[\t ]*$/.exec(line);
-const paragraphLine = (line: string, first: boolean) => line.trim() !== '' &&
-  !(first && /^(?: {4}|\t)/.test(line)) &&
-  !/^ {0,3}(?:#{1,6}(?:[\t ]|$)|`{3,}|~{3,}|>|[-+*][\t ]|\d+[.)][\t ])/.test(line) &&
-  !/^ {0,3}(?:(?:\*[\t ]*){3,}|(?:_[\t ]*){3,}|(?:-[\t ]*){3,})$/.test(line);
-
-function boundedParts(body: string): string[] {
-  if (!body) return [''];
-  const parts: string[] = [];
-  while (body.length > MAX_SECTION_CHARS) {
-    let cut = body.lastIndexOf('\n', MAX_SECTION_CHARS - 1);
-    if (cut < MAX_SECTION_CHARS / 2) cut = MAX_SECTION_CHARS;
-    else cut++;
-    // Preserve non-BMP characters when a paragraph needs a hard cut.
-    if (cut === MAX_SECTION_CHARS && /[\uD800-\uDBFF]/.test(body[cut - 1])) cut--;
-    parts.push(body.slice(0, cut));
-    body = body.slice(cut);
+function endBeforeBlankLines(source: string, start: number, end: number) {
+  let cursor = end;
+  while (cursor > start) {
+    while (cursor > start && (source[cursor - 1] === ' ' || source[cursor - 1] === '\t')) cursor--;
+    if (cursor <= start || source[cursor - 1] !== '\n') break;
+    end = --cursor;
   }
-  if (body) parts.push(body);
+  return end;
+}
+
+function protectBlock(draft: Draft, type: string, source: string, start: number, end: number) {
+  if (type !== 'html' && type !== 'readerDisplay' && type !== 'code' && type !== 'def') return;
+  // A terminating newline is separable. A literal of exactly 60,000 characters fits.
+  end = endBeforeBlankLines(source, start, end);
+  if (type !== 'code') {
+    if (end - start > MAX_SECTION_CHARS) {
+      if (type === 'def') throw new MarkdownProblem('A link definition exceeds the Reader section limit.');
+      throw new MarkdownProblem('A single HTML or display-math block exceeds the 60,000-character Reader section limit.');
+    }
+    draft.atomic.push({ start, end });
+    return;
+  }
+  const raw = source.slice(start, end);
+  const opening = /^ {0,3}(`{3,}|~{3,})[^\n]*/.exec(raw);
+  if (!opening) return; // Indented code has no delimiter to carry.
+  const opener = opening[0] + '\n';
+  const contentStart = start + opener.length;
+  draft.atomic.push({ start, end: Math.min(end, contentStart) });
+  draft.fences.push({ start: contentStart, end, opener, marker: opening[1] });
+  const closing = /\n {0,3}(`{3,}|~{3,})[\t ]*$/.exec(raw);
+  if (closing && closing[1][0] === opening[1][0] && closing[1].length >= opening[1].length) {
+    draft.atomic.push({ start: start + closing.index + 1, end });
+  }
+}
+
+// A hard cut in a long physical code line must not turn either fragment into
+// a closing fence. In particular, keep a non-delimiter character with a suffix
+// like "~~~" that originally followed ordinary text on the same line.
+function fenceCut(source: string, offset: number, cut: number, fence: Fence) {
+  const previousNewline = source.lastIndexOf('\n', cut - 1);
+  if (previousNewline >= offset) return previousNewline + 1;
+  const nextNewline = source.indexOf('\n', cut);
+  const end = nextNewline < 0 ? source.length : nextNewline;
+  const closes = (piece: string) => {
+    const match = /^ {0,3}(`{3,}|~{3,})[\t ]*$/.exec(piece);
+    return match && match[1].startsWith(fence.marker);
+  };
+  if (closes(source.slice(cut, end))) {
+    while (cut > offset && [fence.marker[0], ' ', '\t'].includes(source[cut - 1])) cut--;
+    if (cut > offset) cut--;
+  }
+  if (cut <= offset || closes(source.slice(offset, cut))) {
+    throw new MarkdownProblem('A Markdown fence delimiter is too long for a Reader section.');
+  }
+  return cut;
+}
+
+function boundedParts(source: string, draft: Draft, references: (body: string) => string): string[] {
+  const raw = source.slice(draft.start, draft.end);
+  // Strip boundary blank lines only. Leading indentation can be literal code.
+  const start = draft.start + (/^(?:[\t ]*\n)+/.exec(raw)?.[0].length ?? 0);
+  const end = endBeforeBlankLines(source, start, draft.end);
+  if (end <= start || !raw.trim()) return [''];
+
+  const parts: string[] = [];
+  let offset = start;
+  while (offset < end) {
+    const previous = offset;
+    const opener = draft.fences.find(fence => fence.start <= offset && offset < fence.end)?.opener ?? '';
+    let room = MAX_SECTION_CHARS - opener.length;
+    while (room > 0) {
+      let cut = Math.min(offset + room, end);
+      if (cut < end) {
+        const newline = source.lastIndexOf('\n', cut - 1);
+        if (newline >= offset + room / 2) cut = newline + 1;
+        const block = draft.atomic.find(block => block.start < cut && cut < block.end);
+        if (block) cut = block.end <= offset + room ? block.end : block.start;
+        else if (source[cut - 1] !== '\n' && source[cut] !== '\n') {
+          const fence = draft.fences.find(fence => fence.start <= cut && cut < fence.end);
+          if (fence) cut = fenceCut(source, offset, cut, fence);
+        }
+        if (/[\uD800-\uDBFF]/.test(source[cut - 1])) cut--;
+      }
+      if (cut <= offset) break;
+      const body = opener + source.slice(offset, cut);
+      const context = references(body);
+      if (body.length + context.length <= MAX_SECTION_CHARS) {
+        parts.push(context + body);
+        offset = cut;
+        break;
+      }
+      // A smaller piece may use fewer definitions. Re-evaluate its actual context.
+      room = Math.max(MAX_SECTION_CHARS - opener.length - context.length, Math.floor((cut - offset) / 2));
+    }
+    if (offset === previous) {
+      throw new MarkdownProblem('The Markdown delimiters or link definitions exceed the Reader section limit.');
+    }
+  }
   return parts;
 }
 
@@ -70,59 +157,36 @@ export async function markdownSections(markdown: string, title = 'Research repor
   if (new TextEncoder().encode(markdown).byteLength > MAX_MARKDOWN_BYTES) {
     throw new MarkdownProblem('The Markdown document is larger than 256 KB.');
   }
-  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const source = markdown.replace(/\r\n?/g, '\n');
+  const { tokens, ends } = documentBlocks(source);
+  const references = referenceContext(tokens);
   const drafts: Draft[] = [];
   const stack: number[] = [];
   let current: Draft | undefined;
-  let fence: { marker: string; width: number } | undefined;
-  let paragraphThrough = -1;
-  const begin = (level: number, heading: string) => {
+  const begin = (level: number, heading: string, start: number) => {
     while (stack.length && drafts[stack.at(-1)!].level >= level) stack.pop();
-    current = { level, title: Array.from(heading.trim()).slice(0, 1000).join('') || title, lines: [], parent: stack.at(-1) ?? null };
-    const index = drafts.push(current) - 1;
-    stack.push(index);
+    const draft: Draft = { level, title: Array.from(heading.trim()).slice(0, 1000).join('') || title,
+      parent: stack.at(-1) ?? null, start, end: start, atomic: [], fences: [] };
+    stack.push(drafts.push(draft) - 1);
     if (drafts.length > MAX_MARKDOWN_SECTIONS) throw new MarkdownProblem('The Markdown document has too many headings.');
+    return draft;
   };
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (fence) {
-      current!.lines.push(line);
-      if (marker && marker[1][0] === fence.marker && marker[1].length >= fence.width && !marker[2].trim()) fence = undefined;
-      continue;
+  let start = 0;
+  for (const token of tokens) {
+    const end = ends.get(token)!;
+    if (token.type === 'heading') {
+      current = begin(token.depth, token.text.replace(/[^\S\n]*\n[^\S\n]*/g, ' '), end);
+    } else if (current || token.type !== 'space') {
+      current ??= begin(0, title, start);
+      current.end = end;
+      protectBlock(current, token.type, source, start, end);
     }
-    if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) {
-      if (!current) begin(0, title);
-      current!.lines.push(line);
-      fence = { marker: marker[1][0], width: marker[1].length };
-      continue;
-    }
-    const heading = /^ {0,3}(#{1,6})(?:[\t ]+|$)(.*)$/.exec(line);
-    if (heading) {
-      begin(heading[1].length, heading[2].replace(/[\t ]+#+[\t ]*$/, ''));
-      continue;
-    }
-    if (index > paragraphThrough && paragraphLine(line, true)) {
-      let end = index;
-      while (end + 1 < lines.length && !setext(lines[end + 1]) && paragraphLine(lines[end + 1], false)) end++;
-      paragraphThrough = end;
-      const underline = setext(lines[end + 1] ?? '');
-      if (underline) {
-        begin(underline[1][0] === '=' ? 1 : 2, lines.slice(index, end + 1).map(part => part.trim()).join(' '));
-        index = end + 1;
-        continue;
-      }
-    }
-    if (!current) {
-      if (!line.trim()) continue;
-      begin(0, title);
-    }
-    current!.lines.push(line);
+    start = end;
   }
   const rows: MarkdownSection[] = [];
   const draftIds = await Promise.all(drafts.map((_, index) => sectionId(identity, index)));
   for (const [index, draft] of drafts.entries()) {
-    const parts = boundedParts(sectionBody(draft.lines));
+    const parts = boundedParts(source, draft, references);
     for (const [part, body] of parts.entries()) {
       if (rows.length >= MAX_MARKDOWN_SECTIONS) throw new MarkdownProblem('The Markdown document needs too many sections.');
       const id = part ? await sectionId(identity, drafts.length + rows.length) : draftIds[index];

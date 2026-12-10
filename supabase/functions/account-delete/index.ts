@@ -23,30 +23,39 @@ async function purgeOwnerStorage(admin:ReturnType<typeof createClient>,owner:str
  let requests=0;
  for(const bucket of buckets.data){
   const storage=admin.storage.from(bucket.id);
-  const folders=[owner];
-  while(folders.length){
-   const parent=folders.pop()!;
-   const entries:{id:string|null;name:string}[]=[];
-   for(let offset=0;;offset+=100){
+  async function drain(parent:string){
+   const completed=new Set<string>();
+   let offset=0;
+   for(;;){
     if(++requests>1500)throw Error('Storage cleanup exceeded bounded listing');
     const result=await storage.list(parent,{limit:100,offset,
      sortBy:{column:'name',order:'asc'}});
     if(result.error||!result.data)throw Error('Owner Storage listing failed');
+    const paths:string[]=[],folders:string[]=[];
+    let retained=0;
     for(const item of result.data){
      if(!safeName(item.name))throw Error('Invalid owner Storage path');
-     entries.push({id:item.id,name:item.name});
+     if(item.id!==null)paths.push(parent+'/'+item.name);
+     else if(completed.has(item.name))retained++;
+     else folders.push(item.name);
     }
-    if(result.data.length<100)break;
+    // Delete this bounded page before spending more of the listing budget.
+    // A failed attempt leaves durable progress for the next account retry.
+    if(paths.length){
+     const removed=await storage.remove(paths);
+     if(removed.error)throw Error('Owner Storage cleanup failed');
+    }
+    for(const name of folders){
+     await drain(parent+'/'+name);
+     completed.add(name);
+    }
+    if(result.data.length<100)return;
+    // Removed objects and virtual folders disappear from the sorted listing.
+    // Skip only already-drained directory entries observed to remain there.
+    offset+=retained;
    }
-   const paths=entries.filter(x=>x.id!==null)
-    .map(x=>parent+'/'+x.name);
-   for(let i=0;i<paths.length;i+=100){
-    const removed=await storage.remove(paths.slice(i,i+100));
-    if(removed.error)throw Error('Owner Storage cleanup failed');
-   }
-   for(const folder of entries.filter(x=>x.id===null))
-    folders.push(parent+'/'+folder.name);
   }
+  await drain(owner);
  }
 }
 Deno.serve(async(request:Request)=>{
