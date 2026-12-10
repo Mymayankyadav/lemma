@@ -15,6 +15,10 @@ describe('items (§10)',()=>{
     const forms=['[f(0),g(1)]','(f(0),g(1))','[f(0),g(1))','(f(0),g(1)]'];
     const keys=await Promise.all(forms.map(form=>fingerprint('Is zero in '+form+'?')));
     expect(new Set(keys).size).toBe(4);
+    for(const key of keys){
+      expect(key).toMatch(/^v4-[a-f0-9]{36}$/);
+      expect(key).not.toBe('v3-b5410b044cf68f36a1844953937b400f0ff2');
+    }
     expect(await fingerprint(String.raw`Is zero in $\left[ f(0),\,g(1)\right]$?`)).toBe(keys[0]);
     expect(await fingerprint('Is zero in [max(0,1),min(2,3)]?')).not.toBe(await fingerprint('Is zero in (max(0,1),min(2,3)]?'));
     expect(await fingerprint('Use the vector [f(0),g(1)].')).toBe(await fingerprint('Use the vector (f(0),g(1)).'));
@@ -30,7 +34,7 @@ describe('items (§10)',()=>{
     const first=await fingerprint('Find the determinant of [[62804,2],[17,26180]]');
     const second=await fingerprint('Find the determinant of [[24180,2],[17,50724]]');
     expect(first).not.toBe(second);
-    expect(first).toMatch(/^v3-[0-9a-f]{36}$/);
+    expect(first).toMatch(/^v4-[0-9a-f]{36}$/);
   });
   it('strong identity uses BUG1812 pair overrides without folding mathematical case or punctuation',async()=>{
     const pairs=[['Is zero in [0,1]?','Is zero in (0,1)?'],

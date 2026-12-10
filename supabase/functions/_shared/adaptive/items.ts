@@ -101,8 +101,12 @@ export function itemIdentityText(text: string): string {
 /** Collision-resistant identity, paired with the unchanged legacy lookup wire key. */
 export async function fingerprint(text: string): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(itemIdentityText(text))));
+  const source = text.normalize('NFC'), legacy = pairDelimiterOffsets(source);
+  // All shapes of an enclosing nested pair need a new namespace, including an
+  // all-open interval whose canonical text happens to equal the old collision.
+  const version = [...pairDelimiterOffsets(source, true)].some(offset => !legacy.has(offset)) ? 'v4-' : 'v3-';
   // 144 digest bits plus the version prefix fit the item's 40-character write limit.
-  return 'v3-' + Array.from(digest.subarray(0, 18), byte => byte.toString(16).padStart(2, '0')).join('');
+  return version + Array.from(digest.subarray(0, 18), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 const EST=[-2,-1,0,1,2];
 /** Prior difficulty: an owner/tutor estimate of 1–5 maps to −2…+2; otherwise a default by origin and level (§10.3). */

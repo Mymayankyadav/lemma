@@ -157,8 +157,8 @@ let pendingFileShares: {item: SharedItem; isCurrent: () => boolean}[] = [];
 let waitingForShareSession = false;
 const awaitingShareAck = new Map<string, {session: string; paths?: string[]}>();
 const unsupportedShareNotices = new Map<string, string>();
-const shareNoticeKey = (item: SharedItem) => JSON.stringify([item.id, item.kind,
-  item.files?.map(file => file.path), item.text, item.subject]);
+const shareNoticeKey = (item: SharedItem) => JSON.stringify([item?.id, item?.kind,
+  Array.isArray(item?.files) ? item.files.map(file => file?.path) : undefined, item?.text, item?.subject]);
 
 function shareFileSession(): ShareFileSession {
   if (getMode() !== 'live' || authSignedOut()) return null;
@@ -309,7 +309,8 @@ async function handoffShares(binding: ShareFileSession, session: string, isCurre
         const files = await Promise.all(target.files.map(async file => {
           // convertFileSrc builds a URL from the raw filesystem path. Escape each
           // segment so the WebView decodes a literal %, # or ? exactly once.
-          const path = file.path.split('/').map(encodeURIComponent).join('/');
+          const path = file.path.split('/').map((part, index) =>
+            index === 0 && /^(?:file|content):$/.test(part) ? part : encodeURIComponent(part)).join('/');
           const response = await fetch(Capacitor.convertFileSrc(path), {cache: 'no-store'});
           if (!response.ok || response.status === 206) throw new Error('Could not read the complete shared file.');
           const blob = await response.blob();

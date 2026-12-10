@@ -19,6 +19,7 @@ const keys=(id=owner)=>[
  'lemma.tutor.draft:'+tuple(id)+':question:open-images:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
  'lemma.tutor.draft:'+tuple(id)+':question:pending-write:cccccccc-cccc-4ccc-8ccc-cccccccccccc',
  'lemma.tutor.draft:'+tuple(id,'input','preferences')+':input-assist',
+ 'lemma.tutor.pending.v1:'+tuple(id)+':image-receipt:confirmed-operation',
 ]
 const saved:TutorThreadView={head:{threadId:'thread',lastSequence:1,pendingTurnId:null},canSubmit:true,canConnect:false,
  turns:[{id:'turn',threadId:'thread',sequence:1,version:2,status:'cancelled',snapshot:{question:'Private question',selectedContext:[]}}],recoveredDrafts:[]}

@@ -110,14 +110,26 @@ it('opens an empty Capture draft from the Android launcher shortcut',async()=>{
 });
 
 describe('native shares retain accepted input (#1795, #1796)',()=>{
- it.each(['proof#1.pdf','proof%20one.pdf','proof?draft.pdf'])('BUG2103 reads the literal native filename %s through URL decoding',async name=>{
-  const path='/data/user/0/io.github.mymayankyadav.lemma/files/shared/'+name;
+ it('BUG2103 isolates a malformed retained file descriptor from a valid sibling delivery',async()=>{
+  f.items=[{id:'malformed',kind:'file',files:[null]} as unknown as SharedItem,{id:'valid',kind:'text',text:'Valid sibling'}];
+  useDurableQueue();
+  await start();
+  expect(takeCaptureText()).toBe('Valid sibling');
+  expect(f.ack).toHaveBeenCalledWith(expect.objectContaining({id:'valid'}));
+  expect(f.items.map(item=>item.id)).toEqual(['malformed']);
+  await resume();
+  expect(takeCaptureText()).toBeNull();
+  expect(f.ack).toHaveBeenCalledTimes(1);
+ });
+ it.each(['','file://'].flatMap(scheme=>['proof#1.pdf','proof%20one.pdf','proof?draft.pdf'].map(name=>({scheme,name}))))(
+  'BUG2103 reads the literal native filename $scheme $name through URL decoding',async({scheme,name})=>{
+  const localPath='/data/user/0/io.github.mymayankyadav.lemma/files/shared/'+name,path=scheme+localPath;
   const bytes=new Blob(['Original PDF bytes']);
   f.items=[{id:'literal-filename',kind:'file',files:[{path,name,mime:'application/pdf',size:bytes.size}]}];
   useDurableQueue();
   const fetch=vi.fn(async(input:string)=>{
    const resolved=decodeURIComponent(new URL(input,'https://localhost').pathname);
-   return {ok:resolved===path,status:resolved===path?200:404,blob:async()=>bytes};
+   return {ok:resolved===localPath,status:resolved===localPath?200:404,blob:async()=>bytes};
   });
   vi.stubGlobal('fetch',fetch);
   await start();

@@ -31,6 +31,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  const client=liveClient()
  const scopeKey=JSON.stringify([scope.ownerId,scope.pathId,scope.checkpointId])
  const prefix='lemma.tutor.pending.v1:'+scopeKey+':',cacheKey='lemma.tutor.confirmed.v1:'+scopeKey
+ const imageReceiptPrefix=prefix+'image-receipt:'
  const connectorPrefix='lemma.tutor.connector.v1:'+scopeKey+':'
  const removedKey='lemma.tutor.draft:'+scopeKey+':removed-messages'
  const acknowledgedRemovals=new Set<string>()
@@ -77,6 +78,20 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  function cached():TutorThreadView|undefined {
   try {return JSON.parse(localStorage.getItem(cacheKey)??'null')??undefined} catch {return undefined}
  }
+ function imageReceipts():NonNullable<TutorThreadView['reconciled']> {
+  const receipts:NonNullable<TutorThreadView['reconciled']>[number][]=[]
+  try {
+   for(const key of Object.keys(localStorage)){
+    if(!key.startsWith(imageReceiptPrefix))continue
+    try {
+     const receipt=JSON.parse(localStorage.getItem(key)??'null')
+     if(receipt&&key===imageReceiptPrefix+receipt.operationId&&receipt.operation==='start'&&receipt.status==='submitted'&&
+        typeof receipt.text==='string'&&Array.isArray(receipt.attachments)&&receipt.attachments.length)receipts.push(receipt)
+    }catch{/* A malformed local marker cannot confirm a queued submission. */}
+   }
+  }catch{/* Online reads remain available when local storage is disabled. */}
+  return receipts
+ }
  function removedMessages(){
   let saved:unknown
   try {saved=JSON.parse(localStorage.getItem(removedKey)??'null')}catch{/* The server also filters confirmed removals. */}
@@ -90,7 +105,9 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  function usable(thread:TutorThreadView):TutorThreadView {
   const removed=removedMessages()
   const flags=scope.readOnly?{canSubmit:false,canConnect:false}:{}
-  return {...thread,...flags,turns:withTutorMessageDeletions(thread.turns,removed)}
+  const images=imageReceipts()
+  const reconciled=images.length?{reconciled:[...new Map([...(thread.reconciled??[]),...images].map(item=>[item.operationId,item])).values()]}:{}
+  return {...thread,...flags,...reconciled,turns:withTutorMessageDeletions(thread.turns,removed)}
  }
  function readTime(value:string){
   const fraction=/\.(\d+)(?:Z|[+-]\d{2}:?\d{2})$/.exec(value)?.[1]??''
@@ -119,6 +136,14 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
    const {turnId,version}=result
    if(!turnId||typeof version!=='number')throw new Error('Could not confirm the saved tutor turn.')
    if(!savedConnector(turnId))saveConnector(turnId,{operationId:command.connectorOperationId,version})
+  }
+  if(command.operation==='start'&&command.attachments?.length&&result.status==='submitted'){
+   // Persist correlation before retiring the outbox. A close or failed ink
+   // cleanup must never turn an acknowledged queue into a fresh submission.
+   writeTutorLocal(scope,imageReceiptPrefix+command.operationId,JSON.stringify({
+    operation:'start',operationId:command.operationId,status:'submitted',text:command.question,
+    attachments:command.attachments,acceptedSpans:command.acceptedSpans,
+   }))
   }
   localStorage.removeItem(prefix+command.operationId)
  }
@@ -226,6 +251,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  }
  return {
   close(){closed=true},
+  acknowledgeImages(operationId){active();localStorage.removeItem(imageReceiptPrefix+operationId)},
   readSaved(){
    active()
    const saved=cached()
@@ -291,7 +317,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
    }
    if(typeof navigator!=='undefined'&&navigator.locks)await navigator.locks.request(cacheKey,remember)
    else remember()
-   return {...usable(thread),outbox:outbox(),reconciled,...(connectorDelivery?{connectorDelivery}:{})}
+   return {...usable({...thread,reconciled}),outbox:outbox(),...(connectorDelivery?{connectorDelivery}:{})}
   },
   async submit(id,draft,sequence){
    const {status}=await dispatch(start(id,draft,sequence),true)

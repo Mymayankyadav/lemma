@@ -4,6 +4,7 @@ import {authGeneration,publishAuth} from '../../../src/data/authBoundary'
 import {openLiveManualTutor} from '../../../src/data/tutor/live-manual'
 import type {TutorThreadView} from '../../../src/data/tutor/manual-api'
 import {imageReference} from '../../../supabase/functions/_shared/tutor-answer'
+import {cleanSubmittedInk,confirmedInkAnswers,emptyInk,queuedInkConfirmed} from '../../../src/data/tutor/ink-storage'
 
 const rpc=vi.hoisted(()=>vi.fn())
 vi.mock('../../../src/data/live/client',()=>({liveClient:()=>({rpc})}))
@@ -19,6 +20,44 @@ beforeEach(()=>{localStorage.clear();publishAuth(null);publishAuth({id:'owner'})
 afterEach(()=>vi.unstubAllGlobals())
 
 describe('live tutor persistence',()=>{
+ it('BUG2103 keeps online history readable when receipt enumeration is unavailable',async()=>{
+  const storage=localStorage;
+  vi.stubGlobal('localStorage',new Proxy(storage,{
+   ownKeys(){throw new DOMException('Denied','SecurityError');},
+   get(target,key){const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;},
+  }));
+  rpc.mockResolvedValue(ok(thread(2)));
+  expect((await open().resume()).head.lastSequence).toBe(2);
+ });
+ it.each([false,true])('BUG2103 keeps image confirmation across a close before cleanup (exam: %s)',async exam=>{
+  const id='12345678-0123-4123-8123-123456789abc',operationId='confirmed-image-operation';
+  const answer={question:'Proof '+imageReference(id),selectedContext:[],attachments:[{id,kind:'photo' as const,mimeType:'image/png' as const}]};
+  const scope={ownerId:'owner',generation:authGeneration(),pathId:'path',checkpointId:'cp',...(exam?{sittingId:'sitting'}:{})};
+  const queued={...emptyInk,inlineImages:true as const,queuedText:answer.question,queuedSubmissionId:operationId,
+   photos:[{id,kind:'photo' as const,mimeType:'image/png' as const,blob:new Blob(['proof'],{type:'image/png'})}]};
+  const saved={...thread(1),turns:[{...thread(1).turns[0],snapshot:answer}]};
+  rpc.mockImplementation(async(name,args)=>ok(name.endsWith('tutor_thread_state')?saved:{operationId:args.p_command.operationId,status:'submitted',turnId:'t1'}));
+  const sender=openLiveManualTutor(scope);
+  await sender.submit(operationId,answer,0);sender.close();
+  expect(localStorage.getItem('lemma.tutor.pending.v1:'+JSON.stringify(['owner','path','cp'])+':'+operationId)).toBeNull();
+  // The transcript deliberately has no operation ID. A second close models a
+  // failed IndexedDB cleanup after the server/outbox receipt already committed.
+  for(let reopen=0;reopen<2;reopen++){
+   const receiver=openLiveManualTutor(scope),received=await receiver.resume(undefined,true);
+   expect(received.reconciled).toContainEqual(expect.objectContaining({operationId,status:'submitted',text:answer.question}));
+   expect(queuedInkConfirmed(queued,received)).toBe(true);
+   const later={...queued,queuedSubmissionId:'identical-later-operation'};
+   expect(queuedInkConfirmed(later,received)).toBe(false);
+   expect(cleanSubmittedInk(scope,later,confirmedInkAnswers(received)).queuedText).toBe(answer.question);
+   if(reopen===1){
+    expect(cleanSubmittedInk(scope,queued,confirmedInkAnswers(received))).toMatchObject({queuedText:undefined,queuedSubmissionId:undefined,photos:[]});
+    receiver.acknowledgeImages!(operationId);
+    expect((await receiver.resume()).reconciled).toEqual([]);
+   }
+   receiver.close();
+  }
+  expect(rpc.mock.calls.filter(([,args])=>args.p_command?.operation==='start')).toHaveLength(1);
+ });
  it('opens the last confirmed conversation immediately with writes disabled and fences account changes',async()=>{
   rpc.mockResolvedValue(ok(thread(2)))
   await open().resume()

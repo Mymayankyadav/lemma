@@ -431,7 +431,7 @@ try{
  try {
   await db.exec('set local role service_role');
   await q('select public.undo_action($1,$2,false)',[owner,bookDeletion.action]);
-  await q('update public.sources set project_id=$2 where id=$1',[targetGraph.source,unrelatedGraph.project]);
+  await q('update public.sources set project_id=$2 where id=$1',[targetGraph.source,empty]);
   await assert.rejects(q('set constraints bug2103_checkpoint_source_project_complete immediate'),/same project and owner/,
    'BUG2103 the completed inverse still enforces citation project ownership');
  } finally {await q('rollback');}

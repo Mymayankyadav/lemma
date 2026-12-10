@@ -1,4 +1,5 @@
 import type {PadStrokes} from '../../ui/v7/ink/ink';
+import type {TutorThreadView} from './manual-api';
 import {imageReference, readTutorAcceptedSpans, referencedImageIds, type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer';
 import {IMAGE_ONLY_ANSWER,TUTOR_ATTACHMENT_COUNT,TutorImageUnavailableError,unresolvedTutorImageIds,type TutorAttachment,type TutorDrawingInk,type TutorImageDraft} from './attachment-types';
 import {authGeneration,onAccountChange} from '../authBoundary';
@@ -115,6 +116,17 @@ function retainedInkImages(scope:TutorInkScope,draft:InkDraft):Set<string> {
 }
 
 export type SubmittedInkAnswer={operationId?:string;question:string;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:readonly {id:string}[]};
+
+/** A transcript can clean unused bytes; only a durable operation receipt can retire a queue. */
+export function confirmedInkAnswers(thread:TutorThreadView):SubmittedInkAnswer[] {
+ return [...thread.turns.map(turn=>turn.snapshot),...(thread.reconciled??[])
+  .filter(item=>item.operation==='start'&&item.status==='submitted')
+  .map(item=>({operationId:item.operationId,question:item.text,acceptedSpans:item.acceptedSpans,attachments:item.attachments}))]
+  .filter(answer=>answer.attachments?.length);
+}
+export function queuedInkConfirmed(draft:InkDraft,thread:TutorThreadView):boolean {
+ return !!draft.queuedSubmissionId&&confirmedInkAnswers(thread).some(answer=>answer.operationId===draft.queuedSubmissionId);
+}
 
 /** UUIDs have equal lengths, so accepted-span offsets and surrounding prose stay intact. */
 export function remapTutorImageReferences(text:string,ids:ReadonlyMap<string,string>):string {

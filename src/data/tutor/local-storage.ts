@@ -28,7 +28,8 @@ function pendingDraftWrites(key:string):PendingDraftWrite[] {
  return writes.sort((a,b)=>b.savedAt-a.savedAt||b.key.localeCompare(a.key))
 }
 
-export function canApplyTutorDraftWrite(current:DraftValue,baseline:DraftValue,value:DraftValue):boolean {
+export function canApplyTutorDraftWrite(current:DraftValue,baseline:DraftValue,value:DraftValue,journalKey?:string):boolean {
+ if(journalKey&&JSON.parse(localStorage.getItem(journalKey)??'null')?.superseded===true)return false
  return current===baseline||current===null&&value!==baseline
 }
 
@@ -45,7 +46,7 @@ function recoverableDraftWrite(key:string,current:DraftValue):PendingDraftWrite|
 }
 
 /** Under the draft lock, remember a conflict before a receipt can remove its evidence. */
-function retainConflictingDraftWrites(scope:Scope,key:string,current:DraftValue):void {
+export function retainConflictingDraftWrites(scope:Scope,key:string,current:DraftValue):void {
  for(const {key:journalKey,...write} of pendingDraftWrites(key)){
   if(!write.superseded&&write.value!==current&&write.baseline!==current){
    writeTutorLocal(scope,journalKey,JSON.stringify({...write,superseded:true}))

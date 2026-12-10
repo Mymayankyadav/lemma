@@ -4,7 +4,7 @@ import {readdir,readFile} from 'node:fs/promises';
 import {tsImport} from 'tsx/esm/api';
 import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
-const {fingerprint}=await tsImport('../../../supabase/functions/_shared/adaptive/items.ts',import.meta.url);
+const {fingerprint,pairFingerprint}=await tsImport('../../../supabase/functions/_shared/adaptive/items.ts',import.meta.url);
 const db=new PGlite(),q=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [owner,other,subject,project,checkpoint,session,concept]=[1,2,3,4,5,6,7].map(uuid);
@@ -36,6 +36,31 @@ try{
   finally{await db.exec('reset role');}
   return (await q('select a.item_id,i.text,i.fingerprint from public.attempts a join public.items i on i.id=a.item_id where a.user_id=$1 order by a.id desc limit 1',[owner]))[0];
  };
+ await check('BUG2103 historical v3 nested slots cannot join closed and open histories in either writer',async()=>{
+  const closed='Is zero in [f(0),g(1)]?',open='Is zero in (f(0),g(1))?';
+  const historical='v3-b5410b044cf68f36a1844953937b400f0ff2';
+  const [legacy]=await q("insert into public.items(user_id,origin,text,fingerprint) values($1,'tutor_generated',$2,$3) returning *",[owner,closed,historical]);
+  assert.notEqual((await save(open)).item_id,legacy.id,'typed Atlas cannot upsert through an occupied historical strong slot');
+  assert.equal((await save(closed)).item_id,legacy.id,'the exact historical closed interval keeps its item ID');
+  const typedHistory=await q('select * from public.attempts where user_id=$1 order by id',[owner]);
+  await q("update public.settings set atlas_migrated_at=null,flags='{\"recheck_v2\":true,\"items\":true}' where user_id=$1",[owner]);
+  try{
+   for(const item of [open,closed])for(const item_identity of [historical,await fingerprint(item)]){
+    await q('select public.save_progress($1,$2,$3,$4::jsonb)',[owner,project,session,JSON.stringify({events:[{
+     kind:'attempt',text:'Work on '+item,outcome:'demonstrated',item,fp:pairFingerprint(item),item_identity,concept:'compactness',
+    }]})]);
+    const [{item_id}]=await q('select item_id from public.evidence where user_id=$1 order by id desc limit 1',[owner]);
+    if(item===closed)assert.equal(item_id,legacy.id,'both wire versions retain the matching historical row');
+    else assert.notEqual(item_id,legacy.id,'both wire versions keep open evidence off the historical closed row');
+   }
+  }finally{await q('update public.settings set atlas_migrated_at=now() where user_id=$1',[owner]);}
+  const [current]=await q('select * from public.items where id=$1',[legacy.id]);
+  // The existing pre-cutover upsert stamps the two matching writes; its item
+  // contents, prior calibration, and already-recorded attempts stay unchanged.
+  assert.deepEqual(current,{...legacy,updated_at:current.updated_at,updated_source:'app',version:legacy.version+2});
+  assert.ok(current.updated_at>=legacy.updated_at);
+  assert.deepEqual(await q('select * from public.attempts where user_id=$1 order by id',[owner]),typedHistory);
+ });
  await check('BUG2103 typed Atlas preserves case and reuses only a matching legacy item',async()=>{
   const [legacy]=await q("insert into public.items(user_id,origin,text,fingerprint) values($1,'tutor_generated','Define A',md5(lower('Define A'))) returning *",[owner]);
   const upper=await save('Define A'),lower=await save('Define a');
@@ -81,8 +106,24 @@ try{
    const [{r:preview}]=await q("select public.n239_mcp_delete_scope($1,'sources',$2::jsonb,false) r",[owner,JSON.stringify({id:source.id})]);
    const [{r:receipt}]=await q("select public.mcp_commit($1,'delete','chatgpt','BUG2103 cited book',$2::jsonb) r",
     [owner,JSON.stringify([{op:'delete',table:'sources',where:{id:source.id},expectedScope:preview.token}])]);
+   const [elsewhere]=await q("insert into public.projects(user_id,slug,title,goal) values($1,'elsewhere','Elsewhere','Proof') returning id",[owner]);
+   await q('begin');
+   try{
+    await q('select public.undo_action($1,$2,false)',[owner,receipt.action]);
+    await q('update public.sources set project_id=$2 where id=$1',[source.id,elsewhere.id]);
+    await assert.rejects(q('set constraints bug2103_checkpoint_source_project_complete immediate'),/same project and owner/);
+   }finally{await q('rollback');}
+   assert.equal((await q('select count(*)::int n from public.sources where id=$1',[source.id]))[0].n,0);
+   assert.equal((await q('select undone_by from public.actions where no=$1',[receipt.action]))[0].undone_by,null);
    await q('select public.undo_action($1,$2,false)',[owner,receipt.action]);
    assert.deepEqual(await q('select * from public.checkpoint_sources where source_id=$1',[source.id]),citations);
+   const [foreignProjectSource]=await q("insert into public.sources(user_id,project_id,title,short,status) values($1,$2,'Elsewhere','elsewhere','ready') returning id",[owner,elsewhere.id]);
+   await q('begin');
+   try{
+    await q("select set_config('test.uid',$1,true),set_config('lemma.tool','undo',true)",[owner]);
+    await db.exec('set local role authenticated');
+    await assert.rejects(q('insert into public.checkpoint_sources(user_id,checkpoint_id,source_id) values($1,$2,$3)',[owner,checkpoint,foreignProjectSource.id]),/same project and owner/);
+   }finally{await q('rollback');}
   }finally{await db.exec('reset role');}
  });
  assert.deepEqual(failures,[],'BUG2103 migrated regressions');

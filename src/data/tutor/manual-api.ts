@@ -51,6 +51,8 @@ export type ManualTutor={
  close:()=>void
  /** The last confirmed page for this account and checkpoint, for display while resume runs. */
  readSaved?:()=>TutorThreadView|undefined
+ /** Retire a durable start receipt only after its local image cleanup commits. */
+ acknowledgeImages?:(operationId:string)=>void
  resume:(before?:number,reconcile?:boolean,connectorUrl?:string)=>Promise<TutorThreadView>
  submit:(id:string,draft:TutorComposerDraft,sequence:number)=>Promise<{kind:string}>
  submitToConnector?:(id:string,draft:TutorComposerDraft,sequence:number,connectorUrl:string)=>Promise<ConnectorSubmission>
