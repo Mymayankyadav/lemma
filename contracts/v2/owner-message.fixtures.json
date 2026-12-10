@@ -1,0 +1,45 @@
+{
+  "valid": [
+    {
+      "text": "What does this line mean?",
+      "capture_ids": []
+    },
+    {
+      "text": "Compare these selections 🔎",
+      "capture_ids": [
+        "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+        "4bff1a91-90ac-4f7e-bd45-b5351f705c38"
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "text": "",
+      "capture_ids": []
+    },
+    {
+      "text": "See selection",
+      "capture_ids": [
+        "selection"
+      ]
+    },
+    {
+      "text": "Too many",
+      "capture_ids": [
+        "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+        "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+        "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+        "72051b5e-5095-4ae3-a60d-21ebb68d0427",
+        "72051b5e-5095-4ae3-a60d-21ebb68d0427"
+      ]
+    },
+    {
+      "text": "Missing array"
+    },
+    {
+      "text": "Extra field",
+      "capture_ids": [],
+      "private": false
+    }
+  ]
+}
