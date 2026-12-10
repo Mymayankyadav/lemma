@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import type {ReaderCheck, ReaderQuestion} from '../../../../src/data/reader';
+import {examSectionIds} from '../../../../src/features/reader/plan/examSections';
+import {buildPlanBlocks, type PlanSection} from '../../../../src/features/reader/plan/planner';
+import {isCheckAnswerCorrect, isQuickCheckComplete, makeCheckParagraphLinks} from '../../../../src/features/reader/plan/quickCheckModel';
+import type {ReaderBlock} from '../../../../src/reader/doc';
+import {DocumentBuilder, plainText} from '../../../../src/reader/doc/document';
+import {buildMarkdown} from '../../../../src/reader/doc/markdown';
+
+export function registerHardenNotesCases(test: (name: string, run: () => void) => unknown) {
+  const sections: PlanSection[] = [
+    {id: 'dense', parentId: null, ord: 1, kind: 'section', title: 'Dense proof material', label: '1', minutes: {original: 10}, theoremCount: 8},
+    {id: 'energy', parentId: null, ord: 2, kind: 'section', title: 'Energy and work', label: '2.1', minutes: {original: 10}},
+    {id: 'power', parentId: null, ord: 3, kind: 'section', title: 'Power', label: '2.2', minutes: {original: 10}},
+    {id: 'kinetic', parentId: null, ord: 4, kind: 'section', title: 'Kinetic energy', label: '2.1.3', minutes: {original: 10}},
+  ];
+
+  for (const dash of ['–', '-', '—']) {
+    test(`BUG2101: a section range with ${dash} prioritizes both endpoints in a 20-minute plan`, () => {
+      const named = examSectionIds(sections, [{key: 'problems', title: `Sections 2.1${dash}2.2`, marks: 10}], 'book');
+      assert.deepEqual(named, ['energy', 'power']);
+      assert.deepEqual(buildPlanBlocks({sections, minutes: 20, examSectionIds: named}).map(block => block.id), ['energy', 'power']);
+    });
+  }
+
+  test('BUG2101: ranges include intervening sections, retain qualifiers, and combine with lists', () => {
+    const book = [...sections.slice(0, 2), {...sections[3], kind: 'subsection'}, sections[2],
+      {...sections[3], id: 'last', label: '2.3', ord: 5}];
+    for (const field of ['title', 'section', 'note']) {
+      const row = {key: 'problems', title: 'Review problems', marks: 10, [field]: 'Sections 2.1–2.3 and 1.'};
+      assert.deepEqual(examSectionIds(book, [row], 'book'), ['dense', 'energy', 'power', 'last']);
+    }
+    const chapters = ['II', 'III', 'IV'].map((label, i) => ({...sections[i], kind: 'chapter', label}));
+    assert.deepEqual(examSectionIds(chapters, [{key: 'problems', title: 'Chapters II–IV.', marks: 10}], 'book'),
+      ['dense', 'energy', 'power']);
+  });
+
+  const question: ReaderQuestion = {id: 'quantity', kind: 'short', prompt: 'What quantity counts signed turns around a point?',
+    options: ['Winding number', 'Arc length'], answer: 'Winding number', explanation: 'Signed turns are counted by winding number.',
+    anchor: {exact: '', prefix: '', suffix: ''}};
+
+  test('BUG2101: saved prose answers accept capitalization and complete the check', () => {
+    for (const answer of ['winding number', 'WINDING NUMBER', '  winding\n number  ']) {
+      assert.equal(isCheckAnswerCorrect(question, answer), true);
+      const check: ReaderCheck = {id: 'check', source_id: 'book', plan_id: 'plan', block_id: 'block', section_id: null,
+        version: 1, questions: [question]};
+      assert.equal(isQuickCheckComplete(check, [{id: 'answer', source_id: 'book', check_id: 'check',
+        question_id: question.id, version: 1, answer}], false), true);
+    }
+    assert.equal(isCheckAnswerCorrect({...question, answer: 'café au lait'}, 'CAFE\u0301 AU LAIT'), true);
+    assert.equal(isCheckAnswerCorrect(question, 'winding numbers'), false);
+  });
+
+  test('BUG2101: prose capitalization does not weaken mathematical or choice answers', () => {
+    for (const [answer, response] of [['x', 'X'], ['AB', 'ab'], ['AB CD', 'ab cd'], ['AB vector', 'ab vector'],
+      ['x + Y', 'X + y'], ['x y', 'X Y'], ['F(x)', 'f(x)']]) {
+      assert.equal(isCheckAnswerCorrect({...question, answer}, response), false);
+      assert.equal(isCheckAnswerCorrect({...question, answer}, answer), true);
+    }
+    assert.equal(isCheckAnswerCorrect({...question, kind: 'mcq'}, 'winding number'), false);
+  });
+
+  function paragraphs(blocks: readonly ReaderBlock[]): ReaderBlock[] {
+    return blocks.flatMap(block => [block, ...paragraphs(block.type === 'list' ? block.items.flat()
+      : 'blocks' in block ? block.blocks ?? [] : [])]);
+  }
+
+  for (const [name, before, selected] of [
+    ['nested bullet indentation', '- First fact.\n', '    - Second fact.'],
+    ['nested ordered indentation', '1. First fact.\n', '    1. Second fact.'],
+    ['blank paragraph separator', 'First fact.', '\n\nSecond fact.'],
+    ['Unicode before a blank separator', 'First 😀 fact.', '\n\nSecond fact.'],
+    ['blank separator before a nested bullet', '- First fact.', '\n\n    - Second fact.'],
+    ['nested bullet in a quotation', '> - First fact.\n', '>     - Second fact.'],
+    ['a repeated paragraph in a nested bullet', 'Second fact.\n\n- First fact.\n', '    - Second fact.'],
+  ]) {
+    test(`BUG2101: an offset-only anchor resolves ${name}`, () => {
+      const source = before + selected;
+      const builder = new DocumentBuilder('markdown');
+      buildMarkdown(source, builder);
+      const blocks = builder.finish().sections.flatMap(section => section.blocks);
+      const target = paragraphs(blocks).filter(block => block.type === 'paragraph' && plainText(block.content) === 'Second fact.').at(-1);
+      assert.ok(target, 'the actual Reader parser must produce the selected paragraph');
+      const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+      assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start: [...before].length,
+        end: [...source].length}}), `/read/book/section?layer=original&anchor=${target.id}`);
+    });
+  }
+
+  test('BUG2101: a whitespace-only range cannot point to the preceding paragraph', () => {
+    const source = 'First fact.\n\nSecond fact.';
+    const builder = new DocumentBuilder('markdown');
+    buildMarkdown(source, builder);
+    const blocks = builder.finish().sections.flatMap(section => section.blocks);
+    const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+    assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start: 11, end: 13}}), null);
+    assert.equal(link({...question, anchor: {exact: '', prefix: '', suffix: '', start: 0, end: 0}}),
+      '/read/book/section?layer=original&anchor=block-1');
+  });
+}

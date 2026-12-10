@@ -636,6 +636,44 @@ test('consecutive reader links finish consecutive blocks and old links keep thei
   expect(states()).toEqual(['done', 'done', 'doing']);
 });
 
+test('opening the ordinary Next href in a fresh tab keeps completion on its original plan block', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000002101';
+  const firstId = 'read-cauchy';
+  const secondId = 'read-winding';
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
+    minutes: 120, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [
+      {id: firstId, title: fixture.cauchy.title, section_ids: [fixture.cauchy.id], minutes: 35, state: 'doing'},
+      {id: secondId, title: fixture.winding.title, section_ids: [fixture.winding.id], minutes: 45, state: 'todo'},
+      {id: 'review-winding', title: 'Review winding again', section_ids: [fixture.winding.id], minutes: 30, state: 'todo'},
+    ]});
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.cauchy.id, `?planId=${planId}&blockId=${firstId}`));
+  const nextLink = page.getByRole('link', {name: `Next section, ${fixture.winding.title}`});
+  await expect(nextLink).toBeVisible();
+  const href = await nextLink.getAttribute('href');
+  const nextUrl = new URL(href!, page.url()).href;
+  // Opening the actual href in a new page has no in-memory router history or click handler from the first page.
+  const other = await newReaderPage(context, fixture);
+  await other.clock.setFixedTime(started);
+  await other.goto(nextUrl);
+  await expect(other.getByRole('heading', {level: 1, name: fixture.winding.title, exact: true})).toBeVisible();
+  const query = new URLSearchParams(new URL(other.url()).hash.split('?')[1]);
+  expect(query.get('planId')).toBe(planId);
+  expect(query.get('blockId')).toBe(firstId);
+  await other.getByRole('link', {name: `Next section, ${fixture.example.title}`}).click();
+  await expect.poll(() => fixture.progress.get(`${fixture.winding.id}:original`)?.status).toBe('done');
+  await expect.poll(() => fixture.plans.get(planId)?.blocks.map(block => block.state)).toEqual(['doing', 'done', 'todo']);
+  await other.goto(nextUrl);
+  await other.reload();
+  await other.getByRole('link', {name: `Next section, ${fixture.example.title}`}).click();
+  await other.getByRole('link', {name: 'Crash plan'}).click();
+  await expect(other.getByRole('button', {name: 'Replan'})).toBeEnabled();
+  expect(fixture.plans.get(planId)?.blocks.map(block => block.state)).toEqual(['doing', 'done', 'todo']);
+});
+
 test('finishing the next section uses its first matching block while the previous finish is still pending', async ({context}) => {
   const fixture = await crashPlanFixture();
   const started = testTime();

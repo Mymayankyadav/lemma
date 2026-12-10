@@ -14,7 +14,10 @@ const qualifierPattern = `(?:\\b(${sectionWord})s?|§{1,2})`;
 const separator = '\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*';
 const splitReferences = new RegExp(separator, 'u');
 const reference = number + labelEnd;
-const referenceList = `${reference}(?:(?:${separator})${reference})*`;
+const rangeSeparator = '\\s*[-–—]\\s*';
+const referenceItem = `${reference}(?:${rangeSeparator}${reference})?`;
+const referenceList = `${referenceItem}(?:(?:${separator})${referenceItem})*`;
+const referenceRange = new RegExp(`^(${number})${rangeSeparator}(${number})$`, 'u');
 const numberedReferences = new RegExp(`${qualifierPattern}\\s*(${referenceList})`, 'gu');
 const numberedTitle = new RegExp(`^(?:${sectionWord}|§)\\s*(${number})$`, 'u');
 
@@ -51,12 +54,26 @@ function byQualifier(sections: readonly SectionReference[], qualifier?: string) 
 
 function labeledSections(sections: readonly SectionReference[], prose: string) {
   const matched = new Set<SectionReference>();
-  function include(label: string, qualifier?: string) {
+  function matchingLabel(label: string, qualifier?: string) {
     const matching = sections.filter(section => section.label === label || section.titleNumber === label);
-    for (const section of byQualifier(matching, qualifier)) matched.add(section);
+    return byQualifier(matching, qualifier);
+  }
+  function include(label: string, qualifier?: string) {
+    for (const section of matchingLabel(label, qualifier)) matched.add(section);
   }
   for (const [, qualifier, list] of prose.matchAll(numberedReferences)) {
-    for (const label of list.split(splitReferences)) include(label, qualifier);
+    for (const label of list.split(splitReferences)) {
+      const range = referenceRange.exec(label);
+      if (!range) {include(label, qualifier); continue;}
+      const first = matchingLabel(range[1], qualifier), last = matchingLabel(range[2], qualifier);
+      // Book order includes intermediate labels without inventing numbers or crossing section kinds.
+      if (first.length !== 1 || last.length !== 1 || first[0].kind !== last[0].kind) continue;
+      const start = sections.indexOf(first[0]), end = sections.indexOf(last[0]);
+      if (end < start) continue;
+      for (const section of sections.slice(start, end + 1)) {
+        if (section.kind === first[0].kind) matched.add(section);
+      }
+    }
   }
   for (const {label, labelMatch} of sections) {
     if (!labelMatch) continue;

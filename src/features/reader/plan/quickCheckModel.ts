@@ -31,6 +31,7 @@ export function cacheCheckAnswer(previous: ReaderCheckAnswer[] | undefined, save
 }
 
 const normalized = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
+const prosePhrase = /^[\p{L}\p{M}]{2,}(?: [\p{L}\p{M}]{2,})+$/u;
 
 export function canSaveCheckAnswer(question: ReaderQuestion, answer: CheckAnswer) {
   if (question.kind === 'msq') {
@@ -46,7 +47,11 @@ export function isCheckAnswerCorrect(question: ReaderQuestion, answer: CheckAnsw
       question.answer.every(option => answer.includes(option));
   }
   if (typeof answer !== 'string') return false;
-  return question.kind === 'short' ? normalized(answer) === normalized(question.answer) : answer === question.answer;
+  if (question.kind !== 'short') return answer === question.answer;
+  const expected = normalized(question.answer), received = normalized(answer);
+  // Plain-word phrases tolerate capitalization; symbols, identifiers and notation retain their case.
+  const prose = prosePhrase.test(expected) && expected.split(' ').every(word => /\p{Ll}/u.test(word));
+  return received === expected || (prose && received.toLowerCase() === expected.toLowerCase());
 }
 
 export function isQuickCheckComplete(check: ReaderCheck | undefined, answers: readonly ReaderCheckAnswer[] | undefined, refreshing: boolean) {
@@ -244,8 +249,13 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
     if (exact && renderedRange !== sourceQuoteText(quote.exact, definitions, projection)) continue;
     let marker = '\uFDD0position\uFDEF';
     while (source.includes(marker)) marker += '\uFDEF';
+    // An offset-only range can begin before its paragraph's whitespace or Markdown container syntax.
+    // Put the marker inside the selected content so it neither joins the previous paragraph nor breaks a nested list.
+    const leading = !exact ? /^(?:\s+|(?:[-+*]|\d+[.)])[ \t]+|>[ \t]*)*/.exec(source.slice(start, end))![0].length : 0;
+    const markerStart = start + leading;
+    if (!exact && end > start && markerStart === end) continue;
     const original = indexSection({sectionId, blocks: sourceQuoteBlocks(source, projection.latex)}, projection.inlineText);
-    const marked = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, start) + marker + source.slice(start), projection.latex)},
+    const marked = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, markerStart) + marker + source.slice(markerStart), projection.latex)},
       projection.inlineText);
     let indexed = marked;
     let offset = marked.body.indexOf(marker);
