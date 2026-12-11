@@ -1401,7 +1401,7 @@ export interface SiteAccessLeaseChoice {
   readonly scopedDecision?: string | null
   readonly browserScopedDecision?: string | null
   readonly policyEdit?: SiteAccessLeaseProof
-  readonly acceptedAt?: string
+  readonly acceptedAt?: SiteAccessLeaseRowTimestamp
 }
 
 export interface SiteAccessLeaseGrant {
@@ -1412,9 +1412,9 @@ export interface SiteAccessLeaseGrant {
   readonly session_id: string | null
   readonly level: SiteAccessLevel
   readonly duration: SiteAccessDuration
-  readonly granted_at: string
-  readonly mirrored_at: string
-  readonly expires_at: string
+  readonly granted_at: SiteAccessLeaseRowTimestamp
+  readonly mirrored_at: SiteAccessLeaseRowTimestamp
+  readonly expires_at: SiteAccessLeaseRowTimestamp
   readonly revoked_at: null
   readonly revoked_from: null
   readonly signed_statement: string
@@ -1446,6 +1446,8 @@ export interface SiteAccessLeaseProof {
 }
 
 export type SiteAccessLeaseRevision = string
+
+export type SiteAccessLeaseRowTimestamp = string
 
 export interface SiteAccessLeaseSigningWindow {
   readonly notBefore: number

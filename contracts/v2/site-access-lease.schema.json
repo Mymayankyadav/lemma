@@ -107,16 +107,13 @@
           "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Duration"
         },
         "granted_at": {
-          "type": "string",
-          "format": "date-time"
+          "$ref": "#/$defs/RowTimestamp"
         },
         "mirrored_at": {
-          "type": "string",
-          "format": "date-time"
+          "$ref": "#/$defs/RowTimestamp"
         },
         "expires_at": {
-          "type": "string",
-          "format": "date-time"
+          "$ref": "#/$defs/RowTimestamp"
         },
         "revoked_at": {
           "type": "null"
@@ -131,12 +128,12 @@
         },
         "rules_signature": {
           "type": "string",
-          "minLength": 12,
+          "minLength": 3,
           "maxLength": 96
         },
         "approval_signature": {
           "type": "string",
-          "minLength": 12,
+          "minLength": 3,
           "maxLength": 96
         },
         "rules_key_id": {
@@ -341,8 +338,7 @@
           "$ref": "#/$defs/Proof"
         },
         "acceptedAt": {
-          "type": "string",
-          "format": "date-time"
+          "$ref": "#/$defs/RowTimestamp"
         }
       },
       "additionalProperties": false,
@@ -368,6 +364,12 @@
         "statement",
         "signatureBase64"
       ]
+    },
+    "RowTimestamp": {
+      "title": "SiteAccessLeaseRowTimestamp",
+      "description": "PostgreSQL JSON representation of a finite timestamptz. The until-revoked sentinel can be in year 10000 in the session time zone.",
+      "type": "string",
+      "pattern": "^[0-9]{4,6}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-5][0-9](?::[0-5][0-9])?)(?: BC)?(?![\\s\\S])"
     }
   }
 }

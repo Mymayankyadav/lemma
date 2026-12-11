@@ -124,6 +124,7 @@ test('the lease returns the owner-visible grant rows for just this phone and gro
   await grant(owner,second,'another-phone');
   await grant(other,foreign,'another-owner');
   await query("update public.life_site_grants set revoked_at=now(),revoked_from='web' where user_id=$1 and grant_id='revoked'", [owner.id]);
+  await db.exec("set time zone 'Asia/Kolkata'");
   await signIn(owner);
   try {
     const before = await value("select floor(extract(epoch from clock_timestamp())*1000)::bigint as value");
@@ -135,6 +136,7 @@ test('the lease returns the owner-visible grant rows for just this phone and gro
     assert.deepEqual(Object.keys(row.l).sort(), ['epoch','grants','groups','issued_at','owner','phone','policy','revision']);
     assert.equal(row.l.owner,owner.id);
     assert.equal(row.l.phone,phone);
+    assert.equal(row.l.grants[0].expires_at,'10000-01-01T05:29:59+05:30');
     assert.ok(Number.isInteger(row.l.epoch) && row.l.epoch >= 1);
     assert.match(row.l.issued_at, /T.*(?:Z|\+00:00)$/);
     assert.equal(row.statement_time,true);
@@ -151,7 +153,7 @@ test('the lease returns the owner-visible grant rows for just this phone and gro
     assert.deepEqual(row.l.grants, await value(`select jsonb_agg(to_jsonb(g) order by grant_id) as value
       from public.life_site_grants g where user_id=$1 and phone_id=$2 and revoked_at is null`, [owner.id,phone]));
   } finally {
-    await db.exec('reset role');
+    await db.exec('reset role; reset time zone');
   }
 });
 
@@ -219,7 +221,7 @@ test('group deletion and each half of a rules-key rotation invalidate the previo
     advanced(deleted.epoch,retired,'rules-key revocation');
     await db.exec('savepoint retired');
     await signIn(owner);
-    await assert.rejects(value(rpc,[owner.id,phone]), e => e.code !== '42883');
+    await assert.rejects(value(rpc,[owner.id,phone]), {code:'42501'});
     await db.exec('rollback to retired');
     await key(owner,phone,'rules');
     const rotated = await lease(owner,phone);
@@ -237,8 +239,8 @@ test('switching authenticated owners fences the prior phone and keeps the owners
   const held = await lease(owner,phone), otherHeld = await lease(other,otherPhone);
   await signIn(other);
   try {
-    await assert.rejects(value(rpc,[owner.id,phone]), e => e.code !== '42883');
-    await assert.rejects(value(rpc,[other.id,phone]), e => e.code !== '42883');
+    await assert.rejects(value(rpc,[owner.id,phone]), {code:'42501'});
+    await assert.rejects(value(rpc,[other.id,phone]), {code:'42501'});
   } finally {
     await db.exec('reset role');
   }

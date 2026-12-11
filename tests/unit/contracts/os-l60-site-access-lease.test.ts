@@ -37,6 +37,9 @@ describe('OS-L60 site-access lease', () => {
     expect(validate(lease)).toBe(true)
     expect(validate({ ...lease, issued_at: '2026-12-11T12:00:00+03:00' })).toBe(false)
     expect(validate({ ...lease, epoch: 1.5 })).toBe(false)
+    const sentinel = { ...example.grants[0], expires_at: '10000-01-01T05:29:59+05:30' }
+    expect(validate({ ...example, grants: [sentinel] })).toBe(true)
+    expect(validate({ ...example, grants: [{ ...sentinel, expires_at: 'tomorrow' }] })).toBe(false)
     expect(validate({ ...lease, policy: { revision: lease.revision } })).toBe(false)
   })
 
