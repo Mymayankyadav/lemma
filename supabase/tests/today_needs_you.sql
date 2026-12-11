@@ -119,8 +119,14 @@ grant select on today_commands to authenticated,service_role;
 -- private wire event so Open and Undo exercise their actual wake branch.
 create schema realtime;
 create temporary table today_wakes(payload jsonb,event text,topic text,private boolean);
+-- OS-L60 also sends site_access_epoch on the same private topics whenever a rule
+-- revision, grant or key changes (a Drive session start advances the revision).
+-- Keep those apart so the command-wake assertions below stay exact, and check
+-- them on their own after the Watch wake.
+create temporary table today_epochs(payload jsonb,topic text,private boolean);
 create function realtime.send(jsonb,text,text,boolean) returns void language sql as $$
-  insert into pg_temp.today_wakes values ($1,$2,$3,$4)
+  insert into pg_temp.today_wakes select $1,$2,$3,$4 where $2 is distinct from 'site_access_epoch';
+  insert into pg_temp.today_epochs select $1,$3,$4 where $2 = 'site_access_epoch';
 $$;
 
 -- Keep the real Stop/push integration and capture only its HTTP transport.
@@ -216,6 +222,12 @@ select pg_temp.today_assert(count(*) = 1 and bool_and(w.event = 'command_pending
   and w.topic = lemma_life.life_command_topic(a.owner_id,a.phone_key)
   and w.payload = jsonb_build_object('session_id',a.drive_id)),
   'Watch wakes only the selected Drive session on its enrolled phone') from today_wakes w cross join today_alternate a;
+select pg_temp.today_assert(count(*) > 0 and bool_and(e.private and jsonb_typeof(e.payload->'epoch') = 'number'
+  and (select array_agg(key) from jsonb_object_keys(e.payload) key) = array['epoch']
+  and exists (select from public.life_device_keys k where k.user_id = a.owner_id and k.purpose = 'device'
+    and k.revoked_at is null and e.topic = lemma_life.life_command_topic(k.user_id,k.id))),
+  'OS-L60 epoch broadcasts are private, carry only the epoch and go to the owner''s active device-key topics')
+from today_epochs e cross join today_alternate a;
 select pg_temp.today_assert(s.state = 'active' and not exists (
   select from public.life_device_commands c where (c.user_id,c.session_id) = (a.owner_id,a.drive_id)),
   'Watch can wake an idle Drive session without creating commands or changing its state')
