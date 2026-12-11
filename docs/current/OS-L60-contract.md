@@ -8,6 +8,8 @@ The grant table's identifier is `grant_id`. The lease orders by that column and 
 
 `tests/unit/contracts/os-l60-site-access-lease.test.ts` checks the registered examples, a large epoch, timestamp precision, required fields and grant columns. `tests/mcp/life/os-l60-lease-adversarial.test.mjs` applies the entire migration chain. It compares the live lease to the owner's snapshot and selectable rows, checks a rule tightening and a grant revocation within one transaction, and covers rollback, group deletion, both halves of rules-key rotation and an authenticated owner switch.
 
+The four adversarial cases all fail on the original migration chain with PostgreSQL `42883` (missing lease function). With the private epoch migration applied, both SQL suites pass all 14 tests. The rotation test reads the intermediate epoch through a second enrolled phone while the first has no active rules key.
+
 ### Generator compatibility
 
 The existing generator rejects the positive bigint epoch with `Integer exceeds Kotlin Int bounds`. It also accepts only lowercase snake_case wire fields and has no null-only scalar. The existing policy contains camelCase fields, and both revocation fields are always null in a lease. Generating the checked-in TypeScript from this schema requires adding these three capabilities to `contracts/generate.mjs`, which is outside the published OS-L60 scope.

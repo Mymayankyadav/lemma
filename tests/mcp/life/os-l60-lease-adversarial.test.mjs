@@ -203,6 +203,7 @@ test('rule tightening and grant revocation each advance before one commit, and r
 
 test('group deletion and each half of a rules-key rotation invalidate the previous lease', async () => {
   const owner = await newOwner(), phone = await enroll(owner), groupId = randomUUID();
+  const otherPhone = await enroll(owner);
   const original = await lease(owner,phone);
   await db.exec('begin');
   try {
@@ -217,7 +218,8 @@ test('group deletion and each half of a rules-key rotation invalidate the previo
     advanced(edited.epoch,deleted.epoch,'group deletion');
     assert.deepEqual(deleted.groups,[]);
     await query("update public.life_device_keys set revoked_at=now() where user_id=$1 and app_device_id=$2 and purpose='rules'", [owner.id,phone]);
-    const retired = Number(await value('select epoch as value from lemma_life.site_access_epochs where user_id=$1',[owner.id]));
+    // The retired phone must refuse, so observe this intermediate epoch through the owner's other phone.
+    const retired = (await lease(owner,otherPhone)).epoch;
     advanced(deleted.epoch,retired,'rules-key revocation');
     await db.exec('savepoint retired');
     await signIn(owner);
