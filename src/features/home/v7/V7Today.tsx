@@ -35,6 +35,7 @@ import {TodayExams} from '../../exam/TodayExams';
 import {recentExamReturn} from '../../../../supabase/functions/_shared/exam/return';
 import {HubHeader} from '../../../app/v7/PageHeaders';
 import {AppBar,Banner,Skeleton,UniversalBarSlot} from '../../../ui/v8';
+import {v11On} from '../../../ui/v11/flag';
 import {useDevicePrefValue} from '../../../platform/useDevicePref';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
 import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
@@ -72,7 +73,15 @@ function useCachedHome(enabled:boolean){
  return useSyncExternalStore(subscribe,snapshot,snapshot);
 }
 
-function TodayAppBar({date,pending,firstRun}:{date:string;pending:number;firstRun:boolean}){
+function TodayAppBar({date,pending,firstRun,greeting}:{date:string;pending:number;firstRun:boolean;greeting:string}){
+ // V11-04a: the hub bar says Today; the date and the greeting open the page instead of a header of their own.
+ if(v11On())return <div className="v8-today-header v11-today-header">
+  <AppBar title="Today" tier="hub" inbox={!firstRun||pending>0}/>
+  <div className="v11-today-hello"><p className="v11-eyebrow">{date}</p><p className="v11-greeting">{greeting}</p></div>
+ </div>;
+ return <V8TodayAppBar date={date} pending={pending} firstRun={firstRun}/>;
+}
+function V8TodayAppBar({date,pending,firstRun}:{date:string;pending:number;firstRun:boolean}){
  const update=useDevicePrefValue<number|null>('updateAvailable',null);
  return <div className="v8-today-header">
   <AppBar title="Today" eyebrow={date}/>
@@ -235,7 +244,7 @@ export default function V7Today(){
  }).join(' · ');
  return <main id="main-content" className="v7-page v7-today" aria-label="Today" data-recommended-step={beta||undefined}>
   {v8?<div className="v8-today-top">
-   <TodayAppBar date={shortDate+' · '+clockLabel} pending={pending} firstRun={firstRun}/>
+   <TodayAppBar date={shortDate+' · '+clockLabel} pending={pending} firstRun={firstRun} greeting={firstRun?'Welcome to Lemma':todayGreeting(date,zone)}/>
    {!ready&&!todayUnavailable?<>
     <div aria-hidden="true"><Skeleton rows={1}/></div>
     <Skeleton label="Loading Today"/>

@@ -4936,5 +4936,58 @@
         "shell-selection": {"$type": "color", "$value": "#59424B"}
       }
     }
+  },
+  "v11": {
+    "$description": "V11-01 \u00b7 v11 header, tab, strip and rail metrics and the mark colours (lemma-control plan/v11). Applied only with html[data-v8][data-v11].",
+    "foundation": {
+      "bar-height": {"$type": "dimension", "$value": "56px"},
+      "bar-inset": {"$type": "dimension", "$value": "8px"},
+      "slot": {"$type": "dimension", "$value": "44px"},
+      "icon": {"$type": "dimension", "$value": "22px"},
+      "mark": {"$type": "dimension", "$value": "28px"},
+      "title-hub": {"$type": "dimension", "$value": "18px"},
+      "title-detail": {"$type": "dimension", "$value": "17px"},
+      "title-focus": {"$type": "dimension", "$value": "15px"},
+      "title-sheet": {"$type": "dimension", "$value": "18px"},
+      "sub": {"$type": "dimension", "$value": "12px"},
+      "tab-height": {"$type": "dimension", "$value": "44px"},
+      "tab-label": {"$type": "dimension", "$value": "15px"},
+      "tab-underline": {"$type": "dimension", "$value": "2.5px"},
+      "strip-height": {"$type": "dimension", "$value": "52px"},
+      "pill-height": {"$type": "dimension", "$value": "36px"},
+      "rail": {"$type": "dimension", "$value": "80px"},
+      "rail-wide": {"$type": "dimension", "$value": "240px"},
+      "rail-mark": {"$type": "dimension", "$value": "40px"},
+      "art-hero-width": {"$type": "dimension", "$value": "240px"},
+      "art-empty-width": {"$type": "dimension", "$value": "180px"},
+      "art-accent-width": {"$type": "dimension", "$value": "108px"},
+      "art-clear": {"$type": "dimension", "$value": "16px"}
+    },
+    "wide": {
+      "bar-height": {"$type": "dimension", "$value": "64px"},
+      "bar-inset": {"$type": "dimension", "$value": "24px"},
+      "title-hub": {"$type": "dimension", "$value": "21px"},
+      "title-detail": {"$type": "dimension", "$value": "21px"}
+    },
+    "day": {
+      "ink": {"$type": "color", "$value": "#181716"},
+      "secondary": {"$type": "color", "$value": "#5E5D59"},
+      "hairline": {"$type": "color", "$value": "#E3E0D8"},
+      "mark-tile": {"$type": "color", "$value": "#F3E4E8"},
+      "mark-ink": {"$type": "color", "$value": "#A8476D"},
+      "tab-pill": {"$type": "color", "$value": "#EFE9E4"},
+      "art-panel": {"$type": "color", "$value": "transparent"},
+      "art-filter": {"$type": "string", "$value": "none"}
+    },
+    "night": {
+      "ink": {"$type": "color", "$value": "#FAF9F5"},
+      "secondary": {"$type": "color", "$value": "#C2C0B6"},
+      "hairline": {"$type": "color", "$value": "#3D3D3A"},
+      "mark-tile": {"$type": "color", "$value": "#443138"},
+      "mark-ink": {"$type": "color", "$value": "#F2B8CB"},
+      "tab-pill": {"$type": "color", "$value": "#3A3936"},
+      "art-panel": {"$type": "color", "$value": "#30302E"},
+      "art-filter": {"$type": "string", "$value": "brightness(.85)"}
+    }
   }
 }

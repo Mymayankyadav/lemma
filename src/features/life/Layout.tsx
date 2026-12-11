@@ -1,4 +1,5 @@
 import type {ReactNode} from 'react';
+import {v11On} from '../../ui/v11/flag';
 import {Inbox, Search} from 'lucide-react';
 import {Link, useNavigate} from 'react-router';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
@@ -46,10 +47,14 @@ function LifePanelV8({page, label, children, counts, onBack, actions, menu}: Lif
       {label: 'Inbox', icon: <Inbox/>, onClick: () => void navigate('/proposals')},
     ]} menu={menu}/>
     <section className="life-data-panel life-v8-panel" aria-label={label}>
-      {!onBack && <>
+      {/* V11-05: the tab row sits right under the bar and the page title follows it. */}
+      {!onBack && (v11On() ? <>
+        <LifeTabsV8 page={page} counts={counts}/>
+        <h2 className="life-v8-title">{active.label}</h2>
+      </> : <>
         <h2 className="life-v8-title">{active.label}</h2>
         <LifeTabsV8 page={page} counts={counts}/>
-      </>}
+      </>)}
       <LifePendingWrites/>
       {children}
     </section>

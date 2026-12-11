@@ -1,0 +1,137 @@
+/* V11-04 · V11-05 · screen-level v11 rules. Everything here needs html[data-v8][data-v11]. */
+
+/* V11-05 · one tab style: an underline row, 44 high, 15 px labels, the active tab 600 with a 2.5 px rose underline,
+   counts in a soft pill, scrolling sideways. Replaces the pill rows (Life, Money) and the older underline variants. */
+html[data-v8][data-v11] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v11-tabs) {
+  position: static;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 22px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: var(--v11-tab-height);
+  min-block-size: var(--v11-tab-height);
+  margin: 0;
+  padding: 0 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 0;
+  border-block-end: 1px solid var(--v11-hairline);
+  border-radius: 0;
+  background: var(--v8-page);
+  box-shadow: none;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+html[data-v8][data-v11] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v11-tabs)::-webkit-scrollbar { display: none; }
+html[data-v8][data-v11] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v11-tabs) > :is(a, button) {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  inline-size: auto;
+  min-inline-size: 0;
+  block-size: 100%;
+  min-block-size: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-block-end: var(--v11-tab-underline) solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--v8-secondary);
+  font: 500 var(--v11-tab-label)/1 var(--v8-sans);
+  text-decoration: none;
+  white-space: nowrap;
+}
+html[data-v8][data-v11] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v11-tabs) > :is(a, button):is([aria-current="page"], [aria-selected="true"]) {
+  border-block-end-color: var(--v8-accent);
+  color: var(--v8-ink);
+  font-weight: 600;
+}
+html[data-v8][data-v11] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v11-tabs) > :is(a, button):focus-visible {
+  outline: 2px solid var(--v8-focus);
+  outline-offset: -2px;
+}
+html[data-v8][data-v11] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v11-tabs) > :is(a, button)::after { display: none; }
+html[data-v8][data-v11] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v11-tabs) :is(small, .life-v8-count, .v11-count, .v7-tab-pip) {
+  position: static;
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-inline-size: 22px;
+  inline-size: auto;
+  block-size: 20px;
+  padding-inline: 6px;
+  border-radius: 10px;
+  background: var(--v11-tab-pill);
+  color: var(--v8-secondary);
+  font: 600 12px/1 var(--v8-sans);
+}
+html[data-v8][data-v11] nav.money-tabs[aria-label="Money"] .v8-segment > span { display: contents; }
+/* Collapsing tab rows stay put: one row, always visible. */
+html[data-v8][data-v11] nav.money-tabs[data-collapsed] { transform: none; opacity: 1; }
+
+/* Filters under tabs are chips, never a second tab row (Money's second row). */
+html[data-v8][data-v11] nav.money-tabs:not([aria-label="Money"]) {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 16px;
+  overflow-x: auto;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  scrollbar-width: none;
+}
+html[data-v8][data-v11] nav.money-tabs:not([aria-label="Money"]) > a {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  min-block-size: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--v8-border);
+  border-radius: 22px;
+  background: var(--v8-card);
+  color: var(--v8-ink);
+  font: 500 14px/1 var(--v8-sans);
+  text-decoration: none;
+  white-space: nowrap;
+}
+html[data-v8][data-v11] nav.money-tabs:not([aria-label="Money"]) > a[aria-current="page"] {
+  border-color: transparent;
+  background: var(--v8-shell-selection);
+  color: var(--v8-shell-selection-ink);
+  font-weight: 600;
+}
+
+/* What sits under a hub bar: the tab row, then any page control. */
+html[data-v8][data-v11] .v11-hub-extra { display: block; margin: 0; padding: 0; }
+html[data-v8][data-v11] .v11-hub-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+}
+
+/* V11-04a · Today: the date and the greeting open the page. */
+html[data-v8][data-v11] .v11-today-header { display: block; }
+html[data-v8][data-v11] .v11-today-hello { padding: 16px 16px 6px; }
+html[data-v8][data-v11] .v11-eyebrow { margin: 0; color: var(--v8-secondary); font: 500 13px/1.3 var(--v8-sans); }
+html[data-v8][data-v11] .v11-greeting {
+  margin: 2px 0 0;
+  color: var(--v8-ink);
+  font: 500 2rem/1.15 var(--v8-serif);
+  letter-spacing: -.01em;
+}
+
+/* Bars run edge to edge on phones; the page keeps its own padding below them. */
+html[data-v8][data-v11] :is(.v8-today-top, .life-v8-page, .v7-page) > .v11-bar,
+html[data-v8][data-v11] :is(.v8-today-top, .life-v8-page, .v7-page) > .v8-today-header > .v11-bar { inline-size: auto; }

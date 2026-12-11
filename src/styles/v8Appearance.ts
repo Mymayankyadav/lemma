@@ -31,6 +31,8 @@ export function syncV8Appearance(pathname?: string, search = '') {
   const root = document.documentElement, enabled = isFlagOn('v8Look');
   if (!enabled && !root.hasAttribute('data-v8')) return;
   root.toggleAttribute('data-v8', enabled);
+  // V11-01: v11 builds on the v8 components, so it never applies without them.
+  root.toggleAttribute('data-v11', enabled && isFlagOn('v11Look'));
   applyPaper();
   if (enabled) {
     const route = pathname === undefined ? address() : {pathname, search};

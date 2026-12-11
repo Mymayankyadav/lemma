@@ -376,3 +376,68 @@ html[data-v8] {
   --v8-card-title-size: 1.25rem;
 }
 }
+/* V11-01 · v11 header, tab, strip and rail metrics and the mark colours. */
+html[data-v8][data-v11] {
+  --v11-bar-height: 56px;
+  --v11-bar-inset: 8px;
+  --v11-slot: 44px;
+  --v11-icon: 22px;
+  --v11-mark: 28px;
+  --v11-title-hub: 18px;
+  --v11-title-detail: 17px;
+  --v11-title-focus: 15px;
+  --v11-title-sheet: 18px;
+  --v11-sub: 12px;
+  --v11-tab-height: 44px;
+  --v11-tab-label: 15px;
+  --v11-tab-underline: 2.5px;
+  --v11-strip-height: 52px;
+  --v11-pill-height: 36px;
+  --v11-rail: 80px;
+  --v11-rail-wide: 240px;
+  --v11-rail-mark: 40px;
+  --v11-art-hero-width: 240px;
+  --v11-art-empty-width: 180px;
+  --v11-art-accent-width: 108px;
+  --v11-art-clear: 16px;
+}
+html[data-v8][data-v11]:not([data-colour-theme]):not([data-theme="graph-night"]),
+html[data-v8][data-v11][data-colour-theme="warm-paper"],
+html[data-v8][data-v11] [data-v8-theme="warm-paper"],
+html[data-v8][data-v11][data-colour-theme="catppuccin-latte"],
+html[data-v8][data-v11] [data-v8-theme="catppuccin-latte"] {
+  --v11-ink: #181716;
+  --v11-secondary: #5E5D59;
+  --v11-hairline: #E3E0D8;
+  --v11-mark-tile: #F3E4E8;
+  --v11-mark-ink: #A8476D;
+  --v11-tab-pill: #EFE9E4;
+  --v11-art-panel: transparent;
+  --v11-art-filter: none;
+}
+html[data-v8][data-v11]:not([data-colour-theme])[data-theme="graph-night"],
+html[data-v8][data-v11][data-colour-theme="warm-graphite"],
+html[data-v8][data-v11] [data-v8-theme="warm-graphite"],
+html[data-v8][data-v11][data-colour-theme="warm-graphite-oled"],
+html[data-v8][data-v11] [data-v8-theme="warm-graphite-oled"],
+html[data-v8][data-v11][data-colour-theme="catppuccin-latte-dark"],
+html[data-v8][data-v11] [data-v8-theme="catppuccin-latte-dark"],
+html[data-v8][data-v11][data-colour-theme="catppuccin-latte-dark-oled"],
+html[data-v8][data-v11] [data-v8-theme="catppuccin-latte-dark-oled"] {
+  --v11-ink: #FAF9F5;
+  --v11-secondary: #C2C0B6;
+  --v11-hairline: #3D3D3A;
+  --v11-mark-tile: #443138;
+  --v11-mark-ink: #F2B8CB;
+  --v11-tab-pill: #3A3936;
+  --v11-art-panel: #30302E;
+  --v11-art-filter: brightness(.85);
+}
+@media (min-width: 900px) {
+html[data-v8][data-v11] {
+  --v11-bar-height: 64px;
+  --v11-bar-inset: 24px;
+  --v11-title-hub: 21px;
+  --v11-title-detail: 21px;
+}
+}
