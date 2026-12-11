@@ -1,0 +1,373 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/site-access-lease.schema.json",
+  "description": "One statement snapshot for the first-party owner and enrolled Android phone. The revision equals policy.revision. Groups are ordered by id. Active grants are ordered by grant_id and belong to this owner and phone.",
+  "title": "SiteAccessLease",
+  "type": "object",
+  "properties": {
+    "owner": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+    },
+    "phone": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "revision": {
+      "$ref": "#/$defs/Revision"
+    },
+    "issued_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|\\+00:00)(?![\\s\\S])"
+    },
+    "policy": {
+      "$ref": "#/$defs/Policy"
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Group"
+      }
+    },
+    "grants": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Grant"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "owner",
+    "phone",
+    "epoch",
+    "revision",
+    "issued_at",
+    "policy",
+    "groups",
+    "grants"
+  ],
+  "$defs": {
+    "Revision": {
+      "title": "SiteAccessLeaseRevision",
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Group": {
+      "title": "SiteAccessLeaseGroup",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "sites": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "sites"
+      ]
+    },
+    "Grant": {
+      "title": "SiteAccessLeaseGrant",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "grant_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/GrantId"
+        },
+        "origin": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/ExactOrigin"
+        },
+        "phone_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "level": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Level"
+        },
+        "duration": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/site-access-request.schema.json#/$defs/Duration"
+        },
+        "granted_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "mirrored_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "revoked_at": {
+          "type": "null"
+        },
+        "revoked_from": {
+          "type": "null"
+        },
+        "signed_statement": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "rules_signature": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 96
+        },
+        "approval_signature": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 96
+        },
+        "rules_key_id": {
+          "$ref": "#/$defs/Revision"
+        },
+        "approval_key_id": {
+          "$ref": "#/$defs/Revision"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "user_id",
+        "grant_id",
+        "origin",
+        "phone_id",
+        "session_id",
+        "level",
+        "duration",
+        "granted_at",
+        "mirrored_at",
+        "expires_at",
+        "revoked_at",
+        "revoked_from",
+        "signed_statement",
+        "rules_signature",
+        "approval_signature",
+        "rules_key_id",
+        "approval_key_id"
+      ]
+    },
+    "Policy": {
+      "title": "SiteAccessLeasePolicy",
+      "type": "object",
+      "properties": {
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "defaultsRevision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sessionRevision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signingWindow": {
+          "$ref": "#/$defs/SigningWindow"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Target"
+          }
+        },
+        "browserSafety": {
+          "$ref": "#/$defs/BrowserSafety"
+        },
+        "browserSafetyRules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Choice"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "defaultsRevision",
+        "sessionId",
+        "sessionRevision",
+        "signingWindow",
+        "targets",
+        "browserSafety",
+        "browserSafetyRules"
+      ]
+    },
+    "SigningWindow": {
+      "title": "SiteAccessLeaseSigningWindow",
+      "type": "object",
+      "properties": {
+        "notBefore": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "serverTimeMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "notBefore",
+        "serverTimeMs"
+      ]
+    },
+    "BrowserSafety": {
+      "title": "SiteAccessLeaseBrowserSafety",
+      "type": "object",
+      "properties": {
+        "smsCodes": {
+          "type": "boolean"
+        },
+        "passwordFill": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "smsCodes",
+        "passwordFill"
+      ]
+    },
+    "TargetKind": {
+      "title": "SiteAccessLeaseTargetKind",
+      "type": "string",
+      "enum": [
+        "group",
+        "site"
+      ]
+    },
+    "Target": {
+      "title": "SiteAccessLeaseTarget",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/TargetKind"
+        },
+        "target": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "inheritedGroup": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permanent": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Choice"
+          }
+        },
+        "session": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Choice"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "target",
+        "label",
+        "inheritedGroup",
+        "permanent",
+        "session"
+      ]
+    },
+    "Choice": {
+      "title": "SiteAccessLeaseChoice",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "decision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unsigned": {
+          "type": "boolean"
+        },
+        "scopedDecision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "browserScopedDecision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policyEdit": {
+          "$ref": "#/$defs/Proof"
+        },
+        "acceptedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "decision",
+        "unsigned"
+      ]
+    },
+    "Proof": {
+      "title": "SiteAccessLeaseProof",
+      "type": "object",
+      "properties": {
+        "statement": {
+          "type": "string"
+        },
+        "signatureBase64": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "statement",
+        "signatureBase64"
+      ]
+    }
+  }
+}

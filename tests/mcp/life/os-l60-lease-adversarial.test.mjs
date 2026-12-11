@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFile, readdir} from 'node:fs/promises';
+import {createRequire} from 'node:module';
 import {after, before, test} from 'node:test';
+import common from '../../../contracts/v1/common.schema.json' with {type:'json'};
+import request from '../../../contracts/v2/site-access-request.schema.json' with {type:'json'};
+import schema from '../../../contracts/v2/site-access-lease.schema.json' with {type:'json'};
 import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 import {authJwt} from '../sql/fixtures/auth-jwt.mjs';
 import {openN191Postgres} from '../sql/fixtures/n191-pg-fixture.mjs';
 
+const Ajv2020 = createRequire(import.meta.url)('ajv/dist/2020.js').default;
+const validator = new Ajv2020({strict:true});
+validator.addFormat('date-time', value => Number.isFinite(Date.parse(value)));
+validator.addSchema([common,request]);
+const validateLease = validator.compile(schema);
 let db;
 const query = async (sql, params = []) => (await db.query(sql, params)).rows;
 const value = async (sql, params = []) => (await query(sql, params))[0].value;
@@ -122,6 +131,7 @@ test('the lease returns the owner-visible grant rows for just this phone and gro
       from (select public.life_site_access_lease($1,$2) as l) r`, [owner.id,phone]);
     const policy = await value('select public.life_site_rules_snapshot($1) as value', [owner.id]);
     const after = await value("select floor(extract(epoch from clock_timestamp())*1000)::bigint as value");
+    assert.ok(validateLease(row.l), JSON.stringify(validateLease.errors));
     assert.deepEqual(Object.keys(row.l).sort(), ['epoch','grants','groups','issued_at','owner','phone','policy','revision']);
     assert.equal(row.l.owner,owner.id);
     assert.equal(row.l.phone,phone);

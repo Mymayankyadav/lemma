@@ -138,6 +138,10 @@
         {
           "schema": "v2/owner-message.schema.json",
           "fixtures": "v2/owner-message.fixtures.json"
+        },
+        {
+          "schema": "v2/site-access-lease.schema.json",
+          "fixtures": "v2/site-access-lease.fixtures.json"
         }
       ]
     }
