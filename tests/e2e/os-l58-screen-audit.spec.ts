@@ -263,6 +263,8 @@ const scenes: Scene[] = [
       await expect(page.getByRole('heading', {name: 'Browser safety', exact: true, level: 1})).toBeVisible();
     }},
   {route: '/more/notebook', name: 'notebook', path: '/more/notebook', reference: 'more-notebook'},
+  {route: '/notes/new', name: 'quote-note', path: '/notes/new?text=A%20selected%20passage&title=Reading&source=https%3A%2F%2Fexample.org%2Fbook',
+    ready: 'dialog[open] textarea[aria-label="Quick capture text"]'},
   {route: '/more/availability/:feature', name: 'availability', path: '/more/availability/reader', flags: '-reader', reference: 'more'},
   {route: '/insights/life', name: 'life-progress', path: '/insights/life', reference: 'life-progress'},
   {route: '/read', name: 'reader-library', path: '/read', ready: '.reader-v8-books', reference: 'reader-library'},

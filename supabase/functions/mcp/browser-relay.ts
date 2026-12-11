@@ -2,7 +2,7 @@ import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-ga
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
 import {projectMediaInfo} from './browser-cobrowse-wire.ts';
-import {isBrowserOwnerStepProjection, isBrowserStepProjection, isSecureFillStep, isStoredBrowserSafetyResult, phoneBrowserArgs,
+import {isBrowserOwnerStepProjection, isOwnerMessageProjection, isBrowserStepProjection, isSecureFillStep, isStoredBrowserSafetyResult, phoneBrowserArgs,
   storedResultForBrowserCommand, validDeviceCommand, validSiteAccessResult, validBrowserViewStep} from './browser-wire.ts';
 
 export type RelayTiming = {now(): number; wait(ms: number, signal: AbortSignal): Promise<void>};
@@ -78,6 +78,7 @@ export async function readBrowserWithSiteAccess(db: LifeDatabase, caller: OAuthC
   signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
   const browser = await relayBrowser(db,caller,key,'browser_read',args,signal,clock,notify);
   if (args.op === 'media_info' || typeof args.session !== 'string' ||
+      (args.op === 'next' && 'value' in browser && isObject(browser.value.payload) && browser.value.payload.kind === 'owner_messages') ||
       ('code' in browser && (browser.code === 'denied' || browser.code === 'expired'))) return browser;
   const receipt = await lifeRpc(db,'life_site_access_answers',{
     ...lifeCallerArgs(caller),p_session:args.session,
@@ -144,7 +145,13 @@ function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, obser
 
 function releasedOwnerResult(outcome: LifeCallResult, session: string | null): LifeCallResult {
   const reply = 'value' in outcome ? outcome.value : outcome.details;
-  if (!reply || !isObject(reply.payload) || reply.payload.kind !== 'steps') return outcome;
+  if (!reply || !isObject(reply.payload)) return outcome;
+  if (reply.payload.kind === 'owner_messages') {
+    if (!('value' in outcome) || reply.status !== 'done' || session === null || reply.session !== session ||
+        reply.untrusted !== true || !isOwnerMessageProjection(reply.payload)) return {code:'refused'};
+    return {value:{status:'done',session,payload:reply.payload,untrusted:true}};
+  }
+  if (reply.payload.kind !== 'steps') return outcome;
   if (reply.session !== session || !isBrowserOwnerStepProjection(reply.payload) ||
       !reply.payload.results.every((step,index) => step.step_index === index)) return {code:'refused'};
   const results = reply.payload.results.map(({step_index,outcome}) => ({step_index,outcome}));
@@ -188,15 +195,15 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
   const requestedSteps = phoneArgs?.steps;
   const secure = Array.isArray(requestedSteps) && requestedSteps.some(isSecureFillStep);
   const cobrowse = op === 'media_info' || Array.isArray(requestedSteps) && requestedSteps.every(validBrowserViewStep);
-  const beginRpc = cobrowse ? 'life_cobrowse_begin' : 'life_browser_begin';
+  const beginRpc = op === 'next' ? 'life_browser_next' : cobrowse ? 'life_cobrowse_begin' : 'life_browser_begin';
   const pollRpc = cobrowse ? 'life_cobrowse_poll' : 'life_browser_poll';
   const releaseRpc = cobrowse ? 'life_cobrowse_release' : 'life_browser_release';
   const requestedSession = typeof args.session === 'string' ? args.session.toLowerCase() : null;
   const wait = op === 'next' && typeof args.waitSec === 'number' ? args.waitSec * 1000 : op === 'next' ? 25_000 : 20_000;
   const rpc = {...lifeCallerArgs(caller),p_request_key:key};
   try {
-    const begin = await lifeRpc(db,beginRpc,{...rpc,...(cobrowse ? {} : {p_tool:tool}),p_op:op,
-      p_session:requestedSession,p_args:phoneArgs,p_wait_ms:wait},signal);
+    const begin = await lifeRpc(db,beginRpc,{...rpc,p_session:requestedSession,p_wait_ms:wait,
+      ...(op !== 'next' && {p_op:op,p_args:phoneArgs,...(cobrowse ? {} : {p_tool:tool})})},signal);
     if (begin.code === 'waiting_for_owner' && typeof begin.requestId === 'string' && uuid.test(begin.requestId)) {
       await notify?.(caller.owner,begin.requestId,signal).catch(() => {});
     }

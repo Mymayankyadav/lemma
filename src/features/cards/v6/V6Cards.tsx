@@ -1,8 +1,8 @@
 import {retryNamed} from '../../../app/lazyModule';
 import { plainCardText } from '../../proposals/v6/plain-card-text';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link } from 'react-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { getApi } from '../../../data';
 import { useCreateNote, useProjects } from '../../../data/hooks';
@@ -12,6 +12,7 @@ import { Skeleton } from '../../../ui/Skeleton';
 import { useToast } from '../../../ui/Toast';
 import { Tex } from '../../../ui/Tex';
 import { canRenderPlainCardFront } from '../plainCardFront';
+import {useNewCardEditor} from '../useNewCardEditor';
 import type { EditorValue } from '../Editor';
 import CardFiltersSheet, { clearCardFilters, type CardFilters } from './CardFiltersSheet';
 
@@ -61,18 +62,10 @@ export default function V6Cards() {
   const [filters, setFilters] = useState<CardFilters>({ ...clearCardFilters });
   const [showFilters, setShowFilters] = useState(false);
   const [shown, setShown] = useState(20);
-  const [creating, setCreating] = useState(false);
-  // #1323 (mockup `18__Page`): a new card starts from the header "+" menu (`/cards?new=1`), not a list button.
-  const [params, setParams] = useSearchParams();
-  useEffect(() => {
-    if (params.get('new') !== '1') return;
-    setCreating(true);
-    const next = new URLSearchParams(params); next.delete('new'); setParams(next, { replace: true });
-  }, [params, setParams]);
+  const editor = useNewCardEditor();
   const projects = useProjects();
   const create = useCreateNote();
   const notify = useToast();
-  const navigate = useNavigate();
   const cards = useInfiniteQuery({
     queryKey: ['cards-v6', search, filters.projectSlug, filters.checkpointCode,
       filters.state, filters.noteStatus, filters.hasOpenComments],
@@ -123,9 +116,8 @@ export default function V6Cards() {
         front: value.front, back: value.back, type: value.type, kind: value.kind,
         projectSlug: value.projectSlug, checkpointCode: value.checkpointCode,
       });
-      setCreating(false);
       notify('Card created');
-      navigate('/cards/' + created.noteNo);
+      editor.showCreated(created.noteNo);
     } catch {
       notify('Could not create the card.', { tone: 'danger' });
     }
@@ -178,13 +170,13 @@ export default function V6Cards() {
           onClick={() => { void showMore(); }}>{cards.isFetchingNextPage ? 'Loading more…' :
             cards.isFetchNextPageError ? 'Retry loading cards' : 'Load 20 more'}</button>}
       </>}
-    <Sheet open={creating} onClose={() => setCreating(false)} title="New card" footer={<>
-      <button type="button" className={button} onClick={() => setCreating(false)}>Cancel</button>
+    <Sheet open={editor.visible} onClose={editor.close} title="New card" footer={<>
+      <button type="button" className={button} onClick={editor.close}>Cancel</button>
       <button type="submit" form="v6-new-card" disabled={create.isPending}
         className="min-h-11 rounded-[8px] bg-amber px-4 py-2 text-body font-semibold text-amber-ink disabled:opacity-50">
         {create.isPending ? 'Creating…' : 'Create card'}</button>
     </>}>
-      <Suspense fallback={<Skeleton h={180}/>}>{creating && <Editor creating formId="v6-new-card" busy={create.isPending} onSubmit={value => { void createCard(value); }}/>}</Suspense>
+      <Suspense fallback={<Skeleton h={180}/>}>{editor.visible && <Editor key={editor.key} draft={editor.draft} creating formId="v6-new-card" busy={create.isPending} onSubmit={value => { void createCard(value); }}/>}</Suspense>
     </Sheet>
   </section>;
 }

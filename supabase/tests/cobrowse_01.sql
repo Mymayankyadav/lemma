@@ -65,6 +65,152 @@ begin
 end
 $$;
 
+create function pg_temp.owner_message_next(p_owner uuid,p_chat jsonb,p_session uuid,p_key uuid default gen_random_uuid())
+returns jsonb language sql as $$
+  select public.life_browser_next(p_owner,(p_chat->>'oauth')::uuid,(p_chat->>'session')::uuid,
+    extract(epoch from clock_timestamp()+interval '5 minutes')::bigint,p_key,p_session,25000)
+$$;
+
+savepoint owner_message_delivery;
+do $$
+declare
+  owner_id uuid := life_test.id('owner');
+  owner_session uuid := (select session_id from life_test.owners where id = owner_id);
+  phone uuid := gen_random_uuid();
+  phone_key text;
+  browser uuid := gen_random_uuid();
+  other_browser uuid := gen_random_uuid();
+  chat jsonb := pg_temp.browser_chat(owner_id,'life.watch');
+  sibling jsonb := chat || jsonb_build_object('session',gen_random_uuid());
+  receipt uuid := gen_random_uuid();
+  capture uuid := gen_random_uuid();
+  expected jsonb;
+  reply jsonb;
+  say jsonb := '{"steps":[{"kind":"say","text":"I can see your note."}]}';
+  cmd uuid;
+  role_name text;
+  session_state text;
+begin
+  insert into auth.sessions(id,user_id,oauth_client_id)
+    values ((sibling->>'session')::uuid,owner_id,(chat->>'oauth')::uuid);
+  insert into public.app_devices(id,user_id,device_key,label,platform)
+    values (phone,owner_id,'owner-message-fixture','Test Android','android');
+  set local role authenticated;
+  perform life_test.claim('owner');
+  phone_key := public.life_register_device_key(phone,'device','p256v1:AnIBi6AXVT9a23Ns84EzEcPBjrNtCEx4OYV7VAacb00M')->>'key_id';
+  reset role;
+  insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,expires_at,state,client_id)
+    values (owner_id,browser,phone,0,'watch','Owner messages',clock_timestamp()+interval '12 minutes','active',(chat->>'client')::uuid),
+      (owner_id,other_browser,phone,0,'watch','Other session',clock_timestamp()+interval '12 minutes','active',(chat->>'client')::uuid);
+  insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id,scope)
+    select owner_id,k.id,(chat->>'client')::uuid,'life.watch' from public.life_device_keys k
+    where (k.user_id,k.app_device_id) = (owner_id,phone) and k.purpose = 'device';
+  perform pg_temp.cobrowse_attach(owner_id,chat,owner_session,phone,phone_key,browser,'MSG-001');
+
+  foreach role_name in array array['authenticated','anon'] loop
+    perform life_test.ok(not has_table_privilege(role_name,'lemma_life.browser_owner_message_cursors','INSERT')
+      and not has_table_privilege(role_name,'lemma_life.browser_owner_message_cursors','UPDATE')
+      and not has_table_privilege(role_name,'lemma_life.browser_owner_message_cursors','DELETE')
+      and not has_table_privilege(role_name,'lemma_life.browser_owner_message_cursors','TRUNCATE')
+      and not has_table_privilege(role_name,'lemma_life.browser_owner_message_cursors','SELECT')
+      and not has_function_privilege(role_name,'public.life_browser_next(uuid,uuid,uuid,bigint,uuid,uuid,integer)','execute'),
+      'caller roles cannot reach the cursor or invoke the delivery RPC');
+  end loop;
+
+  set local role service_role;
+  insert into public.life_browser_events(user_id,session_id,kind,payload) values
+    (owner_id,browser,'owner_message',jsonb_build_object('text','First','capture_ids',jsonb_build_array(capture))),
+    (owner_id,browser,'page','{"title":"Private page title"}'),
+    (owner_id,browser,'owner_message','{"text":"Second","capture_ids":[]}'),
+    (owner_id,other_browser,'owner_message','{"text":"Different session","capture_ids":[]}');
+  perform life_test.ok(pg_temp.owner_message_next(owner_id,chat,other_browser)->>'code' = 'denied',
+    'the chat cannot collect another browser session without its attachment');
+  select jsonb_build_object('status','done','session',browser,'untrusted',true,'payload',jsonb_build_object(
+    'kind','owner_messages','messages',jsonb_agg(jsonb_build_object('id',e.id,'seq',e.seq,'text',e.payload->'text',
+    'capture_ids',e.payload->'capture_ids','created_at',e.created_at) order by e.seq))) into expected
+    from public.life_browser_events e where (e.user_id,e.session_id,e.kind) = (owner_id,browser,'owner_message');
+  perform life_test.ok(pg_temp.owner_message_next(life_test.id('other'),chat,browser)->>'code' = 'denied',
+    'a different owner cannot collect the session messages');
+  insert into public.life_browser_events(user_id,session_id,kind) values (owner_id,browser,'started');
+  reply := pg_temp.owner_message_next(owner_id,sibling,browser);
+  perform life_test.ok(reply#>>'{value,payload,kind}' is distinct from 'owner_messages',
+    'a sibling OAuth session of the attached client cannot collect or advance the messages');
+  insert into public.life_browser_events(user_id,session_id,kind) values (owner_id,browser,'started');
+  perform life_test.ok(pg_temp.owner_message_next(owner_id,chat,browser,receipt)->'value' = expected,
+    'next returns both owner messages in sequence before a queued step or started event');
+  reset role;
+  perform life_test.ok((select count(*) = 1 from lemma_life.mcp_call_details d where (d.user_id,d.request_key,d.session_id,
+    d.tool,d.operation,d.outcome) = (owner_id,receipt,browser,'browser_read','next','done')) and not exists
+    (select 1 from lemma_life.browser_calls c where (c.user_id,c.request_key) = (owner_id,receipt)),
+    'the release commits a session-bound audit and queues no phone work');
+
+  set local role service_role;
+  insert into public.life_browser_events(user_id,session_id,kind,payload)
+    values (owner_id,browser,'owner_message','{"text":"Third","capture_ids":[]}');
+  begin
+    perform pg_temp.owner_message_next(owner_id,chat,browser,receipt);
+    raise exception 'expected a duplicate audit key';
+  exception when unique_violation then null;
+  end;
+  reply := pg_temp.owner_message_next(owner_id,chat,browser);
+  perform life_test.ok(jsonb_array_length(reply#>'{value,payload,messages}') = 1
+    and reply#>>'{value,payload,messages,0,text}' = 'Third',
+    'an audit collision leaves the new note pending and the two previous notes stay consumed');
+  reply := pg_temp.owner_message_next(owner_id,chat,browser);
+  perform life_test.ok(reply#>>'{value,events,0,kind}' = 'started' and reply#>>'{value,session,id}' = browser::text,
+    'next falls back to the ordinary started event after the final owner message');
+
+  reply := pg_temp.cobrowse_begin(owner_id,chat,gen_random_uuid(),'act',browser,say);
+  cmd := (reply#>>'{command,command_id}')::uuid;
+  set local role authenticated;
+  perform life_test.claim('owner');
+  perform life_test.ok(public.life_phone_command(phone,cmd,1)#>'{args}' = say,
+    'the enrolled phone claims a standalone browser_act say reply with its text intact');
+  reset role;
+  perform pg_temp.cobrowse_attach(owner_id,sibling,owner_session,phone,phone_key,browser,'MSG-002');
+  set local role service_role;
+  reply := pg_temp.owner_message_next(owner_id,chat,browser);
+  perform life_test.ok(reply#>>'{value,payload,kind}' is distinct from 'owner_messages',
+    'the former chat cannot collect the replacement attachment');
+  reply := pg_temp.owner_message_next(owner_id,sibling,browser);
+  perform life_test.ok(jsonb_array_length(reply#>'{value,payload,messages}') = 3
+    and reply#>>'{value,payload,messages,0,text}' = 'First' and reply#>>'{value,payload,messages,2,text}' = 'Third',
+    'a fresh attachment starts its own message cursor');
+  foreach session_state in array array['paused','handed_over'] loop
+    insert into public.life_browser_events(user_id,session_id,kind,payload)
+      values (owner_id,browser,'owner_message',jsonb_build_object('text','Sent while active','capture_ids','[]'::jsonb));
+    update public.life_browser_sessions set state = session_state where (user_id,id) = (owner_id,browser);
+    perform life_test.ok(pg_temp.owner_message_next(owner_id,sibling,browser)#>>'{value,payload,messages,0,text}' = 'Sent while active',
+      'a queued owner message can be released after a pause or handover');
+    perform life_test.ok(pg_temp.owner_message_next(owner_id,sibling,browser)->>'code' = session_state,
+      'an empty cursor preserves the original pause or handover state');
+    update public.life_browser_sessions set state = 'active' where (user_id,id) = (owner_id,browser);
+  end loop;
+
+  insert into public.life_browser_events(user_id,session_id,kind,payload)
+    select owner_id,browser,'owner_message',jsonb_build_object('text',n::text,'capture_ids','[]'::jsonb)
+    from generate_series(1,21) n order by n;
+  reply := pg_temp.owner_message_next(owner_id,sibling,browser);
+  perform life_test.ok(jsonb_array_length(reply#>'{value,payload,messages}') = 20 and
+    reply#>>'{value,payload,messages,0,text}' = '1' and reply#>>'{value,payload,messages,19,text}' = '20',
+    'a bounded page preserves event sequence across a long queue');
+  reply := pg_temp.owner_message_next(owner_id,sibling,browser);
+  perform life_test.ok(jsonb_array_length(reply#>'{value,payload,messages}') = 1 and reply#>>'{value,payload,messages,0,text}' = '21',
+    'the next page retains the first message beyond the batch boundary');
+  insert into public.life_browser_events(user_id,session_id,kind,payload)
+    values (owner_id,browser,'owner_message','{"text":"Pending","capture_ids":[]}');
+  perform life_test.ok(public.life_browser_next(owner_id,(sibling->>'oauth')::uuid,(sibling->>'session')::uuid,
+    1,gen_random_uuid(),browser,25000)->>'code' = 'denied','an expired OAuth token cannot collect a pending message');
+  reset role;
+  update public.life_grants set revoked_at = clock_timestamp() where (user_id,id) = (owner_id,(chat->>'browser_grant')::uuid);
+  set local role service_role;
+  perform life_test.ok(pg_temp.owner_message_next(owner_id,sibling,browser)->>'code' = 'denied',
+    'revoking the binding grant before the read prevents release');
+  reset role;
+end
+$$;
+rollback to savepoint owner_message_delivery;
+
 do $$
 declare
   owner_id uuid := life_test.id('owner');
@@ -79,6 +225,12 @@ declare
   new_local_browser uuid := gen_random_uuid();
   capture_id uuid := gen_random_uuid();
   live_capture_id uuid := gen_random_uuid();
+  message_id uuid := gen_random_uuid();
+  message_wire jsonb;
+  message_seq bigint;
+  foreign_capture uuid := gen_random_uuid();
+  chatless_browser uuid := gen_random_uuid();
+  used_id uuid := gen_random_uuid();
   late_capture_id uuid := gen_random_uuid();
   pinned_capture_id uuid := gen_random_uuid();
   expired_text_id uuid := gen_random_uuid();
@@ -236,6 +388,12 @@ begin
       perform life_test.denies(format('truncate table public.%I',table_name));
     end loop;
     perform life_test.denies('select public.life_cobrowse_upload_authority(null,null,null,null,null,null)');
+    perform life_test.denies('select public.life_cobrowse_record_owner_message(null,null,null,null,null,null,null,null,null,null)');
+    perform life_test.denies('insert into public.life_browser_events default values');
+    perform life_test.denies('insert into lemma_life.cobrowse_owner_message_receipts default values');
+    perform life_test.denies('update lemma_life.cobrowse_owner_message_receipts set user_id = null where false');
+    perform life_test.denies('delete from lemma_life.cobrowse_owner_message_receipts where false');
+    perform life_test.denies('truncate table lemma_life.cobrowse_owner_message_receipts');
     perform life_test.denies('select public.life_cobrowse_create_turn(null,null,null,null,null,null,null,null,null)');
     perform life_test.denies('select public.life_cobrowse_record_capture(null,null,null,null,null,null,null,null,null)');
     perform life_test.denies('select public.life_cobrowse_request_access(null,null,null,null,null,null)');
@@ -288,6 +446,70 @@ begin
   perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,live_browser,phone,0,1,phone_key,
     (capture_wire - 'image') || jsonb_build_object('capture_id',live_capture_id,'session_id',live_browser),valid_digest),
     'a capture can be explicitly sent to an active attachment');
+
+  -- An active session can have a designated client without a completed chat attachment.
+  reset role;
+  insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,expires_at,state,client_id)
+    values (owner_id,chatless_browser,phone,0,'watch','No attachment',clock_timestamp()+interval '12 minutes','active',(watch_chat->>'client')::uuid);
+  insert into public.life_browser_events(user_id,session_id,id,kind) values (owner_id,live_browser,used_id,'page');
+  -- Give the other owner a committed capture under the very same session UUID.
+  insert into lemma_life.cobrowse_upload_sessions(owner_id,session_id,device_id,device_key_id,generation)
+    values (other_id,live_browser,gen_random_uuid(),gen_random_uuid(),0);
+  insert into public.life_owner_captures(id,owner_id,session_id,kind,url,title,meta,created_at,expires_at,upload_sha256)
+    select foreign_capture,other_id,session_id,kind,url,title,meta,created_at,expires_at,upload_sha256
+    from public.life_owner_captures where id = live_capture_id;
+
+  set local role service_role;
+  message_wire := jsonb_build_object('text',repeat('📐',2000),'capture_ids',array[live_capture_id]);
+  perform life_test.ok(public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    message_id,message_wire,valid_digest),'the attached phone writes an owner message with a committed capture');
+  select s.last_event_seq into message_seq from public.life_browser_sessions s where (s.user_id,s.id) = (owner_id,live_browser);
+  perform life_test.ok(public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    message_id,message_wire,valid_digest) and not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,
+    phone,0,1,phone_key,message_id,message_wire,sha256('other signed bytes'::bytea)),'exact signed retry succeeds, ID collision refuses');
+  perform life_test.ok((select count(*) = 1 from public.life_browser_events e where
+    (e.user_id,e.session_id,e.id,e.seq,e.kind,e.payload) = (owner_id,live_browser,message_id,message_seq,'owner_message',message_wire))
+    and (select s.last_event_seq from public.life_browser_sessions s where (s.user_id,s.id) = (owner_id,live_browser)) = message_seq,
+    'replay preserves exactly one event, its closed payload and the session sequence');
+
+  perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    gen_random_uuid(),jsonb_set(message_wire,'{capture_ids}',to_jsonb(array[foreign_capture])),valid_digest)
+    and not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    gen_random_uuid(),jsonb_set(message_wire,'{capture_ids}',to_jsonb(array[capture_id])),valid_digest)
+    and not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    gen_random_uuid(),jsonb_set(message_wire,'{capture_ids}',to_jsonb(array[gen_random_uuid()])),valid_digest),
+    'foreign-owner, other-session and uncommitted capture references cannot be used');
+  perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    used_id,message_wire,valid_digest) and not public.life_cobrowse_record_owner_message(owner_id,owner_session,chatless_browser,
+    phone,0,1,phone_key,gen_random_uuid(),message_wire,valid_digest),'a non-message ID collision and an active but unbound session both refuse');
+  perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,local_browser,phone,0,null,phone_key,
+    gen_random_uuid(),'{"text":"offline","capture_ids":[]}',valid_digest)
+    and not public.life_cobrowse_record_owner_message(other_id,owner_session,live_browser,phone,0,1,phone_key,
+    gen_random_uuid(),message_wire,valid_digest)
+    and not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,gen_random_uuid(),0,1,phone_key,
+    gen_random_uuid(),message_wire,valid_digest)
+    and not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,1,1,phone_key,
+    gen_random_uuid(),message_wire,valid_digest),
+    'an unattached session, another owner or phone, and a different generation cannot send');
+  perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    gen_random_uuid(),jsonb_build_object('text',repeat('📐',2001),'capture_ids','[]'::jsonb),valid_digest)
+    and not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    gen_random_uuid(),jsonb_build_object('text',repeat(chr(1),1600),'capture_ids','[]'::jsonb),valid_digest)
+    and not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    gen_random_uuid(),jsonb_build_object('text','many','capture_ids',array_fill(live_capture_id,array[5])),valid_digest),
+    'the database enforces code-point, serialized payload byte and reference count limits');
+
+  -- Exercise the normal event retention boundary without advancing the whole database clock.
+  reset role;
+  update public.life_browser_events e set created_at = clock_timestamp() - interval '25 hours'
+    where (e.user_id,e.session_id,e.id) = (owner_id,live_browser,message_id);
+  perform lemma_life.purge_browser_history();
+  set local role service_role;
+  perform life_test.ok(public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    message_id,message_wire,valid_digest) and not exists (select 1 from public.life_browser_events e
+    where (e.user_id,e.session_id,e.id) = (owner_id,live_browser,message_id)) and
+    (select s.last_event_seq from public.life_browser_sessions s where (s.user_id,s.id) = (owner_id,live_browser)) = message_seq,
+    'an exact retry after event retention succeeds without recreating the pruned message');
   for i in 1..50 loop
     perform life_test.ok(public.life_cobrowse_record_capture(owner_id,owner_session,live_browser,phone,0,1,phone_key,
       (capture_wire - 'image') || jsonb_build_object('capture_id',gen_random_uuid(),'session_id',live_browser),valid_digest),
@@ -342,6 +564,8 @@ begin
   reset role;
   update public.life_browser_sessions s set state = 'paused',pause_reason = 'owner_touch' where (s.user_id,s.id) = (owner_id,live_browser);
   set local role service_role;
+  perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    gen_random_uuid(),message_wire,valid_digest),'a paused browser cannot accept a message even with the correct version');
   phone_result := '{"kind":"steps","results":[{"step_index":0,"outcome":"applied"},{"step_index":1,"outcome":"paused"}]}';
   perform life_test.ok(public.life_record_phone_result(owner_id,owner_session,command_id,phone_key,date_trunc('second',clock_timestamp()),
     'paused',phone_result,2,valid_digest,test_signature),'a claimed phone can commit the applied prefix after the owner pauses');
@@ -430,6 +654,8 @@ begin
   perform pg_temp.cobrowse_attach(owner_id,watch_alt_chat,owner_session,phone,phone_key,live_browser,'WAT-003');
   perform pg_temp.cobrowse_attach(owner_id,drive_alt_chat,owner_session,phone,phone_key,drive_browser,'DRV-001');
   set local role service_role;
+  perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,1,phone_key,
+    message_id,message_wire,valid_digest),'a replay after replacement cannot inherit a different attachment');
   perform life_test.ok(not public.life_cobrowse_record_capture(owner_id,owner_session,live_browser,phone,0,1,phone_key,late_capture_wire,valid_digest)
     and public.life_cobrowse_create_turn(owner_id,owner_session,live_browser,phone,0,1,phone_key,
       turn_wire || jsonb_build_object('turn_id',gen_random_uuid(),'capture_ids','[]'::jsonb),valid_digest) is null,
@@ -447,6 +673,8 @@ begin
 
   update public.life_grants g set revoked_at = clock_timestamp() where (g.user_id,g.id) = (owner_id,(watch_chat->>'browser_grant')::uuid);
   set local role service_role;
+  perform life_test.ok(not public.life_cobrowse_record_owner_message(owner_id,owner_session,live_browser,phone,0,2,phone_key,
+    gen_random_uuid(),message_wire,valid_digest),'a revoked chat grant cannot receive a new owner message through an old binding');
   perform life_test.ok(pg_temp.cobrowse_read(owner_id,watch_chat,'capture',capture_args,capture_request)->>'code' = 'denied',
     'revoking the owner grant invalidates the image recheck despite the previous immutable receipt');
   reset role;

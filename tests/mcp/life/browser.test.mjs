@@ -25,11 +25,12 @@ function dbFixture({outcome = 'done', pending = false, closed = false, wrongId =
     const record = results.valid.find(row => row.outcome === outcome) ?? {
       ...results.valid[0], outcome:'stale_ref', payload:{target_ref:'e1'},
     };
-    if (name === 'life_browser_begin') {
+    if (name === 'life_browser_begin' || name === 'life_browser_next') {
+      const op = name === 'life_browser_next' ? 'next' : args.p_op;
       if (budget) return {data:{code:'budget_exceeded'},error:null};
-      const act = args.p_op === 'act';
-      const command = cmd.valid.find(command => command.kind === args.p_op) ??
-        {...attach,kind:args.p_op,session_id:session,args:{}};
+      const act = op === 'act';
+      const command = cmd.valid.find(command => command.kind === op) ??
+        {...attach,kind:op,session_id:session,args:{}};
       return {data:{command:{...command,args:act ? {...args.p_args,snapshot_ref:'snapshot-fixture'} : command.args}},error:null};
     }
     if (name === 'life_browser_poll') {
@@ -202,14 +203,14 @@ test('next releases a late owner decision once using only its original session a
     [{status:'done',session,payload:{kind:'steps',results:[{step_index:0,outcome:'refused',code:'denied'}]}},{code:'refused'}],
   ]) {
     const db = {async rpc(name) {
-      assert.equal(name,'life_browser_begin');
+      assert.equal(name,'life_browser_next');
       return {data:{value},error:null};
     }};
     assert.deepEqual(await relayBrowser(db,caller,key,'browser_read',{op:'next',session},new AbortController().signal),expected);
   }
   const payment = {kind:'steps',results:[{step_index:0,outcome:'your_turn_payment'}]};
   const db = {async rpc(name) {
-    assert.equal(name,'life_browser_begin');
+    assert.equal(name,'life_browser_next');
     return {data:{code:'handed_over',details:{session,payload:payment}},error:null};
   }};
   assert.deepEqual(await relayBrowser(db,caller,key,'browser_read',{op:'next',session},new AbortController().signal),
@@ -551,7 +552,7 @@ test('the final cutoff read releases validated terminal results for actions and 
       const polls = [];
       const tick = {now:()=>clock,wait:async ms=>{clock+=ms;}};
       const db = {async rpc(name, options) {
-        if (name === 'life_browser_begin') return {data:{command},error:null};
+        if (name === (tool === 'browser_act' ? 'life_browser_begin' : 'life_browser_next')) return {data:{command},error:null};
         if (name === 'life_browser_poll') {
           polls.push(clock);
           return {data:clock >= arrival ? {state:'result',result:reply} : {state:'pending'},error:null};
@@ -573,8 +574,8 @@ test('the final cutoff read releases validated terminal results for actions and 
 test('next returns the audited Core started event without polling the phone', async () => {
   const value = {status:'done',session:{id:session,state:'active'},events:[{seq:1,kind:'started'}]};
   const db = {async rpc(name,args) {
-    assert.equal(name,'life_browser_begin');
-    assert.equal(args.p_op,'next');
+    assert.equal(name,'life_browser_next');
+    assert.deepEqual(Object.keys(args).sort(),['p_auth_session','p_expires_at','p_oauth_client','p_owner','p_request_key','p_session','p_wait_ms']);
     assert.equal(args.p_session,session);
     return {data:{value},error:null};
   }};
@@ -605,7 +606,7 @@ test('a browser disconnect releases an audit without the aborted caller signal',
   const abort = new AbortController();
   let audited = false;
   const db = {rpc(name,args) {
-    if (name === 'life_browser_begin') return Promise.resolve({data:{command:{...attach,kind:'next',session_id:session,args:{}}},error:null});
+    if (name === 'life_browser_next') return Promise.resolve({data:{command:{...attach,kind:'next',session_id:session,args:{}}},error:null});
     if (name === 'life_browser_poll') {abort.abort();return Promise.resolve({data:{state:'pending'},error:null});}
     assert.equal(name,'life_browser_release');
     assert.equal(args.p_completed_at,null);

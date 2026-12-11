@@ -45,6 +45,7 @@ const routes = [{element: <AuthGate><StudyUiRelease><AppShell /></StudyUiRelease
  calendarRoute,
  tasksRoute,
  weekRoute,
+ {...lazyRoute('/notes/new',createLazyModule(()=>import('../features/capture/NewQuoteNote'))),handle:{notFound:true}},
  ...(isFlagOn('v6Shell')||v7?[
   lazyRoute('/today/close',v7?v7Modules.closeDay:DayRitual),
   lazyRoute('/log',v7?v7Modules.log:TimeLog),

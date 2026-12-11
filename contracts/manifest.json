@@ -134,6 +134,10 @@
         {
           "schema": "v2/research-run.schema.json",
           "fixtures": "v2/research-run.fixtures.json"
+        },
+        {
+          "schema": "v2/owner-message.schema.json",
+          "fixtures": "v2/owner-message.fixtures.json"
         }
       ]
     }

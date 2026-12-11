@@ -89,6 +89,24 @@ type SafetyResult<Approval> = JsonObject & {completed_at:string;outcome:typeof s
 const safetySchemaId = safetyStepResult.$id;
 const paymentCompletionSchema = inline(safetyStepResult.$defs.PaymentCompletion as InputSchema,safetySchemaId);
 const wireUuid: InputSchema = {$ref:`${common.$id}#/$defs/WireUuid`};
+
+type OwnerMessage = {id:string;seq:number;text:string;capture_ids:string[];created_at:string};
+const ownerMessagesSchema = inline({type:'object',additionalProperties:false,required:['kind','messages'],properties:{
+  kind:{const:'owner_messages'},messages:{type:'array',minItems:1,maxItems:20,items:{
+    type:'object',additionalProperties:false,required:['id','seq','text','capture_ids','created_at'],properties:{
+      id:wireUuid,seq:{type:'integer',minimum:1},text:{type:'string',minLength:1,maxLength:2000},
+      capture_ids:{type:'array',maxItems:4,items:wireUuid},created_at:{type:'string',format:'date-time'},
+    },
+  }},
+}},common.$id);
+
+export function isOwnerMessageProjection(payload: unknown): payload is {kind:'owner_messages';messages:OwnerMessage[]} {
+  if (!matchesInput(ownerMessagesSchema,payload) || !isObject(payload) || !Array.isArray(payload.messages)) return false;
+  const messages = payload.messages;
+  return messages.every((message,index) => index === 0 || message.seq > messages[index-1].seq) &&
+    new Set(messages.map(message => message.id)).size === messages.length;
+}
+
 // SQL supplies this identity only for confirming a recorded hand-over. It is
 // never returned by the command queue or treated as an act by the relay.
 const paymentAuthoritySchema = inline({type:'object',additionalProperties:false,

@@ -1,17 +1,18 @@
 import {verifyEnrolledP256} from '../../../src/features/security/rules/signature.ts';
-import {validHandoffTurn,validHandoffUpload,validOwnerCapture,type HandoffUpload} from './browser-cobrowse-wire.ts';
+import {validHandoffTurn,validHandoffUpload,validOwnerCapture,validOwnerMessage,type HandoffUpload} from './browser-cobrowse-wire.ts';
 import {captureObjectPath,isCaptureObjectPath,matchesCaptureJpeg,ownerCaptureBucket,type CaptureStorageWrite} from './life-cobrowse.ts';
 import {deviceStatementFrame,hasUniqueJsonMembers,postgresBytes} from './life-device-signature.ts';
 import type {LifeDatabase} from './life-gateway.ts';
 import {parseLifeJson} from './life-json.ts';
 import {isObject,type JsonObject} from './life-schema.ts';
-import type {HandoffTurnV2,OwnerCaptureV2} from '../../../src/contracts/index.ts';
+import type {HandoffTurnV2,OwnerCaptureV2,OwnerMessageV2} from '../../../src/contracts/index.ts';
 
 type OwnerSession = {p_owner:string;p_auth_session:string};
 type UploadDatabase = LifeDatabase & {storage:{from(bucket: string): CaptureStorageWrite}};
 type SendContext = {sessionId:string;deviceId:string;generation:number;attachmentVersion:number | null};
 type DeviceUpload = SendContext &
-  ({kind:'capture';capture:OwnerCaptureV2;encodedImage?:string} | {kind:'handoff_turn';turn:HandoffUpload});
+  ({kind:'capture';capture:OwnerCaptureV2;encodedImage?:string} |
+   {kind:'handoff_turn';turn:HandoffUpload} | {kind:'owner_message';id:string;message:OwnerMessageV2});
 type UploadReply = {status:204 | 400 | 409 | 503} | {status:200;turn:HandoffTurnV2};
 
 const encoder = new TextEncoder();
@@ -29,6 +30,12 @@ function readUpload(wire: unknown): DeviceUpload | null {
       (attachmentVersion !== null && (typeof attachmentVersion !== 'number' ||
       !Number.isSafeInteger(attachmentVersion) || attachmentVersion < 1))) return null;
   const context = {sessionId,deviceId,generation,attachmentVersion};
+  if (kind === 'owner_message') {
+    if (attachmentVersion === null || Object.keys(data).length !== 2 || typeof data.id !== 'string' ||
+        !uuidWire.test(data.id) || !validOwnerMessage(data.message) ||
+        encoder.encode(JSON.stringify(data.message)).length > 8192) return null;
+    return {...context,kind,id:data.id,message:data.message};
+  }
   if (kind === 'handoff_turn' && Object.keys(data).length === 1 && validHandoffUpload(data.turn)) {
     return {...context,kind,turn:data.turn};
   }
@@ -77,7 +84,8 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
   try {wire = parseLifeJson(exactJson);} catch {return {status:400};}
   const upload = readUpload(wire);
   if (!upload || !hasUniqueJsonMembers(exactJson,true)) return {status:400};
-  const id = upload.kind === 'capture' ? upload.capture.capture_id : upload.turn.turn_id;
+  const id = upload.kind === 'capture' ? upload.capture.capture_id :
+    upload.kind === 'handoff_turn' ? upload.turn.turn_id : upload.id;
   const path = captureObjectPath(caller.p_owner,id);
   if (upload.kind === 'capture' && upload.capture.image && upload.capture.image.blob !== path) return {status:400};
 
@@ -93,6 +101,10 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
     if (!await verifyEnrolledP256(authority.publicKey,authority.keyId,signature,frame)) return {status:400};
     const signed = {...args,p_key:authority.keyId,p_result_sha256:postgresBytes(digest)};
     signal.throwIfAborted();
+    if (upload.kind === 'owner_message') {
+      const saved = await rpc(db,'life_cobrowse_record_owner_message',{...signed,p_id:id,p_payload:upload.message},signal);
+      return {status:saved === true ? 204 : 409};
+    }
     if (upload.kind === 'handoff_turn') {
       const {turn} = upload;
       const result = await rpc(db,'life_cobrowse_create_turn',{...signed,p_payload:turn},signal);
@@ -113,7 +125,7 @@ export async function storeSignedCobrowseUpload(db: UploadDatabase, caller: Owne
     const recorded = await rpc(db,'life_cobrowse_record_capture',{...signed,p_payload:capture},signal);
     return {status:recorded === true ? 204 : recorded === false ? 409 : 503};
   } catch {
-    return {status:503};
+    return {status:upload.kind === 'owner_message' ? 409 : 503};
   }
 }
 
