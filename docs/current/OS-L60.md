@@ -27,7 +27,7 @@ A membership edit also advances the existing policy revision, so it can advance 
 | `groups` | Owner's `{id, sites}` rows in group-ID order |
 | `grants` | All owner-selectable columns of the owner's unrevoked grants for this phone, ordered by the grant identifier `grant_id` |
 
-The companion contract branch supplies `contracts/v2/site-access-lease.schema.json` and its valid and invalid fixtures under the v2 manifest entry. A27 consumes the same eight fields after both branches are integrated.
+`contracts/v2/site-access-lease.schema.json` and its valid and invalid fixtures describe the response; they are validated directly and are not a generated manifest entry (see OS-L60-contract.md). A27 consumes the same eight fields after both branches are integrated.
 
 ### Verification
 
