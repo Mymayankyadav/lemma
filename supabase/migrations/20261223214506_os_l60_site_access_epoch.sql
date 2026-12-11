@@ -1,17 +1,9 @@
-set search_path = lemma_life, pg_catalog;
-create table site_access_epochs (
+create table lemma_life.site_access_epochs (
   user_id uuid primary key references auth.users(id) on delete cascade,
   epoch bigint not null default 1 check (epoch >= 1),
   changed_at timestamptz not null default now()
 );
-alter table site_access_epochs enable row level security;
-revoke insert, update, delete, truncate on table site_access_epochs from anon, authenticated;
-revoke references, trigger on table site_access_epochs from authenticated;
-revoke all on table site_access_epochs from public, anon, service_role;
-grant select on table site_access_epochs to authenticated;
-create policy site_access_epochs_owner_read on site_access_epochs for select to authenticated
-  using (user_id = (select lemma_life.first_party_owner()));
-reset search_path;
+alter table lemma_life.site_access_epochs enable row level security;
 
 create function lemma_life.advance_site_access_epoch(p_owner uuid)
 returns void language plpgsql security definer set search_path = '' as $$

@@ -77,7 +77,7 @@ test('site-access epochs and leases on the full migration chain', async t => {
       android = await phone(existing.owner);
       await key(existing.owner, android, 'device');
       await key(existing.owner, android, 'rules');
-      await db.exec(`alter default privileges in schema lemma_life grant all on tables to anon, authenticated, service_role;
+      await db.exec(`alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
         alter default privileges grant execute on functions to anon, authenticated, service_role;`);
     }
     try {
@@ -135,16 +135,25 @@ test('site-access epochs and leases on the full migration chain', async t => {
     assert.equal(await epoch(owner), beforeDelete + 1);
   });
 
-  await t.test('first-party owner is the only API caller who can read the epoch; API roles cannot write it or invoke its helpers', async () => {
-    const read = () => rows('select user_id from lemma_life.site_access_epochs order by user_id');
-    assert.deepEqual(await as(existing, read), [{user_id: owner}]);
-    assert.deepEqual(await as(other, read), [{user_id: other.owner}]);
-    assert.deepEqual(await as(existing, read, {claims: {client_id: randomUUID()}}), []);
-    await denied(as(existing, read, {role: 'anon'}));
+  await t.test('the private epoch table denies direct reads and writes and only the lease exposes the owner epoch', async () => {
+    const table = 'lemma_life.site_access_epochs';
+    assert.deepEqual(await rows(`select relrowsecurity as rls, count(pol.oid)::int as policies
+      from pg_class c left join pg_policy pol on pol.polrelid=c.oid
+      where c.oid=$1::regclass group by c.relrowsecurity`, [table]), [{rls: true, policies: 0}]);
     for (const role of ['anon', 'authenticated']) {
-      assert.equal(await value(`select has_table_privilege($1,'lemma_life.site_access_epochs',
-        'INSERT,UPDATE,DELETE,TRUNCATE') as value`, [role]), false, role);
+      assert.equal(await value(`select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') as value`,
+        [role, table]), false, role);
+      await as(existing, async () => {
+        await denied(rows('select epoch from lemma_life.site_access_epochs where user_id=$1', [owner]));
+        await denied(rows('insert into lemma_life.site_access_epochs(user_id) values ($1)', [owner]));
+        await denied(rows('update lemma_life.site_access_epochs set epoch=epoch+1 where user_id=$1', [owner]));
+        await denied(rows('delete from lemma_life.site_access_epochs where user_id=$1', [owner]));
+        await denied(rows('truncate lemma_life.site_access_epochs'));
+      }, {role});
     }
+    await denied(as(other, () => epoch(owner)));
+    await denied(as(existing, () => epoch(owner), {claims: {client_id: randomUUID()}}));
+    assert.equal((await as(existing, () => lease(owner, android))).epoch, await epoch(owner));
     for (const role of ['anon', 'authenticated', 'service_role']) {
       for (const fn of ['lemma_life.advance_site_access_epoch(uuid)', 'lemma_life.track_site_access_epoch()']) {
         assert.equal(await value("select has_function_privilege($1,$2,'execute') as value", [role, fn]), false);
@@ -201,6 +210,7 @@ test('site-access epochs and leases on the full migration chain', async t => {
     await grant(owner, await phone(owner), 'otherphone');
     await grant(other.owner, android, 'otherowner');
     // Changing the database session's time zone must not move the issuance instant.
+    const currentEpoch = await epoch(owner);
     await db.exec("set time zone 'Asia/Kolkata'");
     try {
       await as(existing, async () => {
@@ -210,7 +220,7 @@ test('site-access epochs and leases on the full migration chain', async t => {
         assert.deepEqual(Object.keys(snapshot).sort(), ['owner','phone','epoch','revision','issued_at','policy','groups','grants'].sort());
         assert.equal(snapshot.owner, owner);
         assert.equal(snapshot.phone, android);
-        assert.equal(snapshot.epoch, await epoch(owner));
+        assert.equal(snapshot.epoch, currentEpoch);
         assert.equal(snapshot.revision, snapshot.policy.revision);
         assert.match(snapshot.issued_at, /Z$/);
         assert.equal(Date.parse(snapshot.issued_at), new Date(result.issued).getTime());

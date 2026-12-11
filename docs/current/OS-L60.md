@@ -4,7 +4,7 @@ A27 can invalidate an in-memory B37 lease when the owner tightens a site rule or
 
 ### What advances the epoch
 
-`lemma_life.site_access_epochs` stores one `bigint` epoch and its `changed_at` timestamp per owner. An enrolled phone with no epoch row reads 1. The first change inserts 2, so its broadcast invalidates a lease issued before rollout. Subsequent advances increment the stored value under the same row lock. Account deletion cascades to the epoch. Authenticated first-party owners can select their own row under RLS. Browser writes, including `TRUNCATE`, are explicitly revoked.
+`lemma_life.site_access_epochs` stores one `bigint` epoch and its `changed_at` timestamp per owner. An enrolled phone with no epoch row reads 1. The first change inserts 2, so its broadcast invalidates a lease issued before rollout. Subsequent advances increment the stored value under the same row lock. Account deletion cascades to the epoch. The private table has RLS enabled and has no policies or table grants. An owner reads the epoch through the security-definer lease RPC.
 
 | Source | AFTER trigger events |
 | --- | --- |
@@ -31,6 +31,6 @@ The companion contract branch supplies `contracts/v2/site-access-lease.schema.js
 
 ### Verification
 
-- `node tests/mcp/sql/os-l60-epoch.mjs` runs the database suite through the SQL gate's discovery path. Nine focused cases and their enclosing test passed after all 325 migrations replayed in PGlite. They cover pre-migration leases, every trigger source, RLS and RPC permissions, key retirement, owner and phone mismatches, the returned rows, private broadcasts and account deletion.
+- `node tests/mcp/sql/os-l60-epoch.mjs` runs the database suite through the SQL gate's discovery path. Nine focused cases and their enclosing test passed after all 325 migrations replayed in PGlite. They cover pre-migration leases, every trigger source, direct reads and writes denied for both API roles, RPC permissions, key retirement, owner and phone mismatches, the returned rows, private broadcasts and account deletion.
 - The suite calls the existing web revocation RPC and checks the new epoch and removed grant before commit, then checks that rollback restores both. A separate statement-snapshot case executes a revocation inside a materialized CTE. The lease issued in that statement sees the complete previous state, and the next statement sees the complete revoked state.
 - The three existing site-access, site-access contract and browser-safety policy suites passed 16 tests. The capability registry passed 9 tests. Repository lint and the additive migration check passed.
