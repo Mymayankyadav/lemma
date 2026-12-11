@@ -18,6 +18,7 @@ const gatewayTests = [
   'device-capture.test.mjs',
   'site-access-contract.test.mjs',
   'site-access.test.mjs',
+  'os-l60-lease-adversarial.test.mjs',
   'tool-schema.test.mjs',
   'lookup.test.mjs',
   'research.test.mjs',
