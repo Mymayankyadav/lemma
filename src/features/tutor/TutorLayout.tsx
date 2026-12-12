@@ -1,4 +1,4 @@
-import {useId,useState, type ReactNode, type Ref} from 'react';
+import {cloneElement,isValidElement,useId,useRef,useState, type ReactNode, type Ref} from 'react';
 import {isFlagOn} from '../../flags';
 import {Link} from 'react-router';
 import {tutorPresence, type Presence} from './presence';
@@ -46,6 +46,8 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
   const [localActionsOpen, setLocalActionsOpen] = useState(false);
   const actionsOpen = sessionActionsOpen ?? localActionsOpen;
   const setActionsOpen = onSessionActions ?? setLocalActionsOpen;
+  /** V12: the bar's slot for its one action, the timer chip or More, which opens the session sheet. */
+  const barAction = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState<'plan' | 'timer' | 'checks' | 'practice'>();
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const {project, detail} = page, path = '/p/' + encodeURIComponent(project.project.slug);
@@ -86,8 +88,8 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
   const openActions = () => setActionsOpen(true);
   // V12 (spec section 6, frames tutor-checkpoint, tutor-reading, tutor-exam): the focus tier. Close, the centred
   // context over its step line, and one action: the timer chip, which opens the study session (its time and every
-  // session action), or More for an exam. The tutor's status moves into the session sheet; a pop-out window control
-  // stays beside the action, as the v7 header kept it.
+  // session action), or More for an exam. The tutor's status and the pop-out window control are items in that sheet
+  // (Owner, 12 Dec 2026: "Move Pop out into the session sheet"), so the bar holds only the one action.
   const v12Action = showTimer
     ? <button key="session" type="button" className="v12-action-chip" data-tutor-session-actions="" data-v7-search-opener=""
       aria-label={'Study session' + (focus.entry ? ', ' + (timerState && timerState !== 'Focus' ? timerState + ' · ' : '') + clock : '')}
@@ -96,13 +98,16 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
     </button>
     : <BarSlot key="session" icon="more" label="Session actions" onClick={openActions} aria-haspopup="dialog" aria-expanded={actionsOpen}
       data-tutor-session-actions="" data-v7-search-opener=""/>;
-  const v12Bar = (button: ReactNode) => <V12Bar tier="focus" className="tutor-v12-bar" inert={headerHidden} titleAs="div" onClose={goBack}
+  const v12Bar = <V12Bar tier="focus" className="tutor-v12-bar" inert={headerHidden} titleAs="div" onClose={goBack}
     title={page.exam ? <TutorExamHeader sitting={page.exam} open={examView==='ledger'} onOpen={()=>startExamPanel('ledger')}/>
       : project.project.title + ' · ' + detail.view.code}
     sub={page.exam ? undefined : sessionLine}
-    trailing={[<div key="actions" className="tutor-v12-actions">{!overview && button}{v12Action}</div>]}/>;
+    trailing={[<div key="actions" ref={barAction} className="tutor-v12-actions">{v12Action}</div>]}/>;
+  // Choosing Pop out Tutor in the session sheet closes the sheet first; the view then moves to its window.
+  const popOutItem = (button: ReactNode) => isValidElement<{onClickCapture?: () => void}>(button)
+    ? cloneElement(button, {onClickCapture: () => setActionsOpen(false)}) : button;
   const content = (button: ReactNode) => <>
-    {v12 ? v12Bar(button) : <header className="tutor-header" data-tutor-exam={Boolean(page.exam) || undefined} inert={headerHidden}>
+    {v12 ? v12Bar : <header className="tutor-header" data-tutor-exam={Boolean(page.exam) || undefined} inert={headerHidden}>
       <IconButton label="Back" onClick={goBack}><ChevronLeft aria-hidden="true"/></IconButton>
       <div className="tutor-header-title">
         {page.exam ? <TutorExamHeader sitting={page.exam} open={examView==='ledger'} onOpen={()=>startExamPanel('ledger')}/> :
@@ -150,6 +155,7 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
         {showTimer && <Button small disabled={busy || focus.loading || (!!timerState && offline)}
           onClick={() => timerState ? void timerAction() : sessionAction(() => setPanel('timer'))}>
           {!timerState ? 'Start timer' : timerState === 'Focus' ? 'Pause timer' : 'Resume timer'}</Button>}
+        {!overview && popOutItem(button)}
       </div>}
       {answerActions && <div className="tutor-session-actions" ref={answerActions}/>}
       <div className="tutor-session-actions">
@@ -202,7 +208,9 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
       {focus.entry && <Link className="v7-button v7-secondary" to="/focus">Open timer and finish session</Link>}
     </Sheet>
   </>;
-  return popOut ? <PopOutSurface title="Tutor" page={main}>{({button}) => content(button)}</PopOutSurface>
+  // V12: Pop out is in the session sheet, which is closed when the view pops in, so focus returns to the sheet's opener.
+  return popOut ? <PopOutSurface title="Tutor" page={main}
+    opener={() => barAction.current?.querySelector<HTMLElement>('[data-tutor-session-actions]')}>{({button}) => content(button)}</PopOutSurface>
     : <main {...main}>{content(null)}</main>;
 }
 

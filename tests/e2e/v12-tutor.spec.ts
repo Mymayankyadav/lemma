@@ -3,8 +3,11 @@ import {setBetaTesting} from './helpers/beta';
 
 // V12 (spec section 6; frames tutor-checkpoint and tutor-reading at phone, tablet and desktop): the tutor's focus bar
 // spans the screen, and its Close and actions stay in reach while the learner writes, when the tutor's page scrolls
-// itself, and in a pop-out window. Beta testing turns v8Look and v12Look on.
+// itself, and in a pop-out window. Beta testing turns v8Look and v12Look on. The bar has one action; Pop out Tutor is
+// an item in the session sheet that the action opens (Owner, 12 Dec 2026).
 const tutor = '/lemma/?demo=1&flags=v7Shell,v6Shell,popOut,-tutorScratch#/p/real-analysis/cp/CP4/tutor';
+// The demo exam sitting's tutor (as tests/e2e/helpers/exam.ts opens it): its one action is More.
+const examTutor = '/lemma/?demo=1&flags=v7Shell,v6Shell,popOut,examMode,-tutorScratch#/p/linear-algebra/tutor?exam=demo-exam-project-linear';
 const sizes = [{width: 390, height: 844}, {width: 1180, height: 820}, {width: 1280, height: 800}];
 
 test.use({serviceWorkers: 'block'});
@@ -45,7 +48,9 @@ for (const viewport of sizes) {
   test(`the tutor's focus bar keeps Close and its actions in reach while writing at ${viewport.width} px`, async ({page}) => {
     await page.setViewportSize(viewport);
     await writeAQuestion(page);
-    const bar = await expectBarInReach(page, ['Close', 'Pop out Tutor', /^Study session/]);
+    const bar = await expectBarInReach(page, ['Close', /^Study session/]);
+    // The bar has one action (Owner, 12 Dec 2026: "Move Pop out into the session sheet").
+    await expect(bar.getByRole('button', {name: 'Pop out Tutor'})).toHaveCount(0);
     // The tutor's page scrolls itself while the learner writes; the bar never makes it scroll sideways.
     const main = page.locator('main.lemma-tutor');
     expect(await main.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
@@ -59,21 +64,57 @@ for (const viewport of sizes) {
     expect(Math.round(size.height)).toBe(32);
     expect(size.hitWidth).toBeGreaterThanOrEqual(43.5);
     expect(size.hitHeight).toBeGreaterThanOrEqual(43.5);
-    // The pop-out control draws its icon at the bar's icon size (spec section 4: 22 px).
-    const popOutIcon = (await bar.getByRole('button', {name: 'Pop out Tutor', exact: true}).locator('svg').boundingBox())!;
-    expect(Math.round(popOutIcon.width)).toBe(22);
     await chip.click();
     await expect(page.locator('dialog[open] .v12-sheet-head')).toContainText('Study session');
+    // Pop out Tutor is an item in the study session sheet.
+    await expect(page.locator('dialog[open]').getByRole('button', {name: 'Pop out Tutor', exact: true})).toBeVisible();
   });
 }
 
 test(`the tutor's focus bar fits a pop-out window`, async ({page}) => {
   await page.setViewportSize({width: 1180, height: 820});
   await writeAQuestion(page);
+  // Pop out Tutor is in the study session sheet that the timer chip opens.
+  const bar = page.locator('header.v12-appbar[data-tier="focus"]');
+  await bar.getByRole('button', {name: /^Study session/}).click();
+  const sheet = page.getByRole('dialog', {name: 'Study session'});
   const [popup] = await Promise.all([
     page.waitForEvent('popup'),
-    page.getByRole('button', {name: 'Pop out Tutor', exact: true}).click(),
+    sheet.getByRole('button', {name: 'Pop out Tutor', exact: true}).click(),
   ]);
   await expect(popup.getByRole('button', {name: 'Pop in', exact: true})).toBeFocused();
+  // Choosing it closed the sheet before the view moved to the window.
+  await expect(popup.getByRole('dialog', {name: 'Study session'})).toHaveCount(0);
   await expectBarInReach(popup, ['Close', /^Study session/]);
+  // Pop in returns focus to the chip that opened the sheet; the sheet stays closed and the bar still has no Pop out.
+  await popup.getByRole('button', {name: 'Pop in', exact: true}).click();
+  await expect.poll(() => popup.isClosed()).toBe(true);
+  await expect(bar.getByRole('button', {name: /^Study session/})).toBeFocused();
+  await expect(bar.getByRole('button', {name: 'Pop out Tutor'})).toHaveCount(0);
+  await expect(sheet).toHaveCount(0);
+});
+
+test(`an exam tutor pops out from the sheet that More opens`, async ({page}) => {
+  await page.setViewportSize({width: 1180, height: 820});
+  await page.goto(examTutor);
+  await expect(page.locator('html')).toHaveAttribute('data-v12', '');
+  await expect(page.getByRole('main', {name: 'Exam tutor'})).toBeVisible();
+  const bar = page.locator('header.v12-appbar[data-tier="focus"]');
+  await expect(bar).toHaveCount(1);
+  await expect(bar.getByRole('button', {name: 'Pop out Tutor'})).toHaveCount(0);
+  const more = bar.getByRole('button', {name: 'Session actions', exact: true});
+  await more.click();
+  const sheet = page.getByRole('dialog', {name: 'Exam session'});
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    sheet.getByRole('button', {name: 'Pop out Tutor', exact: true}).click(),
+  ]);
+  await expect(popup.getByRole('button', {name: 'Pop in', exact: true})).toBeFocused();
+  await expect(popup.getByRole('dialog', {name: 'Exam session'})).toHaveCount(0);
+  // Pop in returns focus to More; the sheet stays closed and the bar still has no Pop out.
+  await popup.getByRole('button', {name: 'Pop in', exact: true}).click();
+  await expect.poll(() => popup.isClosed()).toBe(true);
+  await expect(more).toBeFocused();
+  await expect(bar.getByRole('button', {name: 'Pop out Tutor'})).toHaveCount(0);
+  await expect(sheet).toHaveCount(0);
 });
