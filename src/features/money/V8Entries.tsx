@@ -104,6 +104,10 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
     retry: false,
   });
   const parsed = entrySearchFilters(query, snapshot);
+  const periodRange = {
+    fromOn: scope.periodSelected ? scope.fromOn : parsed.fromOn ?? scope.fromOn,
+    toOn: scope.periodSelected ? scope.toOn : parsed.toOn ?? scope.toOn,
+  };
   const ledger = snapshot.mode === 'live' ? read.data ?? snapshot.entries : snapshot.entries;
   const entries = ledgerEntries(ledger, scope, parsed, snapshot.mode, removedIds);
   const {days, totals} = groupLedgerDays(entries);
@@ -125,7 +129,7 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
   }
 
   function startFilter(next: FilterKind) {
-    setRange({fromOn: scope.fromOn, toOn: scope.toOn});
+    setRange(periodRange);
     setValidation('');
     setFilter(next);
   }
@@ -180,9 +184,8 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
   }
 
   const account = snapshot.accounts.find(row => row.id === scope.accountId);
-  const period = periodLabel(scope.periodSelected ? scope.fromOn : parsed.fromOn ?? scope.fromOn,
-    scope.periodSelected ? scope.toOn : parsed.toOn ?? scope.toOn, today);
-  const dateChanged = scope.fromOn !== currentMonth.fromOn || scope.toOn !== currentMonth.toOn;
+  const period = periodLabel(periodRange.fromOn, periodRange.toOn, today);
+  const dateChanged = periodRange.fromOn !== currentMonth.fromOn || periodRange.toOn !== currentMonth.toOn;
   const searchOutsideWindow = snapshot.mode === 'live' &&
     (parsed.fromOn && parsed.fromOn < loadedRange.fromOn || parsed.toOn && parsed.toOn > loadedRange.toOn);
   const closeEditor = () => setEditor(null);
@@ -232,8 +235,8 @@ export function V8Entries({snapshot, searchOpen = false, onCloseSearch, contextS
     {filter && <Sheet open title={titles[filter]} onClose={() => setFilter(null)}
       primary={filter === 'period' ? {label: 'Apply date range', onClick: () => dateForm.current?.requestSubmit()} : undefined}>
       {filter === 'period' && <form ref={dateForm} className="money-form" onSubmit={applyDates}>
-        <div className="money-choices"><Chip selected={!dateChanged} onClick={() => apply({...currentMonth, periodSelected: true})}>This month</Chip>
-          <Chip selected={scope.fromOn === lastMonth.fromOn && scope.toOn === lastMonth.toOn} onClick={() => apply({...lastMonth, periodSelected: true})}>Last month</Chip></div>
+        <div className="money-choices"><Chip selected={range.fromOn === currentMonth.fromOn && range.toOn === currentMonth.toOn} onClick={() => apply({...currentMonth, periodSelected: true})}>This month</Chip>
+          <Chip selected={range.fromOn === lastMonth.fromOn && range.toOn === lastMonth.toOn} onClick={() => apply({...lastMonth, periodSelected: true})}>Last month</Chip></div>
         <MoneyDateChoices v8 label="From" name="fromOn" today={today} value={range.fromOn} onChange={fromOn => setRange(old => ({...old, fromOn}))}/>
         <MoneyDateChoices v8 label="To" name="toOn" today={today} value={range.toOn} onChange={toOn => setRange(old => ({...old, toOn}))}/>
         {validation && <MoneyError>{validation}</MoneyError>}

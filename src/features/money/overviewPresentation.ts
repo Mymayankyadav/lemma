@@ -12,13 +12,18 @@ export function moneyOverviewFigures(snapshot: MoneySnapshot) {
   const { startOn, horizonOn } = forecastDates(snapshot);
   const safeToSpendMinor = shownFact(snapshot.safeToSpend);
   const duration = forecastDuration(startOn, horizonOn);
-  const forecastReserve = snapshot.safeToSpend?.cashBreakdown ? undefined : currentForecast(snapshot)?.points[0]?.reserveMinor;
+  const forecast = currentForecast(snapshot);
+  const forecastReserve = snapshot.safeToSpend?.cashBreakdown ? undefined : forecast?.points[0]?.reserveMinor;
+  const savedCertainty = !snapshot.safeToSpend?.cashBreakdown && safeToSpendMinor != null && forecast?.engine === 'advanced' &&
+    forecast.safeToSpend.some(bound => bound.certainty === snapshot.settings.certainty && bound.amountMinor === safeToSpendMinor)
+    ? snapshot.settings.certainty : undefined;
   const today = moneyViewDate(snapshot);
   const envelopes = snapshot.envelopes.filter(row => withinEnvelope(row.period, today, today));
   return {
     balanceMinor: shownFact(snapshot.availableNow),
     reserveMinor: forecastReserve ?? snapshot.settings.reserveMinor,
     safeToSpendMinor,
+    savedCertainty,
     dailyMinor: safeToSpendMinor != null && duration ? forecastDailyCeiling(safeToSpendMinor, duration) : undefined,
     allowanceMinor: snapshot.envelopes.length ? envelopes.reduce((sum, row) => sum + row.budgetMinor, 0) : undefined,
     horizonOn,
