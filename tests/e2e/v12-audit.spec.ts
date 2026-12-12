@@ -15,7 +15,8 @@ const screens: Screen[] = [
   {route: '/projects', path: '/projects', tier: 'hub'},
   {route: '/projects/new', path: '/projects/new', tier: 'sheet'},
   {route: '/p/:slug', path: '/p/real-analysis', tier: 'detail'},
-  {route: '/p/:slug/cp/:code', path: '/p/real-analysis/cp/CP4', tier: 'focus'},
+  // OS-F8 VP01: frame checkpoint draws the checkpoint as a detail page under its path (Back to Real Analysis, nav).
+  {route: '/p/:slug/cp/:code', path: '/p/real-analysis/cp/CP4', tier: 'detail'},
   {route: '/s/:slug/:n', path: '/s/real-analysis/7', tier: 'detail'},
   {route: '/p/:slug/tutor', path: '/p/real-analysis/tutor', tier: 'focus'},
   {route: '/p/:slug/cp/:code/tutor', path: '/p/real-analysis/cp/CP4/tutor', tier: 'focus'},
