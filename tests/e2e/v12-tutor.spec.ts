@@ -66,8 +66,10 @@ for (const viewport of sizes) {
     expect(size.hitHeight).toBeGreaterThanOrEqual(43.5);
     await chip.click();
     await expect(page.locator('dialog[open] .v12-sheet-head')).toContainText('Study session');
-    // Pop out Tutor is an item in the study session sheet.
-    await expect(page.locator('dialog[open]').getByRole('button', {name: 'Pop out Tutor', exact: true})).toBeVisible();
+    // Pop out Tutor is an item in the study session sheet and, like its other items, shows its text at every width.
+    const popOutItem = page.locator('dialog[open]').getByRole('button', {name: 'Pop out Tutor', exact: true});
+    await expect(popOutItem).toBeVisible();
+    await expect(popOutItem.getByText('Pop out', {exact: true})).toBeVisible();
   });
 }
 

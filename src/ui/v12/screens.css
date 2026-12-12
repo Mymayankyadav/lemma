@@ -301,15 +301,9 @@ html[data-v8][data-v12]:not([data-ipad]) .lemma-tutor.v7-page {
 }
 html[data-v8][data-v12] .tutor-v12-actions { display: flex; align-items: center; gap: 4px; }
 html[data-v8][data-v12] .tutor-v12-actions .v12-action-chip { cursor: pointer; }
-/* The pop-out control stays beside the action, as the v7 session header kept it, in the bar's slot look: its icon at
-   the bar's icon size, no outline, and its name in its label. */
-html[data-v8][data-v12] .tutor-v12-actions .lemma-popout-trigger {
-  display: inline-grid; place-items: center; box-sizing: border-box; inline-size: var(--v12-slot); block-size: var(--v12-slot);
-  margin: 0; padding: 0; border: 0; border-radius: var(--v12-r-sm); background: transparent; box-shadow: none; color: var(--v12-text);
-}
-html[data-v8][data-v12] .tutor-v12-actions .lemma-popout-trigger:hover { background: var(--v12-sunken); }
-html[data-v8][data-v12] .tutor-v12-actions .lemma-popout-trigger > span { display: none; }
-html[data-v8][data-v12] .tutor-v12-actions .lemma-popout-trigger > svg { inline-size: var(--v12-icon); block-size: var(--v12-icon); }
+/* Pop out Tutor is an item in the study session sheet (Owner, 12 Dec 2026), not in the bar. Like the sheet's other
+   items it shows its text at every width; the v7 header hid it at 520 wide or less (popout.css). */
+html[data-v8][data-v12] .tutor-v12-session .lemma-popout-trigger > span { display: inline; }
 html[data-v8][data-v12] .tutor-v12-bar .v7-exam-tutor-title {
   min-block-size: 44px; padding: 0; border: 0; background: transparent; color: var(--v12-text); cursor: pointer;
 }
