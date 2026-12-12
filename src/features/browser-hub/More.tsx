@@ -1,10 +1,11 @@
-import {Activity, BookOpen, CalendarDays, ChartColumn, ChevronRight, Globe, ListTodo, NotebookPen, Search, Settings, ShieldCheck, Workflow, type LucideIcon} from 'lucide-react';
-import {useLayoutEffect, useRef, type MouseEvent} from 'react';
+import {Activity, BookOpen, CalendarDays, ChartColumn, ChevronRight, Globe, ListTodo, NotebookPen, Search, Settings, ShieldCheck, Smartphone, Workflow, type LucideIcon} from 'lucide-react';
+import {Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent} from 'react';
 import {Link, useLocation, useNavigate} from 'react-router';
 import {openSearch} from '../../app/v7/PageHeaders';
 import {AppBar, Banner, ListRow} from '../../ui/v8';
 import {attentionText, useNavigationAttention} from './navigationAttention';
 import {browserLastTabAvailable, openBrowser} from '../../platform/browser';
+import {openPhoneData, phoneDataEntryAvailable} from '../../platform/phoneData';
 import {isFlagOn} from '../../flags';
 import {recentSession} from '../../ui/v7/recentScope';
 import {toast} from '../../ui/Toast';
@@ -31,10 +32,25 @@ function MoreDestinations() {
   const counts = useNavigationAttention();
   const navigate = useNavigate(), scope = recentSession(), opening = useRef(false);
   const location = useLocation(), visit = useRef<object | null>(null);
+  const [phoneData, setPhoneData] = useState(false), openingPhoneData = useRef(false);
   useLayoutEffect(() => {
     visit.current = {};
     return () => {visit.current = null;};
   }, [location.key]);
+  // OS-L61: Phone data appears only in an Android app that can open its phone data screen (A29).
+  useEffect(() => {
+    let live = true;
+    void phoneDataEntryAvailable().then(available => {if (live) setPhoneData(available);});
+    return () => {live = false;};
+  }, []);
+  function openPhoneDataScreen() {
+    const openedFrom = visit.current;
+    if (openingPhoneData.current || !openedFrom) return;
+    openingPhoneData.current = true;
+    void openPhoneData().then(result => {
+      if (result === 'failed' && visit.current === openedFrom) toast('Could not open Phone data. Try again.', {tone: 'danger'});
+    }).finally(() => {openingPhoneData.current = false;});
+  }
   function openNativeBrowser(event: MouseEvent<HTMLAnchorElement>) {
     if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || !isFlagOn('browserLinks') || !browserLastTabAvailable()) return;
@@ -66,15 +82,22 @@ function MoreDestinations() {
       {destinations.map(({to, label, subtitle, Icon, attention}) => {
         const count = attention ? counts[attention] : 0;
         const readerOff = label === 'Reader' && !isFlagOn('reader');
-        return <Link key={to} to={readerOff ? '/more/availability/reader' : to} className="workspace-more-link" aria-label={label}
-          aria-description={count > 0 ? attentionText(count) : undefined}>
-          <ListRow title={label} subtitle={readerOff ? 'Reader is turned off on this device' : subtitle} leading={<Icon size={18}/>} value={
-            <span className="workspace-more-value" aria-hidden="true">
-              {count > 0 && <span className="workspace-more-count"><span className="workspace-more-dot"/>{count}</span>}
-              <ChevronRight size={16}/>
-            </span>
-          }/>
-        </Link>;
+        return <Fragment key={to}>
+          <Link to={readerOff ? '/more/availability/reader' : to} className="workspace-more-link" aria-label={label}
+            aria-description={count > 0 ? attentionText(count) : undefined}>
+            <ListRow title={label} subtitle={readerOff ? 'Reader is turned off on this device' : subtitle} leading={<Icon size={18}/>} value={
+              <span className="workspace-more-value" aria-hidden="true">
+                {count > 0 && <span className="workspace-more-count"><span className="workspace-more-dot"/>{count}</span>}
+                <ChevronRight size={16}/>
+              </span>
+            }/>
+          </Link>
+          {to === '/life' && phoneData && <button type="button" className="workspace-more-link" data-more-phone-data=""
+            aria-label="Phone data" onClick={openPhoneDataScreen}>
+            <ListRow title="Phone data" subtitle="Health Connect, screen time and mail on this phone" leading={<Smartphone size={18}/>}
+              value={<span className="workspace-more-value" aria-hidden="true"><ChevronRight size={16}/></span>}/>
+          </button>}
+        </Fragment>;
       })}
     </nav>
   </main>;
