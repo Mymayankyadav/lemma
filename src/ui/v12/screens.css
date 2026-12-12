@@ -290,8 +290,26 @@ html[data-v8][data-v12] .v7-card-heading > a::after {
    with it while the learner writes. */
 html[data-v8][data-v12] .lemma-tutor[data-header-hidden] .tutor-v12-bar { display: none; }
 html[data-v8][data-v12] .lemma-tutor[data-tutor-composer][data-tutor-keyboard] .tutor-v12-bar { grid-column: 1 / -1; }
+/* The bar reaches the edges (spec section 6) from inside the tutor's page. While the learner writes, the page scrolls
+   itself and clips what overflows it, so on a wide screen (tablet and desktop frames) the page spans the content area
+   and keeps its centred 720 px column (tutor.css) as padding: the bar's Close and action stay in view and the page
+   never scrolls sideways. The iPad's tutor already fills the page (ipad.css C7). */
+html[data-v8][data-v12]:not([data-ipad]) .lemma-tutor.v7-page {
+  max-width: none;
+  padding-left: max(var(--v7-page-margin), env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px), (100% - 720px) / 2);
+  padding-right: max(var(--v7-page-margin), env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px), (100% - 720px) / 2);
+}
 html[data-v8][data-v12] .tutor-v12-actions { display: flex; align-items: center; gap: 4px; }
 html[data-v8][data-v12] .tutor-v12-actions .v12-action-chip { cursor: pointer; }
+/* The pop-out control stays beside the action, as the v7 session header kept it, in the bar's slot look: its icon at
+   the bar's icon size, no outline, and its name in its label. */
+html[data-v8][data-v12] .tutor-v12-actions .lemma-popout-trigger {
+  display: inline-grid; place-items: center; box-sizing: border-box; inline-size: var(--v12-slot); block-size: var(--v12-slot);
+  margin: 0; padding: 0; border: 0; border-radius: var(--v12-r-sm); background: transparent; box-shadow: none; color: var(--v12-text);
+}
+html[data-v8][data-v12] .tutor-v12-actions .lemma-popout-trigger:hover { background: var(--v12-sunken); }
+html[data-v8][data-v12] .tutor-v12-actions .lemma-popout-trigger > span { display: none; }
+html[data-v8][data-v12] .tutor-v12-actions .lemma-popout-trigger > svg { inline-size: var(--v12-icon); block-size: var(--v12-icon); }
 html[data-v8][data-v12] .tutor-v12-bar .v7-exam-tutor-title {
   min-block-size: 44px; padding: 0; border: 0; background: transparent; color: var(--v12-text); cursor: pointer;
 }

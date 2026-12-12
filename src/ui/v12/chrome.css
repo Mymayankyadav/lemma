@@ -134,6 +134,13 @@ html[data-v8][data-v12] .v12-action-chip {
   font: 500 13px/1 var(--v12-font-mono);
 }
 html[data-v8][data-v12] .v12-action-chip .v12-icon { inline-size: 16px; block-size: 16px; }
+/* In a bar the chip stays the frames' 32 px pill: the v8 screens' 48 px control minimum (v8-screens.css) would make it
+   a 48 px disc. Its hit area is at least 44 by 44 (spec section 12): the insets are measured from the padding box, inside
+   the 1 px border, so they grow it to 44 whatever the chip's size. */
+html[data-v8][data-v12] .v12-appbar .v12-action-chip { position: relative; min-inline-size: 0; min-block-size: 0; }
+html[data-v8][data-v12] .v12-appbar .v12-action-chip::before {
+  content: ""; position: absolute; inset: min(0px, (100% - 44px) / 2);
+}
 
 /* Sheet head: grabber, title left, Close right. */
 html[data-v8][data-v12] .v12-sheet-head {
@@ -244,3 +251,6 @@ html[data-v8][data-v12] :is(.v12-appbar, .v12-hub-extra > nav, .v12-money-page >
   justify-self: stretch;
 }
 html[data-v8][data-v12] .v7-welcome:has(> .v12-appbar) { padding-block-start: 0; }
+/* A pop-out window (popout/PopOutSurface) copies the opener's root style, its --v12-vw included; a bar in the window
+   measures the window. */
+html[data-v8][data-v12] .lemma-popout-window { --v12-vw: 100vw; }
