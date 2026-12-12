@@ -116,10 +116,10 @@ describe('November UI plan',()=>{
     expect(removeSubmittedInk(stored,new Set(['drawing-1','drawing-2']))).toEqual({
       ...emptyInk,photos:[other],drawingId:undefined,
     });
-    const queued={...stored,queuedText:''};
-    expect(removeSubmittedInk(queued,new Set(['drawing-1']),{question:''})).toBe(queued);
-    expect(removeSubmittedInk(queued,new Set(['drawing-1','drawing-2','photo-1']),{question:''})).toEqual({
-      ...emptyInk,drawingId:undefined,queuedText:undefined,queuedAcceptedSpans:undefined,
+    const queued={...stored,queuedText:'',queuedSubmissionId:'submitted-operation'};
+    expect(removeSubmittedInk(queued,new Set(['drawing-1']),{operationId:'submitted-operation',question:''})).toBe(queued);
+    expect(removeSubmittedInk(queued,new Set(['drawing-1','drawing-2','photo-1']),{operationId:'submitted-operation',question:''})).toEqual({
+      ...emptyInk,drawingId:undefined,queuedText:undefined,queuedSubmissionId:undefined,queuedAcceptedSpans:undefined,
     });
   });
 

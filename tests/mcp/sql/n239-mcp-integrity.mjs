@@ -416,6 +416,8 @@ try{
   expected:{reps:card.reps,due:card.due},p_next:{state:2,due:'2030-01-01T00:00:00Z',stability:2,difficulty:5,
    last_review:'2026-12-05T00:00:00Z',step:0,reps:card.reps+1,lapses:0}}}]);
  assert.deepEqual(await preview('sources',{id:targetGraph.source}),bookScope,'a grade on a retained card does not expand the book deletion scope');
+ const citationsBefore=await q('select to_jsonb(c) row from public.checkpoint_sources c where source_id=$1 order by to_jsonb(c)::text',[targetGraph.source]);
+ const pagesBefore=await q('select to_jsonb(p) row from public.source_pages p where source_id=$1 order by to_jsonb(p)::text',[targetGraph.source]);
  const bookDeletion=await deleteBook(targetGraph.source,bookScope.token);
  const effects=await q('select op,table_name,count(distinct row_pk)::int n from public.action_changes where action_no=$1 group by op,table_name',
   [bookDeletion.action]);
@@ -424,6 +426,34 @@ try{
  assert.deepEqual(countsFor('update'),bookScope.unlinked,'book preview unlink counts match the committed journal');
  assert.equal((await q('select source_id from public.notes where id=$1',[targetGraph.note]))[0].source_id,null);
  assert.deepEqual((await q('select id,card_id from public.reviews where id=$1',[grade.result]))[0],{id:grade.result,card_id:card.id});
+
+ await q('begin');
+ try {
+  await db.exec('set local role service_role');
+  await q('select public.undo_action($1,$2,false)',[owner,bookDeletion.action]);
+  await q('update public.sources set project_id=$2 where id=$1',[targetGraph.source,empty]);
+  await assert.rejects(q('set constraints bug2103_checkpoint_source_project_complete immediate'),/same project and owner/,
+   'BUG2103 the completed inverse still enforces citation project ownership');
+ } finally {await q('rollback');}
+ assert.equal((await q('select count(*)::int n from public.sources where id=$1',[targetGraph.source]))[0].n,0,
+  'BUG2103 an invalid completion rolls the entire inverse back');
+ assert.equal((await q('select undone_by from public.actions where no=$1',[bookDeletion.action]))[0].undone_by,null);
+ await service(()=>q('select public.undo_action($1,$2,false)',[owner,bookDeletion.action]));
+ assert.deepEqual(await q('select to_jsonb(c) row from public.checkpoint_sources c where source_id=$1 order by to_jsonb(c)::text',[targetGraph.source]),
+  citationsBefore,'BUG2103 cited-book Undo restores every checkpoint citation');
+ assert.deepEqual(await q('select to_jsonb(p) row from public.source_pages p where source_id=$1 order by to_jsonb(p)::text',[targetGraph.source]),
+  pagesBefore,'BUG2103 cited-book Undo restores the exact source pages');
+ assert.equal((await q('select source_id from public.notes where id=$1',[targetGraph.note]))[0].source_id,targetGraph.source);
+ assert.equal((await q('select count(*)::int n from public.reviews where id=$1',[grade.result]))[0].n,1,
+  'BUG2103 cited-book Undo preserves the retained grade');
+ await q('begin');
+ try {
+  await q("select set_config('lemma.tool','undo',true)");
+  await db.exec('set local role authenticated');
+  await assert.rejects(q('insert into public.checkpoint_sources(user_id,checkpoint_id,source_id) values($1,$2,$3)',
+   [owner,targetGraph.first,unrelatedGraph.source]),/same project and owner/,
+   'BUG2103 a caller-set tool label cannot attest to a historical citation');
+ } finally {await q('rollback');}
 
  const [noteSource]=await q("insert into public.sources(user_id,project_id,title,short,filename,status) values($1,$2,'Note source','note-source','notes.pdf','ready') returning id",
   [owner,targetGraph.project]);

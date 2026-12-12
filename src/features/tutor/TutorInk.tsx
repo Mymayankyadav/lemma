@@ -56,7 +56,7 @@ export function useTutorInk(scope:TutorInkScope,enabled:boolean,retention?:{
     if(!enabled||binding?.scope!==scope||current.status!=='ready')throw new Error('Reopen the saved images first.');
     const cleanup=options.latestStored&&typeof change==='function'?change:undefined;
     const next=cleanup?current.draft:typeof change==='function'?change(current.draft):change;
-    if(next===current.draft&&!cleanup)return pending.current;
+    if(next===current.draft&&!cleanup){await pending.current;return binding.stored;}
     if(next!==current.draft){
       if(next.photos!==current.draft.photos){
         const ids=new Set(current.draft.photos.map(photo=>photo.id));
@@ -98,6 +98,7 @@ export function useTutorInk(scope:TutorInkScope,enabled:boolean,retention?:{
         }
         setError('');
       }
+      return stored;
     } catch(error) {
       if(mounted.current===binding)setError('The drawing is open here. This device could not save it.');
       throw error;

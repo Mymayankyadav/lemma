@@ -1,4 +1,5 @@
 import type {PadStrokes} from '../../ui/v7/ink/ink';
+import type {TutorThreadView} from './manual-api';
 import {imageReference, readTutorAcceptedSpans, referencedImageIds, type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer';
 import {IMAGE_ONLY_ANSWER,TUTOR_ATTACHMENT_COUNT,TutorImageUnavailableError,unresolvedTutorImageIds,type TutorAttachment,type TutorDrawingInk,type TutorImageDraft} from './attachment-types';
 import {authGeneration,onAccountChange} from '../authBoundary';
@@ -8,6 +9,8 @@ import {readTutorDraftImageHolds,subscribeTutorLocalCleanup,tutorLocalScopeActiv
 export type InkDraft={
   drawingId?:string;strokes:PadStrokes;width:number;accent:boolean;queuedText?:string;
   queuedAcceptedSpans?:readonly TutorAcceptedSpan[];
+  /** Unique queued delivery, replaced with its actual operation ID before sending. */
+  queuedSubmissionId?:string;
   inlineImages?:true;
   editingDrawing?:TutorDrawingInk&{id:string};
   /** A durable image whose answer reference is being inserted. The working vectors survive until publication. */
@@ -73,11 +76,12 @@ function answerIdentity(text:string,spans?:readonly TutorAcceptedSpan[]):string 
 }
 
 export function removeSubmittedInk(draft:InkDraft,submitted:ReadonlySet<string>,
-  answer?:{question:string;acceptedSpans?:readonly TutorAcceptedSpan[]},retainedImages:readonly string[]=[]):InkDraft {
+  answer?:{operationId?:string;question:string;acceptedSpans?:readonly TutorAcceptedSpan[]},retainedImages:readonly string[]=[]):InkDraft {
   const queued=draft.queuedText!==undefined,refs=referencedImageIds(draft.queuedText??'');
   const legacy=refs.length===0&&!draft.inlineImages;
   const queuedIds=legacy?[...new Set([...draft.photos.map(photo=>photo.id),...(draft.drawingId&&draft.strokes.length?[draft.drawingId]:[])])]:refs;
-  const clearQueue=queued&&!!answer&&queuedIds.length>0&&queuedIds.length===submitted.size&&queuedIds.every(id=>submitted.has(id))&&
+  const clearQueue=queued&&!!answer&&!!draft.queuedSubmissionId&&draft.queuedSubmissionId===answer.operationId&&
+    queuedIds.length>0&&queuedIds.length===submitted.size&&queuedIds.every(id=>submitted.has(id))&&
     (!legacy||!draft.strokes.length||!!draft.drawingId)&&
     answerIdentity(draft.queuedText!,draft.queuedAcceptedSpans)===answerIdentity(answer.question,answer.acceptedSpans);
   // A later answer can reuse an already-sent image. Preserve both its text and
@@ -90,7 +94,7 @@ export function removeSubmittedInk(draft:InkDraft,submitted:ReadonlySet<string>,
   const drawing=!!current.drawingId&&removable(current.drawingId);
   const photos=current.photos.filter(photo=>!removable(photo.id));
   if(current===draft&&!drawing&&photos.length===draft.photos.length&&!clearQueue)return draft;
-  return {...current,photos,...(clearQueue&&{queuedText:undefined,queuedAcceptedSpans:undefined}),
+  return {...current,photos,...(clearQueue&&{queuedText:undefined,queuedAcceptedSpans:undefined,queuedSubmissionId:undefined}),
     ...(drawing&&{strokes:[],drawingId:undefined})};
 }
 
@@ -111,7 +115,20 @@ function retainedInkImages(scope:TutorInkScope,draft:InkDraft):Set<string> {
   return refs;
 }
 
-type SubmittedAnswer={question:string;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:readonly {id:string}[]};
+export type SubmittedInkAnswer={operationId?:string;question:string;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:readonly {id:string}[]};
+
+/** A transcript can clean unused bytes; only a durable operation receipt can retire a queue. */
+export function confirmedInkAnswers(thread:TutorThreadView,scope?:TutorInkScope):SubmittedInkAnswer[] {
+ // The demo adapter persists its operation ID as turn.id; live turn IDs are separate.
+ return [...thread.turns.map(turn=>scope&&'profile' in scope?{...turn.snapshot,operationId:turn.id}:turn.snapshot),
+  ...[...(thread.reconciled??[]),...(thread.imageReceipts??[])]
+  .filter(item=>item.operation==='start'&&item.status==='submitted')
+  .map(item=>({operationId:item.operationId,question:item.text,acceptedSpans:item.acceptedSpans,attachments:item.attachments}))]
+  .filter(answer=>answer.attachments?.length);
+}
+export function queuedInkConfirmed(draft:InkDraft,thread:TutorThreadView,scope?:TutorInkScope):boolean {
+ return !!draft.queuedSubmissionId&&confirmedInkAnswers(thread,scope).some(answer=>answer.operationId===draft.queuedSubmissionId);
+}
 
 /** UUIDs have equal lengths, so accepted-span offsets and surrounding prose stay intact. */
 export function remapTutorImageReferences(text:string,ids:ReadonlyMap<string,string>):string {
@@ -122,7 +139,7 @@ export function remapTutorImageReferences(text:string,ids:ReadonlyMap<string,str
 }
 
 /** Translate a confirmed server answer back to the local draft before retiring its text or images. */
-export function localTutorAnswer<T extends SubmittedAnswer>(draft:InkDraft,answer:T):T {
+export function localTutorAnswer<T extends SubmittedInkAnswer>(draft:InkDraft,answer:T):T {
   const aliases=new Map(Object.entries(draft.uploadAliases??{}));
   if(!answer.attachments?.some(image=>aliases.has(image.id)))return answer;
   return {...answer,question:remapTutorImageReferences(answer.question,aliases),
@@ -136,7 +153,7 @@ function pruneUploadAliases(draft:InkDraft):InkDraft {
   return kept.length===entries.length?draft:{...draft,uploadAliases:kept.length?Object.fromEntries(kept):undefined};
 }
 
-export function cleanSubmittedInk(scope:TutorInkScope,draft:InkDraft,answers:readonly SubmittedAnswer[]=[],pendingImageIds:readonly string[]=[]):InkDraft {
+export function cleanSubmittedInk(scope:TutorInkScope,draft:InkDraft,answers:readonly SubmittedInkAnswer[]=[],pendingImageIds:readonly string[]=[]):InkDraft {
   if(!answers.length&&!draft.submittedImageIds?.length)return draft;
   const ids=new Set(draft.submittedImageIds),retained=[...retainedInkImages(scope,draft),...pendingImageIds];
   let next=draft;

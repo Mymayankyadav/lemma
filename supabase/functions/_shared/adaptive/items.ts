@@ -9,7 +9,7 @@ export type Item={id:string;origin:ItemOrigin;text:string;tags:Tag[];b:number;b_
 const LEGACY_PAIR_WORDS = new Set(['vector', 'point', 'coordinate', 'coordinates', 'list', 'tuple', 'pair', 'sequence', 'matrix']);
 
 // Match lemma_item_delimiter_shape in the BUG1812 migration.
-function pairDelimiterOffsets(text: string): Set<number> {
+function pairDelimiterOffsets(text: string, nested = false): Set<number> {
   const kept = new Set<number>();
   const words = text.replace(/[A-Z]/g, letter => letter.toLowerCase()).split(WORD_BREAK);
   if (words.some(word => LEGACY_PAIR_WORDS.has(word)) && !words.includes('interval')) return kept;
@@ -17,11 +17,14 @@ function pairDelimiterOffsets(text: string): Set<number> {
   let openAt = -1;
   let commas = 0;
   let braceDepth = 0;
+  const parents: {openAt:number;commas:number;braceDepth:number}[] = [];
   // Consume TeX line breaks and thin spaces before looking for a literal comma.
   for (const {0: token, index} of text.matchAll(/\\[\\,]|[()[\]{},]/g)) {
     if (token.startsWith('\\')) continue;
     if (token === '[' || token === '(') {
-      // A nested square or round group disqualifies any enclosing candidate.
+      // Keep legacy wire keys stable; strong identities also retain the outer
+      // interval when its endpoints contain calls or other nested groups.
+      if (nested && openAt >= 0) parents.push({openAt, commas, braceDepth});
       openAt = index;
       commas = 0;
       braceDepth = 0;
@@ -40,7 +43,10 @@ function pairDelimiterOffsets(text: string): Set<number> {
           kept.add(openAt);
           kept.add(index);
         }
-        openAt = -1;
+        const parent = parents.pop();
+        openAt = parent?.openAt ?? -1;
+        commas = parent?.commas ?? 0;
+        braceDepth = parent?.braceDepth ?? 0;
       }
     }
   }
@@ -81,7 +87,7 @@ export function pairFingerprint(text: string): string {
  * the written pair-shape equivalences from BUG1812 are canonicalized. */
 export function itemIdentityText(text: string): string {
   const source = text.normalize('NFC');
-  const kept = pairDelimiterOffsets(source);
+  const kept = pairDelimiterOffsets(source, true);
   return source
     .replace(/\\(?:(?:left|right|quad)(?![A-Za-z])|[,;!])|[$()[\]]/g, (token, offset) => {
       if (token === '(' || token === '[') return kept.has(offset) ? token : '(';
@@ -95,8 +101,12 @@ export function itemIdentityText(text: string): string {
 /** Collision-resistant identity, paired with the unchanged legacy lookup wire key. */
 export async function fingerprint(text: string): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(itemIdentityText(text))));
+  const source = text.normalize('NFC'), legacy = pairDelimiterOffsets(source);
+  // All shapes of an enclosing nested pair need a new namespace, including an
+  // all-open interval whose canonical text happens to equal the old collision.
+  const version = [...pairDelimiterOffsets(source, true)].some(offset => !legacy.has(offset)) ? 'v4-' : 'v3-';
   // 144 digest bits plus the version prefix fit the item's 40-character write limit.
-  return 'v3-' + Array.from(digest.subarray(0, 18), byte => byte.toString(16).padStart(2, '0')).join('');
+  return version + Array.from(digest.subarray(0, 18), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 const EST=[-2,-1,0,1,2];
 /** Prior difficulty: an owner/tutor estimate of 1–5 maps to −2…+2; otherwise a default by origin and level (§10.3). */

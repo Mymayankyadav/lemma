@@ -45,12 +45,16 @@ export type TutorThreadView={
  canConnect?:boolean
  connectorDelivery?:ConnectorDelivery
  reconciled?:readonly {operationId:string;operation:string;status:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:TutorComposerDraft['attachments']}[]
+ /** Durable image acknowledgements must not replay ordinary composer-draft cleanup. */
+ imageReceipts?:TutorThreadView['reconciled']
  outbox?:readonly {operationId:string;operation:string;text:string;turnId?:string;localExcerpt?:string;source?:TutorContextSelection;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:TutorComposerDraft['attachments']}[]
 }
 export type ManualTutor={
  close:()=>void
  /** The last confirmed page for this account and checkpoint, for display while resume runs. */
  readSaved?:()=>TutorThreadView|undefined
+ /** Retire a durable start receipt only after its local image cleanup commits. */
+ acknowledgeImages?:(operationId:string)=>void
  resume:(before?:number,reconcile?:boolean,connectorUrl?:string)=>Promise<TutorThreadView>
  submit:(id:string,draft:TutorComposerDraft,sequence:number)=>Promise<{kind:string}>
  submitToConnector?:(id:string,draft:TutorComposerDraft,sequence:number,connectorUrl:string)=>Promise<ConnectorSubmission>

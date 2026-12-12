@@ -110,6 +110,66 @@ it('opens an empty Capture draft from the Android launcher shortcut',async()=>{
 });
 
 describe('native shares retain accepted input (#1795, #1796)',()=>{
+ it('BUG2103 isolates a malformed retained file descriptor from a valid sibling delivery',async()=>{
+  f.items=[{id:'malformed',kind:'file',files:[null]} as unknown as SharedItem,{id:'valid',kind:'text',text:'Valid sibling'}];
+  useDurableQueue();
+  await start();
+  expect(takeCaptureText()).toBe('Valid sibling');
+  expect(f.ack).toHaveBeenCalledWith(expect.objectContaining({id:'valid'}));
+  expect(f.items.map(item=>item.id)).toEqual(['malformed']);
+  await resume();
+  expect(takeCaptureText()).toBeNull();
+  expect(f.ack).toHaveBeenCalledTimes(1);
+ });
+ it.each(['','file://'].flatMap(scheme=>['proof#1.pdf','proof%20one.pdf','proof?draft.pdf'].map(name=>({scheme,name}))))(
+  'BUG2103 reads the literal native filename $scheme $name through URL decoding',async({scheme,name})=>{
+  const localPath='/data/user/0/io.github.mymayankyadav.lemma/files/shared/'+name,path=scheme+localPath;
+  const bytes=new Blob(['Original PDF bytes']);
+  f.items=[{id:'literal-filename',kind:'file',files:[{path,name,mime:'application/pdf',size:bytes.size}]}];
+  useDurableQueue();
+  const fetch=vi.fn(async(input:string)=>{
+   const resolved=decodeURIComponent(new URL(input,'https://localhost').pathname);
+   return {ok:resolved===localPath,status:resolved===localPath?200:404,blob:async()=>bytes};
+  });
+  vi.stubGlobal('fetch',fetch);
+  await start();
+  expect(takeSharedSources().map(file=>[file.name,file.size])).toEqual([[name,bytes.size]]);
+  expect(f.items).toEqual([]);
+  expect(f.ack).toHaveBeenCalledWith(expect.objectContaining({paths:[path]}));
+ });
+ it.each([21,50])('BUG2103 accepts an intact %s MiB source with its smaller sibling',async megabytes=>{
+  const large=new Blob([new Uint8Array(megabytes*1024*1024)]),small=new Blob(['Proof']);
+  f.items=[{id:'large-source',kind:'file',files:[
+   {path:'large',name:'book.pdf',mime:'application/pdf',size:large.size},
+   {path:'small',name:'notes.md',mime:'text/markdown',size:small.size},
+  ]}];
+  useDurableQueue();
+  vi.stubGlobal('fetch',async(path:string)=>({ok:true,status:200,blob:async()=>path==='large'?large:small}));
+  await start();
+  expect(takeSharedSources().map(file=>[file.name,file.size])).toEqual([['book.pdf',large.size],['notes.md',small.size]]);
+  expect(f.items).toEqual([]);
+  expect(f.ack).toHaveBeenCalledOnce();
+ });
+ it('BUG2103 reports a retained unsupported delivery once across resumes and still accepts it after Money is enabled',async()=>{
+  const bytes=new Blob(['Complete file']);
+  const statement={path:'retained-statement',name:'statement.csv',mime:'text/csv',size:bytes.size};
+  f.items=[{id:'retained-mixed',kind:'file',files:[statement,
+   {path:'lesson',name:'lesson.tex',mime:'text/x-tex',size:bytes.size}]}];
+  useDurableQueue();
+  vi.stubGlobal('fetch',async()=>({ok:true,status:200,blob:async()=>bytes}));
+  await start();
+  expect(takeSharedSources().map(file=>file.name)).toEqual(['lesson.tex']);
+  await resume();
+  expect(f.toast).toHaveBeenCalledOnce();
+  await resume();
+  await resume();
+  expect(f.toast).toHaveBeenCalledOnce();
+  expect(f.items).toEqual([{id:'retained-mixed',kind:'file',files:[statement]}]);
+  f.money=true;
+  await resume();
+  expect(takeMoneyShare().map(file=>file.name)).toEqual(['statement.csv']);
+  expect(f.items).toEqual([]);
+ });
  it('stops trying to open Capture once the shared text has been consumed',async()=>{
   f.items=[{kind:'text',text:'Shared proof'}];
   const consume=vi.fn(takeCaptureText);window.addEventListener('v7:capture',consume);
