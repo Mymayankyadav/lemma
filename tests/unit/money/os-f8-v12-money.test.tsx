@@ -1,0 +1,113 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import MoneyPage from '../../../src/features/money/Page';
+import { buildMoneyPersona } from '../../../src/data/money/persona';
+import { moneyViewDate } from '../../../src/features/money/format';
+import { v12MoneyHeading } from '../../../src/features/money/v12Headings';
+
+describe('OS-F8 · V12 Money page headings (frames money-*)', () => {
+  const snapshot = buildMoneyPersona();
+
+  it('names the review view “To check” on both of its routes', () => {
+    for (const path of ['/money/to-review', '/money/review']) {
+      expect(v12MoneyHeading(path, 'review', snapshot)).toEqual({ title: 'To check',
+        intro: 'Review new evidence and proposed entries before adding them to Money.' });
+    }
+  });
+
+  it('gives the frames’ fixed headings and lines', () => {
+    expect(v12MoneyHeading('/money/accounts', 'accounts', snapshot)).toEqual({ title: 'Accounts', intro: 'Balances and the evidence behind them.' });
+    expect(v12MoneyHeading('/money/settings', 'settings', snapshot)?.title).toBe('Money settings');
+    expect(v12MoneyHeading('/money/import', 'import', snapshot)?.title).toBe('Import statement');
+    expect(v12MoneyHeading('/money/log', 'log', snapshot)).toEqual({ title: 'Log money' });
+    expect(v12MoneyHeading('/money/nowhere', 'unavailable', snapshot)).toEqual({ title: 'Money view unavailable' });
+  });
+
+  it('keeps the Decisions and Stock headings for screen readers only', () => {
+    expect(v12MoneyHeading('/money/decisions', 'decisions', snapshot)).toMatchObject({ title: 'Decisions', hidden: true });
+    expect(v12MoneyHeading('/money/supplies', 'supplies', snapshot)).toMatchObject({ title: 'Stock', hidden: true });
+  });
+
+  it('dates the overview, spending, budgets and portfolio from the snapshot', () => {
+    const today = moneyViewDate(snapshot);
+    const [year, month] = today.split('-').map(Number);
+    const monthName = new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
+    expect(v12MoneyHeading('/money', 'overview', snapshot)?.intro).toContain(`${monthName} ${year}`);
+    const posted = snapshot.entries.filter(entry => entry.kind === 'expense' && entry.status === 'posted' && entry.valueOn.startsWith(today.slice(0, 7))).length;
+    expect(v12MoneyHeading('/money/spend', 'spend', snapshot)?.intro).toBe(`${monthName} ${year} · ${posted} recorded ${posted === 1 ? 'expense' : 'expenses'}`);
+    expect(v12MoneyHeading('/money/budgets', 'budgets', snapshot)?.intro).toBe(`See what’s left in each ${monthName} envelope.`);
+    expect(v12MoneyHeading('/money/invest', 'invest', snapshot)?.intro).toMatch(/^Valuations as of \d{1,2} \w+ \d{4}\.$/);
+  });
+
+  it('names record pages and leaves pages that title their own record to their body', () => {
+    expect(v12MoneyHeading('/money/spend/e/abc', 'entry', snapshot)?.title).toBe('Entry details');
+    expect(v12MoneyHeading('/money/spend/e/abc/replace', 'entry', snapshot)?.title).toBe('Replace entry');
+    expect(v12MoneyHeading('/money/d/abc/pay', 'decision', snapshot)?.title).toBe('UPI handoff');
+    expect(v12MoneyHeading('/money/accounts/abc', 'account', snapshot)).toBeNull();
+    expect(v12MoneyHeading('/money/invest/h/abc', 'holding', snapshot)).toBeNull();
+  });
+});
+
+describe('OS-F8 · V12 Money frame', () => {
+  async function render(path: string) {
+    window.history.replaceState(null, '', '/?demo=1&flags=money,moneySupplies,moneyInvest,v7Shell,v8Look,v12Look');
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    query.setQueryData(['money', 'demo:default', 'snapshot'], buildMoneyPersona());
+    await act(async () => root.render(<QueryClientProvider client={query}><MemoryRouter initialEntries={[path]}><MoneyPage/></MemoryRouter></QueryClientProvider>));
+    return { host, done: async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      query.clear();
+      sessionStorage.removeItem('lemma.demo');
+      window.history.replaceState(null, '', '/');
+      vi.unstubAllGlobals();
+    } };
+  }
+
+  it('carries Search Money and the Money menu, the To check chip, and the heading with Hide beside it', async () => {
+    const { host, done } = await render('/money/to-review');
+    try {
+      const bar = host.querySelector('header.v12-appbar')!;
+      expect(bar.querySelector('button[aria-label="Search Money"]')).not.toBeNull();
+      expect(bar.querySelector('button[aria-label="Money menu"]')).not.toBeNull();
+      expect(Array.from(host.querySelectorAll('nav[aria-label="Spend"] a'), link => link.textContent)).toEqual(['Entries', 'To check', 'Budgets', 'Bills']);
+      const heading = host.querySelector('.v12-money-heading')!;
+      expect(heading.querySelector('h2')?.textContent).toBe('To check');
+      expect(heading.querySelector('.v12-hide-amounts')).not.toBeNull();
+      expect(host.querySelector('.v12-money-head .v12-hide-amounts')).toBeNull();
+    } finally { await done(); }
+  });
+
+  it('shows the bar actions on a task page too, and Decisions chips in the chips row', async () => {
+    const log = await render('/money/receipt');
+    try {
+      expect(log.host.querySelector('header.v12-appbar button[aria-label="Search Money"]')).not.toBeNull();
+    } finally { await log.done(); }
+    const decisions = await render('/money/decisions');
+    try {
+      const chips = decisions.host.querySelector('.v12-money-head nav[aria-label="Decisions"]');
+      expect(Array.from(chips?.querySelectorAll('a') ?? [], link => link.textContent)).toEqual(['Journal', 'Wishlist', 'Experiments']);
+      expect(decisions.host.querySelectorAll('nav[aria-label="Decisions"]')).toHaveLength(1);
+      expect(decisions.host.querySelector('.v12-money-heading h2.v7-sr-only')?.textContent).toBe('Decisions');
+    } finally { await decisions.done(); }
+  });
+
+  it('draws an unknown Money address as the frame’s unavailable state under the Money tab row', async () => {
+    const { host, done } = await render('/money/nowhere');
+    try {
+      expect(host.querySelector('header.v12-appbar .v12-title')?.textContent).toBe('Money');
+      expect(host.querySelector('nav[aria-label="Money"] [aria-current]')).toBeNull();
+      expect(host.querySelector('.v12-money-heading h2')?.textContent).toBe('Money view unavailable');
+      expect(host.querySelector('.v12-money-unavailable h2')?.textContent).toBe('Continue in Money');
+      expect(Array.from(host.querySelectorAll('.v12-money-unavailable .v12-btn'), link => link.textContent)).toEqual(['Open overview', 'Find an entry']);
+      expect(Array.from(host.querySelectorAll('.v12-money-unavailable .v12-row-title'), row => row.textContent)).toEqual(['Accounts', 'Imports', 'Inbox']);
+    } finally { await done(); }
+  });
+});

@@ -399,7 +399,7 @@ function Journal({ snapshot }: { snapshot: MoneySnapshot }) {
   </div>;
 }
 
-export function Decisions({ snapshot, section = 'journal' }: { snapshot: MoneySnapshot; section?: DecisionSection }) {
+export function Decisions({ snapshot, section = 'journal', chips = true }: { snapshot: MoneySnapshot; section?: DecisionSection; chips?: boolean }) {
   const v8 = isFlagOn('v8Look');
   const order: DecisionSection[] = [section, ...(['journal', 'wishlist', 'trials'] as const).filter(item => item !== section)];
   const sections = {
@@ -408,7 +408,7 @@ export function Decisions({ snapshot, section = 'journal' }: { snapshot: MoneySn
     trials: <MoneySection key="trials" title="Spending trials"><Experiments snapshot={snapshot}/></MoneySection>,
   };
   return <div className="money-stack">
-    {v8 && <MoneyTabs label="Decisions" links={sectionTabs} current={sectionPaths[section]}/>}
+    {v8 && chips && <MoneyTabs label="Decisions" links={sectionTabs} current={sectionPaths[section]}/>}
     {sections[order[0]]}
     {isFlagOn('moneySupplies') && (!v8 || section === 'journal') && <MoneySection title="Shopping"><div className="v7-card money-list">
       <MoneyRow title="Shopping list" to="/money/supplies/list"/>

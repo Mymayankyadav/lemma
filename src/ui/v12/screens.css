@@ -330,3 +330,20 @@ html[data-v8][data-v12] .v12-kit-sheet {
   overflow: hidden; border: 1px solid var(--v12-hairline); border-block-end: 0; border-radius: var(--v12-r-xl) var(--v12-r-xl) 0 0;
   background: var(--v12-surface); box-shadow: var(--v12-shadow-sheet);
 }
+
+/* V12 · Money page heading (frames money-*): a serif title with Hide beside it, and one muted line under it. */
+html[data-v8][data-v12] .v12-money-heading { display: grid; gap: 4px; margin-block: 16px 8px; }
+html[data-v8][data-v12] .v12-money-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+html[data-v8][data-v12] .v12-money-title {
+  margin: 0;
+  color: var(--v12-text);
+  font: 500 28px/34px var(--v12-font-display);
+  letter-spacing: -.025em;
+}
+html[data-v8][data-v12] .v12-money-heading > p { margin: 0; color: var(--v12-muted); font: 400 16px/24px var(--v12-font-ui); }
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v12-money-title { font-size: 32px; line-height: 38px; }
+}
+/* The heading above names Budgets and Bills & income and carries Hide, so the views' own title rows go. */
+html[data-v8][data-v12] .v12-money-page[data-view="budgets"] .money-commitments-overview > .money-between:first-child,
+html[data-v8][data-v12] .v12-money-page[data-view="bills"] .money-commitments-overview > h2:first-child { display: none; }
