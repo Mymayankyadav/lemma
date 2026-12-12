@@ -2,8 +2,8 @@ import type {ClosedStudyIntervalInput} from '../../data/study/contract';
 
 const validDay=/^\d{4}-\d{2}-\d{2}$/;
 const validClock=/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?$/;
-/** Resolve owner-local wall time without dropping seconds or milliseconds. Gaps are rejected; folds choose the first match. */
-export function localClockInstant(day:string,clock:string,zone:string):string|null{
+/** Resolve precise owner-local wall time. Gaps are rejected; a saved same-day offset identifies its fold occurrence. */
+export function localClockInstant(day:string,clock:string,zone:string,original?:string):string|null{
  if(!validDay.test(day)||!validClock.test(clock))return null;
  const [year,month,date]=day.split('-').map(Number),[hour,minute,raw='0']=clock.split(':');
  const [second,fraction='']=raw.split('.');
@@ -17,6 +17,14 @@ export function localClockInstant(day:string,clock:string,zone:string):string|nu
  };
  const offsets=new Set([-36,-12,0,12,36].map(h=>{const at=naive+h*3600000;return wall(at)-at;}));
  const matches=[...offsets].map(offset=>naive-offset).filter(at=>wall(at)===naive).sort((a,b)=>a-b);
+ if(original&&Number.isFinite(Date.parse(original))){
+  const saved=localWallParts(original,zone);
+  if(saved.day===day){
+   const offset=Date.parse(original)-Date.parse(saved.day+'T'+saved.clock+'Z');
+   const preferred=matches.find(at=>at-naive===offset);
+   if(preferred!==undefined)return new Date(preferred).toISOString();
+  }
+ }
  return matches.length?new Date(matches[0]).toISOString():null;
 }
 export function localWallParts(instant:string,zone:string):{day:string;clock:string}{

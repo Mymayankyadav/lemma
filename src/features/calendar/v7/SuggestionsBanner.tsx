@@ -1,4 +1,4 @@
-import {Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
+import {Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {getDayPlanApi} from '../../../data/day-plans';
@@ -29,11 +29,19 @@ export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPla
 }){
  const repair=useStudyUi(),notify=useToast(),[data,setData]=useState<Suggestions|null>(null),[adjusting,setAdjusting]=useState(false),[busy,setBusy]=useState(false);
  const operation=useRef<{key:string;id:string}|null>(null),locked=useRef(false);
- useEffect(()=>{
-  let live=true;setData(null);
-  void loadSuggestions(date,zone,repair).then(next=>{if(live)setData(next);}).catch(()=>{if(live)setData(null);});
-  return()=>{live=false;};
- },[date,zone,repair]);
+ const generation=useRef(0),previewRead=useRef(0),visibleKey=useRef<string|null>(null),viewKey=date+'|'+zone+'|'+String(repair);
+ // Invalidate in-flight reads on navigation, while allowing Undo after returning to the same day.
+ useLayoutEffect(()=>{
+  visibleKey.current=viewKey;
+  return()=>{visibleKey.current=null;generation.current+=1;previewRead.current+=1;};
+ },[viewKey]);
+ const refreshPreview=useCallback(()=>{
+  if(visibleKey.current!==viewKey)return;
+  const origin=generation.current,request=++previewRead.current;
+  const publish=(next:Suggestions|null)=>{if(request===previewRead.current&&origin===generation.current&&visibleKey.current===viewKey)setData(next);};
+  void loadSuggestions(date,zone,repair).then(publish,()=>publish(null));
+ },[date,zone,repair,viewKey]);
+ useEffect(()=>{setData(null);refreshPreview();},[refreshPreview]);
  const count=data?.result.placements.length??0;
  const beta=useSurfaceBeta();
  const addLabel=beta?'Add '+count+' suggested '+(count===1?'block':'blocks'):'Add all';
@@ -44,20 +52,27 @@ export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPla
  },[data,busy,inline]);
  async function addAll(only?:string){
   if(!data||locked.current||!count)return;
+  // A receipt can use its captured preview only while no newer read has begun.
+  const origin=generation.current,readAtStart=previewRead.current;
   locked.current=true;setBusy(true);
   try{
    if(only){
     const study=getStudyApi(),done=await acceptSuggestion(data,only,date,zone,study,getTaskApi());
-    setData({...data,result:{...data.result,placements:data.result.placements.filter(place=>place.taskId+':'+place.part!==only)}});onChanged();
+    if(origin===generation.current&&readAtStart===previewRead.current){previewRead.current+=1;setData({...data,result:{...data.result,placements:data.result.placements.filter(place=>place.taskId+':'+place.part!==only)}});}
+    else refreshPreview();
+    onChanged();
     notify(done.created?'Added 1 block to your calendar':'This block is already planned',{tone:'success',...(done.created?{action:{label:'Undo',onClick:()=>{
-     void study.deleteCalendarBlock(done.record.id,done.record.version).then(()=>{onChanged();void loadSuggestions(date,zone,repair).then(setData,()=>setData(null));},()=>notify('Could not undo the block. It may have changed.',{tone:'danger'}));
+     void study.deleteCalendarBlock(done.record.id,done.record.version).then(()=>{onChanged();refreshPreview();},()=>notify('Could not undo the block. It may have changed.',{tone:'danger'}));
     }}}:{})});
     return;
    }
    const key=date+':'+(only??'all'),plans=getDayPlanApi(),id=operation.current?.key===key?operation.current.id:crypto.randomUUID();operation.current={key,id};
    const selected=selectPlannerPlacements(data.result,new Set(only?[only]:data.result.placements.map(place=>place.taskId+':'+place.part)));
    const done=await commitPlannerSelection({from:date,through:date,zone,selection:selected,tasks:data.tasks,blocks:data.blocks,entries:data.entries},{tasks:getTaskApi(),study:getStudyApi(),plans},id);
-   operation.current=null;setData(null);onChanged();
+   operation.current=null;
+   if(origin===generation.current&&readAtStart===previewRead.current){previewRead.current+=1;setData(null);}
+   else refreshPreview();
+   onChanged();
    const added=only?1:count;
    notify((added===1?'Added 1 block':'Added '+added+' blocks')+' to your calendar',{tone:'success',...(done.actionNo!==null?{action:{label:'Undo',onClick:()=>{
     void plans.undoPlacements(done.actionNo!).then(()=>{onChanged();notify('Removed the planned blocks',{tone:'success'});},()=>notify('Could not undo the planner commit',{tone:'danger'}));}}}:{})});

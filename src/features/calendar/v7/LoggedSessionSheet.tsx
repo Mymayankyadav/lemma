@@ -11,7 +11,7 @@ import {dayKey} from '../model';
 import type {BlockLook} from './DayGrid';
 import {sessionOf,type SessionStretch} from './loggedSessions';
 
-const stretchName:Record<SessionStretch['kind'],string>={focus:'Focus',pause:'Paused',break:'Break'};
+const stretchName:Record<SessionStretch['kind'],string>={focus:'Focus',pause:'Paused',break:'Break',excluded:'Excluded'};
 
 /**
  * N168: what a logged study card is. The session from its first focus to its last, how much of it was focus,

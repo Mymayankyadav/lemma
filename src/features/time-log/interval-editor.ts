@@ -7,6 +7,22 @@ export interface LocalIntervalRow {
   startTime:string;
   endDay:string;
   endTime:string;
+  originalStart?:string;
+  originalEnd?:string;
+}
+
+/** Wall fields alone identify the first occurrence of a repeated clock time. */
+function needsOriginal(instant:string,wall:{day:string;clock:string},zone:string){
+  const resolved=localClockInstant(wall.day,wall.clock,zone);
+  return resolved===null||Date.parse(resolved)!==Date.parse(instant);
+}
+
+function resolveEndpoint(day:string,time:string,zone:string,original?:string):string|null{
+  if(original){
+    const wall=localWallParts(original,zone);
+    if(wall.day===day&&wall.clock===time)return original;
+  }
+  return localClockInstant(day,time,zone,original);
 }
 
 /** Convert persisted instants into editable owner-local wall-clock rows. */
@@ -16,7 +32,10 @@ export function intervalRows(
   return intervals.map(interval=>{
     const start=localWallParts(interval.start,zone);
     const end=localWallParts(interval.end,zone);
-    return {kind:interval.kind,startDay:start.day,startTime:start.clock,endDay:end.day,endTime:end.clock};
+    const row:LocalIntervalRow={kind:interval.kind,startDay:start.day,startTime:start.clock,endDay:end.day,endTime:end.clock};
+    if(needsOriginal(interval.start,start,zone))row.originalStart=interval.start;
+    if(needsOriginal(interval.end,end,zone))row.originalEnd=interval.end;
+    return row;
   });
 }
 
@@ -27,8 +46,8 @@ export function intervalsFromRows(
   const errors:(string|null)[]=rows.map(()=>null);
   const intervals:ClosedStudyIntervalInput[]=[];
   rows.forEach((row,index)=>{
-    const start=localClockInstant(row.startDay,row.startTime,zone);
-    const end=localClockInstant(row.endDay,row.endTime,zone);
+    const start=resolveEndpoint(row.startDay,row.startTime,zone,row.originalStart);
+    const end=resolveEndpoint(row.endDay,row.endTime,zone,row.originalEnd);
     if(!start||!end){errors[index]='Choose valid local start and end times.';return;}
     if(Date.parse(end)<=Date.parse(start)){
       errors[index]='End must follow start.';return;

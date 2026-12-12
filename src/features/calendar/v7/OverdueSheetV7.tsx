@@ -14,9 +14,11 @@ import {formatShortDate} from '../../../lib/format';
 import {shiftDay} from '../model';
 import {deadlineDay,type CalendarDues} from '../deadlines/DueDayItems';
 import {overdueItems} from '../deadlines/OverdueBanner';
+import {hideOverdue} from '../deadlines/overdueDismissal';
+import {moveDueToDate} from '../deadlines/moveDueToDate';
 
 /** PLAN §6.6 overdue sheet: Done, Reschedule, Hide until tomorrow. Same writes as the v6 banner. */
-export default function OverdueSheetV7({open,dues,zone,onClose,onRefresh}:{open:boolean;dues:CalendarDues;zone:string;onClose:()=>void;onRefresh:()=>void}){
+export default function OverdueSheetV7({open,dues,zone,onClose,onRefresh,onHide}:{open:boolean;dues:CalendarDues;zone:string;onClose:()=>void;onRefresh:()=>void;onHide?:(day:string)=>void}){
  const notify=useToast(),{today,deadlines,topics}=overdueItems(dues,zone);
  const [moving,setMoving]=useState<string|null>(null),[date,setDate]=useState(shiftDay(today,1)),[busy,setBusy]=useState(false);
  // B3: the sheet lists tasks too, so its count is the shared overdue count.
@@ -39,11 +41,11 @@ export default function OverdueSheetV7({open,dues,zone,onClose,onRefresh}:{open:
  async function move(row:DeadlineRecord){
   if(busy||!/^\d{4}-\d\d-\d\d$/.test(date)||date<today)return;setBusy(true);const before=row.due;
   try{
-   const receipt=await getDeadlineApi().updateDeadline(row.id,row.version,{due:{kind:'date',date}});setMoving(null);onRefresh();
+   const receipt=await getDeadlineApi().updateDeadline(row.id,row.version,{due:moveDueToDate(before,date,zone)});setMoving(null);onRefresh();
    notify('Moved to '+formatShortDate(date,{zone}),{tone:'success',action:{label:'Undo',onClick:()=>{void getDeadlineApi().updateDeadline(row.id,receipt.record.version,{due:before}).then(onRefresh).catch(()=>notify('Could not undo the new date',{tone:'danger'}));}}});
   }catch{notify('Could not change the date. Try again.',{tone:'danger'});}finally{setBusy(false);}
  }
- const hide=()=>{try{localStorage.setItem('lemma.v6.overdue-hidden.'+today,'1');}catch{/* keep local state */}onClose();};
+ const hide=()=>{hideOverdue(today);onHide?.(today);onClose();};
  return <Sheet open={open} onClose={onClose} title={tasks.length+deadlines.length+topics.length+' overdue'} eyebrow="Needs a decision" footer={<Button variant="ghost" onClick={hide}>Hide until tomorrow</Button>}>
   <ul className="v7-od">
    {tasks.map(task=><li key={task.id}>
