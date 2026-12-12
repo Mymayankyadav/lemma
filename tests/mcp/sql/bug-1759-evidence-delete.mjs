@@ -32,11 +32,12 @@ const reverse=(owner,action)=>service(async()=>(await one(
 const actionLink=async action=>(await one('select undone_by from public.actions where no=$1',[action])).undone_by;
 
 async function sessionCycle(fixture,attemptId,foreignOwner){
-  const {owner,session,event,evidence}=fixture;
+  const {owner,session,event,evidence,instruction}=fixture;
   const originalSession=await snapshot('sessions',session);
   const originalEvent=await snapshot('session_events',event);
   const originalEvidence=evidence?await fact(evidence):undefined;
   const originalAttempt=attemptId?await snapshot('attempts',attemptId):undefined;
+  const originalInstruction=instruction?await snapshot('instruction_events',instruction):undefined;
   assert.ok(originalSession&&originalEvent);
   const detached=async()=>{
     assert.equal(await snapshot('sessions',session),undefined,'session deleted');
@@ -44,6 +45,7 @@ async function sessionCycle(fixture,attemptId,foreignOwner){
     if(evidence)assert.deepEqual(await fact(evidence),{...originalEvidence,session_id:null,session_event_id:null});
     // Atlas keeps the event identity without an event FK, but clears the session FK.
     if(attemptId)assert.deepEqual(await snapshot('attempts',attemptId),{...originalAttempt,session_id:null});
+    if(instruction)assert.deepEqual(await snapshot('instruction_events',instruction),{...originalInstruction,session_id:null});
   };
   const deletion=await remove(owner,'sessions',session);
   assert.ok(deletion.action,'delete is journalled');
@@ -56,6 +58,7 @@ async function sessionCycle(fixture,attemptId,foreignOwner){
   assert.deepEqual(await snapshot('session_events',event),originalEvent,'Undo restores exact event');
   if(evidence)assert.deepEqual(await fact(evidence),originalEvidence,'Undo restores both evidence links, not its content');
   if(attemptId)assert.deepEqual(await snapshot('attempts',attemptId),originalAttempt,'Undo restores exact Atlas attempt');
+  if(instruction)assert.deepEqual(await snapshot('instruction_events',instruction),originalInstruction,'Undo reattaches the instruction');
   // A caller can set lemma.tool, but cannot fabricate the in-flight journal link.
   await q("select set_config('lemma.tool','undo',false)");
   try{
@@ -75,7 +78,7 @@ async function sessionCycle(fixture,attemptId,foreignOwner){
   await detached();
 }
 
-async function seed(secret){
+async function seed(secret,withEvidence=true){
   const [owner,subject,project,checkpoint,concept,item,session,sibling]=Array.from({length:8},randomUUID);
   await q('insert into auth.users(id) values($1)',[owner]);
   await q('insert into public.settings(user_id,connector_secret) values($1,$2)',[owner,secret.repeat(48)]);
@@ -86,7 +89,7 @@ async function seed(secret){
   await q("insert into public.items(id,user_id,origin,text,fingerprint) values($1,$2,'tutor_generated','Prove the claim','bug1759')",[item,owner]);
   await q("insert into public.sessions(id,user_id,project_id,number,goal,style,checkpoint_id) values($1,$2,$3,1,'Proof','socratic',$4),($5,$2,$3,2,'Other','socratic',null)",[session,owner,project,checkpoint,sibling]);
   const event=(await one("insert into public.session_events(user_id,session_id,checkpoint_id,kind,body,outcome) values($1,$2,$3,'attempt','A proof','demonstrated') returning id",[owner,session,checkpoint])).id;
-  const evidence=(await one("insert into public.evidence(user_id,session_id,session_event_id,project_id,checkpoint_id,concept_id,item_id,level,outcome,kind,origin,ctx) values($1,$2,$3,$4,$5,$6,$7,'use','pass','attempt','tutor','{\"fixture\":true}') returning id",[owner,session,event,project,checkpoint,concept,item])).id;
+  const evidence=withEvidence?(await one("insert into public.evidence(user_id,session_id,session_event_id,project_id,checkpoint_id,concept_id,item_id,level,outcome,kind,origin,ctx) values($1,$2,$3,$4,$5,$6,$7,'use','pass','attempt','tutor','{\"fixture\":true}') returning id",[owner,session,event,project,checkpoint,concept,item])).id:undefined;
   return {owner,project,checkpoint,concept,item,session,sibling,event,evidence};
 }
 
@@ -97,6 +100,7 @@ async function cutover(owner){
 
 async function preserveProjectCascade(atlas){
   const {owner,project,checkpoint,session,event,evidence}=await seed(atlas?'d':'c');
+  const prior=await preview(owner,'projects',project);
   const retained=(await one(
     "insert into public.evidence(user_id,session_id,level,outcome,kind,origin) values($1,$2,'use','pass','attempt','tutor') returning id",
     [owner,session])).id;
@@ -111,8 +115,152 @@ async function preserveProjectCascade(atlas){
   const state=()=>Promise.all(rows.map(([table,id])=>snapshot(table,id)));
   const before=await state();
   assert.ok(before.every(Boolean));
-  await assert.rejects(remove(owner,'projects',project),/Project deletion would detach legacy evidence and cannot be undone/);
+  const refusal=/Project deletion would detach legacy evidence and cannot be undone/;
+  await assert.rejects(preview(owner,'projects',project),refusal,'refuse before issuing a confirmation token');
+  // Even a real token from before the extra observation must be refused under lock.
+  await assert.rejects(service(()=>q("select public.mcp_commit($1,'delete','other','Confirm',$2::jsonb)",
+    [owner,JSON.stringify([{op:'delete',table:'projects',where:{id:project},expectedScope:prior.token}])])),refusal);
   assert.deepEqual(await state(),before,'the blocked project cascade preserves the complete snapshot');
+}
+
+async function projectCycle(atlas){
+  const {owner,project,checkpoint,session,sibling,event,evidence}=await seed(atlas?'f':'e');
+  const rows=[['projects',project],['checkpoints',checkpoint],['sessions',session],
+    ['sessions',sibling],['session_events',event],['evidence',evidence]];
+  if(atlas){
+    await cutover(owner);
+    const {id}=await one('select id from public.attempts where user_id=$1 and source_evidence_id=$2',[owner,evidence]);
+    rows.push(['attempts',id]);
+    const tags=await q('select id from public.attempt_tags where user_id=$1 and attempt_id=$2',[owner,id]);
+    assert.ok(tags.length,'Atlas created tags for the observation');
+    for(const tag of tags)rows.push(['attempt_tags',tag.id]);
+  }
+  const state=()=>Promise.all(rows.map(([table,id])=>snapshot(table,id)));
+  const before=await state(),gone=rows.map(()=>undefined);
+  assert.ok(before.every(Boolean));
+  const originalFact=(await one('select to_jsonb(e) r from public.evidence e where id=$1',[evidence])).r;
+  const deletion=await remove(owner,'projects',project);
+  assert.deepEqual(await state(),gone);
+  if(atlas){
+    // The old snapshot and a caller-selected tool do not identify the active inverse action.
+    await q("select set_config('lemma.tool','undo',false)");
+    try{
+      await assert.rejects(q('insert into public.evidence overriding system value select * from jsonb_populate_record(null::public.evidence,$1)',[originalFact]),/frozen/);
+    }finally{await q("select set_config('lemma.tool','',false)");}
+  }
+  const restored=async action=>{
+    // Restoring the session event fires the normal project activity trigger in the Undo transaction.
+    const {activity}=await one('select to_jsonb(created_at) activity from public.actions where no=$1',[action]);
+    assert.deepEqual(await state(),[{...before[0],last_activity_at:activity},...before.slice(1)],
+      'Undo restores every parent, observation and tag, and records the project activity');
+  };
+  const undone=await reverse(owner,deletion.action);
+  await restored(undone.action);
+  if(atlas){
+    await q("select set_config('lemma.tool','undo',false)");
+    try{
+      await assert.rejects(q('delete from public.evidence where id=$1',[evidence]),/frozen/);
+      await assert.rejects(q("insert into public.evidence(user_id,project_id,level,outcome,origin) values($1,$2,'use','fail','tutor')",[owner,project]),/frozen/);
+    }finally{await q("select set_config('lemma.tool','',false)");}
+  }
+  const redo=await reverse(owner,undone.action);
+  assert.deepEqual(await state(),gone,'Redo deletes the restored project and its children');
+  await restored((await reverse(owner,redo.action)).action);
+}
+
+async function instructionProjectCycle(atlas){
+  const {owner,project,checkpoint,session,sibling,event,concept}=await seed(atlas?'5':'6',false);
+  if(atlas)await cutover(owner);
+  const instruction=(await one("insert into public.instruction_events(user_id,session_id,concept_id) values($1,$2,$3) returning id",[owner,session,concept])).id;
+  assert.equal((await q('select id from public.evidence where user_id=$1',[owner])).length,0);
+  assert.equal((await q('select id from public.attempts where user_id=$1',[owner])).length,0);
+  const rows=[['projects',project],['checkpoints',checkpoint],['sessions',session],
+    ['sessions',sibling],['session_events',event]];
+  const state=()=>Promise.all(rows.map(([table,id])=>snapshot(table,id)));
+  const before=await state(),originalInstruction=await snapshot('instruction_events',instruction);
+  assert.ok(before.every(Boolean)&&originalInstruction);
+  const deleted=async()=>{
+    assert.deepEqual(await state(),rows.map(()=>undefined));
+    assert.deepEqual(await snapshot('instruction_events',instruction),{...originalInstruction,session_id:null});
+  };
+  const restored=async action=>{
+    const {activity}=await one('select to_jsonb(created_at) activity from public.actions where no=$1',[action]);
+    assert.deepEqual(await state(),[{...before[0],last_activity_at:activity},...before.slice(1)]);
+    assert.deepEqual(await snapshot('instruction_events',instruction),originalInstruction,
+      'project Undo restores its session before the surviving instruction link');
+  };
+  const deletion=await remove(owner,'projects',project);
+  await deleted();
+  const undone=await reverse(owner,deletion.action);
+  await restored(undone.action);
+  const redo=await reverse(owner,undone.action);
+  await deleted();
+  await restored((await reverse(owner,redo.action)).action);
+}
+
+async function supersessionCycle(atlas){
+  const {owner,project,session,evidence}=await seed(atlas?'7':'9');
+  const retained=(await one("insert into public.evidence(user_id,superseded_by,level,outcome,origin) values($1,$2,'use','pass','tutor') returning id",[owner,evidence])).id;
+  if(atlas)await cutover(owner);
+  const before=await fact(retained),original=await fact(evidence);
+  const scope=await preview(owner,'projects',project);
+  assert.equal(scope.counts.evidence,1);
+  assert.equal(scope.unlinked.evidence,1,'a surviving supersession marker is not a detached learning link');
+  assert.match(scope.token,/^[0-9a-f]{64}$/);
+  const deleted=async()=>{
+    assert.equal(await snapshot('projects',project),undefined);
+    assert.equal(await snapshot('sessions',session),undefined);
+    assert.equal(await fact(evidence),undefined);
+    assert.deepEqual(await fact(retained),{...before,superseded_by:null});
+  };
+  const restored=async()=>{
+    assert.ok(await snapshot('projects',project));
+    assert.ok(await snapshot('sessions',session));
+    assert.deepEqual(await fact(evidence),original);
+    assert.deepEqual(await fact(retained),before,'Undo restores the exact surviving supersession marker');
+  };
+  const deletion=await remove(owner,'projects',project);
+  await deleted();
+  if(atlas){
+    await q("select set_config('lemma.tool','undo',false)");
+    try{
+      await assert.rejects(q('update public.evidence set superseded_by=$1 where id=$2',[evidence,retained]),/frozen/,
+        'a caller-selected Undo tool cannot reattach a frozen marker');
+    }finally{await q("select set_config('lemma.tool','',false)");}
+  }
+  const undone=await reverse(owner,deletion.action);
+  await restored();
+  if(atlas){
+    await q("select set_config('lemma.tool','undo',false)");
+    try{
+      await assert.rejects(q('update public.evidence set superseded_by=null where id=$1',[retained]),/frozen/);
+      await assert.rejects(q("update public.evidence set outcome='fail' where id=$1",[retained]),/append-only|frozen/);
+    }finally{await q("select set_config('lemma.tool','',false)");}
+  }
+  const redo=await reverse(owner,undone.action);
+  await deleted();
+  const repeated=await reverse(owner,redo.action);
+  await restored();
+  assert.equal(String(await actionLink(redo.action)),String(repeated.action));
+}
+
+async function projectRedoPreservesLaterEvidence(){
+  const {owner,project,session,evidence}=await seed('8');
+  const deletion=await remove(owner,'projects',project);
+  const undone=await reverse(owner,deletion.action);
+  const retained=(await one("insert into public.evidence(user_id,session_id,level,outcome,kind,origin) values($1,$2,'use','pass','attempt','tutor') returning id",[owner,session])).id;
+  const state=()=>Promise.all([snapshot('projects',project),snapshot('sessions',session),fact(evidence),fact(retained)]);
+  const before=await state();
+  const refusal=/Project deletion would detach legacy evidence and cannot be undone/;
+  await assert.rejects(preview(owner,'projects',project),refusal);
+  for(const force of [false,true]){
+    await assert.rejects(service(()=>q("select public.mcp_commit($1,'undo','other','Redo project',$2::jsonb)",
+      [owner,JSON.stringify([{op:'rpc',fn:'undo_action',args:{p_no:undone.action,p_force:force}}])])),refusal,
+      'Redo must preserve a later observation just as a fresh Delete does');
+    assert.deepEqual(await state(),before,'a refused Redo rolls back the project cascade and retains the new evidence link');
+    assert.equal(await actionLink(undone.action),null,'failed Redo does not mark the Undo action');
+    assert.equal(String(await actionLink(deletion.action)),String(undone.action));
+  }
 }
 
 try{
@@ -124,13 +272,13 @@ try{
   const dir=new URL('../../../supabase/migrations/',import.meta.url);
   const names=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
   // Replacement functions must retain exactly the existing callable contract.
-  const contracts=()=>q("select p.proname,pg_catalog.pg_get_function_identity_arguments(p.oid) args,pg_catalog.pg_get_function_result(p.oid) result,p.proacl::text acl,p.prosecdef,p.provolatile,p.proconfig,p.proowner from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('evidence_append_only','atlas_attempt_append_only','atlas_freeze_evidence','undo_action','mcp_commit') order by p.proname");
+  const contracts=()=>q("select p.proname,pg_catalog.pg_get_function_identity_arguments(p.oid) args,pg_catalog.pg_get_function_result(p.oid) result,p.proacl::text acl,p.prosecdef,p.provolatile,p.proconfig,p.proowner from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('evidence_append_only','atlas_attempt_append_only','atlas_freeze_evidence','undo_action','mcp_commit','n239_mcp_delete_scope') order by p.proname");
   for(const n of names){
-    const replacement=n==='20261222061760_bug1759_evidence_undo.sql';
+    const replacement=['20261222061760_bug1759_evidence_undo.sql','20261223209901_project_session_undo.sql'].includes(n);
     const prior=replacement?await contracts():null;
     await db.exec(await readFile(new URL(n,dir),'utf8'));
     if(replacement){
-      assert.equal(prior.length,5);
+      assert.equal(prior.length,6);
       assert.deepEqual(await contracts(),prior,'replacement signature, owner, grants and security configuration are unchanged');
       for(const role of ['anon','authenticated','service_role']){
         for(const fn of ['public.bug1759_link_delta(text,jsonb,jsonb)','public.bug1759_journal_link_inverse(text,jsonb,jsonb)']){
@@ -213,10 +361,23 @@ try{
   const cutoverControlEvent=(await one("insert into public.session_events(user_id,session_id,kind,body) values($1,$2,'note','No evidence after cutover') returning id",[other.owner,other.sibling])).id;
   await sessionCycle({owner:other.owner,session:other.sibling,event:cutoverControlEvent},null,mine.owner);
 
+  const instructionSession=randomUUID();
+  await q("insert into public.sessions(id,user_id,project_id,number,goal,style) values($1,$2,$3,3,'Instruction','socratic')",[instructionSession,other.owner,other.project]);
+  const instructionEvent=(await one("insert into public.session_events(user_id,session_id,kind,body) values($1,$2,'note','Instruction only') returning id",[other.owner,instructionSession])).id;
+  const instruction=(await one("insert into public.instruction_events(user_id,session_id,concept_id) values($1,$2,$3) returning id",[other.owner,instructionSession,other.concept])).id;
+  await sessionCycle({owner:other.owner,session:instructionSession,event:instructionEvent,instruction},null,mine.owner);
+
   // A project cascade can both remove an observation and detach a survivor.
   // Roll the deletion back when its full inverse would require broader replay.
   await preserveProjectCascade(false);
   await preserveProjectCascade(true);
+  await supersessionCycle(false);
+  await supersessionCycle(true);
+  await projectCycle(false);
+  await projectCycle(true);
+  await instructionProjectCycle(false);
+  await instructionProjectCycle(true);
+  await projectRedoPreservesLaterEvidence();
 
   // Owner visibility and direct browser mutation restrictions remain unchanged.
   await q("select set_config('test.uid',$1,false)",[mine.owner]);
@@ -226,4 +387,5 @@ try{
     assert.deepEqual(await one("select has_table_privilege('authenticated','public.evidence','UPDATE') u,has_table_privilege('authenticated','public.evidence','DELETE') d"),{u:false,d:false});
   }finally{await db.exec('reset role');}
   console.log('PASS BUG1759: session/event delete, Undo, Redo before/after Atlas, no-evidence control; immutable owner evidence');
+  console.log('PASS BUG2099: mixed project refusal; project, instruction-only project/session and supersession Undo/Redo before and after Atlas');
 }finally{await db.close();}
