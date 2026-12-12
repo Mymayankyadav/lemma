@@ -12,6 +12,7 @@ import type {ReadAlong} from '../../../src/features/reader/ask/useReadAlong';
 import {defaultReaderDisplay, readReaderDisplay, READER_DISPLAY_KEY} from '../../../src/features/reader/read/ReaderDisplay';
 import {nextChromeState} from '../../../src/features/reader/read/useReaderChrome';
 import {legacyAskTarget} from '../../../src/features/reader/read/routes';
+import {resolvePlanNavigation} from '../../../src/features/reader/plan/planNavigation';
 
 const boundary = vi.hoisted(() => ({v8: true, wide: false, ask: vi.fn(), read: vi.fn(async () => []), marks: vi.fn(async () => [])}));
 vi.mock('../../../src/flags', async original => ({...await original<typeof import('../../../src/flags')>(),
@@ -81,8 +82,8 @@ afterEach(async () => {
   else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
 });
 
-async function render(overrides: Partial<ComponentProps<typeof ReadingView>> = {}) {
-  await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider>
+async function render(overrides: Partial<ComponentProps<typeof ReadingView>> = {}, entry = '/') {
+  await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[entry]}><SnackbarProvider>
     <ReadingView ownerId="owner" book={book} index={indexSections(book.sections)} section={section} layer="original"
       sharing={sharing} content={content} restore={null} openPdf={false} error={false} retry={() => {}}
       loadPdf={async () => null} loadSection={async () => content} savePosition={async () => {}} saveProgress={async () => {}}
@@ -91,6 +92,25 @@ async function render(overrides: Partial<ComponentProps<typeof ReadingView>> = {
 }
 const button = (text: string, scope: ParentNode = host) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find(row => row.textContent === text)!;
 const scroller = () => host.querySelector<HTMLDivElement>('.reader-section-scroll')!;
+
+it.each([
+  {v8: false, wide: false}, {v8: false, wide: true}, {v8: true, wide: false}, {v8: true, wide: true},
+])('keeps plan context in the ordinary Next href for a fresh tab (%j)', async ({v8, wide}) => {
+  boundary.v8 = v8; boundary.wide = wide;
+  const next = {...section, id: 'next', ord: 2, title: 'Example'};
+  const readingBook = {...book, sections: [section, next]};
+  const query = new URLSearchParams({layer: 'original', planId: 'plan-a', blockId: 'block / 1',
+    checkId: 'old-check', questionId: 'old-question', anchor: 'old-paragraph'});
+  await render({book: readingBook, index: indexSections(readingBook.sections)}, `/read/book/section?${query}`);
+  const link = host.querySelector<HTMLAnchorElement>('a[aria-label="Next section, Example"]');
+  expect(link).not.toBeNull();
+  const target = new URL(link!.getAttribute('href')!, 'https://lemma.invalid');
+  expect(target.pathname).toBe('/read/book/next');
+  expect(Object.fromEntries(target.searchParams)).toEqual({layer: 'original', planId: 'plan-a', blockId: 'block / 1'});
+  expect(resolvePlanNavigation(null, book.id, target.search, 'POP').context)
+    .toEqual({bookId: book.id, planId: 'plan-a', blockId: 'block / 1'});
+});
+
 async function select() {
   await act(async () => {
     const range = document.createRange(); range.selectNodeContents(host.querySelector('.reader-mark-blocks p')!);

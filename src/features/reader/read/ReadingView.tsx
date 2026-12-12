@@ -1,5 +1,5 @@
 import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {Link, useNavigate} from 'react-router';
+import {Link, useLocation, useNavigate} from 'react-router';
 import {BookOpen, Bookmark, ChevronDown, ChevronLeft, ChevronRight, List, Search, SlidersHorizontal, SquarePen, X} from 'lucide-react';
 import {isFlagOn} from '../../../flags';
 import type {ReaderColour} from '../../../data/reader';
@@ -90,6 +90,7 @@ function labelForPage(page: number | undefined, pageCount: number | null) {
 export default function ReadingView(props: Props) {
   const {book, index, section, layer, content, restore, target, error, retry, loadPdf, savePosition, saveProgress, ownerId, sharing} = props;
   const navigate = useNavigate();
+  const {search} = useLocation();
   const v8 = isFlagOn('v8Look');
   const layout = useReaderLayout();
   const wide = layout === 'wide';
@@ -123,6 +124,16 @@ export default function ReadingView(props: Props) {
   const [findFocus, setFindFocus] = useState(props.searchFocus);
   const searchFocus = v8 ? findFocus : props.searchFocus;
   const {previous, next} = siblingSections(index, section);
+  const readingQuery = new URLSearchParams(search);
+  const travelQuery = new URLSearchParams({layer});
+  const planId = readingQuery.get('planId');
+  if (planId) {
+    travelQuery.set('planId', planId);
+    const blockId = readingQuery.get('blockId');
+    if (blockId) travelQuery.set('blockId', blockId);
+  }
+  // The href must stand alone when opened in another tab without this router's navigation history.
+  const travelPath = (destination: ReadingSection) => `${sectionPath(book.id, {sectionId: destination.id})}?${travelQuery}`;
   const {number, total} = sectionCount(index, section);
   const chapter = chapterFor(index, section);
   const pageLabel = labelForPage(page, book.pageCount);
@@ -397,10 +408,10 @@ export default function ReadingView(props: Props) {
     onClose={closeFind} onClearFocus={() => setFindFocus(undefined)} onVisit={visitSearch}/>;
 
   const travel = <nav className="reader-travel" aria-label="Section navigation">
-        {previous ? <Link to={sectionPath(book.id, {sectionId: previous.id}, layer)} state={{readerFocus: 'heading'}}
+        {previous ? <Link to={travelPath(previous)} state={{readerFocus: 'heading'}}
           aria-label={'Previous section, ' + previous.title} aria-keyshortcuts="ArrowLeft"><ChevronLeft size={16} aria-hidden="true"/>{previous.label ?? 'Previous'}</Link> : <span/>}
         {wide && <span className="reader-keys" aria-hidden="true"><kbd>←</kbd><kbd>→</kbd> section <kbd>/</kbd> search <kbd>L</kbd> layer</span>}
-        {next ? <Link to={sectionPath(book.id, {sectionId: next.id}, layer)} state={{readerFocus: 'heading'}}
+        {next ? <Link to={travelPath(next)} state={{readerFocus: 'heading'}}
           aria-label={'Next section, ' + next.title} aria-keyshortcuts="ArrowRight" onClick={() => {if (canRead) session.finish();}}>
           {next.label ?? 'Next'}<ChevronRight size={16} aria-hidden="true"/>
         </Link> : content && !error && canRead ? <button type="button" className="reader-text-button"

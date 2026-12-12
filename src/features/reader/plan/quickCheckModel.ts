@@ -31,6 +31,9 @@ export function cacheCheckAnswer(previous: ReaderCheckAnswer[] | undefined, save
 }
 
 const normalized = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
+const prosePhrase = /^[\p{L}\p{M}]{2,}(?: [\p{L}\p{M}]{2,})+$/u;
+const proseWord = /^(?:[\p{Ll}\p{M}]+|\p{Lu}[\p{Ll}\p{M}]{2,})$/u;
+const scientificUnit = /^(?:da|[qryzafpnµμmcdhkMGTPEZYRQ])?(?:m|g|s|A|K|mol|cd|rad|sr|Hz|N|Pa|J|W|C|V|F|Ω|S|Wb|T|H|lm|lx|Bq|Gy|Sv|kat|L|l|eV|bar)$/u;
 
 export function canSaveCheckAnswer(question: ReaderQuestion, answer: CheckAnswer) {
   if (question.kind === 'msq') {
@@ -46,7 +49,16 @@ export function isCheckAnswerCorrect(question: ReaderQuestion, answer: CheckAnsw
       question.answer.every(option => answer.includes(option));
   }
   if (typeof answer !== 'string') return false;
-  return question.kind === 'short' ? normalized(answer) === normalized(question.answer) : answer === question.answer;
+  if (question.kind !== 'short') return answer === question.answer;
+  const expected = normalized(question.answer), received = normalized(answer);
+  if (received === expected) return true;
+  if (received.toLowerCase() !== expected.toLowerCase()) return false;
+  const words = expected.split(' '), responseWords = received.split(' ');
+  // Ordinary prose tolerates capitalization, but word-shaped units still carry case (ms versus MS).
+  return prosePhrase.test(expected) && words.every(word => proseWord.test(word)) &&
+    (received === received.toUpperCase() || responseWords.every(word => proseWord.test(word))) &&
+    words.every((word, i) => word === responseWords[i] ||
+      (!scientificUnit.test(word) && !scientificUnit.test(responseWords[i])));
 }
 
 export function isQuickCheckComplete(check: ReaderCheck | undefined, answers: readonly ReaderCheckAnswer[] | undefined, refreshing: boolean) {
@@ -228,6 +240,22 @@ function contextMatches(before: string, after: string, prefix: string, suffix: s
   return (!prefix || normalized(before).endsWith(prefix)) && (!suffix || normalized(after).startsWith(suffix));
 }
 
+function offsetMarkerStart(source: string, start: number, end: number) {
+  const range = source.slice(start, end);
+  if (range && !range.trim()) return start;
+  const leading = /^(?:\s+|(?:[-+*]|\d{1,9}[.)])[ \t]+|>[ \t]*)*/.exec(range)![0].length;
+  const position = start + leading;
+  if (position === end) return start;
+  const lineStart = Math.max(source.lastIndexOf('\n', position - 1), source.lastIndexOf('\r', position - 1)) + 1;
+  let prefix = source.slice(lineStart, position);
+  while (prefix) {
+    const delimiter = /^(?:[ \t]+|>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)/.exec(prefix);
+    if (!delimiter) return start; // A literal operator within prose is not a Markdown container.
+    prefix = prefix.slice(delimiter[0].length);
+  }
+  return position;
+}
+
 /** Map Unicode positions in the connector's raw body to a rendered paragraph. */
 function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuoteAnchor, projection: QuoteProjection): Generator<Hit> {
   if (quote.start === undefined) return;
@@ -244,8 +272,11 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
     if (exact && renderedRange !== sourceQuoteText(quote.exact, definitions, projection)) continue;
     let marker = '\uFDD0position\uFDEF';
     while (source.includes(marker)) marker += '\uFDEF';
+    // An offset-only range can begin before its paragraph's whitespace or Markdown container syntax.
+    // Put the marker inside the selected content so it neither joins the previous paragraph nor breaks a nested list.
+    const markerStart = exact ? start : offsetMarkerStart(source, start, end);
     const original = indexSection({sectionId, blocks: sourceQuoteBlocks(source, projection.latex)}, projection.inlineText);
-    const marked = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, start) + marker + source.slice(start), projection.latex)},
+    const marked = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, markerStart) + marker + source.slice(markerStart), projection.latex)},
       projection.inlineText);
     let indexed = marked;
     let offset = marked.body.indexOf(marker);
@@ -273,11 +304,35 @@ function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuot
     const selected = indexed.spans.find(span => offset >= span.index && offset < span.end);
     if (!selected) continue;
     const selectedText = text(indexed, selected);
-    const matching = (indexed: IndexedSection) => indexed.spans.filter(span =>
-      span.block.type === selected.block.type && text(indexed, span) === selectedText);
+    const matching = (indexed: IndexedSection, candidate = selected, candidateText = selectedText) => indexed.spans.filter(span =>
+      span.block.type === candidate.block.type && text(indexed, span) === candidateText);
     const sourceMatches = matching(indexed);
+    const originalMatches = matching(original);
     const renderedMatches = matching(section);
-    if (sourceMatches.length !== matching(original).length || sourceMatches.length !== renderedMatches.length) continue;
+    if (sourceMatches.length !== originalMatches.length || sourceMatches.length !== renderedMatches.length) continue;
+    if (!exact && end > start && !source.slice(start, end).trim()) {
+      // A partial separator belongs to neither paragraph. Check its entire whitespace run.
+      // Probe before the final line break so an adjacent closing code fence stays intact.
+      const whitespaceStart = start - /\s*$/.exec(source.slice(0, start))![0].length;
+      const whitespaceEnd = end + /^\s*/.exec(source.slice(end))![0].length;
+      const lastBreak = Math.max(source.lastIndexOf('\n', whitespaceEnd - 1), source.lastIndexOf('\r', whitespaceEnd - 1));
+      const positions = lastBreak < whitespaceStart ? [end - 1] : [whitespaceStart,
+        lastBreak - (source[lastBreak] === '\n' && source[lastBreak - 1] === '\r' ? 1 : 0)];
+      const sameBlock = positions.every(position => {
+        const boundary = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, position) + marker + source.slice(position), projection.latex)},
+          projection.inlineText);
+        if (normalized(boundary.body.replace(marker, '')) !== original.body) return false;
+        const boundaryOffset = boundary.body.indexOf(marker);
+        const boundarySpan = boundary.spans.find(span => boundaryOffset >= span.index && boundaryOffset < span.end);
+        if (!boundarySpan) return false;
+        const boundaryText = text(boundary, boundarySpan);
+        const boundaryMatches = matching(boundary, boundarySpan, boundaryText);
+        const originalBoundaryMatches = matching(original, boundarySpan, boundaryText);
+        return boundaryMatches.length === originalBoundaryMatches.length &&
+          originalMatches[sourceMatches.indexOf(selected)] === originalBoundaryMatches[boundaryMatches.indexOf(boundarySpan)];
+      });
+      if (!sameBlock) continue;
+    }
     const target = renderedMatches[sourceMatches.indexOf(selected)];
     if (target && (!quote.page || !target.block.page || target.block.page === quote.page)) {
       yield {sectionId, layer, block: target.block, atOffset: true};
