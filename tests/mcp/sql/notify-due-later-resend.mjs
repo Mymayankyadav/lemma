@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import {openReaderDb} from './fixtures/reader.mjs';
+import {noticePlan} from '../../../supabase/functions/push/notice.ts';
+import {decideNotifications} from '../../../supabase/functions/notify/rules.ts';
+const f=await openReaderDb(process.env.NOTIF_TEST_DATABASE_URL);
+try{
+ const {owner,project}=await f.student('reminder-later');
+ const now=await f.value('select clock_timestamp() value');
+ const offset=now.getUTCHours()-12;
+ const tz=offset===0?'UTC':'Etc/GMT'+(offset>0?'+':'')+offset;
+ const prefs={enabled:true,studyTime:'09:00',kinds:{due:true,digest:false,behind:false},dueThreshold:1};
+ await f.q('update public.settings set time_zone=$1,rollover_hour=0,notify=$2 where user_id=$3',[tz,prefs,owner]);
+ const note=await f.value("insert into public.notes(user_id,project_id,front) values($1,$2,'A question') returning id value",[owner,project]);
+ await f.q("insert into public.cards(user_id,note_id,ord,state,due) values($1,$2,1,2,now()-interval '1 day')",[owner,note]);
+ const srv=fn=>f.as(null,fn,'service_role');
+ const at=async t=>{
+  const iso=new Date(t).toISOString();
+  const facts=await srv(()=>f.value('select public.money_notice_facts($1,$2) value',[owner,iso]));
+  const holds=await f.q('select scope,until from public.notify_holds where user_id=$1 and until>$2',[owner,iso]);
+  const p=noticePlan({...facts,holds:Object.fromEntries(holds.map(r=>[r.scope,r.until.toISOString()]))},prefs,t);
+  const c=p.candidates.find(r=>r.kind==='due');
+  return {p,c,result:c?decideNotifications([c],p.context)[0]:null};
+ };
+ const initial=await at(now.getTime());
+ assert.equal(initial.result.status,'send');
+ assert(initial.p.display.get(initial.c.key).actions.some(a=>a.action==='later'));
+ const id=await f.value("insert into public.notifications(user_id,kind,key,title,body,url,due_at,status,sent_at) values($1,'due',$2,'Due','Study','#/review',now(),'sent',now()) returning id value",[owner,initial.c.key]);
+ await srv(()=>f.value("select public.notify_act($1,$2,'later') value",[owner,id]));
+ const hold=await f.value("select until value from public.notify_holds where user_id=$1 and scope='due'",[owner]);
+ const tap=await f.value('select action_at value from public.notifications where id=$1',[id]);
+ const duration=hold.getTime()-tap.getTime();
+ assert(Math.abs(duration-7200000)<2000);
+ assert.equal((await at(hold.getTime()-1000)).c,undefined);
+ const later=await at(hold.getTime()+60000);
+ assert.equal(later.c.sentToday,1);
+ assert.equal(later.result.status,'send','the first Later action lifts frequency suppression after two hours');
+ assert.notEqual(later.c.key,initial.c.key,'each of the two permitted sends has its own stored key');
+ const row={kind:'due',key:later.c.key,title:'Due',body:'Reminder',url:'#/review'};
+ const enqueue=()=>srv(()=>f.value('select public.notify_queue($1,$2) value',[owner,JSON.stringify([row])]));
+ assert.equal(await enqueue(),1);
+ assert.equal(await enqueue(),0,'retrying the same Later action creates no duplicate');
+ await f.q("update public.notifications set status='sent',sent_at=$1 where user_id=$2 and key=$3",[new Date(hold.getTime()+60000),owner,row.key]);
+ const final=await at(hold.getTime()+3*3600000);
+ assert.equal(final.result.status,'suppressed','two sends exhaust the owner-day allowance');
+ console.log('PASS hold, exact two-hour eligibility, durable resend, deduplication and the two-send maximum');
+} finally {await f.db.close();}
