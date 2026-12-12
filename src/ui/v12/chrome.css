@@ -14,7 +14,8 @@ html[data-v8][data-v12] .v12-lockup[data-v12-lockup="40"] .v12-wordmark { font-s
 html[data-v8][data-v12] .v12-appbar {
   position: sticky;
   inset-block-start: 0;
-  z-index: 40;
+  /* Above the page's own layers (sticky, dock, sheet and toast), as before: the modal layer of the v7 scale. */
+  z-index: var(--v7-z-modal);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -55,9 +56,11 @@ html[data-v8][data-v12] .v12-slot {
   text-decoration: none;
   cursor: pointer;
 }
-html[data-v8][data-v12] .v12-slot:hover { background: var(--v12-sunken); }
 html[data-v8][data-v12] .v12-slot-mark { cursor: default; }
-html[data-v8][data-v12] .v12-slot-mark:hover { background: transparent; }
+@media (hover: hover) {
+  html[data-v8][data-v12] .v12-slot:hover { background: var(--v12-sunken); }
+  html[data-v8][data-v12] .v12-slot-mark:hover { background: transparent; }
+}
 html[data-v8][data-v12] .v12-slot :is(.v12-icon, .v8-icon, .v8-icon > svg) { inline-size: var(--v12-icon); block-size: var(--v12-icon); }
 html[data-v8][data-v12] .v12-slot .v8-icon { display: grid; place-items: center; }
 html[data-v8][data-v12] .v12-slot .v12-mark { inline-size: var(--v12-mark-bar); block-size: var(--v12-mark-bar); }

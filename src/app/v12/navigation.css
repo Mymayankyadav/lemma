@@ -8,7 +8,7 @@ html[data-v8][data-v12] .v12-nav {
   position: fixed;
   block-size: auto; /* base.css gives nav[aria-label="Main navigation"] a fixed height */
   inset: auto var(--v12-nav-side) calc(var(--v12-nav-inset) + env(safe-area-inset-bottom, 0px));
-  z-index: var(--v7-z-dock, 30);
+  z-index: var(--v7-z-dock);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -96,7 +96,7 @@ html[data-v8][data-v12] .v7-shell:not(:has(> .v12-controls > :is(.v12-nav, .v12-
 html[data-v8][data-v12] .v12-session {
   position: fixed;
   inset: auto var(--v12-nav-side) calc(var(--v12-nav-h) + var(--v12-nav-inset) + 8px + env(safe-area-inset-bottom, 0px));
-  z-index: var(--v7-z-dock, 30);
+  z-index: var(--v7-z-dock);
 }
 
 /* Tablet: the 80 rail, page colour with a hairline edge; mark, Capture, then the five items. */
@@ -104,7 +104,7 @@ html[data-v8][data-v12] .v12-rail {
   position: fixed;
   inset: 0 auto 0 0;
   block-size: auto; /* base.css gives nav[aria-label="Main navigation"] a fixed height */
-  z-index: var(--v7-z-dock, 30);
+  z-index: var(--v7-z-dock);
   display: flex;
   flex-direction: column;
   align-items: center;

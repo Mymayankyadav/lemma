@@ -183,7 +183,7 @@ html[data-v8][data-v12] .v12-strip {
 }
 html[data-v8][data-v12] :is(.v12-strip-date, .v12-strip-view .v7-cal-viewmenu-button, .v12-strip-today) {
   position: relative;
-  z-index: 0;
+  isolation: isolate; /* keeps the soft fill (::before) behind the label and inside the control */
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -210,7 +210,7 @@ html[data-v8][data-v12] :is(.v12-strip-view .v7-cal-viewmenu-button, .v12-strip-
   content: "";
   position: absolute;
   inset: 4px 0;
-  z-index: -1;
+  z-index: calc(var(--v7-z-base) - 1);
   border-radius: var(--v12-r-pill);
   background: var(--v12-accent-soft);
 }
@@ -263,7 +263,7 @@ html[data-v8][data-v12] .v8-shell-tab-scroll-button { display: none; }
 html[data-v8][data-v12] .v12-hub-extra > nav:not(:last-child) { margin-block-end: 12px; }
 
 /* Atlas (frame atlas-phone): the v12 detail bar sits above the map; the floating map controls start below it. */
-html[data-v8][data-v12] .v7-atlas > .v12-appbar { position: relative; z-index: calc(var(--v7-z-sticky, 20) + 1); background: var(--v12-page); }
+html[data-v8][data-v12] .v7-atlas > .v12-appbar { position: relative; z-index: calc(var(--v7-z-sticky) + 1); background: var(--v12-page); }
 html[data-v8][data-v12] .v7-atlas-bar[data-v12-bar] .v7-atlas-toolbar { inset-block-start: calc(var(--v12-bar-h) + 8px); }
 html[data-v8][data-v12] .v7-atlas[data-view="list"] .v7-atlas-bar[data-v12-bar] { min-block-size: 64px; }
 @media (min-width: 900px) {
