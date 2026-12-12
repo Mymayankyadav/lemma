@@ -63,11 +63,24 @@ Deno.serve(readerImport({
   },
   async saveMarkdown(_token, userId, pathId, document) {
     if (!admin) throw unavailable();
-    const { data, error } = await admin.rpc('life_research_import_markdown', {
+    const { data, error } = await admin.rpc('life_research_import_markdown_with_quota', {
       p_owner_id: userId, p_path_id: pathId, p_title: document.title, p_markdown: document.markdown,
       p_sections: document.sections, p_operation_id: document.operationId,
     });
-    if (error || typeof data?.source_id !== 'string') throw unavailable();
+    if (error) throw unavailable();
+    if (data?.status === 'quota_exceeded') return null;
+    if (typeof data?.source_id !== 'string') throw unavailable();
+    return data.source_id;
+  },
+  async findMarkdownReceipt(_token, userId, pathId, document) {
+    if (!admin) throw unavailable();
+    const { data, error } = await admin.rpc('life_research_import_markdown_with_quota', {
+      p_owner_id: userId, p_path_id: pathId, p_title: document.title, p_markdown: document.markdown,
+      p_sections: null, p_operation_id: document.operationId,
+    });
+    if (error) throw unavailable();
+    if (data?.status === 'not_found') return null;
+    if (typeof data?.source_id !== 'string') throw unavailable();
     return data.source_id;
   },
   async save(token, userId, pathId, file) {
