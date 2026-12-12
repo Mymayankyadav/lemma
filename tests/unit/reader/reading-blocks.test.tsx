@@ -22,6 +22,15 @@ const content: ReadingBlocksContent = {blocks: [], macros: {}, assets: {}, figur
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('exposes quote-tracking blocks in secondary Original without duplicating navigation anchors', () => {
+  const view = document.createElement('div');
+  view.innerHTML = renderToStaticMarkup(<MemoryRouter><ReadingBlocks book="fixture" references={references}
+    primary={false} content={{...content, blocks: [{id: 'paragraph', type: 'paragraph', content: [{type: 'text', text: 'Original words.'}]}]}}/>
+  </MemoryRouter>);
+  expect(view.querySelector('[data-reader-block="paragraph"]')?.textContent).toBe('Original words.');
+  expect(view.querySelector('[data-reader-anchor]')).toBeNull();
+});
+
 it('renders the document parser’s display TeX and MathML inside a table', () => {
   const blocks: ReadingBlocksContent['blocks'] = [{
     type: 'table', id: 'table', rows: [[

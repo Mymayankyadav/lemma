@@ -15,7 +15,7 @@ import {bookReferences, documentBlocks, indexedSectionBlocks, indexOriginal, loc
 import {readReaderAttachment, readerAttachmentFormat} from './readerAttachment';
 import {
   acknowledgePosition, acknowledgeProgress, cachePendingPosition, cachePendingProgress, pendingReadingPosition, readingWriteQueue,
-  readPendingProgress, progressIntentId, progressRetryId, positionOperationId, positionObservationTime, positionPdfOffset, type PendingProgressWrite,
+  readPendingProgress, progressIntentId, progressRetryId, positionOperationId, positionObservationTime, positionPdfOffset, positionOriginalText, type PendingProgressWrite,
 } from './positionCache';
 import {placeFigures, type ReadingBlocksContent, type SectionContent, type WrittenLayer} from './readingContent';
 import {PROGRESS_FLUSH_MS} from './readingPosition';
@@ -115,14 +115,14 @@ async function storedPositionRecord(owner: string, record: ReaderPosition) {
   let operationId: string | undefined;
   let anchorOperationId: string | undefined;
   let observedAt: number | null = null;
-  if (entry && (entry.actions.undoes === null || record.anchor?.page)) {
+  if (entry) {
     let query = liveClient().from('command_receipts').select('operation_id')
       .eq('user_id', owner).eq('resource', 'reader_positions').eq('trusted_writer_version', 1)
       .contains('result', {status: 'ok', changed: [{id: record.id, version: record.version}]});
     if (entry.actions.undoes === null) query = query.eq('result->>actionNo', entry.action_number);
     // Normal writes allocate globally unique revisions. Source undo/redo
     // restores the complete row and its revision, so its original successful
-    // receipt still identifies the PDF anchor. That receipt is metadata only:
+    // receipt still identifies the PDF offset or Original text pane. That receipt is metadata only:
     // the inverse action remains the current position's ordering authority.
     const receipt = checked(await query.maybeSingle()) as {operation_id: string} | null;
     anchorOperationId = receipt?.operation_id;
@@ -138,6 +138,7 @@ async function storedPositionRecord(owner: string, record: ReaderPosition) {
       ...(pdfOffset !== null ? {pdfOffset} : {})},
     updatedAt: observedAt ?? (entry ? Date.parse(entry.actions.created_at) : 0),
   };
+  if (anchorOperationId && positionOriginalText(anchorOperationId)) position.anchor.originalText = true;
   return {position, operationId};
 }
 
@@ -453,7 +454,7 @@ async function writePosition(identity: ReturnType<typeof account>, book: string,
       acknowledgePosition(identity.owner, book, position);
       return saved;
     }
-    const operationId = positionOperationId(position.updatedAt, position.anchor.page ? position.anchor.pdfOffset : undefined);
+    const operationId = positionOperationId(position.updatedAt, position.anchor.page ? position.anchor.pdfOffset : undefined, position.anchor.originalText);
     const receipt = await send({
       resource: 'reader_positions', operation: 'set', operationId,
       target: {source_id: book}, expectedVersion: previous?.version ?? 0,

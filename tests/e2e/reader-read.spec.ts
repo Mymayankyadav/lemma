@@ -290,6 +290,51 @@ for (const mode of modes) test.describe(mode.name, () => {
     expect([...fixture.progress.values()].some(row => row.layer === 'crash')).toBe(false);
   });
 
+  if (mode.layout === 'wide') {
+    test('restores the Original text pane beside an unwritten Crash layer', async ({page}) => {
+      const fixture = await readerFixture({storedText: true});
+      await fixture.install(page);
+      await page.goto(readerUrl(fixture.ids.latex, fixture.example.id, '?layer=crash'));
+      await expect(section(page).getByText('Crash hasn’t been written for this section yet.')).toBeVisible();
+      const original = page.getByRole('complementary', {name: 'Original', exact: true});
+      const paragraph = original.getByText('A curve can be traversed twice.', {exact: false});
+      await expect(paragraph).toBeAttached();
+      await paragraph.evaluate(element => {
+        const pane = element.closest<HTMLElement>('[data-reader-scroll]')!;
+        pane.scrollTop += element.getBoundingClientRect().top - pane.getBoundingClientRect().top + 8;
+      });
+      await expect.poll(() => fixture.positions.get(fixture.ids.latex)?.anchor?.exact).toBeTruthy();
+      expect(fixture.positions.get(fixture.ids.latex)?.layer).toBe('crash');
+      const before = await original.evaluate(pane => pane.scrollTop);
+      expect(before).toBeGreaterThan(100);
+      await page.reload();
+      await expect(layer(page, 'Crash')).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(() => original.evaluate(pane => pane.scrollTop)).toBeGreaterThan(100);
+      expect(Math.abs(await original.evaluate(pane => pane.scrollTop) - before)).toBeLessThan(32);
+    });
+
+    test('credits scrolling the Original PDF to Original beside a written Explained layer', async ({page}) => {
+      const fixture = await readerFixture({tallScan: true, textbookTools: true});
+      await page.clock.install();
+      await fixture.install(page);
+      await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, '?layer=explained'));
+      await expect(section(page).getByText(/Every compact metric space is complete/)).toBeVisible();
+      await expect(originalPdfFrame(page)).toBeVisible();
+      await originalPdfFrame(page).evaluate(frame => {
+        const pane = frame.closest<HTMLElement>('[data-reader-scroll]')!;
+        pane.scrollTop = 300;
+        pane.dispatchEvent(new Event('scroll'));
+      });
+      const seconds = (readingLayer: string) => [...fixture.progress.values()]
+        .find(row => row.source_id === fixture.ids.pdf && row.layer === readingLayer)?.seconds_read ?? 0;
+      const explainedBefore = seconds('explained');
+      await page.clock.runFor(10_000);
+      await expect.poll(() => seconds('original')).toBeGreaterThanOrEqual(9);
+      expect(seconds('explained') - explainedBefore).toBeLessThanOrEqual(1);
+      expect([...fixture.progress.values()].some(row => row.source_id === fixture.ids.pdf && row.status === 'done')).toBe(false);
+    });
+  }
+
   if (mode.layout === 'phone') test('resumes extracted text after closing the cited PDF page', async ({page}) => {
     const fixture = await readerFixture();
     fixture.pdfSection.body = Array.from({length: 40}, (_, index) => 'Extracted paragraph ' + (index + 1) +
