@@ -1,5 +1,5 @@
 import { Ellipsis, Eye, EyeOff, FileUp, Landmark, Link2, Search, Settings, Smartphone } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { DetailHeader, openSearch } from '../../app/v7/PageHeaders';
 import { authGeneration, onAccountChange } from '../../data/authBoundary';
@@ -9,7 +9,7 @@ import { isFlagOn } from '../../flags';
 import { unlockMoney } from '../../platform/money';
 import { isNative } from '../../platform/native';
 import { Button, Field, IconButton, Sheet } from '../../ui/v7/components';
-import { AppBar, SnackbarProvider } from '../../ui/v8';
+import { AppBar, SnackbarProvider, type AppBarAction, type MenuAction } from '../../ui/v8';
 import { AccountDetail, AccountEditor, Accounts } from './Accounts';
 import { Bills, Budgets, Rules } from './Commitments';
 import { MoneyAsOf, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyPrivacyProvider, MoneyVisibility, MoneyRow, MoneyTabs, useMoneyPrivacy } from './components';
@@ -41,6 +41,8 @@ import { moneySheetReturnPath, v8MoneyRedirect } from './v8Routes';
 import { V8Entries } from './V8Entries';
 import './money.css';
 import './v8Money.css';
+import { v12On } from '../../ui/v12/flag';
+import { V12Icon } from '../../ui/v12/icons';
 import { PendingMoneyChanges } from './PendingMoneyChanges';
 
 const spendTabs = [
@@ -75,6 +77,17 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   const searchAction = { label: 'Search', icon: <Search/>, onClick: onSearch ?? openSearch,
     'data-money-search': localEntriesSearch ? undefined : '', 'data-v7-search-opener': onSearch ? undefined : '' };
 
+  const moneyMenu = [
+    { label: 'To review', onClick: () => { void navigate('/money/to-review'); } },
+    { label: 'Accounts', onClick: () => { void navigate('/money/accounts'); } },
+    { label: 'Import', onClick: () => { void navigate('/money/import'); } },
+    { label: 'Attach receipt', onClick: () => { void navigate('/money/receipt'); } },
+    { label: 'Money settings', onClick: () => { void navigate('/money/settings'); } },
+    ...(chat ? [{ label: 'Chat connections', onClick: () => { void navigate('/money/connections'); } }] : []),
+    ...(isFlagOn('moneyExecute') && snapshot?.mode === 'live' ? [{ label: 'Handoff history', onClick: () => { void navigate('/money/executions'); } }] : []),
+    ...(isFlagOn('moneyExecute') && isNative() && snapshot?.mode === 'live' ? [{ label: 'Saved payees', onClick: () => { void navigate('/money/payees'); } }] : []),
+  ];
+
   useEffect(() => {
     if (!localEntriesSearch) return;
     // Entries has its own search button. Keep the shell shortcut scoped to Money.
@@ -89,20 +102,13 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
     return () => window.removeEventListener('keydown', openMoneyBar, true);
   }, [localEntriesSearch]);
 
+  if (v8 && v12On()) return <V12MoneyFrame title={title} back={back} view={view} snapshot={snapshot} search={showActions ? searchAction : undefined}
+    menu={showActions ? moneyMenu : undefined}>{children}</V12MoneyFrame>;
   return <main id="main-content" className={`v7-page money-page${v8 ? ' v8-money-page' : ''}`} data-view={view}>
     {v8 ? <AppBar title={title} onBack={() => { void navigate(back); }} actions={[
       ...(snapshot || view === 'share' ? [{ label: hidden ? 'Show amounts' : 'Hide amounts', icon: hidden ? <Eye/> : <EyeOff/>, onClick: hidden ? reveal : conceal }] : []),
       ...(showActions ? [searchAction] : []),
-    ]} menu={showActions ? [
-      { label: 'To review', onClick: () => { void navigate('/money/to-review'); } },
-      { label: 'Accounts', onClick: () => { void navigate('/money/accounts'); } },
-      { label: 'Import', onClick: () => { void navigate('/money/import'); } },
-      { label: 'Attach receipt', onClick: () => { void navigate('/money/receipt'); } },
-      { label: 'Money settings', onClick: () => { void navigate('/money/settings'); } },
-      ...(chat ? [{ label: 'Chat connections', onClick: () => { void navigate('/money/connections'); } }] : []),
-      ...(isFlagOn('moneyExecute') && snapshot?.mode === 'live' ? [{ label: 'Handoff history', onClick: () => { void navigate('/money/executions'); } }] : []),
-      ...(isFlagOn('moneyExecute') && isNative() && snapshot?.mode === 'live' ? [{ label: 'Saved payees', onClick: () => { void navigate('/money/payees'); } }] : []),
-    ] : undefined} menuLabel="Money options"/> : <DetailHeader title={title} back={back} action={<>
+    ]} menu={showActions ? moneyMenu : undefined} menuLabel="Money options"/> : <DetailHeader title={title} back={back} action={<>
       {(snapshot || view === 'share') && <MoneyVisibility/>}
       {showActions && <>
         <button type="button" aria-label="Search" title={onSearch ? 'Search entries' : 'Search Money'} aria-haspopup="dialog"
@@ -127,6 +133,35 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   </main>;
 }
 
+/** V12 · Money's three kinds of screen (spec section 7): a section, or a view inside one, carries the detail bar "Money"
+ *  with parent Life and the one Money tab row; a page below Money carries its own title with parent Money and no tab
+ *  row. Hide sits beside the page heading, never in the bar. */
+function V12MoneyFrame({ title, back, view, snapshot, search, menu, children }: {
+  title: string; back: string; view: string; snapshot?: MoneySnapshot; children: ReactNode;
+  search?: AppBarAction; menu?: MenuAction[];
+}) {
+  const navigate = useNavigate();
+  const { hidden, reveal, conceal } = useMoneyPrivacy();
+  const items = Children.toArray(children);
+  const isTabs = (item: ReactNode) => isValidElement<{ label?: string }>(item) && item.type === MoneyTabs;
+  const section = items.some(item => isTabs(item) && isValidElement<{ label?: string }>(item) && item.props.label === 'Money');
+  let lead = 0;
+  while (lead < items.length && isTabs(items[lead])) lead += 1;
+  // The section's tab row stays on its own; a view's chips share their row with Hide.
+  const tabRow = section ? items.slice(0, 1) : [], chips = items.slice(tabRow.length, lead);
+  const hide = snapshot || view === 'share' ? <button type="button" className="v12-hide-amounts" aria-pressed={hidden}
+    aria-label={hidden ? 'Show money amounts' : 'Hide money amounts'} onClick={hidden ? reveal : conceal}>
+    {!hidden && <V12Icon name="eye-off" size={16}/>}<span>{hidden ? 'Show' : 'Hide'}</span></button> : null;
+  return <main id="main-content" className="v7-page money-page v8-money-page v12-money-page" data-view={view} data-v12-money={section ? 'section' : 'page'}>
+    <AppBar tier="detail" title={section ? 'Money' : title} eyebrow={section ? 'Life' : 'Money'}
+      onBack={() => { void navigate(section ? '/life' : back); }} actions={search ? [search] : []} menu={menu} menuLabel="Money options"/>
+    {tabRow}
+    {(hide || chips.length > 0) && <div className="v12-money-head">{chips}{hide}</div>}
+    {snapshot && <PendingMoneyChanges snapshot={snapshot}/>}
+    {items.slice(lead)}
+  </main>;
+}
+
 const aliases: Record<string, string> = { '/money/spend/forecast': '/money/forecast', '/money/spend/bills': '/money/bills',
   '/money/spend/review': '/money/review', '/money/spend/envelopes': '/money/budgets', '/money/spend/rules': '/money/rules', '/money/imports': '/money/import' };
 
@@ -140,7 +175,9 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
   const execute = isFlagOn('moneyExecute') && isNative() && snapshot.mode === 'live';
   const tabs = [{ to: '/money', label: 'Overview' }, { to: '/money/spend', label: 'Spend' },
     ...(invest ? [{ to: '/money/invest', label: 'Invest' }] : []),
-    { to: '/money/decisions', label: 'Decisions' }];
+    { to: '/money/decisions', label: 'Decisions' },
+    // V12: Stock is a Money section of its own (spec section 7, Money's three kinds of screen).
+    ...(supplies && v12On() ? [{ to: '/money/supplies', label: 'Stock' }] : [])];
   const hub = (current: string) => <MoneyTabs label="Money" links={tabs} current={current}/>;
 
   if (v8 && path === '/money/to-review') return <MoneyFrame title="To review" view="review" snapshot={snapshot}>{hub('/money/spend')}
@@ -193,7 +230,7 @@ function MoneyRoute({ snapshot, path, entryState }: { snapshot: MoneySnapshot; p
   if (supplies && (path === useFirstStock || supplyTabs.some(tab => tab.to === path))) {
     const manyUrgent = stockToUseFirst(snapshot.supplies, moneyViewDate(snapshot)).length > 1;
     const links = manyUrgent ? [...supplyTabs, { to: useFirstStock, label: 'Use first' }] : supplyTabs;
-    return <MoneyFrame title="Stock" view="supplies" back="/money/decisions" snapshot={snapshot}>{hub('/money/decisions')}
+    return <MoneyFrame title="Stock" view="supplies" back="/money/decisions" snapshot={snapshot}>{hub(v12On() ? '/money/supplies' : '/money/decisions')}
       <MoneyTabs label="Stock" links={links} current={path}/>{path === '/money/supplies/list' ? <ShoppingList snapshot={snapshot}/> : <Supplies key={path} snapshot={snapshot} useFirst={path === useFirstStock}/>}
     </MoneyFrame>;
   }

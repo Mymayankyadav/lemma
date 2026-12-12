@@ -2,8 +2,12 @@ import type {MouseEventHandler, ReactNode, Ref} from 'react';
 import {ActionMenu, type MenuAction} from '../v8/ActionMenu';
 import {Mark} from './Mark';
 import {V12Icon, type V12IconName} from './icons';
+import {BarSlot} from './BarSlot';
+import {ensureViewportWidth} from './viewport';
 import './chrome.css';
 import './screens.css';
+
+export {BarSlot, SheetHead} from './BarSlot';
 
 /** V12 · one app bar in four tiers (lemma-control assets-v12, v12/docs/v12-spec.md section 6):
  *  hub (the mark on phones, the place, exactly Search · Inbox · More), detail (Back, title, parent line, at most two
@@ -51,16 +55,13 @@ export function trailingFor(tier: BarTier, actions: number, trailing: number, me
   return {actions: shownActions, trailing: shownTrailing, menu: menu && limit > 0};
 }
 
-export function BarSlot({icon, label, onClick, disabled, pressed}: {icon: V12IconName | ReactNode; label: string;
-  onClick?: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; pressed?: boolean}) {
-  return <button type="button" className="v12-slot" aria-label={label} title={label} onClick={onClick} disabled={disabled}
-    aria-pressed={pressed}>
-    {typeof icon === 'string' ? <V12Icon name={icon as V12IconName}/> : icon}
-  </button>;
-}
+/** Bar actions that have a v12 icon draw it, so the bar keeps one icon set (spec section 4). */
+const ACTION_ICON: Record<string, V12IconName> = {Search: 'search', Edit: 'edit', Share: 'share', Delete: 'trash', Filter: 'filter',
+  Help: 'help', Download: 'download', Undo: 'undo', Settings: 'settings', Timer: 'timer', Bookmark: 'bookmark', Reload: 'reload'};
 
 export function V12Bar({tier, title, sub, onBack, onClose, leading, actions = [], trailing = [], menu, menuLabel = 'More',
   titleAs = 'h1', headingRef, className = '', ref}: V12BarProps) {
+  if (tier !== 'sheet') ensureViewportWidth();
   const shown = trailingFor(tier, actions.length, trailing.length, !!menu?.length);
   const lead = leading ?? (tier === 'hub' ? <span className="v12-slot v12-slot-mark"><Mark size={28} decorative/></span>
     : tier === 'detail' && onBack ? <BarSlot icon="back" label="Back" onClick={onBack}/>
@@ -83,7 +84,7 @@ export function V12Bar({tier, title, sub, onBack, onClose, leading, actions = []
     <div className="v12-actions">
       {trailing.slice(0, shown.trailing)}
       {actions.slice(0, shown.actions).map(({icon, label, onClick, disabled, pressed}) =>
-        <BarSlot key={label} icon={icon} label={label} onClick={onClick} disabled={disabled} pressed={pressed}/>)}
+        <BarSlot key={label} icon={ACTION_ICON[label] ?? icon} label={label} onClick={onClick} disabled={disabled} pressed={pressed}/>)}
       {shown.menu && menu && <ActionMenu label={menuLabel} items={menu} icon={<V12Icon name="more"/>} className="v12-slot"/>}
       {close}
     </div>

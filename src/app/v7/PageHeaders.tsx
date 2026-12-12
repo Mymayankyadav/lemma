@@ -98,7 +98,9 @@ function V7HubHeader({title,date,settings=false,inbox=true,display=false,control
  </header>;
 }
 /** B. Detail header: a sticky glass bar with Back, a short title and one action. */
-export function DetailHeader({title,back,action,extraAction,compact}:{title:string;back?:string;action?:ReactNode;extraAction?:ReactNode;
+export function DetailHeader({title,back,action,extraAction,compact,focus,step}:{title:string;back?:string;action?:ReactNode;extraAction?:ReactNode;
+ /** V12: a focus screen (checkpoint, tutor): Close, a centred title and step line, at most one action. */
+ focus?:boolean;step?:ReactNode;
  /** R2 · F11: shown beside the bar title once the page's large title has scrolled away (an emblem thumbnail, a progress ring). */
  compact?:ReactNode}){
  const goBack=useDetailBack(back),location=useLocation(),ref=useRef<HTMLElement>(null);
@@ -132,6 +134,9 @@ export function DetailHeader({title,back,action,extraAction,compact}:{title:stri
   heading.setAttribute('data-v12-hidden','');
   return ()=>heading.removeAttribute('data-v12-hidden');
  },[title,location.pathname,location.search]);
+ if(v12On()&&focus)return <V12Bar ref={ref} tier="focus" titleAs="p" title={title} sub={step}
+  leading={<BarSlot icon="close" label="Close" onClick={goBack}/>}
+  trailing={action||extraAction?[<nav key="actions" aria-label="Page actions" className="v7-page-actions">{action}{extraAction}</nav>]:[]}/>;
  if(v12On())return <V12Bar ref={ref} tier="detail" titleAs="p" title={<>{compact&&<span className="v7-detail-compact">{compact}</span>}<span>{title}</span></>}
   leading={<BarSlot icon="back" label="Back" onClick={goBack}/>}
   trailing={[<nav key="actions" aria-label="Page actions" className="v7-page-actions">{action??<SearchSlot/>}{extraAction}</nav>]}/>;

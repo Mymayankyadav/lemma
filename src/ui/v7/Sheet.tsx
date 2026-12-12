@@ -6,6 +6,8 @@ import {Button,IconButton} from './Controls';
 import {dismissTopLayer, isLayerHandoff, layerLauncher, registerLayer, requestLayerClose, topLayerElement, type DismissReason} from './layers';
 import {finishChoiceExit, finishSheetExit, prepareSheetStep, retainSheetExit} from './sheetPresence';
 import './layers.css';
+import {SheetHead} from '../v12/BarSlot';
+import {v12On} from '../v12/flag';
 
 /** A phone selection step can render alongside the editor, outside its scrolling body, without losing its state. */
 export const SheetHost = createContext<HTMLDialogElement | null>(null);
@@ -110,7 +112,7 @@ function EmbeddedSheet({host,...props}: SheetProps & {host: HTMLDialogElement}) 
   },[host,id]);
   return createPortal(<SheetHost.Provider value={host}>
     <div ref={ref} className="v7-choice-step" data-v7-layer="overlay" role={props.surfaceRole === 'S5' ? 'alertdialog' : 'group'} aria-labelledby={id}>
-      <SheetHeader {...props} id={id} onBack={props.onBack??props.onClose}
+      <SheetHeader {...props} id={id} onBack={props.onBack??props.onClose} ownBack={props.onBack}
         onClose={() => {if(ref.current)requestLayerClose(ref.current,'close');}}/>
       <div className="v7-sheet-body"><SheetEyebrow label={props.eyebrow}/>{props.children}</div>
       {props.footer && <footer className="v7-sheet-footer">{props.footer}</footer>}
@@ -220,8 +222,11 @@ function SheetEyebrow({label}: {label?: string}) {
   return label && uiBeta ? <span className="v7-sheet-eyebrow">{label}</span> : null;
 }
 
-export function SheetHeader({title,id,onBack,onClose,closeLabel='Close',hideTitle,eyebrow}: Pick<SheetProps,'title'|'onBack'|'closeLabel'|'hideTitle'|'eyebrow'> & {id:string;onClose?:()=>void}) {
+export function SheetHeader({title,id,onBack,onClose,closeLabel='Close',hideTitle,eyebrow,ownBack}: Pick<SheetProps,'title'|'onBack'|'closeLabel'|'hideTitle'|'eyebrow'> & {id:string;onClose?:()=>void;
+ /** V12: the sheet's own Back (a step inside the sheet), as opposed to Back standing in for Close. */
+ ownBack?:()=>void}) {
  const uiBeta=useSurfaceBeta();
+ if(v12On())return <SheetHead id={id} title={title} hideTitle={hideTitle} onBack={ownBack} onClose={onClose??onBack} closeLabel={closeLabel}/>;
   return <header className="v7-sheet-header">
     {onBack&&<IconButton label="Back" onClick={onBack}><ChevronLeft aria-hidden="true"/></IconButton>}
     <div className="v7-sheet-heading">

@@ -1,0 +1,28 @@
+import type {MouseEventHandler, ReactNode, Ref} from 'react';
+import {V12Icon, type V12IconName} from './icons';
+import './chrome.css';
+
+/** V12 · a 44 px bar slot holding one 22 px icon (spec section 6). */
+export function BarSlot({icon, label, onClick, disabled, pressed}: {icon: V12IconName | ReactNode; label: string;
+  onClick?: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; pressed?: boolean}) {
+  return <button type="button" className="v12-slot" aria-label={label} title={label} onClick={onClick} disabled={disabled}
+    aria-pressed={pressed}>
+    {typeof icon === 'string' ? <V12Icon name={icon as V12IconName}/> : icon}
+  </button>;
+}
+
+/** V12 · the sheet tier (spec section 6): the grabber on phones, an 18/600 title and Close. A sheet that steps inside
+ *  itself keeps Back before the title, so the step can be left without closing the sheet. */
+export function SheetHead({id, title, hideTitle, onBack, onClose, closeLabel = 'Close', headingRef, grabber}: {id: string; title: ReactNode;
+  hideTitle?: boolean; onBack?: () => void; onClose?: () => void; closeLabel?: string; headingRef?: Ref<HTMLHeadingElement>;
+  /** A sheet with detents passes its own resize handle, drawn as the grabber. */
+  grabber?: ReactNode}) {
+  return <header className="v12-sheet-head" data-tier="sheet" data-lead={onBack ? 'back' : 'none'} data-v12-chrome="">
+    {grabber ? <span className="v12-grabber-slot">{grabber}</span> : <span className="v12-grabber" aria-hidden="true"/>}
+    {onBack && <div data-v12-lead="" className="v12-lead"><BarSlot icon="back" label="Back" onClick={onBack}/></div>}
+    <div className="v12-titles">
+      <h2 id={id} ref={headingRef} className={hideTitle ? 'v7-sr-only' : 'v12-title'} tabIndex={-1} data-reading-anchor="">{title}</h2>
+    </div>
+    <div className="v12-actions">{onClose && <BarSlot icon="close" label={closeLabel} onClick={onClose}/>}</div>
+  </header>;
+}

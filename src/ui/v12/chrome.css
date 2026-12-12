@@ -19,8 +19,9 @@ html[data-v8][data-v12] .v12-appbar {
   align-items: center;
   gap: 4px;
   box-sizing: border-box;
-  inline-size: 100%;
+  inline-size: auto;
   block-size: var(--v12-bar-h);
+  text-align: start;
   min-block-size: var(--v12-bar-h);
   margin: 0;
   padding: 0 var(--v12-inset);
@@ -137,6 +138,7 @@ html[data-v8][data-v12] .v12-action-chip .v12-icon { inline-size: 16px; block-si
 /* Sheet head: grabber, title left, Close right. */
 html[data-v8][data-v12] .v12-sheet-head {
   position: relative;
+  text-align: start;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -174,7 +176,7 @@ html[data-v8][data-v12] .v12-grabber {
 
 /* Page-supplied bar actions (v7 buttons and links) take the slot look. */
 html[data-v8][data-v12] .v12-appbar .v7-page-actions { display: contents; }
-html[data-v8][data-v12] .v12-appbar .v7-page-actions > :is(a, button):not(.v12-slot) {
+html[data-v8][data-v12] .v12-appbar :is(.v7-page-actions, [data-v12-lead]) > :is(a, button):not(.v12-slot) {
   position: relative;
   display: inline-grid;
   flex: 0 0 var(--v12-slot);
@@ -191,10 +193,54 @@ html[data-v8][data-v12] .v12-appbar .v7-page-actions > :is(a, button):not(.v12-s
   box-shadow: none;
   color: var(--v12-text);
 }
-html[data-v8][data-v12] .v12-appbar .v7-page-actions > :is(a, button) svg { inline-size: var(--v12-icon); block-size: var(--v12-icon); }
+html[data-v8][data-v12] .v12-appbar :is(.v7-page-actions, [data-v12-lead]) > :is(a, button) svg { inline-size: var(--v12-icon); block-size: var(--v12-icon); }
 html[data-v8][data-v12] .v12-appbar .v7-page-actions :is(.v7-shortcut-hint, kbd) { display: none; }
 html[data-v8][data-v12] .v12-appbar .v7-count-badge {
   position: absolute; inset-block-start: 3px; inset-inline-start: 24px; inline-size: auto; min-inline-size: 18px; block-size: 18px;
   padding: 0 5px; border-radius: var(--v12-r-pill); background: var(--v12-accent); color: var(--v12-on-accent);
   font: 700 12px/18px var(--v12-font-ui); box-shadow: 0 0 0 2px var(--v12-page);
 }
+
+/* A sheet with detents keeps its resize handle: a 44 px target drawn as the 36 x 4 grabber. */
+html[data-v8][data-v12] .v12-grabber-slot {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  margin-inline-start: -22px;
+}
+html[data-v8][data-v12] .v12-grabber-slot > button {
+  display: grid;
+  place-items: start center;
+  inline-size: 44px;
+  block-size: 20px;
+  margin: 0;
+  padding: 6px 0 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: grab;
+}
+html[data-v8][data-v12] .v12-grabber-slot > button > span {
+  display: block;
+  inline-size: 36px;
+  block-size: 4px;
+  border-radius: 2px;
+  background: var(--v12-border);
+}
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v12-grabber-slot { display: none; }
+}
+/* The v12 sheet head draws the grabber; the v7 sheet's own grabber row would make two. The head keeps the drag. */
+html[data-v8][data-v12] .v7-sheet > .v7-grabber { display: none; }
+
+/* Edge to edge: the bar and the hub tab row span the content area (beside the rail on tablet and desktop), not just
+   the page's centred column. --v12-vw is the layout viewport's width without a scrollbar (viewport.ts). */
+html[data-v8][data-v12] .v7-shell { overflow-x: clip; }
+html[data-v8][data-v12] :is(.v12-appbar, .v12-hub-extra, .v12-money-page > nav.money-tabs[aria-label="Money"], .life-v8-tabs) {
+  margin-inline: calc(50% - (var(--v12-vw, 100vw) - var(--v7-rail-width, 0px)) / 2);
+  inline-size: auto;
+  max-inline-size: none;
+  align-self: stretch;
+  justify-self: stretch;
+}
+html[data-v8][data-v12] .v7-welcome:has(> .v12-appbar) { padding-block-start: 0; }

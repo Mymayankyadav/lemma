@@ -2,7 +2,7 @@
 
 /* 7.1 · one tab row: underline, 44 high, 16 side padding (24 from 900 px), 20 gap (28), labels 15/500 muted; the
    current tab is text colour, 600, with a 2.5 accent underline; counts in a soft pill; scrolls sideways. */
-html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) {
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v7-tabs[role="tablist"], [data-v12-tabs]) {
   position: static;
   display: flex;
   flex-wrap: nowrap;
@@ -26,8 +26,8 @@ html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-lab
   transform: none;
   opacity: 1;
 }
-html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs])::-webkit-scrollbar { display: none; }
-html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"]) {
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v7-tabs[role="tablist"], [data-v12-tabs])::-webkit-scrollbar { display: none; }
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v7-tabs[role="tablist"], [data-v12-tabs]) > :is(a, button:not(.v8-shell-tab-scroll-button), [role="tab"]) {
   position: relative;
   display: inline-flex;
   flex: 0 0 auto;
@@ -50,12 +50,12 @@ html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-lab
   text-decoration: none;
   white-space: nowrap;
 }
-html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"]):is([aria-current]:not([aria-current="false"]), [aria-selected="true"]) {
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v7-tabs[role="tablist"], [data-v12-tabs]) > :is(a, button:not(.v8-shell-tab-scroll-button), [role="tab"]):is([aria-current]:not([aria-current="false"]), [aria-selected="true"]) {
   color: var(--v12-text);
   font-weight: 600;
 }
-html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"])::after { display: none; }
-html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"]):is([aria-current]:not([aria-current="false"]), [aria-selected="true"])::after {
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v7-tabs[role="tablist"], [data-v12-tabs]) > :is(a, button:not(.v8-shell-tab-scroll-button), [role="tab"])::after { display: none; }
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v7-tabs[role="tablist"], [data-v12-tabs]) > :is(a, button:not(.v8-shell-tab-scroll-button), [role="tab"]):is([aria-current]:not([aria-current="false"]), [aria-selected="true"])::after {
   content: "";
   position: absolute;
   inset: auto 0 0;
@@ -66,11 +66,11 @@ html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-lab
   transform: none;
   opacity: 1;
 }
-html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"]):focus-visible {
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v7-tabs[role="tablist"], [data-v12-tabs]) > :is(a, button:not(.v8-shell-tab-scroll-button), [role="tab"]):focus-visible {
   outline: 2px solid var(--v12-focus);
   outline-offset: -2px;
 }
-html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"]) > :is(small, .life-v8-count, .v12-tab-count, .v7-tab-pip) {
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v7-tabs[role="tablist"], [data-v12-tabs]) > :is(a, button:not(.v8-shell-tab-scroll-button), [role="tab"]) > :is(small, .life-v8-count, .v12-tab-count, .v7-tab-pip) {
   position: static;
   display: inline-grid;
   place-items: center;
@@ -105,7 +105,7 @@ html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-
   transform: none;
   opacity: 1;
 }
-html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button) {
+html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button:not(.v8-shell-tab-scroll-button)) {
   position: relative;
   display: inline-flex;
   flex: 0 0 auto;
@@ -124,21 +124,21 @@ html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-
   text-decoration: none;
   white-space: nowrap;
 }
-html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button)::before {
+html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button:not(.v8-shell-tab-scroll-button))::before {
   content: "";
   position: absolute;
   inset: -4px 0;
 }
-html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button):is([aria-current]:not([aria-current="false"]), [aria-pressed="true"], [aria-selected="true"]) {
+html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button:not(.v8-shell-tab-scroll-button)):is([aria-current]:not([aria-current="false"]), [aria-pressed="true"], [aria-selected="true"]) {
   border-color: transparent;
   background: var(--v12-accent-soft);
   color: var(--v12-accent-ink);
   font-weight: 600;
 }
-html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button)::after { display: none; }
+html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button:not(.v8-shell-tab-scroll-button))::after { display: none; }
 
 @media (min-width: 900px) {
-  html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) { gap: 28px; padding: 0 24px; }
+  html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v7-tabs[role="tablist"], [data-v12-tabs]) { gap: 28px; padding: 0 24px; }
   html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) { padding: 8px 24px; }
 }
 
@@ -223,3 +223,36 @@ html[data-v8][data-v12] :is(.v12-strip-date, .v12-strip-view .v7-cal-viewmenu-bu
 }
 /* The wide calendar is a two-column grid: the bar spans both columns like the old hub bar did. */
 html[data-v8][data-v12] .v7-cal > .v12-appbar { grid-column: 1 / -1; }
+
+/* V12 · Money: a view's chips and Hide share one row under the tab row; elsewhere Hide sits alone at the end of it,
+   beside the balances it hides (frames money-bills, money-account). */
+html[data-v8][data-v12] .v12-money-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-block-size: 44px;
+  margin-block: 8px 4px;
+}
+html[data-v8][data-v12] .v12-money-head > nav { flex: 1 1 auto; min-inline-size: 0; margin: 0; }
+html[data-v8][data-v12] .v12-money-head > .v12-hide-amounts { flex: none; }
+html[data-v8][data-v12] .v12-hide-amounts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--v12-border);
+  border-radius: var(--v12-r-pill);
+  background: var(--v12-surface);
+  color: var(--v12-text);
+  font: 600 13px/1 var(--v12-font-ui);
+  cursor: pointer;
+  position: relative;
+}
+html[data-v8][data-v12] .v12-hide-amounts::after { content: ""; position: absolute; inset: -4px 0; }
+html[data-v8][data-v12] .v12-hide-amounts[aria-pressed="true"] { background: var(--v12-accent-soft); color: var(--v12-accent-ink); border-color: transparent; }
+html[data-v8][data-v12] .v12-hide-amounts:focus-visible { outline: 2px solid var(--v12-focus); outline-offset: 2px; }
+
+/* Tab rows and chips scroll sideways with the current tab kept in view (section 7.1); the v8 edge arrows go. */
+html[data-v8][data-v12] .v8-shell-tab-scroll-button { display: none; }

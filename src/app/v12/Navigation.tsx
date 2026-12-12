@@ -18,6 +18,15 @@ export function v12NavigationFor(path: string, wide: boolean): 'shown' | 'hidden
   return 'shown';
 }
 
+/** V12 · the one current item: the destination whose route matches, else the hub the screen belongs to. The Inbox
+ *  (/proposals) opens from Today; the browser and More pages belong to Life. -1 when none applies. */
+export function v12CurrentHub(path: string, destinations: readonly V12Destination[]): number {
+  const matched = destinations.findIndex(tab => tab.match(path));
+  if (matched >= 0) return matched;
+  const owner = /^\/proposals(?:\/|$)/.test(path) ? 'Today' : /^\/(?:browser|more)(?:\/|$)/.test(path) ? 'Life' : null;
+  return owner ? destinations.findIndex(tab => tab.label === owner) : -1;
+}
+
 /** V12 · phone bottom navigation (floating bar, five items, then Capture) and the tablet (80) and desktop (240) rails.
  *  Order Today, Study, Calendar, Life, Progress; exactly one current item, the hub the screen belongs to. */
 export function V12Navigation({destinations, due, capture, session}: {
@@ -31,7 +40,7 @@ export function V12Navigation({destinations, due, capture, session}: {
   const wide = useMinWidth(900), desktop = useMinWidth(1200);
   if (v12NavigationFor(pathname, wide) === 'hidden') return session ? <div className="v12-session">{session}</div> : null;
   const settings = /^\/settings(?:\/|$)/.test(pathname);
-  const active = settings ? -1 : destinations.findIndex(tab => tab.match(pathname));
+  const active = settings ? -1 : v12CurrentHub(pathname, destinations);
   const count = due > 99 ? '99+' : String(due);
   const items = destinations.map((tab, index) => {
     const badge = tab.label === 'Today' && due > 0;

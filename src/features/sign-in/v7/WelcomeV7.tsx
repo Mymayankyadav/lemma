@@ -6,6 +6,7 @@ import {useSettings,useUpdateSettings} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
 import {Button,Field,Stepper,Switch} from '../../../ui/v7/components';
 import {AppBar} from '../../../ui/v8';
+import {v12On} from '../../../ui/v12/flag';
 import {TimeField} from '../../../ui/v7/TimeField';
 import {ConnectorAddress} from '../../settings/ConnectorAddress';
 import {useNewPath} from '../../new-project/useNewPath';
@@ -44,7 +45,8 @@ function LegacyWelcome(){
   await finish({...(planning?{planning}:{}),notify:{...(data?.notify??{}),enabled:remind}});
  }
  return <main id="main-content" className="v7-welcome" aria-label="Welcome">
-  {v8&&step===1?<AppBar title={steps[step]} eyebrow={`Step ${step+1} of ${steps.length}`}/>:
+  {/* V12: every welcome step is a focus screen: centred title and step line, no navigation. */}
+  {v8&&(step===1||v12On())?<AppBar tier={v12On()?'focus':undefined} title={steps[step]} eyebrow={`Step ${step+1} of ${steps.length}`}/>:
   <header className="v7-welcome-head">
    <p className="v7-eyebrow">{'Step '+(step+1)+' of 3'}</p>
    <ol className="v7-welcome-dots" aria-hidden="true">{steps.map((_,index)=><li key={index} data-done={index<=step||undefined}/>)}</ol>
