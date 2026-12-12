@@ -347,3 +347,66 @@ html[data-v8][data-v12] .v12-money-heading > p { margin: 0; color: var(--v12-mut
 /* The heading above names Budgets and Bills & income and carries Hide, so the views' own title rows go. */
 html[data-v8][data-v12] .v12-money-page[data-view="budgets"] .money-commitments-overview > .money-between:first-child,
 html[data-v8][data-v12] .v12-money-page[data-view="bills"] .money-commitments-overview > h2:first-child { display: none; }
+
+/* V12 · VP19 (frame cal10-01): the day is one card: the long date with its counts, the time column's head, the
+   grid, and on touch screens the hint under it. */
+html[data-v8][data-v12] .v7-cal[data-calendar-view="day"] .v7-cal-day-stack {
+  gap: 0;
+  border: 1px solid var(--v12-border);
+  border-radius: var(--v12-r-lg);
+  background: var(--v12-surface);
+}
+html[data-v8][data-v12] .v12-cal-day-head { display: grid; border-block-end: 1px solid var(--v12-border); }
+html[data-v8][data-v12] .v12-cal-day-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+}
+html[data-v8][data-v12] .v12-cal-day-title h2 { margin: 0; color: var(--v12-text); font: 600 16px/1.3 var(--v12-font-ui); letter-spacing: -0.015em; }
+html[data-v8][data-v12] .v12-cal-summary { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; max-inline-size: 52%; margin: 0; }
+html[data-v8][data-v12] .v12-cal-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--v7-role-status-info) 28%, transparent);
+  border-radius: 6px;
+  background: var(--v7-role-status-info-subtle);
+  color: var(--v7-role-status-info);
+  font: 600 11px/1.25 var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-cal-pill[data-tone="study"] {
+  border-color: color-mix(in srgb, var(--v7-role-status-success) 28%, transparent);
+  background: var(--v7-role-status-success-subtle);
+  color: var(--v7-role-status-success);
+}
+html[data-v8][data-v12] .v12-cal-cols {
+  display: grid;
+  grid-template-columns: max(44px, calc(2.2rem + var(--v7-space-2))) minmax(0, 1fr);
+  border-block-start: 1px solid var(--v12-border);
+}
+html[data-v8][data-v12] .v7-cal[data-compact-header] .v12-cal-cols { grid-template-columns: var(--v7-cal-day-gutter) minmax(0, 1fr); }
+html[data-v8][data-v12] .v12-cal-cols > span:first-child { align-self: center; justify-self: center; color: var(--v12-muted); font: 700 9px/1 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-col {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-block-size: 46px;
+  border: 2px solid var(--v12-accent);
+  background: var(--v12-accent-soft);
+  color: var(--v12-muted);
+  font: 400 10px/1.2 var(--v12-font-ui);
+}
+html[data-v8][data-v12] .v12-cal-col strong { color: var(--v12-accent-ink); font: 600 17px/1.2 var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-cal-help {
+  margin: 0;
+  padding: 7px 9px;
+  border-block-start: 1px solid var(--v12-border);
+  color: var(--v12-muted);
+  font: 500 10px/1.4 var(--v12-font-ui);
+}
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v12-cal-day-title h2 { font-size: 15px; }
+}
