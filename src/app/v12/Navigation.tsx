@@ -45,7 +45,8 @@ export function V12Navigation({destinations, due, capture, session}: {
   const items = destinations.map((tab, index) => {
     const badge = tab.label === 'Today' && due > 0;
     return <Link key={tab.to} to={tab.to} className={wide ? 'v12-rail-item' : 'v12-nav-item'}
-      aria-current={index === active ? 'page' : undefined} aria-label={badge ? `${tab.label}, ${due} due` : tab.label}>
+      aria-current={index === active ? 'page' : undefined} aria-label={badge ? `${tab.label}, ${due} due` : tab.label}
+      aria-keyshortcuts={String(index + 1)}>
       <span className="v12-nav-pill"><V12Icon name={ICON[tab.label] ?? 'today'}/>
         {badge && !desktop && <span className="v12-nav-count" aria-hidden="true">{count}</span>}</span>
       <span className="v12-nav-label">{tab.label}</span>

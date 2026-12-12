@@ -19,7 +19,7 @@ import './tutor-beta.css';
 
 function RouteMessage({slug, message, retry}: {slug: string; message: string; retry?: () => void}) {
   return <main id="main-content" className="v7-page tutor-message" aria-label="Checkpoint tutor">
-    <DetailHeader focus title="Checkpoint tutor" back={'/p/' + encodeURIComponent(slug)}/>
+    <DetailHeader title="Checkpoint tutor" focus back={'/p/' + encodeURIComponent(slug)}/>
     <p role="status">{message}</p>
     {retry && <Button onClick={retry}>Try again</Button>}
     <Link to={'/p/' + encodeURIComponent(slug)}>Back to path</Link>
@@ -45,7 +45,7 @@ export default function TutorPage() {
     const current = checkpoints.find(cp => cp.ui === 'now');
     if (current) return <Navigate replace to={tutorHref(slug, current.code)+query}/>;
     return <main id="main-content" className="v7-page tutor-message" aria-label="Checkpoint tutor">
-      <DetailHeader focus title="Checkpoint tutor" back={'/p/' + encodeURIComponent(slug)}/>
+      <DetailHeader title="Checkpoint tutor" focus back={'/p/' + encodeURIComponent(slug)}/>
       <h1>{project.data.project.title}</h1>
       {checkpoints.length ? <><p>Choose a checkpoint to continue with your tutor.</p>
         {checkpoints.map(cp => <Link key={cp.id} to={tutorHref(slug, cp.code)+query}>{cp.title}</Link>)}</>

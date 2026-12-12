@@ -14,12 +14,14 @@ describe('feature flags',()=>{
  it('enables Build features for Beta devices and preserves explicit test overrides',()=>{
   const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true,universalSearch:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,...money,v8Look:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,miniBrowser:true,popOut:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
+   .toEqual({...FLAG_DEFAULTS,...money,v8Look:true,v12Look:true,captureMenu:true,oauthConsent:true,reader:true,researchRuns:true,browserLinks:true,miniBrowser:true,popOut:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
   for(const name of Object.keys(money))expect(FLAG_DEFAULTS[name as keyof typeof money],name).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
   expect(FLAG_DEFAULTS.captureMenu).toBe(false)
   expect(FLAG_DEFAULTS.osNav).toBe(false)
   expect(FLAG_DEFAULTS.lifeBriefing).toBe(false)
+  expect(FLAG_DEFAULTS.v12Look).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-v12Look'}).v12Look).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-captureMenu'}).captureMenu).toBe(false)
   expect(FLAG_DEFAULTS.oauthConsent).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-oauthConsent'}).oauthConsent).toBe(false)
