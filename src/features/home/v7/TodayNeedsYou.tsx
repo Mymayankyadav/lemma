@@ -8,6 +8,7 @@ import {getDemoProfile, getMode} from '../../../data/mode';
 import {useRefreshMoney} from '../../../data/money/queries';
 import type {HomeSummary} from '../../../data/types';
 import {isFlagOn} from '../../../flags';
+import {v12On} from '../../../ui/v12/flag';
 import {useWideSurface} from '../../../ui/v7/ChoiceSurface';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {SheetHost} from '../../../ui/v7/Sheet';
@@ -252,11 +253,15 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
   }
 
   function list(items: readonly NeedsYouRow[]) {
+    // V12 (frame today-after, OS-F8 VP10): each row leads with its kind in a tile; the state word is read, not shown.
+    const v12 = v12On();
     return <ul className="v8-today-needs-list">{items.map(row => {
       const {label, primary, menu} = rowActions(row), {label: state, icon: Icon} = status[row.kind];
       return <li key={row.key} data-needs-kind={row.kind}>
-        <ListRow title={<span className="v8-today-needs-title"><span>{row.title}</span>
-          <span className="v8-today-needs-status"><Icon size={14} aria-hidden="true"/>{state}</span></span>}
+        <ListRow leading={v12 ? <Icon size={20}/> : undefined}
+          title={v12 ? <span className="v8-today-needs-title"><span>{row.title}</span><span className="v7-sr-only">, {state}</span></span>
+            : <span className="v8-today-needs-title"><span>{row.title}</span>
+              <span className="v8-today-needs-status"><Icon size={14} aria-hidden="true"/>{state}</span></span>}
           subtitle={row.detail} value={<button className="v8-control v8-action-button v8-today-needs-action" type="button" onClick={primary}><span>{label}</span></button>}
           actions={menu} menuLabel={`Actions for ${row.title}`}/>
       </li>;
@@ -266,12 +271,18 @@ function NeedsYouList({home, day, zone, now, hideLife, onRefresh, onStartReview}
   if (!rows.length && !calendarDraft) return null;
   const phoneRow = handoff && rows.find(row => row.key === handoff.key);
   return <>
-    {rows.length > 0 && <section className="v8-today-needs" aria-labelledby={heading}>
+    {rows.length > 0 && (v12On() ? <section className="v8-today-needs v12-today-card v12-today-needs" aria-labelledby={heading}>
+      {/* V12: the frame's View all sits beside the heading; it opens every row here, since Inbox holds only proposals. */}
+      <div className="v12-today-card-top"><h2 id={heading}>Needs you</h2>
+        <button className="v12-today-text-link" type="button" aria-haspopup="dialog" onClick={() => setShowAll(true)}
+          aria-label={`View all ${rows.length} that need you`}>View all</button></div>
+      {list(rows.slice(0, todayNeedsYouLimit))}
+    </section> : <section className="v8-today-needs" aria-labelledby={heading}>
       <h2 id={heading}>Needs you</h2>
       {list(rows.slice(0, todayNeedsYouLimit))}
       {rows.length > todayNeedsYouLimit && <button className="v8-control v8-action-button" type="button" aria-haspopup="dialog"
         onClick={() => setShowAll(true)}>See all ({rows.length})</button>}
-    </section>}
+    </section>)}
     <Sheet open={showAll} onClose={() => setShowAll(false)} title="Needs you" cancelLabel="Done">
       <div ref={bindAllHost}>
         {/* Desktop popovers must belong to the modal instead of its inert background. */}

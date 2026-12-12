@@ -6,10 +6,10 @@ import {Disclosure} from '../../../ui/v7/Disclosure';
 import {formatClock,formatShortDate} from '../../../lib/format';
 import {NextStep,TodayFirstRun,TodayUpNext} from './NextStep';
 import {retryLazy,retryNamed} from '../../../app/lazyModule';
-import {Suspense,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties} from 'react';
+import {Suspense,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode} from 'react';
 import {haptic} from '../../../ui/v7/haptics';
 import {Link,useNavigate,useSearchParams} from 'react-router';
-import {Check,ChevronRight,CircleAlert,Inbox,ListChecks,Pause,Play,Settings} from 'lucide-react';
+import {BookOpen,Check,ChevronRight,CircleAlert,Clock3,GraduationCap,Inbox,Leaf,ListChecks,Pause,Play,Settings,SquareCheck} from 'lucide-react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {readWeekdayMinutes,weekdayOwner} from '../../../data/study-weekdays';
 import {notifyManager,useQuery,useQueryClient} from '@tanstack/react-query';
@@ -54,6 +54,8 @@ import {useTodayDay} from './useTodayDay';
 import TodayNeedsYou from './TodayNeedsYou';
 import './today.css';
 import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
+import {V12Icon} from '../../../ui/v12/icons';
+import {v12TodayDate} from './v12Today';
 
 const StudyDetails=retryNamed(()=>import('../../adaptive/panels/LearningDetails'),module=>module.StudyModelDetailsContent);
 const MorningBrief=retryNamed(()=>import('../../life/brief/View'),module=>module.MorningBrief);
@@ -74,11 +76,14 @@ function useCachedHome(enabled:boolean){
  return useSyncExternalStore(subscribe,snapshot,snapshot);
 }
 
-function TodayAppBar({date,pending,firstRun,greeting}:{date:string;pending:number;firstRun:boolean;greeting:string}){
- // V12: the hub bar says Today; the date and the greeting open the page instead of a header of their own.
+function TodayAppBar({date,pending,firstRun,longDate,art}:{date:string;pending:number;firstRun:boolean;longDate:string;art?:ReactNode}){
+ // V12 (frames today-after and today-first-use, OS-F8 VP10): the hub bar says Today; first use shows its hero scene;
+ // the page opens on the long date with Schedule beside it.
  if(v12On())return <div className="v8-today-header v12-today-header">
   <AppBar title="Today" tier="hub" inbox={!firstRun||pending>0}/>
-  <div className="v12-today-hello"><p className="v12-eyebrow">{date}</p><p className="v12-greeting">{greeting}</p></div>
+  {art}
+  <div className="v12-today-dateline"><span>{longDate}</span>
+   <Link className="v12-today-schedule" to="/calendar"><V12Icon name="calendar" size={18}/>Schedule</Link></div>
  </div>;
  return <V8TodayAppBar date={date} pending={pending} firstRun={firstRun}/>;
 }
@@ -95,6 +100,13 @@ function V8TodayAppBar({date,pending,firstRun}:{date:string;pending:number;first
    </Link>
   </nav>
  </div>;
+}
+
+/** V12 (frame today-after, .v93-home-row): a tile, a title and its line, and a chevron. */
+function TodayRow({to,href,icon,title,line}:{to?:string;href?:string;icon:ReactNode;title:string;line:string}){
+ const body=<><span className="v12-today-row-symbol" aria-hidden="true">{icon}</span>
+  <span className="v12-today-row-copy"><strong>{title}</strong><small>{line}</small></span><V12Icon name="chevron-right" size={18}/></>;
+ return href?<a className="v12-today-row" href={href}>{body}</a>:<Link className="v12-today-row" to={to??'/'}>{body}</Link>;
 }
 
 /** PLAN §6.2: Today decides what to do now, in one glance. */
@@ -243,22 +255,53 @@ export default function V7Today(){
   if(row.key==='focus')return 'Focus '+row.value+' / '+row.max+' min';
   return getMode()==='demo'?'Reviews '+row.value+' / '+row.max:row.max+' due for review';
  }).join(' · ');
- return <main id="main-content" className="v7-page v7-today" aria-label="Today" data-recommended-step={beta||undefined}>
+ // OS-F8 VP10 (Q20): under v12 the body is the frame's grid of cards (today-after): the next small step, Needs you,
+ // Next in your day, Goals and habits and Your spaces. The strip, targets, Continue tiles and Life card stay on v8.
+ const v12Home=v8&&v12On()&&beta&&ready,v12Grid=v12Home&&!firstRun,v12First=v12Home&&firstRun;
+ const showBrief=isFlagOn('lifeBriefing')&&!hideLife;
+ const needsYou=home.data?<TodayNeedsYou home={home.data} day={day} zone={zone} now={now} hideLife={hideLife||!lifeEnabled}
+  onRefresh={()=>home.refetch()} onStartReview={()=>navigate('/review?start=1')}/>:null;
+ const v12Day=v12Home?<>
+  {/* Goals & habits are a preview (Q5): the entry says so rather than showing a sample goal. */}
+  <div className="v12-today-card v12-today-goals"><TodayRow to="/goals" icon={<V12Icon name="progress"/>} title="Your goals & habits" line="Coming soon"/></div>
+  <section className="v12-today-card v12-today-spaces" aria-label="Your spaces">
+   <div className="v12-today-card-top"><h2>Your spaces</h2>
+    {showBrief&&!firstRun?<button type="button" className="v12-today-text-link" aria-haspopup="dialog" onClick={()=>setBriefOpen(true)}>Morning brief</button>
+     :<Link className="v12-today-text-link" to="/more">All spaces</Link>}
+   </div>
+   <div className="v12-today-shortcuts">
+    <Link to="/review"><BookOpen aria-hidden="true"/>Study</Link>
+    {isFlagOn('reader')&&<Link to="/read"><BookOpen aria-hidden="true"/>Reader</Link>}
+    <Link to="/mindful"><Leaf aria-hidden="true"/>Mindful</Link>
+    {lifeEnabled&&<Link to="/life"><SquareCheck aria-hidden="true"/>Life</Link>}
+   </div>
+  </section>
+ </>:undefined;
+ const nextStepCard=<NextStep key={day} now={now} day={day} zone={zone} clock24h={settings.data?.clock24h??true} localMinute={localMinute(date,zone)} logged={logged} focusMinutes={settings.data?.focusDefaults?.focus_minutes??25}
+  due={due} reviewed={data?.answered??0} reviewMinutes={reviewMinutes??10} pending={!!entry} closed={!!data?.closed}
+  afterExam={!!examHome?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,now))}
+  workspace={workspace??undefined} projects={projects} tasks={data?.tasks??[]} commitment={nextCommitment} onCommitmentDetails={(block,opener)=>{blockOpener.current=opener;setEditingBlock(block);}}
+  signature={signature} startingFocus={busy} v12={v12Grid} needsSlot={v12Grid?needsYou:undefined} daySlot={v12Day}
+  onFocus={()=>setQuick(true)} onStartFocus={(title,links)=>{void act(async()=>{
+    const study=getStudyApi();
+    if(await study.activeStudyEntry())throw Error('A focus session is already running.');
+    remember((await study.startStudyEntry({source:'timer',intent:title,...links})).record);
+  },openFocus);}}/>;
+ return <main id="main-content" className="v7-page v7-today" aria-label="Today" data-recommended-step={beta||undefined} data-v12-today={v12Home||undefined}>
   {v8?<div className="v8-today-top">
-   <TodayAppBar date={shortDate+' · '+clockLabel} pending={pending} firstRun={firstRun} greeting={firstRun?'Welcome to Lemma':todayGreeting(date,zone)}/>
+   <TodayAppBar date={shortDate+' · '+clockLabel} pending={pending} firstRun={firstRun} longDate={v12TodayDate(date,zone)}
+    art={firstRun&&!todayUnavailable?<V12Art scene={SCENE_FOR.firstUse} size="hero"/>:undefined}/>
    {!ready&&!todayUnavailable?<>
     <div aria-hidden="true"><Skeleton rows={1}/></div>
     <Skeleton label="Loading Today"/>
    </>:<>
-    <div data-today-lemma-bar=""><UniversalBarSlot/></div>
-    {/* V12: first use opens on its hero scene; a Today that could not load shows the error scene (spec section 10). */}
-    {v12On()&&firstRun&&!todayUnavailable&&<V12Art scene={SCENE_FOR.firstUse} size="hero"/>}
+    <div data-today-lemma-bar="">{v12On()?<UniversalBarSlot placeholder="Search Lemma and the web"/>:<UniversalBarSlot/>}</div>
+    {/* V12: a Today that could not load shows the error scene (spec section 10); first use's scene sits under the bar. */}
     {v12On()&&todayUnavailable&&!home.data&&<V12Art scene={SCENE_FOR.error} size="empty"/>}
     {todayUnavailable&&<Banner kind={canLoad?'error':'offline'} title={canLoad?'Couldn’t refresh Today':'You’re offline'}
      detail={asOf!==null?'Last updated '+formatClock(new Date(asOf),{zone,clock24h:settings.data?.clock24h}):!canLoad?'Connect to load Today.':undefined}
      onRetry={canLoad?retryToday:undefined}/>}
-    {home.data&&<TodayNeedsYou home={home.data} day={day} zone={zone} now={now} hideLife={hideLife||!lifeEnabled}
-     onRefresh={()=>home.refetch()} onStartReview={()=>navigate('/review?start=1')}/>}
+    {home.data&&!v12Grid&&needsYou}
    </>}
   </div>:<HubHeader title={firstRun?'Welcome to Lemma':beta&&localMinute(date,zone)<240?'Still up?':todayGreeting(date,zone)} date={todayLabel} inbox={!firstRun||pending>0} settings display>
    {firstRun&&<p className="v7-today-briefing">Three steps to your first study session.</p>}
@@ -276,21 +319,27 @@ export default function V7Today(){
      <Button small onClick={retryToday}>Retry</Button></div>
     :<div className="v7-today-skeleton" role="status" aria-label="Today loading"><span/><span/><span/></div>)}
   </>:<>
-   {v8&&firstRun?<section className="v7-card v8-today-first" aria-label="Your next step" data-v7-signature={signature}>
+   {v12First?<div className="v12-today-grid">
+     <section className="v12-today-card v12-today-focus" aria-label="Your next step" data-v7-signature={signature}>
+      <span className="v12-today-eyebrow">Your first study path</span>
+      <h2>Begin with one question</h2>
+      <p>Choose a topic you want to understand, then give it a little time.</p>
+      <div className="v12-today-focus-actions"><Link className="v12-today-primary" to="/projects/new">Start a path<V12Icon name="arrow-right" size={18}/></Link></div>
+     </section>
+     <section className="v12-today-card v12-today-needs" aria-label="Make it yours">
+      <div className="v12-today-card-top"><h2>Make it yours</h2></div>
+      <TodayRow to="/settings?section=tutor" icon={<GraduationCap/>} title="Connect your tutor" line="Choose how you want to study"/>
+      <TodayRow to="/settings?section=planning&capacity=1" icon={<Clock3/>} title="Set your study time" line="A rhythm that fits your week"/>
+      <TodayRow href="?demo=1#/p/real-analysis" icon={<BookOpen/>} title="Explore an example" line="Take a look at Real Analysis"/>
+     </section>
+     {v12Day}
+    </div>
+    :v8&&firstRun?<section className="v7-card v8-today-first" aria-label="Your next step" data-v7-signature={signature}>
      <h2 data-v8-card-title="">Plan your day</h2>
      <p>Choose a time for your first study block.</p>
      <Link className="v8-control v8-action-button v8-primary" to="/calendar?view=day">Open calendar</Link>
     </section>:beta?firstRun?<TodayFirstRun configured={workspace?.weekdaysConfigured??(weekday.data!=null)} tutor={Boolean(settings.data?.connectorLastSeenAt)} onFocus={()=>setQuick(true)} signature={signature}/>
-    :<NextStep key={day} now={now} day={day} zone={zone} clock24h={settings.data?.clock24h??true} localMinute={localMinute(date,zone)} logged={logged} focusMinutes={settings.data?.focusDefaults?.focus_minutes??25}
-      due={due} reviewed={data?.answered??0} reviewMinutes={reviewMinutes??10} pending={!!entry} closed={!!data?.closed}
-      afterExam={!!examHome?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,now))}
-      workspace={workspace??undefined} projects={projects} tasks={data?.tasks??[]} commitment={nextCommitment} onCommitmentDetails={(block,opener)=>{blockOpener.current=opener;setEditingBlock(block);}}
-      signature={signature} startingFocus={busy}
-      onFocus={()=>setQuick(true)} onStartFocus={(title,links)=>{void act(async()=>{
-        const study=getStudyApi();
-        if(await study.activeStudyEntry())throw Error('A focus session is already running.');
-        remember((await study.startStudyEntry({source:'timer',intent:title,...links})).record);
-      },openFocus);}}/>
+    :v12Grid?<div className="v12-today-grid">{nextStepCard}</div>:nextStepCard
     :<section className={'v7-today-hero v7-starfield '+subjectClass(hero.subject)} aria-label="Your next step" data-state={state} data-v7-signature={signature}>
     <div className="v7-today-hero-emblem" aria-hidden="true"><Emblem subject={hero.subject} seed={heroLink??'today'} size={164} animate={false}/></div>
     <div className="v7-today-hero-labels">
@@ -321,7 +370,7 @@ export default function V7Today(){
     <h2>Three ways to begin</h2>
     <ol><li>Start a path for what you want to prove.</li><li>Connect your tutor and approve its plan in the Inbox.</li><li>Put a study block on today's calendar.</li></ol>
    </section>:<>
-   {(beta||isFlagOn('v7Ruler'))?<Ruler window={windowMinutes} now={localMinute(date,zone)}
+   {v12Grid?null:(beta||isFlagOn('v7Ruler'))?<Ruler window={windowMinutes} now={localMinute(date,zone)}
     compact={beta} summary={beta&&overview?overview:minutesLabel(planned)+' planned · '+minutesLabel(logged)+' done'}
     blocks={blocks.map(block=>{const start=localMinute(block.startsAt,zone);return {id:block.id,start,end:start+(Date.parse(block.endsAt)-Date.parse(block.startsAt))/60_000,
      klass:subjectClass(subjectOf(block.projectId).subject),past:Date.parse(block.endsAt)<=now,title:block.title,busy:block.kind==='busy'};})}>
@@ -357,10 +406,10 @@ export default function V7Today(){
     {needs.hidden>0&&<Button variant="ghost" small onClick={()=>setShowAll(true)}>{'Show all ('+needs.total+')'}</Button>}
     {pending>0&&<Link className="v7-today-need" to="/proposals"><span className="v7-today-fan" aria-hidden="true"><i/><i/><i/></span><span><strong>{pending} {pending===1?'proposal':'proposals'} from your tutor</strong><small>Decide in the Inbox.</small></span><ChevronRight aria-hidden="true"/></Link>}
    </section>}
-   {continuePaths}
+   {!v12Grid&&continuePaths}
    {examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
-   {beta&&dailyTargets}
-   {!lifeEnabled&&beta&&money&&<MoneyTodayCard card={money}/>}
+   {beta&&!v12Grid&&dailyTargets}
+   {!lifeEnabled&&beta&&!v12Grid&&money&&<MoneyTodayCard card={money}/>}
    <Disclosure label="Study details" mountWhenOpen>
     <Suspense fallback={<p role="status">Loading study details…</p>}><StudyDetails/></Suspense>
    </Disclosure>
@@ -368,10 +417,10 @@ export default function V7Today(){
     <span><strong>{minutesLabel(logged)} studied today</strong><small>Look back and set up tomorrow.</small></span>
     <Link className="v7-button v7-secondary" to="/today/close"><span>Close the day</span></Link></section>}
    </>}
-   {lifeEnabled&&!hideLife&&<LifeTodayCard life={home.data?.life} money={money} zone={zone}/>}
-   {isFlagOn('lifeBriefing')&&!hideLife&&<div><Button variant="secondary" onClick={()=>setBriefOpen(true)}>Morning brief</Button></div>}
+   {lifeEnabled&&!hideLife&&!v12Grid&&<LifeTodayCard life={home.data?.life} money={money} zone={zone}/>}
+   {showBrief&&!v12Grid&&<div><Button variant="secondary" onClick={()=>setBriefOpen(true)}>Morning brief</Button></div>}
   </>}
-  {desktop&&data&&!firstRun&&<aside className="v7-today-desktop-grid" aria-label="Today's calendar">
+  {desktop&&data&&!firstRun&&!v12Grid&&<aside className="v7-today-desktop-grid" aria-label="Today's calendar">
    <div className="v7-card-heading"><h2 className="v7-headline">Today</h2><Link to="/calendar?view=day">Open calendar</Link></div>
    <Suspense fallback={<p role="status">Loading today's grid…</p>}><DesktopDayGrid date={day} zone={zone} clock={instant=>clockTime(instant,zone)} entries={data.entries} blocks={data.blocks} now={now} busy={busy}
     lookOf={block=>({subjectClass:subjectClass(subjectOf(block.projectId).subject),path:projectOf(block.projectId)?.title??''})}

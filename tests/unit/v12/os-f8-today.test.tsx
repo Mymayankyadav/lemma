@@ -1,0 +1,140 @@
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {act} from 'react';
+import {createRoot,type Root} from 'react-dom/client';
+import {MemoryRouter} from 'react-router';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {setSurfaceBeta} from '../../../src/app/surfaceBetaPreference';
+import V7Today from '../../../src/features/home/v7/V7Today';
+import {v12BlockLine,v12Minutes,v12StepLine,v12TodayDate} from '../../../src/features/home/v7/v12Today';
+import {SnackbarProvider,UniversalBarProvider} from '../../../src/ui/v8';
+
+// OS-F8 VP10 (Q20): Today's body follows the frame today-after under v12 (Beta on), and stays as it was without v12.
+let previousUrl:string,previousDemo:string|null,previousBeta:string|null,host:HTMLDivElement,root:Root,client:QueryClient;
+
+beforeEach(()=>{
+ previousUrl=window.location.href;
+ previousDemo=sessionStorage.getItem('lemma.demo');
+ previousBeta=localStorage.getItem('lemma.v7.beta-testing');
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+ vi.useFakeTimers({toFake:['Date']});
+ vi.setSystemTime(new Date('2026-11-09T13:43:00+05:30'));
+ host=document.createElement('div');
+ document.body.append(host);
+ root=createRoot(host);
+ client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+});
+
+afterEach(async()=>{
+ await act(async()=>root.unmount());
+ client.clear();
+ host.remove();
+ window.history.replaceState(null,'',previousUrl);
+ if (previousDemo===null) sessionStorage.removeItem('lemma.demo');
+ else sessionStorage.setItem('lemma.demo',previousDemo);
+ setSurfaceBeta(previousBeta==='1');
+ if (previousBeta===null) localStorage.removeItem('lemma.v7.beta-testing');
+ document.documentElement.removeAttribute('data-v12');
+ vi.restoreAllMocks();
+ vi.useRealTimers();
+ vi.unstubAllGlobals();
+});
+
+async function renderToday(flags:string) {
+ setSurfaceBeta(true);
+ window.history.replaceState(null,'',`?demo=1&flags=${flags}`);
+ await act(async()=>root.render(<QueryClientProvider client={client}><MemoryRouter><SnackbarProvider>
+  <UniversalBarProvider fallbackOpen={()=>{}}><V7Today/></UniversalBarProvider>
+ </SnackbarProvider></MemoryRouter></QueryClientProvider>));
+}
+
+async function settle(assert:()=>void) {
+ let failure:unknown;
+ for (let attempt=0;attempt<60;attempt++) {
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,20));});
+  try {assert();return;}
+  catch (error) {failure=error;}
+ }
+ throw failure;
+}
+
+describe('the words of the v12 Today body',()=>{
+ it('writes the dateline, the next step line and the next block line as the frame does',()=>{
+  expect(v12TodayDate(new Date('2026-11-09T08:13:00Z'),'Asia/Kolkata')).toBe('Monday, 9 November');
+  expect(v12TodayDate(new Date('2026-11-09T20:00:00Z'),'Asia/Kolkata')).toBe('Tuesday, 10 November');
+  expect(v12Minutes(1)).toBe('1 minute');
+  expect(v12Minutes(65)).toBe('1 h 5 min');
+  expect(v12StepLine(9,{clock:'15:00',busy:false})).toBe('About 9 minutes, before your 15:00 study block.');
+  expect(v12StepLine(20,{clock:'3:00 PM',busy:true})).toBe('About 20 minutes, before your 3:00 PM commitment.');
+  expect(v12StepLine(9)).toBe('About 9 minutes.');
+  expect(v12StepLine(undefined)).toBeNull();
+  expect(v12BlockLine({startsAt:'2026-11-09T09:30:00Z',endsAt:'2026-11-09T10:20:00Z',kind:'study'})).toBe('50 min · Planned study');
+  expect(v12BlockLine({startsAt:'2026-11-09T09:30:00Z',endsAt:'2026-11-09T10:30:00Z',kind:'busy'})).toBe('1 h · Busy');
+ });
+});
+
+describe('v12 Today (frame today-after)',()=>{
+ it('opens on the date and Schedule, then the search field and the grid of cards in the frame’s order',async()=>{
+  await renderToday('v8Look,v12Look,life,reader,lifeBriefing,-money');
+  await settle(()=>expect(host.querySelector('.v12-today-grid')).not.toBeNull());
+  const main=host.querySelector('main')!;
+  expect(main.hasAttribute('data-v12-today')).toBe(true);
+  const dateline=host.querySelector('.v12-today-dateline')!;
+  expect(dateline.querySelector('span')?.textContent).toMatch(/^[A-Z][a-z]+day, \d{1,2} [A-Z][a-z]+$/);
+  expect(dateline.querySelector('a')?.textContent).toBe('Schedule');
+  expect(dateline.querySelector('a')?.getAttribute('href')).toBe('/calendar');
+  expect(host.querySelector('[data-today-lemma-bar] .v8-universal-placeholder')?.textContent).toBe('Search Lemma and the web');
+
+  const grid=host.querySelector('.v12-today-grid')!;
+  const cards=[...grid.children].filter(card=>card.tagName!=='DIALOG');
+  const focus=cards[0];
+  expect(focus.getAttribute('aria-label')).toBe('Your next step');
+  expect(focus.querySelector('.v12-today-eyebrow')?.textContent).toBe('Your next small step');
+  expect(focus.querySelector('h2')?.textContent).not.toBe('');
+  expect(focus.querySelector('.v12-today-primary')).not.toBeNull();
+  // Needs you comes straight after the next step, with View all beside its heading.
+  await settle(()=>expect(grid.querySelector('.v12-today-needs')).not.toBeNull());
+  const needs=grid.querySelector('.v12-today-needs')!;
+  expect([...grid.children].indexOf(needs)).toBeGreaterThan([...grid.children].indexOf(focus));
+  expect(needs.querySelector('.v12-today-card-top h2')?.textContent).toBe('Needs you');
+  expect(needs.querySelector('.v12-today-card-top button')?.textContent).toBe('View all');
+  expect(needs.querySelector('.v8-list-leading')).not.toBeNull();
+  expect(needs.querySelector('.v8-today-needs-status')).toBeNull();
+
+  const goals=grid.querySelector<HTMLAnchorElement>('.v12-today-goals a')!;
+  expect(goals.getAttribute('href')).toBe('/goals');
+  expect(goals.textContent).toBe('Your goals & habitsComing soon');
+  const spaces=grid.querySelector('[aria-label="Your spaces"]')!;
+  expect(spaces.querySelector('h2')?.textContent).toBe('Your spaces');
+  expect(spaces.querySelector('.v12-today-card-top button')?.textContent).toBe('Morning brief');
+  expect([...spaces.querySelectorAll('.v12-today-shortcuts a')].map(link=>[link.textContent,link.getAttribute('href')])).toEqual([
+   ['Study','/review'],['Reader','/read'],['Mindful','/mindful'],['Life','/life'],
+  ]);
+  expect([...grid.children].indexOf(spaces)).toBeGreaterThan([...grid.children].indexOf(goals.parentElement!));
+
+  // The strip, the targets, Continue, the Life card and the desktop day grid are not in the frame.
+  expect(host.querySelector('.v7-ruler-card, .v7-today-strip-card')).toBeNull();
+  expect(host.querySelector('.v7-today-continue')).toBeNull();
+  expect([...host.querySelectorAll('button')].some(button=>button.textContent==='Daily targets')).toBe(false);
+  expect(host.querySelector('.v7-today-life')).toBeNull();
+  expect(host.querySelector('.v7-today-desktop-grid')).toBeNull();
+ });
+
+ it('offers All spaces instead of the Morning brief when the brief is off',async()=>{
+  await renderToday('v8Look,v12Look,life,reader,-lifeBriefing,-money');
+  await settle(()=>expect(host.querySelector('[aria-label="Your spaces"]')).not.toBeNull());
+  const link=host.querySelector('[aria-label="Your spaces"] .v12-today-card-top a');
+  expect(link?.textContent).toBe('All spaces');
+  expect(link?.getAttribute('href')).toBe('/more');
+ });
+
+ it('leaves the v8 body as it was without v12',async()=>{
+  await renderToday('v8Look,-v12Look,life,reader,lifeBriefing,-money');
+  await settle(()=>expect(host.querySelector('[aria-label="Your next step"]')).not.toBeNull());
+  expect(host.querySelector('.v12-today-grid')).toBeNull();
+  expect(host.querySelector('main')?.hasAttribute('data-v12-today')).toBe(false);
+  expect(host.querySelector('.v12-today-dateline')).toBeNull();
+  expect(host.querySelector('[data-today-lemma-bar] .v8-universal-placeholder')?.textContent).toBe('Search or ask Lemma…');
+  expect(host.querySelector('.v7-loop-ribbon')).not.toBeNull();
+  expect([...host.querySelectorAll('button')].some(button=>button.textContent==='Morning brief')).toBe(true);
+ });
+});
