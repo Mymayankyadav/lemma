@@ -28,7 +28,7 @@ export function v12NavigationFor(path: string, wide: boolean): 'shown' | 'hidden
  *  a page Lemma does not know in Today; Life's progress view, the browser, Mindful practice in Life; Goals and habits in
  *  Progress. */
 export function v12HubOwner(path: string): string | null {
-  if (/^\/(?:proposals|week)(?:\/|$)/.test(path)) return 'Study';
+  if (/^\/(?:proposals|week)(?:\/|$)/.test(path) || /^\/read\/?$/.test(path)) return 'Study';
   if (/^\/more(?:\/notebook)?\/?$/.test(path)) return 'Today';
   if (/^\/insights\/life\/?$/.test(path) || /^\/(?:browser|mindful)(?:\/|$)/.test(path)) return 'Life';
   if (/^\/goals(?:\/|$)/.test(path)) return 'Progress';

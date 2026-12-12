@@ -70,6 +70,10 @@ describe('V12 navigation', () => {
     }
   });
 
+  it('marks Study current over the Reader library (frame reader-library)', () => {
+    expect(v12CurrentHub('/read', destinations)).toBe(1);
+  });
+
   it('shows the bar over the Reader library but not over a book', () => {
     expect(v12NavigationFor('/read', false)).toBe('shown');
     expect(v12NavigationFor('/read/abc', false)).toBe('hidden');

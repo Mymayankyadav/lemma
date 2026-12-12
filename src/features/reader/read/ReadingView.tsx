@@ -6,6 +6,7 @@ import type {ReaderColour} from '../../../data/reader';
 import {Dock} from '../../../ui/v7/Dock';
 import {recentSessionForMountedView} from '../../../ui/v7/recentScope';
 import {AppBar, Banner, Segmented, Sheet as V8Sheet, Skeleton} from '../../../ui/v8';
+import {v12On} from '../../../ui/v12/flag';
 import {MiniBrowserPrompt} from '../../mini/MiniBrowserPrompt';
 import {handleWorkspaceBrowserLink} from '../../mini/workspaceLinks';
 import {useMiniBrowserLayout} from '../../mini/useMiniBrowserLayout';
@@ -467,9 +468,14 @@ export default function ReadingView(props: Props) {
   }}>
     {v8 ? <div className="reader-v8-chrome">
       <div className="reader-v8-header-content" inert={chrome.collapsed || undefined}>
+        {/* V12 (frames reader-*): Search book and a Reading tools menu; Read with Claude, Contents and Marks move into it. */}
         <AppBar title={book.title} eyebrow={headerDetail || 'Reader'} onBack={() => {session.flush(); void navigate(book.returnTo);}}
-          actions={[{label: 'Read with Claude', icon: <BookOpen/>, onClick: share}]}
+          actions={v12On() ? [{label: 'Search book', icon: <Search/>, onClick: () => setSheet('search')}]
+            : [{label: 'Read with Claude', icon: <BookOpen/>, onClick: share}]}
+          menuLabel={v12On() ? 'Reading tools' : undefined}
           menu={[
+            ...(v12On() ? [{label: 'Read with Claude', onClick: share}, {label: 'Contents', onClick: () => setSheet('contents')},
+              {label: 'Marks', onClick: () => setSheet('marks')}] : []),
             {label: 'Bookmark this passage', onClick: () => {void marks.create({...marks.location(), kind: 'bookmark'});}, disabled: marks.working || !marks.owner},
             {label: book.pdf ? 'Original page' : 'Show original', onClick: openOriginal},
           ]}/>

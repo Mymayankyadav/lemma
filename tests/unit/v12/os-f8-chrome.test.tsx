@@ -7,6 +7,7 @@ import {DetailHeader, v12BackLabel, v12ParentFor} from '../../../src/app/v7/Page
 import NotFoundV7 from '../../../src/app/v7/NotFoundV7';
 import {lifeRangeWords} from '../../../src/features/life/Progress';
 import {V12Bar} from '../../../src/ui/v12/AppBar';
+import {StudyTabs} from '../../../src/app/v7/StudyTabs';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -96,5 +97,15 @@ describe('V12 Life progress (frame life-progress)', () => {
   it('writes the week as a day range', () => {
     expect(lifeRangeWords('2026-11-03', '2026-11-09')).toBe('3–9 November');
     expect(lifeRangeWords('2026-10-28', '2026-11-03')).toBe('28 October – 3 November');
+  });
+});
+
+describe('V12 Study tabs (frame reader-library)', () => {
+  it('marks Library as the current Study tab on the Reader library', () => {
+    history.replaceState({}, '', '/?demo=1&flags=v7Shell,v8Look,v12Look,reader');
+    show(<StudyTabs current="library"/>, '/read');
+    const tabs = [...host.querySelectorAll('nav[aria-label="Study sections"] a')];
+    expect(tabs.map(tab => tab.textContent?.replace(/\s+\d+$/, ''))).toEqual(['Review', 'Paths', 'Cards', 'Atlas', 'Practice', 'Library']);
+    expect(tabs.filter(tab => tab.getAttribute('aria-current') === 'page').map(tab => tab.textContent)).toEqual(['Library']);
   });
 });

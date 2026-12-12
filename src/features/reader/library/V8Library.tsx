@@ -4,6 +4,8 @@ import { ArrowRight, BookOpen, CalendarDays, Camera, FileText, Layers3, Plus, Sp
 import { Link, useNavigate } from 'react-router';
 import { chatLink } from '../../../lib/chat';
 import { AppBar, Banner, ListRow, ProgressRow, Skeleton } from '../../../ui/v8';
+import { v12On } from '../../../ui/v12/flag';
+import { StudyTabs } from '../../../app/v7/StudyTabs';
 import { isResearchReport, researchEnabled, researchHref } from '../../research/links';
 import { LAYER_TITLE, READER_LAYERS, sectionPath } from '../shared/readingModel';
 import { fileDetails } from './BookRows';
@@ -218,9 +220,16 @@ export default function V8Library({ books, recent, active, selectedBook, bookJob
   const hero = resume ?? visible.find(book => ready(book) && book.progress < 100);
   const hrefFor = (book: LibraryBook) => ready(book) ? bookHref(book) : libraryBookHref(book.source.id);
   const open = (href: string) => { void navigate(href); };
+  // V12 (frame reader-library): the Library is the Study hub's last tab, with a page head that carries Add material.
+  const v12 = v12On(), v12Hub = v12 && !active && !unavailable;
   return <main id="main-content" className="v7-page reader-v8-library" aria-label="Library">
-    <AppBar title="Library" onBack={active || unavailable ? () => open('/read') : undefined}
-      actions={empty ? undefined : [{ label: 'Add material', icon: <Plus/>, onClick: () => onAdd({ mode: 'file' }) }]}/>
+    <AppBar title={v12Hub ? 'Study' : 'Library'} onBack={active || unavailable ? () => open('/read') : undefined} eyebrow={v12 && !v12Hub ? 'Study' : undefined}
+      actions={empty || v12 ? undefined : [{ label: 'Add material', icon: <Plus/>, onClick: () => onAdd({ mode: 'file' }) }]}/>
+    {v12Hub && <StudyTabs current="library"/>}
+    {v12Hub && <header className="reader-v12-head">
+      <div><p className="v12-kicker">Reader</p><h2 className="v12-display">Library</h2></div>
+      {!empty && <button type="button" className="v12-btn v12-primary" onClick={() => onAdd({ mode: 'file' })}>Add material</button>}
+    </header>}
     <div className="reader-v8-library-content">
       {researchOn && <Link className={secondary} to={researchHref()}>Research runs</Link>}
       {offline && <Banner kind="offline" title="Connect to load the Library" onRetry={onRetry}/>}
@@ -232,7 +241,7 @@ export default function V8Library({ books, recent, active, selectedBook, bookJob
         <BookDetails book={selected} job={bookJob} read={signedIn} retry={onRetryBook}/>
       </div> : hero && <Hero book={hero} resume={!!resume}/>}
       {empty && <EmptyLibrary paths={paths} onAdd={onAdd}/>}
-      {hasBooks && !selected && !hero && <button type="button" className={primary} onClick={() => onAdd({mode: 'file'})}>
+      {hasBooks && !selected && !hero && !v12Hub && <button type="button" className={primary} onClick={() => onAdd({mode: 'file'})}>
         <Plus size={18} aria-hidden="true"/>Add reading material
       </button>}
       {hasBooks && <>
