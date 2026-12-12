@@ -35,7 +35,7 @@ import {TodayExams} from '../../exam/TodayExams';
 import {recentExamReturn} from '../../../../supabase/functions/_shared/exam/return';
 import {HubHeader} from '../../../app/v7/PageHeaders';
 import {AppBar,Banner,Skeleton,UniversalBarSlot} from '../../../ui/v8';
-import {v11On} from '../../../ui/v11/flag';
+import {v12On} from '../../../ui/v12/flag';
 import {useDevicePrefValue} from '../../../platform/useDevicePref';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
 import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
@@ -74,10 +74,10 @@ function useCachedHome(enabled:boolean){
 }
 
 function TodayAppBar({date,pending,firstRun,greeting}:{date:string;pending:number;firstRun:boolean;greeting:string}){
- // V11-04a: the hub bar says Today; the date and the greeting open the page instead of a header of their own.
- if(v11On())return <div className="v8-today-header v11-today-header">
+ // V12: the hub bar says Today; the date and the greeting open the page instead of a header of their own.
+ if(v12On())return <div className="v8-today-header v12-today-header">
   <AppBar title="Today" tier="hub" inbox={!firstRun||pending>0}/>
-  <div className="v11-today-hello"><p className="v11-eyebrow">{date}</p><p className="v11-greeting">{greeting}</p></div>
+  <div className="v12-today-hello"><p className="v12-eyebrow">{date}</p><p className="v12-greeting">{greeting}</p></div>
  </div>;
  return <V8TodayAppBar date={date} pending={pending} firstRun={firstRun}/>;
 }

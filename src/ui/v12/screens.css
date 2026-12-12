@@ -1,0 +1,225 @@
+/* V12 · rows under the bar and screen-level rules (v12-spec sections 7, 10, 11). All need html[data-v8][data-v12]. */
+
+/* 7.1 · one tab row: underline, 44 high, 16 side padding (24 from 900 px), 20 gap (28), labels 15/500 muted; the
+   current tab is text colour, 600, with a 2.5 accent underline; counts in a soft pill; scrolls sideways. */
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) {
+  position: static;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 20px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: var(--v12-tab-h);
+  min-block-size: var(--v12-tab-h);
+  margin: 0;
+  padding: 0 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 0;
+  border-block-end: 1px solid var(--v12-hairline);
+  border-radius: 0;
+  background: var(--v12-page);
+  box-shadow: none;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  transform: none;
+  opacity: 1;
+}
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs])::-webkit-scrollbar { display: none; }
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"]) {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  inline-size: auto;
+  min-inline-size: 0;
+  block-size: var(--v12-tab-h);
+  min-block-size: var(--v12-tab-h);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--v12-muted);
+  font: 500 15px/20px var(--v12-font-ui);
+  letter-spacing: 0;
+  text-decoration: none;
+  white-space: nowrap;
+}
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"]):is([aria-current]:not([aria-current="false"]), [aria-selected="true"]) {
+  color: var(--v12-text);
+  font-weight: 600;
+}
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"])::after { display: none; }
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"]):is([aria-current]:not([aria-current="false"]), [aria-selected="true"])::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  display: block;
+  block-size: var(--v12-tab-underline);
+  border-radius: 2px 2px 0 0;
+  background: var(--v12-accent);
+  transform: none;
+  opacity: 1;
+}
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"]):focus-visible {
+  outline: 2px solid var(--v12-focus);
+  outline-offset: -2px;
+}
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) > :is(a, button, [role="tab"]) > :is(small, .life-v8-count, .v12-tab-count, .v7-tab-pip) {
+  position: static;
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-inline-size: 22px;
+  inline-size: auto;
+  block-size: 20px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--v12-r-pill);
+  background: var(--v12-sunken);
+  color: var(--v12-muted);
+  font: 600 12px/20px var(--v12-font-ui);
+}
+html[data-v8][data-v12] nav.money-tabs[aria-label="Money"] .v8-segment > span { display: contents; }
+
+/* 7.2 · chips: filters under a tab row are 36 pills with a 44 hit area; on = accent-soft, accent-ink, 600.
+   Money's second row is chips, never a second tab row. */
+html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  scrollbar-width: none;
+  transform: none;
+  opacity: 1;
+}
+html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button) {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  box-sizing: border-box;
+  block-size: 36px;
+  min-block-size: 36px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--v12-border);
+  border-radius: var(--v12-r-pill);
+  background: var(--v12-surface);
+  box-shadow: none;
+  color: var(--v12-text);
+  font: 500 14px/1 var(--v12-font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+}
+html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button)::before {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button):is([aria-current]:not([aria-current="false"]), [aria-pressed="true"], [aria-selected="true"]) {
+  border-color: transparent;
+  background: var(--v12-accent-soft);
+  color: var(--v12-accent-ink);
+  font-weight: 600;
+}
+html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button)::after { display: none; }
+
+@media (min-width: 900px) {
+  html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], [data-v12-tabs]) { gap: 28px; padding: 0 24px; }
+  html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) { padding: 8px 24px; }
+}
+
+/* What sits under a hub bar: the tab row first, then any rescued control (7.5). */
+html[data-v8][data-v12] .v12-hub-extra { display: block; margin: 0; padding: 0; }
+html[data-v8][data-v12] .v12-rescued { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px 4px; }
+
+/* Today: the date and the greeting open the page. */
+html[data-v8][data-v12] .v12-today-header { display: block; }
+html[data-v8][data-v12] .v12-today-hello { padding: 16px 16px 6px; }
+html[data-v8][data-v12] .v12-eyebrow { margin: 0; color: var(--v12-muted); font: 500 13px/18px var(--v12-font-ui); }
+html[data-v8][data-v12] .v12-greeting { margin: 2px 0 0; color: var(--v12-text); font: 500 32px/1.15 var(--v12-font-display); letter-spacing: -.01em; }
+
+/* A page heading that only repeats the bar title is kept for screen readers and hidden on screen (spec section 6). */
+html[data-v8][data-v12] [data-v12-hidden] {
+  position: absolute !important;
+  inline-size: 1px !important;
+  block-size: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/* V12 section 7.3: the calendar control strip (52) under the Schedule/Tasks tab row. */
+html[data-v8][data-v12] .v12-strip {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  min-block-size: var(--v12-strip-h);
+  padding: 0 8px 0 12px;
+  border-block-end: 1px solid var(--v12-hairline);
+  background: var(--v12-page);
+  color: var(--v12-text);
+  font-family: var(--v12-font-ui);
+  margin-block-end: 8px;
+}
+html[data-v8][data-v12] :is(.v12-strip-date, .v12-strip-view .v7-cal-viewmenu-button, .v12-strip-today) {
+  position: relative;
+  z-index: 0;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--v12-r-pill);
+  background: transparent;
+  color: var(--v12-text);
+  font: 600 17px/22px var(--v12-font-ui);
+  cursor: pointer;
+}
+html[data-v8][data-v12] .v12-strip-date .v12-icon { inline-size: 16px; block-size: 16px; color: var(--v12-muted); }
+html[data-v8][data-v12] .v12-strip-gap { flex: 1 1 auto; min-inline-size: 0; }
+html[data-v8][data-v12] .v12-strip-view { position: relative; flex: none; }
+html[data-v8][data-v12] .v12-strip-view .v7-cal-viewmenu-button {
+  padding: 0 12px 0 14px;
+  color: var(--v12-accent-ink);
+  font-size: 14px;
+}
+html[data-v8][data-v12] .v12-strip-view .v7-cal-viewmenu-button svg { inline-size: 16px; block-size: 16px; color: currentColor; }
+html[data-v8][data-v12] :is(.v12-strip-view .v7-cal-viewmenu-button, .v12-strip-today)::before {
+  content: "";
+  position: absolute;
+  inset: 4px 0;
+  z-index: -1;
+  border-radius: var(--v12-r-pill);
+  background: var(--v12-accent-soft);
+}
+html[data-v8][data-v12] .v12-strip-today { margin-inline-end: 6px; padding: 0 14px; font-size: 14px; line-height: 1; }
+html[data-v8][data-v12] .v12-strip-today::before { background: transparent; border: 1px solid var(--v12-border); }
+html[data-v8][data-v12] .v12-strip-view .v7-cal-viewmenu-list { inset-inline: auto 0; }
+html[data-v8][data-v12] :is(.v12-strip-date, .v12-strip-view .v7-cal-viewmenu-button, .v12-strip-today):focus-visible {
+  outline: 2px solid var(--v12-focus, var(--v12-accent));
+  outline-offset: -2px;
+}
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v12-strip { padding: 0 16px 0 20px; }
+}
+/* The wide calendar is a two-column grid: the bar spans both columns like the old hub bar did. */
+html[data-v8][data-v12] .v7-cal > .v12-appbar { grid-column: 1 / -1; }

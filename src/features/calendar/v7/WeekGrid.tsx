@@ -1,6 +1,6 @@
 import {useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {CSSProperties,RefObject} from 'react';
-import {v11On} from '../../../ui/v11/flag';
+import {v12On} from '../../../ui/v12/flag';
 import {Plus} from 'lucide-react';
 import type {CalendarBlockRecord,StudyEntryRecord} from '../../../data/study/contract';
 import {calendarRange,dayCapacity} from '../model';
@@ -14,8 +14,8 @@ import {fromEdge} from '../../../ui/v7/edges';
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
 
 export const WEEK_HOUR_PX=48;
-/** V11-06: the v11 Week view is 88 px an hour. */
-export const weekHourPx=()=>v11On()?88:WEEK_HOUR_PX;
+/** V12: the v12 Week view is 88 px an hour. */
+export const weekHourPx=()=>v12On()?88:WEEK_HOUR_PX;
 const MINUTE=60_000;
 const NO_SUGGESTIONS:readonly SuggestedBlock[]=[];
 /** Week shows a three-day window around the selected date on phones. */
