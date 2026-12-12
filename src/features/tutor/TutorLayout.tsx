@@ -1,4 +1,4 @@
-import {cloneElement,isValidElement,useId,useRef,useState, type ReactNode, type Ref} from 'react';
+import {cloneElement,isValidElement,useId,useRef,useState, type MouseEvent, type ReactNode, type Ref} from 'react';
 import {isFlagOn} from '../../flags';
 import {Link} from 'react-router';
 import {tutorPresence, type Presence} from './presence';
@@ -103,9 +103,10 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
       : project.project.title + ' · ' + detail.view.code}
     sub={page.exam ? undefined : sessionLine}
     trailing={[<div key="actions" ref={barAction} className="tutor-v12-actions">{v12Action}</div>]}/>;
-  // Choosing Pop out Tutor in the session sheet closes the sheet first; the view then moves to its window.
-  const popOutItem = (button: ReactNode) => isValidElement<{onClickCapture?: () => void}>(button)
-    ? cloneElement(button, {onClickCapture: () => setActionsOpen(false)}) : button;
+  // Choosing Pop out Tutor in the session sheet opens the window, then closes the sheet. Closing it first (in the capture
+  // phase) re-renders before the click reaches the item, which removes the item and drops its own click.
+  const popOutItem = (button: ReactNode) => isValidElement<{onClick?: (event: MouseEvent<HTMLButtonElement>) => void}>(button)
+    ? cloneElement(button, {onClick: event => {button.props.onClick?.(event); setActionsOpen(false);}}) : button;
   const content = (button: ReactNode) => <>
     {v12 ? v12Bar : <header className="tutor-header" data-tutor-exam={Boolean(page.exam) || undefined} inert={headerHidden}>
       <IconButton label="Back" onClick={goBack}><ChevronLeft aria-hidden="true"/></IconButton>
