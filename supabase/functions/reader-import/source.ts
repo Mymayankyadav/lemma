@@ -84,7 +84,7 @@ export async function storeOriginal(
   if (!row) {
     const id = crypto.randomUUID();
     const inserted = await db.from('sources').insert({ id, user_id: owner, project_id: pathId,
-      title: upload.title.trim().slice(0, 120) || 'Untitled source', filename: upload.filename, kind: 'book',
+      title: Array.from(upload.title.trim()).slice(0, 120).join('') || 'Untitled source', filename: upload.filename, kind: 'book',
       bytes: stored.size, sha256: sha, status: 'uploading', has_text: false,
     }).select(reservationFields).single();
     if (inserted.error?.code === '23505') row = checked(await matching().limit(1))[0] as Reservation | undefined;

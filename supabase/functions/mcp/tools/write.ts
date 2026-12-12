@@ -186,7 +186,7 @@ export async function createProject(c:Context,a:any):Promise<string>{
   if(!styles.some((x:any)=>x.key===chosen))throw new Error('Unknown style key. Available: '+styles.map((x:any)=>x.key).join(', '));
   const existingSubjects=a.subject?await all(c,'subjects','id,name'):[];
   const found=a.subject?reuseSubject(existingSubjects,a.subject):null;
-  const subject=a.subject?(found||await insert(c,'subjects',{name:a.subject,glyph:a.glyph||a.subject.slice(0,1),hue:'amber'})):null;
+  const subject=a.subject?(found||await insert(c,'subjects',{name:a.subject,glyph:a.glyph||Array.from(String(a.subject))[0],hue:'amber'})):null;
   const existing=await all(c,'projects','slug');
   let base=slug(a.title);if(base.length<2)base='study';
   let unique=base;for(let i=2;existing.some((p:any)=>p.slug===unique);i++)unique=base.slice(0,35)+'-'+i;
