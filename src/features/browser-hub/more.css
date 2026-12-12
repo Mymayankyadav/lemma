@@ -67,6 +67,18 @@
   text-decoration: none;
 }
 
+/* OS-L61: Phone data opens a native screen, so its row is a button styled like the links around it. */
+button.workspace-more-link {
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
 .workspace-more-link:first-child,
 .workspace-more-link:first-child :is(.v8-list-row, .v8-list-main) {
   border-start-start-radius: var(--v8-radius);
