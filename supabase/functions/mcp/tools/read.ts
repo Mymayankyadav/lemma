@@ -98,7 +98,7 @@ export async function get(c: Context, a:any):Promise<string>{
     if(!a.id)throw new Error('Provide session id, e.g. S7');
     const x=await session(c,p,a.id);
     const ev=(await scoped(c,'session_events').eq('session_id',x.id).order('id',{ascending:true}).limit(100)).data||[];
-    const lines=['S'+x.number+' '+display(x)+' '+date(x.last_activity_at)+' '+(x.minutes||0)+'m goal '+(x.goal_met||'pending'),'GOAL '+x.goal,'SUMMARY '+(x.summary||x.resume_note||'')];
+    const lines=['S'+x.number+' '+display(x)+' '+date(x.last_activity_at,s.time_zone)+' '+(x.minutes||0)+'m goal '+(x.goal_met||'pending'),'GOAL '+x.goal,'SUMMARY '+(x.summary||x.resume_note||'')];
     for(const e of ev.slice(-15))lines.push(e.kind+(e.hint_level?' L'+e.hint_level:'')+': '+cut(e.body,125));
     return capped(lines.join('\n'),2000);
   }

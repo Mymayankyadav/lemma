@@ -1,7 +1,6 @@
 import {Context,scoped,insert,update} from '../db.ts';
 import {project,source} from '../resolve.ts';
 import {settings} from '../packet.ts';
-import {slug} from '../text.ts';
 import {validateTranscriptionBatch,type TranscribedPage as Page} from '../transcribe-validation.ts';
 
 export async function savePages(c:Context,a:{
@@ -24,14 +23,9 @@ export async function savePages(c:Context,a:{
   if(!a.title?.trim()||a.title.trim().length>120)throw Error('New transcribed source needs a title of at most 120 characters');
   const kind=a.kind||'notes';
   if(!['book','notes','slides','problems','syllabus','exam','other'].includes(kind))throw Error('Unknown source kind');
-  const existing=await scoped(c,'sources','short').eq('project_id',p.id).limit(1000);
-  if(existing.error)throw Error(existing.error.message);
-  const used=new Set((existing.data||[]).map((row:any)=>row.short));
-  const base=slug(a.title).slice(0,20)||'notes';
-  let short=base;
-  for(let n=2;used.has(short);n++)short=base.slice(0,20-String(n).length-1)+'-'+n;
+  // Allocate the automatic short in the source trigger under its project lock.
   src=await insert(c,'sources',{
-   project_id:p.id,title:a.title.trim(),short,filename:'',
+   project_id:p.id,title:a.title.trim(),filename:'',
    kind,status:'ready',has_text:true,origin:client,
    page_count:Math.max(...a.pages.map(page=>page.page)),
   });
@@ -70,6 +64,6 @@ export async function savePages(c:Context,a:{
  }
  if(!saved)return 'No pages changed; '+skipped+' already had text (set replace=true to overwrite).';
  const first=Math.min(...a.pages.map(page=>page.page)),last=Math.max(...a.pages.map(page=>page.page));
- return 'saved pages '+first+'–'+last+' of '+src.short+' ('+saved+' written'
+ return 'saved pages '+first+'–'+last+' of '+(src.short??src.title)+' ('+saved+' written'
    +(skipped?', '+skipped+' kept':'')+'); next '+(last+1)+'. Read them back with read_pages before citing.';
 }
