@@ -150,7 +150,7 @@ function V12MoneyFrame({ title, back, view, snapshot, search, menu, children }: 
   // The section's tab row stays on its own; a view's chips share their row with Hide.
   const tabRow = section ? items.slice(0, 1) : [], chips = items.slice(tabRow.length, lead);
   const hide = snapshot || view === 'share' ? <button type="button" className="v12-hide-amounts" aria-pressed={hidden}
-    aria-label={hidden ? 'Show money amounts' : 'Hide money amounts'} onClick={hidden ? reveal : conceal}>
+    aria-label={hidden ? 'Show amounts' : 'Hide amounts'} onClick={hidden ? reveal : conceal}>
     {!hidden && <V12Icon name="eye-off" size={16}/>}<span>{hidden ? 'Show' : 'Hide'}</span></button> : null;
   return <main id="main-content" className="v7-page money-page v8-money-page v12-money-page" data-view={view} data-v12-money={section ? 'section' : 'page'}>
     <AppBar tier="detail" title={section ? 'Money' : title} eyebrow={section ? 'Life' : 'Money'}

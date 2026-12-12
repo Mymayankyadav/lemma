@@ -83,8 +83,8 @@ export function V12Bar({tier, title, sub, onBack, onClose, leading, actions = []
     </div>
     <div className="v12-actions">
       {trailing.slice(0, shown.trailing)}
-      {actions.slice(0, shown.actions).map(({icon, label, onClick, disabled, pressed}) =>
-        <BarSlot key={label} icon={ACTION_ICON[label] ?? icon} label={label} onClick={onClick} disabled={disabled} pressed={pressed}/>)}
+      {actions.slice(0, shown.actions).map(({icon, label, onClick, disabled, pressed, ...attributes}) =>
+        <BarSlot key={label} {...attributes} icon={ACTION_ICON[label] ?? icon} label={label} onClick={onClick} disabled={disabled} pressed={pressed}/>)}
       {shown.menu && menu && <ActionMenu label={menuLabel} items={menu} icon={<V12Icon name="more"/>} className="v12-slot"/>}
       {close}
     </div>

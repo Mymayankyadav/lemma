@@ -147,7 +147,8 @@ export function DetailHeader({title,back,action,extraAction,compact,focus,step}:
  if(v12On()&&focus)return <V12Bar ref={ref} tier="focus" titleAs="p" title={title} sub={step}
   leading={<BarSlot icon="close" label="Close" onClick={goBack}/>}
   trailing={action||extraAction?[<nav key="actions" aria-label="Page actions" className="v7-page-actions">{action}{extraAction}</nav>]:[]}/>;
- if(v12On())return <V12Bar ref={ref} tier="detail" titleAs="p" title={<>{compact&&<span className="v7-detail-compact">{compact}</span>}<span>{title}</span></>}
+ // V12: the bar holds the lead, the titles and the actions only; the compact emblem and progress ring stay in the page.
+ if(v12On())return <V12Bar ref={ref} tier="detail" titleAs="p" title={title}
   leading={<BarSlot icon="back" label="Back" onClick={goBack}/>}
   trailing={[<nav key="actions" aria-label="Page actions" className="v7-page-actions">{action??<SearchSlot/>}{extraAction}</nav>]}/>;
  return <header data-surface-role="S1" className="v7-detail-header" ref={ref} data-title-hidden={pageTitleVisible?'true':undefined}>

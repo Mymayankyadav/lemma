@@ -53,14 +53,15 @@ export function V12Navigation({destinations, due, capture, session}: {
       {badge && desktop && <span className="v12-nav-count" aria-hidden="true">{count}</span>}
     </Link>;
   });
-  if (!wide) return <>
+  // The navigation, Capture and the running session keep the v8 dock's "App controls" landmark (a box-less wrapper).
+  if (!wide) return <aside className="v12-controls" aria-label="App controls">
     {session && <div className="v12-session">{session}</div>}
     <nav className="v12-nav" data-kind="app" aria-label="Main navigation" data-v12-chrome="">
       <div className="v12-nav-bar">{items}</div>
       {capture}
     </nav>
-  </>;
-  return <>
+  </aside>;
+  return <aside className="v12-controls" aria-label="App controls">
     {session && <div className="v12-session">{session}</div>}
     <nav className="v12-rail" aria-label="Main navigation" data-v12-chrome="">
       {desktop
@@ -69,5 +70,5 @@ export function V12Navigation({destinations, due, capture, session}: {
       {capture}
       {items}
     </nav>
-  </>;
+  </aside>;
 }

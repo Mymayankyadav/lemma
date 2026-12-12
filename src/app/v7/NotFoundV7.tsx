@@ -1,6 +1,6 @@
 import {Link,useLocation} from 'react-router';
 import {Search} from 'lucide-react';
-import {HubHeader} from './PageHeaders';
+import {DetailHeader,HubHeader} from './PageHeaders';
 import '../../ui/v7/empty-moment.css';
 import {SCENE_FOR, V12Art} from '../../ui/v12/Artwork';
 import {v12On} from '../../ui/v12/flag';
@@ -12,7 +12,8 @@ import {v12On} from '../../ui/v12/flag';
 export default function NotFoundV7(){
  const location=useLocation();
  return <main id="main-content" className="v7-page v7-not-found" aria-label="Page not found">
-  <HubHeader title="Page not found"/>
+  {/* V12 (frame not-found): a detail bar with Back. */}
+  {v12On()?<DetailHeader title="Page not found" back="/"/>:<HubHeader title="Page not found"/>}
   <section className="v7-card v7-not-found-card">
    {v12On()&&<V12Art scene={SCENE_FOR.notFound} size="empty"/>}
    <p className="v7-empty-title">This page isn't in the notebook.</p>

@@ -1,11 +1,13 @@
-import type {MouseEventHandler, ReactNode, Ref} from 'react';
+import type {ButtonHTMLAttributes, MouseEventHandler, ReactNode, Ref} from 'react';
 import {V12Icon, type V12IconName} from './icons';
 import './chrome.css';
 
-/** V12 · a 44 px bar slot holding one 22 px icon (spec section 6). */
-export function BarSlot({icon, label, onClick, disabled, pressed}: {icon: V12IconName | ReactNode; label: string;
-  onClick?: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; pressed?: boolean}) {
-  return <button type="button" className="v12-slot" aria-label={label} title={label} onClick={onClick} disabled={disabled}
+/** V12 · a 44 px bar slot holding one 22 px icon (spec section 6). Other button attributes (a page's data-* hooks, such
+ *  as Money's search scope) pass through, as the v8 bar's IconButton passed them. */
+export function BarSlot({icon, label, onClick, disabled, pressed, ...attributes}: {icon: V12IconName | ReactNode; label: string;
+  onClick?: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; pressed?: boolean}
+  & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'disabled' | 'children' | 'type' | 'className'>) {
+  return <button {...attributes} type="button" className="v12-slot" aria-label={label} title={label} onClick={onClick} disabled={disabled}
     aria-pressed={pressed}>
     {typeof icon === 'string' ? <V12Icon name={icon as V12IconName}/> : icon}
   </button>;

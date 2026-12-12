@@ -127,7 +127,10 @@ html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-
 html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button:not(.v8-shell-tab-scroll-button))::before {
   content: "";
   position: absolute;
-  inset: -4px 0;
+  inset-inline: 0;
+  inset-block-start: 50%;
+  block-size: 44px;
+  transform: translateY(-50%);
 }
 html[data-v8][data-v12] :is(nav.money-tabs:not([aria-label="Money"]), [data-v12-chips]) > :is(a, button:not(.v8-shell-tab-scroll-button)):is([aria-current]:not([aria-current="false"]), [aria-pressed="true"], [aria-selected="true"]) {
   border-color: transparent;
@@ -258,3 +261,27 @@ html[data-v8][data-v12] .v12-hide-amounts:focus-visible { outline: 2px solid var
 html[data-v8][data-v12] .v8-shell-tab-scroll-button { display: none; }
 /* A tab row that opens the page sits directly under the bar; the page's top spacing goes below it (section 7.1). */
 html[data-v8][data-v12] .v12-hub-extra > nav:not(:last-child) { margin-block-end: 12px; }
+
+/* Atlas (frame atlas-phone): the v12 detail bar sits above the map; the floating map controls start below it. */
+html[data-v8][data-v12] .v7-atlas > .v12-appbar { position: relative; z-index: calc(var(--v7-z-sticky, 20) + 1); background: var(--v12-page); }
+html[data-v8][data-v12] .v7-atlas-bar[data-v12-bar] .v7-atlas-toolbar { inset-block-start: calc(var(--v12-bar-h) + 8px); }
+html[data-v8][data-v12] .v7-atlas[data-view="list"] .v7-atlas-bar[data-v12-bar] { min-block-size: 64px; }
+@media (min-width: 900px) {
+  html[data-v8][data-v12] .v7-atlas-bar[data-v12-bar] .v7-atlas-toolbar { inset-block-start: calc(var(--v12-bar-h-lg) + 8px); }
+}
+
+/* QA gate (spec section 13): tabs at least 44 wide, bar icons 22 in 44 slots, chrome text 12 or larger, and Today's
+   heading links keep their look with a 44 hit area (as on iPad). */
+html[data-v8][data-v12] :is(.v7-hub-tabs, .life-v8-tabs, nav.money-tabs[aria-label="Money"], .v7-tabs[role="tablist"], [data-v12-tabs]) > :is(a, button:not(.v8-shell-tab-scroll-button), [role="tab"]) {
+  min-inline-size: 44px;
+  justify-content: center;
+}
+html[data-v8][data-v12] .v12-appbar :is(button, a) svg:not(.v12-mark) { inline-size: 22px; block-size: 22px; }
+html[data-v8][data-v12] .v12-appbar .v12-actions .v7-icon-button {
+  inline-size: 44px; block-size: 44px; min-inline-size: 44px; min-block-size: 44px;
+}
+html[data-v8][data-v12] .v7-tag { font-size: max(12px, 1em); }
+html[data-v8][data-v12] .v7-card-heading > a { position: relative; }
+html[data-v8][data-v12] .v7-card-heading > a::after {
+  content: ""; position: absolute; inset-inline: -4px; inset-block-start: 50%; block-size: max(100%, 44px); transform: translateY(-50%);
+}

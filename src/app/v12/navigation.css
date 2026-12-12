@@ -1,3 +1,6 @@
+/* The "App controls" landmark around the navigation draws no box of its own. */
+html[data-v8][data-v12] .v12-controls { display: contents; }
+
 /* V12 · navigation (v12-spec section 8, v12/frames/styles/v12.css). */
 
 /* Phone: a floating bar, 12 from the sides and 20 from the bottom, 64 high; five equal columns, then Capture. */
@@ -81,13 +84,13 @@ html[data-v8][data-v12] .v12-fab-label { display: none; }
 
 /* The page leaves room for the floating bar. */
 html[data-v8][data-v12]:has(.v12-nav) { --dock-safe-area: calc(var(--v12-nav-h) + var(--v12-nav-inset) + 16px + env(safe-area-inset-bottom, 0px)); }
-html[data-v8][data-v12] .v7-shell:has(> .v12-nav) {
+html[data-v8][data-v12] .v7-shell:has(> .v12-controls > .v12-nav) {
   --v7-rail-width: 0px;
   --v7-dock-height: calc(var(--v12-nav-h) + var(--v12-nav-inset));
   padding-inline-start: 0;
   padding-block-end: var(--dock-safe-area);
 }
-html[data-v8][data-v12] .v7-shell:not(:has(> .v12-nav, > .v12-rail)) { --v7-rail-width: 0px; --v7-dock-height: 0px; padding-inline-start: 0; }
+html[data-v8][data-v12] .v7-shell:not(:has(> .v12-controls > :is(.v12-nav, .v12-rail))) { --v7-rail-width: 0px; --v7-dock-height: 0px; padding-inline-start: 0; }
 
 /* A running focus session sits just above the navigation. */
 html[data-v8][data-v12] .v12-session {
@@ -123,13 +126,13 @@ html[data-v8][data-v12] .v12-rail-item .v12-nav-pill { inline-size: 56px; block-
 html[data-v8][data-v12] .v12-rail-item .v12-nav-count { inset-block-start: -4px; inset-inline-start: 34px; box-shadow: 0 0 0 2px var(--v12-page); }
 html[data-v8][data-v12] .v12-rail-lockup { display: flex; align-items: center; gap: 12px; block-size: 56px; padding: 0 8px; color: var(--v12-text); text-decoration: none; }
 html[data-v8][data-v12] .v12-rail-lockup span { font: 500 24px/1 var(--v12-font-display); letter-spacing: -.01em; }
-html[data-v8][data-v12] .v7-shell:has(> .v12-rail) {
+html[data-v8][data-v12] .v7-shell:has(> .v12-controls > .v12-rail) {
   --v7-rail-width: var(--v12-rail);
   --v7-dock-height: 0px;
   padding-inline-start: var(--v7-rail-width);
 }
 html[data-v8][data-v12]:has(.v12-rail) { --dock-safe-area: 24px; }
-html[data-v8][data-v12] .v7-shell:has(> .v12-rail) .v12-session { inset: auto auto 16px calc(var(--v12-rail) + 16px); max-inline-size: 420px; }
+html[data-v8][data-v12] .v7-shell:has(> .v12-controls > .v12-rail) .v12-session { inset: auto auto 16px calc(var(--v12-rail) + 16px); max-inline-size: 420px; }
 
 /* Desktop: the 240 rail with the lockup, Capture as a labelled button and rows. */
 @media (min-width: 1200px) {
@@ -154,5 +157,5 @@ html[data-v8][data-v12] .v7-shell:has(> .v12-rail) .v12-session { inset: auto au
   html[data-v8][data-v12] .v12-rail-item[aria-current="page"] { background: var(--v12-accent-soft); }
   html[data-v8][data-v12] .v12-rail-item[aria-current="page"] .v12-nav-label { font-weight: 600; }
   html[data-v8][data-v12] .v12-rail-item .v12-nav-count { position: absolute; inset: 50% 12px auto auto; transform: translateY(-50%); box-shadow: none; }
-  html[data-v8][data-v12] .v7-shell:has(> .v12-rail) { --v7-rail-width: var(--v12-rail-wide); }
+  html[data-v8][data-v12] .v7-shell:has(> .v12-controls > .v12-rail) { --v7-rail-width: var(--v12-rail-wide); }
 }
