@@ -82,7 +82,8 @@ async function openToday(page:Page, {family='today-after',v8=true,scheme='light'
   localStorage.setItem('lemma.life.hide-on-today',hideLife?'1':'0');
  },{mode:scheme==='light'?'day':'night',hideLife:family==='life-today-hidden'});
  await page.clock.install({time:NOW});
- const flags=`v7Shell,v6Shell,life,money,reader,${v8?'v8Look':'-v8Look'},-universalSearch`;
+ // V12: this spec tests the v8 look with Beta testing on, so it pins -v12Look (as OS-L50 pinned -v8Look).
+ const flags=`v7Shell,v6Shell,life,money,reader,${v8?'v8Look,-v12Look':'-v8Look'},-universalSearch`;
  await page.goto(`/lemma/?demo=0&flags=${flags}#/`);
  await expect(page.getByRole('main',{name:'Today',exact:true})).toBeVisible();
  return {
