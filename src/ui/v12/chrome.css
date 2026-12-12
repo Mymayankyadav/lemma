@@ -56,7 +56,7 @@ html[data-v8][data-v12] .v12-slot {
   text-decoration: none;
   cursor: pointer;
 }
-html[data-v8][data-v12] .v12-slot-mark { cursor: default; }
+html[data-v8][data-v12] span.v12-slot-mark { cursor: default; }
 @media (hover: hover) {
   html[data-v8][data-v12] .v12-slot:hover { background: var(--v12-sunken); }
   html[data-v8][data-v12] .v12-slot-mark:hover { background: transparent; }

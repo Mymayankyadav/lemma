@@ -61,7 +61,7 @@ export default function CheckpointV7(){
  const due=useQuery({queryKey:['checkpoint-review-count',view?.id],enabled:studyRepair&&!!view,
   queryFn:async()=>await getApi().getStudyTargetDue?.({kind:'checkpoint',id:view!.id})??0});
  const unavailable=query.error instanceof LemmaError&&['not_found','auth'].includes(query.error.code);
- if(!detail||!view||unavailable)return <main id="main-content" className="v7-page v7-learn" aria-label="Checkpoint"><DetailHeader title="Checkpoint" focus back={back}/>
+ if(!detail||!view||unavailable)return <main id="main-content" className="v7-page v7-learn" aria-label="Checkpoint"><DetailHeader title="Checkpoint" back={back} parent={title}/>
   {!online?<EmptyMoment heading="h1" title="Connect to open this checkpoint." action={{label:'Back to the path',to:back}}/>
    :query.isPending?<><Skeleton/><Skeleton/></>
    :query.error instanceof LemmaError&&query.error.code==='not_found'?<EmptyMoment heading="h1" title="This checkpoint doesn't exist." action={{label:'Back to the path',to:back}}/>
@@ -69,8 +69,9 @@ export default function CheckpointV7(){
  const step=currentStudyStep(view).index;
  const lockedAfter=detail.prereqs.map(code=>project.data?.checkpoints.find(cp=>cp.code===code)).find(cp=>cp&&cp.ui!=='done'&&cp.ui!=='revisit');
  return <main id="main-content" className={'v7-page v7-learn '+klass} aria-label="Checkpoint">
-  {/* V18: the collapsed header names the checkpoint, not its code ("CP4"). */}
-  <DetailHeader title={view.title} focus back={back}/>
+  {/* V18: the collapsed header names the checkpoint, not its code ("CP4"). V12 (frame checkpoint, Q1): a detail screen
+      under its path, "Compactness" over "Real Analysis". */}
+  <DetailHeader title={view.title} back={back} parent={title}/>
   {/* N157 · U1 S11 (flag v7Margin): sources and pages, prerequisites and the recheck, beside the page. */}
   <Margin notes={[
    ...(detail.sourceShort||detail.pages?[{title:'Sources',body:<p><Link to={back+'?tab=sources'}>{detail.sourceShort??'Source'}</Link>{detail.pages?', p. '+detail.pages:''}</p>}]:[]),

@@ -9,22 +9,41 @@ export type V12Destination = {to: string; label: string; match: (path: string) =
 
 const ICON: Record<string, V12IconName> = {Today: 'today', Study: 'study', Calendar: 'calendar', Life: 'life', Progress: 'progress'};
 
+/** V12 · the Settings stack (frames kit, connections, settings-*: data-v12-stack="settings"): Settings, Connections and
+ *  the component kit. The phone bar hides there; the rail shows with no current item. */
+export const v12SettingsStack = (path: string) => /^\/(?:settings|connections|kit)(?:\/|$)/.test(path);
+
 /** V12 · where the navigation shows (spec section 8): the phone bar is hidden in the Settings stack, the Reader and Pad;
  *  the rail is hidden in the Reader and Pad and shows in the Settings stack with no current item. Focus screens,
- *  sign-in and consent never render the shell's navigation. */
+ *  sign-in and consent never render the shell's navigation. The Reader's Library (/read) is a Study tab (frame
+ *  reader-library) and keeps both. */
 export function v12NavigationFor(path: string, wide: boolean): 'shown' | 'hidden' {
-  if (/^\/(?:read|pad)(?:\/|$)/.test(path)) return 'hidden';
-  if (!wide && /^\/settings(?:\/|$)/.test(path)) return 'hidden';
+  if (/^\/read\/.+/.test(path) || /^\/pad(?:\/|$)/.test(path)) return 'hidden';
+  if (!wide && v12SettingsStack(path)) return 'hidden';
   return 'shown';
 }
 
-/** V12 · the one current item: the destination whose route matches, else the hub the screen belongs to. The Inbox
- *  (/proposals) opens from Today; the browser and More pages belong to Life. -1 when none applies. */
+/** V12 · the hub a screen outside the five destinations belongs to, as the frames mark it (VP01; Owner and Control,
+ *  12 Dec 2026: the frame wins on looks): the Inbox, its proposals and The week open in Study; More, its Notebook and
+ *  a page Lemma does not know in Today; Life's progress view, the browser, Mindful practice in Life; Goals and habits in
+ *  Progress. */
+export function v12HubOwner(path: string): string | null {
+  if (/^\/(?:proposals|week)(?:\/|$)/.test(path)) return 'Study';
+  if (/^\/more(?:\/notebook)?\/?$/.test(path)) return 'Today';
+  if (/^\/insights\/life\/?$/.test(path) || /^\/(?:browser|mindful)(?:\/|$)/.test(path)) return 'Life';
+  if (/^\/goals(?:\/|$)/.test(path)) return 'Progress';
+  return null;
+}
+
+/** V12 · the one current item: the hub the screen belongs to (v12HubOwner), else the destination whose route matches,
+ *  else Today for an unknown page (frame not-found). -1 in the Settings stack. */
 export function v12CurrentHub(path: string, destinations: readonly V12Destination[]): number {
+  if (v12SettingsStack(path)) return -1;
+  const owner = v12HubOwner(path);
+  if (owner) return destinations.findIndex(tab => tab.label === owner);
   const matched = destinations.findIndex(tab => tab.match(path));
   if (matched >= 0) return matched;
-  const owner = /^\/proposals(?:\/|$)/.test(path) ? 'Today' : /^\/(?:browser|more)(?:\/|$)/.test(path) ? 'Life' : null;
-  return owner ? destinations.findIndex(tab => tab.label === owner) : -1;
+  return destinations.findIndex(tab => tab.label === 'Today');
 }
 
 /** V12 · phone bottom navigation (floating bar, five items, then Capture) and the tablet (80) and desktop (240) rails.
@@ -39,8 +58,7 @@ export function V12Navigation({destinations, due, capture, session}: {
   const {pathname} = useLocation();
   const wide = useMinWidth(900), desktop = useMinWidth(1200);
   if (v12NavigationFor(pathname, wide) === 'hidden') return session ? <div className="v12-session">{session}</div> : null;
-  const settings = /^\/settings(?:\/|$)/.test(pathname);
-  const active = settings ? -1 : v12CurrentHub(pathname, destinations);
+  const active = v12CurrentHub(pathname, destinations);
   const count = due > 99 ? '99+' : String(due);
   const items = destinations.map((tab, index) => {
     const badge = tab.label === 'Today' && due > 0;
