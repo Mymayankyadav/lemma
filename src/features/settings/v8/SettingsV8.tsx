@@ -142,7 +142,6 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   const v12 = v12On();
   // V12 (Q10): Settings pages are separate pages at every size; the index never shares the screen with a page.
   const wide = useMinWidth(900), split = wide && !v12;
-  const [v12Search, setV12Search] = useState(false);
   const requested = params.get('section');
   const view = params.get('view');
   const life = isFlagOn('life');
@@ -193,7 +192,6 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   }, [location.key, location.state?.v7SearchDestination, navigation, targetId]);
 
   function openSettingsSearch() {
-    if (v12 && !section) {setV12Search(true); requestAnimationFrame(() => searchInput.current?.focus()); return;}
     if (searchInput.current) searchInput.current.focus();
     else go('/settings', {state: {focusSettingsSearch: true}});
   }
@@ -250,9 +248,9 @@ export default function SettingsV8({beta}: {beta: boolean}) {
   }
 
   function v12Index() {
-    const searching = v12Search || Boolean(query.trim()) || location.state?.focusSettingsSearch === true;
+    // The frames draw no search box on the index; it stays, because Settings search is found by it (mini-browser spec).
     return <div className="settings-index settings-v12-index">
-      {searching && <SettingsSearch rows={rows} query={query} onChange={setQuery} inputRef={searchInput} focusRequested={location.state?.focusSettingsSearch === true && !targetId} />}
+      <SettingsSearch rows={rows} query={query} onChange={setQuery} inputRef={searchInput} focusRequested={location.state?.focusSettingsSearch === true && !targetId} />
       {!query.trim() && <>
         <p className="settings-v12-intro">Manage your study workspace, preferences and connections.</p>
         <nav aria-label="Settings sections" className="settings-v12-groups">

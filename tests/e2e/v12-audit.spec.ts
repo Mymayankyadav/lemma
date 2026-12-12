@@ -56,6 +56,9 @@ const screens: Screen[] = [
   {path: '/money/log', tier: 'detail'},
   {route: '/more', path: '/more', tier: 'detail'},
   {route: '/more/notebook', path: '/more/notebook', tier: 'detail'},
+  // OS-F8 (Q5, Q16): Goals & habits and Mindful practice "Coming soon" previews, v12Look only.
+  {route: '/goals', path: '/goals', tier: 'detail'},
+  {route: '/mindful', path: '/mindful', tier: 'detail'},
   {route: '/more/availability/:feature', path: '/more/availability/reader', tier: 'any'},
   {route: '/browser', path: '/browser', tier: 'any'},
   {route: '/read', path: '/read', tier: 'any'},

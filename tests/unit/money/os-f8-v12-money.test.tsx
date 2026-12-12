@@ -71,12 +71,12 @@ describe('OS-F8 · V12 Money frame', () => {
     } };
   }
 
-  it('carries Search Money and the Money menu, the To check chip, and the heading with Hide beside it', async () => {
+  it('carries Search and the Money menu, the To check chip, and the heading with Hide beside it', async () => {
     const { host, done } = await render('/money/to-review');
     try {
       const bar = host.querySelector('header.v12-appbar')!;
-      expect(bar.querySelector('button[aria-label="Search Money"]')).not.toBeNull();
-      expect(bar.querySelector('button[aria-label="Money menu"]')).not.toBeNull();
+      expect(bar.querySelector('button[aria-label="Search"]')).not.toBeNull();
+      expect(bar.querySelector('button[aria-label="Money options"]')).not.toBeNull();
       expect(Array.from(host.querySelectorAll('nav[aria-label="Spend"] a'), link => link.textContent)).toEqual(['Entries', 'To check', 'Budgets', 'Bills']);
       const heading = host.querySelector('.v12-money-heading')!;
       expect(heading.querySelector('h2')?.textContent).toBe('To check');
@@ -88,7 +88,7 @@ describe('OS-F8 · V12 Money frame', () => {
   it('shows the bar actions on a task page too, and Decisions chips in the chips row', async () => {
     const log = await render('/money/receipt');
     try {
-      expect(log.host.querySelector('header.v12-appbar button[aria-label="Search Money"]')).not.toBeNull();
+      expect(log.host.querySelector('header.v12-appbar button[aria-label="Search"]')).not.toBeNull();
     } finally { await log.done(); }
     const decisions = await render('/money/decisions');
     try {

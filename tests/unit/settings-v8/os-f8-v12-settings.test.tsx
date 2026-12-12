@@ -49,13 +49,14 @@ describe('OS-F8 · V12 Settings (Q10, frames settings-*)', () => {
     expect(titles.slice(0, 6)).toEqual(['Appearance', 'Reminders', 'Subjects', 'Tutor', 'Study and review', 'Planning']);
     expect(titles).toEqual(expect.arrayContaining(['Data and account', 'Connections', 'Security', 'Beta', 'Advanced']));
     expect(host.querySelector('a.v12-row[href="/settings?section=advanced&view=beta"]')).not.toBeNull();
-    expect(host.querySelector('.settings-search')).toBeNull();
   });
 
-  it('opens the settings search from the bar', async () => {
+  it('keeps the settings search box on the index and focuses it from the bar', async () => {
     await render('/settings');
+    const input = host.querySelector<HTMLInputElement>('.settings-search input[type="search"]');
+    expect(input).not.toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>('header.v12-appbar button[aria-label="Search settings"]')!.click());
-    expect(host.querySelector('.settings-search input[type="search"]')).not.toBeNull();
+    expect(document.activeElement).toBe(input);
   });
 
   it('opens each page on its own, titled as the frames, under the Settings parent line', async () => {

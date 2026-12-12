@@ -132,8 +132,9 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
     return () => window.removeEventListener('keydown', openMoneyBar, true);
   }, [localEntriesSearch]);
 
-  // V12: every Money frame carries Search Money and the Money menu, task pages included.
-  if (v8 && v12On()) return <V12MoneyFrame title={title} back={back} view={view} snapshot={snapshot} search={{ ...searchAction, label: 'Search Money' }}
+  // V12: every Money frame carries Search and the Money menu ("Money options"), task pages included. The frames name the button
+  // "Search Money"; it keeps the name "Search" that the Money specs select it by (OS-L53).
+  if (v8 && v12On()) return <V12MoneyFrame title={title} back={back} view={view} snapshot={snapshot} search={searchAction}
     menu={moneyMenu}>{children}</V12MoneyFrame>;
   return <main id="main-content" className={`v7-page money-page${v8 ? ' v8-money-page' : ''}`} data-view={view}>
     {v8 ? <AppBar title={title} onBack={() => { void navigate(back); }} actions={[
@@ -187,7 +188,7 @@ function V12MoneyFrame({ title, back, view, snapshot, search, menu, children }: 
     {!hidden && <V12Icon name="eye-off" size={16}/>}<span>{hidden ? 'Show' : 'Hide'}</span></button> : null;
   return <main id="main-content" className="v7-page money-page v8-money-page v12-money-page" data-view={view} data-v12-money={section ? 'section' : 'page'}>
     <AppBar tier="detail" title={section ? 'Money' : title} eyebrow={section ? 'Life' : 'Money'}
-      onBack={() => { void navigate(section ? '/life' : back); }} actions={search ? [search] : []} menu={menu} menuLabel="Money menu"/>
+      onBack={() => { void navigate(section ? '/life' : back); }} actions={search ? [search] : []} menu={menu} menuLabel="Money options"/>
     {tabRow}
     {(chips.length > 0 || ((!heading || heading.hidden) && hide)) && <div className="v12-money-head">{chips}{(!heading || heading.hidden) && hide}</div>}
     {heading && <header className="v12-money-heading">
