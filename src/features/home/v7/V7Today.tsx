@@ -35,6 +35,7 @@ import {TodayExams} from '../../exam/TodayExams';
 import {recentExamReturn} from '../../../../supabase/functions/_shared/exam/return';
 import {HubHeader} from '../../../app/v7/PageHeaders';
 import {AppBar,Banner,Skeleton,UniversalBarSlot} from '../../../ui/v8';
+import {v12On} from '../../../ui/v12/flag';
 import {useDevicePrefValue} from '../../../platform/useDevicePref';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
 import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
@@ -52,6 +53,7 @@ import {clockTime,heroState,localDay,localMinute,minutesLabel,nextStudyBlock,sta
 import {useTodayDay} from './useTodayDay';
 import TodayNeedsYou from './TodayNeedsYou';
 import './today.css';
+import {SCENE_FOR, V12Art} from '../../../ui/v12/Artwork';
 
 const StudyDetails=retryNamed(()=>import('../../adaptive/panels/LearningDetails'),module=>module.StudyModelDetailsContent);
 const MorningBrief=retryNamed(()=>import('../../life/brief/View'),module=>module.MorningBrief);
@@ -72,7 +74,15 @@ function useCachedHome(enabled:boolean){
  return useSyncExternalStore(subscribe,snapshot,snapshot);
 }
 
-function TodayAppBar({date,pending,firstRun}:{date:string;pending:number;firstRun:boolean}){
+function TodayAppBar({date,pending,firstRun,greeting}:{date:string;pending:number;firstRun:boolean;greeting:string}){
+ // V12: the hub bar says Today; the date and the greeting open the page instead of a header of their own.
+ if(v12On())return <div className="v8-today-header v12-today-header">
+  <AppBar title="Today" tier="hub" inbox={!firstRun||pending>0}/>
+  <div className="v12-today-hello"><p className="v12-eyebrow">{date}</p><p className="v12-greeting">{greeting}</p></div>
+ </div>;
+ return <V8TodayAppBar date={date} pending={pending} firstRun={firstRun}/>;
+}
+function V8TodayAppBar({date,pending,firstRun}:{date:string;pending:number;firstRun:boolean}){
  const update=useDevicePrefValue<number|null>('updateAvailable',null);
  return <div className="v8-today-header">
   <AppBar title="Today" eyebrow={date}/>
@@ -235,12 +245,15 @@ export default function V7Today(){
  }).join(' · ');
  return <main id="main-content" className="v7-page v7-today" aria-label="Today" data-recommended-step={beta||undefined}>
   {v8?<div className="v8-today-top">
-   <TodayAppBar date={shortDate+' · '+clockLabel} pending={pending} firstRun={firstRun}/>
+   <TodayAppBar date={shortDate+' · '+clockLabel} pending={pending} firstRun={firstRun} greeting={firstRun?'Welcome to Lemma':todayGreeting(date,zone)}/>
    {!ready&&!todayUnavailable?<>
     <div aria-hidden="true"><Skeleton rows={1}/></div>
     <Skeleton label="Loading Today"/>
    </>:<>
     <div data-today-lemma-bar=""><UniversalBarSlot/></div>
+    {/* V12: first use opens on its hero scene; a Today that could not load shows the error scene (spec section 10). */}
+    {v12On()&&firstRun&&!todayUnavailable&&<V12Art scene={SCENE_FOR.firstUse} size="hero"/>}
+    {v12On()&&todayUnavailable&&!home.data&&<V12Art scene={SCENE_FOR.error} size="empty"/>}
     {todayUnavailable&&<Banner kind={canLoad?'error':'offline'} title={canLoad?'Couldn’t refresh Today':'You’re offline'}
      detail={asOf!==null?'Last updated '+formatClock(new Date(asOf),{zone,clock24h:settings.data?.clock24h}):!canLoad?'Connect to load Today.':undefined}
      onRetry={canLoad?retryToday:undefined}/>}

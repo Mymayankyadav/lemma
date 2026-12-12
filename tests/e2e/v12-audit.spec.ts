@@ -1,0 +1,116 @@
+import {mkdirSync, writeFileSync} from 'node:fs';
+import {expect, test, type Page} from '@playwright/test';
+import {setBetaTesting} from './helpers/beta';
+import {V12_FLAGS, auditV12, type V12Finding} from './helpers/v12-audit';
+
+// V12 QA gate (V11-09): every route of the live router table at 390x844 and 1180x820, day and night, with v8Look and
+// v12Look on. Each screen must render its tier's bar (spec section 6): hub, detail, focus, or a sheet head over its
+// screen. `any` marks a screen the spec gives no tier for; its bar must still render. The rule findings (targets,
+// text sizes, marks, hub names, axe) are a non-blocking report until the Owner makes v12Look default on: each names
+// its route and element and goes to test-results/v12-audit/.
+type Tier = 'hub' | 'detail' | 'focus' | 'sheet' | 'any';
+type Screen = {path: string; tier: Tier; route?: string; demo?: string};
+const screens: Screen[] = [
+  {route: '/', path: '/', tier: 'hub'},
+  {route: '/projects', path: '/projects', tier: 'hub'},
+  {route: '/projects/new', path: '/projects/new', tier: 'sheet'},
+  {route: '/p/:slug', path: '/p/real-analysis', tier: 'detail'},
+  {route: '/p/:slug/cp/:code', path: '/p/real-analysis/cp/CP4', tier: 'focus'},
+  {route: '/s/:slug/:n', path: '/s/real-analysis/7', tier: 'detail'},
+  {route: '/p/:slug/tutor', path: '/p/real-analysis/tutor', tier: 'focus'},
+  {route: '/p/:slug/cp/:code/tutor', path: '/p/real-analysis/cp/CP4/tutor', tier: 'focus'},
+  {route: '/proposals', path: '/proposals', tier: 'detail'},
+  {route: '/proposals/:id', path: '/proposals/proposal-6', tier: 'detail'},
+  {route: '/review', path: '/review', tier: 'hub'},
+  {route: '/review/run', path: '/review/run', tier: 'focus'},
+  {route: '/review/done', path: '/review/done', tier: 'detail'},
+  {route: '/cards', path: '/cards', tier: 'hub'},
+  {route: '/cards/:no', path: '/cards/1', tier: 'detail'},
+  {route: '/practice', path: '/practice', tier: 'hub'},
+  {route: '/atlas', path: '/atlas', tier: 'detail'},
+  {route: '/calendar', path: '/calendar', tier: 'hub'},
+  {path: '/calendar?view=week', tier: 'hub'},
+  {route: '/tasks', path: '/tasks', tier: 'hub'},
+  {route: '/week', path: '/week', tier: 'detail'},
+  {route: '/notes/new', path: '/notes/new', tier: 'sheet'},
+  {route: '/today/close', path: '/today/close', tier: 'focus'},
+  {route: '/focus', path: '/focus', tier: 'focus'},
+  {route: '/welcome', path: '/welcome', tier: 'focus', demo: 'first-use'},
+  {route: '/sign-in', path: '/sign-in', tier: 'detail'},
+  {route: '/insights', path: '/insights', tier: 'hub'},
+  {route: '/insights/life', path: '/insights/life', tier: 'hub'},
+  {route: '/log', path: '/log', tier: 'hub'},
+  {route: '/life', path: '/life', tier: 'hub'},
+  {route: '/life/activity', path: '/life/activity', tier: 'hub'},
+  {route: '/life/mail', path: '/life/mail', tier: 'hub'},
+  {route: '/life/money', path: '/life/money', tier: 'hub'},
+  {route: '/life/browser', path: '/life/browser', tier: 'hub'},
+  {route: '/life/web', path: '/life/web', tier: 'hub'},
+  {route: '/life/memory', path: '/life/memory', tier: 'hub'},
+  {route: '/life/weekly', path: '/life/weekly', tier: 'detail'},
+  {route: '/money/*', path: '/money', tier: 'detail'},
+  {path: '/money/spend', tier: 'detail'},
+  {path: '/money/invest', tier: 'detail'},
+  {path: '/money/decisions', tier: 'detail'},
+  {path: '/money/supplies', tier: 'detail'},
+  {path: '/money/log', tier: 'detail'},
+  {route: '/more', path: '/more', tier: 'detail'},
+  {route: '/more/notebook', path: '/more/notebook', tier: 'detail'},
+  {route: '/more/availability/:feature', path: '/more/availability/reader', tier: 'any'},
+  {route: '/browser', path: '/browser', tier: 'any'},
+  {route: '/read', path: '/read', tier: 'any'},
+  {route: '/read/:book/:section?', path: '/read/demo-book/1', tier: 'any'},
+  {route: '/read/:book/:section/ask', path: '/read/demo-book/1/ask', tier: 'any'},
+  {route: '/read/:book/:section/ask-reply', path: '/read/demo-book/1/ask-reply', tier: 'any'},
+  {route: '/pad/:checkpointId?', path: '/pad', tier: 'detail'},
+  {route: '/settings', path: '/settings', tier: 'detail'},
+  {path: '/settings?section=appearance', tier: 'detail'},
+  {route: '/connections', path: '/connections', tier: 'detail'},
+  {route: '/kit', path: '/kit', tier: 'detail'},
+  {route: '*', path: '/nowhere', tier: 'detail'},
+];
+const sizes = [{name: 'phone', width: 390, height: 844}, {name: 'wide', width: 1180, height: 820}] as const;
+// Four parts per size and mode keep each test well inside its time on a busy runner.
+const parts = 4, perPart = Math.ceil(screens.length / parts);
+test.use({deviceScaleFactor: 1, locale: 'en-IN', timezoneId: 'Asia/Kolkata'});
+
+async function open(page: Page, screen: Screen) {
+  // A distinct query per screen makes every visit a fresh load (a hash change alone would keep the old screen).
+  await page.goto(`./?demo=${screen.demo ?? '1'}&flags=${V12_FLAGS}&audit=${encodeURIComponent(screen.path)}#${screen.path}`);
+  await expect(page.locator('html'), screen.path).toHaveAttribute('data-v12', '', {timeout: 15_000});
+  const bar = screen.tier === 'sheet' ? page.locator('dialog[open] .v12-sheet-head').first()
+    : page.locator(screen.tier === 'any' ? 'header.v12-appbar' : `header.v12-appbar[data-tier="${screen.tier}"]`).first();
+  await expect(bar, `${screen.path}: ${screen.tier} bar`).toBeVisible({timeout: 15_000});
+}
+
+test('the v12 audit covers the live router table', async ({page}) => {
+  await setBetaTesting(page);
+  await page.goto(`./?demo=1&flags=${V12_FLAGS}#/`);
+  await expect.poll(() => page.evaluate(() => (Reflect.get(window, '__lemmaAuditRoutes') as string[] | undefined)?.length ?? 0),
+    {timeout: 15_000}).toBeGreaterThan(0);
+  const routes = await page.evaluate(() => Reflect.get(window, '__lemmaAuditRoutes') as string[]);
+  expect(screens.flatMap(screen => screen.route ? [screen.route] : []).sort()).toEqual([...routes].sort());
+});
+
+for (const viewport of sizes) for (const scheme of ['light', 'dark'] as const) for (let part = 0; part < parts; part++) {
+  const mode = scheme === 'light' ? 'day' : 'night', name = `${viewport.name}-${mode}-${part + 1}`;
+  test(`V12 audit ${viewport.name} ${mode} part ${part + 1} of ${parts}`, async ({page}, testInfo) => {
+    test.setTimeout(240_000);
+    await setBetaTesting(page);
+    await page.route('https://fonts.googleapis.com/**', route => route.fulfill({body: ''}));
+    await page.route('https://fonts.gstatic.com/**', route => route.fulfill({body: ''}));
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({colorScheme: scheme, reducedMotion: 'reduce'});
+    const report: Array<V12Finding & {route: string}> = [];
+    for (const screen of screens.slice(part * perPart, (part + 1) * perPart)) {
+      await open(page, screen);
+      await page.waitForTimeout(600);
+      for (const finding of await auditV12(page)) report.push({route: screen.path, ...finding});
+    }
+    mkdirSync('test-results/v12-audit', {recursive: true});
+    const path = `test-results/v12-audit/${name}.json`;
+    writeFileSync(path, JSON.stringify(report, null, 1) + '\n');
+    await testInfo.attach(`v12-audit-${name}`, {path, contentType: 'application/json'});
+    testInfo.annotations.push({type: 'v12-audit', description: `${report.length} findings (${name})`});
+  });
+}

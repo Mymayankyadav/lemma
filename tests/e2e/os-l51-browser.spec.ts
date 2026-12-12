@@ -6,7 +6,8 @@ import {setBetaTesting} from './helpers/beta';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
 import {installOsL51AndroidBrowser, type BrowserCall, type BrowserFixture, type BrowserTabs} from './helpers/os-l51-android';
 
-const flags = 'v7Shell,v6Shell,osNav,v8Look,life,money,reader,padLocal,browserLinks,-captureMenu';
+// V12: this spec tests the v8 look with Beta testing on, so it pins -v12Look (as OS-L50 pinned -v8Look).
+const flags = 'v7Shell,v6Shell,osNav,v8Look,-v12Look,life,money,reader,padLocal,browserLinks,-captureMenu';
 const address = (path: string, extra = '') => `/lemma/?demo=1&flags=${flags}${extra}#${path}`;
 const mainNavigation = (page: Page) => page.getByRole('navigation', {name: 'Main navigation'});
 async function androidBrowser(page: Page, result: Parameters<typeof installOsL51AndroidBrowser>[0] = 'opened') {

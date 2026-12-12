@@ -16,6 +16,10 @@ import {surfaceBetaEnabled} from './app/surfaceBetaPreference';
 export const FLAG_DEFAULTS = {
   /** OS-L50: v8 roles, Quiet Grounds, shared components and dock; opt in on Beta testing devices. */
   v8Look: false,
+  /** V12: the v12 look (lemma-control assets-v12): one app bar in four tiers, one mark, the bottom navigation and rails,
+   *  one tab style, the calendar strip, sheets and artwork. It builds on the v8 components, so it takes effect only
+   *  with `v8Look` on; on for Beta testing devices. */
+  v12Look: false,
   /** OS-L29: Reader is available to Beta testing devices as reader surfaces land. */
   reader: false,
   /** OS-L47: Research runs in the owner's Claude chat, with reports in the Reader. */
@@ -120,7 +124,7 @@ export const FLAG_DEFAULTS = {
   oauthConsent: false,
 } as const satisfies Record<string, boolean>;
 /** Beta testing devices get features in Build. */
-const betaDefaults = {...FLAG_DEFAULTS, v8Look:true, reader:true, researchRuns:true, browserLinks:true, miniBrowser:true, phoneDataEntry:true, popOut:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
+const betaDefaults = {...FLAG_DEFAULTS, v8Look:true, v12Look:true, reader:true, researchRuns:true, browserLinks:true, miniBrowser:true, phoneDataEntry:true, popOut:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 Object.assign(betaDefaults, {universalSearch:true});
@@ -192,6 +196,6 @@ export function currentEffectiveShell(): EffectiveShell {
 // foundation here; OAuth authorization and policy remain owned by the consent entry.
 if (typeof window !== 'undefined' && /\/oauth\/consent\/?$/.test(window.location.pathname) && isFlagOn('v8Look')) {
   void import('./styles/v8-consent').then(({setupV8ConsentAppearance}) => {
-    if (isFlagOn('v8Look')) setupV8ConsentAppearance();
+    if (isFlagOn('v8Look')) setupV8ConsentAppearance(isFlagOn('v12Look'));
   }).catch(() => {/* The existing consent page remains usable if optional styling cannot load. */});
 }

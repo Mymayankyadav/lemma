@@ -12,12 +12,15 @@ import {recentSession, subscribeRecentSession} from '../../ui/v7/recentScope';
 import {AppBar, Banner, Skeleton} from '../../ui/v8';
 import {isFlagOn} from '../../flags';
 import './notebook.css';
+import {v12On} from '../../ui/v12/flag';
+import {useDetailBack} from '../../app/v7/useDetailBack';
 
 const capture = createLazyModule(() => import('../../app/v7/QuickCaptureSheet'));
 
 /** The More overview reuses quick notes; the offline checkpoint Pad keeps its own route. */
 export default function Notebook() {
   const scope = useSyncExternalStore(subscribeRecentSession, recentSession, recentSession);
+  const v12 = v12On(), goBack = useDetailBack('/more');
   const [editing, setEditing] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const enabled = getMode() === 'demo' || !!authOwner();
@@ -36,7 +39,8 @@ export default function Notebook() {
   }
   return <main id="main-content" className="v7-page workspace-notebook">
     <div className="workspace-notebook-heading">
-      <AppBar title="Notebook"/>
+      {/* V12 (frame more-notebook): a detail screen under More. */}
+      <AppBar title="Notebook" eyebrow={v12 ? 'More' : undefined} onBack={v12 ? goBack : undefined}/>
       <button ref={opener} type="button" className="v8-control v8-action-button v8-primary" disabled={!enabled}
         onClick={() => setEditing(scope)}><Plus aria-hidden="true"/>New note</button>
     </div>

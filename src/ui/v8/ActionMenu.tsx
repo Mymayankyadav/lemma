@@ -12,20 +12,23 @@ export interface MenuAction {
   destructive?: boolean;
 }
 
-export function ActionMenu({label, items, triggerRef, keyboardShortcut}: {
+export function ActionMenu({label, items, triggerRef, keyboardShortcut, icon, className}: {
   label: string;
   items: readonly MenuAction[];
   triggerRef?: RefObject<HTMLButtonElement | null>;
   keyboardShortcut?: string;
+  /** V12: the bar's More uses the v12 icon set. */
+  icon?: ReactNode;
+  className?: string;
 }) {
   const localRef = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? localRef;
   const [open, setOpen] = useState(false);
   return <>
-    <IconButton ref={trigger} label={label} onClick={event => {
+    <IconButton ref={trigger} label={label} className={className} onClick={event => {
       event.currentTarget.focus({preventScroll: true});
       setOpen(true);
-    }} aria-haspopup="menu" aria-expanded={open} aria-keyshortcuts={keyboardShortcut}><Ellipsis /></IconButton>
+    }} aria-haspopup="menu" aria-expanded={open} aria-keyshortcuts={keyboardShortcut}>{icon ?? <Ellipsis />}</IconButton>
     <Sheet open={open} onClose={() => setOpen(false)} title={label} initialDetent="peek"
       returnTarget={() => trigger.current}>
       <MenuItems label={label} items={items} close={() => setOpen(false)} />

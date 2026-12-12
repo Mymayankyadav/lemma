@@ -1,4 +1,6 @@
 import './illustration.css';
+import {SCENE_FOR, V12Art, type V12Scene} from '../v12/Artwork';
+import {v12On} from '../v12/flag';
 
 /**
  * A2 · the empty-state illustrations (release and assets plan, IL-01 … IL-08), line art (D6 = A). Redrawn on the Owner's
@@ -60,6 +62,12 @@ const art: Record<IllustrationName, string> = {
 
 export const ILLUSTRATIONS = Object.keys(art) as IllustrationName[];
 
+/** V12: the catalogue scene for each moment: a free day, the closed day and the end of a round are heroes. */
+const V12_ILLUSTRATION: Record<IllustrationName, V12Scene> = {
+  paths: SCENE_FOR.empty, calendar: SCENE_FOR.freeDay, review: SCENE_FOR.empty, inbox: SCENE_FOR.inbox, cards: SCENE_FOR.cards,
+  atlas: SCENE_FOR.notFound, progress: SCENE_FOR.milestone, tasks: SCENE_FOR.empty, closed: SCENE_FOR.closeDay, round: SCENE_FOR.roundDone,
+};
+
 /** N130 (LT1): only the soft round backdrop that every drawing starts from. */
 export function IllustrationBackdrop({width = 160}: {width?: number}) {
   return <svg className="v7-il" data-illustration-backdrop="" viewBox="0 0 240 180" width={width} height={Math.round(width * 3 / 4)}
@@ -76,6 +84,8 @@ export const plateUrl = (plate: string) => import.meta.env.BASE_URL + 'art/' + p
 
 /** One illustration, 240 × 180 units, sized by `width` (default 160 px). */
 export function Illustration({name, width = 160, className}: {name: IllustrationName; width?: number; className?: string}) {
+  // V12: the catalogue scene for this moment replaces the drawing and the plate (spec section 10).
+  if (v12On()) return <V12Art scene={V12_ILLUSTRATION[name]} size={name === 'calendar' || name === 'closed' || name === 'round' ? 'hero' : 'empty'} className={className}/>;
   const extra = className ? ' ' + className : '', plate = Math.round(width * 1.4);
   return <>
     <svg className={'v7-il v7-il-line' + extra} data-illustration={name} viewBox="0 0 240 180"

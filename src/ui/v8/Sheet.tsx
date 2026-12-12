@@ -1,6 +1,8 @@
 import {useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode} from 'react';
 import {layerLauncher, registerLayer, requestLayerClose, topLayerElement} from '../v7/layers';
 import './components.css';
+import {SheetHead} from '../v12/BarSlot';
+import {v12On} from '../v12/flag';
 
 const detents = ['peek', 'half', 'full'] as const;
 const detentLabels = {peek: 'Peek', half: 'Half', full: 'Full'};
@@ -156,6 +158,17 @@ function OpenSheet({title, onClose, initialDetent = 'half', primary, cancelLabel
     else setIndex(Math.min(next, detents.length - 1));
   }
 
+  const handle = <button type="button" className="v8-control v8-sheet-handle" aria-label={`Sheet size, ${detentLabels[detent]}`}
+    aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home End" onKeyDown={resizeWithKeys}
+    onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={finishDrag}
+    onPointerCancel={resetDrag} onLostPointerCapture={event => {
+      if (event.target === event.currentTarget) resetDrag();
+    }}
+    onClick={event => {
+      if (!event.detail || !dragged.current) setIndex(current => (current + 1) % detents.length);
+      dragged.current = false;
+    }}><span aria-hidden="true" /></button>;
+
   return <dialog ref={dialogRef} className="v8-sheet" data-v8-detent={detent} aria-modal="true" aria-labelledby={id}
     data-v8-dragging={offset !== 0 || undefined}
     style={offset ? {'--v8-sheet-drag': `${offset}px`} as CSSProperties : undefined}
@@ -169,19 +182,11 @@ function OpenSheet({title, onClose, initialDetent = 'half', primary, cancelLabel
       const box = event.currentTarget.getBoundingClientRect();
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close('backdrop');
     }}>
-    <header className="v8-sheet-header">
-      <button type="button" className="v8-control v8-sheet-handle" aria-label={`Sheet size, ${detentLabels[detent]}`}
-        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home End" onKeyDown={resizeWithKeys}
-        onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={finishDrag}
-        onPointerCancel={resetDrag} onLostPointerCapture={event => {
-          if (event.target === event.currentTarget) resetDrag();
-        }}
-        onClick={event => {
-          if (!event.detail || !dragged.current) setIndex(current => (current + 1) % detents.length);
-          dragged.current = false;
-        }}><span aria-hidden="true" /></button>
+    {v12On() ? <SheetHead id={id} title={title} headingRef={headingRef} grabber={handle} onClose={() => close('close')}/>
+      : <header className="v8-sheet-header">
+      {handle}
       <h2 id={id} ref={headingRef} className="v8-sheet-title" tabIndex={-1}>{title}</h2>
-    </header>
+    </header>}
     <div className="v8-sheet-body">{ready && children}</div>
     <footer className="v8-sheet-footer">
       <button type="button" className="v8-control v8-action-button" onClick={() => close('close')}>{cancelLabel}</button>

@@ -31,6 +31,8 @@ import {focusPresets, focusPresetSelected} from './SettingsPreferences';
 import {reminderQuietHours} from './reminderQuietHours';
 import {tutorConnectorStatus} from './TutorConnector';
 import {writingAidModeOptions, writingAidSurfaceAvailable, writingAidSurfaces} from './TutorInput';
+import {readShowArtwork} from '../../../ui/v12/Artwork';
+import {v12On} from '../../../ui/v12/flag';
 
 export const settingSections = {
   appearance: 'Appearance', tutor: 'Tutor', study: 'Study and review', planning: 'Planning', reminders: 'Reminders',
@@ -177,7 +179,9 @@ function appearanceRows(ctx: SettingsIndexContext) {
     row('text-size', 'Text size', 'font scale zoom enlarge font accessibility readability', `${appearance.textSize}%`),
     row('reduce-motion', 'Reduce effects and motion', 'reduce animation motion movement blur glow', switchValue(effects.reduceEffects)),
     row('high-contrast', 'High contrast', 'increase contrast accessibility legibility', switchValue(appearance.highContrast)),
-    row('muted-background', 'Muted background', 'quiet grounds illustrations artwork wallpaper texture', switchValue(muted)),
+    ...(v12On()
+      ? [row('show-artwork', 'Show artwork', 'grounds pictures illustrations scenes empty states first use milestones', switchValue(readShowArtwork()), 'Grounds')]
+      : [row('muted-background', 'Muted background', 'quiet grounds illustrations artwork wallpaper texture', switchValue(muted))]),
     row('haptics', 'Haptics', 'vibration touch feedback', switchValue(effects.haptics), 'Sound and touch'),
     row('phase-chime', 'Phase chime', 'timer focus break bell sound', switchValue(effects.chime), 'Sound and touch'),
     row('sounds', 'Sounds', 'audio grades tick page turn day closing', switchValue(effects.sounds), 'Sound and touch'),

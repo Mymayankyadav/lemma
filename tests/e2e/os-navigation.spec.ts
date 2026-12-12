@@ -2,7 +2,8 @@ import {expect, test, type Page} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
 import {NOW} from './v7-scenes';
 
-const route = (path: string, flags = '') => '/lemma/?demo=1&flags=v7Shell,v6Shell,-v8Look,' + flags + '#' + path;
+// V12: this spec tests the v8 look with Beta testing on, so it pins -v12Look (as OS-L50 pinned -v8Look).
+const route = (path: string, flags = '') => '/lemma/?demo=1&flags=v7Shell,v6Shell,-v8Look,-v12Look,' + flags + '#' + path;
 const nav = (page: Page) => page.getByRole('navigation', {name: 'Main navigation'});
 const optionA = ['Today', 'Study', 'Calendar', 'Life', 'Progress'];
 const optionB = ['Today', 'Study', 'Money', 'Browser', 'More'];
