@@ -27,6 +27,8 @@ import {useCheckpoint,useHome,useProject,useSearchCards,useSettings} from '../..
 import {MathText} from '../../../ui/MathText';
 import type {CheckpointView,ProjectSummary,SessionSummary,Settings,Source} from '../../../data/types';
 import {DetailHeader} from '../../../app/v7/PageHeaders';
+import {v12On} from '../../../ui/v12/flag';
+import {V12GoalEntry} from '../../goals/GoalEntry';
 import {Margin} from '../../../app/v7/Margin';
 import {Button,Card,Chip,Segmented,Skeleton} from '../../../ui/v7/components';
 import {useOnline} from '../../../ui/v7/savedCopy';
@@ -414,6 +416,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     })}
    </ol>:<EmptyMoment title="No plan yet." action={{label:'Plan with your tutor',to:tutorHref(slug)}}/>)}
    {tab==='Plan'&&<PathEstimateDetails projectId={project.id} data={estimates.model}/>}
+   {tab==='Plan'&&v12On()&&<V12GoalEntry label="Track this course"/>}
    {tab==='Plan'&&(flags?.recheck_v2||flags?.time_block)&&<Disclosure label={flags?.recheck_v2?'Rechecks':'Study schedule'} mountWhenOpen><ProjectScheduler projectId={project.id}/></Disclosure>}
    {tab==='Sessions'&&<SessionRows slug={slug} sessions={data.sessions}/>}
    {tab==='Sources'&&<Suspense fallback={<Skeleton/>}><SourcesPanel sources={data.sources} projectId={project.id} focusSourceId={studyRepair?params.get('source'):null}/></Suspense>}

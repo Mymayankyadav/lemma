@@ -340,3 +340,7 @@ html[data-v8][data-v12] .v12-goals-spread { display: grid; grid-template-columns
   html[data-v8][data-v12] .v12-goals-spread { grid-template-columns: minmax(0, .94fr) minmax(0, 1.06fr); }
 }
 html[data-v8][data-v12] .v12-goal-rows .v12-row-end { display: inline-flex; align-items: center; gap: 4px; color: var(--v12-muted); font: 400 14px/20px var(--v12-font-ui); }
+
+/* Goal entries on a path (Track this course) and a session (Log focus time): they open the Goals & habits preview. */
+html[data-v8][data-v12] .v12-goal-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 8px; }
+html[data-v8][data-v12] .v12-goal-entry-status { color: var(--v12-muted); font: 400 13px/18px var(--v12-font-ui); }
